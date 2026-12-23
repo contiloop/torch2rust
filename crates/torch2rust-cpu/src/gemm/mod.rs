@@ -43,6 +43,7 @@ use crate::engine::capability::{CpuCapability, get_cpu_capability};
 use kernel::Kernel;
 use std::ops::{Add, AddAssign, Mul};
 use torch2rust_c10::{Result, torch_check};
+use tuning::Shape;
 use vector::{MatrixUnit, VectorKernel};
 
 /// Bytes of a vector of the matrix unit, for which its kernels are written.
@@ -75,14 +76,14 @@ pub trait Numeric: Copy + PartialEq + Send + Sync + private::Sealed + 'static {
     /// How many threads a batch of products with this much work in total should use, and whether
     /// one product is large enough to use them alone.
     #[doc(hidden)]
-    fn batch_threads(capability: CpuCapability, count: usize, work: usize) -> (usize, bool);
+    fn batch_threads(capability: CpuCapability, count: usize, shape: &Shape) -> (usize, bool);
 }
 
 /// `f32` or `f64`, the types that have fast kernels.
 pub trait Float: Numeric + Add<Output = Self> + AddAssign + Mul<Output = Self> {
-    /// The kernels of a level that the processor has, for a product of this many multiplications.
+    /// The kernels of a level that the processor has, for a product of this shape.
     #[doc(hidden)]
-    fn kernel(capability: CpuCapability, work: usize) -> &'static Kernel<Self>;
+    fn kernel(capability: CpuCapability, shape: &Shape) -> &'static Kernel<Self>;
 
     #[doc(hidden)]
     fn vector_kernel(capability: CpuCapability) -> &'static VectorKernel<Self>;
@@ -122,18 +123,21 @@ macro_rules! float {
             fn batch_threads(
                 capability: CpuCapability,
                 count: usize,
-                work: usize,
+                shape: &Shape,
             ) -> (usize, bool) {
-                driver::batch_threads(&Self::kernel(capability, work).tuning, count, work)
+                driver::batch_threads(&Self::kernel(capability, shape).tuning, count, shape)
             }
         }
 
         impl Float for $ty {
-            fn kernel(capability: CpuCapability, work: usize) -> &'static Kernel<$ty> {
+            fn kernel(capability: CpuCapability, shape: &Shape) -> &'static Kernel<$ty> {
                 static PORTABLE: Kernel<$ty> = portable::kernel();
                 match capability {
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-                    CpuCapability::Sme2 if work >= tuning::SME2_MIN_WORK && sme2::is_za_free() => {
+                    CpuCapability::Sme2
+                        if shape.suits_matrix_unit(STREAMING_VECTOR_BYTES / size_of::<$ty>())
+                            && sme2::is_za_free() =>
+                    {
                         &sme2::$name
                     }
                     #[cfg(target_arch = "aarch64")]
@@ -201,8 +205,8 @@ macro_rules! integer {
                     Ok(())
                 }
 
-                fn batch_threads(_: CpuCapability, count: usize, work: usize) -> (usize, bool) {
-                    driver::batch_threads(&tuning::PORTABLE, count, work)
+                fn batch_threads(_: CpuCapability, count: usize, shape: &Shape) -> (usize, bool) {
+                    driver::batch_threads(&tuning::PORTABLE, count, shape)
                 }
             }
         )*

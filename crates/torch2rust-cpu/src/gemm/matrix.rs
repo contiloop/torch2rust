@@ -102,6 +102,12 @@ impl<'a, T> MatRef<'a, T> {
         self.data
     }
 
+    /// The first element of a column.
+    pub(super) fn column(self, index: usize) -> *const T {
+        assert!(index < self.columns);
+        self.data.wrapping_offset(index as isize * self.column_stride)
+    }
+
     pub const fn rows(self) -> usize {
         self.rows
     }
@@ -198,6 +204,11 @@ impl<'a, T> MatMut<'a, T> {
 
     pub const fn as_mut_ptr(&mut self) -> *mut T {
         self.view.data.cast_mut()
+    }
+
+    /// The first element of a column.
+    pub(super) fn column(&mut self, index: usize) -> *mut T {
+        self.view.column(index).cast_mut()
     }
 
     pub const fn rows(&self) -> usize {

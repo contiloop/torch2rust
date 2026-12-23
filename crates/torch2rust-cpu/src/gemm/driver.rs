@@ -10,7 +10,7 @@
 //! slow core takes fewer tasks.
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
-use super::tuning::{CONFLICTING_STRIDE, ELEMENTS_PER_THREAD, Tuning};
+use super::tuning::{CONFLICTING_STRIDE, ELEMENTS_PER_THREAD, MAX_VECTORS, Shape, Tuning};
 use super::vector::{Vector, VectorMut, multiply_vector};
 use super::{BatchMut, BatchRef, Float, MatMut, MatRef, Numeric};
 use crate::engine::capability::{CpuCapability, is_on_efficiency_core};
@@ -182,17 +182,27 @@ pub fn product<T: Float>(
     if c.column_stride() != 1 && c.row_stride() == 1 {
         return product(capability, alpha, b.t(), a.t(), beta, c.t());
     }
-    // Saturating, because expanded operands can have any size. Where the matrix unit has to copy an
-    // operand first, it pays off later, and other kernels read any `A` in place.
-    let work = m.saturating_mul(n).saturating_mul(k);
-    let num_copies = usize::from(a.row_stride() != 1) + usize::from(b.column_stride() != 1);
-    let kernel = T::kernel(capability, work / (1 + 2 * num_copies));
+    if m.min(n) <= MAX_VECTORS
+        && let unit @ Some(_) = T::matrix_unit(capability, m.max(n).saturating_mul(k))
+    {
+        let kernel = T::vector_kernel(capability);
+        let (a, b, mut c) = if n <= m { (a, b, c) } else { (b.t(), a.t(), c.t()) };
+        for j in 0..n.min(m) {
+            let x = Vector { data: b.column(j), stride: b.row_stride() };
+            let y = VectorMut { data: c.column(j), stride: c.row_stride() };
+            // SAFETY: the sizes match, and `c` is borrowed for this call alone.
+            unsafe { multiply_vector(kernel, unit, alpha, a, x, beta, y)? };
+        }
+        return Ok(());
+    }
+    let shape = Shape { m, n, k, copies_a: a.row_stride() != 1, copies_b: b.column_stride() != 1 };
+    let kernel = T::kernel(capability, &shape);
     if c.column_stride() != 1 {
         // The kernels write whole vectors, so the result goes through a buffer.
         let mut buffer = Buffer::new(m * n)?;
         // SAFETY: the buffer has `m * n` elements and is not used otherwise in the meantime.
         let mut result = unsafe { MatMut::from_raw(buffer.as_mut_ptr(), m, n, n as isize, 1) };
-        multiply(kernel, alpha, a, b, false, result.reborrow())?;
+        multiply(kernel, shape, alpha, a, b, false, result.reborrow())?;
         update_elements(c, |i, j, old| {
             // SAFETY: the element lies in the buffer.
             let new = unsafe { *buffer.data.get().cast::<T>().add(i * n + j) };
@@ -203,7 +213,7 @@ pub fn product<T: Float>(
     if beta != T::ZERO && beta != T::ONE {
         scale(beta, c.reborrow());
     }
-    multiply(kernel, alpha, a, b, beta != T::ZERO, c)
+    multiply(kernel, shape, alpha, a, b, beta != T::ZERO, c)
 }
 
 /// `C = beta * C`, without reading `C` if `beta` is 0.
@@ -240,6 +250,7 @@ fn update_elements<T: Float>(
 /// is 0.
 fn multiply<T: Float>(
     kernel: &Kernel<T>,
+    shape: Shape,
     alpha: T,
     a: MatRef<'_, T>,
     b: MatRef<'_, T>,
@@ -248,7 +259,7 @@ fn multiply<T: Float>(
 ) -> Result<()> {
     let (m, n, k) = (a.rows(), b.columns(), a.columns());
     let tuning = &kernel.tuning;
-    let threads = threads_for(tuning, m.saturating_mul(n).saturating_mul(k));
+    let threads = threads_for(tuning, total_work(tuning, &shape));
 
     // Packing pays off when the lanes of an operand lie so far apart that the caches and the
     // address translation suffer, and when several panels of the other operand use the copy.
@@ -343,7 +354,8 @@ fn multiply<T: Float>(
                     },
                     c_row: c.row_stride(),
                     is_added: is_added || first_k > 0,
-                    is_prefetched: m.saturating_mul(n) * size_of::<T>() > tuning.max_cached_bytes,
+                    is_prefetched: depth >= tuning.min_prefetch_k
+                        && m * n * size_of::<T>() > tuning.max_cached_bytes,
                 };
                 part.compute(threads);
             }
@@ -352,7 +364,15 @@ fn multiply<T: Float>(
     Ok(())
 }
 
-/// The number of threads for a product with this much work.
+/// The work of a product, counting what it writes and copies.
+fn total_work(tuning: &Tuning, shape: &Shape) -> usize {
+    let &Shape { m, n, k, copies_a, copies_b } = shape;
+    let copied = usize::from(copies_a) * m + usize::from(copies_b) * n;
+    let elements = m.saturating_mul(n).saturating_add(copied.saturating_mul(k));
+    shape.work().saturating_add(elements.saturating_mul(tuning.element_work))
+}
+
+/// The number of threads for this much work.
 fn threads_for(tuning: &Tuning, work: usize) -> usize {
     if work < tuning.parallel_work {
         1
@@ -367,7 +387,8 @@ pub fn rows_per_thread(work: usize) -> usize {
 }
 
 /// See [`super::Numeric::batch_threads`].
-pub fn batch_threads(tuning: &Tuning, count: usize, work: usize) -> (usize, bool) {
+pub fn batch_threads(tuning: &Tuning, count: usize, shape: &Shape) -> (usize, bool) {
+    let work = total_work(tuning, shape);
     // Where even two threads would gain little within a product, sharing the batch is better.
     let is_large = work >= 8 * tuning.parallel_work;
     (threads_for(tuning, work.saturating_mul(count)), is_large)
@@ -426,8 +447,14 @@ pub fn batch<T: Numeric>(
         let c = unsafe { c.get(i) };
         T::product(capability, alpha, a.get(i), b.get(i), beta, c)
     };
-    let work = m.saturating_mul(n).saturating_mul(k);
-    let (threads, is_large) = T::batch_threads(capability, count, work);
+    let shape = Shape {
+        m,
+        n,
+        k,
+        copies_a: first_a.row_stride() != 1,
+        copies_b: first_b.column_stride() != 1,
+    };
+    let (threads, is_large) = T::batch_threads(capability, count, &shape);
     if threads == 1 || is_large || count == 1 {
         return (0..count).try_for_each(one);
     }
@@ -464,6 +491,8 @@ impl Grid {
             };
         }
         let tuning = &kernel.tuning;
+        // The work for each element of `C`.
+        let k = k + tuning.element_work;
         // Several tasks per thread, so that the threads finish at about the same time.
         let work = (m * n * k / (4 * threads)).clamp(tuning.min_task_work, tuning.max_task_work);
         // As close to a square as whole panels allow.

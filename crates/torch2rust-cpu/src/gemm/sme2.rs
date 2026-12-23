@@ -7,7 +7,8 @@
 //! must keep four tiles busy to reach the peak. The same four tiles serve three shapes, measured
 //! in vectors of rows and columns: 1x4, 2x2 and 4x1. The first is the usual one, because the
 //! packed layouts it needs are written with whole registers. The others take the last columns of a
-//! block, where a 1x4 kernel would leave tiles empty.
+//! block, where a 1x4 kernel would leave tiles empty. A block that fits into one tile uses the four
+//! for successive values of `k`.
 //!
 //! What the unit does well shaped the rest (measured on an M4 Pro at 3.9 GHz):
 //! - It loads four vectors in one cycle but stores one vector per cycle. So a tile is written once
@@ -166,6 +167,14 @@ macro_rules! block_macros {
     2:
         .endm
 
+        // Loads a row of B and a column of A and goes to the next k.
+        .macro load_pair b, a, T, W
+        ld1\W {{z\b\().\T}}, p5/z, [x11]
+        ld1\W {{z\a\().\T}}, p1/z, [x10]
+        add x11, x11, x9
+        add x10, x10, x5
+        .endm
+
         // Sets x13 to the number of rows that the first tile holds.
         .macro rows_of_tile VL
         cmp x24, #\VL
@@ -207,8 +216,12 @@ macro_rules! block_macros {
         mov x25, x4
         mov x26, x20
         cmp x2, #\VL
-        b.ls 400f
-        cmp x2, #(2 * \VL)
+        b.hi 110f
+        cmp x1, #\VL
+        b.hi 400f
+        b 600f
+    110:
+        cmp x2, #(3 * \VL)
         b.ls 300f
 
         // 1x4: tile t holds the columns of vector t.
@@ -268,7 +281,8 @@ macro_rules! block_macros {
         b.hi 200b
         b 500f
 
-        // 2x2: tiles 0 and 1 hold the first vector of rows, tiles 2 and 3 the second.
+        // 2x2: tiles 0 and 1 hold the first vector of rows, tiles 2 and 3 the second. A third vector
+        // of columns is left to a 4x1 kernel.
     300:
         whilelt pn9.\T, xzr, x2, vlx2
     305:
@@ -335,7 +349,12 @@ macro_rules! block_macros {
         add x25, x25, x16, lsl #\L
         subs x24, x24, #(2 * \VL)
         b.hi 305b
-        b 500f
+        cmp x2, #(2 * \VL)
+        b.ls 500f
+        add x7, x7, #128
+        add x20, x20, #128
+        sub x2, x2, #(2 * \VL)
+        b 100b
 
         // 4x1: tile t holds the rows of vector t.
     400:
@@ -363,6 +382,7 @@ macro_rules! block_macros {
         fmopa za3.\T, p0/m, p0/m, z7.\T, z0.\T
         subs x13, x13, #1
         b.ne 410b
+    420:
         scale \T
         cbz x22, 450f
         mov x14, #0
@@ -401,6 +421,50 @@ macro_rules! block_macros {
         store_tile 3, \T, \W, \VL, 500f
         add x25, x25, x16, lsl #(\L + 1)
         b 405b
+
+        // 1x1: a single tile would wait for the last product to finish. So each of four successive
+        // values of k has its own tile, and the tiles are added in the end.
+    600:
+        whilelt p5.\T, xzr, x2
+        whilelt p1.\T, xzr, x24
+        mov x10, x25
+        mov x11, x7
+        zero {{za}}
+        subs x13, x3, #4
+        b.lo 620f
+    610:
+        load_pair 0, 4, \T, \W
+        load_pair 1, 5, \T, \W
+        load_pair 2, 6, \T, \W
+        load_pair 3, 7, \T, \W
+        fmopa za0.\T, p0/m, p0/m, z4.\T, z0.\T
+        fmopa za1.\T, p0/m, p0/m, z5.\T, z1.\T
+        fmopa za2.\T, p0/m, p0/m, z6.\T, z2.\T
+        fmopa za3.\T, p0/m, p0/m, z7.\T, z3.\T
+        subs x13, x13, #4
+        b.hs 610b
+    620:
+        adds x13, x13, #4
+        b.eq 640f
+    630:
+        load_pair 0, 4, \T, \W
+        fmopa za0.\T, p0/m, p0/m, z4.\T, z0.\T
+        subs x13, x13, #1
+        b.ne 630b
+    640:
+        mov w8, #0
+    650:
+        mov {{z4.d-z7.d}}, za.d[w8, 1, vgx4]
+        mov {{z8.d-z11.d}}, za.d[w8, 2, vgx4]
+        mov {{z12.d-z15.d}}, za.d[w8, 3, vgx4]
+        fadd za.\T[w8, 0, vgx4], {{z4.\T-z7.\T}}
+        fadd za.\T[w8, 0, vgx4], {{z8.\T-z11.\T}}
+        fadd za.\T[w8, 0, vgx4], {{z12.\T-z15.\T}}
+        add w8, w8, #\TILES
+        cmp w8, #16
+        b.ne 650b
+        // From here on it is a 4x1 kernel whose only rows are in tile 0.
+        b 420b
 
     500:
         add x7, x7, x19
@@ -875,7 +939,8 @@ macro_rules! purge {
 
 purge! {
     purge_block_macros: "scale" "first_row" "next_row" "load_c2" "load_c1" "store_tile" "store_row"
-        "fetch_next_tile" "rows_of_tile" "block";
+        "fetch_next_tile" "load_pair" "rows_of_tile"
+        "block";
     purge_pack_macros: "load_lane" "load_lanes" "store_square" "transpose" "transpose_wide";
     purge_vector_macros: "vector_start" "add_columns" "dot" "load_row" "add_four_rows"
         "fold_groups" "dot_rows";
@@ -1222,12 +1287,17 @@ mod tests {
                 const WIDTH: usize = 4 * STREAMING_VECTOR_BYTES / size_of::<$ty>();
                 let src = vec![1.0 as $ty; 4 * WIDTH * 4 * WIDTH];
                 let mut dst = vec![0.0 as $ty; 4 * WIDTH * 4 * WIDTH];
-                // The last columns take the tile shapes 1x4, 2x2 and 4x1.
-                for n in [WIDTH, WIDTH / 2, WIDTH / 4] {
+                // The last columns take the tile shapes 1x4, 2x2 and 4x1, and the last block 1x1.
+                for (m, n) in [
+                    (WIDTH + 3, 2 * WIDTH),
+                    (WIDTH + 3, WIDTH + WIDTH / 2),
+                    (WIDTH + 3, WIDTH + WIDTH / 4),
+                    (3, 5),
+                ] {
                     let (stride, k) = (4 * WIDTH as isize, 9);
                     let block = Block {
-                        m: WIDTH + 3,
-                        n: WIDTH + n,
+                        m,
+                        n,
                         k,
                         a: src.as_ptr(),
                         a_k: stride,
