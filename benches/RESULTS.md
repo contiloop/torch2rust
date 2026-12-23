@@ -4,10 +4,11 @@
 programs run on the same machine and take turns, and the tables compare medians. A number above 1 in
 the last column means that torch2rust is faster.
 
-**The numbers are preliminary.** Other programs kept the machine busy during the measurements, as the
-load averages show. Taking turns makes that affect both sides, but not equally: `f64_512` was between
-1.07 and 1.12 in five runs at load averages from 4 to 8, and below 1 in the run below. The tables have
-to be measured again when the machine is idle.
+**The numbers are preliminary.** Other programs were running during the measurements, as the load
+averages show. Taking turns makes that affect both sides, but not equally. In seven runs at load
+averages from 4 to 22, `f32_1024` lay between 0.87 and 1.28 and `f64_512` between 0.96 and 1.05, so
+both should be read as equal to PyTorch. The tables have to be measured again when the machine is
+idle.
 
 ## Products of matrices and vectors
 
@@ -20,34 +21,34 @@ its dispatcher, and ours do not. `f32_1`, a product of two numbers, shows how mu
 training step of the MNIST example, in the memory layout that they have there.
 
 <!-- begin matmul -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 22.37 23.64 19.32.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.28 9.36 12.04.
 
 | benchmark             | torch2rust | PyTorch | PyTorch / torch2rust |
 | --------------------- | ---------: | ------: | -------------------: |
-| f32_1                 |    38.2 ns |  334 ns |                 8.75 |
-| f32_16                |     146 ns |  814 ns |                 5.59 |
-| f32_32                |     162 ns |  863 ns |                 5.33 |
-| f32_64                |     459 ns | 1.38 µs |                 3.00 |
-| f32_128               |    2.65 µs | 4.31 µs |                 1.63 |
-| f32_256               |    14.9 µs | 25.0 µs |                 1.68 |
-| f32_512               |    86.6 µs |  107 µs |                 1.23 |
-| f32_1024              |     686 µs |  877 µs |                 1.28 |
-| f32_2048              |    5.43 ms | 6.26 ms |                 1.15 |
-| f64_64                |    1.35 µs | 2.66 µs |                 1.98 |
-| f64_512               |     373 µs |  360 µs |                 0.97 |
-| mnist_forward_1       |    10.1 µs | 14.6 µs |                 1.45 |
-| mnist_forward_2       |     573 ns | 1.69 µs |                 2.94 |
-| mnist_backward_2      |     184 ns |  941 ns |                 5.11 |
-| mnist_backward_hidden |     300 ns | 1.05 µs |                 3.51 |
-| mnist_backward_1      |    7.54 µs | 9.86 µs |                 1.31 |
-| bmm_32x64             |    11.2 µs | 55.0 µs |                 4.92 |
-| mv_64                 |     180 ns |  738 ns |                 4.10 |
-| mv_512                |    2.98 µs | 3.81 µs |                 1.28 |
-| mv_512_transposed     |    1.61 µs | 2.27 µs |                 1.40 |
-| mv_2048               |    29.4 µs | 65.8 µs |                 2.23 |
-| mv_2048_transposed    |    45.5 µs | 75.3 µs |                 1.66 |
-| dot_4096              |     219 ns |  872 ns |                 3.98 |
-| dot_1048576           |    7.28 µs | 14.0 µs |                 1.92 |
+| f32_1                 |    43.3 ns |  428 ns |                 9.88 |
+| f32_16                |     141 ns |  755 ns |                 5.35 |
+| f32_32                |     158 ns |  825 ns |                 5.22 |
+| f32_64                |     452 ns | 1.32 µs |                 2.92 |
+| f32_128               |    2.53 µs | 4.21 µs |                 1.66 |
+| f32_256               |    14.0 µs | 24.5 µs |                 1.75 |
+| f32_512               |    86.4 µs |  103 µs |                 1.19 |
+| f32_1024              |     673 µs |  674 µs |                 1.00 |
+| f32_2048              |    5.22 ms | 5.69 ms |                 1.09 |
+| f64_64                |    1.31 µs | 2.55 µs |                 1.94 |
+| f64_512               |     338 µs |  354 µs |                 1.05 |
+| mnist_forward_1       |    9.78 µs | 14.0 µs |                 1.43 |
+| mnist_forward_2       |     482 ns | 1.52 µs |                 3.15 |
+| mnist_backward_2      |     169 ns |  902 ns |                 5.32 |
+| mnist_backward_hidden |     288 ns | 1.06 µs |                 3.67 |
+| mnist_backward_1      |    7.32 µs | 9.55 µs |                 1.31 |
+| bmm_32x64             |    10.8 µs | 55.6 µs |                 5.17 |
+| mv_64                 |     177 ns |  737 ns |                 4.17 |
+| mv_512                |    2.82 µs | 3.76 µs |                 1.34 |
+| mv_512_transposed     |    1.49 µs | 2.18 µs |                 1.46 |
+| mv_2048               |    29.0 µs | 50.0 µs |                 1.73 |
+| mv_2048_transposed    |    41.4 µs | 64.0 µs |                 1.55 |
+| dot_4096              |     215 ns |  861 ns |                 4.01 |
+| dot_1048576           |    6.49 µs | 12.8 µs |                 1.97 |
 <!-- end matmul -->
 
 What limits the closest rows:
@@ -87,10 +88,10 @@ An empty `parallel_for` with one part per thread, next to an empty region of the
 PyTorch uses for its own. `call_overhead` is what calling any function costs in the two languages.
 
 <!-- begin parallel -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 21.32 23.33 19.29.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 5.62 9.11 11.92.
 
 | benchmark          | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------ | ---------: | ------: | -------------------: |
-| empty_parallel_for |     665 ns | 81.2 µs |               122.05 |
-| call_overhead      |    3.45 ns |  130 ns |                37.66 |
+| empty_parallel_for |     707 ns | 31.2 µs |                44.16 |
+| call_overhead      |    2.70 ns |  112 ns |                41.39 |
 <!-- end parallel -->
