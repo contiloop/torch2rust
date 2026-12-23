@@ -597,3 +597,95 @@ fn several_threads_multiply_at_once() {
         }
     });
 }
+
+/// Matrices between two pages that cannot be read. An access outside of them ends the process.
+#[cfg(unix)]
+#[test]
+fn accesses_nothing_outside_the_matrices() {
+    /// `len` elements that end, or begin, at an unreadable page.
+    struct Fenced<T> {
+        pages: *mut libc::c_void,
+        size: usize,
+        data: *mut T,
+        len: usize,
+    }
+
+    impl<T: TestFloat> Fenced<T> {
+        fn new(len: usize, is_at_end: bool) -> Fenced<T> {
+            // SAFETY: plain system calls on fresh pages. The elements lie in the pages that stay
+            // readable, and zero bytes are valid numbers.
+            unsafe {
+                let page = libc::sysconf(libc::_SC_PAGESIZE) as usize;
+                let inner = (len * size_of::<T>()).next_multiple_of(page).max(page);
+                let size = inner + 2 * page;
+                let (access, flags) = (libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANON);
+                let pages = libc::mmap(std::ptr::null_mut(), size, access, flags, -1, 0);
+                assert_ne!(pages, libc::MAP_FAILED);
+                let first = pages.byte_add(page);
+                let access = libc::PROT_READ | libc::PROT_WRITE;
+                assert_eq!(libc::mprotect(first, inner, access), 0);
+                let gap = if is_at_end { inner - len * size_of::<T>() } else { 0 };
+                Fenced { pages, size, data: first.byte_add(gap).cast(), len }
+            }
+        }
+
+        fn elements(&mut self) -> &mut [T] {
+            // SAFETY: `new` made room for them, and they are borrowed from `self`.
+            unsafe { std::slice::from_raw_parts_mut(self.data, self.len) }
+        }
+    }
+
+    impl<T> Drop for Fenced<T> {
+        fn drop(&mut self) {
+            // SAFETY: the pages come from `mmap`, and nothing borrows them any more.
+            unsafe { libc::munmap(self.pages, self.size) };
+        }
+    }
+
+    fn check<T: TestFloat>((m, n, k): (usize, usize, usize)) {
+        for is_at_end in [false, true] {
+            let mut a = Fenced::<T>::new(m * k, is_at_end);
+            let mut b = Fenced::<T>::new(k * n, is_at_end);
+            let mut c = Fenced::<T>::new(m * n, is_at_end);
+            a.elements().fill(T::ONE);
+            b.elements().fill(T::ONE);
+            for capability in capabilities() {
+                for layout in 0..8 {
+                    fn view<T>(
+                        data: &[T],
+                        rows: usize,
+                        columns: usize,
+                        by_rows: bool,
+                    ) -> MatRef<'_, T> {
+                        let (row, column) = if by_rows { (columns, 1) } else { (1, rows) };
+                        MatRef::new(data, rows, columns, row, column).unwrap()
+                    }
+                    let (row, column) = if layout & 4 == 0 { (n, 1) } else { (1, m) };
+                    gemm_with(
+                        capability,
+                        T::ONE,
+                        view(a.elements(), m, k, layout & 1 == 0),
+                        view(b.elements(), k, n, layout & 2 == 0),
+                        T::from_f64((layout % 2) as f64),
+                        MatMut::new(c.elements(), m, n, row, column).unwrap(),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+
+    for threads in [1, 4] {
+        let _threads = Threads::set(threads);
+        for m in [1, 3, 8, 13, 16, 21, 40, 70] {
+            for n in [1, 2, 7, 12, 17, 33, 50, 64, 67] {
+                for k in [1, 5, 18, 66] {
+                    check::<f32>((m, n, k));
+                    check::<f64>((m, n, k));
+                }
+            }
+        }
+        check::<f32>((270, 310, 290));
+        check::<f64>((270, 310, 290));
+    }
+}

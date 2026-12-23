@@ -110,22 +110,13 @@ fn ranges_are_divided_as_in_the_original() {
 #[test]
 fn uses_as_many_threads_as_allowed() {
     let _threads = Threads::set(4);
-    let threads = Mutex::new(HashSet::new());
+    assert!(four_threads_meet());
     let numbers = Mutex::new(HashSet::new());
-    let running = AtomicUsize::new(0);
     parallel_for(0..4, 1, |part| {
         assert!(in_parallel_region());
         assert_eq!(get_thread_num(), part.start);
-        threads.lock().unwrap().insert(std::thread::current().id());
         numbers.lock().unwrap().insert(get_thread_num());
-        // All four must be here at once.
-        running.fetch_add(1, Ordering::SeqCst);
-        let start = Instant::now();
-        while running.load(Ordering::SeqCst) < 4 && start.elapsed() < Duration::from_secs(10) {
-            std::hint::spin_loop();
-        }
     });
-    assert_eq!(threads.into_inner().unwrap().len(), 4);
     assert_eq!(numbers.into_inner().unwrap(), HashSet::from([0, 1, 2, 3]));
     assert!(!in_parallel_region());
     assert_eq!(get_thread_num(), 0);
@@ -324,14 +315,35 @@ fn an_idle_pool_uses_no_processor_time() {
     assert!(quiet);
 }
 
-/// A forked child has none of the workers. It must build a new pool even when the parent forks
-/// while its own is busy.
+/// Runs a region of four tasks that all wait for each other, and returns whether they met.
+fn four_threads_meet() -> bool {
+    let running = AtomicUsize::new(0);
+    let start = Instant::now();
+    parallel_for(0..4, 1, |_| {
+        running.fetch_add(1, Ordering::SeqCst);
+        while running.load(Ordering::SeqCst) < 4 && start.elapsed() < Duration::from_secs(10) {
+            std::hint::spin_loop();
+        }
+    });
+    start.elapsed() < Duration::from_secs(10)
+}
+
+/// A forked child has none of the workers. It must build a new pool with workers of its own, even
+/// when the parent forks while its pool is busy.
 #[cfg(unix)]
 #[test]
 fn a_forked_child_gets_its_own_pool() {
     let _threads = Threads::set(4);
     let stop = AtomicBool::new(false);
+    /// Lets the other thread end also when an assertion fails.
+    struct StopOnDrop<'a>(&'a AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
     std::thread::scope(|scope| {
+        let _stop = StopOnDrop(&stop);
         scope.spawn(|| {
             while !stop.load(Ordering::Relaxed) {
                 ranges_of(0..100, 1);
@@ -346,7 +358,7 @@ fn a_forked_child_gets_its_own_pool() {
             if child == 0 {
                 // SAFETY: plain system calls. The alarm ends a child that hangs.
                 unsafe { libc::alarm(20) };
-                let mut is_right = !in_parallel_region();
+                let mut is_right = !in_parallel_region() && four_threads_meet();
                 for _ in 0..50 {
                     let sum = parallel_reduce(
                         0..100,
@@ -366,6 +378,5 @@ fn a_forked_child_gets_its_own_pool() {
             assert!(libc::WIFEXITED(status), "the child was killed: {status}");
             assert_eq!(libc::WEXITSTATUS(status), 0);
         }
-        stop.store(true, Ordering::Relaxed);
     });
 }
