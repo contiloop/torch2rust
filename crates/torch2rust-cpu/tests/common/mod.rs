@@ -7,7 +7,7 @@
 use std::fmt::Debug;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use torch2rust_cpu::engine::{CpuCapability, get_num_threads, set_num_threads};
-use torch2rust_cpu::gemm::{Float, MatMut, MatRef, gemm_with};
+use torch2rust_cpu::gemm::{Float, MatMut, MatRef, gemm_on_own_kernel, gemm_with};
 
 /// The number of threads belongs to the process, so tests that change it take turns.
 pub struct Threads {
@@ -300,22 +300,35 @@ pub fn check_product<T: TestFloat>(
     is_exact: bool,
     context: &str,
 ) {
-    let mut result = c.clone();
+    let mut results = vec![c.clone()];
     let (alpha_t, beta_t) = (T::from_f64(alpha), T::from_f64(beta));
-    gemm_with(capability, alpha_t, a.view(), b.view(), beta_t, result.view_mut()).unwrap();
-    result.check_guards(c, context);
+    gemm_with(capability, alpha_t, a.view(), b.view(), beta_t, results[0].view_mut()).unwrap();
+    // A level may leave a shape to other kernels. Its own must be right as well.
+    let is_supported = alpha == 1.0 && (beta == 0.0 || beta == 1.0) && c.strides.1 == 1;
+    if is_supported && c.rows * c.columns * a.columns > 0 {
+        let mut result = c.clone();
+        let view = result.view_mut();
+        gemm_on_own_kernel(capability, a.view(), b.view(), beta == 1.0, view).unwrap();
+        results.push(result);
+    }
+    for result in &results {
+        result.check_guards(c, context);
+    }
     let roundings = (2 * a.columns + 4) as f64 * T::UNIT_ROUNDOFF;
     let gamma = if is_exact { 0.0 } else { roundings / (1.0 - roundings) };
     for i in 0..c.rows {
         for j in 0..c.columns {
             let sum = expected((i, j), (alpha, a, b), (beta, c));
-            let (actual, expected) = (result.get(i, j).to_f64(), sum.value());
-            let is_right = if expected.is_finite() {
-                (actual - expected).abs() <= gamma * sum.magnitude
-            } else {
-                actual == expected || actual.is_nan() && expected.is_nan()
-            };
-            assert!(is_right, "{context}: element ({i}, {j}) is {actual:e}, expected {expected:e}");
+            let expected = sum.value();
+            for result in &results {
+                let actual = result.get(i, j).to_f64();
+                let is_right = if expected.is_finite() {
+                    (actual - expected).abs() <= gamma * sum.magnitude
+                } else {
+                    actual == expected || actual.is_nan() && expected.is_nan()
+                };
+                assert!(is_right, "{context}: ({i}, {j}) is {actual:e}, expected {expected:e}");
+            }
         }
     }
 }

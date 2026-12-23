@@ -195,14 +195,13 @@ pub fn product<T: Float>(
         }
         return Ok(());
     }
-    let shape = Shape { m, n, k, copies_a: a.row_stride() != 1, copies_b: b.column_stride() != 1 };
-    let kernel = T::kernel(capability, &shape);
+    let kernel = T::kernel(capability, Some(&Shape::of(a, b)));
     if c.column_stride() != 1 {
         // The kernels write whole vectors, so the result goes through a buffer.
         let mut buffer = Buffer::new(m * n)?;
         // SAFETY: the buffer has `m * n` elements and is not used otherwise in the meantime.
         let mut result = unsafe { MatMut::from_raw(buffer.as_mut_ptr(), m, n, n as isize, 1) };
-        multiply(kernel, shape, alpha, a, b, false, result.reborrow())?;
+        multiply(kernel, alpha, a, b, false, result.reborrow())?;
         update_elements(c, |i, j, old| {
             // SAFETY: the element lies in the buffer.
             let new = unsafe { *buffer.data.get().cast::<T>().add(i * n + j) };
@@ -213,7 +212,7 @@ pub fn product<T: Float>(
     if beta != T::ZERO && beta != T::ONE {
         scale(beta, c.reborrow());
     }
-    multiply(kernel, shape, alpha, a, b, beta != T::ZERO, c)
+    multiply(kernel, alpha, a, b, beta != T::ZERO, c)
 }
 
 /// `C = beta * C`, without reading `C` if `beta` is 0.
@@ -248,9 +247,8 @@ fn update_elements<T: Float>(
 
 /// `C = alpha * A * B + beta * C`, where the columns of `C` are adjacent. `beta` is 0 or 1. No size
 /// is 0.
-fn multiply<T: Float>(
+pub fn multiply<T: Float>(
     kernel: &Kernel<T>,
-    shape: Shape,
     alpha: T,
     a: MatRef<'_, T>,
     b: MatRef<'_, T>,
@@ -259,7 +257,7 @@ fn multiply<T: Float>(
 ) -> Result<()> {
     let (m, n, k) = (a.rows(), b.columns(), a.columns());
     let tuning = &kernel.tuning;
-    let threads = threads_for(tuning, total_work(tuning, &shape));
+    let threads = threads_for(tuning, total_work(tuning, &Shape::of(a, b)));
 
     // Packing pays off when the lanes of an operand lie so far apart that the caches and the
     // address translation suffer, and when several panels of the other operand use the copy.
@@ -447,13 +445,7 @@ pub fn batch<T: Numeric>(
         let c = unsafe { c.get(i) };
         T::product(capability, alpha, a.get(i), b.get(i), beta, c)
     };
-    let shape = Shape {
-        m,
-        n,
-        k,
-        copies_a: first_a.row_stride() != 1,
-        copies_b: first_b.column_stride() != 1,
-    };
+    let shape = Shape::of(first_a, first_b);
     let (threads, is_large) = T::batch_threads(capability, count, &shape);
     if threads == 1 || is_large || count == 1 {
         return (0..count).try_for_each(one);

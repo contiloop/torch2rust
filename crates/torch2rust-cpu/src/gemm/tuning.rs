@@ -2,6 +2,8 @@
 
 //! Every size at which the matrix product changes its method, measured on an M4 Pro.
 
+use super::MatRef;
+
 /// The sizes for one set of kernels. "Work" is a number of multiplications.
 #[derive(Debug, Clone, Copy)]
 pub struct Tuning {
@@ -109,6 +111,16 @@ pub struct Shape {
 }
 
 impl Shape {
+    pub fn of<T>(a: MatRef<'_, T>, b: MatRef<'_, T>) -> Shape {
+        Shape {
+            m: a.rows(),
+            n: b.columns(),
+            k: a.columns(),
+            copies_a: a.row_stride() != 1,
+            copies_b: b.column_stride() != 1,
+        }
+    }
+
     /// The number of multiplications. Saturating, because expanded operands can have any size.
     pub const fn work(&self) -> usize {
         self.m.saturating_mul(self.n).saturating_mul(self.k)

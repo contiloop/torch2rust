@@ -81,9 +81,10 @@ pub trait Numeric: Copy + PartialEq + Send + Sync + private::Sealed + 'static {
 
 /// `f32` or `f64`, the types that have fast kernels.
 pub trait Float: Numeric + Add<Output = Self> + AddAssign + Mul<Output = Self> {
-    /// The kernels of a level that the processor has, for a product of this shape.
+    /// The kernels of a level that the processor has, for a product of this shape. A level may leave
+    /// shapes that do not suit it to a lower one. Without a shape, the result is its own.
     #[doc(hidden)]
-    fn kernel(capability: CpuCapability, shape: &Shape) -> &'static Kernel<Self>;
+    fn kernel(capability: CpuCapability, shape: Option<&Shape>) -> &'static Kernel<Self>;
 
     #[doc(hidden)]
     fn vector_kernel(capability: CpuCapability) -> &'static VectorKernel<Self>;
@@ -125,18 +126,19 @@ macro_rules! float {
                 count: usize,
                 shape: &Shape,
             ) -> (usize, bool) {
-                driver::batch_threads(&Self::kernel(capability, shape).tuning, count, shape)
+                driver::batch_threads(&Self::kernel(capability, Some(shape)).tuning, count, shape)
             }
         }
 
         impl Float for $ty {
-            fn kernel(capability: CpuCapability, shape: &Shape) -> &'static Kernel<$ty> {
+            fn kernel(capability: CpuCapability, shape: Option<&Shape>) -> &'static Kernel<$ty> {
                 static PORTABLE: Kernel<$ty> = portable::kernel();
                 match capability {
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                     CpuCapability::Sme2
-                        if shape.suits_matrix_unit(STREAMING_VECTOR_BYTES / size_of::<$ty>())
-                            && sme2::is_za_free() =>
+                        if shape.is_none_or(|shape| {
+                            shape.suits_matrix_unit(STREAMING_VECTOR_BYTES / size_of::<$ty>())
+                        }) && sme2::is_za_free() =>
                     {
                         &sme2::$name
                     }
@@ -248,6 +250,22 @@ pub fn gemm_with<T: Numeric>(
     );
     check_shapes(a, b, &c)?;
     T::product(capability, alpha, a, b, beta, c)
+}
+
+/// `C = A * B`, or `C += A * B`, with the kernels of a level even where [`gemm_with`] would leave the
+/// shape to others. So tests reach every edge of these kernels. The columns of `C` must be adjacent.
+#[doc(hidden)]
+pub fn gemm_on_own_kernel<T: Float>(
+    capability: CpuCapability,
+    a: MatRef<'_, T>,
+    b: MatRef<'_, T>,
+    is_added: bool,
+    c: MatMut<'_, T>,
+) -> Result<()> {
+    torch_check!(capability.is_available());
+    torch_check!(c.column_stride() == 1);
+    check_shapes(a, b, &c)?;
+    driver::multiply(T::kernel(capability, None), T::ONE, a, b, is_added, c)
 }
 
 fn check_shapes<T>(a: MatRef<'_, T>, b: MatRef<'_, T>, c: &MatMut<'_, T>) -> Result<()> {

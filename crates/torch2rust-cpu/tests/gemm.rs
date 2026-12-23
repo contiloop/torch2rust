@@ -8,7 +8,8 @@ use common::{Layout, Matrix, Random, TestFloat, Threads, capabilities, check_pro
 use torch2rust_c10::ErrorKind;
 use torch2rust_cpu::engine::CpuCapability;
 use torch2rust_cpu::gemm::{
-    BatchMut, BatchRef, MatMut, MatRef, Numeric, TransposeType, bmm, gemm, gemm_with,
+    BatchMut, BatchRef, MatMut, MatRef, Numeric, TransposeType, bmm, gemm, gemm_on_own_kernel,
+    gemm_with,
 };
 
 /// Small integers, whose products and sums are exact in every type. So the result must be exact
@@ -661,6 +662,16 @@ fn accesses_nothing_outside_the_matrices() {
                         MatRef::new(data, rows, columns, row, column).unwrap()
                     }
                     let (row, column) = if layout & 4 == 0 { (n, 1) } else { (1, m) };
+                    if layout & 4 == 0 {
+                        gemm_on_own_kernel(
+                            capability,
+                            view(a.elements(), m, k, layout & 1 == 0),
+                            view(b.elements(), k, n, layout & 2 == 0),
+                            false,
+                            MatMut::new(c.elements(), m, n, n, 1).unwrap(),
+                        )
+                        .unwrap();
+                    }
                     gemm_with(
                         capability,
                         T::ONE,
