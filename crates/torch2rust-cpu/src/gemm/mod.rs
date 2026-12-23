@@ -48,6 +48,7 @@ use tuning::Shape;
 use vector::{MatrixUnit, VectorKernel};
 
 /// Bytes of a vector of the matrix unit, for which its kernels are written.
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 pub(crate) const STREAMING_VECTOR_BYTES: usize = 64;
 
 mod private {
@@ -127,6 +128,11 @@ macro_rules! float {
         }
 
         impl Float for $ty {
+            // Only the matrix unit looks at the shape.
+            #[cfg_attr(
+                not(all(target_arch = "aarch64", target_os = "macos")),
+                allow(unused_variables)
+            )]
             fn kernel(capability: CpuCapability, shape: Option<&Shape>) -> &'static Kernel<$ty> {
                 static PORTABLE: Kernel<$ty> = portable::kernel();
                 match capability {
@@ -153,6 +159,10 @@ macro_rules! float {
                 }
             }
 
+            #[cfg_attr(
+                not(all(target_arch = "aarch64", target_os = "macos")),
+                allow(unused_variables)
+            )]
             fn matrix_unit(
                 capability: CpuCapability,
                 work: usize,

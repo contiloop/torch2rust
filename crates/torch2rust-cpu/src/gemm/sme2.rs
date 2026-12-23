@@ -26,13 +26,11 @@
 //! land in parts of `ZA` that are never stored. So the outer products need no predicate, and a NaN
 //! that they produce there does no harm.
 
+use super::STREAMING_VECTOR_BYTES;
 use super::kernel::{Block, Kernel, Pack, pack_any, padded_k};
 use super::tuning::{SME2_F32, SME2_F64};
 use super::vector::{DotProduct, MatrixUnit, VectorProduct};
 use std::arch::naked_asm;
-
-/// Bytes of a vector in streaming mode. The kernels are written for this length only.
-pub const STREAMING_VECTOR_BYTES: usize = 64;
 
 /// Bytes between lanes up to which `transpose_wide` is faster than `transpose`. It reads from all
 /// lanes of a panel in turn, and with 4 KiB between them they compete for the same places in the

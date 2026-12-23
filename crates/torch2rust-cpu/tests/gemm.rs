@@ -385,7 +385,8 @@ fn environment_variable_selects_the_level() {
         (level.to_owned(), stderr.contains("ignoring TORCH2RUST_CPU_CAPABILITY"))
     };
     let (best, _) = level_with(None);
-    assert_ne!(best, "default");
+    let expected = CpuCapability::ALL.into_iter().rfind(|capability| capability.is_available());
+    assert_eq!(best, expected.unwrap().name());
     for capability in CpuCapability::ALL {
         let expected = if capability.is_available() { capability.name() } else { best.as_str() };
         let (level, has_warned) = level_with(Some(capability.name()));

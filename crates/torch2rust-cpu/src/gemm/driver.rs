@@ -136,8 +136,14 @@ impl<T: Float> Operand<'_, T> {
                 }
                 state.store(READY, Ordering::Release);
             } else {
-                // The thread that packs is running, so this does not last.
+                // The thread that packs is running, so this does not last, unless the system has
+                // stopped that thread to run another one.
+                let mut num_looks = 0u32;
                 while state.load(Ordering::Acquire) != READY {
+                    num_looks += 1;
+                    if num_looks.is_multiple_of(1 << 14) {
+                        std::thread::yield_now();
+                    }
                     std::hint::spin_loop();
                 }
             }
@@ -205,7 +211,7 @@ pub fn product<T: Float>(
         update_elements(c, |i, j, old| {
             // SAFETY: the element lies in the buffer.
             let new = unsafe { *buffer.data.get().cast::<T>().add(i * n + j) };
-            if beta == T::ZERO { new } else { beta * old() + new }
+            if beta == T::ZERO { new } else { beta * old + new }
         });
         return Ok(());
     }
@@ -215,20 +221,17 @@ pub fn product<T: Float>(
     multiply(kernel, alpha, a, b, beta != T::ZERO, c)
 }
 
-/// `C = beta * C`, without reading `C` if `beta` is 0.
+/// `C = beta * C`. If `beta` is 0, the old values do not matter, even NaN.
 fn scale<T: Float>(beta: T, c: MatMut<'_, T>) {
     if beta == T::ZERO {
         update_elements(c, |_, _, _| T::ZERO);
     } else if beta != T::ONE {
-        update_elements(c, |_, _, old| beta * old());
+        update_elements(c, |_, _, old| beta * old);
     }
 }
 
-/// Replaces every element. The function gets its row and column and a way to read it.
-fn update_elements<T: Float>(
-    mut c: MatMut<'_, T>,
-    new: impl Fn(usize, usize, &dyn Fn() -> T) -> T + Sync,
-) {
+/// Replaces every element. The function gets its row, its column and its old value.
+fn update_elements<T: Float>(mut c: MatMut<'_, T>, new: impl Fn(usize, usize, T) -> T + Sync) {
     let (m, n) = (c.rows(), c.columns());
     let (row_stride, column_stride) = (c.row_stride(), c.column_stride());
     let first = VectorMut { data: c.as_mut_ptr(), stride: row_stride };
@@ -238,7 +241,7 @@ fn update_elements<T: Float>(
                 // SAFETY: the element lies in the matrix, and its row belongs to this thread.
                 unsafe {
                     let element = first.at(i).offset(j as isize * column_stride);
-                    *element = new(i, j, &|| *element);
+                    *element = new(i, j, *element);
                 }
             }
         }
@@ -592,7 +595,7 @@ impl<T: Float> Part<'_, T> {
         };
         // SAFETY: the sizes are those of the chunks, whose panels have the layout of the kernel, and
         // no other task has these elements of `C`. The processor has the instructions, because
-        // `kernels_of` returned the kernel.
+        // `Float::kernel` returned the kernel.
         unsafe { (self.kernel.block)(&block) };
     }
 }
