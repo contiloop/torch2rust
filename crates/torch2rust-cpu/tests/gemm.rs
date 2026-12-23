@@ -696,7 +696,18 @@ fn accesses_nothing_outside_the_matrices() {
                 }
             }
         }
-        check::<f32>((270, 310, 290));
-        check::<f64>((270, 310, 290));
+        for shape in [
+            (270, 310, 290),
+            // Large enough for the kernels of the matrix unit for vectors.
+            (201, 1, 70),
+            (131, 1, 77),
+            (300, 2, 65),
+            (3, 270, 90),
+            (1, 1, 9001),
+            (1, 1000, 9),
+        ] {
+            check::<f32>(shape);
+            check::<f64>(shape);
+        }
     }
 }
