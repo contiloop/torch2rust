@@ -46,7 +46,7 @@ fn flatten_nd_linear(input: &Tensor, weight: &Tensor, bias: &Tensor) -> Result<T
     let flat = ops::view::call(input, &[rows, columns])?;
     let one = Scalar::Long(1);
     let result = ops::addmm::call(bias, &flat, &ops::t::call(weight)?, one, one)?;
-    sizes.push(result.size(1)?);
+    sizes.push(result.try_size(1)?);
     ops::view::call(&result, &sizes)
 }
 
@@ -84,7 +84,7 @@ fn sumproduct_pair(left: &Tensor, right: &Tensor, sum_dims: &[i64]) -> Result<Te
     let (mut lro, mut lo, mut ro) = (Vec::new(), Vec::new(), Vec::new());
     let (mut lro_size, mut lo_size, mut ro_size, mut sum_size) = (1, 1, 1, 1);
     for dim in 0..rank {
-        let (left_size, right_size) = (left.size(dim)?, right.size(dim)?);
+        let (left_size, right_size) = (left.try_size(dim)?, right.try_size(dim)?);
         let (in_left, in_right) = (left_size != 1, right_size != 1);
         torch_check!(
             !(in_left && in_right) || left_size == right_size,
@@ -122,7 +122,7 @@ fn sumproduct_pair(left: &Tensor, right: &Tensor, sum_dims: &[i64]) -> Result<Te
         std::mem::swap(&mut lo_size, &mut ro_size);
     }
     let sizes_of = |tensor: &Tensor, dims: &[i64]| -> Result<Vec<i64>> {
-        dims.iter().map(|dim| tensor.size(*dim)).collect()
+        dims.iter().map(|dim| tensor.try_size(*dim)).collect()
     };
     let out_size = [
         sizes_of(&left, &lro)?,
@@ -338,7 +338,7 @@ pub fn einsum(equation: &str, tensors: &[Tensor], path: Option<&[i64]>) -> Resul
         let (mut both, mut only_a, mut only_b) = (Vec::new(), Vec::new(), Vec::new());
         let summed = &mut dim_counts[places.output_rank..places.total];
         for (dim, count) in (places.output_rank as i64..).zip(summed) {
-            let (size_a, size_b) = (a.size(dim)?, b.size(dim)?);
+            let (size_a, size_b) = (a.try_size(dim)?, b.try_size(dim)?);
             if size_a != 1 && size_b != 1 {
                 *count -= 1;
                 if *count == 1 {
@@ -391,7 +391,7 @@ fn align_operand(
     let mut permutation = vec![None; places.total];
     let mut dim = 0i64;
     let mut place_dim = |op: &Tensor, dim: i64, place: usize| -> Result<()> {
-        let size = op.size(dim)?;
+        let size = op.try_size(dim)?;
         if size == 1 {
             return Ok(());
         }
@@ -420,12 +420,12 @@ fn align_operand(
                 let place = places.labels[label].expect("every label of an input has a place");
                 if let Some(previous) = permutation[place] {
                     torch_check!(
-                        op.size(dim)? == op.size(previous)?,
+                        op.try_size(dim)? == op.try_size(previous)?,
                         "einsum(): subscript {} is repeated for operand {index} but the sizes don't \
                          match, {} != {}",
                         letter(label),
-                        op.size(dim)?,
-                        op.size(previous)?
+                        op.try_size(dim)?,
+                        op.try_size(previous)?
                     );
                     let diagonal = ops::diagonal::call(&op, 0, previous, dim)?;
                     op = ops::movedim_int::call(&diagonal, -1, previous)?;

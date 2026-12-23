@@ -133,7 +133,7 @@ pub fn zero_numel_check_dims(self_: &Tensor, dim: i64, name: &str) -> Result<()>
         return Ok(());
     }
     torch_check_index!(
-        self_.size(dim)? != 0,
+        self_.try_size(dim)? != 0,
         "{name}: Expected reduction dim {dim} to have non-zero size."
     );
     Ok(())

@@ -111,7 +111,7 @@ pub fn baddbmm_shape(
     _beta: Scalar,
     _alpha: Scalar,
 ) -> Result<()> {
-    let expected = [batch1.size(0)?, batch1.size(1)?, batch2.size(2)?];
+    let expected = [batch1.try_size(0)?, batch1.try_size(1)?, batch2.try_size(2)?];
     let expanded = expand_size(self_, &expected)?;
     torch_check!(
         self_.dtype() == batch1.dtype(),
@@ -150,7 +150,7 @@ pub fn addmv_shape(
     torch_check!(
         fits,
         "size mismatch, got input ({}), mat ({}x{}), vec ({})",
-        self_.size(0)?,
+        self_.try_size(0)?,
         sizes[0],
         sizes[1],
         vec.numel()
@@ -168,7 +168,7 @@ pub fn addmv_shape(
 
 pub fn mv(self_: &Tensor, vec: &Tensor) -> Result<Tensor> {
     let (dtype, device) = (Some(vec.dtype()), Some(vec.device()));
-    let result = ops::empty::call(&[self_.size(0)?], dtype, None, device, None, None)?;
+    let result = ops::empty::call(&[self_.try_size(0)?], dtype, None, device, None, None)?;
     ops::addmv_::call(&result, self_, vec, Scalar::Long(0), Scalar::Long(1))
 }
 
@@ -176,7 +176,7 @@ pub fn mv_out(self_: &Tensor, vec: &Tensor, out: &Tensor) -> Result<Tensor> {
     // `out` cannot be the tensor that `addmv` adds to, because it may still have another shape. What
     // is in that tensor does not matter.
     let (dtype, device) = (Some(vec.dtype()), Some(vec.device()));
-    let addend = ops::empty::call(&[self_.size(0)?], dtype, None, device, None, None)?;
+    let addend = ops::empty::call(&[self_.try_size(0)?], dtype, None, device, None, None)?;
     ops::addmv_out::call(&addend, self_, vec, Scalar::Long(0), Scalar::Long(1), out)
 }
 
@@ -346,7 +346,7 @@ fn folded_matmul(out: Option<&Tensor>, tensor1: &Tensor, tensor2: &Tensor) -> Re
     let folded: i64 = output_shape.iter().product();
     let is_matrix = t2.dim() == 2;
     if is_matrix {
-        output_shape.push(t2.size(1)?);
+        output_shape.push(t2.try_size(1)?);
     }
     let t1 = ops::reshape::call(&t1, &[folded, columns])?;
     let Some(out) = out else {
@@ -361,7 +361,7 @@ fn folded_matmul(out: Option<&Tensor>, tensor1: &Tensor, tensor2: &Tensor) -> Re
     };
     resize_output(out, &output_shape)?;
     let reshaped = if is_matrix {
-        let reshaped = ops::reshape::call(out, &[folded, t2.size(1)?])?;
+        let reshaped = ops::reshape::call(out, &[folded, t2.try_size(1)?])?;
         ops::mm_out::call(&t1, &t2, &reshaped)?
     } else {
         ops::mv_out::call(&t1, &t2, &ops::reshape::call(out, &[folded])?)?
@@ -457,7 +457,7 @@ pub fn linalg_vector_norm_shape(
         );
         for dim in dims {
             torch_check!(
-                self_.size(*dim)? != 0,
+                self_.try_size(*dim)? != 0,
                 "linalg.vector_norm cannot compute the {order} norm on the dimension {dim} because \
                  this dimension is empty and the operation does not have an identity"
             );

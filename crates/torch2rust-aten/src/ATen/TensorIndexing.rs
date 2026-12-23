@@ -202,7 +202,7 @@ fn apply_select(tensor: &Tensor, dim: i64, index: i64, position: usize) -> Resul
         tensor.dim() > 0,
         "invalid index of a 0-dim tensor. Use `tensor.item()` to convert a 0-dim tensor to a number"
     );
-    let size = tensor.size(dim)?;
+    let size = tensor.try_size(dim)?;
     torch_check_index!(
         -size <= index && index < size,
         "index {index} is out of bounds for dimension {position} with size {size}"

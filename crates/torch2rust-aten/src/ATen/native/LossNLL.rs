@@ -50,9 +50,9 @@ pub fn nll_loss_forward_shape(
             target.numel()
         );
     }
-    let fits = self_.dim() == 1 || (target.dim() == 1 && self_.size(0)? == target.numel());
+    let fits = self_.dim() == 1 || (target.dim() == 1 && self_.try_size(0)? == target.numel());
     check_sizes(fits, self_, target)?;
-    check_class_weight(weight, self_.size(-1)?)?;
+    check_class_weight(weight, self_.try_size(-1)?)?;
     let sizes = self_.sizes();
     let is_per_row = Reduction::try_from(reduction)? == Reduction::None && sizes.len() == 2;
     let output: &[i64] = if is_per_row { &sizes[..1] } else { &[] };
@@ -73,7 +73,7 @@ pub fn nll_loss_backward_shape(
 ) -> Result<()> {
     check_input_and_target(self_, target)?;
     let has_no_batch = self_.dim() == 1 && target.dim() == 0;
-    let fits = has_no_batch || (target.dim() == 1 && self_.size(0)? == target.numel());
+    let fits = has_no_batch || (target.dim() == 1 && self_.try_size(0)? == target.numel());
     check_sizes(fits, self_, target)?;
     torch_check!(
         total_weight.numel() == 1,
@@ -82,11 +82,12 @@ pub fn nll_loss_backward_shape(
         total_weight.numel()
     );
     torch_check!(
-        weight.is_none_or(|weight| self_.size(-1).is_ok_and(|classes| weight.numel() == classes)),
+        weight
+            .is_none_or(|weight| self_.try_size(-1).is_ok_and(|classes| weight.numel() == classes)),
         "weight tensor should be defined either for all or no classes"
     );
     if Reduction::try_from(reduction)? == Reduction::None && self_.dim() == 2 {
-        check_dim_size(grad_output, 1, 0, self_.size(0)?)?;
+        check_dim_size(grad_output, 1, 0, self_.try_size(0)?)?;
     } else {
         torch_check!(
             grad_output.dim() <= 1 && grad_output.numel() == 1,
@@ -302,7 +303,7 @@ fn prob_target(
     label_smoothing: f64,
     class_dim: i64,
 ) -> Result<Tensor> {
-    let classes = self_.size(class_dim)?;
+    let classes = self_.try_size(class_dim)?;
     check_class_weight(weight, classes)?;
     let input = ops::log_softmax::call(self_, class_dim, Some(self_.dtype()))?;
     let mut target = target.shallow_clone();
@@ -345,7 +346,7 @@ fn smooth_labels(
     loss: &Tensor,
 ) -> Result<Tensor> {
     let class_dim = i64::from(input.dim() != 1);
-    let classes = input.size(class_dim)?;
+    let classes = input.try_size(class_dim)?;
     let weighted = match weight {
         Some(weight) => ops::mul::call(input, &broadcast_weight(weight, input.dim(), class_dim)?)?,
         None => input.shallow_clone(),

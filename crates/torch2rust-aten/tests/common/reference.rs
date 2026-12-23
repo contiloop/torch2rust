@@ -344,7 +344,7 @@ fn matmul(
     let (x, y) = (read(a)?, read(b)?);
     let sizes = a.sizes();
     let (n, m) = (sizes[sizes.len() - 2] as usize, sizes[sizes.len() - 1] as usize);
-    let p = if b.dim() == 1 { 1 } else { b.size(-1)? as usize };
+    let p = if b.dim() == 1 { 1 } else { b.try_size(-1)? as usize };
     let batches = if sizes.len() == 3 { sizes[0] as usize } else { 1 };
     let old = match addend {
         Some((tensor, beta)) if !beta.equal(0.0) => {
@@ -440,7 +440,7 @@ fn along_pairs(
         let (a, b) = line.split_at(line.len() / 2);
         [f(a, b), b.to_vec()].concat()
     })?;
-    write(out, &read(&tensor_shape::narrow(&result, dim, 0, a.size(dim)?)?)?)
+    write(out, &read(&tensor_shape::narrow(&result, dim, 0, a.try_size(dim)?)?)?)
 }
 
 fn triangle(self_: &Tensor, out: &Tensor, is_kept: impl Fn(i64) -> bool) -> Result<()> {
@@ -1008,7 +1008,7 @@ fn cpu_kernels() -> CpuKernels {
             for tensor in
                 tensors.iter().filter(|t| !tensor_shape::cat_should_skip_tensor(&t.meta()))
             {
-                let length = tensor.size(dim)?;
+                let length = tensor.try_size(dim)?;
                 write(&tensor_shape::narrow(out, dim, start, length)?, &read(tensor)?)?;
                 start += length;
             }

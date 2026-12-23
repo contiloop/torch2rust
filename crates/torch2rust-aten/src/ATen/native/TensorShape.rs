@@ -395,7 +395,7 @@ pub fn slice_backward(
 pub fn narrow(self_: &Tensor, dim: i64, start: i64, length: i64) -> Result<Tensor> {
     torch_check!(self_.dim() > 0, "narrow() cannot be applied to a 0-dim tensor.");
     torch_check!(length >= 0, "narrow(): length must be non-negative.");
-    let size = self_.size(dim)?;
+    let size = self_.try_size(dim)?;
     torch_check_index!(
         -size <= start && start <= size,
         "start out of range (expected to be in range of [{}, {size}], but got {start})",
@@ -423,7 +423,7 @@ pub fn split(self_: &Tensor, split_size: i64, dim: i64) -> Result<Vec<Tensor>> {
         split_size >= 0,
         "split expects split_size be non-negative, but got split_size={split_size}"
     );
-    let size = self_.size(dim)?;
+    let size = self_.try_size(dim)?;
     torch_check!(
         split_size > 0 || size == 0,
         "split_size can only be 0 if dimension size is 0, but got dimension size of {size}"
@@ -438,7 +438,7 @@ pub fn split(self_: &Tensor, split_size: i64, dim: i64) -> Result<Vec<Tensor>> {
 
 pub fn split_with_sizes(self_: &Tensor, split_sizes: &[i64], dim: i64) -> Result<Vec<Tensor>> {
     torch_check!(self_.dim() != 0, "split expects at least a 1-dimensional tensor");
-    let size = self_.size(dim)?;
+    let size = self_.try_size(dim)?;
     torch_check!(
         split_sizes.iter().all(|size| *size >= 0),
         "split_with_sizes expects split_sizes have only non-negative entries, but got \
@@ -467,7 +467,7 @@ pub fn split_sizes(self_: &Tensor, split_size: &[i64], dim: i64) -> Result<Vec<T
 pub fn chunk(self_: &Tensor, chunks: i64, dim: i64) -> Result<Vec<Tensor>> {
     torch_check!(self_.dim() > 0, "chunk expects at least a 1-dimensional tensor");
     torch_check!(chunks > 0, "chunk expects `chunks` to be greater than 0, got: {chunks}");
-    let size = self_.size(dim)?;
+    let size = self_.try_size(dim)?;
     if size == 0 {
         // Every other size gives at most `chunks` parts, but nothing can be divided in any number.
         return ops::split_with_sizes::call(self_, &vec![0; chunks as usize], dim);
@@ -503,7 +503,7 @@ pub fn tensor_split(self_: &Tensor, sections: i64, dim: i64) -> Result<Vec<Tenso
     check_tensor_split(self_)?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     torch_check!(sections > 0, "number of sections must be larger than 0, got {sections}");
-    let size = self_.size(dim)?;
+    let size = self_.try_size(dim)?;
     // The first parts are longer by one when the length cannot be divided evenly.
     let (length, longer) = (size / sections, size % sections);
     split_at(self_, (1..=sections).map(|i| i * length + i.min(longer)), dim)
@@ -512,7 +512,7 @@ pub fn tensor_split(self_: &Tensor, sections: i64, dim: i64) -> Result<Vec<Tenso
 pub fn tensor_split_indices(self_: &Tensor, indices: &[i64], dim: i64) -> Result<Vec<Tensor>> {
     check_tensor_split(self_)?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
-    split_at(self_, indices.iter().copied().chain([self_.size(dim)?]), dim)
+    split_at(self_, indices.iter().copied().chain([self_.try_size(dim)?]), dim)
 }
 
 pub fn tensor_split_tensor_indices_or_sections(
@@ -551,7 +551,7 @@ pub fn tensor_split_tensor_indices_or_sections(
 
 pub fn unbind(self_: &Tensor, dim: i64) -> Result<Vec<Tensor>> {
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
-    (0..self_.size(dim)?).map(|index| ops::select::call(self_, dim, index)).collect()
+    (0..self_.try_size(dim)?).map(|index| ops::select::call(self_, dim, index)).collect()
 }
 
 /// The kernel of `unfold` for every device.

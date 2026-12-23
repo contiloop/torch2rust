@@ -86,7 +86,7 @@ impl Tensor {
         self.0.sizes()
     }
 
-    pub fn size(&self, dim: i64) -> Result<i64> {
+    pub fn try_size(&self, dim: i64) -> Result<i64> {
         self.0.with_meta(|meta| meta.size(dim))
     }
 

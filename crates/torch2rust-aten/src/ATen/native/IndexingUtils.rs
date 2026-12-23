@@ -267,7 +267,7 @@ pub fn scatter_shape_check(
         // Asking for a dimension that the source does not have is an error of another kind, so the
         // number of dimensions is checked only after this, as in the original.
         for (dim, index_size) in index_sizes.iter().enumerate() {
-            fits = fits && (src.dim() == 0 || *index_size <= src.size(dim as i64)?);
+            fits = fits && (src.dim() == 0 || *index_size <= src.try_size(dim as i64)?);
         }
         torch_check!(
             nonempty_sizes(src).len() == index_sizes.len(),

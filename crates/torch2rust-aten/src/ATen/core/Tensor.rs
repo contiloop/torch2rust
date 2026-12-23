@@ -216,7 +216,13 @@ impl Tensor {
 
     /// The length of a dimension; a negative one counts from the last. An `Index` error for a
     /// dimension that the tensor does not have.
-    pub fn size(&self, dim: i64) -> Result<i64> {
+    #[track_caller]
+    pub fn size(&self, dim: i64) -> i64 {
+        self.try_size(dim).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::size`], but returns the error.
+    pub fn try_size(&self, dim: i64) -> Result<i64> {
         self.0.with_meta(|meta| meta.size(dim))
     }
 
@@ -225,7 +231,13 @@ impl Tensor {
         self.0.strides()
     }
 
-    pub fn stride(&self, dim: i64) -> Result<i64> {
+    #[track_caller]
+    pub fn stride(&self, dim: i64) -> i64 {
+        self.try_stride(dim).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::stride`], but returns the error.
+    pub fn try_stride(&self, dim: i64) -> Result<i64> {
         self.0.with_meta(|meta| meta.stride(dim))
     }
 
@@ -256,7 +268,13 @@ impl Tensor {
         self.0.storage_offset()
     }
 
-    pub fn storage(&self) -> Result<Storage> {
+    #[track_caller]
+    pub fn storage(&self) -> Storage {
+        self.try_storage().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::storage`], but returns the error.
+    pub fn try_storage(&self) -> Result<Storage> {
         self.0.with_meta(|meta| meta.storage().cloned())
     }
 
@@ -321,7 +339,7 @@ impl Tensor {
 
     /// Whether both use the same memory.
     pub fn is_alias_of(&self, other: &Tensor) -> bool {
-        match (self.storage(), other.storage()) {
+        match (self.try_storage(), other.try_storage()) {
             (Ok(a), Ok(b)) => a.is_alias_of(&b),
             _ => false,
         }
@@ -343,7 +361,13 @@ impl Tensor {
     }
 
     /// Replaces the gradient; `None` removes it.
-    pub fn set_grad(&self, grad: Option<&Tensor>) -> Result<()> {
+    #[track_caller]
+    pub fn set_grad(&self, grad: Option<&Tensor>) {
+        self.try_set_grad(grad).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// Like [`Tensor::set_grad`], but returns the error.
+    pub fn try_set_grad(&self, grad: Option<&Tensor>) -> Result<()> {
         if let Some(grad) = grad {
             torch_check!(grad.is_same_size(self), "assigned grad has data of a different size");
             torch_check!(
@@ -387,7 +411,13 @@ impl Tensor {
     }
 
     /// `x.data`: the same memory without a history. Changes through it are not counted for `x`.
-    pub fn data(&self) -> Result<Tensor> {
+    #[track_caller]
+    pub fn data(&self) -> Tensor {
+        self.try_data().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::data`], but returns the error.
+    pub fn try_data(&self) -> Result<Tensor> {
         if has_variable_hooks() {
             return get_variable_hooks()?.variable_data(self);
         }
@@ -396,7 +426,13 @@ impl Tensor {
     }
 
     /// `x.data = data`: gives the variable other memory. Its history and version stay.
-    pub fn set_data(&self, data: &Tensor) -> Result<()> {
+    #[track_caller]
+    pub fn set_data(&self, data: &Tensor) {
+        self.try_set_data(data).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// Like [`Tensor::set_data`], but returns the error.
+    pub fn try_set_data(&self, data: &Tensor) -> Result<()> {
         if has_variable_hooks() {
             return get_variable_hooks()?.set_data(self, data);
         }
@@ -404,12 +440,24 @@ impl Tensor {
     }
 
     /// How often the tensor was changed in place. Views share the number with their base.
-    pub fn version(&self) -> Result<u32> {
+    #[track_caller]
+    pub fn version(&self) -> u32 {
+        self.try_version().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::version`], but returns the error.
+    pub fn try_version(&self) -> Result<u32> {
         self.0.current_version()
     }
 
     /// The node that computed the tensor, or `None` for a leaf.
-    pub fn grad_fn(&self) -> Result<Option<NodeRef>> {
+    #[track_caller]
+    pub fn grad_fn(&self) -> Option<NodeRef> {
+        self.try_grad_fn().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::grad_fn`], but returns the error.
+    pub fn try_grad_fn(&self) -> Result<Option<NodeRef>> {
         if has_variable_hooks() { get_variable_hooks()?.grad_fn(self) } else { Ok(None) }
     }
 
@@ -427,12 +475,24 @@ impl Tensor {
     }
 
     /// The tensor of which this one is a view.
-    pub fn base(&self) -> Result<Tensor> {
+    #[track_caller]
+    pub fn base(&self) -> Tensor {
+        self.try_base().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::base`], but returns the error.
+    pub fn try_base(&self) -> Result<Tensor> {
         get_variable_hooks()?.base(self)
     }
 
     /// Makes `backward` keep the gradient of this tensor although it is not a leaf.
-    pub fn retain_grad(&self) -> Result<()> {
+    #[track_caller]
+    pub fn retain_grad(&self) {
+        self.try_retain_grad().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// Like [`Tensor::retain_grad`], but returns the error.
+    pub fn try_retain_grad(&self) -> Result<()> {
         get_variable_hooks()?.retain_grad(self)
     }
 
@@ -442,11 +502,23 @@ impl Tensor {
 
     /// Calls the hook with the gradient of this tensor whenever it is computed. Returns a number for
     /// [`Tensor::remove_hook`].
-    pub fn register_hook(&self, hook: TensorHook) -> Result<usize> {
+    #[track_caller]
+    pub fn register_hook(&self, hook: TensorHook) -> usize {
+        self.try_register_hook(hook).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`Tensor::register_hook`], but returns the error.
+    pub fn try_register_hook(&self, hook: TensorHook) -> Result<usize> {
         get_variable_hooks()?.register_hook(self, hook)
     }
 
-    pub fn remove_hook(&self, id: usize) -> Result<()> {
+    #[track_caller]
+    pub fn remove_hook(&self, id: usize) {
+        self.try_remove_hook(id).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// Like [`Tensor::remove_hook`], but returns the error.
+    pub fn try_remove_hook(&self, id: usize) -> Result<()> {
         get_variable_hooks()?.remove_hook(self, id)
     }
 }

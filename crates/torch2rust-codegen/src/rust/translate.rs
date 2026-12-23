@@ -814,7 +814,7 @@ impl<'a> Translator<'a> {
             ("sym_sizes", []) => property("sizes", Ty::Int.list()),
             ("sym_strides", []) => property("strides", Ty::Int.list()),
             ("sym_size" | "size", [dim]) => {
-                simple(format!("{tensor}.size({})?", dim.code), Ty::Int)
+                simple(format!("{tensor}.try_size({})?", dim.code), Ty::Int)
             }
             ("options", []) => property("options", Ty::TensorOptions),
             ("scalar_type" | "dtype", []) => property("dtype", Ty::ScalarType),
@@ -1113,14 +1113,14 @@ mod tests {
     fn properties_and_lists_keep_their_types() {
         check(&[
             ("x.sym_sizes()", "Int[]", "x.sizes()"),
-            ("x.sym_size(-1)", "Int", "x.size(-1)?"),
+            ("x.sym_size(-1)", "Int", "x.try_size(-1)?"),
             (
                 "grad.reshape_symint(x.sym_sizes())",
                 "Tensor",
                 "ops::reshape::call(grad, &x.sizes())?",
             ),
             ("grad.expand_symint({x.sym_size(0), 1})", "Tensor", {
-                "ops::expand::call(grad, &[x.size(0)?, 1], false)?"
+                "ops::expand::call(grad, &[x.try_size(0)?, 1], false)?"
             }),
             ("grad.flip({{0, 1}})", "Tensor", "ops::flip::call(grad, &[0, 1])?"),
             ("std::vector<c10::SymInt>(dims.size(), 0)", "Int[]", "&vec![0; dims.len()]"),

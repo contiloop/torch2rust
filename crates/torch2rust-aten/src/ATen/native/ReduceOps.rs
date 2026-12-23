@@ -264,7 +264,7 @@ pub fn prod(
 pub fn mean_out(self_: &Tensor, dim: Option<&[i64]>, keepdim: bool, out: &Tensor) -> Result<()> {
     let count = match dim {
         Some(dims) if !dims.is_empty() && self_.dim() > 0 => {
-            dims.iter().try_fold(1, |count, dim| self_.size(*dim).map(|size| count * size))?
+            dims.iter().try_fold(1, |count, dim| self_.try_size(*dim).map(|size| count * size))?
         }
         _ => self_.numel(),
     };
@@ -660,7 +660,7 @@ pub fn cumprod_backward(
     dim: i64,
     output: &Tensor,
 ) -> Result<Tensor> {
-    if input.numel() <= 1 || input.size(maybe_wrap_dim(dim, input.dim(), true)?)? == 1 {
+    if input.numel() <= 1 || input.try_size(maybe_wrap_dim(dim, input.dim(), true)?)? == 1 {
         return Ok(grad.shallow_clone());
     }
     let sum_from_here = |outputs: &Tensor| {

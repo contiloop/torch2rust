@@ -74,7 +74,7 @@ pub fn roll(self_: &Tensor, shifts: &[i64], dims: &[i64]) -> Result<Tensor> {
         if self_.numel() == 0 {
             return ops::clone::call(self_, None);
         }
-        let size = result.size(*dim)?;
+        let size = result.try_size(*dim)?;
         let start = (size - shift).rem_euclid(size);
         let parts = [
             ops::narrow::call(&result, *dim, start, size - start)?,

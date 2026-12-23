@@ -56,12 +56,12 @@ fn devices_without_a_backend_are_reported() {
 fn autograd_is_reported_as_missing() {
     let x = Tensor::from_slice(&[1f32], [1]);
     assert!(x.is_leaf() && !x.is_view() && !x.requires_grad() && x.grad().is_none());
-    assert!(x.grad_fn().unwrap().is_none());
+    assert!(x.try_grad_fn().unwrap().is_none());
     let opts = BackwardOpts { create_graph: true, ..BackwardOpts::default() };
     let results = [
         x.try_backward(),
         x.try_backward_opts(opts),
-        x.retain_grad(),
+        x.try_retain_grad(),
         x.try_requires_grad_().map(drop),
     ];
     for result in results {

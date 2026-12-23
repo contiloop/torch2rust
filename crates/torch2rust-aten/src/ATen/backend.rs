@@ -109,7 +109,7 @@
 //!     let operands = [(out, Access::Write), (a, Access::Read), (b, Access::Read)];
 //!     let operands = KernelOperands::new(operands);
 //!     let locked = operands.lock()?;
-//!     let (rows, inner, columns) = (a.size(0)?, a.size(1)?, b.size(1)?);
+//!     let (rows, inner, columns) = (a.try_size(0)?, a.try_size(1)?, b.try_size(1)?);
 //!     at_dispatch_floating_types!(operands.meta(0).dtype(), "mm_kernel", T => {
 //!         let at = |arg: usize, row: i64, column: i64| {
 //!             let strides = locked.meta(arg).strides();

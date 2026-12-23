@@ -27,7 +27,7 @@ fn kind<T>(result: Result<T>) -> ErrorKind {
 }
 
 fn version(tensor: &Tensor) -> u32 {
-    tensor.version().unwrap()
+    tensor.try_version().unwrap()
 }
 
 // Creation and access.
@@ -37,7 +37,7 @@ fn data_goes_in_and_comes_out() {
     let x = arange(&[2, 3]);
     assert_eq!(&x.sizes()[..], [2, 3]);
     assert_eq!((x.dim(), x.numel(), x.dtype()), (2, 6, ScalarType::Float));
-    assert_eq!((x.size(-1).unwrap(), kind(x.size(2))), (3, ErrorKind::Index));
+    assert_eq!((x.size(-1), kind(x.try_size(2))), (3, ErrorKind::Index));
     assert_eq!(x.to_vec::<f32>(), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
     assert_eq!(x.t().to_vec::<f32>(), [0.0, 3.0, 1.0, 4.0, 2.0, 5.0]);
     assert_eq!(kind(Tensor::try_from_slice(&[1.0f32], [2])), ErrorKind::Runtime);
@@ -170,7 +170,7 @@ impl FillOrSet for Tensor {
 #[test]
 fn views_count_changes_together() {
     let x = arange(&[2, 3]);
-    let (view, detached, data) = (x.view([3, 2]), x.detach(), x.data().unwrap());
+    let (view, detached, data) = (x.view([3, 2]), x.detach(), x.try_data().unwrap());
     let before = version(&x);
     view.with_data_mut(|_: &mut [f32]| ());
     assert_eq!([version(&x), version(&view), version(&detached)], [before + 1; 3]);
@@ -196,10 +196,10 @@ fn inference_tensors_have_no_version() {
     outside.add_(&x);
     drop(mode);
     assert_eq!((x.to_vec::<f32>(), outside.to_vec::<f32>()), (vec![7.0, 2.0], vec![7.0, 3.0]));
-    assert_eq!(kind(x.version()), ErrorKind::Runtime);
+    assert_eq!(kind(x.try_version()), ErrorKind::Runtime);
     assert_eq!(kind(x.try_with_data_mut(|_: &mut [f32]| ())), ErrorKind::Runtime);
     assert_eq!((&x + &outside).to_vec::<f32>(), [14.0, 5.0]);
-    assert!(outside.version().is_ok() && (&x + 1.0).version().is_ok());
+    assert!(outside.try_version().is_ok() && (&x + 1.0).try_version().is_ok());
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn views_have_conditions() {
 #[test]
 fn set_data_replaces_the_memory() {
     let (x, y) = (arange(&[2]), arange(&[3]));
-    x.set_data(&y).unwrap();
+    x.try_set_data(&y).unwrap();
     assert!(x.is_alias_of(&y) && !x.is_same(&y));
     assert_eq!(&x.sizes()[..], [3]);
 }

@@ -188,13 +188,13 @@ pub fn index_add_shape(
         "index_add_(): Indexing dim {dim} is out of bounds of the source tensor with dim {}",
         source.dim()
     );
-    let length = if source.dim() == 0 { 1 } else { source.size(dim)? };
+    let length = if source.dim() == 0 { 1 } else { source.try_size(dim)? };
     torch_check!(
         index.numel() == length,
         "index_add_(): Number of indices ({}) should be equal to source.size(dim): ({}), for dim: \
          {dim}",
         index.numel(),
-        source.size(dim)?
+        source.try_size(dim)?
     );
     let (mut sizes, mut source_sizes) = (self_.sizes(), source.sizes());
     if !sizes.is_empty() && !source_sizes.is_empty() {

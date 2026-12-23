@@ -98,4 +98,9 @@ impl Tensor {
     pub fn cpu(&self) -> Tensor {
         self.to(DeviceType::CPU)
     }
+
+    /// Like [`Tensor::cpu`], but returns the error.
+    pub fn try_cpu(&self) -> Result<Tensor> {
+        self.try_to(DeviceType::CPU)
+    }
 }
