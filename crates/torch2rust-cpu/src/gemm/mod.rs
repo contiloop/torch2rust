@@ -139,7 +139,9 @@ macro_rules! float {
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                     CpuCapability::Sme2
                         if shape.is_none_or(|shape| {
-                            shape.suits_matrix_unit(STREAMING_VECTOR_BYTES / size_of::<$ty>())
+                            shape
+                                .suits_matrix_unit::<{ STREAMING_VECTOR_BYTES / size_of::<$ty>() }>(
+                                )
                         }) && sme2::is_za_free() =>
                     {
                         &sme2::$name

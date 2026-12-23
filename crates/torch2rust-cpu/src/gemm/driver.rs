@@ -280,6 +280,32 @@ pub fn multiply<T: Float>(
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
     let k_block = tuning.k_block.min(k);
+    if threads == 1 && is_a_direct && is_b_direct && (m_block, n_block, k_block) == (m, n, k) {
+        // A small product is a single block. Dividing it would take longer than some of them last.
+        let block = Block {
+            m,
+            n,
+            k,
+            a: a.as_ptr(),
+            a_k: a.column_stride(),
+            a_panel: kernel.rows as isize * a.row_stride(),
+            b: b.as_ptr(),
+            b_k: b.row_stride(),
+            b_panel: kernel.columns as isize,
+            c: c.as_mut_ptr(),
+            c_row: c.row_stride(),
+            accumulate: is_added.into(),
+            scale: (alpha != T::ONE).into(),
+            alpha,
+            a_lane: a.row_stride(),
+            prefetch: 0,
+        };
+        // SAFETY: the operands have the layout that the kernel reads in place, and `c` is borrowed
+        // for this call. The processor has the instructions, because `Float::kernel` returned the
+        // kernel.
+        unsafe { (kernel.block)(&block) };
+        return Ok(());
+    }
     // One buffer holds the panels of `A` and behind them those of `B`.
     let packed_len = |is_direct, lanes: usize, width| {
         if is_direct { 0 } else { lanes.next_multiple_of(width) * padded_k(k_block) }

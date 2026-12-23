@@ -126,7 +126,7 @@ impl Shape {
         self.m.saturating_mul(self.n).saturating_mul(self.k)
     }
 
-    /// Whether the matrix unit is faster than NEON. `lanes` is the number of values in a vector of
+    /// Whether the matrix unit is faster than NEON. `LANES` is the number of values in a vector of
     /// the unit, 16 or 8.
     ///
     /// Both sides are estimates in nanoseconds, whose terms are the parts of the work: starting,
@@ -134,16 +134,22 @@ impl Shape {
     /// `f32` between 1 and 1024 on an M4 Pro. The choice was on average 2 % slower than the better one
     /// of the two. A limit for the number of multiplications was 19 % slower, because the unit is
     /// slow at writing many short rows, whatever the work.
-    pub fn suits_matrix_unit(&self, lanes: usize) -> bool {
-        let float = |x: usize| x as f32;
+    #[inline]
+    pub fn suits_matrix_unit<const LANES: usize>(&self) -> bool {
+        const { assert!(LANES == 16 || LANES == 8) };
         let (m, n, k) = (self.m, self.n, self.k);
-        let (m_vectors, n_vectors) = (float(m.div_ceil(lanes)), float(n.div_ceil(lanes)));
-        let quarters_of_k = float(k.div_ceil(4));
+        // Every fit is far from the limit here, and the estimate takes as long as the product.
+        if self.work() < MIN_ESTIMATED_WORK {
+            return false;
+        }
+        let neon_lanes = LANES / 4;
+        let [rows, depth] = [m, k].map(|x| x as f32);
+        let [m_vectors, n_vectors] = [m, n].map(|x| x.div_ceil(LANES) as f32);
+        let quarters_of_k = k.div_ceil(4) as f32;
 
-        let mut unit =
-            61.0 + 0.257 * float(k) * m_vectors * n_vectors + 0.195 * float(m) * n_vectors;
-        if !n.is_multiple_of(lanes) {
-            unit += 1.53 * float(m);
+        let mut unit = 61.0 + 0.257 * depth * m_vectors * n_vectors + 0.195 * rows * n_vectors;
+        if !n.is_multiple_of(LANES) {
+            unit += 1.53 * rows;
         }
         if self.copies_a {
             unit += 41.0 + 1.7 * m_vectors * quarters_of_k;
@@ -152,18 +158,20 @@ impl Shape {
             unit += 38.0 + 1.65 * n_vectors * quarters_of_k;
         }
 
-        let neon_lanes = lanes / 4;
-        let tiles = float(m.div_ceil(8)) * float(n.div_ceil(3 * neon_lanes));
+        let tiles = (m.div_ceil(8) * n.div_ceil(3 * neon_lanes)) as f32;
         let mut neon = 32.0
-            + 0.028 / float(neon_lanes) * float(m) * float(n) * float(k)
-            + 0.291 * float(m) * float(n.div_ceil(neon_lanes))
-            + 0.755 * tiles * float(k);
+            + 0.028 / neon_lanes as f32 * rows * n as f32 * depth
+            + 0.291 * rows * n.div_ceil(neon_lanes) as f32
+            + 0.755 * tiles * depth;
         if self.copies_b {
-            neon += 9.3 + 0.296 * float(n) * float(k);
+            neon += 9.3 + 0.296 * n as f32 * depth;
         }
         unit < neon
     }
 }
+
+/// With fewer multiplications, the matrix unit is not worth the question.
+const MIN_ESTIMATED_WORK: usize = 1024;
 
 /// Results with at most this many rows or columns are computed as products with a vector each, if
 /// the matrix unit handles those. It would use only a few rows of each tile otherwise.
