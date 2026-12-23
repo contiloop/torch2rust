@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! The block kernel for processors with ordinary vectors, written once for all vector types.
+//!
+//! It keeps a tile of `C` in registers, multiplies vectors of `B` with single values of `A`, and
+//! adds the products. The values of `A` are loaded one by one, so its rows may be anywhere, and `A`
+//! is not packed unless its rows lie far apart in memory.
+
+use super::Float;
+use super::kernel::Block;
+
+/// A vector of `LANES` values.
+///
+/// # Safety
+/// `load` and `store` access exactly `LANES` values, and the `first` versions exactly `count`, which
+/// is between 1 and `LANES`.
+pub unsafe trait Simd: Copy {
+    type Element: Float;
+    const LANES: usize;
+    unsafe fn load(from: *const Self::Element) -> Self;
+    unsafe fn load_first(from: *const Self::Element, count: usize) -> Self;
+    unsafe fn store(self, to: *mut Self::Element);
+    unsafe fn store_first(self, to: *mut Self::Element, count: usize);
+    fn splat(value: Self::Element) -> Self;
+    fn add(self, other: Self) -> Self;
+    fn mul(self, other: Self) -> Self;
+    /// `self + a * b`
+    fn add_product(self, a: Self, b: Self) -> Self;
+}
+
+/// A tile of `R` rows and `C` vectors, of which the last holds `last` columns.
+///
+/// # Safety
+/// The requirements of [`Block`] hold for the part of the block that starts at the pointers.
+#[inline(always)]
+unsafe fn tile<S: Simd, const R: usize, const C: usize>(
+    block: &Block<S::Element>,
+    a: *const S::Element,
+    b: *const S::Element,
+    c: *mut S::Element,
+    last: usize,
+) {
+    let is_whole = last == S::LANES;
+    let mut sums = [[S::splat(S::Element::ZERO); C]; R];
+    let (mut a, mut b) = (a, b);
+    for _ in 0..block.k {
+        // SAFETY: the values belong to the tile, for which the caller vouches. The pointers move
+        // on after the last `k` as well, but are not used then.
+        unsafe {
+            let mut row = [S::splat(S::Element::ZERO); C];
+            for (j, vector) in row.iter_mut().enumerate() {
+                let from = b.add(j * S::LANES);
+                *vector = if j + 1 < C || is_whole {
+                    S::load(from)
+                } else {
+                    S::load_first(from, last)
+                };
+            }
+            for (i, sums) in sums.iter_mut().enumerate() {
+                let value = S::splat(*a.offset(i as isize * block.a_lane));
+                for (sum, vector) in sums.iter_mut().zip(row) {
+                    *sum = sum.add_product(vector, value);
+                }
+            }
+            a = a.wrapping_offset(block.a_k);
+            b = b.wrapping_offset(block.b_k);
+        }
+    }
+    let alpha = S::splat(block.alpha);
+    for (i, sums) in sums.into_iter().enumerate() {
+        for (j, mut sum) in sums.into_iter().enumerate() {
+            if block.scale != 0 {
+                sum = sum.mul(alpha);
+            }
+            // SAFETY: as above. The caller lets this thread alone use these elements of `C`.
+            unsafe {
+                let to = c.offset(i as isize * block.c_row).add(j * S::LANES);
+                if j + 1 < C || is_whole {
+                    if block.accumulate != 0 {
+                        sum = sum.add(S::load(to));
+                    }
+                    sum.store(to);
+                } else {
+                    if block.accumulate != 0 {
+                        sum = sum.add(S::load_first(to, last));
+                    }
+                    sum.store_first(to, last);
+                }
+            }
+        }
+    }
+}
+
+/// Computes a block with tiles of up to `R` rows and `C` vectors.
+///
+/// # Safety
+/// The requirements of [`Block`] hold.
+#[inline(always)]
+pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::Element>) {
+    const { assert!(R <= 8 && C <= 3) };
+    let width = C * S::LANES;
+    // Rows of `A` that are read in place can be divided as we like.
+    let is_divisible = block.a_panel == R as isize * block.a_lane;
+    for first_column in (0..block.n).step_by(width) {
+        let columns = width.min(block.n - first_column);
+        let vectors = columns.div_ceil(S::LANES);
+        let last = columns - (vectors - 1) * S::LANES;
+        let mut first_row = 0;
+        while first_row < block.m {
+            let left = block.m - first_row;
+            // Two medium tiles use the arithmetic units better than a large and a tiny one.
+            let rows = if is_divisible && left > R && left < 2 * R {
+                left.div_ceil(2)
+            } else {
+                left.min(R)
+            };
+            // SAFETY: the tile lies in the block, so the caller's promise covers it.
+            unsafe {
+                let a = if is_divisible {
+                    block.a.offset(first_row as isize * block.a_lane)
+                } else {
+                    block.a.offset((first_row / R) as isize * block.a_panel)
+                };
+                let b = block.b.offset((first_column / width) as isize * block.b_panel);
+                let c = block.c.offset(first_row as isize * block.c_row).add(first_column);
+                macro_rules! dispatch {
+                    ($($r:literal)*) => {
+                        match (rows, vectors) {
+                            $(
+                                ($r, 1) if $r <= R => tile::<S, $r, 1>(block, a, b, c, last),
+                                ($r, 2) if $r <= R && C >= 2 => tile::<S, $r, 2>(block, a, b, c, last),
+                                ($r, 3) if $r <= R && C >= 3 => tile::<S, $r, 3>(block, a, b, c, last),
+                            )*
+                            _ => unreachable!("a tile has at most {R} rows and {C} vectors"),
+                        }
+                    };
+                }
+                dispatch!(1 2 3 4 5 6 7 8);
+            }
+            first_row += rows;
+        }
+    }
+}

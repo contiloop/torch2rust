@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Divides a matrix product into blocks and the blocks among the threads.
+//!
+//! The loops are those of GotoBLAS and BLIS: over parts of `n`, of `k` and of `m`, such that the
+//! packed parts of `A` and `B` stay in the cache. Inside, the part of `C` is a grid of tasks that
+//! any thread may take. Each task needs one chunk of `A` and one of `B`. If they have to be packed,
+//! the first thread that needs a chunk packs it, and the others wait for it or use it. So packing
+//! is shared without a point where all threads wait, and a thread that starts late or runs on a
+//! slow core takes fewer tasks.
+
+use super::kernel::{Block, Kernel, Pack, padded_k};
+use super::{Float, MatMut, MatRef};
+use crate::engine::parallel::{available_threads, run_tasks};
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use torch2rust_c10::{Allocator, DataPtr, Result, get_default_cpu_allocator};
+
+/// The most chunks into which an operand is divided.
+const MAX_CHUNKS: usize = 64;
+
+const EMPTY: u8 = 0;
+const BUSY: u8 = 1;
+const READY: u8 = 2;
+
+/// Memory for packed panels.
+///
+/// Each thread keeps the last buffer for its next product, because taking a block from the
+/// allocator would cost as much as a small product. Larger ones go back to the allocator, which
+/// keeps them for all threads.
+struct Buffer<T> {
+    data: ManuallyDrop<DataPtr>,
+    element: PhantomData<T>,
+}
+
+/// Bytes of the largest buffer that a thread keeps.
+const MAX_KEPT_BYTES: usize = 1 << 20;
+
+thread_local! {
+    static KEPT: Cell<Option<DataPtr>> = const { Cell::new(None) };
+}
+
+impl<T: Float> Buffer<T> {
+    fn new(len: usize) -> Result<Buffer<T>> {
+        let nbytes = len * size_of::<T>();
+        let kept = if nbytes <= MAX_KEPT_BYTES { KEPT.take() } else { None };
+        let data = match kept {
+            Some(data) if data.nbytes() >= nbytes => data,
+            _ => get_default_cpu_allocator().allocate(nbytes)?,
+        };
+        Ok(Buffer { data: ManuallyDrop::new(data), element: PhantomData })
+    }
+
+    fn as_mut_ptr(&mut self) -> *mut T {
+        self.data.mutable_get().cast()
+    }
+}
+
+impl<T> Drop for Buffer<T> {
+    fn drop(&mut self) {
+        // SAFETY: nothing uses the field after this.
+        let data = unsafe { ManuallyDrop::take(&mut self.data) };
+        if data.nbytes() <= MAX_KEPT_BYTES {
+            // Fails only while the thread ends. Then the buffer goes back to the allocator.
+            let _ = KEPT.try_with(|kept| kept.set(Some(data)));
+        }
+    }
+}
+
+/// A part of `A` or `B`, read in place or packed when it is needed.
+struct Operand<'a, T: 'static> {
+    /// Lane 0 for `k = 0`.
+    src: *const T,
+    lane_stride: isize,
+    k_stride: isize,
+    lanes: usize,
+    k: usize,
+    /// Lanes of a panel.
+    width: usize,
+    /// Lanes of a chunk, a multiple of `width`.
+    chunk: usize,
+    /// Null when the operand is read in place.
+    packed: *mut T,
+    pack: unsafe fn(&Pack<T>),
+    states: [AtomicU8; MAX_CHUNKS],
+    lifetime: PhantomData<&'a mut [T]>,
+}
+
+// SAFETY: the threads read `src`. They write to a chunk of `packed` only after they alone changed
+// its state from `EMPTY` to `BUSY`, and read it only when the state is `READY`.
+unsafe impl<T: Float> Sync for Operand<'_, T> {}
+
+/// Where a kernel finds a chunk.
+struct Panels<T> {
+    data: *const T,
+    lane: isize,
+    k: isize,
+    panel: isize,
+}
+
+impl<T: Float> Operand<'_, T> {
+    /// The panels of a chunk, packed if necessary.
+    fn chunk(&self, index: usize) -> Panels<T> {
+        let first = index * self.chunk;
+        if self.packed.is_null() {
+            return Panels {
+                // SAFETY: the chunk begins inside the operand.
+                data: unsafe { self.src.offset(first as isize * self.lane_stride) },
+                lane: self.lane_stride,
+                k: self.k_stride,
+                panel: self.width as isize * self.lane_stride,
+            };
+        }
+        // SAFETY: the buffer has room for all panels.
+        let dst = unsafe { self.packed.add(first * padded_k(self.k)) };
+        let state = &self.states[index];
+        if state.load(Ordering::Acquire) != READY {
+            if state
+                .compare_exchange(EMPTY, BUSY, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                // SAFETY: the lanes lie in the operand, and the chunk of the buffer belongs to this
+                // thread until the state changes.
+                unsafe {
+                    (self.pack)(&Pack {
+                        src: self.src.offset(first as isize * self.lane_stride),
+                        src_lane: self.lane_stride,
+                        src_k: self.k_stride,
+                        lanes: self.chunk.min(self.lanes - first),
+                        k: self.k,
+                        dst,
+                    });
+                }
+                state.store(READY, Ordering::Release);
+            } else {
+                // The thread that packs is running, so this does not last.
+                while state.load(Ordering::Acquire) != READY {
+                    std::hint::spin_loop();
+                }
+            }
+        }
+        Panels {
+            data: dst,
+            lane: 1,
+            k: self.width as isize,
+            panel: (self.width * padded_k(self.k)) as isize,
+        }
+    }
+}
+
+/// `C = alpha * A * B + beta * C`, where the columns of `C` are adjacent. `beta` is 0 or 1. No size
+/// is 0.
+pub fn multiply<T: Float>(
+    kernel: &Kernel<T>,
+    alpha: T,
+    a: MatRef<'_, T>,
+    b: MatRef<'_, T>,
+    is_added: bool,
+    mut c: MatMut<'_, T>,
+) -> Result<()> {
+    let (m, n, k) = (a.rows(), b.columns(), a.columns());
+    let tuning = &kernel.tuning;
+    let is_a_direct = kernel.reads_any_rows || a.row_stride() == 1 || m == 1;
+    let is_b_direct = b.column_stride() == 1 || n == 1;
+
+    let max_threads = available_threads();
+    let threads = if m * n * k < tuning.parallel_work { 1 } else { max_threads };
+
+    let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
+    let k_block = tuning.k_block.min(k);
+    // One buffer holds the panels of `A` and behind them those of `B`.
+    let packed_len = |is_direct, lanes: usize, width| {
+        if is_direct { 0 } else { lanes.next_multiple_of(width) * padded_k(k_block) }
+    };
+    let a_len = packed_len(is_a_direct, m_block, kernel.rows);
+    let b_len = packed_len(is_b_direct, n_block, kernel.columns);
+    let mut buffer = None;
+    let (mut a_packed, mut b_packed) = (std::ptr::null_mut(), std::ptr::null_mut());
+    if a_len + b_len > 0 {
+        let start: *mut T = buffer.insert(Buffer::new(a_len + b_len)?).as_mut_ptr();
+        if !is_a_direct {
+            a_packed = start;
+        }
+        if !is_b_direct {
+            // SAFETY: the buffer has `a_len + b_len` elements.
+            b_packed = unsafe { start.add(a_len) };
+        }
+    }
+
+    for first_column in (0..n).step_by(n_block) {
+        let columns = n_block.min(n - first_column);
+        for first_k in (0..k).step_by(k_block) {
+            let depth = k_block.min(k - first_k);
+            let grid = Grid::new(kernel, (m_block, columns, depth), threads);
+            let b_part = Operand {
+                // SAFETY: the part begins inside the matrix.
+                src: unsafe {
+                    b.as_ptr().offset(
+                        first_k as isize * b.row_stride()
+                            + first_column as isize * b.column_stride(),
+                    )
+                },
+                lane_stride: b.column_stride(),
+                k_stride: b.row_stride(),
+                lanes: columns,
+                k: depth,
+                width: kernel.columns,
+                chunk: grid.n_chunk,
+                packed: b_packed,
+                pack: kernel.pack_b,
+                states: [const { AtomicU8::new(EMPTY) }; MAX_CHUNKS],
+                lifetime: PhantomData,
+            };
+            for first_row in (0..m).step_by(m_block) {
+                let rows = m_block.min(m - first_row);
+                let a_part = Operand {
+                    // SAFETY: the part begins inside the matrix.
+                    src: unsafe {
+                        a.as_ptr().offset(
+                            first_row as isize * a.row_stride()
+                                + first_k as isize * a.column_stride(),
+                        )
+                    },
+                    lane_stride: a.row_stride(),
+                    k_stride: a.column_stride(),
+                    lanes: rows,
+                    k: depth,
+                    width: kernel.rows,
+                    chunk: grid.m_chunk,
+                    packed: a_packed,
+                    pack: kernel.pack_a,
+                    states: [const { AtomicU8::new(EMPTY) }; MAX_CHUNKS],
+                    lifetime: PhantomData,
+                };
+                let part = Part {
+                    kernel,
+                    alpha,
+                    a: &a_part,
+                    b: &b_part,
+                    // SAFETY: the part begins inside the matrix.
+                    c: unsafe {
+                        c.as_mut_ptr()
+                            .offset(first_row as isize * c.row_stride())
+                            .add(first_column)
+                    },
+                    c_row: c.row_stride(),
+                    is_added: is_added || first_k > 0,
+                };
+                part.compute(threads);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The sizes of the chunks.
+struct Grid {
+    m_chunk: usize,
+    n_chunk: usize,
+}
+
+impl Grid {
+    fn new<T>(kernel: &Kernel<T>, (m, n, k): (usize, usize, usize), threads: usize) -> Grid {
+        if threads == 1 {
+            return Grid {
+                m_chunk: m.next_multiple_of(kernel.rows),
+                n_chunk: n.next_multiple_of(kernel.columns),
+            };
+        }
+        let tuning = &kernel.tuning;
+        let work = (m * n * k / (4 * threads)).clamp(tuning.min_task_work, tuning.max_task_work);
+        // As close to a square as whole panels allow.
+        let side = (work / k).isqrt().max(1);
+        let n_chunk = side.next_multiple_of(kernel.columns).min(n.next_multiple_of(kernel.columns));
+        let m_chunk = (work / k / n_chunk.min(n)).max(1).next_multiple_of(kernel.rows);
+        Grid {
+            m_chunk: m_chunk.max(m.div_ceil(MAX_CHUNKS).next_multiple_of(kernel.rows)),
+            n_chunk: n_chunk.max(n.div_ceil(MAX_CHUNKS).next_multiple_of(kernel.columns)),
+        }
+    }
+}
+
+/// The product of one part of `A` and one part of `B`.
+struct Part<'a, T: 'static> {
+    kernel: &'a Kernel<T>,
+    alpha: T,
+    a: &'a Operand<'a, T>,
+    b: &'a Operand<'a, T>,
+    c: *mut T,
+    c_row: isize,
+    is_added: bool,
+}
+
+// SAFETY: every task writes to its own rectangle of `C`, and each task is computed once.
+unsafe impl<T: Float> Sync for Part<'_, T> {}
+
+impl<T: Float> Part<'_, T> {
+    fn compute(&self, threads: usize) {
+        let m_chunks = self.a.lanes.div_ceil(self.a.chunk);
+        let n_chunks = self.b.lanes.div_ceil(self.b.chunk);
+        let num_tasks = m_chunks * n_chunks;
+        if threads.min(num_tasks) == 1 {
+            for i in 0..m_chunks {
+                for j in 0..n_chunks {
+                    self.compute_task(i, j);
+                }
+            }
+            return;
+        }
+        let next = AtomicUsize::new(0);
+        let limit = env("LIMIT", 8);
+        let excl = env("EXCL", 1) == 1;
+        let seats: [AtomicUsize; 8] = Default::default();
+        run_tasks(threads, |index| {
+            let cl = cluster();
+            let seat = seats[cl].fetch_add(1, Ordering::Relaxed);
+            if index != 0 && (seat >= limit || (excl && cl == 0)) { return; }
+            loop {
+                let task = next.fetch_add(1, Ordering::Relaxed);
+                if task >= num_tasks {
+                    break;
+                }
+                // Diagonal after diagonal, so that the first tasks need different chunks and the
+                // threads do not wait for each other's packing.
+                let (round, i) = (task / m_chunks, task % m_chunks);
+                self.compute_task(i, (i + round) % n_chunks);
+            }
+        });
+    }
+
+    fn compute_task(&self, i: usize, j: usize) {
+        let a = self.a.chunk(i);
+        let b = self.b.chunk(j);
+        let (first_row, first_column) = (i * self.a.chunk, j * self.b.chunk);
+        let block = Block {
+            m: self.a.chunk.min(self.a.lanes - first_row),
+            n: self.b.chunk.min(self.b.lanes - first_column),
+            k: self.a.k,
+            a: a.data,
+            a_k: a.k,
+            a_panel: a.panel,
+            b: b.data,
+            b_k: b.k,
+            b_panel: b.panel,
+            // SAFETY: the task begins inside the part.
+            c: unsafe { self.c.offset(first_row as isize * self.c_row).add(first_column) },
+            c_row: self.c_row,
+            accumulate: self.is_added.into(),
+            scale: (self.alpha != T::ONE).into(),
+            alpha: self.alpha,
+            a_lane: a.lane,
+        };
+        // SAFETY: the sizes are those of the chunks, whose panels have the layout of the kernel, and
+        // no other task has these elements of `C`. The processor has the instructions, because
+        // `kernels_of` returned the kernel.
+        unsafe { (self.kernel.block)(&block) };
+    }
+}
+
+pub fn env(n: &str, d: usize) -> usize { std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
+fn cluster() -> usize { let mut c = 0; unsafe extern "C" { fn pthread_cpu_number_np(p: *mut usize) -> i32; } unsafe { pthread_cpu_number_np(&mut c) }; c / 4 }

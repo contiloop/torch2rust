@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Kernels with the 128-bit vectors of 64-bit Arm.
+//!
+//! A tile has 8 rows and 3 vectors of columns. Its 24 sums, a row of `B` and a value of `A` fill
+//! 28 of the 32 registers, and there are more sums than the 16 products that an M4 can have in
+//! flight, so none waits for another.
+
+use super::kernel::{Block, Kernel, Pack, pack_any};
+use super::simd::{self, Simd};
+use super::tuning::{NEON_F32, NEON_F64};
+use std::arch::aarch64::*;
+
+const ROWS: usize = 8;
+const VECTORS: usize = 3;
+
+// SAFETY: each access has the size that the trait says. NEON belongs to every processor of this
+// target.
+unsafe impl Simd for float32x4_t {
+    type Element = f32;
+    const LANES: usize = 4;
+
+    #[inline(always)]
+    unsafe fn load(from: *const f32) -> Self {
+        // SAFETY: the caller vouches for four values.
+        unsafe { vld1q_f32(from) }
+    }
+
+    #[inline(always)]
+    unsafe fn load_first(from: *const f32, count: usize) -> Self {
+        // SAFETY: each arm reads the values below `count`, for which the caller vouches.
+        unsafe {
+            match count {
+                1 => vsetq_lane_f32::<0>(*from, vdupq_n_f32(0.0)),
+                2 => vcombine_f32(vld1_f32(from), vdup_n_f32(0.0)),
+                3 => vld1q_lane_f32::<2>(
+                    from.add(2),
+                    vcombine_f32(vld1_f32(from), vdup_n_f32(0.0)),
+                ),
+                _ => vld1q_f32(from),
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn store(self, to: *mut f32) {
+        // SAFETY: the caller vouches for four values.
+        unsafe { vst1q_f32(to, self) }
+    }
+
+    #[inline(always)]
+    unsafe fn store_first(self, to: *mut f32, count: usize) {
+        // SAFETY: each arm writes the values below `count`, for which the caller vouches.
+        unsafe {
+            match count {
+                1 => vst1q_lane_f32::<0>(to, self),
+                2 => vst1_f32(to, vget_low_f32(self)),
+                3 => {
+                    vst1_f32(to, vget_low_f32(self));
+                    vst1q_lane_f32::<2>(to.add(2), self);
+                }
+                _ => vst1q_f32(to, self),
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn splat(value: f32) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vdupq_n_f32(value) }
+    }
+
+    #[inline(always)]
+    fn add(self, other: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vaddq_f32(self, other) }
+    }
+
+    #[inline(always)]
+    fn mul(self, other: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vmulq_f32(self, other) }
+    }
+
+    #[inline(always)]
+    fn add_product(self, a: Self, b: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vfmaq_f32(self, a, b) }
+    }
+}
+
+// SAFETY: as above.
+unsafe impl Simd for float64x2_t {
+    type Element = f64;
+    const LANES: usize = 2;
+
+    #[inline(always)]
+    unsafe fn load(from: *const f64) -> Self {
+        // SAFETY: the caller vouches for two values.
+        unsafe { vld1q_f64(from) }
+    }
+
+    #[inline(always)]
+    unsafe fn load_first(from: *const f64, count: usize) -> Self {
+        // SAFETY: each arm reads the values below `count`, for which the caller vouches.
+        unsafe {
+            match count {
+                1 => vsetq_lane_f64::<0>(*from, vdupq_n_f64(0.0)),
+                _ => vld1q_f64(from),
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn store(self, to: *mut f64) {
+        // SAFETY: the caller vouches for two values.
+        unsafe { vst1q_f64(to, self) }
+    }
+
+    #[inline(always)]
+    unsafe fn store_first(self, to: *mut f64, count: usize) {
+        // SAFETY: each arm writes the values below `count`, for which the caller vouches.
+        unsafe {
+            match count {
+                1 => vst1q_lane_f64::<0>(to, self),
+                _ => vst1q_f64(to, self),
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn splat(value: f64) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vdupq_n_f64(value) }
+    }
+
+    #[inline(always)]
+    fn add(self, other: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vaddq_f64(self, other) }
+    }
+
+    #[inline(always)]
+    fn mul(self, other: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vmulq_f64(self, other) }
+    }
+
+    #[inline(always)]
+    fn add_product(self, a: Self, b: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vfmaq_f64(self, a, b) }
+    }
+}
+
+macro_rules! neon_kernel {
+    ($name:ident, $module:ident, $ty:ty, $vector:ty, $tuning:expr) => {
+        mod $module {
+            use super::*;
+
+            /// # Safety
+            /// The requirements of [`Block`] hold.
+            pub unsafe extern "C" fn block(block: &Block<$ty>) {
+                // SAFETY: passed on.
+                unsafe { simd::block::<$vector, ROWS, VECTORS>(block) }
+            }
+
+            /// # Safety
+            /// The requirements of [`Pack`] hold.
+            pub unsafe fn pack_a(pack: &Pack<$ty>) {
+                // SAFETY: passed on.
+                unsafe { pack_any(pack, ROWS) }
+            }
+
+            /// # Safety
+            /// The requirements of [`Pack`] hold.
+            pub unsafe fn pack_b(pack: &Pack<$ty>) {
+                // SAFETY: passed on.
+                unsafe { pack_any(pack, VECTORS * <$vector>::LANES) }
+            }
+        }
+
+        pub static $name: Kernel<$ty> = Kernel {
+            rows: ROWS,
+            columns: VECTORS * <$vector>::LANES,
+            reads_any_rows: true,
+            block: $module::block,
+            pack_a: $module::pack_a,
+            pack_b: $module::pack_b,
+            tuning: $tuning,
+        };
+    };
+}
+
+neon_kernel!(KERNEL_F32, kernels_f32, f32, float32x4_t, NEON_F32);
+neon_kernel!(KERNEL_F64, kernels_f64, f64, float64x2_t, NEON_F64);

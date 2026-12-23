@@ -25,7 +25,8 @@
 //! land in parts of `ZA` that are never stored. So the outer products need no predicate, and a NaN
 //! that they produce there does no harm.
 
-use super::kernel::{Block, Pack};
+use super::kernel::{Block, Kernel, Pack, pack_any, padded_k};
+use super::tuning::{SME2_F32, SME2_F64};
 use std::arch::naked_asm;
 
 /// Bytes of a vector in streaming mode. The kernels are written for this length only.
@@ -479,58 +480,276 @@ macro_rules! pack_macros {
     };
 }
 
-/// Defines the functions for one element type.
-macro_rules! sme2_kernels {
-    ($ty:ty, $block:ident, $transpose:ident, $arguments:literal) => {
-        /// Computes one block. A panel of `A` is one vector wide and a panel of `B` four.
-        ///
-        /// # Safety
-        /// The requirements of [`Block`] hold, and the processor has SME2 with vectors of
-        /// [`STREAMING_VECTOR_BYTES`].
-        #[unsafe(naked)]
-        pub unsafe extern "C" fn $block(block: &Block<$ty>) {
-            naked_asm!(
-                frame_macros!(),
-                block_macros!(),
-                "enter",
-                concat!("block ", $arguments),
-                "leave",
-                ".purgem enter",
-                ".purgem leave",
-                ".purgem scale",
-                ".purgem first_row",
-                ".purgem next_row",
-                ".purgem load_c2",
-                ".purgem load_c1",
-                ".purgem store_tile",
-                ".purgem store_row",
-                ".purgem rows_of_tile",
-                ".purgem block",
-            )
-        }
+/// The assembly that copies lanes which are adjacent in the source into panels.
+macro_rules! copy_macros {
+    () => {
+        r"
+        // x1 source, x2 bytes per k in the source, x3 lanes left, x4 k, x5 destination, x6 bytes
+        // per panel.
+        .macro copy_start T, L
+        ldp x1, x2, [x0]
+        ldp x3, x4, [x0, #16]
+        ldp x5, x6, [x0, #32]
+        lsl x2, x2, #\L
+        lsl x6, x6, #\L
+        smstart sm
+        ptrue pn8.\T
+        .endm
 
-        /// Packs lanes that are contiguous along `k`, four vectors of `k` at a time.
-        ///
-        /// # Safety
-        /// The requirements of [`Pack`] hold, and the processor has SME2 with vectors of
-        /// [`STREAMING_VECTOR_BYTES`].
-        #[unsafe(naked)]
-        pub unsafe extern "C" fn $transpose(pack: &Pack<$ty>) {
-            naked_asm!(
-                frame_macros!(),
-                pack_macros!(),
-                "enter",
-                concat!("transpose ", $arguments),
-                "leave",
-                ".purgem enter",
-                ".purgem leave",
-                ".purgem load_lane",
-                ".purgem store_square",
-                ".purgem transpose",
-            )
-        }
+        // Panels of four vectors.
+        .macro copy_wide T, W, L, VL, TILES, G
+        copy_start \T, \L
+    100:
+        whilelt pn9.\T, xzr, x3, vlx4
+        mov x9, x4
+        mov x10, x1
+        mov x11, x5
+    110:
+        ld1\W {{z0.\T-z3.\T}}, pn9/z, [x10]
+        st1\W {{z0.\T-z3.\T}}, pn8, [x11]
+        add x10, x10, x2
+        add x11, x11, #256
+        subs x9, x9, #1
+        b.ne 110b
+        add x1, x1, #256
+        add x5, x5, x6
+        subs x3, x3, #(4 * \VL)
+        b.hi 100b
+        .endm
+
+        // Panels of one vector, written four values of k at a time. Past the last k, the last one
+        // is read again. Nothing uses the copies.
+        .macro copy_narrow T, W, L, VL, TILES, G
+        copy_start \T, \L
+    100:
+        whilelt p1.\T, xzr, x3
+        mov x9, x4
+        mov x10, x1
+        mov x11, x5
+    110:
+        copy_k 0, \T, \W
+        copy_k 1, \T, \W
+        copy_k 2, \T, \W
+        copy_k 3, \T, \W
+        st1\W {{z0.\T-z3.\T}}, pn8, [x11]
+        add x11, x11, #256
+        cmp x9, #0
+        b.gt 110b
+        add x1, x1, #64
+        add x5, x5, x6
+        subs x3, x3, #\VL
+        b.hi 100b
+        .endm
+
+        .macro copy_k v, T, W
+        ld1\W {{z\v\().\T}}, p1/z, [x10]
+        subs x9, x9, #1
+        csel x13, x2, xzr, gt
+        add x10, x10, x13
+        .endm
+        "
     };
 }
 
-sme2_kernels!(f32, block_f32, transpose_f32, "s, w, 2, 16, 4, 4");
-sme2_kernels!(f64, block_f64, transpose_f64, "d, d, 3, 8, 8, 2");
+/// What the packing functions in assembly read. Strides count elements.
+#[repr(C)]
+struct Transpose<T> {
+    src: *const T,
+    src_lane: isize,
+    lanes: usize,
+    k: usize,
+    dst: *mut T,
+    /// The distance between two values of `k` in the destination.
+    dst_k: usize,
+    /// The distance between two vectors of lanes in the destination.
+    dst_vector: usize,
+}
+
+#[repr(C)]
+struct Copy<T> {
+    src: *const T,
+    src_k: isize,
+    lanes: usize,
+    k: usize,
+    dst: *mut T,
+    /// The distance between two panels.
+    dst_panel: usize,
+}
+
+/// Whether this thread may use the `ZA` storage. C code that keeps values in it can call us, and
+/// then has announced in this register where they should be saved. Rather than saving them, the
+/// caller of this function takes other kernels.
+pub fn is_za_free() -> bool {
+    let block: u64;
+    // SAFETY: the processor has SME, which includes this register. Reading it changes nothing.
+    unsafe {
+        std::arch::asm!(
+            "mrs {block}, S3_3_C13_C0_5", // TPIDR2_EL0
+            block = out(reg) block,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    block == 0
+}
+
+/// Defines the kernels for one element type. `$arguments` are those of the assembly macros.
+macro_rules! sme2_kernels {
+    ($name:ident, $module:ident, $ty:ty, $tuning:expr, $arguments:literal) => {
+        mod $module {
+            use super::*;
+
+            const LANES: usize = STREAMING_VECTOR_BYTES / size_of::<$ty>();
+
+            /// Computes a block with panels of one vector for `A` and four vectors for `B`.
+            ///
+            /// # Safety
+            /// The requirements of [`Block`] hold with adjacent rows in the panels of `A`, and the
+            /// processor has SME2 with vectors of [`STREAMING_VECTOR_BYTES`].
+            #[unsafe(naked)]
+            pub unsafe extern "C" fn block(block: &Block<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    block_macros!(),
+                    "enter",
+                    concat!("block ", $arguments),
+                    "leave",
+                    ".purgem enter",
+                    ".purgem leave",
+                    ".purgem scale",
+                    ".purgem first_row",
+                    ".purgem next_row",
+                    ".purgem load_c2",
+                    ".purgem load_c1",
+                    ".purgem store_tile",
+                    ".purgem store_row",
+                    ".purgem rows_of_tile",
+                    ".purgem block",
+                )
+            }
+
+            /// Packs lanes that are contiguous along `k`, four vectors of `k` at a time. It writes
+            /// whole vectors of lanes for a multiple of four values of `k`.
+            ///
+            /// # Safety
+            /// The places that the fields describe can be read or written, `lanes` and `k` are not
+            /// 0, and the processor is as for `block`.
+            #[unsafe(naked)]
+            unsafe extern "C" fn transpose(arguments: &Transpose<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    pack_macros!(),
+                    "enter",
+                    concat!("transpose ", $arguments),
+                    "leave",
+                    ".purgem enter",
+                    ".purgem leave",
+                    ".purgem load_lane",
+                    ".purgem store_square",
+                    ".purgem transpose",
+                )
+            }
+
+            /// Packs adjacent lanes into panels of four vectors.
+            ///
+            /// # Safety
+            /// As for `transpose`.
+            #[unsafe(naked)]
+            unsafe extern "C" fn copy_wide(arguments: &Copy<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    copy_macros!(),
+                    "enter",
+                    concat!("copy_wide ", $arguments),
+                    "leave",
+                    ".purgem enter",
+                    ".purgem leave",
+                    ".purgem copy_start",
+                    ".purgem copy_wide",
+                    ".purgem copy_narrow",
+                    ".purgem copy_k",
+                )
+            }
+
+            /// Packs adjacent lanes into panels of one vector.
+            ///
+            /// # Safety
+            /// As for `transpose`.
+            #[unsafe(naked)]
+            unsafe extern "C" fn copy_narrow(arguments: &Copy<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    copy_macros!(),
+                    "enter",
+                    concat!("copy_narrow ", $arguments),
+                    "leave",
+                    ".purgem enter",
+                    ".purgem leave",
+                    ".purgem copy_start",
+                    ".purgem copy_wide",
+                    ".purgem copy_narrow",
+                    ".purgem copy_k",
+                )
+            }
+
+            /// # Safety
+            /// The requirements of [`Pack`] hold, and the processor is as for `block`.
+            pub unsafe fn pack_a(pack: &Pack<$ty>) {
+                let &Pack { src, src_lane, src_k, lanes, k, dst } = pack;
+                let dst_panel = LANES * padded_k(k);
+                // SAFETY: the panels have room for whole vectors and four values of `k` at a time,
+                // so all three functions stay within the places that the caller vouches for.
+                unsafe {
+                    if src_k == 1 {
+                        let (dst_k, dst_vector) = (LANES, dst_panel);
+                        transpose(&Transpose { src, src_lane, lanes, k, dst, dst_k, dst_vector });
+                    } else if src_lane == 1 {
+                        copy_narrow(&Copy { src, src_k, lanes, k, dst, dst_panel });
+                    } else {
+                        pack_any(pack, LANES);
+                    }
+                }
+            }
+
+            /// # Safety
+            /// The requirements of [`Pack`] hold, and the processor is as for `block`.
+            pub unsafe fn pack_b(pack: &Pack<$ty>) {
+                const WIDTH: usize = 4 * LANES;
+                let &Pack { src, src_lane, src_k, lanes, k, dst } = pack;
+                let dst_panel = WIDTH * padded_k(k);
+                // SAFETY: as in `pack_a`.
+                unsafe {
+                    if src_k == 1 {
+                        for first in (0..lanes).step_by(WIDTH) {
+                            transpose(&Transpose {
+                                src: src.offset(first as isize * src_lane),
+                                src_lane,
+                                lanes: WIDTH.min(lanes - first),
+                                k,
+                                dst: dst.add(first * padded_k(k)),
+                                dst_k: WIDTH,
+                                dst_vector: LANES,
+                            });
+                        }
+                    } else if src_lane == 1 {
+                        copy_wide(&Copy { src, src_k, lanes, k, dst, dst_panel });
+                    } else {
+                        pack_any(pack, WIDTH);
+                    }
+                }
+            }
+        }
+
+        pub static $name: Kernel<$ty> = Kernel {
+            rows: STREAMING_VECTOR_BYTES / size_of::<$ty>(),
+            columns: 4 * STREAMING_VECTOR_BYTES / size_of::<$ty>(),
+            reads_any_rows: false,
+            block: $module::block,
+            pack_a: $module::pack_a,
+            pack_b: $module::pack_b,
+            tuning: $tuning,
+        };
+    };
+}
+
+sme2_kernels!(KERNEL_F32, kernels_f32, f32, SME2_F32, "s, w, 2, 16, 4, 4");
+sme2_kernels!(KERNEL_F64, kernels_f64, f64, SME2_F64, "d, d, 3, 8, 8, 2");
