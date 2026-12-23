@@ -1,0 +1,18 @@
+[package]
+name = "torch2rust-capi"
+description = "C interface to torch2rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "torch2rust_c"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+torch2rust.workspace = true

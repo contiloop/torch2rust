@@ -1,0 +1,22 @@
+[package]
+name = "torch2rust"
+description = "PyTorch ported to pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+torch2rust-aten.workspace = true
+torch2rust-autograd.workspace = true
+torch2rust-c10.workspace = true
+torch2rust-cpu.workspace = true
+torch2rust-data.workspace = true
+torch2rust-gpu.workspace = true
+torch2rust-nn.workspace = true
+torch2rust-optim.workspace = true
+torch2rust-serialize.workspace = true

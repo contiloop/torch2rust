@@ -1,0 +1,4 @@
+# The one place that pins the Rust version. `cargo xtask setup` compares it with the installed rustc.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

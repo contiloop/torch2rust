@@ -1,0 +1,13 @@
+[package]
+name = "torch2rust-codegen"
+description = "Generates operator methods, registrations and bindings from the PyTorch operator definitions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

@@ -1,0 +1,10 @@
+.dryforge
+.cache
+.venv
+target
+data
+__pycache__
+*.so
+*.dylib
+*.pyc
+.DS_Store

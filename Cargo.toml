@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/torch2rust",
+    "crates/torch2rust-aten",
+    "crates/torch2rust-autograd",
+    "crates/torch2rust-c10",
+    "crates/torch2rust-capi",
+    "crates/torch2rust-codegen",
+    "crates/torch2rust-cpu",
+    "crates/torch2rust-data",
+    "crates/torch2rust-gpu",
+    "crates/torch2rust-macros",
+    "crates/torch2rust-nn",
+    "crates/torch2rust-optim",
+    "crates/torch2rust-parity",
+    "crates/torch2rust-serialize",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "BSD-3-Clause"
+repository = "https://github.com/contiloop/torch2rust"
+readme = "README.md"
+
+[workspace.dependencies]
+torch2rust = { path = "crates/torch2rust", version = "0.1.0" }
+torch2rust-aten = { path = "crates/torch2rust-aten", version = "0.1.0" }
+torch2rust-autograd = { path = "crates/torch2rust-autograd", version = "0.1.0" }
+torch2rust-c10 = { path = "crates/torch2rust-c10", version = "0.1.0" }
+torch2rust-codegen = { path = "crates/torch2rust-codegen", version = "0.1.0" }
+torch2rust-cpu = { path = "crates/torch2rust-cpu", version = "0.1.0" }
+torch2rust-data = { path = "crates/torch2rust-data", version = "0.1.0" }
+torch2rust-gpu = { path = "crates/torch2rust-gpu", version = "0.1.0" }
+torch2rust-macros = { path = "crates/torch2rust-macros", version = "0.1.0" }
+torch2rust-nn = { path = "crates/torch2rust-nn", version = "0.1.0" }
+torch2rust-optim = { path = "crates/torch2rust-optim", version = "0.1.0" }
+torch2rust-serialize = { path = "crates/torch2rust-serialize", version = "0.1.0" }
+torch2rust-parity = { path = "crates/torch2rust-parity" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Kernels are unusably slow without optimization, and the parity tests run them.
+[profile.dev.package.torch2rust-cpu]
+opt-level = 3

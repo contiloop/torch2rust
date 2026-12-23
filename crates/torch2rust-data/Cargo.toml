@@ -1,0 +1,15 @@
+[package]
+name = "torch2rust-data"
+description = "Dataset, samplers and DataLoader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+torch2rust-c10.workspace = true
+torch2rust-aten.workspace = true
