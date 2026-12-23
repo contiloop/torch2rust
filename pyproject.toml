@@ -1,0 +1,24 @@
+# The Python environment for development: the reference PyTorch and the tools that compare with it.
+[project]
+name = "torch2rust-dev"
+version = "0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "maturin==1.*",
+    "numpy==2.*",
+    "pytest==9.*",
+    "safetensors==0.*",
+    "torch==2.12.1",
+]
+
+[tool.uv]
+package = false
+
+# The Linux wheels on PyPI bring CUDA libraries that the tests don't use.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
