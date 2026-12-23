@@ -13,3 +13,7 @@ workspace = true
 [dependencies]
 torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+torch2rust-parity.workspace = true
