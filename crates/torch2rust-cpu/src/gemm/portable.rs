@@ -131,13 +131,7 @@ unsafe fn dot_rows<T: Float>(
 
 /// # Safety
 /// The requirements of [`VectorKernel::add_columns`] hold.
-unsafe fn add_columns<T: Float>(
-    m: usize,
-    a: *const T,
-    a_column: isize,
-    factors: &[T],
-    y: *mut T,
-) {
+unsafe fn add_columns<T: Float>(m: usize, a: *const T, a_column: isize, factors: &[T], y: *mut T) {
     // SAFETY: passed on.
     unsafe { vector::add_columns::<Lanes<T>>(m, a, a_column, factors, y) }
 }

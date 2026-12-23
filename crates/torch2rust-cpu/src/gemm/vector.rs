@@ -10,7 +10,7 @@
 use super::driver::Buffer;
 use super::simd::Simd;
 use super::tuning::VECTOR_WORK_PER_THREAD;
-use super::{Float, MatRef};
+use super::{Float, MatRef, Numeric};
 use crate::engine::{divup, parallel_for, parallel_reduce};
 use torch2rust_c10::Result;
 
@@ -23,7 +23,8 @@ pub struct VectorKernel<T: 'static> {
     ///
     /// # Safety
     /// `x` and each of the `rows` rows, which start `a_row` elements apart, have `n` values.
-    pub dot_rows: unsafe fn(rows: usize, n: usize, a: *const T, a_row: isize, x: *const T) -> [T; GROUP],
+    pub dot_rows:
+        unsafe fn(rows: usize, n: usize, a: *const T, a_row: isize, x: *const T) -> [T; GROUP],
     /// Adds up to [`GROUP`] columns, each times a factor, to a vector.
     ///
     /// # Safety

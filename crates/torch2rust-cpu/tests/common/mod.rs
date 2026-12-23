@@ -295,11 +295,8 @@ pub fn expected<T: TestFloat>(
 /// Underflow adds less than the smallest normal number per operation.
 pub fn check_product<T: TestFloat>(
     capability: CpuCapability,
-    alpha: f64,
-    a: &Matrix<T>,
-    b: &Matrix<T>,
-    beta: f64,
-    c: &Matrix<T>,
+    [a, b, c]: [&Matrix<T>; 3],
+    (alpha, beta): (f64, f64),
     is_exact: bool,
     context: &str,
 ) {

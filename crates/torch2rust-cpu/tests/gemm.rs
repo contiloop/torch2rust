@@ -7,7 +7,9 @@ mod common;
 use common::{Layout, Matrix, Random, TestFloat, Threads, capabilities, check_product};
 use torch2rust_c10::ErrorKind;
 use torch2rust_cpu::engine::CpuCapability;
-use torch2rust_cpu::gemm::{MatMut, MatRef, gemm, gemm_with};
+use torch2rust_cpu::gemm::{
+    BatchMut, BatchRef, MatMut, MatRef, Numeric, TransposeType, bmm, gemm, gemm_with,
+};
 
 /// Small integers, whose products and sums are exact in every type. So the result must be exact
 /// too, whatever the order of the additions.
@@ -37,7 +39,7 @@ fn check_exact<T: TestFloat>(
         capability.name(),
         std::any::type_name::<T>(),
     );
-    check_product(capability, alpha, &a, &b, beta, &c, true, &context);
+    check_product(capability, [&a, &b, &c], (alpha, beta), true, &context);
 }
 
 fn check_both(
@@ -231,14 +233,15 @@ fn check_reals<T: TestFloat>(shape: (usize, usize, usize), scales: (f64, f64)) {
     let c = Matrix::<T>::new(Layout::Rows, m, n, T::ZERO, reals(3));
     for capability in capabilities() {
         let context = format!("{} {} {shape:?}", capability.name(), std::any::type_name::<T>());
-        check_product(capability, scales.0, &a, &b, scales.1, &c, false, &context);
+        check_product(capability, [&a, &b, &c], scales, false, &context);
     }
 }
 
 #[test]
 fn rounding_errors_stay_within_the_bound() {
     let _threads = Threads::set(4);
-    for shape in [(1, 1, 5000), (3, 4, 5), (17, 90, 64), (100, 1, 300), (90, 80, 1500), (260, 250, 270)]
+    for shape in
+        [(1, 1, 5000), (3, 4, 5), (17, 90, 64), (100, 1, 300), (90, 80, 1500), (260, 250, 270)]
     {
         for scales in [(1.0, 0.0), (0.3, 1.7)] {
             check_reals::<f32>(shape, scales);
@@ -254,9 +257,12 @@ fn special_values() {
     fn check<T: TestFloat>(special: f64, (m, n, k): (usize, usize, usize)) {
         let mut random = Random::new(m as u64);
         for capability in capabilities() {
-            for (in_a, in_b, in_c) in
-                [(true, false, false), (false, true, false), (true, true, false), (false, false, true)]
-            {
+            for (in_a, in_b, in_c) in [
+                (true, false, false),
+                (false, true, false),
+                (true, true, false),
+                (false, false, true),
+            ] {
                 for (alpha, beta) in [(1.0, 0.0), (1.0, 1.0), (0.0, 0.0), (0.0, 1.0), (2.0, 3.0)] {
                     let place = [random.below(m), random.below(n), random.below(k)];
                     let mut values = small_integers(4);
@@ -279,7 +285,7 @@ fn special_values() {
                         "{} {special} at {place:?} in {in_a} {in_b} {in_c}, {alpha} {beta}, {m} {n} {k}",
                         capability.name()
                     );
-                    check_product(capability, alpha, &a, &b, beta, &c, true, &context);
+                    check_product(capability, [&a, &b, &c], (alpha, beta), true, &context);
                 }
             }
         }
@@ -372,10 +378,8 @@ fn environment_variable_selects_the_level() {
         }
         let output = command.output().unwrap();
         assert!(output.status.success());
-        let (stdout, stderr) = (
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        );
+        let (stdout, stderr) =
+            (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
         let level = stdout.split("level=").nth(1).unwrap().split_whitespace().next().unwrap();
         (level.to_owned(), stderr.contains("ignoring TORCH2RUST_CPU_CAPABILITY"))
     };
@@ -388,4 +392,208 @@ fn environment_variable_selects_the_level() {
         assert_eq!(has_warned, !capability.is_available());
     }
     assert_eq!(level_with(Some("fast")), (best, true));
+}
+
+/// Integers wrap, so numbers of any size have one right result.
+#[test]
+fn integers() {
+    fn check<T: Numeric + std::fmt::Debug>(from: impl Fn(u64) -> T) {
+        let mut random = Random::new(9);
+        for (m, n, k) in [(1, 1, 1), (3, 5, 4), (17, 1, 9), (1, 33, 8), (40, 70, 130), (5, 6, 0)] {
+            for is_transposed in [false, true] {
+                for (alpha, beta) in [(1, 0), (1, 1), (0, 3), (5, 7)] {
+                    let mut values =
+                        |len: usize| (0..len).map(|_| from(random.next())).collect::<Vec<T>>();
+                    let (a, b, old) = (values(m * k), values(k * n), values(m * n));
+                    let (alpha, beta) = (from(alpha), from(beta));
+                    // The same numbers, read by rows or by columns.
+                    let view = |data, rows, columns| {
+                        if is_transposed {
+                            MatRef::new(data, rows, columns, 1, rows).unwrap()
+                        } else {
+                            MatRef::new(data, rows, columns, columns, 1).unwrap()
+                        }
+                    };
+                    let mut c = old.clone();
+                    let result = MatMut::new(&mut c, m, n, n, 1).unwrap();
+                    gemm(alpha, view(&a, m, k), view(&b, k, n), beta, result).unwrap();
+                    let at = |i: usize, j: usize, rows: usize, columns: usize| {
+                        if is_transposed { i + j * rows } else { i * columns + j }
+                    };
+                    for i in 0..m {
+                        for j in 0..n {
+                            let mut sum = beta.times(old[i * n + j]);
+                            for l in 0..k {
+                                let product = a[at(i, l, m, k)].times(b[at(l, j, k, n)]);
+                                sum = sum.plus(alpha.times(product));
+                            }
+                            assert_eq!(c[i * n + j], sum, "{m} {n} {k} {is_transposed} ({i}, {j})");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for threads in [1, 4] {
+        let _threads = Threads::set(threads);
+        check(|x| x as i64);
+        check(|x| x as i32);
+        check(|x| x as i16);
+        check(|x| x as i8);
+        check(|x| x as u8);
+    }
+}
+
+#[test]
+fn batches() {
+    fn check<T: TestFloat>(count: usize, (m, n, k): (usize, usize, usize), is_shared: bool) {
+        let mut random = Random::new(count as u64);
+        let mut values = |len| -> Vec<T> {
+            (0..len).map(|_| T::from_f64(random.below(9) as f64 - 4.0)).collect()
+        };
+        // Gaps between the matrices, except for the shared case, which is computed as one product.
+        let gap = if is_shared { 0 } else { 11 };
+        let (step_a, step_c) = (m * k + gap, m * n + gap);
+        let step_b = if is_shared { 0 } else { k * n + gap };
+        let a = values(count * step_a);
+        let b = values(count * step_b + k * n);
+        let old = values(count * step_c);
+        for (alpha, beta) in [(1.0, 0.0), (2.0, 1.0)] {
+            let mut c = old.clone();
+            bmm(
+                T::from_f64(alpha),
+                BatchRef::new(&a, (count, step_a), m, k, k, 1).unwrap(),
+                // By columns.
+                BatchRef::new(&b, (count, step_b), k, n, 1, k).unwrap(),
+                T::from_f64(beta),
+                BatchMut::new(&mut c, (count, step_c), m, n, n, 1).unwrap(),
+            )
+            .unwrap();
+            for (index, (c, old)) in c.iter().zip(&old).enumerate() {
+                let (batch, i, j) = (index / step_c, index % step_c / n, index % step_c % n);
+                let expected = if index % step_c >= m * n {
+                    old.to_f64()
+                } else {
+                    let sum: f64 = (0..k)
+                        .map(|l| {
+                            let a = a[batch * step_a + i * k + l].to_f64();
+                            a * b[batch * step_b + j * k + l].to_f64()
+                        })
+                        .sum();
+                    alpha * sum + beta * old.to_f64()
+                };
+                assert_eq!(c.to_f64(), expected, "{count} {m} {n} {k} {is_shared} {index}");
+            }
+        }
+    }
+    for threads in [1, 3, 8] {
+        let _threads = Threads::set(threads);
+        for count in [0, 1, 2, 7, 50] {
+            for shape in [(1, 1, 1), (3, 4, 5), (16, 16, 16), (30, 20, 70), (70, 1, 40)] {
+                for is_shared in [false, true] {
+                    check::<f32>(count, shape, is_shared);
+                    check::<f64>(count, shape, is_shared);
+                }
+            }
+        }
+        check::<f32>(3, (300, 400, 350), false);
+    }
+}
+
+#[test]
+fn batches_check_their_shapes() {
+    let data = [1f32; 24];
+    let mut result = [0f32; 24];
+    let a = BatchRef::new(&data, (2, 12), 3, 4, 4, 1).unwrap();
+    let b = BatchRef::new(&data, (2, 12), 4, 3, 3, 1).unwrap();
+    let mut run = |a, b, count| {
+        bmm(1.0, a, b, 0.0, BatchMut::new(&mut result, (count, 9), 3, 3, 3, 1).unwrap())
+    };
+    assert!(run(a, b, 2).is_ok());
+    assert!(run(a, a, 2).is_err());
+    assert!(run(a, b, 1).is_err());
+    assert!(BatchRef::new(&data, (2, 13), 3, 4, 4, 1).is_err());
+    assert!(BatchRef::new(&data, (3, 12), 3, 4, 4, 1).is_err());
+    assert!(BatchRef::new(&data, (100, 0), 3, 4, 4, 1).is_ok());
+    assert!(BatchRef::new(&data, (usize::MAX, 2), 1, 1, 1, 1).is_err());
+    assert!(BatchMut::new(&mut result, (2, 8), 3, 3, 3, 1).is_err());
+    assert!(BatchMut::new(&mut result, (2, 0), 3, 3, 3, 1).is_err());
+    assert!(BatchMut::new(&mut result, (0, 0), 3, 3, 3, 1).is_ok());
+}
+
+/// The interface of BLAS stores matrices by columns.
+#[test]
+fn blas_interface() {
+    use TransposeType::{ConjTranspose, NoTranspose, Transpose};
+    use torch2rust_cpu::gemm::blas_kernel::{dot_impl, gemv};
+    use torch2rust_cpu::gemm::cpu_blas::{self, axpy, copy, gemm_batched_with_stride};
+    let _threads = Threads::set(1);
+    // A = [1 2 3; 4 5 6] and B = [1 2; 3 4; 5 6], both by columns with an unused row.
+    let (a, b) = ([1f64, 4.0, 0.0, 2.0, 5.0, 0.0, 3.0, 6.0], [1f64, 3.0, 5.0, 0.0, 2.0, 4.0, 6.0]);
+    // A B = [22 28; 49 64], and B^T A^T is its transpose.
+    let mut c = [1f64, 1.0, 9.0, 1.0, 1.0];
+    // SAFETY: the sizes and strides describe the arrays above.
+    unsafe {
+        let (a, b, c) = (a.as_ptr(), b.as_ptr(), c.as_mut_ptr());
+        cpu_blas::gemm(NoTranspose, NoTranspose, 2, 2, 3, 1.0, a, 3, b, 4, 1.0, c, 3).unwrap();
+    }
+    assert_eq!(c, [23.0, 50.0, 9.0, 29.0, 65.0]);
+    let mut c = [0f64; 12];
+    // SAFETY: as above, with three results that are four elements apart.
+    unsafe {
+        let (a, b, c) = (b.as_ptr(), a.as_ptr(), c.as_mut_ptr());
+        let (ta, tb) = (Transpose, ConjTranspose);
+        gemm_batched_with_stride(ta, tb, 3, 2, 2, 3, 1.0, a, 4, 0, b, 3, 0, 0.0, c, 2, 4).unwrap();
+    }
+    assert_eq!(c, [[22.0, 28.0, 49.0, 64.0]; 3].as_flattened());
+
+    let x = [1f64, 7.0, 10.0, 7.0, 100.0];
+    let mut y = [1f64, 0.0, 1.0];
+    // SAFETY: `x` has three elements at a distance of two, and `y` two.
+    unsafe {
+        gemv('N', 2, 3, 1.0, a.as_ptr(), 3, x.as_ptr(), 2, 2.0, y.as_mut_ptr(), 2).unwrap();
+        assert_eq!(y, [323.0, 0.0, 656.0]);
+        let mut y = [f64::NAN; 3];
+        gemv('T', 2, 3, 1.0, a.as_ptr(), 3, x.as_ptr(), 2, 0.0, y.as_mut_ptr(), 1).unwrap();
+        assert_eq!(y, [41.0, 52.0, 63.0]);
+        assert_eq!(dot_impl(3, x.as_ptr(), 2, x.as_ptr(), 1).unwrap(), 1.0 + 70.0 + 1000.0);
+        assert_eq!(dot_impl(0, x.as_ptr(), 1, x.as_ptr(), 1).unwrap(), 0.0);
+    }
+    let mut y = [1i32, 2, 3, 4];
+    // SAFETY: the vectors have as many elements.
+    unsafe {
+        axpy(2, 3, [10i32, 20].as_ptr(), 1, y.as_mut_ptr(), 2);
+        assert_eq!(y, [31, 2, 63, 4]);
+        axpy(4, i32::MAX, [2i32; 4].as_ptr(), 1, y.as_mut_ptr(), 1);
+        assert_eq!(y, [29, 0, 61, 2]);
+        copy(2, [5i32, 6, 7].as_ptr(), 2, y.as_mut_ptr(), 3);
+        assert_eq!(y, [5, 0, 61, 7]);
+        copy(3, [8i32, 9, 10].as_ptr(), 1, y.as_mut_ptr(), 1);
+        assert_eq!(y, [8, 9, 10, 7]);
+    }
+}
+
+/// Several user threads multiply at once, some within a parallel region of their own.
+#[test]
+fn several_threads_multiply_at_once() {
+    let _threads = Threads::set(8);
+    std::thread::scope(|scope| {
+        for user in 0..6u64 {
+            scope.spawn(move || {
+                let shape = [(300, 280, 260), (50, 60, 70), (17, 900, 33)][user as usize % 3];
+                let (m, n, k) = shape;
+                let a = Matrix::<f32>::new(Layout::Rows, m, k, f32::NAN, small_integers(user));
+                let b = Matrix::<f32>::new(Layout::Rows, k, n, f32::NAN, small_integers(user + 9));
+                let c = Matrix::<f32>::new(Layout::Rows, m, n, f32::NAN, |_, _| 0.0);
+                for capability in capabilities() {
+                    let context = format!("{} {shape:?}", capability.name());
+                    let check = || {
+                        check_product(capability, [&a, &b, &c], (1.0, 0.0), true, &context);
+                    };
+                    check();
+                    torch2rust_cpu::engine::parallel_for(0..3, 1, |_| check());
+                }
+            });
+        }
+    });
 }

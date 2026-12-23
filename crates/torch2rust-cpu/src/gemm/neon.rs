@@ -38,10 +38,9 @@ unsafe impl Simd for float32x4_t {
             match count {
                 1 => vsetq_lane_f32::<0>(*from, vdupq_n_f32(0.0)),
                 2 => vcombine_f32(vld1_f32(from), vdup_n_f32(0.0)),
-                3 => vld1q_lane_f32::<2>(
-                    from.add(2),
-                    vcombine_f32(vld1_f32(from), vdup_n_f32(0.0)),
-                ),
+                3 => {
+                    vld1q_lane_f32::<2>(from.add(2), vcombine_f32(vld1_f32(from), vdup_n_f32(0.0)))
+                }
                 _ => vld1q_f32(from),
             }
         }

@@ -10,16 +10,17 @@
 //! slow core takes fewer tasks.
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
-use super::tuning::ELEMENTS_PER_THREAD;
+use super::tuning::{ELEMENTS_PER_THREAD, Tuning};
 use super::vector::{Vector, VectorMut, multiply_vector};
-use super::{Float, MatMut, MatRef};
+use super::{BatchMut, BatchRef, Float, MatMut, MatRef, Numeric};
 use crate::engine::capability::{CpuCapability, is_on_efficiency_core};
 use crate::engine::parallel::{available_threads, divup, parallel_for, run_tasks};
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use torch2rust_c10::{Allocator, DataPtr, Result, get_default_cpu_allocator};
+use std::sync::{Mutex, PoisonError};
+use torch2rust_c10::{Allocator, DataPtr, Result, get_default_cpu_allocator, torch_check};
 
 /// The most chunks into which an operand is divided.
 const MAX_CHUNKS: usize = 64;
@@ -120,10 +121,7 @@ impl<T: Float> Operand<'_, T> {
         let dst = unsafe { self.packed.add(first * padded_k(self.k)) };
         let state = &self.states[index];
         if state.load(Ordering::Acquire) != READY {
-            if state
-                .compare_exchange(EMPTY, BUSY, Ordering::Relaxed, Ordering::Relaxed)
-                .is_ok()
-            {
+            if state.compare_exchange(EMPTY, BUSY, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
                 // SAFETY: the lanes lie in the operand, and the chunk of the buffer belongs to this
                 // thread until the state changes.
                 unsafe {
@@ -188,8 +186,7 @@ pub fn product<T: Float>(
         // The kernels write whole vectors, so the result goes through a buffer.
         let mut buffer = Buffer::new(m * n)?;
         // SAFETY: the buffer has `m * n` elements and is not used otherwise in the meantime.
-        let mut result =
-            unsafe { MatMut::from_raw(buffer.as_mut_ptr(), m, n, n as isize, 1) };
+        let mut result = unsafe { MatMut::from_raw(buffer.as_mut_ptr(), m, n, n as isize, 1) };
         multiply(kernel, alpha, a, b, false, result.reborrow())?;
         update_elements(c, |i, j, old| {
             // SAFETY: the element lies in the buffer.
@@ -221,7 +218,7 @@ fn update_elements<T: Float>(
     let (m, n) = (c.rows(), c.columns());
     let (row_stride, column_stride) = (c.row_stride(), c.column_stride());
     let first = VectorMut { data: c.as_mut_ptr(), stride: row_stride };
-    parallel_for(0..m, divup(ELEMENTS_PER_THREAD, n), |rows| {
+    parallel_for(0..m, rows_per_thread(n), |rows| {
         for i in rows {
             for j in 0..n {
                 // SAFETY: the element lies in the matrix, and its row belongs to this thread.
@@ -246,12 +243,7 @@ fn multiply<T: Float>(
 ) -> Result<()> {
     let (m, n, k) = (a.rows(), b.columns(), a.columns());
     let tuning = &kernel.tuning;
-    let work = m.saturating_mul(n).saturating_mul(k);
-    let threads = if work < tuning.parallel_work {
-        1
-    } else {
-        available_threads().min((work / tuning.work_per_thread).max(2))
-    };
+    let threads = threads_for(tuning, m.saturating_mul(n).saturating_mul(k));
 
     // Packing pays off when the lanes of an operand lie so far apart that the caches and the
     // address translation suffer, and when several panels of the other operand use the copy.
@@ -261,8 +253,8 @@ fn multiply<T: Float>(
     };
     let is_a_direct = (kernel.reads_any_rows || a.row_stride() == 1 || m == 1)
         && (n < 4 * kernel.columns || !is_far(a.column_stride()));
-    let is_b_direct = (b.column_stride() == 1 || n == 1)
-        && (m < 4 * kernel.rows || !is_far(b.row_stride()));
+    let is_b_direct =
+        (b.column_stride() == 1 || n == 1) && (m < 4 * kernel.rows || !is_far(b.row_stride()));
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
     let k_block = tuning.k_block.min(k);
@@ -337,9 +329,7 @@ fn multiply<T: Float>(
                     b: &b_part,
                     // SAFETY: the part begins inside the matrix.
                     c: unsafe {
-                        c.as_mut_ptr()
-                            .offset(first_row as isize * c.row_stride())
-                            .add(first_column)
+                        c.as_mut_ptr().offset(first_row as isize * c.row_stride()).add(first_column)
                     },
                     c_row: c.row_stride(),
                     is_added: is_added || first_k > 0,
@@ -349,6 +339,103 @@ fn multiply<T: Float>(
         }
     }
     Ok(())
+}
+
+/// The number of threads for a product with this much work.
+fn threads_for(tuning: &Tuning, work: usize) -> usize {
+    if work < tuning.parallel_work {
+        1
+    } else {
+        available_threads().min((work / tuning.work_per_thread).max(2))
+    }
+}
+
+/// How many rows of a loop are worth a thread, when a row has this much work.
+pub fn rows_per_thread(work: usize) -> usize {
+    divup(ELEMENTS_PER_THREAD, work.max(1))
+}
+
+/// See [`super::Numeric::batch_threads`].
+pub fn batch_threads(tuning: &Tuning, count: usize, work: usize) -> (usize, bool) {
+    // Where even two threads would gain little within a product, sharing the batch is better.
+    let is_large = work >= 8 * tuning.parallel_work;
+    (threads_for(tuning, work.saturating_mul(count)), is_large)
+}
+
+/// See [`super::bmm`].
+pub fn batch<T: Numeric>(
+    capability: CpuCapability,
+    alpha: T,
+    a: BatchRef<'_, T>,
+    b: BatchRef<'_, T>,
+    beta: T,
+    c: BatchMut<'_, T>,
+) -> Result<()> {
+    let count = a.count();
+    let (first_a, first_b, first_c) = (a.first(), b.first(), c.first());
+    let (m, n, k) = (first_a.rows(), first_b.columns(), first_a.columns());
+    torch_check!(
+        k == first_b.rows() && m == first_c.rows() && n == first_c.columns(),
+        "batch1 and batch2 shapes cannot be multiplied ({m}x{k} and {}x{n} into {}x{})",
+        first_b.rows(),
+        first_c.rows(),
+        first_c.columns()
+    );
+    if count == 0 {
+        return Ok(());
+    }
+    let is_stacked = |stride: isize, row_stride: isize| stride == m as isize * row_stride;
+    if b.stride() == 0
+        && is_stacked(a.stride(), first_a.row_stride())
+        && is_stacked(c.stride(), first_c.row_stride())
+    {
+        let rows = count * m;
+        // SAFETY: the matrices follow each other with the same strides, so together they are one
+        // matrix, and `c` is borrowed for this call alone.
+        unsafe {
+            let a = MatRef::from_raw(
+                first_a.as_ptr(),
+                rows,
+                k,
+                first_a.row_stride(),
+                first_a.column_stride(),
+            );
+            let c = MatMut::from_raw(
+                first_c.as_ptr().cast_mut(),
+                rows,
+                n,
+                first_c.row_stride(),
+                first_c.column_stride(),
+            );
+            return T::product(capability, alpha, a, first_b, beta, c);
+        }
+    }
+    let one = |i: usize| {
+        // SAFETY: every index is used once.
+        let c = unsafe { c.get(i) };
+        T::product(capability, alpha, a.get(i), b.get(i), beta, c)
+    };
+    let work = m.saturating_mul(n).saturating_mul(k);
+    let (threads, is_large) = T::batch_threads(capability, count, work);
+    if threads == 1 || is_large || count == 1 {
+        return (0..count).try_for_each(one);
+    }
+    // Several parts per thread, because some threads start late or run on slow cores.
+    let part = divup(count, 4 * threads);
+    let next = AtomicUsize::new(0);
+    let failure = Mutex::new(None);
+    run_tasks(threads.min(count), |_| {
+        loop {
+            let first = next.fetch_add(part, Ordering::Relaxed);
+            if first >= count {
+                break;
+            }
+            if let Err(error) = (first..count.min(first + part)).try_for_each(one) {
+                *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+            }
+        }
+    });
+    failure.into_inner().unwrap_or_else(PoisonError::into_inner).map_or(Ok(()), Err)
 }
 
 /// The sizes of the chunks.

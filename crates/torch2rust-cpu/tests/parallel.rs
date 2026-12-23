@@ -102,7 +102,7 @@ fn ranges_are_divided_as_in_the_original() {
     // At most ceil(10 / 4) parts, each of ceil(10 / 3) elements.
     assert_eq!(ranges_of(0..10, 4), [0..4, 4..8, 8..10]);
     assert_eq!(ranges_of(0..10, 9), [0..5, 5..10]);
-    assert_eq!(ranges_of(0..10, 10), [0..10]);
+    assert_eq!(ranges_of(0..10, 10).as_slice(), std::slice::from_ref(&(0..10)));
     // Four parts of two elements leave nothing for a fourth thread.
     assert_eq!(ranges_of(0..5, 1), [0..2, 2..4, 4..5]);
 }
@@ -163,7 +163,8 @@ fn reductions_combine_in_order() {
     for threads in [1, 2, 5, 8] {
         let _threads = Threads::set(threads);
         for len in [0, 1, 10, 4097] {
-            let sum = parallel_reduce(0..len, 16, 0, |part, x| x + part.sum::<usize>(), |x, y| x + y);
+            let sum =
+                parallel_reduce(0..len, 16, 0, |part, x| x + part.sum::<usize>(), |x, y| x + y);
             assert_eq!(sum, (0..len).sum());
         }
         // Not commutative: the whole range comes back only if neighbours meet in order.
@@ -172,9 +173,13 @@ fn reductions_combine_in_order() {
             1,
             (usize::MAX, 0),
             |part, _| (part.start, part.end),
-            |x: (usize, usize), y| if x.0 == usize::MAX { y } else {
-                assert_eq!(x.1, y.0);
-                (x.0, y.1)
+            |x: (usize, usize), y| {
+                if x.0 == usize::MAX {
+                    y
+                } else {
+                    assert_eq!(x.1, y.0);
+                    (x.0, y.1)
+                }
             },
         );
         assert_eq!(joined, (0, 1000));

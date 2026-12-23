@@ -641,7 +641,7 @@ purge! {
 
 /// What the packing functions in assembly read. Strides count elements.
 #[repr(C)]
-struct Transpose<T> {
+pub struct Transpose<T> {
     src: *const T,
     src_lane: isize,
     lanes: usize,
@@ -654,7 +654,7 @@ struct Transpose<T> {
 }
 
 #[repr(C)]
-struct Copy<T> {
+pub struct Copy<T> {
     src: *const T,
     src_k: isize,
     lanes: usize,
@@ -712,7 +712,7 @@ macro_rules! sme2_kernels {
             /// The places that the fields describe can be read or written, `lanes` and `k` are not
             /// 0, and the processor is as for `block`.
             #[unsafe(naked)]
-            unsafe extern "C" fn transpose(arguments: &Transpose<$ty>) {
+            pub unsafe extern "C" fn transpose(arguments: &Transpose<$ty>) {
                 naked_asm!(
                     frame_macros!(),
                     pack_macros!(),
@@ -729,7 +729,7 @@ macro_rules! sme2_kernels {
             /// # Safety
             /// As for `transpose`.
             #[unsafe(naked)]
-            unsafe extern "C" fn transpose_wide(arguments: &Transpose<$ty>) {
+            pub unsafe extern "C" fn transpose_wide(arguments: &Transpose<$ty>) {
                 naked_asm!(
                     frame_macros!(),
                     pack_macros!(),
@@ -745,7 +745,7 @@ macro_rules! sme2_kernels {
             /// # Safety
             /// As for `transpose`.
             #[unsafe(naked)]
-            unsafe extern "C" fn copy_wide(arguments: &Copy<$ty>) {
+            pub unsafe extern "C" fn copy_wide(arguments: &Copy<$ty>) {
                 naked_asm!(
                     frame_macros!(),
                     copy_macros!(),
@@ -761,7 +761,7 @@ macro_rules! sme2_kernels {
             /// # Safety
             /// As for `transpose`.
             #[unsafe(naked)]
-            unsafe extern "C" fn copy_narrow(arguments: &Copy<$ty>) {
+            pub unsafe extern "C" fn copy_narrow(arguments: &Copy<$ty>) {
                 naked_asm!(
                     frame_macros!(),
                     copy_macros!(),
@@ -838,3 +838,132 @@ macro_rules! sme2_kernels {
 
 sme2_kernels!(KERNEL_F32, kernels_f32, f32, SME2_F32, "s, w, 2, 16, 4, 4");
 sme2_kernels!(KERNEL_F64, kernels_f64, f64, SME2_F64, "d, d, 3, 8, 8, 2");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::CpuCapability;
+
+    /// Calls the function with `values` in `x19` to `x28` and `d8` to `d15`, which belong to the
+    /// caller, and replaces them by what the registers hold afterwards.
+    ///
+    /// # Safety
+    /// The function may be called with the argument.
+    #[unsafe(naked)]
+    unsafe extern "C" fn call_with_registers(
+        function: *const (),
+        argument: *const (),
+        values: &mut [u64; 18],
+    ) {
+        naked_asm!(
+            r"
+            .macro all_registers operation, base, offset
+            \operation x19, x20, [\base, #(\offset)]
+            \operation x21, x22, [\base, #(\offset + 16)]
+            \operation x23, x24, [\base, #(\offset + 32)]
+            \operation x25, x26, [\base, #(\offset + 48)]
+            \operation x27, x28, [\base, #(\offset + 64)]
+            \operation d8, d9, [\base, #(\offset + 80)]
+            \operation d10, d11, [\base, #(\offset + 96)]
+            \operation d12, d13, [\base, #(\offset + 112)]
+            \operation d14, d15, [\base, #(\offset + 128)]
+            .endm
+            stp x29, x30, [sp, #-176]!
+            all_registers stp, sp, 16
+            str x2, [sp, #160]
+            mov x9, x0
+            mov x0, x1
+            all_registers ldp, x2, 0
+            blr x9
+            ldr x2, [sp, #160]
+            all_registers stp, x2, 0
+            all_registers ldp, sp, 16
+            ldp x29, x30, [sp], #176
+            ret
+            .purgem all_registers
+            "
+        )
+    }
+
+    fn check_registers<A>(name: &str, function: unsafe extern "C" fn(&A), argument: &A) {
+        let before: [u64; 18] = std::array::from_fn(|i| 0x4030_0000_0000_0000 + i as u64);
+        let mut after = before;
+        // SAFETY: the callers below pass arguments that the function may be called with.
+        unsafe {
+            call_with_registers(
+                function as *const (),
+                std::ptr::from_ref(argument).cast(),
+                &mut after,
+            );
+        }
+        assert_eq!(after, before, "{name}");
+        let state: u64;
+        // SAFETY: the processor has SME, and reading the register changes nothing.
+        unsafe { std::arch::asm!("mrs {}, S3_3_C4_C2_2", out(reg) state) }; // SVCR
+        assert_eq!(state, 0, "{name} leaves streaming mode or ZA on");
+    }
+
+    #[test]
+    fn leaves_the_state_of_the_caller() {
+        if !CpuCapability::Sme2.is_available() {
+            eprintln!("skipped: this processor has no SME2");
+            return;
+        }
+        macro_rules! check {
+            ($module:ident, $ty:ty) => {
+                const WIDTH: usize = 4 * STREAMING_VECTOR_BYTES / size_of::<$ty>();
+                let src = vec![1.0 as $ty; 4 * WIDTH * 4 * WIDTH];
+                let mut dst = vec![0.0 as $ty; 4 * WIDTH * 4 * WIDTH];
+                // The last columns take the tile shapes 1x4, 2x2 and 4x1.
+                for n in [WIDTH, WIDTH / 2, WIDTH / 4] {
+                    let (stride, k) = (4 * WIDTH as isize, 9);
+                    let block = Block {
+                        m: WIDTH + 3,
+                        n: WIDTH + n,
+                        k,
+                        a: src.as_ptr(),
+                        a_k: stride,
+                        a_panel: WIDTH as isize / 4,
+                        b: src.as_ptr(),
+                        b_k: stride,
+                        b_panel: WIDTH as isize,
+                        c: dst.as_mut_ptr(),
+                        c_row: stride,
+                        accumulate: 1,
+                        scale: 1,
+                        alpha: 2.0,
+                        a_lane: 1,
+                    };
+                    check_registers("block", $module::block, &block);
+                }
+                let transpose = Transpose {
+                    src: src.as_ptr(),
+                    src_lane: 2 * WIDTH as isize,
+                    lanes: WIDTH,
+                    k: 2 * WIDTH,
+                    dst: dst.as_mut_ptr(),
+                    dst_k: WIDTH,
+                    dst_vector: WIDTH / 4,
+                };
+                check_registers("transpose", $module::transpose, &transpose);
+                check_registers("transpose_wide", $module::transpose_wide, &transpose);
+                let copy = Copy {
+                    src: src.as_ptr(),
+                    src_k: 2 * WIDTH as isize,
+                    lanes: WIDTH,
+                    k: WIDTH,
+                    dst: dst.as_mut_ptr(),
+                    dst_panel: WIDTH * WIDTH,
+                };
+                check_registers("copy_wide", $module::copy_wide, &copy);
+                check_registers("copy_narrow", $module::copy_narrow, &copy);
+            };
+        }
+        {
+            check!(kernels_f32, f32);
+        }
+        {
+            check!(kernels_f64, f64);
+        }
+    }
+}

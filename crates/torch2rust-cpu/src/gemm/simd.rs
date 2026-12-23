@@ -6,8 +6,8 @@
 //! adds the products. The values of `A` are loaded one by one, so its rows may be anywhere, and `A`
 //! is not packed unless its rows lie far apart in memory.
 
-use super::Float;
 use super::kernel::Block;
+use super::{Float, Numeric};
 
 /// A vector of `LANES` values.
 ///
@@ -59,11 +59,7 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize, const CUT: bool>(
             let mut row = [S::splat(S::Element::ZERO); C];
             for (j, vector) in row.iter_mut().enumerate() {
                 let from = b.add(j * S::LANES);
-                *vector = if j + 1 < C || !CUT {
-                    S::load(from)
-                } else {
-                    S::load_first(from, last)
-                };
+                *vector = if j + 1 < C || !CUT { S::load(from) } else { S::load_first(from, last) };
             }
             for (i, sums) in sums.iter_mut().enumerate() {
                 let factor = S::load_factor(a.offset(i as isize * block.a_lane));
