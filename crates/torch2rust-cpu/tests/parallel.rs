@@ -328,9 +328,19 @@ fn four_threads_meet() -> bool {
     start.elapsed() < Duration::from_secs(10)
 }
 
+/// Runs a region whose caller has to sleep, because the other tasks take longer than it watches.
+fn caller_sleeps() {
+    parallel_for(0..4, 1, |part| {
+        if part.start > 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+}
+
 /// A forked child has none of the workers. It must build a new pool with workers of its own, even
 /// when the parent forks while its pool is busy, and while threads start and end, which holds locks
-/// of the standard library.
+/// of the standard library. The forking thread has slept before, in the pool and by itself. What it
+/// slept with may be invalid in the child, where it sleeps again.
 #[cfg(unix)]
 #[test]
 fn a_forked_child_gets_its_own_pool() {
@@ -359,6 +369,8 @@ fn a_forked_child_gets_its_own_pool() {
         }
         for _ in 0..100 {
             ranges_of(0..100, 1);
+            caller_sleeps();
+            std::thread::park_timeout(Duration::from_micros(10));
             // SAFETY: the child calls only the pool, which is made for this, and leaves with
             // `_exit`, so it runs none of the parent's cleanup.
             let child = unsafe { libc::fork() };
@@ -367,6 +379,7 @@ fn a_forked_child_gets_its_own_pool() {
                 // SAFETY: plain system calls. The alarm ends a child that hangs.
                 unsafe { libc::alarm(20) };
                 let mut is_right = !in_parallel_region() && four_threads_meet();
+                caller_sleeps();
                 for _ in 0..50 {
                     let sum = parallel_reduce(
                         0..100,

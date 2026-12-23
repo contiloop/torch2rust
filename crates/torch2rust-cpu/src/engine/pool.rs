@@ -17,13 +17,18 @@
 //!
 //! Several threads may open regions at once. Each takes a slot of its own, and the workers serve
 //! all slots. When every slot is taken, the caller runs its region alone.
+//!
+//! A forked child builds a new pool. For that to work, nothing here may depend on what a thread
+//! did before the fork. `std::thread::park` does on macOS: it waits with a semaphore that belongs to
+//! the thread and is invalid in the child, where using it ends the process. The contended paths of
+//! `RwLock` and `OnceLock` use it too. So threads sleep only with a [`Bell`] and at a `Mutex`, which
+//! are part of the pool.
 
 use std::any::Any;
 use std::cell::UnsafeCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering, fence};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
-use std::thread::Thread;
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long an idle worker, or a caller whose last tasks still run, watches before it sleeps. It
@@ -41,6 +46,33 @@ pub const MAX_TASKS: usize = 256;
 /// processors.
 #[repr(align(128))]
 struct Padded<T>(T);
+
+/// Where a thread sleeps until another one changes something and rings.
+struct Bell {
+    mutex: Mutex<()>,
+    condvar: Condvar,
+}
+
+impl Bell {
+    const fn new() -> Bell {
+        Bell { mutex: Mutex::new(()), condvar: Condvar::new() }
+    }
+
+    /// Sleeps until the condition holds. It is checked at first and after each ring.
+    fn sleep_until(&self, is_done: impl Fn() -> bool) {
+        let guard = self.mutex.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_waiting = |_: &mut ()| !is_done();
+        drop(self.condvar.wait_while(guard, is_waiting).unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// Wakes the sleeper after a change that may fulfill its condition.
+    fn ring(&self) {
+        // Between checking the condition and falling asleep, the sleeper holds the lock. So after
+        // this it has either seen the change or hears the bell.
+        drop(self.mutex.lock().unwrap_or_else(PoisonError::into_inner));
+        self.condvar.notify_all();
+    }
+}
 
 /// The function of a region, without its lifetime.
 #[derive(Clone, Copy)]
@@ -95,7 +127,7 @@ struct Slot {
     /// `Region::started` or `Region::finished` of the last region that used the task.
     tasks: [Padded<AtomicU64>; MAX_TASKS],
     is_caller_asleep: AtomicBool,
-    caller: Mutex<Option<Thread>>,
+    caller: Bell,
     panic: Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -105,7 +137,7 @@ impl Slot {
             is_taken: AtomicBool::new(false),
             tasks: [const { Padded(AtomicU64::new(0)) }; MAX_TASKS],
             is_caller_asleep: AtomicBool::new(false),
-            caller: Mutex::new(None),
+            caller: Bell::new(),
             panic: Mutex::new(None),
         }
     }
@@ -141,14 +173,10 @@ impl Slot {
             if watch(task, start, || task.load(Ordering::Relaxed) == region.finished()) {
                 continue;
             }
-            *self.caller.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(std::thread::current());
             // This thread sets the flag and then reads the tasks; one that finishes a task does it
             // the other way round. So one of the two sees what the other did.
             self.is_caller_asleep.store(true, Ordering::SeqCst);
-            while unfinished(Ordering::SeqCst).is_some() {
-                std::thread::park();
-            }
+            self.caller.sleep_until(|| unfinished(Ordering::SeqCst).is_none());
             self.is_caller_asleep.store(false, Ordering::Relaxed);
             break;
         }
@@ -159,8 +187,7 @@ impl Slot {
 
 struct Worker {
     is_asleep: AtomicBool,
-    /// Set by the worker before it sleeps for the first time.
-    thread: OnceLock<Thread>,
+    bell: Bell,
 }
 
 /// What a new worker needs to know.
@@ -220,7 +247,7 @@ pub struct Pool {
     num_asleep: Padded<AtomicUsize>,
     slots: [Slot; NUM_SLOTS],
     /// Every worker that was started, the first one with the number 1. Entries are only added.
-    workers: RwLock<Vec<&'static Padded<Worker>>>,
+    workers: Mutex<Vec<&'static Padded<Worker>>>,
     num_workers: AtomicUsize,
 }
 
@@ -233,7 +260,7 @@ impl Pool {
             },
             num_asleep: Padded(AtomicUsize::new(0)),
             slots: [const { Slot::new() }; NUM_SLOTS],
-            workers: RwLock::new(Vec::new()),
+            workers: Mutex::new(Vec::new()),
             num_workers: AtomicUsize::new(0),
         }
     }
@@ -339,12 +366,9 @@ impl Pool {
         }
         slot.tasks[index].0.store(region.finished(), Ordering::SeqCst);
         if slot.is_caller_asleep.load(Ordering::SeqCst) {
-            // The slot may belong to another region by now. Then its caller, or nobody, gets a
-            // wake-up that it did not need, and `wait` looks again.
-            let caller = slot.caller.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            if let Some(caller) = caller {
-                caller.unpark();
-            }
+            // The slot may belong to another region by now. Then its caller looks at its tasks once
+            // more than it had to.
+            slot.caller.ring();
         }
     }
 
@@ -357,27 +381,32 @@ impl Pool {
         if self.num_asleep.0.load(Ordering::Relaxed) == 0 {
             return;
         }
-        let workers = self.workers.read().unwrap_or_else(PoisonError::into_inner);
-        let asleep = workers.iter().take(count).filter(|worker| {
-            worker.0.is_asleep.load(Ordering::Relaxed)
-                && worker.0.is_asleep.swap(false, Ordering::AcqRel)
-        });
-        for worker in asleep.take(2) {
-            self.num_asleep.0.fetch_sub(1, Ordering::Relaxed);
-            if let Some(thread) = worker.0.thread.get() {
-                thread.unpark();
+        let mut woken = [None; 2];
+        {
+            let workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+            let asleep = workers.iter().take(count).filter(|worker| {
+                worker.0.is_asleep.load(Ordering::Relaxed)
+                    && worker.0.is_asleep.swap(false, Ordering::AcqRel)
+            });
+            for (place, worker) in woken.iter_mut().zip(asleep) {
+                *place = Some(*worker);
             }
+        }
+        // After the lock is free, because the workers that wake up need it next.
+        for worker in woken.into_iter().flatten() {
+            self.num_asleep.0.fetch_sub(1, Ordering::Relaxed);
+            worker.0.bell.ring();
         }
     }
 
     /// Starts workers until there are `count`, or as many as the system allows.
     #[cold]
     fn start_workers(&'static self, count: usize) {
-        let mut workers = self.workers.write().unwrap_or_else(PoisonError::into_inner);
+        let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
         while workers.len() < count {
             let worker: *mut Padded<Worker> = Box::into_raw(Box::new(Padded(Worker {
                 is_asleep: AtomicBool::new(false),
-                thread: OnceLock::new(),
+                bell: Bell::new(),
             })));
             // SAFETY: the pointer comes from a box, which is freed only if no thread got it.
             let shared: &'static Padded<Worker> = unsafe { &*worker };
@@ -394,7 +423,6 @@ impl Pool {
 
     /// The life of a worker.
     fn work(&self, number: usize, worker: &Worker) {
-        let _ = worker.thread.set(std::thread::current());
         prefer_performance_cores();
         let mut last = [Region(0); NUM_SLOTS];
         loop {
@@ -420,12 +448,9 @@ impl Pool {
             }
             worker.is_asleep.store(true, Ordering::Relaxed);
             self.num_asleep.0.fetch_add(1, Ordering::SeqCst);
-            while worker.is_asleep.load(Ordering::Acquire) {
-                if has_changed() && worker.is_asleep.swap(false, Ordering::AcqRel) {
-                    self.num_asleep.0.fetch_sub(1, Ordering::Relaxed);
-                } else {
-                    std::thread::park();
-                }
+            worker.bell.sleep_until(|| !worker.is_asleep.load(Ordering::Acquire) || has_changed());
+            if worker.is_asleep.swap(false, Ordering::AcqRel) {
+                self.num_asleep.0.fetch_sub(1, Ordering::Relaxed);
             }
         }
     }

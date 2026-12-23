@@ -17,6 +17,7 @@
 //! The functions passed in run on worker threads. Thread-local state such as the grad mode is not
 //! copied there, so they should touch only plain memory.
 
+use super::once::OnceNumber;
 use super::pool::{MAX_TASKS, Pool};
 use std::cell::Cell;
 use std::ops::Range;
@@ -45,9 +46,9 @@ pub fn set_num_threads(num_threads: usize) -> Result<()> {
 
 /// The most threads that a parallel region uses.
 pub fn get_num_threads() -> usize {
-    static DEFAULT: OnceLock<usize> = OnceLock::new();
+    static DEFAULT: OnceNumber = OnceNumber::new();
     match NUM_THREADS.load(Ordering::Relaxed) {
-        0 => *DEFAULT.get_or_init(intraop_default_num_threads),
+        0 => DEFAULT.get_or_init(intraop_default_num_threads),
         num_threads => num_threads,
     }
 }

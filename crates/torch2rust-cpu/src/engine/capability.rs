@@ -4,7 +4,7 @@
 //!
 //! It plays the role of `compute_cpu_capability` in `aten/src/ATen/native/DispatchStub.cpp`.
 
-use std::sync::OnceLock;
+use super::once::OnceNumber;
 
 /// Selects a lower level than the processor offers, as `ATEN_CPU_CAPABILITY` does in PyTorch:
 /// `default`, `neon`, `sme2` or `avx2`.
@@ -40,8 +40,15 @@ impl CpuCapability {
 
     /// Whether this processor can run kernels of this level.
     pub fn is_available(self) -> bool {
-        static AVAILABLE: OnceLock<[bool; 4]> = OnceLock::new();
-        AVAILABLE.get_or_init(|| CpuCapability::ALL.map(detect))[self as usize]
+        // One bit for each level.
+        static AVAILABLE: OnceNumber = OnceNumber::new();
+        let levels = AVAILABLE.get_or_init(|| {
+            CpuCapability::ALL
+                .iter()
+                .map(|level| usize::from(detect(*level)) << *level as u32)
+                .sum()
+        });
+        levels >> self as u32 & 1 == 1
     }
 }
 
@@ -94,8 +101,8 @@ fn has_avx2() -> bool {
 #[cfg(target_os = "macos")]
 pub fn is_on_efficiency_core() -> bool {
     // The system numbers the cores of the lowest level first.
-    static NUM_EFFICIENCY_CORES: OnceLock<usize> = OnceLock::new();
-    let count = *NUM_EFFICIENCY_CORES.get_or_init(|| {
+    static NUM_EFFICIENCY_CORES: OnceNumber = OnceNumber::new();
+    let count = NUM_EFFICIENCY_CORES.get_or_init(|| {
         let cores = super::parallel::sysctl_i32(c"hw.perflevel1.logicalcpu");
         cores.and_then(|cores| cores.try_into().ok()).unwrap_or(0)
     });
@@ -111,25 +118,27 @@ pub fn is_on_efficiency_core() -> bool {
 }
 
 /// The level whose kernels are used: the best one of this processor, unless
-/// [`CAPABILITY_VARIABLE`] names another one that the processor has. It is decided once.
+/// [`CAPABILITY_VARIABLE`] names another one that the processor has. The variable is read once.
 pub fn get_cpu_capability() -> CpuCapability {
-    static CAPABILITY: OnceLock<CpuCapability> = OnceLock::new();
-    *CAPABILITY.get_or_init(|| {
-        let best = [CpuCapability::Sme2, CpuCapability::Avx2, CpuCapability::Neon]
-            .into_iter()
-            .find(|capability| capability.is_available())
-            .unwrap_or(CpuCapability::Default);
-        let Some(value) = std::env::var_os(CAPABILITY_VARIABLE) else { return best };
-        let named = CpuCapability::ALL.into_iter().find(|c| value == c.name());
-        match named.filter(|capability| capability.is_available()) {
-            Some(capability) => capability,
-            None => {
-                eprintln!(
-                    "warning: ignoring {CAPABILITY_VARIABLE}={}, which this processor does not have",
-                    value.display()
-                );
-                best
-            }
+    static CAPABILITY: OnceNumber = OnceNumber::new();
+    CpuCapability::ALL[CAPABILITY.get_or_init(|| compute_cpu_capability() as usize)]
+}
+
+fn compute_cpu_capability() -> CpuCapability {
+    let best = [CpuCapability::Sme2, CpuCapability::Avx2, CpuCapability::Neon]
+        .into_iter()
+        .find(|capability| capability.is_available())
+        .unwrap_or(CpuCapability::Default);
+    let Some(value) = std::env::var_os(CAPABILITY_VARIABLE) else { return best };
+    let named = CpuCapability::ALL.into_iter().find(|c| value == c.name());
+    match named.filter(|capability| capability.is_available()) {
+        Some(capability) => capability,
+        None => {
+            eprintln!(
+                "warning: ignoring {CAPABILITY_VARIABLE}={}, which this processor does not have",
+                value.display()
+            );
+            best
         }
-    })
+    }
 }
