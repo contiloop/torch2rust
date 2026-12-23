@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   ported  aten/src/ATen/native/BinaryOps.h
+//   partial aten/src/ATen/native/BinaryOps.cpp (missing: operators outside selection.rs, zero tensors)
+
+//! Elementwise operators with two inputs: arithmetic, comparison and logic.
+
+use crate::native::unary_ops::empty_out;
+use crate::scalar_ops::wrapped_scalar_tensor;
+use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig, ops};
+use torch2rust_c10::{Result, Scalar, ScalarType, TensorOptions, torch_check};
+
+pub fn alpha_check(dtype: ScalarType, alpha: Scalar) -> Result<()> {
+    torch_check!(
+        !alpha.is_boolean() || dtype == ScalarType::Bool,
+        "Boolean alpha only supported for Boolean results."
+    );
+    torch_check!(
+        dtype.is_floating_type() || dtype.is_complex_type() || alpha.is_integral(true),
+        "For integral input tensors, argument alpha must not be a floating point number."
+    );
+    torch_check!(
+        dtype.is_complex_type() || !alpha.is_complex(),
+        "For non-complex input tensors, argument alpha must not be a complex number."
+    );
+    Ok(())
+}
+
+pub fn sub_check(self_: &Tensor, other: &Tensor) -> Result<()> {
+    let is_bool = [self_, other].map(|tensor| tensor.dtype() == ScalarType::Bool);
+    torch_check!(
+        is_bool != [true, true],
+        "Subtraction, the `-` operator, with two bool tensors is not supported. Use the `^` or \
+         `logical_xor()` operator instead."
+    );
+    torch_check!(
+        is_bool == [false, false],
+        "Subtraction, the `-` operator, with a bool tensor is not supported. If you are trying to \
+         invert a mask, use the `~` or `logical_not()` operator instead."
+    );
+    Ok(())
+}
+
+/// The shape function of the operators that compute in the common type, such as `mul`.
+pub fn binary_op_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+) -> Result<TensorIterator> {
+    TensorIteratorConfig::binary_op(outputs.maybe_get_output(0), self_, other)
+        .build_structured(outputs)
+}
+
+/// The shape function of `div`.
+pub fn binary_float_op_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+) -> Result<TensorIterator> {
+    TensorIteratorConfig::binary_float_op(outputs.maybe_get_output(0), self_, other)
+        .build_structured(outputs)
+}
+
+pub fn add_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+    alpha: Scalar,
+) -> Result<TensorIterator> {
+    let iter = binary_op_shape(outputs, self_, other)?;
+    // The type that the kernel writes. Without memory, that is the type of a given output.
+    alpha_check(iter.dtype(0), alpha)?;
+    Ok(iter)
+}
+
+pub fn sub_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+    alpha: Scalar,
+) -> Result<TensorIterator> {
+    sub_check(self_, other)?;
+    add_shape(outputs, self_, other, alpha)
+}
+
+/// How `div` rounds. The kernel of `div.out_mode` converts its argument with this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundingMode {
+    /// A division of real numbers.
+    True,
+    Trunc,
+    Floor,
+}
+
+impl RoundingMode {
+    pub fn parse(mode: Option<&str>) -> Result<RoundingMode> {
+        Ok(match mode {
+            None => RoundingMode::True,
+            Some("trunc") => RoundingMode::Trunc,
+            Some("floor") => RoundingMode::Floor,
+            Some(other) => {
+                torch_check!(
+                    false,
+                    "div expected rounding_mode to be one of None, 'trunc', or 'floor' but found \
+                     '{other}'"
+                );
+                RoundingMode::True
+            }
+        })
+    }
+}
+
+pub fn div_mode_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+    rounding_mode: Option<&str>,
+) -> Result<TensorIterator> {
+    match RoundingMode::parse(rounding_mode)? {
+        RoundingMode::True => binary_float_op_shape(outputs, self_, other),
+        RoundingMode::Trunc | RoundingMode::Floor => binary_op_shape(outputs, self_, other),
+    }
+}
+
+/// The shape function of the comparisons of two tensors.
+pub fn comparison_op_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+) -> Result<TensorIterator> {
+    TensorIteratorConfig::comparison_op(outputs.maybe_get_output(0), self_, other)
+        .build_structured(outputs)
+}
+
+/// The shape function of the comparisons with a number, which is the second input of the iterator.
+pub fn comparison_scalar_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: Scalar,
+) -> Result<TensorIterator> {
+    comparison_op_shape(outputs, self_, &wrapped_scalar_tensor(other)?)
+}
+
+/// Defines the variants whose second input is a number.
+macro_rules! with_scalar {
+    ($($name:ident($($argument:ident: $ty:ty),*) => $op:ident, $inplace:ident => $op_:ident;)*) => { $(
+        pub fn $name(self_: &Tensor, other: Scalar, $($argument: $ty),*) -> Result<Tensor> {
+            ops::$op::call(self_, &wrapped_scalar_tensor(other)?, $($argument),*)
+        }
+
+        pub fn $inplace(self_: &Tensor, other: Scalar, $($argument: $ty),*) -> Result<Tensor> {
+            ops::$op_::call(self_, &wrapped_scalar_tensor(other)?, $($argument),*)
+        }
+    )* };
+}
+
+with_scalar! {
+    add_scalar(alpha: Scalar) => add, add__scalar => add_;
+    sub_scalar(alpha: Scalar) => sub, sub__scalar => sub_;
+    mul_scalar() => mul, mul__scalar => mul_;
+    div_scalar() => div, div__scalar => div_;
+    div_scalar_mode(rounding_mode: Option<&str>) => div_tensor_mode, div__scalar_mode => div__tensor_mode;
+}
+
+/// `logical_and.out` or `logical_or.out` with the kernel of a backend. It writes `bool`, or the
+/// common type if the output has another one, and reads the common type.
+pub fn comparison_op_out(
+    self_: &Tensor,
+    other: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    TensorIteratorConfig::comparison_op(Some(out), self_, other).build()?.run(kernel)?;
+    Ok(out.shallow_clone())
+}
+
+fn bool_out(self_: &Tensor) -> Result<Tensor> {
+    empty_out(TensorOptions { dtype_opt: Some(ScalarType::Bool), ..self_.options() })
+}
+
+pub fn logical_and(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::logical_and_out::call(self_, other, &bool_out(self_)?)
+}
+
+pub fn logical_and_(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::logical_and_out::call(self_, other, self_)
+}
+
+pub fn logical_or(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::logical_or_out::call(self_, other, &bool_out(self_)?)
+}
+
+pub fn logical_or_(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::logical_or_out::call(self_, other, self_)
+}
+
+pub fn max_other(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::maximum::call(self_, other)
+}
+
+pub fn max_out(self_: &Tensor, other: &Tensor, out: &Tensor) -> Result<Tensor> {
+    ops::maximum_out::call(self_, other, out)
+}
+
+pub fn min_other(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::minimum::call(self_, other)
+}
+
+pub fn min_out(self_: &Tensor, other: &Tensor, out: &Tensor) -> Result<Tensor> {
+    ops::minimum_out::call(self_, other, out)
+}

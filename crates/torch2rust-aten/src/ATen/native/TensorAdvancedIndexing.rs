@@ -1,0 +1,527 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/TensorAdvancedIndexing.h (missing: kernels of unselected operators)
+//   partial aten/src/ATen/native/TensorAdvancedIndexing.cpp (missing: operators outside selection.rs, deterministic paths, can_use_expanded_index_path, sparse gradients)
+
+//! Operators that take the places of elements from a tensor.
+
+use crate::expand_utils::{expand_outplace, is_expandable_to};
+use crate::memory_overlap::{
+    assert_no_internal_overlap, assert_no_overlap, assert_no_partial_overlap,
+};
+use crate::native::indexing_utils::{
+    AdvancedIndex, ReductionType, can_dispatch_to_masked_fill, gather_shape_check, make_info,
+    scatter_gather_dtype_check, scatter_shape_check,
+};
+use crate::native::resize::resize_output;
+use crate::native::unary_ops::empty_out;
+use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig, ops};
+use torch2rust_c10::{
+    MemoryFormat, Result, Scalar, ScalarType, TensorOptions, maybe_wrap_dim, torch_check,
+    torch_check_index,
+};
+
+pub fn gather_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    _sparse_grad: bool,
+) -> Result<()> {
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    let given = outputs.maybe_get_output(0).map(Tensor::shallow_clone);
+    outputs.set_output_raw_strided(0, &index.sizes(), None, self_.options())?;
+    if let Some(output) = given {
+        assert_no_internal_overlap(&output.meta())?;
+        assert_no_overlap(&output, self_)?;
+        assert_no_partial_overlap(&output.meta(), &index.meta())?;
+    }
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    torch_check!(
+        matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+        "gather(): Expected dtype int32/int64 for index"
+    );
+    gather_shape_check(self_, dim, index)
+}
+
+/// `gather.out` with the kernel of a backend, which gets the input, the dimension, the index and the
+/// output. A tensor without dimensions counts as one with a single one. For an index outside the
+/// input, the kernel returns a `Runtime` error.
+pub fn gather_out(
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, &Tensor, &Tensor) -> Result<()>,
+) -> Result<()> {
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    kernel(self_, maybe_wrap_dim(dim, self_.dim(), true)?, index, out)
+}
+
+fn scatter_shape_with(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: Option<&Tensor>,
+    reduce: Option<&str>,
+) -> Result<()> {
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    scatter_gather_dtype_check("scatter", self_, index, src)?;
+    scatter_shape_check(self_, dim, index, src)?;
+    if let Some(output) = outputs.maybe_get_output(0) {
+        assert_no_internal_overlap(&output.meta())?;
+        assert_no_overlap(output, index)?;
+        if let Some(src) = src {
+            assert_no_overlap(output, src)?;
+        }
+    }
+    outputs.set_output_raw_strided(0, &self_.sizes(), None, self_.options())?;
+    reduce.map(ReductionType::parse).transpose().map(|_| ())
+}
+
+/// The shape function of `scatter` with a tensor and of `scatter_add`.
+pub fn scatter_src_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+) -> Result<()> {
+    scatter_shape_with(outputs, self_, dim, index, Some(src), None)
+}
+
+pub fn scatter_value_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    _value: Scalar,
+) -> Result<()> {
+    scatter_shape_with(outputs, self_, dim, index, None, None)
+}
+
+pub fn scatter_reduce_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+) -> Result<()> {
+    scatter_shape_with(outputs, self_, dim, index, Some(src), Some(reduce))
+}
+
+pub fn scatter_value_reduce_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    _value: Scalar,
+    reduce: &str,
+) -> Result<()> {
+    scatter_shape_with(outputs, self_, dim, index, None, Some(reduce))
+}
+
+/// Every form of `scatter` with the kernel of a backend. The output has the elements of the input
+/// already, and the kernel, which gets the output, the dimension and the index, changes some. For an
+/// index outside the output, it returns a `Runtime` error in the forms of `scatter`, and an `Index`
+/// error in `index_add`.
+pub fn scatter_out(
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, &Tensor) -> Result<()>,
+) -> Result<()> {
+    if !self_.is_same(out) {
+        ops::copy_::call(out, self_, false)?;
+    }
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    kernel(out, maybe_wrap_dim(dim, self_.dim(), true)?, index)
+}
+
+/// The original works on slices with iterators, which check that they do not overlap.
+fn check_first_slices(out: &Tensor, input: &Tensor, dim: i64) -> Result<()> {
+    let out = ops::select::call(out, dim, 0)?.meta();
+    let input = ops::select::call(input, dim, 0)?.meta();
+    assert_no_internal_overlap(&out)?;
+    assert_no_partial_overlap(&out, &input)
+}
+
+pub fn index_add_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    _alpha: Scalar,
+) -> Result<ops::index_add_out::Precomputed> {
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    torch_check_index!(
+        index.dim() <= 1,
+        "index_add_(): Index is supposed to be a vector, but got dim: {} with type: {} and size: \
+         {:?}",
+        index.dim(),
+        index.dtype(),
+        index.sizes()
+    );
+    torch_check!(
+        matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+        "index_add_(): Expected dtype int32/int64 for index but got: {}",
+        index.dtype()
+    );
+    torch_check!(
+        self_.dtype() == source.dtype(),
+        "index_add_(): self ({}) and source ({}) must have the same scalar type",
+        self_.dtype(),
+        source.dtype()
+    );
+    torch_check!(
+        dim == 0 || dim < source.dim(),
+        "index_add_(): Indexing dim {dim} is out of bounds of the source tensor with dim {}",
+        source.dim()
+    );
+    let length = if source.dim() == 0 { 1 } else { source.size(dim)? };
+    torch_check!(
+        index.numel() == length,
+        "index_add_(): Number of indices ({}) should be equal to source.size(dim): ({}), for dim: \
+         {dim}",
+        index.numel(),
+        source.size(dim)?
+    );
+    let (mut sizes, mut source_sizes) = (self_.sizes(), source.sizes());
+    if !sizes.is_empty() && !source_sizes.is_empty() {
+        sizes.remove(dim as usize);
+        source_sizes.remove(dim as usize);
+    }
+    torch_check!(
+        sizes == source_sizes,
+        "source tensor shape must match self tensor shape, excluding the specified dimension. Got \
+         self.shape = {:?} source.shape = {:?}",
+        self_.sizes(),
+        source.sizes()
+    );
+    let given = outputs.maybe_get_output(0).map(Tensor::shallow_clone);
+    outputs.set_output_raw_strided(0, &self_.sizes(), None, self_.options())?;
+    if let Some(output) = given {
+        assert_no_internal_overlap(&output.meta())?;
+        assert_no_overlap(&output, index)?;
+        assert_no_overlap(&output, source)?;
+    }
+    let out = outputs.get(0)?;
+    if out.is_meta() && out.dim() > 0 {
+        check_first_slices(out, source, dim)?;
+    }
+    Ok(ops::index_add_out::Precomputed { dim })
+}
+
+/// The iterator has the source and then the indices as inputs. The kernel adds, for every element,
+/// `index * stride` of each index to the address of the source.
+pub fn index_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    indices: &[Option<Tensor>],
+) -> Result<(TensorIterator, ops::index_tensor_out::Precomputed)> {
+    torch_check_index!(!indices.is_empty(), "at least one index must be provided");
+    check_index_count(self_, indices)?;
+    let device = self_.device();
+    torch_check!(
+        indices.iter().flatten().all(|index| index.is_cpu() || index.device() == device),
+        "indices should be either on cpu or on the same device as the indexed tensor ({device})"
+    );
+    if let Some(output) = outputs.maybe_get_output(0) {
+        torch_check!(
+            self_.dtype() == output.dtype(),
+            "index_out: self ({}) and result ({}) must have the same scalar type",
+            self_.dtype(),
+            output.dtype()
+        );
+        assert_no_internal_overlap(&output.meta())?;
+        assert_no_overlap(output, self_)?;
+        for index in indices.iter().flatten() {
+            assert_no_overlap(output, index)?;
+        }
+    }
+    let info = make_info(self_, indices)?;
+    let mut config = TensorIteratorConfig::new()
+        .check_mem_overlap(false)
+        .check_all_same_dtype(false)
+        .declare_static_dtype(self_.dtype())
+        .declare_static_device(self_.device())
+        .add_output(outputs.maybe_get_output(0))
+        .add_const_input(&info.src);
+    for index in &info.indices {
+        config = config.add_const_input(index);
+    }
+    let iter = config.build_structured(outputs)?;
+    let AdvancedIndex { indexed_sizes: sizes, indexed_strides: strides, .. } = info;
+    Ok((iter, ops::index_tensor_out::Precomputed { sizes, strides }))
+}
+
+fn check_index_count(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<()> {
+    torch_check_index!(
+        indices.len() as i64 <= self_.dim(),
+        "too many indices for tensor of dimension {} (got {})",
+        self_.dim(),
+        indices.len()
+    );
+    Ok(())
+}
+
+pub fn index_put(
+    self_: &Tensor,
+    indices: &[Option<Tensor>],
+    values: &Tensor,
+    accumulate: bool,
+) -> Result<Tensor> {
+    let copy = ops::clone::call(self_, Some(MemoryFormat::Preserve))?;
+    ops::index_put_::call(&copy, indices, values, accumulate)
+}
+
+pub fn index_put_(
+    self_: &Tensor,
+    indices: &[Option<Tensor>],
+    values: &Tensor,
+    accumulate: bool,
+) -> Result<Tensor> {
+    ops::_index_put_impl_::call(self_, indices, values, accumulate, false)
+}
+
+/// `_index_put_impl_` with the kernel of a backend, which gets the iterator, the lengths and the
+/// strides in bytes of the indexed dimensions, and whether to add to the elements instead of
+/// replacing them. The output of the iterator is the tensor, and its inputs are the values and then
+/// the indices, which the kernel uses as in [`index_shape`].
+pub fn _index_put_impl_(
+    self_: &Tensor,
+    indices: &[Option<Tensor>],
+    values: &Tensor,
+    accumulate: bool,
+    kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
+) -> Result<Tensor> {
+    check_index_count(self_, indices)?;
+    if !accumulate && let Some(mask) = can_dispatch_to_masked_fill(self_, indices, values)? {
+        return ops::masked_fill__scalar::call(self_, &mask, ops::item::call(values)?);
+    }
+    let values = if values.device() != self_.device() && values.dim() == 0 {
+        ops::to_device::call(values, self_.device(), values.dtype(), false, false, None)?
+    } else {
+        values.shallow_clone()
+    };
+    assert_no_overlap(self_, &values)?;
+    for index in indices.iter().flatten() {
+        assert_no_overlap(self_, index)?;
+    }
+    let info = make_info(self_, indices)?;
+    torch_check!(
+        is_expandable_to(&values.sizes(), &info.src.sizes()),
+        "shape mismatch: value tensor of shape {:?} cannot be broadcast to indexing result of shape \
+         {:?}",
+        values.sizes(),
+        info.src.sizes()
+    );
+    torch_check!(
+        values.dtype() == self_.dtype(),
+        "Index put requires the source and destination dtypes match, got {} for the destination and \
+         {} for the source.",
+        self_.dtype(),
+        values.dtype()
+    );
+    let mut config = TensorIteratorConfig::new()
+        .check_mem_overlap(false)
+        .resize_outputs(false)
+        .check_all_same_dtype(false)
+        .add_output(&info.src)
+        .add_const_input(&values);
+    for index in &info.indices {
+        config = config.add_const_input(index);
+    }
+    let run = |iter: &mut TensorIterator| {
+        kernel(iter, &info.indexed_sizes, &info.indexed_strides, accumulate)
+    };
+    config.build()?.run(run)?;
+    Ok(self_.shallow_clone())
+}
+
+/// `index_select.out` with the kernel of a backend, which gets the input, the dimension, the index
+/// with one dimension, and the output. For an index outside the input, the kernel returns an `Index`
+/// error.
+pub fn index_select_out(
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, &Tensor, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    torch_check_index!(index.dim() <= 1, "index_select(): Index is supposed to be a vector");
+    torch_check!(
+        !(self_.dim() == 0 && index.numel() != 1),
+        "index_select(): Index to scalar can have only 1 value, got {} value(s)",
+        index.numel()
+    );
+    torch_check!(
+        matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+        "index_select(): Expected dtype int32 or int64 for index"
+    );
+    torch_check!(
+        self_.dtype() == out.dtype(),
+        "index_select(): self and result must have the same scalar type"
+    );
+    torch_check!(
+        self_.device() == index.device() && self_.device() == out.device(),
+        "index_select(): self, index and result must be on the same device"
+    );
+    let mut sizes = self_.sizes();
+    if !sizes.is_empty() {
+        sizes[dim as usize] = index.numel();
+    }
+    assert_no_internal_overlap(&out.meta())?;
+    assert_no_overlap(out, self_)?;
+    assert_no_overlap(out, index)?;
+    resize_output(out, &sizes)?;
+    if out.numel() != 0 {
+        if out.dim() > 1 {
+            check_first_slices(out, self_, dim)?;
+        }
+        let index =
+            if index.dim() == 0 { ops::view::call(index, &[1])? } else { index.shallow_clone() };
+        kernel(self_, dim, &index, out)?;
+    }
+    Ok(out.shallow_clone())
+}
+
+/// `index_select` for every backend.
+pub fn index_select(self_: &Tensor, dim: i64, index: &Tensor) -> Result<Tensor> {
+    ops::index_select_out::call(self_, dim, index, &empty_out(self_.options())?)
+}
+
+pub fn index_select_backward(
+    grad: &Tensor,
+    self_sizes: &[i64],
+    dim: i64,
+    index: &Tensor,
+) -> Result<Tensor> {
+    let zeros = ops::new_zeros::call(grad, self_sizes, None, None, None, None)?;
+    ops::index_add_::call(&zeros, dim, index, grad, Scalar::Long(1))
+}
+
+pub fn gather_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    sparse_grad: bool,
+) -> Result<Tensor> {
+    torch2rust_c10::torch_check_not_implemented!(
+        !sparse_grad,
+        "torch2rust has no sparse gradients"
+    );
+    let zeros = ops::new_zeros::call(grad, &self_.sizes(), None, None, None, None)?;
+    ops::scatter_add_::call(&zeros, dim, index, grad)
+}
+
+/// `masked_fill_.Scalar` with the kernel of a backend, which gets the number. The input of the
+/// iterator is the mask.
+pub fn masked_fill__scalar(
+    self_: &Tensor,
+    mask: &Tensor,
+    value: Scalar,
+    kernel: impl FnOnce(&mut TensorIterator, Scalar) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(
+        mask.dtype() == ScalarType::Bool,
+        "masked_fill_ only supports boolean masks, but got mask with dtype {}",
+        mask.dtype()
+    );
+    if !mask.is_same(self_) {
+        assert_no_partial_overlap(&self_.meta(), &mask.meta())?;
+    }
+    TensorIteratorConfig::new()
+        .check_mem_overlap(false)
+        .check_all_same_dtype(false)
+        .resize_outputs(false)
+        .add_output(self_)
+        .add_const_input(mask)
+        .build()?
+        .run(|iter| kernel(iter, value))?;
+    Ok(self_.shallow_clone())
+}
+
+/// `masked_fill_.Tensor` for every backend.
+pub fn masked_fill_(self_: &Tensor, mask: &Tensor, value: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        value.dim() == 0,
+        "masked_fill_ only supports a 0-dimensional value tensor, but got tensor with {} \
+         dimension(s).",
+        value.dim()
+    );
+    // Without memory the number does not matter.
+    let value = if value.is_meta() { Scalar::Long(0) } else { ops::item::call(value)? };
+    ops::masked_fill__scalar::call(self_, mask, value)
+}
+
+fn expanded_copy(self_: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    let (_, expanded) = expand_outplace(mask, self_)?;
+    ops::clone::call(&expanded, Some(MemoryFormat::Contiguous))
+}
+
+pub fn masked_fill_scalar(self_: &Tensor, mask: &Tensor, value: Scalar) -> Result<Tensor> {
+    ops::masked_fill__scalar::call(&expanded_copy(self_, mask)?, mask, value)
+}
+
+pub fn masked_fill(self_: &Tensor, mask: &Tensor, value: &Tensor) -> Result<Tensor> {
+    ops::masked_fill_::call(&expanded_copy(self_, mask)?, mask, value)
+}
+
+/// `nonzero.out` with the two halves of the kernel of a backend. The first counts the elements that
+/// are not zero, and the second writes their places in row-major order, one row for each. A new
+/// output has the places of one dimension next to each other, as in the original.
+pub fn nonzero_out(
+    self_: &Tensor,
+    out: &Tensor,
+    count: impl FnOnce(&Tensor) -> Result<i64>,
+    write: impl FnOnce(&Tensor, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(
+        out.dtype() == ScalarType::Long,
+        "nonzero: Expected out tensor to have scalar type Long but got scalar type {}",
+        out.dtype()
+    );
+    torch_check!(
+        out.device() == self_.device(),
+        "nonzero: Expected self and out to be on the same device"
+    );
+    assert_no_internal_overlap(&out.meta())?;
+    assert_no_overlap(out, self_)?;
+    let total = if self_.numel() == 0 { 0 } else { count(self_)? };
+    let shape = [total, self_.dim()];
+    if resize_output(out, &shape)? {
+        ops::as_strided_::call(out, &shape, &[1, total], None)?;
+    }
+    if out.numel() != 0 {
+        write(self_, out)?;
+    }
+    Ok(out.shallow_clone())
+}
+
+/// `nonzero` for every backend.
+pub fn nonzero(self_: &Tensor) -> Result<Tensor> {
+    let options = TensorOptions { dtype_opt: Some(ScalarType::Long), ..self_.options() };
+    ops::nonzero_out::call(self_, &empty_out(options)?)
+}
+
+pub fn nonzero_numpy(self_: &Tensor) -> Result<Vec<Tensor>> {
+    let places = if self_.dim() == 0 {
+        ops::nonzero::call(&ops::unsqueeze::call(self_, 0)?)?
+    } else {
+        ops::nonzero::call(self_)?
+    };
+    ops::unbind::call(&places, 1)
+}

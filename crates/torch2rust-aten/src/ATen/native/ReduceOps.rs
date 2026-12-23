@@ -1,0 +1,682 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   ported  aten/src/ATen/native/ReduceOps.h
+//   partial aten/src/ATen/native/ReduceOps.cpp (missing: operators outside selection.rs, complex paths, std_var_all_cpu, warnings about degrees of freedom)
+//   ported  aten/src/ATen/native/ReduceAllOps.h
+//   partial aten/src/ATen/native/ReduceAllOps.cpp (missing: _aminmax_all)
+
+//! Operators that combine the elements of one or more dimensions.
+
+use crate::native::reduce_ops_utils::{
+    get_dtype_from_self, make_reduction, make_reduction_resizing, resize_reduction, with_dtype,
+    zero_numel_check_dim_list, zero_numel_check_dims,
+};
+use crate::native::resize::resize_output;
+use crate::native::unary_ops::empty_out;
+use crate::{StructuredOutputs, Tensor, TensorIterator, ops};
+use torch2rust_c10::{
+    DimVector, MemoryFormat, Result, Scalar, ScalarType, can_cast, maybe_wrap_dim, torch_check,
+    torch_check_index,
+};
+
+/// The type of the result: that of the output if there is one, unless the call names another.
+fn infer_dtype(
+    outputs: &StructuredOutputs,
+    self_: &Tensor,
+    dtype: Option<ScalarType>,
+) -> ScalarType {
+    match outputs.maybe_get_output(0) {
+        Some(output) => dtype.unwrap_or(output.dtype()),
+        None => get_dtype_from_self(self_, dtype),
+    }
+}
+
+pub fn sum_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    dtype: Option<ScalarType>,
+) -> Result<()> {
+    let dtype = infer_dtype(outputs, self_, dtype);
+    resize_reduction(outputs, self_, dim, keepdim, dtype, false)
+}
+
+pub fn prod_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    keepdim: bool,
+    dtype: Option<ScalarType>,
+) -> Result<()> {
+    sum_shape(outputs, self_, Some(&[dim]), keepdim, dtype)
+}
+
+pub fn mean_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    dtype: Option<ScalarType>,
+) -> Result<()> {
+    let in_dtype = get_dtype_from_self(self_, dtype);
+    let what = if dtype.is_some() { "Optional" } else { "Input" };
+    torch_check!(
+        in_dtype.is_floating_type() || in_dtype.is_complex_type(),
+        "mean(): could not infer output dtype. {what} dtype must be either a floating point or \
+         complex dtype. Got: {}",
+        dtype.unwrap_or(self_.dtype())
+    );
+    sum_shape(outputs, self_, dim, keepdim, dtype)
+}
+
+fn all_any_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+) -> Result<()> {
+    let dtype = match outputs.maybe_get_output(0) {
+        Some(output) => {
+            let dtype = output.dtype();
+            torch_check!(
+                matches!(dtype, ScalarType::Bool | ScalarType::Byte),
+                "all and any only support bool tensor for result, got: {dtype}"
+            );
+            dtype
+        }
+        // An old exception: the result for uint8 is uint8.
+        None if self_.dtype() == ScalarType::Byte => ScalarType::Byte,
+        None => ScalarType::Bool,
+    };
+    resize_reduction(outputs, self_, dim, keepdim, dtype, true)
+}
+
+/// The shape function of `all` and `any` over one dimension.
+pub fn all_any_dim_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    keepdim: bool,
+) -> Result<()> {
+    all_any_shape(outputs, self_, Some(&[dim]), keepdim)
+}
+
+pub fn all_any_dims_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+) -> Result<()> {
+    all_any_shape(outputs, self_, dim, keepdim)
+}
+
+pub fn all_any_all_shape(outputs: &mut StructuredOutputs, self_: &Tensor) -> Result<()> {
+    all_any_shape(outputs, self_, None, false)
+}
+
+/// The shape function of `argmax` and `argmin`.
+pub fn argmax_argmin_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: Option<i64>,
+    keepdim: bool,
+) -> Result<()> {
+    let name = "argmax() and argmin()";
+    torch_check!(!self_.is_complex(), "{name}: does not support complex input");
+    torch_check!(self_.dtype() != ScalarType::Bool, "{name}: does not support bool input");
+    match dim {
+        Some(dim) => {
+            zero_numel_check_dims(self_, maybe_wrap_dim(dim, self_.dim(), true)?, name)?;
+        }
+        None => torch_check_index!(
+            self_.numel() != 0,
+            "{name}: Expected reduction dim to be specified for input.numel() == 0."
+        ),
+    }
+    let dims = dim.map(|dim| [dim]);
+    let dims = dims.as_ref().map_or(&[][..], |dim| dim);
+    resize_reduction(outputs, self_, Some(dims), keepdim, ScalarType::Long, false)
+}
+
+/// The shape function of `cumsum` and `cumprod`.
+pub fn cum_op_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: i64,
+    dtype: Option<ScalarType>,
+) -> Result<()> {
+    maybe_wrap_dim(dim, self_.dim(), true)?;
+    let dtype = infer_dtype(outputs, self_, dtype);
+    outputs.set_output_raw_strided(0, &self_.sizes(), None, with_dtype(self_, dtype))
+}
+
+/// The shape function of `amax` and `amin`.
+pub fn amax_amin_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: &[i64],
+    keepdim: bool,
+) -> Result<()> {
+    let dtype = self_.dtype();
+    if let Some(output) = outputs.maybe_get_output(0) {
+        torch_check!(
+            output.dtype() == dtype,
+            "Expected the dtype for input and out to match, but got {dtype} for input's dtype and \
+             {} for out's dtype.",
+            output.dtype()
+        );
+    }
+    if self_.numel() == 0 {
+        zero_numel_check_dim_list(self_, dim, "amax() and amin()")?;
+    }
+    resize_reduction(outputs, self_, Some(dim), keepdim, dtype, false)
+}
+
+fn norm_shape_with(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    dim: &[i64],
+    keepdim: bool,
+    dtype: ScalarType,
+) -> Result<()> {
+    torch_check!(
+        dtype.is_floating_type() || dtype.is_complex_type(),
+        "norm(): the dtype should be either floating point or complex. Got {dtype} instead."
+    );
+    let dtype = outputs.maybe_get_output(0).map_or(dtype.to_real_value_type(), Tensor::dtype);
+    resize_reduction(outputs, self_, Some(dim), keepdim, dtype, false)
+}
+
+pub fn norm_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    _p: Option<Scalar>,
+    dim: &[i64],
+    keepdim: bool,
+) -> Result<()> {
+    norm_shape_with(outputs, self_, dim, keepdim, self_.dtype())
+}
+
+pub fn norm_dtype_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    _p: Option<Scalar>,
+    dim: &[i64],
+    keepdim: bool,
+    dtype: ScalarType,
+) -> Result<()> {
+    norm_shape_with(outputs, self_, dim, keepdim, dtype)
+}
+
+/// Runs the kernel of a reduction, or fills the result when there is nothing to reduce.
+fn reduce_or_fill(
+    mut iter: TensorIterator,
+    out: &Tensor,
+    empty: Scalar,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    if iter.numel() == 0 {
+        ops::fill__scalar::call(out, empty)?;
+        return Ok(());
+    }
+    iter.run(kernel)
+}
+
+/// `sum.IntList_out` with the kernel of a backend. Input and output have the type of the output.
+pub fn sum_out(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    let iter = make_reduction(self_, out, dim, keepdim, out.dtype())?;
+    reduce_or_fill(iter, out, Scalar::Long(0), kernel)
+}
+
+/// `prod.int_out` with the kernel of a backend.
+pub fn prod_out(
+    self_: &Tensor,
+    dim: i64,
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    let iter = make_reduction(self_, out, Some(&[dim]), keepdim, out.dtype())?;
+    reduce_or_fill(iter, out, Scalar::Long(1), kernel)
+}
+
+/// `prod` over all elements with the kernel of a backend.
+pub fn prod(
+    self_: &Tensor,
+    dtype: Option<ScalarType>,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = get_dtype_from_self(self_, dtype);
+    let out = ops::empty::call(&[], Some(dtype), None, Some(self_.device()), None, None)?;
+    let iter = make_reduction(self_, &out, None, false, dtype)?;
+    reduce_or_fill(iter, &out, Scalar::Long(1), kernel)?;
+    Ok(out)
+}
+
+/// `mean.out` for a backend without a kernel of its own: a sum and a division.
+pub fn mean_out(self_: &Tensor, dim: Option<&[i64]>, keepdim: bool, out: &Tensor) -> Result<()> {
+    let count = match dim {
+        Some(dims) if !dims.is_empty() && self_.dim() > 0 => {
+            dims.iter().try_fold(1, |count, dim| self_.size(*dim).map(|size| count * size))?
+        }
+        _ => self_.numel(),
+    };
+    ops::sum_intlist_out::call(self_, dim, keepdim, Some(out.dtype()), out)?;
+    ops::div__scalar::call(out, Scalar::Long(count))?;
+    Ok(())
+}
+
+/// `mean.out` with a kernel that computes the mean itself.
+pub fn mean_out_with(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    let iter = make_reduction(self_, out, dim, keepdim, out.dtype())?;
+    reduce_or_fill(iter, out, Scalar::Double(f64::NAN), kernel)
+}
+
+/// `all` or `any` in every form, with the kernel of a backend. Input and output have the type of
+/// the output, which is `bool` or `uint8`. `empty` is the result for no elements: true for `all`.
+pub fn all_any_out(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    out: &Tensor,
+    empty: bool,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    // A number that becomes `uint8` could turn from true into 0.
+    let input = ops::to_dtype::call(self_, ScalarType::Bool, false, false, None)?;
+    if self_.numel() == 1 {
+        let input = ops::view::call(&input, &out.sizes())?;
+        ops::copy_::call(out, &input, false)?;
+        return Ok(());
+    }
+    if dim.is_some_and(<[i64]>::is_empty) {
+        ops::copy_::call(out, &input, false)?;
+        return Ok(());
+    }
+    let iter = make_reduction(&input, out, dim, keepdim, out.dtype())?;
+    reduce_or_fill(iter, out, Scalar::Bool(empty), kernel)
+}
+
+/// `amax.out` or `amin.out` with the kernel of a backend.
+pub fn amax_amin_out(
+    self_: &Tensor,
+    dim: &[i64],
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    let mut iter = make_reduction(self_, out, Some(dim), keepdim, self_.dtype())?;
+    if iter.numel() == 0 { Ok(()) } else { iter.run(kernel) }
+}
+
+/// `argmax.out` or `argmin.out` with the kernel of a backend. The output is `int64` and the input
+/// keeps its type. A part of the iterator says with [`crate::LoopNest::view_offsets`] where it lies.
+pub fn argmax_argmin_out(
+    self_: &Tensor,
+    dim: Option<i64>,
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<()> {
+    let mut iter = match dim {
+        Some(dim) => {
+            let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+            if self_.sizes().get(dim as usize).is_none_or(|size| *size == 1) {
+                ops::zero_::call(out)?;
+                return Ok(());
+            }
+            make_index_reduction(self_, out, &[dim], keepdim)?
+        }
+        None => make_index_reduction(&ops::reshape::call(self_, &[-1])?, out, &[], false)?,
+    };
+    if iter.numel() == 0 { Ok(()) } else { iter.run(kernel) }
+}
+
+fn make_index_reduction(
+    self_: &Tensor,
+    out: &Tensor,
+    dims: &[i64],
+    keepdim: bool,
+) -> Result<TensorIterator> {
+    use crate::native::reduce_ops_utils::{make_dim_mask, review_reduce_result};
+    let mask = make_dim_mask(Some(dims), self_.dim(), false)?;
+    let viewed = review_reduce_result(out, self_.dim(), mask, keepdim)?;
+    crate::TensorIteratorConfig::reduce_op(&[&viewed], self_)
+        .promote_inputs_to_common_dtype(false)
+        .check_all_same_dtype(false)
+        .build()
+}
+
+/// The number that is not larger (`lower_bound`) or not smaller than any other of the type.
+fn bound(dtype: ScalarType, is_lower: bool) -> Scalar {
+    let (low, high) = match dtype {
+        ScalarType::Bool => (Scalar::Bool(false), Scalar::Bool(true)),
+        ScalarType::Byte => (0u8.into(), u8::MAX.into()),
+        ScalarType::Int => (i32::MIN.into(), i32::MAX.into()),
+        ScalarType::Long => (i64::MIN.into(), i64::MAX.into()),
+        _ => (f64::NEG_INFINITY.into(), f64::INFINITY.into()),
+    };
+    if is_lower { low } else { high }
+}
+
+/// `max.unary_out` and `max` over all elements, and the same for `min`, with the kernel of a
+/// backend, which gets the contiguous input with at least one element and the output, of the same
+/// type.
+macro_rules! min_max_all {
+    ($($name:ident, $unary_out:ident, $is_max:literal;)*) => { $(
+        pub fn $unary_out(
+            self_: &Tensor,
+            out: &Tensor,
+            kernel: impl FnOnce(&Tensor, &Tensor) -> Result<()>,
+        ) -> Result<Tensor> {
+            torch_check!(
+                self_.device() == out.device(),
+                "input and output must be on the same device"
+            );
+            torch_check!(
+                can_cast(self_.dtype(), out.dtype()),
+                "result type {} can't be cast to the desired output type {}",
+                self_.dtype(),
+                out.dtype()
+            );
+            resize_output(out, &[])?;
+            if self_.numel() == 0 {
+                // Unlike `max` without an output, the original accepts this.
+                return ops::fill__scalar::call(out, bound(self_.dtype(), $is_max));
+            }
+            if out.dtype() == self_.dtype() {
+                kernel(&ops::contiguous::call(self_, MemoryFormat::Contiguous)?, out)?;
+                return Ok(out.shallow_clone());
+            }
+            ops::copy_::call(out, &$name(self_, kernel)?, false)
+        }
+
+        pub fn $name(
+            self_: &Tensor,
+            kernel: impl FnOnce(&Tensor, &Tensor) -> Result<()>,
+        ) -> Result<Tensor> {
+            torch_check!(
+                self_.numel() > 0,
+                "{}(): Expected reduction dim to be specified for input.numel() == 0. Specify the \
+                 reduction dim with the 'dim' argument.",
+                stringify!($name)
+            );
+            let (dtype, device) = (Some(self_.dtype()), Some(self_.device()));
+            let out = ops::empty::call(&[], dtype, None, device, None, None)?;
+            kernel(&ops::contiguous::call(self_, MemoryFormat::Contiguous)?, &out)?;
+            Ok(out)
+        }
+    )* };
+}
+
+min_max_all! {
+    max, max_unary_out, true;
+    min, min_unary_out, false;
+}
+
+/// `cumsum.out` or `cumprod.out` with the kernel of a backend, which gets the input in the type of
+/// the output, the dimension and the output.
+pub fn cum_op_out(
+    self_: &Tensor,
+    dim: i64,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, &Tensor) -> Result<()>,
+) -> Result<()> {
+    if self_.dim() == 0 {
+        ops::copy_::call(out, self_, false)?;
+        return Ok(());
+    }
+    if self_.numel() == 0 {
+        return Ok(());
+    }
+    let input = ops::to_dtype::call(self_, out.dtype(), false, false, None)?;
+    kernel(&input, maybe_wrap_dim(dim, self_.dim(), true)?, out)
+}
+
+/// `norm.out` and `norm.dtype_out` for every backend: another name for a vector norm.
+pub fn norm_out(
+    self_: &Tensor,
+    p: Option<Scalar>,
+    dim: &[i64],
+    keepdim: bool,
+    dtype: Option<ScalarType>,
+    out: &Tensor,
+) -> Result<()> {
+    let order = p.unwrap_or(Scalar::Double(2.0));
+    ops::linalg_vector_norm_out::call(self_, order, Some(dim), keepdim, dtype, out)?;
+    Ok(())
+}
+
+/// `std.correction_out` or `var.correction_out` with the kernel of a backend, which gets the
+/// iterator and the correction. It computes the variance or its square root.
+pub fn std_var_out(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keepdim: bool,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(
+        self_.is_floating_point(),
+        "std and var only support floating point and complex dtypes"
+    );
+    let correction: f64 = correction.unwrap_or(Scalar::Long(1)).to()?;
+    let iter = make_reduction_resizing(self_, out, dim, keepdim, out.dtype())?;
+    torch_check!(
+        can_cast(self_.dtype(), out.dtype()),
+        "result type {} can't be cast to the desired output type {}",
+        self_.dtype(),
+        out.dtype()
+    );
+    reduce_or_fill(iter, out, Scalar::Double(f64::NAN), |iter| kernel(iter, correction))?;
+    Ok(out.shallow_clone())
+}
+
+/// `std.correction` or `var.correction` with the kernel of a backend. See [`std_var_out`].
+pub fn std_var(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keepdim: bool,
+    kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
+) -> Result<Tensor> {
+    let out = empty_out(self_.options())?;
+    std_var_out(self_, dim, correction, keepdim, &out, kernel)
+}
+
+pub fn sum(self_: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {
+    ops::sum_dim_intlist::call(self_, Some(&[]), false, dtype)
+}
+
+pub fn mean(self_: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {
+    ops::mean_dim::call(self_, Some(&[]), false, dtype)
+}
+
+pub fn mean_dtype_out(self_: &Tensor, dtype: Option<ScalarType>, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        can_cast(self_.dtype(), out.dtype()),
+        "mean.dtype_out(): input types can't be cast to the desired output type {}",
+        out.dtype()
+    );
+    ops::mean_out::call(self_, Some(&[]), false, dtype, out)
+}
+
+pub fn norm(self_: &Tensor, p: Scalar) -> Result<Tensor> {
+    ops::norm_scalaropt_dim::call(self_, Some(p), &[], false)
+}
+
+pub fn norm_scalaropt_dtype(
+    self_: &Tensor,
+    p: Option<Scalar>,
+    dtype: ScalarType,
+) -> Result<Tensor> {
+    ops::norm_scalaropt_dim_dtype::call(self_, p, &[], false, dtype)
+}
+
+/// `std` and `var` with a flag instead of a correction.
+macro_rules! unbiased {
+    ($($all:ident, $dim:ident, $out:ident => $correction:ident, $correction_out:ident;)*) => { $(
+        pub fn $all(self_: &Tensor, unbiased: bool) -> Result<Tensor> {
+            ops::$correction::call(self_, None, Some(Scalar::Long(unbiased.into())), false)
+        }
+
+        pub fn $dim(
+            self_: &Tensor,
+            dim: Option<&[i64]>,
+            unbiased: bool,
+            keepdim: bool,
+        ) -> Result<Tensor> {
+            ops::$correction::call(self_, dim, Some(Scalar::Long(unbiased.into())), keepdim)
+        }
+
+        pub fn $out(
+            self_: &Tensor,
+            dim: Option<&[i64]>,
+            unbiased: bool,
+            keepdim: bool,
+            out: &Tensor,
+        ) -> Result<Tensor> {
+            let correction = Some(Scalar::Long(unbiased.into()));
+            ops::$correction_out::call(self_, dim, correction, keepdim, out)
+        }
+    )* };
+}
+
+unbiased! {
+    std, std_dim, std_out => std_correction, std_correction_out;
+    var, var_dim, var_out => var_correction, var_correction_out;
+}
+
+/// `all` and `any` over several dimensions, one after the other.
+macro_rules! all_any_dims {
+    ($($name:ident, $out:ident => $all:ident, $one:ident;)*) => { $(
+        pub fn $name(self_: &Tensor, dim: Option<&[i64]>, keepdim: bool) -> Result<Tensor> {
+            let Some(dims) = dim else {
+                let result = ops::$all::call(self_)?;
+                let ones = DimVector::from_elem(1, self_.dim() as usize);
+                return if keepdim { ops::expand::call(&result, &ones, false) } else { Ok(result) };
+            };
+            if dims.is_empty() {
+                let dtype = match self_.dtype() {
+                    ScalarType::Byte => ScalarType::Byte,
+                    _ => ScalarType::Bool,
+                };
+                let result = ops::ne_scalar::call(self_, Scalar::Long(0))?;
+                return ops::to_dtype::call(&result, dtype, false, false, None);
+            }
+            let mut result = self_.shallow_clone();
+            for dim in dims {
+                result = ops::$one::call(&result, *dim, true)?;
+            }
+            if keepdim { Ok(result) } else { ops::squeeze_dims::call(&result, dims) }
+        }
+
+        pub fn $out(
+            self_: &Tensor,
+            dim: Option<&[i64]>,
+            keepdim: bool,
+            out: &Tensor,
+        ) -> Result<Tensor> {
+            torch_check!(
+                self_.device() == out.device(),
+                "output must be on the same device as input"
+            );
+            let result = $name(self_, dim, keepdim)?;
+            resize_output(out, &result.sizes())?;
+            ops::copy_::call(out, &result, false)
+        }
+    )* };
+}
+
+all_any_dims! {
+    all_dims, all_dims_out => all, all_dim;
+    any_dims, any_dims_out => any, any_dim;
+}
+
+/// `equal` with the kernel of a backend, which gets an iterator over two tensors of the same shape
+/// and type and says whether all elements are equal.
+pub fn equal(
+    self_: &Tensor,
+    other: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<bool>,
+) -> Result<bool> {
+    torch_check!(
+        self_.device() == other.device(),
+        "Cannot compare two tensors on different devices. Got: {} and {}",
+        self_.device(),
+        other.device()
+    );
+    if !self_.is_same_size(other) {
+        return Ok(false);
+    }
+    let mut iter = crate::TensorIteratorConfig::new()
+        .promote_inputs_to_common_dtype(true)
+        .add_const_input(self_)
+        .add_const_input(other)
+        .build()?;
+    torch_check!(!iter.is_meta(), "equal needs the elements, which meta tensors do not have");
+    if iter.numel() == 0 { Ok(true) } else { kernel(&mut iter) }
+}
+
+pub fn value_selecting_reduction_backward(
+    grad: &Tensor,
+    dim: i64,
+    indices: &Tensor,
+    sizes: &[i64],
+    keepdim: bool,
+) -> Result<Tensor> {
+    let (dtype, device) = (Some(grad.dtype()), Some(grad.device()));
+    let result = ops::zeros::call(sizes, dtype, None, device, None)?;
+    if keepdim || sizes.is_empty() {
+        return ops::scatter_::call(&result, dim, indices, grad);
+    }
+    let (grad, indices) = (ops::unsqueeze::call(grad, dim)?, ops::unsqueeze::call(indices, dim)?);
+    ops::scatter_::call(&result, dim, &indices, &grad)
+}
+
+/// The gradient of `cumprod`.
+///
+/// Along the dimension, every output behind the first zero is zero. An element before it gets the sum
+/// of `grad * output` from its place on, divided by itself. The zero gets the same sum with outputs
+/// computed as if it were one, and the elements behind it get nothing. The original first looks
+/// whether there is a zero at all.
+pub fn cumprod_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    dim: i64,
+    output: &Tensor,
+) -> Result<Tensor> {
+    if input.numel() <= 1 || input.size(maybe_wrap_dim(dim, input.dim(), true)?)? == 1 {
+        return Ok(grad.shallow_clone());
+    }
+    let sum_from_here = |outputs: &Tensor| {
+        let weighted = ops::flip::call(&ops::mul::call(outputs, grad)?, &[dim])?;
+        ops::flip::call(&ops::cumsum::call(&weighted, dim, None)?, &[dim])
+    };
+    let is_zero = ops::eq_scalar::call(input, Scalar::Long(0))?;
+    let zeros_so_far = ops::cumsum::call(&is_zero, dim, None)?;
+    let is_before = ops::eq_scalar::call(&zeros_so_far, Scalar::Long(0))?;
+    let is_first =
+        ops::logical_and::call(&is_zero, &ops::eq_scalar::call(&zeros_so_far, Scalar::Long(1))?)?;
+
+    let divisor = ops::where_scalarother::call(&is_before, input, Scalar::Long(1))?;
+    let before = ops::div::call(&sum_from_here(output)?, &divisor)?;
+    let without_zero = ops::where_scalarself::call(&is_first, Scalar::Long(1), input)?;
+    let first = sum_from_here(&ops::cumprod::call(&without_zero, dim, None)?)?;
+    let rest = ops::where_scalarother::call(&is_first, &first, Scalar::Long(0))?;
+    ops::where_self::call(&is_before, &before, &rest)
+}

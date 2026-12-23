@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/TensorFactories.h (missing: get_tril_size, ZeroTensorAllocator, complex checks)
+//   partial aten/src/ATen/native/TensorFactories.cpp (missing: operators outside selection.rs, names, sparse layouts)
+
+//! New tensors.
+
+use crate::empty_tensor::{empty_strided_with_options, empty_with_options};
+use crate::expand_utils::infer_dense_strides;
+use crate::{Tensor, ops};
+use torch2rust_c10::{
+    Device, Layout, MemoryFormat, Result, Scalar, ScalarType, SharedGenerator, TensorOptions,
+    get_default_complex_dtype, get_default_dtype, torch_check,
+};
+
+fn options(
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> TensorOptions {
+    TensorOptions {
+        dtype_opt: dtype,
+        layout_opt: layout,
+        device_opt: device,
+        pinned_memory_opt: pin_memory,
+        ..Default::default()
+    }
+}
+
+/// The kernel of `empty.memory_format` for every device.
+pub fn empty(
+    size: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
+) -> Result<Tensor> {
+    let options = options(dtype, layout, device, pin_memory);
+    empty_with_options(size, TensorOptions { memory_format_opt: memory_format, ..options })
+}
+
+/// The kernel of `empty_strided` for every device.
+pub fn empty_strided(
+    size: &[i64],
+    stride: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    empty_strided_with_options(size, stride, options(dtype, layout, device, pin_memory))
+}
+
+pub fn empty_like(
+    self_: &Tensor,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
+) -> Result<Tensor> {
+    let options = self_.options().merge_in(options(dtype, layout, device, pin_memory));
+    let (dtype, layout, device) = (options.dtype_opt, options.layout_opt, options.device_opt);
+    let meta = self_.meta();
+    let format = memory_format.unwrap_or(MemoryFormat::Preserve);
+    if format != MemoryFormat::Preserve {
+        return ops::empty::call(meta.sizes(), dtype, layout, device, pin_memory, Some(format));
+    }
+    let dense;
+    let strides = if meta.is_non_overlapping_and_dense() {
+        meta.strides()
+    } else {
+        dense = infer_dense_strides(meta.sizes(), meta.strides());
+        &dense
+    };
+    ops::empty_strided::call(meta.sizes(), strides, dtype, layout, device, pin_memory)
+}
+
+pub fn new_empty(
+    self_: &Tensor,
+    size: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let options = self_.options().merge_in(options(dtype, layout, device, pin_memory));
+    let (dtype, layout, device) = (options.dtype_opt, options.layout_opt, options.device_opt);
+    ops::empty::call(size, dtype, layout, device, pin_memory, None)
+}
+
+pub fn new_zeros(
+    self_: &Tensor,
+    size: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    ops::zero_::call(&new_empty(self_, size, dtype, layout, device, pin_memory)?)
+}
+
+pub fn empty_out(
+    size: &[i64],
+    memory_format: Option<MemoryFormat>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    torch_check!(
+        memory_format.is_none(),
+        "'memory_format' argument is incompatible with 'out' tensor argument"
+    );
+    ops::resize_::call(out, size, None)
+}
+
+/// The type of `full` without a type: that of the category of the number.
+fn infer_dtype(value: Scalar, dtype: Option<ScalarType>) -> ScalarType {
+    dtype.unwrap_or(match value {
+        Scalar::Bool(_) => ScalarType::Bool,
+        Scalar::Long(_) | Scalar::UInt64(_) => ScalarType::Long,
+        Scalar::ComplexDouble(_) => get_default_complex_dtype(),
+        Scalar::Double(_) => get_default_dtype(),
+    })
+}
+
+pub fn full(
+    size: &[i64],
+    fill_value: Scalar,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let dtype = Some(infer_dtype(fill_value, dtype));
+    let result = ops::empty::call(size, dtype, layout, device, pin_memory, None)?;
+    ops::fill__scalar::call(&result, fill_value)
+}
+
+pub fn full_out(size: &[i64], fill_value: Scalar, out: &Tensor) -> Result<Tensor> {
+    ops::fill__scalar::call(&ops::resize_::call(out, size, None)?, fill_value)
+}
+
+pub fn scalar_tensor(
+    s: Scalar,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    if device.is_none_or(Device::is_cpu) {
+        return crate::scalar_ops::scalar_tensor_static(s, dtype.unwrap_or_else(get_default_dtype));
+    }
+    let result = ops::empty::call(&[], dtype, layout, device, pin_memory, None)?;
+    ops::fill__scalar::call(&result, s)
+}
+
+/// Defines `zeros`, `ones`, `rand` and `randn` with their variants `*_out` and `*_like`. `$fill` gets
+/// the new tensor.
+macro_rules! filled {
+    ($($name:ident, $out:ident, $like:ident => $fill:expr;)*) => { $(
+        pub fn $name(
+            size: &[i64],
+            dtype: Option<ScalarType>,
+            layout: Option<Layout>,
+            device: Option<Device>,
+            pin_memory: Option<bool>,
+        ) -> Result<Tensor> {
+            $fill(&ops::empty::call(size, dtype, layout, device, pin_memory, None)?)
+        }
+
+        pub fn $out(size: &[i64], out: &Tensor) -> Result<Tensor> {
+            $fill(&ops::resize_::call(out, size, None)?)
+        }
+
+        pub fn $like(
+            self_: &Tensor,
+            dtype: Option<ScalarType>,
+            layout: Option<Layout>,
+            device: Option<Device>,
+            pin_memory: Option<bool>,
+            memory_format: Option<MemoryFormat>,
+        ) -> Result<Tensor> {
+            let empty = ops::empty_like::call;
+            $fill(&empty(self_, dtype, layout, device, pin_memory, memory_format)?)
+        }
+    )* };
+}
+
+filled! {
+    zeros, zeros_out, zeros_like => ops::zero_::call;
+    ones, ones_out, ones_like => |tensor: &Tensor| ops::fill__scalar::call(tensor, Scalar::Double(1.0));
+    rand, rand_out, rand_like => |tensor: &Tensor| ops::uniform_::call(tensor, 0.0, 1.0, None);
+    randn, randn_out, randn_like => |tensor: &Tensor| ops::normal_::call(tensor, 0.0, 1.0, None);
+}
+
+/// The variants of `rand` and `randn` with a generator.
+macro_rules! with_generator {
+    ($($name:ident, $out:ident, $like:ident => $fill:expr;)*) => { $(
+        pub fn $name(
+            size: &[i64],
+            generator: Option<&SharedGenerator>,
+            dtype: Option<ScalarType>,
+            layout: Option<Layout>,
+            device: Option<Device>,
+            pin_memory: Option<bool>,
+        ) -> Result<Tensor> {
+            $fill(&ops::empty::call(size, dtype, layout, device, pin_memory, None)?, generator)
+        }
+
+        pub fn $out(
+            size: &[i64],
+            generator: Option<&SharedGenerator>,
+            out: &Tensor,
+        ) -> Result<Tensor> {
+            $fill(&ops::resize_::call(out, size, None)?, generator)
+        }
+
+        pub fn $like(
+            self_: &Tensor,
+            generator: Option<&SharedGenerator>,
+            dtype: Option<ScalarType>,
+            layout: Option<Layout>,
+            device: Option<Device>,
+            pin_memory: Option<bool>,
+            memory_format: Option<MemoryFormat>,
+        ) -> Result<Tensor> {
+            let empty = ops::empty_like::call;
+            $fill(&empty(self_, dtype, layout, device, pin_memory, memory_format)?, generator)
+        }
+    )* };
+}
+
+with_generator! {
+    rand_generator, rand_generator_out, rand_like_generator =>
+        |tensor: &Tensor, generator: Option<&SharedGenerator>| ops::uniform_::call(tensor, 0.0, 1.0, generator);
+    randn_generator, randn_generator_out, randn_like_generator =>
+        |tensor: &Tensor, generator: Option<&SharedGenerator>| ops::normal_::call(tensor, 0.0, 1.0, generator);
+}
+
+pub fn full_like(
+    self_: &Tensor,
+    fill_value: Scalar,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
+) -> Result<Tensor> {
+    let empty = ops::empty_like::call;
+    let result = empty(self_, dtype, layout, device, pin_memory, memory_format)?;
+    ops::fill__scalar::call(&result, fill_value)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn randint_low_generator(
+    low: i64,
+    high: i64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let result = ops::empty::call(size, dtype, layout, device, pin_memory, None)?;
+    ops::random__from::call(&result, low, Some(high), generator)
+}
+
+pub fn randint_low(
+    low: i64,
+    high: i64,
+    size: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    randint_low_generator(low, high, size, None, dtype, layout, device, pin_memory)
+}
+
+pub fn randint_generator(
+    high: i64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    randint_low_generator(0, high, size, generator, dtype, layout, device, pin_memory)
+}
+
+pub fn randint(
+    high: i64,
+    size: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    randint_low_generator(0, high, size, None, dtype, layout, device, pin_memory)
+}
+
+pub fn randint_low_generator_out(
+    low: i64,
+    high: i64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let result = ops::resize_::call(out, size, None)?;
+    ops::random__from::call(&result, low, Some(high), generator)
+}
+
+pub fn randint_low_out(low: i64, high: i64, size: &[i64], out: &Tensor) -> Result<Tensor> {
+    randint_low_generator_out(low, high, size, None, out)
+}
+
+pub fn randint_generator_out(
+    high: i64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    randint_low_generator_out(0, high, size, generator, out)
+}
+
+pub fn randint_out(high: i64, size: &[i64], out: &Tensor) -> Result<Tensor> {
+    randint_low_generator_out(0, high, size, None, out)
+}
+
+pub fn randperm_generator(
+    n: i64,
+    generator: Option<&SharedGenerator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let dtype = dtype.or(Some(ScalarType::Long));
+    let result = ops::empty::call(&[n], dtype, layout, device, pin_memory, None)?;
+    ops::randperm_generator_out::call(n, generator, &result)
+}
+
+pub fn randperm(
+    n: i64,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    randperm_generator(n, None, dtype, layout, device, pin_memory)
+}
+
+pub fn randperm_out(n: i64, out: &Tensor) -> Result<Tensor> {
+    ops::randperm_generator_out::call(n, None, out)
+}
+
+/// `randperm.generator_out` with the kernel of a backend, which gets the output with `n` elements
+/// and the generator. See [`crate::distributions_helper::randperm`].
+pub fn randperm_generator_out(
+    n: i64,
+    generator: Option<&SharedGenerator>,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, Option<&SharedGenerator>) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(n >= 0, "n must be non-negative, got {n}");
+    if let Some(generator) = generator {
+        let device = generator.lock().device();
+        torch_check!(
+            device == out.device(),
+            "Expected a '{}' generator device but found '{device}'",
+            out.device()
+        );
+    }
+    let limit = match out.dtype() {
+        ScalarType::Half => 1 << 11,
+        ScalarType::BFloat16 => 1 << 8,
+        ScalarType::Float => 1 << 24,
+        ScalarType::Double => 1 << 53,
+        ScalarType::Byte => i64::from(u8::MAX),
+        ScalarType::Bool => 1,
+        ScalarType::Int => i64::from(i32::MAX),
+        _ => i64::MAX - 1,
+    };
+    torch_check!(
+        n <= limit + 1,
+        "n is too large for result tensor type: {} holds integers only up to {limit}",
+        out.dtype()
+    );
+    ops::resize_::call(out, &[n], None)?;
+    if n > 0 && !out.is_meta() {
+        kernel(out, generator)?;
+    }
+    Ok(out.shallow_clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn normal_float_float(
+    mean: f64,
+    std: f64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let result = ops::empty::call(size, dtype, layout, device, pin_memory, None)?;
+    ops::normal_::call(&result, mean, std, generator)
+}
+
+pub fn normal_float_float_out(
+    mean: f64,
+    std: f64,
+    size: &[i64],
+    generator: Option<&SharedGenerator>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    ops::normal_::call(&ops::resize_::call(out, size, None)?, mean, std, generator)
+}
+
+pub fn eye(
+    n: i64,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    eye_m(n, n, dtype, layout, device, pin_memory)
+}
+
+pub fn eye_m(
+    n: i64,
+    m: i64,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+) -> Result<Tensor> {
+    let result = ops::empty::call(&[0], dtype, layout, device, pin_memory, None)?;
+    ops::eye_m_out::call(n, m, &result)
+}
+
+/// The kernel of `eye.m_out` for every backend: zeros, and ones on the diagonal.
+pub fn eye_m_out(n: i64, m: i64, out: &Tensor) -> Result<Tensor> {
+    torch_check!(n >= 0, "n must be greater or equal to 0, got {n}");
+    torch_check!(m >= 0, "m must be greater or equal to 0, got {m}");
+    ops::resize_::call(out, &[n, m], None)?;
+    ops::zero_::call(out)?;
+    ops::fill__scalar::call(&ops::diagonal::call(out, 0, 0, 1)?, Scalar::Long(1))?;
+    Ok(out.shallow_clone())
+}
+
+pub fn eye_out(n: i64, out: &Tensor) -> Result<Tensor> {
+    ops::eye_m_out::call(n, n, out)
+}
+
+pub fn clone(self_: &Tensor, memory_format: Option<MemoryFormat>) -> Result<Tensor> {
+    let result = ops::empty_like::call(self_, None, None, None, None, memory_format)?;
+    ops::copy_::call(&result, self_, false)
+}

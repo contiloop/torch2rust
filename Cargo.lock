@@ -340,7 +340,12 @@ dependencies = [
 name = "torch2rust-aten"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
+ "serde_json",
+ "smallvec",
  "torch2rust-c10",
+ "torch2rust-codegen",
+ "torch2rust-parity",
 ]
 
 [[package]]
