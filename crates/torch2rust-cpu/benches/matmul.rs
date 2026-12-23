@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Matrix products. `benches/reference/matmul.py` has the same benchmarks for PyTorch.
+//! Products of matrices and vectors. `benches/reference/matmul.py` has the same benchmarks for PyTorch.
 
 #[path = "../../../benches/harness.rs"]
 mod harness;
 
 use harness::{Benchmark, serve};
-use torch2rust_cpu::gemm::{Float, MatMut, MatRef, gemm};
+use torch2rust_cpu::gemm::{BatchMut, BatchRef, Float, MatMut, MatRef, bmm, gemm};
 
 /// Uniform in `0..1`, as `torch.rand`.
 fn random<T: Float>(len: usize, from_f32: fn(f32) -> T) -> Vec<T> {
@@ -46,6 +46,21 @@ fn mm<T: Float>(
     })
 }
 
+/// `count` products of square matrices.
+fn batch(name: &str, count: usize, size: usize) -> Benchmark {
+    Benchmark::new(name, move || {
+        let len = size * size;
+        let (a, b) = (random(count * len, |x| x), random(count * len, |x| x));
+        let mut c = vec![0f32; count * len];
+        move || {
+            let view =
+                |data| BatchRef::new(data, (count, len), size, size, size, 1).expect("it fits");
+            let c = BatchMut::new(&mut c, (count, len), size, size, size, 1).expect("it fits");
+            bmm(1.0, view(&a), view(&b), 0.0, c).expect("the shapes match");
+        }
+    })
+}
+
 fn main() {
     let f32 = |name: &str, shape, transposed| mm(name, shape, transposed, |x| x);
     let square = |size| mm(format!("f32_{size}"), (size, size, size), "", |x: f32| x);
@@ -61,6 +76,15 @@ fn main() {
         f32("mnist_backward_2", (10, 64, 128), "a"),
         f32("mnist_backward_hidden", (64, 10, 128), ""),
         f32("mnist_backward_1", (128, 64, 784), "a"),
+        batch("bmm_32x64", 32, 64),
+        // A matrix with one column is a vector.
+        f32("mv_64", (64, 64, 1), ""),
+        f32("mv_512", (512, 512, 1), ""),
+        f32("mv_512_transposed", (512, 512, 1), "a"),
+        f32("mv_2048", (2048, 2048, 1), ""),
+        f32("mv_2048_transposed", (2048, 2048, 1), "a"),
+        f32("dot_4096", (1, 4096, 1), ""),
+        f32("dot_1048576", (1, 1048576, 1), ""),
     ]);
     serve(&benchmarks);
 }

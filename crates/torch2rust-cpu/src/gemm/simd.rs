@@ -104,29 +104,36 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize, const CUT: bool>(
 pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::Element>) {
     const { assert!(R <= 8 && C <= 3) };
     let width = C * S::LANES;
-    // Rows of `A` that are read in place can be divided as we like.
-    let is_divisible = block.a_panel == R as isize * block.a_lane;
-    for first_column in (0..block.n).step_by(width) {
-        let columns = width.min(block.n - first_column);
-        let vectors = columns.div_ceil(S::LANES);
+    // Operands that are read in place can be divided as we like.
+    let is_a_divisible = block.a_panel == R as isize * block.a_lane;
+    let is_b_divisible = block.b_panel == width as isize;
+    let mut first_column = 0;
+    while first_column < block.n {
+        let left = (block.n - first_column).div_ceil(S::LANES);
+        // Two medium tiles use the arithmetic units better than a large and a tiny one.
+        let vectors = if is_b_divisible && left == C + 1 { left.div_ceil(2) } else { left.min(C) };
+        let columns = (vectors * S::LANES).min(block.n - first_column);
         let last = columns - (vectors - 1) * S::LANES;
         let mut first_row = 0;
         while first_row < block.m {
             let left = block.m - first_row;
-            // Two medium tiles use the arithmetic units better than a large and a tiny one.
-            let rows = if is_divisible && left > R && left < 2 * R {
+            let rows = if is_a_divisible && left > R && left < 2 * R {
                 left.div_ceil(2)
             } else {
                 left.min(R)
             };
             // SAFETY: the tile lies in the block, so the caller's promise covers it.
             unsafe {
-                let a = if is_divisible {
+                let a = if is_a_divisible {
                     block.a.offset(first_row as isize * block.a_lane)
                 } else {
                     block.a.offset((first_row / R) as isize * block.a_panel)
                 };
-                let b = block.b.offset((first_column / width) as isize * block.b_panel);
+                let b = if is_b_divisible {
+                    block.b.add(first_column)
+                } else {
+                    block.b.offset((first_column / width) as isize * block.b_panel)
+                };
                 let c = block.c.offset(first_row as isize * block.c_row).add(first_column);
                 macro_rules! dispatch {
                     ($cut:literal: $($r:literal)*) => {
@@ -154,5 +161,6 @@ pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::El
             }
             first_row += rows;
         }
+        first_column += columns;
     }
 }

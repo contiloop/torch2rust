@@ -180,8 +180,11 @@ pub fn product<T: Float>(
     if c.column_stride() != 1 && c.row_stride() == 1 {
         return product(capability, alpha, b.t(), a.t(), beta, c.t());
     }
-    // Saturating, because expanded operands can have any size.
-    let kernel = T::kernel(capability, m.saturating_mul(n).saturating_mul(k));
+    // Saturating, because expanded operands can have any size. Where the matrix unit has to copy an
+    // operand first, it pays off later, and other kernels read any `A` in place.
+    let work = m.saturating_mul(n).saturating_mul(k);
+    let num_copies = usize::from(a.row_stride() != 1) + usize::from(b.column_stride() != 1);
+    let kernel = T::kernel(capability, work / (1 + 2 * num_copies));
     if c.column_stride() != 1 {
         // The kernels write whole vectors, so the result goes through a buffer.
         let mut buffer = Buffer::new(m * n)?;
