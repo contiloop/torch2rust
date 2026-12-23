@@ -110,7 +110,9 @@ impl Value {
             return self.code.clone();
         }
         match &self.ty {
-            Ty::Optional(elem) if **elem == Ty::Tensor => format!("{}.as_ref()", self.operand()),
+            Ty::Optional(elem) if matches!(**elem, Ty::Tensor | Ty::Generator) => {
+                format!("{}.as_ref()", self.operand())
+            }
             Ty::Optional(_) => format!("{}.as_deref()", self.operand()),
             _ => format!("&{}", self.operand()),
         }

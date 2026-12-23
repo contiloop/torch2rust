@@ -91,6 +91,11 @@ impl<'a> Operator<'a> {
         takes_dimname(&self.f.func)
     }
 
+    /// The name with the overload, such as `add.Tensor`.
+    pub fn name(&self) -> String {
+        self.f.func.name.to_string()
+    }
+
     pub fn declarations(&self) -> Result<Vec<String>> {
         self.parameters.iter().map(Parameter::declaration).collect()
     }

@@ -6,7 +6,7 @@ use crate::rust::functions_manual::ManualFunction;
 use crate::rust::operator::Operator;
 use crate::rust::translate::Definitions;
 use crate::rust::writer::Writer;
-use crate::rust::{api, kernels, naming, operators};
+use crate::rust::{api, boxing, kernels, naming, operators};
 use crate::selection;
 use crate::tools::autograd::{gen_autograd, load_derivatives::load_derivatives};
 use crate::torchgen::api::autograd::{
@@ -152,6 +152,17 @@ impl<'a> Codegen<'a> {
         kernels::write(&mut w, &self.operators)?;
         w.line("");
         api::write(&mut w, &self.operators)?;
+        Ok(w.finish())
+    }
+
+    /// The function `call_boxed`, which calls an operator by its name. The module that includes it
+    /// has in scope `ops` and the types of the arguments, and provides `Arguments` with `get<T>(&self,
+    /// name: &str) -> Result<T>` and `find<T>(&self, name: &str) -> Result<Option<T>>`, `IValue`, and the trait `Results` with `results(self) ->
+    /// Result<Vec<IValue>>` for everything that an operator returns.
+    pub fn boxed(&self) -> Result<String> {
+        let mut w = Writer::default();
+        write_header(&mut w, "native_functions.yaml");
+        boxing::write(&mut w, &self.operators)?;
         Ok(w.finish())
     }
 

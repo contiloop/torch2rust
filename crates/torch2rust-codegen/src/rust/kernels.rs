@@ -9,7 +9,8 @@
 //! registering takes the whole structure. A kernel that is missing is thus an error of the
 //! compiler that names the operator.
 
-use crate::rust::operator::{Operator, State};
+use crate::rust::operator::{Operator, Parameter, State};
+use crate::rust::types::Ty;
 use crate::rust::writer::Writer;
 use crate::selection::WITHOUT_GPU_KERNEL;
 use crate::torchgen::api::structured;
@@ -23,9 +24,21 @@ struct KernelSet {
     doc: &'static str,
     /// The keys whose entries in the dispatch tables ask for a kernel.
     keys: &'static [DispatchKey],
-    /// Whether the caller says for which key the kernels are. CUDA stands for every GPU, because
-    /// one implementation serves them all.
-    is_gpu: bool,
+    target: Target,
+}
+
+/// The key under which the kernels of a set are registered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    /// The key for which the definition names the kernel.
+    Definition,
+    /// The one that the caller gives. CUDA stands for every GPU, because one implementation serves
+    /// them all.
+    Gpu,
+    /// `Meta`, whose tensors have no memory. It has every operator of the CPU, although the
+    /// original implements some of these in Python. Structured operators run only their shape
+    /// function there, so the structure does not ask for them.
+    Meta,
 }
 
 const KERNEL_SETS: &[KernelSet] = &[
@@ -33,7 +46,7 @@ const KERNEL_SETS: &[KernelSet] = &[
         name: "CompositeImplicitAutogradKernels",
         doc: "Operators that consist of differentiable operators, on every backend.",
         keys: &[DispatchKey::CompositeImplicitAutograd],
-        is_gpu: false,
+        target: Target::Definition,
     },
     KernelSet {
         name: "CompositeExplicitAutogradKernels",
@@ -42,19 +55,26 @@ const KERNEL_SETS: &[KernelSet] = &[
             DispatchKey::CompositeExplicitAutograd,
             DispatchKey::CompositeExplicitAutogradNonFunctional,
         ],
-        is_gpu: false,
+        target: Target::Definition,
     },
     KernelSet {
         name: "CpuKernels",
         doc: "The kernels of the CPU.",
         keys: &[DispatchKey::CPU],
-        is_gpu: false,
+        target: Target::Definition,
     },
     KernelSet {
         name: "GpuKernels",
         doc: "The kernels of a GPU. The original has these for CUDA.",
         keys: &[DispatchKey::CUDA],
-        is_gpu: true,
+        target: Target::Gpu,
+    },
+    KernelSet {
+        name: "MetaKernels",
+        doc: "The operators on tensors without memory that are not structured. Registering them also \
+              registers the structured ones, which need no kernel.",
+        keys: &[DispatchKey::CPU],
+        target: Target::Meta,
     },
 ];
 
@@ -63,7 +83,7 @@ impl KernelSet {
     fn key(&self, operator: &Operator) -> Option<DispatchKey> {
         let base = operator.f.func.name.name.to_string();
         let is_exempt = operator.is_unsupported()
-            || (self.is_gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+            || (self.target == Target::Gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
         self.keys.iter().find(|key| operator.kernels.contains(key) && !is_exempt).copied()
     }
 }
@@ -90,7 +110,16 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     w.line("use super::*;");
     w.line("");
     w.line("fn missing(info: &ops::OperatorInfo) -> Error {");
-    w.line("torch_error!(NotImplemented, \"aten::{} has no kernel yet\", info.name)");
+    w.line("torch_error!(NotImplemented, \"aten::{} is not implemented yet\", info.name)");
+    w.line("}");
+    w.line("");
+    w.line("fn missing_on(info: &ops::OperatorInfo, device: Option<Device>) -> Error {");
+    w.line("let device = device.map_or(\"unknown\".to_owned(), |d| d.device_type().to_string());");
+    w.line("torch_error!(");
+    w.line("NotImplemented,");
+    w.line("\"Could not run 'aten::{}' on the device '{device}', because its backend has no kernel for it yet\",");
+    w.line("info.name");
+    w.line(")");
     w.line("}");
     write_shape_functions(w, operators)?;
     for set in KERNEL_SETS {
@@ -114,9 +143,45 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     Ok(())
 }
 
-/// A closure with as many ignored parameters as the kernel has.
-fn placeholder(rust_name: &str, count: usize) -> String {
+/// A closure with as many ignored parameters as the shape function has.
+fn missing_shape_function(rust_name: &str, count: usize) -> String {
     format!("|{}| Err(missing(&ops::{rust_name}::INFO))", vec!["_"; count].join(", "))
+}
+
+/// A closure that takes the arguments of the kernel and returns an error. The error of a backend
+/// names the device, which comes from the first tensor or from an argument.
+fn missing_kernel(
+    set: &KernelSet,
+    operator: &Operator,
+    key: DispatchKey,
+    count: usize,
+) -> Result<String> {
+    let rust_name = operator.rust_name;
+    let mut names = vec!["_"; count];
+    if set.target == Target::Gpu {
+        let own: Vec<Parameter>;
+        let parameters = match &operator.group {
+            Some(group) if is_structured(operator, key) => {
+                own = structured::impl_arguments(group).into_iter().map(Parameter::new).collect();
+                &own
+            }
+            _ => &operator.parameters,
+        };
+        let first = count - parameters.len();
+        for (i, p) in parameters.iter().enumerate() {
+            let device = match &p.ty {
+                Ty::Tensor => "Some(x.device())",
+                Ty::Optional(elem) if **elem == Ty::Device => "x",
+                _ => continue,
+            };
+            names[first + i] = "x";
+            return Ok(format!(
+                "|{}| Err(missing_on(&ops::{rust_name}::INFO, {device}))",
+                names.join(", ")
+            ));
+        }
+    }
+    Ok(missing_shape_function(rust_name, count))
 }
 
 fn write_shape_functions(w: &mut Writer, operators: &[Operator]) -> Result<()> {
@@ -136,7 +201,8 @@ fn write_shape_functions(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     for operator in &structured {
         let group = operator.group.as_ref().expect("a structured operator is in a group");
         let count = 1 + structured::meta_arguments(group).len();
-        w.line(format!("{}: {},", operator.rust_name, placeholder(operator.rust_name, count)));
+        let missing = missing_shape_function(operator.rust_name, count);
+        w.line(format!("{}: {missing},", operator.rust_name));
     }
     w.line("}");
     w.line("}");
@@ -156,6 +222,17 @@ fn is_structured(operator: &Operator, key: DispatchKey) -> bool {
     operator.f.structured && key.is_structured()
 }
 
+/// The number of parameters of the kernel.
+fn kernel_arity(operator: &Operator, key: DispatchKey) -> Result<usize> {
+    Ok(match &operator.group {
+        Some(group) if is_structured(operator, key) => {
+            let has_iterator = State::of(group)?.has_iterator;
+            usize::from(has_iterator) + structured::impl_arguments(group).len()
+        }
+        _ => operator.parameters.len(),
+    })
+}
+
 fn write_set(
     w: &mut Writer,
     set: &KernelSet,
@@ -165,9 +242,12 @@ fn write_set(
     let members: Vec<(&Operator, DispatchKey)> =
         operators.iter().filter_map(|o| Some((o, set.key(o)?))).collect();
     let name = set.name;
+    let is_field = |(operator, key): &&(&Operator, DispatchKey)| {
+        set.target != Target::Meta || !is_structured(operator, *key)
+    };
     w.doc(set.doc);
     w.line(format!("pub struct {name} {{"));
-    for (operator, key) in &members {
+    for (operator, key) in members.iter().filter(is_field) {
         let rust_name = operator.rust_name;
         let kind = if is_structured(operator, *key) { "Impl" } else { "Kernel" };
         w.doc(format!("`{}`", operator.f.func));
@@ -178,24 +258,22 @@ fn write_set(
     w.line(format!("impl {name} {{"));
     w.line(format!("pub fn incomplete() -> {name} {{"));
     w.line(format!("{name} {{"));
-    for (operator, key) in &members {
-        let count = match &operator.group {
-            Some(group) if is_structured(operator, *key) => {
-                let has_iterator = State::of(group)?.has_iterator;
-                usize::from(has_iterator) + structured::impl_arguments(group).len()
-            }
-            _ => operator.parameters.len(),
-        };
-        w.line(format!("{}: {},", operator.rust_name, placeholder(operator.rust_name, count)));
+    for (operator, key) in members.iter().filter(is_field) {
+        let count = kernel_arity(operator, *key)?;
+        let missing = missing_kernel(set, operator, *key, count)?;
+        w.line(format!("{}: {missing},", operator.rust_name));
     }
     w.line("}");
     w.line("}");
     w.line("");
-    let key_parameter = if set.is_gpu { ", key: DispatchKey" } else { "" };
+    let key_parameter = if set.target == Target::Gpu { ", key: DispatchKey" } else { "" };
     w.line(format!("pub fn register(self{key_parameter}) {{"));
     for (operator, dispatch_key) in &members {
-        let key =
-            if set.is_gpu { "key".to_owned() } else { format!("DispatchKey::{dispatch_key}") };
+        let key = match set.target {
+            Target::Definition => format!("DispatchKey::{dispatch_key}"),
+            Target::Gpu => "key".to_owned(),
+            Target::Meta => "DispatchKey::Meta".to_owned(),
+        };
         let rust_name = operator.rust_name;
         if !is_structured(operator, *dispatch_key) {
             w.line(format!(
@@ -203,7 +281,14 @@ fn write_set(
             ));
             continue;
         }
-        w.line(format!("ops::{rust_name}::STRUCTURED.register({key}, self.{rust_name});"));
+        let kernel = match set.target {
+            Target::Meta => {
+                let ignored = vec!["_"; kernel_arity(operator, *dispatch_key)?].join(", ");
+                format!("|{ignored}| Ok(())")
+            }
+            _ => format!("self.{rust_name}"),
+        };
+        w.line(format!("ops::{rust_name}::STRUCTURED.register({key}, {kernel});"));
         for variant in variants(operator, by_name) {
             w.line(format!(
                 "ops::{0}::OP.register({key}, KernelFunction::Keyed(structured::{0}));",
@@ -274,7 +359,13 @@ fn write_variants(
             arguments.push(p.name);
         }
     }
-    w.call("kernel", &arguments, "");
+    if state.has_iterator {
+        w.call("kernel", &arguments, "?;");
+        // The iterator may have given the kernel an output of another type.
+        w.line("iterator.cast_outputs()");
+    } else {
+        w.call("kernel", &arguments, "");
+    }
     w.line("}");
 
     for variant in variants(operator, by_name) {

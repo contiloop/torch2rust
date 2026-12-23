@@ -3,6 +3,7 @@
 //! The Rust side of the generator, which has no counterpart in the original.
 
 pub mod api;
+pub mod boxing;
 pub mod defaults;
 pub mod formula;
 pub mod functions_manual;

@@ -61,7 +61,7 @@
 //!   self) -> Result<[Tensor; N]>`. A shape function gets it as `&mut` and says there what the
 //!   outputs look like, in the way that the crate chooses.
 //! - `TensorIterator`, which the shape functions of elementwise operators return and their kernels
-//!   get as `&mut`.
+//!   get as `&mut`. After the kernel, the code calls `cast_outputs(&mut self) -> Result<()>`.
 //! - `IntArrayRef<'a>` and `ExpandingArray<'a, N>`, lists of integers that dereference to `[i64]`,
 //!   have an empty default and convert from slices, arrays and vectors. An `ExpandingArray` also
 //!   converts from one integer, which stands for `N` equal ones.

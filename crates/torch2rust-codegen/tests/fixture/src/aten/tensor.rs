@@ -153,6 +153,13 @@ pub struct TensorIterator {
     pub numel: usize,
 }
 
+impl TensorIterator {
+    /// Converts results that were computed in another type. Here there is only one type.
+    pub fn cast_outputs(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
 /// Creates or checks the outputs of a structured operator, depending on its variant
 /// (`set_output_raw_strided` and the like).
 pub struct StructuredOutputs {
