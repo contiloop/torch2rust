@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/BlasKernel.cpp (missing: gemv and dot_impl for half and complex types, vdot_impl)
+//   partial aten/src/ATen/native/BlasKernel.cpp (missing: gemv<Half>, gemv<BFloat16>, gemv<complex>, dot_impl<Half>, dot_impl<BFloat16>, dot_impl<complex>, vdot_impl)
 
 //! Matrix times vector and the inner product, with the interface of BLAS.
 
