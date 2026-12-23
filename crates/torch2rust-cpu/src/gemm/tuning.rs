@@ -2,7 +2,7 @@
 
 //! Every size at which the matrix product changes its method, measured on an M4 Pro.
 
-/// The sizes for one set of kernels.
+/// The sizes for one set of kernels. "Work" is a number of multiplications.
 #[derive(Debug, Clone, Copy)]
 pub struct Tuning {
     /// The most values of `k` in a block. Longer blocks update `C` less often, and their panels
@@ -12,38 +12,60 @@ pub struct Tuning {
     /// have to stay in the cache that the kernel reads from.
     pub m_block: usize,
     pub n_block: usize,
-    /// Products with fewer multiplications stay on one thread.
+    /// An operand that a kernel can read in place is packed when the values for the first and the
+    /// last `k` of a block are farther apart than this.
+    pub max_in_place_bytes: usize,
+    /// Products with less work stay on one thread.
     pub parallel_work: usize,
-    /// Multiplications in a part of a product that one thread takes at a time.
+    /// Larger ones get one thread for each of these, at least two.
+    pub work_per_thread: usize,
+    /// The work of a task that a thread takes at a time.
     pub min_task_work: usize,
     pub max_task_work: usize,
+    /// Whether threads that run on an efficiency core stay out. The matrix unit of those cores has
+    /// a sixth of the speed, so everyone would wait for their last task.
+    pub needs_performance_core: bool,
 }
 
+/// The matrix unit is so fast that one thread finishes a 192x192 product in 8 µs. Up to there a
+/// second thread gains less than it costs, because it uses the unit of the other cluster, which
+/// first has to fetch the operands from the caches of this one. The four cores of a cluster share
+/// one unit. More than two threads still help large products: while one updates `C` or packs, the
+/// other computes.
 pub const SME2_F32: Tuning = Tuning {
     k_block: 1024,
     m_block: 2048,
     n_block: 2048,
-    parallel_work: 2 << 20,
+    max_in_place_bytes: 4 << 20,
+    parallel_work: 10 << 20,
+    work_per_thread: 16 << 20,
     min_task_work: 1 << 20,
     max_task_work: 16 << 20,
+    needs_performance_core: true,
 };
 
+/// The unit computes a quarter as many `f64` products as `f32` products.
 pub const SME2_F64: Tuning = Tuning {
     k_block: 512,
     m_block: 1024,
     n_block: 1024,
-    parallel_work: 1 << 19,
+    parallel_work: 5 << 19,
+    work_per_thread: 4 << 20,
     min_task_work: 1 << 18,
     max_task_work: 4 << 20,
+    ..SME2_F32
 };
 
 pub const NEON_F32: Tuning = Tuning {
     k_block: 256,
     m_block: 1024,
     n_block: 3072,
-    parallel_work: 1 << 17,
+    max_in_place_bytes: 4 << 20,
+    parallel_work: 1 << 18,
+    work_per_thread: 1 << 16,
     min_task_work: 1 << 16,
     max_task_work: 4 << 20,
+    needs_performance_core: false,
 };
 
 pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };

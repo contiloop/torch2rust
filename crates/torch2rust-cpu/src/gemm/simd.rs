@@ -13,7 +13,7 @@ use super::kernel::Block;
 ///
 /// # Safety
 /// `load` and `store` access exactly `LANES` values, and the `first` versions exactly `count`, which
-/// is between 1 and `LANES`.
+/// is between 1 and `LANES`. `load_factor` reads one value.
 pub unsafe trait Simd: Copy {
     type Element: Float;
     const LANES: usize;
@@ -24,23 +24,28 @@ pub unsafe trait Simd: Copy {
     fn splat(value: Self::Element) -> Self;
     fn add(self, other: Self) -> Self;
     fn mul(self, other: Self) -> Self;
-    /// `self + a * b`
-    fn add_product(self, a: Self, b: Self) -> Self;
+    /// Loads one value to multiply vectors with.
+    unsafe fn load_factor(from: *const Self::Element) -> Self::Element {
+        // SAFETY: the caller vouches for the value.
+        unsafe { *from }
+    }
+    /// `self + a * factor`
+    fn add_product(self, a: Self, factor: Self::Element) -> Self;
 }
 
-/// A tile of `R` rows and `C` vectors, of which the last holds `last` columns.
+/// A tile of `R` rows and `C` vectors. The last vector holds `last` columns if `CUT`, and is whole
+/// otherwise.
 ///
 /// # Safety
 /// The requirements of [`Block`] hold for the part of the block that starts at the pointers.
 #[inline(always)]
-unsafe fn tile<S: Simd, const R: usize, const C: usize>(
+unsafe fn tile<S: Simd, const R: usize, const C: usize, const CUT: bool>(
     block: &Block<S::Element>,
     a: *const S::Element,
     b: *const S::Element,
     c: *mut S::Element,
     last: usize,
 ) {
-    let is_whole = last == S::LANES;
     let mut sums = [[S::splat(S::Element::ZERO); C]; R];
     let (mut a, mut b) = (a, b);
     for _ in 0..block.k {
@@ -50,16 +55,16 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize>(
             let mut row = [S::splat(S::Element::ZERO); C];
             for (j, vector) in row.iter_mut().enumerate() {
                 let from = b.add(j * S::LANES);
-                *vector = if j + 1 < C || is_whole {
+                *vector = if j + 1 < C || !CUT {
                     S::load(from)
                 } else {
                     S::load_first(from, last)
                 };
             }
             for (i, sums) in sums.iter_mut().enumerate() {
-                let value = S::splat(*a.offset(i as isize * block.a_lane));
+                let factor = S::load_factor(a.offset(i as isize * block.a_lane));
                 for (sum, vector) in sums.iter_mut().zip(row) {
-                    *sum = sum.add_product(vector, value);
+                    *sum = sum.add_product(vector, factor);
                 }
             }
             a = a.wrapping_offset(block.a_k);
@@ -75,7 +80,7 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize>(
             // SAFETY: as above. The caller lets this thread alone use these elements of `C`.
             unsafe {
                 let to = c.offset(i as isize * block.c_row).add(j * S::LANES);
-                if j + 1 < C || is_whole {
+                if j + 1 < C || !CUT {
                     if block.accumulate != 0 {
                         sum = sum.add(S::load(to));
                     }
@@ -124,18 +129,28 @@ pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::El
                 let b = block.b.offset((first_column / width) as isize * block.b_panel);
                 let c = block.c.offset(first_row as isize * block.c_row).add(first_column);
                 macro_rules! dispatch {
-                    ($($r:literal)*) => {
+                    ($cut:literal: $($r:literal)*) => {
                         match (rows, vectors) {
                             $(
-                                ($r, 1) if $r <= R => tile::<S, $r, 1>(block, a, b, c, last),
-                                ($r, 2) if $r <= R && C >= 2 => tile::<S, $r, 2>(block, a, b, c, last),
-                                ($r, 3) if $r <= R && C >= 3 => tile::<S, $r, 3>(block, a, b, c, last),
+                                ($r, 1) if $r <= R => {
+                                    tile::<S, $r, 1, $cut>(block, a, b, c, last)
+                                }
+                                ($r, 2) if $r <= R && C >= 2 => {
+                                    tile::<S, $r, 2, $cut>(block, a, b, c, last)
+                                }
+                                ($r, 3) if $r <= R && C >= 3 => {
+                                    tile::<S, $r, 3, $cut>(block, a, b, c, last)
+                                }
                             )*
                             _ => unreachable!("a tile has at most {R} rows and {C} vectors"),
                         }
                     };
                 }
-                dispatch!(1 2 3 4 5 6 7 8);
+                if last == S::LANES {
+                    dispatch!(false: 1 2 3 4 5 6 7 8);
+                } else {
+                    dispatch!(true: 1 2 3 4 5 6 7 8);
+                }
             }
             first_row += rows;
         }

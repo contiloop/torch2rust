@@ -5,6 +5,10 @@
 //! A tile has 8 rows and 3 vectors of columns. Its 24 sums, a row of `B` and a value of `A` fill
 //! 28 of the 32 registers, and there are more sums than the 16 products that an M4 can have in
 //! flight, so none waits for another.
+//!
+//! `load_factor` is written in assembly, because the compiler would otherwise load and spread the
+//! value with one `ld1r`. That instruction occupies an arithmetic unit, which cost a quarter of the
+//! speed. Multiplying with a lane of a register does not.
 
 use super::kernel::{Block, Kernel, Pack, pack_any};
 use super::simd::{self, Simd};
@@ -83,9 +87,24 @@ unsafe impl Simd for float32x4_t {
     }
 
     #[inline(always)]
-    fn add_product(self, a: Self, b: Self) -> Self {
+    unsafe fn load_factor(from: *const f32) -> f32 {
+        let factor: f32;
+        // SAFETY: the caller vouches for the value, and the instruction only reads it.
+        unsafe {
+            std::arch::asm!(
+                "ldr {factor:s}, [{from}]",
+                factor = lateout(vreg) factor,
+                from = in(reg) from,
+                options(pure, readonly, nostack, preserves_flags),
+            );
+        }
+        factor
+    }
+
+    #[inline(always)]
+    fn add_product(self, a: Self, factor: f32) -> Self {
         // SAFETY: NEON is available.
-        unsafe { vfmaq_f32(self, a, b) }
+        unsafe { vfmaq_n_f32(self, a, factor) }
     }
 }
 
@@ -147,9 +166,24 @@ unsafe impl Simd for float64x2_t {
     }
 
     #[inline(always)]
-    fn add_product(self, a: Self, b: Self) -> Self {
+    unsafe fn load_factor(from: *const f64) -> f64 {
+        let factor: f64;
+        // SAFETY: the caller vouches for the value, and the instruction only reads it.
+        unsafe {
+            std::arch::asm!(
+                "ldr {factor:d}, [{from}]",
+                factor = lateout(vreg) factor,
+                from = in(reg) from,
+                options(pure, readonly, nostack, preserves_flags),
+            );
+        }
+        factor
+    }
+
+    #[inline(always)]
+    fn add_product(self, a: Self, factor: f64) -> Self {
         // SAFETY: NEON is available.
-        unsafe { vfmaq_f64(self, a, b) }
+        unsafe { vfmaq_n_f64(self, a, factor) }
     }
 }
 

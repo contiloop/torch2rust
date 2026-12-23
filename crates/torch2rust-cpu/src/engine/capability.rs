@@ -89,6 +89,27 @@ fn has_avx2() -> bool {
     false
 }
 
+/// Whether this thread runs on one of Apple's efficiency cores at the moment. The scheduler may move
+/// it at any time, so use the answer only to decide who should work.
+#[cfg(target_os = "macos")]
+pub fn is_on_efficiency_core() -> bool {
+    // The system numbers the cores of the lowest level first.
+    static NUM_EFFICIENCY_CORES: OnceLock<usize> = OnceLock::new();
+    let count = *NUM_EFFICIENCY_CORES.get_or_init(|| {
+        let cores = super::parallel::sysctl_i32(c"hw.perflevel1.logicalcpu");
+        cores.and_then(|cores| cores.try_into().ok()).unwrap_or(0)
+    });
+    let mut core = 0;
+    // SAFETY: the function writes the number of the core to `core`. libSystem has it since macOS 11.
+    let status = unsafe { libc::pthread_cpu_number_np(&mut core) };
+    status == 0 && core < count
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_on_efficiency_core() -> bool {
+    false
+}
+
 /// The level whose kernels are used: the best one of this processor, unless
 /// [`CAPABILITY_VARIABLE`] names another one that the processor has. It is decided once.
 pub fn get_cpu_capability() -> CpuCapability {

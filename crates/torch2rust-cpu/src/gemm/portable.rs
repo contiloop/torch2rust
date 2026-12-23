@@ -66,9 +66,9 @@ unsafe impl<T: Float> Simd for Lanes<T> {
     }
 
     #[inline(always)]
-    fn add_product(self, a: Self, b: Self) -> Self {
+    fn add_product(self, a: Self, factor: T) -> Self {
         // Not fused: without a special instruction that is a slow function call.
-        Lanes(std::array::from_fn(|i| self.0[i] + a.0[i] * b.0[i]))
+        Lanes(std::array::from_fn(|i| self.0[i] + a.0[i] * factor))
     }
 }
 

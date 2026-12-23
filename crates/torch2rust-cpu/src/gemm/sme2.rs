@@ -32,6 +32,11 @@ use std::arch::naked_asm;
 /// Bytes of a vector in streaming mode. The kernels are written for this length only.
 pub const STREAMING_VECTOR_BYTES: usize = 64;
 
+/// Bytes between lanes up to which `transpose_wide` is faster than `transpose`. It reads from all
+/// lanes of a panel in turn, and with 4 KiB between them they compete for the same places in the
+/// cache.
+const MAX_WIDE_STRIDE: usize = 4096;
+
 /// `enter` saves what the caller owns, `leave` ends streaming mode, restores and returns.
 macro_rules! frame_macros {
     () => {
@@ -427,6 +432,73 @@ macro_rules! pack_macros {
         b.ne 1b
         .endm
 
+        // Loads the lanes v to v + 3 of each tile t, which start at x10, x11, x13 and x14.
+        .macro load_lanes T, W, base, z0, z1, z2, z3
+        ld1\W {{z\z0\().\T}}, p1/z, [\base]
+        add x15, \base, x2
+        ld1\W {{z\z1\().\T}}, p1/z, [x15]
+        add x15, \base, x16
+        ld1\W {{z\z2\().\T}}, p1/z, [x15]
+        add x15, \base, x17
+        ld1\W {{z\z3\().\T}}, p1/z, [x15]
+        add \base, \base, x2, lsl #2
+        .endm
+
+        // Packs one panel of four vectors of lanes, one vector of k at a time. Every store fills
+        // four whole vectors, unlike in `transpose`, but the loads take turns in 4 * VL lanes. x1
+        // source, x2 bytes between lanes, x4 k, x5 destination.
+        .macro transpose_wide T, W, L, VL, TILES, G
+        ldp x1, x2, [x0]
+        ldp x3, x4, [x0, #16]
+        ldr x5, [x0, #32]
+        lsl x2, x2, #\L
+        lsl x16, x2, #1
+        add x17, x16, x2
+        mov x7, #\VL
+        mul x7, x7, x2
+        smstart
+        ptrue p0.\T
+        ptrue pn8.\T
+    100:
+        whilelt p1.\T, xzr, x4
+        mov x10, x1
+        add x11, x1, x7
+        add x13, x11, x7
+        add x14, x13, x7
+        mov w12, #0
+    110:
+        load_lanes \T, \W, x10, 0, 1, 2, 3
+        load_lanes \T, \W, x11, 4, 5, 6, 7
+        load_lanes \T, \W, x13, 16, 17, 18, 19
+        load_lanes \T, \W, x14, 20, 21, 22, 23
+        mov za0h.\T[w12, 0:3], {{z0.\T-z3.\T}}
+        mov za1h.\T[w12, 0:3], {{z4.\T-z7.\T}}
+        mov za2h.\T[w12, 0:3], {{z16.\T-z19.\T}}
+        mov za3h.\T[w12, 0:3], {{z20.\T-z23.\T}}
+        add w12, w12, #4
+        cmp w12, #\VL
+        b.ne 110b
+        add x1, x1, #64
+        mov w12, #0
+    120:
+        mov {{z0.\T-z3.\T}}, za0v.\T[w12, 0:3]
+        mov {{z4.\T-z7.\T}}, za1v.\T[w12, 0:3]
+        mov {{z8.\T-z11.\T}}, za2v.\T[w12, 0:3]
+        mov {{z12.\T-z15.\T}}, za3v.\T[w12, 0:3]
+        st1\W {{z0.\T, z4.\T, z8.\T, z12.\T}}, pn8, [x5]
+        st1\W {{z1.\T, z5.\T, z9.\T, z13.\T}}, pn8, [x5, #4, mul vl]
+        st1\W {{z2.\T, z6.\T, z10.\T, z14.\T}}, pn8, [x5, #8, mul vl]
+        st1\W {{z3.\T, z7.\T, z11.\T, z15.\T}}, pn8, [x5, #12, mul vl]
+        add x5, x5, #1024
+        subs x4, x4, #4
+        b.ls 190f
+        add w12, w12, #4
+        cmp w12, #\VL
+        b.ne 120b
+        b 100b
+    190:
+        .endm
+
         // x1 source, x2 bytes between lanes, x3 lanes left, x4 k, x5 destination, x6 bytes per k
         // in the destination, x7 bytes per vector of lanes in the destination.
         .macro transpose T, W, L, VL, TILES, G
@@ -551,6 +623,22 @@ macro_rules! copy_macros {
     };
 }
 
+/// Macros of the assembler live until the end of the file, which several functions share.
+macro_rules! purge {
+    ($($name:ident: $($macro:literal)*;)*) => {
+        $(macro_rules! $name {
+            () => { concat!(".purgem enter\n.purgem leave\n", $(".purgem ", $macro, "\n",)*) };
+        })*
+    };
+}
+
+purge! {
+    purge_block_macros: "scale" "first_row" "next_row" "load_c2" "load_c1" "store_tile" "store_row"
+        "rows_of_tile" "block";
+    purge_pack_macros: "load_lane" "load_lanes" "store_square" "transpose" "transpose_wide";
+    purge_copy_macros: "copy_start" "copy_wide" "copy_narrow" "copy_k";
+}
+
 /// What the packing functions in assembly read. Strides count elements.
 #[repr(C)]
 struct Transpose<T> {
@@ -613,17 +701,7 @@ macro_rules! sme2_kernels {
                     "enter",
                     concat!("block ", $arguments),
                     "leave",
-                    ".purgem enter",
-                    ".purgem leave",
-                    ".purgem scale",
-                    ".purgem first_row",
-                    ".purgem next_row",
-                    ".purgem load_c2",
-                    ".purgem load_c1",
-                    ".purgem store_tile",
-                    ".purgem store_row",
-                    ".purgem rows_of_tile",
-                    ".purgem block",
+                    purge_block_macros!(),
                 )
             }
 
@@ -641,11 +719,24 @@ macro_rules! sme2_kernels {
                     "enter",
                     concat!("transpose ", $arguments),
                     "leave",
-                    ".purgem enter",
-                    ".purgem leave",
-                    ".purgem load_lane",
-                    ".purgem store_square",
-                    ".purgem transpose",
+                    purge_pack_macros!(),
+                )
+            }
+
+            /// Packs one full panel of four vectors of lanes that are contiguous along `k`. `lanes`,
+            /// `dst_k` and `dst_vector` are not read.
+            ///
+            /// # Safety
+            /// As for `transpose`.
+            #[unsafe(naked)]
+            unsafe extern "C" fn transpose_wide(arguments: &Transpose<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    pack_macros!(),
+                    "enter",
+                    concat!("transpose_wide ", $arguments),
+                    "leave",
+                    purge_pack_macros!(),
                 )
             }
 
@@ -661,12 +752,7 @@ macro_rules! sme2_kernels {
                     "enter",
                     concat!("copy_wide ", $arguments),
                     "leave",
-                    ".purgem enter",
-                    ".purgem leave",
-                    ".purgem copy_start",
-                    ".purgem copy_wide",
-                    ".purgem copy_narrow",
-                    ".purgem copy_k",
+                    purge_copy_macros!(),
                 )
             }
 
@@ -682,12 +768,7 @@ macro_rules! sme2_kernels {
                     "enter",
                     concat!("copy_narrow ", $arguments),
                     "leave",
-                    ".purgem enter",
-                    ".purgem leave",
-                    ".purgem copy_start",
-                    ".purgem copy_wide",
-                    ".purgem copy_narrow",
-                    ".purgem copy_k",
+                    purge_copy_macros!(),
                 )
             }
 
@@ -719,11 +800,15 @@ macro_rules! sme2_kernels {
                 // SAFETY: as in `pack_a`.
                 unsafe {
                     if src_k == 1 {
+                        let is_near = src_lane.unsigned_abs() * size_of::<$ty>() < MAX_WIDE_STRIDE;
                         for first in (0..lanes).step_by(WIDTH) {
-                            transpose(&Transpose {
+                            let lanes = WIDTH.min(lanes - first);
+                            let function =
+                                if lanes == WIDTH && is_near { transpose_wide } else { transpose };
+                            function(&Transpose {
                                 src: src.offset(first as isize * src_lane),
                                 src_lane,
-                                lanes: WIDTH.min(lanes - first),
+                                lanes,
                                 k,
                                 dst: dst.add(first * padded_k(k)),
                                 dst_k: WIDTH,

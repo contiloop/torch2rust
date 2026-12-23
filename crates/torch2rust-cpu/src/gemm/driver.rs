@@ -11,6 +11,7 @@
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
 use super::{Float, MatMut, MatRef};
+use crate::engine::capability::is_on_efficiency_core;
 use crate::engine::parallel::{available_threads, run_tasks};
 use std::cell::Cell;
 use std::marker::PhantomData;
@@ -162,11 +163,23 @@ pub fn multiply<T: Float>(
 ) -> Result<()> {
     let (m, n, k) = (a.rows(), b.columns(), a.columns());
     let tuning = &kernel.tuning;
-    let is_a_direct = kernel.reads_any_rows || a.row_stride() == 1 || m == 1;
-    let is_b_direct = b.column_stride() == 1 || n == 1;
+    let work = m * n * k;
+    let threads = if work < tuning.parallel_work {
+        1
+    } else {
+        available_threads().min((work / tuning.work_per_thread).max(2))
+    };
 
-    let max_threads = available_threads();
-    let threads = if m * n * k < tuning.parallel_work { 1 } else { max_threads };
+    // Packing pays off when the lanes of an operand lie so far apart that the caches and the
+    // address translation suffer, and when several panels of the other operand use the copy.
+    let is_far = |k_stride: isize| {
+        let distance = k_stride.unsigned_abs() * k.min(tuning.k_block) * size_of::<T>();
+        distance > tuning.max_in_place_bytes
+    };
+    let is_a_direct = (kernel.reads_any_rows || a.row_stride() == 1 || m == 1)
+        && (n < 4 * kernel.columns || !is_far(a.column_stride()));
+    let is_b_direct = (b.column_stride() == 1 || n == 1)
+        && (m < 4 * kernel.rows || !is_far(b.row_stride()));
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
     let k_block = tuning.k_block.min(k);
@@ -270,6 +283,7 @@ impl Grid {
             };
         }
         let tuning = &kernel.tuning;
+        // Several tasks per thread, so that the threads finish at about the same time.
         let work = (m * n * k / (4 * threads)).clamp(tuning.min_task_work, tuning.max_task_work);
         // As close to a square as whole panels allow.
         let side = (work / k).isqrt().max(1);
@@ -310,13 +324,10 @@ impl<T: Float> Part<'_, T> {
             return;
         }
         let next = AtomicUsize::new(0);
-        let limit = env("LIMIT", 8);
-        let excl = env("EXCL", 1) == 1;
-        let seats: [AtomicUsize; 8] = Default::default();
-        run_tasks(threads, |index| {
-            let cl = cluster();
-            let seat = seats[cl].fetch_add(1, Ordering::Relaxed);
-            if index != 0 && (seat >= limit || (excl && cl == 0)) { return; }
+        run_tasks(threads.min(num_tasks), |index| {
+            if index > 0 && self.kernel.tuning.needs_performance_core && is_on_efficiency_core() {
+                return;
+            }
             loop {
                 let task = next.fetch_add(1, Ordering::Relaxed);
                 if task >= num_tasks {
@@ -358,6 +369,3 @@ impl<T: Float> Part<'_, T> {
         unsafe { (self.kernel.block)(&block) };
     }
 }
-
-pub fn env(n: &str, d: usize) -> usize { std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
-fn cluster() -> usize { let mut c = 0; unsafe extern "C" { fn pthread_cpu_number_np(p: *mut usize) -> i32; } unsafe { pthread_cpu_number_np(&mut c) }; c / 4 }
