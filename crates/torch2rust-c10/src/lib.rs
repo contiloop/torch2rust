@@ -27,7 +27,7 @@ pub use crate::core::{
     inference_mode, layout, memory_format, scalar, scalar_type, storage, storage_impl,
     storage_lock, tensor_impl, tensor_options, wrap_dim_minimal,
 };
-pub use crate::util::{complex, dim_vector, exception, strides, type_cast};
+pub use crate::util::{complex, dim_vector, exception, sin_cos, strides, type_cast};
 
 pub use alloc_cpu::{RawAllocator, SystemAllocator};
 pub use allocator::{Allocator, DataPtr, Deallocator, get_allocator, set_allocator};
@@ -53,7 +53,7 @@ pub use scalar::Scalar;
 pub use scalar_type::{Element, ScalarType, can_cast, promote_types};
 pub use storage::Storage;
 pub use storage_impl::StorageImpl;
-pub use storage_lock::{Access, StorageGuard, lock_storages};
+pub use storage_lock::{Access, SharedPtr, StorageGuard, lock_storages};
 pub use tensor_impl::{
     AutogradMetaFactory, AutogradMetaInterface, TensorImpl, TensorMeta, VariableVersion,
     get_autograd_meta_factory, set_autograd_meta_factory,

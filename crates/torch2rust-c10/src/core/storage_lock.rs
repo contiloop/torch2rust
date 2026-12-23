@@ -49,6 +49,38 @@ pub enum Access {
     Write,
 }
 
+/// An address that the threads of one kernel call share.
+///
+/// Like a raw pointer, it says nothing about what it points to, and only `unsafe` code can follow
+/// it. Unlike a raw pointer, it may move to other threads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedPtr(*mut u8);
+
+// SAFETY: an address by itself gives access to nothing. Whoever follows it must show that the memory
+// is valid and that no other thread uses it in a conflicting way, just as with an address that never
+// left its thread. `StorageGuard` keeps the memory in place while the kernel runs.
+unsafe impl Send for SharedPtr {}
+// SAFETY: as above; a shared reference only gives out the address.
+unsafe impl Sync for SharedPtr {}
+
+impl SharedPtr {
+    pub const fn new(ptr: *mut u8) -> SharedPtr {
+        SharedPtr(ptr)
+    }
+
+    #[inline]
+    pub const fn get(self) -> *mut u8 {
+        self.0
+    }
+
+    /// The address `bytes` further on, which need not be inside the same memory.
+    #[inline]
+    #[must_use]
+    pub const fn byte_offset(self, bytes: i64) -> SharedPtr {
+        SharedPtr(self.0.wrapping_offset(bytes as isize))
+    }
+}
+
 /// Holds the locks of a set of storages until it is dropped.
 ///
 /// It stays on the thread that made it. A kernel that runs on several threads passes them the
