@@ -10,7 +10,7 @@
 //! slow core takes fewer tasks.
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
-use super::tuning::{ELEMENTS_PER_THREAD, Tuning};
+use super::tuning::{CONFLICTING_STRIDE, ELEMENTS_PER_THREAD, Tuning};
 use super::vector::{Vector, VectorMut, multiply_vector};
 use super::{BatchMut, BatchRef, Float, MatMut, MatRef, Numeric};
 use crate::engine::capability::{CpuCapability, is_on_efficiency_core};
@@ -248,8 +248,13 @@ fn multiply<T: Float>(
     // Packing pays off when the lanes of an operand lie so far apart that the caches and the
     // address translation suffer, and when several panels of the other operand use the copy.
     let is_far = |k_stride: isize| {
-        let distance = k_stride.unsigned_abs() * k.min(tuning.k_block) * size_of::<T>();
-        distance > tuning.max_in_place_bytes
+        let stride = k_stride.unsigned_abs() * size_of::<T>();
+        let limit = if stride.is_multiple_of(CONFLICTING_STRIDE) {
+            tuning.max_conflicting_bytes[usize::from(threads > 1)]
+        } else {
+            tuning.max_in_place_bytes
+        };
+        stride.saturating_mul(k.min(tuning.k_block)) > limit
     };
     let is_a_direct = (kernel.reads_any_rows || a.row_stride() == 1 || m == 1)
         && (n < 4 * kernel.columns || !is_far(a.column_stride()));
