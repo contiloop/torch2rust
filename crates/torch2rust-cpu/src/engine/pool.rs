@@ -159,7 +159,59 @@ impl Slot {
 
 struct Worker {
     is_asleep: AtomicBool,
+    /// Set by the worker before it sleeps for the first time.
     thread: OnceLock<Thread>,
+}
+
+/// What a new worker needs to know.
+struct Start {
+    pool: &'static Pool,
+    number: usize,
+    worker: &'static Worker,
+}
+
+/// Starts a worker. Returns false if the system refuses.
+///
+/// This calls the system directly, because the threads of the standard library take a global lock
+/// when they start and end. If another thread holds that lock while the process forks, no such thread
+/// ever gets going in the child.
+#[cfg(unix)]
+fn start_thread(start: Start) -> bool {
+    /// As much as the standard library gives its threads. The default of macOS is 512 KiB.
+    const STACK_BYTES: usize = 2 << 20;
+
+    extern "C" fn run(start: *mut libc::c_void) -> *mut libc::c_void {
+        // SAFETY: `start_thread` passes a box that it gave up, once.
+        let start = unsafe { Box::from_raw(start.cast::<Start>()) };
+        start.pool.work(start.number, start.worker);
+        std::ptr::null_mut()
+    }
+
+    let argument = Box::into_raw(Box::new(start));
+    let mut attributes = std::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+    let mut thread = std::mem::MaybeUninit::<libc::pthread_t>::uninit();
+    // SAFETY: the attributes are initialized before their use and destroyed after it, and `run`
+    // takes the argument that is passed. If no thread starts, the box is still ours.
+    unsafe {
+        if libc::pthread_attr_init(attributes.as_mut_ptr()) != 0 {
+            drop(Box::from_raw(argument));
+            return false;
+        }
+        let attributes = attributes.as_mut_ptr();
+        libc::pthread_attr_setstacksize(attributes, STACK_BYTES);
+        libc::pthread_attr_setdetachstate(attributes, libc::PTHREAD_CREATE_DETACHED);
+        let status = libc::pthread_create(thread.as_mut_ptr(), attributes, run, argument.cast());
+        libc::pthread_attr_destroy(attributes);
+        if status != 0 {
+            drop(Box::from_raw(argument));
+        }
+        status == 0
+    }
+}
+
+#[cfg(not(unix))]
+fn start_thread(start: Start) -> bool {
+    std::thread::Builder::new().spawn(move || start.pool.work(start.number, start.worker)).is_ok()
 }
 
 pub struct Pool {
@@ -323,24 +375,26 @@ impl Pool {
     fn start_workers(&'static self, count: usize) {
         let mut workers = self.workers.write().unwrap_or_else(PoisonError::into_inner);
         while workers.len() < count {
-            let worker: &'static Padded<Worker> = Box::leak(Box::new(Padded(Worker {
+            let worker: *mut Padded<Worker> = Box::into_raw(Box::new(Padded(Worker {
                 is_asleep: AtomicBool::new(false),
                 thread: OnceLock::new(),
             })));
-            let number = workers.len() + 1;
-            let started = std::thread::Builder::new()
-                .name(format!("torch2rust-cpu-{number}"))
-                .spawn(move || self.work(number, &worker.0));
+            // SAFETY: the pointer comes from a box, which is freed only if no thread got it.
+            let shared: &'static Padded<Worker> = unsafe { &*worker };
             // The other threads run the tasks of the missing workers.
-            let Ok(handle) = started else { break };
-            let _ = worker.0.thread.set(handle.thread().clone());
-            workers.push(worker);
+            if !start_thread(Start { pool: self, number: workers.len() + 1, worker: &shared.0 }) {
+                // SAFETY: no thread has started, so `shared` was the only use, and it is over.
+                drop(unsafe { Box::from_raw(worker) });
+                break;
+            }
+            workers.push(shared);
             self.num_workers.store(workers.len(), Ordering::Relaxed);
         }
     }
 
     /// The life of a worker.
     fn work(&self, number: usize, worker: &Worker) {
+        let _ = worker.thread.set(std::thread::current());
         prefer_performance_cores();
         let mut last = [Region(0); NUM_SLOTS];
         loop {

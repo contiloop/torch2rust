@@ -329,7 +329,8 @@ fn four_threads_meet() -> bool {
 }
 
 /// A forked child has none of the workers. It must build a new pool with workers of its own, even
-/// when the parent forks while its pool is busy.
+/// when the parent forks while its pool is busy, and while threads start and end, which holds locks
+/// of the standard library.
 #[cfg(unix)]
 #[test]
 fn a_forked_child_gets_its_own_pool() {
@@ -349,7 +350,14 @@ fn a_forked_child_gets_its_own_pool() {
                 ranges_of(0..100, 1);
             }
         });
-        for _ in 0..20 {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    std::thread::spawn(|| {}).join().unwrap();
+                }
+            });
+        }
+        for _ in 0..100 {
             ranges_of(0..100, 1);
             // SAFETY: the child calls only the pool, which is made for this, and leaves with
             // `_exit`, so it runs none of the parent's cleanup.
