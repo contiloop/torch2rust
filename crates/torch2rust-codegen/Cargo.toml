@@ -11,3 +11,10 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+saphyr-parser.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+# Without a version, so that the published crate does not depend on what is built with it.
+torch2rust-c10 = { path = "../torch2rust-c10" }
+torch2rust-codegen-fixture = { path = "tests/fixture" }

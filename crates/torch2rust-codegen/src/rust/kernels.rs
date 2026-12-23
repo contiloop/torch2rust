@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   replaced aten/src/ATen/templates/RegisterBackendSelect.cpp
+//   replaced torchgen/dest/register_dispatch_key.py
+
+//! Writes how kernels are registered.
+//!
+//! For every kind of kernel there is a structure with one function pointer per operator, and
+//! registering takes the whole structure. A kernel that is missing is thus an error of the
+//! compiler that names the operator.
+
+use crate::rust::operator::{Operator, State};
+use crate::rust::writer::Writer;
+use crate::selection::WITHOUT_GPU_KERNEL;
+use crate::torchgen::api::structured;
+use crate::torchgen::model::{DispatchKey, NativeFunctionsGroup, SchemaKind};
+use crate::{Result, ensure};
+use std::collections::HashMap;
+
+/// A set of kernels that one crate provides.
+struct KernelSet {
+    name: &'static str,
+    doc: &'static str,
+    /// The keys whose entries in the dispatch tables ask for a kernel.
+    keys: &'static [DispatchKey],
+    /// Whether the caller says for which key the kernels are. CUDA stands for every GPU, because
+    /// one implementation serves them all.
+    is_gpu: bool,
+}
+
+const KERNEL_SETS: &[KernelSet] = &[
+    KernelSet {
+        name: "CompositeImplicitAutogradKernels",
+        doc: "Operators that consist of differentiable operators, on every backend.",
+        keys: &[DispatchKey::CompositeImplicitAutograd],
+        is_gpu: false,
+    },
+    KernelSet {
+        name: "CompositeExplicitAutogradKernels",
+        doc: "Operators that consist of others, on every backend, and have a formula of their own.",
+        keys: &[
+            DispatchKey::CompositeExplicitAutograd,
+            DispatchKey::CompositeExplicitAutogradNonFunctional,
+        ],
+        is_gpu: false,
+    },
+    KernelSet {
+        name: "CpuKernels",
+        doc: "The kernels of the CPU.",
+        keys: &[DispatchKey::CPU],
+        is_gpu: false,
+    },
+    KernelSet {
+        name: "GpuKernels",
+        doc: "The kernels of a GPU. The original has these for CUDA.",
+        keys: &[DispatchKey::CUDA],
+        is_gpu: true,
+    },
+];
+
+impl KernelSet {
+    /// The key under which the kernel of an operator belongs to this set.
+    fn key(&self, operator: &Operator) -> Option<DispatchKey> {
+        let base = operator.f.func.name.name.to_string();
+        let is_exempt = operator.is_unsupported()
+            || (self.is_gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+        self.keys.iter().find(|key| operator.kernels.contains(key) && !is_exempt).copied()
+    }
+}
+
+pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
+    for operator in operators.iter().filter(|o| !o.is_unsupported()) {
+        let has_set = KERNEL_SETS.iter().any(|set| set.key(operator).is_some());
+        ensure!(
+            has_set || operator.f.structured_delegate.is_some(),
+            "no backend of torch2rust has a kernel for {}, only {:?}",
+            operator.f.func.name,
+            operator.kernels
+        );
+    }
+    let by_name: HashMap<String, &Operator> =
+        operators.iter().map(|o| (o.f.func.name.to_string(), o)).collect();
+    w.doc(
+        "The registration of kernels.\n\n\
+         Fill one of the structures and call its method `register`. While kernels are still \
+         missing, complete it with `..incomplete()`; the operators then return an error.",
+    );
+    w.line("#[allow(non_snake_case, clippy::too_many_arguments, clippy::type_complexity)]");
+    w.line("pub mod kernels {");
+    w.line("use super::*;");
+    w.line("");
+    w.line("fn missing(info: &ops::OperatorInfo) -> Error {");
+    w.line("torch_error!(NotImplemented, \"aten::{} has no kernel yet\", info.name)");
+    w.line("}");
+    write_shape_functions(w, operators)?;
+    for set in KERNEL_SETS {
+        w.line("");
+        write_set(w, set, operators, &by_name)?;
+    }
+    w.line("");
+    write_backend_select(w, operators)?;
+    w.line("");
+    w.doc(
+        "The variants of structured operators. Each creates its outputs in its own way and runs \
+         the same shape function and kernel.",
+    );
+    w.line("mod structured {");
+    w.line("use super::*;");
+    for operator in operators.iter().filter(|o| o.f.structured) {
+        write_variants(w, operator, &by_name)?;
+    }
+    w.line("}");
+    w.line("}");
+    Ok(())
+}
+
+/// A closure with as many ignored parameters as the kernel has.
+fn placeholder(rust_name: &str, count: usize) -> String {
+    format!("|{}| Err(missing(&ops::{rust_name}::INFO))", vec!["_"; count].join(", "))
+}
+
+fn write_shape_functions(w: &mut Writer, operators: &[Operator]) -> Result<()> {
+    let structured: Vec<&Operator> = operators.iter().filter(|o| o.f.structured).collect();
+    w.line("");
+    w.doc("The functions that check the arguments of structured operators and create the outputs.");
+    w.line("pub struct ShapeFunctions {");
+    for operator in &structured {
+        w.doc(format!("`{}`", operator.f.func));
+        w.line(format!("pub {0}: ops::{0}::Meta,", operator.rust_name));
+    }
+    w.line("}");
+    w.line("");
+    w.line("impl ShapeFunctions {");
+    w.line("pub fn incomplete() -> ShapeFunctions {");
+    w.line("ShapeFunctions {");
+    for operator in &structured {
+        let group = operator.group.as_ref().expect("a structured operator is in a group");
+        let count = 1 + structured::meta_arguments(group).len();
+        w.line(format!("{}: {},", operator.rust_name, placeholder(operator.rust_name, count)));
+    }
+    w.line("}");
+    w.line("}");
+    w.line("");
+    w.line("pub fn register(self) {");
+    for operator in &structured {
+        w.line(format!("ops::{0}::STRUCTURED.register_meta(self.{0});", operator.rust_name));
+    }
+    w.line("}");
+    w.line("}");
+    Ok(())
+}
+
+/// Whether the kernel for this key is that of a structured operator. A composite kernel for the
+/// same operator is an ordinary one.
+fn is_structured(operator: &Operator, key: DispatchKey) -> bool {
+    operator.f.structured && key.is_structured()
+}
+
+fn write_set(
+    w: &mut Writer,
+    set: &KernelSet,
+    operators: &[Operator],
+    by_name: &HashMap<String, &Operator>,
+) -> Result<()> {
+    let members: Vec<(&Operator, DispatchKey)> =
+        operators.iter().filter_map(|o| Some((o, set.key(o)?))).collect();
+    let name = set.name;
+    w.doc(set.doc);
+    w.line(format!("pub struct {name} {{"));
+    for (operator, key) in &members {
+        let rust_name = operator.rust_name;
+        let kind = if is_structured(operator, *key) { "Impl" } else { "Kernel" };
+        w.doc(format!("`{}`", operator.f.func));
+        w.line(format!("pub {rust_name}: ops::{rust_name}::{kind},"));
+    }
+    w.line("}");
+    w.line("");
+    w.line(format!("impl {name} {{"));
+    w.line(format!("pub fn incomplete() -> {name} {{"));
+    w.line(format!("{name} {{"));
+    for (operator, key) in &members {
+        let count = match &operator.group {
+            Some(group) if is_structured(operator, *key) => {
+                let has_iterator = State::of(group)?.has_iterator;
+                usize::from(has_iterator) + structured::impl_arguments(group).len()
+            }
+            _ => operator.parameters.len(),
+        };
+        w.line(format!("{}: {},", operator.rust_name, placeholder(operator.rust_name, count)));
+    }
+    w.line("}");
+    w.line("}");
+    w.line("");
+    let key_parameter = if set.is_gpu { ", key: DispatchKey" } else { "" };
+    w.line(format!("pub fn register(self{key_parameter}) {{"));
+    for (operator, dispatch_key) in &members {
+        let key =
+            if set.is_gpu { "key".to_owned() } else { format!("DispatchKey::{dispatch_key}") };
+        let rust_name = operator.rust_name;
+        if !is_structured(operator, *dispatch_key) {
+            w.line(format!(
+                "ops::{rust_name}::OP.register({key}, KernelFunction::Unkeyed(self.{rust_name}));"
+            ));
+            continue;
+        }
+        w.line(format!("ops::{rust_name}::STRUCTURED.register({key}, self.{rust_name});"));
+        for variant in variants(operator, by_name) {
+            w.line(format!(
+                "ops::{0}::OP.register({key}, KernelFunction::Keyed(structured::{0}));",
+                variant.rust_name
+            ));
+        }
+    }
+    w.line("}");
+    w.line("}");
+    Ok(())
+}
+
+/// The selected operators of a structured group. In-place operators can be missing, because they
+/// have a name of their own.
+fn variants<'o, 'a>(
+    operator: &Operator<'a>,
+    by_name: &HashMap<String, &'o Operator<'a>>,
+) -> Vec<&'o Operator<'a>> {
+    let group: &NativeFunctionsGroup =
+        operator.group.as_ref().expect("a structured operator is in a group");
+    group.functions().filter_map(|f| by_name.get(&f.func.name.to_string()).copied()).collect()
+}
+
+fn write_variants(
+    w: &mut Writer,
+    operator: &Operator,
+    by_name: &HashMap<String, &Operator>,
+) -> Result<()> {
+    let group = operator.group.as_ref().expect("a structured operator is in a group");
+    let state = State::of(group)?;
+    let out = operator.rust_name;
+    let inputs: Vec<_> = operator.parameters.iter().filter(|p| !p.argument.is_write()).collect();
+
+    let mut declarations =
+        vec!["keys: DispatchKeySet".to_owned(), "outputs: &mut StructuredOutputs".to_owned()];
+    for p in &inputs {
+        declarations.push(p.declaration()?);
+    }
+    w.line("");
+    w.call(&format!("fn run_{out}"), &declarations, " -> Result<()> {");
+    w.line(format!("let (meta, kernel) = ops::{out}::STRUCTURED.lookup(keys)?;"));
+    let mut arguments = vec!["outputs".to_owned()];
+    arguments.extend(inputs.iter().map(|p| p.name.clone()));
+    let pattern = match (state.has_iterator, state.has_precomputed) {
+        (true, true) => "let (mut iterator, precomputed) = ",
+        (true, false) => "let mut iterator = ",
+        (false, true) => "let precomputed = ",
+        (false, false) => "",
+    };
+    w.call(&format!("{pattern}meta"), &arguments, "?;");
+    let mut arguments = Vec::new();
+    if state.has_iterator {
+        arguments.push("&mut iterator".to_owned());
+    }
+    let mut output_index = 0;
+    for a in structured::impl_arguments(group) {
+        let p = crate::rust::operator::Parameter::new(a);
+        let is_precomputed =
+            group.out.precomputed.as_ref().is_some_and(|precomputed| {
+                precomputed.values().any(|value| std::ptr::eq(value, a))
+            });
+        if is_precomputed {
+            arguments.push(p.borrowed_from(&format!("precomputed.{}", p.name)));
+        } else if a.is_write() {
+            arguments.push(format!("outputs.get({output_index})?"));
+            output_index += 1;
+        } else {
+            arguments.push(p.name);
+        }
+    }
+    w.call("kernel", &arguments, "");
+    w.line("}");
+
+    for variant in variants(operator, by_name) {
+        let mut declarations = vec!["keys: DispatchKeySet".to_owned()];
+        declarations.extend(variant.declarations()?);
+        let result = variant.result.owned()?;
+        w.line("");
+        let tail = format!(" -> Result<{result}> {{");
+        w.call(&format!("pub fn {}", variant.rust_name), &declarations, &tail);
+        let count = variant.f.func.returns.len();
+        let outputs: Vec<&str> = variant
+            .parameters
+            .iter()
+            .filter(|p| p.argument.is_write())
+            .map(|p| p.name.as_str())
+            .collect();
+        w.line(match variant.f.func.kind() {
+            SchemaKind::Functional => {
+                format!("let mut outputs = StructuredOutputs::functional({count});")
+            }
+            SchemaKind::Inplace => "let mut outputs = StructuredOutputs::inplace(self_);".into(),
+            _ => format!("let mut outputs = StructuredOutputs::out(&[{}]);", outputs.join(", ")),
+        });
+        let mut arguments = vec!["keys".to_owned(), "&mut outputs".to_owned()];
+        let is_input = |name: &str| inputs.iter().any(|p| p.name == name);
+        arguments.extend(variant.arguments().into_iter().filter(|name| is_input(name)));
+        w.call(&format!("run_{out}"), &arguments, "?;");
+        let names: Vec<String> = (0..count).map(|i| format!("r{i}")).collect();
+        let names = names.join(", ");
+        w.line(format!("let [{names}] = outputs.finish()?;"));
+        w.line(if count == 1 { format!("Ok({names})") } else { format!("Ok(({names}))") });
+        w.line("}");
+    }
+    Ok(())
+}
+
+/// Kernels that find the backend of a new tensor from its options, for operators that take them
+/// (`RegisterBackendSelect.cpp`).
+fn write_backend_select(w: &mut Writer, operators: &[Operator]) -> Result<()> {
+    let is_selected = |o: &&Operator| {
+        let name = o.f.func.name.name.to_string();
+        o.f.func.arguments.tensor_options.is_some()
+            && !name.ends_with("_like")
+            && !name.starts_with("new_")
+            && !o.is_unsupported()
+    };
+    let selected: Vec<&Operator> = operators.iter().filter(is_selected).collect();
+    w.doc(
+        "Registers the kernels that pick the backend of a new tensor by its options. No other \
+         crate has to provide anything for them.",
+    );
+    w.line("pub fn register_backend_select() {");
+    for operator in &selected {
+        w.line(format!(
+            "ops::{0}::OP.register(DispatchKey::BackendSelect, \
+             KernelFunction::Unkeyed(backend_select::{0}));",
+            operator.rust_name
+        ));
+    }
+    w.line("}");
+    w.line("");
+    w.line("mod backend_select {");
+    w.line("use super::*;");
+    for operator in &selected {
+        w.line("");
+        let tail = format!(" -> Result<{}> {{", operator.result.owned()?);
+        w.call(&format!("pub fn {}", operator.rust_name), &operator.declarations()?, &tail);
+        w.line("let key = compute_dispatch_key(dtype, layout, device)?;");
+        if operator.f.func.arguments.has_tensor_arg() {
+            w.line(format!("let keys = DispatchKeySet::from(key) | {};", operator.key_set()));
+            w.line("let local = tls_local_dispatch_key_set();");
+            w.line("let keys = ((keys | local.included) - local.excluded)");
+            w.line("& DispatchKeySet::full_after(DispatchKey::BackendSelect);");
+        } else {
+            w.line("let keys = DispatchKeySet::from(key);");
+        }
+        let mut arguments = vec!["keys".to_owned()];
+        arguments.extend(operator.arguments());
+        w.call(&format!("ops::{}::redispatch", operator.rust_name), &arguments, "");
+        w.line("}");
+    }
+    w.line("}");
+    Ok(())
+}
