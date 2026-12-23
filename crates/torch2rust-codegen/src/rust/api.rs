@@ -261,7 +261,7 @@ fn write_pair(
     w.line(format!("unwrap({receiver}try_{rust_name}{suffix}({}))", forwarded.join(", ")));
     w.line("}");
     w.line("");
-    w.doc(format!("Like [`{path}{rust_name}{suffix}`], but returns the error."));
+    w.doc(format!("Like [`{path}{rust_name}{suffix}()`], but returns the error."));
     let head = format!("pub fn try_{rust_name}{suffix}{lifetime}");
     w.call(&head, &declarations, &format!(" -> Result<{result}> {{"));
     for conversion in conversions {

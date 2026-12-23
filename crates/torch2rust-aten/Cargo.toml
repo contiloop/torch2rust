@@ -12,3 +12,20 @@ workspace = true
 
 [dependencies]
 torch2rust-c10.workspace = true
+parking_lot.workspace = true
+smallvec.workspace = true
+
+[build-dependencies]
+torch2rust-codegen.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+torch2rust-parity.workspace = true
+
+# The measurements are in benches/costs.rs; the library has none of its own.
+[lib]
+bench = false
+
+[[bench]]
+name = "costs"
+harness = false

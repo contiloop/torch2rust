@@ -122,7 +122,7 @@ fn max_dim_kernel(
     values: &Tensor,
     indices: &Tensor,
 ) -> Result<()> {
-    let row = self_.size(dim)? as usize;
+    let row = self_.try_size(dim)? as usize;
     let best: Vec<(usize, f64)> = self_.read(|data| {
         let best = |row: &[f64]| {
             row.iter().copied().enumerate().fold((0, f64::NEG_INFINITY), |best, item| {

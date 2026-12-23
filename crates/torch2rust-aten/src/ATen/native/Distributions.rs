@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/Distributions.cpp (missing: operators outside selection.rs)
+//   merged  aten/src/ATen/native/DistributionTemplates.h
+
+//! Random numbers in tensors. The checks are here, and backends draw the numbers. The kernels of the
+//! CPU find the distributions in [`crate::distributions_helper`].
+
+use crate::expand_utils::infer_size;
+use crate::memory_overlap::assert_no_internal_overlap;
+use crate::native::resize::resize_output;
+use crate::native::unary_ops::empty_out;
+use crate::{Tensor, TensorIterator, TensorIteratorConfig, at_dispatch, ops};
+use torch2rust_c10::{
+    MemoryFormat, Result, Scalar, ScalarType, SharedGenerator, TensorOptions, bf16, convert, f16,
+    torch_check, torch_check_not_implemented,
+};
+
+type Generator<'a> = Option<&'a SharedGenerator>;
+
+/// Runs a kernel that only writes, unless there is nothing to write.
+fn fill(self_: &Tensor, kernel: impl FnOnce(&mut TensorIterator) -> Result<()>) -> Result<Tensor> {
+    if self_.numel() != 0 {
+        TensorIteratorConfig::nullary_op(self_).build()?.run(kernel)?;
+    }
+    Ok(self_.shallow_clone())
+}
+
+/// The digits of a floating point type, and its largest number.
+fn float_limits(dtype: ScalarType) -> Option<(u32, f64)> {
+    match dtype {
+        ScalarType::Half => Some((11, f64::from(f16::MAX))),
+        ScalarType::BFloat16 => Some((8, f64::from(bf16::MAX))),
+        ScalarType::Float => Some((24, f64::from(f32::MAX))),
+        ScalarType::Double => Some((53, f64::MAX)),
+        _ => None,
+    }
+}
+
+/// The range of an integer type.
+fn integer_limits(dtype: ScalarType) -> Option<(i64, i64)> {
+    match dtype {
+        ScalarType::Bool => Some((0, 1)),
+        ScalarType::Byte => Some((0, u8::MAX.into())),
+        ScalarType::Int => Some((i32::MIN.into(), i32::MAX.into())),
+        ScalarType::Long => Some((i64::MIN, i64::MAX)),
+        _ => None,
+    }
+}
+
+/// An integer as an element of the type, and back.
+fn round_trip(value: i64, dtype: ScalarType) -> Result<i64> {
+    let types = "random_from_to";
+    at_dispatch!(dtype, types, [Half: f16, BFloat16: bf16, Float: f32, Double: f64], T => {
+        Ok(convert::<i64, T>(convert::<T, i64>(value)))
+    })
+}
+
+/// The distance between neighbouring numbers of the size of `value`.
+fn spacing(value: i64, digits: u32) -> i64 {
+    let bits = value.unsigned_abs().max(1).ilog2();
+    1i64.checked_shl((bits + 1).saturating_sub(digits)).unwrap_or(1)
+}
+
+/// Raises the lower bound to the next number that the type has.
+fn update_from(from: i64, dtype: ScalarType, digits: u32) -> Result<i64> {
+    let next = round_trip(from.wrapping_add(1), dtype)?;
+    Ok(if next < from { next + spacing(from.wrapping_add(1), digits) } else { from })
+}
+
+/// Lowers the upper bound to the number that the type has before it.
+fn update_to(to: i64, dtype: ScalarType, digits: u32) -> Result<i64> {
+    let previous = round_trip(to.wrapping_sub(1), dtype)?;
+    Ok(if previous >= to { previous - spacing(to.wrapping_sub(1), digits) } else { to })
+}
+
+fn check_in_range(value: i64, name: &str, dtype: ScalarType) -> Result<()> {
+    let fits = match (float_limits(dtype), integer_limits(dtype)) {
+        (Some((_, max)), _) => (value as f64).abs() <= max,
+        (_, Some((min, max))) => (min..=max).contains(&value),
+        _ => true,
+    };
+    torch_check!(fits, "{name} is out of bounds for {dtype}");
+    Ok(())
+}
+
+/// What `random_` draws from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RandomRange {
+    /// `range` integers from `base` on ([`crate::distributions_helper::UniformIntFromToDistribution`]).
+    FromTo { range: u64, base: i64 },
+    /// All of `int64` ([`crate::distributions_helper::uniform_int_full_range`]).
+    Full,
+    /// What the type holds ([`crate::distributions_helper::uniform_int`]).
+    OfType,
+}
+
+/// `random_.from` with the kernel of a backend.
+pub fn random__from(
+    self_: &Tensor,
+    from: i64,
+    to: Option<i64>,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = self_.dtype();
+    let floating = float_limits(dtype);
+    let mut base = from;
+    let last = match to {
+        Some(mut to) => {
+            torch_check!(
+                from < to,
+                "random_ expects 'from' to be less than 'to', but got from={from} >= to={to}"
+            );
+            if let Some((digits, _)) = floating {
+                base = update_from(from, dtype, digits)?;
+                to = update_to(to, dtype, digits)?;
+                torch_check!(
+                    base < to,
+                    "random_ expects 'from' casted to dtype to be less than 'to' casted to dtype, but \
+                     got from={base} >= to={to}"
+                );
+            }
+            to - 1
+        }
+        None if from == i64::MIN => {
+            torch_check!(
+                matches!(
+                    dtype,
+                    ScalarType::Long
+                        | ScalarType::Double
+                        | ScalarType::Float
+                        | ScalarType::BFloat16
+                ),
+                "random_full_64_bits_range handles only int64, double, float and bfloat16"
+            );
+            return fill(self_, |iter| kernel(iter, RandomRange::Full, generator));
+        }
+        None => match (floating, integer_limits(dtype)) {
+            (Some((digits, _)), _) => {
+                base = update_from(from, dtype, digits)?;
+                let last = 1 << digits;
+                torch_check!(
+                    base < last,
+                    "random_ expects 'from' casted to dtype to be less than or equal to 'to_inc' \
+                     casted to dtype, but got from={base} > to_inc={last}"
+                );
+                last
+            }
+            (_, Some((_, max))) => max,
+            _ => {
+                return Err(crate::dispatch_macros::dtype_not_implemented("random_", dtype));
+            }
+        },
+    };
+    check_in_range(base, "from", dtype)?;
+    check_in_range(last, "to - 1", dtype)?;
+    let range = (last as u64).wrapping_sub(base as u64).wrapping_add(1);
+    fill(self_, |iter| kernel(iter, RandomRange::FromTo { range, base }, generator))
+}
+
+/// `random_.to` with the kernel of a backend.
+pub fn random__to(
+    self_: &Tensor,
+    to: i64,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    random__from(self_, 0, Some(to), generator, kernel)
+}
+
+/// `random_` with the kernel of a backend.
+pub fn random_(
+    self_: &Tensor,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    fill(self_, |iter| kernel(iter, RandomRange::OfType, generator))
+}
+
+/// `uniform_` with the kernel of a backend, which gets the bounds.
+pub fn uniform_(
+    self_: &Tensor,
+    from: f64,
+    to: f64,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, f64, f64, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = self_.dtype();
+    let Some((_, max)) = float_limits(dtype) else {
+        return Err(crate::dispatch_macros::dtype_not_implemented("check_uniform_bounds", dtype));
+    };
+    torch_check!(from.abs() <= max, "from is out of bounds for {dtype}");
+    torch_check!(to.abs() <= max, "to is out of bounds for {dtype}");
+    torch_check!(
+        from <= to,
+        "uniform_ expects to return a [from, to) range, but found from={from} > to={to}"
+    );
+    torch_check!(
+        to - from <= max,
+        "uniform_ expects to-from <= the largest number of {dtype}, but found to={to} and \
+         from={from}"
+    );
+    fill(self_, |iter| kernel(iter, from, to, generator))
+}
+
+fn check_std(std: f64) -> Result<()> {
+    torch_check!(std >= 0.0, "normal expects std >= 0.0, but found std {std}");
+    Ok(())
+}
+
+fn check_std_tensor(std: &Tensor) -> Result<()> {
+    torch_check!(!std.is_complex(), "normal expects standard deviation to be non-complex");
+    if std.numel() == 0 || std.is_meta() {
+        return Ok(());
+    }
+    let smallest: f64 = ops::item::call(&ops::min::call(std)?)?.to()?;
+    torch_check!(smallest >= 0.0, "normal expects all elements of std >= 0.0");
+    Ok(())
+}
+
+/// `normal_` with the kernel of a backend. It gets the tensor itself, because the numbers of the CPU
+/// depend on whether that is contiguous ([`crate::distributions_helper::normal_fill`]).
+pub fn normal_(
+    self_: &Tensor,
+    mean: f64,
+    std: f64,
+    generator: Generator,
+    kernel: impl FnOnce(&Tensor, f64, f64, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    check_std(std)?;
+    if self_.numel() != 0 {
+        kernel(self_, mean, std, generator)?;
+    }
+    Ok(self_.shallow_clone())
+}
+
+/// `normal.Tensor_float_out` for every backend.
+pub fn normal_tensor_float_out(
+    mean: &Tensor,
+    std: f64,
+    generator: Generator,
+    out: &Tensor,
+) -> Result<Tensor> {
+    check_std(std)?;
+    // The shape that `out` has takes part in broadcasting, unlike for the other two.
+    resize_output(out, &infer_size(&mean.sizes(), &out.sizes())?)?;
+    ops::normal_::call(out, 0.0, std, generator)?;
+    ops::add_::call(out, mean, Scalar::Long(1))
+}
+
+/// `normal.float_Tensor_out` for every backend.
+pub fn normal_float_tensor_out(
+    mean: f64,
+    std: &Tensor,
+    generator: Generator,
+    out: &Tensor,
+) -> Result<Tensor> {
+    check_std_tensor(std)?;
+    resize_output(out, &std.sizes())?;
+    ops::normal_::call(out, 0.0, 1.0, generator)?;
+    ops::add__scalar::call(&ops::mul_::call(out, std)?, Scalar::Double(mean), Scalar::Long(1))
+}
+
+/// `normal.Tensor_Tensor_out` for every backend.
+pub fn normal_tensor_tensor_out(
+    mean: &Tensor,
+    std: &Tensor,
+    generator: Generator,
+    out: &Tensor,
+) -> Result<Tensor> {
+    check_std_tensor(std)?;
+    resize_output(out, &infer_size(&mean.sizes(), &std.sizes())?)?;
+    ops::normal_::call(out, 0.0, 1.0, generator)?;
+    ops::add_::call(&ops::mul_::call(out, std)?, mean, Scalar::Long(1))
+}
+
+/// `normal.Tensor_float` for every backend.
+pub fn normal_tensor_float(mean: &Tensor, std: f64, generator: Generator) -> Result<Tensor> {
+    check_std(std)?;
+    let format = Some(MemoryFormat::Contiguous);
+    let out = ops::empty_like::call(mean, None, None, None, None, format)?;
+    ops::normal_tensor_float_out::call(mean, std, generator, &out)
+}
+
+/// `normal.float_Tensor` for every backend.
+pub fn normal_float_tensor(mean: f64, std: &Tensor, generator: Generator) -> Result<Tensor> {
+    let format = Some(MemoryFormat::Contiguous);
+    let out = ops::empty_like::call(std, None, None, None, None, format)?;
+    ops::normal_float_tensor_out::call(mean, std, generator, &out)
+}
+
+/// `normal.Tensor_Tensor` for every backend.
+pub fn normal_tensor_tensor(mean: &Tensor, std: &Tensor, generator: Generator) -> Result<Tensor> {
+    ops::normal_tensor_tensor_out::call(mean, std, generator, &empty_out(mean.options())?)
+}
+
+pub fn bernoulli(self_: &Tensor, generator: Generator) -> Result<Tensor> {
+    let format = Some(MemoryFormat::Contiguous);
+    let result = ops::empty_like::call(self_, None, None, None, None, format)?;
+    ops::bernoulli_::call(&result, self_, generator)
+}
+
+pub fn bernoulli_p(self_: &Tensor, p: f64, generator: Generator) -> Result<Tensor> {
+    let format = Some(MemoryFormat::Contiguous);
+    let result = ops::empty_like::call(self_, None, None, None, None, format)?;
+    ops::bernoulli__float::call(&result, p, generator)
+}
+
+/// `bernoulli.out` for every backend.
+pub fn bernoulli_out(self_: &Tensor, generator: Generator, out: &Tensor) -> Result<Tensor> {
+    resize_output(out, &self_.sizes())?;
+    ops::bernoulli_::call(out, self_, generator)
+}
+
+/// `bernoulli_.float` with the kernel of a backend, which gets the probability.
+pub fn bernoulli__float(
+    self_: &Tensor,
+    p: f64,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, f64, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!((0.0..=1.0).contains(&p), "bernoulli_ expects p to be in [0, 1], but got p={p}");
+    assert_no_internal_overlap(&self_.meta())?;
+    fill(self_, |iter| kernel(iter, p, generator))
+}
+
+/// `bernoulli_.Tensor` with the kernel of a backend. The input of the iterator has the
+/// probabilities, which the kernel must check, in a type of its own.
+pub fn bernoulli_(
+    self_: &Tensor,
+    p: &Tensor,
+    generator: Generator,
+    kernel: impl FnOnce(&mut TensorIterator, Generator) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check_not_implemented!(
+        p.is_floating_point(),
+        "\"bernoulli_tensor_p\" not implemented for '{}'",
+        p.dtype()
+    );
+    assert_no_internal_overlap(&self_.meta())?;
+    if self_.numel() != 0 {
+        TensorIteratorConfig::new()
+            .check_all_same_dtype(false)
+            .resize_outputs(false)
+            .add_output(self_)
+            .add_const_input(p)
+            .build()?
+            .run(|iter| kernel(iter, generator))?;
+    }
+    Ok(self_.shallow_clone())
+}
+
+/// `multinomial.out` with the kernel of a backend. It gets the probabilities, the number of samples,
+/// whether the same category may be drawn again, the generator, and the output.
+///
+/// Without replacement, and for one sample, the CPU of the original divides each probability by a
+/// number from an exponential distribution and takes the largest results.
+pub fn multinomial_out(
+    self_: &Tensor,
+    num_samples: i64,
+    replacement: bool,
+    generator: Generator,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, bool, Generator, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(out.device() == self_.device(), "multinomial arguments must have the same device");
+    let sizes = self_.sizes();
+    torch_check!(matches!(sizes.len(), 1 | 2), "prob_dist must be 1 or 2 dim");
+    torch_check!(
+        self_.is_floating_point(),
+        "multinomial only supports floating-point dtypes for input, got: {}",
+        self_.dtype()
+    );
+    torch_check!(
+        out.dtype() == ScalarType::Long,
+        "multinomial expects Long tensor out, got: {}",
+        out.dtype()
+    );
+    torch_check!(num_samples > 0, "cannot sample n_sample <= 0 samples");
+    let categories = sizes[sizes.len() - 1];
+    torch_check!(
+        replacement || num_samples <= categories,
+        "cannot sample n_sample > prob_dist.size(-1) samples without replacement"
+    );
+    torch_check!(categories <= 1 << 24, "number of categories cannot exceed 2^24");
+    let shape = [sizes[0], num_samples];
+    ops::resize_::call(out, if sizes.len() == 1 { &shape[1..] } else { &shape }, None)?;
+    if out.numel() != 0 {
+        kernel(self_, num_samples, replacement, generator, out)?;
+    }
+    Ok(out.shallow_clone())
+}
+
+/// `multinomial` for every backend.
+pub fn multinomial(
+    self_: &Tensor,
+    num_samples: i64,
+    replacement: bool,
+    generator: Generator,
+) -> Result<Tensor> {
+    let options = TensorOptions { dtype_opt: Some(ScalarType::Long), ..self_.options() };
+    let out = empty_out(options)?;
+    ops::multinomial_out::call(self_, num_samples, replacement, generator, &out)
+}

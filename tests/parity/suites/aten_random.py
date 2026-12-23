@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Random numbers of the CPU generator: raw output, distributions and saved states."""
+
+import torch
+from parity import Case
+
+SEEDS = [0, 1, 42, 67280421310721, 2**63 + 11]
+DTYPES = ["float32", "float64", "int64", "int32", "uint8", "bool"]
+
+
+def seeded(seed, draw):
+    def run():
+        torch.manual_seed(seed)
+        return draw()
+
+    return run
+
+
+def empty(count, dtype):
+    return torch.empty(count, dtype=getattr(torch, dtype))
+
+
+def cases():
+    # The whole range of int64 takes 64 bits as they come out of the engine.
+    for seed in SEEDS:
+        draw = lambda: empty(1500, "int64").random_(-(2**63), None)
+        yield Case(f"engine {seed}", "engine", seeded(seed, draw), args={"seed": seed})
+
+    for dtype in ["float32", "float64"]:
+        for low, high in [(0.0, 1.0), (-3.0, 5.0), (0.1, 0.3)]:
+            args = {"dtype": dtype, "from": low, "to": high}
+            draw = lambda d=dtype, a=low, b=high: empty(500, d).uniform_(a, b)
+            yield Case(f"uniform {args}", "uniform", seeded(7, draw), args=args)
+
+        for count in [1, 2, 3, 15, 16, 17, 31, 32, 100, 1000]:
+            for mean, std in [(0.0, 1.0), (2.5, 0.3)]:
+                args = {"dtype": dtype, "count": count, "mean": mean, "std": std}
+                draw = lambda d=dtype, n=count, m=mean, s=std: empty(n, d).normal_(m, s)
+                yield Case(f"normal {args}", "normal", seeded(7, draw), args=args)
+
+    for dtype in DTYPES:
+        draw = lambda d=dtype: empty(300, d).random_()
+        yield Case(f"random {dtype}", "random", seeded(7, draw), args={"dtype": dtype})
+        for low, high in [(0, 1), (0, 200), (-5, 9), (0, 2**27), (0, 2**28), (0, 2**29 + 3), (-(2**60), 2**61), (3, None)]:
+            if dtype in ("uint8", "bool") and (low < 0 or high is None or high > 200):
+                continue
+            if dtype == "bool" and high != 1:
+                continue
+            if dtype == "int32" and (high is None or high > 2**31):
+                continue
+            args = {"dtype": dtype, "from": low, "to": high}
+            draw = lambda d=dtype, a=low, b=high: empty(300, d).random_(a, b)
+            yield Case(f"random_from_to {args}", "random_from_to", seeded(7, draw), args=args)
+
+    for p in [0.0, 0.3, 0.5, 1.0]:
+        draw = lambda p=p: empty(500, "float32").bernoulli_(p)
+        yield Case(f"bernoulli {p}", "bernoulli", seeded(7, draw), args={"p": p})
+    for dtype in ["float32", "float64"]:
+        probabilities = torch.arange(500, dtype=getattr(torch, dtype)) / 499
+        draw = lambda p=probabilities: torch.bernoulli(p)
+        yield Case(f"bernoulli {dtype}", "bernoulli_tensor", seeded(7, draw), args={"dtype": dtype})
+
+    for count in [0, 1, 2, 10, 1000]:
+        yield Case(f"randperm {count}", "randperm", seeded(7, lambda n=count: torch.randperm(n)), args={"n": count})
+
+    def states():
+        yield torch.get_rng_state()
+        torch.empty(3).normal_()  # Leaves a number for the next call.
+        yield torch.get_rng_state()
+        torch.empty(700).uniform_()
+        yield torch.get_rng_state()
+
+    yield Case("states", "states", seeded(5, lambda: list(states())), args={"seed": 5})

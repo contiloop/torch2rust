@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Compares the random numbers of the CPU generator with those of the reference PyTorch, bit by bit.
+//! See `tests/parity/suites/aten_random.py`.
+
+mod common;
+
+use torch2rust_aten::distributions_helper::{
+    BernoulliDistribution, NormalDistribution, UniformRealDistribution, uniform_int_full_range,
+};
+use torch2rust_aten::mt19937_rng_engine::Mt19937;
+use torch2rust_aten::{CPUGeneratorImpl, Tensor, make_generator, ops, with_cpu_generator};
+use torch2rust_c10::{DEFAULT_RNG_SEED_VAL, DeviceType, ErrorKind, ScalarType, SharedGenerator};
+use torch2rust_parity::{Case, Suite, TensorData};
+
+const SEED: u64 = 7;
+
+fn suite() -> Suite {
+    common::reference::register();
+    Suite::load("aten_random")
+}
+
+fn cases<'s>(suite: &'s Suite, op: &str) -> Vec<&'s Case> {
+    let cases: Vec<&Case> = suite.cases.iter().filter(|case| case.op == op).collect();
+    assert!(!cases.is_empty(), "the suite has no case for {op}");
+    cases
+}
+
+/// Generators of their own, because the tests run at the same time.
+fn generator(seed: u64) -> SharedGenerator {
+    let generator = make_generator(DeviceType::CPU.into()).unwrap();
+    generator.lock().set_current_seed(seed);
+    generator
+}
+
+fn empty(count: i64, dtype: ScalarType) -> Tensor {
+    ops::empty::call(&[count], Some(dtype), None, None, None, None).unwrap()
+}
+
+fn dtype(case: &Case) -> ScalarType {
+    ScalarType::from_name(case.args["dtype"].as_str().unwrap()).unwrap()
+}
+
+fn bytes(tensor: &Tensor) -> Vec<u8> {
+    torch2rust_aten::at_dispatch_stored_types!(tensor.dtype(), "bytes", T => {
+        tensor.try_with_data::<T, _>(|data| {
+            data.iter().flat_map(|value| to_bytes((*value).into(), tensor.dtype())).collect()
+        })
+    })
+    .unwrap()
+}
+
+fn to_bytes(value: torch2rust_c10::Scalar, dtype: ScalarType) -> Vec<u8> {
+    match dtype {
+        ScalarType::Float => value.to::<f32>().unwrap().to_le_bytes().to_vec(),
+        ScalarType::Double => value.to::<f64>().unwrap().to_le_bytes().to_vec(),
+        ScalarType::Long => value.to::<i64>().unwrap().to_le_bytes().to_vec(),
+        ScalarType::Int => value.to::<i32>().unwrap().to_le_bytes().to_vec(),
+        ScalarType::Byte => vec![value.to::<u8>().unwrap()],
+        ScalarType::Bool => vec![u8::from(value.to::<bool>().unwrap())],
+        other => panic!("no case has the type {other}"),
+    }
+}
+
+fn check(case: &Case, actual: &Tensor) {
+    check_bytes(case, &bytes(actual), &case.outputs[0]);
+}
+
+fn check_bytes(case: &Case, actual: &[u8], expected: &TensorData) {
+    assert_eq!(actual.len(), expected.bytes.len(), "{}: the length differs", case.name);
+    let size = expected.bytes.len() / expected.shape.iter().product::<usize>().max(1);
+    let wrong = (0..actual.len()).filter(|i| actual[*i] != expected.bytes[*i]).map(|i| i / size);
+    let wrong: std::collections::BTreeSet<usize> = wrong.collect();
+    assert!(wrong.is_empty(), "{}: {} elements differ: {wrong:?}", case.name, wrong.len());
+}
+
+#[test]
+fn the_engine_gives_the_same_numbers() {
+    let suite = suite();
+    for case in cases(&suite, "engine") {
+        let mut generator = CPUGeneratorImpl::new(case.args["seed"].as_u64().unwrap());
+        let count = case.outputs[0].bytes.len() / 8;
+        let numbers = (0..count).map(|_| uniform_int_full_range::<i64>(&mut generator));
+        check_bytes(
+            case,
+            &numbers.flat_map(i64::to_le_bytes).collect::<Vec<_>>(),
+            &case.outputs[0],
+        );
+    }
+}
+
+/// The reference implementation of the authors gives this number with the seed 5489, which the C++
+/// standard names for `std::mt19937`.
+#[test]
+fn the_ten_thousandth_number_is_the_one_of_the_standard() {
+    let mut engine = Mt19937::new(5489);
+    let last = (0..10_000).map(|_| engine.random()).last();
+    assert_eq!(last, Some(4_123_659_995));
+}
+
+#[test]
+fn uniform() {
+    let suite = suite();
+    for case in cases(&suite, "uniform") {
+        let [from, to] = ["from", "to"].map(|key| case.args[key].as_f64().unwrap());
+        let tensor = empty(500, dtype(case));
+        check(case, &ops::uniform_::call(&tensor, from, to, Some(&generator(SEED))).unwrap());
+    }
+}
+
+#[test]
+fn normal() {
+    let suite = suite();
+    for case in cases(&suite, "normal") {
+        let [mean, std] = ["mean", "std"].map(|key| case.args[key].as_f64().unwrap());
+        let tensor = empty(case.args["count"].as_i64().unwrap(), dtype(case));
+        check(case, &ops::normal_::call(&tensor, mean, std, Some(&generator(SEED))).unwrap());
+    }
+}
+
+#[test]
+fn random() {
+    let suite = suite();
+    for case in cases(&suite, "random") {
+        let tensor = empty(300, dtype(case));
+        check(case, &ops::random_::call(&tensor, Some(&generator(SEED))).unwrap());
+    }
+}
+
+#[test]
+fn random_from_to() {
+    let suite = suite();
+    for case in cases(&suite, "random_from_to") {
+        let (from, to) = (case.args["from"].as_i64().unwrap(), case.args["to"].as_i64());
+        let tensor = empty(300, dtype(case));
+        check(case, &ops::random__from::call(&tensor, from, to, Some(&generator(SEED))).unwrap());
+    }
+}
+
+#[test]
+fn bernoulli() {
+    let suite = suite();
+    for case in cases(&suite, "bernoulli") {
+        let tensor = empty(500, ScalarType::Float);
+        let p = case.args["p"].as_f64().unwrap();
+        check(case, &ops::bernoulli__float::call(&tensor, p, Some(&generator(SEED))).unwrap());
+    }
+    for case in cases(&suite, "bernoulli_tensor") {
+        let numbers: Vec<f64> = (0..500).map(f64::from).collect();
+        let p = if dtype(case) == ScalarType::Float {
+            Tensor::from_vec(numbers.into_iter().map(|x| x as f32 / 499.0).collect(), [500])
+        } else {
+            Tensor::from_vec(numbers.into_iter().map(|x| x / 499.0).collect(), [500])
+        };
+        check(case, &ops::bernoulli::call(&p, Some(&generator(SEED))).unwrap());
+    }
+}
+
+#[test]
+fn randperm() {
+    let suite = suite();
+    for case in cases(&suite, "randperm") {
+        let n = case.args["n"].as_i64().unwrap();
+        let randperm = ops::randperm_generator::call;
+        let generator = generator(SEED);
+        check(case, &randperm(n, Some(&generator), None, None, None, None).unwrap());
+    }
+}
+
+fn state(generator: &SharedGenerator) -> Vec<u8> {
+    Tensor::from_impl(generator.lock().get_state().unwrap()).to_vec()
+}
+
+/// The bytes that mean something. The original leaves the others as they were in memory.
+fn meaningful(state: &[u8]) -> Vec<u8> {
+    let mut state = state.to_vec();
+    let after_engine = 24 + 8 * 624;
+    // Two numbers that nothing uses, and what follows the flags of one byte.
+    for unused in [0..8, 16..24, 25..32, 37..40] {
+        state[after_engine + unused.start..after_engine + unused.end].fill(0);
+    }
+    state
+}
+
+#[test]
+fn states_have_the_format_of_pytorch() {
+    let suite = suite();
+    let case = cases(&suite, "states")[0];
+    let generator = generator(case.args["seed"].as_u64().unwrap());
+    let mut own = vec![state(&generator)];
+    ops::normal_::call(&empty(3, ScalarType::Float), 0.0, 1.0, Some(&generator)).unwrap();
+    own.push(state(&generator));
+    ops::uniform_::call(&empty(700, ScalarType::Float), 0.0, 1.0, Some(&generator)).unwrap();
+    own.push(state(&generator));
+    for (i, (own, expected)) in own.iter().zip(&case.outputs).enumerate() {
+        assert_eq!(own.len(), expected.bytes.len());
+        let (own, expected) = (meaningful(own), meaningful(&expected.bytes));
+        let wrong: Vec<usize> = (0..own.len()).filter(|i| own[*i] != expected[*i]).collect();
+        assert!(wrong.is_empty(), "state {i} differs at the bytes {wrong:?}");
+    }
+}
+
+/// A state of PyTorch continues with the numbers that PyTorch would draw.
+#[test]
+fn states_can_be_restored() {
+    let suite = suite();
+    let case = cases(&suite, "states")[0];
+    let saved = |i: usize| Tensor::from_slice(&case.outputs[i].bytes, [5056]);
+    let restored = make_generator(DeviceType::CPU.into()).unwrap();
+    restored.lock().set_state(saved(1).as_impl()).unwrap();
+    ops::uniform_::call(&empty(700, ScalarType::Float), 0.0, 1.0, Some(&restored)).unwrap();
+    assert_eq!(meaningful(&state(&restored)), meaningful(&case.outputs[2].bytes));
+
+    let error = restored.lock().set_state(Tensor::from_slice(&[0u8; 8], [8]).as_impl());
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Runtime);
+    let error = restored.lock().set_state(Tensor::from_slice(&[0f32; 5056], [5056]).as_impl());
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Type);
+}
+
+#[test]
+fn generators_are_independent() {
+    let first = generator(3);
+    let copy = first.lock().clone_impl();
+    let draw = |generator: &SharedGenerator| {
+        let tensor = empty(5, ScalarType::Double);
+        ops::normal_::call(&tensor, 0.0, 1.0, Some(generator)).unwrap().to_vec::<f64>()
+    };
+    let numbers = draw(&first);
+    assert_eq!(draw(&copy), numbers);
+    assert_ne!(draw(&first), numbers);
+    assert_eq!(first.lock().current_seed(), 3);
+    assert_ne!(first.lock().seed(), 3);
+    assert_ne!(draw(&first), numbers);
+    let fresh = make_generator(DeviceType::CPU.into()).unwrap();
+    assert_eq!(fresh.lock().current_seed(), DEFAULT_RNG_SEED_VAL);
+}
+
+#[test]
+fn distributions_check_their_arguments() {
+    common::reference::register();
+    let tensor = empty(3, ScalarType::Float);
+    let kind = |result: torch2rust_c10::Result<Tensor>| result.unwrap_err().kind();
+    assert_eq!(kind(ops::uniform_::call(&tensor, 1.0, 0.0, None)), ErrorKind::Runtime);
+    assert_eq!(kind(ops::normal_::call(&tensor, 0.0, -1.0, None)), ErrorKind::Runtime);
+    assert_eq!(kind(ops::bernoulli__float::call(&tensor, 1.5, None)), ErrorKind::Runtime);
+    assert_eq!(kind(ops::random__from::call(&tensor, 5, Some(5), None)), ErrorKind::Runtime);
+    assert!(UniformRealDistribution::<f32>::new(1.0, 0.0).is_err());
+}
+
+/// A kernel may draw one number at a time.
+#[test]
+fn single_numbers() {
+    let mut first = CPUGeneratorImpl::new(1);
+    let mut second = CPUGeneratorImpl::new(1);
+    let normal = NormalDistribution::<f64>::new(1.0, 2.0);
+    // Two numbers come from one draw of two uniform numbers.
+    let _pair = [normal.sample(&mut first), normal.sample(&mut first)];
+    let _two = [second.random64(), second.random64()];
+    assert_eq!(first.random(), second.random());
+    assert!(BernoulliDistribution::<f64>::new(1.0).sample(&mut first));
+    assert!(!BernoulliDistribution::<f64>::new(0.0).sample(&mut first));
+}
+
+/// Threads that draw from one generator take turns.
+#[test]
+fn a_shared_generator_is_locked_for_each_draw() {
+    let shared = generator(11);
+    let draw_block = |generator: &SharedGenerator| {
+        with_cpu_generator(Some(generator), |g| (0..100).map(|_| g.random()).collect::<Vec<_>>())
+            .unwrap()
+    };
+    let mut blocks: Vec<Vec<u32>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8).map(|_| scope.spawn(|| draw_block(&shared))).collect();
+        workers.into_iter().map(|worker| worker.join().unwrap()).collect()
+    });
+    let alone = generator(11);
+    let mut expected: Vec<Vec<u32>> = (0..8).map(|_| draw_block(&alone)).collect();
+    blocks.sort();
+    expected.sort();
+    assert_eq!(blocks, expected);
+}

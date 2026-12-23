@@ -86,7 +86,7 @@ impl Tensor {
         self.0.sizes()
     }
 
-    pub fn size(&self, dim: i64) -> Result<i64> {
+    pub fn try_size(&self, dim: i64) -> Result<i64> {
         self.0.with_meta(|meta| meta.size(dim))
     }
 
@@ -151,6 +151,13 @@ pub fn sum_to(tensor: &Tensor, sizes: &[i64]) -> Result<Tensor> {
 #[derive(Debug)]
 pub struct TensorIterator {
     pub numel: usize,
+}
+
+impl TensorIterator {
+    /// Converts results that were computed in another type. Here there is only one type.
+    pub fn cast_outputs(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Creates or checks the outputs of a structured operator, depending on its variant

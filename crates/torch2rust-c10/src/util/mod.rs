@@ -27,6 +27,7 @@ pub mod complex;
 pub mod dim_vector;
 #[path = "Exception.rs"]
 pub mod exception;
+pub mod sin_cos;
 pub mod strides;
 #[path = "TypeCast.rs"]
 pub mod type_cast;
