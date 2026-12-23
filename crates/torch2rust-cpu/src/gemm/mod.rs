@@ -40,6 +40,7 @@ pub use cpu_blas::TransposeType;
 pub use matrix::{BatchMut, BatchRef, MatMut, MatRef};
 
 use crate::engine::capability::{CpuCapability, get_cpu_capability};
+use driver::BatchPlan;
 use kernel::Kernel;
 use std::ops::{Add, AddAssign, Mul};
 use torch2rust_c10::{Result, torch_check};
@@ -73,10 +74,9 @@ pub trait Numeric: Copy + PartialEq + Send + Sync + private::Sealed + 'static {
         c: MatMut<'_, Self>,
     ) -> Result<()>;
 
-    /// How many threads a batch of products with this much work in total should use, and whether
-    /// one product is large enough to use them alone.
+    /// How to share a batch of `count` products of this shape among threads.
     #[doc(hidden)]
-    fn batch_threads(capability: CpuCapability, count: usize, shape: &Shape) -> (usize, bool);
+    fn plan_batch(capability: CpuCapability, count: usize, shape: &Shape) -> BatchPlan;
 }
 
 /// `f32` or `f64`, the types that have fast kernels.
@@ -121,12 +121,8 @@ macro_rules! float {
                 driver::product(capability, alpha, a, b, beta, c)
             }
 
-            fn batch_threads(
-                capability: CpuCapability,
-                count: usize,
-                shape: &Shape,
-            ) -> (usize, bool) {
-                driver::batch_threads(&Self::kernel(capability, Some(shape)).tuning, count, shape)
+            fn plan_batch(capability: CpuCapability, count: usize, shape: &Shape) -> BatchPlan {
+                BatchPlan::new(&Self::kernel(capability, Some(shape)).tuning, count, shape)
             }
         }
 
@@ -207,8 +203,8 @@ macro_rules! integer {
                     Ok(())
                 }
 
-                fn batch_threads(_: CpuCapability, count: usize, shape: &Shape) -> (usize, bool) {
-                    driver::batch_threads(&tuning::PORTABLE, count, shape)
+                fn plan_batch(_: CpuCapability, count: usize, shape: &Shape) -> BatchPlan {
+                    BatchPlan::new(&tuning::PORTABLE, count, shape)
                 }
             }
         )*

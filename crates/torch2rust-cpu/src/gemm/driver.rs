@@ -384,12 +384,26 @@ pub fn rows_per_thread(work: usize) -> usize {
     divup(ELEMENTS_PER_THREAD, work.max(1))
 }
 
-/// See [`super::Numeric::batch_threads`].
-pub fn batch_threads(tuning: &Tuning, count: usize, shape: &Shape) -> (usize, bool) {
-    let work = total_work(tuning, shape);
-    // Where even two threads would gain little within a product, sharing the batch is better.
-    let is_large = work >= 8 * tuning.parallel_work;
-    (threads_for(tuning, work.saturating_mul(count)), is_large)
+/// How the threads share a batch of products.
+pub struct BatchPlan {
+    /// How many threads the whole batch is worth.
+    threads: usize,
+    /// Whether each product is worth all threads, one after the other.
+    is_large: bool,
+    needs_performance_core: bool,
+}
+
+impl BatchPlan {
+    pub fn new(tuning: &Tuning, count: usize, shape: &Shape) -> BatchPlan {
+        let work = total_work(tuning, shape);
+        BatchPlan {
+            threads: threads_for(tuning, work.saturating_mul(count)),
+            // Where even two threads would gain little within a product, sharing the batch is
+            // better.
+            is_large: work >= 8 * tuning.parallel_work,
+            needs_performance_core: tuning.needs_performance_core,
+        }
+    }
 }
 
 /// See [`super::bmm`].
@@ -446,15 +460,19 @@ pub fn batch<T: Numeric>(
         T::product(capability, alpha, a.get(i), b.get(i), beta, c)
     };
     let shape = Shape::of(first_a, first_b);
-    let (threads, is_large) = T::batch_threads(capability, count, &shape);
-    if threads == 1 || is_large || count == 1 {
+    let plan = T::plan_batch(capability, count, &shape);
+    let threads = plan.threads;
+    if threads == 1 || plan.is_large || count == 1 {
         return (0..count).try_for_each(one);
     }
     // Several parts per thread, because some threads start late or run on slow cores.
     let part = divup(count, 4 * threads);
     let next = AtomicUsize::new(0);
     let failure = Mutex::new(None);
-    run_tasks(threads.min(count), |_| {
+    run_tasks(threads.min(count), |index| {
+        if index > 0 && plan.needs_performance_core && is_on_efficiency_core() {
+            return;
+        }
         loop {
             let first = next.fetch_add(part, Ordering::Relaxed);
             if first >= count {
