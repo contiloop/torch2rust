@@ -15,6 +15,8 @@ pub struct Tuning {
     /// An operand that a kernel can read in place is packed when the values for the first and the
     /// last `k` of a block are farther apart than this.
     pub max_in_place_bytes: usize,
+    /// A result that is larger is fetched ahead of its use.
+    pub max_cached_bytes: usize,
     /// Products with less work stay on one thread.
     pub parallel_work: usize,
     /// Larger ones get one thread for each of these, at least two.
@@ -37,8 +39,9 @@ pub const SME2_F32: Tuning = Tuning {
     m_block: 2048,
     n_block: 2048,
     max_in_place_bytes: 4 << 20,
+    max_cached_bytes: 4 << 20,
     parallel_work: 10 << 20,
-    work_per_thread: 16 << 20,
+    work_per_thread: 8 << 20,
     min_task_work: 1 << 20,
     max_task_work: 16 << 20,
     needs_performance_core: true,
@@ -61,6 +64,7 @@ pub const NEON_F32: Tuning = Tuning {
     m_block: 1024,
     n_block: 3072,
     max_in_place_bytes: 4 << 20,
+    max_cached_bytes: 4 << 20,
     parallel_work: 1 << 18,
     work_per_thread: 1 << 16,
     min_task_work: 1 << 16,

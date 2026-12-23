@@ -333,6 +333,7 @@ fn multiply<T: Float>(
                     },
                     c_row: c.row_stride(),
                     is_added: is_added || first_k > 0,
+                    is_prefetched: m.saturating_mul(n) * size_of::<T>() > tuning.max_cached_bytes,
                 };
                 part.compute(threads);
             }
@@ -475,6 +476,7 @@ struct Part<'a, T: 'static> {
     c: *mut T,
     c_row: isize,
     is_added: bool,
+    is_prefetched: bool,
 }
 
 // SAFETY: every task writes to its own rectangle of `C`, and each task is computed once.
@@ -493,20 +495,25 @@ impl<T: Float> Part<'_, T> {
             }
             return;
         }
-        let next = AtomicUsize::new(0);
-        run_tasks(threads.min(num_tasks), |index| {
+        // Each thread begins with a chunk of rows of its own and computes all tasks that need it, so
+        // the chunk stays in the cache that is close to the thread. Then it helps with the others.
+        let next = [const { AtomicUsize::new(0) }; MAX_CHUNKS];
+        let threads = threads.min(num_tasks);
+        run_tasks(threads, |index| {
             if index > 0 && self.kernel.tuning.needs_performance_core && is_on_efficiency_core() {
                 return;
             }
-            loop {
-                let task = next.fetch_add(1, Ordering::Relaxed);
-                if task >= num_tasks {
-                    break;
+            let first = index * m_chunks / threads;
+            for i in (first..m_chunks).chain(0..first) {
+                loop {
+                    let j = next[i].fetch_add(1, Ordering::Relaxed);
+                    if j >= n_chunks {
+                        break;
+                    }
+                    // A different start for each chunk of rows, so that the threads do not wait for
+                    // each other to pack the same columns.
+                    self.compute_task(i, (j + i * n_chunks / m_chunks) % n_chunks);
                 }
-                // Diagonal after diagonal, so that the first tasks need different chunks and the
-                // threads do not wait for each other's packing.
-                let (round, i) = (task / m_chunks, task % m_chunks);
-                self.compute_task(i, (i + round) % n_chunks);
             }
         });
     }
@@ -532,6 +539,7 @@ impl<T: Float> Part<'_, T> {
             scale: (self.alpha != T::ONE).into(),
             alpha: self.alpha,
             a_lane: a.lane,
+            prefetch: self.is_prefetched.into(),
         };
         // SAFETY: the sizes are those of the chunks, whose panels have the layout of the kernel, and
         // no other task has these elements of `C`. The processor has the instructions, because

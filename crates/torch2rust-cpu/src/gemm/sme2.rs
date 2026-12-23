@@ -148,6 +148,23 @@ macro_rules! block_macros {
         b.eq \done
         .endm
 
+        // Fetches the rows of C below the current tile, which the next tile updates. Computing a tile
+        // takes long enough for them to arrive.
+        .macro fetch_next_tile VL
+        ldr x13, [x0, #120]
+        cbz x13, 2f
+        madd x14, x28, x21, x26
+        mov x13, #\VL
+    1:
+        prfm pstl2keep, [x14]
+        prfm pstl2keep, [x14, #128]
+        prfm pstl2keep, [x14, #248]
+        add x14, x14, x21
+        subs x13, x13, #1
+        b.ne 1b
+    2:
+        .endm
+
         // Sets x13 to the number of rows that the first tile holds.
         .macro rows_of_tile VL
         cmp x24, #\VL
@@ -196,6 +213,7 @@ macro_rules! block_macros {
         // 1x4: tile t holds the columns of vector t.
         whilelt pn9.\T, xzr, x2, vlx4
     200:
+        fetch_next_tile \VL
         whilelt p1.\T, xzr, x24
         mov x10, x25
         mov x11, x7
@@ -634,7 +652,7 @@ macro_rules! purge {
 
 purge! {
     purge_block_macros: "scale" "first_row" "next_row" "load_c2" "load_c1" "store_tile" "store_row"
-        "rows_of_tile" "block";
+        "fetch_next_tile" "rows_of_tile" "block";
     purge_pack_macros: "load_lane" "load_lanes" "store_square" "transpose" "transpose_wide";
     purge_copy_macros: "copy_start" "copy_wide" "copy_narrow" "copy_k";
 }
@@ -933,6 +951,7 @@ mod tests {
                         scale: 1,
                         alpha: 2.0,
                         a_lane: 1,
+                        prefetch: 1,
                     };
                     check_registers("block", $module::block, &block);
                 }

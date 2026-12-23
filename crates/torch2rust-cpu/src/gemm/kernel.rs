@@ -15,6 +15,7 @@
 //! other. An operand whose lanes are adjacent already is read where it is.
 
 use super::Float;
+use std::mem::offset_of;
 
 /// One block: `C = alpha * A * B`, or `C += alpha * A * B` if `accumulate` is not 0.
 ///
@@ -45,7 +46,17 @@ pub struct Block<T> {
     pub scale: usize,
     pub alpha: T,
     pub a_lane: isize,
+    /// Whether `C` is too large to be in a cache already. A kernel may then fetch it ahead.
+    pub prefetch: usize,
 }
+
+/// The offsets that the assembly in `sme2` reads. The first eleven fields are eight bytes each.
+const _: () = {
+    assert!(offset_of!(Block<f32>, accumulate) == 88 && offset_of!(Block<f64>, accumulate) == 88);
+    assert!(offset_of!(Block<f32>, scale) == 96 && offset_of!(Block<f64>, scale) == 96);
+    assert!(offset_of!(Block<f32>, alpha) == 104 && offset_of!(Block<f64>, alpha) == 104);
+    assert!(offset_of!(Block<f32>, prefetch) == 120 && offset_of!(Block<f64>, prefetch) == 120);
+};
 
 /// Copies lanes into panels. Strides count elements.
 ///
