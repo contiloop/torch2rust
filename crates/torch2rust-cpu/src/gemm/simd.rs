@@ -31,6 +31,10 @@ pub unsafe trait Simd: Copy {
     }
     /// `self + a * factor`
     fn add_product(self, a: Self, factor: Self::Element) -> Self;
+    /// `self + a * b`
+    fn add_vector_product(self, a: Self, b: Self) -> Self;
+    /// The sum of the lanes.
+    fn sum(self) -> Self::Element;
 }
 
 /// A tile of `R` rows and `C` vectors. The last vector holds `last` columns if `CUT`, and is whole

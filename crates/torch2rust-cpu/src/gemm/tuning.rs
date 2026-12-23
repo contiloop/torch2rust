@@ -75,3 +75,9 @@ pub const PORTABLE: Tuning = NEON_F32;
 /// Below this number of multiplications the matrix unit loses to ordinary vectors, because entering
 /// streaming mode and moving the data to the unit cost more than the product.
 pub const SME2_MIN_WORK: usize = 2048;
+
+/// Multiplications that are worth a thread in a product with a vector.
+pub const VECTOR_WORK_PER_THREAD: usize = 32 << 10;
+
+/// Elements that are worth a thread when a matrix is only scaled or copied.
+pub const ELEMENTS_PER_THREAD: usize = 32 << 10;

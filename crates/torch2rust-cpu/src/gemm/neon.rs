@@ -13,6 +13,7 @@
 use super::kernel::{Block, Kernel, Pack, pack_any};
 use super::simd::{self, Simd};
 use super::tuning::{NEON_F32, NEON_F64};
+use super::vector::{self, GROUP, VectorKernel};
 use std::arch::aarch64::*;
 
 const ROWS: usize = 8;
@@ -106,6 +107,18 @@ unsafe impl Simd for float32x4_t {
         // SAFETY: NEON is available.
         unsafe { vfmaq_n_f32(self, a, factor) }
     }
+
+    #[inline(always)]
+    fn add_vector_product(self, a: Self, b: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vfmaq_f32(self, a, b) }
+    }
+
+    #[inline(always)]
+    fn sum(self) -> f32 {
+        // SAFETY: NEON is available.
+        unsafe { vaddvq_f32(self) }
+    }
 }
 
 // SAFETY: as above.
@@ -185,10 +198,22 @@ unsafe impl Simd for float64x2_t {
         // SAFETY: NEON is available.
         unsafe { vfmaq_n_f64(self, a, factor) }
     }
+
+    #[inline(always)]
+    fn add_vector_product(self, a: Self, b: Self) -> Self {
+        // SAFETY: NEON is available.
+        unsafe { vfmaq_f64(self, a, b) }
+    }
+
+    #[inline(always)]
+    fn sum(self) -> f64 {
+        // SAFETY: NEON is available.
+        unsafe { vaddvq_f64(self) }
+    }
 }
 
 macro_rules! neon_kernel {
-    ($name:ident, $module:ident, $ty:ty, $vector:ty, $tuning:expr) => {
+    ($name:ident, $vector_name:ident, $module:ident, $ty:ty, $vector:ty, $tuning:expr) => {
         mod $module {
             use super::*;
 
@@ -197,6 +222,32 @@ macro_rules! neon_kernel {
             pub unsafe extern "C" fn block(block: &Block<$ty>) {
                 // SAFETY: passed on.
                 unsafe { simd::block::<$vector, ROWS, VECTORS>(block) }
+            }
+
+            /// # Safety
+            /// The requirements of [`VectorKernel::dot_rows`] hold.
+            pub unsafe fn dot_rows(
+                rows: usize,
+                n: usize,
+                a: *const $ty,
+                a_row: isize,
+                x: *const $ty,
+            ) -> [$ty; GROUP] {
+                // SAFETY: passed on.
+                unsafe { vector::dot_rows::<$vector>(rows, n, a, a_row, x) }
+            }
+
+            /// # Safety
+            /// The requirements of [`VectorKernel::add_columns`] hold.
+            pub unsafe fn add_columns(
+                m: usize,
+                a: *const $ty,
+                a_column: isize,
+                factors: &[$ty],
+                y: *mut $ty,
+            ) {
+                // SAFETY: passed on.
+                unsafe { vector::add_columns::<$vector>(m, a, a_column, factors, y) }
             }
 
             /// # Safety
@@ -223,8 +274,11 @@ macro_rules! neon_kernel {
             pack_b: $module::pack_b,
             tuning: $tuning,
         };
+
+        pub static $vector_name: VectorKernel<$ty> =
+            VectorKernel { dot_rows: $module::dot_rows, add_columns: $module::add_columns };
     };
 }
 
-neon_kernel!(KERNEL_F32, kernels_f32, f32, float32x4_t, NEON_F32);
-neon_kernel!(KERNEL_F64, kernels_f64, f64, float64x2_t, NEON_F64);
+neon_kernel!(KERNEL_F32, VECTOR_KERNEL_F32, kernels_f32, f32, float32x4_t, NEON_F32);
+neon_kernel!(KERNEL_F64, VECTOR_KERNEL_F64, kernels_f64, f64, float64x2_t, NEON_F64);

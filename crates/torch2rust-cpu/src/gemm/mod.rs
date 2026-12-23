@@ -9,6 +9,7 @@ mod matrix;
 mod neon;
 mod portable;
 mod simd;
+mod vector;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 mod sme2;
 pub mod tuning;
@@ -17,6 +18,7 @@ pub use matrix::{MatMut, MatRef};
 
 use crate::engine::capability::{CpuCapability, get_cpu_capability};
 use kernel::Kernel;
+use vector::VectorKernel;
 use std::ops::{Add, AddAssign, Mul};
 use torch2rust_c10::{Result, torch_check};
 
@@ -47,10 +49,13 @@ pub trait Float:
     /// The kernels of a level that the processor has, for a product of this many multiplications.
     #[doc(hidden)]
     fn kernel(capability: CpuCapability, work: usize) -> &'static Kernel<Self>;
+
+    #[doc(hidden)]
+    fn vector_kernel(capability: CpuCapability) -> &'static VectorKernel<Self>;
 }
 
 macro_rules! float {
-    ($ty:ty, $name:ident) => {
+    ($ty:ty, $name:ident, $vector_name:ident) => {
         impl Float for $ty {
             const ZERO: $ty = 0.0;
             const ONE: $ty = 1.0;
@@ -67,12 +72,21 @@ macro_rules! float {
                     _ => &PORTABLE,
                 }
             }
+
+            fn vector_kernel(capability: CpuCapability) -> &'static VectorKernel<$ty> {
+                static PORTABLE: VectorKernel<$ty> = portable::vector_kernel();
+                match capability {
+                    #[cfg(target_arch = "aarch64")]
+                    CpuCapability::Neon | CpuCapability::Sme2 => &neon::$vector_name,
+                    _ => &PORTABLE,
+                }
+            }
         }
     };
 }
 
-float!(f32, KERNEL_F32);
-float!(f64, KERNEL_F64);
+float!(f32, KERNEL_F32, VECTOR_KERNEL_F32);
+float!(f64, KERNEL_F64, VECTOR_KERNEL_F64);
 
 pub fn gemm<T: Float>(
     alpha: T,
@@ -101,7 +115,5 @@ pub fn gemm_with<T: Float>(
         b.rows(),
         b.columns()
     );
-    let work = a.rows() * a.columns() * b.columns();
-    let kernel = T::kernel(capability, work);
-    driver::multiply(kernel, alpha, a, b, beta == T::ONE, c)
+    driver::product(capability, alpha, a, b, beta, c)
 }

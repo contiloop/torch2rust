@@ -7,6 +7,7 @@ use super::Float;
 use super::kernel::{Block, Kernel, Pack, pack_any};
 use super::simd::{self, Simd};
 use super::tuning::PORTABLE;
+use super::vector::{self, GROUP, VectorKernel};
 
 const LANES: usize = 4;
 const ROWS: usize = 4;
@@ -70,6 +71,16 @@ unsafe impl<T: Float> Simd for Lanes<T> {
         // Not fused: without a special instruction that is a slow function call.
         Lanes(std::array::from_fn(|i| self.0[i] + a.0[i] * factor))
     }
+
+    #[inline(always)]
+    fn add_vector_product(self, a: Self, b: Self) -> Self {
+        Lanes(std::array::from_fn(|i| self.0[i] + a.0[i] * b.0[i]))
+    }
+
+    #[inline(always)]
+    fn sum(self) -> T {
+        self.0.into_iter().fold(T::ZERO, |sum, lane| sum + lane)
+    }
 }
 
 /// # Safety
@@ -103,4 +114,34 @@ pub const fn kernel<T: Float>() -> Kernel<T> {
         pack_b: pack_b::<T>,
         tuning: PORTABLE,
     }
+}
+
+/// # Safety
+/// The requirements of [`VectorKernel::dot_rows`] hold.
+unsafe fn dot_rows<T: Float>(
+    rows: usize,
+    n: usize,
+    a: *const T,
+    a_row: isize,
+    x: *const T,
+) -> [T; GROUP] {
+    // SAFETY: passed on.
+    unsafe { vector::dot_rows::<Lanes<T>>(rows, n, a, a_row, x) }
+}
+
+/// # Safety
+/// The requirements of [`VectorKernel::add_columns`] hold.
+unsafe fn add_columns<T: Float>(
+    m: usize,
+    a: *const T,
+    a_column: isize,
+    factors: &[T],
+    y: *mut T,
+) {
+    // SAFETY: passed on.
+    unsafe { vector::add_columns::<Lanes<T>>(m, a, a_column, factors, y) }
+}
+
+pub const fn vector_kernel<T: Float>() -> VectorKernel<T> {
+    VectorKernel { dot_rows: dot_rows::<T>, add_columns: add_columns::<T> }
 }

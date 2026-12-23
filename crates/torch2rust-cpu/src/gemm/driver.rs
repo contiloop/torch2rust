@@ -10,9 +10,11 @@
 //! slow core takes fewer tasks.
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
+use super::tuning::ELEMENTS_PER_THREAD;
+use super::vector::{Vector, VectorMut, multiply_vector};
 use super::{Float, MatMut, MatRef};
-use crate::engine::capability::is_on_efficiency_core;
-use crate::engine::parallel::{available_threads, run_tasks};
+use crate::engine::capability::{CpuCapability, is_on_efficiency_core};
+use crate::engine::parallel::{available_threads, divup, parallel_for, run_tasks};
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
@@ -31,7 +33,7 @@ const READY: u8 = 2;
 /// Each thread keeps the last buffer for its next product, because taking a block from the
 /// allocator would cost as much as a small product. Larger ones go back to the allocator, which
 /// keeps them for all threads.
-struct Buffer<T> {
+pub struct Buffer<T> {
     data: ManuallyDrop<DataPtr>,
     element: PhantomData<T>,
 }
@@ -44,7 +46,7 @@ thread_local! {
 }
 
 impl<T: Float> Buffer<T> {
-    fn new(len: usize) -> Result<Buffer<T>> {
+    pub fn new(len: usize) -> Result<Buffer<T>> {
         let nbytes = len * size_of::<T>();
         let kept = if nbytes <= MAX_KEPT_BYTES { KEPT.take() } else { None };
         let data = match kept {
@@ -54,7 +56,7 @@ impl<T: Float> Buffer<T> {
         Ok(Buffer { data: ManuallyDrop::new(data), element: PhantomData })
     }
 
-    fn as_mut_ptr(&mut self) -> *mut T {
+    pub fn as_mut_ptr(&mut self) -> *mut T {
         self.data.mutable_get().cast()
     }
 }
@@ -151,9 +153,90 @@ impl<T: Float> Operand<'_, T> {
     }
 }
 
+/// `C = alpha * A * B + beta * C` for any sizes and strides. As in BLAS, `A` and `B` are not read if
+/// `alpha` is 0, and `C` is not read if `beta` is 0.
+pub fn product<T: Float>(
+    capability: CpuCapability,
+    alpha: T,
+    a: MatRef<'_, T>,
+    b: MatRef<'_, T>,
+    beta: T,
+    mut c: MatMut<'_, T>,
+) -> Result<()> {
+    let (m, n, k) = (a.rows(), b.columns(), a.columns());
+    if m == 0 || n == 0 {
+        return Ok(());
+    }
+    if alpha == T::ZERO || k == 0 {
+        scale(beta, c);
+        return Ok(());
+    }
+    if n == 1 || m == 1 {
+        let (a, x, y) = if n == 1 { (a, b, c) } else { (b.t(), a.t(), c.t()) };
+        let x = Vector { data: x.as_ptr(), stride: x.row_stride() };
+        let stride = y.row_stride();
+        let y = VectorMut { data: { y }.as_mut_ptr(), stride };
+        // SAFETY: the sizes match, and `c` is borrowed for this call alone.
+        return unsafe { multiply_vector(T::vector_kernel(capability), alpha, a, x, beta, y) };
+    }
+    if c.column_stride() != 1 && c.row_stride() == 1 {
+        return product(capability, alpha, b.t(), a.t(), beta, c.t());
+    }
+    // Saturating, because expanded operands can have any size.
+    let kernel = T::kernel(capability, m.saturating_mul(n).saturating_mul(k));
+    if c.column_stride() != 1 {
+        // The kernels write whole vectors, so the result goes through a buffer.
+        let mut buffer = Buffer::new(m * n)?;
+        // SAFETY: the buffer has `m * n` elements and is not used otherwise in the meantime.
+        let mut result =
+            unsafe { MatMut::from_raw(buffer.as_mut_ptr(), m, n, n as isize, 1) };
+        multiply(kernel, alpha, a, b, false, result.reborrow())?;
+        update_elements(c, |i, j, old| {
+            // SAFETY: the element lies in the buffer.
+            let new = unsafe { *buffer.data.get().cast::<T>().add(i * n + j) };
+            if beta == T::ZERO { new } else { beta * old() + new }
+        });
+        return Ok(());
+    }
+    if beta != T::ZERO && beta != T::ONE {
+        scale(beta, c.reborrow());
+    }
+    multiply(kernel, alpha, a, b, beta != T::ZERO, c)
+}
+
+/// `C = beta * C`, without reading `C` if `beta` is 0.
+fn scale<T: Float>(beta: T, c: MatMut<'_, T>) {
+    if beta == T::ZERO {
+        update_elements(c, |_, _, _| T::ZERO);
+    } else if beta != T::ONE {
+        update_elements(c, |_, _, old| beta * old());
+    }
+}
+
+/// Replaces every element. The function gets its row and column and a way to read it.
+fn update_elements<T: Float>(
+    mut c: MatMut<'_, T>,
+    new: impl Fn(usize, usize, &dyn Fn() -> T) -> T + Sync,
+) {
+    let (m, n) = (c.rows(), c.columns());
+    let (row_stride, column_stride) = (c.row_stride(), c.column_stride());
+    let first = VectorMut { data: c.as_mut_ptr(), stride: row_stride };
+    parallel_for(0..m, divup(ELEMENTS_PER_THREAD, n), |rows| {
+        for i in rows {
+            for j in 0..n {
+                // SAFETY: the element lies in the matrix, and its row belongs to this thread.
+                unsafe {
+                    let element = first.at(i).offset(j as isize * column_stride);
+                    *element = new(i, j, &|| *element);
+                }
+            }
+        }
+    });
+}
+
 /// `C = alpha * A * B + beta * C`, where the columns of `C` are adjacent. `beta` is 0 or 1. No size
 /// is 0.
-pub fn multiply<T: Float>(
+fn multiply<T: Float>(
     kernel: &Kernel<T>,
     alpha: T,
     a: MatRef<'_, T>,
@@ -163,7 +246,7 @@ pub fn multiply<T: Float>(
 ) -> Result<()> {
     let (m, n, k) = (a.rows(), b.columns(), a.columns());
     let tuning = &kernel.tuning;
-    let work = m * n * k;
+    let work = m.saturating_mul(n).saturating_mul(k);
     let threads = if work < tuning.parallel_work {
         1
     } else {
