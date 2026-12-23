@@ -57,6 +57,11 @@ fn many_storages_with_duplicates() {
 fn opposite_orders_do_not_deadlock() {
     within(LIMIT, || {
         let (a, b) = (storage(8), storage(8));
+        // Memory of the caching allocator may hold what an earlier storage left in it.
+        for counter in [&a, &b] {
+            lock_storages([(counter, Write)]).unwrap().slice_mut::<u64>(counter, 0, 1).unwrap()
+                [0] = 0;
+        }
         std::thread::scope(|scope| {
             for thread in 0..4 {
                 let (a, b) = (&a, &b);

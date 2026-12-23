@@ -4,6 +4,7 @@
 
 use crate::util::{capture, read, root, run as sh};
 use crate::{portmap, upstream};
+use std::time::Duration;
 
 const CARGO_DENY: &str = "0.22.3";
 
@@ -48,11 +49,31 @@ fn fetch_source() -> Result<(), String> {
     if !dir.exists() {
         let args = ["clone", "--quiet", "--depth", "1", "--branch", upstream::TAG];
         let filter = ["--filter=blob:none", "--sparse", "-c", "advice.detachedHead=false"];
-        sh("git", &[&args[..], &filter[..], &[upstream::URL, &path]].concat())?;
+        retry(|| {
+            let result = sh("git", &[&args[..], &filter[..], &[upstream::URL, &path]].concat());
+            if result.is_err() && dir.exists() {
+                // Half a clone would be taken for a whole one the next time.
+                std::fs::remove_dir_all(&dir).map_err(|e| format!("cannot remove {path}: {e}"))?;
+            }
+            result
+        })?;
     }
     let commit = capture("git", &["-C", &path, "rev-parse", "HEAD"])?;
     if commit.trim() != upstream::COMMIT {
         return Err(format!("{path} is at {} instead of {}", commit.trim(), upstream::COMMIT));
     }
-    sh("git", &[&["-C", &path, "sparse-checkout", "set"], upstream::CHECKOUT].concat())
+    // This downloads the files, because the clone has left them out.
+    retry(|| sh("git", &[&["-C", &path, "sparse-checkout", "set"], upstream::CHECKOUT].concat()))
+}
+
+/// Repeats a download, because GitHub turns some requests away when it is busy (HTTP 429).
+fn retry(mut download: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    for seconds in [10, 30, 90] {
+        match download() {
+            Ok(()) => return Ok(()),
+            Err(error) => eprintln!("{error}; trying again in {seconds} s"),
+        }
+        std::thread::sleep(Duration::from_secs(seconds));
+    }
+    download()
 }

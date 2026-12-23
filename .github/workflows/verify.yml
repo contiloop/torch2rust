@@ -28,5 +28,10 @@ jobs:
         with:
           path: .cache/tools
           key: tools-${{ matrix.os }}-${{ hashFiles('xtask/src/setup.rs') }}
+      # The PyTorch source of the pinned version never changes, so it is downloaded once.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/pytorch
+          key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
       - run: cargo xtask setup
       - run: cargo xtask verify

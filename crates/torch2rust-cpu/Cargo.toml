@@ -13,3 +13,16 @@ workspace = true
 [dependencies]
 torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+torch2rust-parity.workspace = true
+
+# Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
+[[bench]]
+name = "matmul"
+harness = false
+
+[[bench]]
+name = "parallel"
+harness = false
