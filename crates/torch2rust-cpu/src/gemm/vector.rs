@@ -9,13 +9,62 @@
 
 use super::driver::Buffer;
 use super::simd::Simd;
-use super::tuning::VECTOR_WORK_PER_THREAD;
+use super::tuning::{UNIT_PARALLEL_COLUMN_WORK, UNIT_PARALLEL_WORK, VECTOR_WORK_PER_THREAD};
 use super::{Float, MatRef, Numeric};
 use crate::engine::{divup, parallel_for, parallel_reduce};
 use torch2rust_c10::Result;
 
 /// Rows or columns that a kernel handles at a time.
 pub const GROUP: usize = 8;
+
+/// What the kernels of the matrix unit read. Strides count elements.
+#[repr(C)]
+pub struct VectorProduct<T> {
+    pub m: usize,
+    pub n: usize,
+    pub a: *const T,
+    /// The distance between two rows or two columns, whichever are contiguous.
+    pub a_stride: isize,
+    pub x: *const T,
+    pub y: *mut T,
+    /// Only for `add_columns`: 0 to overwrite `y`.
+    pub is_added: usize,
+}
+
+/// What the inner product of the matrix unit reads.
+#[repr(C)]
+pub struct DotProduct<T> {
+    pub n: usize,
+    pub x: *const T,
+    pub y: *const T,
+    /// Room for [`DOT_SUM_BYTES`].
+    pub sums: *mut T,
+}
+
+/// Four vectors of the matrix unit.
+const DOT_SUM_BYTES: usize = 256;
+
+/// Kernels that handle a whole matrix, because starting the matrix unit takes time.
+///
+/// # Safety
+/// They may be called when `m` and `n` are not 0, the `m` by `n` matrix and the `n` values of `x` can be
+/// read, and nobody else uses the places that they write.
+pub struct MatrixUnit<T: 'static> {
+    /// The inner product of two vectors, as [`DOT_SUM_BYTES`] of values that the caller adds up.
+    pub dot: unsafe extern "C" fn(&DotProduct<T>),
+    /// Inner products of the rows with `x`, if the unit is faster than the core for them. It writes
+    /// four partial sums for each row to `y`, which the caller has to add up. For each 16 rows there
+    /// are 64 places: 16 for the first sum of each row, 16 for the second and so on.
+    pub dot_rows: Option<unsafe extern "C" fn(&VectorProduct<T>)>,
+    /// `y = A * x`, or `y += A * x`, for contiguous columns.
+    pub add_columns: unsafe extern "C" fn(&VectorProduct<T>),
+}
+
+/// Rows that `dot_rows` of the matrix unit gets at a time, so that the partial sums fit on the stack.
+const PARTIAL_ROWS: usize = 256;
+
+/// Rows that `add_columns` of the matrix unit computes at a time, four groups of four vectors.
+const COLUMN_BYTES: usize = 1024;
 
 /// The kernels of one processor level for one type.
 pub struct VectorKernel<T: 'static> {
@@ -216,6 +265,7 @@ unsafe impl<T: Send> Sync for VectorMut<T> {}
 /// those of `y`.
 pub unsafe fn multiply_vector<T: Float>(
     kernel: &VectorKernel<T>,
+    unit: Option<&MatrixUnit<T>>,
     alpha: T,
     a: MatRef<'_, T>,
     x: Vector<T>,
@@ -238,6 +288,30 @@ pub unsafe fn multiply_vector<T: Float>(
         let x = unsafe { contiguous(x, n, &mut buffer)? };
         let x = Vector { data: x, stride: 1 };
         let first_row = Vector { data: a.as_ptr(), stride: 1 };
+        if let Some(unit) = unit.filter(|_| m == 1) {
+            let grain_size = unit_grain_size(n, n, UNIT_PARALLEL_WORK);
+            let sum = parallel_reduce(
+                0..n,
+                grain_size,
+                T::ZERO,
+                |part, _| {
+                    let mut sums = [T::ZERO; DOT_SUM_BYTES / 4];
+                    // SAFETY: the part lies in both vectors, and `sums` has room for four vectors.
+                    unsafe {
+                        (unit.dot)(&DotProduct {
+                            n: part.len(),
+                            x: first_row.at(part.start),
+                            y: x.at(part.start),
+                            sums: sums.as_mut_ptr(),
+                        });
+                    }
+                    sums.into_iter().fold(T::ZERO, |sum, value| sum + value)
+                },
+                |left, right| left + right,
+            );
+            update(0, sum);
+            return Ok(());
+        }
         if m <= GROUP {
             // Too few rows to share, so the threads share the columns.
             let sums = parallel_reduce(
@@ -257,6 +331,37 @@ pub unsafe fn multiply_vector<T: Float>(
             return Ok(());
         }
         let rows_of = Vector { data: a.as_ptr(), stride: a_row };
+        if let Some(dot_rows) = unit.and_then(|unit| unit.dot_rows) {
+            // The kernel handles 16 rows at a time.
+            let num_parts = m.div_ceil(16);
+            let grain_size = unit_grain_size(num_parts, m * n, UNIT_PARALLEL_WORK);
+            parallel_for(0..num_parts, grain_size, |parts| {
+                let mut sums = [T::ZERO; 4 * PARTIAL_ROWS];
+                let end = m.min(parts.end * 16);
+                for first in (parts.start * 16..end).step_by(PARTIAL_ROWS) {
+                    let rows = PARTIAL_ROWS.min(end - first);
+                    // SAFETY: the rows lie in the matrix, `x` has `n` values, and `sums` has room
+                    // for four values per row.
+                    unsafe {
+                        dot_rows(&VectorProduct {
+                            m: rows,
+                            n,
+                            a: rows_of.at(first),
+                            a_stride: a_row,
+                            x: x.at(0),
+                            y: sums.as_mut_ptr(),
+                            is_added: 0,
+                        });
+                    }
+                    for i in 0..rows {
+                        let at = 64 * (i / 16) + i % 16;
+                        let [a, b, c, d] = [sums[at], sums[at + 16], sums[at + 32], sums[at + 48]];
+                        update(first + i, (a + b) + (c + d));
+                    }
+                }
+            });
+            return Ok(());
+        }
         parallel_for(0..m.div_ceil(GROUP), divup(VECTOR_WORK_PER_THREAD, GROUP * n), |groups| {
             for first in groups.map(|group| group * GROUP) {
                 let rows = GROUP.min(m - first);
@@ -267,7 +372,21 @@ pub unsafe fn multiply_vector<T: Float>(
         });
         return Ok(());
     }
-    if a_row == 1 || m == 1 {
+    if m == 1 {
+        // An inner product of two vectors with gaps. Without the gaps it is much faster.
+        let mut buffer = None;
+        // SAFETY: the row has `n` values, and the copy stays until the call returns.
+        return unsafe {
+            let row = Vector { data: a.as_ptr(), stride: a_column };
+            let row = MatRef::from_raw(contiguous(row, n, &mut buffer)?, 1, n, 1, 1);
+            multiply_vector(kernel, unit, alpha, row, x, beta, y)
+        };
+    }
+    if let Some(unit) = unit.filter(|_| a_row == 1) {
+        // SAFETY: passed on.
+        return unsafe { multiply_columns(unit, alpha, a, x, beta, y) };
+    }
+    if a_row == 1 {
         let mut buffer = None;
         let sums = if y.stride == 1 && (beta == T::ZERO || beta == T::ONE) {
             y.data
@@ -317,6 +436,77 @@ pub unsafe fn multiply_vector<T: Float>(
                 };
             }
             update(i, sum);
+        }
+    });
+    Ok(())
+}
+
+/// The length of a range that is worth a thread when the matrix unit does the work. There is one unit
+/// per cluster of cores, and one thread keeps it busy, so there are at most two ranges.
+fn unit_grain_size(num_parts: usize, work: usize, parallel_work: usize) -> usize {
+    if work < parallel_work { num_parts } else { num_parts.div_ceil(2) }
+}
+
+/// The part of [`multiply_vector`] for contiguous columns and the matrix unit.
+///
+/// # Safety
+/// As there.
+unsafe fn multiply_columns<T: Float>(
+    unit: &MatrixUnit<T>,
+    alpha: T,
+    a: MatRef<'_, T>,
+    x: Vector<T>,
+    beta: T,
+    y: VectorMut<T>,
+) -> Result<()> {
+    let (m, n) = (a.rows(), a.columns());
+    // Contiguous versions of `alpha * x` and `y`, one after the other, as far as they are needed.
+    let is_x_ready = alpha == T::ONE && x.stride == 1;
+    let is_y_ready = y.stride == 1 && (beta == T::ZERO || beta == T::ONE);
+    let x_len = if is_x_ready { 0 } else { n };
+    let y_len = if is_y_ready { 0 } else { m };
+    let mut buffer = None;
+    let (mut factors, mut sums) = (x.data, y.data);
+    if x_len + y_len > 0 {
+        let start: *mut T = buffer.insert(Buffer::new(x_len + y_len)?).as_mut_ptr();
+        // SAFETY: the buffer has `x_len + y_len` elements, and `x` has `n`.
+        unsafe {
+            if !is_x_ready {
+                (0..n).for_each(|j| *start.add(j) = alpha * *x.at(j));
+                factors = start;
+            }
+            if !is_y_ready {
+                sums = start.add(x_len);
+            }
+        }
+    }
+    let (factors, sums) =
+        (Vector { data: factors, stride: 1 }, VectorMut { data: sums, stride: 1 });
+    let first_column = Vector { data: a.as_ptr(), stride: 1 };
+    // The kernel handles this many rows at a time.
+    let part = COLUMN_BYTES / size_of::<T>();
+    let num_parts = m.div_ceil(part);
+    let grain_size = unit_grain_size(num_parts, m * n, UNIT_PARALLEL_COLUMN_WORK);
+    parallel_for(0..num_parts, grain_size, |parts| {
+        let (first, end) = (parts.start * part, m.min(parts.end * part));
+        // SAFETY: the rows from `first` to `end` belong to this thread, and all accesses stay inside
+        // the matrix and the vectors.
+        unsafe {
+            (unit.add_columns)(&VectorProduct {
+                m: end - first,
+                n,
+                a: first_column.at(first),
+                a_stride: a.column_stride(),
+                x: factors.at(0),
+                y: sums.at(first),
+                is_added: (is_y_ready && beta == T::ONE).into(),
+            });
+            if !is_y_ready {
+                for i in first..end {
+                    let (sum, y) = (*sums.at(i), y.at(i));
+                    *y = if beta == T::ZERO { sum } else { beta * *y + sum };
+                }
+            }
         }
     });
     Ok(())

@@ -90,6 +90,14 @@ pub const PORTABLE: Tuning = NEON_F32;
 /// streaming mode and moving the data to the unit cost more than the product.
 pub const SME2_MIN_WORK: usize = 2048;
 
+/// The least work for which a product with a vector uses the matrix unit.
+pub const SME2_MIN_VECTOR_WORK: usize = 8 << 10;
+
+/// The least work for which two threads share a product of the matrix unit with a vector. The unit
+/// is much faster when the columns of the matrix are contiguous, so that needs more.
+pub const UNIT_PARALLEL_WORK: usize = 200 << 10;
+pub const UNIT_PARALLEL_COLUMN_WORK: usize = 700 << 10;
+
 /// Multiplications that are worth a thread in a product with a vector.
 pub const VECTOR_WORK_PER_THREAD: usize = 32 << 10;
 

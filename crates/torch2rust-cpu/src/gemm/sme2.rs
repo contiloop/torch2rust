@@ -27,6 +27,7 @@
 
 use super::kernel::{Block, Kernel, Pack, pack_any, padded_k};
 use super::tuning::{SME2_F32, SME2_F64};
+use super::vector::{DotProduct, MatrixUnit, VectorProduct};
 use std::arch::naked_asm;
 
 /// Bytes of a vector in streaming mode. The kernels are written for this length only.
@@ -641,6 +642,228 @@ macro_rules! copy_macros {
     };
 }
 
+/// The assembly for products with a vector. The instruction `fmla` that adds the products of four
+/// vectors to four vectors of `ZA` starts every cycle if one factor is the same for all lanes, and
+/// every other cycle if not. Either way it is several times faster than ordinary vectors.
+macro_rules! vector_macros {
+    () => {
+        r"
+        // x1 rows left, x2 n, x3 A, x4 bytes between rows or columns of A, x5 x, x6 result,
+        // x7 whether to add to the result.
+        .macro vector_start T, L
+        ldp x1, x2, [x0]
+        ldp x3, x4, [x0, #16]
+        ldp x5, x6, [x0, #32]
+        ldr x7, [x0, #48]
+        lsl x4, x4, #\L
+        smstart
+        ptrue p0.\T
+        mov w8, #0
+        .endm
+
+        // Sixteen vectors of the result at a time, in four groups of ZA. Each column of A is
+        // multiplied by one value of x.
+        .macro add_columns T, W, L, VL, TILES, G
+        vector_start \T, \L
+        mov x13, #(4 * \VL)
+        mov x14, #(8 * \VL)
+        mov x15, #(12 * \VL)
+    100:
+        whilelt pn8.\T, xzr, x1, vlx4
+        whilelt pn9.\T, x13, x1, vlx4
+        whilelt pn10.\T, x14, x1, vlx4
+        whilelt pn11.\T, x15, x1, vlx4
+        mov x9, x2
+        mov x10, x3
+        mov x11, x5
+        zero {{za}}
+    110:
+        ld1r\W {{z15.\T}}, p0/z, [x11]
+        ld1\W {{z16.\T-z19.\T}}, pn8/z, [x10]
+        ld1\W {{z20.\T-z23.\T}}, pn9/z, [x10, #4, mul vl]
+        ld1\W {{z24.\T-z27.\T}}, pn10/z, [x10, #8, mul vl]
+        ld1\W {{z28.\T-z31.\T}}, pn11/z, [x10, #12, mul vl]
+        fmla za.\T[w8, 0, vgx4], {{z16.\T-z19.\T}}, z15.\T
+        fmla za.\T[w8, 1, vgx4], {{z20.\T-z23.\T}}, z15.\T
+        fmla za.\T[w8, 2, vgx4], {{z24.\T-z27.\T}}, z15.\T
+        fmla za.\T[w8, 3, vgx4], {{z28.\T-z31.\T}}, z15.\T
+        add x10, x10, x4
+        add x11, x11, #(1 << \L)
+        subs x9, x9, #1
+        b.ne 110b
+        cbz x7, 120f
+        ld1\W {{z16.\T-z19.\T}}, pn8/z, [x6]
+        ld1\W {{z20.\T-z23.\T}}, pn9/z, [x6, #4, mul vl]
+        ld1\W {{z24.\T-z27.\T}}, pn10/z, [x6, #8, mul vl]
+        ld1\W {{z28.\T-z31.\T}}, pn11/z, [x6, #12, mul vl]
+        fadd za.\T[w8, 0, vgx4], {{z16.\T-z19.\T}}
+        fadd za.\T[w8, 1, vgx4], {{z20.\T-z23.\T}}
+        fadd za.\T[w8, 2, vgx4], {{z24.\T-z27.\T}}
+        fadd za.\T[w8, 3, vgx4], {{z28.\T-z31.\T}}
+    120:
+        mov {{z16.d-z19.d}}, za.d[w8, 0, vgx4]
+        mov {{z20.d-z23.d}}, za.d[w8, 1, vgx4]
+        mov {{z24.d-z27.d}}, za.d[w8, 2, vgx4]
+        mov {{z28.d-z31.d}}, za.d[w8, 3, vgx4]
+        st1\W {{z16.\T-z19.\T}}, pn8, [x6]
+        st1\W {{z20.\T-z23.\T}}, pn9, [x6, #4, mul vl]
+        st1\W {{z24.\T-z27.\T}}, pn10, [x6, #8, mul vl]
+        st1\W {{z28.\T-z31.\T}}, pn11, [x6, #12, mul vl]
+        add x3, x3, #1024
+        add x6, x6, #1024
+        subs x1, x1, #(16 * \VL)
+        b.hi 100b
+        .endm
+
+        // The inner product of two vectors with x1 values, which start at x2 and x3. It writes four
+        // vectors to x4, whose lanes the caller adds up.
+        .macro dot T, W, L, VL, TILES, G
+        ldp x1, x2, [x0]
+        ldp x3, x4, [x0, #16]
+        smstart
+        ptrue pn8.\T
+        mov w8, #0
+        zero {{za}}
+        subs x1, x1, #(16 * \VL)
+        b.lo 120f
+    110:
+        ld1\W {{z0.\T-z3.\T}}, pn8/z, [x2]
+        ld1\W {{z4.\T-z7.\T}}, pn8/z, [x2, #4, mul vl]
+        ld1\W {{z8.\T-z11.\T}}, pn8/z, [x2, #8, mul vl]
+        ld1\W {{z12.\T-z15.\T}}, pn8/z, [x2, #12, mul vl]
+        ld1\W {{z16.\T-z19.\T}}, pn8/z, [x3]
+        ld1\W {{z20.\T-z23.\T}}, pn8/z, [x3, #4, mul vl]
+        ld1\W {{z24.\T-z27.\T}}, pn8/z, [x3, #8, mul vl]
+        ld1\W {{z28.\T-z31.\T}}, pn8/z, [x3, #12, mul vl]
+        fmla za.\T[w8, 0, vgx4], {{z0.\T-z3.\T}}, {{z16.\T-z19.\T}}
+        fmla za.\T[w8, 1, vgx4], {{z4.\T-z7.\T}}, {{z20.\T-z23.\T}}
+        fmla za.\T[w8, 2, vgx4], {{z8.\T-z11.\T}}, {{z24.\T-z27.\T}}
+        fmla za.\T[w8, 3, vgx4], {{z12.\T-z15.\T}}, {{z28.\T-z31.\T}}
+        add x2, x2, #1024
+        add x3, x3, #1024
+        subs x1, x1, #(16 * \VL)
+        b.hs 110b
+    120:
+        adds x1, x1, #(16 * \VL)
+        b.eq 140f
+    130:
+        whilelt pn9.\T, xzr, x1, vlx4
+        ld1\W {{z0.\T-z3.\T}}, pn9/z, [x2]
+        ld1\W {{z16.\T-z19.\T}}, pn9/z, [x3]
+        fmla za.\T[w8, 0, vgx4], {{z0.\T-z3.\T}}, {{z16.\T-z19.\T}}
+        add x2, x2, #256
+        add x3, x3, #256
+        subs x1, x1, #(4 * \VL)
+        b.hi 130b
+    140:
+        mov {{z4.d-z7.d}}, za.d[w8, 1, vgx4]
+        mov {{z8.d-z11.d}}, za.d[w8, 2, vgx4]
+        mov {{z12.d-z15.d}}, za.d[w8, 3, vgx4]
+        fadd za.\T[w8, 0, vgx4], {{z4.\T-z7.\T}}
+        fadd za.\T[w8, 0, vgx4], {{z8.\T-z11.\T}}
+        fadd za.\T[w8, 0, vgx4], {{z12.\T-z15.\T}}
+        mov {{z0.d-z3.d}}, za.d[w8, 0, vgx4]
+        st1\W {{z0.\T-z3.\T}}, pn8, [x4]
+        .endm
+
+        // Loads four vectors of the next row of A. Past the last row, the last one is read again, and
+        // the sums that come from the copies are not used.
+        .macro load_row z0, z1, z2, z3
+        ld1w {{z\z0\().s, z\z1\().s, z\z2\().s, z\z3\().s}}, pn9/z, [x13]
+        subs x14, x14, #1
+        csel x15, x4, xzr, gt
+        add x13, x13, x15
+        .endm
+
+        // Adds four vectors of four rows, each times a vector of x, to the groups v, v + 4, v + 8
+        // and v + 12 of ZA.
+        .macro add_four_rows v, w
+        load_row 16, 20, 24, 28
+        load_row 17, 21, 25, 29
+        load_row 18, 22, 26, 30
+        load_row 19, 23, 27, 31
+        fmla za.s[w8, \v, vgx4], {{z16.s-z19.s}}, z0.s
+        fmla za.s[w8, \w, vgx4], {{z20.s-z23.s}}, z1.s
+        fmla za.s[w9, \v, vgx4], {{z24.s-z27.s}}, z2.s
+        fmla za.s[w9, \w, vgx4], {{z28.s-z31.s}}, z3.s
+        .endm
+
+        // Adds four groups of ZA that start at `from` to the groups 0 to 3.
+        .macro fold_groups from, v0, v1, v2, v3
+        mov {{z0.d-z3.d}}, za.d[\from, \v0, vgx4]
+        mov {{z4.d-z7.d}}, za.d[\from, \v1, vgx4]
+        mov {{z8.d-z11.d}}, za.d[\from, \v2, vgx4]
+        mov {{z12.d-z15.d}}, za.d[\from, \v3, vgx4]
+        fadd za.s[w8, 0, vgx4], {{z0.s-z3.s}}
+        fadd za.s[w8, 1, vgx4], {{z4.s-z7.s}}
+        fadd za.s[w8, 2, vgx4], {{z8.s-z11.s}}
+        fadd za.s[w8, 3, vgx4], {{z12.s-z15.s}}
+        .endm
+
+        // Sixteen rows at a time. Only for f32. The instruction multiplies vectors of four rows with
+        // the same vector of x. The unit reads slowly when it jumps between rows, so it takes four
+        // vectors from each row in turn, and the products of each go to a group of ZA of their own.
+        //
+        // Adding up the lanes of a vector is slow here, and so is leaving that to the core, which
+        // waits long for data that this unit has written. So the sums become the rows of a tile,
+        // whose columns can be added as whole vectors. Four values per row are left to the caller.
+        .macro dot_rows
+        vector_start s, 2
+        ptrue pn8.s
+        mov w12, #0
+        mov w9, #8
+    100:
+        mov x7, x2
+        mov x10, x3
+        mov x11, x5
+        zero {{za}}
+    110:
+        whilelt pn9.s, xzr, x7, vlx4
+        ld1w {{z0.s-z3.s}}, pn9/z, [x11]
+        mov x13, x10
+        mov x14, x1
+        add_four_rows 0, 4
+        add_four_rows 1, 5
+        add_four_rows 2, 6
+        add_four_rows 3, 7
+        add x10, x10, #256
+        add x11, x11, #256
+        subs x7, x7, #64
+        b.hi 110b
+
+        fold_groups w8, 4, 5, 6, 7
+        fold_groups w9, 0, 1, 2, 3
+        fold_groups w9, 4, 5, 6, 7
+        mov {{z0.d-z3.d}}, za.d[w8, 0, vgx4]
+        mov {{z4.d-z7.d}}, za.d[w8, 1, vgx4]
+        mov {{z8.d-z11.d}}, za.d[w8, 2, vgx4]
+        mov {{z12.d-z15.d}}, za.d[w8, 3, vgx4]
+        mov w13, #4
+        mov w14, #8
+        mov w15, #12
+        mov za0h.s[w12, 0:3], {{z0.s-z3.s}}
+        mov za0h.s[w13, 0:3], {{z4.s-z7.s}}
+        mov za0h.s[w14, 0:3], {{z8.s-z11.s}}
+        mov za0h.s[w15, 0:3], {{z12.s-z15.s}}
+        mov {{z0.s-z3.s}}, za0v.s[w12, 0:3]
+        mov {{z4.s-z7.s}}, za0v.s[w13, 0:3]
+        mov {{z8.s-z11.s}}, za0v.s[w14, 0:3]
+        mov {{z12.s-z15.s}}, za0v.s[w15, 0:3]
+        mov za.d[w8, 1, vgx4], {{z0.d-z3.d}}
+        fadd za.s[w8, 1, vgx4], {{z4.s-z7.s}}
+        fadd za.s[w8, 1, vgx4], {{z8.s-z11.s}}
+        fadd za.s[w8, 1, vgx4], {{z12.s-z15.s}}
+        mov {{z0.d-z3.d}}, za.d[w8, 1, vgx4]
+        st1w {{z0.s-z3.s}}, pn8, [x6]
+        add x6, x6, #256
+        add x3, x3, x4, lsl #4
+        subs x1, x1, #16
+        b.hi 100b
+        .endm
+        "
+    };
+}
+
 /// Macros of the assembler live until the end of the file, which several functions share.
 macro_rules! purge {
     ($($name:ident: $($macro:literal)*;)*) => {
@@ -654,6 +877,8 @@ purge! {
     purge_block_macros: "scale" "first_row" "next_row" "load_c2" "load_c1" "store_tile" "store_row"
         "fetch_next_tile" "rows_of_tile" "block";
     purge_pack_macros: "load_lane" "load_lanes" "store_square" "transpose" "transpose_wide";
+    purge_vector_macros: "vector_start" "add_columns" "dot" "load_row" "add_four_rows"
+        "fold_groups" "dot_rows";
     purge_copy_macros: "copy_start" "copy_wide" "copy_narrow" "copy_k";
 }
 
@@ -698,9 +923,28 @@ pub fn is_za_free() -> bool {
     block == 0
 }
 
+/// See [`MatrixUnit::dot_rows`].
+///
+/// # Safety
+/// The requirements there hold, and the processor is as for `block`.
+#[unsafe(naked)]
+unsafe extern "C" fn dot_rows_f32(arguments: &VectorProduct<f32>) {
+    naked_asm!(
+        frame_macros!(),
+        vector_macros!(),
+        "enter",
+        "dot_rows",
+        "leave",
+        purge_vector_macros!(),
+    )
+}
+
 /// Defines the kernels for one element type. `$arguments` are those of the assembly macros.
 macro_rules! sme2_kernels {
-    ($name:ident, $module:ident, $ty:ty, $tuning:expr, $arguments:literal) => {
+    (
+        $name:ident, $vector_name:ident, $module:ident, $ty:ty, $tuning:expr, $dot_rows:expr,
+        $arguments:literal
+    ) => {
         mod $module {
             use super::*;
 
@@ -790,6 +1034,38 @@ macro_rules! sme2_kernels {
                 )
             }
 
+            /// See [`MatrixUnit::add_columns`].
+            ///
+            /// # Safety
+            /// The requirements there hold, and the processor is as for `block`.
+            #[unsafe(naked)]
+            pub unsafe extern "C" fn add_columns(arguments: &VectorProduct<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    vector_macros!(),
+                    "enter",
+                    concat!("add_columns ", $arguments),
+                    "leave",
+                    purge_vector_macros!(),
+                )
+            }
+
+            /// See [`MatrixUnit::dot`].
+            ///
+            /// # Safety
+            /// The requirements there hold, and the processor is as for `block`.
+            #[unsafe(naked)]
+            pub unsafe extern "C" fn dot(arguments: &DotProduct<$ty>) {
+                naked_asm!(
+                    frame_macros!(),
+                    vector_macros!(),
+                    "enter",
+                    concat!("dot ", $arguments),
+                    "leave",
+                    purge_vector_macros!(),
+                )
+            }
+
             /// # Safety
             /// The requirements of [`Pack`] hold, and the processor is as for `block`.
             pub unsafe fn pack_a(pack: &Pack<$ty>) {
@@ -851,11 +1127,25 @@ macro_rules! sme2_kernels {
             pack_b: $module::pack_b,
             tuning: $tuning,
         };
+
+        pub static $vector_name: MatrixUnit<$ty> = MatrixUnit {
+            dot: $module::dot,
+            dot_rows: $dot_rows,
+            add_columns: $module::add_columns,
+        };
     };
 }
 
-sme2_kernels!(KERNEL_F32, kernels_f32, f32, SME2_F32, "s, w, 2, 16, 4, 4");
-sme2_kernels!(KERNEL_F64, kernels_f64, f64, SME2_F64, "d, d, 3, 8, 8, 2");
+sme2_kernels!(
+    KERNEL_F32,
+    MATRIX_UNIT_F32,
+    kernels_f32,
+    f32,
+    SME2_F32,
+    Some(dot_rows_f32),
+    "s, w, 2, 16, 4, 4"
+);
+sme2_kernels!(KERNEL_F64, MATRIX_UNIT_F64, kernels_f64, f64, SME2_F64, None, "d, d, 3, 8, 8, 2");
 
 #[cfg(test)]
 mod tests {
@@ -928,7 +1218,7 @@ mod tests {
             return;
         }
         macro_rules! check {
-            ($module:ident, $ty:ty) => {
+            ($module:ident, $unit:ident, $ty:ty) => {
                 const WIDTH: usize = 4 * STREAMING_VECTOR_BYTES / size_of::<$ty>();
                 let src = vec![1.0 as $ty; 4 * WIDTH * 4 * WIDTH];
                 let mut dst = vec![0.0 as $ty; 4 * WIDTH * 4 * WIDTH];
@@ -974,15 +1264,35 @@ mod tests {
                     dst: dst.as_mut_ptr(),
                     dst_panel: WIDTH * WIDTH,
                 };
+                let product = VectorProduct {
+                    m: WIDTH + 3,
+                    n: WIDTH + 5,
+                    a: src.as_ptr(),
+                    a_stride: 2 * WIDTH as isize,
+                    x: src.as_ptr(),
+                    y: dst.as_mut_ptr(),
+                    is_added: 1,
+                };
+                check_registers("add_columns", $module::add_columns, &product);
+                let dot = DotProduct {
+                    n: 9 * WIDTH + 1,
+                    x: src.as_ptr(),
+                    y: src.as_ptr(),
+                    sums: dst.as_mut_ptr(),
+                };
+                check_registers("dot", $module::dot, &dot);
+                if let Some(dot_rows) = $unit.dot_rows {
+                    check_registers("dot_rows", dot_rows, &product);
+                }
                 check_registers("copy_wide", $module::copy_wide, &copy);
                 check_registers("copy_narrow", $module::copy_narrow, &copy);
             };
         }
         {
-            check!(kernels_f32, f32);
+            check!(kernels_f32, MATRIX_UNIT_F32, f32);
         }
         {
-            check!(kernels_f64, f64);
+            check!(kernels_f64, MATRIX_UNIT_F64, f64);
         }
     }
 }

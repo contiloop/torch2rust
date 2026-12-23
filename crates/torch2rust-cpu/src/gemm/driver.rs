@@ -174,8 +174,10 @@ pub fn product<T: Float>(
         let x = Vector { data: x.as_ptr(), stride: x.row_stride() };
         let stride = y.row_stride();
         let y = VectorMut { data: { y }.as_mut_ptr(), stride };
+        let kernel = T::vector_kernel(capability);
+        let unit = T::matrix_unit(capability, a.rows().saturating_mul(a.columns()));
         // SAFETY: the sizes match, and `c` is borrowed for this call alone.
-        return unsafe { multiply_vector(T::vector_kernel(capability), alpha, a, x, beta, y) };
+        return unsafe { multiply_vector(kernel, unit, alpha, a, x, beta, y) };
     }
     if c.column_stride() != 1 && c.row_stride() == 1 {
         return product(capability, alpha, b.t(), a.t(), beta, c.t());

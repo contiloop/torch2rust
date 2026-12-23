@@ -43,7 +43,7 @@ use crate::engine::capability::{CpuCapability, get_cpu_capability};
 use kernel::Kernel;
 use std::ops::{Add, AddAssign, Mul};
 use torch2rust_c10::{Result, torch_check};
-use vector::VectorKernel;
+use vector::{MatrixUnit, VectorKernel};
 
 /// Bytes of a vector of the matrix unit, for which its kernels are written.
 pub(crate) const STREAMING_VECTOR_BYTES: usize = 64;
@@ -86,10 +86,14 @@ pub trait Float: Numeric + Add<Output = Self> + AddAssign + Mul<Output = Self> {
 
     #[doc(hidden)]
     fn vector_kernel(capability: CpuCapability) -> &'static VectorKernel<Self>;
+
+    /// The matrix unit, if the level has one that pays off for this much work.
+    #[doc(hidden)]
+    fn matrix_unit(capability: CpuCapability, work: usize) -> Option<&'static MatrixUnit<Self>>;
 }
 
 macro_rules! float {
-    ($ty:ty, $name:ident, $vector_name:ident) => {
+    ($ty:ty, $name:ident, $vector_name:ident, $unit_name:ident) => {
         impl private::Sealed for $ty {}
 
         impl Numeric for $ty {
@@ -146,12 +150,27 @@ macro_rules! float {
                     _ => &PORTABLE,
                 }
             }
+
+            fn matrix_unit(
+                capability: CpuCapability,
+                work: usize,
+            ) -> Option<&'static MatrixUnit<$ty>> {
+                match capability {
+                    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+                    CpuCapability::Sme2
+                        if work >= tuning::SME2_MIN_VECTOR_WORK && sme2::is_za_free() =>
+                    {
+                        Some(&sme2::$unit_name)
+                    }
+                    _ => None,
+                }
+            }
         }
     };
 }
 
-float!(f32, KERNEL_F32, VECTOR_KERNEL_F32);
-float!(f64, KERNEL_F64, VECTOR_KERNEL_F64);
+float!(f32, KERNEL_F32, VECTOR_KERNEL_F32, MATRIX_UNIT_F32);
+float!(f64, KERNEL_F64, VECTOR_KERNEL_F64, MATRIX_UNIT_F64);
 
 macro_rules! integer {
     ($($ty:ty)*) => {
