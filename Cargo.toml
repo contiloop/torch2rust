@@ -41,6 +41,7 @@ torch2rust-optim = { path = "crates/torch2rust-optim", version = "0.1.0" }
 torch2rust-serialize = { path = "crates/torch2rust-serialize", version = "0.1.0" }
 torch2rust-parity = { path = "crates/torch2rust-parity" }
 half = "2"
+libc = "0.2"
 parking_lot = "0.13"
 saphyr-parser = "0.4"
 serde = { version = "1", features = ["derive"] }

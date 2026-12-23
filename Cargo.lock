@@ -392,8 +392,10 @@ dependencies = [
 name = "torch2rust-cpu"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "torch2rust-aten",
  "torch2rust-c10",
+ "torch2rust-parity",
 ]
 
 [[package]]
