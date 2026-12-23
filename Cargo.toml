@@ -40,8 +40,11 @@ torch2rust-nn = { path = "crates/torch2rust-nn", version = "0.1.0" }
 torch2rust-optim = { path = "crates/torch2rust-optim", version = "0.1.0" }
 torch2rust-serialize = { path = "crates/torch2rust-serialize", version = "0.1.0" }
 torch2rust-parity = { path = "crates/torch2rust-parity" }
+half = "2"
+parking_lot = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+smallvec = { version = "1", features = ["union"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
