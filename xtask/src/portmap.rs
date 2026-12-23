@@ -166,7 +166,7 @@ mod tests {
     fn rejects_bad_headers() {
         for (lines, expected) in [
             ("//   done a/Linear.h", "unknown status"),
-            ("//   ported a/Missing.h", "not an original"),
+            ("//   ported z/Linear.h", "not an original"),
             ("//   partial a/Linear.h", "must name what is missing"),
             ("//   ported a/Linear.h (missing: x)", "must name what is missing"),
             ("fn g() {}", "names no original"),
