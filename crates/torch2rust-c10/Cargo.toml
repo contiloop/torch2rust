@@ -11,3 +11,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+half.workspace = true
+parking_lot.workspace = true
+smallvec.workspace = true
+
+[dev-dependencies]
+torch2rust-parity.workspace = true
+
+# The measurements are in benches/costs.rs; the library has none of its own.
+[lib]
+bench = false
+
+[[bench]]
+name = "costs"
+harness = false
