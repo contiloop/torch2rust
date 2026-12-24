@@ -28,7 +28,8 @@ use torch2rust_aten::{LoopNest, TensorIterator};
 use torch2rust_c10::{Element, Result, TensorMeta, bf16, f16};
 
 /// How many elements are worth a thread. The original has one number, 32768, because opening a
-/// parallel region takes it 30 µs. Here that takes less than 1 µs.
+/// parallel region takes it 30 µs. Here that takes less than 1 µs. On an M4 Pro, two threads were
+/// faster than one at twice each of these sizes, by a quarter or more.
 pub mod grain {
     /// Arithmetic, comparison, conversion and copying.
     pub const SIMPLE: usize = 16384;
@@ -36,6 +37,8 @@ pub mod grain {
     pub const DIVISION: usize = 8192;
     /// Elementary functions.
     pub const FUNCTION: usize = 2048;
+    /// Powers with any exponent, which take six times as long.
+    pub const POWER: usize = 512;
     /// Elements whose places come from an index.
     pub const INDEX: usize = 4096;
 }

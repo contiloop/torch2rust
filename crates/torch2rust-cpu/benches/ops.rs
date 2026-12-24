@@ -177,17 +177,17 @@ fn main() {
     });
 
     b.pair("sgd_add_784x128", [&[784, 128], &[784, 128]], |x, y| {
-        x.add__opts(y, AddInplaceOpts { alpha: Scalar::Double(-1e-3), ..Default::default() })
+        x.add__opts(y, AddInplaceOpts { alpha: Scalar::Double(-1e-3) })
     });
     b.pair("adam_lerp_784x128", [&[784, 128], &[784, 128]], |x, y| x.lerp__scalar(y, 0.1));
     b.pair("adam_addcmul_784x128", [&[784, 128], &[784, 128]], |x, y| {
         let value = Scalar::Double(1e-3);
-        x.addcmul__opts(y, y, AddcmulInplaceOpts { value, ..Default::default() })
+        x.addcmul__opts(y, y, AddcmulInplaceOpts { value })
     });
     b.add("adam_addcdiv_784x128", || {
         let (x, y, z) = (rand(&[784, 128]), rand(&[784, 128]), &rand(&[784, 128]) + 1.0);
         let value = Scalar::Double(-1e-3);
-        move || x.addcdiv__opts(&y, &z, AddcdivInplaceOpts { value, ..Default::default() })
+        move || x.addcdiv__opts(&y, &z, AddcdivInplaceOpts { value })
     });
 
     b.add("cat_4x64x784", || {

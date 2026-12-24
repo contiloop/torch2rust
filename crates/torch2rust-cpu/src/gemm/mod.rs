@@ -16,10 +16,12 @@
 //! A product passes through these layers:
 //!
 //! 1. `driver` handles special cases, chooses the kernels and divides the product into tasks.
-//! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon` and `portable` are such
-//!    sets. The last two share the loops in `simd`.
+//! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon`, `avx2` and `portable` are
+//!    such sets. The last three share the loops in `simd`.
 //! 3. `tuning` holds every size at which the method changes.
 
+#[cfg(target_arch = "x86_64")]
+mod avx2;
 #[path = "BlasKernel.rs"]
 pub mod blas_kernel;
 #[path = "CPUBlas.rs"]
@@ -148,6 +150,8 @@ macro_rules! float {
                     }
                     #[cfg(target_arch = "aarch64")]
                     CpuCapability::Neon | CpuCapability::Sme2 => &neon::$name,
+                    #[cfg(target_arch = "x86_64")]
+                    CpuCapability::Avx2 => &avx2::$name,
                     _ => &PORTABLE,
                 }
             }
@@ -157,6 +161,8 @@ macro_rules! float {
                 match capability {
                     #[cfg(target_arch = "aarch64")]
                     CpuCapability::Neon | CpuCapability::Sme2 => &neon::$vector_name,
+                    #[cfg(target_arch = "x86_64")]
+                    CpuCapability::Avx2 => &avx2::$vector_name,
                     _ => &PORTABLE,
                 }
             }

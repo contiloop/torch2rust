@@ -48,7 +48,7 @@ pub fn pow_tensor_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
         return at_dispatch_floating_types!(dtype, "pow", T => {
-            cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, Pow)
+            cpu_kernel_vec::<T, 2>(iter, grain::POWER, Pow)
         });
     }
     at_dispatch_integral_types!(dtype, "pow", T => {
@@ -80,7 +80,7 @@ pub fn pow_tensor_scalar_kernel(iter: &mut TensorIterator, exponent: Scalar) -> 
             cpu_kernel_vec::<T, 1>(iter, grain::DIVISION, InverseSquare)
         } else {
             let exponent = <T as Real>::from_f64(exponent);
-            cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, PowScalar { exponent })
+            cpu_kernel_vec::<T, 1>(iter, grain::POWER, PowScalar { exponent })
         }
     })
 }
