@@ -984,14 +984,21 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
 
 // === Layer norm and group norm ===
 //
-// Both normalize rows of neighbouring elements ([`Groups`]). A group of threads works on one row, or, for
-// the gradients of the weight and the bias, on one channel or some neighbouring ones.
+// Both normalize rows of neighbouring elements ([`Groups`]). A group of threads works on one long row or on
+// several short ones, or, for the gradients of the weight and the bias, on one channel or some neighbouring
+// ones.
 
 /// The threads that share a row. More only pay off for long rows.
 const ROW_UNITS: [u32; 2] = [32, 256];
 
 /// From this length on, a row gets the larger number of threads.
 const MIN_LONG_ROW: i64 = 512;
+
+/// The rows of a group if a plane has one. The GPU starts groups at a limited rate.
+const PLANE_ROWS: u32 = 32;
+
+/// Up to this length, the threads load the elements of their row at once and keep them in registers.
+const MAX_KEPT_ROW: i64 = 256;
 
 /// The sums of two numbers over all threads of a group.
 #[cube]
@@ -1017,9 +1024,13 @@ fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -
 /// What is fixed when a kernel for rows is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RowKind {
-    /// The threads of a group, and the planes that they form at most.
+    /// The threads for a row, and the planes that they form at most.
     units: u32,
     planes: u32,
+    /// The rows of a group.
+    rows: u32,
+    /// How many elements a thread loads at once and keeps, or 0 if it loads them each time it needs them.
+    kept: u32,
     has_weight: bool,
     has_bias: bool,
 }
@@ -1028,6 +1039,158 @@ struct RowKind {
 #[cube]
 fn channel_of(row: u32, element: u32, group: u32, channels: u32, hxw: u32) -> u32 {
     (row % group) * channels + element / hxw
+}
+
+/// The row of this thread, and its number among the threads for that row.
+#[cube]
+fn own_row(#[comptime] kind: RowKind) -> (u32, u32) {
+    let mut row = CUBE_POS_X;
+    let mut lane = UNIT_POS;
+    if comptime![kind.rows > 1] {
+        row = CUBE_POS_X * kind.rows + UNIT_POS / kind.units;
+        lane = UNIT_POS % kind.units;
+    }
+    (row, lane)
+}
+
+/// The elements of a short row that belong to this thread, and whether they exist.
+#[cube]
+fn load_row(
+    from: &[f32],
+    start: u32,
+    lane: u32,
+    length: u32,
+    #[comptime] kind: RowKind,
+) -> (Sequence<f32>, Sequence<bool>) {
+    let mut values = Sequence::<f32>::new();
+    let mut exist = Sequence::<bool>::new();
+    #[unroll]
+    for i in 0..kind.kept {
+        let element = lane + i * kind.units;
+        let is_there = element < length;
+        // Where there is none, the first one of the row stands in and does not count.
+        let place = select(is_there, start + element, start);
+        values.push(from[place as usize]);
+        exist.push(is_there);
+    }
+    (values, exist)
+}
+
+/// Normalizes a short row.
+#[cube(launch_unchecked)]
+fn normalize_short_row(
+    x: &[f32],
+    weight: &[f32],
+    bias: &[f32],
+    y: &mut [f32],
+    mean: &mut [f32],
+    rstd: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    rows: u32,
+    eps: f32,
+    #[comptime] kind: RowKind,
+) {
+    let (row, lane) = own_row(kind);
+    if row < rows {
+        let start = row * length;
+        let count = f32::cast_from(length);
+        let (values, exist) = load_row(x, start, lane, length, kind);
+        let mut sum = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            sum += select(exist[i as usize], values[i as usize], 0.0f32);
+        }
+        // The same steps as in `normalize_row`.
+        let near = plane_sum(sum) / count;
+        let mut sum = 0.0f32;
+        let mut squares = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            let distance = select(exist[i as usize], values[i as usize] - near, 0.0f32);
+            sum += distance;
+            squares += distance * distance;
+        }
+        let rest = plane_sum(sum) / count;
+        let variance = max(plane_sum(squares) / count - rest * rest, 0.0f32);
+        let scale = (variance + eps).sqrt().recip();
+        #[unroll]
+        for i in 0..kind.kept {
+            if exist[i as usize] {
+                let element = lane + i * kind.units;
+                let mut value = (values[i as usize] - near - rest) * scale;
+                let channel = channel_of(row, element, group, channels, hxw);
+                if comptime![kind.has_weight] {
+                    value *= weight[channel as usize];
+                }
+                if comptime![kind.has_bias] {
+                    value += bias[channel as usize];
+                }
+                y[(start + element) as usize] = value;
+            }
+        }
+        if lane == 0 {
+            mean[row as usize] = near + rest;
+            rstd[row as usize] = scale;
+        }
+    }
+}
+
+/// The gradient of the input in a short row.
+#[cube(launch_unchecked)]
+fn normalize_short_row_backward(
+    dy: &[f32],
+    x: &[f32],
+    weight: &[f32],
+    mean: &[f32],
+    rstd: &[f32],
+    dx: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    rows: u32,
+    #[comptime] kind: RowKind,
+) {
+    let (row, lane) = own_row(kind);
+    if row < rows {
+        let start = row * length;
+        let count = f32::cast_from(length);
+        let (values, exist) = load_row(x, start, lane, length, kind);
+        let (grads, _) = load_row(dy, start, lane, length, kind);
+        let (mean, scale) = (mean[row as usize], rstd[row as usize]);
+        let mut slopes = Sequence::<f32>::new();
+        let mut normals = Sequence::<f32>::new();
+        let mut sum = 0.0f32;
+        let mut along = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            let is_there = exist[i as usize];
+            let mut slope = grads[i as usize];
+            if comptime![kind.has_weight] {
+                let element = select(is_there, lane + i * kind.units, 0u32);
+                slope *= weight[channel_of(row, element, group, channels, hxw) as usize];
+            }
+            let slope = select(is_there, slope, 0.0f32);
+            let normal = select(is_there, (values[i as usize] - mean) * scale, 0.0f32);
+            sum += slope;
+            along += slope * normal;
+            slopes.push(slope);
+            normals.push(normal);
+        }
+        let average = plane_sum(sum) / count;
+        let along = plane_sum(along) / count;
+        #[unroll]
+        for i in 0..kind.kept {
+            if exist[i as usize] {
+                let (slope, normal) = (slopes[i as usize], normals[i as usize]);
+                let place = start + lane + i * kind.units;
+                dx[place as usize] = (slope - average - along * normal) * scale;
+            }
+        }
+    }
 }
 
 /// Normalizes the row with the number of the group.
@@ -1258,9 +1421,50 @@ impl Kernel for Normalize {
         // The smallest planes are the most.
         let rows = |kind: &RowKind| {
             let planes = kind.units.div_ceil(target.min_plane_size());
-            (target.settings([kind.units, 1, 1]), RowKind { planes, ..*kind })
+            (target.settings([kind.units * kind.rows, 1, 1]), RowKind { planes, ..*kind })
         };
         match self {
+            Normalize::Forward(kind) if kind.kept > 0 => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_short_row::NormalizeShortRow::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
+            Normalize::InputBackward(kind) if kind.kept > 0 => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_short_row_backward::NormalizeShortRowBackward::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
             Normalize::Forward(kind) => {
                 let (settings, kind) = rows(kind);
                 Box::new(normalize_row::NormalizeRow::new(
@@ -1324,8 +1528,25 @@ impl Kernel for Normalize {
 
 impl RowKind {
     fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> RowKind {
-        let units = ROW_UNITS[usize::from(groups.row_len() >= MIN_LONG_ROW)];
-        RowKind { units, planes: 0, has_weight, has_bias }
+        let length = groups.row_len();
+        let units = ROW_UNITS[usize::from(length >= MIN_LONG_ROW)];
+        let (rows, kept) = if length <= MAX_KEPT_ROW {
+            // Lengths up to the same power of two share a kernel.
+            (PLANE_ROWS, (length as u32).div_ceil(units).next_power_of_two())
+        } else {
+            (1, 0)
+        };
+        RowKind { units, planes: 0, rows, kept, has_weight, has_bias }
+    }
+
+    /// The groups for so many rows, and the numbers that the kernels need for the sizes.
+    fn numbers(&self, groups: &Groups) -> (i64, Vec<i64>) {
+        let rows = groups.rows();
+        let mut numbers = vec![groups.row_len(), groups.group, groups.row_channels(), groups.hxw];
+        if self.kept > 0 {
+            numbers.push(rows);
+        }
+        ((rows as u64).div_ceil(self.rows.into()) as i64, numbers)
     }
 }
 
@@ -1357,14 +1578,16 @@ pub(crate) fn norm_kernel(
 ) -> Result<()> {
     let NormInputs { input, weight, bias, groups, eps } = inputs;
     check_input(input)?;
-    let kernel = Normalize::Forward(RowKind::new(groups, weight.is_some(), bias.is_some()));
+    let kind = RowKind::new(groups, weight.is_some(), bias.is_some());
+    let kernel = Normalize::Forward(kind);
     // A missing operand is the input again, which the kernel does not read then.
     let read = [input, weight.unwrap_or(input), bias.unwrap_or(input)];
     let operands = read.map(|x| (x, Access::Read)).into_iter();
     let operands = operands.chain([out, mean, rstd].map(|x| (x, Access::Write)));
     let operands = KernelOperands::new(operands);
     let locked = operands.lock()?;
-    let mut command = Command::new(&kernel, [groups.rows() as u32, 1, 1]);
+    let (count, numbers) = kind.numbers(groups);
+    let mut command = Command::new(&kernel, [count as u32, 1, 1]);
     for arg in 0..operands.len() {
         let meta = operands.meta(arg);
         let start = meta.storage_offset() as usize * meta.itemsize();
@@ -1375,9 +1598,7 @@ pub(crate) fn norm_kernel(
             command.write(memory, start, u32::MAX)
         };
     }
-    let command =
-        command.dims(&[groups.row_len(), groups.group, groups.row_channels(), groups.hxw]);
-    queue(input.device())?.push(command.f32(*eps as f32))
+    queue(input.device())?.push(command.dims(&numbers).f32(*eps as f32))
 }
 
 /// `native_layer_norm_backward` and `native_group_norm_backward`.
@@ -1387,16 +1608,16 @@ pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrad
     let NormGrads { input: dx, weight: dweight, bias: dbias } = grads;
     let mut commands = Vec::with_capacity(2);
     if let Some(dx) = dx {
-        let kernel = Normalize::InputBackward(RowKind::new(&groups, weight.is_some(), false));
+        let kind = RowKind::new(&groups, weight.is_some(), false);
         let read = vec![grad_out, input, weight.unwrap_or(input), mean, rstd];
-        let sizes = [groups.row_len(), groups.group, groups.row_channels(), groups.hxw];
-        commands.push((kernel, groups.rows(), read, vec![dx], sizes));
+        let (count, sizes) = kind.numbers(&groups);
+        commands.push((Normalize::InputBackward(kind), count, read, vec![dx], sizes));
     }
     if let Some(any) = dweight.as_ref().or(dbias.as_ref()) {
         let kind = ChannelKind::new(&groups, dweight.is_some(), dbias.is_some());
         let count = i64::from((groups.c as u32).div_ceil(kind.columns));
         let write = vec![dweight.as_ref().unwrap_or(any), dbias.as_ref().unwrap_or(any)];
-        let sizes = [groups.n, groups.c, groups.hxw, groups.group];
+        let sizes = vec![groups.n, groups.c, groups.hxw, groups.group];
         let read = vec![grad_out, input, mean, rstd];
         commands.push((Normalize::ParametersBackward(kind), count, read, write, sizes));
     }

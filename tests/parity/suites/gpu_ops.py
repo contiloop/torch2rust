@@ -324,8 +324,9 @@ def copies():
 
 
 def normalizations():
-    # Up to 511 elements, a plane has a row, and 8 planes from then on.
-    for (rows, length), layout in itertools.product([(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10)], LAYOUTS):
+    # Up to 511 elements, a plane has a row, and 8 planes from then on. Up to 256 elements, a group has 32 rows.
+    sizes = [(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10), (31, 33), (32, 65), (33, 256), (33, 257)]
+    for (rows, length), layout in itertools.product(sizes, LAYOUTS):
         x, weight, bias = T([rows, length], layout=layout), T([length]) | {"offset": 5}, T([length]) | {"offset": 9}
         for w, b in [(None, None), (weight, bias), (weight, None), (None, bias)]:
             options = {"normalized_shape": [length], "weight": w, "bias": b}
