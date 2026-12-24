@@ -115,6 +115,8 @@ def benchmarks():
     for function in [max_pool2d, max_pool2d_backward, avg_pool2d, batch_norm, batch_norm_backward]:
         functions[function.__name__] = function
     on_cpu = {name: lambda prepare=prepare: prepare("cpu") for name, prepare in functions.items()}
+    if not torch.backends.mps.is_available():
+        return on_cpu
     return on_cpu | {f"{name}_mps_x4": on_mps(prepare) for name, prepare in functions.items()}
 
 

@@ -179,7 +179,8 @@ fn others(device: Device) -> Vec<Benchmark> {
 fn main() {
     torch::manual_seed(0);
     let mut benchmarks = Vec::new();
-    for device in [torch::device("cpu"), torch::device("mps")] {
+    let gpu = torch::mps::is_available().then(|| torch::device("mps"));
+    for device in std::iter::once(torch::device("cpu")).chain(gpu) {
         benchmarks.push(benchmark("step", device, step));
         benchmarks.extend(convolutions(device));
         benchmarks.extend(others(device));

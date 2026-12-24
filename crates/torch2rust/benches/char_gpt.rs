@@ -66,10 +66,14 @@ fn step(device: Device, count: usize) -> impl FnMut() {
 fn main() {
     torch::manual_seed(0);
     let (cpu, mps) = (torch::device("cpu"), torch::device("mps"));
-    serve(&[
+    let mut all = vec![
         Benchmark::new("forward", move || forward(cpu, 1)),
         Benchmark::new("step", move || step(cpu, 1)),
-        Benchmark::new(format!("mps_forward_x{GPU_STEPS}"), move || forward(mps, GPU_STEPS)),
-        Benchmark::new(format!("mps_step_x{GPU_STEPS}"), move || step(mps, GPU_STEPS)),
-    ]);
+    ];
+    if torch::mps::is_available() {
+        let name = |what: &str| format!("mps_{what}_x{GPU_STEPS}");
+        all.push(Benchmark::new(name("forward"), move || forward(mps, GPU_STEPS)));
+        all.push(Benchmark::new(name("step"), move || step(mps, GPU_STEPS)));
+    }
+    serve(&all);
 }

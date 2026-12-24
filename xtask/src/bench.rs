@@ -72,7 +72,8 @@ impl Suite {
         let mut suites = Vec::new();
         for reference in python {
             let name = stem(&reference);
-            if name == HARNESS {
+            // The suites of the GPU compare with `mps`.
+            if name == HARNESS || (name.starts_with("gpu_") && !cfg!(target_os = "macos")) {
                 continue;
             }
             let ours = build(&name, &crate_with_bench(&root, &name)?)?;
