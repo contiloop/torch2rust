@@ -84,6 +84,9 @@ fn a_missing_file_can_be_told_from_other_io_errors() {
     use std::io::ErrorKind::{NotFound, PermissionDenied};
     let missing = Error::from(std::io::Error::new(NotFound, "no such file"));
     assert_eq!((missing.kind(), missing.is_not_found()), (ErrorKind::Io, true));
+    let reworded = missing.with_message("no data");
+    assert_eq!((reworded.message(), reworded.kind()), ("no data", ErrorKind::Io));
+    assert!(reworded.is_not_found(), "another message does not change what went wrong");
     let denied = Error::from(std::io::Error::new(PermissionDenied, "denied"));
     assert_eq!((denied.kind(), denied.is_not_found()), (ErrorKind::Io, false));
 }
