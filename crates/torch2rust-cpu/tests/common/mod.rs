@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod levels;
+
 use std::fmt::Debug;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use torch2rust_cpu::engine::{CpuCapability, get_num_threads, set_num_threads};

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/LossNLL.cpp (missing: nll_loss_out_frame, nll_loss_backward_out_frame, which belong to the kernels)
+//   ported  aten/src/ATen/native/LossNLL.cpp
 
 //! The loss of a classification: the negative logarithm of the probability of the right class.
+//! Its kernels, `nll_loss_out_frame` and `nll_loss_backward_out_frame`, are in `torch2rust-cpu`.
 
 use crate::core::reduction::Reduction;
 use crate::native::loss::check_class_weight;

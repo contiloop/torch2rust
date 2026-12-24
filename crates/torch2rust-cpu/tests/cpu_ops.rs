@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Compares calls that need more than a few elements to go wrong with the reference PyTorch. See
+//! `tests/parity/suites/cpu_ops.py`.
+
+#[path = "../../torch2rust-aten/tests/common/mod.rs"]
+mod calls;
+mod common;
+
+use calls::boxed::{Arguments, IValue, call_boxed};
+use common::{Threads, levels};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use torch2rust_aten::{Tensor, ops};
+use torch2rust_c10::{Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType};
+use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
+
+fn storage(data: &TensorData) -> Tensor {
+    let dtype = ScalarType::from_name(&data.dtype).unwrap();
+    let count = data.bytes.len() as i64 / dtype.element_size() as i64;
+    let bytes = Tensor::from_slice(&data.bytes, [data.bytes.len() as i64]);
+    // A tensor of bytes has the alignment of every type.
+    let tensor = ops::empty::call(&[count], Some(dtype), None, None, None, None).unwrap();
+    let target = ops::view_dtype::call(&tensor, ScalarType::Byte).unwrap();
+    ops::copy_::call(&target, &bytes, false).unwrap();
+    tensor
+}
+
+/// The elements in row-major order.
+fn data(tensor: &Tensor) -> TensorData {
+    let contiguous = ops::contiguous::call(tensor, MemoryFormat::Contiguous).unwrap();
+    let flat = ops::reshape::call(&contiguous, &[-1]).unwrap();
+    let bytes = ops::view_dtype::call(&flat, ScalarType::Byte).unwrap().to_vec();
+    TensorData {
+        dtype: tensor.dtype().name().to_owned(),
+        shape: tensor.sizes().iter().map(|size| *size as usize).collect(),
+        bytes,
+    }
+}
+
+fn number(value: Scalar) -> Tensor {
+    let dtype = value.scalar_type();
+    ops::scalar_tensor::call(value, Some(dtype), None, None, None).unwrap()
+}
+
+/// Makes a call with storages of its own.
+fn run(case: &Case, call: &Value) -> (Vec<Tensor>, Result<Vec<Tensor>>) {
+    let device = Device::from(DeviceType::CPU);
+    let arguments = Arguments::new(&call["args"], device);
+    // The descriptions say with `shares` which of them a tensor is a view of.
+    let text = call["args"].to_string();
+    let used = case.inputs.iter().filter(|(name, _)| text.contains(&format!("\"{name}\"")));
+    arguments.tensors.borrow_mut().extend(used.map(|(name, data)| (name.clone(), storage(data))));
+    let name = call["op"].as_str().unwrap();
+    let results = call_boxed(name, &arguments).unwrap_or_else(|| panic!("no operator {name}"));
+    let results = results.map(|results| {
+        let tensor = |result| match result {
+            IValue::Tensor(tensor) => tensor,
+            IValue::Scalar(value) => number(value),
+            IValue::None => panic!("{name} returns nothing"),
+        };
+        results.into_iter().map(tensor).collect()
+    });
+    let arguments = arguments.tensors.borrow().iter().map(|(_, tensor)| tensor.clone()).collect();
+    (arguments, results)
+}
+
+/// The numbers of the type between two results, or none if both are NaN.
+fn distance(a: f32, b: f32) -> u32 {
+    let place = |x: f32| {
+        let bits = x.to_bits() as i32;
+        if bits < 0 { i32::MIN.wrapping_sub(bits) } else { bits }
+    };
+    if a.is_nan() && b.is_nan() { 0 } else { place(a).abs_diff(place(b)) }
+}
+
+fn f32s(data: &TensorData) -> Vec<f32> {
+    data.bytes.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect()
+}
+
+/// PyTorch does not define the places of equal elements, but they have to hold the values.
+fn check_places(
+    call: &Value,
+    input: &Tensor,
+    results: &[Tensor],
+) -> std::result::Result<(), String> {
+    let dim = call["args"]["dim"].as_i64().unwrap();
+    let found = ops::gather::call(input, dim, &results[1], false).unwrap();
+    data(&found).check(&data(&results[0]), Tolerance::EXACT)
+}
+
+/// What is wrong with the results of a call, or nothing.
+fn check(case: &Case, call: &Value, expected: &[TensorData]) -> std::result::Result<(), String> {
+    let (arguments, results) = run(case, call);
+    let results = match (results, call.get("error").and_then(Value::as_str)) {
+        (Err(error), Some(expected)) if error.kind().python_name() == expected => return Ok(()),
+        (Err(error), expected) => return Err(format!("{error} instead of {expected:?}")),
+        (Ok(_), Some(expected)) => return Err(format!("no {expected}")),
+        (Ok(results), None) => results,
+    };
+    if results.len() != expected.len() {
+        return Err(format!("{} results instead of {}", results.len(), expected.len()));
+    }
+    if call.get("values_only").is_some() {
+        // The storage comes first among the arguments, and its view second.
+        check_places(call, &arguments[1], &results)?;
+        return data(&results[0]).check(&expected[0], Tolerance::EXACT);
+    }
+    for (i, (result, expected)) in results.iter().zip(expected).enumerate() {
+        let actual = data(result);
+        if let Some(limit) = call.get("ulps").and_then(Value::as_u64) {
+            let pairs = f32s(&actual).into_iter().zip(f32s(expected));
+            let worst = pairs.map(|(a, b)| distance(a, b)).max().unwrap();
+            if u64::from(worst) > limit {
+                return Err(format!("{worst} units in the last place"));
+            }
+        }
+        actual
+            .check(expected, Tolerance::cpu(&expected.dtype))
+            .map_err(|why| format!("result {i}: {why}"))?;
+    }
+    Ok(())
+}
+
+/// Calls `f` with every call of a family and the results that PyTorch has for it.
+fn for_each_call(
+    family: &str,
+    mut f: impl FnMut(&'static Case, &'static Value, &'static [TensorData]),
+) {
+    let cases = suite().cases.iter().filter(|case| case.name.split(' ').next() == Some(family));
+    let mut count = 0;
+    for case in cases {
+        let mut outputs = &case.outputs[..];
+        for call in case.args["calls"].as_array().unwrap() {
+            let own = call.get("outputs").map_or(0, |count| count.as_u64().unwrap() as usize);
+            let (expected, rest) = outputs.split_at(own);
+            outputs = rest;
+            // Other processors convert numbers outside of the range differently.
+            if call.get("only_on_mac").is_none() || cfg!(target_vendor = "apple") {
+                f(case, call, expected);
+            }
+            count += 1;
+        }
+        assert!(outputs.is_empty(), "every output belongs to a call");
+    }
+    assert!(count > 0, "the suite has no family {family}");
+}
+
+fn compare(family: &str) {
+    torch2rust_cpu::register();
+    let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut count = 0;
+    for_each_call(family, |case, call, expected| {
+        count += 1;
+        if let Err(why) = check(case, call, expected) {
+            let name = call["op"].as_str().unwrap().to_owned();
+            wrong.entry(name).or_default().push(format!("    {}: {why}", call["args"]));
+        }
+    });
+    println!("{family}: {count} calls");
+    let mut text = String::new();
+    for (name, examples) in &wrong {
+        let first = examples[..examples.len().min(3)].join("\n");
+        text += &format!("  {name}: {} calls\n{first}\n", examples.len());
+    }
+    assert!(wrong.is_empty(), "calls in {family} differ:\n{text}");
+}
+
+fn suite() -> &'static Suite {
+    static SUITE: std::sync::OnceLock<Suite> = std::sync::OnceLock::new();
+    SUITE.get_or_init(|| Suite::load("cpu_ops"))
+}
+
+/// One test for each family, so that they run at the same time and fail one by one.
+macro_rules! families {
+    ($($name:ident)*) => {
+        $(#[test]
+        fn $name() {
+            compare(stringify!($name));
+        })*
+
+        const FAMILIES: &[&str] = &[$(stringify!($name)),*];
+    };
+}
+
+families! { unary binary ternary reductions softmaxes losses indexing sorting copies matrices }
+
+#[test]
+fn every_family_has_a_test() {
+    let families = suite().cases.iter().map(|case| case.name.split(' ').next().unwrap());
+    assert!(families.into_iter().all(|family| FAMILIES.contains(&family)));
+}
+
+/// The bits of every result are the same, however many threads there are.
+#[test]
+fn results_do_not_depend_on_the_number_of_threads() {
+    torch2rust_cpu::register();
+    let results = |count: usize| {
+        let _threads = Threads::set(count);
+        let mut all = Vec::new();
+        for family in FAMILIES {
+            for_each_call(family, |case, call, _| {
+                let results = run(case, call).1.map(|results| {
+                    results.iter().map(|result| data(result).bytes).collect::<Vec<_>>()
+                });
+                all.push((call, results.ok()));
+            });
+        }
+        all
+    };
+    let alone = results(1);
+    for count in [2, 3, 8] {
+        for ((call, expected), (_, actual)) in alone.iter().zip(results(count)) {
+            assert!(*expected == actual, "with {count} threads: {call}");
+        }
+    }
+}
+
+#[test]
+fn the_other_tests_pass_on_every_level() {
+    levels::run_on_every_level();
+}

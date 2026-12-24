@@ -88,6 +88,9 @@ pub trait Real: Element {
     /// A number from 0 to 1, that included not.
     fn unit(generator: &mut CPUGeneratorImpl) -> Self;
 
+    /// The numbers that as many calls of [`Real::unit`] give.
+    fn fill_units(generator: &mut CPUGeneratorImpl, out: &mut [Self]);
+
     /// `x * scale + shift` with one rounding, as the compiler of the original does it on ARM.
     fn affine(x: Self, scale: Self, shift: Self) -> Self;
 
@@ -96,12 +99,26 @@ pub trait Real: Element {
 }
 
 macro_rules! real {
-    ($($T:ident, $digits:literal, $random:ident, $take:ident, $set:ident;)*) => { $(
+    ($($T:ident, $digits:literal, $random:ident, [$words:literal, $join:expr], $take:ident,
+       $set:ident;)*) => { $(
         impl Real for $T {
             #[inline]
             fn unit(generator: &mut CPUGeneratorImpl) -> $T {
                 let bits = generator.$random() & ((1 << $digits) - 1);
                 bits as $T * (1.0 / (1u64 << $digits) as $T)
+            }
+
+            fn fill_units(generator: &mut CPUGeneratorImpl, out: &mut [$T]) {
+                const BLOCK: usize = 256;
+                let mut words = [0u32; $words * BLOCK];
+                for out in out.chunks_mut(BLOCK) {
+                    let words = &mut words[..$words * out.len()];
+                    generator.fill(words);
+                    for (value, words) in out.iter_mut().zip(words.as_chunks::<$words>().0) {
+                        let bits = $join(words) & ((1 << $digits) - 1);
+                        *value = bits as $T * (1.0 / (1u64 << $digits) as $T);
+                    }
+                }
             }
 
             #[inline]
@@ -147,8 +164,9 @@ macro_rules! real {
 }
 
 real! {
-    f32, 24, random, take_next_float_normal_sample, set_next_float_normal_sample;
-    f64, 53, random64, take_next_double_normal_sample, set_next_double_normal_sample;
+    f32, 24, random, [1, |words: &[u32; 1]| words[0]], take_next_float_normal_sample, set_next_float_normal_sample;
+    f64, 53, random64, [2, |words: &[u32; 2]| u64::from(words[0]) << 32 | u64::from(words[1])],
+        take_next_double_normal_sample, set_next_double_normal_sample;
 }
 
 impl<T: Real + PartialOrd + std::ops::Sub<Output = T>> UniformRealDistribution<T> {
@@ -166,7 +184,13 @@ impl<T: Real + PartialOrd + std::ops::Sub<Output = T>> UniformRealDistribution<T
     /// (`uniform_kernel`).
     #[inline]
     pub fn sample_below(&self, generator: &mut CPUGeneratorImpl) -> T {
-        let value = self.sample(generator);
+        self.below(T::unit(generator))
+    }
+
+    /// The number that [`UniformRealDistribution::sample_below`] makes of one from 0 to 1.
+    #[inline]
+    pub fn below(&self, unit: T) -> T {
+        let value = T::affine(unit, self.to - self.from, self.from);
         if value == self.to { self.from } else { value }
     }
 }
@@ -186,7 +210,13 @@ impl<T: Real + PartialOrd> BernoulliDistribution<T> {
 
     #[inline]
     pub fn sample(&self, generator: &mut CPUGeneratorImpl) -> bool {
-        T::unit(generator) < self.p
+        self.holds(T::unit(generator))
+    }
+
+    /// The answer that [`BernoulliDistribution::sample`] makes of a number from 0 to 1.
+    #[inline]
+    pub fn holds(&self, unit: T) -> bool {
+        unit < self.p
     }
 }
 
@@ -211,12 +241,18 @@ pub fn randperm(n: usize, generator: &mut CPUGeneratorImpl) -> Vec<i64> {
     // The original uses 64 bits, and another method, where the remainder of 32 bits would favour
     // small numbers noticeably.
     if n < (u32::MAX / 20) as usize {
-        let mut result: Vec<i64> = (0..n as i64).collect();
-        for i in 0..n.saturating_sub(1) {
-            let step = u64::from(generator.random()) % (n - i) as u64;
-            result.swap(i, i + step as usize);
+        // All of them fit into 32 bits, which leaves more of them in the cache.
+        let mut result: Vec<u32> = (0..n as u32).collect();
+        let (mut numbers, last) = ([0; 256], n.saturating_sub(1));
+        for start in (0..last).step_by(numbers.len()) {
+            let numbers = &mut numbers[..(last - start).min(256)];
+            generator.fill(numbers);
+            for (i, number) in (start..).zip(numbers) {
+                let step = *number % (n - i) as u32;
+                result.swap(i, i + step as usize);
+            }
         }
-        return result;
+        return result.into_iter().map(i64::from).collect();
     }
     let mut result = Vec::with_capacity(n);
     for i in 0..n {

@@ -10,8 +10,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use torch2rust_c10::ErrorKind;
 use torch2rust_cpu::engine::{
-    get_num_threads, get_thread_num, in_parallel_region, parallel_for, parallel_reduce,
-    set_num_threads,
+    get_num_threads, get_thread_num, in_parallel_region, parallel_for, parallel_for_balanced,
+    parallel_reduce, set_num_threads,
 };
 
 /// The number of threads belongs to the process, so tests that depend on it take turns. The old
@@ -105,6 +105,33 @@ fn ranges_are_divided_as_in_the_original() {
     assert_eq!(ranges_of(0..10, 10).as_slice(), std::slice::from_ref(&(0..10)));
     // Four parts of two elements leave nothing for a fourth thread.
     assert_eq!(ranges_of(0..5, 1), [0..2, 2..4, 4..5]);
+}
+
+#[test]
+fn balanced_loops_run_every_index_once() {
+    let _threads = Threads::set(4);
+    for (len, grain_size) in [(0, 1), (1, 1), (7, 1), (100, 30), (1000, 1), (1000, 0), (4097, 64)] {
+        let counts: Vec<AtomicU32> = (0..len).map(|_| AtomicU32::new(0)).collect();
+        parallel_for_balanced(5..5 + len, grain_size, |range| {
+            assert!(!range.is_empty() && in_parallel_region());
+            range.for_each(|i| _ = counts[i - 5].fetch_add(1, Ordering::Relaxed));
+        });
+        assert!(counts.iter().all(|count| count.load(Ordering::Relaxed) == 1), "{len}");
+    }
+}
+
+/// The others do the work of a thread that is held up.
+#[test]
+fn balanced_loops_do_not_wait_for_equal_parts() {
+    let _threads = Threads::set(4);
+    let of_the_slow_one = AtomicUsize::new(0);
+    parallel_for_balanced(0..1600, 1, |range| {
+        if range.start == 0 {
+            std::thread::sleep(Duration::from_millis(100));
+            of_the_slow_one.fetch_add(range.len(), Ordering::Relaxed);
+        }
+    });
+    assert_eq!(of_the_slow_one.into_inner(), 100);
 }
 
 #[test]

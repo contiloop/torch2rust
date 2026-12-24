@@ -412,6 +412,28 @@ fn numbers_wrap_around_in_small_integer_types() {
     assert_eq!((&x + Tensor::from_slice(&[300i64], [1])).to_vec::<i64>(), [301, 302]);
 }
 
+/// The number takes the type of the tensor before the loops, which must not change a result or fail
+/// where a conversion of a tensor does not. The expected values are those of PyTorch.
+#[test]
+fn numbers_take_the_type_of_a_floating_tensor() {
+    let x = arange(&[2]);
+    assert_eq!((&x + 0.1).to_vec::<f32>(), [0.1f32, 1.0 + 0.1f32]);
+    assert_eq!((&x + 1e300).to_vec::<f32>(), [f32::INFINITY; 2]);
+    assert_eq!((&x + (1i64 << 24) + 1).to_vec::<f32>(), [16_777_216.0, 16_777_216.0]);
+    assert_eq!((1.0 - &x).to_vec::<f32>(), [1.0, 0.0]);
+    let wide = x.to(ScalarType::Double);
+    assert_eq!((&wide + 0.1).to_vec::<f64>(), [0.1, 1.1]);
+    assert_eq!(x.lt_scalar(0.1).to_vec::<bool>(), [true, false]);
+    assert_eq!(kind(ops::sub_scalar::call(&x, true.into(), 1.into())), ErrorKind::Runtime);
+    // Integers and half precision keep the way through the common type.
+    let whole = x.to(ScalarType::Int);
+    assert_eq!((&whole + 0.5).dtype(), ScalarType::Float);
+    assert_eq!((&whole + 1).dtype(), ScalarType::Int);
+    // Without dimensions, the tensor still decides against the number.
+    let single = Tensor::from_slice(&[1f32], []);
+    assert_eq!((&single * 0.1).dtype(), ScalarType::Float);
+}
+
 #[test]
 fn assignment_operators_change_every_handle() {
     let mut x = arange(&[2]);

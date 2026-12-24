@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cpu/IndexKernel.cpp (missing: take_kernel, put_kernel, index_fill_kernel, index_copy_kernel, masked_scatter_kernel, masked_select_serial_kernel, masked_select_kernel)
+//   merged  aten/src/ATen/native/cpu/IndexKernelUtils.h
+
+//! Elements at places that tensors of indices give, and elements that a mask selects.
+
+use super::binary_ops_kernel::Integer;
+use super::loops::{Failure, for_each, grain, unary_for_each};
+use crate::dispatch_by_size;
+use torch2rust_aten::{
+    TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
+    at_dispatch_stored_types,
+};
+use torch2rust_c10::type_cast::Cast;
+use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16, torch_error};
+
+/// Calls `f(output, input, offset)` for every element. The offset, in bytes, is the sum of all indices
+/// times the strides of their dimensions. The indices are the operands from the third on.
+#[inline(always)]
+fn cpu_index_kernel(
+    iter: &TensorIterator,
+    sizes: &[i64],
+    index_strides: &[i64],
+    grain_size: usize,
+    f: impl Fn(*mut u8, *const u8, isize) + Sync,
+) -> Result<()> {
+    let failure = Failure::default();
+    let locked = iter.lock()?;
+    let count = locked.ntensors();
+    for_each(&locked, grain_size, &|ptrs, strides, size0, size1| {
+        let (inner, outer) = strides.split_at(count);
+        let is_constant = inner[2..].iter().all(|stride| *stride == 0);
+        for j in 0..size1 {
+            let place = |arg: usize, i: i64| {
+                ptrs[arg].wrapping_offset((j * outer[arg] + i * inner[arg]) as isize)
+            };
+            let offset = |i: i64| {
+                let mut offset = 0;
+                for (dim, (size, stride)) in sizes.iter().zip(index_strides).enumerate() {
+                    // SAFETY: the operands are locked, and the loops stay inside them.
+                    let mut index = unsafe { *place(dim + 2, i).cast::<i64>() };
+                    if index < -size || index >= *size {
+                        failure.set(torch_error!(
+                            Index,
+                            "index {index} is out of bounds for dimension {dim} with size {size}"
+                        ));
+                        return None;
+                    }
+                    index += if index < 0 { *size } else { 0 };
+                    offset += (index * stride) as isize;
+                }
+                Some(offset)
+            };
+            if is_constant {
+                let Some(offset) = offset(0) else { return };
+                for i in 0..size0 {
+                    f(place(0, i), place(1, i), offset);
+                }
+                continue;
+            }
+            for i in 0..size0 {
+                let Some(offset) = offset(i) else { return };
+                f(place(0, i), place(1, i), offset);
+            }
+        }
+    });
+    failure.into_result()
+}
+
+pub fn index_kernel(iter: &mut TensorIterator, sizes: &[i64], strides: &[i64]) -> Result<()> {
+    dispatch_by_size!(iter.dtype(0).element_size(), T => {
+        cpu_index_kernel(iter, sizes, strides, grain::INDEX, |out, from, offset| {
+            // SAFETY: the operands are locked, and the indices were checked.
+            unsafe { *out.cast::<T>() = *from.wrapping_offset(offset).cast::<T>() };
+        })
+    })
+}
+
+/// Replaces elements, or adds to them. For a place that appears twice, the second value counts, as with
+/// one thread in the original, or both are added.
+///
+/// The original adds `f32` on several threads with atomic instructions, in no particular order, so its
+/// sums differ from run to run. Here one thread does all.
+pub fn index_put_kernel(
+    iter: &mut TensorIterator,
+    sizes: &[i64],
+    strides: &[i64],
+    accumulate: bool,
+) -> Result<()> {
+    // Two elements can go to the same place.
+    let serial = usize::MAX;
+    let dtype = iter.dtype(0);
+    if !accumulate {
+        return dispatch_by_size!(dtype.element_size(), T => {
+            cpu_index_kernel(iter, sizes, strides, serial, |to, from, offset| {
+                // SAFETY: the operands are locked, and the indices were checked.
+                unsafe { *to.wrapping_offset(offset).cast::<T>() = *from.cast::<T>() };
+            })
+        });
+    }
+    macro_rules! add {
+        ($T:ty, $add:expr) => {
+            cpu_index_kernel(iter, sizes, strides, serial, |to, from, offset| {
+                // SAFETY: as above.
+                unsafe {
+                    let place = to.wrapping_offset(offset).cast::<$T>();
+                    *place = $add(*place, *from.cast::<$T>());
+                }
+            })
+        };
+    }
+    match dtype {
+        ScalarType::Bool => add!(u8, |a: u8, b: u8| u8::from(a != 0 || b != 0)),
+        ScalarType::Half => add!(f16, |a: f16, b: f16| f16::from_f32(a.to_f32() + b.to_f32())),
+        ScalarType::BFloat16 => {
+            add!(bf16, |a: bf16, b: bf16| bf16::from_f32(a.to_f32() + b.to_f32()))
+        }
+        dtype if dtype.is_floating_type() => {
+            at_dispatch_floating_types!(dtype, "index_put", T => add!(T, |a: T, b: T| a + b))
+        }
+        dtype => at_dispatch_integral_types!(dtype, "index_put", T => {
+            add!(T, <T as Integer>::wrapping_add)
+        }),
+    }
+}
+
+/// Sets the elements where the mask, the second operand, is true.
+pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
+    let dtype = iter.dtype(0);
+    at_dispatch_stored_types!(dtype, "masked_fill", T => {
+        let value = if dtype.is_reduced_floating_type() { T::cast(value) } else { value.to()? };
+        let locked = iter.lock()?;
+        for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {
+            let is_contiguous =
+                strides[0] == size_of::<T>() as i64 && strides[1] == 1 && size_of::<T>() > 1;
+            for j in 0..size1 {
+                let place = |arg: usize| ptrs[arg].wrapping_offset((j * strides[2 + arg]) as isize);
+                let (out, mask) = (place(0), place(1));
+                // SAFETY: the operands are locked, and the loops stay inside them. The memory of an
+                // element may be written with what it held.
+                unsafe {
+                    if is_contiguous {
+                        // The compiler makes vectors of this loop, unlike of the one below.
+                        for i in 0..size0 as usize {
+                            let (out, is_set) = (out.cast::<T>().add(i), *mask.add(i) != 0);
+                            *out = if is_set { value } else { *out };
+                        }
+                        continue;
+                    }
+                    for i in 0..size0 as isize {
+                        if *mask.offset(i * strides[1] as isize) != 0 {
+                            out.offset(i * strides[0] as isize).cast::<T>().write(value);
+                        }
+                    }
+                }
+            }
+        });
+        Ok(())
+    })
+}
+
+/// Copies elements to an output that is walked through backwards in some dimensions. The third operand
+/// only shaped the loops.
+pub fn flip_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let size = iter.dtype(0).element_size();
+    let mut locked = iter.lock()?;
+    locked.nest_mut().remove_operand(2);
+    dispatch_by_size!(size, T => unary_for_each(&locked, grain::SIMPLE, |x: T| x));
+    Ok(())
+}

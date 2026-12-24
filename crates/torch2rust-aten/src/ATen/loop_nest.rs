@@ -37,7 +37,7 @@ impl Clone for LoopOperand {
 ///
 /// The outputs come first among the operands. The addresses are valid only as long as the value
 /// from [`crate::TensorIterator::lock`] lives from which this comes, also in copies.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct LoopNest {
     pub(crate) shape: DimVector,
     pub(crate) operands: SmallVec<[LoopOperand; 4]>,
@@ -48,6 +48,22 @@ pub struct LoopNest {
     pub(crate) view_offsets: DimVector,
     pub(crate) final_output: bool,
     pub(crate) accumulate: bool,
+}
+
+/// Written out for the same reason as that of [`LoopOperand`].
+impl Clone for LoopNest {
+    fn clone(&self) -> LoopNest {
+        let mut operands = SmallVec::with_capacity(self.operands.len());
+        for op in &self.operands {
+            operands.push(op.clone());
+        }
+        LoopNest {
+            shape: DimVector::from_slice(&self.shape),
+            operands,
+            view_offsets: DimVector::from_slice(&self.view_offsets),
+            ..*self
+        }
+    }
 }
 
 impl LoopNest {
@@ -279,24 +295,40 @@ impl LoopNest {
     pub fn serial_for_each(
         &self,
         range: Range<i64>,
+        body: impl FnMut(&[*mut u8], &[i64], i64, i64),
+    ) {
+        const INLINE: usize = 4;
+        let (count, null) = (self.ntensors(), std::ptr::null_mut());
+        if count <= INLINE {
+            let (mut ptrs, mut strides) = ([null; INLINE], [0; 2 * INLINE]);
+            self.for_each_with(range, &mut ptrs[..count], &mut strides[..2 * count], body);
+        } else {
+            self.for_each_with(range, &mut vec![null; count], &mut vec![0; 2 * count], body);
+        }
+    }
+
+    /// [`LoopNest::serial_for_each`] with room for what `body` gets.
+    #[inline(always)]
+    fn for_each_with(
+        &self,
+        range: Range<i64>,
+        ptrs: &mut [*mut u8],
+        strides: &mut [i64],
         mut body: impl FnMut(&[*mut u8], &[i64], i64, i64),
     ) {
         if range.is_empty() {
             return;
         }
-        let ntensors = self.ntensors();
-        let mut strides: SmallVec<[i64; 8]> = SmallVec::new();
-        for dim in 0..2 {
-            let stride = |op: &LoopOperand| op.strides.get(dim).copied().unwrap_or(0);
-            strides.extend(self.operands.iter().map(stride));
-        }
-        let base: SmallVec<[SharedPtr; 4]> = self.operands.iter().map(|op| op.ptr).collect();
-        let mut ptrs: SmallVec<[*mut u8; 4]> = base.iter().map(|ptr| ptr.get()).collect();
-        if self.ndim() <= 1 {
-            for arg in 0..ntensors {
-                ptrs[arg] = base[arg].byte_offset(range.start * strides[arg]).get();
+        for (arg, op) in self.operands.iter().enumerate() {
+            for dim in 0..self.ndim().min(2) {
+                strides[dim * self.operands.len() + arg] = op.strides[dim];
             }
-            body(&ptrs, &strides, range.end - range.start, 1);
+        }
+        if self.ndim() <= 1 {
+            for (arg, op) in self.operands.iter().enumerate() {
+                ptrs[arg] = op.ptr.byte_offset(range.start * strides[arg]).get();
+            }
+            body(ptrs, strides, range.end - range.start, 1);
             return;
         }
         let mut counter = DimCounter::new(&self.shape, range);
@@ -307,7 +339,7 @@ impl LoopNest {
                 ptrs[arg] = op.ptr.byte_offset(offset).get();
             }
             let step = counter.max_2d_step();
-            body(&ptrs, &strides, step.0, step.1);
+            body(ptrs, strides, step.0, step.1);
             counter.increment(step);
         }
     }

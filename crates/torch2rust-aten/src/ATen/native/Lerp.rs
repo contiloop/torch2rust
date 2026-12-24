@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Lerp.h (missing: lerp, lerp_vec, which belong to the kernels)
+//   ported  aten/src/ATen/native/Lerp.h
 //   ported  aten/src/ATen/native/Lerp.cpp
 
-//! Linear interpolation.
+//! Linear interpolation. Its kernel is in `torch2rust-cpu`.
 
 use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig};
 use torch2rust_c10::{Result, Scalar, torch_check};

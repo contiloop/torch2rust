@@ -14,13 +14,23 @@ use torch2rust_aten::Tensor;
 use torch2rust_c10::{Device, Result, Scalar};
 use torch2rust_parity::{Case, Suite};
 
+/// The tests of `torch2rust-cpu` include this file to compare its kernels, and have their own version
+/// of these two items.
+#[allow(dead_code)]
+fn register_backend() {
+    common::reference::register();
+}
+
+#[allow(dead_code)]
+const HAS_ALL_TYPES: bool = true;
+
 /// Calls whose result differs from PyTorch on purpose, with the reason.
 fn is_known_difference(family: &str, call: &Value, expected: &Value) -> bool {
     let (op, device) = (call["op"].as_str().unwrap(), call["device"].as_str().unwrap());
     let message = expected["message"].as_str().unwrap_or("");
     let argument = |name: &str, key: &str| call["args"][name][key].clone();
-    // Which types a kernel has is a matter of the backend, and the kernels of the tests have all.
-    if family == "computed" && message.contains(" not implemented for '") {
+    // Which types a kernel has is a matter of the backend.
+    if family == "computed" && crate::HAS_ALL_TYPES && message.contains(" not implemented for '") {
         return true;
     }
     match op {
@@ -176,7 +186,7 @@ fn difference(call: &Value, actual: &Value, expected: &Value) -> Option<String> 
 }
 
 fn compare(case: &Case) {
-    common::reference::register();
+    crate::register_backend();
     let calls = case.args["calls"].as_array().unwrap();
     let expected: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
     assert_eq!(calls.len(), expected.len());
@@ -193,6 +203,14 @@ fn compare(case: &Case) {
             skipped += 1;
             continue;
         };
+        // Half precision can be stored, but not computed with.
+        if !crate::HAS_ALL_TYPES
+            && actual["error"] == "NotImplementedError"
+            && call["args"].to_string().contains("float16")
+        {
+            skipped += 1;
+            continue;
+        }
         if let Some(what) = difference(call, &actual, expected) {
             failed += 1;
             let key = (call["op"].as_str().unwrap().to_owned(), what);

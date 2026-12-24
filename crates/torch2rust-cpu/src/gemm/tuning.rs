@@ -96,6 +96,20 @@ pub const NEON_F32: Tuning = Tuning {
 
 pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };
 
+/// These follow from the sizes of caches, and were not measured: a block of `A` fills half of the
+/// 512 KiB of the smallest second-level caches, and a strip of `B` takes 16 KiB of the first level.
+#[cfg(target_arch = "x86_64")]
+pub const AVX2_F32: Tuning = Tuning {
+    m_block: 240,
+    max_in_place_bytes: 1 << 20,
+    max_conflicting_bytes: [128 << 10, 512 << 10],
+    max_cached_bytes: 1 << 20,
+    ..NEON_F32
+};
+
+#[cfg(target_arch = "x86_64")]
+pub const AVX2_F64: Tuning = Tuning { m_block: 120, n_block: 1536, ..AVX2_F32 };
+
 pub const PORTABLE: Tuning = NEON_F32;
 
 /// What decides how long a product takes on one thread. `C` is stored by rows.

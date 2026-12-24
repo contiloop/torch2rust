@@ -34,7 +34,11 @@ pub fn scalar_fill(tensor: &Tensor, value: Scalar) -> Result<()> {
 
 /// Converts a tensor with one element on the CPU as `to` does, which lets integers wrap around.
 pub(crate) fn convert_number(tensor: &Tensor, dtype: ScalarType) -> Result<Tensor> {
-    let value = local_scalar_dense_cpu(tensor)?;
+    number_of_type(local_scalar_dense_cpu(tensor)?, dtype)
+}
+
+/// A number in another type, which may wrap around or become infinite.
+fn number_of_type(value: Scalar, dtype: ScalarType) -> Result<Tensor> {
     let result = empty_cpu(&[], Some(dtype), None)?;
     let operands = KernelOperands::new([(&result, Access::Write)]);
     at_dispatch_stored_types!(dtype, "copy_", T => {
@@ -48,6 +52,22 @@ pub(crate) fn convert_number(tensor: &Tensor, dtype: ScalarType) -> Result<Tenso
 /// (`wrapped_scalar_tensor`). It is on the CPU, also for operators of other devices.
 pub fn wrapped_scalar_tensor(value: Scalar) -> Result<Tensor> {
     let tensor = scalar_tensor_static(value, value.scalar_type())?;
+    tensor.as_impl().update_meta(|meta| meta.set_wrapped_number(true))?;
+    Ok(tensor)
+}
+
+/// [`wrapped_scalar_tensor`] for an operator whose other input is `other`.
+///
+/// `f32` and `f64` decide about the type of the result, so the number gets their type at once. The
+/// iterator would convert it to the same value, in a second tensor. A `bool` stays one, because
+/// subtraction refuses it.
+pub(crate) fn wrapped_scalar_tensor_for(value: Scalar, other: &Tensor) -> Result<Tensor> {
+    let dtype = other.dtype();
+    let decides = matches!(dtype, ScalarType::Float | ScalarType::Double);
+    if !decides || matches!(value, Scalar::Bool(_)) {
+        return wrapped_scalar_tensor(value);
+    }
+    let tensor = number_of_type(value, dtype)?;
     tensor.as_impl().update_meta(|meta| meta.set_wrapped_number(true))?;
     Ok(tensor)
 }

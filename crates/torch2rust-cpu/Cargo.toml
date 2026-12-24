@@ -15,7 +15,14 @@ torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
 libc.workspace = true
 
+[build-dependencies]
+torch2rust-codegen.workspace = true
+
 [dev-dependencies]
+parking_lot.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+torch2rust-codegen.workspace = true
 torch2rust-parity.workspace = true
 
 # Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
@@ -25,4 +32,8 @@ harness = false
 
 [[bench]]
 name = "parallel"
+harness = false
+
+[[bench]]
+name = "ops"
 harness = false

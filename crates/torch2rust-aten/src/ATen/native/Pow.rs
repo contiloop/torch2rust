@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Pow.h (missing: powi, powi_impl, which belong to the kernels)
+//   ported  aten/src/ATen/native/Pow.h
 //   partial aten/src/ATen/native/Pow.cpp (missing: float_power)
 
-//! Powers.
+//! Powers. Their kernels, and `powi`, are in `torch2rust-cpu`.
 
 use crate::native::type_properties::{TypeSource, result_type};
 use crate::scalar_ops::wrapped_scalar_tensor_on;

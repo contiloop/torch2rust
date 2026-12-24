@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/LossNLL2d.cpp (missing: nll_loss2d_forward_out_frame, nll_loss2d_backward_out_frame, which belong to the kernels)
+//   ported  aten/src/ATen/native/LossNLL2d.cpp
 
-//! The loss of a classification of every place in an image.
+//! The loss of a classification of every place in an image. Its kernels are in `torch2rust-cpu`.
 
 use crate::core::reduction::Reduction;
 use crate::native::loss_nll::NllLossInputs;

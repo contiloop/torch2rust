@@ -63,6 +63,15 @@ pub struct Mt19937Data {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mt19937(Mt19937Data);
 
+/// Spreads the bits of a number of the state.
+#[inline]
+fn temper(mut y: u32) -> u32 {
+    y ^= y >> 11;
+    y ^= (y << 7) & 0x9d2c_5680;
+    y ^= (y << 15) & 0xefc6_0000;
+    y ^ (y >> 18)
+}
+
 impl Mt19937 {
     /// Only the low 32 bits of the seed matter for the numbers.
     pub fn new(seed: u64) -> Mt19937 {
@@ -101,12 +110,28 @@ impl Mt19937 {
         if self.0.left == 0 {
             self.next_state();
         }
-        let mut y = self.0.state[self.0.next as usize];
+        let y = self.0.state[self.0.next as usize];
         self.0.next += 1;
-        y ^= y >> 11;
-        y ^= (y << 7) & 0x9d2c_5680;
-        y ^= (y << 15) & 0xefc6_0000;
-        y ^ (y >> 18)
+        temper(y)
+    }
+
+    /// Fills `out` with the next numbers, which is several times faster than to ask for each.
+    pub fn fill(&mut self, mut out: &mut [u32]) {
+        while !out.is_empty() {
+            // The last of the numbers that are left is the first after the state was mixed.
+            let ready = (self.0.left as usize - 1).min(out.len());
+            if ready == 0 {
+                out[0] = self.random();
+                out = &mut out[1..];
+                continue;
+            }
+            let (now, later) = out.split_at_mut(ready);
+            let state = &self.0.state[self.0.next as usize..][..ready];
+            now.iter_mut().zip(state).for_each(|(out, y)| *out = temper(*y));
+            self.0.next += ready as u32;
+            self.0.left -= ready as i32;
+            out = later;
+        }
     }
 
     fn next_state(&mut self) {

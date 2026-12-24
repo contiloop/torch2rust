@@ -60,7 +60,7 @@ def cases():
         draw = lambda p=probabilities: torch.bernoulli(p)
         yield Case(f"bernoulli {dtype}", "bernoulli_tensor", seeded(7, draw), args={"dtype": dtype})
 
-    for count in [0, 1, 2, 10, 1000]:
+    for count in [0, 1, 2, 10, 256, 257, 258, 1000]:
         yield Case(f"randperm {count}", "randperm", seeded(7, lambda n=count: torch.randperm(n)), args={"n": count})
 
     def states():
