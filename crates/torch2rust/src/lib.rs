@@ -52,7 +52,8 @@
 //! assert!(last < 0.02);
 //! ```
 //!
-//! The repository has a complete program that trains on MNIST, in `examples/rust/mnist_mlp`.
+//! The repository has complete programs that train on MNIST: `examples/rust/mnist_mlp` with two linear
+//! layers, and `examples/rust/mnist_cnn` with convolutions.
 //!
 //! # From Python to Rust
 //!
@@ -159,10 +160,10 @@
 //!
 //! # What is missing
 //!
-//! This is the first stage of the port. It has no convolutions, pooling, embeddings, normalization and
-//! attention yet, and no modules for them. Learning rate schedulers, complex and quantized numbers and
-//! distributed training are missing as well. An operator that has a name here but no computation
-//! returns an error of the kind [`ErrorKind::NotImplemented`].
+//! This is the first stage of the port. It has no embeddings, layer and group normalization and attention
+//! yet, and no modules for them. Transposed convolutions, those over three dimensions, learning rate
+//! schedulers, complex and quantized numbers and distributed training are missing as well. An operator
+//! that has a name here but no computation returns an error of the kind [`ErrorKind::NotImplemented`].
 //!
 //! `{x:?}` shows the shape and the type of a tensor but not its elements, which
 //! [`x.to_vec()`](Tensor::to_vec) returns.

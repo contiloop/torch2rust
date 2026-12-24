@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use torch2rust as torch;
 
 const USAGE: &str = "\
-Usage: mnist_mlp [options]
+Usage: cargo run --release -p <example> -- [options]
 
   --device <name>    where to compute: cpu, mps or cuda (default: cpu)
   --epochs <number>  how often to train with all images (default: 3)

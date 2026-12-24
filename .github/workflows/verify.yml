@@ -65,6 +65,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask linking
 
+  # A job of its own, because PyTorch and torch2rust both train a network for three epochs.
+  training:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: .cache/tools
+          key: tools-${{ matrix.os }}-${{ hashFiles('xtask/src/setup.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: .cache/pytorch
+          key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: data-${{ hashFiles('xtask/src/data.rs') }}
+          enableCrossOsArchive: true
+      - run: cargo xtask setup
+      - run: cargo xtask data
+      - run: cargo xtask training
+
   # A job of its own, because a dependency downloads LLVM for it. The machine has no such GPU, so the
   # tests only show that the feature compiles and that a missing GPU is noticed.
   cuda:
