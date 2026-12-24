@@ -24,23 +24,20 @@
 //! products, which are too few tiles for a whole GPU ([`TileShape`]).
 //!
 //! A command for tiles that is followed by `relu`, or by the gradient of `relu` in the backward pass, does
-//! that as well if nobody else needs the product ([`rule_after_product`]).
+//! that as well if nobody else needs the product ([`super::last_step`]).
 //!
 //! [`Element`] is for everything else: other types and devices without such blocks, where groups copy
 //! blocks of the inputs to threadgroup memory because their threads read every element many times,
 //! and outputs with fewer than 8 rows or columns, such as vectors.
 
-use super::activation::{Threshold, threshold_backward};
 use super::elem::Elem;
-use super::loops::{Format, Layout};
-use super::tensor_compare_kernels::{Compare, at_least};
+use super::last_step::{Last, LastStep, finish};
 use crate::command::{AnyKernel as _, Command, Kernel, Target, buffer, number};
-use crate::joining::{Half, Pair, PairRule, Side};
+use crate::joining::{Half, Pair, Part, Side};
 use crate::stream::{Queue, queue};
 use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
-use std::any::Any;
 use torch2rust_aten::native::linear_algebra::expand_addend;
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{KernelOperands, Tensor, ops};
@@ -67,16 +64,6 @@ struct TileKind {
     is_plain: bool,
     has_old: bool,
     last: Last,
-}
-
-/// What happens to an element of the product before it is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Last {
-    Nothing,
-    /// `relu`, or any other lower limit.
-    ClampMin,
-    /// The gradient of `relu`. The buffer `old` has the input of `relu` or its output.
-    ThresholdBackward,
 }
 
 pub(super) type Block = cmma::Matrix<f32>;
@@ -306,17 +293,12 @@ fn multiply_tile(
                     sum += tile[(place + plane * size) as usize];
                 }
                 let mut value = alpha * sum;
-                let old_place = (old_start + y * old_row + x * old_column) as usize;
+                let old_place = old_start + y * old_row + x * old_column;
                 if kind.has_old {
-                    value += beta * old[old_place];
+                    value += beta * old[old_place as usize];
                 }
-                if comptime!(kind.last == Last::ClampMin) {
-                    value = at_least::<f32>(value, limit);
-                }
-                if comptime!(kind.last == Last::ThresholdBackward) {
-                    value = threshold_backward::<f32>(old[old_place], value, limit);
-                }
-                out[(start + y * out_row + x * out_column) as usize] = value;
+                let place = start + y * out_row + x * out_column;
+                out[place as usize] = finish(value, old, old_place, limit, kind.last);
             }
         }
     }
@@ -357,46 +339,19 @@ impl Kernel for Tile {
     }
 }
 
-/// For the elementwise kernels that a product can continue with, the rule for that.
-pub(super) fn rule_after_product(operation: &dyn Any, operands: &[Format]) -> Option<PairRule> {
-    let input = last_step(operation)?.1;
-    let is_simple = |operand: &Format| {
-        operand.layout == Layout::Number
-            || (operand.elem == Elem::F32 && operand.layout == Layout::Contiguous)
-    };
-    let is_constant = operands.last()?.layout == Layout::Number;
-    (is_constant && operands.iter().all(is_simple)).then_some(PairRule {
-        input,
-        writes_between: false,
-        join: join_product,
-    })
-}
-
-/// The step in the kernel for tiles that is the same as an operation, and which of the buffers of the
-/// operation has the product.
-fn last_step(operation: &dyn Any) -> Option<(Last, u8)> {
-    if operation.downcast_ref() == Some(&Compare::ClampMin) {
-        Some((Last::ClampMin, 1))
-    } else if operation.downcast_ref() == Some(&Threshold::Backward) {
-        Some((Last::ThresholdBackward, 2))
-    } else {
-        None
-    }
-}
-
-fn join_product(product: Half, last: Half) -> Option<Pair> {
+/// See [`super::last_step`].
+pub(super) fn add_last_step(product: Half, step: LastStep) -> Option<Pair> {
     let Tile(mut kind) = product.kernel.as_any().downcast_ref::<Tile>()?.clone();
-    (kind.last, _) = last_step(last.kernel.loops()?.operation())?;
+    kind.last = step.last;
     let &[m, n, _, _, _, _, _, _, _, _, out_row, out_column, out_matrix] = product.words else {
         return None;
     };
-    // The other command goes through the memory of the output from the start to the end.
+    // The step goes through the memory of the output from the start to the end.
     let batch = product.groups[2];
     let is_dense = [(n, 1), (1, m)].contains(&(out_row, out_column))
         && (batch == 1 || out_matrix == m * n)
-        && last.words == [m.checked_mul(n)?.checked_mul(batch)?];
+        && step.count == m.checked_mul(n)?.checked_mul(batch)?;
     let &[alpha, beta, _] = product.floats else { return None };
-    let &[limit] = last.floats else { return None };
     if !is_dense || (kind.has_old && kind.last == Last::ThresholdBackward) {
         return None;
     }
@@ -417,9 +372,10 @@ fn join_product(product: Half, last: Half) -> Option<Pair> {
         kernel: Tile(kind).to_shared(),
         groups: product.groups,
         buffers: smallvec![(Before, 0, Read), (Before, 1, Read), old, (After, 0, Write)],
-        floats: smallvec![alpha, beta, limit],
+        floats: smallvec![alpha, beta, step.limit],
         longs: SmallVec::new(),
         words,
+        part: Part::ALL,
     })
 }
 

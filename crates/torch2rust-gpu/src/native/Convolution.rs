@@ -16,28 +16,40 @@
 //! weight trade places ([`Shape::transpose`]). The gradient of the weight is the product of the gradient
 //! and the pixels, summed over all positions and images.
 //!
-//! Each has two kernels:
+//! Each has several kernels:
 //!
+//! - [`winograd`] has the fastest for kernels of 3x3, which need a quarter of the multiplications there.
+//! - [`few_channels`] has those for a small kernel and one input for each output, as in depthwise
+//!   convolutions.
 //! - [`Tile`] and [`GradTile`] multiply blocks of 8x8 elements at once (*cooperative matrices*). A plane of
 //!   32 threads computes up to 4x4 blocks. A block has 8 neighbouring positions in a row of the image on one
 //!   side and 8 channels on the other, so blocks go from the memory of the image straight to registers.
-//! - [`Each`] and [`GradEach`] compute single elements. They are for depthwise convolutions, and for devices
-//!   without such blocks.
+//! - [`Each`] and [`GradEach`] compute single elements. They are for everything else, and for devices without
+//!   such blocks.
 //!
 //! For [`Tile`] there has to be a pixel for every element of a block. Unless that is so already, another
 //! kernel first writes images that have zeros where pixels are missing ([`Prepare`]).
 //!
 //! With groups, every group of an image is an image of its own.
 
+#[path = "FewChannels.rs"]
+mod few_channels;
+#[path = "Winograd.rs"]
+mod winograd;
+
 use super::elem::Elem;
+use super::last_step::{Last, LastStep, finish};
 use super::linear_algebra::{BLOCK, Block, TILE_UNITS, load_block};
 use super::loops::UNITS;
-use crate::command::{Command, Kernel, Target, buffer, numbers};
+use crate::command::{AnyKernel as _, Command, Kernel, Target, buffer, numbers};
+use crate::joining::{Half, Pair, Part, Side};
 use crate::stream::queue;
 use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
 use cubecl::prelude::*;
+use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::convolution::{Conv2dParams, ConvolutionGrads};
 use torch2rust_aten::{KernelOperands, Tensor, ops};
+use torch2rust_c10::cpu_caching_allocator::size_class;
 use torch2rust_c10::{Access, Result, TensorMeta, torch_check};
 
 /// The sizes of a convolution, all of which are at least 1.
@@ -232,6 +244,7 @@ struct TileKind {
     has_bias: bool,
     /// Whether neighbouring positions are more than one pixel apart in a row.
     has_stride: bool,
+    last: Last,
 }
 
 /// The order of the numbers that the kernel for tiles gets ([`Tiling`]).
@@ -263,9 +276,11 @@ fn convolve_tile(
     input: &[f32],
     weight: &[f32],
     bias: &[f32],
+    old: &[f32],
     out: &mut [f32],
     first_image: u32,
     shape: Sequence<u32>,
+    limit: f32,
     #[comptime] kind: TileKind,
 ) {
     let rows = comptime!(kind.rows as usize);
@@ -379,7 +394,8 @@ fn convolve_tile(
         for j in 0..columns {
             let sum = &sums[comptime!(i * columns + j)];
             let start = outs[j] + first * out_area;
-            if owns[j] + BLOCK <= out_width && first_output + first + BLOCK <= outputs {
+            let is_whole = owns[j] + BLOCK <= out_width && first_output + first + BLOCK <= outputs;
+            if comptime!(kind.last == Last::Nothing) && is_whole {
                 let end = out.len();
                 cmma::store(&mut out[start as usize..end], sum, out_area, MatrixLayout::RowMajor);
             } else {
@@ -393,8 +409,9 @@ fn convolve_tile(
                     let x = xs[j] + lane;
                     let is_own = x >= owns[j] && x < out_width;
                     if is_own && first_output + first + output < outputs {
-                        out[(start + output * out_area + lane) as usize] =
-                            collected[place as usize];
+                        let value = collected[place as usize];
+                        let place = start + output * out_area + lane;
+                        out[place as usize] = finish(value, old, place, limit, kind.last);
                     }
                 }
             }
@@ -530,11 +547,13 @@ fn convolve_each(
     input: &[f32],
     weight: &[f32],
     bias: &[f32],
+    old: &[f32],
     out: &mut [f32],
     first: u32,
     output_step: u32,
     input_step: u32,
     shape: Sequence<u32>,
+    limit: f32,
     #[comptime] kind: EachKind,
 ) {
     let x = CUBE_POS_X * comptime!(IMAGE_UNITS[0]) + UNIT_POS_X;
@@ -607,7 +626,8 @@ fn convolve_each(
                 }
             }
         }
-        out[((channel * out_height + y) * out_width + x) as usize] = sum;
+        let place = (channel * out_height + y) * out_width + x;
+        out[place as usize] = finish(sum, old, place, limit, kind.last);
     }
 }
 
@@ -619,6 +639,7 @@ struct EachKind {
     is_transposed: bool,
     has_bias: bool,
     has_stride: bool,
+    last: Last,
 }
 
 /// What is fixed when the kernel for tiles of the gradient is compiled.
@@ -958,8 +979,10 @@ impl Kernel for Tile {
             buffer(),
             buffer(),
             buffer(),
+            buffer(),
             (),
             numbers(tiling::COUNT),
+            (),
             self.0,
         ))
     }
@@ -1036,10 +1059,12 @@ impl Kernel for Each {
             buffer(),
             buffer(),
             buffer(),
+            buffer(),
             (),
             (),
             (),
             numbers(COUNT),
+            (),
             self.0,
         ))
     }
@@ -1117,6 +1142,11 @@ fn blocks_within(count: i64) -> u8 {
     }
 }
 
+/// The first row or column under the kernel, for kernels that count without a sign.
+fn before(padding: i64) -> i64 {
+    i64::from((padding as i32).wrapping_neg() as u32)
+}
+
 /// How many parts of a size cover some elements.
 fn count_of(elements: i64, size: i64) -> i64 {
     (elements as u64).div_ceil(size as u64) as i64
@@ -1135,6 +1165,16 @@ fn empty_like(tensor: &Tensor, sizes: &[i64]) -> Result<Tensor> {
     ops::empty::call(sizes, Some(tensor.dtype()), None, Some(tensor.device()), None, None)
 }
 
+/// New memory for so many numbers that a convolution needs until its last command. `relu` often comes next,
+/// and could not be joined with that command if its result got the same memory ([`crate::joining`]). So this
+/// block has another size than those for tensors like `out`.
+fn scratch(out: &Tensor, count: i64) -> Result<Tensor> {
+    let class = |count: i64| size_class(count as usize * out.itemsize());
+    let is_same = class(count) == class(out.numel());
+    let count = if is_same { (class(count) / out.itemsize()) as i64 + 1 } else { count };
+    empty_like(out, &[count])
+}
+
 /// The first element in bytes.
 fn start(meta: &TensorMeta) -> usize {
     meta.storage_offset() as usize * meta.itemsize()
@@ -1148,22 +1188,36 @@ fn push<const N: usize>(
     tensors: [&Tensor; N],
     numbers: &[&[i64]],
 ) -> Result<()> {
-    let access = |i: usize| if i + 1 == N { Access::Write } else { Access::Read };
-    let operands =
-        KernelOperands::new(tensors.into_iter().enumerate().map(|(i, tensor)| (tensor, access(i))));
+    let (inputs, output) = tensors.split_at(N - 1);
+    push_all(kernel, groups, inputs, output, None, &numbers.concat())
+}
+
+/// Pushes a command that reads some tensors and writes others, which come after them in the arguments of the
+/// kernel. `limit` is for a kernel that takes a number of `f32`.
+fn push_all(
+    kernel: &(impl Kernel + std::hash::Hash + Eq + Clone),
+    groups: [i64; 3],
+    inputs: &[&Tensor],
+    outputs: &[&Tensor],
+    limit: Option<f32>,
+    numbers: &[i64],
+) -> Result<()> {
+    let reads = inputs.iter().map(|tensor| (*tensor, Access::Read));
+    let writes = outputs.iter().map(|tensor| (*tensor, Access::Write));
+    let operands = KernelOperands::new(reads.chain(writes));
     let locked = operands.lock()?;
     let mut command = Command::new(kernel, groups.map(|count| count as u32));
-    for arg in 0..N {
+    for arg in 0..inputs.len() + outputs.len() {
         let meta = operands.meta(arg);
         let memory = locked.guard().data_ptr(meta.storage()?)?;
-        command = if arg + 1 == N {
-            command.write(memory, start(meta), u32::MAX)
-        } else {
+        command = if arg < inputs.len() {
             command.read(memory, start(meta), u32::MAX)
+        } else {
+            command.write(memory, start(meta), u32::MAX)
         };
     }
-    let command = numbers.iter().fold(command, |command, numbers| command.dims(numbers));
-    queue(tensors[0].device())?.push(command)
+    command = limit.into_iter().fold(command, Command::f32).dims(numbers);
+    queue(outputs[0].device())?.push(command)
 }
 
 /// What the kernels for tiles see: images that have a pixel for every element of the kernel at each position.
@@ -1269,11 +1323,11 @@ impl Tiling {
         ]
     }
 
-    /// The images for the kernels.
-    fn prepare(&self, shape: &Shape, input: &Tensor) -> Result<Tensor> {
+    /// The images for the kernels, which compute `out` from them.
+    fn prepare(&self, shape: &Shape, input: &Tensor, out: &Tensor) -> Result<Tensor> {
         let Some(preparation) = self.preparation else { return Ok(input.shallow_clone()) };
         let ([height, width], channels) = (self.prepared, self.channels());
-        let images = empty_like(input, &[shape.images, channels, height, width])?;
+        let images = scratch(out, shape.images * channels * height * width)?;
         let groups = image_groups(self.prepared, shape.images * channels);
         let kernel = Prepare { preparation, has_stride: shape.stride != [1, 1] };
         // A flat image has no phases.
@@ -1293,14 +1347,13 @@ fn convolve_tiles(
     out: &Tensor,
 ) -> Result<()> {
     let tiling = Tiling::new(shape, is_transposed);
-    let images = tiling.prepare(shape, input)?;
+    let images = tiling.prepare(shape, input, out)?;
 
     let rows = blocks_for(shape.outputs);
     let lanes = i64::from(rows) * BLOCK_SIZE;
     let output_tiles = count_of(shape.outputs, lanes);
-    let sizes = [shape.groups, output_tiles, tiling.channels(), tiling.places(), lanes];
-    let packed = empty_like(weight, &sizes)?;
-    let count = packed.numel();
+    let count = shape.groups * output_tiles * tiling.channels() * tiling.places() * lanes;
+    let packed = scratch(out, count)?;
     // The unfolded channels are neighbours in the weight.
     let is_unfolded = tiling.preparation == Some(Preparation::Unfold);
     let input_step = if is_unfolded { 1 } else { shape.input_step };
@@ -1320,15 +1373,17 @@ fn convolve_tiles(
     let position_blocks = tiling.output[0] * count_of(tiling.output[1], BLOCK_SIZE);
     let columns = blocks_for(position_blocks * BLOCK_SIZE);
     let has_stride = tiling.stride[1] > 1;
-    let kernel = Tile(TileKind { rows, columns, has_bias: bias.is_some(), has_stride });
+    let last = Last::Nothing;
+    let kernel = Tile(TileKind { rows, columns, has_bias: bias.is_some(), has_stride, last });
     let work = shape.outputs * shape.positions() * tiling.channels() * tiling.places();
     let max_images = (MAX_WORK[0] / work).max(1);
     for first in (0..shape.images).step_by(max_images as usize) {
         let count = max_images.min(shape.images - first);
         let groups = [count_of(position_blocks, columns.into()), output_tiles, count];
-        // The kernel without a bias does not look at the buffer.
-        let tensors = [&images, &packed, bias.unwrap_or(weight), out];
-        push(&kernel, groups, tensors, &[&[first], &tiling.numbers(shape.groups)])?;
+        // Without a bias, the kernel does not look at the buffer, nor at the one after it.
+        let inputs = [&images, &packed, bias.unwrap_or(weight), weight];
+        let numbers = [&[first][..], &tiling.numbers(shape.groups)].concat();
+        push_all(&kernel, groups, &inputs, &[out], Some(0.0), &numbers)?;
     }
     Ok(())
 }
@@ -1344,21 +1399,29 @@ fn convolve(
 ) -> Result<()> {
     shape.check()?;
     // Depthwise convolutions would leave most of a block empty.
+    if few_channels::fits(shape) {
+        return few_channels::convolve(shape, is_transposed, input, weight, bias, out);
+    }
     let is_dense = shape.inputs * shape.outputs >= BLOCK_SIZE;
     if is_dense && queue(input.device())?.has_matrix_blocks() {
+        if winograd::fits(shape) {
+            return winograd::convolve(shape, is_transposed, input, weight, bias, out);
+        }
         return convolve_tiles(shape, is_transposed, input, weight, bias, out);
     }
     let has_stride = shape.stride != [1, 1];
     let is_small = shape.inputs == 1 && shape.places() <= MAX_UNROLLED;
     let kernel = if is_small { shape.kernel.map(|size| size as u8) } else { [0, 0] };
-    let kernel = Each(EachKind { kernel, is_transposed, has_bias: bias.is_some(), has_stride });
+    let (has_bias, last) = (bias.is_some(), Last::Nothing);
+    let kernel = Each(EachKind { kernel, is_transposed, has_bias, has_stride, last });
     let max_images = (MAX_WORK[1] / shape.work()).max(1);
     for first in (0..shape.images).step_by(max_images as usize) {
         let images = max_images.min(shape.images - first);
         let groups = image_groups(shape.output, images * shape.outputs);
-        let tensors = [input, weight, bias.unwrap_or(weight), out];
+        let inputs = [input, weight, bias.unwrap_or(weight), weight];
         let steps = [first * shape.outputs, shape.output_step, shape.input_step];
-        push(&kernel, groups, tensors, &[&steps, &shape.numbers()])?;
+        let numbers = [&steps[..], &shape.numbers()].concat();
+        push_all(&kernel, groups, &inputs, &[out], Some(0.0), &numbers)?;
     }
     Ok(())
 }
@@ -1384,7 +1447,7 @@ fn weight_gradient_tiles(
     bias: Option<&Tensor>,
 ) -> Result<()> {
     let tiling = Tiling::new(shape, false);
-    let images = tiling.prepare(shape, input)?;
+    let images = tiling.prepare(shape, input, out)?;
     let (rows, columns) = (blocks_within(shape.outputs), blocks_within(tiling.channels()));
     let tiles = count_of(shape.outputs, i64::from(rows) * BLOCK_SIZE)
         * count_of(tiling.channels(), i64::from(columns) * BLOCK_SIZE)
@@ -1437,6 +1500,51 @@ const BUSY_THREADS: i64 = 1 << 16;
 /// Even a small image can be divided into so many parts.
 const MIN_PARTS: i64 = 4;
 
+/// See [`super::last_step`].
+pub(super) fn add_last_step(convolution: Half, step: LastStep) -> Option<Pair> {
+    let kernels = [winograd::add_last_step, few_channels::add_last_step, add_to_images];
+    kernels.iter().find_map(|add| add(convolution, step))
+}
+
+/// The same for the kernels in this file, whose groups have an image, or a channel of one, in their last
+/// direction.
+fn add_to_images(convolution: Half, step: LastStep) -> Option<Pair> {
+    let words = convolution.words;
+    let (kernel, elements) = if let Some(Tile(kind)) = convolution.kernel.as_any().downcast_ref() {
+        let shape = &words[1..];
+        let area = shape[tiling::OUTPUT_HEIGHT] * shape[tiling::OUTPUT_WIDTH];
+        (Tile(TileKind { last: step.last, ..*kind }).to_shared(), area * shape[tiling::OUTPUTS])
+    } else if let Some(Each(kind)) = convolution.kernel.as_any().downcast_ref() {
+        let shape = &words[3..];
+        let kernel = Each(EachKind { last: step.last, ..*kind });
+        (kernel.to_shared(), shape[OUTPUT_HEIGHT] * shape[OUTPUT_WIDTH])
+    } else {
+        return None;
+    };
+    if !step.count.is_multiple_of(elements) {
+        return None;
+    }
+    let (first, count) = (words[0], convolution.groups[2]);
+    use Access::{Read, Write};
+    use Side::{After, Before};
+    let is_old = step.last == Last::ThresholdBackward;
+    Some(Pair {
+        kernel,
+        groups: convolution.groups,
+        buffers: smallvec![
+            (Before, 0, Read),
+            (Before, 1, Read),
+            (Before, 2, Read),
+            if is_old { (After, 1, Read) } else { (Before, 3, Read) },
+            (After, 0, Write),
+        ],
+        floats: smallvec![step.limit],
+        longs: SmallVec::new(),
+        words: SmallVec::from_slice(words),
+        part: Part { first, end: first + count, all: step.count / elements },
+    })
+}
+
 pub(crate) fn convolution_kernel(
     params: &Conv2dParams,
     input: &Tensor,
@@ -1457,14 +1565,15 @@ pub(crate) fn convolution_backward_kernel(
 ) -> Result<()> {
     Elem::floating(input.dtype(), "convolution_backward")?;
     let shape = Shape::new(params, input, weight, grad_output);
-    if let Some(out) = grads.input {
-        convolve(&shape.transpose(), true, grad_output, weight, None, out)?;
-    }
     let mut bias = grads.bias;
     if let Some(out) = grads.weight {
         shape.check()?;
-        // Depthwise convolutions would leave most of a block empty.
-        if shape.outputs >= BLOCK_SIZE && queue(input.device())?.has_matrix_blocks() {
+        let has_blocks = queue(input.device())?.has_matrix_blocks();
+        if has_blocks && winograd::fits_weight(&shape) {
+            winograd::weight_gradient(&shape, grad_output, input, out, bias.take())?;
+        } else if few_channels::fits_weight(&shape) {
+            few_channels::weight_gradient(&shape, grad_output, input, out, bias.take())?;
+        } else if shape.outputs >= BLOCK_SIZE && has_blocks {
             weight_gradient_tiles(&shape, grad_output, input, out, bias.take())?;
         } else {
             weight_gradient(&shape, grad_output, input, out)?;
@@ -1472,6 +1581,10 @@ pub(crate) fn convolution_backward_kernel(
     }
     if let Some(out) = bias {
         ops::sum_intlist_out::call(grad_output, Some(&[0, 2, 3]), false, None, out)?;
+    }
+    // The last, because the gradient of `relu` that often comes next can be joined with it.
+    if let Some(out) = grads.input {
+        convolve(&shape.transpose(), true, grad_output, weight, None, out)?;
     }
     Ok(())
 }

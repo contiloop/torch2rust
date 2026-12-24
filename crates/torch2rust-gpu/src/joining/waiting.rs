@@ -90,12 +90,13 @@ impl Waiting {
         Half { kernel, groups: *groups, floats, longs, words }
     }
 
-    /// One command for two.
+    /// One command for two, the second of which counts as so many.
     pub(super) fn pair(
         before: &Waiting,
         after: &Waiting,
         pair: Pair,
         program: ProgramId,
+        count: u32,
     ) -> Waiting {
         let operand = |(side, number, access): &(Side, u8, Access)| {
             let command = if *side == Side::Before { before } else { after };
@@ -113,7 +114,7 @@ impl Waiting {
             loops: None,
             pair_rule: None,
             composite: 0,
-            num_commands: before.num_commands + after.num_commands,
+            num_commands: before.num_commands + count,
         }
     }
 

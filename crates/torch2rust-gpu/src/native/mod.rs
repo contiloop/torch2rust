@@ -24,6 +24,7 @@ mod elem;
 mod fused_optimizer_ops;
 #[path = "Indexing.rs"]
 mod indexing_kernels;
+mod last_step;
 #[path = "LinearAlgebra.rs"]
 mod linear_algebra;
 #[path = "Loops.rs"]
@@ -57,6 +58,7 @@ use torch2rust_aten::kernels::GpuKernels;
 use torch2rust_aten::native::foreach_utils::FusedKernels;
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
+use torch2rust_aten::native::pool::Pool2dParams;
 use torch2rust_aten::native::transformers::attention;
 use torch2rust_aten::native::{
     self as aten, distributions, fill, resize, tensor_advanced_indexing as indexing,
@@ -715,12 +717,18 @@ pub(crate) fn kernels() -> GpuKernels {
                 x, size, stride, padding, dilation, out, indices, kernel,
             )
         },
-        max_pool2d_with_indices_backward_grad_input: |grad, _, _, _, _, _, _, indices, out| {
-            let kernel = pooling_kernels::max_pool2d_backward_kernel;
-            aten::dilated_max_pool2d::max_pool2d_with_indices_backward_out(
-                grad, indices, out, kernel,
-            )
-        },
+        max_pool2d_with_indices_backward_grad_input:
+            |grad, _, size, stride, padding, dilation, _, indices, out| {
+                let params = Pool2dParams::new("max_pool2d", size, stride, padding, dilation)?;
+                aten::dilated_max_pool2d::max_pool2d_with_indices_backward_out(
+                    grad,
+                    indices,
+                    out,
+                    |grad, indices, out| {
+                        pooling_kernels::max_pool2d_backward_kernel(&params, grad, indices, out)
+                    },
+                )
+            },
         avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, include, divisor, out| {
             let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
             let kernel = pooling_kernels::avg_pool2d_kernel;

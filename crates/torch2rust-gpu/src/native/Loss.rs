@@ -19,7 +19,7 @@ use super::loops::UNITS;
 use super::normalization::{SoftmaxKind, log_softmax_row, softmax_rows};
 use super::reduce_ops::{CHUNK, PLANES, STEPS, sum_of_group};
 use crate::command::{AnyKernel, Command, Kernel, Target, buffer, numbers};
-use crate::joining::{Half, Pair, PairRule, Side};
+use crate::joining::{Half, Pair, PairRule, Part, Side};
 use crate::stream::{IndexCheck, queue};
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
@@ -443,6 +443,7 @@ fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
         floats: SmallVec::new(),
         longs: SmallVec::from_slice(sum.longs),
         words: smallvec![rows, classes, target_stride, code],
+        part: Part::ALL,
     })
 }
 
@@ -468,6 +469,7 @@ pub(super) fn join_cross_entropy_backward(nll: Half, softmax: Half) -> Option<Pa
         floats: SmallVec::new(),
         longs: SmallVec::from_slice(nll.longs),
         words: SmallVec::from_slice(nll.words),
+        part: Part::ALL,
     })
 }
 
