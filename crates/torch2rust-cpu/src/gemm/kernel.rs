@@ -102,7 +102,26 @@ pub struct Kernel<T: 'static> {
 }
 
 /// The most lanes of a panel that [`pack`] writes.
-const MAX_LANES: usize = 16;
+const MAX_LANES: usize = 48;
+
+/// How many values of `k` before their use lanes are fetched that are copied one row at a time.
+const ROWS_AHEAD: usize = 8;
+
+/// Asks for the cache line of a number, which will be needed soon.
+///
+/// # Safety
+/// The number can be read.
+#[inline(always)]
+unsafe fn prefetch<T>(from: *const T) {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: every processor of this target has the instruction, and it changes nothing.
+    unsafe {
+        use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+        _mm_prefetch::<_MM_HINT_T0>(from.cast());
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = from;
+}
 
 /// Packs lanes with any strides. Those that are contiguous in memory in one of the two directions, as in
 /// nearly every tensor, are copied or transposed by whole vectors.
@@ -128,9 +147,13 @@ pub unsafe fn pack<T: Float>(pack: &Pack<T>, width: usize) {
                 rows[..lanes].iter_mut().enumerate().for_each(|(i, row)| *row = lane(i));
                 transpose_rows(&rows[..lanes], k, dst, width);
             } else if lanes == width {
-                // The compiler knows the width and makes a few moves of this.
                 for l in 0..k {
                     let src = lane(0).offset(l as isize * src_k);
+                    // Rows that lie far apart are not expected by the processor.
+                    if l + ROWS_AHEAD < k {
+                        prefetch(src.offset(ROWS_AHEAD as isize * src_k));
+                    }
+                    // The compiler knows the width and makes a few moves of this.
                     std::ptr::copy_nonoverlapping(src, dst.add(l * width), width);
                 }
             } else {

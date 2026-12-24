@@ -104,15 +104,25 @@ pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };
 /// 512 KiB of the smallest second-level caches, and a strip of `B` takes 16 KiB of the first level.
 #[cfg(target_arch = "x86_64")]
 pub const AVX2_F32: Tuning = Tuning {
-    m_block: 240,
-    max_in_place_bytes: 1 << 20,
-    max_conflicting_bytes: [128 << 10, 512 << 10],
+    k_block: 384,
+    m_block: 192,
+    packed_elements: 32 << 10,
+    max_in_place_bytes: 256 << 10,
+    max_conflicting_bytes: [256 << 10; 2],
     max_cached_bytes: 1 << 20,
+    parallel_work: 1 << 17,
+    max_task_work: 1 << 20,
     ..NEON_F32
 };
 
 #[cfg(target_arch = "x86_64")]
-pub const AVX2_F64: Tuning = Tuning { m_block: 120, n_block: 1536, ..AVX2_F32 };
+pub const AVX2_F64: Tuning = Tuning { m_block: 96, n_block: 1536, ..AVX2_F32 };
+
+#[cfg(target_arch = "x86_64")]
+pub const AVX512_F32: Tuning = AVX2_F32;
+
+#[cfg(target_arch = "x86_64")]
+pub const AVX512_F64: Tuning = AVX2_F64;
 
 pub const PORTABLE: Tuning = NEON_F32;
 

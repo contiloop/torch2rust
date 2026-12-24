@@ -279,7 +279,8 @@ pub fn multiply<T: Float>(
         (b.column_stride() == 1 || n == 1) && (m < 4 * kernel.rows || !is_far(b.row_stride()));
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
-    let k_block = tuning.k_block.min(k);
+    // Equal blocks, because a short one at the end would update `C` for a few products.
+    let k_block = k.div_ceil(k.div_ceil(tuning.k_block));
     if threads == 1 && is_a_direct && is_b_direct && (m_block, n_block, k_block) == (m, n, k) {
         // A small product is a single block. Dividing it would take longer than some of them last.
         let block = Block {
@@ -574,23 +575,34 @@ impl<T: Float> Part<'_, T> {
             return;
         }
         // Each thread begins with a chunk of rows of its own and computes all tasks that need it, so
-        // the chunk stays in the cache that is close to the thread. Then it helps with the others.
+        // the chunk stays in the cache that is close to the thread. Then it helps with the others. If
+        // the columns are what has to be packed, or are more, it is a chunk of columns instead: a packed
+        // chunk that another core needs takes longer to get there than to be packed.
+        let is_by_columns =
+            !self.b.packed.is_null() && (self.a.packed.is_null() || self.b.lanes > self.a.lanes);
+        let (own_chunks, other_chunks) =
+            if is_by_columns { (n_chunks, m_chunks) } else { (m_chunks, n_chunks) };
         let next = [const { AtomicUsize::new(0) }; MAX_CHUNKS];
         let threads = threads.min(num_tasks);
         run_tasks(threads, |index| {
             if index > 0 && self.kernel.tuning.needs_performance_core && is_on_efficiency_core() {
                 return;
             }
-            let first = index * m_chunks / threads;
-            for i in (first..m_chunks).chain(0..first) {
+            let first = index * own_chunks / threads;
+            for own in (first..own_chunks).chain(0..first) {
                 loop {
-                    let j = next[i].fetch_add(1, Ordering::Relaxed);
-                    if j >= n_chunks {
+                    let other = next[own].fetch_add(1, Ordering::Relaxed);
+                    if other >= other_chunks {
                         break;
                     }
-                    // A different start for each chunk of rows, so that the threads do not wait for
-                    // each other to pack the same columns.
-                    self.compute_task(i, (j + i * n_chunks / m_chunks) % n_chunks);
+                    // A different start for each chunk, so that the threads do not wait for each other
+                    // to pack the same part of the other operand.
+                    let other = (other + own * other_chunks / own_chunks) % other_chunks;
+                    if is_by_columns {
+                        self.compute_task(other, own);
+                    } else {
+                        self.compute_task(own, other);
+                    }
                 }
             }
         });
