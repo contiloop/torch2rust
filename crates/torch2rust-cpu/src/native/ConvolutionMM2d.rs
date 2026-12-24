@@ -385,7 +385,7 @@ fn forward<T: Float>(
 ) -> Result<()> {
     let (places, positions) = (shape.places(), shape.positions());
     let kernel = PanelKernel::<T>::new(shape.outputs, positions, places);
-    let k_block = kernel.k_block().min(places);
+    let k_block = places.div_ceil(places.div_ceil(kernel.k_block()));
     // The weight of each group, packed for each block of `k`.
     let rows_of_panel = kernel.rows();
     let packed_len = PanelKernel::<T>::packed_len(shape.outputs, rows_of_panel, k_block);
@@ -417,13 +417,15 @@ fn forward<T: Float>(
     let band = height.div_ceil(bands).max(divup(4 * width, row)).min(height);
     let bands = height.div_ceil(band);
     let patches = Patches::new(shape, band);
+    let is_direct = shape.is_pointwise() && !kernel.is_far(shape.area(), k_block);
     kernel.for_each_task(work, shape.images() * bands, |task| {
         let (image, first_row) = (task / bands, task % bands * band);
         let group = image % shape.groups;
         let rows = first_row..height.min(first_row + band);
         let from = input.at::<T>(image * shape.inputs * shape.area());
         let to = out.at::<T>(image * shape.outputs * positions + first_row * row);
-        let packed_len = PanelKernel::<T>::packed_len(chunk.min(band * row), width, k_block);
+        let lanes = if is_direct { 0 } else { chunk.min(band * row) };
+        let packed_len = PanelKernel::<T>::packed_len(lanes, width, k_block);
         let mut buffer = Buffer::<T>::new(packed_len + patches.copy_len())?;
         let buffer = buffer.as_mut_ptr();
         // SAFETY: the operands are locked, and the buffer has room for the copy.
@@ -444,20 +446,27 @@ fn forward<T: Float>(
             for block in 0..blocks {
                 let start = block * k_block;
                 let k = k_block.min(places - start);
-                with_isa(PackPositions {
-                    patches: &patches,
-                    first: patch,
-                    positions: part.clone(),
-                    places: start..start + k,
-                    width,
-                    to: buffer,
-                });
+                let b = if is_direct {
+                    // The patches are the channels, whose pixels are neighbours.
+                    let data = patch.wrapping_add(start * shape.area() + first);
+                    Panels { data, k: shape.area() as isize, panel: width as isize }
+                } else {
+                    with_isa(PackPositions {
+                        patches: &patches,
+                        first: patch,
+                        positions: part.clone(),
+                        places: start..start + k,
+                        width,
+                        to: buffer,
+                    });
+                    PanelKernel::packed(buffer, width, k)
+                };
                 // SAFETY: the panels are written, and the part of the output belongs to this task.
                 unsafe {
                     kernel.multiply(
                         [shape.outputs, part.len(), k],
                         PanelKernel::packed(packed.at(block_of(group, block)), rows_of_panel, k),
-                        PanelKernel::packed(buffer, width, k),
+                        b,
                         block > 0 || bias.is_some(),
                         to,
                         positions,
@@ -484,7 +493,9 @@ fn backward_input<T: Float + Real>(
     let rows_per_part = channels_per_part * shape.kernel_area();
     let kernel = PanelKernel::<T>::new(rows_per_part, positions, shape.outputs);
     let (rows, columns, k_block) = (kernel.rows(), kernel.columns(), kernel.k_block());
+    let k_block = shape.outputs.div_ceil(shape.outputs.div_ceil(k_block));
     let is_direct = shape.is_pointwise();
+    let is_grad_far = kernel.is_far(positions, k_block);
     let chunk = (kernel.packed_elements() / rows_per_part / columns).max(1) * columns;
     let patches = Patches::new(shape, shape.output[0]);
     let work = shape.work() + shape.images() * positions * places;
@@ -499,8 +510,11 @@ fn backward_input<T: Float + Real>(
         let product_len = if is_direct { 0 } else { m * chunk.min(positions) };
         // The sums with the padding around them. They have all channels, so that the places of the
         // patches are those that `forward` uses.
-        let mut buffer = Buffer::<T>::new(product_len + patches.copy_len())?;
+        let lanes = if is_grad_far { chunk.min(positions) } else { 0 };
+        let grad_len = PanelKernel::<T>::packed_len(lanes, columns, k_block);
+        let mut buffer = Buffer::<T>::new(product_len + patches.copy_len() + grad_len)?;
         let buffer = buffer.as_mut_ptr();
+        let packed_grad = buffer.wrapping_add(product_len + patches.copy_len());
         let sums = if shape.is_padded() { buffer.wrapping_add(product_len) } else { to };
         // SAFETY: the operands are locked, and these channels belong to this task.
         unsafe {
@@ -516,18 +530,24 @@ fn backward_input<T: Float + Real>(
             };
             for first_k in (0..shape.outputs).step_by(k_block) {
                 // The rows of the transposed weight are neighbours, and so are the columns of the
-                // gradient. So both are read in place.
+                // gradient. So both can be read in place.
                 let a = Panels {
                     data: weight.wrapping_add(first_k * places).cast_const(),
                     k: places as isize,
                     panel: rows as isize,
                 };
-                let b = Panels {
-                    data: from.wrapping_add(first_k * positions + first).cast_const(),
-                    k: positions as isize,
-                    panel: columns as isize,
-                };
                 let k = k_block.min(shape.outputs - first_k);
+                let own = from.wrapping_add(first_k * positions + first).cast_const();
+                let b = if is_grad_far {
+                    // SAFETY: the gradient is locked, and the buffer has room for the panels.
+                    unsafe {
+                        let own = MatRef::from_raw(own, k, n, positions as isize, 1);
+                        kernel.pack_b(own, packed_grad);
+                    }
+                    PanelKernel::packed(packed_grad, columns, k)
+                } else {
+                    Panels { data: own, k: positions as isize, panel: columns as isize }
+                };
                 // SAFETY: the operands are locked, and the product is either in the buffer or in the
                 // channels of this task.
                 unsafe { kernel.multiply([m, n, k], a, b, first_k > 0, product, row) };

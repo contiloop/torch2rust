@@ -590,6 +590,9 @@ CONVOLUTIONS = [
     (2, 3, 20, 1, (1, 9), (1, 3000), {"padding": (0, 4)}),
     (2, 33, 8, 1, (1, 5), (1, 700), {"stride": (1, 5)}),
     (2, 6, 6, 6, (1, 4), (1, 2500), {}),
+    # Rows of channels that lie a power of two apart, which are not read in place.
+    (2, 40, 70, 1, (3, 3), (32, 32), {"padding": 1}),
+    (2, 140, 45, 1, (1, 1), (16, 64), {}),
 ]  # fmt: skip
 
 
