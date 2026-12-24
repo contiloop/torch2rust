@@ -78,7 +78,7 @@ unsafe impl<T: Float + Real, V: Vectorized<Element = T>> Simd for Wide<V> {
 
     #[inline(always)]
     fn sum(self) -> T {
-        self.0.reduce(|a, b| a + b)
+        self.0.sum()
     }
 }
 

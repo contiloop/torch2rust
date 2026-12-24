@@ -300,7 +300,7 @@ impl<T: Real> Products<'_, T> {
         let is_double = V::Double::SIZE == V::SIZE;
         for (sum, [low, high]) in self.sums[first..first + N].iter_mut().zip(&totals) {
             let total = if is_double { *low } else { *low + *high };
-            *sum += total.reduce(|a, b| a + b);
+            *sum += total.sum();
         }
     }
 

@@ -178,6 +178,15 @@ unsafe impl<V: Vectorized> Vectorized for Twice<V> {
     }
 
     #[inline(always)]
+    fn sum(self) -> V::Element {
+        (self.0 + self.1).sum()
+    }
+    #[inline(always)]
+    fn largest(self) -> V::Element {
+        self.0.maximum(self.1).largest()
+    }
+
+    #[inline(always)]
     fn widen(self) -> [Self::Double; 2] {
         let ([a, b], [c, d]) = (self.0.widen(), self.1.widen());
         if is_double::<V>() { [Twice(a, c); 2] } else { [Twice(a, b), Twice(c, d)] }

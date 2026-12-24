@@ -127,7 +127,7 @@ unsafe fn wide_sum<V: Vectorized, const N: usize>(
     // The halves of a vector of `f64` are both the whole vector.
     let is_double = V::Double::SIZE == V::SIZE;
     let total = if is_double { sums[0] } else { sums[0] + sums[1] };
-    V::Element::from_f64(total.reduce(|a, b| a + b))
+    V::Element::from_f64(total.sum())
 }
 
 /// # Safety
@@ -139,7 +139,6 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
     from: [*const V::Element; N],
     len: usize,
 ) {
-    let sum = |x: V| x.reduce(|a, b| a + b);
     // SAFETY: passed on.
     unsafe {
         match function {
@@ -149,8 +148,7 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
                 let max =
                     reduce_all(x, len, lowest, inlined!(|max, [x]| x.maximum(max)), V::maximum);
                 // Through a vector, because NaN has to stay.
-                let max = max.reduce(|a, b| if a > b || a.is_nan() { a } else { b });
-                let max = V::splat(max);
+                let max = V::splat(max.largest());
                 if let Softmax = function {
                     let total = map_reduce(
                         out,
@@ -163,8 +161,7 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
                         }),
                         add,
                     );
-                    let total = sum(total);
-                    let scale = V::splat(V::Element::ONE / total);
+                    let scale = V::splat(V::Element::ONE / total.sum());
                     map(out, [out.cast_const()], len, inlined!(|[y]: [V; 1]| y * scale));
                 } else {
                     let total = reduce_all(
@@ -174,7 +171,7 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
                         inlined!(|sum, [x]| sum + (x - max).exp()),
                         add,
                     );
-                    let total = V::splat(sum(total)).log();
+                    let total = V::splat(total.sum()).log();
                     map(out, x, len, inlined!(|[x]: [V; 1]| x - max - total));
                 }
             }

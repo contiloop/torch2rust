@@ -40,6 +40,12 @@ pub fn from_fn<T: Copy, const N: usize>(mut f: impl FnMut(usize) -> T) -> [T; N]
     unsafe { (&raw const array).cast::<[T; N]>().read() }
 }
 
+/// The sum of the lanes of four vectors.
+#[inline(always)]
+pub fn sum_of_four<V: Vectorized>([a, b, c, d]: [V; 4]) -> V::Element {
+    ((a + b) + (c + d)).sum()
+}
+
 /// Writes `f` of the inputs to `len` neighbouring places.
 ///
 /// # Safety

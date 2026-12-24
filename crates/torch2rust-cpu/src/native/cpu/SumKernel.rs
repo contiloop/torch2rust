@@ -161,7 +161,7 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
             sums[k] = sums[k] + sums[k + distance];
         }
     }
-    sums[0].reduce(|a, b| a + b)
+    sums[0].sum()
 }
 
 /// Adds rows to the `columns` numbers from `sums` on.

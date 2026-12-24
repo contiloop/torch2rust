@@ -174,12 +174,12 @@ fn check_rest<V: Vectorized<Element = f32>, W: Vectorized<Element = f64>>() {
     assert_eq!(V::SIZE, 2 * W::SIZE);
     let bits = V::splat(1.0).to_bits();
     let shifted = V::from_bits(bits.shr::<23>().shl::<23>());
-    assert_eq!(shifted.reduce(|a, b| a + b), V::SIZE as f32);
+    assert_eq!(shifted.sum(), V::SIZE as f32);
     let bits = W::splat(1.5).to_bits();
     let shifted = W::from_bits(bits.shr::<52>().shl::<52>());
-    assert_eq!(shifted.reduce(|a, b| a + b), W::SIZE as f64);
+    assert_eq!(shifted.sum(), W::SIZE as f64);
     let two = V::from_bits(bits_plus_one_exponent(V::one()));
-    assert_eq!(two.reduce(f32::max), 2.0);
+    assert_eq!(two.largest(), 2.0);
 }
 
 #[inline(always)]
@@ -211,6 +211,13 @@ fn check_accesses<V: Vectorized>() {
         }
         // SAFETY: as above.
         let x = unsafe { V::loadu(numbers.as_ptr()) };
+        assert_eq!(x.first(), numbers[0]);
+        assert_eq!(x.sum().to_f64(), (V::SIZE * (V::SIZE + 1) / 2) as f64);
+        // The largest number and NaN are found in every lane.
+        let is_lane = x.eq(V::constant(count as f64));
+        let large = V::select(is_lane, V::constant(100.0), x);
+        assert_eq!(large.largest().to_f64(), 100.0);
+        assert!(V::select(is_lane, V::splat(V::Element::NAN), large).largest().is_nan());
         let is_last = x.eq(V::constant(count as f64));
         assert!(V::any(is_last));
         assert!(!V::all(is_last) && V::all(V::zero().lt(x)));

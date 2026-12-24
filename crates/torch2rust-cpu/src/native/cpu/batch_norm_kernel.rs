@@ -142,7 +142,7 @@ impl<T: Real, F, const N: usize> Sums<T, F, N> {
         from_fn(inlined!(|k| {
             let [low, high] = sums[k];
             let total = if is_double { low } else { low + high };
-            total.reduce(|a, b| a + b)
+            total.sum()
         }))
     }
 }

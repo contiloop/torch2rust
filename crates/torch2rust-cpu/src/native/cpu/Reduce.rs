@@ -310,7 +310,7 @@ impl<T: Real + Stored<Memory = T>, Op: VecOp<T, 2>> Fold<T> for FoldVec<T, Op> {
             #[inline(always)]
             fn run<I: Isa>(self) -> T {
                 let pair = [T::Vec::<I>::splat(self.1), T::Vec::<I>::splat(self.2)];
-                self.0.call(pair).reduce(|a, _| a)
+                self.0.call(pair).first()
             }
         }
         with_isa(Pair(self.op, a, b))
@@ -347,10 +347,7 @@ impl<T: Real + Stored<Memory = T>, Op: VecOp<T, 2>> Fold<T> for FoldVec<T, Op> {
                 sums[k] = self.op.call([sums[k], sums[k + distance]]);
             }
         }
-        sums[0].reduce(inlined!(|a, b| {
-            let pair = [T::Vec::<I>::splat(a), T::Vec::<I>::splat(b)];
-            self.op.call(pair).reduce(|a, _| a)
-        }))
+        sums[0].combine(inlined!(|a, b| self.op.call([a, b])))
     }
 
     #[inline(always)]

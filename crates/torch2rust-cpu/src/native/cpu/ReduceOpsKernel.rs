@@ -14,6 +14,7 @@ use super::reduce::{
 };
 use super::sum_kernel::{CascadeSum, Identity};
 use super::transpose::transpose_2d;
+use super::vec::functional::sum_of_four;
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::vec_op;
 use std::array::from_fn;
@@ -223,9 +224,11 @@ impl<T: Real> Kernel for Moments<T> {
                 rest[1] += difference * difference;
             }
         }
-        let total =
-            |k: usize| ((sums[0][k] + sums[1][k]) + (sums[2][k] + sums[3][k])).reduce(|a, b| a + b);
-        [rest[0] + total(0), rest[1] + total(1)]
+        let [a, b, c, d] = sums;
+        [
+            rest[0] + sum_of_four([a[0], b[0], c[0], d[0]]),
+            rest[1] + sum_of_four([a[1], b[1], c[1], d[1]]),
+        ]
     }
 }
 

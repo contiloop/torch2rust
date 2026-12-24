@@ -4,6 +4,7 @@
 
 //! What a vector of floating point numbers can do, whatever the processor.
 
+use super::functional::inlined;
 use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Sub};
 use torch2rust_c10::Element;
 
@@ -181,17 +182,38 @@ pub unsafe trait Vectorized:
         }
     }
 
-    /// Combines the lanes, the first with the second, the result with the third and so on.
+    /// The first lane.
     #[inline(always)]
-    fn reduce(self, f: impl Fn(Self::Element, Self::Element) -> Self::Element) -> Self::Element {
+    fn first(self) -> Self::Element {
         let mut lanes = [Self::Element::ZERO; MAX_SIZE];
         // SAFETY: as in `map`.
         unsafe { self.storeu(lanes.as_mut_ptr()) };
-        let mut result = lanes[0];
-        for lane in &lanes[1..Self::SIZE] {
-            result = f(result, *lane);
+        lanes[0]
+    }
+
+    /// Combines each lane with its neighbour, then the results with theirs and so on. Going from lane to
+    /// lane instead would take several times as many steps, each of which waits for the one before.
+    #[inline(always)]
+    fn combine(self, f: impl Fn(Self, Self) -> Self) -> Self::Element {
+        let (mut results, mut count) = (self, Self::SIZE);
+        while count > 1 {
+            let [even, odd] = Self::deinterleave2(results, results);
+            results = f(even, odd);
+            count /= 2;
         }
-        result
+        results.first()
+    }
+
+    /// The sum of the lanes.
+    #[inline(always)]
+    fn sum(self) -> Self::Element {
+        self.combine(inlined!(|a, b| a + b))
+    }
+
+    /// The largest lane, or NaN if there is one.
+    #[inline(always)]
+    fn largest(self) -> Self::Element {
+        self.combine(inlined!(|a: Self, b| a.maximum(b)))
     }
 
     /// The elementary functions, whose errors [`super::elementary`] lists.

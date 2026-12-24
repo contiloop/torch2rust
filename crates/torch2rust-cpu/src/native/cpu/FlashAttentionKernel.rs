@@ -246,7 +246,7 @@ unsafe fn largest<V: Vectorized>(x: *const V::Element, len: usize) -> V::Element
     // SAFETY: passed on.
     let max =
         unsafe { reduce_all([x], len, lowest, inlined!(|max, [x]| x.maximum(max)), V::maximum) };
-    max.reduce(|a, b| if a > b || a.is_nan() { a } else { b })
+    max.largest()
 }
 
 /// Turns the scores of a block into exponentials, relative to the largest score of each row so far.
@@ -295,12 +295,12 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                     }),
                     add,
                 );
-                let own = own.reduce(|a, b| a + b);
+                let own = own.sum();
                 if is_first {
                     sum[row] = own;
                 } else {
                     let factor = T::LongVec::<I>::splat(max[row] - new).exp();
-                    sum[row] = own + sum[row] * factor.reduce(|a, _| a);
+                    sum[row] = own + sum[row] * factor.first();
                     let out = out.wrapping_add(row * width);
                     map(
                         out,
@@ -350,7 +350,7 @@ impl<T: Real> Kernel for Finish<'_, T> {
                         to.offset(i as isize * step).write(*from.add(i) * (T::ONE / sum));
                     }
                 }
-                let log = T::Vec::<I>::splat(sum).log().reduce(|a, _| a);
+                let log = T::Vec::<I>::splat(sum).log().first();
                 logsumexp.at(batch, head, place).write(max + log);
             }
         }
@@ -533,7 +533,7 @@ impl<T: Real> Kernel for Means<'_, T> {
                         inlined!(|sum, [a, b]| a.mul_add(b, sum)),
                         add,
                     );
-                    sum.reduce(|a, b| a + b)
+                    sum.sum()
                 } else {
                     (0..width as isize).fold(T::ZERO, |sum, i| {
                         sum + *from_a.offset(i * steps[0]) * *from_b.offset(i * steps[1])

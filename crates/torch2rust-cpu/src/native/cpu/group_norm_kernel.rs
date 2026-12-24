@@ -10,7 +10,7 @@
 //! weight of its own. In group norm, a row consists of channels, whose elements share one.
 
 use super::loops::grain;
-use super::vec::functional::{inlined, load, load_first, map};
+use super::vec::functional::{from_fn, inlined, load, load_first, map, sum_of_four};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{parallel_for, parallel_for_balanced};
 use std::ops::Range;
@@ -59,11 +59,8 @@ unsafe fn sums<V: Vectorized, const N: usize>(
                 sums[1] = (sums[1].0 + a, sums[1].1 + b);
             }
         }
-        let sum = |which: fn(&(V, V)) -> V| {
-            let [a, b, c, d] = sums.each_ref().map(which);
-            ((a + b) + (c + d)).reduce(|a, b| a + b).to_f64()
-        };
-        total = (total.0 + sum(|x| x.0), total.1 + sum(|x| x.1));
+        total.0 += sum_of_four(from_fn(inlined!(|k| sums[k].0))).to_f64();
+        total.1 += sum_of_four(from_fn(inlined!(|k| sums[k].1))).to_f64();
     }
     total
 }
