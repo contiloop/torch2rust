@@ -105,3 +105,33 @@ unsafe fn run_on<K: Kernel>(capability: CpuCapability, kernel: K) -> K::Output {
 unsafe fn run_avx2<K: Kernel>(kernel: K) -> K::Output {
     kernel.run::<Avx2>()
 }
+
+#[cfg(all(test, target_arch = "x86_64", unix))]
+mod tests {
+    use std::process::Command;
+
+    /// An instruction is a function of the standard library, which only code that is compiled for the
+    /// same instructions can inline. One that is left as a function in this program shows that some
+    /// code of a kernel is not inlined into [`super::run_avx2`]. It would still be right, but several
+    /// times slower.
+    #[test]
+    fn no_instruction_is_a_function() {
+        // So that the program contains every kernel.
+        crate::register();
+        let program = std::env::current_exe().expect("the system knows this program");
+        let Ok(symbols) = Command::new("nm").arg(program).output() else {
+            return println!("skipped, because this machine has no `nm`");
+        };
+        assert!(symbols.status.success(), "{}", String::from_utf8_lossy(&symbols.stderr));
+        let symbols = String::from_utf8_lossy(&symbols.stdout);
+        // Where tests are compiled with checks, a few loads and stores remain functions. The crate
+        // `half` uses those of F16C for single numbers.
+        let is_instruction = |line: &&str| {
+            line.contains("core_arch")
+                && line.contains("_mm")
+                && !["load", "store", "f16c"].iter().any(|word| line.contains(word))
+        };
+        let found: Vec<&str> = symbols.lines().filter(is_instruction).collect();
+        assert!(symbols.contains("run_avx2") && found.is_empty(), "{found:#?}");
+    }
+}

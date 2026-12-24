@@ -11,7 +11,7 @@
 
 use super::lines::{Lines, Run, nonempty};
 use super::loops::grain;
-use super::vec::functional::{map, map_reduce, reduce_all};
+use super::vec::functional::{self, inlined, map, map_reduce, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
 use torch2rust_c10::{Access, Result};
@@ -114,13 +114,13 @@ unsafe fn wide_sum<V: Vectorized, const N: usize>(
     for i in (0..len).step_by(V::SIZE) {
         let count = V::SIZE.min(len - i);
         // SAFETY: the loop stays below `len`, for which the caller vouches.
-        let x = std::array::from_fn(|arg| unsafe {
+        let x = functional::from_fn(inlined!(|arg| unsafe {
             if count == V::SIZE {
                 V::loadu(from[arg].add(i))
             } else {
                 V::loadu_first(from[arg].add(i), count)
             }
-        });
+        }));
         let halves = f(x).widen();
         sums = [sums[0] + halves[0], sums[1] + halves[1]];
     }
@@ -146,34 +146,47 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
             Softmax | LogSoftmax => {
                 let x = [from[0]];
                 let lowest = V::splat(-V::Element::INFINITY);
-                let max = reduce_all(x, len, lowest, |max, [x]| x.maximum(max), V::maximum);
+                let max =
+                    reduce_all(x, len, lowest, inlined!(|max, [x]| x.maximum(max)), V::maximum);
                 // Through a vector, because NaN has to stay.
                 let max = max.reduce(|a, b| if a > b || a.is_nan() { a } else { b });
                 let max = V::splat(max);
                 if let Softmax = function {
-                    let exp = |[x]: [V; 1], sum: V| {
-                        let y = (x - max).exp();
-                        (y, sum + y)
-                    };
-                    let total = sum(map_reduce(out, x, len, V::zero(), exp, add));
+                    let total = map_reduce(
+                        out,
+                        x,
+                        len,
+                        V::zero(),
+                        inlined!(|[x], sum| {
+                            let y = (x - max).exp();
+                            (y, sum + y)
+                        }),
+                        add,
+                    );
+                    let total = sum(total);
                     let scale = V::splat(V::Element::ONE / total);
-                    map(out, [out.cast_const()], len, |[y]: [V; 1]| y * scale);
+                    map(out, [out.cast_const()], len, inlined!(|[y]: [V; 1]| y * scale));
                 } else {
-                    let exp = |sum: V, [x]: [V; 1]| sum + (x - max).exp();
-                    let total = sum(reduce_all(x, len, V::zero(), exp, add));
-                    let total = V::splat(total).log();
-                    map(out, x, len, |[x]: [V; 1]| x - max - total);
+                    let total = reduce_all(
+                        x,
+                        len,
+                        V::zero(),
+                        inlined!(|sum, [x]| sum + (x - max).exp()),
+                        add,
+                    );
+                    let total = V::splat(sum(total)).log();
+                    map(out, x, len, inlined!(|[x]: [V; 1]| x - max - total));
                 }
             }
             SoftmaxBackward => {
                 let from = [from[0], from[N - 1]];
-                let total = V::splat(wide_sum(from, len, |[grad, y]: [V; 2]| grad * y));
-                map(out, from, len, |[grad, y]: [V; 2]| (grad - total) * y);
+                let total = V::splat(wide_sum(from, len, inlined!(|[grad, y]: [V; 2]| grad * y)));
+                map(out, from, len, inlined!(|[grad, y]: [V; 2]| (grad - total) * y));
             }
             LogSoftmaxBackward => {
                 let from = [from[0], from[N - 1]];
-                let total = V::splat(wide_sum([from[0]], len, |[grad]: [V; 1]| grad));
-                map(out, from, len, |[grad, y]: [V; 2]| y.exp().neg_mul_add(total, grad));
+                let total = V::splat(wide_sum([from[0]], len, inlined!(|[grad]: [V; 1]| grad)));
+                map(out, from, len, inlined!(|[grad, y]: [V; 2]| y.exp().neg_mul_add(total, grad)));
             }
         }
     }
@@ -203,59 +216,88 @@ unsafe fn columns_together<V: Vectorized, const N: usize>(
         match function {
             Softmax | LogSoftmax => {
                 for row in 0..len {
-                    map(max, [max.cast_const(), input(first, row)], columns, |[max, x]: [V; 2]| {
-                        x.maximum(max)
-                    });
+                    map(
+                        max,
+                        [max.cast_const(), input(first, row)],
+                        columns,
+                        inlined!(|[max, x]: [V; 2]| x.maximum(max)),
+                    );
                 }
                 for row in 0..len {
                     // `softmax` keeps the powers for the last pass.
                     let from = [input(first, row), max.cast_const(), total.cast_const()];
-                    let power = |[x, max, _]: [V; 3]| (x - max).exp();
                     if let Softmax = function {
-                        map(out(row), from, columns, power);
-                        map(total, [total.cast_const(), out(row)], columns, |[a, b]| {
-                            add::<V>(a, b)
-                        });
+                        map(
+                            out(row),
+                            from,
+                            columns,
+                            inlined!(|[x, max, _]: [V; 3]| (x - max).exp()),
+                        );
+                        let from = [total.cast_const(), out(row)];
+                        map(total, from, columns, inlined!(|[a, b]: [V; 2]| a + b));
                     } else {
-                        map(total, from, columns, |[x, max, sum]| sum + power([x, max, sum]));
+                        map(
+                            total,
+                            from,
+                            columns,
+                            inlined!(|[x, max, sum]: [V; 3]| sum + (x - max).exp()),
+                        );
                     }
                 }
                 let sums = [total.cast_const()];
                 if let Softmax = function {
-                    map(total, sums, columns, |[sum]: [V; 1]| sum.reciprocal());
+                    map(total, sums, columns, inlined!(|[sum]: [V; 1]| sum.reciprocal()));
                 } else {
-                    map(total, sums, columns, |[sum]: [V; 1]| sum.log());
+                    map(total, sums, columns, inlined!(|[sum]: [V; 1]| sum.log()));
                 }
                 for row in 0..len {
                     if let Softmax = function {
                         let from = [out(row).cast_const(), total];
-                        map(out(row), from, columns, |[y, scale]: [V; 2]| y * scale);
+                        map(out(row), from, columns, inlined!(|[y, scale]: [V; 2]| y * scale));
                     } else {
                         let from = [input(first, row), max, total];
-                        map(out(row), from, columns, |[x, max, sum]: [V; 3]| x - max - sum);
+                        map(
+                            out(row),
+                            from,
+                            columns,
+                            inlined!(|[x, max, sum]: [V; 3]| x - max - sum),
+                        );
                     }
                 }
             }
             SoftmaxBackward => {
                 for row in 0..len {
                     let from = [input(first, row), input(last, row), total.cast_const()];
-                    map(total, from, columns, |[grad, y, sum]: [V; 3]| grad.mul_add(y, sum));
+                    map(
+                        total,
+                        from,
+                        columns,
+                        inlined!(|[grad, y, sum]: [V; 3]| grad.mul_add(y, sum)),
+                    );
                 }
                 for row in 0..len {
                     let from = [input(first, row), input(last, row), total.cast_const()];
-                    map(out(row), from, columns, |[grad, y, sum]: [V; 3]| (grad - sum) * y);
+                    map(
+                        out(row),
+                        from,
+                        columns,
+                        inlined!(|[grad, y, sum]: [V; 3]| (grad - sum) * y),
+                    );
                 }
             }
             LogSoftmaxBackward => {
                 for row in 0..len {
                     let from = [input(first, row), total.cast_const()];
-                    map(total, from, columns, |[grad, sum]: [V; 2]| grad + sum);
+                    map(total, from, columns, inlined!(|[grad, sum]: [V; 2]| grad + sum));
                 }
                 for row in 0..len {
                     let from = [input(first, row), input(last, row), total.cast_const()];
-                    map(out(row), from, columns, |[grad, y, sum]: [V; 3]| {
-                        y.exp().neg_mul_add(sum, grad)
-                    });
+                    map(
+                        out(row),
+                        from,
+                        columns,
+                        inlined!(|[grad, y, sum]: [V; 3]| y.exp().neg_mul_add(sum, grad)),
+                    );
                 }
             }
         }

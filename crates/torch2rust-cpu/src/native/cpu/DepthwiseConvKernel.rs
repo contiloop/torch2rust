@@ -11,11 +11,10 @@
 //! The original has a kernel for 3x3 with the Winograd method, only without gradients. Otherwise it
 //! computes each channel with a call of its own.
 
-use super::vec::functional::{map, reduce_all};
+use super::vec::functional::{inlined, map, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{divup, parallel_for};
 use crate::native::convolution_mm2d::Shape;
-use std::array::from_fn;
 use torch2rust_c10::SharedPtr;
 
 /// The multiplications that are worth a thread.
@@ -145,9 +144,12 @@ impl<T: Real> Kernel for Row<'_, T> {
                         let to = plane.add(*offset);
                         if stride == 1 {
                             let factor = T::Vec::<I>::splat(*weight);
-                            map(to, [to.cast_const(), grad], len, |[sum, grad]: [T::Vec<I>; 2]| {
-                                grad.mul_add(factor, sum)
-                            });
+                            map(
+                                to,
+                                [to.cast_const(), grad],
+                                len,
+                                inlined!(|[sum, grad]: [T::Vec<I>; 2]| grad.mul_add(factor, sum)),
+                            );
                             continue;
                         }
                         for x in 0..len {
@@ -181,7 +183,9 @@ unsafe fn weighted_sum<V: Vectorized>(
             let mut sums = [V::splat(bias); GROUP];
             for (weight, offset) in weight.iter().zip(offsets) {
                 let (from, weight) = (plane.add(x + offset), V::splat(*weight));
-                sums = from_fn(|i| V::loadu(from.add(i * V::SIZE)).mul_add(weight, sums[i]));
+                for (i, sum) in sums.iter_mut().enumerate() {
+                    *sum = V::loadu(from.add(i * V::SIZE)).mul_add(weight, *sum);
+                }
             }
             for (i, sum) in sums.into_iter().enumerate() {
                 sum.storeu(out.add(x + i * V::SIZE));

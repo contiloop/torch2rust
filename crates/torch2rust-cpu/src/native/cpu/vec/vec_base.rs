@@ -150,7 +150,9 @@ pub unsafe trait Vectorized:
         // SAFETY: a vector has at most `MAX_SIZE` lanes.
         unsafe {
             self.storeu(lanes.as_mut_ptr());
-            lanes[..Self::SIZE].iter_mut().for_each(|lane| *lane = f(*lane));
+            for lane in &mut lanes[..Self::SIZE] {
+                *lane = f(*lane);
+            }
             Self::loadu(lanes.as_ptr())
         }
     }
@@ -164,7 +166,9 @@ pub unsafe trait Vectorized:
         unsafe {
             self.storeu(lanes.as_mut_ptr());
             other.storeu(others.as_mut_ptr());
-            lanes[..Self::SIZE].iter_mut().zip(others).for_each(|(a, b)| *a = f(*a, b));
+            for (lane, other) in lanes[..Self::SIZE].iter_mut().zip(&others) {
+                *lane = f(*lane, *other);
+            }
             Self::loadu(lanes.as_ptr())
         }
     }
@@ -175,7 +179,11 @@ pub unsafe trait Vectorized:
         let mut lanes = [Self::Element::ZERO; MAX_SIZE];
         // SAFETY: as in `map`.
         unsafe { self.storeu(lanes.as_mut_ptr()) };
-        lanes[1..Self::SIZE].iter().fold(lanes[0], |a, b| f(a, *b))
+        let mut result = lanes[0];
+        for lane in &lanes[1..Self::SIZE] {
+            result = f(result, *lane);
+        }
+        result
     }
 
     /// The elementary functions, whose errors [`super::elementary`] lists.

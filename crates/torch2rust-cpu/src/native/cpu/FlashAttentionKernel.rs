@@ -8,7 +8,7 @@
 //! [`KEY_BLOCK`] of the key. Of each row it keeps the largest score and the sum of the exponentials so
 //! far, relative to that score. When a later block has a larger one, the sum and the output are scaled.
 
-use super::vec::functional::{map, map_reduce, reduce_all};
+use super::vec::functional::{inlined, map, map_reduce, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::parallel_for_balanced;
 use crate::gemm::{self, MatMut, MatRef, Numeric};
@@ -208,10 +208,15 @@ impl<T: Real + Numeric> Attention<T> {
                 let from = mask.at(block.batch, block.head, place);
                 let from = from.wrapping_offset(block.keys.start as isize * step).cast_const();
                 match step {
-                    1 => map(scores, [scores.cast_const(), from], len, |[a, b]: [V; 2]| a + b),
+                    1 => map(
+                        scores,
+                        [scores.cast_const(), from],
+                        len,
+                        inlined!(|[a, b]: [V; 2]| a + b),
+                    ),
                     0 => {
                         let mask = V::splat(*from);
-                        map(scores, [scores.cast_const()], len, |[a]: [V; 1]| a + mask);
+                        map(scores, [scores.cast_const()], len, inlined!(|[a]: [V; 1]| a + mask));
                     }
                     _ => {
                         for i in 0..len {
@@ -239,7 +244,8 @@ fn add<V: Vectorized>(a: V, b: V) -> V {
 unsafe fn largest<V: Vectorized>(x: *const V::Element, len: usize) -> V::Element {
     let lowest = V::splat(-V::Element::INFINITY);
     // SAFETY: passed on.
-    let max = unsafe { reduce_all([x], len, lowest, |max, [x]| x.maximum(max), V::maximum) };
+    let max =
+        unsafe { reduce_all([x], len, lowest, inlined!(|max, [x]| x.maximum(max)), V::maximum) };
     max.reduce(|a, b| if a > b || a.is_nan() { a } else { b })
 }
 
@@ -277,12 +283,18 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                     continue;
                 }
                 let shift = T::Vec::<I>::splat(new);
-                let exp = |[x]: [T::Vec<I>; 1], sum: T::Vec<I>| {
-                    let y = (x - shift).exp();
-                    (y, sum + y)
-                };
                 let zero = T::Vec::<I>::zero();
-                let own = map_reduce(scores, [scores.cast_const()], len, zero, exp, add);
+                let own = map_reduce(
+                    scores,
+                    [scores.cast_const()],
+                    len,
+                    zero,
+                    inlined!(|[x], sum| {
+                        let y = (x - shift).exp();
+                        (y, sum + y)
+                    }),
+                    add,
+                );
                 let own = own.reduce(|a, b| a + b);
                 if is_first {
                     sum[row] = own;
@@ -290,7 +302,7 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                     let factor = T::Vec::<I>::splat(max[row] - new).exp();
                     sum[row] = own + sum[row] * factor.reduce(|a, _| a);
                     let out = out.wrapping_add(row * width);
-                    map(out, [out.cast_const()], width, |[x]: [T::Vec<I>; 1]| x * factor);
+                    map(out, [out.cast_const()], width, inlined!(|[x]: [T::Vec<I>; 1]| x * factor));
                 }
                 max[row] = new;
             }
@@ -327,7 +339,7 @@ impl<T: Real> Kernel for Finish<'_, T> {
             unsafe {
                 if step == 1 {
                     let factor = T::Vec::<I>::splat(T::ONE / sum);
-                    map(to, [from], width, |[x]: [T::Vec<I>; 1]| x * factor);
+                    map(to, [from], width, inlined!(|[x]: [T::Vec<I>; 1]| x * factor));
                 } else {
                     for i in 0..width {
                         to.offset(i as isize * step).write(*from.add(i) * (T::ONE / sum));
@@ -443,7 +455,12 @@ impl<T: Real + Numeric> Kernel for Slopes<'_, T> {
                 let len = attention.add_mask::<T::Vec<I>>(block, row, scores);
                 scores.add(len).write_bytes(0, block.keys.len() - len);
                 let sum = T::Vec::<I>::splat(*logsumexp.at(block.batch, block.head, place));
-                map(scores, [scores.cast_const()], len, |[x]: [T::Vec<I>; 1]| (x - sum).exp());
+                map(
+                    scores,
+                    [scores.cast_const()],
+                    len,
+                    inlined!(|[x]: [T::Vec<I>; 1]| (x - sum).exp()),
+                );
             }
         }
     }
@@ -469,7 +486,12 @@ impl<T: Real> Kernel for Centered<'_, T> {
             let from = [scores.wrapping_add(row * len), slopes.cast_const()];
             // SAFETY: both buffers belong to this thread and have so many rows.
             unsafe {
-                map(slopes, from, len, |[score, slope]: [T::Vec<I>; 2]| score * (slope - mean))
+                map(
+                    slopes,
+                    from,
+                    len,
+                    inlined!(|[score, slope]: [T::Vec<I>; 2]| score * (slope - mean)),
+                )
             };
         }
     }
@@ -499,8 +521,13 @@ impl<T: Real> Kernel for Means<'_, T> {
             *mean = unsafe {
                 if steps == [1, 1] {
                     let zero = T::Vec::<I>::zero();
-                    let product = |sum: T::Vec<I>, [a, b]: [T::Vec<I>; 2]| a.mul_add(b, sum);
-                    let sum = reduce_all([from_a, from_b], width, zero, product, add);
+                    let sum = reduce_all(
+                        [from_a, from_b],
+                        width,
+                        zero,
+                        inlined!(|sum, [a, b]| a.mul_add(b, sum)),
+                        add,
+                    );
                     sum.reduce(|a, b| a + b)
                 } else {
                     (0..width as isize).fold(T::ZERO, |sum, i| {

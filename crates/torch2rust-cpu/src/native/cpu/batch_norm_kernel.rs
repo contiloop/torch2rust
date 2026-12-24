@@ -7,10 +7,9 @@
 //! The statistics of a channel are added up in `f64`, as in the original.
 
 use super::loops::grain;
-use super::vec::functional::map;
+use super::vec::functional::{from_fn, inlined, lanes_below, map};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::parallel_for;
-use std::array::from_fn;
 use std::ops::Range;
 use torch2rust_aten::native::normalization::{BatchNorm, BatchNormBackward};
 use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_floating_types};
@@ -123,18 +122,15 @@ impl<T: Real, F, const N: usize> Sums<T, F, N> {
             for i in (0..shape.len).step_by(V::SIZE) {
                 let count = V::SIZE.min(shape.len - i);
                 // SAFETY: the loops stay inside the channel.
-                let x = from.map(|from| unsafe {
-                    if count == V::SIZE {
-                        V::loadu(from.add(start + i))
-                    } else {
-                        V::loadu_first(from.add(start + i), count)
-                    }
-                });
+                let x = from_fn(inlined!(|arg| unsafe {
+                    let from = from[arg].add(start + i);
+                    if count == V::SIZE { V::loadu(from) } else { V::loadu_first(from, count) }
+                }));
                 // The other lanes of the last vector are zeros and must not count.
                 let mut terms = f.of(x);
                 if count < V::SIZE {
-                    let mask = super::vec::functional::lanes_below::<V>(count);
-                    terms = terms.map(|term| V::select(mask, term, V::zero()));
+                    let mask = lanes_below::<V>(count);
+                    terms = from_fn(inlined!(|k| V::select(mask, terms[k], V::zero())));
                 }
                 for (sum, term) in sums.iter_mut().zip(terms) {
                     let halves = term.widen();
@@ -144,10 +140,11 @@ impl<T: Real, F, const N: usize> Sums<T, F, N> {
         }
         // The halves of a vector of `f64` are both the whole vector.
         let is_double = V::Double::SIZE == V::SIZE;
-        sums.map(|[low, high]| {
+        from_fn(inlined!(|k| {
+            let [low, high] = sums[k];
             let total = if is_double { low } else { low + high };
             total.reduce(|a, b| a + b)
-        })
+        }))
     }
 }
 
@@ -218,16 +215,24 @@ impl<T: Real> Kernel for Row<T> {
             match function {
                 Function::Linear { mean, factor, bias } => {
                     let [mean, factor, bias] = [mean, factor, bias].map(splat);
-                    map(out, [from[0]], len, |[x]: [T::Vec<I>; 1]| {
-                        (x - mean).mul_add(factor, bias)
-                    });
+                    map(
+                        out,
+                        [from[0]],
+                        len,
+                        inlined!(|[x]: [T::Vec<I>; 1]| (x - mean).mul_add(factor, bias)),
+                    );
                 }
                 Function::Centered { grad_mean, mean, slope, factor } => {
                     let [grad_mean, mean, slope, factor] =
                         [grad_mean, mean, slope, factor].map(splat);
-                    map(out, from, len, |[grad, x]: [T::Vec<I>; 2]| {
-                        (x - mean).neg_mul_add(slope, grad - grad_mean) * factor
-                    });
+                    map(
+                        out,
+                        from,
+                        len,
+                        inlined!(|[grad, x]: [T::Vec<I>; 2]| {
+                            (x - mean).neg_mul_add(slope, grad - grad_mean) * factor
+                        }),
+                    );
                 }
             }
         }

@@ -19,10 +19,10 @@
 //! through the same instructions, whatever the layout and the number of threads, and the result does
 //! not depend on them.
 
+use super::vec::functional::{from_fn, inlined};
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
 use crate::engine::parallel_for_balanced;
-use std::array::from_fn;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{LoopNest, TensorIterator};
 use torch2rust_c10::{Element, Result, TensorMeta, bf16, f16};
@@ -270,9 +270,13 @@ unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, O
     // least as long as what is read of it at once.
     unsafe {
         while !Op::IS_LONG && left >= UNROLL * V::SIZE {
-            let results: [V; UNROLL] =
-                from_fn(|i| op.call(from.map(|from| V::loadu(from.add(i * V::SIZE)))));
-            for (i, result) in results.into_iter().enumerate() {
+            let results: [V; UNROLL] = from_fn(inlined!(|i| {
+                op.call(from_fn(
+                    #[inline(always)]
+                    |arg| V::loadu(from[arg].add(i * V::SIZE)),
+                ))
+            }));
+            for (i, result) in results.iter().enumerate() {
                 result.storeu(out.add(i * V::SIZE));
             }
             out = out.add(UNROLL * V::SIZE);
@@ -280,13 +284,15 @@ unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, O
             left -= UNROLL * V::SIZE;
         }
         while left >= V::SIZE {
-            op.call(from.map(|from| V::loadu(from))).storeu(out);
+            let x = from_fn(inlined!(|arg| V::loadu(from[arg])));
+            op.call(x).storeu(out);
             out = out.add(V::SIZE);
             from = from_fn(|arg| from[arg].add(steps[arg] * V::SIZE));
             left -= V::SIZE;
         }
         if left > 0 {
-            op.call(from.map(|from| V::loadu_first(from, left))).storeu_first(out, left);
+            let x = from_fn(inlined!(|arg| V::loadu_first(from[arg], left)));
+            op.call(x).storeu_first(out, left);
         }
     }
     debug_assert!(out.wrapping_add(left) == end);

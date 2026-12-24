@@ -4,7 +4,7 @@
 //! in `torch2rust-aten`.
 
 use super::cpu::loops::grain;
-use super::cpu::vec::functional::map;
+use super::cpu::vec::functional::{inlined, map};
 use super::cpu::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{get_num_threads, parallel_for};
 use std::ops::Range;
@@ -45,11 +45,16 @@ impl<T: Real> Kernel for AddRows<'_, T> {
                 match scales {
                     Some(scales) => {
                         let scale = T::Vec::<I>::splat(scales[row]);
-                        map(to, both, columns.len(), |[sum, x]: [T::Vec<I>; 2]| {
-                            x.mul_add(scale, sum)
-                        });
+                        map(
+                            to,
+                            both,
+                            columns.len(),
+                            inlined!(|[sum, x]: [T::Vec<I>; 2]| x.mul_add(scale, sum)),
+                        );
                     }
-                    None => map(to, both, columns.len(), |[sum, x]: [T::Vec<I>; 2]| sum + x),
+                    None => {
+                        map(to, both, columns.len(), inlined!(|[sum, x]: [T::Vec<I>; 2]| sum + x))
+                    }
                 }
             }
         }

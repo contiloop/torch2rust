@@ -12,10 +12,9 @@
 use super::binary_ops_kernel::Integer;
 use super::loops::{Stored, VecOp};
 use super::reduce::{Fold, FoldSingle, reduce};
-use super::vec::functional::lanes_below;
+use super::vec::functional::{from_fn, lanes_below};
 use super::vec::{Isa, Real, Vectorized};
 use crate::vec_op;
-use std::array::from_fn;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types};
 use torch2rust_c10::{Result, ScalarType};
@@ -78,6 +77,29 @@ impl<T: Real + Stored<Memory = T>, M: VecOp<T, 1>> Fold<T> for CascadeSum<M> {
     }
 }
 
+/// Adds rows of [`VECTORS`] vectors that follow each other.
+///
+/// # Safety
+/// The elements of the rows can be read.
+#[inline(always)]
+unsafe fn add_wide_rows<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
+    map: M,
+    sums: &mut [V; VECTORS],
+    from: *const T,
+    rows: usize,
+) {
+    // In registers during the loop.
+    let mut own = *sums;
+    for row in 0..rows {
+        for (k, sum) in own.iter_mut().enumerate() {
+            // SAFETY: the caller vouches for the row.
+            let x = unsafe { V::loadu(from.add((row * VECTORS + k) * V::SIZE)) };
+            *sum = *sum + map.call([x]);
+        }
+    }
+    *sums = own;
+}
+
 /// # Safety
 /// `len` elements can be read.
 #[inline(always)]
@@ -88,40 +110,42 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
 ) -> T {
     let width = VECTORS * V::SIZE;
     let rows = len / width;
-    // SAFETY: the places below are all below `len`.
-    let load = |place: usize| map.call([unsafe { V::loadu(from.add(place)) }]);
-    let add_rows = |sums: [V; VECTORS], first: usize, count: usize| {
-        (first..first + count)
-            .fold(sums, |sums, row| from_fn(|k| sums[k] + load(row * width + k * V::SIZE)))
-    };
     let mut sums = [V::zero(); VECTORS];
     let power = level_power(rows);
     if rows >> power == 0 {
-        sums = add_rows(sums, 0, rows);
+        // SAFETY: the rows lie below `len`.
+        unsafe { add_wide_rows(map, &mut sums, from, rows) };
     } else {
         let mut levels = [[V::zero(); VECTORS]; LEVELS];
         let step = 1 << power;
         let mut row = 0;
         while row + step <= rows {
-            levels[0] = add_rows(levels[0], row, step);
+            // SAFETY: as above.
+            unsafe { add_wide_rows(map, &mut levels[0], from.add(row * width), step) };
             row += step;
             for level in 1..LEVELS {
-                levels[level] = from_fn(|k| levels[level][k] + levels[level - 1][k]);
-                levels[level - 1] = [V::zero(); VECTORS];
+                let lower = std::mem::replace(&mut levels[level - 1], [V::zero(); VECTORS]);
+                for (sum, own) in levels[level].iter_mut().zip(&lower) {
+                    *sum = *sum + *own;
+                }
                 if row & ((step - 1) << (level as u32 * power)) != 0 {
                     break;
                 }
             }
         }
-        levels[0] = add_rows(levels[0], row, rows - row);
-        for level in levels {
-            sums = from_fn(|k| sums[k] + level[k]);
+        // SAFETY: as above.
+        unsafe { add_wide_rows(map, &mut levels[0], from.add(row * width), rows - row) };
+        for level in &levels {
+            for (sum, own) in sums.iter_mut().zip(level) {
+                *sum = *sum + *own;
+            }
         }
     }
     let mut place = rows * width;
     let mut k = 0;
     while place + V::SIZE <= len {
-        sums[k] = sums[k] + load(place);
+        // SAFETY: the vector ends at `len` at the latest.
+        sums[k] = sums[k] + map.call([unsafe { V::loadu(from.add(place)) }]);
         place += V::SIZE;
         k += 1;
     }

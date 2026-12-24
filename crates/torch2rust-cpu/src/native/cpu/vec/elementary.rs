@@ -97,22 +97,25 @@ fn exponent_f32<V: Vectorized<Element = f32>>(x: V) -> (V, V::Bits) {
 /// rest modulo pi would need as many instructions and still round the result badly near 1.
 #[inline(always)]
 fn sin_f32<V: Vectorized<Element = f32>>(x: V, shift: f64) -> V {
-    V::narrow(x.widen().map(|x| {
-        let turns = x.mul_add(V::Double::splat(FRAC_1_PI), V::Double::splat(shift));
-        let shifted = turns + V::Double::splat(SHIFT_F64);
-        let n = (shifted - V::Double::splat(SHIFT_F64)) - V::Double::splat(shift);
-        let r = n.neg_mul_add(V::Double::splat(2.0 * HALF_PI[0]), x);
-        let r = n.neg_mul_add(V::Double::splat(2.0 * (HALF_PI[1] + HALF_PI[2])), r);
-        // After an odd multiple of pi, the sine has the other sign.
-        let r = V::Double::from_bits(r.to_bits() ^ shifted.to_bits().shl::<63>());
-        let square = r * r;
-        let p = {
-            const C: [f32; 4] = [2.605_48e-6, -1.980_947_4e-4, 8.333_065e-3, -1.666_666e-1];
-            let c = C.map(|c| V::Double::splat(c.into()));
-            c[0].mul_add(square, c[1]).mul_add(square, c[2]).mul_add(square, c[3])
-        };
-        (r * square).mul_add(p, r).copysign(r)
-    }))
+    let [low, high] = x.widen();
+    V::narrow([sin_of_half(low, shift), sin_of_half(high, shift)])
+}
+
+/// [`sin_f32`] for a half of the vector.
+#[inline(always)]
+fn sin_of_half<V: Vectorized<Element = f64>>(x: V, shift: f64) -> V {
+    let turns = x.mul_add(V::splat(FRAC_1_PI), V::splat(shift));
+    let shifted = turns + V::splat(SHIFT_F64);
+    let n = (shifted - V::splat(SHIFT_F64)) - V::splat(shift);
+    let r = n.neg_mul_add(V::splat(2.0 * HALF_PI[0]), x);
+    let r = n.neg_mul_add(V::splat(2.0 * (HALF_PI[1] + HALF_PI[2])), r);
+    // After an odd multiple of pi, the sine has the other sign.
+    let r = V::from_bits(r.to_bits() ^ shifted.to_bits().shl::<63>());
+    let square = r * r;
+    const C: [f32; 4] = [2.605_48e-6, -1.980_947_4e-4, 8.333_065e-3, -1.666_666e-1];
+    let [c0, c1, c2, c3] = C.map(f64::from);
+    let p = polynomial!(square; c0, c1, c2, c3);
+    (r * square).mul_add(p, r).copysign(r)
 }
 
 /// Half of pi in parts. The products of the first two with whole numbers up to 2^20 are exact.
@@ -262,8 +265,8 @@ impl Real for f32 {
         let is_simple = V::zero().lt(x) & x.lt(infinity) & exponent.abs().lt(infinity);
         let ([x0, x1], [e0, e1]) = (x.widen(), exponent.widen());
         // In `f64`, no number of `f32` is below the normal range.
-        let half = |x: V::Double, exponent: V::Double| exp_f64(exponent * log_normal_f64(x));
-        let result = V::narrow([half(x0, e0), half(x1, e1)]);
+        let halves = [exp_f64(e0 * log_normal_f64(x0)), exp_f64(e1 * log_normal_f64(x1))];
+        let result = V::narrow(halves);
         if V::any(!is_simple) {
             return V::select(is_simple, result, x.map2(exponent, f32::powf));
         }
