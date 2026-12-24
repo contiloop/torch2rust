@@ -8,6 +8,8 @@
 
 #[path = "Activation.rs"]
 mod activation;
+#[path = "Attention.rs"]
+mod attention_kernels;
 #[path = "BinaryKernel.rs"]
 mod binary_kernels;
 #[path = "Convolution.rs"]
@@ -25,7 +27,7 @@ mod indexing_kernels;
 #[path = "LinearAlgebra.rs"]
 mod linear_algebra;
 #[path = "Loops.rs"]
-mod loops;
+pub(crate) mod loops;
 #[path = "Loss.rs"]
 mod loss_kernels;
 #[path = "Nonzero.rs"]
@@ -55,6 +57,7 @@ use torch2rust_aten::kernels::GpuKernels;
 use torch2rust_aten::native::foreach_utils::FusedKernels;
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
+use torch2rust_aten::native::transformers::attention;
 use torch2rust_aten::native::{
     self as aten, distributions, fill, resize, tensor_advanced_indexing as indexing,
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations,
@@ -587,7 +590,7 @@ pub(crate) fn kernels() -> GpuKernels {
                                        ignore_index,
                                        total_weight,
                                        grad_input| {
-            aten::loss_nll::nll_loss_backward_out(
+            let inputs = aten::loss_nll::nll_loss_backward_inputs(
                 grad_output,
                 self_,
                 target,
@@ -595,9 +598,8 @@ pub(crate) fn kernels() -> GpuKernels {
                 reduction,
                 ignore_index,
                 total_weight,
-                grad_input,
-                loss_kernels::nll_backward_kernel,
-            )
+            )?;
+            loss_kernels::nll_gradient_kernel(&inputs, grad_output, total_weight, grad_input)
         },
         nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
             aten::loss_nll::nll_loss_forward_out(
@@ -770,7 +772,83 @@ pub(crate) fn kernels() -> GpuKernels {
                 grad, x, w, mean, var, m, i, train, eps, mask, kernel,
             )
         },
-        ..GpuKernels::incomplete()
+        _scaled_dot_product_efficient_attention:
+            |query, key, value, bias, needs_sums, p, causal, scale| {
+                attention::efficient_attention(
+                    query,
+                    key,
+                    value,
+                    bias,
+                    needs_sums,
+                    p,
+                    causal,
+                    scale,
+                    attention_kernels::attention_kernel,
+                )
+            },
+        _scaled_dot_product_efficient_attention_backward:
+            |grad, query, key, value, bias, out, sums, _, _, p, mask, causal, scale| {
+                attention::efficient_attention_backward(
+                    grad,
+                    query,
+                    key,
+                    value,
+                    bias,
+                    out,
+                    sums,
+                    p,
+                    mask,
+                    causal,
+                    scale,
+                    attention_kernels::attention_backward_kernel,
+                )
+            },
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            aten::embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                aten::embedding::add_rows,
+            )
+        },
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            aten::group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
+        native_layer_norm: |input, shape, weight, bias, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::layer_norm::native_layer_norm(input, shape, weight, bias, eps, kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            aten::layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
     }
 }
 
@@ -786,7 +864,6 @@ fn reduction(reduce: &str) -> torch2rust_c10::Result<Update> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use torch2rust_aten::native::registration::INCOMPLETE;
     use torch2rust_aten::{Tensor, ops};
     use torch2rust_c10::{DeviceType, DispatchKey, Result, Scalar, ScalarType};
 
@@ -813,7 +890,7 @@ mod tests {
     fn every_operator_has_a_kernel() {
         let source = include_str!("mod.rs");
         let (_, table) = source.split_once("    GpuKernels {\n").unwrap();
-        let (table, _) = table.split_once("        ..GpuKernels::incomplete()\n").unwrap();
+        let (table, _) = table.split_once("\n    }\n}\n").unwrap();
         // The fields are the lines with an indentation of eight.
         let fields = table.lines().filter_map(|line| line.strip_prefix("        "));
         let fields = fields.filter(|line| line.starts_with(|c: char| c == '_' || c.is_lowercase()));
@@ -825,7 +902,7 @@ mod tests {
         let expected: BTreeSet<&str> = on_gpus
             .map(|info| info.rust_name)
             .chain(FROM_EVERY_BACKEND)
-            .filter(|name| !INCOMPLETE.contains(name) && !ONLY_ON_CPU.contains(name))
+            .filter(|name| !ONLY_ON_CPU.contains(name))
             .collect();
         assert!(expected.len() > 150);
         assert_eq!(filled, expected);
@@ -862,6 +939,8 @@ mod tests {
             x.to(DeviceType::MPS)
         };
         let (w1, w2) = (weights([784, 128]), weights([128, 10]));
+        // Otherwise joined kernels follow after some steps (`tests/joining.rs`).
+        crate::commands::set_joining(crate::commands::Joining::AtOnce);
         let programs = || crate::stream::gpu(DeviceType::MPS).unwrap().lock().num_programs();
         let first = step(64, &w1, &w2).unwrap();
         let compiled = programs();

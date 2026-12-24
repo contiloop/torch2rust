@@ -8,7 +8,7 @@ the run on ``mps``.
 
 There are two exceptions, for which the record has the elements of the CPU and says why:
 
-- ``"mps": "error"``: PyTorch cannot make the call on ``mps``, or would end the process (``kills_mps``).
+- ``"mps": "error"``: PyTorch cannot make the call on ``mps``, or would end the process (``aborts_on_mps``).
 - ``"mps": "differs"``: the elements differ by more than the tolerance for a GPU. In all of these calls
   the CPU is right. PyTorch 2.12.1 writes the results of many operators on ``mps`` to the wrong places
   if the output has gaps between its elements or overlaps with an input. It treats comparisons of
@@ -57,22 +57,6 @@ def same_values(a, b):
     return len(a) == len(b) and all(map(is_close, a, b))
 
 
-def kills_mps(call):
-    """Whether an assertion of Apple's libraries ends the process instead of an exception. PyTorch 2.12.1 does
-    not give ``native_batch_norm.out`` an output of the right size, and gives some gradients with a single
-    channel or with repeated elements to MPSGraph in the wrong layout."""
-    op, args = call["op"], call["args"]
-    if op == "native_batch_norm.out":
-        return args["out"]["size"] != args["input"]["size"]
-    if op == "avg_pool2d_backward":
-        size, stride = args["self"]["size"], args["self"]["stride"]
-        return 0 in args["grad_output"]["stride"] and stride != aten_ops.strides_of(size)
-    if op == "convolution_backward":
-        size, stride = args["grad_output"]["size"], args["grad_output"]["stride"]
-        return size[1:2] == [1] and stride != aten_ops.strides_of(size)
-    return False
-
-
 def run_call(call):
     arguments = {name: on_cpu(value) for name, value in call["args"].items()}
     cpu = aten_ops.run_on(dict(call, args=arguments, device="cpu"), "cpu")
@@ -80,7 +64,7 @@ def run_call(call):
         return {"skipped": cpu["message"]}
     if "error" in cpu or call.get("without_values") or not HAS_MPS:
         return cpu
-    if kills_mps(call):
+    if aborts_on_mps(call):
         return cpu | {"mps": "error"}
     # `run_on` leaves the elements out unless the call says that it is for the CPU.
     try:
@@ -109,6 +93,30 @@ def crashes(call):
     tensors = [value for value in call["args"].values() if aten_ops.is_tensor(value)]
     is_scattered = any(len(t["size"]) > 3 and t["stride"] != aten_ops.strides_of(t["size"]) for t in tensors)
     return call["op"].startswith(("tril", "triu")) and is_scattered
+
+
+def aborts_on_mps(call):
+    """Whether an assertion of Apple's libraries ends the process instead of an exception. This happens to
+
+    - ``scaled_dot_product_attention`` with both kinds of masks, or with keys and values that have different
+      numbers of heads,
+    - ``native_batch_norm.out`` with an output of another size, which PyTorch does not change on ``mps``, and
+    - some gradients of convolutions and means with a single channel or with repeated elements, which PyTorch
+      gives to MPSGraph in the wrong layout."""
+    op, arguments = call["op"], call["args"]
+    if op == "scaled_dot_product_attention":
+        has_both = arguments.get("is_causal") and arguments.get("attn_mask") is not None
+        heads = [arguments[name]["size"][-3:-2] for name in ("key", "value")]
+        return has_both or heads[0] != heads[1]
+    if op == "native_batch_norm.out":
+        return arguments["out"]["size"] != arguments["input"]["size"]
+    if op == "avg_pool2d_backward":
+        size, stride = arguments["self"]["size"], arguments["self"]["stride"]
+        return 0 in arguments["grad_output"]["stride"] and stride != aten_ops.strides_of(size)
+    if op == "convolution_backward":
+        size, stride = arguments["grad_output"]["size"], arguments["grad_output"]["stride"]
+        return size[1:2] == [1] and stride != aten_ops.strides_of(size)
+    return False
 
 
 def family(name, calls):

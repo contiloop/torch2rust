@@ -91,6 +91,7 @@ pub fn register() {
                 variable_type_manual::AUTOGRAD,
                 variable_type_manual::AD_INPLACE_OR_VIEW,
             );
+            variable_type_manual::register_more();
         });
     });
 }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/mps/operations/Convolution.mm (missing: 3d and transposed convolutions)
+//   replaced aten/src/ATen/native/cuda/ConvolutionMM2d.cu
+//   replaced aten/src/ATen/native/cuda/DepthwiseConv2d.cu
+//   partial aten/src/ATen/native/cuda/NaiveDilatedConvolution.cu (missing: 3d convolutions)
 
 //! Convolutions of images and their gradients.
 //!

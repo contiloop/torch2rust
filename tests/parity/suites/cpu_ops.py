@@ -109,8 +109,7 @@ class Call:
         convert = lambda v: replace(v) if isinstance(v, torch.Tensor) else v
         both = lambda v: [convert(i) for i in v] if isinstance(v, (list, tuple)) else convert(v)
         result = self.function(**{n.removesuffix("_"): both(v) for n, v in self.arguments.items()})
-        results = result if isinstance(result, (list, tuple)) else [result]
-        results = [r for r in results if r is not None]
+        results = [r for r in result if r is not None] if isinstance(result, (list, tuple)) else [result]
         return [r if isinstance(r, torch.Tensor) else torch.tensor(r) for r in results]
 
 
@@ -694,10 +693,93 @@ def batch_norms():
             yield call("native_batch_norm_backward", exact(dtype), grad_out=grad, **options, **saved, weight=some["weight"], train=training, eps=1e-5, output_mask=[True] * 3)
 
 
+def normalizations():
+    # Lengths around the size of vectors and of the parts of a sum, and enough rows for several threads.
+    shapes = [(3, 1), (5, 7), (2, 17), (90, 128), (3, 1025), (2, 5000), (1000, 9)]
+    for dtype, (rows, length) in itertools.product(FLOATS, shapes):
+        for shift in [0.0, 100.0]:
+            # Far from zero, few digits are left for the distance from the mean.
+            exactly = {"in_float64": True} if dtype == torch.float32 else {}
+            checks = exactly if shift else {}
+            x = real(rows, length, dtype=dtype) + shift
+            weight, bias = real(length, dtype=dtype), real(length, dtype=dtype)
+            for w, b in [(None, None), (weight, bias)] if shift else itertools.product([None, weight], [None, bias]):
+                options = {"normalized_shape": [length], "weight": w, "bias": b}
+                yield call("native_layer_norm", checks, input=x, **options, eps=1e-5)
+                if shift:
+                    continue
+                _, mean, rstd = torch.native_layer_norm(x, [length], w, b, 1e-5)
+                grad = {"grad_out": real(rows, length, dtype=dtype), "input": x, "mean": mean, "rstd": rstd}
+                wanted = [True, w is not None, b is not None]
+                # The original adds up the rows in the type of the elements.
+                yield call("native_layer_norm_backward", exactly, **grad, **options, output_mask=wanted)
+    for dtype, (n, c, h, w) in itertools.product(FLOATS, [(2, 8, 5, 7), (3, 6, 33, 10), (16, 32, 3, 3), (1, 2, 90, 111), (64, 12, 1, 1)]):
+        for groups, order in itertools.product([1, 2, c], [torch.contiguous_format, torch.channels_last]):
+            x = real(n, c, h, w, dtype=dtype).contiguous(memory_format=order)
+            weight, bias = real(c, dtype=dtype), real(c, dtype=dtype)
+            sizes = {"N": n, "C": c, "HxW": h * w, "group": groups}
+            # See `aten_ops`: one element for each group is where the original loses digits.
+            exactly = {"in_float64": True} if dtype == torch.float32 else {}
+            checks = exactly if groups * h * w == c else {}
+            for one, other in [(None, None), (weight, bias), (weight, None), (None, bias)]:
+                yield call("native_group_norm", checks, input=x, weight=one, bias=other, **sizes, eps=1e-5)
+            _, mean, rstd = torch.native_group_norm(x, weight, bias, n, c, h * w, groups, 1e-5)
+            grad = real(n, c, h, w, dtype=dtype).contiguous(memory_format=order)
+            grads = {"grad_out": grad, "input": x, "mean": mean, "rstd": rstd, "weight": weight}
+            # The original adds the elements of a channel one after the other.
+            yield call("native_group_norm_backward", exactly, **grads, **sizes, output_mask=[True, True, True])
+
+
+def embeddings():
+    for dtype, (rows, width) in itertools.product(FLOATS, [(7, 3), (65, 128), (3000, 5), (20, 1000)]):
+        weight = real(rows, width, dtype=dtype)
+        for size, kind in [((5,), torch.int64), ((4, 60), torch.int64), ((3, 100), torch.int32)]:
+            indices = whole(*size, dtype=torch.int64, low=0, high=rows).to(kind)
+            yield call("embedding", weight=weight, indices=indices)
+            grad = real(*size, width, dtype=dtype)
+            for padding, by_frequency in [(-1, False), (3, False), (-1, True), (3, True)]:
+                options = {"num_weights": rows, "padding_idx": padding, "scale_grad_by_freq": by_frequency}
+                yield call("embedding_dense_backward", grad_output=grad, indices=indices, **options)
+
+
+def attentions():
+    # The kernel divides the query into blocks of 64 and the key into blocks of 512.
+    shapes = [(2, 3, 5, 7, 8), (3, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 1030, 4), (1, 4, 1, 600, 16)]
+    for dtype, (batch, heads, length, places, width) in itertools.product(FLOATS, shapes):
+        q = real(batch, heads, length, width, dtype=dtype)
+        k, v = (real(batch, heads, places, width, dtype=dtype) for _ in range(2))
+        # As a module makes them: the heads are neighbours in memory.
+        folded = [x.transpose(1, 2).contiguous().transpose(1, 2) for x in (q, k, v)]
+        mask = whole(length, places, dtype=torch.bool)
+        mask[length // 2] = False
+        added = real(batch, 1, length, places, dtype=dtype)
+        for (query, key, value), options in itertools.product(
+            [(q, k, v), folded], [{}, {"is_causal": True}, {"attn_mask": mask}, {"attn_mask": added, "scale": 0.3}, {"attn_mask": mask[:, :1]}]
+        ):
+            yield call("scaled_dot_product_attention", query=query, key=key, value=value, **options)
+            if "attn_mask" in options and mask.dtype == torch.bool:
+                chosen = options["attn_mask"]
+                chosen = torch.zeros(chosen.shape, dtype=dtype).masked_fill(~chosen, -INF) if chosen.dtype == torch.bool else chosen
+                options = options | {"attn_mask": chosen}
+            out, sums = torch._scaled_dot_product_flash_attention_for_cpu(query, key, value, **options)
+            grad = real(*q.shape, dtype=dtype)
+            arguments = {"grad_out": grad, "query": query, "key": key, "value": value, "out": out, "logsumexp": sums}
+            options = {"is_causal": False} | options
+            yield call("_scaled_dot_product_flash_attention_for_cpu_backward", **arguments, dropout_p=0.0, **options)
+        if heads == 4:
+            shared = {"key": k[:, :2], "value": v[:, :2], "enable_gqa": True}
+            yield call("scaled_dot_product_attention", query=q, **shared)
+    # Scores that only an exact maximum keeps finite, and numbers that are none.
+    q, k, v = real(1, 1, 70, 20, scale=5.0), real(1, 1, 600, 20, scale=5.0), real(1, 1, 600, 20)
+    yield call("scaled_dot_product_attention", {"in_float64": True}, query=q, key=k, value=v)
+    k[0, 0, 550, 3] = NAN
+    yield call("scaled_dot_product_attention", query=q, key=k, value=v)
+
+
 def cases():
     warnings.simplefilter("ignore")
-    for family in [unary, binary, ternary, reductions, softmaxes, losses, indexing, sorting, copies, matrices,
-                   convolutions, poolings, batch_norms]:  # fmt: skip
+    families = [unary, binary, ternary, reductions, softmaxes, losses, indexing, sorting, copies, matrices]
+    for family in families + [normalizations, embeddings, attentions, convolutions, poolings, batch_norms]:
         group, count = Group(), 0
         for one in family():
             group.add(one)

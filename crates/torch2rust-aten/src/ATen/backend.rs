@@ -222,6 +222,22 @@ pub trait Backend: Send + Sync {
     fn kernels_cast(&self) -> bool {
         false
     }
+
+    /// The operators until [`Backend::end_composite`] are parts of one that has a name in the original,
+    /// such as `cross_entropy_loss`. A backend may use one kernel for it, which also writes the results
+    /// in between that autograd keeps.
+    fn begin_composite(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn end_composite(&self) {}
+
+    /// Called when a function of the user gets to see a tensor in the middle of a computation: when a
+    /// hook is registered or `retain_grad` is called, and before a hook runs. A backend that leaves out
+    /// intermediate results which nobody can see must not leave out this one.
+    fn observe(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 struct Registry {
@@ -318,6 +334,33 @@ pub fn ensure_has_index(device: Device) -> Result<Device> {
         backend.device_count() - 1
     );
     Ok(device)
+}
+
+/// See [`Backend::begin_composite`]. The operator ends when this is dropped.
+pub struct Composite(&'static dyn Backend);
+
+impl Drop for Composite {
+    fn drop(&mut self) {
+        self.0.end_composite();
+    }
+}
+
+/// Says that the operators from now on are parts of one operator. The CPU does not need to know.
+pub(crate) fn composite(device: Device) -> Result<Option<Composite>> {
+    if device.is_cpu() || device.is_meta() {
+        return Ok(None);
+    }
+    let backend = get_backend(device.device_type())?;
+    backend.begin_composite()?;
+    Ok(Some(Composite(backend)))
+}
+
+/// See [`Backend::observe`]. The CPU has nothing to do, because it computes every result at once.
+pub fn observe(device: Device) -> Result<()> {
+    if device.is_cpu() || device.is_meta() {
+        return Ok(());
+    }
+    get_backend(device.device_type())?.observe()
 }
 
 /// Waits until the device has run every command that was sent to it. The CPU runs each at once.

@@ -4,29 +4,13 @@
 //! operators on tensors without memory.
 
 use super::foreach_utils::NoKernels;
+use super::transformers::attention;
 use super::*;
 use crate::kernels::{
     CompositeExplicitAutogradKernels, CompositeImplicitAutogradKernels, MetaKernels,
     ShapeFunctions, register_backend_select,
 };
 use torch2rust_c10::{Error, torch_error};
-
-/// Operators that later tasks add to the structures below: layer and group normalization, embedding
-/// and attention. Until then they return a `NotImplemented` error. A test checks that
-/// nothing else is missing.
-pub const INCOMPLETE: &[&str] = &[
-    "_scaled_dot_product_attention_math",
-    "embedding",
-    "embedding_backward",
-    "embedding_dense_backward",
-    "group_norm",
-    "layer_norm",
-    "native_group_norm",
-    "native_group_norm_backward",
-    "native_layer_norm",
-    "native_layer_norm_backward",
-    "scaled_dot_product_attention",
-];
 
 /// Registers everything. The dispatcher calls it once, before the first operator runs.
 pub(crate) fn register() {
@@ -160,6 +144,7 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         _convolution_mode: convolution::_convolution_mode,
         adaptive_avg_pool2d: adaptive_average_pooling::adaptive_avg_pool2d,
         batch_norm: normalization::batch_norm,
+        _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,
         chunk: tensor_shape::chunk,
         conj: unary_ops::conj,
         contiguous: tensor_properties::contiguous,
@@ -172,17 +157,20 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         dropout: dropout::dropout,
         dropout_: dropout::dropout_,
         einsum: linear::einsum,
+        embedding_backward: embedding::embedding_backward,
         empty_out: tensor_factories::empty_out,
         expand_as: tensor_shape::expand_as,
         flatten: tensor_shape::flatten,
         gather_backward: tensor_advanced_indexing::gather_backward,
         ger: linear_algebra::outer,
         ger_out: linear_algebra::outer_out,
+        group_norm: group_norm::group_norm,
         index_select_backward: tensor_advanced_indexing::index_select_backward,
         isclose: tensor_compare::isclose,
         isfinite: tensor_compare::isfinite,
         item: scalar::item,
         l1_loss: loss::l1_loss,
+        layer_norm: layer_norm::layer_norm,
         linear: linear::linear,
         log_sigmoid: activation::log_sigmoid,
         log_sigmoid_out: activation::log_sigmoid_out,
@@ -212,6 +200,7 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         randn_out: tensor_factories::randn_out,
         requires_grad_: variable_method_stubs::requires_grad_,
         reshape: tensor_shape::reshape,
+        scaled_dot_product_attention: attention::scaled_dot_product_attention,
         silu_backward: activation::silu_backward,
         softmax: soft_max::softmax,
         split_sizes: tensor_shape::split_sizes,
@@ -237,7 +226,6 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         where_scalar: tensor_compare::where_scalar,
         where_scalarother: tensor_compare::where_scalarother,
         where_scalarself: tensor_compare::where_scalarself,
-        ..CompositeImplicitAutogradKernels::incomplete()
     }
 }
 
@@ -245,6 +233,7 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
     CompositeExplicitAutogradKernels {
         _conj: unary_ops::_conj,
         _convolution: convolution::_convolution,
+        _safe_softmax: attention::_safe_softmax,
         _to_copy: tensor_conversions::_to_copy,
         _unsafe_view: tensor_shape::_unsafe_view,
         abs: unary_ops::abs,
@@ -279,6 +268,7 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
         div_scalar: binary_ops::div_scalar,
         div_scalar_mode: binary_ops::div_scalar_mode,
         dot_out: linear_algebra::dot_out,
+        embedding: embedding::embedding,
         empty_like: tensor_factories::empty_like,
         expand: tensor_shape::expand,
         eye: tensor_factories::eye,
@@ -313,6 +303,8 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
         mul_scalar: binary_ops::mul_scalar,
         mv: linear_algebra::mv,
         mv_out: linear_algebra::mv_out,
+        native_group_norm: group_norm::math_group_norm,
+        native_layer_norm: layer_norm::math_native_layer_norm,
         new_empty: tensor_factories::new_empty,
         new_zeros: tensor_factories::new_zeros,
         norm: reduce_ops::norm,
@@ -376,7 +368,6 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
         zeros: tensor_factories::zeros,
         zeros_like: tensor_factories::zeros_like,
         zeros_out: tensor_factories::zeros_out,
-        ..CompositeExplicitAutogradKernels::incomplete()
     }
 }
 
@@ -415,6 +406,34 @@ fn meta_kernels() -> MetaKernels {
             Err(torch_error!(Runtime, "Tensor.item() cannot be called on meta tensors"))
         },
         _reshape_alias: tensor_shape::_reshape_alias,
+        _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
+            attention::flash_attention_for_cpu(
+                query,
+                key,
+                value,
+                p,
+                causal,
+                mask,
+                scale,
+                |_, _, _| Ok(()),
+            )
+        },
+        _scaled_dot_product_flash_attention_for_cpu_backward:
+            |grad_out, query, key, value, out, logsumexp, dropout_p, is_causal, attn_mask, scale| {
+                attention::flash_attention_for_cpu_backward(
+                    grad_out,
+                    query,
+                    key,
+                    value,
+                    out,
+                    logsumexp,
+                    dropout_p,
+                    is_causal,
+                    attn_mask,
+                    scale,
+                    |_, _| Ok(()),
+                )
+            },
         abs_out: |self_, out| unary_ops::abs_out(self_, out, |_| Ok(())),
         adaptive_avg_pool2d_out: |self_, output_size, out| {
             let kernel = |_: &_, _: &_, _: &_| Ok(());
@@ -477,6 +496,17 @@ fn meta_kernels() -> MetaKernels {
             )
         },
         dot: |self_, tensor| linear_algebra::dot(self_, tensor, |_, _, _| Ok(())),
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            let kernel = |_: &embedding::EmbeddingGrads, _: &_| Ok(());
+            embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                kernel,
+            )
+        },
         empty: tensor_factories::empty,
         empty_strided: tensor_factories::empty_strided,
         equal: |_, _| Err(no_data("equal")),
@@ -601,6 +631,42 @@ fn meta_kernels() -> MetaKernels {
                 |_| Ok(()),
             )
         },
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = |_: &group_norm::NormInputs, _: &_, _: &_, _: &_| Ok(());
+            group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                |_, _| Ok(()),
+            )
+        },
+        native_layer_norm: |input, normalized_shape, weight, bias, eps| {
+            let kernel = |_: &group_norm::NormInputs, _: &_, _: &_, _: &_| Ok(());
+            layer_norm::native_layer_norm(input, normalized_shape, weight, bias, eps, kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                |_, _| Ok(()),
+            )
+        },
         nll_loss2d_backward: loss_nll2d::nll_loss2d_backward,
         nll_loss2d_backward_grad_input: |grad_output,
                                          self_,
@@ -682,6 +748,5 @@ fn meta_kernels() -> MetaKernels {
             tensor_compare::where_self_out(condition, self_, other, out, |_| Ok(()))
         },
         zero_: fill::zero_,
-        ..MetaKernels::incomplete()
     }
 }

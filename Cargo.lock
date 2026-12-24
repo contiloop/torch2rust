@@ -483,6 +483,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "char_gpt"
+version = "0.1.0"
+dependencies = [
+ "torch2rust",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4024,7 +4031,6 @@ dependencies = [
  "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
- "torch2rust-codegen",
  "torch2rust-parity",
 ]
 
@@ -4055,6 +4061,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "torch2rust-aten",
+ "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-parity",
 ]

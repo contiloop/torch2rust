@@ -13,9 +13,12 @@ use torch2rust_aten::{Dict, IValue, Tensor, manual_seed, ops};
 use torch2rust_c10::{DeviceType, ErrorKind, Result, ScalarType};
 use torch2rust_nn::{
     BatchNorm1d, BatchNorm2d, BatchNormOpts, Buffer, BufferOpts, Conv2d, CrossEntropyLoss,
-    CrossEntropyLossOpts, Dropout, Flatten, Forward, GELU, GELUOpts, Linear, LinearOpts,
-    LoadStateDictOpts, MaxPool2d, Module, ModuleDict, ModuleList, NamedOpts, Parameter, ReLU,
-    Sequential, StateDictOpts, Tanh, Training, ZeroGradOpts, layer,
+    CrossEntropyLossOpts, Dropout, Embedding, EmbeddingOpts, Flatten, Forward, GELU, GELUOpts,
+    GroupNorm, GroupNormOpts, LayerNorm, LayerNormOpts, Linear, LinearOpts, LoadStateDictOpts,
+    MaxPool2d, Module, ModuleDict, ModuleList, MultiheadAttention, MultiheadAttentionOpts,
+    NamedOpts, Parameter, ReLU, Sequential, StateDictOpts, Tanh, Training, TransformerActivation,
+    TransformerEncoder, TransformerEncoderLayer, TransformerEncoderLayerOpts,
+    TransformerEncoderOpts, ZeroGradOpts, layer,
 };
 use torch2rust_parity::tensors::{assert_close, data};
 use torch2rust_parity::{Case, Suite, Tolerance};
@@ -92,6 +95,57 @@ impl Nested {
     }
 }
 
+fn language() -> ModuleDict {
+    let options = TransformerEncoderLayerOpts {
+        dim_feedforward: 6,
+        dropout: 0.2,
+        batch_first: true,
+        ..Default::default()
+    };
+    let plain = TransformerEncoderLayer::new_opts(4, 2, options.clone());
+    let other = TransformerEncoderLayerOpts {
+        activation: TransformerActivation::Layer(layer(GELU::new())),
+        norm_first: true,
+        bias: false,
+        ..options
+    };
+    let other = TransformerEncoderLayer::new_opts(4, 1, other);
+    let tokens = EmbeddingOpts {
+        padding_idx: Some(1),
+        max_norm: Some(2.0),
+        norm_type: 1.0,
+        scale_grad_by_freq: true,
+        ..Default::default()
+    };
+    let with_norm = TransformerEncoderOpts {
+        norm: Some(layer(LayerNorm::new(4))),
+        enable_nested_tensor: false,
+        ..Default::default()
+    };
+    let norm = LayerNormOpts { bias: false, ..Default::default() };
+    ModuleDict::new([
+        ("tokens", layer(Embedding::new_opts(7, 4, tokens))),
+        ("plain", layer(TransformerEncoder::new(&plain, 2))),
+        ("other", layer(TransformerEncoder::new_opts(&other, 1, with_norm))),
+        (
+            "norm",
+            layer(GroupNorm::new_opts(2, 4, GroupNormOpts { eps: 1e-12, ..Default::default() })),
+        ),
+        ("head", layer(Sequential::new((LayerNorm::new_opts([4], norm), Linear::new(4, 7))))),
+    ])
+}
+
+fn attentions() -> Vec<MultiheadAttention> {
+    let wide = MultiheadAttentionOpts {
+        bias: false,
+        kdim: Some(3),
+        vdim: Some(5),
+        add_bias_kv: true,
+        ..Default::default()
+    };
+    vec![MultiheadAttention::new(4, 2), MultiheadAttention::new_opts(4, 2, wide)]
+}
+
 fn make(name: &str, seed: u64) -> Box<dyn Module> {
     manual_seed(seed);
     match name {
@@ -120,6 +174,8 @@ fn make(name: &str, seed: u64) -> Box<dyn Module> {
             ("act", GELU::new_opts(GELUOpts { approximate: "tanh" })),
             ("rest", Sequential::new((Linear::new(3, 1), Tanh::new()))),
         ))),
+        "language" => Box::new(language()),
+        "attentions" => Box::new(attentions()),
         "empty" => Box::new(Sequential::default()),
         "list" => {
             let list: ModuleList = vec![

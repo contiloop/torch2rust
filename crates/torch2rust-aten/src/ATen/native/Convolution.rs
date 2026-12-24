@@ -2,10 +2,6 @@
 // Ported from PyTorch v2.12.1:
 //   partial  aten/src/ATen/native/Convolution.cpp (missing: transposed and 3d convolutions, complex numbers, cuDNN settings)
 //   partial  aten/src/ATen/native/ConvUtils.h (missing: conv_input_size, conv_weight_size, what belongs to other libraries)
-//   replaced aten/src/ATen/native/ConvolutionMM2d.cpp
-//   replaced aten/src/ATen/native/ConvolutionMM2d.h
-//   replaced aten/src/ATen/native/NaiveDilatedConvolution.cpp
-//   replaced aten/src/ATen/native/DilatedConvolutionUtils.h
 //   replaced aten/src/ATen/native/utils/ParamUtils.h
 
 //! Convolutions.

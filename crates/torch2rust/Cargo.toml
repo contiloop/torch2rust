@@ -31,6 +31,10 @@ torch2rust-parity = { workspace = true, features = ["operators"] }
 
 # Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
 [[bench]]
+name = "char_gpt"
+harness = false
+
+[[bench]]
 name = "mnist_mlp"
 harness = false
 

@@ -136,33 +136,12 @@ pub(super) fn python_tuple(values: &[i64]) -> String {
     }
 }
 
-/// How Python prints a `float`.
-pub(super) fn python_float(value: f64) -> String {
-    let text = format!("{value:?}");
-    match text.split_once('e') {
-        // Python writes a sign and at least two digits.
-        Some((digits, exponent)) => {
-            let (sign, exponent) = match exponent.strip_prefix('-') {
-                Some(exponent) => ('-', exponent),
-                None => ('+', exponent),
-            };
-            format!("{digits}e{sign}{exponent:0>2}")
-        }
-        None => text,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn numbers_look_like_those_of_python() {
-        for (value, text) in
-            [(1e-5, "1e-05"), (0.1, "0.1"), (1.0, "1.0"), (2.5e-12, "2.5e-12"), (1e16, "1e+16")]
-        {
-            assert_eq!(python_float(value), text);
-        }
+    fn tuples_look_like_those_of_python() {
         assert_eq!((&*python_tuple(&[3]), &*python_tuple(&[3, 4])), ("(3,)", "(3, 4)"));
     }
 }

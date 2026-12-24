@@ -31,11 +31,14 @@ pub mod depthwise_conv_kernel;
 pub mod distribution_kernels;
 #[path = "FillKernel.rs"]
 pub mod fill_kernel;
+#[path = "FlashAttentionKernel.rs"]
+pub mod flash_attention_kernel;
 pub mod fused;
 #[path = "FusedAdamKernel.rs"]
 pub mod fused_adam_kernel;
 #[path = "FusedSGDKernel.rs"]
 pub mod fused_sgd_kernel;
+pub mod group_norm_kernel;
 #[path = "IndexKernel.rs"]
 pub mod index_kernel;
 #[path = "LerpKernel.rs"]

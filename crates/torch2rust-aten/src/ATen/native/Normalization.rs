@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/Normalization.cpp (missing: renorm, instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
-//   merged  aten/src/ATen/native/BatchNorm.h
 //   replaced aten/src/ATen/native/batch_norm.h
 
 //! Batch normalization.

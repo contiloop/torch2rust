@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls, forward mode)
-//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode, layer_norm_double_backward, infinitely_differentiable_native_group_norm_backward)
+//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode)
 
 //! The formulas that are too long for `derivatives.yaml`.
 //!
 //! They are in the order of the kinds of operators. The generated code says which functions it needs
-//! and with which signature. Those of [`NOT_IMPLEMENTED`] only return an error.
+//! and with which signature.
 //!
 //! While the graph of a second derivative is recorded ([`GradMode::is_enabled`]), a formula must not
 //! change a tensor in place that another step needs.
@@ -21,11 +21,6 @@ use torch2rust_c10::{
     DimVector, GradMode, Layout, MemoryFormat, Result, Scalar, ScalarType, TensorOptions,
     maybe_wrap_dim, promote_types, torch_check, torch_error,
 };
-
-/// The formulas that do not exist yet. All belong to the second derivative of an operator that
-/// normalizes, which the requirements leave out.
-pub const NOT_IMPLEMENTED: &[&str] =
-    &["infinitely_differentiable_native_group_norm_backward", "layer_norm_double_backward"];
 
 // ---------------------------------------------------------------------------------------------------
 // The places of the gradients
@@ -1032,13 +1027,6 @@ pub fn max_pool_double_backward(grad: &Tensor, indices: &Tensor, dim: i64) -> Re
 // ---------------------------------------------------------------------------------------------------
 // Normalization
 
-fn no_second_derivative<T>(operator: &str) -> Result<T> {
-    Err(torch_error!(
-        NotImplemented,
-        "the second derivative of '{operator}' is not implemented; call it without create_graph"
-    ))
-}
-
 /// The sum over all dimensions but that of the channels, with or without the others of length 1.
 fn sum_exclude_dim1(tensor: &Tensor, keepdim: bool) -> Result<Tensor> {
     let dims: DimVector = (0..tensor.dim()).filter(|dim| *dim != 1).collect();
@@ -1161,40 +1149,218 @@ pub fn batchnorm_double_backward(
     Ok((g_i, g_g, gg_o))
 }
 
+/// Adds two gradients of which either can be missing.
+fn add_grads(a: Option<Tensor>, b: Option<Tensor>) -> Result<Option<Tensor>> {
+    match (a, b) {
+        (Some(a), Some(b)) => a.try_add(&b).map(Some),
+        (a, b) => Ok(a.or(b)),
+    }
+}
+
+/// The gradients of the input, the weight and the gradient of the output, from those of the three
+/// results of `native_layer_norm_backward`.
 #[allow(clippy::too_many_arguments)]
 pub fn layer_norm_double_backward(
-    _input: &Tensor,
-    _gamma: Option<&Tensor>,
-    _ggi: Option<&Tensor>,
-    _ggg: Option<&Tensor>,
-    _ggb: Option<&Tensor>,
-    _go: &Tensor,
-    _save_mean: &Tensor,
-    _save_invstd: &Tensor,
-    _normalized_shape: &[i64],
+    input: &Tensor,
+    gamma: Option<&Tensor>,
+    gg_i: Option<&Tensor>,
+    gg_g: Option<&Tensor>,
+    gg_b: Option<&Tensor>,
+    g_o: &Tensor,
+    save_mean: &Tensor,
+    save_invstd: &Tensor,
+    normalized_shape: &[i64],
     _output_mask: [bool; 3],
 ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
-    no_second_derivative("native_layer_norm")
+    let shape = input.sizes();
+    let axis = shape.len() - normalized_shape.len();
+    let m: i64 = shape[..axis].iter().product();
+    let n: i64 = shape[axis..].iter().product();
+    let length = n as f64;
+    let rows = |x: &Tensor| ops::reshape::call(x, &[m, n]);
+    let statistic = |x: &Tensor| ops::reshape::call(x, &[m, 1])?.try_to(input.dtype());
+    let parameter = |x: Option<&Tensor>| x.map(|x| ops::reshape::call(x, &[1, n])).transpose();
+    let sum = |x: &Tensor| sum_dims(x, &[1], true);
+
+    let g_o = rows(g_o)?;
+    let gg_i = gg_i.map(rows).transpose()?;
+    let weight = parameter(gamma)?;
+    // Without a weight, there is no gradient of one.
+    let (gg_g, gg_b) = (parameter(gg_g.filter(|_| gamma.is_some()))?, parameter(gg_b)?);
+    let weighted = |x: &Tensor| match &weight {
+        Some(weight) => x.try_mul(weight),
+        None => Ok(x.shallow_clone()),
+    };
+    let centered = rows(input)?.try_sub(&statistic(save_mean)?)?;
+    let invstd = statistic(save_invstd)?;
+    let normal = centered.try_mul(&invstd)?;
+
+    // The original writes the same sums with `centered` and powers of the inverse deviation.
+    let mut g_i = None;
+    if let Some(gg_i) = &gg_i {
+        let gxhat = weighted(&g_o)?;
+        let gxhat_normal = sum(&gxhat.try_mul(&normal)?)?;
+        let ggi_normal = sum(&gg_i.try_mul(&normal)?)?;
+        let (gxhat_mean, ggi_mean) =
+            (sum(&gxhat)?.try_div_scalar(length)?, sum(gg_i)?.try_div_scalar(length)?);
+        let both = gxhat_mean
+            .try_mul(&ggi_mean)?
+            .try_mul_scalar(length)?
+            .try_sub(&sum(&gg_i.try_mul(&gxhat)?)?)?
+            .try_add(&gxhat_normal.try_mul(&ggi_normal)?.try_mul_scalar(3.0 / length)?)?;
+        let first = normal.try_mul(&both)?;
+        let second = ggi_normal.try_mul(&gxhat_mean.try_sub(&gxhat)?)?;
+        let third = gxhat_normal.try_mul(&ggi_mean.try_sub(gg_i)?)?;
+        let scale = invstd.try_mul(&invstd)?.try_div_scalar(length)?;
+        g_i = Some(first.try_add(&second)?.try_add(&third)?.try_mul(&scale)?);
+    }
+    // The first derivative with respect to the input, for a weight of 1.
+    let derivative = |g: &Tensor| {
+        let along = sum(&g.try_mul(&normal)?)?.try_div_scalar(length)?;
+        let rest = g.try_sub(&sum(g)?.try_div_scalar(length)?)?;
+        rest.try_sub(&normal.try_mul(&along)?)?.try_mul(&invstd)
+    };
+    if let Some(gg_g) = &gg_g {
+        g_i = add_grads(g_i, Some(derivative(&g_o.try_mul(gg_g)?)?))?;
+    }
+
+    let mut g_g = None;
+    let mut gg_o = None;
+    if let Some(gg_i) = &gg_i {
+        let ggi_derivative = derivative(gg_i)?;
+        if let Some(gamma) = gamma {
+            let sum = sum_dims(&g_o.try_mul(&ggi_derivative)?, &[0], false)?;
+            g_g = Some(ops::reshape::call(&sum, &gamma.sizes())?);
+        }
+        gg_o = Some(weighted(&ggi_derivative)?);
+    }
+    if let Some(gg_g) = &gg_g {
+        gg_o = add_grads(gg_o, Some(gg_g.try_mul(&normal)?))?;
+    }
+    gg_o = add_grads(gg_o, gg_b)?;
+    let gg_o = gg_o.map(|x| ops::reshape::call(&ops::expand::call(&x, &[m, n], false)?, &shape));
+    let g_i = g_i.map(|x| ops::reshape::call(&x, &shape));
+    Ok((g_i.transpose()?, g_g, gg_o.transpose()?))
 }
 
 /// The first derivative in a form that can be differentiated again.
 #[allow(clippy::too_many_arguments)]
 pub fn infinitely_differentiable_native_group_norm_backward(
-    _dy: Option<&Tensor>,
-    _dmean: Option<&Tensor>,
-    _drstd: Option<&Tensor>,
-    _x: &Tensor,
-    _mean: &Tensor,
-    _rstd: &Tensor,
-    _gamma: Option<&Tensor>,
-    _n: i64,
-    _c: i64,
-    _hxw: i64,
-    _group: i64,
+    dy: Option<&Tensor>,
+    dmean: Option<&Tensor>,
+    drstd: Option<&Tensor>,
+    x: &Tensor,
+    mean: &Tensor,
+    rstd: &Tensor,
+    gamma: Option<&Tensor>,
+    n: i64,
+    c: i64,
+    hxw: i64,
+    group: i64,
     _eps: f64,
-    _grad_input_mask: [bool; 3],
+    grad_input_mask: [bool; 3],
 ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
-    no_second_derivative("native_group_norm")
+    let channels = c / group;
+    let length = (channels * hxw) as f64;
+    let sizes = x.sizes();
+    let rows = |x: &Tensor| ops::reshape::call(x, &[n, group, channels, hxw]);
+    let statistic = |x: &Tensor| ops::reshape::call(x, &[n, group, 1, 1]);
+    let centered = rows(x)?.try_sub(&statistic(mean)?)?;
+    let rstd = statistic(rstd)?;
+    let normal = centered.try_mul(&rstd)?;
+    let dy = dy.map(rows).transpose()?;
+    let [needs_input, needs_gamma, needs_beta] = grad_input_mask;
+
+    let mut dx = None;
+    if needs_input && let Some(dy) = &dy {
+        let slope = match gamma {
+            Some(gamma) => dy.try_mul(&ops::reshape::call(gamma, &[1, group, channels, 1])?)?,
+            None => dy.shallow_clone(),
+        };
+        let average = |x: &Tensor| sum_dims(x, &[2, 3], true)?.try_div_scalar(length);
+        let along = average(&slope.try_mul(&normal)?)?;
+        let rest = slope.try_sub(&average(&slope)?)?.try_sub(&normal.try_mul(&along)?)?;
+        dx = Some(rest.try_mul(&rstd)?);
+    }
+    if needs_input && let (Some(dmean), Some(drstd)) = (dmean, drstd) {
+        // The gradient of the inverse deviation, as one of the variance and then of the input.
+        let cube = rstd.try_mul(&rstd)?.try_mul(&rstd)?;
+        let dvar = cube.try_mul(&statistic(drstd)?)?.try_mul_scalar(-0.5)?;
+        let from_variance = dvar.try_mul_scalar(2.0 / length)?.try_mul(&centered)?;
+        let from_mean = statistic(dmean)?.try_div_scalar(length)?;
+        dx = add_grads(dx, Some(from_variance.try_add(&from_mean)?))?;
+    }
+    let dx = dx.map(|dx| ops::reshape::call(&dx, &sizes)).transpose()?;
+
+    // Adds the elements of each channel, then multiplies by a factor of its row, and adds the batch.
+    let per_channel = |x: &Tensor, factor: Option<&Tensor>| {
+        let mut sum = sum_dims(x, &[3], true)?;
+        if let Some(factor) = factor {
+            sum = sum.try_mul(factor)?;
+        }
+        let shape = gamma.map_or(DimVector::from_elem(c, 1), |gamma| gamma.sizes());
+        ops::reshape::call(&sum_dims(&sum, &[0], false)?, &shape)
+    };
+    let (mut dgamma, mut dbeta) = (None, None);
+    if let Some(dy) = &dy {
+        if needs_gamma {
+            dgamma = Some(per_channel(&dy.try_mul(&centered)?, Some(&rstd))?);
+        }
+        if needs_beta {
+            dbeta = Some(per_channel(dy, None)?);
+        }
+    }
+    Ok((dx, dgamma, dbeta))
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Attention
+
+/// `_scaled_dot_product_efficient_attention_backward` in a form that can be differentiated again. The
+/// original has none, because it does not use that operator on `mps`.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn infinitely_differentiable_attention_backward(
+    grad: &Tensor,
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_bias: &Tensor,
+    grad_input_mask: [bool; 4],
+    is_causal: bool,
+    scale: Option<f64>,
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    let transposed = |x: &Tensor| ops::transpose::call(x, -2, -1);
+    let scale = scale.unwrap_or(1.0 / (query.try_size(-1)? as f64).sqrt());
+    let mask = (attn_bias.numel() > 0).then_some(attn_bias);
+    let scores = ops::_scaled_dot_product_attention_math::call(
+        query,
+        key,
+        value,
+        mask,
+        0.0,
+        is_causal,
+        None,
+        Some(scale),
+        false,
+    )?
+    .1;
+    // The gradient of the probabilities, and then of the products of the query and the key.
+    let slope = grad.try_matmul(&transposed(value)?)?;
+    let mean = sum_dims(&slope.try_mul(&scores)?, &[-1], true)?;
+    let slope = slope.try_sub(&mean)?.try_mul(&scores)?;
+    let [needs_query, needs_key, needs_value, needs_bias] = grad_input_mask;
+    let scaled =
+        if needs_query || needs_key { slope.try_mul_scalar(scale)? } else { slope.shallow_clone() };
+    let query_grad = needs_query.then(|| scaled.try_matmul(key));
+    let key_grad = needs_key.then(|| transposed(&scaled)?.try_matmul(query));
+    let value_grad = needs_value.then(|| transposed(&scores)?.try_matmul(grad));
+    let bias_grad = needs_bias.then(|| torch2rust_aten::sum_to(&slope, &attn_bias.sizes()));
+    Ok((
+        query_grad.transpose()?,
+        key_grad.transpose()?,
+        value_grad.transpose()?,
+        bias_grad.transpose()?,
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------------

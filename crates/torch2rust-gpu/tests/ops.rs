@@ -11,13 +11,24 @@ use serde_json::{Value, json};
 use torch2rust_c10::Device;
 use torch2rust_parity::Suite;
 use torch2rust_parity::calls::{
-    Setting, compare, cpu_tolerance, has_defined_strides, has_mixed_types, is_wrong_batch_norm,
-    refuses_mixed_convolution,
+    Setting, compare, cpu_tolerance, gives_nan_for_a_causal_mask, has_defined_strides,
+    has_mixed_types, is_wrong_batch_norm, refuses_mixed_convolution,
 };
 
-/// Operators that the requirements leave to the CPU, and those that consist of them.
-const NOT_ON_GPU: &[&str] =
-    &["cumprod", "cumprod_backward", "cumsum", "multinomial", "prod", "sort", "topk", "unfold"];
+/// Operators that the requirements leave to the CPU, and those that consist of them. The last two are
+/// for the CPU by name; `scaled_dot_product_attention` uses others on a GPU.
+const NOT_ON_GPU: &[&str] = &[
+    "cumprod",
+    "cumprod_backward",
+    "cumsum",
+    "multinomial",
+    "prod",
+    "sort",
+    "topk",
+    "unfold",
+    "_scaled_dot_product_flash_attention_for_cpu",
+    "_scaled_dot_product_flash_attention_for_cpu_backward",
+];
 
 fn is_float_to_uint8(call: &Value) -> bool {
     let dtype = |name: &str| call["args"][name]["dtype"].as_str().unwrap_or("").to_owned();
@@ -67,13 +78,17 @@ impl Setting for Gpu {
     fn is_known_difference(&self, _family: &str, call: &Value, expected: &Value) -> bool {
         let op = call["op"].as_str().unwrap();
         let name = op.split('.').next().unwrap();
-        if NOT_ON_GPU.contains(&name.trim_end_matches('_')) {
+        if NOT_ON_GPU.contains(&name.trim_end_matches('_')) || gives_nan_for_a_causal_mask(call) {
             return true;
         }
         match name.trim_end_matches('_') {
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
                 expected.get("error").is_none()
+            }
+            "scaled_dot_product_attention" => {
+                let p = call["args"]["dropout_p"].as_f64().unwrap_or(0.0);
+                p > 0.0 && p < 1.0 && expected.get("error").is_none()
             }
             // A GPU has no error for a division of integers by zero.
             "div" => expected["message"] == "ZeroDivisionError",
@@ -118,6 +133,21 @@ impl Setting for Gpu {
             return true;
         }
         match op {
+            // Without a gradient, the original ends the process on `mps`, and with one it gives this error.
+            // Its kernel for the CPU applies both masks.
+            "scaled_dot_product_attention" => {
+                actual["error"] == "RuntimeError"
+                    && call["args"]["is_causal"] == true
+                    && !call["args"]["attn_mask"].is_null()
+            }
+            // An index that selects nothing is not looked at, because the program would have to wait.
+            "embedding" => {
+                message.contains("out of DATA bounds")
+                    && actual["results"][0]["values"] == json!([])
+            }
+            // The original leaves out what is not in the table, as the forward operator has reported it. Here
+            // the GPU reports it again.
+            "embedding_backward" | "embedding_dense_backward" => actual["error"] == "IndexError",
             // The tensor is on the GPU and not where the call wants it.
             "to.device" => call["args"]["device"]["device"] == "cpu",
             // It takes indices only from the CPU, and says so before it checks anything else.
@@ -168,7 +198,10 @@ impl Setting for Gpu {
     /// The reference for strides ran on the CPU, where operands of another type are converted first
     /// and can get other strides. The kernels of the GPU convert while they compute.
     fn compares_strides(&self, call: &Value, _expected: &Value) -> bool {
-        !has_mixed_types(call) && has_defined_strides(call)
+        // Only on the CPU, group norm keeps the order of images with their channels last.
+        !has_mixed_types(call)
+            && has_defined_strides(call)
+            && !call["op"].as_str().unwrap().contains("group_norm")
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.
@@ -214,11 +247,11 @@ families! {
     gpu_aten_ops,
     binary unary clamps ternary reductions matrices einsums views concatenations indexing softmaxes
     losses sorting factories conversions backwards others
-    overlaps convolutions poolings batch_norms variants computed
+    overlaps normalizations embeddings attentions convolutions poolings batch_norms variants computed
 }
 
 families! {
     gpu_ops,
-    elementwise reductions softmaxes losses products indexing shapes copies convolutions poolings
-    batch_norms
+    elementwise reductions softmaxes losses products indexing shapes copies
+    normalizations embeddings attentions convolutions poolings batch_norms
 }

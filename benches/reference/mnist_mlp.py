@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The training of the example ``examples/python/mnist_mlp.py`` on the CPU, with its own functions.
-``crates/torch2rust/benches/mnist_mlp.rs`` does the same with those of its twin in Rust.
+"""The training of the example ``examples/python/mnist_mlp.py``, with its own functions.
+``crates/torch2rust/benches/mnist_mlp.rs`` does the same with those of its twin in Rust. Names with
+``gpu_`` train on ``mps`` and wait for it at the end of a call.
 
 PyTorch has several implementations of SGD and several ways to load batches, and the fastest depends on the
 machine. ``step`` and ``epoch_fastest_loader`` try them first, take the fastest, and name it on the standard
@@ -21,7 +22,7 @@ import mnist_mlp as example  # noqa: E402
 
 # So small that thousands of epochs change nothing that matters for the speed.
 LR = 1e-9
-CPU = torch.device("cpu")
+CPU, GPU = torch.device("cpu"), torch.device("mps")
 OPTIMIZERS = {"the default": {}, "foreach": {"foreach": True}, "fused": {"fused": True}}
 
 
@@ -41,33 +42,46 @@ def loaders():
     }
 
 
-def step():
-    images, labels = (tensor[:64].clone() for tensor in data().tensors)
+def step(device, count=1):
+    images, labels = (tensor[:64].to(device, copy=True) for tensor in data().tensors)
 
     def make(options):
-        model = example.Net(128)
+        model = example.Net(128).to(device)
         optimizer = torch.optim.SGD(model.parameters(), lr=LR, **options)
-        return lambda: example.train_step(model, optimizer, images, labels)
 
-    return fastest("step", {label: make(options) for label, options in OPTIMIZERS.items()}, 20)
+        def call():
+            for _ in range(count):
+                example.train_step(model, optimizer, images, labels)
+            if device == GPU:
+                torch.mps.synchronize()
+
+        return call
+
+    return fastest(f"step on {device}", {label: make(options) for label, options in OPTIMIZERS.items()}, 20)
 
 
-def epoch(loader):
-    model = example.Net(128)
+def epoch(loader, device):
+    model = example.Net(128).to(device)
     optimizer = torch.optim.SGD(model.parameters(), lr=LR)
-    return lambda: example.train(model, optimizer, loader, CPU)
+    return lambda: example.train(model, optimizer, loader, device)
 
 
-def epoch_fastest_loader():
-    return fastest("epoch_fastest_loader", {label: epoch(loader) for label, loader in loaders().items()}, 1)
+def epoch_fastest_loader(device):
+    epochs = {label: epoch(loader, device) for label, loader in loaders().items()}
+    return fastest(f"epoch_fastest_loader on {device}", epochs, 1)
+
+
+def benchmarks(prefix, device):
+    return {
+        f"{prefix}step": lambda: step(device),
+        f"{prefix}epoch": lambda: epoch(loaders()["the loader of the example"], device),
+        f"{prefix}epoch_fastest_loader": lambda: epoch_fastest_loader(device),
+    }
 
 
 if __name__ == "__main__":
     torch.manual_seed(0)
-    serve(
-        {
-            "step": step,
-            "epoch": lambda: epoch(loaders()["the loader of the example"]),
-            "epoch_fastest_loader": epoch_fastest_loader,
-        }
-    )
+    all_benchmarks = benchmarks("", CPU)
+    if torch.backends.mps.is_available():
+        all_benchmarks |= benchmarks("gpu_", GPU) | {"gpu_step_x16": lambda: step(GPU, 16)}
+    serve(all_benchmarks)

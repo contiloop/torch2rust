@@ -9,7 +9,7 @@
 use crate::gemm::{BatchMut, BatchRef, MatMut, MatRef, Numeric, bmm, gemm};
 use torch2rust_aten::native::linear_algebra::expand_addend;
 use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_all_types, ops};
-use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, TensorMeta};
+use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, TensorMeta, torch_check};
 
 /// The operand itself, or a copy if it shares its memory with the output.
 fn apart_from(out: &Tensor, operand: &Tensor) -> Result<Tensor> {
@@ -91,6 +91,12 @@ fn product(
     let operands = [(out, Access::Write), (&a, Access::Read), (&b, Access::Read)];
     let operands = KernelOperands::new(operands);
     let locked = operands.lock()?;
+    // The kernels read all operands as elements of one type.
+    let dtype = operands.meta(0).dtype();
+    for arg in [1, 2] {
+        let own = operands.meta(arg).dtype();
+        torch_check!(own == dtype, "expected scalar type {dtype} but found {own}");
+    }
     let is_vector = operands.meta(2).dim() == 1;
     let is_batch = operands.meta(0).dim() == 3;
     at_dispatch_all_types!(operands.meta(0).dtype(), name, T => {

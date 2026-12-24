@@ -7,6 +7,7 @@ mod harness;
 
 use harness::{Benchmark, serve};
 use torch2rust_aten::{Tensor, ops};
+use torch2rust_autograd::{GradOpts, try_grad_opts};
 use torch2rust_c10::{DeviceType, Result, Scalar, ScalarType};
 use torch2rust_gpu::mps::{self, MPS};
 
@@ -33,7 +34,27 @@ fn repeat<F: Fn() -> Result<Tensor> + 'static>(
     })
 }
 
+type Call = fn(&[Tensor]) -> Result<Tensor>;
+
+/// The call for tensors with these shapes, and the gradients of all.
+fn with_gradients(call: Call, shapes: &[&[i64]]) -> impl Fn() -> Result<Tensor> + use<> {
+    let inputs: Vec<Tensor> = shapes.iter().map(|shape| random(shape).requires_grad_()).collect();
+    let output = call(&inputs).expect("the operator exists").detach();
+    let grad = torch2rust_aten::functions::ones_like(&output);
+    move || {
+        let given = [Some(grad.shallow_clone())];
+        let opts = GradOpts { grad_outputs: Some(&given), ..GradOpts::default() };
+        let mut grads = try_grad_opts(&[call(&inputs)?], &inputs, opts)?;
+        Ok(grads.swap_remove(0).expect("every input has a gradient"))
+    }
+}
+
+fn attend(q: &Tensor, k: &Tensor, v: &Tensor, is_causal: bool) -> Result<Tensor> {
+    ops::scaled_dot_product_attention::call(q, k, v, None, 0.0, is_causal, None, false)
+}
+
 fn main() {
+    torch2rust_autograd::register();
     torch2rust_gpu::register();
     torch2rust_parity::reference::register();
     let mut benchmarks = vec![repeat("wait", 1, || {
@@ -115,6 +136,16 @@ fn main() {
                 Ok(z)
             }
         }),
+        // Four operators whose results in between nobody keeps.
+        repeat("expression_1000000", 4, || {
+            let (x, y) = (random(&[1_000_000]), random(&[1_000_000]));
+            move || {
+                let mut z = ops::sub::call(&x, &y, Scalar::Long(1))?;
+                z = ops::mul::call(&z, &z)?;
+                z = ops::mul_scalar::call(&z, 0.5.into())?;
+                ops::add::call(&z, &x, Scalar::Long(1))
+            }
+        }),
         repeat("item", 1, || {
             let x = random(&[1]);
             move || {
@@ -123,6 +154,44 @@ fn main() {
                 Ok(y)
             }
         }),
+        repeat("group_norm_32x64x32x32", 4, || {
+            let (x, weight, bias) = (random(&[32, 64, 32, 32]), random(&[64]), random(&[64]));
+            move || ops::group_norm::call(&x, 8, Some(&weight), Some(&bias), 1e-5, true)
+        }),
+        repeat("embedding_32x64x128", 16, || {
+            let index = (0..32 * 64).map(|i| i * 7 % 65).collect::<Vec<i64>>();
+            let index = Tensor::from_vec(index, [32, 64]).to(MPS);
+            let weight = random(&[65, 128]);
+            move || ops::embedding::call(&weight, &index, -1, false, false)
+        }),
+        repeat("layer_norm_with_gradients_32x64x128", 16, || {
+            let norm = |x: &[Tensor]| {
+                ops::layer_norm::call(&x[0], &[128], Some(&x[1]), Some(&x[2]), 1e-5, true)
+            };
+            with_gradients(norm, &[&[32, 64, 128], &[128], &[128]])
+        }),
     ]);
+    for (size, count, shape) in
+        [("32x64x128", 16, [32, 64, 128]), ("64x512x1024", 1, [64, 512, 1024])]
+    {
+        benchmarks.push(repeat(format!("layer_norm_{size}"), count, move || {
+            let (x, weight, bias) = (random(&shape), random(&shape[2..]), random(&shape[2..]));
+            move || ops::layer_norm::call(&x, &shape[2..], Some(&weight), Some(&bias), 1e-5, true)
+        }));
+    }
+    for (size, count, shape) in
+        [("32x4x64x32", 16, [32, 4, 64, 32]), ("1x12x1024x64", 4, [1, 12, 1024, 64])]
+    {
+        for (kind, is_causal) in [("", false), ("causal_", true)] {
+            benchmarks.push(repeat(format!("attention_{kind}{size}"), count, move || {
+                let [q, k, v] = [0; 3].map(|_| random(&shape));
+                move || attend(&q, &k, &v, is_causal)
+            }));
+        }
+        let name = format!("attention_with_gradients_causal_{size}");
+        benchmarks.push(repeat(name, count, move || {
+            with_gradients(|x| attend(&x[0], &x[1], &x[2], true), &[&shape[..]; 3])
+        }));
+    }
     serve(&benchmarks);
 }

@@ -24,6 +24,8 @@ pub mod dilated_max_pool2d;
 pub mod distributions;
 #[path = "Dropout.rs"]
 pub mod dropout;
+#[path = "Embedding.rs"]
+pub mod embedding;
 #[path = "Fill.rs"]
 pub mod fill;
 #[path = "ForeachUtils.rs"]
@@ -34,8 +36,10 @@ pub mod fused_adam;
 #[path = "FusedSGD.rs"]
 #[allow(non_snake_case, reason = "the functions have the names of the operators")]
 pub mod fused_sgd;
+pub mod group_norm;
 #[path = "IndexingUtils.rs"]
 pub mod indexing_utils;
+pub mod layer_norm;
 #[path = "Lerp.rs"]
 pub mod lerp;
 #[path = "Linear.rs"]
@@ -89,6 +93,7 @@ pub mod tensor_properties;
 pub mod tensor_shape;
 #[path = "TensorTransformations.rs"]
 pub mod tensor_transformations;
+pub mod transformers;
 #[path = "TriangularOps.rs"]
 pub mod triangular_ops;
 #[path = "TypeProperties.rs"]

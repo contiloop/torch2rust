@@ -5,6 +5,7 @@
 //! The loss of a classification: the negative logarithm of the probability of the right class.
 //! Its kernels, `nll_loss_out_frame` and `nll_loss_backward_out_frame`, are in `torch2rust-cpu`.
 
+use crate::backend::composite;
 use crate::core::reduction::Reduction;
 use crate::native::loss::check_class_weight;
 use crate::tensor_utils::check_dim_size;
@@ -175,14 +176,36 @@ pub fn nll_loss_backward_out(
     grad_input: &Tensor,
     kernel: impl FnOnce(&NllLossInputs, &Tensor, &Tensor, &Tensor) -> Result<()>,
 ) -> Result<()> {
-    let input = self_.shallow_clone();
-    let inputs = NllLossInputs::new(input, target, weight, reduction, ignore_index)?;
-    inputs.check_dtypes(&[grad_output, total_weight])?;
+    let inputs = nll_loss_backward_inputs(
+        grad_output,
+        self_,
+        target,
+        weight,
+        reduction,
+        ignore_index,
+        total_weight,
+    )?;
     ops::zero_::call(grad_input)?;
     if self_.numel() == 0 {
         return Ok(());
     }
     kernel(&inputs, grad_output, total_weight, grad_input)
+}
+
+/// The arguments of `nll_loss_backward.grad_input` for a kernel that writes the zeros itself.
+pub fn nll_loss_backward_inputs<'a>(
+    grad_output: &Tensor,
+    self_: &Tensor,
+    target: &'a Tensor,
+    weight: Option<&Tensor>,
+    reduction: i64,
+    ignore_index: i64,
+    total_weight: &Tensor,
+) -> Result<NllLossInputs<'a>> {
+    let input = self_.shallow_clone();
+    let inputs = NllLossInputs::new(input, target, weight, reduction, ignore_index)?;
+    inputs.check_dtypes(&[grad_output, total_weight])?;
+    Ok(inputs)
 }
 
 pub fn nll_loss(
@@ -280,6 +303,7 @@ pub fn cross_entropy_loss(
         label_smoothing <= 1.0,
         "label_smoothing must be between 0.0 and 1.0. Got: {label_smoothing}"
     );
+    let _composite = composite(self_.device())?;
     let input = ops::log_softmax::call(self_, class_dim, Some(self_.dtype()))?;
     let loss = ops::nll_loss_nd::call(&input, target, weight, reduction, ignore_index)?;
     if label_smoothing <= 0.0 {

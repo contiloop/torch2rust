@@ -4,7 +4,7 @@
 //! missing. No test here may register a backend.
 
 use std::collections::BTreeSet;
-use torch2rust_aten::native::registration::INCOMPLETE;
+use torch2rust_aten::kernels::CompositeExplicitAutogradKernels;
 use torch2rust_aten::{BackwardOpts, Tensor, functions, ops, synchronize};
 use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, ScalarType};
 
@@ -71,41 +71,14 @@ fn autograd_is_reported_as_missing() {
     }
 }
 
-/// The fields of the generated structures that are not filled in `registration.rs`.
-#[test]
-fn the_list_of_incomplete_operators_is_true() {
-    let generated = include_str!(concat!(env!("OUT_DIR"), "/aten.rs"));
-    let registration = include_str!("../src/ATen/native/registration.rs");
-    let field = |line: &str| Some(line.trim().split_once(':')?.0.to_owned());
-    let mut missing = BTreeSet::new();
-    let sets = [
-        "ShapeFunctions",
-        "CompositeImplicitAutogradKernels",
-        "CompositeExplicitAutogradKernels",
-        "MetaKernels",
-    ];
-    for set in sets {
-        let block = |text: &str, start: &str, end: &str| -> BTreeSet<String> {
-            let start = text.find(start).unwrap_or_else(|| panic!("no {start}")) + start.len();
-            let block = text[start..].lines().skip(1).take_while(|line| line.trim() != end);
-            block.filter_map(field).collect()
-        };
-        let all = block(generated, &format!("pub fn incomplete() -> {set} {{"), "}");
-        let filled =
-            block(registration, &format!("-> {set} {{"), &format!("..{set}::incomplete()"));
-        assert!(all.len() > 50, "{set} has only {} fields", all.len());
-        missing.extend(all.into_iter().filter(|name| !filled.contains(name)));
-    }
-    let listed: BTreeSet<String> = INCOMPLETE.iter().map(ToString::to_string).collect();
-    assert_eq!(missing, listed);
-}
-
+/// A backend can leave operators out while it is being written.
 #[test]
 fn incomplete_operators_say_so() {
-    let x = Tensor::from_slice(&[1f32; 4], [1, 1, 4]).to(DeviceType::Meta);
-    let error = error(ops::layer_norm::call(&x, &[4], None, None, 1e-5, false));
+    let x = Tensor::from_slice(&[1f32; 4], [2, 2]);
+    let kernels = CompositeExplicitAutogradKernels::incomplete();
+    let error = error((kernels.abs)(&x));
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
-    assert!(error.message().contains("aten::layer_norm"));
+    assert!(error.message().contains("aten::abs"), "{error}");
 }
 
 #[test]

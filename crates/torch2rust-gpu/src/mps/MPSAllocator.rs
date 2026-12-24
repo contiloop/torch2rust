@@ -18,7 +18,7 @@
 //! buffers back. Whoever calls that waits for the commands first.
 
 use super::mps_stream::{Buffer, Device};
-use crate::stream::foreign_memory;
+use crate::memory::{self, Owners};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -50,6 +50,7 @@ pub(super) struct Block {
     slab: Arc<Slab>,
     offset: usize,
     nbytes: usize,
+    owners: Owners,
     pub usage: Usage,
 }
 
@@ -65,6 +66,11 @@ pub(super) struct Usage {
 }
 
 impl Block {
+    fn new(slab: Arc<Slab>, offset: usize, nbytes: usize) -> Arc<Block> {
+        let (owners, usage) = (Owners::default(), Usage::default());
+        Arc::new(Block { slab, offset, nbytes, owners, usage })
+    }
+
     pub fn buffer(&self) -> &Buffer {
         &self.slab.buffer
     }
@@ -73,37 +79,31 @@ impl Block {
     pub fn offset(&self) -> usize {
         self.offset
     }
+}
 
-    pub fn nbytes(&self) -> usize {
+impl memory::Block for Block {
+    fn owners(&self) -> &Owners {
+        &self.owners
+    }
+
+    fn nbytes(&self) -> usize {
         self.nbytes
     }
-}
 
-/// What the `DataPtr` of a tensor owns. The block goes back to the cache with it.
-#[derive(Debug)]
-struct Memory {
-    /// `None` only while it is dropped.
-    block: Option<Block>,
-}
-
-impl Drop for Memory {
-    fn drop(&mut self) {
-        if let Some(block) = self.block.take() {
-            ALLOCATOR.free(block);
-        }
+    fn free(self: Arc<Self>) {
+        ALLOCATOR.free(self);
     }
 }
 
 /// The block behind the memory of a tensor.
 pub(super) fn block_of(memory: &DataPtr) -> Result<&Block> {
-    let block = memory.context::<Memory>().and_then(|memory| memory.block.as_ref());
-    block.ok_or_else(foreign_memory)
+    memory::downcast(memory::block_of(memory)?)
 }
 
 #[derive(Default)]
 struct Pool {
     /// Unused blocks by their size, the most recently freed ones last.
-    free: HashMap<usize, Vec<Block>>,
+    free: HashMap<usize, Vec<Arc<Block>>>,
     /// The slab from which new small blocks are cut, and how much of it is used up.
     open: Option<(Arc<Slab>, usize)>,
     /// The sizes of all buffers.
@@ -134,7 +134,7 @@ impl MPSAllocator {
         let block = self.with_pool(|pool| {
             let free = pool.free.get_mut(&class);
             let block = free.and_then(|free| {
-                let place = free.iter().rposition(&fits)?;
+                let place = free.iter().rposition(|block| fits(block))?;
                 Some(if place + 1 == free.len() { free.pop()? } else { free.remove(place) })
             });
             let block = block.or_else(|| pool.new_block(device, class))?;
@@ -142,8 +142,7 @@ impl MPSAllocator {
             block.slab.used_blocks.fetch_add(1, Ordering::Relaxed);
             Some(block)
         })?;
-        let memory = Memory { block: Some(block) };
-        Some(DataPtr::opaque(Box::new(memory), torch2rust_c10::Device::new(DeviceType::MPS, 0)))
+        Some(memory::own(block, torch2rust_c10::Device::new(DeviceType::MPS, 0)))
     }
 
     /// Memory for a call from inside the queue, which cannot wait for itself.
@@ -158,7 +157,7 @@ impl MPSAllocator {
         })
     }
 
-    fn free(&self, block: Block) {
+    fn free(&self, block: Arc<Block>) {
         self.with_pool(|pool| {
             block.slab.used_blocks.fetch_sub(1, Ordering::Relaxed);
             pool.allocated -= block.nbytes;
@@ -184,7 +183,7 @@ impl MPSAllocator {
             }
             // Many small blocks share a slab, which goes with the last of them.
             let mut slabs: Vec<Arc<Slab>> =
-                released.into_iter().map(|block: Block| block.slab).collect();
+                released.into_iter().map(|block: Arc<Block>| block.slab.clone()).collect();
             slabs.sort_by_key(|slab| Arc::as_ptr(slab).addr());
             slabs.dedup_by(|a, b| Arc::ptr_eq(a, b));
             pool.reserved -= slabs.iter().map(|slab| slab.buffer.nbytes()).sum::<usize>();
@@ -206,10 +205,10 @@ impl MPSAllocator {
 }
 
 impl Pool {
-    fn new_block(&mut self, device: &Device, class: usize) -> Option<Block> {
+    fn new_block(&mut self, device: &Device, class: usize) -> Option<Arc<Block>> {
         if class > MAX_SMALL {
             let slab = self.new_slab(device, class.checked_next_multiple_of(PAGE)?)?;
-            return Some(Block { slab, offset: 0, nbytes: class, usage: Usage::default() });
+            return Some(Block::new(slab, 0, class));
         }
         let (slab, offset) = match self.open.take() {
             Some((slab, offset)) if offset + class <= slab.buffer.nbytes() => (slab, offset),
@@ -217,7 +216,7 @@ impl Pool {
             _ => (self.new_slab(device, SLAB)?, 0),
         };
         self.open = Some((slab.clone(), offset + class));
-        Some(Block { slab, offset, nbytes: class, usage: Usage::default() })
+        Some(Block::new(slab, offset, class))
     }
 
     fn new_slab(&mut self, device: &Device, nbytes: usize) -> Option<Arc<Slab>> {
@@ -256,7 +255,7 @@ impl Allocator for MPSAllocator {
         if count == 0 {
             return Ok(());
         }
-        let (to, from) = (block_of(dest)?.nbytes(), block_of(src)?.nbytes());
+        let (to, from) = (memory::block_of(dest)?.nbytes(), memory::block_of(src)?.nbytes());
         torch_check!(
             count <= to && count <= from,
             "cannot copy {count} bytes from {from} bytes to {to} bytes"

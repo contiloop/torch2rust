@@ -9,8 +9,7 @@
 //! Batch normalization.
 
 use super::module::{Forward, Training};
-use super::python_bool;
-use super::utils::python_float;
+use super::{python_bool, python_float};
 use crate::{Buffer, Module, Parameter, functional};
 use torch2rust_aten::{Dict, Tensor, ops};
 use torch2rust_autograd::no_grad;

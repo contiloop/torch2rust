@@ -8,6 +8,8 @@
 #[path = "ConvolutionMM2d.rs"]
 pub mod convolution_mm2d;
 pub mod cpu;
+#[path = "Embedding.rs"]
+pub mod embedding;
 #[path = "LinearAlgebra.rs"]
 pub mod linear_algebra;
 #[path = "LossNLL.rs"]

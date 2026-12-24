@@ -8,6 +8,7 @@ from another seed. The outputs are the values afterwards, and ``args["message"]`
 """
 
 import itertools
+import warnings
 
 import torch
 from parity import Case
@@ -66,6 +67,26 @@ def named():
     return nn.Sequential(nn.modules.container.OrderedDict(layers))
 
 
+def language():
+    options = {"dim_feedforward": 6, "dropout": 0.2, "batch_first": True}
+    plain = nn.TransformerEncoderLayer(4, 2, **options)
+    other = nn.TransformerEncoderLayer(4, 1, activation=nn.GELU(), norm_first=True, bias=False, **options)
+    return nn.ModuleDict(
+        {
+            "tokens": nn.Embedding(7, 4, padding_idx=1, max_norm=2.0, norm_type=1.0, scale_grad_by_freq=True),
+            "plain": nn.TransformerEncoder(plain, 2),
+            "other": nn.TransformerEncoder(other, 1, norm=nn.LayerNorm(4), enable_nested_tensor=False),
+            "norm": nn.GroupNorm(2, 4, eps=1e-12),
+            "head": nn.Sequential(nn.LayerNorm([4], bias=False), nn.Linear(4, 7)),
+        }
+    )
+
+
+def attentions():
+    wide = {"kdim": 3, "vdim": 5, "add_bias_kv": True}
+    return nn.ModuleList([nn.MultiheadAttention(4, 2), nn.MultiheadAttention(4, 2, bias=False, **wide)])
+
+
 MODELS = {
     "Linear": lambda: nn.Linear(3, 2),
     "Block": lambda: Block(3, True),
@@ -74,6 +95,8 @@ MODELS = {
     "images": images,
     "named": named,
     "empty": lambda: nn.Sequential(),
+    "language": language,
+    "attentions": attentions,
     "list": lambda: nn.ModuleList([nn.ReLU(), nn.ReLU(), nn.Linear(1, 1), nn.ReLU()]),
 }
 
@@ -148,6 +171,7 @@ def load(name, changes, strict=True):
 
 
 def cases():
+    warnings.simplefilter("ignore")
     for name in MODELS:
         yield describe(name)
         yield load(name, [])
@@ -198,3 +222,10 @@ def cases():
     ]
     for change, strict in itertools.product(changes, [True, False]):
         yield load("Nested", change, strict)
+    # As from a model whose key and value have the width of the query, and the other way round.
+    changes = [
+        [remove("0.in_proj_weight"), add("0.q_proj_weight", 4, 4), add("0.bias_k", 1, 1, 4)],
+        [remove("1.v_proj_weight"), add("1.in_proj_weight", 12, 4), add("1.out_proj.bias", 4)],
+    ]
+    for change, strict in itertools.product(changes, [True, False]):
+        yield load("attentions", change, strict)

@@ -145,6 +145,13 @@ pub trait Module: Any + Send + Sync {
         Ok(())
     }
 
+    /// The module that this one extends, where Python has a subclass.
+    /// [`dyn Module::downcast_ref`](trait.Module.html#method.downcast_ref) finds it too, as `isinstance`
+    /// does.
+    fn base(&self) -> Option<&dyn Module> {
+        None
+    }
+
     /// The settings that [`Module::repr`] shows.
     fn extra_repr(&self) -> String {
         String::new()
@@ -454,10 +461,11 @@ impl dyn Module {
         self.downcast_ref::<M>().is_some()
     }
 
-    /// The module as what it is, or `None` if it has another type.
+    /// The module as what it is or extends, or `None` if it has another type.
     pub fn downcast_ref<M: Module>(&self) -> Option<&M> {
-        let module: &dyn Any = self.as_module();
-        module.downcast_ref()
+        let module = self.as_module();
+        let any: &dyn Any = module;
+        any.downcast_ref().or_else(|| module.base()?.downcast_ref())
     }
 }
 
@@ -705,6 +713,10 @@ macro_rules! pointers {
 
             fn upgrade_state(&self, state: &mut Dict, version: Option<i64>) -> Result<()> {
                 (**self).upgrade_state(state, version)
+            }
+
+            fn base(&self) -> Option<&dyn Module> {
+                (**self).base()
             }
 
             fn extra_repr(&self) -> String {

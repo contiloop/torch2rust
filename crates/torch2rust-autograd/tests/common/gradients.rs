@@ -12,7 +12,7 @@ use torch2rust_aten::{Tensor, ops};
 use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
 use torch2rust_c10::{Device, DeviceType, Error, Result};
 use torch2rust_parity::boxed::{Arguments, IValue, pattern};
-use torch2rust_parity::calls::{call_operator, has_mixed_types};
+use torch2rust_parity::calls::{call_operator, gives_nan_for_a_causal_mask, has_mixed_types};
 use torch2rust_parity::tensors::data;
 use torch2rust_parity::{Case, Tolerance};
 
@@ -64,19 +64,49 @@ pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> 
         op if op.contains("conv") && has_mixed_types(call) && expected.get("error").is_none() => {
             Some("a convolution takes tensors of one type")
         }
+        // The original takes the weight as the model for the gradient of the bias, also if there is none.
+        "group_norm" | "native_group_norm"
+            if is_bias_alone(call) && expected["first"]["error"].is_string() =>
+        {
+            Some("the original has no gradient for a bias without a weight")
+        }
+        // The first derivative of this operator is the second one of layer norm; see `check`.
+        "native_layer_norm_backward" if is_bias_alone(call) => {
+            Some("the original forgets the bias if there is no weight")
+        }
+        _ if gives_nan_for_a_causal_mask(call) => Some("the original computes 0 * infinity"),
         _ => None,
     }
 }
 
+/// Whether the call normalizes with a bias but without a weight, which no module does.
+fn is_bias_alone(call: &Value) -> bool {
+    call["args"]["weight"].is_null() && !call["args"]["bias"].is_null()
+}
+
+/// Whether the second derivative of the original is of no use.
+fn has_no_second_reference(call: &Value) -> bool {
+    let op = call["op"].as_str().unwrap();
+    let sizes = call["args"]["input"]["size"].as_array();
+    // It only prepares the gradient of the bias if there is a weight. Then it fails, or leaves a part
+    // out. `gradcheck.rs` compares ours with differences.
+    (op.ends_with("layer_norm") && is_bias_alone(call))
+        // Images without elements have a deviation of NaN. Whether that reaches a sum of nothing depends
+        // on the order of the factors.
+        || (op.ends_with("group_norm") && sizes.is_some_and(|sizes| sizes.contains(&0.into())))
+}
+
 /// Whether the same operators compute the result as in the original.
-fn has_same_nodes(call: &Value) -> bool {
-    match call["op"].as_str().unwrap() {
-        // This one has a formula of its own here, which needs no look at the elements.
-        "cumprod_backward" => false,
-        // Here it uses the gradients of a convolution and no transposed ones.
-        "_convolution_double_backward" => false,
-        _ => true,
+fn has_same_nodes(call: &Value, device: Device) -> bool {
+    if call["op"] == "scaled_dot_product_attention" && !device.is_cpu() {
+        // The original has a kernel for all of it only on CUDA.
+        return false;
     }
+    // The first has a formula of its own here, which needs no look at the elements. The second has none,
+    // and the original numbers its results without those that nobody wants.
+    // Here the third uses the gradients of a convolution and no transposed ones.
+    let others = ["cumprod_backward", "native_group_norm_backward", "_convolution_double_backward"];
+    !others.contains(&call["op"].as_str().unwrap())
 }
 
 /// `weight` in the suite.
@@ -102,6 +132,10 @@ fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
         .collect();
     let leaves = RefCell::new(Leaves::new());
     let prepare = |argument: &str, tensor: Tensor| {
+        if argument == "tensor_indices_or_sections" {
+            // They have to be on the CPU, wherever the other tensor is.
+            return Ok(tensor.to(DeviceType::CPU));
+        }
         if !wanted.contains(&argument) {
             return Ok(tensor);
         }
@@ -179,8 +213,14 @@ impl Wrong {
 fn check_error<T>(
     stage: &str,
     result: Result<T>,
-    expected: &Value,
+    record: &Value,
 ) -> std::result::Result<(), Wrong> {
+    let expected = &record["error"];
+    // The requirements ask for this kind of error where a derivative has none itself.
+    let has_no_formula =
+        record["message"].as_str().is_some_and(|text| text.starts_with("derivative for aten::"));
+    let is_missing = has_no_formula && stage == "second";
+    let expected = if is_missing { &Value::from("NotImplementedError") } else { expected };
     match result {
         Ok(_) => Err(Wrong::new(format!("{stage}: no {expected}"))),
         Err(error) if error.kind().python_name() == expected.as_str().unwrap() => Ok(()),
@@ -240,8 +280,8 @@ fn check(
     setting: &dyn Setting,
 ) -> std::result::Result<(), Wrong> {
     let device = setting.device();
-    if let Some(error) = expected.get("error") {
-        return check_error("forward", forward(call, device), error);
+    if expected.get("error").is_some() {
+        return check_error("forward", forward(call, device), expected);
     }
     let (leaves, results) = succeed("forward", forward(call, device))?;
     let nodes: Vec<Value> = results
@@ -250,28 +290,32 @@ fn check(
             serde_json::json!([result.requires_grad(), grad_fn_name(result), result.output_nr()])
         })
         .collect();
-    if has_same_nodes(call) && Value::from(nodes.clone()) != expected["outputs"] {
+    if has_same_nodes(call, device) && Value::from(nodes.clone()) != expected["outputs"] {
         return Err(Wrong::new(format!("nodes: {} differs", Value::from(nodes))));
     }
     let Some(expected_first) = expected.get("first") else { return Ok(()) };
     let grads = first(&leaves, results);
-    if let Some(error) = expected_first.get("error").filter(|error| error.is_string()) {
-        return check_error("first", grads, error);
+    if expected_first["error"].is_string() {
+        return check_error("first", grads, expected_first);
     }
     check_grads("first", case, call, &succeed("first", grads)?, expected_first, setting)?;
 
     let (leaves, results) = succeed("forward", forward(call, device))?;
     let grads = second(&leaves, results);
     let expected_second = &expected["second"];
-    if let Some(error) = expected_second.get("error").filter(|error| error.is_string()) {
-        return check_error("second", grads, error);
+    if has_no_second_reference(call) {
+        return succeed("second", grads).map(drop);
+    }
+    if expected_second["error"].is_string() {
+        return check_error("second", grads, expected_second);
     }
     let [first, second] = succeed("second", grads)?;
     check_grads("first with create_graph", case, call, &first, expected_first, setting)?;
     check_grads("second", case, call, &second, expected_second, setting)
 }
 
-fn exists(call: &Value) -> bool {
+/// Whether the operator is one of those that were selected.
+pub fn exists(call: &Value) -> bool {
     use std::sync::OnceLock;
     use torch2rust_codegen::{Codegen, Model, Selection};
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
@@ -282,6 +326,19 @@ fn exists(call: &Value) -> bool {
     });
     let name = call["op"].as_str().unwrap();
     names.iter().any(|other| other == name.trim_end_matches(".default"))
+}
+
+/// The arguments of a call that have a gradient in the reference, such as `mul.Tensor: self`. Only
+/// gradients with elements count.
+pub fn compared_arguments(call: &Value, expected: &Value) -> Vec<String> {
+    let op = call["op"].as_str().unwrap().trim_end_matches(".default");
+    let is_empty = |argument: &str| {
+        let sizes = &call["args"][argument]["size"];
+        sizes.as_array().is_some_and(|sizes| sizes.contains(&0.into()))
+    };
+    let first = expected["first"].as_object().into_iter().flatten();
+    let first = first.filter(|(argument, grad)| grad.is_array() && !is_empty(argument));
+    first.map(|(argument, _)| format!("{op}: {}", argument.split('.').next().unwrap())).collect()
 }
 
 /// Makes the calls of a case. Panics with an example of each difference.
@@ -323,17 +380,25 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
 }
 
 /// Defines a test for each family of the suite. The other arguments register the backend, which returns
-/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`].
+/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`]. A suite can
+/// have more families, and cases for which the program has a test of its own.
 #[macro_export]
 macro_rules! gradient_tests {
     ($suite:literal, $register:expr, $setting:expr) => {
-        $crate::gradient_tests! { @families $suite, $register, $setting,
+        $crate::gradient_tests! { $suite, $register, $setting, families [], others [] }
+    };
+    ($suite:literal, $register:expr, $setting:expr,
+        families [$($more:ident)*], others [$($other:literal)*]
+    ) => {
+        $crate::gradient_tests! { @families $suite, $register, $setting, [$($other)*],
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others convolutions poolings
-            batch_norms more variants
+            softmaxes losses sorting factories conversions backwards others more variants
+            normalizations embeddings attentions convolutions poolings batch_norms $($more)*
         }
     };
-    (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {
+    (@families $suite:literal, $register:expr, $setting:expr, [$($other:literal)*],
+        $($name:ident)*
+    ) => {
         $(#[test]
         fn $name() {
             let Some(_turn) = $register() else { return };
@@ -344,7 +409,7 @@ macro_rules! gradient_tests {
 
         #[test]
         fn every_family_has_a_test() {
-            let names = [$(stringify!($name)),*];
+            let names = [$(stringify!($name),)* $($other),*];
             let suite = torch2rust_parity::Suite::load($suite);
             assert!(suite.cases.iter().all(|case| names.contains(&case.name.as_str())));
         }

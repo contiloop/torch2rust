@@ -8,6 +8,7 @@
 
 //! The handle to a tensor that users hold.
 
+use crate::backend::observe;
 use crate::core::variable_hooks_interface::{
     BackwardOpts, NodeRef, TensorHook, get_variable_hooks, has_variable_hooks,
 };
@@ -501,7 +502,8 @@ impl Tensor {
 
     /// Like [`Tensor::retain_grad`], but returns the error.
     pub fn try_retain_grad(&self) -> Result<()> {
-        get_variable_hooks()?.retain_grad(self)
+        get_variable_hooks()?.retain_grad(self)?;
+        observe(self.device())
     }
 
     pub fn retains_grad(&self) -> bool {
@@ -517,7 +519,17 @@ impl Tensor {
 
     /// Like [`Tensor::register_hook`], but returns the error.
     pub fn try_register_hook(&self, hook: TensorHook) -> Result<usize> {
-        get_variable_hooks()?.register_hook(self, hook)
+        let device = self.device();
+        let hook: TensorHook = match device.device_type() {
+            DeviceType::CPU => hook,
+            _ => Arc::new(move |grad| {
+                observe(grad.device())?;
+                hook(grad)
+            }),
+        };
+        let id = get_variable_hooks()?.register_hook(self, hook)?;
+        observe(device)?;
+        Ok(id)
     }
 
     #[track_caller]

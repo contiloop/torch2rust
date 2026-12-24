@@ -38,12 +38,13 @@ PROMISED = {
     "linalg": "vector_norm",
     "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten Linear Dropout ReLU GELU "
     "SiLU Sigmoid Tanh LeakyReLU Softmax LogSoftmax CrossEntropyLoss NLLLoss MSELoss BCEWithLogitsLoss L1Loss "
+    "LayerNorm GroupNorm Embedding MultiheadAttention TransformerEncoderLayer TransformerEncoder "
     "Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d BatchNorm2d",
     "nn.Module": "parameters named_parameters buffers named_buffers children named_children modules "
     "named_modules train eval to zero_grad requires_grad_ state_dict load_state_dict apply",
     "nn.functional": "linear dropout relu gelu silu sigmoid tanh leaky_relu softmax log_softmax cross_entropy "
-    "nll_loss mse_loss binary_cross_entropy_with_logits l1_loss one_hot conv1d conv2d max_pool2d avg_pool2d "
-    "adaptive_avg_pool2d batch_norm",
+    "nll_loss mse_loss binary_cross_entropy_with_logits l1_loss one_hot layer_norm group_norm embedding "
+    "scaled_dot_product_attention conv1d conv2d max_pool2d avg_pool2d adaptive_avg_pool2d batch_norm",
     "nn.init": "uniform_ normal_ zeros_ ones_ constant_ kaiming_uniform_ kaiming_normal_ xavier_uniform_ "
     "xavier_normal_ calculate_gain",
     "nn.utils": "clip_grad_norm_",
@@ -59,8 +60,6 @@ PROMISED = {
 
 # Promised as well, but the crates below do not have them yet. Remove a name when it is there.
 NOT_YET = {
-    "nn": "LayerNorm GroupNorm Embedding MultiheadAttention TransformerEncoderLayer TransformerEncoder",
-    "nn.functional": "layer_norm group_norm embedding scaled_dot_product_attention",
 }
 
 # Types whose name in Python is a word in lower case.
@@ -79,8 +78,8 @@ ONLY_IN_RUST = {
     "x[...] is a method": "Ellipsis NewAxis Slice TensorIndex IntoTensorIndices",
     "arguments of several types": "IntArrayRef OptionalIntArrayRef ExpandingArray OptionalExpandingArray "
     "ToOptions MapLocation TensorHook nn.IntoLayer nn.IntoLayers nn.layer nn.Reduction nn.init.FanMode "
-    "nn.init.Nonlinearity nn.Size nn.OutputSize nn.Padding nn.PaddingMode optim.IntoParamGroups "
-    "utils.data.SplitLengths",
+    "nn.init.Nonlinearity nn.TransformerActivation nn.Size nn.OutputSize nn.Padding nn.PaddingMode "
+    "optim.IntoParamGroups utils.data.SplitLengths",
     "streams instead of files": "load_from save_to",
     "structures and traits take the place of classes": "nn.Forward nn.Layer nn.Member nn.ModuleField "
     "nn.Training nn.IncompatibleKeys optim.ParamGroup optim.Algorithm utils.data.List utils.data.Collate "

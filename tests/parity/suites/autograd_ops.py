@@ -27,11 +27,15 @@ from suites.aten_ops import T, V, call, pairs
 R = random.Random(7)
 
 FAMILIES = ["binary", "unary", "clamps", "ternary", "reductions", "matrices", "einsums", "views", "concatenations",
-            "indexing", "softmaxes", "losses", "sorting", "factories", "conversions", "backwards", "others",
-            "convolutions", "poolings", "batch_norms"]  # fmt: skip
+            "indexing", "softmaxes", "losses", "sorting", "factories", "conversions", "backwards", "others"]  # fmt: skip
+# These come last, so that they do not change which calls the others choose.
+LATER_FAMILIES = ["normalizations", "embeddings", "attentions", "convolutions", "poolings", "batch_norms"]
 
 # Successful calls of each operator. Most have more in `aten_ops`, which differ in what they reject.
 CALLS = 24
+MORE_CALLS = {"scaled_dot_product_attention": 120}
+# Arguments whose gradient is an error, with which most calls would only show that.
+WITHOUT_FORMULA = {"native_layer_norm_backward": ["mean", "rstd"]}
 
 
 def is_float(value):
@@ -141,10 +145,12 @@ def choose(calls):
     for call in calls:
         call = {"op": call["op"], "args": call["args"]}
         text = json.dumps(call)
-        if not is_wanted(call) or text in seen or count.get(call["op"], 0) >= CALLS:
+        if not is_wanted(call) or text in seen or count.get(call["op"], 0) >= MORE_CALLS.get(call["op"], CALLS):
             continue
         seen.add(text)
         names = sorted(name for name, value in tensors(call["args"]) if is_float(value))
+        if count.get(call["op"], 0) % 8:
+            names = [name for name in names if name not in WITHOUT_FORMULA.get(call["op"], [])]
         if count.get(call["op"], 0) > 2 and R.random() < 0.4:
             names = sorted(R.sample(names, R.randrange(1, len(names) + 1)))
         while names:
@@ -224,3 +230,5 @@ def cases(change=lambda call: call):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]))
+    for name in LATER_FAMILIES:
+        yield family(name, [change(call) for call in getattr(aten_ops, name)()])

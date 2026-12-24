@@ -44,7 +44,7 @@ fn run(case: &Case, call: &Value) -> (Vec<Tensor>, Result<Vec<Tensor>>) {
         let tensor = |result| match result {
             IValue::Tensor(tensor) => Some(tensor),
             IValue::Scalar(value) => Some(number(value)),
-            // A gradient that nobody wants.
+            // A gradient that the call does not want. The suite leaves it out as well.
             IValue::None => None,
         };
         results.into_iter().filter_map(tensor).collect()
@@ -200,8 +200,8 @@ macro_rules! families {
 }
 
 families! {
-    unary binary ternary reductions softmaxes losses indexing sorting copies matrices convolutions
-    poolings batch_norms
+    unary binary ternary reductions softmaxes losses indexing sorting copies matrices
+    normalizations embeddings attentions convolutions poolings batch_norms
 }
 
 #[test]

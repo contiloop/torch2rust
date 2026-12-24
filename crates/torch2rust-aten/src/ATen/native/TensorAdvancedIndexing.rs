@@ -412,6 +412,16 @@ pub fn index_select_out(
         let index =
             if index.dim() == 0 { ops::view::call(index, &[1])? } else { index.shallow_clone() };
         kernel(self_, dim, &index, out)?;
+    } else if self_.dim() > 1 && self_.is_cpu() && index.numel() != 0 {
+        // There is nothing to copy, but a wrong index is still an error. A GPU would have to wait for it.
+        let number = |x: Tensor| ops::item::call(&x)?.to::<i64>();
+        let (first, last) = (number(ops::min::call(index)?)?, number(ops::max::call(index)?)?);
+        let size = self_.try_size(dim)?;
+        let wrong = if first < 0 { first } else { last };
+        torch_check!(
+            (0..size).contains(&wrong),
+            "INDICES element is out of DATA bounds, id={wrong} axis_dim={size}"
+        );
     }
     Ok(out.shallow_clone())
 }

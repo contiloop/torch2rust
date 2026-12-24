@@ -10,7 +10,7 @@ use crate::function::VariableList;
 use crate::variable::materialize_autograd_meta;
 use parking_lot::Mutex;
 use std::sync::{Arc, Weak};
-use torch2rust_aten::{Tensor, TensorHook, ops};
+use torch2rust_aten::{Tensor, TensorHook, observe, ops};
 use torch2rust_c10::{MemoryFormat, Result, TensorImpl, torch_check};
 
 /// The hooks of one tensor in the order in which they were registered. A removed one leaves its place
@@ -88,6 +88,7 @@ impl RetainsGradHook {
             return Ok(());
         };
         let tensor = Tensor::from_impl(tensor);
+        observe(grad.device())?;
         let sum = match tensor.grad() {
             None => ops::clone::call(grad, Some(MemoryFormat::Contiguous))?,
             Some(old) => old.try_add(grad)?,

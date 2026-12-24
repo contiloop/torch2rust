@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/ConvolutionMM2d.cpp
-//   replaced aten/src/ATen/native/ConvolutionMM2d.h
-//   replaced aten/src/ATen/native/NaiveDilatedConvolution.cpp
+//   partial aten/src/ATen/native/ConvolutionMM2d.cpp (missing: half precision)
+//   partial aten/src/ATen/native/NaiveDilatedConvolution.cpp (missing: 3d convolutions)
 //   replaced aten/src/ATen/native/DilatedConvolutionUtils.h
+//   replaced aten/src/ATen/native/Unfold2d.cpp
 //   replaced aten/src/ATen/native/Unfold2d.h
 //   replaced aten/src/ATen/native/cpu/Unfold2d.cpp
 
