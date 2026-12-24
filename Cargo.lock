@@ -3931,6 +3931,7 @@ dependencies = [
  "torch2rust-cpu",
  "torch2rust-data",
  "torch2rust-gpu",
+ "torch2rust-macros",
  "torch2rust-nn",
  "torch2rust-optim",
  "torch2rust-serialize",
@@ -4046,24 +4047,42 @@ dependencies = [
 [[package]]
 name = "torch2rust-macros"
 version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "torch2rust-nn"
 version = "0.1.0"
 dependencies = [
+ "parking_lot 0.13.0",
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-autograd",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-gpu",
  "torch2rust-macros",
+ "torch2rust-parity",
+ "torch2rust-serialize",
 ]
 
 [[package]]
 name = "torch2rust-optim"
 version = "0.1.0"
 dependencies = [
+ "parking_lot 0.13.0",
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-autograd",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-gpu",
+ "torch2rust-nn",
+ "torch2rust-parity",
+ "torch2rust-serialize",
 ]
 
 [[package]]

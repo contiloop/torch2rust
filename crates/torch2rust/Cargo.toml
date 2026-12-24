@@ -17,6 +17,7 @@ torch2rust-c10.workspace = true
 torch2rust-cpu.workspace = true
 torch2rust-data.workspace = true
 torch2rust-gpu.workspace = true
+torch2rust-macros.workspace = true
 torch2rust-nn.workspace = true
 torch2rust-optim.workspace = true
 torch2rust-serialize.workspace = true

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, PoissonNLLLoss, GaussianNLLLoss, KLDivLoss, BCELoss, HingeEmbeddingLoss, MultiLabelMarginLoss, SmoothL1Loss, HuberLoss, SoftMarginLoss, MultiLabelSoftMarginLoss, CosineEmbeddingLoss, MarginRankingLoss, MultiMarginLoss, TripletMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
+//   merged  torch/csrc/api/include/torch/nn/modules/loss.h
+//   merged  torch/csrc/api/include/torch/nn/options/loss.h
+//   merged  torch/csrc/api/src/nn/modules/loss.cpp
+
+//! Losses as modules. Their input is a pair: the output of the model and the target.
+
+use super::module::Forward;
+use crate::{Buffer, Module, functional};
+use torch2rust_aten::{Reduction, Tensor};
+use torch2rust_c10::Result;
+
+/// Defines a loss whose fields other than the buffers are its settings.
+macro_rules! losses {
+    ($(
+        $(#[$doc:meta])*
+        $name:ident, $opts:ident {
+            buffers { $($(#[$buffer_doc:meta])* $buffer:ident),* }
+            settings { $($(#[$setting_doc:meta])* $setting:ident: $ty:ty = $default:expr),* }
+        }
+        |$self:ident, $input:ident, $target:ident| $body:expr;
+    )*) => { $(
+        $(#[$doc])*
+        #[derive(Debug, Module)]
+        pub struct $name {
+            $(pub $buffer: Option<Buffer>,)*
+            $(pub $setting: $ty,)*
+        }
+
+        #[doc = concat!("Optional arguments of [`", stringify!($name), "::new`].")]
+        #[derive(Debug, Clone)]
+        pub struct $opts {
+            $($(#[$buffer_doc])* pub $buffer: Option<Tensor>,)*
+            $($(#[$setting_doc])* pub $setting: $ty,)*
+        }
+
+        impl Default for $opts {
+            fn default() -> $opts {
+                $opts { $($buffer: None,)* $($setting: $default,)* }
+            }
+        }
+
+        impl $name {
+            pub fn new() -> $name {
+                $name::default()
+            }
+
+            pub fn new_opts(opts: $opts) -> $name {
+                $name { $($buffer: opts.$buffer.map(Buffer::new),)* $($setting: opts.$setting,)* }
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> $name {
+                $name::new_opts($opts::default())
+            }
+        }
+
+        impl Forward<(&Tensor, &Tensor)> for $name {
+            type Output = Tensor;
+
+            fn try_forward(&$self, ($input, $target): (&Tensor, &Tensor)) -> Result<Tensor> {
+                $body
+            }
+        }
+    )* };
+}
+
+losses! {
+    /// The mean of `|input - target|`.
+    L1Loss, L1LossOpts {
+        buffers {}
+        settings {
+            /// What to return for the losses of the elements.
+            reduction: Reduction = Reduction::Mean
+        }
+    }
+    |self, input, target| {
+        let opts = functional::LossOpts { reduction: self.reduction, weight: None };
+        functional::try_l1_loss_opts(input, target, opts)
+    };
+
+    /// The mean of `(input - target)^2`.
+    MSELoss, MSELossOpts {
+        buffers {}
+        settings {
+            /// What to return for the losses of the elements.
+            reduction: Reduction = Reduction::Mean
+        }
+    }
+    |self, input, target| {
+        let opts = functional::LossOpts { reduction: self.reduction, weight: None };
+        functional::try_mse_loss_opts(input, target, opts)
+    };
+
+    /// The negative logarithm of the probability of the right class. The input has the logarithms of
+    /// the probabilities, such as [`crate::LogSoftmax`] computes them.
+    NLLLoss, NLLLossOpts {
+        buffers {
+            /// How much each class counts.
+            weight
+        }
+        settings {
+            /// Targets with this number do not count.
+            ignore_index: i64 = -100,
+            /// What to return for the losses of the samples.
+            reduction: Reduction = Reduction::Mean
+        }
+    }
+    |self, input, target| {
+        let weight = self.weight.as_ref().map(Buffer::get);
+        let opts = functional::NllLossOpts {
+            weight: weight.as_ref(),
+            ignore_index: self.ignore_index,
+            reduction: self.reduction,
+        };
+        functional::try_nll_loss_opts(input, target, opts)
+    };
+
+    /// The cross entropy between the classes that the input predicts and the target. The input has a
+    /// number for each class, whose exponentials are in proportion to the probabilities. The target has
+    /// the numbers of the right classes, or a probability for each class.
+    ///
+    /// ```
+    /// # torch2rust_autograd::register();
+    /// # torch2rust_cpu::register();
+    /// use torch2rust_aten::{Tensor, functions::randn};
+    /// use torch2rust_nn::{CrossEntropyLoss, CrossEntropyLossOpts, Forward};
+    ///
+    /// let (output, target) = (randn([3, 5]), Tensor::from_slice(&[1i64, 0, 4], [3]));
+    /// let loss = CrossEntropyLoss::new().forward((&output, &target));
+    /// assert_eq!(loss.dim(), 0);
+    ///
+    /// let opts = CrossEntropyLossOpts { label_smoothing: 0.1, ..Default::default() };
+    /// let smooth = CrossEntropyLoss::new_opts(opts).forward((&output, &target));
+    /// ```
+    CrossEntropyLoss, CrossEntropyLossOpts {
+        buffers {
+            /// How much each class counts.
+            weight
+        }
+        settings {
+            /// Targets with this number do not count.
+            ignore_index: i64 = -100,
+            /// What to return for the losses of the samples.
+            reduction: Reduction = Reduction::Mean,
+            /// The part of the probability that is spread over all classes.
+            label_smoothing: f64 = 0.0
+        }
+    }
+    |self, input, target| {
+        let weight = self.weight.as_ref().map(Buffer::get);
+        let opts = functional::CrossEntropyOpts {
+            weight: weight.as_ref(),
+            ignore_index: self.ignore_index,
+            reduction: self.reduction,
+            label_smoothing: self.label_smoothing,
+        };
+        functional::try_cross_entropy_opts(input, target, opts)
+    };
+
+    /// The cross entropy of a decision between two classes. The target is the probability of the first
+    /// one, and the sigmoid of the input is the probability that the model gives it.
+    BCEWithLogitsLoss, BCEWithLogitsLossOpts {
+        buffers {
+            /// How much each element counts.
+            weight,
+            /// How much more a target of 1 counts than one of 0.
+            pos_weight
+        }
+        settings {
+            /// What to return for the losses of the elements.
+            reduction: Reduction = Reduction::Mean
+        }
+    }
+    |self, input, target| {
+        let weight = self.weight.as_ref().map(Buffer::get);
+        let pos_weight = self.pos_weight.as_ref().map(Buffer::get);
+        let opts = functional::BinaryCrossEntropyWithLogitsOpts {
+            weight: weight.as_ref(),
+            pos_weight: pos_weight.as_ref(),
+            reduction: self.reduction,
+        };
+        functional::try_binary_cross_entropy_with_logits_opts(input, target, opts)
+    };
+}
