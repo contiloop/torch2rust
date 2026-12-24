@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/mps/MPSDevice.h (missing: MacOSVersion after 15.0, is_macos_13_or_newer)
+//   partial aten/src/ATen/mps/MPSDevice.mm (missing: MacOSVersion after 15.0, is_macos_13_or_newer)
+
+//! The GPU of a Mac.
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_foundation::NSProcessInfo;
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice, MTLGPUFamily};
+use std::sync::OnceLock;
+
+/// The kernels are compiled for version 3.2 of Metal, which came with macOS 15.
+const MIN_MACOS: isize = 15;
+
+/// Whether `mps` can be used: on macOS 15 or later with an Apple processor. False on a machine
+/// without a GPU.
+pub fn is_available() -> bool {
+    static IS_AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *IS_AVAILABLE.get_or_init(|| {
+        let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        is_available_on(version.majorVersion, || find_device().is_some())
+    })
+}
+
+fn is_available_on(macos: isize, has_device: impl FnOnce() -> bool) -> bool {
+    macos >= MIN_MACOS && has_device()
+}
+
+/// The GPU, if it has what the kernels need: groups of 32 threads that work together, and atomic
+/// sums of `f32`.
+pub(super) fn find_device() -> Option<Retained<ProtocolObject<dyn MTLDevice>>> {
+    let device = MTLCreateSystemDefaultDevice()?;
+    let is_apple = device.supportsFamily(MTLGPUFamily::Apple7);
+    (is_apple && device.supportsFamily(MTLGPUFamily::Metal3)).then_some(device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn needs_macos_15_and_a_device() {
+        assert!(is_available_on(15, || true) && is_available_on(26, || true));
+        assert!(!is_available_on(14, || true));
+        assert!(!is_available_on(15, || false));
+    }
+}

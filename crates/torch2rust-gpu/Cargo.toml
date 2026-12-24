@@ -10,6 +10,27 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Experimental: the same kernels for NVIDIA. It has never run on such hardware.
+cuda = ["cubecl/cuda"]
+# Runs `mps` through CubeCL's runtime instead of the command stream of this crate. That is the way
+# that CUDA takes, so the tests can check it on a Mac.
+metal-native = ["cubecl/metal-native"]
+
 [dependencies]
 torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
+parking_lot.workspace = true
+smallvec.workspace = true
+# Exactly this version, because the interface changes between releases.
+cubecl = { version = "=0.11.4", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cubecl-cpp = { version = "=0.11.4", default-features = false, features = ["metal", "std"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-metal = "0.3"
+
+[dev-dependencies]
+serde_json.workspace = true
+torch2rust-parity.workspace = true
