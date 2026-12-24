@@ -210,6 +210,12 @@ macro_rules! arrays {
             }
 
             #[inline(always)]
+            fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+                let lane = |i: usize| if i < $N { a.0[i] } else { b.0[i - $N] };
+                from_fn(|odd| Array(from_fn(|i| lane(2 * i + odd))))
+            }
+
+            #[inline(always)]
             fn widen(self) -> [Self::Double; 2] {
                 from_fn(|half| Array(from_fn(|i| self.0[(half * 2 + i) % $N].into())))
             }

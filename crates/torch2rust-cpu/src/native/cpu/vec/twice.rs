@@ -171,6 +171,13 @@ unsafe impl<V: Vectorized> Vectorized for Twice<V> {
     }
 
     #[inline(always)]
+    fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+        let ([a_even, a_odd], [b_even, b_odd]) =
+            (V::deinterleave2(a.0, a.1), V::deinterleave2(b.0, b.1));
+        [Twice(a_even, b_even), Twice(a_odd, b_odd)]
+    }
+
+    #[inline(always)]
     fn widen(self) -> [Self::Double; 2] {
         let ([a, b], [c, d]) = (self.0.widen(), self.1.widen());
         if is_double::<V>() { [Twice(a, c); 2] } else { [Twice(a, b), Twice(c, d)] }

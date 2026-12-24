@@ -200,6 +200,11 @@ unsafe impl Vectorized for F32x4 {
         unsafe { vmaxvq_u32(mask.0) != 0 }
     }
     #[inline(always)]
+    fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+        // SAFETY: as above.
+        unsafe { [F32x4(vuzp1q_f32(a.0, b.0)), F32x4(vuzp2q_f32(a.0, b.0))] }
+    }
+    #[inline(always)]
     fn widen(self) -> [F64x2; 2] {
         // SAFETY: as above.
         unsafe { [F64x2(vcvt_f64_f32(vget_low_f32(self.0))), F64x2(vcvt_high_f64_f32(self.0))] }
@@ -284,6 +289,11 @@ unsafe impl Vectorized for F64x2 {
     fn any(mask: U64x2) -> bool {
         // SAFETY: as above.
         unsafe { vmaxvq_u32(vreinterpretq_u32_u64(mask.0)) != 0 }
+    }
+    #[inline(always)]
+    fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+        // SAFETY: as above.
+        unsafe { [F64x2(vuzp1q_f64(a.0, b.0)), F64x2(vuzp2q_f64(a.0, b.0))] }
     }
     #[inline(always)]
     fn widen(self) -> [F64x2; 2] {

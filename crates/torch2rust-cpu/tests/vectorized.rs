@@ -216,6 +216,15 @@ fn check_accesses<V: Vectorized>() {
         assert!(!V::all(is_last) && V::all(V::zero().lt(x)));
         assert!(!V::any(x.lt(V::one())));
     }
+    // SAFETY: there are two vectors of numbers.
+    let pair = unsafe { [0, V::SIZE].map(|start| V::loadu(numbers[start..].as_ptr())) };
+    for (odd, own) in V::deinterleave2(pair[0], pair[1]).into_iter().enumerate() {
+        let mut lanes = vec![V::Element::NAN; V::SIZE];
+        // SAFETY: there is room for a vector.
+        unsafe { own.storeu(lanes.as_mut_ptr()) };
+        assert!((0..V::SIZE).all(|i| lanes[i] == numbers[2 * i + odd]));
+    }
+    assert_eq!(V::Element::from_index(u32::MAX - 5).to_index(), u32::MAX - 5);
 }
 
 #[test]

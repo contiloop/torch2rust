@@ -166,6 +166,14 @@ impl Real for f32 {
         self.into()
     }
     #[inline(always)]
+    fn from_index(index: u32) -> f32 {
+        f32::from_bits(index)
+    }
+    #[inline(always)]
+    fn to_index(self) -> u32 {
+        self.to_bits()
+    }
+    #[inline(always)]
     fn is_nan(self) -> bool {
         self.is_nan()
     }
@@ -413,6 +421,14 @@ impl Real for f64 {
     #[inline(always)]
     fn to_f64(self) -> f64 {
         self
+    }
+    #[inline(always)]
+    fn from_index(index: u32) -> f64 {
+        f64::from_bits(index.into())
+    }
+    #[inline(always)]
+    fn to_index(self) -> u32 {
+        self.to_bits() as u32
     }
     #[inline(always)]
     fn is_nan(self) -> bool {

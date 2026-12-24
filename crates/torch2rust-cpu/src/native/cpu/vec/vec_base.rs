@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/cpu/vec/vec_base.h (missing: integers and complex numbers and half precision, functions of unselected operators, convert_to_int_of_same_size, interleave2, deinterleave2, flip, gather)
+//   partial aten/src/ATen/cpu/vec/vec_base.h (missing: integers and complex numbers and half precision, functions of unselected operators, convert_to_int_of_same_size, interleave2, flip, gather)
 
 //! What a vector of floating point numbers can do, whatever the processor.
 
@@ -99,6 +99,9 @@ pub unsafe trait Vectorized:
 
     fn to_bits(self) -> Self::Bits;
     fn from_bits(bits: Self::Bits) -> Self;
+
+    /// The lanes of `a` and `b` with even numbers, and those with odd numbers.
+    fn deinterleave2(a: Self, b: Self) -> [Self; 2];
 
     /// The lower and the upper half in `f64`. A vector of `f64` is returned twice.
     fn widen(self) -> [Self::Double; 2];
@@ -253,6 +256,10 @@ pub trait Real:
 
     fn from_f64(value: f64) -> Self;
     fn to_f64(self) -> f64;
+    /// The number with these bits, which a vector can carry through a selection.
+    fn from_index(index: u32) -> Self;
+    /// The opposite of [`Real::from_index`].
+    fn to_index(self) -> u32;
     fn is_nan(self) -> bool;
     fn sqrt(self) -> Self;
     fn powf(self, exponent: Self) -> Self;
