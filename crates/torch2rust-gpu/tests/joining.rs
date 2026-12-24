@@ -728,7 +728,7 @@ mod random {
     fn call(random: &mut Random, tensors: &[Tensor]) -> Result<Option<Tensor>> {
         let (x, y, z) = (random.pick(tensors), random.pick(tensors), random.pick(tensors));
         let number = random.number();
-        let new = match random.below(34) {
+        let new = match random.below(36) {
             0 => ops::add::call(x, y, ONE)?,
             1 => ops::sub::call(x, y, ONE)?,
             2 => ops::mul::call(x, y)?,
@@ -769,6 +769,11 @@ mod random {
             // Kernels of other kinds.
             26 => ops::sum::call(x, None)?,
             27 if x.dim() == 2 => ops::softmax::call(&x.to(ScalarType::Float), 1, None)?,
+            34 if x.dim() == 2 => {
+                let x = x.to(ScalarType::Float);
+                ops::mm::call(&x, &ops::t::call(&x)?)?
+            }
+            35 => ops::relu::call(x)?,
             // Changes in place.
             kind => {
                 let is_race = |inputs: &[&Tensor]| is_race(x, inputs);
