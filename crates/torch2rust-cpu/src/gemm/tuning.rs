@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Every size at which the matrix product changes its method, measured on an M4 Pro.
+//! Every size at which the matrix product changes its method. Those for ARM were measured on an M4 Pro, and
+//! those for x86 on the machines that [`AVX2_F32`] names.
 
 use super::MatRef;
 
@@ -128,8 +129,18 @@ pub const NEON_F32: Tuning = Tuning {
 
 pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };
 
-/// These follow from the sizes of caches, and were not measured: a block of `A` fills half of the
-/// 512 KiB of the smallest second-level caches, and a strip of `B` takes 16 KiB of the first level.
+/// Measured with two threads on shared virtual machines with two cores: EPYC 7763, 9V74 and 9V45, and
+/// Xeon 8573C, 6973P and 6975P. The tiles have 6 rows and 16 columns.
+///
+/// - `k_block`: 512 was up to 9 % faster than 256, and slower nowhere by more than the runs differed. The strip of `B` that a row of
+///   tiles reads then fills the 32 KiB of the first cache of the older EPYCs.
+/// - `m_block`: sizes from 96 to 960 differed by less than the runs.
+/// - `max_in_place_bytes`: a 1000x1000 product was 7 % slower with 1 MiB, because the rows of a block then
+///   lie on more pages than the processor keeps addresses for.
+/// - `conflicting_stride`: a 256x256 product, whose rows are 1 KiB apart, was a sixth slower in place on the
+///   EPYC 7763.
+/// - `parallel_work`: a second thread made a product of 64x64 and 64x32 numbers 1.4 to 1.5 times as fast on
+///   the EPYCs and 1.0 to 1.3 times on the Xeons, whose cores take longer to exchange data.
 #[cfg(target_arch = "x86_64")]
 pub const AVX2_F32: Tuning = Tuning {
     k_block: 512,
@@ -149,11 +160,18 @@ pub const AVX2_F32: Tuning = Tuning {
 #[cfg(target_arch = "x86_64")]
 pub const AVX2_F64: Tuning = Tuning { m_block: 72, n_block: 1536, ..AVX2_F32 };
 
+/// Measured as [`AVX2_F32`], without the two older EPYCs. The tiles have 8 rows and 48 columns. Tiles of 12
+/// rows and 32 columns were up to a tenth slower in convolutions and equal elsewhere.
+///
+/// - `min_uses`: a gradient of the GPT example, 512x2048 by 2048x128 numbers, was 1.36 times as fast on the
+///   Xeon 6975P when `A` was packed for the three panels of `B`.
+/// - `parallel_work`: a second thread made a 64x64 product 1.4 times as fast on the EPYC 9V45 and 1.1 times
+///   on the Xeon 6975P. Half of the work was slower with two threads on the Xeon.
 #[cfg(target_arch = "x86_64")]
-pub const AVX512_F32: Tuning = Tuning { parallel_work: 1 << 19, ..AVX2_F32 };
+pub const AVX512_F32: Tuning = Tuning { parallel_work: 1 << 18, ..AVX2_F32 };
 
 #[cfg(target_arch = "x86_64")]
-pub const AVX512_F64: Tuning = Tuning { parallel_work: 1 << 18, ..AVX2_F64 };
+pub const AVX512_F64: Tuning = Tuning { parallel_work: 1 << 17, ..AVX2_F64 };
 
 pub const PORTABLE: Tuning = NEON_F32;
 
