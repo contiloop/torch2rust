@@ -17,13 +17,34 @@ use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16, torch_error};
 
 /// Calls `f(output, input, offset)` for every element. The offset, in bytes, is the sum of all indices
 /// times the strides of their dimensions. The indices are the operands from the third on.
-#[inline(always)]
 fn cpu_index_kernel(
     iter: &TensorIterator,
     sizes: &[i64],
     index_strides: &[i64],
     grain_size: usize,
     f: impl Fn(*mut u8, *const u8, isize) + Sync,
+) -> Result<()> {
+    let each = |places: [*mut u8; 2], steps: [i64; 2], offset: isize, len: i64| {
+        for i in 0..len {
+            let [out, from] =
+                [0, 1].map(|arg| places[arg].wrapping_offset((i * steps[arg]) as isize));
+            f(out, from, offset);
+        }
+    };
+    cpu_index_rows(iter, sizes, index_strides, grain_size, &f, each)
+}
+
+/// [`cpu_index_kernel`] with a second function for rows of elements with one offset. It gets the first
+/// places in the output and the input, how far apart the elements are in bytes, the offset and the
+/// number of elements.
+#[inline(always)]
+fn cpu_index_rows(
+    iter: &TensorIterator,
+    sizes: &[i64],
+    index_strides: &[i64],
+    grain_size: usize,
+    f: impl Fn(*mut u8, *const u8, isize) + Sync,
+    row: impl Fn([*mut u8; 2], [i64; 2], isize, i64) + Sync,
 ) -> Result<()> {
     let failure = Failure::default();
     let locked = iter.lock()?;
@@ -54,9 +75,7 @@ fn cpu_index_kernel(
             };
             if is_constant {
                 let Some(offset) = offset(0) else { return };
-                for i in 0..size0 {
-                    f(place(0, i), place(1, i), offset);
-                }
+                row([place(0, 0), place(1, 0)], [inner[0], inner[1]], offset, size0);
                 continue;
             }
             for i in 0..size0 {
@@ -70,10 +89,23 @@ fn cpu_index_kernel(
 
 pub fn index_kernel(iter: &mut TensorIterator, sizes: &[i64], strides: &[i64]) -> Result<()> {
     dispatch_by_size!(iter.dtype(0).element_size(), T => {
-        cpu_index_kernel(iter, sizes, strides, grain::INDEX, |out, from, offset| {
+        let one = |out: *mut u8, from: *const u8, offset: isize| {
             // SAFETY: the operands are locked, and the indices were checked.
             unsafe { *out.cast::<T>() = *from.wrapping_offset(offset).cast::<T>() };
-        })
+        };
+        let size = size_of::<T>() as i64;
+        let row = |[out, from]: [*mut u8; 2], steps: [i64; 2], offset: isize, len: i64| {
+            let from = from.wrapping_offset(offset).cast_const();
+            if steps == [size, size] {
+                // SAFETY: as above.
+                return unsafe { std::ptr::copy(from.cast::<T>(), out.cast(), len as usize) };
+            }
+            for i in 0..len {
+                let place = |step: i64| (i * step) as isize;
+                one(out.wrapping_offset(place(steps[0])), from.wrapping_offset(place(steps[1])), 0);
+            }
+        };
+        cpu_index_rows(iter, sizes, strides, grain::INDEX, one, row)
     })
 }
 

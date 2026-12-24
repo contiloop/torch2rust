@@ -45,8 +45,8 @@ impl Operands {
             let indexed = self.ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
             let index = self.ptrs[1].get().cast::<I>().wrapping_offset(run.offsets[1]);
             let other = self.ptrs[2].get().cast::<T>().wrapping_offset(run.offsets[2]);
-            let element = |line: isize, i: isize| {
-                let place = index.wrapping_offset(line * run.strides[1] + i * self.steps[1]);
+            let element = |line: isize, i: isize, steps: [isize; 3]| {
+                let place = index.wrapping_offset(line * run.strides[1] + i * steps[1]);
                 // SAFETY: the operands are locked, and the loops stay inside the index.
                 let place: i64 = unsafe { *place }.into();
                 if place < 0 || place >= self.bound {
@@ -59,8 +59,8 @@ impl Operands {
                     return false;
                 }
                 f(
-                    indexed.wrapping_offset(line * run.strides[0] + place as isize * self.steps[0]),
-                    other.wrapping_offset(line * run.strides[2] + i * self.steps[2]),
+                    indexed.wrapping_offset(line * run.strides[0] + place as isize * steps[0]),
+                    other.wrapping_offset(line * run.strides[2] + i * steps[2]),
                 );
                 true
             };
@@ -69,11 +69,17 @@ impl Operands {
             let (outer, inner) =
                 if is_by_line { (run.count, self.len) } else { (self.len, run.count) };
             for a in 0..outer as isize {
-                for b in 0..inner as isize {
-                    let is_valid = if is_by_line { element(a, b) } else { element(b, a) };
-                    if !is_valid {
-                        return;
-                    }
+                let mut all = 0..inner as isize;
+                let is_valid = if is_by_line && self.steps == [1; 3] {
+                    // The compiler knows the steps in this loop, which is the most frequent one.
+                    all.all(|b| element(a, b, [1; 3]))
+                } else if is_by_line {
+                    all.all(|b| element(a, b, self.steps))
+                } else {
+                    all.all(|b| element(b, a, self.steps))
+                };
+                if !is_valid {
+                    return;
                 }
             }
         });

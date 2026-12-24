@@ -177,35 +177,55 @@ unsafe fn add_rows<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
     rows: usize,
     columns: usize,
 ) {
-    /// Rows that are added before a sum is stored.
-    const GROUP: usize = 4;
     let mut row = 0;
     while row < rows {
-        let count = if row + GROUP <= rows { GROUP } else { 1 };
-        let from: [*const T; GROUP] =
-            from_fn(|i| from.wrapping_byte_offset((row + i.min(count - 1)) as isize * stride));
-        let mut column = 0;
-        // SAFETY: the loops stay inside the rows, for which the caller vouches.
+        let from = from.wrapping_byte_offset(row as isize * stride);
+        // Many rows at a time, because every group loads and stores the sums.
+        // SAFETY: passed on.
         unsafe {
-            while column + V::SIZE <= columns {
-                let mut sum = V::loadu(sums.add(column));
-                for from in &from[..count] {
-                    sum = sum + map.call([V::loadu(from.add(column))]);
-                }
-                sum.storeu(sums.add(column));
-                column += V::SIZE;
-            }
-            if column < columns {
-                let left = columns - column;
-                let mut sum = V::loadu_first(sums.add(column), left);
-                for from in &from[..count] {
-                    sum = sum + map.call([V::loadu_first(from.add(column), left)]);
-                }
-                sum.storeu_first(sums.add(column), left);
-            }
+            row += match rows - row {
+                8.. => add_group::<T, V, M, 8>(map, sums, from, stride, columns),
+                4.. => add_group::<T, V, M, 4>(map, sums, from, stride, columns),
+                _ => add_group::<T, V, M, 1>(map, sums, from, stride, columns),
+            };
         }
-        row += count;
     }
+}
+
+/// [`add_rows`] for `ROWS` rows, which is also the result.
+///
+/// # Safety
+/// As there.
+#[inline(always)]
+unsafe fn add_group<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const ROWS: usize>(
+    map: M,
+    sums: *mut T,
+    from: *const T,
+    stride: isize,
+    columns: usize,
+) -> usize {
+    let from: [*const T; ROWS] = from_fn(|i| from.wrapping_byte_offset(i as isize * stride));
+    let mut column = 0;
+    // SAFETY: the loops stay inside the rows, for which the caller vouches.
+    unsafe {
+        while column + V::SIZE <= columns {
+            let mut sum = V::loadu(sums.add(column));
+            for from in &from {
+                sum = sum + map.call([V::loadu(from.add(column))]);
+            }
+            sum.storeu(sums.add(column));
+            column += V::SIZE;
+        }
+        if column < columns {
+            let left = columns - column;
+            let mut sum = V::loadu_first(sums.add(column), left);
+            for from in &from {
+                sum = sum + map.call([V::loadu_first(from.add(column), left)]);
+            }
+            sum.storeu_first(sums.add(column), left);
+        }
+    }
+    ROWS
 }
 
 /// Adds the rows to the `columns` numbers from `out` on, of which there are at most [`COLUMNS`].
