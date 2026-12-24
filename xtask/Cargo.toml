@@ -14,3 +14,5 @@ workspace = true
 flate2 = "1"
 serde_json.workspace = true
 sha2 = "0.10"
+torch2rust-c10.workspace = true
+torch2rust-codegen.workspace = true

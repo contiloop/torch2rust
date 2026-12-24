@@ -57,7 +57,8 @@ impl<'a> Arguments<'a> {
         Ok(self.find(name)?.unwrap_or_else(|| panic!("the argument {name} is missing")))
     }
 
-    fn find<T: FromJson>(&self, name: &str) -> Result<Option<T>> {
+    /// `None` if the call does not name the argument, which then has its default.
+    pub fn find<T: FromJson>(&self, name: &str) -> Result<Option<T>> {
         self.json.get(name).map(|value| T::from_json(value, name, self)).transpose()
     }
 }
@@ -177,9 +178,11 @@ impl FromJson for Layout {
     }
 }
 
+/// `{"generator": 7}`, a new one with this seed.
 impl FromJson for Generator {
-    fn from_json(value: &Value, name: &str, _arguments: &Arguments) -> Result<Self> {
-        panic!("no suite gives a generator, but {name} is {value}")
+    fn from_json(value: &Value, _name: &str, _arguments: &Arguments) -> Result<Self> {
+        let seed = value["generator"].as_u64().unwrap_or_else(|| panic!("{value} has no seed"));
+        Ok(Generator::new().manual_seed(seed))
     }
 }
 

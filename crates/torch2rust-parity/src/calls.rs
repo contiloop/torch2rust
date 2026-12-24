@@ -19,6 +19,11 @@ pub trait Setting {
         Device::from_str(call["device"].as_str().unwrap()).unwrap()
     }
 
+    /// Calls the operator with this name. `None` if there is none.
+    fn call(&self, name: &str, arguments: &Arguments) -> Option<Result<Vec<IValue>>> {
+        call_operator(name, arguments)
+    }
+
     /// Whether the result differs from PyTorch on purpose. Every case needs its reason in the code.
     fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool;
 
@@ -271,13 +276,23 @@ pub fn call_operator(name: &str, arguments: &Arguments) -> Option<Result<Vec<IVa
         .or_else(|| call_boxed(name.strip_suffix(".default").unwrap_or(name), arguments))
 }
 
+/// Calls the operator with a name. `None` if there is none.
+type CallOperator<'a> = dyn Fn(&str, &Arguments) -> Option<Result<Vec<IValue>>> + 'a;
+
 /// Makes a call and describes what it returns as the suites do. `None` for an operator that is not
 /// in `selection.rs`.
 pub fn run(call: &Value, device: Device) -> Option<Value> {
+    run_with(call, device, &call_operator)
+}
+
+/// Like [`run`], with another way to call the operator.
+fn run_with(call: &Value, device: Device, call_operator: &CallOperator) -> Option<Value> {
     // The tests of other families draw from the same generator at the same time, which only matters for a
     // call that is compared by its random numbers.
     static GENERATOR: RwLock<()> = RwLock::new(());
-    let is_random = call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0);
+    let is_random = call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0)
+        || call["args"].get("generator").is_some()
+        || call.get("draws").is_some();
     let _alone = is_random.then(|| GENERATOR.write().unwrap_or_else(PoisonError::into_inner));
     let _others = (!is_random).then(|| GENERATOR.read().unwrap_or_else(PoisonError::into_inner));
     let name = call["op"].as_str().unwrap();
@@ -393,9 +408,11 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             skipped += 1;
             continue;
         }
-        let Some(mut actual) = run(call, setting.device(call)) else {
-            // The suite finds the variants by itself, and so also those that nobody selected.
-            assert_eq!(case.name, "variants", "there is no operator {}", call["op"]);
+        let call_operator = |name: &str, arguments: &Arguments| setting.call(name, arguments);
+        let Some(mut actual) = run_with(call, setting.device(call), &call_operator) else {
+            // The suites find the variants by themselves, and so also those that nobody selected.
+            let is_found = ["variants", "values"].contains(&case.name.as_str());
+            assert!(is_found, "there is no operator {}", call["op"]);
             skipped += 1;
             continue;
         };
