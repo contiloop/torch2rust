@@ -140,3 +140,28 @@ fn a_rounded_quotient_keeps_the_sign_of_a_zero() {
     assert_eq!(divide(&a, &b), expected, "on the CPU");
     assert_eq!(divide(&a.to(MPS), &b.to(MPS)), expected);
 }
+
+/// As on the CPU, the mean of a channel with an infinity is infinite, and its variance is NaN.
+#[test]
+fn an_infinity_stays_infinite_in_a_batch_norm() {
+    let Some(_turn) = turn() else { return };
+    for length in LENGTHS {
+        for place in [0, length / 2, length - 1] {
+            let mut values = ones_with(2 * length, &[]);
+            values[length + place] = -INF;
+            let x = Tensor::from_slice(&values, [1, 2, length as i64]).to(MPS);
+            let running = || Tensor::from_slice(&[0f32; 2], [2]).to(MPS);
+            let (mean, var) = (running(), running());
+            let (mean_of, var_of) = (Some(&mean), Some(&var));
+            let (out, ..) =
+                ops::native_batch_norm::call(&x, None, None, mean_of, var_of, true, 1.0, 1e-5)
+                    .unwrap();
+            assert_eq!(mean.to_vec::<f32>(), [1.0, -INF], "{length} {place}");
+            let var = var.to_vec::<f32>();
+            assert!(var[0] == 0.0 && var[1].is_nan(), "{length} {place}: {var:?}");
+            let out = out.to_vec::<f32>();
+            assert!(out[..length].iter().all(|x| *x == 0.0), "{length} {place}");
+            assert!(out[length..].iter().all(|x| x.is_nan()), "{length} {place}");
+        }
+    }
+}

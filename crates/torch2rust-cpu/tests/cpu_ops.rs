@@ -77,6 +77,26 @@ fn check_places(
     data(&found).check(&data(&results[0]), Tolerance::EXACT)
 }
 
+/// Compares sums of many products, for each of which the suite says how far rounding may lead.
+fn check_sums(
+    actual: &TensorData,
+    expected: &TensorData,
+    allowed: &TensorData,
+    tolerance: Tolerance,
+) -> std::result::Result<(), String> {
+    if actual.dtype != expected.dtype || actual.shape != expected.shape {
+        return Err(format!("{} {:?}", actual.dtype, actual.shape));
+    }
+    let numbers = actual.to_f64().into_iter().zip(expected.to_f64()).zip(allowed.to_f64());
+    for (i, ((actual, expected), allowed)) in numbers.enumerate() {
+        let limit = tolerance.atol + tolerance.rtol * expected.abs() + allowed;
+        if (actual - expected).abs() > limit || actual.is_nan() {
+            return Err(format!("element {i} is {actual}, expected {expected} ± {limit:e}"));
+        }
+    }
+    Ok(())
+}
+
 /// What is wrong with the results of a call, or nothing.
 fn check(case: &Case, call: &Value, expected: &[TensorData]) -> std::result::Result<(), String> {
     let (arguments, results) = run(case, call);
@@ -86,6 +106,9 @@ fn check(case: &Case, call: &Value, expected: &[TensorData]) -> std::result::Res
         (Ok(_), Some(expected)) => return Err(format!("no {expected}")),
         (Ok(results), None) => results,
     };
+    let has_rounding = call.get("has_rounding").is_some_and(|value| value == true);
+    let (expected, allowed) =
+        if has_rounding { expected.split_at(expected.len() / 2) } else { (expected, &[][..]) };
     if results.len() != expected.len() {
         return Err(format!("{} results instead of {}", results.len(), expected.len()));
     }
@@ -103,9 +126,12 @@ fn check(case: &Case, call: &Value, expected: &[TensorData]) -> std::result::Res
                 return Err(format!("{worst} units in the last place"));
             }
         }
-        actual
-            .check(expected, Tolerance::cpu(&expected.dtype))
-            .map_err(|why| format!("result {i}: {why}"))?;
+        let tolerance = Tolerance::cpu(&expected.dtype);
+        match allowed.get(i) {
+            Some(allowed) => check_sums(&actual, expected, allowed, tolerance),
+            None => actual.check(expected, tolerance),
+        }
+        .map_err(|why| format!("result {i}: {why}"))?;
     }
     Ok(())
 }
@@ -121,6 +147,8 @@ fn for_each_call(
         let mut outputs = &case.outputs[..];
         for call in case.args["calls"].as_array().unwrap() {
             let own = call.get("outputs").map_or(0, |count| count.as_u64().unwrap() as usize);
+            let own =
+                if call.get("has_rounding") == Some(&Value::Bool(true)) { 2 * own } else { own };
             let (expected, rest) = outputs.split_at(own);
             outputs = rest;
             // Other processors convert numbers outside of the range differently.
@@ -173,7 +201,7 @@ macro_rules! families {
 
 families! {
     unary binary ternary reductions softmaxes losses indexing sorting copies matrices
-    normalizations embeddings attentions
+    normalizations embeddings attentions convolutions poolings batch_norms
 }
 
 #[test]

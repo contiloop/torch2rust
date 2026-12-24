@@ -2,7 +2,10 @@
 
 //! Makes the kernels known to the dispatcher.
 
+use super::convolution_mm2d::{convolution_backward_kernel, convolution_kernel};
 use super::cpu::activation::*;
+use super::cpu::avg_pool_kernel::*;
+use super::cpu::batch_norm_kernel::*;
 use super::cpu::binary_ops_kernel::*;
 use super::cpu::copy_kernel::copy_kernel;
 use super::cpu::distribution_kernels as random;
@@ -13,6 +16,7 @@ use super::cpu::fused_sgd_kernel::fused_sgd_kernel;
 use super::cpu::group_norm_kernel::{norm_backward_kernel, norm_kernel};
 use super::cpu::index_kernel::*;
 use super::cpu::lerp_kernel::*;
+use super::cpu::max_pool_kernel::{max_pool2d_backward_kernel_impl, max_pool2d_kernel_impl};
 use super::cpu::multinomial_kernel::multinomial_kernel;
 use super::cpu::pointwise_ops_kernel::*;
 use super::cpu::pow_kernel::*;
@@ -41,9 +45,10 @@ use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::native::transformers::attention;
 use torch2rust_aten::native::{
-    activation, binary_ops, distributions, embedding, fill, group_norm, layer_norm, linear_algebra,
-    loss, loss_nll, loss_nll2d, pow, range_factories, reduce_ops, resize, scalar, soft_max,
-    sorting, tensor_advanced_indexing, tensor_compare, tensor_factories, tensor_shape,
+    activation, adaptive_average_pooling, average_pool2d, binary_ops, convolution,
+    dilated_max_pool2d, distributions, embedding, fill, group_norm, layer_norm, linear_algebra,
+    loss, loss_nll, loss_nll2d, normalization, pow, range_factories, reduce_ops, resize, scalar,
+    soft_max, sorting, tensor_advanced_indexing, tensor_compare, tensor_factories, tensor_shape,
     tensor_transformations, unary_ops, unfold_backward,
 };
 use torch2rust_aten::{
@@ -106,8 +111,7 @@ pub fn register() {
     ONCE.call_once(|| register_backend(&Cpu, || cpu_kernels().register()));
 }
 
-/// Every kernel of the CPU. The operators of [`torch2rust_aten::native::registration::INCOMPLETE`]
-/// are still missing.
+/// Every kernel of the CPU.
 pub fn cpu_kernels() -> CpuKernels {
     use tensor_advanced_indexing as indexing;
     CpuKernels {
@@ -310,6 +314,85 @@ pub fn cpu_kernels() -> CpuKernels {
         baddbmm_out: baddbmm_out_cpu,
         addmv_out: addmv_out_cpu,
         dot: |a, b| linear_algebra::dot(a, b, dot_kernel),
+
+        // Images.
+        convolution_overrideable: |x,
+                                   weight,
+                                   bias,
+                                   stride,
+                                   padding,
+                                   dilation,
+                                   t,
+                                   out_pad,
+                                   groups| {
+            let kernel = convolution_kernel;
+            convolution::convolution_overrideable(
+                x, weight, bias, stride, padding, dilation, t, out_pad, groups, kernel,
+            )
+        },
+        convolution_backward_overrideable: |grad, x, w, stride, pad, dil, t, out_pad, g, mask| {
+            let kernel = convolution_backward_kernel;
+            convolution::convolution_backward_overrideable(
+                grad, x, w, stride, pad, dil, t, out_pad, g, mask, kernel,
+            )
+        },
+        max_pool2d_with_indices_out: |x, size, stride, padding, dilation, _, out, indices| {
+            let kernel = max_pool2d_kernel_impl;
+            dilated_max_pool2d::max_pool2d_with_indices_out(
+                x, size, stride, padding, dilation, out, indices, kernel,
+            )
+        },
+        max_pool2d_with_indices_backward_grad_input: |grad, _, _, _, _, _, _, indices, out| {
+            let kernel = max_pool2d_backward_kernel_impl;
+            dilated_max_pool2d::max_pool2d_with_indices_backward_out(grad, indices, out, kernel)
+        },
+        avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, include, divisor, out| {
+            let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
+            let kernel = avg_pool2d_kernel_impl;
+            average_pool2d::avg_pool2d_out(x, size, stride, padding, include, divisor, out, kernel)
+        },
+        avg_pool2d_backward_grad_input: |grad,
+                                         x,
+                                         size,
+                                         stride,
+                                         padding,
+                                         _,
+                                         include,
+                                         divisor,
+                                         out| {
+            let kernel = avg_pool2d_backward_kernel_impl;
+            average_pool2d::avg_pool2d_backward_out(
+                grad, x, size, stride, padding, include, divisor, out, kernel,
+            )
+        },
+        adaptive_avg_pool2d_out: |x, size, out| {
+            adaptive_average_pooling::adaptive_avg_pool2d_out(x, size, out, avg_pool2d_kernel_impl)
+        },
+        _adaptive_avg_pool2d: |x, size| {
+            adaptive_average_pooling::_adaptive_avg_pool2d(x, size, avg_pool2d_kernel_impl)
+        },
+        _adaptive_avg_pool2d_backward: |grad, x| {
+            let kernel = avg_pool2d_backward_kernel_impl;
+            adaptive_average_pooling::_adaptive_avg_pool2d_backward(grad, x, kernel)
+        },
+        native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
+            let kernel = batch_norm_kernel;
+            normalization::native_batch_norm(
+                x, weight, bias, mean, var, training, momentum, eps, kernel,
+            )
+        },
+        native_batch_norm_out: |x, w, b, mean, var, training, momentum, eps, out, m, i| {
+            let kernel = batch_norm_kernel;
+            normalization::native_batch_norm_out(
+                x, w, b, mean, var, training, momentum, eps, out, m, i, kernel,
+            )
+        },
+        native_batch_norm_backward: |grad, x, w, mean, var, m, i, train, eps, mask| {
+            let kernel = batch_norm_backward_kernel;
+            normalization::native_batch_norm_backward(
+                grad, x, w, mean, var, m, i, train, eps, mask, kernel,
+            )
+        },
 
         // Losses.
         mse_loss_out: |iter, a, target, reduction, out| {
@@ -557,7 +640,5 @@ pub fn cpu_kernels() -> CpuKernels {
         _reshape_alias: tensor_shape::_reshape_alias,
         unfold: tensor_shape::unfold,
         resize_: resize::resize_,
-
-        ..CpuKernels::incomplete()
     }
 }

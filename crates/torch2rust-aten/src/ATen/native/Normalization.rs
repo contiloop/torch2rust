@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/Normalization.cpp (missing: renorm, instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
+//   replaced aten/src/ATen/native/batch_norm.h
+
+//! Batch normalization.
+
+use crate::native::convolution::in_memory_format;
+use crate::{Tensor, ops};
+use torch2rust_c10::{
+    MemoryFormat, Result, ScalarType, TensorOptions, torch_check, torch_check_value, torch_error,
+};
+
+/// The tensors of a batch norm with one element for each channel.
+#[derive(Debug, Clone, Copy)]
+pub struct PerChannel<'a> {
+    /// 1 if it is missing.
+    pub weight: Option<&'a Tensor>,
+    /// 0 if it is missing.
+    pub bias: Option<&'a Tensor>,
+    /// There is either none of the next two or both.
+    pub running_mean: Option<&'a Tensor>,
+    pub running_var: Option<&'a Tensor>,
+}
+
+fn check_dims_match_num_input_features(
+    name: &str,
+    tensor: Option<&Tensor>,
+    expected: i64,
+) -> Result<()> {
+    let actual = tensor.map_or(expected, Tensor::numel);
+    torch_check!(actual == expected, "{name} should contain {expected} elements not {actual}");
+    Ok(())
+}
+
+impl PerChannel<'_> {
+    fn check_numbers(&self, channels: i64, training: bool) -> Result<()> {
+        torch_check!(
+            training || self.running_mean.is_some(),
+            "running_mean must be defined in evaluation mode"
+        );
+        torch_check!(
+            training || self.running_var.is_some(),
+            "running_var must be defined in evaluation mode"
+        );
+        for (name, tensor) in [
+            ("running_mean", self.running_mean),
+            ("running_var", self.running_var),
+            ("weight", self.weight),
+            ("bias", self.bias),
+        ] {
+            check_dims_match_num_input_features(name, tensor, channels)?;
+        }
+        Ok(())
+    }
+
+    /// Checks what the original leaves to the caller of `native_batch_norm`.
+    fn check(&self, input: &Tensor, training: bool) -> Result<()> {
+        torch_check_value!(
+            self.running_mean.is_some() == self.running_var.is_some(),
+            "running_mean and running_var must either both be None or neither be None"
+        );
+        self.check_numbers(input.try_size(1)?, training)?;
+        let all = [self.weight, self.bias, self.running_mean, self.running_var];
+        all.into_iter().flatten().try_for_each(|tensor| check_per_channel(input, tensor))
+    }
+}
+
+fn check_per_channel(input: &Tensor, tensor: &Tensor) -> Result<()> {
+    torch_check!(
+        tensor.dtype() == input.dtype() && tensor.device() == input.device(),
+        "expected scalar type {} on {} but found {} on {}",
+        input.dtype(),
+        input.device(),
+        tensor.dtype(),
+        tensor.device()
+    );
+    torch_check!(
+        tensor.dim() == 1 && tensor.numel() == input.try_size(1)?,
+        "expected a tensor with one element for each of the {} channels, but got the size {:?}",
+        input.try_size(1)?,
+        tensor.sizes()
+    );
+    Ok(())
+}
+
+fn new_per_channel(input: &Tensor, dtype: ScalarType, len: i64) -> Result<Tensor> {
+    ops::empty::call(&[len], Some(dtype), None, Some(input.device()), None, None)
+}
+
+/// Which backend a batch norm would use is the fifth result. Here it is always the own one.
+#[allow(clippy::too_many_arguments)]
+pub fn _batch_norm_impl_index(
+    input: &Tensor,
+    weight: Option<&Tensor>,
+    bias: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    training: bool,
+    momentum: f64,
+    eps: f64,
+    _cudnn_enabled: bool,
+) -> Result<(Tensor, Tensor, Tensor, Tensor, i64)> {
+    let num_features = input.try_size(1)?;
+    let reserve = new_per_channel(input, ScalarType::Byte, 0)?;
+    if input.numel() == 0 {
+        // The original computes statistics on the CPU with twice the precision.
+        let is_wide = input.is_cpu() && input.dtype() == ScalarType::Float;
+        let dtype = if is_wide { ScalarType::Double } else { input.dtype() };
+        let save_mean = new_per_channel(input, dtype, num_features)?;
+        let save_invstd = new_per_channel(input, dtype, num_features)?;
+        // The result depends on all arguments, so that they get a gradient.
+        let mut out = ops::clone::call(input, None)?;
+        if let Some(weight) = weight {
+            out = ops::mul::call(&out, &ops::select::call(weight, 0, 0)?)?;
+        }
+        if let Some(bias) = bias {
+            out = ops::add::call(&out, &ops::select::call(bias, 0, 0)?, 1.into())?;
+        }
+        return Ok((out, save_mean, save_invstd, reserve, 0));
+    }
+    PerChannel { weight, bias, running_mean, running_var }.check_numbers(num_features, training)?;
+    let (out, save_mean, save_invstd) = ops::native_batch_norm::call(
+        input,
+        weight,
+        bias,
+        running_mean,
+        running_var,
+        training,
+        momentum,
+        eps,
+    )?;
+    Ok((out, save_mean, save_invstd, reserve, 0))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn batch_norm(
+    input: &Tensor,
+    weight: Option<&Tensor>,
+    bias: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    training: bool,
+    momentum: f64,
+    eps: f64,
+    cudnn_enabled: bool,
+) -> Result<Tensor> {
+    ops::_batch_norm_impl_index::call(
+        input,
+        weight,
+        bias,
+        running_mean,
+        running_var,
+        training,
+        momentum,
+        eps,
+        cudnn_enabled,
+    )
+    .map(|(output, ..)| output)
+}
+
+/// What the kernel of a batch norm computes.
+///
+/// `output = (input - mean) * invstd * weight + bias`, where `invstd = 1 / sqrt(var + eps)`. In
+/// training, the mean and the variance are those of the batch, and in evaluation the running ones.
+pub struct BatchNorm<'a> {
+    /// Contiguous, with the sizes `[batch, channels, everything else]`, and not empty.
+    pub input: &'a Tensor,
+    /// Has the layout of the input.
+    pub output: &'a Tensor,
+    pub per_channel: PerChannel<'a>,
+    pub eps: f64,
+    /// `None` in evaluation mode.
+    pub training: Option<BatchStatistics<'a>>,
+}
+
+/// What a batch norm finds out about the batch, with one element for each channel.
+pub struct BatchStatistics<'a> {
+    pub mean: &'a Tensor,
+    /// `1 / sqrt(var + eps)` with the variance that divides by the number of elements `n`, or 0 if both
+    /// `var` and `eps` are 0.
+    pub invstd: &'a Tensor,
+    /// The kernel also updates the running statistics, if there are any, to
+    /// `momentum * new + (1 - momentum) * old`. The new variance is the one that divides by `n - 1`.
+    pub momentum: f64,
+}
+
+/// What the kernel of the backward pass computes. The tensors have the layouts of [`BatchNorm`].
+pub struct BatchNormBackward<'a> {
+    pub grad_output: &'a Tensor,
+    pub input: &'a Tensor,
+    pub weight: Option<&'a Tensor>,
+    /// The mean and `1 / sqrt(var + eps)` that the forward pass used in training. In evaluation mode the
+    /// running mean and variance.
+    pub statistics: [&'a Tensor; 2],
+    /// Whether the statistics are those of the batch, so that they depend on the input.
+    pub training: bool,
+    pub eps: f64,
+    pub grad_input: Option<&'a Tensor>,
+    pub grad_weight: Option<&'a Tensor>,
+    pub grad_bias: Option<&'a Tensor>,
+}
+
+/// The tensor with the dimensions `[batch, channels, everything else]`, contiguous.
+fn as_images(tensor: &Tensor) -> Result<Tensor> {
+    let tensor = ops::contiguous::call(tensor, MemoryFormat::Contiguous)?;
+    let sizes = tensor.sizes();
+    ops::view::call(&tensor, &[sizes[0], sizes[1], sizes[2..].iter().product()])
+}
+
+/// The memory format of results that look like the input. A tensor can be contiguous in both formats,
+/// and then it counts as one with rows (`suggest_memory_format_contig`).
+fn format_like(input: &Tensor) -> MemoryFormat {
+    if input.is_contiguous(MemoryFormat::Contiguous) {
+        MemoryFormat::Contiguous
+    } else {
+        input.suggest_memory_format()
+    }
+}
+
+fn new_like(input: &Tensor, format: MemoryFormat) -> Result<Tensor> {
+    let TensorOptions { dtype_opt, device_opt, .. } = input.options();
+    ops::empty::call(&input.sizes(), dtype_opt, None, device_opt, None, Some(format))
+}
+
+/// `native_batch_norm` with the kernel of a backend.
+#[allow(clippy::too_many_arguments)]
+pub fn native_batch_norm(
+    input: &Tensor,
+    weight: Option<&Tensor>,
+    bias: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    training: bool,
+    momentum: f64,
+    eps: f64,
+    kernel: impl FnOnce(&BatchNorm) -> Result<()>,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    input.try_size(1)?;
+    let output = new_like(input, format_like(input))?;
+    let save_mean = new_per_channel(input, input.dtype(), 0)?;
+    let save_invstd = new_per_channel(input, input.dtype(), 0)?;
+    native_batch_norm_out(
+        input,
+        weight,
+        bias,
+        running_mean,
+        running_var,
+        training,
+        momentum,
+        eps,
+        &output,
+        &save_mean,
+        &save_invstd,
+        kernel,
+    )
+}
+
+/// `native_batch_norm.out` with the kernel of a backend.
+#[allow(clippy::too_many_arguments)]
+pub fn native_batch_norm_out(
+    input: &Tensor,
+    weight: Option<&Tensor>,
+    bias: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    training: bool,
+    momentum: f64,
+    eps: f64,
+    out: &Tensor,
+    save_mean: &Tensor,
+    save_invstd: &Tensor,
+    kernel: impl FnOnce(&BatchNorm) -> Result<()>,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    let per_channel = PerChannel { weight, bias, running_mean, running_var };
+    per_channel.check(input, training)?;
+    let channels = input.try_size(1)?;
+    ops::resize_::call(out, &input.sizes(), None)?;
+    check_dtype(input, out)?;
+    if training {
+        torch_check!(
+            input.numel() != 0,
+            "input tensor must have at least one element, but got input_sizes = {:?}",
+            input.sizes()
+        );
+        for save in [save_mean, save_invstd] {
+            ops::resize_::call(save, &[channels], None)?;
+            check_per_channel(input, save)?;
+        }
+    }
+    let results = || (out.shallow_clone(), save_mean.shallow_clone(), save_invstd.shallow_clone());
+    if input.numel() == 0 {
+        return Ok(results());
+    }
+    let images = as_images(input)?;
+    // The kernel writes to the output directly if it can.
+    let is_direct = out.is_contiguous(MemoryFormat::Contiguous);
+    let target =
+        if is_direct { out.shallow_clone() } else { new_like(input, MemoryFormat::Contiguous)? };
+    let training =
+        training.then_some(BatchStatistics { mean: save_mean, invstd: save_invstd, momentum });
+    let output = &as_images(&target)?;
+    kernel(&BatchNorm { input: &images, output, per_channel, eps, training })?;
+    if !is_direct {
+        ops::copy_::call(out, &target, false)?;
+    }
+    Ok(results())
+}
+
+fn check_dtype(input: &Tensor, other: &Tensor) -> Result<()> {
+    torch_check!(
+        other.dtype() == input.dtype() && other.device() == input.device(),
+        "expected scalar type {} on {} but found {} on {}",
+        input.dtype(),
+        input.device(),
+        other.dtype(),
+        other.device()
+    );
+    Ok(())
+}
+
+/// `native_batch_norm_backward` with the kernel of a backend.
+#[allow(clippy::too_many_arguments)]
+pub fn native_batch_norm_backward(
+    grad_out: &Tensor,
+    input: &Tensor,
+    weight: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    save_mean: Option<&Tensor>,
+    save_invstd: Option<&Tensor>,
+    train: bool,
+    eps: f64,
+    output_mask: [bool; 3],
+    kernel: impl FnOnce(&BatchNormBackward) -> Result<()>,
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    let channels = input.try_size(1)?;
+    torch_check!(
+        grad_out.sizes() == input.sizes(),
+        "expected the gradient of the output to have the size {:?} of the input, but got {:?}",
+        input.sizes(),
+        grad_out.sizes()
+    );
+    check_dtype(input, grad_out)?;
+    let statistics = if train { [save_mean, save_invstd] } else { [running_mean, running_var] };
+    let [Some(mean), Some(spread)] = statistics else {
+        return Err(torch_error!(
+            Runtime,
+            "the backward pass of a batch norm needs the mean and the variance that it used"
+        ));
+    };
+    for tensor in [Some(mean), Some(spread), weight].into_iter().flatten() {
+        check_per_channel(input, tensor)?;
+    }
+    let [needs_input, needs_weight, needs_bias] = output_mask;
+    let is_dense = |tensor: &Tensor| {
+        [MemoryFormat::Contiguous, MemoryFormat::ChannelsLast, MemoryFormat::ChannelsLast3d]
+            .into_iter()
+            .any(|format| tensor.is_contiguous(format))
+    };
+    let suggested = input.suggest_memory_format();
+    let is_alike =
+        is_dense(input) && is_dense(grad_out) && suggested == grad_out.suggest_memory_format();
+    let format = if is_alike { format_like(input) } else { suggested };
+    let grad_input = needs_input.then(|| new_like(input, MemoryFormat::Contiguous)).transpose()?;
+    let per_channel = |is_needed: bool| {
+        is_needed.then(|| new_per_channel(input, input.dtype(), channels)).transpose()
+    };
+    let (grad_weight, grad_bias) = (per_channel(needs_weight)?, per_channel(needs_bias)?);
+    if input.numel() == 0 {
+        for grad in [&grad_weight, &grad_bias].into_iter().flatten() {
+            ops::zero_::call(grad)?;
+        }
+    } else if output_mask.contains(&true) {
+        let grad_images = grad_input.as_ref().map(as_images).transpose()?;
+        kernel(&BatchNormBackward {
+            grad_output: &as_images(grad_out)?,
+            input: &as_images(input)?,
+            weight,
+            statistics: [mean, spread],
+            training: train,
+            eps,
+            grad_input: grad_images.as_ref(),
+            grad_weight: grad_weight.as_ref(),
+            grad_bias: grad_bias.as_ref(),
+        })?;
+    }
+    let grad_input = grad_input.map(|grad| in_memory_format(grad, format)).transpose()?;
+    Ok((grad_input, grad_weight, grad_bias))
+}

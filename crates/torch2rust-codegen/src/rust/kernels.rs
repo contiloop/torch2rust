@@ -12,7 +12,7 @@
 use crate::rust::operator::{Operator, Parameter, State};
 use crate::rust::types::Ty;
 use crate::rust::writer::Writer;
-use crate::selection::WITHOUT_GPU_KERNEL;
+use crate::selection::{FROM_EVERY_BACKEND, WITHOUT_GPU_KERNEL};
 use crate::torchgen::api::structured;
 use crate::torchgen::model::{DispatchKey, NativeFunctionsGroup, SchemaKind};
 use crate::{Result, ensure};
@@ -84,6 +84,11 @@ impl KernelSet {
         let base = operator.f.func.name.name.to_string();
         let is_exempt = operator.is_unsupported()
             || (self.target == Target::Gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+        if FROM_EVERY_BACKEND.contains(&base.as_str()) {
+            let is_backend_key =
+                |key: &&DispatchKey| matches!(key, DispatchKey::CPU | DispatchKey::CUDA);
+            return self.keys.iter().find(is_backend_key).copied();
+        }
         self.keys.iter().find(|key| operator.kernels.contains(key) && !is_exempt).copied()
     }
 }

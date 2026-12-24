@@ -52,8 +52,9 @@
 //! assert!(last < 0.02);
 //! ```
 //!
-//! The repository has two complete programs: `examples/rust/mnist_mlp` reads the digits of MNIST, and
-//! `examples/rust/char_gpt` trains a small language model.
+//! The repository has complete programs: `examples/rust/mnist_mlp` and `examples/rust/mnist_cnn` read the
+//! digits of MNIST, the second with convolutions, and `examples/rust/char_gpt` trains a small language
+//! model.
 //!
 //! # From Python to Rust
 //!
@@ -160,11 +161,11 @@
 //!
 //! # What is missing
 //!
-//! This is the first stage of the port. It has no convolutions, pooling and batch normalization yet, and
-//! no modules for them. An embedding has no sparse gradients, and of the transformer there is the encoder,
-//! with which a language model like GPT can be built, but no decoder. Learning rate schedulers, complex and quantized numbers and
-//! distributed training are missing as well. An operator that has a name here but no computation
-//! returns an error of the kind [`ErrorKind::NotImplemented`].
+//! This is the first stage of the port. Transposed convolutions and those over three dimensions are
+//! missing. An embedding has no sparse gradients, and of the transformer there is the encoder, with which a
+//! language model like GPT can be built, but no decoder. Learning rate schedulers, complex and quantized
+//! numbers and distributed training are missing as well. An operator that has a name here but no
+//! computation returns an error of the kind [`ErrorKind::NotImplemented`].
 //!
 //! `{x:?}` shows the shape and the type of a tensor but not its elements, which
 //! [`x.to_vec()`](Tensor::to_vec) returns.

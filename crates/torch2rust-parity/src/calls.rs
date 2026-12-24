@@ -37,13 +37,63 @@ pub trait Setting {
         // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of
         // another type are converted first, which can give them other strides, and with them the
         // result.
-        !(expected.get("ran_on").is_some() && has_mixed_types(call))
+        !(expected.get("ran_on").is_some() && has_mixed_types(call)) && has_defined_strides(call)
     }
 
     /// How far an element of the type may be from that of PyTorch, relative to its size or to 1.
     fn tolerance(&self, _call: &Value, dtype: &str) -> f64 {
         cpu_tolerance(dtype)
     }
+}
+
+/// Whether the elements of a tensor follow each other row by row.
+fn is_contiguous(tensor: &Value) -> bool {
+    let dims = tensor["size"].as_array().unwrap().iter().zip(tensor["stride"].as_array().unwrap());
+    let mut step = 1;
+    dims.rev().all(|(size, stride)| {
+        let is_next = *size == 1 || *stride == step;
+        step *= size.as_i64().unwrap();
+        is_next
+    })
+}
+
+/// The strides of a result. With groups, the original puts the results of several convolutions together,
+/// each with a memory format that it guesses. The strides of a dimension with one element can tell, and
+/// they mean nothing.
+fn strides(call: &Value, result: &Value) -> Vec<Value> {
+    let has_groups = call["args"]["groups"].as_i64().is_some_and(|groups| groups != 1);
+    let dims = result["size"].as_array().unwrap().iter().zip(result["stride"].as_array().unwrap());
+    dims.map(|(size, stride)| if has_groups && *size == 1 { json!(0) } else { stride.clone() })
+        .collect()
+}
+
+/// Whether the results should have the strides of PyTorch. The gradients of `_convolution_double_backward`
+/// come from transposed convolutions there, and are transposed views.
+pub fn has_defined_strides(call: &Value) -> bool {
+    call["op"] != "_convolution_double_backward"
+}
+
+/// Calls of a batch norm whose result is wrong in PyTorch 2.12.1. Its other ways to compute the same give
+/// what torch2rust returns.
+pub fn is_wrong_batch_norm(call: &Value) -> bool {
+    let args = &call["args"];
+    match call["op"].as_str().unwrap() {
+        // In training, an input with gaps gets the numbers that `save_mean` held before as its mean. One
+        // with the channels last is written in that order, whatever the strides of the output are.
+        "native_batch_norm.out" => !is_contiguous(&args["input"]),
+        // The weight is read as if its elements were neighbours.
+        "native_batch_norm_backward" => args["weight"]["stride"][0].as_i64().is_some_and(|s| s > 1),
+        _ => false,
+    }
+}
+
+/// Whether a convolution refuses tensors of different types that PyTorch takes. There it depends on the
+/// path: one with a dilation takes any bias, and a backward pass any weight if only the gradient of the
+/// bias is wanted.
+pub fn refuses_mixed_convolution(call: &Value, actual: &Value) -> bool {
+    call["op"].as_str().unwrap().contains("conv")
+        && actual["error"] == "RuntimeError"
+        && has_mixed_types(call)
 }
 
 /// Whether the original multiplies the minus infinity of a causal mask by a scale that is not positive.
@@ -81,6 +131,9 @@ impl Setting for AtenOps {
         if gives_nan_for_a_causal_mask(call) {
             return true;
         }
+        if is_wrong_batch_norm(call) {
+            return true;
+        }
         match op {
             // Only without memory, the original does not add the bias in place, and so accepts one with
             // more dimensions than the product.
@@ -113,9 +166,9 @@ impl Setting for AtenOps {
     }
 
     fn accepts(&self, call: &Value, actual: &Value, _expected: &Value) -> bool {
-        !self.has_all_types
-            && actual["error"] == "NotImplementedError"
-            && call["args"].to_string().contains("float16")
+        let is_half = actual["error"] == "NotImplementedError"
+            && call["args"].to_string().contains("float16");
+        (!self.has_all_types && is_half) || refuses_mixed_convolution(call, actual)
     }
 }
 
@@ -127,7 +180,7 @@ macro_rules! aten_ops_tests {
         $crate::aten_ops_tests! { @families $register, $setting,
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
             softmaxes losses sorting factories conversions backwards others overlaps normalizations
-            embeddings attentions variants computed
+            embeddings attentions convolutions poolings batch_norms variants computed
         }
     };
     (@families $register:expr, $setting:expr, $($name:ident)*) => {
@@ -210,7 +263,13 @@ pub fn run(call: &Value, device: Device) -> Option<Value> {
     torch2rust_aten::manual_seed(1);
     let arguments = Arguments::new(&call["args"], device);
     let results = call_operator(name, &arguments)?;
-    let described = results.and_then(|results| {
+    let described = results.and_then(|mut results| {
+        // Arguments that the operator changes although its schema does not say so.
+        for changed in call["changes"].as_array().into_iter().flatten() {
+            let tensors = arguments.tensors.borrow();
+            let tensor = tensors.iter().find(|(name, _)| name == changed);
+            results.extend(tensor.map(|(_, tensor)| IValue::Tensor(tensor.shallow_clone())));
+        }
         results.iter().map(|result| describe(result, &arguments, with_values)).collect()
     });
     Some(match described {
@@ -273,12 +332,12 @@ fn difference(
             }
             continue;
         }
-        let mut keys = vec!["size", "offset", "dtype", "alias", "is_same"];
-        if compares_strides {
-            keys.push("stride");
-        }
-        if let Some(key) = keys.into_iter().find(|key| a[key] != e[key]) {
+        let mut keys = ["size", "offset", "dtype", "alias", "is_same"].into_iter();
+        if let Some(key) = keys.find(|key| a[key] != e[key]) {
             return Some(key.to_owned());
+        }
+        if compares_strides && strides(call, a) != strides(call, e) {
+            return Some("stride".to_owned());
         }
         if let (Some(Value::Array(a_values)), Some(Value::Array(e_values))) =
             (a.get("values"), e.get("values"))

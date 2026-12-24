@@ -19,6 +19,9 @@
 //! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon`, `avx2` and `portable` are
 //!    such sets. The last three share the loops in `simd`.
 //! 3. `tuning` holds every size at which the method changes.
+//!
+//! Convolutions do not go through `driver`. They write the panels of the kernels themselves, with the help
+//! of `panels`.
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
@@ -26,11 +29,12 @@ mod avx2;
 pub mod blas_kernel;
 #[path = "CPUBlas.rs"]
 pub mod cpu_blas;
-mod driver;
+pub(crate) mod driver;
 mod kernel;
 mod matrix;
 #[cfg(target_arch = "aarch64")]
 mod neon;
+pub(crate) mod panels;
 mod portable;
 mod simd;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]

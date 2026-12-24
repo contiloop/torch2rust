@@ -29,7 +29,7 @@ R = random.Random(7)
 FAMILIES = ["binary", "unary", "clamps", "ternary", "reductions", "matrices", "einsums", "views", "concatenations",
             "indexing", "softmaxes", "losses", "sorting", "factories", "conversions", "backwards", "others"]  # fmt: skip
 # These come last, so that they do not change which calls the others choose.
-LATER_FAMILIES = ["normalizations", "embeddings", "attentions"]
+LATER_FAMILIES = ["normalizations", "embeddings", "attentions", "convolutions", "poolings", "batch_norms"]
 
 # Successful calls of each operator. Most have more in `aten_ops`, which differ in what they reject.
 CALLS = 24
@@ -167,13 +167,19 @@ def choose(calls):
             record = gradients(attempt, lambda grad: None)
             if record is None:
                 break
-            if "error" not in record:
+            # The backward pass may lack the formula for one of the arguments.
+            message = record.get("first", {}).get("message", "")
+            missing = [name for name in names if f" {name}' is not implemented" in message]
+            if "error" not in record and not missing:
                 count[call["op"]] = count.get(call["op"], 0) + 1
                 yield attempt
                 break
-            if (record["error"], call["op"]) not in errors:
-                errors.add((record["error"], call["op"]))
+            if (record.get("error", str(missing)), call["op"]) not in errors:
+                errors.add((record.get("error", str(missing)), call["op"]))
                 yield attempt
+            if missing:
+                names = [name for name in names if name not in missing]
+                continue
             # Some arguments cannot have a gradient, which says nothing about the others.
             names = [name for name in names if f"with respect to argument '{name}'" not in record["message"]]
             if names == attempt["requires_grad"]:

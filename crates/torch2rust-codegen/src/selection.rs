@@ -30,6 +30,7 @@ empty_strided resize_ alias _conj _unsafe_view _reshape_alias random_ new_empty
 addmv addmv_ isclose nonzero nonzero_numpy diagonal split_with_sizes slice_backward
 _index_put_impl_ index_add index_add_ cumprod
 max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode
+convolution_overrideable convolution_backward_overrideable
 _batch_norm_impl_index native_group_norm embedding_dense_backward
 nll_loss_forward nll_loss_nd nll_loss2d nll_loss2d_forward log_sigmoid log_sigmoid_forward
 _safe_softmax
@@ -40,6 +41,11 @@ _fused_sgd_ _fused_adam_ _fused_adamw_
 /// Operators that GPUs do not support in stage 1, so that a missing kernel is no mistake.
 pub const WITHOUT_GPU_KERNEL: &[&str] =
     &["sort", "topk", "cumsum", "cumsum_", "prod", "multinomial", "unfold", "cumprod"];
+
+/// Operators whose kernel in the original only says that a backend from outside has to bring its own.
+/// Here every backend does, so they are fields of its structure.
+pub const FROM_EVERY_BACKEND: &[&str] =
+    &["convolution_overrideable", "convolution_backward_overrideable"];
 
 /// Operators whose methods are written by hand, because one method stands for all overloads.
 pub const HAND_WRITTEN_METHODS: &[&str] = &["to"];

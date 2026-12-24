@@ -12,6 +12,8 @@ mod activation;
 mod attention_kernels;
 #[path = "BinaryKernel.rs"]
 mod binary_kernels;
+#[path = "Convolution.rs"]
+mod convolution_kernels;
 #[path = "Copy.rs"]
 pub(crate) mod copy;
 mod dims;
@@ -34,6 +36,8 @@ mod nonzero;
 mod normalization;
 #[path = "PointwiseOpsKernel.rs"]
 mod pointwise_kernels;
+#[path = "Pooling.rs"]
+mod pooling_kernels;
 #[path = "RangeFactories.rs"]
 mod range_factories;
 #[path = "ReduceOps.rs"]
@@ -684,6 +688,90 @@ pub(crate) fn kernels() -> GpuKernels {
             linear_algebra::multiply_as(None, self_, mat2, out_dtype, Scalar::Long(1), Some(out))
         },
         unfold_backward: aten::unfold_backward::unfold_backward,
+        convolution_backward: aten::convolution::convolution_backward,
+        convolution_overrideable: |x,
+                                   weight,
+                                   bias,
+                                   stride,
+                                   padding,
+                                   dilation,
+                                   t,
+                                   out_pad,
+                                   groups| {
+            let kernel = convolution_kernels::convolution_kernel;
+            aten::convolution::convolution_overrideable(
+                x, weight, bias, stride, padding, dilation, t, out_pad, groups, kernel,
+            )
+        },
+        convolution_backward_overrideable: |grad, x, w, stride, pad, dil, t, out_pad, g, mask| {
+            let kernel = convolution_kernels::convolution_backward_kernel;
+            aten::convolution::convolution_backward_overrideable(
+                grad, x, w, stride, pad, dil, t, out_pad, g, mask, kernel,
+            )
+        },
+        max_pool2d_with_indices_out: |x, size, stride, padding, dilation, _, out, indices| {
+            let kernel = pooling_kernels::max_pool2d_kernel;
+            aten::dilated_max_pool2d::max_pool2d_with_indices_out(
+                x, size, stride, padding, dilation, out, indices, kernel,
+            )
+        },
+        max_pool2d_with_indices_backward_grad_input: |grad, _, _, _, _, _, _, indices, out| {
+            let kernel = pooling_kernels::max_pool2d_backward_kernel;
+            aten::dilated_max_pool2d::max_pool2d_with_indices_backward_out(
+                grad, indices, out, kernel,
+            )
+        },
+        avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, include, divisor, out| {
+            let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
+            let kernel = pooling_kernels::avg_pool2d_kernel;
+            aten::average_pool2d::avg_pool2d_out(
+                x, size, stride, padding, include, divisor, out, kernel,
+            )
+        },
+        avg_pool2d_backward_grad_input: |grad,
+                                         x,
+                                         size,
+                                         stride,
+                                         padding,
+                                         _,
+                                         include,
+                                         divisor,
+                                         out| {
+            let kernel = pooling_kernels::avg_pool2d_backward_kernel;
+            aten::average_pool2d::avg_pool2d_backward_out(
+                grad, x, size, stride, padding, include, divisor, out, kernel,
+            )
+        },
+        adaptive_avg_pool2d_out: |x, size, out| {
+            let kernel = pooling_kernels::avg_pool2d_kernel;
+            aten::adaptive_average_pooling::adaptive_avg_pool2d_out(x, size, out, kernel)
+        },
+        _adaptive_avg_pool2d: |x, size| {
+            let kernel = pooling_kernels::avg_pool2d_kernel;
+            aten::adaptive_average_pooling::_adaptive_avg_pool2d(x, size, kernel)
+        },
+        _adaptive_avg_pool2d_backward: |grad, x| {
+            let kernel = pooling_kernels::avg_pool2d_backward_kernel;
+            aten::adaptive_average_pooling::_adaptive_avg_pool2d_backward(grad, x, kernel)
+        },
+        native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
+            let kernel = normalization::batch_norm_kernel;
+            aten::normalization::native_batch_norm(
+                x, weight, bias, mean, var, training, momentum, eps, kernel,
+            )
+        },
+        native_batch_norm_out: |x, w, b, mean, var, training, momentum, eps, out, m, i| {
+            let kernel = normalization::batch_norm_kernel;
+            aten::normalization::native_batch_norm_out(
+                x, w, b, mean, var, training, momentum, eps, out, m, i, kernel,
+            )
+        },
+        native_batch_norm_backward: |grad, x, w, mean, var, m, i, train, eps, mask| {
+            let kernel = normalization::batch_norm_backward_kernel;
+            aten::normalization::native_batch_norm_backward(
+                grad, x, w, mean, var, m, i, train, eps, mask, kernel,
+            )
+        },
         _scaled_dot_product_efficient_attention:
             |query, key, value, bias, needs_sums, p, causal, scale| {
                 attention::efficient_attention(
@@ -761,7 +849,6 @@ pub(crate) fn kernels() -> GpuKernels {
                 normalization::norm_backward_kernel,
             )
         },
-        ..GpuKernels::incomplete()
     }
 }
 
@@ -777,9 +864,13 @@ fn reduction(reduce: &str) -> torch2rust_c10::Result<Update> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use torch2rust_aten::native::registration::INCOMPLETE;
     use torch2rust_aten::{Tensor, ops};
     use torch2rust_c10::{DeviceType, DispatchKey, Result, Scalar, ScalarType};
+
+    /// The kernels of convolution. The original leaves them to backends from outside, and calls its own
+    /// ones by other names.
+    const FROM_EVERY_BACKEND: [&str; 2] =
+        ["convolution_overrideable", "convolution_backward_overrideable"];
 
     /// The requirements leave these to the CPU, although the original has kernels for GPUs. The
     /// generated structure has no fields for them.
@@ -799,7 +890,7 @@ mod tests {
     fn every_operator_has_a_kernel() {
         let source = include_str!("mod.rs");
         let (_, table) = source.split_once("    GpuKernels {\n").unwrap();
-        let (table, _) = table.split_once("        ..GpuKernels::incomplete()\n").unwrap();
+        let (table, _) = table.split_once("\n    }\n}\n").unwrap();
         // The fields are the lines with an indentation of eight.
         let fields = table.lines().filter_map(|line| line.strip_prefix("        "));
         let fields = fields.filter(|line| line.starts_with(|c: char| c == '_' || c.is_lowercase()));
@@ -810,7 +901,8 @@ mod tests {
             .filter(|info| info.is_supported && info.kernels.contains(&DispatchKey::CUDA));
         let expected: BTreeSet<&str> = on_gpus
             .map(|info| info.rust_name)
-            .filter(|name| !INCOMPLETE.contains(name) && !ONLY_ON_CPU.contains(name))
+            .chain(FROM_EVERY_BACKEND)
+            .filter(|name| !ONLY_ON_CPU.contains(name))
             .collect();
         assert!(expected.len() > 150);
         assert_eq!(filled, expected);

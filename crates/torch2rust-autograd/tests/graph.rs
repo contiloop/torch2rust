@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use torch2rust_aten::{BackwardOpts, Tensor, ops};
 use torch2rust_autograd::{
-    Edge, EdgeList, GradOpts, Node, NodeBase, VariableList, enable_grad, functions_manual, grad,
-    gradient_edge, no_grad, set_history, try_grad_opts,
+    Edge, EdgeList, GradOpts, Node, NodeBase, VariableList, enable_grad, grad, gradient_edge,
+    no_grad, set_history, try_grad_opts,
 };
 use torch2rust_c10::{ErrorKind, Result, TensorImpl};
 
@@ -300,32 +300,6 @@ fn a_node_has_its_own_mistakes_reported() {
             }
         }
     }
-}
-
-/// `NOT_IMPLEMENTED` is the one list of formulas that are missing. Each of them says so, and no other
-/// does.
-#[test]
-fn the_list_of_missing_formulas_is_right() {
-    let source = include_str!("../src/FunctionsManual.rs");
-    let mut missing = Vec::new();
-    let mut function = "";
-    for line in source.lines() {
-        if let Some(rest) = line.strip_prefix("pub fn ") {
-            function = rest.split(['(', '<']).next().unwrap();
-        }
-        if line.trim_start().starts_with("no_second_derivative(") {
-            missing.push(function);
-        }
-    }
-    missing.sort_unstable();
-    assert_eq!(missing, functions_manual::NOT_IMPLEMENTED);
-    let x = leaf(&[1.0]);
-    let error = functions_manual::batchnorm_double_backward(
-        &x, None, None, None, None, &x, None, None, true, 1e-5, None, None, [true; 3],
-    );
-    let error = error.unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::NotImplemented);
-    assert!(error.message().contains("native_batch_norm"));
 }
 
 /// An operator without a formula fails with the general error of the original. As a part of a first

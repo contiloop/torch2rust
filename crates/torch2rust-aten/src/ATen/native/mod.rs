@@ -8,10 +8,18 @@
 
 #[path = "Activation.rs"]
 pub mod activation;
+#[path = "AdaptiveAveragePooling.rs"]
+pub mod adaptive_average_pooling;
+#[path = "AveragePool2d.rs"]
+pub mod average_pool2d;
 #[path = "BinaryOps.rs"]
 pub mod binary_ops;
+#[path = "Convolution.rs"]
+pub mod convolution;
 #[path = "Copy.rs"]
 pub mod copy;
+#[path = "DilatedMaxPool2d.rs"]
+pub mod dilated_max_pool2d;
 #[path = "Distributions.rs"]
 pub mod distributions;
 #[path = "Dropout.rs"]
@@ -44,10 +52,16 @@ pub mod loss;
 pub mod loss_nll;
 #[path = "LossNLL2d.rs"]
 pub mod loss_nll2d;
+#[path = "Normalization.rs"]
+pub mod normalization;
 #[path = "Onehot.rs"]
 pub mod onehot;
 #[path = "PointwiseOps.rs"]
 pub mod pointwise_ops;
+#[path = "Pool.rs"]
+pub mod pool;
+#[path = "Pooling.rs"]
+pub mod pooling;
 #[path = "Pow.rs"]
 pub mod pow;
 #[path = "RangeFactories.rs"]

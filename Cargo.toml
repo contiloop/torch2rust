@@ -16,6 +16,7 @@ members = [
     "crates/torch2rust-parity",
     "crates/torch2rust-serialize",
     "examples/rust/char_gpt",
+    "examples/rust/mnist_cnn",
     "examples/rust/mnist_mlp",
     "xtask",
 ]

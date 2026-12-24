@@ -104,6 +104,8 @@ use torch2rust_c10::{torch_check_type, torch_error};
 /// # Attributes of the structure
 ///
 /// - `#[module(version = 2)]` is the version that a `state_dict` notes for the module.
+/// - `#[module(upgrade_state)]` says that the structure has a method `upgrade_state` with the signature of
+///   [`Module::upgrade_state`], for files from an older version.
 /// - `#[module(extra_repr)]` says that the structure has a method `extra_repr(&self) -> String`, which
 ///   [`Module::repr`] shows.
 /// - `#[module(crate = "path")]` is the path of this module, if the crate has another name.
@@ -132,6 +134,15 @@ pub trait Module: Any + Send + Sync {
     /// The version of the layout of the `state_dict` (`_version`).
     fn version(&self) -> i64 {
         1
+    }
+
+    /// Changes the entries of a `state_dict` from an older version of the module, before
+    /// [`Module::load_state_dict`] copies them. An override of `_load_from_state_dict` does that in Python.
+    ///
+    /// `state` has the entries of this module and the modules in it, by their names inside of this one, such
+    /// as `weight` or `layer.bias`. `version` is what the file says, and `None` if it says nothing.
+    fn upgrade_state(&self, _state: &mut Dict, _version: Option<i64>) -> Result<()> {
+        Ok(())
     }
 
     /// The module that this one extends, where Python has a subclass.
@@ -419,11 +430,9 @@ pub trait Module: Any + Send + Sync {
         opts: LoadStateDictOpts,
     ) -> Result<IncompatibleKeys> {
         let mut report = Report::default();
-        let entries = state_dict
-            .iter()
-            .map(|(key, value)| Ok((key.try_to_str()?, value)))
-            .collect::<Result<Vec<_>>>()?;
-        load_from_state_dict(self.as_module(), &entries, "", &mut report);
+        state_dict.keys().try_for_each(|key| key.try_to_str().map(|_| ()))?;
+        let metadata = state_dict.metadata();
+        load_from_state_dict(self.as_module(), state_dict.clone(), metadata, "", &mut report)?;
         report.finish(self.module_name(), opts.strict)
     }
 
@@ -702,6 +711,10 @@ macro_rules! pointers {
                 (**self).version()
             }
 
+            fn upgrade_state(&self, state: &mut Dict, version: Option<i64>) -> Result<()> {
+                (**self).upgrade_state(state, version)
+            }
+
             fn base(&self) -> Option<&dyn Module> {
                 (**self).base()
             }
@@ -873,39 +886,54 @@ impl Report {
     }
 }
 
-/// Copies the entries whose key begins with the prefix into the module. `entries` has at least these.
+/// The version that a `state_dict` notes for the module of this name.
+fn noted_version(metadata: Option<&Dict>, name: &str) -> Option<i64> {
+    match metadata?.get(name)? {
+        IValue::Dict(module) => module.get("version")?.try_to_int().ok(),
+        _ => None,
+    }
+}
+
+/// Copies the entries into the module. Their keys begin with the names of its own members, and the prefix
+/// says where the module is.
 fn load_from_state_dict(
     module: &dyn Module,
-    entries: &[(&str, &IValue)],
+    mut entries: Dict,
+    metadata: Option<&Dict>,
     prefix: &str,
     report: &mut Report,
-) {
-    let entries: Vec<(&str, &IValue)> =
-        entries.iter().filter(|(key, _)| key.starts_with(prefix)).copied().collect();
+) -> Result<()> {
+    let name = prefix.strip_suffix('.').unwrap_or(prefix);
+    module.upgrade_state(&mut entries, noted_version(metadata, name))?;
     let state = local_state(module);
     let children = submodules(module);
     for (name, tensor) in &state {
         let key = format!("{prefix}{name}");
-        match entries.iter().find(|(other, _)| **other == *key) {
-            Some((_, value)) => {
-                report.errors.extend(load_tensor(&key, tensor, value).err());
-            }
+        match entries.get(&**name) {
+            Some(value) => report.errors.extend(load_tensor(&key, tensor, value).err()),
             None => report.keys.missing_keys.push(key),
         }
     }
     // The original keeps other things than tensors under this name.
-    let extra_state = format!("{prefix}_extra_state");
     let (extra, others): (Vec<&str>, Vec<&str>) =
-        entries.iter().map(|(key, _)| *key).partition(|key| *key == extra_state);
-    let is_unexpected = |key: &&str| match key[prefix.len()..].split_once('.') {
+        entries.keys().map(|key| key.to_str()).partition(|key| *key == "_extra_state");
+    let is_unexpected = |key: &&str| match key.split_once('.') {
         Some((child, _)) => children.iter().all(|(name, _)| name != child),
-        None => state.iter().all(|(name, _)| *name != key[prefix.len()..]),
+        None => state.iter().all(|(name, _)| name != key),
     };
     let unexpected = extra.into_iter().chain(others.into_iter().filter(is_unexpected));
-    report.keys.unexpected_keys.extend(unexpected.map(str::to_owned));
+    report.keys.unexpected_keys.extend(unexpected.map(|key| format!("{prefix}{key}")));
     for (name, child) in children {
-        load_from_state_dict(child, &entries, &format!("{prefix}{name}."), report);
+        let start = format!("{name}.");
+        let mut own = Dict::new();
+        for (key, value) in entries.iter() {
+            if let Some(key) = key.to_str().strip_prefix(&start) {
+                own.insert(key, value.clone());
+            }
+        }
+        load_from_state_dict(child, own, metadata, &format!("{prefix}{start}"), report)?;
     }
+    Ok(())
 }
 
 /// Copies an entry into a parameter or buffer, or returns what is wrong with it.

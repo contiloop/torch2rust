@@ -18,10 +18,15 @@
 
 #[path = "Activation.rs"]
 pub mod activation;
+#[path = "AvgPoolKernel.rs"]
+pub mod avg_pool_kernel;
+pub mod batch_norm_kernel;
 #[path = "BinaryOpsKernel.rs"]
 pub mod binary_ops_kernel;
 #[path = "CopyKernel.rs"]
 pub mod copy_kernel;
+#[path = "DepthwiseConvKernel.rs"]
+pub mod depthwise_conv_kernel;
 #[path = "DistributionKernels.rs"]
 pub mod distribution_kernels;
 #[path = "FillKernel.rs"]
@@ -41,6 +46,8 @@ pub mod lerp_kernel;
 pub mod lines;
 #[path = "Loops.rs"]
 pub mod loops;
+#[path = "MaxPoolKernel.rs"]
+pub mod max_pool_kernel;
 #[path = "MultinomialKernel.rs"]
 pub mod multinomial_kernel;
 #[path = "PointwiseOpsKernel.rs"]

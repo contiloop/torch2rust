@@ -112,13 +112,7 @@ impl Linear {
 
     /// Like [`Linear::reset_parameters`], but returns the error.
     pub fn try_reset_parameters(&self) -> Result<()> {
-        let opts = init::KaimingOpts { a: 5f64.sqrt(), ..Default::default() };
-        init::try_kaiming_uniform__opts(&self.weight, opts)?;
-        let Some(bias) = &self.bias else { return Ok(()) };
-        let (fan_in, _) = init::calculate_fan_in_and_fan_out(&self.weight)?;
-        let bound = if fan_in > 0 { 1.0 / (fan_in as f64).sqrt() } else { 0.0 };
-        let opts = init::UniformOpts { a: -bound, b: bound, generator: None };
-        init::try_uniform__opts(bias, opts).map(|_| ())
+        init::reset_weight_and_bias(&self.weight, self.bias.as_ref())
     }
 
     fn extra_repr(&self) -> String {

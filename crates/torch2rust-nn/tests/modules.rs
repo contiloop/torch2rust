@@ -12,14 +12,17 @@ use torch2rust_autograd::no_grad;
 use torch2rust_c10::{Device, Result, ScalarType};
 use torch2rust_nn::functional as F;
 use torch2rust_nn::{
-    BCEWithLogitsLoss, BCEWithLogitsLossOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout,
-    DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts, Flatten, FlattenOpts,
-    Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts, Identity, L1Loss, L1LossOpts, LayerNorm,
-    LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax, MSELoss, MSELossOpts,
+    AdaptiveAvgPool2d, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss, BCEWithLogitsLossOpts,
+    BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d, Conv2dOpts,
+    CrossEntropyLoss, CrossEntropyLossOpts, Dropout, DropoutOpts, Embedding,
+    EmbeddingFromPretrainedOpts, EmbeddingOpts, Flatten, FlattenOpts, Forward, GELU, GELUOpts,
+    GroupNorm, GroupNormOpts, Identity, L1Loss, L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU,
+    LeakyReLUOpts, Linear, LinearOpts, LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts,
     Module, MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss,
-    NLLLossOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Softmax, Tanh, TransformerActivation,
-    TransformerEncoder, TransformerEncoderForwardOpts, TransformerEncoderLayer,
-    TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts, TransformerEncoderOpts, layer,
+    NLLLossOpts, OutputSize, Padding, PaddingMode, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size,
+    Softmax, Tanh, TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
+    TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
+    TransformerEncoderOpts, layer,
 };
 use torch2rust_parity::tensors::{assert_close, assert_error, tensor};
 use torch2rust_parity::{Case, Suite};
@@ -53,6 +56,53 @@ impl Options<'_> {
 
     fn flag(&self, name: &str, default: bool) -> bool {
         self.json.get(name).map_or(default, |value| value.as_bool().unwrap())
+    }
+
+    /// An integer or a list of them.
+    fn size<const N: usize>(&self, name: &str) -> Option<Size<N>> {
+        let value = self.json.get(name)?;
+        let list = value.as_array().map(|list| list.iter().map(|size| size.as_i64().unwrap()));
+        Some(match list {
+            Some(list) => Size::Each(list.collect::<Vec<_>>().try_into().unwrap()),
+            None => Size::All(value.as_i64().unwrap()),
+        })
+    }
+
+    fn padding<const N: usize>(&self) -> Padding<N> {
+        match self.json.get("padding").and_then(Value::as_str) {
+            Some("same") => Padding::Same,
+            Some(_) => Padding::Valid,
+            None => Padding::Each(self.size("padding").unwrap_or(Size::All(0)).each()),
+        }
+    }
+
+    fn padding_mode(&self) -> PaddingMode {
+        match self.text("padding_mode", "zeros") {
+            "zeros" => PaddingMode::Zeros,
+            "reflect" => PaddingMode::Reflect,
+            "replicate" => PaddingMode::Replicate,
+            _ => PaddingMode::Circular,
+        }
+    }
+
+    fn output_size(&self) -> OutputSize {
+        match &self.json["output_size"] {
+            Value::Array(sizes) => OutputSize::Each([sizes[0].as_i64(), sizes[1].as_i64()]),
+            size => size.as_i64().unwrap().into(),
+        }
+    }
+
+    fn batch_norm(&self) -> BatchNormOpts {
+        let default = BatchNormOpts::default();
+        let momentum = self.json.get("momentum").map_or(default.momentum, Value::as_f64);
+        BatchNormOpts {
+            eps: self.number("eps", default.eps),
+            momentum,
+            affine: self.flag("affine", true),
+            track_running_stats: self.flag("track_running_stats", true),
+            bias: self.flag("bias", true),
+            ..default
+        }
     }
 
     fn text(&self, name: &str, default: &'static str) -> &str {
@@ -177,7 +227,8 @@ macro_rules! any_modules {
 
 any_modules! {
     Identity ReLU SiLU LeakyReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout
-    Embedding LayerNorm GroupNorm;
+    Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
+    BatchNorm2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
 }
 
@@ -207,6 +258,66 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             let size = |name| options.integer(name).unwrap();
             let opts = LinearOpts { bias: options.flag("bias", true), ..Default::default() };
             Box::new(Linear::try_new_opts(size("in_features"), size("out_features"), opts)?)
+        }
+        "Conv1d" => {
+            let opts = Conv1dOpts {
+                stride: options.size("stride").unwrap_or(Size::All(1)),
+                padding: options.padding(),
+                dilation: options.size("dilation").unwrap_or(Size::All(1)),
+                groups: options.integer("groups").unwrap_or(1),
+                bias: options.flag("bias", true),
+                padding_mode: options.padding_mode(),
+                ..Default::default()
+            };
+            let size = options.size("kernel_size").unwrap();
+            let channels = |name| options.integer(name).unwrap();
+            let (inputs, outputs) = (channels("in_channels"), channels("out_channels"));
+            Box::new(Conv1d::try_new_opts(inputs, outputs, size, opts)?)
+        }
+        "Conv2d" => {
+            let opts = Conv2dOpts {
+                stride: options.size("stride").unwrap_or(Size::All(1)),
+                padding: options.padding(),
+                dilation: options.size("dilation").unwrap_or(Size::All(1)),
+                groups: options.integer("groups").unwrap_or(1),
+                bias: options.flag("bias", true),
+                padding_mode: options.padding_mode(),
+                ..Default::default()
+            };
+            let size = options.size("kernel_size").unwrap();
+            let channels = |name| options.integer(name).unwrap();
+            let (inputs, outputs) = (channels("in_channels"), channels("out_channels"));
+            Box::new(Conv2d::try_new_opts(inputs, outputs, size, opts)?)
+        }
+        "MaxPool2d" => {
+            let default = MaxPool2dOpts::default();
+            let opts = MaxPool2dOpts {
+                stride: options.size("stride"),
+                padding: options.size("padding").unwrap_or(default.padding),
+                dilation: options.size("dilation").unwrap_or(default.dilation),
+                ceil_mode: options.flag("ceil_mode", default.ceil_mode),
+            };
+            Box::new(MaxPool2d::new_opts(options.size("kernel_size").unwrap(), opts))
+        }
+        "AvgPool2d" => {
+            let default = AvgPool2dOpts::default();
+            let opts = AvgPool2dOpts {
+                stride: options.size("stride"),
+                padding: options.size("padding").unwrap_or(default.padding),
+                ceil_mode: options.flag("ceil_mode", default.ceil_mode),
+                count_include_pad: options.flag("count_include_pad", default.count_include_pad),
+                divisor_override: options.integer("divisor_override"),
+            };
+            Box::new(AvgPool2d::new_opts(options.size("kernel_size").unwrap(), opts))
+        }
+        "AdaptiveAvgPool2d" => Box::new(AdaptiveAvgPool2d::new(options.output_size())),
+        "BatchNorm1d" => {
+            let channels = options.integer("num_features").unwrap();
+            Box::new(BatchNorm1d::try_new_opts(channels, options.batch_norm())?)
+        }
+        "BatchNorm2d" => {
+            let channels = options.integer("num_features").unwrap();
+            Box::new(BatchNorm2d::try_new_opts(channels, options.batch_norm())?)
         }
         "Flatten" => {
             let mut opts = FlattenOpts::default();
@@ -337,6 +448,70 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
             let p = options.number("p", default.p);
             F::try_dropout_opts(x, F::DropoutOpts { p, training, inplace })
         }
+        "conv1d" => {
+            let opts = F::Conv1dOpts {
+                bias: options.tensor("bias"),
+                stride: options.size("stride").unwrap_or(Size::All(1)),
+                padding: options.padding(),
+                dilation: options.size("dilation").unwrap_or(Size::All(1)),
+                groups: options.integer("groups").unwrap_or(1),
+            };
+            F::try_conv1d_opts(x, &inputs[1], opts)
+        }
+        "conv2d" => {
+            let opts = F::Conv2dOpts {
+                bias: options.tensor("bias"),
+                stride: options.size("stride").unwrap_or(Size::All(1)),
+                padding: options.padding(),
+                dilation: options.size("dilation").unwrap_or(Size::All(1)),
+                groups: options.integer("groups").unwrap_or(1),
+            };
+            F::try_conv2d_opts(x, &inputs[1], opts)
+        }
+        "max_pool2d" => {
+            let mut opts = F::MaxPool2dOpts {
+                ceil_mode: options.flag("ceil_mode", false),
+                ..Default::default()
+            };
+            if let Some(stride) = options.size::<2>("stride") {
+                opts.stride = stride.each().into();
+            }
+            if let Some(padding) = options.size::<2>("padding") {
+                opts.padding = padding.each().into();
+            }
+            if let Some(dilation) = options.size::<2>("dilation") {
+                opts.dilation = dilation.each().into();
+            }
+            F::try_max_pool2d_opts(x, options.size::<2>("kernel_size").unwrap().each(), opts)
+        }
+        "avg_pool2d" => {
+            let mut opts = F::AvgPool2dOpts {
+                ceil_mode: options.flag("ceil_mode", false),
+                count_include_pad: options.flag("count_include_pad", true),
+                divisor_override: options.integer("divisor_override"),
+                ..Default::default()
+            };
+            if let Some(stride) = options.size::<2>("stride") {
+                opts.stride = stride.each().into();
+            }
+            if let Some(padding) = options.size::<2>("padding") {
+                opts.padding = padding.each().into();
+            }
+            F::try_avg_pool2d_opts(x, options.size::<2>("kernel_size").unwrap().each(), opts)
+        }
+        "adaptive_avg_pool2d" => F::try_adaptive_avg_pool2d(x, options.output_size()),
+        "batch_norm" => {
+            let default = F::BatchNormOpts::default();
+            let opts = F::BatchNormOpts {
+                weight,
+                bias: options.tensor("bias"),
+                training: options.flag("training", default.training),
+                momentum: options.number("momentum", default.momentum),
+                eps: options.number("eps", default.eps),
+            };
+            let (mean, var) = (options.tensor("running_mean"), options.tensor("running_var"));
+            F::try_batch_norm_opts(x, mean, var, opts)
+        }
         "l1_loss" => F::try_l1_loss_opts(x, &inputs[1], F::LossOpts { reduction, weight }),
         "mse_loss" => F::try_mse_loss_opts(x, &inputs[1], F::LossOpts { reduction, weight }),
         "nll_loss" => {
@@ -438,13 +613,17 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
         given.map(|leaf| if inplace { leaf.clone() } else { leaf.shallow_clone() }).collect();
 
     manual_seed(args["seed"].as_u64().unwrap());
-    let (mut parameters, mut first) = (Vec::new(), Vec::new());
+    let (mut parameters, mut buffers, mut first) = (Vec::new(), Vec::new(), Vec::new());
     let mut outputs = if case.op == "module" {
         let module = module(text(args, "name"), &options)?;
         module.train(args["training"].as_bool().unwrap());
         let is_real = given[0].is_floating_point();
         let dtype = if is_real { given[0].dtype() } else { ScalarType::Float };
-        module.try_apply_to_tensors(&mut |tensor| tensor.try_to((device, dtype)))?;
+        module.try_apply_to_tensors(&mut |tensor| {
+            // Integers keep their type, as in `Module::to`.
+            let dtype = if tensor.is_floating_point() { dtype } else { tensor.dtype() };
+            tensor.try_to((device, dtype))
+        })?;
         if let Some(repr) = args.get("repr") {
             assert_eq!(module.repr(), repr.as_str().unwrap(), "{}", case.name);
         }
@@ -453,7 +632,9 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
             first = begin_with_reference(case, &parameters)?;
         }
         let opts = Options { json: &args["call"], tensors: &tensors };
-        module.call_opts(&given, &opts)?
+        let outputs = module.call_opts(&given, &opts)?;
+        buffers = module.named_buffers();
+        outputs
     } else if text(args, "name") == "multi_head_attention_forward" {
         multi_head_attention(&options, &given)?
     } else {
@@ -478,6 +659,9 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
     for name in texts(&args["parameters"]) {
         results.push((name.to_owned(), parameters[name].shallow_clone()));
     }
+    let names: Vec<&str> = buffers.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, texts(&args["buffers"]), "{}", case.name);
+    results.extend(buffers);
     let grads = tensors.iter().chain(&parameters).filter_map(|(name, x)| Some((name, x.grad()?)));
     let mut grads: BTreeMap<&String, Tensor> = grads.collect();
     for name in texts(&args["grads"]) {
@@ -609,6 +793,8 @@ fn initial_weights_have_the_bits_of_pytorch() {
         let name = text(&case.args, "name");
         let names = [
             "Linear",
+            "Conv1d",
+            "Conv2d",
             "Embedding",
             "MultiheadAttention",
             "TransformerEncoderLayer",
@@ -631,5 +817,5 @@ fn initial_weights_have_the_bits_of_pytorch() {
         }
     }
     println!("{compared:?}");
-    assert!(compared.len() == 5 && compared.values().all(|count| *count > 10));
+    assert!(compared.len() == 7 && compared.values().all(|count| *count > 10));
 }

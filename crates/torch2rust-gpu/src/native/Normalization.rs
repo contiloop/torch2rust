@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Normalization.mm (missing: batch_norm)
+//   replaced aten/src/ATen/native/mps/operations/Normalization.mm
 //   replaced aten/src/ATen/native/mps/kernels/LayerNorm.metal
+//   partial aten/src/ATen/native/cuda/Normalization.cu (missing: batch_norm_stats, batch_norm_elemt and the others for several GPUs)
 //   replaced aten/src/ATen/native/cuda/layer_norm_kernel.cu
 //   replaced aten/src/ATen/native/cuda/group_norm_kernel.cu
 //   replaced aten/src/ATen/native/mps/operations/SoftMax.mm
@@ -19,7 +20,8 @@ use crate::joining::{Half, PairRule};
 use crate::stream::queue;
 use cubecl::prelude::*;
 use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
-use torch2rust_aten::{KernelOperands, Tensor};
+use torch2rust_aten::native::normalization::{BatchNorm, BatchNormBackward};
+use torch2rust_aten::{KernelOperands, Tensor, ops};
 use torch2rust_c10::{Access, Result, torch_check};
 
 // === Softmax ===
@@ -362,6 +364,622 @@ pub(crate) fn log_softmax_backward_kernel(
 }
 
 // === Batch norm ===
+//
+// Both passes first need sums over each channel. A group of threads computes them for a part of a channel, a
+// thread for each channel puts the parts together, and then a thread for each element computes the output.
+
+/// The elements of a channel for each group.
+const PART: i64 = 32 * SHARED_UNITS as i64;
+
+/// The elements of a channel that belong to a part: the first one, and the one behind the last.
+#[cube]
+fn part_of_channel(part: u32, count: u32) -> (u32, u32) {
+    let size = PART as u32;
+    (part * size, clamp_max((part + 1) * size, count))
+}
+
+/// The place of an element of a channel in a tensor with the sizes `[batch, channels, length]`.
+#[cube]
+fn place_in_images(index: u32, channel: u32, channels: u32, length: u32) -> u32 {
+    let image = index / length;
+    (image * channels + channel) * length + (index - image * length)
+}
+
+/// The mean of a part of a channel, and the sum of the squared distances from it.
+#[cube(launch_unchecked)]
+fn batch_statistics(
+    input: &[f32],
+    out: &mut [f32],
+    channels: u32,
+    length: u32,
+    count: u32,
+    parts: u32,
+    #[comptime] planes: u32,
+) {
+    let (channel, part) = (CUBE_POS_X / parts, CUBE_POS_X % parts);
+    let (first, end) = part_of_channel(part, count);
+    // Every thread keeps the mean of what it has seen (Welford). Large means then cost no digits.
+    let mut seen = 0.0f32;
+    let mut mean = 0.0f32;
+    let mut squares = 0.0f32;
+    // After an infinity, the mean is NaN, but this is still infinite.
+    let mut sum = 0.0f32;
+    let mut index = first + UNIT_POS;
+    while index < end {
+        let x = input[place_in_images(index, channel, channels, length) as usize];
+        let distance = x - mean;
+        seen += 1.0f32;
+        mean += distance / seen;
+        squares += distance * (x - mean);
+        sum += x;
+        index += SHARED_UNITS;
+    }
+    let plane_seen = plane_sum(seen);
+    let plane_mean = plane_sum(seen * mean) / max(plane_seen, 1.0f32);
+    let distance = mean - plane_mean;
+    let mut shared = Shared::<[f32]>::new_slice(comptime!((4 * planes) as usize));
+    let place = 4 * PLANE_POS;
+    shared[place as usize] = plane_seen;
+    shared[(place + 1) as usize] = plane_mean;
+    shared[(place + 2) as usize] = plane_sum(squares + seen * distance * distance);
+    shared[(place + 3) as usize] = plane_sum(sum);
+    sync_cube();
+    if UNIT_POS == 0 {
+        let count = f32::cast_from(end - first);
+        let mut mean = 0.0f32;
+        let mut sum = 0.0f32;
+        for plane in 0..SHARED_UNITS / PLANE_DIM {
+            mean += shared[(4 * plane) as usize] * shared[(4 * plane + 1) as usize];
+            sum += shared[(4 * plane + 3) as usize];
+        }
+        mean /= count;
+        let mut squares = 0.0f32;
+        for plane in 0..SHARED_UNITS / PLANE_DIM {
+            let distance = shared[(4 * plane + 1) as usize] - mean;
+            squares += shared[(4 * plane + 2) as usize]
+                + shared[(4 * plane) as usize] * distance * distance;
+        }
+        out[(2 * CUBE_POS_X) as usize] = select(is_nan::<f32>(mean), sum / count, mean);
+        out[(2 * CUBE_POS_X + 1) as usize] = squares;
+    }
+}
+
+/// What a batch norm has besides its input, when a kernel is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct BatchNormKind {
+    training: bool,
+    has_weight: bool,
+    has_bias: bool,
+    has_running_mean: bool,
+    has_running_var: bool,
+}
+
+/// Puts the parts of [`batch_statistics`] together, and updates the running statistics.
+#[cube(launch_unchecked)]
+fn finish_statistics(
+    from: &[f32],
+    mean_out: &mut [f32],
+    invstd_out: &mut [f32],
+    running_mean: &mut [f32],
+    running_var: &mut [f32],
+    channels: u32,
+    count: u32,
+    parts: u32,
+    strides: Sequence<u32>,
+    eps: f32,
+    momentum: f32,
+    rest: f32,
+    #[comptime] kind: BatchNormKind,
+) {
+    let channel = ABSOLUTE_POS_X;
+    if channel < channels {
+        let start = 2 * channel * parts;
+        let total = f32::cast_from(count);
+        let mut mean = 0.0f32;
+        for part in 0..parts {
+            let (first, end) = part_of_channel(part, count);
+            mean += from[(start + 2 * part) as usize] * (f32::cast_from(end - first) / total);
+        }
+        let mut squares = 0.0f32;
+        for part in 0..parts {
+            let (first, end) = part_of_channel(part, count);
+            let distance = from[(start + 2 * part) as usize] - mean;
+            squares += from[(start + 2 * part + 1) as usize]
+                + f32::cast_from(end - first) * distance * distance;
+        }
+        let var = squares / total + eps;
+        mean_out[(channel * strides[0]) as usize] = mean;
+        invstd_out[(channel * strides[1]) as usize] =
+            select(var == 0.0f32, 0.0f32, var.sqrt().recip());
+        if kind.has_running_mean {
+            let place = (channel * strides[2]) as usize;
+            running_mean[place] = momentum * mean + rest * running_mean[place];
+        }
+        if kind.has_running_var {
+            let place = (channel * strides[3]) as usize;
+            // Without a degree of freedom, this is NaN.
+            let new = squares / f32::cast_from(count - 1);
+            running_var[place] = momentum * new + rest * running_var[place];
+        }
+    }
+}
+
+/// `1 / sqrt(var + eps)` for a channel, which `spread` has in training. In evaluation it has the variance.
+#[cube]
+fn invstd_of(spread: f32, eps: f32, #[comptime] training: bool) -> f32 {
+    if training { spread } else { (spread + eps).sqrt().recip() }
+}
+
+/// `out = (x - mean) * invstd * weight + bias`
+#[cube(launch_unchecked)]
+fn normalize(
+    input: &[f32],
+    mean: &[f32],
+    spread: &[f32],
+    weight: &[f32],
+    bias: &[f32],
+    out: &mut [f32],
+    count: u32,
+    channels: u32,
+    length: u32,
+    strides: Sequence<u32>,
+    eps: f32,
+    #[comptime] kind: BatchNormKind,
+) {
+    let index = ABSOLUTE_POS_X;
+    if index < count {
+        let channel = index / length % channels;
+        let spread = spread[(channel * strides[1]) as usize];
+        let mut factor = invstd_of(spread, eps, kind.training);
+        if kind.has_weight {
+            factor *= weight[(channel * strides[2]) as usize];
+        }
+        let mut result = (input[index as usize] - mean[(channel * strides[0]) as usize]) * factor;
+        if kind.has_bias {
+            result += bias[(channel * strides[3]) as usize];
+        }
+        out[index as usize] = result;
+    }
+}
+
+/// The sum of the gradient over a part of a channel, and that of its product with `x - mean`.
+#[cube(launch_unchecked)]
+fn gradient_sums(
+    grad: &[f32],
+    input: &[f32],
+    mean: &[f32],
+    out: &mut [f32],
+    channels: u32,
+    length: u32,
+    count: u32,
+    parts: u32,
+    mean_stride: u32,
+    #[comptime] planes: u32,
+) {
+    let (channel, part) = (CUBE_POS_X / parts, CUBE_POS_X % parts);
+    let (first, end) = part_of_channel(part, count);
+    let mean = mean[(channel * mean_stride) as usize];
+    let mut sum = 0.0f32;
+    let mut product = 0.0f32;
+    let mut index = first + UNIT_POS;
+    while index < end {
+        let place = place_in_images(index, channel, channels, length) as usize;
+        let value = grad[place];
+        sum += value;
+        product += value * (input[place] - mean);
+        index += SHARED_UNITS;
+    }
+    let mut shared = Shared::<[f32]>::new_slice(comptime!((2 * planes) as usize));
+    shared[(2 * PLANE_POS) as usize] = plane_sum(sum);
+    shared[(2 * PLANE_POS + 1) as usize] = plane_sum(product);
+    sync_cube();
+    if UNIT_POS == 0 {
+        let mut sum = 0.0f32;
+        let mut product = 0.0f32;
+        for plane in 0..SHARED_UNITS / PLANE_DIM {
+            sum += shared[(2 * plane) as usize];
+            product += shared[(2 * plane + 1) as usize];
+        }
+        out[(2 * CUBE_POS_X) as usize] = sum;
+        out[(2 * CUBE_POS_X + 1) as usize] = product;
+    }
+}
+
+/// Which gradients of the channels somebody wants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct GradientKind {
+    training: bool,
+    has_grad_weight: bool,
+    has_grad_bias: bool,
+}
+
+/// Puts the parts of [`gradient_sums`] together. `out` gets the mean of the gradient and the slope that
+/// [`batch_norm_backward`] needs, for each channel.
+#[cube(launch_unchecked)]
+fn finish_gradient(
+    from: &[f32],
+    spread: &[f32],
+    out: &mut [f32],
+    grad_weight: &mut [f32],
+    grad_bias: &mut [f32],
+    channels: u32,
+    count: u32,
+    parts: u32,
+    strides: Sequence<u32>,
+    eps: f32,
+    #[comptime] kind: GradientKind,
+) {
+    let channel = ABSOLUTE_POS_X;
+    if channel < channels {
+        let mut sum = 0.0f32;
+        let mut product = 0.0f32;
+        for part in 0..parts {
+            let place = 2 * (channel * parts + part);
+            sum += from[place as usize];
+            product += from[(place + 1) as usize];
+        }
+        let invstd = invstd_of(spread[(channel * strides[0]) as usize], eps, kind.training);
+        let total = f32::cast_from(count);
+        out[(2 * channel) as usize] = sum / total;
+        out[(2 * channel + 1) as usize] = product * invstd * invstd / total;
+        if kind.has_grad_weight {
+            grad_weight[(channel * strides[1]) as usize] = product * invstd;
+        }
+        if kind.has_grad_bias {
+            grad_bias[(channel * strides[2]) as usize] = sum;
+        }
+    }
+}
+
+/// `(grad - grad_mean - (x - mean) * slope) * invstd * weight`, or without the means in evaluation.
+#[cube(launch_unchecked)]
+fn batch_norm_backward(
+    grad: &[f32],
+    input: &[f32],
+    mean: &[f32],
+    spread: &[f32],
+    weight: &[f32],
+    sums: &[f32],
+    out: &mut [f32],
+    count: u32,
+    channels: u32,
+    length: u32,
+    strides: Sequence<u32>,
+    eps: f32,
+    #[comptime] training: bool,
+    #[comptime] has_weight: bool,
+) {
+    let index = ABSOLUTE_POS_X;
+    if index < count {
+        let channel = index / length % channels;
+        let mut factor = invstd_of(spread[(channel * strides[1]) as usize], eps, training);
+        if has_weight {
+            factor *= weight[(channel * strides[2]) as usize];
+        }
+        let mut value = grad[index as usize];
+        if training {
+            let distance = input[index as usize] - mean[(channel * strides[0]) as usize];
+            let slope = sums[(2 * channel + 1) as usize];
+            value = value - sums[(2 * channel) as usize] - distance * slope;
+        }
+        out[index as usize] = value * factor;
+    }
+}
+
+/// The kernels of batch norm.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum BatchNormKernel {
+    Statistics,
+    FinishStatistics(BatchNormKind),
+    Normalize(BatchNormKind),
+    GradientSums,
+    FinishGradient(GradientKind),
+    Backward { training: bool, has_weight: bool },
+}
+
+impl Kernel for BatchNormKernel {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        // The smallest planes need the most places.
+        let planes = SHARED_UNITS.div_ceil(target.min_plane_size());
+        let shared = target.settings([SHARED_UNITS, 1, 1]);
+        let single = target.settings([UNITS, 1, 1]);
+        let b = buffer;
+        match *self {
+            BatchNormKernel::Statistics => Box::new(batch_statistics::BatchStatistics::new(
+                shared,
+                device,
+                properties,
+                b(),
+                b(),
+                (),
+                (),
+                (),
+                (),
+                planes,
+            )),
+            BatchNormKernel::FinishStatistics(kind) => {
+                Box::new(finish_statistics::FinishStatistics::new(
+                    single,
+                    device,
+                    properties,
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    (),
+                    (),
+                    (),
+                    numbers(4),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
+            BatchNormKernel::Normalize(kind) => Box::new(normalize::Normalize::new(
+                single,
+                device,
+                properties,
+                b(),
+                b(),
+                b(),
+                b(),
+                b(),
+                b(),
+                (),
+                (),
+                (),
+                numbers(4),
+                (),
+                kind,
+            )),
+            BatchNormKernel::GradientSums => Box::new(gradient_sums::GradientSums::new(
+                shared,
+                device,
+                properties,
+                b(),
+                b(),
+                b(),
+                b(),
+                (),
+                (),
+                (),
+                (),
+                (),
+                planes,
+            )),
+            BatchNormKernel::FinishGradient(kind) => {
+                Box::new(finish_gradient::FinishGradient::new(
+                    single,
+                    device,
+                    properties,
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    (),
+                    (),
+                    (),
+                    numbers(3),
+                    (),
+                    kind,
+                ))
+            }
+            BatchNormKernel::Backward { training, has_weight } => {
+                Box::new(batch_norm_backward::BatchNormBackward::new(
+                    single,
+                    device,
+                    properties,
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    b(),
+                    (),
+                    (),
+                    (),
+                    numbers(3),
+                    (),
+                    training,
+                    has_weight,
+                ))
+            }
+        }
+    }
+}
+
+/// The numbers that the kernels of batch norm share.
+#[derive(Debug, Clone, Copy)]
+struct BatchShape {
+    channels: i64,
+    length: i64,
+    /// The elements of a channel in all images.
+    count: i64,
+    parts: i64,
+}
+
+impl BatchShape {
+    fn new(input: &Tensor) -> Result<BatchShape> {
+        let sizes = input.sizes();
+        torch_check!(input.numel() <= u32::MAX.into(), "a batch norm is too large for the GPU");
+        let count = sizes[0] * sizes[2];
+        let parts = (count as u64).div_ceil(PART as u64) as i64;
+        Ok(BatchShape { channels: sizes[1], length: sizes[2], count, parts })
+    }
+
+    fn elements(&self) -> i64 {
+        self.channels * self.count
+    }
+
+    /// Room for two numbers for each part of each channel, or for each channel.
+    fn pairs(&self, like: &Tensor, parts: i64) -> Result<Tensor> {
+        let sizes = [2 * self.channels * parts];
+        ops::empty::call(&sizes, Some(like.dtype()), None, Some(like.device()), None, None)
+    }
+}
+
+/// The groups for a thread for each of some elements.
+fn groups_for(count: i64) -> [u32; 3] {
+    [(count as u32).div_ceil(UNITS), 1, 1]
+}
+
+pub(crate) fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
+    Elem::floating(args.input.dtype(), "batch_norm")?;
+    let shape = BatchShape::new(args.input)?;
+    let parts = args.training.as_ref().map(|_| shape.pairs(args.input, shape.parts)).transpose()?;
+    let given = args.per_channel;
+    let kind = BatchNormKind {
+        training: args.training.is_some(),
+        has_weight: given.weight.is_some(),
+        has_bias: given.bias.is_some(),
+        has_running_mean: given.running_mean.is_some(),
+        has_running_var: given.running_var.is_some(),
+    };
+    // The kernels do not look at buffers that they do not need, so any other tensor can stand there.
+    let any = args.input;
+    let running = if kind.training { Access::Write } else { Access::Read };
+    let (mean, spread) = match &args.training {
+        Some(statistics) => (statistics.mean, statistics.invstd),
+        None => (given.running_mean.unwrap_or(any), given.running_var.unwrap_or(any)),
+    };
+    let operands = KernelOperands::new([
+        (args.input, Access::Read),
+        (args.output, Access::Write),
+        (given.weight.unwrap_or(any), Access::Read),
+        (given.bias.unwrap_or(any), Access::Read),
+        (mean, running),
+        (spread, running),
+        (given.running_mean.unwrap_or(mean), running),
+        (given.running_var.unwrap_or(spread), running),
+        (parts.as_ref().unwrap_or(any), if kind.training { Access::Write } else { Access::Read }),
+    ]);
+    let locked = operands.lock()?;
+    let memory = |arg: usize| locked.guard().data_ptr(operands.meta(arg).storage()?);
+    let start =
+        |arg: usize| operands.meta(arg).storage_offset() as usize * operands.meta(arg).itemsize();
+    let stride = |arg: usize| operands.meta(arg).strides()[0];
+    let mut queue = queue(args.input.device())?;
+    if let Some(statistics) = &args.training {
+        let groups = [(shape.channels * shape.parts) as u32, 1, 1];
+        let command = Command::new(&BatchNormKernel::Statistics, groups)
+            .read(memory(0)?, start(0), u32::MAX)
+            .write(memory(8)?, start(8), u32::MAX)
+            .dims(&[shape.channels, shape.length, shape.count, shape.parts]);
+        queue.push(command)?;
+        let kernel = BatchNormKernel::FinishStatistics(kind);
+        let command = Command::new(&kernel, groups_for(shape.channels))
+            .read(memory(8)?, start(8), u32::MAX)
+            .write(memory(4)?, start(4), u32::MAX)
+            .write(memory(5)?, start(5), u32::MAX)
+            .write(memory(6)?, start(6), u32::MAX)
+            .write(memory(7)?, start(7), u32::MAX)
+            .dims(&[shape.channels, shape.count, shape.parts])
+            .dims(&[4, 5, 6, 7].map(stride))
+            .f32(args.eps as f32)
+            .f32(statistics.momentum as f32)
+            .f32((1.0 - statistics.momentum) as f32);
+        queue.push(command)?;
+    }
+    let kernel = BatchNormKernel::Normalize(kind);
+    let command = Command::new(&kernel, groups_for(shape.elements()))
+        .read(memory(0)?, start(0), u32::MAX)
+        .read(memory(4)?, start(4), u32::MAX)
+        .read(memory(5)?, start(5), u32::MAX)
+        .read(memory(2)?, start(2), u32::MAX)
+        .read(memory(3)?, start(3), u32::MAX)
+        .write(memory(1)?, start(1), u32::MAX)
+        .dims(&[shape.elements(), shape.channels, shape.length])
+        .dims(&[4, 5, 2, 3].map(stride))
+        .f32(args.eps as f32);
+    queue.push(command)
+}
+
+pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()> {
+    Elem::floating(args.input.dtype(), "batch_norm_backward")?;
+    let shape = BatchShape::new(args.input)?;
+    let kind = GradientKind {
+        training: args.training,
+        has_grad_weight: args.grad_weight.is_some(),
+        has_grad_bias: args.grad_bias.is_some(),
+    };
+    // In evaluation, the gradient of the input alone needs no sums.
+    let has_sums = kind.training || kind.has_grad_weight || kind.has_grad_bias;
+    let sums = has_sums.then(|| shape.pairs(args.input, shape.parts)).transpose()?;
+    let slopes = has_sums.then(|| shape.pairs(args.input, 1)).transpose()?;
+    let any = args.input;
+    let [mean, spread] = args.statistics;
+    let writes = |tensor: Option<&'_ Tensor>| {
+        if tensor.is_some() { Access::Write } else { Access::Read }
+    };
+    let operands = KernelOperands::new([
+        (args.grad_output, Access::Read),
+        (args.input, Access::Read),
+        (mean, Access::Read),
+        (spread, Access::Read),
+        (args.weight.unwrap_or(any), Access::Read),
+        (sums.as_ref().unwrap_or(any), writes(sums.as_ref())),
+        (slopes.as_ref().unwrap_or(any), writes(slopes.as_ref())),
+        (args.grad_input.unwrap_or(any), writes(args.grad_input)),
+        (args.grad_weight.unwrap_or(any), writes(args.grad_weight)),
+        (args.grad_bias.unwrap_or(any), writes(args.grad_bias)),
+    ]);
+    let locked = operands.lock()?;
+    let memory = |arg: usize| locked.guard().data_ptr(operands.meta(arg).storage()?);
+    let start =
+        |arg: usize| operands.meta(arg).storage_offset() as usize * operands.meta(arg).itemsize();
+    let stride = |arg: usize| operands.meta(arg).strides()[0];
+    let mut queue = queue(args.input.device())?;
+    if has_sums {
+        let groups = [(shape.channels * shape.parts) as u32, 1, 1];
+        let command = Command::new(&BatchNormKernel::GradientSums, groups)
+            .read(memory(0)?, start(0), u32::MAX)
+            .read(memory(1)?, start(1), u32::MAX)
+            .read(memory(2)?, start(2), u32::MAX)
+            .write(memory(5)?, start(5), u32::MAX)
+            .dims(&[shape.channels, shape.length, shape.count, shape.parts, stride(2)]);
+        queue.push(command)?;
+        let kernel = BatchNormKernel::FinishGradient(kind);
+        // The kernel does not write to buffers that nobody wants.
+        let mut command = Command::new(&kernel, groups_for(shape.channels))
+            .read(memory(5)?, start(5), u32::MAX)
+            .read(memory(3)?, start(3), u32::MAX)
+            .write(memory(6)?, start(6), u32::MAX);
+        for (arg, output) in [(8, args.grad_weight), (9, args.grad_bias)] {
+            command = if output.is_some() {
+                command.write(memory(arg)?, start(arg), u32::MAX)
+            } else {
+                command.read(memory(arg)?, start(arg), u32::MAX)
+            };
+        }
+        let command = command
+            .dims(&[shape.channels, shape.count, shape.parts])
+            .dims(&[3, 8, 9].map(stride))
+            .f32(args.eps as f32);
+        queue.push(command)?;
+    }
+    if args.grad_input.is_none() {
+        return Ok(());
+    }
+    let kernel =
+        BatchNormKernel::Backward { training: args.training, has_weight: args.weight.is_some() };
+    let command = Command::new(&kernel, groups_for(shape.elements()))
+        .read(memory(0)?, start(0), u32::MAX)
+        .read(memory(1)?, start(1), u32::MAX)
+        .read(memory(2)?, start(2), u32::MAX)
+        .read(memory(3)?, start(3), u32::MAX)
+        .read(memory(4)?, start(4), u32::MAX)
+        .read(memory(6)?, start(6), u32::MAX)
+        .write(memory(7)?, start(7), u32::MAX)
+        .dims(&[shape.elements(), shape.channels, shape.length])
+        .dims(&[2, 3, 4].map(stride))
+        .f32(args.eps as f32);
+    queue.push(command)
+}
 
 // === Layer norm and group norm ===
 //

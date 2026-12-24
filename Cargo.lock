@@ -2483,6 +2483,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnist_cnn"
+version = "0.1.0"
+dependencies = [
+ "torch2rust",
+]
+
+[[package]]
 name = "mnist_mlp"
 version = "0.1.0"
 dependencies = [
@@ -4024,7 +4031,6 @@ dependencies = [
  "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
- "torch2rust-codegen",
  "torch2rust-parity",
 ]
 

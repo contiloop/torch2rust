@@ -57,6 +57,11 @@ def network():
     return nn.Sequential(nn.Flatten(), nn.Linear(6, 5), nn.ReLU(), nn.Linear(5, 2))
 
 
+def images():
+    norm = nn.BatchNorm2d(2, affine=False)
+    return nn.Sequential(nn.Conv2d(1, 2, 3), nn.BatchNorm2d(2), nn.Sequential(nn.MaxPool2d(2), norm), nn.BatchNorm1d(2, track_running_stats=False))
+
+
 def named():
     layers = {"first": nn.Linear(2, 3), "act": nn.GELU(approximate="tanh"), "rest": nn.Sequential(nn.Linear(3, 1), nn.Tanh())}
     return nn.Sequential(nn.modules.container.OrderedDict(layers))
@@ -87,6 +92,7 @@ MODELS = {
     "Block": lambda: Block(3, True),
     "Nested": Nested,
     "network": network,
+    "images": images,
     "named": named,
     "empty": lambda: nn.Sequential(),
     "language": language,
@@ -138,6 +144,13 @@ def describe(name):
 def load(name, changes, strict=True):
     state = make(name, 1).state_dict()
     for change in changes:
+        # What older files have: another version of a module, or no metadata at all.
+        if "version" in change:
+            state._metadata[change["module"]]["version"] = change["version"]
+            continue
+        if "metadata" in change:
+            state = dict(state)
+            continue
         key = change["key"]
         if "remove" in change:
             del state[key]
@@ -180,6 +193,19 @@ def cases():
     ]
     for change, strict in itertools.product(changes, [True, False]):
         yield load("Linear", change, strict)
+    counts = [remove("1.num_batches_tracked"), remove("2.1.num_batches_tracked")]
+    old = lambda module: {"module": module, "version": 1}
+    changes = [
+        counts,
+        [*counts, old("1")],
+        [*counts, old("1"), old("2.1")],
+        [*counts, {"metadata": None}],
+        [add("1.num_batches_tracked", dtype="int64"), old("1")],
+        [add("3.num_batches_tracked", dtype="int64"), old("3")],
+        [remove("1.running_mean"), counts[0], old("1")],
+    ]
+    for change, strict in itertools.product(changes, [True, False]):
+        yield load("images", change, strict)
     changes = [
         [add("count", 1)],
         [add("cache", 3)],

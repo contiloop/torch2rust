@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use torch2rust_c10::Device;
 use torch2rust_parity::Suite;
 use torch2rust_parity::calls::{
-    Setting, compare, cpu_tolerance, gives_nan_for_a_causal_mask, has_mixed_types,
+    Setting, compare, cpu_tolerance, gives_nan_for_a_causal_mask, has_defined_strides,
+    has_mixed_types, is_wrong_batch_norm, refuses_mixed_convolution,
 };
 
 /// Operators that the requirements leave to the CPU, and those that consist of them. The last two are
@@ -91,6 +92,11 @@ impl Setting for Gpu {
             }
             // A GPU has no error for a division of integers by zero.
             "div" => expected["message"] == "ZeroDivisionError",
+            _ if is_wrong_batch_norm(call) => true,
+            // The statistics of an empty batch are `float64` on the CPU, which the GPU does not have.
+            "_batch_norm_impl_index" => {
+                call["args"]["input"]["size"].as_array().unwrap().contains(&json!(0))
+            }
             // C++ does not define this conversion for negative numbers, and PyTorch mixes two
             // results in one tensor. In torch2rust they wrap around on every device.
             "to" | "copy" => is_float_to_uint8(call),
@@ -121,6 +127,9 @@ impl Setting for Gpu {
             && expected.get("error").is_none()
             && has_partial_overlap(call, expected)
         {
+            return true;
+        }
+        if refuses_mixed_convolution(call, actual) {
             return true;
         }
         match op {
@@ -190,7 +199,9 @@ impl Setting for Gpu {
     /// and can get other strides. The kernels of the GPU convert while they compute.
     fn compares_strides(&self, call: &Value, _expected: &Value) -> bool {
         // Only on the CPU, group norm keeps the order of images with their channels last.
-        !has_mixed_types(call) && !call["op"].as_str().unwrap().contains("group_norm")
+        !has_mixed_types(call)
+            && has_defined_strides(call)
+            && !call["op"].as_str().unwrap().contains("group_norm")
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.
@@ -236,11 +247,11 @@ families! {
     gpu_aten_ops,
     binary unary clamps ternary reductions matrices einsums views concatenations indexing softmaxes
     losses sorting factories conversions backwards others
-    overlaps normalizations embeddings attentions variants computed
+    overlaps normalizations embeddings attentions convolutions poolings batch_norms variants computed
 }
 
 families! {
     gpu_ops,
     elementwise reductions softmaxes losses products indexing shapes copies
-    normalizations embeddings attentions
+    normalizations embeddings attentions convolutions poolings batch_norms
 }

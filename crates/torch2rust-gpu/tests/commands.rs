@@ -158,7 +158,14 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
         ops::ones_like::call(&index(&[0; 3]).to(ScalarType::Float), None, None, None, None, None);
     let ones = ones.unwrap();
     type Call<'a> = Box<dyn Fn(&Tensor) -> Result<Tensor> + 'a>;
-    let calls: [(&str, Call); 5] = [
+    // Three windows with two of the four elements, which stand for an image with a single row.
+    let image = |tensor: &Tensor| ops::view::call(tensor, &[1, 1, tensor.numel()]);
+    let max_pool2d_backward = |i: &Tensor| {
+        let (row, size, no) = (image(&row)?, [1, 2], [0, 0]);
+        let backward = ops::max_pool2d_with_indices_backward_grad_input::call;
+        backward(&image(&ones)?, &row, &size, &[1, 1], &no, &[1, 1], false, &image(i)?, &row)
+    };
+    let calls: [(&str, Call); 6] = [
         ("gather", Box::new(|i| ops::gather::call(&row, 0, i, false))),
         ("index_select", Box::new(|i| ops::index_select::call(&row, 0, i))),
         ("scatter", Box::new(|i| ops::scatter_::call(&row, 0, i, &ones))),
@@ -167,6 +174,8 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
             "index_put",
             Box::new(|i| ops::index_put_::call(&row, &[Some(i.shallow_clone())], &ones, true)),
         ),
+        // The gradient of `max_pool2d`, which is a sum at the places of the largest elements.
+        ("scatter_add", Box::new(max_pool2d_backward)),
     ];
     for (name, call) in &calls {
         for wrong in [4, 7, i64::MAX, -5, i64::MIN] {

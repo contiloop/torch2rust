@@ -12,36 +12,6 @@ use crate::kernels::{
 };
 use torch2rust_c10::{Error, torch_error};
 
-/// Operators that later tasks add to the structures below: convolution, pooling and batch
-/// normalization. Until then they return a `NotImplemented` error. A test checks that
-/// nothing else is missing.
-pub const INCOMPLETE: &[&str] = &[
-    "_adaptive_avg_pool2d",
-    "_adaptive_avg_pool2d_backward",
-    "_batch_norm_impl_index",
-    "_convolution",
-    "_convolution_deprecated",
-    "_convolution_double_backward",
-    "_convolution_mode",
-    "adaptive_avg_pool2d",
-    "adaptive_avg_pool2d_out",
-    "avg_pool2d_backward_grad_input",
-    "avg_pool2d_out",
-    "batch_norm",
-    "conv1d",
-    "conv1d_padding",
-    "conv2d",
-    "conv2d_padding",
-    "convolution",
-    "convolution_backward",
-    "max_pool2d",
-    "max_pool2d_with_indices_backward_grad_input",
-    "max_pool2d_with_indices_out",
-    "native_batch_norm",
-    "native_batch_norm_backward",
-    "native_batch_norm_out",
-];
-
 /// Registers everything. The dispatcher calls it once, before the first operator runs.
 pub(crate) fn register() {
     register_backend_select();
@@ -74,6 +44,8 @@ fn shape_functions() -> ShapeFunctions {
         any_out: reduce_ops::all_any_dim_shape,
         argmax_out: reduce_ops::argmax_argmin_shape,
         argmin_out: reduce_ops::argmax_argmin_shape,
+        avg_pool2d_backward_grad_input: average_pool2d::avg_pool2d_backward_shape,
+        avg_pool2d_out: average_pool2d::avg_pool2d_shape,
         baddbmm_out: linear_algebra::baddbmm_shape,
         bmm_out: linear_algebra::bmm_shape,
         cat_out: tensor_shape::cat_shape,
@@ -114,6 +86,9 @@ fn shape_functions() -> ShapeFunctions {
         lt_scalar_out: comparison_scalar_shape,
         lt_tensor_out: comparison_op_shape,
         max_dim_max: tensor_compare::max_dim_shape,
+        max_pool2d_with_indices_backward_grad_input:
+            dilated_max_pool2d::max_pool2d_with_indices_backward_shape,
+        max_pool2d_with_indices_out: dilated_max_pool2d::max_pool2d_with_indices_shape,
         maximum_out: binary_ops::binary_op_shape,
         mean_out: reduce_ops::mean_shape,
         min_dim_min: tensor_compare::min_dim_shape,
@@ -158,16 +133,25 @@ fn shape_functions() -> ShapeFunctions {
         topk_values: sorting::topk_shape,
         tril_out: triangular_ops::triangle_shape,
         triu_out: triangular_ops::triangle_shape,
-        ..ShapeFunctions::incomplete()
     }
 }
 
 fn composite_implicit() -> CompositeImplicitAutogradKernels {
     CompositeImplicitAutogradKernels {
+        _batch_norm_impl_index: normalization::_batch_norm_impl_index,
+        _convolution_deprecated: convolution::_convolution_deprecated,
+        _convolution_double_backward: convolution::_convolution_double_backward,
+        _convolution_mode: convolution::_convolution_mode,
+        adaptive_avg_pool2d: adaptive_average_pooling::adaptive_avg_pool2d,
+        batch_norm: normalization::batch_norm,
         _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,
         chunk: tensor_shape::chunk,
         conj: unary_ops::conj,
         contiguous: tensor_properties::contiguous,
+        conv1d: convolution::conv1d,
+        conv1d_padding: convolution::conv1d_padding,
+        conv2d: convolution::conv2d,
+        conv2d_padding: convolution::conv2d_padding,
         cross_entropy_loss: loss_nll::cross_entropy_loss,
         cumprod_backward: reduce_ops::cumprod_backward,
         dropout: dropout::dropout,
@@ -195,6 +179,7 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         matmul_out: linear_algebra::matmul_out,
         max_other: binary_ops::max_other,
         max_out: binary_ops::max_out,
+        max_pool2d: pooling::max_pool2d,
         min_other: binary_ops::min_other,
         min_out: binary_ops::min_out,
         movedim: tensor_shape::movedim,
@@ -241,13 +226,13 @@ fn composite_implicit() -> CompositeImplicitAutogradKernels {
         where_scalar: tensor_compare::where_scalar,
         where_scalarother: tensor_compare::where_scalarother,
         where_scalarself: tensor_compare::where_scalarself,
-        ..CompositeImplicitAutogradKernels::incomplete()
     }
 }
 
 fn composite_explicit() -> CompositeExplicitAutogradKernels {
     CompositeExplicitAutogradKernels {
         _conj: unary_ops::_conj,
+        _convolution: convolution::_convolution,
         _safe_softmax: attention::_safe_softmax,
         _to_copy: tensor_conversions::_to_copy,
         _unsafe_view: tensor_shape::_unsafe_view,
@@ -270,6 +255,8 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
         bernoulli_p: distributions::bernoulli_p,
         binary_cross_entropy_with_logits: loss::binary_cross_entropy_with_logits,
         clone: tensor_factories::clone,
+        convolution: convolution::convolution,
+        convolution_backward: convolution::convolution_backward,
         copy: copy::copy,
         copy_: copy::copy_,
         detach: tensor_shape::detach,
@@ -381,7 +368,6 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
         zeros: tensor_factories::zeros,
         zeros_like: tensor_factories::zeros_like,
         zeros_out: tensor_factories::zeros_out,
-        ..CompositeExplicitAutogradKernels::incomplete()
     }
 }
 
@@ -400,6 +386,13 @@ fn meta_kernels() -> MetaKernels {
     use distributions as random;
     use tensor_advanced_indexing as indexing;
     MetaKernels {
+        _adaptive_avg_pool2d: |self_, output_size| {
+            adaptive_average_pooling::_adaptive_avg_pool2d(self_, output_size, |_, _, _| Ok(()))
+        },
+        _adaptive_avg_pool2d_backward: |grad_output, self_| {
+            let kernel = |_: &_, _: &_, _: &_| Ok(());
+            adaptive_average_pooling::_adaptive_avg_pool2d_backward(grad_output, self_, kernel)
+        },
         _fused_adam_: fused_adam::_fused_adam_::<NoKernels>,
         _fused_adam__tensor_lr: fused_adam::_fused_adam__tensor_lr::<NoKernels>,
         _fused_adamw_: fused_adam::_fused_adamw_::<NoKernels>,
@@ -442,6 +435,10 @@ fn meta_kernels() -> MetaKernels {
                 )
             },
         abs_out: |self_, out| unary_ops::abs_out(self_, out, |_| Ok(())),
+        adaptive_avg_pool2d_out: |self_, output_size, out| {
+            let kernel = |_: &_, _: &_, _: &_| Ok(());
+            adaptive_average_pooling::adaptive_avg_pool2d_out(self_, output_size, out, kernel)
+        },
         arange_start_out: |start, end, step, out| {
             range_factories::arange_start_out(start, end, step, out, |_| Ok(()))
         },
@@ -451,6 +448,53 @@ fn meta_kernels() -> MetaKernels {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))
         },
         bernoulli_out: random::bernoulli_out,
+        convolution_backward_overrideable:
+            |grad_output,
+             input,
+             weight,
+             stride,
+             padding,
+             dilation,
+             transposed,
+             output_padding,
+             groups,
+             output_mask| {
+                convolution::convolution_backward_overrideable(
+                    grad_output,
+                    input,
+                    weight,
+                    stride,
+                    padding,
+                    dilation,
+                    transposed,
+                    output_padding,
+                    groups,
+                    output_mask,
+                    |_, _, _, _, _| Ok(()),
+                )
+            },
+        convolution_overrideable: |input,
+                                   weight,
+                                   bias,
+                                   stride,
+                                   padding,
+                                   dilation,
+                                   transposed,
+                                   output_padding,
+                                   groups| {
+            convolution::convolution_overrideable(
+                input,
+                weight,
+                bias,
+                stride,
+                padding,
+                dilation,
+                transposed,
+                output_padding,
+                groups,
+                |_, _, _, _, _| Ok(()),
+            )
+        },
         dot: |self_, tensor| linear_algebra::dot(self_, tensor, |_, _, _| Ok(())),
         embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
             let kernel = |_: &embedding::EmbeddingGrads, _: &_| Ok(());
@@ -522,6 +566,69 @@ fn meta_kernels() -> MetaKernels {
                 generator,
                 out,
                 |_, _, _, _, _| Ok(()),
+            )
+        },
+        native_batch_norm: |input, weight, bias, mean, var, training, momentum, eps| {
+            normalization::native_batch_norm(
+                input,
+                weight,
+                bias,
+                mean,
+                var,
+                training,
+                momentum,
+                eps,
+                |_| Ok(()),
+            )
+        },
+        native_batch_norm_backward: |grad_out,
+                                     input,
+                                     weight,
+                                     running_mean,
+                                     running_var,
+                                     save_mean,
+                                     save_invstd,
+                                     train,
+                                     eps,
+                                     output_mask| {
+            normalization::native_batch_norm_backward(
+                grad_out,
+                input,
+                weight,
+                running_mean,
+                running_var,
+                save_mean,
+                save_invstd,
+                train,
+                eps,
+                output_mask,
+                |_| Ok(()),
+            )
+        },
+        native_batch_norm_out: |input,
+                                weight,
+                                bias,
+                                running_mean,
+                                running_var,
+                                training,
+                                momentum,
+                                eps,
+                                out,
+                                save_mean,
+                                save_invstd| {
+            normalization::native_batch_norm_out(
+                input,
+                weight,
+                bias,
+                running_mean,
+                running_var,
+                training,
+                momentum,
+                eps,
+                out,
+                save_mean,
+                save_invstd,
+                |_| Ok(()),
             )
         },
         native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
@@ -641,6 +748,5 @@ fn meta_kernels() -> MetaKernels {
             tensor_compare::where_self_out(condition, self_, other, out, |_| Ok(()))
         },
         zero_: fill::zero_,
-        ..MetaKernels::incomplete()
     }
 }

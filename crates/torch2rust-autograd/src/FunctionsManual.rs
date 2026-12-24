@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls, forward mode)
-//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode, batchnorm_double_backward)
+//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode)
 
 //! The formulas that are too long for `derivatives.yaml`.
 //!
 //! They are in the order of the kinds of operators. The generated code says which functions it needs
-//! and with which signature. Those of [`NOT_IMPLEMENTED`] only return an error.
+//! and with which signature.
 //!
 //! While the graph of a second derivative is recorded ([`GradMode::is_enabled`]), a formula must not
 //! change a tensor in place that another step needs.
@@ -21,10 +21,6 @@ use torch2rust_c10::{
     DimVector, GradMode, Layout, MemoryFormat, Result, Scalar, ScalarType, TensorOptions,
     maybe_wrap_dim, promote_types, torch_check, torch_error,
 };
-
-/// The formulas that do not exist yet. They belong to the second derivative of an operator that
-/// normalizes, which the requirements leave out.
-pub const NOT_IMPLEMENTED: &[&str] = &["batchnorm_double_backward"];
 
 // ---------------------------------------------------------------------------------------------------
 // The places of the gradients
@@ -1031,30 +1027,126 @@ pub fn max_pool_double_backward(grad: &Tensor, indices: &Tensor, dim: i64) -> Re
 // ---------------------------------------------------------------------------------------------------
 // Normalization
 
-fn no_second_derivative<T>(operator: &str) -> Result<T> {
-    Err(torch_error!(
-        NotImplemented,
-        "the second derivative of '{operator}' is not implemented; call it without create_graph"
-    ))
+/// The sum over all dimensions but that of the channels, with or without the others of length 1.
+fn sum_exclude_dim1(tensor: &Tensor, keepdim: bool) -> Result<Tensor> {
+    let dims: DimVector = (0..tensor.dim()).filter(|dim| *dim != 1).collect();
+    sum_dims(tensor, &dims, keepdim)
 }
 
+/// A tensor with one element for each channel, so that it broadcasts with one of `rank` dimensions.
+fn along_dim1(tensor: &Tensor, rank: i64) -> Result<Tensor> {
+    let mut size = DimVector::from_elem(1, rank as usize);
+    size[1] = -1;
+    ops::reshape::call(tensor, &size)
+}
+
+/// The gradients of `native_batch_norm_backward` for the gradients `gg_i`, `gg_g` and `gg_b` of its three
+/// results: those of the input, the weight `gamma` and the gradient `g_o` of the output.
+///
+/// The original computes in place where it can. Here nothing is, because the terms may be recorded.
 #[allow(clippy::too_many_arguments)]
 pub fn batchnorm_double_backward(
-    _input: &Tensor,
-    _gamma: Option<&Tensor>,
-    _ggi: Option<&Tensor>,
-    _ggg: Option<&Tensor>,
-    _ggb: Option<&Tensor>,
-    _go: &Tensor,
-    _running_mean: Option<&Tensor>,
-    _running_var: Option<&Tensor>,
-    _training: bool,
-    _eps: f64,
-    _save_mean: Option<&Tensor>,
-    _save_invstd: Option<&Tensor>,
+    input: &Tensor,
+    gamma: Option<&Tensor>,
+    gg_i: Option<&Tensor>,
+    gg_g: Option<&Tensor>,
+    gg_b: Option<&Tensor>,
+    g_o: &Tensor,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    training: bool,
+    eps: f64,
+    save_mean: Option<&Tensor>,
+    save_invstd: Option<&Tensor>,
     _output_mask: [bool; 3],
 ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
-    no_second_derivative("native_batch_norm")
+    let rank = input.dim();
+    let per_channel = |tensor: &Tensor| along_dim1(tensor, rank);
+    let sum = |tensor: &Tensor| sum_exclude_dim1(tensor, true);
+    let statistic = |tensor: Option<&Tensor>| {
+        tensor.map(per_channel).unwrap_or_else(|| {
+            Err(torch_error!(Runtime, "the derivative of a batch norm needs its statistics"))
+        })
+    };
+    let add = |total: Option<Tensor>, term: Tensor| match total {
+        Some(total) => total.try_add(&term).map(Some),
+        None => Ok(Some(term)),
+    };
+
+    let m = (input.numel() / input.try_size(1)?.max(1)) as f64;
+    let mu = statistic(if training { save_mean } else { running_mean })?;
+    let input_sub_mu = input.try_sub(&mu)?;
+    // The inverse of the standard deviation, and its powers.
+    let invstd = if training {
+        statistic(save_invstd)?
+    } else {
+        statistic(running_var)?.try_add_scalar(eps)?.try_pow(-0.5)?
+    };
+    let invvar = invstd.try_pow(2)?;
+    let gamma_expanded = match gamma {
+        Some(gamma) => per_channel(gamma)?,
+        None => scalar_like(1.0, input)?,
+    };
+    // Without `gamma`, nothing depends on it.
+    let gg_g = gg_g.filter(|_| gamma.is_some()).map(per_channel).transpose()?;
+
+    // The gradient of the input that the first backward pass computes from a gradient of the output.
+    let first_back_grad_input = |g_o: &Tensor| {
+        let projection = sum(&g_o.try_mul(&input_sub_mu)?)?;
+        let slope = input_sub_mu.try_mul(&invvar)?.try_mul(&projection)?;
+        let centered = g_o.try_mul_scalar(m)?.try_sub(&sum(g_o)?)?.try_sub(&slope)?;
+        invstd.try_div_scalar(m)?.try_mul(&centered)
+    };
+
+    let mut g_i = None;
+    if let Some(gg_i) = gg_i.filter(|_| training) {
+        let cube = invstd.try_pow(3)?;
+        let g_o_inmu_sum = sum(&g_o.try_mul(&input_sub_mu)?)?;
+        let g_o_sum = sum(g_o)?;
+        let gg_i_sum = sum(gg_i)?;
+        let gg_i_inmu_sum = sum(&gg_i.try_mul(&input_sub_mu)?)?;
+        let all_sub = gg_i_sum
+            .try_mul(&g_o_sum)?
+            .try_div_scalar(m)?
+            .try_sub(&sum(&g_o.try_mul(gg_i)?)?)?
+            .try_add(
+                &invvar.try_mul(&g_o_inmu_sum)?.try_mul(&gg_i_inmu_sum)?.try_mul_scalar(3.0 / m)?,
+            )?;
+        // What an element adds because the mean and the variance depend on it.
+        let term = |weight: &Tensor, tensor: &Tensor, sum: &Tensor| {
+            let factor = weight.try_mul(&cube)?.try_div_scalar(m)?;
+            factor.try_mul(&sum.try_div_scalar(m)?.try_sub(tensor)?)
+        };
+        let g_i_0t = input_sub_mu.try_mul(&cube)?.try_mul(&all_sub)?.try_div_scalar(m)?;
+        let g_i_1t = term(&gg_i_inmu_sum, g_o, &g_o_sum)?;
+        let g_i_2t = term(&g_o_inmu_sum, gg_i, &gg_i_sum)?;
+        g_i = Some(gamma_expanded.try_mul(&g_i_0t.try_add(&g_i_1t)?.try_add(&g_i_2t)?)?);
+    }
+    if let Some(gg_g) = &gg_g {
+        let slope = if training { first_back_grad_input(g_o)? } else { invstd.try_mul(g_o)? };
+        g_i = add(g_i, gg_g.try_mul(&slope)?)?;
+    }
+
+    let g_g = match gg_i.filter(|_| gamma.is_some()) {
+        Some(gg_i) if training => {
+            Some(sum_exclude_dim1(&gg_i.try_mul(&first_back_grad_input(g_o)?)?, false)?)
+        }
+        Some(gg_i) => Some(sum_exclude_dim1(&gg_i.try_mul(g_o)?.try_mul(&invstd)?, false)?),
+        None => None,
+    };
+
+    let mut gg_o = None;
+    if let Some(gg_i) = gg_i {
+        let slope = if training { first_back_grad_input(gg_i)? } else { gg_i.try_mul(&invstd)? };
+        gg_o = Some(slope.try_mul(&gamma_expanded)?);
+    }
+    if let Some(gg_g) = &gg_g {
+        gg_o = add(gg_o, gg_g.try_mul(&input_sub_mu)?.try_mul(&invstd)?)?;
+    }
+    if let Some(gg_b) = gg_b {
+        gg_o = add(gg_o, ops::expand::call(&per_channel(gg_b)?, &input.sizes(), false)?)?;
+    }
+    Ok((g_i, g_g, gg_o))
 }
 
 /// Adds two gradients of which either can be missing.

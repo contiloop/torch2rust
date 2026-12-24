@@ -400,7 +400,7 @@ fn total_work(tuning: &Tuning, shape: &Shape) -> usize {
 }
 
 /// The number of threads for this much work.
-fn threads_for(tuning: &Tuning, work: usize) -> usize {
+pub fn threads_for(tuning: &Tuning, work: usize) -> usize {
     if work < tuning.parallel_work {
         1
     } else {
