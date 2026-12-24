@@ -22,7 +22,8 @@
 //! There are two ways, and [`Reduction::push`] chooses by the sizes:
 //!
 //! - *Each*: a thread computes one element of the output. Good for many outputs with few elements
-//!   each. Sums of real numbers are compensated for rounding (Kahan).
+//!   each. Sums of real numbers are compensated for rounding (Kahan). A thread waits long for an element
+//!   from memory, so it asks for [`AT_ONCE`] of them before it adds the first.
 //! - *Group*: a group of threads combines a chunk of [`CHUNK`] elements, in three steps with a tree
 //!   of width 32. If there is more than one chunk for an output, the results go to temporary memory,
 //!   which is then reduced in the same way. A rounding error so grows with the depth of the tree and
@@ -47,6 +48,10 @@ pub(super) const FAN: u32 = 32;
 /// How many elements a thread takes from a chunk.
 pub(super) const STEPS: u32 = 32;
 pub(super) const CHUNK: u32 = UNITS * STEPS;
+/// The planes of a group. A plane has 32 threads that run in lockstep, on all GPUs of Apple and NVIDIA.
+pub(super) const PLANES: u32 = UNITS / 32;
+/// How many elements a thread that works alone loads at the same time.
+const AT_ONCE: u32 = 8;
 
 /// What happens to an element, or to one of each input, before it is combined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -149,6 +154,39 @@ fn finish<S: Numeric>(x: S, divisor: f32, power: f32, #[comptime] finish: Finish
     }
 }
 
+/// One element of each input, as it goes into the result.
+#[cube]
+fn element<A: Numeric, B: Numeric, S: Numeric>(
+    a: &[A],
+    b: &[B],
+    a_place: u32,
+    b_place: u32,
+    power: f32,
+    #[comptime] kind: Kind,
+) -> S {
+    map::<S>(
+        load::<A, S>(a, a_place, kind.a_is_bool),
+        load::<B, S>(b, b_place, kind.b_is_bool),
+        power,
+        kind.map,
+    )
+}
+
+#[cube]
+fn add_element<S: Numeric>(result: &mut S, lost: &mut S, x: S, #[comptime] kind: Kind) {
+    if kind.is_compensated {
+        let y = x - *lost;
+        let sum = *result + y;
+        let error = (sum - *result) - y;
+        // An infinite sum has no error. A comparison finds that out, which is false for NaN, because
+        // CubeCL replaces `error * 0` by 0.
+        *lost = select(error.abs() <= S::max_value(), error, S::from_int(0));
+        *result = sum;
+    } else {
+        *result = combine::<S>(*result, x, kind.combine);
+    }
+}
+
 #[cube(launch_unchecked)]
 fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     a: &[A],
@@ -179,30 +217,44 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
         let mut result = identity.get::<S>();
         // What rounding has lost so far.
         let mut lost = S::from_int(0);
-        for k in 0..length {
+        let mut k = 0u32;
+        while k + AT_ONCE <= length {
+            let mut elements = Sequence::<S>::new();
+            #[unroll]
+            for i in 0..AT_ONCE {
+                let a_place = a_start + offset_of(k + i, &reduced_sizes, &a_reduced);
+                let b_place = b_start + offset_of(k + i, &reduced_sizes, &b_reduced);
+                elements.push(element::<A, B, S>(a, b, a_place, b_place, power, kind));
+            }
+            #[unroll]
+            for i in 0..AT_ONCE {
+                let x = elements[i as usize];
+                add_element::<S>(&mut result, &mut lost, x, kind);
+            }
+            k += AT_ONCE;
+        }
+        while k < length {
             let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
             let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
-            let x = map::<S>(
-                load::<A, S>(a, a_place, kind.a_is_bool),
-                load::<B, S>(b, b_place, kind.b_is_bool),
-                power,
-                kind.map,
-            );
-            if kind.is_compensated {
-                let y = x - lost;
-                let sum = result + y;
-                let error = (sum - result) - y;
-                // An infinite sum has no error. A comparison finds that out, which is false for NaN,
-                // because CubeCL replaces `error * 0` by 0.
-                lost = select(error.abs() <= S::max_value(), error, S::from_int(0));
-                result = sum;
-            } else {
-                result = combine::<S>(result, x, kind.combine);
-            }
+            let x = element::<A, B, S>(a, b, a_place, b_place, power, kind);
+            add_element::<S>(&mut result, &mut lost, x, kind);
+            k += 1;
         }
         let place = offset_of(m, &kept_sizes, &out_kept);
         out[place as usize] = O::cast_from(finish::<S>(result, divisor, power, kind.finish));
     }
+}
+
+/// Adds up a number of each thread of a group with [`UNITS`] threads.
+#[cube]
+pub(super) fn sum_of_group(value: f32, sums: &mut Shared<[f32]>) -> f32 {
+    let sum = plane_sum(value);
+    if UNIT_POS_PLANE == 0 {
+        sums[PLANE_POS as usize] = sum;
+    }
+    sync_cube();
+    // There are as many planes in a group as threads in a plane.
+    plane_sum(sums[UNIT_POS_PLANE as usize])
 }
 
 /// Several groups may belong to one output. Each writes `chunk_stride` behind the one before it.

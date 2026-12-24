@@ -30,8 +30,9 @@
 //! still use it or not. Compiled programs live as long as the stream, which is never dropped.
 
 use super::mps_allocator::{ALLOCATOR, Block, block_of};
-use crate::command::{AnyKernel, Command, Programs, Target};
-use crate::stream::CommandStream;
+use crate::command::{AnyKernel, ProgramId, Programs, SharedKernel, Target};
+use crate::memory::{Block as _, downcast};
+use crate::stream::{Call, CommandStream};
 use cubecl::Compiler;
 use cubecl::ir::features::{AtomicUsage, Plane, TypeUsage};
 use cubecl::ir::{
@@ -54,6 +55,7 @@ use std::collections::VecDeque;
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use torch2rust_c10::{Access, DataPtr, Error, ErrorKind, Result, torch_check, torch_error};
 
 /// The largest group of threads and the memory that a group shares, on every Apple GPU so far.
@@ -228,11 +230,46 @@ impl Buffer {
 }
 
 /// A compiled kernel.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Program {
     pipeline: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
     /// The threads of a group.
     units: MTLSize,
+}
+
+// SAFETY: Apple documents pipelines as safe to use from several threads at once.
+unsafe impl Send for Program {}
+
+/// A thread that compiles kernels while commands are encoded.
+struct CompilerThread {
+    wanted: Sender<SharedKernel>,
+    finished: Receiver<(SharedKernel, Result<Program>)>,
+}
+
+impl CompilerThread {
+    fn start(device: &'static Device, target: Target) -> CompilerThread {
+        let (wanted, kernels) = channel::<SharedKernel>();
+        let (results, finished) = channel();
+        let run = move || {
+            for kernel in kernels {
+                let program = device.compile(&*kernel, &target);
+                if results.send((kernel, program)).is_err() {
+                    return;
+                }
+            }
+        };
+        // Without a thread, no kernel is ever finished, and the commands stay separate.
+        let _ = std::thread::Builder::new().name("torch2rust-kernels".to_owned()).spawn(run);
+        CompilerThread { wanted, finished }
+    }
+
+    fn compile(&self, kernel: SharedKernel) {
+        let _ = self.wanted.send(kernel);
+    }
+
+    fn take_finished(&self) -> Option<(SharedKernel, Result<Program>)> {
+        self.finished.try_recv().ok()
+    }
 }
 
 fn size([width, height, depth]: [u32; 3]) -> MTLSize {
@@ -256,6 +293,8 @@ pub(super) struct MPSStream {
     target: Target,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     programs: Programs<Program>,
+    /// It starts when it is needed for the first time.
+    compiler: Option<CompilerThread>,
     open: Option<Open>,
     /// Counts the submissions, the open one included.
     submission: u64,
@@ -279,6 +318,7 @@ impl MPSStream {
             target: device.target(),
             queue: device.0.newCommandQueue()?,
             programs: Programs::default(),
+            compiler: None,
             open: None,
             submission: 1,
             completed: 0,
@@ -288,7 +328,7 @@ impl MPSStream {
         })
     }
 
-    fn open(&mut self) -> Result<&Open> {
+    fn open(&mut self) -> Result<()> {
         if self.open.is_none() {
             // Metal makes temporary objects, which would pile up on a thread without a pool.
             let open = autoreleasepool(|_| {
@@ -299,7 +339,8 @@ impl MPSStream {
             });
             self.open = open;
         }
-        self.open.as_ref().ok_or_else(|| torch_error!(Runtime, "Metal gave no command buffer"))
+        torch_check!(self.open.is_some(), "Metal gave no command buffer");
+        Ok(())
     }
 
     /// Notes that finished submissions no longer use memory, and keeps the first error.
@@ -357,16 +398,32 @@ fn describe_error(error: Option<Retained<NSError>>) -> Error {
 }
 
 impl CommandStream for MPSStream {
-    fn encode(&mut self, command: &Command) -> Result<()> {
+    fn program(&mut self, kernel: &dyn AnyKernel) -> Result<ProgramId> {
         let (device, target) = (self.device, &self.target);
-        let program = self
-            .programs
-            .get_or_compile(command.kernel, || device.compile(command.kernel, target))?;
+        self.programs.get_or_compile(kernel, || device.compile(kernel, target))
+    }
+
+    fn kernel(&self, program: ProgramId) -> SharedKernel {
+        self.programs.kernel(program).clone()
+    }
+
+    fn compile_ahead(&mut self, kernel: SharedKernel) {
+        let (device, target) = (self.device, &self.target);
+        let start = || CompilerThread::start(device, target.clone());
+        self.compiler.get_or_insert_with(start).compile(kernel);
+    }
+
+    fn take_compiled(&mut self) -> Option<Result<ProgramId>> {
+        let (kernel, program) = self.compiler.as_ref()?.take_finished()?;
+        Some(program.map(|program| self.programs.add(kernel, program)))
+    }
+
+    fn encode(&mut self, call: &Call) -> Result<()> {
         let mut blocks: smallvec::SmallVec<[(&Block, Access); 6]> = smallvec::SmallVec::new();
-        for binding in &command.buffers {
-            let block = block_of(binding.memory)?;
-            torch_check!(binding.offset <= block.nbytes(), "a tensor starts outside its memory");
-            blocks.push((block, binding.access));
+        for bound in &call.buffers {
+            let block = downcast::<Block>(bound.block)?;
+            torch_check!(bound.offset <= block.nbytes(), "a tensor starts outside its memory");
+            blocks.push((block, bound.access));
         }
         let needs_barrier = self.is_dependent(&blocks);
         self.epoch += u64::from(needs_barrier);
@@ -379,29 +436,31 @@ impl CommandStream for MPSStream {
                 block.usage.read.store(self.epoch, Relaxed);
             }
         }
-        let encoder = &self.open()?.encoder;
+        self.open()?;
+        let encoder = &self.open.as_ref().expect("it was just opened").encoder;
+        let program = self.programs.program(call.program);
         if needs_barrier {
             encoder.memoryBarrierWithScope(MTLBarrierScope::Buffers);
         }
         encoder.setComputePipelineState(&program.pipeline);
-        for (index, ((block, _), binding)) in blocks.iter().zip(&command.buffers).enumerate() {
-            let offset = block.offset() + binding.offset;
+        for (index, ((block, _), bound)) in blocks.iter().zip(&call.buffers).enumerate() {
+            let offset = block.offset() + bound.offset;
             // SAFETY: the offset lies inside the buffer, which the allocator keeps until all
             // commands have finished. The kernel takes a buffer at this index, and its type is the
             // one that the kernel structure names.
             unsafe { encoder.setBuffer_offset_atIndex(Some(&block.buffer().0), offset, index) };
         }
-        let numbers = command.pack();
+        let numbers = &call.numbers;
         if !numbers.is_empty() {
             let bytes = NonNull::from(&numbers[..]).cast();
             // SAFETY: Metal copies the numbers during the call. The compiled kernel expects them
-            // behind its buffers, and `Command::pack` lays them out as it does.
+            // behind its buffers, and `command::pack` lays them out as it does.
             unsafe {
                 encoder.setBytes_length_atIndex(bytes, size_of_val(&numbers[..]), blocks.len());
             }
         }
         // What the kernel does is up to the rules in `crate::command`.
-        encoder.dispatchThreadgroups_threadsPerThreadgroup(size(command.groups), program.units);
+        encoder.dispatchThreadgroups_threadsPerThreadgroup(size(call.groups), program.units);
         Ok(())
     }
 

@@ -116,6 +116,18 @@ def chain():
     return call
 
 
+def expression():
+    x, y = random(1_000_000), random(1_000_000)
+
+    def call():
+        z = x - y
+        z = z * z
+        z = z * 0.5
+        return z + x
+
+    return call
+
+
 BENCHMARKS = {"wait": repeat(1, unary(torch.neg, 1))}
 for size in [1, 1000, 100_000, 1_000_000, 10_000_000]:
     count = 4 if size > 1000 else 16
@@ -137,6 +149,7 @@ serve(
         "from_cpu_1000000": repeat(1, from_cpu),
         "to_cpu_1000000": repeat(1, unary(lambda x: x.cpu(), MILLION)),
         "chain_of_20": repeat(1, chain),
+        "expression_1000000_x4": repeat(4, expression),
         "item": repeat(1, unary(lambda x: x.neg().item(), 1)),
         "group_norm_32x64x32x32_x4": repeat(4, group_norm),
         "embedding_32x64x128_x16": repeat(16, embedding),

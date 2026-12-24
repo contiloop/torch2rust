@@ -10,6 +10,8 @@
 //! - `native` has the kernels and the table that says which operator uses which. A kernel is a
 //!   `#[cube]` function, which CubeCL translates to the language of the GPU.
 //! - `command` describes kernels and calls of them.
+//! - `joining` makes one kernel of several elementwise commands if nobody can see the results in
+//!   between.
 //! - `stream` collects the calls of all threads in one queue for each device, and sends them in
 //!   groups. The trait `CommandStream` hides how: `mps` encodes commands for Metal itself, which costs
 //!   a tenth of what CubeCL's runtime takes, and `cuda` uses that runtime.
@@ -25,6 +27,8 @@ mod cubecl_stream;
 #[cfg_attr(not(feature = "cuda"), path = "cuda_missing.rs")]
 pub mod cuda;
 mod generator;
+mod joining;
+mod memory;
 pub mod mps;
 #[allow(non_snake_case)]
 mod native;
@@ -33,6 +37,20 @@ mod stream;
 use std::sync::{Once, OnceLock};
 use torch2rust_aten::{Backend, Generator, TensorIterator, register_backend};
 use torch2rust_c10::{Device, DeviceType, DispatchKey, Result};
+
+/// How operators become commands of the GPU, for tests and measurements.
+pub mod commands {
+    pub use crate::joining::{CommandCounts, Joining, set_joining};
+    use torch2rust_c10::{Device, Result};
+
+    /// Counts the commands of all operators that were called on the device so far. Those that wait for
+    /// others to join them are encoded first.
+    pub fn try_counts(device: Device) -> Result<CommandCounts> {
+        let mut queue = crate::stream::queue(device)?;
+        queue.encode_waiting();
+        Ok(queue.counts())
+    }
+}
 
 /// A kind of GPU, of which the first one is used.
 struct GpuBackend {
@@ -78,6 +96,23 @@ impl Backend for GpuBackend {
 
     fn kernels_cast(&self) -> bool {
         true
+    }
+
+    fn begin_composite(&self) -> Result<()> {
+        stream::queue(self.device)?.begin_composite();
+        Ok(())
+    }
+
+    fn end_composite(&self) {
+        if let Ok(mut queue) = stream::queue(self.device) {
+            queue.end_composite();
+        }
+    }
+
+    /// The tensor exists at this moment, so its command is not joined with those that read it.
+    fn observe(&self) -> Result<()> {
+        stream::queue(self.device)?.encode_waiting();
+        Ok(())
     }
 }
 

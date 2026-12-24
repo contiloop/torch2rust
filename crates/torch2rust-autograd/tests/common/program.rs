@@ -13,7 +13,7 @@ use torch2rust_aten::{Tensor, TensorHook};
 use torch2rust_autograd::{
     BackwardOpts, GradOpts, enable_grad, inference_mode, no_grad, try_backward_opts, try_grad_opts,
 };
-use torch2rust_c10::{DeviceType, InferenceMode, Result, Scalar, ScalarType, torch_error};
+use torch2rust_c10::{Device, DeviceType, InferenceMode, Result, Scalar, ScalarType, torch_error};
 use torch2rust_parity::Case;
 use torch2rust_parity::boxed::{Arguments, IValue};
 use torch2rust_parity::calls::call_operator;
@@ -22,6 +22,7 @@ use torch2rust_parity::tensors::data;
 type Log = Arc<Mutex<Vec<Value>>>;
 
 struct Machine {
+    device: Device,
     watches_each: bool,
     names: HashMap<String, Tensor>,
     hooks: HashMap<String, usize>,
@@ -47,8 +48,7 @@ impl Machine {
     /// A tensor of the program, or one that the value describes.
     fn tensor(&self, value: &Value) -> Result<Tensor> {
         let arguments = json!({ "self": value });
-        let arguments =
-            Arguments::new(&arguments, DeviceType::CPU.into()).with_variables(&self.names);
+        let arguments = Arguments::new(&arguments, self.device).with_variables(&self.names);
         arguments.get("self")
     }
 
@@ -128,8 +128,7 @@ impl Machine {
     fn execute(&mut self, s: &Value) -> Result<()> {
         self.is_unclear |= self.detaches_inference_tensor(s);
         if let Some(op) = s.get("op") {
-            let arguments =
-                Arguments::new(&s["args"], DeviceType::CPU.into()).with_variables(&self.names);
+            let arguments = Arguments::new(&s["args"], self.device).with_variables(&self.names);
             let name = op.as_str().unwrap();
             let results =
                 call_operator(name, &arguments).unwrap_or_else(|| panic!("no operator {name}"))?;
@@ -317,8 +316,9 @@ impl Machine {
 
 /// Runs a program and describes what it does as the suite does. `None` if PyTorch contradicts itself
 /// about it.
-fn run(program: &Value) -> Option<Value> {
+pub fn run(program: &Value, device: Device) -> Option<Value> {
     let mut machine = Machine {
+        device,
         watches_each: program["watch"] == "each",
         names: HashMap::new(),
         hooks: HashMap::new(),
@@ -339,8 +339,13 @@ fn run(program: &Value) -> Option<Value> {
     })
 }
 
-/// Where two values differ, without the messages of errors.
-fn difference(actual: &Value, expected: &Value, place: String) -> Option<String> {
+/// Where two values differ by more than the tolerance, without the messages of errors.
+pub fn difference(
+    actual: &Value,
+    expected: &Value,
+    tolerance: f64,
+    place: String,
+) -> Option<String> {
     match (actual, expected) {
         (Value::Object(a), Value::Object(e)) => {
             let mut names: Vec<&String> = a.keys().chain(e.keys()).collect();
@@ -348,17 +353,16 @@ fn difference(actual: &Value, expected: &Value, place: String) -> Option<String>
             names.dedup();
             names.into_iter().filter(|name| *name != "message").find_map(|name| {
                 let get = |map: &Map<String, Value>| map.get(name).cloned().unwrap_or_default();
-                difference(&get(a), &get(e), format!("{place}.{name}"))
+                difference(&get(a), &get(e), tolerance, format!("{place}.{name}"))
             })
         }
         (Value::Array(a), Value::Array(e)) if a.len() == e.len() => {
             let mut pairs = a.iter().zip(e).enumerate();
-            pairs.find_map(|(i, (a, e))| difference(a, e, format!("{place}[{i}]")))
+            pairs.find_map(|(i, (a, e))| difference(a, e, tolerance, format!("{place}[{i}]")))
         }
         (Value::Number(a), Value::Number(e)) => {
             let (a, e) = (a.as_f64().unwrap(), e.as_f64().unwrap());
-            // The tolerance for `float64` in the requirements.
-            let is_close = (a - e).abs() <= 1e-7 + 1e-7 * e.abs();
+            let is_close = (a - e).abs() <= tolerance + tolerance * e.abs();
             (!is_close).then(|| format!("{place}: {a} instead of {e}"))
         }
         (a, e) if a == e => None,
@@ -397,11 +401,12 @@ pub fn compare(case: &Case) {
     let (mut failed, mut skipped, mut text) = (0, 0, String::new());
     for (program, expected) in programs.iter().zip(&expected) {
         let name = program["name"].as_str().unwrap();
-        let Some(actual) = run(program) else {
+        let Some(actual) = run(program, DeviceType::CPU.into()) else {
             skipped += 1;
             continue;
         };
-        let Some(why) = difference(&actual, expected, String::new()) else { continue };
+        // The tolerance for `float64` in the requirements.
+        let Some(why) = difference(&actual, expected, 1e-7, String::new()) else { continue };
         failed += 1;
         if failed <= 5 {
             let mut steps = items(&actual["steps"]).iter();

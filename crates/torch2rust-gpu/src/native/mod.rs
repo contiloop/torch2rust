@@ -25,7 +25,7 @@ mod indexing_kernels;
 #[path = "LinearAlgebra.rs"]
 mod linear_algebra;
 #[path = "Loops.rs"]
-mod loops;
+pub(crate) mod loops;
 #[path = "Loss.rs"]
 mod loss_kernels;
 #[path = "Nonzero.rs"]
@@ -586,7 +586,7 @@ pub(crate) fn kernels() -> GpuKernels {
                                        ignore_index,
                                        total_weight,
                                        grad_input| {
-            aten::loss_nll::nll_loss_backward_out(
+            let inputs = aten::loss_nll::nll_loss_backward_inputs(
                 grad_output,
                 self_,
                 target,
@@ -594,9 +594,8 @@ pub(crate) fn kernels() -> GpuKernels {
                 reduction,
                 ignore_index,
                 total_weight,
-                grad_input,
-                loss_kernels::nll_backward_kernel,
-            )
+            )?;
+            loss_kernels::nll_gradient_kernel(&inputs, grad_output, total_weight, grad_input)
         },
         nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
             aten::loss_nll::nll_loss_forward_out(
@@ -848,6 +847,8 @@ mod tests {
             x.to(DeviceType::MPS)
         };
         let (w1, w2) = (weights([784, 128]), weights([128, 10]));
+        // Otherwise joined kernels follow after some steps (`tests/joining.rs`).
+        crate::commands::set_joining(crate::commands::Joining::AtOnce);
         let programs = || crate::stream::gpu(DeviceType::MPS).unwrap().lock().num_programs();
         let first = step(64, &w1, &w2).unwrap();
         let compiled = programs();
