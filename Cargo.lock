@@ -4074,8 +4074,14 @@ dependencies = [
 name = "torch2rust-serialize"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "serde",
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-gpu",
+ "torch2rust-parity",
 ]
 
 [[package]]
