@@ -120,6 +120,21 @@ pub(crate) fn calculate_fan_in_and_fan_out(tensor: &Tensor) -> Result<(i64, i64)
     Ok((sizes[1] * receptive_field_size, sizes[0] * receptive_field_size))
 }
 
+/// The first weights and bias of a linear layer or a convolution. They lie between `-1 / sqrt(fan_in)` and
+/// `1 / sqrt(fan_in)`.
+pub(crate) fn reset_weight_and_bias(
+    weight: &Tensor,
+    bias: Option<&crate::Parameter>,
+) -> Result<()> {
+    let opts = KaimingOpts { a: 5f64.sqrt(), ..Default::default() };
+    try_kaiming_uniform__opts(weight, opts)?;
+    let Some(bias) = bias else { return Ok(()) };
+    let (fan_in, _) = calculate_fan_in_and_fan_out(weight)?;
+    let bound = if fan_in > 0 { 1.0 / (fan_in as f64).sqrt() } else { 0.0 };
+    let opts = UniformOpts { a: -bound, b: bound, generator: None };
+    try_uniform__opts(bias, opts).map(|_| ())
+}
+
 /// Optional arguments of [`uniform_`].
 #[derive(Clone)]
 pub struct UniformOpts<'a> {

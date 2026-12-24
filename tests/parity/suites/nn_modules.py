@@ -5,9 +5,9 @@ A case calls a module (``op`` is ``"module"``) or a function (``"functional"``) 
 ``args["options"]`` has the arguments of the constructor or the function. A string that begins with ``$`` is
 one of the inputs. ``args["inputs"]`` names the inputs of ``forward``.
 
-The first output is the result. The parameters of the module follow, then the gradients that ``args["grads"]``
-names, and then what the inputs are afterwards if ``args["inplace"]`` is set. ``args["error"]`` is the name of
-the exception instead.
+The first output is the result. The parameters and the buffers of the module follow, as they are after the
+call, then the gradients that ``args["grads"]`` names, and then what the inputs are afterwards if
+``args["inplace"]`` is set. ``args["error"]`` is the name of the exception instead.
 """
 
 import itertools
@@ -46,8 +46,10 @@ def outcome(kind, name, options, tensors, inputs, training):
         output = module(*given)
     else:
         output = getattr(F, name)(*given, **resolved)
-    results = [output, *parameters.values()]
-    args["parameters"] = list(parameters)
+    # What the forward pass has changed.
+    buffers = dict(module.named_buffers()) if kind == "module" else {}
+    results = [output, *parameters.values(), *buffers.values()]
+    args["parameters"], args["buffers"] = list(parameters), list(buffers)
     if output.requires_grad:
         output.backward(cotangent(output))
     grads = {k: t.grad for k, t in (leaves | parameters).items() if t.grad is not None}
@@ -124,6 +126,86 @@ def dropouts():
         yield from unary("functional", "dropout", [o | {"training": training} for o in options], [(3, 4), (40, 7)])
 
 
+def convolutions():
+    options = [
+        {"kernel_size": 3},
+        {"kernel_size": 3, "stride": 2, "padding": 1},
+        {"kernel_size": 1, "bias": False},
+        {"kernel_size": 2, "dilation": 2, "groups": 2},
+        {"kernel_size": 3, "groups": 4, "padding": 2, "bias": False},
+        {"kernel_size": 3, "padding": "same"},
+        {"kernel_size": 4, "padding": "same", "dilation": 1},
+        {"kernel_size": 2, "padding": "valid"},
+        *({"kernel_size": 3, "padding": 2, "padding_mode": mode} for mode in ["reflect", "replicate", "circular"]),
+        {"kernel_size": 2, "padding": "same", "padding_mode": "circular"},
+        # Mistakes.
+        {"kernel_size": 3, "groups": 3},
+        {"kernel_size": 3, "groups": 0},
+        {"kernel_size": 3, "stride": 2, "padding": "same"},
+        {"kernel_size": 9},
+        {"kernel_size": 3, "padding": 7, "padding_mode": "reflect"},
+        {"kernel_size": 3, "padding": 8, "padding_mode": "circular"},
+    ]  # fmt: skip
+    each = [
+        {"kernel_size": (3, 2), "stride": (2, 1), "padding": (0, 1), "dilation": (1, 2)},
+        {"kernel_size": (1, 5), "padding": "same"},
+        {"kernel_size": (2, 3), "padding": (1, 2), "padding_mode": "replicate"},
+    ]
+    for option, dtype in itertools.product(options, FLOATS):
+        channels = {"in_channels": 4, "out_channels": 8}
+        for name, sizes in [("Conv1d", [(2, 4, 7), (4, 7)]), ("Conv2d", [(2, 4, 7, 6), (4, 7, 6), (4, 7)])]:
+            for size in sizes:
+                yield case("module", name, channels | option, {"input": normal(*size, dtype=dtype)}, ["input"])
+    for option, size in itertools.product(each, [(3, 4, 6, 8), (0, 4, 6, 8)]):
+        yield case("module", "Conv2d", {"in_channels": 4, "out_channels": 6} | option, {"input": normal(*size)}, ["input"])
+    yield case("module", "Conv1d", {"in_channels": 4, "out_channels": 6, "kernel_size": (3,), "stride": (2,)}, {"input": normal(2, 4, 9)}, ["input"])
+    for name, size, kernel in [("conv1d", (2, 4, 9), (3,)), ("conv2d", (2, 4, 9, 7), (3, 2))]:
+        tensors = {"input": normal(*size), "weight": normal(6, 2, *kernel, seed=1), "bias": normal(6, seed=2)}
+        for option in [{}, {"stride": 2, "padding": 1}, {"padding": "same", "dilation": 2}, {"padding": "valid"}, {"stride": 2, "padding": "same"}]:
+            yield case("functional", name, option | {"groups": 2, "bias": "$bias"}, tensors, ["input", "weight"])
+            yield case("functional", name, option | {"groups": 2}, tensors, ["input", "weight"])
+
+
+def poolings():
+    sizes = [(2, 3, 8, 9), (3, 8, 9), (0, 3, 8, 9), (8, 9)]
+    windows = [
+        {"kernel_size": 2},
+        {"kernel_size": 3, "stride": 2, "padding": 1},
+        {"kernel_size": (3, 2), "stride": (2, 1), "ceil_mode": True},
+        {"kernel_size": 2, "padding": 2},
+        {"kernel_size": 11},
+    ]
+    more = [{"count_include_pad": False}, {"divisor_override": 3}, {"divisor_override": 0}]
+    for size, dtype in itertools.product(sizes, FLOATS):
+        # No two elements are equal, because the gradient goes to one of the largest.
+        tensors = {"input": normal(*size, dtype=dtype)}
+        for options in [*windows, {"kernel_size": 3, "dilation": 2}, {"kernel_size": 2, "dilation": (1, 3), "stride": 1}]:
+            yield case("module", "MaxPool2d", options, tensors, ["input"])
+            yield case("functional", "max_pool2d", options, tensors, ["input"])
+        for options in [*windows, *({"kernel_size": 3, "stride": 2, "padding": 1} | option for option in more)]:
+            yield case("module", "AvgPool2d", options, tensors, ["input"])
+            yield case("functional", "avg_pool2d", options, tensors, ["input"])
+        for output_size in [1, 5, (3, 4), (None, 2), (None, None), (10, 12)]:
+            yield case("module", "AdaptiveAvgPool2d", {"output_size": output_size}, tensors, ["input"])
+            yield case("functional", "adaptive_avg_pool2d", {"output_size": output_size}, tensors, ["input"])
+
+
+def batch_norms():
+    options = [{}, {"momentum": None}, {"affine": False}, {"track_running_stats": False}, {"bias": False}, {"eps": 1e-3, "momentum": 0.3}, {"eps": 0.0}]
+    for option, dtype, training in itertools.product(options, FLOATS, [True, False]):
+        for name, sizes in [("BatchNorm1d", [(5, 3), (4, 3, 6), (1, 3), (3,)]), ("BatchNorm2d", [(4, 3, 5, 6), (1, 3, 1, 1), (3, 5, 6), (2, 4, 3, 3)])]:
+            for size in sizes:
+                tensors = {"input": normal(*size, dtype=dtype, scale=2.0)}
+                yield case("module", name, {"num_features": 3} | option, tensors, ["input"], training)
+        tensors = {"input": normal(4, 3, 5, 6, dtype=dtype), "weight": normal(3, dtype=dtype, seed=1), "bias": normal(3, dtype=dtype, seed=2)}
+        tensors |= {"running_mean": normal(3, dtype=dtype, seed=3), "running_var": normal(3, dtype=dtype, seed=4).abs()}
+        running = {"running_mean": "$running_mean", "running_var": "$running_var"}
+        more = {key: value for key, value in option.items() if key in ("eps", "momentum") and value is not None}
+        for given in [running, {"running_mean": None, "running_var": None}]:
+            for affine in [{}, {"weight": "$weight", "bias": "$bias"}]:
+                yield case("functional", "batch_norm", given | affine | more | {"training": training}, tensors, ["input"], training)
+
+
 def losses():
     reductions = [{}, {"reduction": "none"}, {"reduction": "sum"}, {"reduction": "mean"}]
     for dtype, reduction in itertools.product(FLOATS, reductions):
@@ -177,5 +259,5 @@ def losses():
 
 
 def cases():
-    for family in [activations, layers, dropouts, losses]:
+    for family in [activations, layers, dropouts, convolutions, poolings, batch_norms, losses]:
         yield from family()

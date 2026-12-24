@@ -12,9 +12,10 @@ use torch2rust_aten::functions::{arange, ones, randn, zeros};
 use torch2rust_aten::{Dict, IValue, Tensor, manual_seed, ops};
 use torch2rust_c10::{DeviceType, ErrorKind, Result, ScalarType};
 use torch2rust_nn::{
-    Buffer, BufferOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Flatten, Forward, GELU,
-    GELUOpts, Linear, LinearOpts, LoadStateDictOpts, Module, ModuleDict, ModuleList, NamedOpts,
-    Parameter, ReLU, Sequential, StateDictOpts, Tanh, Training, ZeroGradOpts, layer,
+    BatchNorm1d, BatchNorm2d, BatchNormOpts, Buffer, BufferOpts, Conv2d, CrossEntropyLoss,
+    CrossEntropyLossOpts, Dropout, Flatten, Forward, GELU, GELUOpts, Linear, LinearOpts,
+    LoadStateDictOpts, MaxPool2d, Module, ModuleDict, ModuleList, NamedOpts, Parameter, ReLU,
+    Sequential, StateDictOpts, Tanh, Training, ZeroGradOpts, layer,
 };
 use torch2rust_parity::tensors::{assert_close, data};
 use torch2rust_parity::{Case, Suite, Tolerance};
@@ -103,6 +104,17 @@ fn make(name: &str, seed: u64) -> Box<dyn Module> {
             ReLU::new(),
             Linear::new(5, 2),
         ))),
+        "images" => {
+            let plain = BatchNormOpts { affine: false, ..Default::default() };
+            let without_statistics =
+                BatchNormOpts { track_running_stats: false, ..Default::default() };
+            Box::new(Sequential::new((
+                Conv2d::new(1, 2, 3),
+                BatchNorm2d::new(2),
+                Sequential::new((MaxPool2d::new(2), BatchNorm2d::new_opts(2, plain))),
+                BatchNorm1d::new_opts(2, without_statistics),
+            )))
+        }
         "named" => Box::new(Sequential::new((
             ("first", Linear::new(2, 3)),
             ("act", GELU::new_opts(GELUOpts { approximate: "tanh" })),
@@ -190,6 +202,16 @@ fn members_have_the_names_and_the_order_of_pytorch() {
 }
 
 fn change(state: &mut Dict, change: &Value) {
+    if change.get("metadata").is_some() {
+        state.set_metadata(None);
+        return;
+    }
+    if let Some(version) = change["version"].as_i64() {
+        let mut metadata = state.metadata().unwrap().clone();
+        metadata.insert(text(change, "module"), Dict::from([("version", version)]));
+        state.set_metadata(Some(metadata));
+        return;
+    }
     let key = text(change, "key");
     if !change["remove"].is_null() {
         state.remove(key).unwrap();

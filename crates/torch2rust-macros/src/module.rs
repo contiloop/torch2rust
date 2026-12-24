@@ -20,11 +20,18 @@ struct Options {
     version: Option<Expr>,
     /// `extra_repr`: the structure has a method of this name.
     has_extra_repr: bool,
+    /// `upgrade_state`: as above.
+    has_upgrade_state: bool,
 }
 
 impl Options {
     fn parse(attributes: &[Attribute], default_path: Path) -> Result<Options> {
-        let mut options = Options { path: default_path, version: None, has_extra_repr: false };
+        let mut options = Options {
+            path: default_path,
+            version: None,
+            has_extra_repr: false,
+            has_upgrade_state: false,
+        };
         for attribute in attributes.iter().filter(|a| a.path().is_ident("module")) {
             attribute.parse_nested_meta(|meta| {
                 if meta.path.is_ident("crate") {
@@ -33,10 +40,13 @@ impl Options {
                     options.version = Some(meta.value()?.parse()?);
                 } else if meta.path.is_ident("extra_repr") {
                     options.has_extra_repr = true;
+                } else if meta.path.is_ident("upgrade_state") {
+                    options.has_upgrade_state = true;
                 } else {
                     return Err(meta.error(
-                        "a structure can have `#[module(version = 2)]`, `#[module(extra_repr)]` and \
-                         `#[module(crate = \"path\")]`; `#[module(skip)]` belongs to a field",
+                        "a structure can have `#[module(version = 2)]`, `#[module(extra_repr)]`, \
+                         `#[module(upgrade_state)]` and `#[module(crate = \"path\")]`; \
+                         `#[module(skip)]` belongs to a field",
                     ));
                 }
                 Ok(())
@@ -92,7 +102,8 @@ fn add_bounds(generics: &mut Generics, fields: &[&Field], path: &Path) {
 }
 
 pub fn expand(input: &DeriveInput, default_path: Path) -> Result<TokenStream> {
-    let Options { path, version, has_extra_repr } = Options::parse(&input.attrs, default_path)?;
+    let Options { path, version, has_extra_repr, has_upgrade_state } =
+        Options::parse(&input.attrs, default_path)?;
     let Data::Struct(data) = &input.data else {
         return Err(error(
             "`Module` can only be derived for a `struct`. To choose between modules when the program \
@@ -151,6 +162,17 @@ pub fn expand(input: &DeriveInput, default_path: Path) -> Result<TokenStream> {
             }
         }
     });
+    let upgrade_state = has_upgrade_state.then(|| {
+        quote! {
+            fn upgrade_state(
+                &self,
+                __state: &mut #path::__private::Dict,
+                __version: ::core::option::Option<i64>,
+            ) -> #path::__private::Result<()> {
+                #ident::upgrade_state(self, __state, __version)
+            }
+        }
+    });
     Ok(quote! {
         #[automatically_derived]
         impl #impl_generics #path::Module for #ident #type_generics #where_clause {
@@ -171,6 +193,7 @@ pub fn expand(input: &DeriveInput, default_path: Path) -> Result<TokenStream> {
 
             #version
             #extra_repr
+            #upgrade_state
         }
     })
 }

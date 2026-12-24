@@ -18,8 +18,8 @@
 //!
 //! Write the structure into the file with the name of the original, with `#[derive(Module)]`, its
 //! fields in the order in which Python registers them, and the settings that `extra_repr` shows there.
-//! Its computation goes to [`functional`]. A module with `_version` 2 gets `#[module(version = 2)]`. Add
-//! its options to `tests/parity/suites/nn_modules.py`.
+//! Its computation goes to [`functional`]. A module with `_version` 2 gets `#[module(version = 2)]`, and
+//! with `upgrade_state` it can read what version 1 has written. Add its options to `tests/parity/suites/nn_modules.py`.
 #![forbid(unsafe_code)]
 
 // The derive macro names this crate by a path that must also work inside of it.
@@ -37,9 +37,11 @@ pub use modules::activation::{
     GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
     Softmax, Tanh,
 };
+pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNormOpts};
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
 };
+pub use modules::conv::{Conv1d, Conv1dOpts, Conv2d, Conv2dOpts, Padding, PaddingMode};
 pub use modules::dropout::{Dropout, DropoutOpts};
 pub use modules::flatten::{Flatten, FlattenOpts};
 pub use modules::linear::{Identity, Linear, LinearOpts};
@@ -51,8 +53,17 @@ pub use modules::module::{
     Forward, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField, NamedOpts,
     StateDictOpts, Training,
 };
+pub use modules::pooling::{AdaptiveAvgPool2d, AvgPool2d, AvgPool2dOpts, MaxPool2d, MaxPool2dOpts};
+pub use modules::utils::{OutputSize, Size};
 pub use parameter::{Buffer, BufferOpts, Parameter, ParameterOpts};
 pub use torch2rust_aten::Reduction;
 pub use torch2rust_autograd::ZeroGradOpts;
 /// Makes a structure a [`trait@Module`].
 pub use torch2rust_macros::ModuleInWorkspace as Module;
+
+/// What the code from the derive macro names.
+#[doc(hidden)]
+pub mod __private {
+    pub use torch2rust_aten::Dict;
+    pub use torch2rust_c10::Result;
+}
