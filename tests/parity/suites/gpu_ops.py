@@ -190,6 +190,72 @@ def shapes():
     yield call("linspace", "meta", start=-1.5, end=7, steps=3000, device={"device": "mps"})
 
 
+# Images, channels in and out, groups, kernel, image and the other settings. Blocks have 8 positions and 8
+# channels, and tiles up to 4x4 blocks. PyTorch computes batches from 16 images on in a less exact way.
+CONVOLUTIONS = [
+    (1, 1, 1, 1, (3, 3), (5, 5), {}),
+    (3, 1, 32, 1, (3, 3), (28, 28), {}),
+    (3, 32, 64, 1, (3, 3), (26, 26), {}),
+    (2, 8, 8, 1, (3, 3), (10, 10), {}),
+    (2, 8, 8, 1, (3, 3), (9, 9), {}),
+    (2, 9, 17, 1, (3, 3), (14, 19), {"padding": 1}),
+    (2, 7, 33, 1, (1, 1), (11, 17), {}),
+    (2, 40, 24, 1, (1, 1), (16, 16), {}),
+    (2, 16, 40, 1, (1, 1), (15, 15), {"stride": 2}),
+    (2, 16, 20, 1, (3, 3), (21, 33), {"stride": 2, "padding": 1}),
+    (1, 24, 16, 1, (3, 5), (20, 40), {"padding": (2, 4), "dilation": 2}),
+    (2, 3, 24, 1, (7, 7), (40, 41), {"stride": 2, "padding": 3}),
+    (2, 12, 10, 1, (4, 5), (17, 40), {"stride": (3, 1), "padding": (1, 2), "dilation": (1, 3)}),
+    (2, 32, 48, 2, (3, 3), (15, 14), {"padding": 1}),
+    (2, 6, 12, 2, (3, 3), (15, 14), {"padding": 1}),
+    (3, 24, 24, 24, (3, 3), (14, 15), {"padding": 1}),
+    (2, 7, 14, 7, (5, 3), (20, 33), {"stride": 2, "padding": (2, 1)}),
+    (2, 20, 20, 1, (1, 9), (1, 600), {"padding": (0, 4)}),
+    (1, 16, 8, 1, (1, 5), (1, 700), {"stride": (1, 5)}),
+]  # fmt: skip
+
+
+def convolutions():
+    for n, c, o, groups, kernel, image, more in CONVOLUTIONS:
+        settings = {"stride": 1, "padding": 0, "dilation": 1} | more
+        options = {name: [value, value] if isinstance(value, int) else list(value) for name, value in settings.items()}
+        x, weight = T([n, c, *image]), T([o, c // groups, *kernel])
+        yield call("conv2d", input=x, weight=weight, bias=T([o]), groups=groups, **options)
+        yield call("conv2d", input=x, weight=weight, groups=groups, **options)
+        size = [
+            (image[d] + 2 * options["padding"][d] - options["dilation"][d] * (kernel[d] - 1) - 1) // options["stride"][d] + 1
+            for d in range(2)
+        ]
+        options |= {"transposed": False, "output_padding": [0, 0], "groups": groups, "bias_sizes": [o]}
+        yield call("convolution_backward", grad_output=T([n, o, *size]), input=x, weight=weight, output_mask=[True] * 3, **options)
+
+
+def poolings():
+    for size in [(1, 1, 5, 5), (3, 40, 24, 24), (2, 17, 31, 9), (5, 64, 65)]:
+        x = T(size)
+        for kernel, stride, padding, ceil in [(2, 2, 0, False), (3, 2, 1, True), (3, 1, 1, False), ((5, 2), (1, 3), (2, 1), True)]:
+            pair = lambda value: [value, value] if isinstance(value, int) else list(value)
+            options = {"kernel_size": pair(kernel), "stride": pair(stride), "padding": pair(padding), "ceil_mode": ceil}
+            for dilation in [1, 2] if min(size[-2:]) > 8 else [1]:
+                yield call("max_pool2d", self=x, dilation=[dilation, dilation], **options)
+            for include in [True, False]:
+                yield call("avg_pool2d", self=x, count_include_pad=include, **options)
+        yield call("avg_pool2d", self=x, kernel_size=[3, 3], divisor_override=5)
+        for target in [(1, 1), (3, 4), (7, 7), (30, 11)]:
+            yield call("_adaptive_avg_pool2d", self=x, output_size=list(target))
+
+
+def batch_norms():
+    # The parts of a channel have 8192 elements.
+    for size in [(2, 3), (64, 100), (7, 3, 5), (5, 33, 9, 11), (4, 5, 64, 65), (3, 2, 100, 90)]:
+        x, one = T(size), T([size[1]])
+        # The variance is a shifted part of the numbers, all of which are positive there.
+        running = {"running_mean": one, "running_var": T([size[1]]) | {"offset": 600}}
+        for training, affine in itertools.product([True, False], [True, False]):
+            some = {"weight": one, "bias": one} if affine else {"weight": None, "bias": None}
+            yield call("native_batch_norm", input=x, **running, **some, training=training, momentum=0.1, eps=1e-5)
+
+
 STORED = ["float32", "float16", "bfloat16", "int64", "int32", "uint8", "bool"]
 
 
@@ -206,6 +272,7 @@ def copies():
 
 def cases():
     makers = [elementwise, reductions, softmaxes, losses, products, indexing, shapes, copies]
+    makers += [convolutions, poolings, batch_norms]
     for make in makers:
         calls = list(make())
         for item in calls:

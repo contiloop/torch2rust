@@ -8,7 +8,7 @@ the run on ``mps``.
 
 There are two exceptions, for which the record has the elements of the CPU and says why:
 
-- ``"mps": "error"``: PyTorch cannot make the call on ``mps``.
+- ``"mps": "error"``: PyTorch cannot make the call on ``mps``, or would end the process (``kills_mps``).
 - ``"mps": "differs"``: the elements differ by more than the tolerance for a GPU. In all of these calls
   the CPU is right. PyTorch 2.12.1 writes the results of many operators on ``mps`` to the wrong places
   if the output has gaps between its elements or overlaps with an input. It treats comparisons of
@@ -57,6 +57,22 @@ def same_values(a, b):
     return len(a) == len(b) and all(map(is_close, a, b))
 
 
+def kills_mps(call):
+    """Whether an assertion of Apple's libraries ends the process instead of an exception. PyTorch 2.12.1 does
+    not give ``native_batch_norm.out`` an output of the right size, and gives some gradients with a single
+    channel or with repeated elements to MPSGraph in the wrong layout."""
+    op, args = call["op"], call["args"]
+    if op == "native_batch_norm.out":
+        return args["out"]["size"] != args["input"]["size"]
+    if op == "avg_pool2d_backward":
+        size, stride = args["self"]["size"], args["self"]["stride"]
+        return 0 in args["grad_output"]["stride"] and stride != aten_ops.strides_of(size)
+    if op == "convolution_backward":
+        size, stride = args["grad_output"]["size"], args["grad_output"]["stride"]
+        return size[1:2] == [1] and stride != aten_ops.strides_of(size)
+    return False
+
+
 def run_call(call):
     arguments = {name: on_cpu(value) for name, value in call["args"].items()}
     cpu = aten_ops.run_on(dict(call, args=arguments, device="cpu"), "cpu")
@@ -64,6 +80,8 @@ def run_call(call):
         return {"skipped": cpu["message"]}
     if "error" in cpu or call.get("without_values") or not HAS_MPS:
         return cpu
+    if kills_mps(call):
+        return cpu | {"mps": "error"}
     # `run_on` leaves the elements out unless the call says that it is for the CPU.
     try:
         gpu = aten_ops.run_on(dict(call, device="cpu"), "mps")

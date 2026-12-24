@@ -40,9 +40,9 @@ use torch2rust_c10::{
 };
 
 /// Rows and columns of a block that the hardware multiplies.
-const BLOCK: u32 = 8;
+pub(super) const BLOCK: u32 = 8;
 /// The threads that multiply a block together.
-const TILE_UNITS: u32 = 32;
+pub(super) const TILE_UNITS: u32 = 32;
 
 /// What is fixed when the kernel for tiles is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,10 +59,10 @@ struct TileKind {
     has_old: bool,
 }
 
-type Block = cmma::Matrix<f32>;
+pub(super) type Block = cmma::Matrix<f32>;
 
 #[cube]
-fn load_block(
+pub(super) fn load_block(
     from: &[f32],
     start: u32,
     stride: u32,

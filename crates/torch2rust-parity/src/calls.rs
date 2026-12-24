@@ -36,11 +36,7 @@ pub trait Setting {
         // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of
         // another type are converted first, which can give them other strides, and with them the
         // result.
-        //
-        // The gradients of `_convolution_double_backward` come from transposed convolutions there, and
-        // are transposed views.
-        !(expected.get("ran_on").is_some() && has_mixed_types(call))
-            && call["op"] != "_convolution_double_backward"
+        !(expected.get("ran_on").is_some() && has_mixed_types(call)) && has_defined_strides(call)
     }
 
     /// How far an element of the type may be from that of PyTorch, relative to its size or to 1.
@@ -68,6 +64,12 @@ fn strides(call: &Value, result: &Value) -> Vec<Value> {
     let dims = result["size"].as_array().unwrap().iter().zip(result["stride"].as_array().unwrap());
     dims.map(|(size, stride)| if has_groups && *size == 1 { json!(0) } else { stride.clone() })
         .collect()
+}
+
+/// Whether the results should have the strides of PyTorch. The gradients of `_convolution_double_backward`
+/// come from transposed convolutions there, and are transposed views.
+pub fn has_defined_strides(call: &Value) -> bool {
+    call["op"] != "_convolution_double_backward"
 }
 
 /// Calls of a batch norm whose result is wrong in PyTorch 2.12.1. Its other ways to compute the same give
