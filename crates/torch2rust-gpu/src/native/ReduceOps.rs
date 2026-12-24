@@ -192,9 +192,9 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
                 let y = x - lost;
                 let sum = result + y;
                 let error = (sum - result) - y;
-                // An infinite sum has no error.
-                let zero = S::from_int(0);
-                lost = select(is_nan::<S>(error * zero), zero, error);
+                // An infinite sum has no error. A comparison finds that out, which is false for NaN,
+                // because CubeCL replaces `error * 0` by 0.
+                lost = select(error.abs() <= S::max_value(), error, S::from_int(0));
                 result = sum;
             } else {
                 result = combine::<S>(result, x, kind.combine);

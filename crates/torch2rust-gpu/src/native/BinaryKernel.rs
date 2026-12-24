@@ -175,8 +175,8 @@ fn div_floor<F: Float>(a: F, b: F) -> F {
     let floor = quotient.floor();
     let floor = floor + select(quotient - floor > F::new(0.5_f32), one, zero);
     let plain = a / b;
-    // Keeps the sign of a zero.
-    let floor = select(quotient == zero, plain * zero, floor);
+    // Keeps the sign of a zero. `plain * 0` would do so too, but CubeCL replaces it by 0.
+    let floor = select(quotient == zero, select(plain > zero, zero, plain), floor);
     select(b == zero, plain, floor)
 }
 
