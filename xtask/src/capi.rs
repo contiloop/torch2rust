@@ -3,7 +3,7 @@
 //! Builds the libraries of the C interface and puts them with the header into `target/capi`, a folder that
 //! can be moved: `include/torch2rust.h`, and the dynamic and the static library in `lib/`.
 
-use crate::util::{read, root, run as sh};
+use crate::util::{root, run as sh};
 use std::path::Path;
 
 const FOLDER: &str = "target/capi";
@@ -39,11 +39,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     for name in libraries() {
         copy(&release.join(&name), &format!("lib/{name}"))?;
     }
-    println!("\nThe first page of the header says how to use them:");
-    let header = read(&folder.join("include/torch2rust.h"))?;
-    for line in header.lines().filter(|line| line.contains("DIR/include program.c")) {
-        println!("  {}", line.trim_start_matches([' ', '*']).replace("DIR", FOLDER));
-    }
+    println!("the first page of the header says how to compile a program with them");
     Ok(())
 }
 
