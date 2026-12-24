@@ -190,12 +190,12 @@ fn allocate(
     device: Device,
     used: &Arc<UsedMemory>,
     nbytes: usize,
-) -> Option<DataPtr> {
+) -> Result<DataPtr, ServerError> {
     let handle = client.empty(nbytes);
-    if nbytes >= CHECKED_NBYTES && client.check([&handle]).is_err() {
-        return None;
+    if nbytes >= CHECKED_NBYTES {
+        client.check([&handle])?;
     }
-    Some(memory::own(Arc::new(CubeBlock::new(handle, used)), device))
+    Ok(memory::own(Arc::new(CubeBlock::new(handle, used)), device))
 }
 
 /// The allocator for a device that is set up at its first use.
@@ -208,11 +208,15 @@ impl Allocator for CubeAllocator {
             return Ok(DataPtr::null(found.device));
         }
         let allocate = || allocate(&found.client, found.device, &found.memory, nbytes);
-        if let Some(memory) = allocate() {
+        if let Ok(memory) = allocate() {
             return Ok(memory);
         }
         found.empty_cache();
-        allocate().ok_or_else(|| {
+        allocate().map_err(|error| {
+            // After a fault, nothing works any more, whatever its size is.
+            if error.to_string().contains("poisoned") {
+                return describe(error);
+            }
             torch_error!(
                 OutOfMemory,
                 "{} out of memory: tried to allocate {nbytes} bytes while tensors use {} bytes. One tensor \
@@ -387,7 +391,7 @@ impl CommandStream for CubeStream {
 
     fn unused_memory(&mut self, nbytes: usize) -> Result<DataPtr> {
         allocate(&self.client, self.device, &self.memory, nbytes)
-            .ok_or_else(|| torch_error!(OutOfMemory, "{} out of memory", self.device))
+            .map_err(|_| torch_error!(OutOfMemory, "{} out of memory", self.device))
     }
 
     #[cfg(test)]
