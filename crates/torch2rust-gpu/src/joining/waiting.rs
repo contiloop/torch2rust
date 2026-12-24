@@ -170,6 +170,11 @@ impl Waiting {
             && before.outputs().any(|(_, output)| is_read(output))
     }
 
+    /// Whether a [`PairRule`] could join the command with one that it continues.
+    pub fn can_join(&self, before: &Waiting) -> bool {
+        self.pair_rule.is_some() && self.continues(before)
+    }
+
     /// The number of elements that an elementwise command computes, and the sizes of all dimensions but
     /// the outermost.
     pub(super) fn sizes(&self, loops: Loops) -> &[u32] {

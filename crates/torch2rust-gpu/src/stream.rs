@@ -196,7 +196,7 @@ impl Queue {
         // The tensors of the commands before may be gone now, those of this one are not.
         if self.expected > 0 {
             self.expected -= 1;
-        } else if self.waiting.len() >= MAX_WAITING || self.should_start(&command) {
+        } else if self.is_full_for(&command) || self.should_start(&command) {
             self.encode_waiting();
         }
         self.waiting.push(command);
@@ -212,6 +212,14 @@ impl Queue {
             self.encode_waiting();
         }
         self.expected = expected;
+    }
+
+    /// Whether as many commands wait as may. A command that can become one with the last of them still finds
+    /// room.
+    fn is_full_for(&self, next: &Waiting) -> bool {
+        self.waiting.len() >= MAX_WAITING
+            && !(self.waiting.len() <= MAX_EXPECTED
+                && self.waiting.last().is_some_and(|last| next.can_join(last)))
     }
 
     /// Whether the GPU could begin with the waiting commands, because it has nothing to do and the next

@@ -325,6 +325,22 @@ fn a_product_continues_with_relu() {
     assert_eq!(compare(in_place), [2, 2, 1]);
 }
 
+/// The queue does not end a group of commands between two that belong together.
+#[test]
+fn a_full_queue_makes_room_for_relu() {
+    let Some(_turn) = turn() else { return };
+    let (a, b, other) = (numbers(&[20, 30]), numbers(&[30, 40]), numbers(&[5]));
+    for before in 0..40 {
+        let program = || {
+            let sums = (0..before).map(|_| ops::sum::call(&other, None));
+            let mut results = sums.collect::<Result<Vec<_>>>()?;
+            results.push(ops::relu::call(&ops::mm::call(&a, &b)?)?);
+            Ok(results)
+        };
+        assert_eq!(compare(program), [before + 2, 2, 1]);
+    }
+}
+
 /// The same with the gradient of `gelu`, which needs the input of `gelu`, and with a bias from which the sums
 /// begin.
 #[test]
