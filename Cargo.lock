@@ -2354,9 +2354,9 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "llvm-sys"
-version = "231.0.6"
+version = "231.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e7ca9f3fd66ce943f9a2563eb03fcf246f0ac4f4260d8d48326b8009d4938f3"
+checksum = "334503245091f9d3c476ff9728561e5d50f08e1086432a73b79cb1cc2c5cf5fc"
 dependencies = [
  "anyhow",
  "cc",
@@ -4016,8 +4016,11 @@ dependencies = [
 name = "torch2rust-data"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-parity",
 ]
 
 [[package]]
@@ -4028,6 +4031,7 @@ dependencies = [
  "cubecl-cpp",
  "cubecl-environment",
  "cubecl-runtime",
+ "llvm-sys",
  "objc2",
  "objc2-foundation",
  "objc2-metal",
@@ -4077,8 +4081,14 @@ dependencies = [
 name = "torch2rust-serialize"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "serde",
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-gpu",
+ "torch2rust-parity",
 ]
 
 [[package]]
