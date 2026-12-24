@@ -13,3 +13,11 @@ workspace = true
 [dependencies]
 torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
+crc32fast = "1"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+torch2rust-cpu.workspace = true
+torch2rust-gpu.workspace = true
+torch2rust-parity.workspace = true
