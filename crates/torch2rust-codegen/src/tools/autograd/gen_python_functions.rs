@@ -9,9 +9,7 @@ use crate::torchgen::api::cpp;
 use crate::torchgen::api::python::{
     Deprecated, PythonSignature, signature, signature_from_schema, structseq_fieldnames,
 };
-use crate::torchgen::model::{
-    Argument, FunctionSchema, NativeFunction, Variant,
-};
+use crate::torchgen::model::{Argument, FunctionSchema, NativeFunction, Variant};
 use crate::torchgen::utils::OrderedMap;
 use crate::yaml::Yaml;
 use crate::{Result, bail, ensure};
@@ -233,7 +231,9 @@ pub fn python_functions<'a>(
     }
     grouped
         .into_iter()
-        .map(|(name, pairs)| Ok(PythonFunction { name, module, overloads: group_overloads(pairs)? }))
+        .map(|(name, pairs)| {
+            Ok(PythonFunction { name, module, overloads: group_overloads(pairs)? })
+        })
         .collect()
 }
 
@@ -262,9 +262,7 @@ fn load_deprecated_signatures<'a>(
         let overloads: Vec<&Pair> = pairs.iter().filter(|p| p.signature.name == name).collect();
         let mut compatible = overloads
             .iter()
-            .filter(|pair| {
-                is_schema_compatible(&schema, &call_args, is_out, &pair.function.func)
-            })
+            .filter(|pair| is_schema_compatible(&schema, &call_args, is_out, &pair.function.func))
             .peekable();
         ensure!(
             overloads.is_empty() || compatible.peek().is_some(),

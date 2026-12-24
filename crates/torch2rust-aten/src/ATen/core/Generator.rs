@@ -128,12 +128,24 @@ impl Generator {
         Generator(self.lock().clone_impl())
     }
 
+    /// The generator as `c10` knows it.
+    #[doc(hidden)]
+    pub fn shared(&self) -> &SharedGenerator {
+        &self.0
+    }
+
     pub fn device(&self) -> Device {
         self.lock().device()
     }
 
     pub fn key_set(&self) -> DispatchKeySet {
         self.lock().key_set()
+    }
+}
+
+impl From<SharedGenerator> for Generator {
+    fn from(generator: SharedGenerator) -> Generator {
+        Generator(generator)
     }
 }
 

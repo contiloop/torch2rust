@@ -53,6 +53,8 @@ pub fn write(functions: &[PythonFunction], operators: &[Operator]) -> Result<Str
     for function in functions {
         w.line("");
         let rust_name = rust_name(function);
+        // An operator such as `_softmax` or `add_` keeps its name.
+        w.line("#[allow(non_snake_case)]");
         w.line(format!("fn {rust_name}<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {{"));
         w.line("match r.idx() {");
         for (i, group) in function.overloads.iter().enumerate() {
@@ -66,27 +68,28 @@ pub fn write(functions: &[PythonFunction], operators: &[Operator]) -> Result<Str
     }
     w.line("");
     w.doc("Every function that calls an operator.");
-    w.line(format!("pub static BINDINGS: [Binding; {}] = [", functions.len()));
-    for (i, function) in functions.iter().enumerate() {
-        w.line("Binding::new(");
-        w.line(format!("Place::{:?},", function.module));
+    w.line("pub fn bindings() -> &'static [&'static Binding] {");
+    w.line("static BINDINGS: OnceLock<Vec<&'static Binding>> = OnceLock::new();");
+    w.line("BINDINGS.get_or_init(|| {");
+    w.line("vec![");
+    for function in functions {
+        w.line("binding!(");
+        w.line(format!("{:?},", function.module));
         w.line(format!("c{:?},", function.name));
-        w.line("&[");
+        w.line("[");
         for group in &function.overloads {
             w.line(format!("{:?},", group.signature.signature_str(false)?));
         }
         w.line("],");
-        w.line(format!("{},", rust_name(function)));
-        w.line(format!("entry::<{i}>,"));
+        w.line(rust_name(function));
         w.line("),");
     }
-    w.line("];");
+    w.line("]");
+    w.line("})");
+    w.line("}");
     w.line("");
     w.doc("The named tuples that operators return, with the names of their fields.");
-    w.line(format!(
-        "pub static RETURN_TYPES: [ReturnType; {}] = [",
-        return_types.types.len()
-    ));
+    w.line(format!("pub static RETURN_TYPES: [ReturnType; {}] = [", return_types.types.len()));
     for (name, fields) in &return_types.types {
         w.line(format!("ReturnType::new({name:?}, &{fields:?}),"));
     }

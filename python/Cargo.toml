@@ -24,8 +24,10 @@ cuda = ["torch2rust/cuda"]
 
 [dependencies]
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
+smallvec.workspace = true
 torch2rust.workspace = true
 torch2rust-aten.workspace = true
+torch2rust-autograd.workspace = true
 torch2rust-c10.workspace = true
 
 [build-dependencies]

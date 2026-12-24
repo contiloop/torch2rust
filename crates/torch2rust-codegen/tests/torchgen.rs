@@ -430,8 +430,7 @@ fn autograd_kernels_decide_like_the_original() {
 #[test]
 fn python_tries_the_overloads_like_the_original() {
     for module in [Module::Tensor, Module::Torch, Module::Nn, Module::Linalg] {
-        let functions =
-            python_functions(&parsed().native_functions, DEPRECATED, module).unwrap();
+        let functions = python_functions(&parsed().native_functions, DEPRECATED, module).unwrap();
         let described: Vec<Value> = functions
             .iter()
             .map(|function| {

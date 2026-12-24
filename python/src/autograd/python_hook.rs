@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/csrc/autograd/python_hook.h (missing: hooks of nodes, hooks after accumulating, compiled autograd)
+//   partial torch/csrc/autograd/python_hook.cpp (missing: hooks of nodes, hooks after accumulating, compiled autograd)
+
+//! Functions of Python that see the gradient of a tensor.
+//!
+//! The hooks of a tensor are in an ordered dictionary, as in the original. Rust knows one hook, which
+//! calls all of them.
+
+use crate::binding::Object;
+use crate::exceptions::{from_python, without_gil};
+use crate::python_variable::{as_tensor, existing_hooks, set_hooks, wrap};
+use crate::utils::python_arg_parser::{RawObject, type_name};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyTuple, PyWeakrefReference};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use torch2rust::{Tensor, TensorHook};
+
+pub struct PythonHooks {
+    /// An `OrderedDict` from numbers to functions.
+    dict: Py<PyDict>,
+    /// What Rust calls. It holds these hooks too.
+    registered: OnceLock<
+        std::sync::Weak<dyn Fn(&Tensor) -> torch2rust::Result<Option<Tensor>> + Send + Sync>,
+    >,
+}
+
+impl PythonHooks {
+    pub fn new(py: Python<'_>) -> PyResult<PythonHooks> {
+        let dict = py.import("collections")?.getattr("OrderedDict")?.call0()?;
+        Ok(PythonHooks { dict: dict.cast_into::<PyDict>()?.unbind(), registered: OnceLock::new() })
+    }
+
+    pub fn as_ptr(&self) -> RawObject {
+        self.dict.as_ptr()
+    }
+
+    pub fn clear(&self, py: Python<'_>) {
+        self.dict.bind(py).clear();
+    }
+
+    /// Calls the hooks one after the other. Each sees what the one before has returned.
+    fn call(&self, py: Python<'_>, grad: &Tensor) -> PyResult<Option<Tensor>> {
+        let mut value = wrap(py, grad.shallow_clone())?;
+        let mut is_modified = false;
+        // A hook can remove itself, so this goes over a copy.
+        for (_, hook) in self.dict.bind(py).copy()?.iter() {
+            let result = hook.call1((&value,))?;
+            if result.is_none() {
+                continue;
+            }
+            if as_tensor(&result).is_none() {
+                return Err(PyTypeError::new_err(format!(
+                    "expected Variable, but hook returned '{}'",
+                    type_name(&result)
+                )));
+            }
+            (value, is_modified) = (result, true);
+        }
+        Ok(as_tensor(&value).filter(|_| is_modified).map(Tensor::shallow_clone))
+    }
+
+    /// Whether Rust still calls the hooks for new gradients of the tensor. After a change in place it
+    /// does not: the hooks from before belong to the old value.
+    fn is_registered(&self, tensor: &Tensor) -> bool {
+        let hook = self.registered.get().and_then(std::sync::Weak::upgrade);
+        hook.is_some_and(|hook| torch2rust_autograd::has_hook(tensor, &hook))
+    }
+}
+
+fn register(py: Python<'_>, hooks: &Arc<PythonHooks>, tensor: &Tensor) -> PyResult<()> {
+    let owner = hooks.clone();
+    let hook: TensorHook = Arc::new(move |grad| {
+        // When the program ends, there is no Python left to call.
+        let result = Python::try_attach(|py| owner.call(py, grad).map_err(from_python));
+        result.unwrap_or(Ok(None))
+    });
+    let _ = hooks.registered.set(Arc::downgrade(&hook));
+    without_gil(py, || tensor.try_register_hook(hook).map(drop))
+}
+
+/// `Tensor.register_hook`.
+pub fn register_hook<'py>(
+    object: &Bound<'py, PyAny>,
+    tensor: &Tensor,
+    hook: &Bound<'py, PyAny>,
+) -> PyResult<Object<'py>> {
+    let py = object.py();
+    if !tensor.requires_grad() {
+        return Err(PyRuntimeError::new_err(
+            "cannot register a hook on a tensor that doesn't require gradient",
+        ));
+    }
+    let known = existing_hooks(object).filter(|hooks| hooks.is_registered(tensor));
+    let hooks = match known {
+        Some(hooks) => hooks,
+        None => {
+            let hooks = Arc::new(PythonHooks::new(py)?);
+            register(py, &hooks, tensor)?;
+            set_hooks(object, Some(hooks.clone()));
+            hooks
+        }
+    };
+    let dict = hooks.dict.bind(py);
+    let handle = Bound::new(py, RemovableHandle::new(dict.as_any(), None)?)?;
+    dict.set_item(handle.get().id, hook)?;
+    Ok(handle.into_any())
+}
+
+pub fn get_backward_hooks<'py>(object: &Bound<'py, PyAny>, _: &Tensor) -> PyResult<Object<'py>> {
+    let py = object.py();
+    Ok(match existing_hooks(object) {
+        Some(hooks) => hooks.dict.bind(py).clone().into_any(),
+        None => py.None().into_bound(py),
+    })
+}
+
+pub fn set_backward_hooks(
+    object: &Bound<'_, PyAny>,
+    tensor: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let py = object.py();
+    if let Some(old) = existing_hooks(object) {
+        if old.is_registered(tensor) {
+            torch2rust_autograd::clear_hooks(tensor);
+        }
+    }
+    let Some(value) = value.filter(|value| !value.is_none()) else {
+        set_hooks(object, None);
+        return Ok(());
+    };
+    let dict = value.clone().cast_into::<PyDict>()?.unbind();
+    let hooks = Arc::new(PythonHooks { dict, registered: OnceLock::new() });
+    register(py, &hooks, tensor)?;
+    set_hooks(object, Some(hooks));
+    Ok(())
+}
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// `torch.utils.hooks.RemovableHandle`: removes a hook from its dictionary.
+#[pyclass(module = "torch2rust.utils.hooks", frozen)]
+pub struct RemovableHandle {
+    #[pyo3(get)]
+    id: u64,
+    hooks_dict_ref: Py<PyWeakrefReference>,
+    /// Others that have an entry with the same number.
+    extra_dict_ref: Vec<Py<PyWeakrefReference>>,
+}
+
+#[pymethods]
+impl RemovableHandle {
+    #[new]
+    #[pyo3(signature = (hooks_dict, *, extra_dict=None))]
+    fn new(
+        hooks_dict: &Bound<'_, PyAny>,
+        extra_dict: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<RemovableHandle> {
+        let extra = match extra_dict {
+            None => Vec::new(),
+            Some(extra) if extra.is_instance_of::<PyDict>() => vec![extra.clone()],
+            Some(extra) => extra.try_iter()?.collect::<PyResult<Vec<_>>>()?,
+        };
+        let weak = |object: &Bound<'_, PyAny>| PyWeakrefReference::new(object).map(Bound::unbind);
+        Ok(RemovableHandle {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            hooks_dict_ref: weak(hooks_dict)?,
+            extra_dict_ref: extra.iter().map(weak).collect::<PyResult<_>>()?,
+        })
+    }
+
+    fn remove(&self, py: Python<'_>) -> PyResult<()> {
+        for weak in std::iter::once(&self.hooks_dict_ref).chain(&self.extra_dict_ref) {
+            let dict = weak.bind(py).call0()?;
+            if !dict.is_none() && dict.contains(self.id)? {
+                dict.del_item(self.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn __enter__(slf: Bound<'_, RemovableHandle>) -> Bound<'_, RemovableHandle> {
+        slf
+    }
+
+    #[pyo3(signature = (*args))]
+    fn __exit__(&self, args: &Bound<'_, PyTuple>) -> PyResult<()> {
+        self.remove(args.py())
+    }
+
+    #[getter]
+    fn hooks_dict_ref<'py>(&self, py: Python<'py>) -> Bound<'py, PyWeakrefReference> {
+        self.hooks_dict_ref.bind(py).clone()
+    }
+}
+
+pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<RemovableHandle>()
+}

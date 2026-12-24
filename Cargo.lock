@@ -4189,8 +4189,10 @@ version = "0.1.0"
 dependencies = [
  "pyo3",
  "pyo3-build-config",
+ "smallvec",
  "torch2rust",
  "torch2rust-aten",
+ "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-codegen",
 ]

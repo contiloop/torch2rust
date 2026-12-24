@@ -7,6 +7,7 @@ mod data;
 mod deps;
 mod linking;
 mod portmap;
+mod python;
 mod setup;
 mod test;
 mod training;
@@ -22,6 +23,8 @@ cargo xtask <command>
   setup              check tool versions, install the Python environment, fetch the PyTorch source
   data               download the example datasets and check their SHA-256
   portmap [--check]  write port/map.csv from the headers of the ported files, or check that it is current
+  python [--debug] [--cuda]
+                     build the Python package into target/python, for PYTHONPATH
   deps               check that the core crates depend on no outside tool
   verify             run every check but the next two
   linking            check that programs with fat LTO and shared libraries register the backends
@@ -35,6 +38,7 @@ fn main() -> ExitCode {
         Some("setup") => setup::run(),
         Some("data") => data::run(),
         Some("portmap") => portmap::run(rest.contains(&"--check")),
+        Some("python") => python::run(&rest),
         Some("deps") => deps::run(),
         Some("verify") => verify::run(),
         Some("linking") => linking::run(),

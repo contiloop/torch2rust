@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use torch2rust_aten::Tensor;
-use torch2rust_c10::Result;
+use torch2rust_c10::{PyObjectSlot, Result};
 
 /// Gradients in the order of the outputs or inputs of an operator. An undefined one is `None` and
 /// stands for zeros.
@@ -62,6 +62,7 @@ pub struct NodeBase {
     input_metadata: OnceLock<SmallVec<[Option<InputMetadata>; 1]>>,
     has_hooks: AtomicBool,
     hooks: Mutex<Option<Box<NodeHooks>>>,
+    pyobj_slot: PyObjectSlot,
 }
 
 thread_local! {
@@ -84,7 +85,13 @@ impl NodeBase {
             input_metadata: OnceLock::new(),
             has_hooks: AtomicBool::new(false),
             hooks: Mutex::new(None),
+            pyobj_slot: PyObjectSlot::default(),
         }
+    }
+
+    /// Where a binding for another language notes its object for this node.
+    pub fn pyobj_slot(&self) -> &PyObjectSlot {
+        &self.pyobj_slot
     }
 
     pub fn sequence_nr(&self) -> u64 {

@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! `torch/csrc/autograd`: tensors with their gradients.
+
+mod context;
+mod init;
+pub mod properties;
+pub mod python_cpp_function;
+pub mod python_hook;
+pub mod python_variable;
+pub mod python_variable_indexing;
+pub mod python_variable_methods;
+pub mod slots;
+
+use pyo3::prelude::*;
+
+pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    init::init(module)?;
+    python_cpp_function::init(module)?;
+    python_hook::init(module)?;
+    let py = module.py();
+    let functions = crate::add_module(module, "_autograd")?;
+    for binding in init::autograd_bindings() {
+        functions.add(binding.name(), binding.function(py, "torch2rust.autograd")?)?;
+    }
+    Ok(())
+}
