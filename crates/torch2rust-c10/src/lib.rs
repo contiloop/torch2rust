@@ -34,7 +34,9 @@ pub use allocator::{Allocator, DataPtr, Deallocator, get_allocator, set_allocato
 pub use autograd_state::AutogradState;
 pub use complex::Complex;
 pub use cpu_allocator::{get_cpu_allocator, get_default_cpu_allocator, set_cpu_allocator};
-pub use default_dtype::{get_default_complex_dtype, get_default_dtype, set_default_dtype};
+pub use default_dtype::{
+    get_default_complex_dtype, get_default_dtype, set_default_dtype, try_set_default_dtype,
+};
 pub use device::{Device, DeviceIndex};
 pub use device_type::DeviceType;
 pub use dim_vector::DimVector;
