@@ -4017,6 +4017,8 @@ version = "0.1.0"
 dependencies = [
  "cubecl",
  "cubecl-cpp",
+ "cubecl-environment",
+ "cubecl-runtime",
  "objc2",
  "objc2-foundation",
  "objc2-metal",

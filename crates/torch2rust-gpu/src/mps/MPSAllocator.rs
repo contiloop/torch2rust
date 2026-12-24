@@ -237,11 +237,11 @@ impl Allocator for MPSAllocator {
         if nbytes == 0 {
             return Ok(DataPtr::null(mps));
         }
-        let device = super::device()?;
+        let device = super::driver::device()?;
         if let Some(memory) = self.allocate_where(device, nbytes, |_| true) {
             return Ok(memory);
         }
-        super::empty_cache();
+        super::driver::empty_cache();
         self.allocate_where(device, nbytes, |_| true).ok_or_else(|| {
             torch_error!(
                 OutOfMemory,
@@ -265,6 +265,6 @@ impl Allocator for MPSAllocator {
     }
 
     fn empty_cache(&self) {
-        super::empty_cache();
+        super::driver::empty_cache();
     }
 }

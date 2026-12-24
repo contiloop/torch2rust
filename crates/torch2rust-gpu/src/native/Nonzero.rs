@@ -8,8 +8,8 @@
 //! the counts up, so that each group knows where its results start. The CPU has to wait for the total,
 //! because it is the size of the output. Then the groups look again and write.
 
-use super::dims::{Dims, Walk, load, offset_of};
-use super::elem::Elem;
+use super::dims::{Dims, Walk, offset_of};
+use super::elem::{Elem, load};
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::prelude::*;

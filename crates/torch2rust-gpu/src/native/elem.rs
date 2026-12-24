@@ -3,6 +3,7 @@
 //! The types of the elements in memory and in kernels.
 
 use cubecl::ir::{ElemType, FloatKind, IntKind, UIntKind};
+use cubecl::prelude::*;
 use torch2rust_aten::at_dispatch_stored_types;
 use torch2rust_c10::{Result, Scalar, ScalarType, torch_error};
 
@@ -94,4 +95,22 @@ impl Elem {
 /// The number as an element of the type. Fails if the type has no such number.
 pub(crate) fn checked(value: Scalar, dtype: ScalarType) -> Result<Scalar> {
     at_dispatch_stored_types!(dtype, "number", E => value.to::<E>().map(Scalar::from))
+}
+
+/// Reads an element as another type. A `bool` is a byte that is not 0.
+#[cube]
+pub(crate) fn load<E: Numeric, S: Numeric>(
+    memory: &[E],
+    place: u32,
+    #[comptime] is_bool: bool,
+) -> S {
+    let value = memory[place as usize];
+    if is_bool { S::cast_from(value != E::from_int(0)) } else { S::cast_from(value) }
+}
+
+/// Whether a number is NaN. Integers never are.
+#[cube]
+#[allow(clippy::eq_op)]
+pub(crate) fn is_nan<S: Numeric>(x: S) -> bool {
+    x != x
 }

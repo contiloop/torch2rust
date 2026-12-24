@@ -28,8 +28,8 @@
 //!   which is then reduced in the same way. A rounding error so grows with the depth of the tree and
 //!   not with the number of elements.
 
-use super::dims::{Dims, Numbers, Walk, load, offset_of};
-use super::elem::Elem;
+use super::dims::{Dims, Numbers, Walk, offset_of};
+use super::elem::{Elem, is_nan, load};
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
@@ -121,9 +121,9 @@ fn combine<S: Numeric>(a: S, b: S, #[comptime] combine: Combine) -> S {
     if comptime![combine == Combine::Sum] {
         a + b
     } else if comptime![combine == Combine::Max] {
-        select(a > b || a != a, a, b)
+        select(a > b || is_nan::<S>(a), a, b)
     } else {
-        select(a < b || a != a, a, b)
+        select(a < b || is_nan::<S>(a), a, b)
     }
 }
 
@@ -158,8 +158,8 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     divisor: f32,
     power: f32,
     #[comptime] kind: Kind,
-    #[define(A)] _a: ElemType,
-    #[define(B)] _b: ElemType,
+    #[define(A)] _in_a: ElemType,
+    #[define(B)] _in_b: ElemType,
     #[define(S)] _s: ElemType,
     #[define(O)] _o: ElemType,
 ) {
@@ -184,7 +184,8 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
                 let sum = result + y;
                 let error = (sum - result) - y;
                 // An infinite sum has no error.
-                lost = select(error - error == S::from_int(0), error, S::from_int(0));
+                let zero = S::from_int(0);
+                lost = select(is_nan::<S>(error * zero), zero, error);
                 result = sum;
             } else {
                 result = combine::<S>(result, x, kind.combine);
@@ -215,8 +216,8 @@ fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     divisor: f32,
     power: f32,
     #[comptime] kind: Kind,
-    #[define(A)] _a: ElemType,
-    #[define(B)] _b: ElemType,
+    #[define(A)] _in_a: ElemType,
+    #[define(B)] _in_b: ElemType,
     #[define(S)] _s: ElemType,
     #[define(O)] _o: ElemType,
 ) {

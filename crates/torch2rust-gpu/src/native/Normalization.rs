@@ -8,7 +8,7 @@
 //! section, and later tasks fill those that are empty.
 
 use super::dims::{Dims, offset_of};
-use super::elem::Elem;
+use super::elem::{Elem, is_nan};
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::prelude::*;
@@ -83,7 +83,7 @@ fn scale_of(sum: f32, #[comptime] kind: SoftmaxKind) -> f32 {
 /// `max`, with NaN if there is one, so that the whole line becomes NaN.
 #[cube]
 fn larger(a: f32, b: f32) -> f32 {
-    select(a > b || a != a, a, b)
+    select(a > b || is_nan::<f32>(a), a, b)
 }
 
 /// One thread for each line.
@@ -159,9 +159,9 @@ fn softmax_group(
             i += UNITS_OF_GROUP;
         }
         // The functions for a plane do not promise anything about NaN, so it goes separately.
-        let has_nan = plane_max(select(max != max, 1u32, 0u32));
-        max = plane_max(select(max != max, f32::NEG_INFINITY, max));
-        max = select(has_nan != 0u32, f32::INFINITY - f32::INFINITY, max);
+        let has_nan = plane_max(select(is_nan::<f32>(max), 1u32, 0u32));
+        max = plane_max(select(is_nan::<f32>(max), f32::NEG_INFINITY, max));
+        max = select(has_nan != 0u32, f32::NAN, max);
         shared[PLANE_POS as usize] = max;
         sync_cube();
         for plane in 0..planes {

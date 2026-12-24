@@ -226,6 +226,7 @@ impl<P: Clone> Programs<P> {
     }
 
     /// How many programs there are.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.values().map(|same| same.len()).sum()
     }

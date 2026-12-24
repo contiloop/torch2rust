@@ -160,17 +160,6 @@ pub(crate) fn offset_of(index: u32, sizes: &Sequence<u32>, strides: &Sequence<u3
     offset
 }
 
-/// Reads an element as another type. A `bool` is a byte that is not 0.
-#[cube]
-pub(crate) fn load<E: Numeric, S: Numeric>(
-    memory: &[E],
-    place: u32,
-    #[comptime] is_bool: bool,
-) -> S {
-    let value = memory[place as usize];
-    if is_bool { S::cast_from(value != E::from_int(0)) } else { S::cast_from(value) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -11,8 +11,8 @@
 //! The two ways to compute are those of [`super::reduce_ops`]: a thread for each line, or groups of
 //! threads for long lines, whose results are combined in a second round.
 
-use super::dims::{Dims, Walk, load, offset_of};
-use super::elem::Elem;
+use super::dims::{Dims, Walk, offset_of};
+use super::elem::{Elem, is_nan, load};
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
@@ -43,7 +43,7 @@ struct Kind {
 #[cube]
 fn is_better<S: Numeric>(a: S, a_place: u32, b: S, b_place: u32, #[comptime] is_max: bool) -> bool {
     let is_first = a_place < b_place;
-    let (a_is_nan, b_is_nan) = (a != a, b != b);
+    let (a_is_nan, b_is_nan) = (is_nan::<S>(a), is_nan::<S>(b));
     let wins = if is_max { a > b } else { a < b };
     let is_tied = a == b || (a_is_nan && b_is_nan);
     wins || (is_tied && is_first) || (a_is_nan && !b_is_nan)

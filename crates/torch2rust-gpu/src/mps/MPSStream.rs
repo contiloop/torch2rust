@@ -462,6 +462,7 @@ impl CommandStream for MPSStream {
             .ok_or_else(|| torch_error!(OutOfMemory, "MPS backend out of memory: {nbytes} bytes"))
     }
 
+    #[cfg(test)]
     fn num_programs(&self) -> usize {
         self.programs.len()
     }

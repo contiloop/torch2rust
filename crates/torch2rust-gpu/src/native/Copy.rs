@@ -288,7 +288,7 @@ fn gather(nest: &LoopNest, arg: usize, from: ScalarType, to: ScalarType) -> Resu
     let mut bytes = vec![0u8; nest.numel() as usize * to.element_size()];
     let count = nest.ntensors();
     at_dispatch_stored_types!(from, "copy_", F => at_dispatch_stored_types!(to, "copy_", D => {
-        let mut places = bytes.chunks_exact_mut(size_of::<D>());
+        let mut places = bytes.as_chunks_mut::<{ size_of::<D>() }>().0.iter_mut();
         nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
             for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
                 let offset = i * strides[arg] + j * strides[count + arg];
@@ -314,7 +314,7 @@ fn scatter(
 ) -> Result<()> {
     let count = nest.ntensors();
     at_dispatch_stored_types!(from, "copy_", F => at_dispatch_stored_types!(to, "copy_", D => {
-        let mut places = bytes.chunks_exact(size_of::<F>());
+        let mut places = bytes.as_chunks::<{ size_of::<F>() }>().0.iter();
         nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
             for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
                 let place = places.next().expect("there is a value for each element");

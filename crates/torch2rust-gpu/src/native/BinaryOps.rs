@@ -20,7 +20,7 @@
 
 //! Functions of two elements: arithmetic, comparisons, powers and some derivatives.
 
-use super::elem::{Elem, checked};
+use super::elem::{Elem, checked, is_nan};
 use super::loops::{elementwise, operations};
 use cubecl::prelude::*;
 use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
@@ -145,12 +145,12 @@ fn logical_or<E: Numeric>(a: E, b: E) -> E {
 /// NaN if one of the two is.
 #[cube]
 fn maximum<E: Numeric>(a: E, b: E) -> E {
-    select(a > b || a != a, a, b)
+    select(a > b || is_nan::<E>(a), a, b)
 }
 
 #[cube]
 fn minimum<E: Numeric>(a: E, b: E) -> E {
-    select(a < b || a != a, a, b)
+    select(a < b || is_nan::<E>(a), a, b)
 }
 
 #[cube]
@@ -210,10 +210,9 @@ fn pow<F: Float>(base: F, exponent: F) -> F {
     // An infinite exponent is even.
     let is_negative = base < zero && is_integer && !is_even;
     let result = select(is_negative, -size, size);
-    let nan = zero / zero;
     let has_no_result = base < zero && !is_integer && base.abs() != F::INFINITY;
-    let result = select(has_no_result, nan, result);
-    let result = select(base != base || exponent != exponent, nan, result);
+    let result = select(has_no_result, F::NAN, result);
+    let result = select(is_nan::<F>(base) || is_nan::<F>(exponent), F::NAN, result);
     select(exponent == zero || base == one, one, result)
 }
 
@@ -236,7 +235,7 @@ fn int_pow<I: Int>(base: I, exponent: I) -> I {
                 result *= factor;
             }
             factor *= factor;
-            rest = rest >> one;
+            rest >>= one;
         }
     }
     result

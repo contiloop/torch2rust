@@ -194,7 +194,7 @@ fn random_integer<E: Numeric>(
             if first + i < count {
                 let mut value = values[i as usize];
                 if !is_full {
-                    value = value % u64::cast_from(range);
+                    value %= u64::cast_from(range);
                 }
                 let place = offset_of(first + i, &sizes, &out_strides);
                 out[place as usize] = E::cast_from(base + i64::cast_from(value));

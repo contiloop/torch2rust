@@ -24,8 +24,8 @@
 //! If several indices name one place, sums have all of them, because threads add atomically. When
 //! elements are replaced instead, any of them may win, as in the original.
 
-use super::dims::{Dims, Numbers, Walk, load, offset_of};
-use super::elem::Elem;
+use super::dims::{Dims, Numbers, Walk, offset_of};
+use super::elem::{Elem, load};
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{IndexCheck, queue};
 use cubecl::frontend::SequenceCompilationArg;

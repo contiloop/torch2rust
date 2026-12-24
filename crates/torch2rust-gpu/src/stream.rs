@@ -58,6 +58,7 @@ pub(crate) trait CommandStream: Send {
     fn unused_memory(&mut self, nbytes: usize) -> Result<DataPtr>;
 
     /// How many programs were compiled.
+    #[cfg(test)]
     fn num_programs(&self) -> usize;
 
     /// Whether kernels can multiply blocks of 8x8 `f32` as one operation.
@@ -175,6 +176,7 @@ impl Queue {
         ))
     }
 
+    #[cfg(test)]
     pub fn num_programs(&self) -> usize {
         self.stream.num_programs()
     }
@@ -241,7 +243,6 @@ impl Gpu {
 /// The device of a kind, which is set up when it is needed for the first time.
 pub(crate) fn gpu(device_type: DeviceType) -> Result<&'static Gpu> {
     let gpu = match device_type {
-        #[cfg(target_os = "macos")]
         DeviceType::MPS => crate::mps::gpu(),
         #[cfg(feature = "cuda")]
         DeviceType::CUDA => crate::cuda::gpu(),
