@@ -3,7 +3,7 @@
 //   partial aten/src/ATen/core/ivalue.h (missing: Storage, ComplexDouble, UInt, symbolic numbers, Blob, Future, Await, Stream, Object, PyObject, Capsule, RRef, Quantizer, Generator, Enum, type, is, hash, equals, deepcopy, WeakIValue)
 //   partial aten/src/ATen/core/ivalue_inl.h (missing: lists and dictionaries of one type, NamedTuple, Future, Await, Object, EnumHolder, toCustomClass)
 //   partial aten/src/ATen/core/ivalue.cpp (missing: type, visit, getSubValues, overlaps, hash, equals, operator<<, deepcopy, repr)
-//   partial aten/src/ATen/core/Dict.h (missing: typed keys and values, keys that are tensors, reserve, is, keyType, valueType)
+//   partial aten/src/ATen/core/Dict.h (missing: typed keys and values, keys that are tensors, is, keyType, valueType)
 //   merged  aten/src/ATen/core/Dict_inl.h
 //   merged  aten/src/ATen/core/Dict.cpp
 
@@ -385,6 +385,11 @@ const SEARCHED: usize = 8;
 impl Dict {
     pub fn new() -> Dict {
         Dict::default()
+    }
+
+    /// An empty dictionary with memory for `capacity` entries.
+    pub fn with_capacity(capacity: usize) -> Dict {
+        Dict { entries: Vec::with_capacity(capacity), places: None }
     }
 
     pub fn len(&self) -> usize {
