@@ -3,6 +3,8 @@
 //! What the tests need to compile and run C.
 #![allow(dead_code, reason = "not every test uses everything")]
 
+pub mod program;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

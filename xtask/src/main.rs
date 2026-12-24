@@ -29,7 +29,7 @@ cargo xtask <command>
   capi [--cuda]      build the libraries for programs in C, with their header, into target/capi
   verify             run every check but the next two
   linking            check that programs with fat LTO and shared libraries register the backends
-  training           train the convolutional example and compare its accuracy with PyTorch
+  training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
   bench [name...]    measure speed next to the reference PyTorch";
 
 fn main() -> ExitCode {

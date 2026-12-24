@@ -2,106 +2,15 @@
 
 //! Compiles the programs in `tests/programs` with the header, and runs them with the libraries.
 //!
-//! They run with AddressSanitizer and UndefinedBehaviorSanitizer if clang has them. On Linux, that includes
-//! the search for leaks. On macOS, `leaks` does that in a second run.
+//! See `support/program.rs` for the ways in which they run.
 
 mod support;
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
-use std::sync::OnceLock;
+use support::program::{check, compile};
 use support::{CRATE, Folder, WARNINGS, dynamic_library, include, libraries, run, source};
-
-const SANITIZERS: &[&str] = &["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-g"];
-
-/// Whether clang is there and has the sanitizers, which it compiles into a program and which then runs.
-fn has_sanitizers() -> bool {
-    static HAS_SANITIZERS: OnceLock<bool> = OnceLock::new();
-    *HAS_SANITIZERS.get_or_init(|| {
-        let folder = Folder::new("sanitizers");
-        let (code, program) = (folder.path("empty.c"), folder.path("empty"));
-        std::fs::write(&code, "int main(void) { return 0; }\n").unwrap();
-        let mut compiler = Command::new("clang");
-        let is_compiled = compiler.args(SANITIZERS).arg(&code).arg("-o").arg(&program).output();
-        let works = is_compiled.is_ok_and(|output| output.status.success())
-            && Command::new(&program).output().is_ok_and(|output| output.status.success());
-        if !works {
-            println!("skipped the sanitizers, because clang does not have them here");
-        }
-        works
-    })
-}
-
-/// Compiles a program for the dynamic library in the folder of the tests.
-fn compile(compiler: &str, options: &[&str], source: &Path, program: &Path) {
-    let folder = libraries();
-    let folder = folder.to_str().unwrap();
-    let mut command = Command::new(compiler);
-    command.args(options).args(WARNINGS).arg(include()).arg(source);
-    command.arg(format!("-L{folder}")).args(["-ltorch2rust_c", "-lm", "-pthread"]);
-    command.arg(format!("-Wl,-rpath,{folder}")).arg("-o").arg(program);
-    run(&mut command);
-}
-
-/// Runs a program in all the ways that this system has, and returns what it printed first.
-fn check(name: &str, arguments: &[&str]) -> String {
-    let folder = Folder::new(name);
-    let program = folder.path(name);
-    let files = folder.path("").to_str().unwrap().to_owned();
-    let command = |start: &[&str]| {
-        let start = [start, &[program.to_str().unwrap()]].concat();
-        let mut command = Command::new(start[0]);
-        command.args(&start[1..]).env_remove("TORCH2RUST_EXPERIMENTAL_CUDA");
-        command.args(arguments.iter().map(|argument| argument.replace("FOLDER", &files)));
-        command
-    };
-    let is_linux = cfg!(target_os = "linux");
-    let mut printed = Vec::new();
-    if has_sanitizers() {
-        let options = [&["-std=c11"], SANITIZERS].concat();
-        compile("clang", &options, &source(&format!("{name}.c")), &program);
-        let suppressions = format!("suppressions={CRATE}/tests/programs/leaks.txt");
-        // A program asks for more memory than there is, and wants NULL as from the system.
-        let options = format!("allocator_may_return_null=1:detect_leaks={}", u8::from(is_linux));
-        let output =
-            run(command(&[]).env("ASAN_OPTIONS", options).env("LSAN_OPTIONS", suppressions));
-        printed.push(output);
-    }
-    compile("cc", &["-std=c11"], &source(&format!("{name}.c")), &program);
-    printed.push(run(&mut command(&[])));
-    if cfg!(target_os = "macos") {
-        let output = command(&["leaks", "--atExit", "--"]).output().unwrap();
-        check_leaks(&String::from_utf8_lossy(&output.stdout));
-    }
-    let output = printed.remove(0);
-    // The library prints nothing, not even for an error. The sanitizer warns of the memory that is not there.
-    let text = String::from_utf8_lossy(&output.stderr);
-    let mut lines = text.lines().filter(|line| !line.contains("Sanitizer failed to allocate"));
-    assert_eq!(lines.next(), None, "{name}");
-    let text = String::from_utf8(output.stdout).unwrap();
-    println!("{name}: {text}");
-    text
-}
-
-/// Fails if `leaks` has found any memory that is lost.
-///
-/// It reports the hash table of a static in a library of CubeCL now and then, which is made once and stays until
-/// the program ends. Such a table has only a pointer to its middle, and `leaks` misses a pointer into a block of
-/// more than a page if it points behind the first one: `static char* p = (char*)malloc(425984) + 16384;` is a leak
-/// for it as well.
-fn check_leaks(report: &str) {
-    if report.contains(" 0 leaks for 0 total leaked bytes") {
-        return;
-    }
-    assert!(report.contains(" total leaked bytes"), "`leaks` did not work: {report}");
-    let stacks: Vec<&str> = report.split("\nSTACK OF ").skip(1).collect();
-    assert!(!stacks.is_empty(), "{report}");
-    for stack in stacks {
-        let belongs_to_static = stack.contains("ROOT LEAK") && stack.contains("4sync9lazy_lock");
-        assert!(belongs_to_static, "{stack}");
-    }
-}
 
 #[test]
 fn a_session() {
