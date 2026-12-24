@@ -52,6 +52,7 @@ pub use modules::module::{
     StateDictOpts, Training,
 };
 pub use parameter::{Buffer, BufferOpts, Parameter, ParameterOpts};
+pub use torch2rust_aten::Reduction;
 pub use torch2rust_autograd::ZeroGradOpts;
 /// Makes a structure a [`trait@Module`].
 pub use torch2rust_macros::ModuleInWorkspace as Module;

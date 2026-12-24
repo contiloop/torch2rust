@@ -14,14 +14,16 @@
 //! `cross_entropy_opts` also the optional ones, and `try_cross_entropy` and `try_cross_entropy_opts`
 //! return the error instead of panicking.
 
-use torch2rust_aten::{Reduction, Tensor, ops};
+use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Result, ScalarType, torch_check_value};
 
+pub use torch2rust_aten::Reduction;
 pub use torch2rust_aten::functions::{
-    gelu, gelu_opts, linear, linear_opts, sigmoid, tanh, try_gelu, try_gelu_opts, try_linear,
-    try_linear_opts, try_sigmoid, try_tanh,
+    gelu, gelu_opts, linear, linear_opts, one_hot, one_hot_opts, sigmoid, tanh, try_gelu,
+    try_gelu_opts, try_linear, try_linear_opts, try_one_hot, try_one_hot_opts, try_sigmoid,
+    try_tanh,
 };
-pub use torch2rust_aten::options::{GeluOpts, LinearOpts};
+pub use torch2rust_aten::options::{GeluOpts, LinearOpts, OneHotOpts};
 
 /// Defines the forms of a function from the one with optional arguments that returns the error.
 macro_rules! functions {

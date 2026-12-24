@@ -46,7 +46,7 @@ pub use aten::{
     infer_size, loop_nest, memory_overlap, native, operands, scalar_ops, tensor_geometry,
     tensor_indexing, tensor_iterator, tensor_meta, tensor_utils, to, wrap_dim_utils,
 };
-pub use generated::{functions, kernels, ops, options};
+pub use generated::{functions, kernels, ops, options, torch};
 pub use generator::{Generator, GeneratorOpts};
 
 pub use arguments::{ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef};

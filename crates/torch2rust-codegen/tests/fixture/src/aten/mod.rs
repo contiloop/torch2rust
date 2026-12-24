@@ -18,4 +18,4 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/aten.rs"));
 }
 
-pub use generated::{functions, kernels as registration, ops, options};
+pub use generated::{functions, kernels as registration, ops, options, torch};
