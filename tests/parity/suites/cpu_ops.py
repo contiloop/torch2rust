@@ -769,11 +769,14 @@ def attentions():
         if heads == 4:
             shared = {"key": k[:, :2], "value": v[:, :2], "enable_gqa": True}
             yield call("scaled_dot_product_attention", query=q, **shared)
-    # Scores that only an exact maximum keeps finite, and numbers that are none.
-    q, k, v = real(1, 1, 70, 20, scale=5.0), real(1, 1, 600, 20, scale=5.0), real(1, 1, 600, 20)
-    yield call("scaled_dot_product_attention", {"in_float64": True}, query=q, key=k, value=v)
+    # Scores that only an exact maximum keeps finite, and numbers that are none. ``float32`` holds these scores
+    # exactly. If they were rounded, the exponentials would enlarge the error beyond the tolerance, in PyTorch
+    # as well.
+    q, k = (whole(1, 1, count, 20, dtype=torch.float32, low=-9, high=10) for count in (70, 600))
+    v = real(1, 1, 600, 20)
+    yield call("scaled_dot_product_attention", {"in_float64": True}, query=q, key=k, value=v, scale=0.25)
     k[0, 0, 550, 3] = NAN
-    yield call("scaled_dot_product_attention", query=q, key=k, value=v)
+    yield call("scaled_dot_product_attention", query=q, key=k, value=v, scale=0.25)
 
 
 def cases():
