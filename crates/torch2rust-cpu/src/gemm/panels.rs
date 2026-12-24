@@ -164,10 +164,13 @@ impl<T: Float> PanelKernel<T> {
         let next = AtomicUsize::new(0);
         let failure = Mutex::new(None);
         run_tasks(threads, |index| {
-            if index > 0 && self.0.tuning.needs_performance_core && is_on_efficiency_core() {
-                return;
-            }
+            let needs_other_core =
+                || index > 0 && self.0.tuning.needs_performance_core && is_on_efficiency_core();
             loop {
+                // A thread that left would fall asleep and wake up on the same kind of core again.
+                while needs_other_core() && next.load(Ordering::Relaxed) < count {
+                    std::hint::spin_loop();
+                }
                 let task = next.fetch_add(1, Ordering::Relaxed);
                 if task >= count {
                     break;
