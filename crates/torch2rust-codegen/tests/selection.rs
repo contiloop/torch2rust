@@ -180,8 +180,7 @@ fn variables_never_have_the_name_of_a_keyword() {
 /// Otherwise the result would silently have no gradient.
 #[test]
 fn operators_without_a_formula_get_a_node_that_fails() {
-    let model = Model::load().unwrap();
-    let code = Codegen::new(&model, &Selection::stage1()).unwrap().autograd().unwrap();
+    let code = stage1().autograd().unwrap();
     for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_reduce", "scatter")] {
         assert!(code.contains(&format!("ops::{operator}::OP.register(DispatchKey::Autograd,")));
         assert!(code.contains(&format!("NotImplemented::new(base, \"{name}\")")));
