@@ -50,7 +50,7 @@ pub use generated::{functions, kernels, ops, options, torch};
 pub use generator::{Generator, GeneratorOpts};
 
 pub use arguments::{ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef};
-pub use backend::{Backend, register_backend, register_kernels, synchronize};
+pub use backend::{Backend, observe, register_backend, register_kernels, synchronize};
 pub use context::{default_generator, make_generator};
 pub use cpu_generator_impl::{CPUGeneratorImpl, with_cpu_generator};
 pub use expand_utils::sum_to;

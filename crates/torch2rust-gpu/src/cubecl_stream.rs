@@ -7,9 +7,12 @@
 //! work of a device goes to one stream, because the lock of the [`Queue`] orders the threads already.
 //! Memory comes from CubeCL's pools. They keep freed memory, and hand it out again in the order of
 //! the stream.
+//!
+//! Commands are joined for `mps` only. For CUDA nobody could test it.
 
-use crate::command::{AnyKernel, Command, Programs, Target};
-use crate::stream::{CommandStream, Gpu, Queue, foreign_memory};
+use crate::command::{AnyKernel, ProgramId, Programs, SharedKernel, Target};
+use crate::memory::{self, Block, Owners, downcast};
+use crate::stream::{Call, CommandStream, Gpu, Queue};
 use cubecl::client::Client;
 use cubecl::ir::attributes::BufferIOAttr;
 use cubecl::ir::{ElemType, FloatKind};
@@ -17,8 +20,11 @@ use cubecl::prelude::{CubeCount, CubeKernel, KernelDefinition, KernelId, KernelM
 use cubecl::server::{Handle, KernelArguments, MetadataBindingInfo, ServerError};
 use cubecl_environment::stream::StreamId;
 use cubecl_runtime::memory_management::MemoryScope;
+use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
-use torch2rust_c10::{Access, Allocator, DataPtr, Device, Result, torch_check, torch_error};
+use torch2rust_c10::{
+    Access, Allocator, DataPtr, Device, DeviceType, Result, torch_check, torch_error,
+};
 
 /// Allocations from this size on wait for an answer, so that a lack of memory is reported at once.
 /// For smaller ones, that would cost more than the allocation. A failure is then reported by the next
@@ -32,15 +38,28 @@ pub(crate) struct CubeDevice {
     pub gpu: Gpu,
 }
 
-/// What the `DataPtr` of a tensor owns. CubeCL takes the memory back when nothing refers to the
-/// handle any more, commands included.
+/// Memory from CubeCL, which takes it back when nothing refers to the handle any more, commands
+/// included.
 #[derive(Debug)]
-struct Memory {
+struct CubeBlock {
     handle: Handle,
+    owners: Owners,
+}
+
+impl Block for CubeBlock {
+    fn owners(&self) -> &Owners {
+        &self.owners
+    }
+
+    fn nbytes(&self) -> usize {
+        self.handle.size_in_used() as usize
+    }
+
+    fn free(self: Arc<Self>) {}
 }
 
 fn handle_of(memory: &DataPtr) -> Result<&Handle> {
-    memory.context::<Memory>().map(|memory| &memory.handle).ok_or_else(foreign_memory)
+    Ok(&downcast::<CubeBlock>(memory::block_of(memory)?)?.handle)
 }
 
 fn describe(error: ServerError) -> torch2rust_c10::Error {
@@ -58,6 +77,7 @@ impl CubeDevice {
             client: client.clone(),
             device,
             kernels: Programs::default(),
+            compiled_ahead: VecDeque::new(),
             error: None,
         };
         Some(CubeDevice { client, device, gpu: Gpu::new(Queue::new(Box::new(stream))) })
@@ -72,6 +92,8 @@ impl CubeDevice {
     }
 
     fn usage(&self) -> cubecl::MemoryUsage {
+        // Waiting commands hold on to memory of tensors that are gone.
+        self.gpu.lock().encode_waiting();
         self.client.memory_report(MemoryScope::CurrentStream).usage()
     }
 
@@ -91,7 +113,7 @@ fn allocate(client: &Client, device: Device, nbytes: usize) -> Option<DataPtr> {
     if nbytes >= CHECKED_NBYTES && client.check([&handle]).is_err() {
         return None;
     }
-    Some(DataPtr::opaque(Box::new(Memory { handle }), device))
+    Some(memory::own(Arc::new(CubeBlock { handle, owners: Owners::default() }), device))
 }
 
 /// The allocator for a device that is set up at its first use.
@@ -142,9 +164,9 @@ impl Allocator for CubeAllocator {
 
 /// A kernel that was made once and is launched many times. CubeCL finds the compiled program by the
 /// identity of the kernel inside.
-struct SharedKernel(Arc<dyn CubeKernel>);
+struct LaunchedKernel(Arc<dyn CubeKernel>);
 
-impl KernelMetadata for SharedKernel {
+impl KernelMetadata for LaunchedKernel {
     fn name(&self) -> &'static str {
         self.0.name()
     }
@@ -158,7 +180,7 @@ impl KernelMetadata for SharedKernel {
     }
 }
 
-impl CubeKernel for SharedKernel {
+impl CubeKernel for LaunchedKernel {
     fn define(&self) -> KernelDefinition {
         self.0.define()
     }
@@ -169,13 +191,13 @@ struct CubeStream {
     device: Device,
     target: Target,
     kernels: Programs<Arc<dyn CubeKernel>>,
+    compiled_ahead: VecDeque<ProgramId>,
     error: Option<torch2rust_c10::Error>,
 }
 
 /// A part of a block of memory. The handle may be a part of a larger buffer already, and the offsets
 /// count from there.
-fn part(memory: &DataPtr, offset: usize, nbytes: Option<usize>) -> Result<Handle> {
-    let handle = handle_of(memory)?;
+fn part(handle: &Handle, offset: usize, nbytes: Option<usize>) -> Result<Handle> {
     let size = handle.size_in_used() as usize;
     let end = nbytes.map_or(Some(size), |nbytes| offset.checked_add(nbytes));
     let end = end.filter(|end| offset <= *end && *end <= size).ok_or_else(|| {
@@ -185,25 +207,45 @@ fn part(memory: &DataPtr, offset: usize, nbytes: Option<usize>) -> Result<Handle
 }
 
 impl CommandStream for CubeStream {
-    fn encode(&mut self, command: &Command) -> Result<()> {
+    fn can_join(&self) -> bool {
+        self.device.device_type() == DeviceType::MPS
+    }
+
+    /// CubeCL compiles the kernel on its own thread when it is launched for the first time.
+    fn program(&mut self, kernel: &dyn AnyKernel) -> Result<ProgramId> {
         let target = &self.target;
-        let kernel = self.kernels.get_or_compile(command.kernel, || {
-            Ok(Arc::from(AnyKernel::build(command.kernel, target)))
-        })?;
+        self.kernels.get_or_compile(kernel, || Ok(Arc::from(kernel.build(target))))
+    }
+
+    fn kernel(&self, program: ProgramId) -> SharedKernel {
+        self.kernels.kernel(program).clone()
+    }
+
+    fn compile_ahead(&mut self, kernel: SharedKernel) {
+        let built = Arc::from(kernel.build(&self.target));
+        self.compiled_ahead.push_back(self.kernels.add(kernel, built));
+    }
+
+    fn take_compiled(&mut self) -> Option<Result<ProgramId>> {
+        self.compiled_ahead.pop_front().map(Ok)
+    }
+
+    fn encode(&mut self, call: &Call) -> Result<()> {
         let mut arguments = KernelArguments::new();
-        for binding in &command.buffers {
-            let io = match binding.access {
+        for bound in &call.buffers {
+            let io = match bound.access {
                 Access::Read => BufferIOAttr::ReadOnly,
                 Access::Write => BufferIOAttr::ReadWrite,
             };
-            let handle = part(binding.memory, binding.offset, None)?;
+            let handle = part(&downcast::<CubeBlock>(bound.block)?.handle, bound.offset, None)?;
             arguments = arguments.with_buffer_io(handle.binding(), io);
         }
-        let numbers = command.pack().to_vec();
+        let numbers = call.numbers.to_vec();
         let length = numbers.len();
         arguments = arguments.with_info(MetadataBindingInfo::new(numbers, length));
-        let [x, y, z] = command.groups;
-        self.client.launch(Box::new(SharedKernel(kernel)), CubeCount::Static(x, y, z), arguments);
+        let [x, y, z] = call.groups;
+        let kernel = Box::new(LaunchedKernel(self.kernels.program(call.program).clone()));
+        self.client.launch(kernel, CubeCount::Static(x, y, z), arguments);
         Ok(())
     }
 
@@ -231,14 +273,14 @@ impl CommandStream for CubeStream {
         if to.is_empty() {
             return Ok(());
         }
-        let handle = part(memory, offset, Some(to.len()))?;
+        let handle = part(handle_of(memory)?, offset, Some(to.len()))?;
         to.copy_from_slice(&self.client.read_one(handle).map_err(describe)?);
         Ok(())
     }
 
     /// The bytes go through the stream like a command, so they never overtake one.
     fn write(&mut self, memory: &DataPtr, offset: usize, from: &[u8]) -> Result<bool> {
-        let handle = part(memory, offset, Some(from.len()))?;
+        let handle = part(handle_of(memory)?, offset, Some(from.len()))?;
         self.client.write(&handle, cubecl::bytes::Bytes::from_bytes_vec(from.to_vec()));
         Ok(true)
     }

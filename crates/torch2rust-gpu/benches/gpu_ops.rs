@@ -115,6 +115,16 @@ fn main() {
                 Ok(z)
             }
         }),
+        // Four operators whose results in between nobody keeps.
+        repeat("expression_1000000", 4, || {
+            let (x, y) = (random(&[1_000_000]), random(&[1_000_000]));
+            move || {
+                let mut z = ops::sub::call(&x, &y, Scalar::Long(1))?;
+                z = ops::mul::call(&z, &z)?;
+                z = ops::mul_scalar::call(&z, 0.5.into())?;
+                ops::add::call(&z, &x, Scalar::Long(1))
+            }
+        }),
         repeat("item", 1, || {
             let x = random(&[1]);
             move || {

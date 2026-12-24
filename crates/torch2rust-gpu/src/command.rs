@@ -36,6 +36,8 @@
 //! gives it. For that, the caller has checked the sizes of its tensors, which happens when their
 //! storages are locked, and kernels compare every index that comes from a tensor with the size.
 
+use crate::joining::PairRule;
+use crate::native::loops::LoopKernel;
 use cubecl::frontend::{BufferCompilationArg, InputScalarCompilationArg, SequenceCompilationArg};
 use cubecl::ir::settings::{Dim3, ExecutionMode, KernelSettings};
 use cubecl::ir::{AddressType, DeviceProperties, ElemType, TargetProperties};
@@ -45,12 +47,23 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::ops::Deref;
 use std::sync::Arc;
 use torch2rust_c10::{Access, DataPtr, Result};
 
 /// A kernel with everything that is fixed when it is compiled. See the [module](self).
 pub(crate) trait Kernel: Debug + Send + Sync + 'static {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel>;
+
+    /// What [`crate::joining`] needs to know, for a kernel that can be joined with others.
+    fn loops(&self) -> Option<&dyn LoopKernel> {
+        None
+    }
+
+    /// Which command before this one a special kernel can be joined with.
+    fn pair_rule(&self) -> Option<PairRule> {
+        None
+    }
 }
 
 /// The device for which kernels are compiled.
@@ -106,8 +119,10 @@ pub(crate) trait AnyKernel: Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn key(&self) -> u64;
     fn is_equal(&self, other: &dyn AnyKernel) -> bool;
-    fn to_owned(&self) -> Box<dyn AnyKernel>;
+    fn to_shared(&self) -> SharedKernel;
     fn build(&self, target: &Target) -> Box<dyn CubeKernel>;
+    fn loops(&self) -> Option<&dyn LoopKernel>;
+    fn pair_rule(&self) -> Option<PairRule>;
 }
 
 impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
@@ -126,19 +141,53 @@ impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
         other.as_any().downcast_ref::<K>().is_some_and(|other| other == self)
     }
 
-    fn to_owned(&self) -> Box<dyn AnyKernel> {
-        Box::new(self.clone())
+    fn to_shared(&self) -> SharedKernel {
+        SharedKernel(Arc::new(self.clone()))
     }
 
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         Kernel::build(self, target)
+    }
+
+    fn loops(&self) -> Option<&dyn LoopKernel> {
+        Kernel::loops(self)
+    }
+
+    fn pair_rule(&self) -> Option<PairRule> {
+        Kernel::pair_rule(self)
+    }
+}
+
+/// A kernel of any type that several places own. Equal kernels are equal here too.
+#[derive(Debug, Clone)]
+pub(crate) struct SharedKernel(Arc<dyn AnyKernel>);
+
+impl Deref for SharedKernel {
+    type Target = dyn AnyKernel;
+
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl PartialEq for SharedKernel {
+    fn eq(&self, other: &SharedKernel) -> bool {
+        self.is_equal(&**other)
+    }
+}
+
+impl Eq for SharedKernel {}
+
+impl Hash for SharedKernel {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.key());
     }
 }
 
 /// A fast hash for small keys. Every command looks up its program with it, and nobody chooses the
 /// keys to collide.
 #[derive(Default)]
-struct KeyHasher(u64);
+pub(crate) struct KeyHasher(u64);
 
 impl KeyHasher {
     fn add(&mut self, word: u64) {
@@ -198,37 +247,59 @@ impl Hasher for SameHasher {
     }
 }
 
+/// The number of a compiled program on its device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ProgramId(pub u32);
+
 /// The compiled programs of a device.
 pub(crate) struct Programs<P> {
-    #[allow(clippy::type_complexity)]
-    entries: HashMap<u64, SmallVec<[(Box<dyn AnyKernel>, P); 1]>, BuildHasherDefault<SameHasher>>,
+    entries: Vec<(SharedKernel, P)>,
+    places: HashMap<u64, SmallVec<[ProgramId; 1]>, BuildHasherDefault<SameHasher>>,
 }
 
 impl<P> Default for Programs<P> {
     fn default() -> Self {
-        Programs { entries: HashMap::default() }
+        Programs { entries: Vec::new(), places: HashMap::default() }
     }
 }
 
-impl<P: Clone> Programs<P> {
+impl<P> Programs<P> {
     pub fn get_or_compile(
         &mut self,
         kernel: &dyn AnyKernel,
         compile: impl FnOnce() -> Result<P>,
-    ) -> Result<P> {
-        let same = self.entries.entry(kernel.key()).or_default();
-        if let Some((_, program)) = same.iter().find(|(other, _)| kernel.is_equal(&**other)) {
-            return Ok(program.clone());
+    ) -> Result<ProgramId> {
+        let key = kernel.key();
+        let same = self.places.get(&key).into_iter().flatten();
+        for id in same {
+            if kernel.is_equal(&*self.entries[id.0 as usize].0) {
+                return Ok(*id);
+            }
         }
         let program = compile()?;
-        same.push((kernel.to_owned(), program.clone()));
-        Ok(program)
+        let id = self.add(kernel.to_shared(), program);
+        self.places.entry(key).or_default().push(id);
+        Ok(id)
+    }
+
+    /// Adds a program that only its number finds.
+    pub fn add(&mut self, kernel: SharedKernel, program: P) -> ProgramId {
+        self.entries.push((kernel, program));
+        ProgramId(self.entries.len() as u32 - 1)
+    }
+
+    pub fn program(&self, id: ProgramId) -> &P {
+        &self.entries[id.0 as usize].1
+    }
+
+    pub fn kernel(&self, id: ProgramId) -> &SharedKernel {
+        &self.entries[id.0 as usize].0
     }
 
     /// How many programs there are.
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.entries.values().map(|same| same.len()).sum()
+        self.entries.len()
     }
 }
 
@@ -302,24 +373,30 @@ impl<'a> Command<'a> {
         self.words.extend(values);
         self
     }
+}
 
-    /// The numbers in the memory layout that the compiled kernels expect: the scalars ordered by
-    /// their type, and then the lengths of the buffers. Each part starts at a multiple of 8 bytes.
-    pub fn pack(&self) -> SmallVec<[u64; 24]> {
-        fn words(packed: &mut SmallVec<[u64; 24]>, values: impl ExactSizeIterator<Item = u32>) {
-            let mut values = values;
-            while let Some(low) = values.next() {
-                let high = values.next().unwrap_or(0);
-                packed.push(u64::from(low) | u64::from(high) << 32);
-            }
+pub(crate) type PackedNumbers = SmallVec<[u64; 24]>;
+
+/// The numbers of a call in the memory layout that the compiled kernels expect: the scalars ordered by
+/// their type, and then the lengths of the buffers. Each part starts at a multiple of 8 bytes.
+pub(crate) fn pack(
+    floats: &[f32],
+    longs: &[i64],
+    words: &[u32],
+    counts: impl Iterator<Item = u32>,
+) -> PackedNumbers {
+    fn add(packed: &mut PackedNumbers, mut values: impl Iterator<Item = u32>) {
+        while let Some(low) = values.next() {
+            let high = values.next().unwrap_or(0);
+            packed.push(u64::from(low) | u64::from(high) << 32);
         }
-        let mut packed = SmallVec::new();
-        words(&mut packed, self.floats.iter().map(|value| value.to_bits()));
-        packed.extend(self.longs.iter().map(|value| *value as u64));
-        words(&mut packed, self.words.iter().copied());
-        words(&mut packed, self.buffers.iter().map(|buffer| buffer.count));
-        packed
     }
+    let mut packed = SmallVec::new();
+    add(&mut packed, floats.iter().map(|value| value.to_bits()));
+    packed.extend(longs.iter().map(|value| *value as u64));
+    add(&mut packed, words.iter().copied());
+    add(&mut packed, counts);
+    packed
 }
 
 #[cfg(test)]
@@ -369,7 +446,9 @@ mod tests {
                 command = command.read(&memory, 0, 10 + i);
                 builder.metadata.register_buffer(u64::from(10 + i), AddressType::U32);
             }
-            assert_eq!(command.pack().to_vec(), builder.finish(AddressType::U32).data);
+            let counts = command.buffers.iter().map(|buffer| buffer.count);
+            let packed = pack(&command.floats, &command.longs, &command.words, counts);
+            assert_eq!(packed.to_vec(), builder.finish(AddressType::U32).data);
         }
     }
 
@@ -379,12 +458,13 @@ mod tests {
         let mut compiled = 0;
         let kernels: [&dyn AnyKernel; 5] = [&A(1), &A(2), &B(1), &A(1), &B(1)];
         let numbers = kernels.map(|kernel| {
-            programs
-                .get_or_compile(kernel, || {
-                    compiled += 1;
-                    Ok(compiled)
-                })
-                .unwrap()
+            let compile = || {
+                compiled += 1;
+                Ok(compiled)
+            };
+            let id = programs.get_or_compile(kernel, compile).unwrap();
+            assert!(kernel.is_equal(&**programs.kernel(id)));
+            *programs.program(id)
         });
         assert_eq!(numbers, [1, 2, 3, 1, 3]);
         assert_eq!(programs.len(), 3);

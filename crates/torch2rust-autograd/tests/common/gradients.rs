@@ -83,6 +83,10 @@ fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
         .collect();
     let leaves = RefCell::new(Leaves::new());
     let prepare = |argument: &str, tensor: Tensor| {
+        if argument == "tensor_indices_or_sections" {
+            // They have to be on the CPU, wherever the other tensor is.
+            return Ok(tensor.to(DeviceType::CPU));
+        }
         if !wanted.contains(&argument) {
             return Ok(tensor);
         }
@@ -252,7 +256,8 @@ fn check(
     check_grads("second", case, call, &second, expected_second, setting)
 }
 
-fn exists(call: &Value) -> bool {
+/// Whether the operator is one of those that were selected.
+pub fn exists(call: &Value) -> bool {
     use std::sync::OnceLock;
     use torch2rust_codegen::{Codegen, Model, Selection};
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
@@ -263,6 +268,19 @@ fn exists(call: &Value) -> bool {
     });
     let name = call["op"].as_str().unwrap();
     names.iter().any(|other| other == name.trim_end_matches(".default"))
+}
+
+/// The arguments of a call that have a gradient in the reference, such as `mul.Tensor: self`. Only
+/// gradients with elements count.
+pub fn compared_arguments(call: &Value, expected: &Value) -> Vec<String> {
+    let op = call["op"].as_str().unwrap().trim_end_matches(".default");
+    let is_empty = |argument: &str| {
+        let sizes = &call["args"][argument]["size"];
+        sizes.as_array().is_some_and(|sizes| sizes.contains(&0.into()))
+    };
+    let first = expected["first"].as_object().into_iter().flatten();
+    let first = first.filter(|(argument, grad)| grad.is_array() && !is_empty(argument));
+    first.map(|(argument, _)| format!("{op}: {}", argument.split('.').next().unwrap())).collect()
 }
 
 /// Makes the calls of a case. Panics with an example of each difference.
@@ -304,16 +322,24 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
 }
 
 /// Defines a test for each family of the suite. The other arguments register the backend, which returns
-/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`].
+/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`]. A suite can
+/// have more families, and cases for which the program has a test of its own.
 #[macro_export]
 macro_rules! gradient_tests {
     ($suite:literal, $register:expr, $setting:expr) => {
-        $crate::gradient_tests! { @families $suite, $register, $setting,
+        $crate::gradient_tests! { $suite, $register, $setting, families [], others [] }
+    };
+    ($suite:literal, $register:expr, $setting:expr,
+        families [$($more:ident)*], others [$($other:literal)*]
+    ) => {
+        $crate::gradient_tests! { @families $suite, $register, $setting, [$($other)*],
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others more variants
+            softmaxes losses sorting factories conversions backwards others more variants $($more)*
         }
     };
-    (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {
+    (@families $suite:literal, $register:expr, $setting:expr, [$($other:literal)*],
+        $($name:ident)*
+    ) => {
         $(#[test]
         fn $name() {
             let Some(_turn) = $register() else { return };
@@ -324,7 +350,7 @@ macro_rules! gradient_tests {
 
         #[test]
         fn every_family_has_a_test() {
-            let names = [$(stringify!($name)),*];
+            let names = [$(stringify!($name),)* $($other),*];
             let suite = torch2rust_parity::Suite::load($suite);
             assert!(suite.cases.iter().all(|case| names.contains(&case.name.as_str())));
         }
