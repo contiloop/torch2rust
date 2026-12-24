@@ -262,9 +262,10 @@ typedef void (*t2r_release)(void* context);
  * C++). A change through either side is visible through the other.
  *
  * The memory has to be aligned for its type and to stay until torch2rust calls `release`, which can
- * be NULL. That happens once, when the last tensor with this memory is gone, on the thread that
- * frees it. If this function fails, it does not call `release`. torch2rust cannot protect the
- * memory: the program must not write to it while a function uses it.
+ * be NULL. That happens once, on any thread, when the last tensor with this memory is gone. What
+ * t2r_tensor_backward() needs of it counts as well. If this function fails, it does not call
+ * `release`. torch2rust cannot protect the memory: the program must not write to it while a
+ * function uses it.
  *
  * Free `result` with t2r_tensor_free().
  */

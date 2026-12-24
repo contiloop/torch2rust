@@ -14,7 +14,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     if let Some(unknown) = arguments.iter().find(|argument| **argument != "--cuda") {
         return Err(format!("unknown option `{unknown}`; only `--cuda` exists"));
     }
-    let mut build = vec!["build", "--release", "--package", "torch2rust-capi"];
+    // Without the library for Rust, which the crate also has for its tests, the linker sees the whole program
+    // at once. That makes the static library five times smaller.
+    let mut build = vec!["rustc", "--release", "--package", "torch2rust-capi", "--lib"];
+    build.extend(["--crate-type", "cdylib,staticlib"]);
     if arguments.contains(&"--cuda") {
         build.extend(["--features", "cuda"]);
     }

@@ -5,7 +5,7 @@
 //! They run with AddressSanitizer and UndefinedBehaviorSanitizer if clang has them. On Linux, that includes
 //! the search for leaks. On macOS, `leaks` does that in another run.
 
-use super::{CRATE, Folder, WARNINGS, include, libraries, run, source};
+use super::{Folder, WARNINGS, include, libraries, run, source};
 use std::fs::File;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -66,11 +66,9 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
     if has_sanitizers() && !arguments.contains(&"mps") {
         let options = [&["-std=c11"], SANITIZERS].concat();
         compile("clang", &options, &source(&format!("{name}.c")), &program);
-        let suppressions = format!("suppressions={CRATE}/tests/programs/leaks.txt");
         // A program asks for more memory than there is, and wants NULL as from the system.
         let options = format!("allocator_may_return_null=1:detect_leaks={}", u8::from(is_linux));
-        let output =
-            run(command(&[]).env("ASAN_OPTIONS", options).env("LSAN_OPTIONS", suppressions));
+        let output = run(command(&[]).env("ASAN_OPTIONS", options));
         look(&folder);
         printed.push(output);
     }

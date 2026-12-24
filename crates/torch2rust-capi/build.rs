@@ -26,7 +26,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         "macos" => {
             println!("cargo::rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libtorch2rust_c.dylib")
         }
-        "linux" => println!("cargo::rustc-cdylib-link-arg=-Wl,-soname,libtorch2rust_c.so"),
+        "linux" => {
+            println!("cargo::rustc-cdylib-link-arg=-Wl,-soname,libtorch2rust_c.so");
+            // The linker marks where the lists of the crate `linkme` begin and end, and would export the marks.
+            println!("cargo::rustc-cdylib-link-arg=-Wl,-z,start-stop-visibility=hidden");
+        }
         _ => {}
     }
     Ok(())
