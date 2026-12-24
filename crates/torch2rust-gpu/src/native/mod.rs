@@ -16,6 +16,8 @@ mod binary_ops;
 pub(crate) mod copy;
 mod dims;
 mod elem;
+#[path = "Indexing.rs"]
+mod indexing_kernels;
 #[path = "Loops.rs"]
 mod loops;
 #[path = "PointwiseOps.rs"]
@@ -24,11 +26,14 @@ mod pointwise_ops;
 mod range_factories;
 #[path = "ReduceOps.rs"]
 mod reduce_ops;
+#[path = "Shape.rs"]
+mod shape;
 #[path = "UnaryOps.rs"]
 mod unary_ops;
 
 use activation::{Activation, activation_kernel};
 use binary_ops::{Binary, RealBinary, binary_kernel, real_binary_kernel};
+use indexing_kernels::{Update, scatter_kernel};
 use pointwise_ops::{clamp_kernel, in_type};
 use torch2rust_aten::Tensor;
 use torch2rust_aten::kernels::GpuKernels;
@@ -388,6 +393,76 @@ pub(crate) fn kernels() -> GpuKernels {
             };
             tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
         },
+        _index_put_impl_: |self_, indices, values, accumulate, _unsafe| {
+            indexing::_index_put_impl_(
+                self_,
+                indices,
+                values,
+                accumulate,
+                |iter, sizes, strides, accumulate| {
+                    indexing_kernels::index_put_kernel(iter, sizes, strides, accumulate)
+                },
+            )
+        },
+        cat_out: |tensors, dim, _, _, _, _, _, out| shape::cat_kernel(tensors, dim, out),
+        gather_out: |self_, dim, index, _, out| {
+            indexing::gather_out(self_, dim, index, out, indexing_kernels::gather_kernel)
+        },
+        index_add_out: |self_, dim, index, source, alpha, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                indexing_kernels::index_add_kernel(out, dim, index, source, alpha)
+            })
+        },
+        index_select_out: |self_, dim, index, out| {
+            indexing::index_select_out(
+                self_,
+                dim,
+                index,
+                out,
+                indexing_kernels::index_select_kernel,
+            )
+        },
+        index_tensor_out: |iter, _, sizes, strides, _| {
+            indexing_kernels::index_kernel(iter, sizes, strides)
+        },
+        scatter_add_out: |self_, dim, index, src, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), Update::Add)
+            })
+        },
+        scatter_reduce_out: |self_, dim, index, src, reduce, out| {
+            let update = reduction(reduce)?;
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), update)
+            })
+        },
+        scatter_src_out: |self_, dim, index, src, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), Update::Replace)
+            })
+        },
+        scatter_value_out: |self_, dim, index, value, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Err(value), Update::Replace)
+            })
+        },
+        scatter_value_reduce_out: |self_, dim, index, value, reduce, out| {
+            let update = reduction(reduce)?;
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Err(value), update)
+            })
+        },
+        tril_out: |self_, k, out| shape::triangle_kernel(self_, k, out, false),
+        triu_out: |self_, k, out| shape::triangle_kernel(self_, k, out, true),
         ..GpuKernels::incomplete()
     }
+}
+
+/// The argument `reduce` of `scatter`.
+fn reduction(reduce: &str) -> torch2rust_c10::Result<Update> {
+    use torch2rust_aten::native::indexing_utils::ReductionType;
+    Ok(match ReductionType::parse(reduce)? {
+        ReductionType::Sum => Update::Add,
+        ReductionType::Prod => Update::Multiply,
+    })
 }
