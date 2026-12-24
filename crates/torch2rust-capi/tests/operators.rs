@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! The calls of the suites `aten_ops` and `capi_ops` in `tests/parity/suites`, made by code in C with the
+//! declarations of the header, next to the results of PyTorch.
+//!
+//! The first call of each operator is also made with every mistake that a program can make with a pointer or a
+//! length. See `Call::check_mistakes`.
+
+mod support;
+
+use serde_json::Value;
+use std::collections::BTreeSet;
+use support::glue::{OPERATORS, call_c};
+use torch2rust_c10::{Device, ErrorKind, Result};
+use torch2rust_parity::boxed::{Arguments, IValue};
+use torch2rust_parity::calls::{AtenOps, Setting, compare};
+use torch2rust_parity::{Suite, aten_ops_tests};
+
+/// The comparison is that of the kernels for the CPU.
+struct InC(AtenOps);
+
+impl Setting for InC {
+    fn call(&self, name: &str, arguments: &Arguments) -> Option<Result<Vec<IValue>>> {
+        call_c(name, arguments)
+            .or_else(|| call_c(name.strip_suffix(".default").unwrap_or(name), arguments))
+            // Internal operators, and `to`, whose variants are one function in C.
+            .or_else(|| torch2rust_parity::calls::call_operator(name, arguments))
+    }
+
+    fn device(&self, call: &Value) -> Device {
+        self.0.device(call)
+    }
+
+    fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool {
+        self.0.is_known_difference(family, call, expected)
+    }
+
+    fn accepts(&self, call: &Value, actual: &Value, expected: &Value) -> bool {
+        self.0.accepts(call, actual, expected)
+    }
+}
+
+aten_ops_tests!(torch2rust::register, InC(AtenOps { has_all_types: false }));
+
+/// What `aten_ops` leaves out.
+#[test]
+fn generators_and_the_others() {
+    torch2rust::register();
+    for case in &Suite::load("capi_ops").cases {
+        compare(case, &InC(AtenOps { has_all_types: false }));
+    }
+}
+
+/// The operators that the suites call.
+fn called() -> BTreeSet<String> {
+    let mut called = BTreeSet::new();
+    let suites = ["aten_ops", "capi_ops"].map(Suite::load);
+    for case in suites.iter().flat_map(|suite| &suite.cases) {
+        let expected: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
+        for (call, expected) in case.args["calls"].as_array().unwrap().iter().zip(expected) {
+            if expected.get("skipped").is_none() {
+                let name = call["op"].as_str().unwrap();
+                called.insert(name.strip_suffix(".default").unwrap_or(name).to_owned());
+            }
+        }
+    }
+    called
+}
+
+#[test]
+fn every_operator_is_called() {
+    let called = called();
+    let missing: Vec<&str> = OPERATORS
+        .iter()
+        .filter(|(name, is_supported)| *is_supported && !called.contains(*name))
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(missing.is_empty(), "{} of {}: {missing:?}", missing.len(), OPERATORS.len());
+}
+
+#[test]
+fn operators_with_named_dimensions_say_that_they_are_not_supported() {
+    torch2rust::register();
+    let nothing = Value::Object(serde_json::Map::new());
+    let arguments = Arguments::new(&nothing, "cpu".parse().unwrap());
+    let unsupported = OPERATORS.iter().filter(|(_, is_supported)| !is_supported);
+    let mut count = 0;
+    for (name, _) in unsupported {
+        let error = call_c(name, &arguments).unwrap().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotImplemented, "{name}: {error}");
+        count += 1;
+    }
+    println!("{count} operators");
+}

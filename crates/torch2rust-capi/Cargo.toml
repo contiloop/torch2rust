@@ -14,5 +14,21 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [lints]
 workspace = true
 
+[features]
+# Experimental: the device `cuda`. It has never run on the hardware, and a program has to switch it on as well.
+cuda = ["torch2rust/cuda"]
+
 [dependencies]
+parking_lot.workspace = true
 torch2rust.workspace = true
+torch2rust-aten.workspace = true
+torch2rust-c10.workspace = true
+
+[build-dependencies]
+torch2rust-codegen.workspace = true
+
+[dev-dependencies]
+libc.workspace = true
+serde_json.workspace = true
+torch2rust-cpu.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }
