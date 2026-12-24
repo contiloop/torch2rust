@@ -580,8 +580,10 @@ on `mps` was 3.0e-4 away with 256 channels, and ours as well.
 
 The gradient of the weight adds up all positions of all images, which makes long sums. For 16 images of 18x19
 with 40 channels before and 48 after, ours was up to 3.6e-4 away, that of PyTorch 1.1e-4 on `mps` and 1.9e-3 on
-the CPU. A pixel that is not finite reaches all positions of its tiles, and not only those whose kernel covers
-it, as on the CPU of PyTorch.
+the CPU.
+
+A pixel that is not finite reaches all positions of its tiles, and not only the 9 whose kernel covers it.
+PyTorch does the same on the CPU from 16 images on, but not on `mps`.
 
 What was tried:
 
