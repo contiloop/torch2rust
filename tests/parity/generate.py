@@ -7,6 +7,7 @@ A suite is a module in ``suites/`` with a function ``cases()`` that yields ``Cas
 The Rust side (crates/torch2rust-parity) reads ``<suite>.json`` and ``<suite>.bin``.
 """
 
+import faulthandler
 import importlib
 import json
 import os
@@ -78,6 +79,7 @@ def run(case, blob):
 
 
 def main():
+    faulthandler.enable()  # Says which case was running when PyTorch crashes.
     suite, folder = sys.argv[1], Path(sys.argv[2])
     if torch.__version__.split("+")[0] != REFERENCE:
         sys.exit(f"the reference is PyTorch {REFERENCE}, found {torch.__version__}")
