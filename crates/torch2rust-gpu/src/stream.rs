@@ -30,6 +30,7 @@ use crate::memory::{Block, block_of};
 use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_c10::{
     Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_check, torch_error,
 };
@@ -347,7 +348,11 @@ impl Queue {
         };
         self.may_have_index_error = false;
         let mut code = [0; 4];
-        self.stream.read(&memory, 0, &mut code)?;
+        if let Err(error) = self.stream.read(&memory, 0, &mut code) {
+            // A command that should have written there failed. The next ones get other memory.
+            self.index_errors = None;
+            return Err(error);
+        }
         let Some(check) = IndexCheck::from_code(u32::from_le_bytes(code)) else { return Ok(()) };
         self.stream.write(&memory, 0, &[0; 4])?;
         Err(torch_error!(
@@ -368,8 +373,17 @@ impl Queue {
     }
 
     pub fn has_matrix_blocks(&self) -> bool {
-        self.stream.has_matrix_blocks()
+        MATRIX_BLOCKS.load(Ordering::Relaxed) && self.stream.has_matrix_blocks()
     }
+}
+
+/// It holds for the whole process, because only tests change it.
+static MATRIX_BLOCKS: AtomicBool = AtomicBool::new(true);
+
+/// Decides whether kernels may multiply blocks of numbers as one operation if the GPU can. Those of NVIDIA
+/// cannot do it with `f32`, and without this, no test on a Mac would use the kernels that they get.
+pub fn set_matrix_blocks(may_be_used: bool) {
+    MATRIX_BLOCKS.store(may_be_used, Ordering::Relaxed);
 }
 
 /// The operators whose kernels check indices.
@@ -452,8 +466,7 @@ impl Drop for Together<'_> {
 pub(crate) fn gpu(device_type: DeviceType) -> Result<&'static Gpu> {
     let gpu = match device_type {
         DeviceType::MPS => crate::mps::gpu(),
-        #[cfg(feature = "cuda")]
-        DeviceType::CUDA => crate::cuda::gpu(),
+        DeviceType::CUDA => return crate::cuda::gpu(),
         _ => None,
     };
     gpu.ok_or_else(|| {

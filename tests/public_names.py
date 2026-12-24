@@ -55,7 +55,10 @@ PROMISED = {
     "mps": "is_available device_count synchronize empty_cache manual_seed seed get_rng_state set_rng_state "
     "current_allocated_memory driver_allocated_memory recommended_max_memory",
     "backends.mps": "is_available is_built",
-    "cuda": "is_available device_count synchronize empty_cache memory_allocated memory_reserved",
+    "cuda": "is_available device_count init is_initialized current_device set_device get_device_name synchronize "
+    "empty_cache memory_allocated max_memory_allocated reset_peak_memory_stats memory_reserved manual_seed "
+    "manual_seed_all seed seed_all initial_seed get_rng_state set_rng_state",
+    "backends.cuda": "is_built",
 }
 
 # Promised as well, but the crates below do not have them yet. Remove a name when it is there.
@@ -84,10 +87,11 @@ ONLY_IN_RUST = {
     "structures and traits take the place of classes": "nn.Forward nn.Layer nn.Member nn.ModuleField "
     "nn.Training nn.IncompatibleKeys optim.ParamGroup optim.Algorithm utils.data.List utils.data.Collate "
     "utils.data.CollateFn utils.data.DefaultCollate utils.data.WorkerInfo utils.data.SamplerIter "
-    "utils.data.draw_seed mps.MPS",
+    "utils.data.draw_seed mps.MPS cuda.CUDA",
     "iterators have types": "utils.data.dataloader.Iter utils.data.dataloader.TryIter",
     "a dictionary for the header of a file": "safetensors.Metadata safetensors.load_metadata",
     "for bindings of other languages": "register",
+    "an experiment that the program has to switch on": "cuda.enable_experimental",
 }
 
 

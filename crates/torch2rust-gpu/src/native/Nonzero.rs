@@ -188,7 +188,7 @@ fn count(self_: &Tensor) -> Result<(i64, DataPtr)> {
     let groups = count.div_ceil(UNITS);
     let device = self_.device();
     let starts = get_allocator(device.device_type())?.allocate((groups as usize + 1) * 4)?;
-    let elem = Elem::stored(self_.dtype())?;
+    let elem = Elem::stored(self_.dtype(), "nonzero")?;
     let kernel = Nonzero::Count { elem, rank: dims.rank() as u8 };
     let mut total = [0; 4];
     let locked = operands.lock()?;
@@ -211,7 +211,7 @@ fn write(self_: &Tensor, starts: &DataPtr, out: &Tensor) -> Result<()> {
     let operands = KernelOperands::new([(self_, Access::Read), (out, Access::Write)]);
     let (dims, count) = loops(operands.meta(0))?;
     let output = operands.meta(1);
-    let elem = Elem::stored(self_.dtype())?;
+    let elem = Elem::stored(self_.dtype(), "nonzero")?;
     let kernel = Nonzero::Write { elem, rank: dims.rank() as u8 };
     let locked = operands.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(operands.meta(arg).storage()?);

@@ -5,16 +5,21 @@
 
 mod common;
 
-use common::{MPS, has_gpu};
+use common::gpu;
 use parking_lot::Mutex;
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_c10::{Result, Scalar};
+use torch2rust_c10::{Device, Result, Scalar};
 
 const INF: f32 = f32::INFINITY;
 
 fn turn() -> Option<parking_lot::MutexGuard<'static, ()>> {
     static TURN: Mutex<()> = Mutex::new(());
-    has_gpu().then(|| TURN.lock())
+    gpu().map(|_| TURN.lock())
+}
+
+/// The device, for a test that has its turn.
+fn device() -> Device {
+    gpu().expect("there is a GPU")
 }
 
 /// Numbers of elements around those at which a kernel changes its method: a thread corrects for
@@ -61,7 +66,7 @@ fn norm(x: &Tensor, p: f64) -> Result<Tensor> {
 
 /// The operator on a matrix whose rows are all the same, on the GPU.
 fn on_gpu(operator: Operator, row: &[f32], rows: usize) -> Vec<f32> {
-    let x = Tensor::from_slice(&row.repeat(rows), [rows as i64, row.len() as i64]).to(MPS);
+    let x = Tensor::from_slice(&row.repeat(rows), [rows as i64, row.len() as i64]).to(device());
     operator(&x).unwrap().to_vec()
 }
 
@@ -138,7 +143,7 @@ fn a_rounded_quotient_keeps_the_sign_of_a_zero() {
     };
     let expected = [0.0f32, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0].map(f32::to_bits);
     assert_eq!(divide(&a, &b), expected, "on the CPU");
-    assert_eq!(divide(&a.to(MPS), &b.to(MPS)), expected);
+    assert_eq!(divide(&a.to(device()), &b.to(device())), expected);
 }
 
 /// As on the CPU, the mean of a channel with an infinity is infinite, and its variance is NaN.
@@ -149,8 +154,8 @@ fn an_infinity_stays_infinite_in_a_batch_norm() {
         for place in [0, length / 2, length - 1] {
             let mut values = ones_with(2 * length, &[]);
             values[length + place] = -INF;
-            let x = Tensor::from_slice(&values, [1, 2, length as i64]).to(MPS);
-            let running = || Tensor::from_slice(&[0f32; 2], [2]).to(MPS);
+            let x = Tensor::from_slice(&values, [1, 2, length as i64]).to(device());
+            let running = || Tensor::from_slice(&[0f32; 2], [2]).to(device());
             let (mean, var) = (running(), running());
             let (mean_of, var_of) = (Some(&mean), Some(&var));
             let (out, ..) =

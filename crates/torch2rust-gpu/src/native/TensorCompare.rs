@@ -71,7 +71,8 @@ pub(crate) fn clamp_kernel(
 }
 
 pub(crate) fn where_kernel(iter: &TensorIterator) -> Result<()> {
-    elementwise(iter, passing_type(Elem::stored(iter.dtype(0))?), Compare::Where, &[])
+    let elem = Elem::stored(iter.dtype(0), "where")?;
+    elementwise(iter, passing_type(elem), Compare::Where, &[])
 }
 
 /// What the original does with a limit before it compares: numbers wrap around into the type.

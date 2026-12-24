@@ -501,7 +501,7 @@ pub(crate) fn elementwise(
     // A number may have a type that the GPU lacks, as the `f64` in `x + 0.5`.
     let elem = |arg: usize| match numbers[arg] {
         Some(_) => Ok(compute),
-        None => Elem::stored(iter.dtype(arg)),
+        None => Elem::stored(iter.dtype(arg), format_args!("{operation:?}")),
     };
     let elems: SmallVec<[Elem; 5]> = args.clone().map(elem).collect::<Result<_>>()?;
     let locked = iter.lock()?;

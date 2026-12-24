@@ -35,6 +35,7 @@
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::{Elem, is_nan, load};
 use super::loops::UNITS;
+use super::planes::sum_of_plane;
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
@@ -254,13 +255,13 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
 /// Adds up a number of each thread of a group with [`UNITS`] threads.
 #[cube]
 pub(super) fn sum_of_group(value: f32, sums: &mut Shared<[f32]>) -> f32 {
-    let sum = plane_sum(value);
+    let sum = sum_of_plane(value);
     if UNIT_POS_PLANE == 0 {
         sums[PLANE_POS as usize] = sum;
     }
     sync_cube();
     // There are as many planes in a group as threads in a plane.
-    plane_sum(sums[UNIT_POS_PLANE as usize])
+    sum_of_plane(sums[UNIT_POS_PLANE as usize])
 }
 
 /// Several groups may belong to one output. Each writes `chunk_stride` behind the one before it.

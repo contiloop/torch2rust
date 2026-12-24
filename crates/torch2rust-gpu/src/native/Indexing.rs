@@ -601,8 +601,8 @@ fn along_dim(
     let memory = |meta: &TensorMeta| locked.guard().data_ptr(meta.storage()?);
     let places = Places {
         check,
-        elem: Elem::stored(indexed.dtype())?,
-        index: Elem::stored(index.dtype())?,
+        elem: Elem::stored(indexed.dtype(), check.name())?,
+        index: Elem::stored(index.dtype(), check.name())?,
         wraps: false,
         dims: Dims {
             sizes: dims.iter().map(|dim| sizes[*dim]).collect(),
@@ -705,7 +705,7 @@ fn with_indices(
     if iter.numel() == 0 {
         return Ok(());
     }
-    let elem = Elem::stored(iter.dtype(0))?;
+    let elem = Elem::stored(iter.dtype(0), check.name())?;
     let locked = iter.lock()?;
     let mut memory = SmallVec::new();
     for arg in 0..iter.ntensors() {
