@@ -29,6 +29,8 @@ pub struct Tuning {
     /// evict each other from the second cache. Only if there are at least [`MIN_CONFLICTING_COLUMNS`] of
     /// `B`, for which they would be read again and again.
     pub conflicting_rows: usize,
+    /// An operand is packed only if at least so many panels of the other one use the copy.
+    pub min_uses: usize,
     /// A result that is larger is fetched ahead of its use, if the blocks have at least
     /// `min_prefetch_k` values of `k`. With fewer, a tile is finished before the next one arrives.
     pub max_cached_bytes: usize,
@@ -81,6 +83,7 @@ pub const SME2_F32: Tuning = Tuning {
     conflicting_stride: 2048,
     max_conflicting_bytes: [256 << 10, 4 << 20],
     conflicting_rows: usize::MAX,
+    min_uses: 4,
     max_cached_bytes: 4 << 20,
     min_prefetch_k: 128,
     element_work: 16,
@@ -112,6 +115,7 @@ pub const NEON_F32: Tuning = Tuning {
     conflicting_stride: 2048,
     max_conflicting_bytes: [256 << 10, 4 << 20],
     conflicting_rows: usize::MAX,
+    min_uses: 4,
     max_cached_bytes: 4 << 20,
     min_prefetch_k: 128,
     element_work: 2,
@@ -135,6 +139,7 @@ pub const AVX2_F32: Tuning = Tuning {
     conflicting_stride: 512,
     max_conflicting_bytes: [128 << 10; 2],
     conflicting_rows: 4096,
+    min_uses: 2,
     max_cached_bytes: 1 << 20,
     parallel_work: 1 << 17,
     max_task_work: 1 << 20,

@@ -274,9 +274,9 @@ pub fn multiply<T: Float>(
         && m > kernel.rows
         && n >= MIN_CONFLICTING_COLUMNS;
     let is_a_direct = (kernel.reads_any_rows || a.row_stride() == 1 || m == 1)
-        && (n < 4 * kernel.columns || !(is_in_conflict || is_far(a.column_stride())));
-    let is_b_direct =
-        (b.column_stride() == 1 || n == 1) && (m < 4 * kernel.rows || !is_far(b.row_stride()));
+        && (n < tuning.min_uses * kernel.columns || !(is_in_conflict || is_far(a.column_stride())));
+    let is_b_direct = (b.column_stride() == 1 || n == 1)
+        && (m < tuning.min_uses * kernel.rows || !is_far(b.row_stride()));
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
     // Equal blocks, because a short one at the end would update `C` for a few products.

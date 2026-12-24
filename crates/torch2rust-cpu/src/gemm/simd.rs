@@ -110,7 +110,7 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize, const CUT: bool>(
 /// The requirements of [`Block`] hold.
 #[inline(always)]
 pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::Element>) {
-    const { assert!(R <= 8 && C <= 3) };
+    const { assert!(R <= 12 && C <= 3) };
     let width = C * S::LANES;
     // Operands that are read in place can be divided as we like.
     let is_a_divisible = block.a_panel == R as isize * block.a_lane;
@@ -162,9 +162,9 @@ pub unsafe fn block<S: Simd, const R: usize, const C: usize>(block: &Block<S::El
                     };
                 }
                 if last == S::LANES {
-                    dispatch!(false: 1 2 3 4 5 6 7 8);
+                    dispatch!(false: 1 2 3 4 5 6 7 8 9 10 11 12);
                 } else {
-                    dispatch!(true: 1 2 3 4 5 6 7 8);
+                    dispatch!(true: 1 2 3 4 5 6 7 8 9 10 11 12);
                 }
             }
             first_row += rows;

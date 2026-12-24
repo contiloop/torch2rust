@@ -109,7 +109,11 @@ const MAX_LANES: usize = 48;
 /// Bytes that a processor of x86 fetches together.
 const CACHE_LINE: usize = 64;
 
-/// How many values of `k` before their use lanes are fetched that are copied one row at a time.
+/// How many bytes of a row are copied to panels before the next row, so that the cache lines are used
+/// once and the processor expects the next ones.
+const COPIED_BYTES: usize = 512;
+
+/// How many rows before its use a row is fetched that is copied to panels.
 const ROWS_AHEAD: usize = 8;
 
 /// Asks for the cache line of a number, which will be needed soon. It does nothing on processors for
@@ -138,37 +142,55 @@ pub unsafe fn prefetch<T>(from: *const T) {
 #[inline(always)]
 pub unsafe fn pack<T: Float>(pack: &Pack<T>, width: usize) {
     let &Pack { src, src_lane, src_k, lanes, k, dst } = pack;
-    if src_k != 1 && src_lane != 1 {
-        // SAFETY: passed on.
-        return unsafe { pack_any(pack, width) };
+    // SAFETY: passed on. The offsets are those that the caller vouches for.
+    unsafe {
+        if src_lane == 1 {
+            return copy_lanes(pack, width);
+        }
+        if src_k != 1 {
+            return pack_any(pack, width);
+        }
+        for first in (0..lanes).step_by(width) {
+            let lanes = width.min(lanes - first);
+            let mut rows = [src; MAX_LANES];
+            for (i, row) in rows[..lanes].iter_mut().enumerate() {
+                *row = src.offset((first + i) as isize * src_lane);
+            }
+            transpose_rows(&rows[..lanes], k, dst.add(first * padded_k(k)), width);
+        }
     }
-    for first in (0..lanes).step_by(width) {
-        let lanes = width.min(lanes - first);
-        let lane = |i: usize| src.wrapping_offset((first + i) as isize * src_lane);
+}
+
+/// Packs lanes that are neighbours in memory.
+///
+/// # Safety
+/// As for [`pack`].
+#[inline(always)]
+unsafe fn copy_lanes<T: Float>(pack: &Pack<T>, width: usize) {
+    let &Pack { src, src_k, lanes, k, dst, .. } = pack;
+    let group = width * (COPIED_BYTES / size_of::<T>()).div_ceil(width);
+    for first in (0..lanes).step_by(group) {
+        let lanes = group.min(lanes - first);
+        let whole = lanes / width;
         // SAFETY: the offsets are those that the caller vouches for.
         unsafe {
-            let dst = dst.add(first * padded_k(k));
-            if src_k == 1 {
-                let mut rows = [src; MAX_LANES];
-                rows[..lanes].iter_mut().enumerate().for_each(|(i, row)| *row = lane(i));
-                transpose_rows(&rows[..lanes], k, dst, width);
-            } else if lanes == width {
-                for l in 0..k {
-                    let src = lane(0).offset(l as isize * src_k);
-                    // Rows that lie far apart are not expected by the processor.
-                    if l + ROWS_AHEAD < k {
-                        let ahead = src.offset(ROWS_AHEAD as isize * src_k);
-                        for i in (0..width).step_by(CACHE_LINE / size_of::<T>()) {
-                            prefetch(ahead.add(i));
-                        }
+            let (src, dst) = (src.add(first), dst.add(first * padded_k(k)));
+            for l in 0..k {
+                let from = src.offset(l as isize * src_k);
+                if l + ROWS_AHEAD < k {
+                    let ahead = from.offset(ROWS_AHEAD as isize * src_k);
+                    for i in (0..lanes).step_by(CACHE_LINE / size_of::<T>()) {
+                        prefetch(ahead.add(i));
                     }
-                    // The compiler knows the width and makes a few moves of this.
-                    std::ptr::copy_nonoverlapping(src, dst.add(l * width), width);
                 }
-            } else {
-                for l in 0..k {
-                    let src = lane(0).offset(l as isize * src_k);
-                    (0..lanes).for_each(|i| *dst.add(l * width + i) = *src.add(i));
+                let to = dst.add(l * width);
+                for panel in 0..whole {
+                    let to = to.add(panel * width * padded_k(k));
+                    // The compiler knows the width and makes a few moves of this.
+                    std::ptr::copy_nonoverlapping(from.add(panel * width), to, width);
+                }
+                for i in whole * width..lanes {
+                    *to.add(whole * width * padded_k(k) + i - whole * width) = *from.add(i);
                 }
             }
         }
