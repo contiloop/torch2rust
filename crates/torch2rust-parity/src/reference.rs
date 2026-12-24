@@ -1100,6 +1100,9 @@ fn cpu_kernels() -> CpuKernels {
         gt_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a > b)),
         index_add_out: |self_, dim, index, source, alpha, out| {
             indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                if out.numel() == 0 && out.dim() > 1 {
+                    return Ok(());
+                }
                 // Every slice of the source goes to the place that its index names.
                 let sizes = nonempty(source);
                 let mut shape = vec![1; sizes.len()];

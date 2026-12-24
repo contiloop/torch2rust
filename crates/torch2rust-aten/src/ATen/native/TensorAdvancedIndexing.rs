@@ -386,6 +386,10 @@ pub fn index_select_out(
     assert_no_overlap(out, self_)?;
     assert_no_overlap(out, index)?;
     resize_output(out, &sizes)?;
+    torch_check!(
+        self_.dim() <= 1 || index.numel() == 0 || self_.try_size(dim)? != 0,
+        "index_select(): self indexing axis dim should be positive"
+    );
     if out.numel() != 0 {
         if out.dim() > 1 {
             check_first_slices(out, self_, dim)?;

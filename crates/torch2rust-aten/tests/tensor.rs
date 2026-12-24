@@ -6,7 +6,7 @@
 mod common;
 
 use torch2rust_aten::{
-    Ellipsis, NewAxis, Slice, Tensor, ToOpts, ops, sum_to, tensor_indexing::TensorIndex,
+    Ellipsis, NewAxis, Slice, Tensor, ToOpts, functions, ops, sum_to, tensor_indexing::TensorIndex,
 };
 use torch2rust_c10::{
     DeviceType, ErrorKind, InferenceMode, MemoryFormat, Result, Scalar, ScalarType, f16,
@@ -451,4 +451,17 @@ fn assignment_operators_change_every_handle() {
 #[should_panic(expected = "must match the size of tensor b")]
 fn operators_panic_with_the_message_of_the_error() {
     let _ = arange(&[2]) + arange(&[3]);
+}
+
+/// The suite leaves out calls of `index_select` without elements to select from.
+#[test]
+fn nothing_can_be_selected_from_an_empty_dimension() {
+    common::reference::register();
+    let (x, index) = (functions::zeros([2, 0, 3]), Tensor::from_slice(&[0i64], [1]));
+    let error = x.try_index_select(1, &index).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Runtime);
+    assert_eq!(*x.index_select(0, &index).sizes(), [1, 0, 3]);
+    // An addition to nothing does not even look at the index.
+    let source = functions::ones([2, 1, 3]);
+    assert_eq!(*x.index_add(1, &index, &source).sizes(), [2, 0, 3]);
 }

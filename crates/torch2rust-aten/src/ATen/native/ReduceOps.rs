@@ -15,8 +15,8 @@ use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
 use crate::{StructuredOutputs, Tensor, TensorIterator, ops};
 use torch2rust_c10::{
-    DimVector, MemoryFormat, Result, Scalar, ScalarType, can_cast, maybe_wrap_dim, torch_check,
-    torch_check_index,
+    DimVector, GradMode, MemoryFormat, Result, Scalar, ScalarType, can_cast, maybe_wrap_dim,
+    torch_check, torch_check_index,
 };
 
 /// The type of the result: that of the output if there is one, unless the call names another.
@@ -668,6 +668,9 @@ pub fn cumprod_backward(
         ops::flip::call(&ops::cumsum::call(&weighted, dim, None)?, &[dim])
     };
     let is_zero = ops::eq_scalar::call(input, Scalar::Long(0))?;
+    if GradMode::is_enabled() && ops::item::call(&ops::any::call(&is_zero)?)?.to()? {
+        return differentiable_cumprod_backward(grad, input, dim);
+    }
     let zeros_so_far = ops::cumsum::call(&is_zero, dim, None)?;
     let is_before = ops::eq_scalar::call(&zeros_so_far, Scalar::Long(0))?;
     let is_first =
@@ -679,4 +682,33 @@ pub fn cumprod_backward(
     let first = sum_from_here(&ops::cumprod::call(&without_zero, dim, None)?)?;
     let rest = ops::where_scalarother::call(&is_first, &first, Scalar::Long(0))?;
     ops::where_self::call(&is_before, &before, &rest)
+}
+
+/// The same with a number of operations that grows with the square of the length. The function above
+/// is right for elements that are zero, but its derivative is not.
+fn differentiable_cumprod_backward(grad: &Tensor, input: &Tensor, dim: i64) -> Result<Tensor> {
+    let length = input.try_size(dim)?;
+    let slices: Vec<Tensor> = (0..length)
+        .map(|k| {
+            // The outputs from `k` on, computed without the element `k`.
+            let grad = ops::narrow::call(grad, dim, k, length - k)?;
+            let ones = ops::ones_like::call(
+                &ops::narrow::call(input, dim, k, 1)?,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )?;
+            let rest = ops::narrow::call(input, dim, k + 1, length - k - 1)?;
+            let mut omitted = ops::cumprod::call(&ops::cat::call(&[ones, rest], dim)?, dim, None)?;
+            if k > 0 {
+                let before = ops::narrow::call(input, dim, 0, k)?;
+                let before = ops::prod_dim_int::call(&before, dim, true, None)?;
+                omitted = ops::mul::call(&omitted, &before)?;
+            }
+            ops::sum_dim_intlist::call(&ops::mul::call(&grad, &omitted)?, Some(&[dim]), true, None)
+        })
+        .collect::<Result<_>>()?;
+    ops::cat::call(&slices, dim)
 }

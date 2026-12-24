@@ -106,6 +106,10 @@ pub fn index_add_cpu_(
 ) -> Result<()> {
     let operands = [(out, Access::Write), (source, Access::Read), (index, Access::Read)];
     let operands = KernelOperands::new(operands);
+    // The original looks at the index only if there is something to add to.
+    if operands.meta(0).is_empty() && operands.meta(0).dim() > 1 {
+        return Ok(());
+    }
     let locked = operands.lock()?;
     let dim = dim as usize;
     let (sizes, to_strides) = nonempty(operands.meta(0));
