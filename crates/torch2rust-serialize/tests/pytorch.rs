@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Folder, check_with_pytorch, describe, kind, register_autograd};
+use common::{Folder, check_with_pytorch, describe, kind};
 use serde_json::{Value, json};
 use std::io::Cursor;
 use std::sync::Arc;
@@ -47,7 +47,7 @@ fn without_id(file: &[u8]) -> Vec<u8> {
 
 #[test]
 fn loads_what_pytorch_saves_and_writes_the_same_bytes() {
-    register_autograd();
+    torch2rust_autograd::register();
     let mut again = Vec::new();
     for case in Suite::load("serialize_pt").cases {
         let file = &case.outputs[0].bytes;
@@ -106,7 +106,7 @@ fn a_state_dict_keeps_the_versions_of_its_modules() {
 /// Values that no file of PyTorch has, or that come from Rust.
 #[test]
 fn pytorch_loads_what_rust_builds() {
-    register_autograd();
+    torch2rust_autograd::register();
     let shared = Tensor::from_slice(&[1.0f32, 2.0, 3.0], [3]);
     let leaf = Tensor::from_slice(&[0.5f64], [1, 1]);
     leaf.as_impl().set_requires_grad(true).unwrap();
@@ -151,7 +151,7 @@ fn pytorch_loads_what_rust_builds() {
 /// Each error of the original has the same kind here, except where a comment says why not.
 #[test]
 fn hand_written_pickles_end_as_in_pytorch() {
-    register_autograd();
+    torch2rust_autograd::register();
     for case in Suite::load("serialize_pickles").cases {
         if case.op == "names" {
             continue;
@@ -262,7 +262,7 @@ fn unread(file: &[u8]) -> Vec<bool> {
 /// Whatever torch2rust accepts of a damaged file is what PyTorch loads.
 #[test]
 fn changed_files_load_as_in_pytorch_or_not_at_all() {
-    register_autograd();
+    torch2rust_autograd::register();
     let cases = Suite::load("serialize_changes").cases;
     let file = &cases[0].outputs[0].bytes;
     let load = |file: &[u8]| {

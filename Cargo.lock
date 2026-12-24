@@ -4085,6 +4085,7 @@ dependencies = [
  "serde",
  "serde_json",
  "torch2rust-aten",
+ "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-cpu",
  "torch2rust-gpu",

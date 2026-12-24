@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{bytes_of, describe, kind, register_autograd};
+use common::{bytes_of, describe, kind};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::io::Cursor;
@@ -285,7 +285,7 @@ fn a_file_that_ends_early_is_an_error() {
 /// Every byte once with a few other values, and many changes of several bytes.
 #[test]
 fn changed_bytes_do_no_harm() {
-    register_autograd();
+    torch2rust_autograd::register();
     let mut random = Random(2);
     let (pt, tensors) = (small_file(), small_tensors());
     let mut loaded = 0;
@@ -316,7 +316,7 @@ fn changed_bytes_do_no_harm() {
 /// Pickles that are almost right, and random programs of the machine.
 #[test]
 fn random_pickles_do_no_harm() {
-    register_autograd();
+    torch2rust_autograd::register();
     let mut random = Random(3);
     let file = small_file();
     let pickle = {
