@@ -93,7 +93,7 @@ unsafe fn run_on<K: Kernel>(capability: CpuCapability, kernel: K) -> K::Output {
         CpuCapability::Neon | CpuCapability::Sme2 => kernel.run::<Neon>(),
         #[cfg(target_arch = "x86_64")]
         // SAFETY: the caller vouches for the instructions.
-        CpuCapability::Avx2 => unsafe { run_avx2(kernel) },
+        CpuCapability::Avx2 | CpuCapability::Avx512 => unsafe { run_avx2(kernel) },
         _ => kernel.run::<Portable>(),
     }
 }

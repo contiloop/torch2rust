@@ -194,7 +194,8 @@ mod avx2 {
     /// Whether [`transpose`] can be used for elements of this type.
     #[inline(always)]
     pub fn suits<T>() -> bool {
-        matches!(size_of::<T>(), 4 | 8) && get_cpu_capability() == CpuCapability::Avx2
+        matches!(size_of::<T>(), 4 | 8)
+            && matches!(get_cpu_capability(), CpuCapability::Avx2 | CpuCapability::Avx512)
     }
 
     /// Writes element `k` of row `i` to `to + k * stride + i`, where `stride` is in bytes. The first

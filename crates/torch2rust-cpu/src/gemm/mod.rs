@@ -16,8 +16,8 @@
 //! A product passes through these layers:
 //!
 //! 1. `driver` handles special cases, chooses the kernels and divides the product into tasks.
-//! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon`, `avx2` and `portable` are
-//!    such sets. The last three share the loops in `simd`.
+//! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon`, `avx2`,
+//!    `avx512` and `portable` are such sets. All but the first share the loops in `simd`.
 //! 3. `tuning` holds every size at which the method changes.
 //!
 //! Convolutions do not go through `driver`. They write the panels of the kernels themselves, with the help
@@ -25,6 +25,8 @@
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+#[cfg(target_arch = "x86_64")]
+mod avx512;
 #[path = "BlasKernel.rs"]
 pub mod blas_kernel;
 #[path = "CPUBlas.rs"]
@@ -156,6 +158,8 @@ macro_rules! float {
                     CpuCapability::Neon | CpuCapability::Sme2 => &neon::$name,
                     #[cfg(target_arch = "x86_64")]
                     CpuCapability::Avx2 => &avx2::$name,
+                    #[cfg(target_arch = "x86_64")]
+                    CpuCapability::Avx512 => &avx512::$name,
                     _ => &PORTABLE,
                 }
             }
@@ -167,6 +171,8 @@ macro_rules! float {
                     CpuCapability::Neon | CpuCapability::Sme2 => &neon::$vector_name,
                     #[cfg(target_arch = "x86_64")]
                     CpuCapability::Avx2 => &avx2::$vector_name,
+                    #[cfg(target_arch = "x86_64")]
+                    CpuCapability::Avx512 => &avx512::$vector_name,
                     _ => &PORTABLE,
                 }
             }
