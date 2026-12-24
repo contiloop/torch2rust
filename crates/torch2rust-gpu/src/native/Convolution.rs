@@ -9,8 +9,8 @@
 //!
 //! For one image, a convolution is a product of matrices. The weight has a row for each output channel and
 //! a column for each place under the kernel (an input channel, a row and a column of the kernel). The other
-//! matrix has these places as its rows, and a column for each position of the kernel on the image. It is
-//! never written to memory: the kernels here find each pixel in the image.
+//! matrix has these places as its rows, and a column for each position of the kernel on the image. It would
+//! need much memory, so the kernels here find each pixel in the image instead.
 //!
 //! The gradient of the input is a convolution of the gradient of the output, in which the channels of the
 //! weight trade places ([`Shape::transpose`]). The gradient of the weight is the product of the gradient
@@ -116,8 +116,8 @@ impl Shape {
         self.outputs * self.positions() * self.inputs * self.places()
     }
 
-    /// Whether the places of all elements fit the 32 bits that the kernels use for them, and whether
-    /// those next to the image fit their signed numbers.
+    /// Checks that the places of all elements fit the 32 bits that the kernels use for them, those next to
+    /// the image included.
     fn check(&self) -> Result<()> {
         let elements = [
             self.images * self.inputs * self.pixels(),
