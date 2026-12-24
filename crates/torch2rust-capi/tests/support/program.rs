@@ -6,8 +6,10 @@
 //! the search for leaks. On macOS, `leaks` does that in another run.
 
 use super::{CRATE, Folder, WARNINGS, include, libraries, run, source};
+use std::fs::File;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 const SANITIZERS: &[&str] = &["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-g"];
@@ -60,7 +62,8 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
     };
     let is_linux = cfg!(target_os = "linux");
     let mut printed = Vec::new();
-    if has_sanitizers() {
+    // With AddressSanitizer, Metal needs seconds for each kernel. The code in C is the same on both devices.
+    if has_sanitizers() && !arguments.contains(&"mps") {
         let options = [&["-std=c11"], SANITIZERS].concat();
         compile("clang", &options, &source(&format!("{name}.c")), &program);
         let suppressions = format!("suppressions={CRATE}/tests/programs/leaks.txt");
@@ -75,8 +78,8 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
     printed.push(run(&mut command(&[])));
     look(&folder);
     if cfg!(target_os = "macos") {
-        let output = command(&["leaks", "--atExit", "--"]).output().unwrap();
-        check_leaks(&String::from_utf8_lossy(&output.stdout));
+        let report = folder.path("leaks.txt");
+        check_leaks(&search_leaks(&|| command(&["leaks", "--atExit", "--"]), &report));
     }
     let output = printed.remove(0);
     // The library prints nothing, not even for an error. The sanitizer warns of the memory that is not there.
@@ -86,6 +89,29 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
     let text = String::from_utf8(output.stdout).unwrap();
     println!("{name}: {text}");
     text
+}
+
+/// Returns what `leaks` says about a program.
+///
+/// It stops the program where it ends and then looks at its memory. If another thread is in the middle of an
+/// allocation just then, as one that compiles a kernel for the GPU can be, `leaks` gives up without a report
+/// and leaves the program standing. So this tries again.
+fn search_leaks(command: &dyn Fn() -> Command, report: &Path) -> String {
+    for _ in 0..5 {
+        let mut command = command();
+        // A program that is left would keep a pipe open.
+        command.stdout(File::create(report).unwrap()).stderr(Stdio::null()).process_group(0);
+        let mut leaks = command.spawn().unwrap();
+        leaks.wait().unwrap();
+        // SAFETY: this only ends what `leaks` has started.
+        unsafe { libc::kill(-(leaks.id() as i32), libc::SIGKILL) };
+        let text = String::from_utf8_lossy(&std::fs::read(report).unwrap()).into_owned();
+        if text.contains(" total leaked bytes") {
+            return text;
+        }
+        println!("`leaks` gave up; trying again");
+    }
+    panic!("`leaks` gave up five times");
 }
 
 /// Fails if `leaks` has found any memory that is lost.
@@ -98,7 +124,6 @@ fn check_leaks(report: &str) {
     if report.contains(" 0 leaks for 0 total leaked bytes") {
         return;
     }
-    assert!(report.contains(" total leaked bytes"), "`leaks` did not work: {report}");
     let stacks: Vec<&str> = report.split("\nSTACK OF ").skip(1).collect();
     assert!(!stacks.is_empty(), "{report}");
     for stack in stacks {
