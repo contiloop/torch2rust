@@ -256,6 +256,45 @@ How to read the table:
 - **Large tensors:** with 8 threads on a machine that others use as well, times of the same program
   differed by a factor of two between runs.
 
+## Gradients
+
+`mul_recorded` is `mul` with tensors that want a gradient, and `mul_no_grad` the same inside
+`no_grad()`. `chain_of_100` runs 100 operators on ten elements, forward and backward. The rows that
+begin with `mnist` are the network of the MNIST example with a batch of 64 images: 784 inputs, 128
+hidden units, `relu`, 10 outputs, cross entropy. `mnist_accumulating` adds to gradients that exist
+already, and `mnist_step` also changes the parameters, as plain gradient descent does. The PyTorch
+side includes Python, as in the other tables.
+
+<!-- begin autograd -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 3.54 5.55 6.37.
+
+| benchmark              | torch2rust | PyTorch | PyTorch / torch2rust |
+| ---------------------- | ---------: | ------: | -------------------: |
+| mul_1                  |     470 ns |  599 ns |                 1.27 |
+| mul_recorded_1         |     836 ns | 1.22 µs |                 1.46 |
+| mul_no_grad_1          |     427 ns | 1.27 µs |                 2.98 |
+| mul_10000              |     989 ns | 1.13 µs |                 1.15 |
+| mul_recorded_10000     |    1.40 µs | 1.85 µs |                 1.32 |
+| mul_no_grad_10000      |     997 ns | 1.99 µs |                 1.99 |
+| backward_of_mul_1      |    2.88 µs | 10.8 µs |                 3.74 |
+| chain_of_100_forward   |    69.4 µs | 99.9 µs |                 1.44 |
+| chain_of_100           |     151 µs |  277 µs |                 1.84 |
+| mnist_forward          |    25.2 µs | 75.1 µs |                 2.99 |
+| mnist_forward_backward |    50.0 µs |  199 µs |                 3.97 |
+| mnist_accumulating     |    54.3 µs |  239 µs |                 4.40 |
+| mnist_step             |    56.6 µs |  247 µs |                 4.36 |
+<!-- end autograd -->
+
+What our side spends on gradients, for tensors with one element:
+
+- **Recording** a product of two leaves makes six allocations beside the three for the result: the
+  node, the metadata of the result, and for each factor a stand-in and the node that will accumulate
+  its gradient. The last one is only made if no other graph holds it.
+- **Saving** an input needs a stand-in, because a node that owned the tensor itself could form a cycle
+  with it. All nodes that save the tensor share one, so `x * x` makes four allocations and not six.
+- **The backward pass** of `chain_of_100` spends most of its time in the kernels, above all in setting
+  up the iteration over the elements. The engine itself needs little.
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
