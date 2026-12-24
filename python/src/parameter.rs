@@ -25,7 +25,7 @@ fn new<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
             data.as_deref().map_or_else(|| try_empty(&[0i64][..]), |d| Ok(d.shallow_clone()))?;
         Parameter::try_new_opts(data, opts).map(Tensor::from)
     })?;
-    wrap_with_class(parameter, &class)
+    wrap_with_class(parameter, class)
 }
 
 /// `Parameter.__repr__`.

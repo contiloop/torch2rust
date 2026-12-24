@@ -271,8 +271,7 @@ pub fn tensor_str(tensor: &Tensor, class: &str, contents: Option<&str>) -> Resul
     let size = || format!("size={}", tuple(&tensor.sizes()));
     let is_default = dtype == get_default_dtype();
     let dtype_suffix = format!("dtype=torch.{}", dtype.name());
-    let own_contents;
-    if tensor.is_meta() || tensor.numel() == 0 {
+    let own_contents = if tensor.is_meta() || tensor.numel() == 0 {
         if tensor.is_meta() || tensor.dim() != 1 {
             suffixes.push(size());
         }
@@ -280,7 +279,7 @@ pub fn tensor_str(tensor: &Tensor, class: &str, contents: Option<&str>) -> Resul
         if !is_default {
             suffixes.push(dtype_suffix);
         }
-        own_contents = if tensor.is_meta() { "..." } else { "[]" }.to_owned();
+        if tensor.is_meta() { "..." } else { "[]" }.to_owned()
     } else {
         if opts.edgeitems == 0 {
             suffixes.push(size());
@@ -288,11 +287,11 @@ pub fn tensor_str(tensor: &Tensor, class: &str, contents: Option<&str>) -> Resul
         if !(is_default || matches!(dtype, ScalarType::Long | ScalarType::Bool)) {
             suffixes.push(dtype_suffix);
         }
-        own_contents = match contents {
+        match contents {
             Some(_) => String::new(),
             None => Contents::new(&ops::detach::call(tensor)?, opts)?.write(0, 0, indent),
-        };
-    }
+        }
+    };
     let grad_fn = match has_variable_hooks() {
         // A view that was changed in a forbidden way has no function that can be named.
         true => get_variable_hooks()?.grad_fn_name(tensor).unwrap_or(Some("Invalid")),

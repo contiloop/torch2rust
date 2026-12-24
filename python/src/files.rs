@@ -130,7 +130,11 @@ fn tensor_value(object: &Bound<'_, PyAny>) -> PyResult<IValue> {
             "saving the attributes that a program has given a tensor",
         ));
     }
-    if existing_hooks(object).map_or(Ok(true), |hooks| hooks.is_empty(py))? == false {
+    let has_hooks = match existing_hooks(object) {
+        Some(hooks) => !hooks.is_empty(py)?,
+        None => false,
+    };
+    if has_hooks {
         warn(
             py,
             "backward hooks defined on a tensor won't be serialized; add them again after loading",

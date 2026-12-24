@@ -4,6 +4,7 @@
 import copy
 import gc
 import importlib
+import os
 import re
 import resource
 import subprocess
@@ -21,14 +22,10 @@ from compare import same
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def run(code, **environment):
+def run(code, environment=None):
     """Runs a program of its own, which has to end without an error within a minute."""
-    import os
-
-    result = subprocess.run(
-        [sys.executable, "-X", "faulthandler", "-c", code], capture_output=True, text=True, timeout=60, check=False,
-        env={**os.environ, **environment},
-    )  # fmt: skip
+    command = [sys.executable, "-X", "faulthandler", "-c", code]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env=environment)
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -220,6 +217,8 @@ def test_mps():
 
 
 def test_cuda_is_switched_off():
+    # The one check on GitHub that compiles the experiment says so.
+    assert torch2rust.backends.cuda.is_built() == ("HAS_CUDA" in os.environ)
     code = """
 import torch2rust as torch
 assert not torch.cuda.is_available() and torch.cuda.device_count() == 0 and not torch.cuda.is_initialized()
@@ -233,7 +232,27 @@ for call in (lambda: torch.ones(1).cuda(), lambda: torch.ones(1, device="cuda"),
 device = "cuda" if torch.cuda.is_available() else "cpu"
 assert torch.ones(1).to(device).item() == 1
 """
-    assert "cuda" in run(code)
+    environment = {name: value for name, value in os.environ.items() if name != "TORCH2RUST_EXPERIMENTAL_CUDA"}
+    assert "cuda" in run(code, environment).lower()
+
+
+@pytest.mark.skipif("HAS_CUDA" not in os.environ, reason="the experiment with GPUs of NVIDIA is not compiled in")
+def test_cuda_without_a_driver():
+    if Path("/dev/nvidia0").exists():
+        pytest.skip("there is a GPU")
+    code = """
+import torch2rust as torch
+torch.cuda.enable_experimental()
+assert not torch.cuda.is_available() and torch.cuda.device_count() == 0
+assert torch.cuda.memory_allocated() == 0
+try:
+    torch.ones(1).cuda()
+except (AssertionError, RuntimeError) as error:
+    print(error)
+else:
+    raise SystemExit("no error")
+"""
+    assert run(code)
 
 
 # --- Threads

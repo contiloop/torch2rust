@@ -684,9 +684,9 @@ impl FunctionSignature {
         let (function, name, wanted) = (self.name, param.name, param.type_.type_name());
         let position = position.map(|i| format!(" (position {})", i + 1)).unwrap_or_default();
         let head = format!("{function}(): argument '{name}'{position} must be {wanted}");
-        let item = failed_idx.filter(|_| !position.is_empty()).and_then(|i| {
+        let item = failed_idx.filter(|_| !position.is_empty()).map(|i| {
             let item = object.get_item(i).unwrap_or_else(|_| object.clone());
-            Some(format!("but found element of type {} at pos {i}", type_name(&item)))
+            format!("but found element of type {} at pos {i}", type_name(&item))
         });
         PyTypeError::new_err(match item {
             Some(item) => format!("{head}, {item}"),

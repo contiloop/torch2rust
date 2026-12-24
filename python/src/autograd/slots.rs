@@ -253,7 +253,7 @@ unsafe extern "C" fn bool(slf: RawObject) -> c_int {
 
 unsafe extern "C" fn length(slf: RawObject) -> ffi::Py_ssize_t {
     // SAFETY: Python calls this as the slot of a tensor.
-    unsafe { unary(slf, -1, |object| methods::length(object)) }
+    unsafe { unary(slf, -1, methods::length) }
 }
 
 /// Tensors are compared element by element, so as a key in a dictionary each is only equal to itself.

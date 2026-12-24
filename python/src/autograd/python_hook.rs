@@ -16,17 +16,18 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple, PyWeakrefReference};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use torch2rust::{Tensor, TensorHook};
+
+/// A hook without the reference that would keep it alive.
+type WeakHook = Weak<dyn Fn(&Tensor) -> torch2rust::Result<Option<Tensor>> + Send + Sync>;
 
 pub struct PythonHooks {
     /// An `OrderedDict` from numbers to functions. It has an order of its own next to the dictionary
     /// inside of it, so everything goes through its methods.
     dict: Py<PyAny>,
     /// What Rust calls. It holds these hooks too.
-    registered: OnceLock<
-        std::sync::Weak<dyn Fn(&Tensor) -> torch2rust::Result<Option<Tensor>> + Send + Sync>,
-    >,
+    registered: OnceLock<WeakHook>,
 }
 
 impl PythonHooks {
@@ -133,10 +134,8 @@ pub fn set_backward_hooks(
     value: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let py = object.py();
-    if let Some(old) = existing_hooks(object) {
-        if old.is_registered(tensor) {
-            torch2rust_autograd::clear_hooks(tensor);
-        }
+    if existing_hooks(object).is_some_and(|old| old.is_registered(tensor)) {
+        torch2rust_autograd::clear_hooks(tensor);
     }
     let Some(value) = value.filter(|value| !value.is_none()) else {
         set_hooks(object, None);
