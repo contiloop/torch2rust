@@ -132,19 +132,22 @@ pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };
 /// Measured with two threads on shared virtual machines with two cores: EPYC 7763, 9V74 and 9V45, and
 /// Xeon 8573C, 6973P and 6975P. The tiles have 6 rows and 16 columns.
 ///
-/// - `k_block`: 512 was up to 9 % faster than 256, and slower nowhere by more than the runs differed. The strip of `B` that a row of
-///   tiles reads then fills the 32 KiB of the first cache of the older EPYCs.
-/// - `m_block`: sizes from 96 to 960 differed by less than the runs.
-/// - `max_in_place_bytes`: a 1000x1000 product was 7 % slower with 1 MiB, because the rows of a block then
-///   lie on more pages than the processor keeps addresses for.
+/// - `k_block`: 512 was faster than 256 in most products, by up to 15 %, and slower in a few, by up to
+///   8 %. The strip of `B` that a row of tiles reads then fills the 32 KiB of the first cache of the older
+///   EPYCs.
+/// - `m_block`: 288 was up to 7 % faster than 144 on the Xeon 6975P and up to 3 % on the EPYC 9V45. With 960
+///   and AVX-512, a 1000x1000 product was up to 9 % slower on the Xeon.
+/// - `max_in_place_bytes`: on one thread of the Xeon 6975P, a 1000x1000 product was 7 % slower with 1 MiB,
+///   because the rows of a block then lie on more pages than the processor keeps addresses for.
 /// - `conflicting_stride`: a 256x256 product, whose rows are 1 KiB apart, was a sixth slower in place on the
 ///   EPYC 7763.
-/// - `parallel_work`: a second thread made a product of 64x64 and 64x32 numbers 1.4 to 1.5 times as fast on
-///   the EPYCs and 1.0 to 1.3 times on the Xeons, whose cores take longer to exchange data.
+/// - `parallel_work`: a second thread made products with little more work than this up to 1.5 times as fast
+///   on the EPYCs. On the Xeons it made one of them half as fast, because their cores take longer to
+///   exchange data, but these have AVX-512 and so the sizes below.
 #[cfg(target_arch = "x86_64")]
 pub const AVX2_F32: Tuning = Tuning {
     k_block: 512,
-    m_block: 144,
+    m_block: 288,
     packed_elements: 32 << 10,
     max_in_place_bytes: 256 << 10,
     conflicting_stride: 512,
@@ -157,19 +160,21 @@ pub const AVX2_F32: Tuning = Tuning {
     ..NEON_F32
 };
 
+/// The sizes that count numbers are halved. They were not measured by themselves.
 #[cfg(target_arch = "x86_64")]
-pub const AVX2_F64: Tuning = Tuning { m_block: 72, n_block: 1536, ..AVX2_F32 };
+pub const AVX2_F64: Tuning = Tuning { m_block: 144, n_block: 1536, ..AVX2_F32 };
 
-/// Measured as [`AVX2_F32`], without the two older EPYCs. The tiles have 8 rows and 48 columns. Tiles of 12
-/// rows and 32 columns were up to a tenth slower in convolutions and equal elsewhere.
+/// Measured as [`AVX2_F32`], on the EPYC 9V45 and the Xeons. The tiles have 8 rows and 48 columns. Tiles of
+/// 12 rows and 32 columns were slower in most products, by up to 13 %.
 ///
-/// - `min_uses`: a gradient of the GPT example, 512x2048 by 2048x128 numbers, was 1.36 times as fast on the
+/// - `min_uses`: a gradient of the GPT example, 512x2048 by 2048x128 numbers, was 1.35 times as fast on the
 ///   Xeon 6975P when `A` was packed for the three panels of `B`.
 /// - `parallel_work`: a second thread made a 64x64 product 1.4 times as fast on the EPYC 9V45 and 1.1 times
-///   on the Xeon 6975P. Half of the work was slower with two threads on the Xeon.
+///   on the Xeon 6975P. With half of the work, two threads were slower than one on the Xeon.
 #[cfg(target_arch = "x86_64")]
 pub const AVX512_F32: Tuning = Tuning { parallel_work: 1 << 18, ..AVX2_F32 };
 
+/// As for [`AVX2_F64`].
 #[cfg(target_arch = "x86_64")]
 pub const AVX512_F64: Tuning = Tuning { parallel_work: 1 << 17, ..AVX2_F64 };
 
