@@ -4,6 +4,7 @@
 
 #[path = "DistributionsHelper.rs"]
 pub mod distributions_helper;
+pub mod ivalue;
 #[path = "MT19937RNGEngine.rs"]
 pub mod mt19937_rng_engine;
 #[path = "dispatch/OperatorEntry.rs"]

@@ -11,6 +11,7 @@
 //!   and kernels call them.
 //! - [`backend`] describes what a CPU or GPU crate provides, with the structures of [`kernels`] to
 //!   fill in. [`TensorIterator`] and [`KernelOperands`] give kernels their memory.
+//! - [`IValue`] and [`Dict`] hold what a file or a `state_dict` contains.
 //! - [`variable_hooks_interface`] is what the autograd crate provides.
 //! - [`native`] has the operators themselves.
 //!
@@ -36,7 +37,7 @@ mod generated {
 
 pub(crate) use aten::core;
 pub use aten::core::{
-    distributions_helper, mt19937_rng_engine, operator_entry, reduction, tensor,
+    distributions_helper, ivalue, mt19937_rng_engine, operator_entry, reduction, tensor,
     variable_hooks_interface,
 };
 pub use aten::{
@@ -51,6 +52,7 @@ pub use backend::{Backend, register_backend, register_kernels, synchronize};
 pub use context::{default_generator, make_generator, manual_seed};
 pub use cpu_generator_impl::{CPUGeneratorImpl, with_cpu_generator};
 pub use expand_utils::sum_to;
+pub use ivalue::{Dict, DictKey, IValue};
 pub use loop_nest::LoopNest;
 pub use operands::{KernelOperands, LockedOperands};
 pub use operator_entry::{KernelFunction, OperatorHandle, StructuredHandle};
