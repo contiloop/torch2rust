@@ -126,7 +126,14 @@ impl Setting for Gpu {
                     && expected["results"][0]["mps"] == "differs"
             }
             // Only without elements, the CPU of PyTorch accepts matrices of different types.
-            "baddbmm" => has_mixed_types(call) && actual["error"] == "RuntimeError",
+            "baddbmm" | "bmm" => has_mixed_types(call) && actual["error"] == "RuntimeError",
+            // On a GPU, PyTorch too compares `alpha` with the type of the output, and on the CPU with
+            // that of the sum.
+            "add.out" => {
+                actual["error"] == "RuntimeError"
+                    && call["args"]["alpha"] == true
+                    && call["args"]["out"]["dtype"] != "bool"
+            }
             // Which of several values for one place wins is not defined, and the devices of PyTorch
             // disagree as well.
             "scatter.src" | "scatter.src_out" | "index_put" | "index_put_" => {
@@ -139,10 +146,7 @@ impl Setting for Gpu {
             }
             // The CPU of PyTorch writes this result without the gaps that the output has.
             "_softmax_backward_data.out" => expected["results"][0]["mps"] == "differs",
-            // `mps` fails an assertion of its own if there is nothing to add to.
-            "index_add" | "index_add_" => false,
-            // PyTorch refuses the call on `mps` as well, although not on the CPU.
-            _ => expected["mps"] == "error" && actual.get("error").is_some() && !is_missing,
+            _ => false,
         }
     }
 
