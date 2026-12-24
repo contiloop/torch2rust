@@ -86,6 +86,17 @@ def reductions():
             yield call("max.dim", self=T(size, layout=layout), dim=dim)
             yield call("argmin", self=T(size, "int64", layout), dim=dim)
             yield call("sum.dim_IntList", self=T(size, layout=layout), dim=[dim])
+    # A plane works on a row, or a thread of it on a column. This lies on both sides of the limits for that: the
+    # length and the number of the rows, the same for columns, and how much a group combines for each.
+    rows = [(64, 63), (64, 64), (63, 64), (4096, 64), (4097, 127), (4097, 128), (64, 4097), (64, 16_384), (64, 16_385)]
+    columns = [(511, 32), (512, 32), (512, 31), (4096, 33), (4097, 33), (513, 4096), (513, 4097)]
+    for size, dim in [(size, 1) for size in rows] + [(size, 0) for size in columns]:
+        x = T(size)
+        yield call("sum.dim_IntList", self=x, dim=[dim])
+        yield call("amax", self=x, dim=[dim])
+        yield call("var.correction", self=x, dim=[dim], correction=1)
+        yield call("sum.dim_IntList", self=T(size, "int64"), dim=[dim])
+        yield call("sum.dim_IntList", self=T(size, layout="stepped"), dim=[dim])
 
 
 def softmaxes():

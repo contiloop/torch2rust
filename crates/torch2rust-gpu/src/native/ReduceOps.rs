@@ -19,7 +19,7 @@
 
 //! Kernels that combine many elements into one.
 //!
-//! There are two ways, and [`Reduction::push`] chooses by the sizes:
+//! There are four ways, and [`Reduction::push`] chooses by the sizes and the strides:
 //!
 //! - *Each*: a thread computes one element of the output. Good for many outputs with few elements
 //!   each. Sums of real numbers are compensated for rounding (Kahan). A thread waits long for an element
@@ -28,6 +28,9 @@
 //!   of width 32. If there is more than one chunk for an output, the results go to temporary memory,
 //!   which is then reduced in the same way. A rounding error so grows with the depth of the tree and
 //!   not with the number of elements.
+//! - *Rows* and *columns*: a group combines up to [`LINE_CHUNK`] elements for each of 32 outputs, each plane
+//!   for one of them, or each thread of a plane. The threads of a plane always load neighbours in memory,
+//!   which are elements for the same output or for neighbouring ones.
 
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::{Elem, is_nan, load};
@@ -50,8 +53,11 @@ pub(super) const STEPS: u32 = 32;
 pub(super) const CHUNK: u32 = UNITS * STEPS;
 /// The planes of a group. A plane has 32 threads that run in lockstep, on all GPUs of Apple and NVIDIA.
 pub(super) const PLANES: u32 = UNITS / 32;
-/// How many elements a thread that works alone loads at the same time.
+/// How many elements a thread loads at the same time, if it combines many.
 const AT_ONCE: u32 = 8;
+/// The rows or columns of a group. As many threads combine the elements of each, up to 128 for each thread.
+const LINES: u32 = UNITS / PLANES;
+const LINE_CHUNK: u32 = PLANES * 128;
 
 /// What happens to an element, or to one of each input, before it is combined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -326,11 +332,125 @@ fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     }
 }
 
+/// Like [`reduce_group`], but each group works on [`LINES`] outputs.
+#[cube(launch_unchecked)]
+fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
+    a: &[A],
+    b: &[B],
+    out: &mut [O],
+    chunks: u32,
+    length: u32,
+    count: u32,
+    kept_sizes: Sequence<u32>,
+    a_kept: Sequence<u32>,
+    b_kept: Sequence<u32>,
+    out_kept: Sequence<u32>,
+    reduced_sizes: Sequence<u32>,
+    a_reduced: Sequence<u32>,
+    b_reduced: Sequence<u32>,
+    identity: InputScalar,
+    divisor: f32,
+    power: f32,
+    #[comptime] kind: Kind,
+    #[comptime] are_columns: bool,
+    #[define(A)] _in_a: ElemType,
+    #[define(B)] _in_b: ElemType,
+    #[define(S)] _s: ElemType,
+    #[define(O)] _o: ElemType,
+) {
+    let mut shared = Shared::<[S]>::new_slice(UNITS as usize);
+    let chunk = CUBE_POS_X % chunks;
+    // The line of this thread, and its place among the threads for that line.
+    let mut line = PLANE_POS;
+    let mut lane = UNIT_POS_PLANE;
+    if are_columns {
+        line = UNIT_POS_PLANE;
+        lane = PLANE_POS;
+    }
+    let m = CUBE_POS_X / chunks * LINES + line;
+    let is_there = m < count;
+    let a_start = offset_of(m, &kept_sizes, &a_kept);
+    let b_start = offset_of(m, &kept_sizes, &b_kept);
+
+    let mut result = identity.get::<S>();
+    let mut k = chunk * LINE_CHUNK + lane;
+    let end = clamp_max((chunk + 1) * LINE_CHUNK, length);
+    if is_there {
+        while k + (AT_ONCE - 1) * PLANES < end {
+            let mut elements = Sequence::<S>::new();
+            #[unroll]
+            for i in 0..AT_ONCE {
+                let k = k + i * PLANES;
+                let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
+                let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
+                elements.push(element::<A, B, S>(a, b, a_place, b_place, power, kind));
+            }
+            #[unroll]
+            for i in 0..AT_ONCE {
+                result = combine::<S>(result, elements[i as usize], kind.combine);
+            }
+            k += AT_ONCE * PLANES;
+        }
+        while k < end {
+            let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
+            let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
+            let x = element::<A, B, S>(a, b, a_place, b_place, power, kind);
+            result = combine::<S>(result, x, kind.combine);
+            k += PLANES;
+        }
+    }
+    shared[(lane * LINES + line) as usize] = result;
+    sync_cube();
+    if lane == 0 && is_there {
+        let mut result = identity.get::<S>();
+        for lane in 0..PLANES {
+            let value = shared[(lane * LINES + line) as usize];
+            result = combine::<S>(result, value, kind.combine);
+        }
+        let place = offset_of(m, &kept_sizes, &out_kept) + chunk;
+        out[place as usize] = O::cast_from(finish::<S>(result, divisor, power, kind.finish));
+    }
+}
+
+/// How the threads divide the work, as the [module](self) describes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Way {
+    Each,
+    Group,
+    Rows,
+    Columns,
+}
+
+impl Way {
+    /// The way for elements that are neighbours if they belong to the same output.
+    fn for_rows(length: i64, count: i64) -> Way {
+        // Rows of a few elements give the threads of a plane too little to do, unless few of them would leave
+        // the GPU idle.
+        let min = if count <= MAX_GROUP_OUTPUTS { MIN_ROW_LENGTH } else { 2 * MIN_ROW_LENGTH };
+        if (min..=MAX_ROW_LENGTH).contains(&length) && count >= MIN_ROWS {
+            Way::Rows
+        } else if use_groups(length, count) {
+            Way::Group
+        } else {
+            Way::Each
+        }
+    }
+
+    /// How many elements for an output a group combines, if several groups can work on the same output.
+    fn chunk(self) -> Option<i64> {
+        match self {
+            Way::Each => None,
+            Way::Group => Some(CHUNK.into()),
+            Way::Rows | Way::Columns => Some(LINE_CHUNK.into()),
+        }
+    }
+}
+
 /// A kernel that reduces.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Reduce {
     kind: Kind,
-    in_groups: bool,
+    way: Way,
     /// The types of the inputs, of the computation, and of the output.
     types: [Elem; 4],
     kept_rank: u8,
@@ -344,59 +464,43 @@ impl Kernel for Reduce {
         let (kept, reduced) = (usize::from(self.kept_rank), usize::from(self.reduced_rank));
         let identity = number(if self.types[2].is_float() { Elem::F32 } else { Elem::I64 }.ty());
         let settings = target.settings([UNITS, 1, 1]);
-        if self.in_groups {
-            Box::new(reduce_group::ReduceGroup::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                buffer(),
-                (),
-                (),
-                (),
-                numbers(kept),
-                numbers(kept),
-                numbers(kept),
-                numbers(kept),
-                numbers(reduced),
-                numbers(reduced),
-                numbers(reduced),
-                identity,
-                (),
-                (),
-                self.kind,
-                a,
-                b,
-                s,
-                o,
-            ))
-        } else {
-            Box::new(reduce_each::ReduceEach::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                buffer(),
-                (),
-                (),
-                numbers(kept),
-                numbers(kept),
-                numbers(kept),
-                numbers(kept),
-                numbers(reduced),
-                numbers(reduced),
-                numbers(reduced),
-                identity,
-                (),
-                (),
-                self.kind,
-                a,
-                b,
-                s,
-                o,
-            ))
+        // The three kernels have nearly the same arguments.
+        macro_rules! build {
+            ($kernel:path, [$($count:expr),*] $(, $more:expr)*) => {
+                Box::new($kernel(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    $($count,)*
+                    numbers(kept),
+                    numbers(kept),
+                    numbers(kept),
+                    numbers(kept),
+                    numbers(reduced),
+                    numbers(reduced),
+                    numbers(reduced),
+                    identity,
+                    (),
+                    (),
+                    self.kind,
+                    $($more,)*
+                    a,
+                    b,
+                    s,
+                    o,
+                ))
+            };
+        }
+        match self.way {
+            Way::Each => build!(reduce_each::ReduceEach::new, [(), ()]),
+            Way::Group => build!(reduce_group::ReduceGroup::new, [(), (), ()]),
+            Way::Rows | Way::Columns => {
+                let are_columns = self.way == Way::Columns;
+                build!(reduce_lines::ReduceLines::new, [(), (), ()], are_columns)
+            }
         }
     }
 }
@@ -430,6 +534,11 @@ struct Reduction<'a> {
 /// The number of elements for each output, and of outputs, from which on groups work together.
 const MIN_GROUP_LENGTH: i64 = 512;
 const MAX_GROUP_OUTPUTS: i64 = 4096;
+
+/// The lengths and the number of the rows on each of which a plane works.
+const MIN_ROW_LENGTH: i64 = 64;
+const MAX_ROW_LENGTH: i64 = 4 * LINE_CHUNK as i64;
+const MIN_ROWS: i64 = 2 * LINES as i64;
 
 /// Whether groups of threads should share an output, given how many elements it combines and how many
 /// outputs there are.
@@ -473,19 +582,31 @@ impl<'a> Reduction<'a> {
             self.reduced.numel() * self.kept.numel()
         );
         let mut temporaries: SmallVec<[DataPtr; 1]> = SmallVec::new();
-        let mut length = self.reduced.numel();
-        if self.in_groups() {
-            while length > i64::from(CHUNK) {
-                length = (length as u64).div_ceil(CHUNK.into()) as i64;
-                let nbytes = (length * self.kept.numel()) as usize * self.state.nbytes();
-                temporaries.push(get_allocator(device.device_type())?.allocate(nbytes)?);
-            }
+        let (mut length, count) = (self.reduced.numel(), self.kept.numel());
+        let mut way = self.way();
+        while let Some(chunk) = way.chunk().filter(|chunk| length > *chunk) {
+            length = (length as u64).div_ceil(chunk as u64) as i64;
+            let nbytes = (length * count) as usize * self.state.nbytes();
+            temporaries.push(get_allocator(device.device_type())?.allocate(nbytes)?);
+            // The results for an output are neighbours.
+            way = Way::for_rows(length, count);
         }
         self.push(&mut *queue(device)?, &temporaries)
     }
 
-    fn in_groups(&self) -> bool {
-        use_groups(self.reduced.numel(), self.kept.numel())
+    fn way(&self) -> Way {
+        let (length, count) = (self.reduced.numel(), self.kept.numel());
+        // For two inputs, those of the first one decide.
+        let has_neighbours = |dims: &Dims| dims.walks[0].strides[0] == 1;
+        if has_neighbours(&self.reduced) {
+            return Way::for_rows(length, count);
+        }
+        let is_wide = self.kept.sizes[0] >= LINES.into();
+        match use_groups(length, count) {
+            true if is_wide && has_neighbours(&self.kept) => Way::Columns,
+            true => Way::Group,
+            false => Way::Each,
+        }
     }
 
     /// The number that changes nothing.
@@ -506,8 +627,8 @@ impl<'a> Reduction<'a> {
     /// `temporaries` has room for the results of every round but the last.
     fn push(self, queue: &mut Queue, temporaries: &[DataPtr]) -> Result<()> {
         let (length, count) = (self.reduced.numel(), self.kept.numel());
-        let in_groups = self.in_groups();
-        let chunks = if in_groups { (length as u64).div_ceil(CHUNK.into()) as i64 } else { 1 };
+        let way = self.way();
+        let chunks = way.chunk().map_or(1, |chunk| (length as u64).div_ceil(chunk as u64) as i64);
         let is_last = chunks == 1;
         let kernel = Reduce {
             kind: Kind {
@@ -516,12 +637,12 @@ impl<'a> Reduction<'a> {
                 finish: if is_last { self.finish } else { Finish::Nothing },
                 a_is_bool: self.a.elem == Elem::Bool,
                 b_is_bool: self.b.elem == Elem::Bool,
-                is_compensated: !in_groups
+                is_compensated: way == Way::Each
                     && length > 8
                     && self.combine == Combine::Sum
                     && self.state.is_float(),
             },
-            in_groups,
+            way,
             types: [
                 self.a.elem,
                 self.b.elem,
@@ -542,16 +663,21 @@ impl<'a> Reduction<'a> {
             (&temporaries[0], 0, &scaled)
         };
 
-        let groups =
-            if in_groups { (count * chunks) as u32 } else { (count as u32).div_ceil(UNITS) };
+        let groups = match way {
+            Way::Each => (count as u32).div_ceil(UNITS),
+            Way::Group => (count * chunks) as u32,
+            Way::Rows | Way::Columns => (count as u32).div_ceil(LINES) * chunks as u32,
+        };
         let mut command = Command::new(&kernel, [groups, 1, 1])
             .read(self.a.memory, self.reduced.walks[0].start, u32::MAX)
             .read(self.b.memory, self.reduced.walks[1].start, u32::MAX)
             .write(out, start, u32::MAX);
-        command = if in_groups {
-            command.u32(chunks as u32).u32(length as u32).u32(1)
-        } else {
-            command.u32(count as u32).u32(length as u32)
+        command = match way {
+            Way::Each => command.u32(count as u32).u32(length as u32),
+            Way::Group => command.u32(chunks as u32).u32(length as u32).u32(1),
+            Way::Rows | Way::Columns => {
+                command.u32(chunks as u32).u32(length as u32).u32(count as u32)
+            }
         };
         command = command
             .dims(&self.kept.sizes)
