@@ -23,3 +23,12 @@ torch2rust-gpu.workspace = true
 torch2rust-nn.workspace = true
 torch2rust-parity = { workspace = true, features = ["operators"] }
 torch2rust-serialize.workspace = true
+
+# Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
+[[bench]]
+name = "optim"
+harness = false
+
+[[bench]]
+name = "gpu_optim"
+harness = false

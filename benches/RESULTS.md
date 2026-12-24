@@ -295,6 +295,11 @@ What our side spends on gradients, for tensors with one element:
 - **The backward pass** of `chain_of_100` spends most of its time in the kernels, above all in setting
   up the iteration over the elements. The engine itself needs little.
 
+## Optimizers and training steps
+
+<!-- begin optim -->
+<!-- end optim -->
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
@@ -386,3 +391,8 @@ on either side:
 
 The first call of a kernel compiles it. That takes about 10 ms, or 60 ms if macOS has not seen the
 kernel before. Sizes are no part of a kernel, so a training loop compiles nothing after its first step.
+
+## Optimizers and training steps on the GPU of a Mac
+
+<!-- begin gpu_optim -->
+<!-- end gpu_optim -->
