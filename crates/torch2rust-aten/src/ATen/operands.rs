@@ -45,6 +45,14 @@ impl KernelOperands {
         KernelOperands { entries: metas.into_iter().collect() }
     }
 
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub fn meta(&self, index: usize) -> &TensorMeta {
         &self.entries[index].0
     }

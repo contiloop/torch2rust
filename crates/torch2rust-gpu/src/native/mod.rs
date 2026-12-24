@@ -16,6 +16,8 @@ mod dims;
 #[path = "Distributions.rs"]
 mod distribution_kernels;
 mod elem;
+#[path = "FusedOptimizerOps.rs"]
+mod fused_optimizer_ops;
 #[path = "Indexing.rs"]
 mod indexing_kernels;
 #[path = "LinearAlgebra.rs"]
@@ -45,18 +47,44 @@ use activation::{Activation, activation_kernel};
 use binary_kernels::{Binary, RealBinary, binary_kernel, real_binary_kernel};
 use indexing_kernels::{Update, scatter_kernel};
 use tensor_compare_kernels::{clamp_kernel, in_type};
-use torch2rust_aten::Tensor;
 use torch2rust_aten::kernels::GpuKernels;
+use torch2rust_aten::native::foreach_utils::FusedKernels;
+use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
+use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::{
     self as aten, distributions, fill, resize, tensor_advanced_indexing as indexing,
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations,
 };
-use torch2rust_c10::Scalar;
+use torch2rust_aten::{KernelOperands, Tensor};
+use torch2rust_c10::{Result, Scalar};
 use unary_ops::{Real, Unary, real_kernel, unary_kernel};
+
+/// The kernels of optimizers.
+struct Fused;
+
+impl FusedKernels for Fused {
+    fn sgd(operands: &[KernelOperands], step: &SgdStep) -> Result<()> {
+        fused_optimizer_ops::fused_sgd_kernel(operands, step)
+    }
+
+    fn adam(
+        operands: &[KernelOperands],
+        corrections: &[BiasCorrection],
+        step: &AdamStep,
+    ) -> Result<()> {
+        fused_optimizer_ops::fused_adam_kernel(operands, corrections, step)
+    }
+}
 
 /// The kernels of the operators that work the same way for `mps` and `cuda`.
 pub(crate) fn kernels() -> GpuKernels {
     GpuKernels {
+        _fused_adam_: fused_adam::_fused_adam_::<Fused>,
+        _fused_adam__tensor_lr: fused_adam::_fused_adam__tensor_lr::<Fused>,
+        _fused_adamw_: fused_adam::_fused_adamw_::<Fused>,
+        _fused_adamw__tensor_lr: fused_adam::_fused_adamw__tensor_lr::<Fused>,
+        _fused_sgd_: fused_sgd::_fused_sgd_::<Fused>,
+        _fused_sgd__tensor_lr: fused_sgd::_fused_sgd__tensor_lr::<Fused>,
         _local_scalar_dense: copy::local_scalar_dense,
         _reshape_alias: tensor_shape::_reshape_alias,
         abs_out: |self_, out| {

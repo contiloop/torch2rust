@@ -67,6 +67,29 @@ impl Clone for LoopNest {
 }
 
 impl LoopNest {
+    /// One loop over operands whose elements lie one after the other. Each operand is the address of
+    /// its first element and the size of one.
+    pub fn line(
+        operands: impl IntoIterator<Item = (SharedPtr, i64)>,
+        num_outputs: usize,
+        numel: i64,
+    ) -> LoopNest {
+        let operand = |(ptr, element_size)| LoopOperand {
+            ptr,
+            strides: StrideVector::from_slice(&[element_size]),
+            element_size,
+        };
+        LoopNest {
+            shape: DimVector::from_slice(&[numel]),
+            operands: operands.into_iter().map(operand).collect(),
+            num_outputs,
+            is_reduction: false,
+            view_offsets: DimVector::from_slice(&[0]),
+            final_output: true,
+            accumulate: false,
+        }
+    }
+
     pub fn ndim(&self) -> usize {
         self.shape.len()
     }

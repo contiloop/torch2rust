@@ -7,6 +7,8 @@ use super::cpu::binary_ops_kernel::*;
 use super::cpu::copy_kernel::copy_kernel;
 use super::cpu::distribution_kernels as random;
 use super::cpu::fill_kernel::fill_kernel;
+use super::cpu::fused_adam_kernel::fused_adam_kernel;
+use super::cpu::fused_sgd_kernel::fused_sgd_kernel;
 use super::cpu::index_kernel::*;
 use super::cpu::lerp_kernel::*;
 use super::cpu::multinomial_kernel::multinomial_kernel;
@@ -30,6 +32,9 @@ use std::sync::Once;
 use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_aten::native::binary_ops::RoundingMode;
+use torch2rust_aten::native::foreach_utils::FusedKernels;
+use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
+use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::native::{
     activation, binary_ops, distributions, fill, linear_algebra, loss, loss_nll, loss_nll2d, pow,
@@ -37,7 +42,7 @@ use torch2rust_aten::native::{
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations, unary_ops,
     unfold_backward,
 };
-use torch2rust_aten::{Backend, TensorIterator, context, register_backend};
+use torch2rust_aten::{Backend, KernelOperands, TensorIterator, context, register_backend};
 use torch2rust_c10::{Device, DeviceType, Result, SharedGenerator};
 
 struct Cpu;
@@ -69,6 +74,23 @@ impl Backend for Cpu {
 
     fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
         context::make_generator(device)
+    }
+}
+
+/// The kernels of optimizers.
+struct Fused;
+
+impl FusedKernels for Fused {
+    fn sgd(operands: &[KernelOperands], step: &SgdStep) -> Result<()> {
+        fused_sgd_kernel(operands, step)
+    }
+
+    fn adam(
+        operands: &[KernelOperands],
+        corrections: &[BiasCorrection],
+        step: &AdamStep,
+    ) -> Result<()> {
+        fused_adam_kernel(operands, corrections, step)
     }
 }
 
@@ -386,6 +408,14 @@ pub fn cpu_kernels() -> CpuKernels {
             cat_out_cpu(tensors, dim, is_simple, out)
         },
         unfold_backward: unfold_backward::unfold_backward,
+
+        // Optimizers.
+        _fused_sgd_: fused_sgd::_fused_sgd_::<Fused>,
+        _fused_sgd__tensor_lr: fused_sgd::_fused_sgd__tensor_lr::<Fused>,
+        _fused_adam_: fused_adam::_fused_adam_::<Fused>,
+        _fused_adam__tensor_lr: fused_adam::_fused_adam__tensor_lr::<Fused>,
+        _fused_adamw_: fused_adam::_fused_adamw_::<Fused>,
+        _fused_adamw__tensor_lr: fused_adam::_fused_adamw__tensor_lr::<Fused>,
 
         // New tensors and numbers.
         empty: tensor_factories::empty,

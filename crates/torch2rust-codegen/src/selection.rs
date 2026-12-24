@@ -33,6 +33,7 @@ max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode
 _batch_norm_impl_index native_group_norm embedding_dense_backward
 nll_loss_forward nll_loss_nd nll_loss2d nll_loss2d_forward log_sigmoid log_sigmoid_forward
 _scaled_dot_product_attention_math
+_fused_sgd_ _fused_adam_ _fused_adamw_
 ";
 
 /// Operators that GPUs do not support in stage 1, so that a missing kernel is no mistake.
