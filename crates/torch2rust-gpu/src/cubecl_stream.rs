@@ -9,8 +9,15 @@
 //! the stream.
 //!
 //! Commands are joined for `mps` only. For CUDA nobody could test it.
+//!
+//! # Errors
+//!
+//! CubeCL reports the failure of a launch to whoever reads the memory that the command should have written,
+//! or launches a command that reads it, but not to those who only wait. That is late for a kernel that does
+//! not compile, which on CUDA also happens if the CUDA Toolkit is missing. So the first launch of each kernel
+//! is checked at once, and an operator returns the error, as for `mps`.
 
-use crate::command::{AnyKernel, ProgramId, Programs, SharedKernel, Target};
+use crate::command::{AnyKernel, MAX_GROUPS, ProgramId, Programs, SharedKernel, Target};
 use crate::memory::{self, Block, Owners, downcast};
 use crate::stream::{Call, CommandStream, Gpu, Queue};
 use cubecl::client::Client;
@@ -20,8 +27,10 @@ use cubecl::prelude::{CubeCount, CubeKernel, KernelDefinition, KernelId, KernelM
 use cubecl::server::{Handle, KernelArguments, MetadataBindingInfo, ServerError};
 use cubecl_environment::stream::StreamId;
 use cubecl_runtime::memory_management::MemoryScope;
-use std::collections::VecDeque;
-use std::sync::{Arc, OnceLock};
+use smallvec::SmallVec;
+use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use torch2rust_c10::{
     Access, Allocator, DataPtr, Device, DeviceType, Result, torch_check, torch_error,
 };
@@ -35,7 +44,22 @@ const CHECKED_NBYTES: usize = 1 << 20;
 pub(crate) struct CubeDevice {
     client: Client,
     device: Device,
-    pub gpu: Gpu,
+    gpu: Gpu,
+    memory: Arc<UsedMemory>,
+}
+
+/// The bytes of all blocks, now and at most.
+#[derive(Debug, Default)]
+struct UsedMemory {
+    now: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl UsedMemory {
+    fn add(&self, nbytes: usize) {
+        let now = self.now.fetch_add(nbytes, Ordering::Relaxed) + nbytes;
+        self.most.fetch_max(now, Ordering::Relaxed);
+    }
 }
 
 /// Memory from CubeCL, which takes it back when nothing refers to the handle any more, commands
@@ -44,6 +68,21 @@ pub(crate) struct CubeDevice {
 struct CubeBlock {
     handle: Handle,
     owners: Owners,
+    memory: Arc<UsedMemory>,
+}
+
+impl CubeBlock {
+    fn new(handle: Handle, memory: &Arc<UsedMemory>) -> CubeBlock {
+        let block = CubeBlock { handle, owners: Owners::default(), memory: memory.clone() };
+        memory.add(block.nbytes());
+        block
+    }
+}
+
+impl Drop for CubeBlock {
+    fn drop(&mut self) {
+        self.memory.now.fetch_sub(self.nbytes(), Ordering::Relaxed);
+    }
 }
 
 impl Block for CubeBlock {
@@ -63,24 +102,53 @@ fn handle_of(memory: &DataPtr) -> Result<&Handle> {
 }
 
 fn describe(error: ServerError) -> torch2rust_c10::Error {
-    torch_error!(Runtime, "a command failed on the GPU: {error}")
+    describe_failure(&error.to_string())
 }
 
+/// The error for what CubeCL says about a failure.
+pub(crate) fn describe_failure(text: &str) -> torch2rust_c10::Error {
+    if text.contains(LIBDEVICE) && text.contains("not found") {
+        return torch_error!(
+            Runtime,
+            "a kernel for the NVIDIA GPU needs the file nvvm/libdevice/{LIBDEVICE}, which was not found. It \
+             has functions such as exp, log and tanh, and is a part of the CUDA Toolkit. Please install the \
+             toolkit from https://developer.nvidia.com/cuda-downloads, and set the environment variable \
+             CUDA_PATH to its folder if that is not /usr/local/cuda, /opt/cuda, /usr/lib/cuda or /usr."
+        );
+    }
+    // Without `RUST_BACKTRACE`, these lines say nothing.
+    let text = ["\nBacktrace\n", "\nAsked at:\n"].iter().fold(text.to_owned(), |text, title| {
+        text.replace(&format!("{title}No backtrace available"), "")
+    });
+    torch_error!(Runtime, "a command failed on the GPU: {text}")
+}
+
+/// NVIDIA's functions of real numbers in the format of LLVM.
+const LIBDEVICE: &str = "libdevice.10.bc";
+
 impl CubeDevice {
-    pub fn new(device: Device, find: impl FnOnce() -> Option<cubecl::Device>) -> Option<Self> {
-        let mut client = find()?.client();
+    /// Starts the runtime of `runtime`, which panics if that does not work.
+    pub fn new(device: Device, runtime: &cubecl::Device) -> CubeDevice {
+        let mut client = runtime.client();
         // SAFETY: a stream only has to be used in an order that makes sense for its memory. The lock
         // of the queue gives all commands one order, and new memory is not in any command yet.
         unsafe { client.set_stream(StreamId::allocate()) };
+        let memory = Arc::new(UsedMemory::default());
         let stream = CubeStream {
             target: Target::new(client.properties_shared(), client.target_properties_shared()),
             client: client.clone(),
             device,
+            memory: memory.clone(),
             kernels: Programs::default(),
+            launched: HashSet::new(),
             compiled_ahead: VecDeque::new(),
             error: None,
         };
-        Some(CubeDevice { client, device, gpu: Gpu::new(Queue::new(Box::new(stream))) })
+        CubeDevice { client, device, gpu: Gpu::new(Queue::new(Box::new(stream))), memory }
+    }
+
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
     }
 
     /// Lets CubeCL give memory that no tensor uses back to the system. It may keep some.
@@ -91,52 +159,67 @@ impl CubeDevice {
         let _ = self.client.memory_cleanup();
     }
 
-    fn usage(&self) -> cubecl::MemoryUsage {
+    /// The bytes that tensors use.
+    pub fn allocated_memory(&self) -> usize {
         // Waiting commands hold on to memory of tensors that are gone.
         self.gpu.lock().encode_waiting();
-        self.client.memory_report(MemoryScope::CurrentStream).usage()
+        self.memory.now.load(Ordering::Relaxed)
     }
 
-    /// The bytes that tensors use.
-    pub fn current_allocated_memory(&self) -> usize {
-        self.usage().bytes_in_use as usize
+    /// The most bytes that tensors have used at the same time.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub fn max_allocated_memory(&self) -> usize {
+        self.memory.most.load(Ordering::Relaxed)
+    }
+
+    /// Forgets what tensors have used until now.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub fn reset_max_allocated_memory(&self) {
+        self.memory.most.store(self.allocated_memory(), Ordering::Relaxed);
     }
 
     /// The bytes that were taken from the system.
     pub fn reserved_memory(&self) -> usize {
-        self.usage().bytes_reserved as usize
+        self.gpu.lock().encode_waiting();
+        self.client.memory_report(MemoryScope::CurrentStream).usage().bytes_reserved as usize
     }
 }
 
-fn allocate(client: &Client, device: Device, nbytes: usize) -> Option<DataPtr> {
+fn allocate(
+    client: &Client,
+    device: Device,
+    used: &Arc<UsedMemory>,
+    nbytes: usize,
+) -> Option<DataPtr> {
     let handle = client.empty(nbytes);
     if nbytes >= CHECKED_NBYTES && client.check([&handle]).is_err() {
         return None;
     }
-    Some(memory::own(Arc::new(CubeBlock { handle, owners: Owners::default() }), device))
+    Some(memory::own(Arc::new(CubeBlock::new(handle, used)), device))
 }
 
 /// The allocator for a device that is set up at its first use.
-pub(crate) struct CubeAllocator(pub fn() -> Option<&'static CubeDevice>);
+pub(crate) struct CubeAllocator(pub fn() -> Result<&'static CubeDevice>);
 
 impl Allocator for CubeAllocator {
     fn allocate(&'static self, nbytes: usize) -> Result<DataPtr> {
-        let found = (self.0)().ok_or_else(|| {
-            torch_error!(NotImplemented, "this machine has no GPU for torch2rust")
-        })?;
+        let found = (self.0)()?;
         if nbytes == 0 {
             return Ok(DataPtr::null(found.device));
         }
-        if let Some(memory) = allocate(&found.client, found.device, nbytes) {
+        let allocate = || allocate(&found.client, found.device, &found.memory, nbytes);
+        if let Some(memory) = allocate() {
             return Ok(memory);
         }
         found.empty_cache();
-        allocate(&found.client, found.device, nbytes).ok_or_else(|| {
+        allocate().ok_or_else(|| {
             torch_error!(
                 OutOfMemory,
-                "{} out of memory: tried to allocate {nbytes} bytes while tensors use {} bytes",
+                "{} out of memory: tried to allocate {nbytes} bytes while tensors use {} bytes. One tensor \
+                 can have {} bytes at most.",
                 found.device,
-                found.current_allocated_memory()
+                found.allocated_memory(),
+                found.client.properties().memory.max_page_size
             )
         })
     }
@@ -156,7 +239,7 @@ impl Allocator for CubeAllocator {
     }
 
     fn empty_cache(&self) {
-        if let Some(found) = (self.0)() {
+        if let Ok(found) = (self.0)() {
             found.empty_cache();
         }
     }
@@ -190,7 +273,10 @@ struct CubeStream {
     client: Client,
     device: Device,
     target: Target,
+    memory: Arc<UsedMemory>,
     kernels: Programs<Arc<dyn CubeKernel>>,
+    /// The kernels that have been launched, and so are compiled.
+    launched: HashSet<ProgramId>,
     compiled_ahead: VecDeque<ProgramId>,
     error: Option<torch2rust_c10::Error>,
 }
@@ -231,13 +317,22 @@ impl CommandStream for CubeStream {
     }
 
     fn encode(&mut self, call: &Call) -> Result<()> {
+        let [_, y, z] = call.groups;
+        torch_check!(
+            self.device.device_type() != DeviceType::CUDA || y.max(z) <= MAX_GROUPS,
+            "a command has more groups than CUDA can start"
+        );
         let mut arguments = KernelArguments::new();
+        let mut written = SmallVec::<[Handle; 2]>::new();
         for bound in &call.buffers {
+            let handle = part(&downcast::<CubeBlock>(bound.block)?.handle, bound.offset, None)?;
             let io = match bound.access {
                 Access::Read => BufferIOAttr::ReadOnly,
-                Access::Write => BufferIOAttr::ReadWrite,
+                Access::Write => {
+                    written.push(handle.clone());
+                    BufferIOAttr::ReadWrite
+                }
             };
-            let handle = part(&downcast::<CubeBlock>(bound.block)?.handle, bound.offset, None)?;
             arguments = arguments.with_buffer_io(handle.binding(), io);
         }
         let numbers = call.numbers.to_vec();
@@ -246,6 +341,11 @@ impl CommandStream for CubeStream {
         let [x, y, z] = call.groups;
         let kernel = Box::new(LaunchedKernel(self.kernels.program(call.program).clone()));
         self.client.launch(kernel, CubeCount::Static(x, y, z), arguments);
+        if !self.launched.contains(&call.program) {
+            // Waits until the kernel is compiled, but not for the GPU.
+            self.client.check(&written).map_err(describe)?;
+            self.launched.insert(call.program);
+        }
         Ok(())
     }
 
@@ -286,7 +386,7 @@ impl CommandStream for CubeStream {
     }
 
     fn unused_memory(&mut self, nbytes: usize) -> Result<DataPtr> {
-        allocate(&self.client, self.device, nbytes)
+        allocate(&self.client, self.device, &self.memory, nbytes)
             .ok_or_else(|| torch_error!(OutOfMemory, "{} out of memory", self.device))
     }
 
@@ -304,5 +404,54 @@ impl CommandStream for CubeStream {
     }
 }
 
-/// Finds a device once.
-pub(crate) type Found = OnceLock<Option<CubeDevice>>;
+#[cfg(all(test, target_os = "macos", feature = "metal-native"))]
+mod tests {
+    use crate::command::{Command, Kernel, Target, buffer};
+    use cubecl::prelude::*;
+    use torch2rust_aten::{Tensor, ops};
+    use torch2rust_c10::{Access, DeviceType, ErrorKind};
+
+    #[cube(launch_unchecked)]
+    fn ones(out: &mut [f32]) {
+        out[UNIT_POS as usize] = 1.0f32;
+    }
+
+    /// No device has groups with so many threads.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    struct TooLarge;
+
+    impl Kernel for TooLarge {
+        fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+            let settings = target.settings([1 << 20, 1, 1]);
+            let (device, properties) = target.properties();
+            Box::new(ones::Ones::new(settings, device, properties, buffer()))
+        }
+    }
+
+    /// The error belongs to the operator, and not to whoever reads the result some time later.
+    #[test]
+    fn a_kernel_that_does_not_compile_is_an_error_at_once() {
+        crate::register();
+        torch2rust_parity::reference::register();
+        if !crate::mps::is_available() {
+            return println!("skipped, because this machine has no GPU for torch2rust");
+        }
+        let x = Tensor::from_slice(&[1f32, 2.0], [2]).to(DeviceType::MPS);
+        // The second time, the kernel is known already.
+        for _ in 0..2 {
+            let operands = torch2rust_aten::KernelOperands::new([(&x, Access::Write)]);
+            let locked = operands.lock().unwrap();
+            let memory = locked.guard().data_ptr(operands.meta(0).storage().unwrap()).unwrap();
+            let mut queue = crate::stream::queue(x.device()).unwrap();
+            queue.push(Command::new(&TooLarge, [1, 1, 1]).write(memory, 0, 2)).unwrap();
+            // On `mps`, commands wait for others before they are encoded.
+            let error = queue.synchronize().unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Runtime, "{error}");
+            assert!(error.message().starts_with("a command failed on the GPU"), "{error}");
+            assert!(!error.message().contains("backtrace"), "{error}");
+        }
+        // Everything else goes on.
+        let y = Tensor::from_slice(&[3f32, 4.0], [2]).to(DeviceType::MPS);
+        assert_eq!(ops::neg::call(&y).unwrap().to_vec::<f32>(), [-3.0, -4.0]);
+    }
+}
