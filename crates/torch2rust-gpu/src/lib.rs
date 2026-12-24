@@ -15,6 +15,10 @@
 //!   a tenth of what CubeCL's runtime takes, and `cuda` uses that runtime.
 //! - `mps` has everything that calls Metal, with the memory of the device.
 
+// Without a stream, nothing launches the kernels. They compile nevertheless, so that a mistake in them
+// shows on every system.
+#![cfg_attr(not(any(target_os = "macos", feature = "cuda")), allow(dead_code))]
+
 mod command;
 #[cfg(any(feature = "cuda", all(target_os = "macos", feature = "metal-native")))]
 mod cubecl_stream;
@@ -28,7 +32,7 @@ mod stream;
 
 use std::sync::{Once, OnceLock};
 use torch2rust_aten::{Backend, TensorIterator, register_backend};
-use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, SharedGenerator, set_allocator};
+use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, SharedGenerator};
 
 /// A kind of GPU, of which the first one is used.
 struct GpuBackend {
@@ -87,11 +91,11 @@ pub fn register() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         #[cfg(target_os = "macos")]
-        set_allocator(DeviceType::MPS, &mps::ALLOCATOR, 0);
+        torch2rust_c10::set_allocator(DeviceType::MPS, &mps::ALLOCATOR, 0);
         register_backend(&MPS, || native::kernels().register(DispatchKey::MPS));
         #[cfg(feature = "cuda")]
         {
-            set_allocator(DeviceType::CUDA, &cuda::ALLOCATOR, 0);
+            torch2rust_c10::set_allocator(DeviceType::CUDA, &cuda::ALLOCATOR, 0);
             register_backend(&CUDA, || native::kernels().register(DispatchKey::CUDA));
         }
     });
