@@ -325,6 +325,35 @@ fn a_product_continues_with_relu() {
     assert_eq!(compare(in_place), [2, 2, 1]);
 }
 
+/// The same with the gradient of `gelu`, which needs the input of `gelu`, and with a bias from which the sums
+/// begin.
+#[test]
+fn a_product_continues_with_the_gradient_of_gelu() {
+    let Some(_turn) = turn() else { return };
+    for [m, k, n] in [[2048, 128, 512], [300, 16, 300], [64, 784, 128], [9, 5, 17]] {
+        let (a, b, x) = (numbers(&[m, k]), numbers(&[k, n]), numbers(&[m, n]));
+        let backward = |approximate: &'static str| {
+            let (a, b, x) = (&a, &b, &x);
+            move || Ok(vec![ops::gelu_backward::call(&ops::mm::call(a, b)?, x, approximate)?])
+        };
+        assert_eq!(compare(backward("none")), [2, 2, 1], "{m} {k} {n}");
+        assert_eq!(compare(backward("tanh")), [2, 0, 0]);
+        let bias = numbers(&[n]);
+        let linear = || Ok(vec![ops::relu::call(&ops::addmm::call(&bias, &a, &b, ONE, ONE)?)?]);
+        assert_eq!(compare(linear), [2, 2, 1], "{m} {k} {n}");
+        // The product is not the gradient but the input of `gelu`.
+        let other = || Ok(vec![ops::gelu_backward::call(&x, &ops::mm::call(&a, &b)?, "none")?]);
+        assert_eq!(compare(other), [2, 0, 0]);
+    }
+    let (x, weight, bias) = (numbers(&[2, 40, 21, 18]), numbers(&[24, 40, 3, 3]), numbers(&[24]));
+    let old = numbers(&[2, 24, 21, 18]);
+    let convolution = || {
+        let y = convolve(&x, &weight, &bias, 1, 1)?;
+        Ok(vec![ops::gelu_backward::call(&y, &old, "none")?])
+    };
+    assert_eq!(compare(convolution)[1..], [2, 1]);
+}
+
 fn convolve(
     x: &Tensor,
     weight: &Tensor,
