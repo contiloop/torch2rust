@@ -4,10 +4,11 @@
 
 use std::error::Error;
 use std::path::PathBuf;
-use torch2rust_codegen::{Codegen, Model, Selection};
+use torch2rust_codegen::{Codegen, Model, Selection, c};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=src");
     let folder = PathBuf::from(std::env::var("OUT_DIR")?);
     let model = Model::load()?;
     let codegen = Codegen::new(&model, &Selection::stage1())?;
@@ -17,6 +18,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (calls_in_c, calls_in_rust) = codegen.c_calls()?;
     std::fs::write(folder.join("calls.c"), calls_in_c)?;
     std::fs::write(folder.join("calls.rs"), calls_in_rust)?;
+    let sources = c::interface("src".as_ref(), &codegen)?;
+    std::fs::write(folder.join("layouts.rs"), c::calls::write_layouts(&sources))?;
 
     // Without these, a program would look for the library where it was compiled.
     match std::env::var("CARGO_CFG_TARGET_OS")?.as_str() {

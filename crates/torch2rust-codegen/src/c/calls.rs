@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Writes what the tests need to call every operator through its declaration in the header.
+//! Writes what the tests need to call every operator through its declaration in the header, and to compare the
+//! structures.
 //!
 //! [`write_c`] writes a function in C for each operator, which gets the arguments as a list and passes them on
 //! one by one. [`write_rust`] writes the other side: it looks up the arguments by their names in the schema, as
@@ -8,6 +9,7 @@
 //! or of the function gives a wrong result.
 
 use crate::c::functions::{PREFIX, new_results, operators};
+use crate::c::source::{Kind, Source};
 use crate::rust::operator::{Operator, Parameter};
 use crate::rust::types::Ty;
 use crate::rust::writer::Writer;
@@ -149,4 +151,24 @@ fn changed(operator: &Operator) -> Vec<String> {
     };
     let returns = operator.f.func.returns.iter();
     returns.filter_map(|r| r.annotation.as_ref()).filter_map(find).collect()
+}
+
+/// The list `LAYOUTS` with the name of every structure, its size, and the offsets of its fields, as Rust has
+/// them. A test compares them with those of C.
+pub fn write_layouts(sources: &[Source]) -> String {
+    let mut w = Writer::default();
+    w.line("pub const LAYOUTS: &[(&str, usize, &[(&str, usize)])] = &[");
+    for item in sources.iter().flat_map(|source| &source.items) {
+        let Kind::Structure { fields } = &item.kind else { continue };
+        let name = &item.name;
+        w.line(format!("({name:?}, size_of::<{name}>(), &["));
+        for field in fields {
+            // A name such as `type` is only possible with the prefix.
+            let field = &field.name;
+            w.line(format!("({field:?}, std::mem::offset_of!({name}, r#{field})),"));
+        }
+        w.line("]),");
+    }
+    w.line("];");
+    w.finish()
 }

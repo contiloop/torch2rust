@@ -9,17 +9,23 @@
  *
  *     int main(void) {
  *         float numbers[] = {1, 2, 3, 4};
+ *         int64_t sizes[] = {2, 2};
  *         t2r_tensor *x = NULL, *y = NULL;
  *         t2r_status status =
- *             t2r_tensor_from_data(numbers, sizeof numbers, (int64_t[]){2, 2}, 2, T2R_FLOAT32, &x);
+ *             t2r_tensor_from_data(numbers, sizeof numbers, sizes, 2, T2R_FLOAT32, &x);
  *         if (status == T2R_OK) status = t2r_matmul(x, x, &y);
  *         if (status == T2R_OK) status = t2r_tensor_to_data(y, T2R_FLOAT32, numbers, sizeof numbers);
- *         if (status == T2R_OK) printf("%g %g %g %g\n", numbers[0], numbers[1], numbers[2], numbers[3]);
- *         else fprintf(stderr, "error %d: %s\n", (int)status, t2r_last_error());
+ *         if (status == T2R_OK) {
+ *             printf("%g %g\n%g %g\n", numbers[0], numbers[1], numbers[2], numbers[3]);
+ *         } else {
+ *             fprintf(stderr, "error %d: %s\n", (int)status, t2r_last_error());
+ *         }
  *         t2r_tensor_free(x);
  *         t2r_tensor_free(y);
  *         return status;
  *     }
+ *
+ * The repository has a complete program in examples/c/mnist_mlp.c, which trains a network.
  *
  * Compiling
  * ---------
@@ -28,12 +34,14 @@
  *
  *     cc -std=c11 -IDIR/include program.c -LDIR/lib -ltorch2rust_c -Wl,-rpath,DIR/lib -o program
  *
- * The program finds the dynamic library through the rpath. Give it "@executable_path/lib" on macOS
- * or '$ORIGIN/lib' on Linux if the library stands in a folder lib next to the program. The static
- * library needs the libraries of the system as well:
+ * The program finds the dynamic library through the rpath, so DIR has to be an absolute path there.
+ * If the library stands in a folder lib next to the program, use @executable_path/lib on macOS and
+ * '$ORIGIN/lib' on Linux instead of DIR/lib. A program with the static library runs alone, but the
+ * static library needs those of the system:
  *
- *     macOS: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a MACOS_LIBRARIES -o program
- *     Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a LINUX_LIBRARIES -o program
+ *     macOS: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -framework Metal \
+ *                -framework Foundation -framework CoreFoundation -lobjc -liconv -o program
+ *     Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -lm -ldl -lpthread -o program
  *
  * Rules
  * -----
@@ -5555,23 +5563,6 @@ t2r_status t2r_cat_names_out(
     t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor* out);
 
 /**
- * cumprod.dimname(Tensor self, Dimname dim, *, ScalarType? dtype=None) -> Tensor
- *
- * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
- */
-t2r_status t2r_cumprod_dimname(
-    const t2r_tensor* self, const char* dim, const t2r_dtype* dtype, t2r_tensor** result);
-
-/**
- * cumprod.dimname_out(Tensor self, Dimname dim, *, ScalarType? dtype=None,
- *     Tensor(a!) out) -> Tensor(a!)
- *
- * `dtype` can be NULL, which is None.
- */
-t2r_status t2r_cumprod_dimname_out(
-    const t2r_tensor* self, const char* dim, const t2r_dtype* dtype, t2r_tensor* out);
-
-/**
  * cumsum.dimname(Tensor self, Dimname dim, *, ScalarType? dtype=None) -> Tensor
  *
  * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -5594,16 +5585,6 @@ t2r_status t2r_cumsum__dimname(t2r_tensor* self, const char* dim, const t2r_dtyp
  */
 t2r_status t2r_cumsum_dimname_out(
     const t2r_tensor* self, const char* dim, const t2r_dtype* dtype, t2r_tensor* out);
-
-/**
- * diagonal.Dimname(Tensor(a) self, *, Dimname outdim, Dimname dim1, Dimname dim2,
- *     int offset=0) -> Tensor(a)
- *
- * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
- */
-t2r_status t2r_diagonal_dimname(
-    const t2r_tensor* self, const char* outdim, const char* dim1, const char* dim2, int64_t offset,
-    t2r_tensor** result);
 
 /**
  * empty.names(int[] size, *, Dimname[]? names, ScalarType? dtype=None, Layout? layout=None,
@@ -5673,16 +5654,6 @@ t2r_status t2r_gather_dimname_out(
 t2r_status t2r_gather_dimname(
     const t2r_tensor* self, const char* dim, const t2r_tensor* index, t2r_bool sparse_grad,
     t2r_tensor** result);
-
-/**
- * index_add.dimname(Tensor self, Dimname dim, Tensor index, Tensor source, *,
- *     Scalar alpha=1) -> Tensor
- *
- * Free `result` with t2r_tensor_free().
- */
-t2r_status t2r_index_add_dimname(
-    const t2r_tensor* self, const char* dim, const t2r_tensor* index, const t2r_tensor* source,
-    t2r_scalar alpha, t2r_tensor** result);
 
 /**
  * index_select.dimname_out(Tensor self, Dimname dim, Tensor index, *,

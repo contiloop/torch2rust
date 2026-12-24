@@ -3,7 +3,7 @@
 //! Calls the operators from C. `calls.c`, which `torch2rust-codegen` writes, has a function for each that calls
 //! it with the declaration of the header, and `calls.rs` knows which argument belongs where.
 
-use super::{Folder, WARNINGS, include, run};
+use crate::support::{Folder, WARNINGS, include, run};
 use std::ffi::{CStr, CString, c_void};
 use std::process::Command;
 use std::ptr::null_mut;

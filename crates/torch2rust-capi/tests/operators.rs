@@ -6,11 +6,13 @@
 //! The first call of each operator is also made with every mistake that a program can make with a pointer or a
 //! length. See `Call::check_mistakes`.
 
+#[path = "support/glue.rs"]
+mod glue;
 mod support;
 
+use glue::{OPERATORS, call_c};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use support::glue::{OPERATORS, call_c};
 use torch2rust_c10::{Device, ErrorKind, Result};
 use torch2rust_parity::boxed::{Arguments, IValue};
 use torch2rust_parity::calls::{AtenOps, Setting, compare};
