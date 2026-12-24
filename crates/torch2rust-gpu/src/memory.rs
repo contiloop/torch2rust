@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! The memory behind a tensor, and who still owns it.
+//!
+//! A command can wait in the queue while the tensors that it uses are dropped. So it refers to the
+//! [`Block`] and not to the tensor, and remembers the owner of that time ([`Hold`]). As soon as this
+//! owner is gone, nobody can read what was written for it: a storage has one owner, which all its
+//! tensors share, whether they are views, saved for a backward pass or kept by a hook. A block that
+//! has a new owner by then is no problem, because the new one never sees old elements on purpose.
+
+use crate::stream::foreign_memory;
+use std::any::Any;
+use std::fmt::Debug;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use torch2rust_c10::{DataPtr, Device, Result};
+
+/// A block of memory as the stream of its device knows it.
+pub(crate) trait Block: Any + Debug + Send + Sync {
+    fn owners(&self) -> &Owners;
+
+    fn nbytes(&self) -> usize;
+
+    /// Takes the block back from its owner, who is the last one that could reach the elements.
+    fn free(self: Arc<Self>);
+}
+
+/// Counts the owners that a block had and lost.
+#[derive(Debug, Default)]
+pub(crate) struct Owners(AtomicU64);
+
+/// What the `DataPtr` of a tensor on a GPU owns.
+#[derive(Debug)]
+struct Memory {
+    block: Arc<dyn Block>,
+    owner: u64,
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        // Everything that this owner did with the memory happened before whoever sees the new count.
+        self.block.owners().0.fetch_add(1, Ordering::Release);
+        self.block.clone().free();
+    }
+}
+
+/// Gives a block to a new owner. No one else may own it.
+pub(crate) fn own(block: Arc<dyn Block>, device: Device) -> DataPtr {
+    let owner = block.owners().0.load(Ordering::Acquire);
+    DataPtr::opaque(Box::new(Memory { block, owner }), device)
+}
+
+fn memory_of(memory: &DataPtr) -> Result<&Memory> {
+    memory.context::<Memory>().ok_or_else(foreign_memory)
+}
+
+/// The block behind the memory of a tensor.
+pub(crate) fn block_of(memory: &DataPtr) -> Result<&dyn Block> {
+    memory_of(memory).map(|memory| &*memory.block)
+}
+
+/// A block and one of its owners. It keeps the block but not the owner.
+#[derive(Debug, Clone)]
+pub(crate) struct Hold {
+    pub block: Arc<dyn Block>,
+    owner: u64,
+}
+
+impl Hold {
+    pub fn new(memory: &DataPtr) -> Result<Hold> {
+        let memory = memory_of(memory)?;
+        Ok(Hold { block: memory.block.clone(), owner: memory.owner })
+    }
+
+    /// Whether the owner still exists, so that somebody may read the elements some day. Once this is
+    /// false it stays false.
+    pub fn is_owned(&self) -> bool {
+        self.block.owners().0.load(Ordering::Acquire) == self.owner
+    }
+
+    pub fn is_same_block(&self, other: &Hold) -> bool {
+        std::ptr::addr_eq(Arc::as_ptr(&self.block), Arc::as_ptr(&other.block))
+    }
+
+    pub fn is_same_owner(&self, other: &Hold) -> bool {
+        self.owner == other.owner && self.is_same_block(other)
+    }
+}
+
+/// The block as the type that its stream made.
+pub(crate) fn downcast<B: Block>(block: &dyn Block) -> Result<&B> {
+    (block as &dyn Any).downcast_ref().ok_or_else(foreign_memory)
+}

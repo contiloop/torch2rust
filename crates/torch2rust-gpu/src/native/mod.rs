@@ -23,7 +23,7 @@ mod indexing_kernels;
 #[path = "LinearAlgebra.rs"]
 mod linear_algebra;
 #[path = "Loops.rs"]
-mod loops;
+pub(crate) mod loops;
 #[path = "Loss.rs"]
 mod loss_kernels;
 #[path = "Nonzero.rs"]

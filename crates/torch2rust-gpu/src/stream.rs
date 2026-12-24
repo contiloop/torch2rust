@@ -14,26 +14,65 @@
 //!
 //! # Joining commands
 //!
-//! A later task may join several commands into one kernel as long as nobody can see the results in
-//! between. The place for that is [`Queue::push`]: it sees every command before it is encoded, with
-//! its kernel as a value that can be inspected ([`crate::command::AnyKernel::as_any`]). A command
-//! that waits to be joined must be encoded before `push` takes one that uses its memory in another
-//! way, and before anything is sent.
+//! Commands wait in the queue before they are encoded, so that [`crate::joining`] can make one kernel of
+//! several. They are encoded when there are enough, before the CPU reads or writes memory, and before
+//! anything is sent. So nothing outside this file notices that they wait.
 //!
 //! # Errors
 //!
 //! A command that fails on the GPU, and an index outside a tensor, are reported by the next call
-//! that waits. All other tensors stay usable.
+//! that waits. All other tensors stay usable. A kernel that does not compile, and memory that does not
+//! belong to the device, are errors of the operator that makes the command.
 
-use crate::command::Command;
+use crate::command::{AnyKernel, Command, PackedNumbers, ProgramId, SharedKernel};
+use crate::joining::{CommandCounts, Joiner, MAX_WAITING, Waiting};
+use crate::memory::Block;
 use parking_lot::{Mutex, MutexGuard};
+use smallvec::SmallVec;
 use std::sync::Arc;
-use torch2rust_c10::{DataPtr, Device, DeviceType, ErrorKind, Result, torch_error};
+use torch2rust_c10::{Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_error};
+
+/// Memory for a buffer of a kernel.
+#[derive(Debug)]
+pub(crate) struct Bound<'a> {
+    pub block: &'a dyn Block,
+    /// Where the elements start in the block, in bytes.
+    pub offset: usize,
+    pub access: Access,
+}
+
+/// A command that is ready to be encoded.
+#[derive(Debug)]
+pub(crate) struct Call<'a> {
+    pub program: ProgramId,
+    /// The number of groups of threads in each direction.
+    pub groups: [u32; 3],
+    pub buffers: SmallVec<[Bound<'a>; 6]>,
+    pub numbers: PackedNumbers,
+}
 
 /// The way to one device.
 pub(crate) trait CommandStream: Send {
+    /// Whether joined kernels may run on the device.
+    fn can_join(&self) -> bool {
+        true
+    }
+
+    /// The program of a kernel, which is compiled if this is the first time.
+    fn program(&mut self, kernel: &dyn AnyKernel) -> Result<ProgramId>;
+
+    /// The kernel of a program.
+    fn kernel(&self, program: ProgramId) -> SharedKernel;
+
+    /// Compiles a kernel while the program goes on, if the stream can do that.
+    fn compile_ahead(&mut self, kernel: SharedKernel);
+
+    /// The next of the kernels from [`CommandStream::compile_ahead`], in their order. `None` if it is
+    /// not ready.
+    fn take_compiled(&mut self) -> Option<Result<ProgramId>>;
+
     /// Puts a command behind those that came before.
-    fn encode(&mut self, command: &Command) -> Result<()>;
+    fn encode(&mut self, call: &Call) -> Result<()>;
 
     /// Hands all encoded commands to the GPU and does not wait.
     fn send(&mut self) -> Result<()>;
@@ -80,6 +119,10 @@ const MAX_TOGETHER: u32 = 256;
 /// The commands of one device. It is behind a lock, so that threads take turns.
 pub(crate) struct Queue {
     stream: Box<dyn CommandStream>,
+    /// The newest commands. All that came before them are encoded.
+    waiting: Vec<Waiting>,
+    joiner: Joiner,
+    /// How many commands were encoded since the last time that they were sent. Joined ones count too.
     unsent: u32,
     /// How many [`Together`] there are.
     together: u32,
@@ -87,11 +130,22 @@ pub(crate) struct Queue {
     index_errors: Option<Arc<DataPtr>>,
     /// Whether such a kernel ran since the last look.
     may_have_index_error: bool,
+    /// Why waiting commands could not be encoded, until the next call that waits.
+    error: Option<torch2rust_c10::Error>,
 }
 
 impl Queue {
     pub fn new(stream: Box<dyn CommandStream>) -> Queue {
-        Queue { stream, unsent: 0, together: 0, index_errors: None, may_have_index_error: false }
+        Queue {
+            stream,
+            waiting: Vec::with_capacity(MAX_WAITING),
+            joiner: Joiner::default(),
+            unsent: 0,
+            together: 0,
+            error: None,
+            index_errors: None,
+            may_have_index_error: false,
+        }
     }
 
     pub fn push(&mut self, command: Command) -> Result<()> {
@@ -99,15 +153,58 @@ impl Queue {
         if command.groups.contains(&0) {
             return Ok(());
         }
-        self.stream.encode(&command)?;
-        self.unsent += 1;
+        let program = self.stream.program(command.kernel)?;
+        // The commands of an optimizer have nothing in common.
+        if self.together == 0 && Joiner::is_on() && self.stream.can_join() {
+            let command = Waiting::new(command, program)?;
+            // The tensors of the commands before may be gone now, those of this one are not.
+            if self.waiting.len() == MAX_WAITING || self.should_start() {
+                self.encode_waiting();
+            }
+            self.waiting.push(command);
+            return Ok(());
+        }
+        self.encode_waiting();
+        let command = Waiting::new(command, program)?;
+        self.joiner.encode_alone(&command, &mut *self.stream)?;
+        self.send_if_enough(1)
+    }
+
+    /// Whether the GPU could begin with the waiting commands. A chain is worth waiting for its end.
+    fn should_start(&mut self) -> bool {
+        self.waiting.len() >= FIRST_SENT as usize
+            && self.unsent == 0
+            && !self.waiting.iter().all(Waiting::is_elementwise)
+            && self.stream.is_idle()
+    }
+
+    /// Encodes the commands that wait. Call it when somebody gets to see their results.
+    pub fn encode_waiting(&mut self) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        let count = self.waiting.len() as u32;
+        let result = self.joiner.encode(&self.waiting, &mut *self.stream);
+        self.waiting.clear();
+        let result = result.and(self.send_if_enough(count));
+        // The operators of these commands have returned already.
+        if let Err(error) = result {
+            self.error.get_or_insert(error);
+        }
+    }
+
+    /// Sends the commands if there are enough, after `count` new ones.
+    fn send_if_enough(&mut self, count: u32) -> Result<()> {
+        let before = self.unsent;
+        self.unsent += count;
         let limit = if self.together > 0 { MAX_TOGETHER } else { MAX_UNSENT };
-        let is_enough =
-            self.unsent >= limit || (self.unsent == FIRST_SENT && self.stream.is_idle());
+        let is_enough = self.unsent >= limit
+            || (before < FIRST_SENT && self.unsent >= FIRST_SENT && self.stream.is_idle());
         if is_enough { self.send() } else { Ok(()) }
     }
 
-    pub fn send(&mut self) -> Result<()> {
+    /// Sends what was encoded.
+    fn send(&mut self) -> Result<()> {
         self.unsent = 0;
         self.stream.send()
     }
@@ -115,20 +212,22 @@ impl Queue {
     /// Waits for all commands and reports the first error among them.
     pub fn synchronize(&mut self) -> Result<()> {
         self.finish();
-        let result = self.stream.take_error();
+        let result = self.error.take().map_or(Ok(()), Err).and(self.stream.take_error());
         // Look at the flag in any case, or it would be reported much later.
         result.and(self.take_index_error())
     }
 
     /// Waits for all commands. The next [`Queue::synchronize`] reports their errors.
     pub fn finish(&mut self) {
+        self.encode_waiting();
         self.unsent = 0;
         self.stream.finish();
     }
 
     pub fn read(&mut self, memory: &DataPtr, offset: usize, to: &mut [u8]) -> Result<()> {
+        self.encode_waiting();
         self.unsent = 0;
-        if self.may_have_index_error {
+        if self.may_have_index_error || self.error.is_some() {
             self.synchronize()?;
         }
         self.stream.read(memory, offset, to)
@@ -143,6 +242,8 @@ impl Queue {
         from: &[u8],
         copy: impl FnOnce(&mut Queue, &DataPtr) -> Result<()>,
     ) -> Result<()> {
+        // The stream knows only of encoded commands that they use memory.
+        self.encode_waiting();
         if from.is_empty() || self.stream.write(memory, offset, from)? {
             return Ok(());
         }
@@ -158,6 +259,7 @@ impl Queue {
         if let Some(memory) = &self.index_errors {
             return Ok(memory.clone());
         }
+        self.encode_waiting();
         let memory = Arc::new(self.stream.unused_memory(4)?);
         self.stream.write(&memory, 0, &[0; 4])?;
         self.index_errors = Some(memory.clone());
@@ -185,6 +287,10 @@ impl Queue {
     #[cfg(test)]
     pub fn num_programs(&self) -> usize {
         self.stream.num_programs()
+    }
+
+    pub fn counts(&self) -> CommandCounts {
+        self.joiner.counts
     }
 
     pub fn has_matrix_blocks(&self) -> bool {
