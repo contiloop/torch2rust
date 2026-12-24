@@ -71,6 +71,16 @@ enum Combine {
     Min,
 }
 
+impl Combine {
+    fn name(self) -> &'static str {
+        match self {
+            Combine::Sum => "sum",
+            Combine::Max => "max",
+            Combine::Min => "min",
+        }
+    }
+}
+
 /// What happens to the result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Finish {
@@ -531,8 +541,8 @@ fn reduce(
     change: impl FnOnce(&mut Reduction),
 ) -> Result<()> {
     let (map, combine, finish) = steps;
-    let input = Elem::computed(iter.dtype(1), &format!("{combine:?}"))?;
-    let out = Elem::computed(iter.dtype(0), &format!("{combine:?}"))?;
+    let input = Elem::computed(iter.dtype(1), combine.name())?;
+    let out = Elem::computed(iter.dtype(0), combine.name())?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let a = Operand { memory: memory(1)?, elem: input };
@@ -644,20 +654,26 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
 }
 
 /// Reduces two vectors to one element.
-fn reduce_pair(a: &Tensor, b: &Tensor, out: &Tensor, map: Map, combine: Combine) -> Result<()> {
+fn reduce_pair(
+    name: &str,
+    a: &Tensor,
+    b: &Tensor,
+    out: &Tensor,
+    map: Map,
+    combine: Combine,
+) -> Result<()> {
     let operands =
         KernelOperands::new([(a, Access::Read), (b, Access::Read), (out, Access::Write)]);
     let locked = operands.lock()?;
     let [a, b, out] = [0, 1, 2].map(|arg| operands.meta(arg));
-    let name = format!("{map:?}");
     let operand = |meta: &TensorMeta| -> Result<Operand> {
         let memory = locked.guard().data_ptr(meta.storage()?)?;
-        Ok(Operand { memory, elem: Elem::computed(meta.dtype(), &name)? })
+        Ok(Operand { memory, elem: Elem::computed(meta.dtype(), name)? })
     };
     let mut dims = Dims::select(&[a, b], a.sizes(), &[0]);
     let start = out.storage_offset() as usize * out.itemsize();
     dims.walks.push(Walk { start, strides: Numbers::from_elem(0, 1) });
-    let state = Elem::computed(a.dtype(), &name)?;
+    let state = Elem::computed(a.dtype(), name)?;
     let mut reduction = Reduction::new(
         [operand(a)?, operand(b)?, operand(out)?],
         dims,
@@ -674,14 +690,14 @@ pub(crate) fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
         ops::zero_::call(out)?;
         return Ok(());
     }
-    reduce_pair(a, b, out, Map::Product, Combine::Sum)
+    reduce_pair("dot", a, b, out, Map::Product, Combine::Sum)
 }
 
 /// `max` and `min` over all elements of a contiguous tensor.
 pub(crate) fn extremum_all_kernel(input: &Tensor, out: &Tensor, is_max: bool) -> Result<()> {
     let flat = ops::view::call(input, &[-1])?;
     let combine = if is_max { Combine::Max } else { Combine::Min };
-    reduce_pair(&flat, &flat, out, Map::Identity, combine)
+    reduce_pair(combine.name(), &flat, &flat, out, Map::Identity, combine)
 }
 
 /// Whether two tensors have equal elements everywhere. Waits for the answer.

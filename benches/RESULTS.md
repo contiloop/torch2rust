@@ -95,3 +95,95 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 | empty_parallel_for |     707 ns | 31.2 µs |                44.16 |
 | call_overhead      |    2.70 ns |  112 ns |                41.39 |
 <!-- end parallel -->
+
+## Products on the GPU of a Mac
+
+Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
+call makes one product, or 16 if the name ends with `x16`, and then waits for the GPU. The wait takes
+about 0.1 ms on both sides, as the row `wait` of the next table shows, and it decides the rows with one
+small product.
+
+<!-- begin gpu_matmul -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 5.55 7.33 7.44.
+
+| benchmark                 | torch2rust | PyTorch | PyTorch / torch2rust |
+| ------------------------- | ---------: | ------: | -------------------: |
+| f32_64_x16                |     151 µs |  447 µs |                 2.97 |
+| f32_128_x16               |     147 µs |  348 µs |                 2.36 |
+| f32_256_x16               |     257 µs |  386 µs |                 1.50 |
+| f32_512                   |     149 µs |  188 µs |                 1.26 |
+| f32_1024                  |     505 µs |  555 µs |                 1.10 |
+| f32_2048                  |    3.31 ms | 3.33 ms |                 1.01 |
+| f32_1000                  |     548 µs |  548 µs |                 1.00 |
+| f32_2048_transposed       |    3.36 ms | 3.74 ms |                 1.11 |
+| mnist_forward_1_x16       |     193 µs |  562 µs |                 2.92 |
+| mnist_forward_2_x16       |     132 µs |  380 µs |                 2.87 |
+| mnist_backward_2_x16      |     130 µs |  430 µs |                 3.31 |
+| mnist_backward_hidden_x16 |     133 µs |  368 µs |                 2.76 |
+| mnist_backward_1_x16      |     212 µs |  346 µs |                 1.63 |
+| bmm_32x64_x16             |     217 µs |  334 µs |                 1.54 |
+| bmm_256x16_x16            |     142 µs |  324 µs |                 2.27 |
+| matrix_vector_x16         |    1.21 ms | 1.31 ms |                 1.09 |
+| vector_matrix_x16         |    1.01 ms | 1.23 ms |                 1.22 |
+<!-- end gpu_matmul -->
+
+- **Large products** run at 5,200 to 5,300 GFLOPS on the GPU itself, without the wait. The GPU could
+  do 6,500 if it did nothing but multiply. Each group of 32 threads computes 32x32 elements and loads
+  blocks of 8x8 from the memory of the GPU straight to registers. Copying blocks to threadgroup memory
+  first was 5 % slower, and tiles of 40x40 or 32x48 elements were no faster than 32x32.
+- **Small products** such as those of the MNIST example do not fill the GPU, so the time that a single
+  group needs decides. `mnist_forward_1` took 38 µs while one group computed all 784 steps of an
+  element, and takes 6 µs since eight groups of 32 threads share them.
+- **Transposed inputs** cost about a tenth more to load. If both are transposed, the kernel multiplies
+  them the other way round and transposes the result, which costs nothing for large matrices.
+
+## Operators on the GPU of a Mac
+
+A call runs an operator as often as the name says after the `x`, and then waits for the GPU. `wait` is
+one operator on one element. `chain_of_20` adds 20 times, each time to the result before. `item` reads
+a number back.
+
+<!-- begin gpu_ops -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.80 7.40 7.46.
+
+| benchmark                    | torch2rust | PyTorch | PyTorch / torch2rust |
+| ---------------------------- | ---------: | ------: | -------------------: |
+| wait                         |     104 µs |  136 µs |                 1.31 |
+| add_1_x16                    |     134 µs |  198 µs |                 1.48 |
+| add_1000_x16                 |     120 µs |  153 µs |                 1.28 |
+| add_100000_x4                |     128 µs |  114 µs |                 0.90 |
+| add_1000000_x4               |     201 µs |  238 µs |                 1.18 |
+| add_10000000_x4              |    2.17 ms | 2.32 ms |                 1.07 |
+| relu_1000000_x4              |     172 µs |  203 µs |                 1.18 |
+| gelu_1000000_x4              |     237 µs |  272 µs |                 1.15 |
+| sum_1000000_x4               |     174 µs |  273 µs |                 1.56 |
+| sum_rows_1000x1000_x4        |     210 µs |  212 µs |                 1.01 |
+| softmax_64x10_x16            |     153 µs |  420 µs |                 2.74 |
+| softmax_1000x1000_x4         |     223 µs |  365 µs |                 1.63 |
+| cross_entropy_64x10_x16      |     289 µs | 1.33 ms |                 4.60 |
+| sgd_784x128_x16              |     142 µs |  203 µs |                 1.43 |
+| transposed_copy_1000x1000_x4 |     336 µs |  364 µs |                 1.08 |
+| convert_1000000_x4           |     231 µs |  298 µs |                 1.29 |
+| from_cpu_1000000             |    50.7 µs |  180 µs |                 3.56 |
+| to_cpu_1000000               |    53.2 µs |  265 µs |                 4.97 |
+| chain_of_20                  |     158 µs |  154 µs |                 0.98 |
+| item                         |    96.8 µs |  110 µs |                 1.14 |
+<!-- end gpu_ops -->
+
+For operators on a million elements the memory is the limit, so both sides take the same time.
+
+What a command costs decides the rows with small tensors. `mps` encodes its commands itself instead of
+using CubeCL's runtime for Metal, which hands every command to another thread. The table shows a sum of
+two tensors with 1024 elements, in µs, as medians of 201 runs that took turns at a load average of 3.
+A small program outside the repository made the calls to Metal that `mps` makes now, without tensors
+on either side:
+
+| commands before the wait | CubeCL: encode one | own: encode one | CubeCL: all | own: all |
+| -----------------------: | -----------------: | --------------: | ----------: | -------: |
+|                        1 |               15.1 |             3.5 |         117 |      108 |
+|                       10 |                3.9 |            0.53 |         143 |      119 |
+|                       40 |                2.5 |            0.26 |         254 |      160 |
+|                     1000 |                3.3 |            0.21 |        3508 |     1673 |
+
+The first call of a kernel compiles it. That takes about 10 ms, or 60 ms if macOS has not seen the
+kernel before. Sizes are no part of a kernel, so a training loop compiles nothing after its first step.
