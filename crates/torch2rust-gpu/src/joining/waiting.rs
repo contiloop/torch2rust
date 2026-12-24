@@ -155,12 +155,14 @@ impl Waiting {
         sizes.zip(strides).map(|(size, stride)| (size as usize - 1) * stride).sum()
     }
 
-    /// Whether the command goes on with the results of an elementwise one.
+    /// Whether the command reads what the other one writes, and one of them is elementwise. Then there may
+    /// be a kernel for both.
     pub fn continues(&self, before: &Waiting) -> bool {
         let is_read = |output: &Operand| {
             self.operands[self.inputs()].iter().any(|input| input.hold.is_same_owner(&output.hold))
         };
-        before.loops.is_some() && before.outputs().any(|(_, output)| is_read(output))
+        (self.loops.is_some() || before.loops.is_some())
+            && before.outputs().any(|(_, output)| is_read(output))
     }
 
     /// The number of elements that an elementwise command computes, and the sizes of all dimensions but

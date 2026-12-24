@@ -121,8 +121,8 @@ pub(crate) trait CommandStream: Send {
 }
 
 /// How many commands are sent together at most. Larger groups cost less for each command, but the
-/// GPU starts later. A chain of 40 additions with a wait at its end takes 147 µs with groups of 16,
-/// 163 µs with 32 and 176 µs with 64.
+/// GPU starts later. A chain of 40 additions that are not joined, with a wait at its end, takes 147 µs
+/// with groups of 16, 163 µs with 32 and 176 µs with 64.
 const MAX_UNSENT: u32 = 16;
 
 /// How many commands are sent if the GPU has nothing to do. It needs some 80 µs to begin, during

@@ -332,8 +332,8 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 
 ## The MNIST example
 
-The training of `examples/rust/mnist_mlp` next to that of `examples/python/mnist_mlp.py` on the CPU, with
-the functions of the two programs. Both compute the same: 784 inputs, 128 numbers after the first layer, 10
+The training of `examples/rust/mnist_mlp` next to that of `examples/python/mnist_mlp.py`, with the
+functions of the two programs. Names with `gpu_` train on `mps`, the others on the CPU. Both compute the same: 784 inputs, 128 numbers after the first layer, 10
 classes, batches of 64 images, SGD.
 
 - `step` is a call of `train_step` for a batch that is there already. PyTorch uses the fastest of its three
@@ -343,6 +343,8 @@ classes, batches of 64 images, SGD.
 - `epoch_fastest_loader` is the same with the fastest loader. That is two worker threads on our side.
   PyTorch chooses between the loader of the example, two worker processes, and a loader that takes the
   images of a batch at once. For our loader that is the usual way.
+- `gpu_step` waits for the GPU after each step, and `gpu_step_x16` after 16. A training loop does not wait
+  after a step, so the second one is nearer to it.
 
 <!-- begin mnist_mlp -->
 Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 8.96 9.33 10.93.
@@ -358,7 +360,7 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 | gpu_step_x16             |     754 µs | 6.79 ms |                 9.00 |
 <!-- end mnist_mlp -->
 
-A step took 54 µs in a program that measured its parts, as medians of 20,000 steps at a load average
+A step on the CPU took 54 µs in a program that measured its parts, as medians of 20,000 steps at a load average
 of 12:
 
 | part                                 |    time |
@@ -432,8 +434,8 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 ## Operators on the GPU of a Mac
 
 A call runs an operator as often as the name says after the `x`, and then waits for the GPU. `wait` is
-one operator on one element. `chain_of_20` adds 20 times, each time to the result before. `item` reads
-a number back.
+one operator on one element. `chain_of_20` adds 20 times, each time to the result before.
+`expression_1000000` is `(x - y) * (x - y) * 0.5 + x` in four operators. `item` reads a number back.
 
 <!-- begin gpu_ops -->
 Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.08 7.77 9.72.
@@ -464,6 +466,33 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 <!-- end gpu_ops -->
 
 For operators on a million elements the memory is the limit, so both sides take the same time.
+
+The rows near 1 are equal to PyTorch: in seven runs at load averages from 6 to 32, `add_100000_x4` lay
+between 0.91 and 1.02. It consists of 15 µs of work and a wait that is the same for both. With one addition
+of 100,000 numbers, the command goes to the GPU after 6 µs, the GPU begins after 43 µs and is done after
+49 µs, and the program notices that after 87 µs.
+
+### Joined commands
+
+Commands wait until 16 have come together or somebody waits for a result. Then elementwise commands become
+one kernel where nobody can see the results between them any more, and so do the two parts of
+`cross_entropy`. Medians of 9 rounds at a load average of 7, with joining turned off and on:
+
+| benchmark               | separate |  joined | PyTorch |
+| ----------------------- | -------: | ------: | ------: |
+| expression_1000000_x4   |   478 µs |  206 µs |  486 µs |
+| cross_entropy_64x10_x16 |   195 µs |  163 µs | 1.18 ms |
+| chain_of_20             |   127 µs |  127 µs |  145 µs |
+
+Joining pays where the memory is the limit, or where the GPU would have to finish one small command before
+the next. The 20 additions of small tensors are no faster, although they are two kernels then. Besides the
+wait, their time is that of 20 operators on the CPU.
+
+Compiling a joined kernel takes 10 to 60 ms, so a thread does that while the program goes on, and only for
+a combination that has come up four times. The first 20 steps of the MNIST example, with a wait after each,
+took 212 to 229 ms in three runs with joining and 153 to 243 ms without. Nearly all of that is the first
+step, which compiles the separate kernels. Four joined kernels were compiled in 2,000 steps, all of them
+near the start. Between the steps 20 and 200, the slowest took 331 µs with joining and 406 µs without.
 
 What a command costs decides the rows with small tensors. `mps` encodes its commands itself instead of
 using CubeCL's runtime for Metal, which hands every command to another thread. The table shows a sum of
@@ -523,3 +552,37 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
   of commands, which are usually 16. With 100 small tensors that was 40 % of the time, so an optimizer now
   sends the commands of a step together. `step_sgd_100x64_x16` went from 1.74 to 1.07 ms, and from 0.92 to
   1.77 times the speed of PyTorch.
+
+### The training step of the MNIST example
+
+The GPU decides how long a step takes if the program does not wait for each. These are the times for a step
+when 16 are sent before a wait, as medians of 500 calls in the better two of three runs, at a load average
+of 7. *Busy* is the time in which the GPU worked.
+
+| change                                                                     |    busy |   total |
+| -------------------------------------------------------------------------- | ------: | ------: |
+| before                                                                     | 58.4 µs | 65.3 µs |
+| `cross_entropy` is one kernel, and its gradient is one                     | 55.1 µs | 63.3 µs |
+| sums load eight elements before they add them, losses are added by planes  | 38.2 µs | 47.8 µs |
+| products continue with `relu` and with its gradient                        | 34.3 µs | 46.9 µs |
+
+- **Sums** were the largest part, not the products. The gradient of a bias adds 64 numbers for each of 128
+  outputs. One thread did that for each output and waited for every number. On their own, these kernels
+  took 20 µs, and now 7.6 µs. The sums are as exact as before.
+- **The loss** took 17 to 20 µs for 64 rows, because the threads of a group added their numbers in two
+  loops over the memory that they share. The hardware can add up the numbers of 32 threads at once, which
+  takes 5 µs with `log_softmax`.
+
+What was tried and brought less than 3 % of the whole step, so that nothing was changed:
+
+- Groups of up to 64 or 128 commands while the GPU is busy: the GPU was busy 7 % less, but the total stayed
+  the same, because the CPU is the limit then.
+- Seven other sizes of the tiles for the two large products: at most 3 % less on the GPU.
+- Leaving out the search for commands to join when there is no chain: less than 1 % of the instructions.
+
+And these did not make the wait shorter by more than the noise:
+
+- Waking the GPU with an empty group of commands as soon as the first command is there.
+- Watching a shared event instead of `waitUntilCompleted`: up to 8 µs of 86. The signal takes the same way
+  through macOS, and a failed command would be noticed later.
+- Sending the very first command alone, instead of the first two.
