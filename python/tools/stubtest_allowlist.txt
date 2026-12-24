@@ -1,0 +1,14 @@
+# What `stubtest` finds in the package and its stubs that is right. Every entry needs its reason.
+# `stubs.py` adds the names that exist only to say that they are missing.
+
+# PyO3 gives every native module this list. The modules of PyTorch have none, so it is not in the stubs.
+torch2rust\._C(\.\w+)?\.__all__
+
+# `torch.functional` has other functions with these names. PyTorch leaves the operators out of its stubs as well.
+torch2rust\._C\._VariableFunctions\.(einsum|norm|split)
+
+# Named tuples have this method since Python 3.13, and the package supports older ones.
+torch2rust\._C\._return_types\.\w+\.__replace__
+
+# These get the class as their first argument, but `classmethod` of Python does not bind native functions.
+torch2rust\._C\.(Tensor|Parameter)\.__torch_function__

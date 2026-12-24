@@ -48,6 +48,7 @@ impl PyGenerator {
         wrap(py, without_gil(py, || self.0.try_get_state())?)
     }
 
+    #[pyo3(signature = (new_state, /))]
     fn set_state<'py>(
         slf: Bound<'py, PyGenerator>,
         new_state: &Bound<'py, PyAny>,
@@ -67,6 +68,7 @@ impl PyGenerator {
         without_gil(py, || Ok(self.0.clone_state())).map(PyGenerator)
     }
 
+    #[pyo3(signature = (seed, /))]
     fn manual_seed<'py>(
         slf: Bound<'py, PyGenerator>,
         seed: &Bound<'py, PyAny>,
@@ -107,11 +109,12 @@ impl PyGenerator {
             .map(PyGenerator)
     }
 
+    #[pyo3(signature = (new_state, /))]
     fn graphsafe_set_state<'py>(
         slf: Bound<'py, PyGenerator>,
-        state: &Bound<'py, PyGenerator>,
+        new_state: &Bound<'py, PyGenerator>,
     ) -> PyResult<Bound<'py, PyGenerator>> {
-        let (generator, state) = (&slf.get().0, &state.get().0);
+        let (generator, state) = (&slf.get().0, &new_state.get().0);
         without_gil(slf.py(), || generator.lock().graphsafe_set_state(state.shared()))?;
         Ok(slf)
     }

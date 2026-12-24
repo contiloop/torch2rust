@@ -111,7 +111,6 @@ impl PyNode {
         PyTuple::new(py, edges)
     }
 
-    #[getter]
     fn _sequence_nr(&self) -> u64 {
         self.node.base().sequence_nr()
     }

@@ -345,7 +345,7 @@ fn save_bytes<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (filename, device=None))]
+#[pyo3(signature = (filename, device=None), text_signature = "(filename, device='cpu')")]
 fn load_file<'py>(
     py: Python<'py>,
     filename: PathBuf,

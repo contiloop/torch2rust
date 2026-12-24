@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from torch2rust._C import enable_grad as enable_grad
+from torch2rust._C import inference_mode as inference_mode
+from torch2rust._C import no_grad as no_grad
+from torch2rust._C import set_grad_enabled as set_grad_enabled

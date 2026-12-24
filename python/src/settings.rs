@@ -28,6 +28,7 @@ fn get_default_dtype(py: Python<'_>) -> PyResult<Bound<'_, PyDtype>> {
 }
 
 #[pyfunction]
+#[pyo3(signature = (d, /))]
 fn set_default_dtype(d: &Bound<'_, PyAny>) -> PyResult<()> {
     torch2rust::try_set_default_dtype(dtype_argument(d)?).or_raise()
 }
@@ -53,13 +54,14 @@ fn get_num_threads() -> usize {
 }
 
 #[pyfunction]
-fn set_num_threads(py: Python<'_>, int: &Bound<'_, PyAny>) -> PyResult<()> {
-    if !check_long(int)? {
-        let name = type_name(int);
+#[pyo3(signature = (num, /))]
+fn set_num_threads(py: Python<'_>, num: &Bound<'_, PyAny>) -> PyResult<()> {
+    if !check_long(num)? {
+        let name = type_name(num);
         let message = format!("set_num_threads expects an int, but got {name}");
         return Err(PyRuntimeError::new_err(message));
     }
-    let threads = usize::try_from(unpack_long(int)?).unwrap_or(0);
+    let threads = usize::try_from(unpack_long(num)?).unwrap_or(0);
     if threads == 0 {
         return Err(PyRuntimeError::new_err("set_num_threads expects a positive integer"));
     }
@@ -77,11 +79,13 @@ fn tensor_argument<'a>(function: &str, input: &'a Bound<'_, PyAny>) -> PyResult<
 }
 
 #[pyfunction]
+#[pyo3(name = "is_tensor", signature = (obj, /))]
 fn is_tensor_(obj: &Bound<'_, PyAny>) -> bool {
     is_tensor(obj)
 }
 
 #[pyfunction]
+#[pyo3(signature = (obj, /))]
 fn is_storage(obj: &Bound<'_, PyAny>) -> bool {
     obj.is_instance_of::<PyUntypedStorage>()
 }
@@ -97,6 +101,7 @@ fn is_complex(input: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
+#[pyo3(signature = (obj, /))]
 fn typename(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if is_tensor(obj) {
         return Ok(tensor_type_name(tensor_of(obj)));

@@ -844,6 +844,17 @@ impl LazyParser {
         LazyParser { texts, parser: PyOnceLock::new() }
     }
 
+    /// The signatures for people, a line for each. Those whose dimensions have names are not among them,
+    /// because calling one is an error.
+    pub fn documentation(&self) -> String {
+        let is_supported = |text: &&&str| !text.contains("Dimname");
+        let lines = self.texts.iter().filter(is_supported).map(|text| match text.split_once('|') {
+            Some((text, _)) => format!("{text} (deprecated)"),
+            None => (*text).to_owned(),
+        });
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
     #[inline]
     pub fn get(&self, py: Python<'_>) -> &PythonArgParser {
         self.parser.get_or_init(py, || PythonArgParser::new(py, self.texts))

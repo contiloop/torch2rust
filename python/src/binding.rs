@@ -17,7 +17,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyTuple, PyType};
-use std::ffi::{CStr, c_int};
+use std::ffi::{CStr, CString, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::null_mut;
 use torch2rust::Result;
@@ -178,11 +178,12 @@ impl Binding {
 
     /// The definition for Python, which needs it as long as the program runs.
     fn definition(&self) -> *mut ffi::PyMethodDef {
+        let documentation = CString::new(self.parser.documentation()).unwrap_or_default();
         Box::into_raw(Box::new(ffi::PyMethodDef {
             ml_name: self.name.as_ptr(),
             ml_meth: ffi::PyMethodDefPointer { PyCFunctionFastWithKeywords: self.entry },
             ml_flags: ffi::METH_FASTCALL | ffi::METH_KEYWORDS,
-            ml_doc: std::ptr::null(),
+            ml_doc: documentation.into_raw(),
         }))
     }
 

@@ -11,6 +11,7 @@ use crate::exceptions::without_gil;
 use crate::generator::unpack_seed;
 use crate::python_variable::wrap;
 use crate::random::unpack_state;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use torch2rust::cuda;
 use torch2rust_c10::Result;
@@ -20,14 +21,27 @@ fn run<T: Send>(py: Python<'_>, function: impl FnOnce() -> T + Send) -> PyResult
     without_gil(py, || -> Result<T> { Ok(function()) })
 }
 
-/// The device of an argument that may be missing: a number, or a device with one.
-fn index(device: Option<&Bound<'_, PyAny>>) -> PyResult<Option<usize>> {
-    let Some(device) = device else { return Ok(None) };
-    let device = match device.extract::<i64>() {
-        Ok(index) => index,
-        Err(_) => i64::from(crate::device::unpack_device(device)?.index()),
-    };
-    Ok(usize::try_from(device).ok())
+/// `_get_device_index`: the number of a device, which is a number, a text or a device.
+fn index(device: &Bound<'_, PyAny>) -> PyResult<i64> {
+    if let Ok(index) = device.extract::<i64>() {
+        return Ok(index);
+    }
+    let device = crate::device::unpack_device(device)?;
+    if !device.is_cuda() {
+        let message = format!("Expected a cuda device, but got: {device}");
+        return Err(PyValueError::new_err(message));
+    }
+    Ok(i64::from(device.index()).max(0))
+}
+
+/// Checks the argument `device` of a function that asks about a GPU. Only the first one is supported, so
+/// for another one there is no answer.
+fn check(device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    let Some(device) = device.filter(|device| !device.is_none()) else { return Ok(()) };
+    match usize::try_from(index(device)?) {
+        Ok(0) | Err(_) => Ok(()),
+        Ok(other) => without_gil(device.py(), || cuda::try_set_device(other)),
+    }
 }
 
 #[pyfunction]
@@ -46,6 +60,7 @@ fn device_count(py: Python<'_>) -> PyResult<usize> {
 }
 
 #[pyfunction]
+#[pyo3(name = "init")]
 fn init_(py: Python<'_>) -> PyResult<()> {
     without_gil(py, cuda::try_init)
 }
@@ -62,19 +77,24 @@ fn current_device(py: Python<'_>) -> PyResult<usize> {
 
 #[pyfunction]
 fn set_device(py: Python<'_>, device: &Bound<'_, PyAny>) -> PyResult<()> {
-    let Some(index) = index(Some(device))? else { return Ok(()) };
-    without_gil(py, || cuda::try_set_device(index))
+    match usize::try_from(index(device)?) {
+        Ok(index) => without_gil(py, || cuda::try_set_device(index)),
+        // As in the original, a negative number changes nothing.
+        Err(_) => Ok(()),
+    }
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn get_device_name(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
+#[pyo3(signature = (device=None))]
+fn get_device_name(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
+    check(device)?;
     without_gil(py, cuda::try_get_device_name)
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn synchronize(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+#[pyo3(signature = (device=None))]
+fn synchronize(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    check(device)?;
     without_gil(py, cuda::try_synchronize)
 }
 
@@ -84,26 +104,30 @@ fn empty_cache(py: Python<'_>) -> PyResult<()> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn memory_allocated(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+#[pyo3(signature = (device=None))]
+fn memory_allocated(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+    check(device)?;
     run(py, cuda::memory_allocated)
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn max_memory_allocated(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+#[pyo3(signature = (device=None))]
+fn max_memory_allocated(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+    check(device)?;
     run(py, cuda::max_memory_allocated)
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn reset_peak_memory_stats(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+#[pyo3(signature = (device=None))]
+fn reset_peak_memory_stats(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    check(device)?;
     run(py, cuda::reset_peak_memory_stats)
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
-fn memory_reserved(py: Python<'_>, _device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+#[pyo3(signature = (device=None))]
+fn memory_reserved(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+    check(device)?;
     run(py, cuda::memory_reserved)
 }
 
@@ -135,21 +159,23 @@ fn initial_seed(py: Python<'_>) -> PyResult<u64> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (_device=None))]
+#[pyo3(signature = (device=None), text_signature = "(device='cuda')")]
 fn get_rng_state<'py>(
     py: Python<'py>,
-    _device: Option<&Bound<'py, PyAny>>,
+    device: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Object<'py>> {
+    check(device)?;
     wrap(py, without_gil(py, cuda::try_get_rng_state)?)
 }
 
 #[pyfunction]
-#[pyo3(signature = (new_state, _device=None))]
+#[pyo3(signature = (new_state, device=None), text_signature = "(new_state, device='cuda')")]
 fn set_rng_state(
     py: Python<'_>,
     new_state: &Bound<'_, PyAny>,
-    _device: Option<&Bound<'_, PyAny>>,
+    device: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
+    check(device)?;
     let state = unpack_state(new_state)?;
     without_gil(py, || cuda::try_set_rng_state(state))
 }
@@ -159,7 +185,7 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(enable_experimental, &module)?)?;
     module.add_function(wrap_pyfunction!(is_available, &module)?)?;
     module.add_function(wrap_pyfunction!(device_count, &module)?)?;
-    module.add("init", wrap_pyfunction!(init_, &module)?)?;
+    module.add_function(wrap_pyfunction!(init_, &module)?)?;
     module.add_function(wrap_pyfunction!(is_initialized, &module)?)?;
     module.add_function(wrap_pyfunction!(current_device, &module)?)?;
     module.add_function(wrap_pyfunction!(set_device, &module)?)?;

@@ -170,7 +170,10 @@ pub fn dispatch<'py>(
 
 /// `Tensor.__torch_function__`: calls the function and gives the resulting tensors the class.
 #[pyfunction]
-#[pyo3(signature = (cls, func, types, args=None, kwargs=None))]
+#[pyo3(
+    signature = (cls, func, types, args=None, kwargs=None),
+    text_signature = "(cls, func, types, args=(), kwargs=None)"
+)]
 pub fn default_torch_function<'py>(
     cls: &Bound<'py, PyType>,
     func: &Bound<'py, PyAny>,

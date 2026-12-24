@@ -46,13 +46,25 @@ fn seed(py: Python<'_>) -> PyResult<()> {
     without_gil(py, || mps::try_seed().map(drop))
 }
 
+/// As in the original, the argument `device` of the next two functions says nothing: there is one GPU.
 #[pyfunction]
-fn get_rng_state(py: Python<'_>) -> PyResult<Object<'_>> {
+#[pyo3(signature = (device=None), text_signature = "(device='mps')")]
+fn get_rng_state<'py>(
+    py: Python<'py>,
+    device: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Object<'py>> {
+    let _ = device;
     wrap(py, without_gil(py, mps::try_get_rng_state)?)
 }
 
 #[pyfunction]
-fn set_rng_state(py: Python<'_>, new_state: &Bound<'_, PyAny>) -> PyResult<()> {
+#[pyo3(signature = (new_state, device=None), text_signature = "(new_state, device='mps')")]
+fn set_rng_state(
+    py: Python<'_>,
+    new_state: &Bound<'_, PyAny>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let _ = device;
     let state = unpack_state(new_state)?;
     without_gil(py, || mps::try_set_rng_state(state))
 }

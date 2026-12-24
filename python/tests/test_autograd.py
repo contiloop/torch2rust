@@ -94,6 +94,7 @@ def test_grad_fn(m):
     ((leaf, number), other) = node.next_functions
     assert leaf.name().endswith("AccumulateGrad") and leaf.variable is x and number == 0 and other == (None, 0)
     assert x.grad_fn is None and isinstance(node, m.autograd.graph.Node)
+    assert node._sequence_nr() < (x * 2).grad_fn._sequence_nr()
 
 
 def test_a_new_tensor_has_no_history():
