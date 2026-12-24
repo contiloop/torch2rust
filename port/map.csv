@@ -174,8 +174,8 @@ aten/src/ATen/core/Dimname.h,todo,,
 aten/src/ATen/core/DistributionsHelper.h,partial,crates/torch2rust-aten/src/ATen/core/DistributionsHelper.rs,geometric_distribution exponential_distribution cauchy_distribution lognormal_distribution
 aten/src/ATen/core/Formatting.cpp,todo,,
 aten/src/ATen/core/Formatting.h,todo,,
-aten/src/ATen/core/Generator.cpp,replaced,crates/torch2rust-aten/src/ATen/CPUGeneratorImpl.rs,
-aten/src/ATen/core/Generator.h,replaced,crates/torch2rust-aten/src/ATen/CPUGeneratorImpl.rs,
+aten/src/ATen/core/Generator.cpp,ported,crates/torch2rust-aten/src/ATen/core/Generator.rs,
+aten/src/ATen/core/Generator.h,partial,crates/torch2rust-aten/src/ATen/core/Generator.rs,undefined generators pyobj
 aten/src/ATen/core/GeneratorForPrivateuseone.cpp,todo,,
 aten/src/ATen/core/GeneratorForPrivateuseone.h,todo,,
 aten/src/ATen/core/GraphImplInterface.cpp,todo,,
@@ -3102,7 +3102,7 @@ tools/autograd/gen_annotated_fn_args.py,todo,,
 tools/autograd/gen_autograd.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_autograd.rs,Python bindings trace_type variable factories view functions main
 tools/autograd/gen_autograd_functions.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_autograd_functions.rs,compiled autograd Python bindings the loop over lists of _foreach functions saved lists of tensors
 tools/autograd/gen_inplace_or_view_type.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_inplace_or_view_type.rs,reverse view functions unpack_args
-tools/autograd/gen_python_functions.py,todo,,
+tools/autograd/gen_python_functions.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_python_functions.rs,the code of the bindings _SKIP_PYTHON_BINDINGS_SIGNATURES the modules fft and nested and sparse and special
 tools/autograd/gen_trace_type.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_trace_type.rs,everything about tracing
 tools/autograd/gen_variable_factories.py,todo,,
 tools/autograd/gen_variable_type.py,partial,crates/torch2rust-codegen/src/tools/autograd/gen_variable_type.rs,forward mode in-place _foreach functions checks of TensorImpl and Storage in debug builds
@@ -7309,7 +7309,7 @@ torch/quantization/quantize_jit.py,todo,,
 torch/quantization/stubs.py,todo,,
 torch/quantization/utils.py,todo,,
 torch/quasirandom.py,todo,,
-torch/random.py,todo,,
+torch/random.py,partial,crates/torch2rust-aten/src/random.rs,fork_rng thread_safe_generator
 torch/return_types.py,todo,,
 torch/script.h,todo,,
 torch/serialization.py,partial,crates/torch2rust-serialize/src/torch/serialization.rs,files before the zip format weights_only=False pickle_module mmap skip_data functions as map_location register_package safe_globals the settings of torch.utils.serialization.config other devices than cpu and mps and cuda
