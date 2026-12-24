@@ -37,11 +37,13 @@
  * The program finds the dynamic library through the rpath, so DIR has to be an absolute path there.
  * If the library stands in a folder lib next to the program, use @executable_path/lib on macOS and
  * '$ORIGIN/lib' on Linux instead of DIR/lib. A program with the static library runs alone, but the
- * static library needs those of the system:
+ * static library needs those of the system. On Linux, that of C++ is among them, because the
+ * experiment with GPUs of NVIDIA brings LLVM:
  *
  *     macOS: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -framework Metal \
  *                -framework Foundation -framework CoreFoundation -lobjc -liconv -o program
- *     Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -lm -ldl -lpthread -o program
+ *     Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a \
+ *                -lstdc++ -lm -ldl -lpthread -o program
  *
  * Rules
  * -----

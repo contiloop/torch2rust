@@ -37,13 +37,14 @@
 //!
 //! The program finds the dynamic library through the rpath, so DIR has to be an absolute path there. If the
 //! library stands in a folder lib next to the program, use @executable_path/lib on macOS and '$ORIGIN/lib' on
-//! Linux instead of DIR/lib. A program with the static library runs alone, but the static library needs those of
-//! the system:
+//! Linux instead of DIR/lib. A program with the static library runs alone, but the static library needs those
+//! of the system. On Linux, that of C++ is among them, because the experiment with GPUs of NVIDIA brings LLVM:
 //!
 //! ```text
 //! macOS: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -framework Metal \
 //!            -framework Foundation -framework CoreFoundation -lobjc -liconv -o program
-//! Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -lm -ldl -lpthread -o program
+//! Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a \
+//!            -lstdc++ -lm -ldl -lpthread -o program
 //! ```
 //!
 //! ## Rules
@@ -62,7 +63,8 @@
 //!   t2r_last_error() and the switch of t2r_set_grad_enabled() belong to their thread.
 //! - **Names.** Everything begins with t2r_ or T2R_. An operator has the name that it has in PyTorch.
 //! - **Versions.** A program works with a library that has the T2R_ABI_VERSION with which it was compiled,
-//!   whatever t2r_version() says. The number is raised whenever something changes that a program could have used.
+//!   whatever t2r_version() says. The number is raised whenever something changes that a program could have
+//!   used.
 #![allow(non_camel_case_types, reason = "the types have the names that C has")]
 #![allow(non_snake_case, reason = "so have some arguments")]
 #![allow(clippy::missing_safety_doc, reason = "the rules for all functions are above")]
