@@ -48,9 +48,24 @@ pub trait Setting {
 
 /// Whether the elements of a tensor follow each other row by row.
 fn is_contiguous(tensor: &Value) -> bool {
-    let dims = tensor["size"].as_array().unwrap().iter().zip(tensor["stride"].as_array().unwrap());
+    follow_each_other(tensor, false)
+}
+
+/// Whether they do so with the channels as the last dimension. PyTorch has other kernels of batch norm for that.
+fn has_channels_last(tensor: &Value) -> bool {
+    follow_each_other(tensor, true)
+}
+
+fn follow_each_other(tensor: &Value, moves_channels: bool) -> bool {
+    let numbers = |key: &str| tensor[key].as_array().unwrap().clone();
+    let mut dims: Vec<(Value, Value)> =
+        numbers("size").into_iter().zip(numbers("stride")).collect();
+    if moves_channels && dims.len() > 1 {
+        let channels = dims.remove(1);
+        dims.push(channels);
+    }
     let mut step = 1;
-    dims.rev().all(|(size, stride)| {
+    dims.iter().rev().all(|(size, stride)| {
         let is_next = *size == 1 || *stride == step;
         step *= size.as_i64().unwrap();
         is_next
@@ -80,9 +95,16 @@ pub fn is_wrong_batch_norm(call: &Value) -> bool {
     match call["op"].as_str().unwrap() {
         // In training, an input with gaps gets the numbers that `save_mean` held before as its mean. One
         // with the channels last is written in that order, whatever the strides of the output are.
-        "native_batch_norm.out" => !is_contiguous(&args["input"]),
-        // The weight is read as if its elements were neighbours.
-        "native_batch_norm_backward" => args["weight"]["stride"][0].as_i64().is_some_and(|s| s > 1),
+        "native_batch_norm.out" => {
+            let input = &args["input"];
+            !is_contiguous(input) && (args["training"] == true || has_channels_last(input))
+        }
+        // The kernel for channels last reads the weight as if its elements were neighbours.
+        "native_batch_norm_backward" => {
+            args["weight"]["stride"][0].as_i64().is_some_and(|stride| stride > 1)
+                && has_channels_last(&args["input"])
+                && has_channels_last(&args["grad_out"])
+        }
         _ => false,
     }
 }
