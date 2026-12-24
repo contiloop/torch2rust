@@ -17,7 +17,7 @@ use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::Elem;
 use super::loops::UNITS;
 use super::normalization::{SoftmaxKind, log_softmax_row, softmax_rows};
-use super::reduce_ops::{CHUNK, FAN, STEPS};
+use super::reduce_ops::{CHUNK, PLANES, STEPS, sum_of_group};
 use crate::command::{AnyKernel, Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, Pair, PairRule, Side};
 use crate::stream::{IndexCheck, queue};
@@ -82,8 +82,8 @@ fn nll_sum<G: Numeric>(
     #[comptime] is_mean: bool,
     #[define(G)] _g: ElemType,
 ) {
-    let mut losses = Shared::<[f32]>::new_slice(UNITS as usize);
-    let mut weights = Shared::<[f32]>::new_slice(UNITS as usize);
+    let mut losses = Shared::<[f32]>::new_slice(PLANES as usize);
+    let mut weights = Shared::<[f32]>::new_slice(PLANES as usize);
     let mut loss = 0.0f32;
     let mut sum = 0.0f32;
     let mut row = CUBE_POS_X * CHUNK + UNIT_POS;
@@ -101,33 +101,11 @@ fn nll_sum<G: Numeric>(
         row += UNITS;
         step += 1;
     }
-    losses[UNIT_POS as usize] = loss;
-    weights[UNIT_POS as usize] = sum;
-    add_up(&mut losses);
-    add_up(&mut weights);
+    let loss = sum_of_group(loss, &mut losses);
+    let sum = sum_of_group(sum, &mut weights);
     if UNIT_POS == 0 {
-        let sum = weights[0];
-        let loss = losses[0];
         out[CUBE_POS_X as usize] = if is_mean { loss / sum } else { loss };
         total[CUBE_POS_X as usize] = sum;
-    }
-}
-
-/// Adds up the numbers of all threads of a group. The first number is the sum.
-#[cube]
-fn add_up(numbers: &mut Shared<[f32]>) {
-    sync_cube();
-    if UNIT_POS < FAN {
-        let first = UNIT_POS * FAN;
-        for i in 1..FAN {
-            numbers[first as usize] += numbers[(first + i) as usize];
-        }
-    }
-    sync_cube();
-    if UNIT_POS == 0 {
-        for i in 1..FAN {
-            numbers[0] += numbers[(i * FAN) as usize];
-        }
     }
 }
 
@@ -150,8 +128,8 @@ fn cross_entropy<G: Numeric>(
     #[comptime] is_mean: bool,
     #[define(G)] _g: ElemType,
 ) {
-    let mut losses = Shared::<[f32]>::new_slice(UNITS as usize);
-    let mut weights = Shared::<[f32]>::new_slice(UNITS as usize);
+    let mut losses = Shared::<[f32]>::new_slice(PLANES as usize);
+    let mut weights = Shared::<[f32]>::new_slice(PLANES as usize);
     let mut loss = 0.0f32;
     let mut sum = 0.0f32;
     let row = UNIT_POS;
@@ -166,13 +144,9 @@ fn cross_entropy<G: Numeric>(
         }
         sum = factor;
     }
-    losses[UNIT_POS as usize] = loss;
-    weights[UNIT_POS as usize] = sum;
-    add_up(&mut losses);
-    add_up(&mut weights);
+    let loss = sum_of_group(loss, &mut losses);
+    let sum = sum_of_group(sum, &mut weights);
     if UNIT_POS == 0 {
-        let sum = weights[0];
-        let loss = losses[0];
         out[0] = if is_mean { loss / sum } else { loss };
         total[0] = sum;
     }
