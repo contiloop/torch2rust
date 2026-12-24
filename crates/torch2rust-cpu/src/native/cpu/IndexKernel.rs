@@ -7,6 +7,7 @@
 
 use super::binary_ops_kernel::Integer;
 use super::loops::{Failure, for_each, grain, unary_for_each};
+use super::vec::{Isa, Kernel, with_isa};
 use crate::dispatch_by_size;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
@@ -157,6 +158,25 @@ pub fn index_put_kernel(
     }
 }
 
+/// The part of [`masked_fill_kernel`] for neighbours, which are moved as integers. The compiler makes
+/// vectors of the loop.
+struct FillWhere<'a, M> {
+    out: &'a mut [M],
+    mask: &'a [u8],
+    value: M,
+}
+
+impl<M: Copy> Kernel for FillWhere<'_, M> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        for (out, mask) in self.out.iter_mut().zip(self.mask) {
+            *out = if *mask != 0 { self.value } else { *out };
+        }
+    }
+}
+
 /// Sets the elements where the mask, the second operand, is true.
 pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
@@ -173,11 +193,13 @@ pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()
                 // element may be written with what it held.
                 unsafe {
                     if is_contiguous {
-                        // The compiler makes vectors of this loop, unlike of the one below.
-                        for i in 0..size0 as usize {
-                            let (out, is_set) = (out.cast::<T>().add(i), *mask.add(i) != 0);
-                            *out = if is_set { value } else { *out };
-                        }
+                        let len = size0 as usize;
+                        let mask = std::slice::from_raw_parts(mask, len);
+                        dispatch_by_size!(size_of::<T>(), Word => {
+                            let out = std::slice::from_raw_parts_mut(out.cast::<Word>(), len);
+                            let value = std::mem::transmute_copy::<T, Word>(&value);
+                            with_isa(FillWhere { out, mask, value });
+                        });
                         continue;
                     }
                     for i in 0..size0 as isize {
