@@ -55,6 +55,15 @@ def missing(place, original, own):
     return " ".join(sorted(name for name in names if is_own(place, name, getattr(original, name, None))))
 
 
+def changes(old, new):
+    """The names that are only in one of two lists."""
+    old, new = (dict(line.split(":") for line in text.splitlines()[1:]) for text in (old, new))
+    for place in sorted({*old, *new}):
+        before, now = (set(names.get(place, "").split()) for names in (old, new))
+        yield from (f"{place}: {name} is not missing" for name in sorted(before - now))
+        yield from (f"{place}: {name} is missing" for name in sorted(now - before))
+
+
 def main():
     own_modules = modules_of(torch2rust)
     lines = ["# Written by python/tools/missing_names.py. Do not edit."]
@@ -74,6 +83,8 @@ def main():
     if "--check" not in sys.argv:
         LIST.write_text(text)
     elif LIST.read_text() != text:
+        for change in changes(LIST.read_text(), text):
+            print(change)
         sys.exit(f"{LIST.name} is out of date; run python/tools/missing_names.py and build the package again")
 
 
