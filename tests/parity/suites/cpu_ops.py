@@ -541,7 +541,8 @@ def matrices():
         for x, y in itertools.product(itertools.islice(views(a), 5), itertools.islice(views(b), 5)):
             yield call("mm", self=x, mat2=y)
         c = numbers(70, 83, dtype=dtype)
-        for self_ in [c, c[:1], c[:, :1], c.t().contiguous().t()]:
+        rows = [c[0], c.t().contiguous()[:, 0]]
+        for self_ in [c, c[:1], c[:, :1], c.t().contiguous().t(), *rows]:
             yield call("addmm", self=self_, mat1=a, mat2=b, beta=2, alpha=3)
         yield call("addmm", self=c, mat1=a, mat2=b, beta=0, alpha=1)
         yield call("addmm_", self=c.t().contiguous().t(), mat1=a, mat2=b, beta=1, alpha=1)

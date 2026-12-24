@@ -130,7 +130,10 @@ fn run(
 
 /// Counts for each node the edges that lead to it.
 fn compute_dependencies(root: &Arc<dyn Node>, min_topological_nr: u64) -> NodeMap<Waiting> {
-    let mut waiting: NodeMap<Waiting> = NodeMap::default();
+    /// Space for the graphs of small networks, so that the table need not grow.
+    const NUM_NODES: usize = 14;
+    let mut waiting: NodeMap<Waiting> =
+        NodeMap::with_capacity_and_hasher(NUM_NODES, Default::default());
     let mut open = vec![root.base()];
     while let Some(node) = open.pop() {
         if node.topological_nr() < min_topological_nr {

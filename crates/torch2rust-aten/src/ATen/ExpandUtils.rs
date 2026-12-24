@@ -162,9 +162,11 @@ pub fn sum_to(tensor: &Tensor, shape: &[i64]) -> Result<Tensor> {
     let is_reduced =
         |dim: &usize| *dim < leading || (shape[dim - leading] == 1 && sizes[*dim] != 1);
     let dims: DimVector = (0..sizes.len()).filter(is_reduced).map(|dim| dim as i64).collect();
-    let mut result = tensor.shallow_clone();
-    if !dims.is_empty() {
-        result = ops::sum_dim_intlist::call(&result, Some(&dims), true, None)?;
+    if dims.is_empty() {
+        return Ok(tensor.shallow_clone());
     }
-    if leading > 0 { ops::view::call(&result, shape) } else { Ok(result) }
+    // Usually only leading dimensions go, and then the sum needs no view that removes them.
+    let keeps_dims = dims.len() > leading;
+    let result = ops::sum_dim_intlist::call(tensor, Some(&dims), keeps_dims, None)?;
+    if keeps_dims && leading > 0 { ops::view::call(&result, shape) } else { Ok(result) }
 }
