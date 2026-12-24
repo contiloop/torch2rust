@@ -6,7 +6,7 @@
 use super::cpu::lines::Lines;
 use super::cpu::loops::grain;
 use crate::dispatch_by_size;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use torch2rust_aten::{KernelOperands, Tensor};
 use torch2rust_c10::{Access, DimVector, Result};
 
@@ -35,7 +35,7 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
         // The rows of all matrices are divided among the threads.
         let height = rows as usize;
         let grain_size = grain::SIMPLE.div_ceil(columns as usize);
-        parallel_for(0..lines.count() * height, grain_size, |range| {
+        parallel_for_balanced(0..lines.count() * height, grain_size, |range| {
             for matrix in range.start / height..range.end.div_ceil(height) {
                 let first = matrix * height;
                 let rows = range.start.max(first) - first..range.end.min(first + height) - first;

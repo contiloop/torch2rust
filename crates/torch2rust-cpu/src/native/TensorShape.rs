@@ -4,7 +4,7 @@
 //! `torch2rust-aten`.
 
 use super::cpu::loops::grain;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use torch2rust_aten::native::tensor_shape::{cat_should_skip_tensor, narrow};
 use torch2rust_aten::{KernelOperands, Tensor, ops};
 use torch2rust_c10::{Access, MemoryFormat, Result};
@@ -70,7 +70,7 @@ pub fn cat_out_cpu(tensors: &[Tensor], dim: i64, is_simple: bool, out: &Tensor) 
             }
         }
     };
-    parallel_for(0..rows * row_bytes, grain::SIMPLE * 4, copy);
+    parallel_for_balanced(0..rows * row_bytes, grain::SIMPLE * 4, copy);
     Ok(())
 }
 

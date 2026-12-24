@@ -17,7 +17,7 @@
 use super::loops::{Stored, VecOp, grain};
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use std::array::from_fn;
 use torch2rust_aten::{LoopNest, TensorIterator};
 use torch2rust_c10::{DimVector, Element, Result, SharedPtr};
@@ -185,7 +185,7 @@ pub fn reduce_nest<T: Stored>(nest: &LoopNest, identity: T, fold: impl Fold<T>) 
     {
         let size = nest.shape()[dim] as usize;
         let grain_size = (grain::SIMPLE * size).div_ceil(numel);
-        return parallel_for(0..size, grain_size, |range| {
+        return parallel_for_balanced(0..size, grain_size, |range| {
             let mut part = nest.clone();
             part.narrow(dim, range.start as i64, range.len() as i64);
             part.serial_for_each(0..part.numel(), step);
@@ -243,7 +243,7 @@ pub fn num_parts(nest: &LoopNest, dim: usize) -> usize {
 /// depend only on the shape.
 pub fn for_each_part(nest: &LoopNest, dim: usize, f: impl Fn(usize, &mut LoopNest) + Sync) {
     let (size, part_size) = size_and_part(nest, dim);
-    parallel_for(0..num_parts(nest, dim), 1, |range| {
+    parallel_for_balanced(0..num_parts(nest, dim), 1, |range| {
         for index in range {
             let start = index * part_size;
             let mut part = nest.clone();
@@ -463,7 +463,7 @@ pub unsafe fn reduce_all<T: Stored>(
     }
     let mut partial = vec![identity; len.div_ceil(PART)];
     let place = SharedPtr::new(partial.as_mut_ptr().cast());
-    parallel_for(0..partial.len(), 1, |range| {
+    parallel_for_balanced(0..partial.len(), 1, |range| {
         for index in range {
             let start = index * PART;
             let result = row(start, PART.min(len - start));
@@ -483,7 +483,7 @@ pub fn foreach_reduced_elt(nest: &LoopNest, f: impl Fn(&LoopNest) + Sync) {
     }
     let reduced = nest.num_reduce_dims();
     let elements = nest.numel() as usize / results.max(1);
-    parallel_for(0..results, grain::SIMPLE.div_ceil(elements.max(1)), |range| {
+    parallel_for_balanced(0..results, grain::SIMPLE.div_ceil(elements.max(1)), |range| {
         for index in range {
             let mut rest = index as i64;
             let places: DimVector = nest.shape()[reduced..]

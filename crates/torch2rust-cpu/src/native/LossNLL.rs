@@ -9,7 +9,7 @@
 
 use super::cpu::loops::{Failure, grain};
 use super::cpu::vec::Real;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use torch2rust_aten::native::loss_nll::NllLossInputs;
 use torch2rust_aten::{
     KernelOperands, LockedOperands, Reduction, Tensor, at_dispatch, at_dispatch_floating_types,
@@ -158,7 +158,7 @@ pub fn nll_loss_out_frame(
         if is_per_place {
             let failure = Failure::default();
             let grain_size = grain::SIMPLE.div_ceil(places.places_of_batch().max(1));
-            parallel_for(0..places.batches, grain_size, |batches| {
+            parallel_for_balanced(0..places.batches, grain_size, |batches| {
                 for batch in batches {
                     let loss = |batch: isize, row: isize, column: isize, value: T| {
                         let [a, b, c] = output_strides;
@@ -232,7 +232,7 @@ pub fn nll_loss_backward_out_frame(
         };
         let failure = Failure::default();
         let grain_size = grain::SIMPLE.div_ceil(places.places_of_batch().max(1));
-        parallel_for(0..places.batches, grain_size, |batches| {
+        parallel_for_balanced(0..places.batches, grain_size, |batches| {
             for batch in batches {
                 let set = |batch, row, column, class, weight: T| {
                     let [a, b, c] = grad_strides;

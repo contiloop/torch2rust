@@ -21,7 +21,7 @@
 
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use std::array::from_fn;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{LoopNest, TensorIterator};
@@ -124,7 +124,7 @@ fn for_each_in_steps(
     if numel as usize <= grain_size || available_threads() == 1 {
         return nest.serial_for_each(0..numel, body);
     }
-    parallel_for(0..numel as usize, grain_size, |range| {
+    parallel_for_balanced(0..numel as usize, grain_size, |range| {
         nest.serial_for_each(range.start as i64..range.end as i64, body);
     });
 }

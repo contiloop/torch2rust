@@ -7,7 +7,7 @@
 //! kernel gets the start of each line. [`Lines`] gives runs of lines that start next to each other, so
 //! that a kernel can handle many at once when a line itself has gaps but its neighbours do not.
 
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use std::array::from_fn;
 use std::ops::Range;
 use torch2rust_c10::{DimVector, TensorMeta};
@@ -101,7 +101,7 @@ impl<const N: usize> Lines<N> {
 
     /// [`Lines::for_each`] for all lines, on several threads if there are more than `grain_size`.
     pub fn parallel_for_each(&self, grain_size: usize, f: impl Fn(Run<N>) + Sync) {
-        parallel_for(0..self.count(), grain_size.max(1), |range| self.for_each(range, &f));
+        parallel_for_balanced(0..self.count(), grain_size.max(1), |range| self.for_each(range, &f));
     }
 }
 

@@ -7,7 +7,7 @@ use super::cpu::binary_ops_kernel::{Integer, truth};
 use super::cpu::lines::{Lines, nonempty};
 use super::cpu::loops::{Stored, grain, may_overlap};
 use crate::dispatch_by_size;
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use torch2rust_aten::{
     KernelOperands, Tensor, TensorIteratorConfig, at_dispatch_floating_types,
     at_dispatch_integral_types, at_dispatch_stored_types,
@@ -87,10 +87,10 @@ pub fn index_select_out_cpu_(self_: &Tensor, dim: i64, index: &Tensor, out: &Ten
             (0..index.len()).for_each(|i| copy_slices(i..i + 1, 0..count));
         } else if count >= index.len() && !lines.is_one_run() {
             let grain_size = grain::SIMPLE.div_ceil(index.len());
-            parallel_for(0..count, grain_size, |lines| copy_slices(0..index.len(), lines));
+            parallel_for_balanced(0..count, grain_size, |lines| copy_slices(0..index.len(), lines));
         } else {
             let grain_size = grain::SIMPLE.div_ceil(count);
-            parallel_for(0..index.len(), grain_size, |slices| copy_slices(slices, 0..count));
+            parallel_for_balanced(0..index.len(), grain_size, |slices| copy_slices(slices, 0..count));
         }
     });
     Ok(())

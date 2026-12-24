@@ -128,6 +128,44 @@ pub fn parallel_for(range: Range<usize>, grain_size: usize, f: impl Fn(Range<usi
     });
 }
 
+/// Like [`parallel_for`], for calls whose result does not depend on how the range is divided.
+///
+/// In a long range, each thread has several parts next to each other, and takes over parts of the
+/// others when it is done with its own. With one part each, everybody waits for a thread that lost its
+/// core to another program for a while. Starting with the own parts finds memory again in the cache
+/// that the loop before left there.
+pub fn parallel_for_balanced(
+    range: Range<usize>,
+    grain_size: usize,
+    f: impl Fn(Range<usize>) + Sync,
+) {
+    const PARTS_PER_THREAD: usize = 4;
+    if range.is_empty() {
+        return;
+    }
+    let (num_tasks, _) = calc_num_tasks_and_chunk_size(range.len(), grain_size);
+    let part = range.len().div_ceil(num_tasks * PARTS_PER_THREAD).max(grain_size);
+    if num_tasks == 1 || range.len().div_ceil(part) <= num_tasks {
+        return parallel_for(range, grain_size, f);
+    }
+    let parts = range.len().div_ceil(part);
+    let parts_per_thread = parts.div_ceil(num_tasks);
+    // How many parts of each thread somebody has taken.
+    let taken: Vec<AtomicUsize> = (0..num_tasks).map(|_| AtomicUsize::new(0)).collect();
+    run_tasks(num_tasks, |own| {
+        for thread in (own..num_tasks).chain(0..own) {
+            let parts = thread * parts_per_thread..parts.min((thread + 1) * parts_per_thread);
+            while taken[thread].load(Ordering::Relaxed) < parts.len() {
+                let index = taken[thread].fetch_add(1, Ordering::Relaxed);
+                if index < parts.len() {
+                    let begin = range.start + (parts.start + index) * part;
+                    f(begin..range.end.min(begin + part));
+                }
+            }
+        }
+    });
+}
+
 /// Divides `range` as [`parallel_for`] does, calls `f` with each part and `ident`, and combines
 /// the results with `sf` in the order of the parts. `sf(ident, x)` must be `x`.
 pub fn parallel_reduce<T: Copy + Send + Sync>(

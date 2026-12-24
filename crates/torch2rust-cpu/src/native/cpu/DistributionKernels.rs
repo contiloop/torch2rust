@@ -10,7 +10,7 @@
 //! computed from them afterwards may run on several threads.
 
 use super::loops::{Stored, grain};
-use crate::engine::parallel_for;
+use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
 use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
@@ -140,7 +140,7 @@ fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGene
     let (blocks, rest) = data.as_chunks_mut::<16>();
     let has_rest = !rest.is_empty();
     let place = SharedPtr::new(blocks.as_mut_ptr().cast());
-    parallel_for(0..blocks.len(), grain::FUNCTION / 16, |range| {
+    parallel_for_balanced(0..blocks.len(), grain::FUNCTION / 16, |range| {
         // SAFETY: each thread has blocks of its own, which `data` lends to this call.
         let blocks = unsafe {
             let start = place.get().cast::<[T; 16]>().add(range.start);
