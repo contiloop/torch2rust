@@ -41,26 +41,47 @@ impl Operands {
     fn for_each<T, I: Copy + Into<i64>>(&self, f: impl Fn(*mut T, *mut T) + Sync) -> Result<()> {
         let failure = Failure::default();
         let grain_size = if self.is_apart { grain::INDEX / self.len } else { usize::MAX };
+        let fail = |place: i64| {
+            failure.set(torch_error!(
+                Runtime,
+                "index {place} is out of bounds for dimension {} with size {}",
+                self.dim,
+                self.bound
+            ));
+        };
+        let is_inside = |place: i64| (0..self.bound).contains(&place);
         self.lines.parallel_for_each(grain_size, |run| {
             let indexed = self.ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
             let index = self.ptrs[1].get().cast::<I>().wrapping_offset(run.offsets[1]);
             let other = self.ptrs[2].get().cast::<T>().wrapping_offset(run.offsets[2]);
-            let element = |line: isize, i: isize, steps: [isize; 3]| {
-                let place = index.wrapping_offset(line * run.strides[1] + i * steps[1]);
-                // SAFETY: the operands are locked, and the loops stay inside the index.
+            if self.steps == [1; 3] {
+                // Lines of neighbours, the most frequent case.
+                for line in 0..run.count as isize {
+                    let [indexed, other] = [(indexed, 0), (other, 2)]
+                        .map(|(ptr, arg)| ptr.wrapping_offset(line * run.strides[arg]));
+                    let index = index.wrapping_offset(line * run.strides[1]);
+                    for i in 0..self.len {
+                        // SAFETY: the operands are locked, and the loops stay inside the index.
+                        let place: i64 = unsafe { *index.add(i) }.into();
+                        if !is_inside(place) {
+                            return fail(place);
+                        }
+                        f(indexed.wrapping_offset(place as isize), other.wrapping_add(i));
+                    }
+                }
+                return;
+            }
+            let element = |line: isize, i: isize| {
+                let place = index.wrapping_offset(line * run.strides[1] + i * self.steps[1]);
+                // SAFETY: as above.
                 let place: i64 = unsafe { *place }.into();
-                if place < 0 || place >= self.bound {
-                    failure.set(torch_error!(
-                        Runtime,
-                        "index {place} is out of bounds for dimension {} with size {}",
-                        self.dim,
-                        self.bound
-                    ));
+                if !is_inside(place) {
+                    fail(place);
                     return false;
                 }
                 f(
-                    indexed.wrapping_offset(line * run.strides[0] + place as isize * steps[0]),
-                    other.wrapping_offset(line * run.strides[2] + i * steps[2]),
+                    indexed.wrapping_offset(line * run.strides[0] + place as isize * self.steps[0]),
+                    other.wrapping_offset(line * run.strides[2] + i * self.steps[2]),
                 );
                 true
             };
@@ -69,17 +90,11 @@ impl Operands {
             let (outer, inner) =
                 if is_by_line { (run.count, self.len) } else { (self.len, run.count) };
             for a in 0..outer as isize {
-                let mut all = 0..inner as isize;
-                let is_valid = if is_by_line && self.steps == [1; 3] {
-                    // The compiler knows the steps in this loop, which is the most frequent one.
-                    all.all(|b| element(a, b, [1; 3]))
-                } else if is_by_line {
-                    all.all(|b| element(a, b, self.steps))
-                } else {
-                    all.all(|b| element(b, a, self.steps))
-                };
-                if !is_valid {
-                    return;
+                for b in 0..inner as isize {
+                    let is_valid = if is_by_line { element(a, b) } else { element(b, a) };
+                    if !is_valid {
+                        return;
+                    }
                 }
             }
         });

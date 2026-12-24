@@ -285,7 +285,7 @@ unsafe fn vectorized_loop<T: Real, const N: usize, I: Isa>(
                 from = from_fn(|arg| from[arg].add(steps[arg] * size));
                 left -= size;
             }
-        } else {
+        } else if left >= UNROLL * size {
             // A number as the last input stays in a register.
             let is_last_repeated = steps == from_fn(|arg| usize::from(arg + 1 < N));
             let number = T::Vec::<I>::splat(if is_last_repeated { *from[N - 1] } else { T::ZERO });
