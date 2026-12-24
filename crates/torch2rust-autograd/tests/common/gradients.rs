@@ -325,6 +325,33 @@ pub fn compared_arguments(call: &Value, expected: &Value) -> Vec<String> {
     first.map(|(argument, _)| format!("{op}: {}", argument.split('.').next().unwrap())).collect()
 }
 
+/// The parameters of `group_norm` get the same gradients whether the input needs one or not, also with
+/// channels last, where the original ends the program.
+pub fn group_norm_of_a_frozen_input(device: Device) {
+    use torch2rust_c10::{MemoryFormat, ScalarType};
+    let numbers = |count: usize, period: usize| -> Vec<f32> {
+        (0..count).map(|i| pattern(i, ScalarType::Float, period).to::<f32>().unwrap()).collect()
+    };
+    for format in [MemoryFormat::Contiguous, MemoryFormat::ChannelsLast] {
+        let grads = |needs_input: bool| {
+            let leaf = |sizes: &[i64], period: usize| {
+                let count = sizes.iter().product::<i64>() as usize;
+                Tensor::from_vec(numbers(count, period), sizes).to(device)
+            };
+            let x = ops::contiguous::call(&leaf(&[3, 4, 5, 2], 13), format).unwrap();
+            let x = if needs_input { x.requires_grad_() } else { x };
+            let [weight, bias] = [7, 5].map(|period| leaf(&[4], period).requires_grad_());
+            let y = ops::group_norm::call(&x, 2, Some(&weight), Some(&bias), 1e-5, false).unwrap();
+            (&y * &leaf(&[3, 4, 5, 2], 19)).sum().backward();
+            assert_eq!(x.grad().is_some(), needs_input);
+            [weight, bias].map(|leaf| leaf.grad().unwrap().to_vec::<f32>())
+        };
+        let (with, without) = (grads(true), grads(false));
+        assert_eq!(with, without, "{format:?}");
+        assert!(with.iter().flatten().any(|x| x.abs() > 0.1), "{with:?}");
+    }
+}
+
 /// Makes the calls of a case. Panics with an example of each difference.
 pub fn compare(case: &Case, setting: &dyn Setting) {
     let calls = case.args["calls"].as_array().unwrap();

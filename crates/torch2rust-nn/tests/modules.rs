@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use support::{devices, text, texts, tolerance, turn};
 use torch2rust_aten::{BackwardOpts, Reduction, Tensor, manual_seed, ops};
+use torch2rust_autograd::no_grad;
 use torch2rust_c10::{Device, Result, ScalarType};
 use torch2rust_nn::functional as F;
 use torch2rust_nn::{
@@ -437,7 +438,7 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
         given.map(|leaf| if inplace { leaf.clone() } else { leaf.shallow_clone() }).collect();
 
     manual_seed(args["seed"].as_u64().unwrap());
-    let mut parameters = Vec::new();
+    let (mut parameters, mut first) = (Vec::new(), Vec::new());
     let mut outputs = if case.op == "module" {
         let module = module(text(args, "name"), &options)?;
         module.train(args["training"].as_bool().unwrap());
@@ -448,6 +449,9 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
             assert_eq!(module.repr(), repr.as_str().unwrap(), "{}", case.name);
         }
         parameters = module.named_parameters();
+        if args["error"].is_null() {
+            first = begin_with_reference(case, &parameters)?;
+        }
         let opts = Options { json: &args["call"], tensors: &tensors };
         module.call_opts(&given, &opts)?
     } else if text(args, "name") == "multi_head_attention_forward" {
@@ -486,7 +490,28 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
         let changed = input_names.iter().zip(given);
         results.extend(changed.map(|(name, x)| (format!("{name} afterwards"), x)));
     }
+    results.extend(first);
     Ok(results)
+}
+
+/// Gives the parameters the values that they have in PyTorch before the call, and returns their own.
+///
+/// On other systems than macOS, the compiler of PyTorch rounds some first weights differently. That is
+/// within the tolerance for `float32`, but not what follows from it in a module with `float64`.
+fn begin_with_reference(
+    case: &Case,
+    parameters: &[(String, torch2rust_nn::Parameter)],
+) -> Result<Vec<(String, Tensor)>> {
+    let names = texts(&case.args["parameters"]);
+    let expected = &case.outputs[case.outputs.len() - names.len()..];
+    let _guard = no_grad();
+    let mut own = Vec::new();
+    for (name, expected) in names.iter().zip(expected) {
+        let (_, parameter) = parameters.iter().find(|(other, _)| other == name).unwrap();
+        own.push((format!("first {name}"), parameter.detach().clone()));
+        parameter.try_copy_(&tensor(expected))?;
+    }
+    Ok(own)
 }
 
 /// Whether an error has the text of PyTorch, and not only its kind. A wrong index has another one with
@@ -597,12 +622,7 @@ fn initial_weights_have_the_bits_of_pytorch() {
         }
         let results = run(case, support::CPU).unwrap();
         for ((what, actual), expected) in results.iter().zip(&case.outputs) {
-            // The parameters are between the results and the gradients.
-            if !texts(&case.args["parameters"]).contains(&what.as_str()) {
-                continue;
-            }
-            // `max_norm` changes the table.
-            if case.args["options"].get("max_norm").is_some() {
+            if !what.starts_with("first ") {
                 continue;
             }
             let bytes = torch2rust_parity::tensors::data(actual).bytes;
