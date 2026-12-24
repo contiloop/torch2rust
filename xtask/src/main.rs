@@ -5,6 +5,7 @@
 mod bench;
 mod data;
 mod deps;
+mod linking;
 mod portmap;
 mod setup;
 mod test;
@@ -21,7 +22,8 @@ cargo xtask <command>
   data               download the example datasets and check their SHA-256
   portmap [--check]  write port/map.csv from the headers of the ported files, or check that it is current
   deps               check that the core crates depend on no outside tool
-  verify             run every check
+  verify             run every check but the next
+  linking            check that programs with fat LTO and shared libraries register the backends
   bench [name...]    measure speed next to the reference PyTorch";
 
 fn main() -> ExitCode {
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
         Some("portmap") => portmap::run(rest.contains(&"--check")),
         Some("deps") => deps::run(),
         Some("verify") => verify::run(),
+        Some("linking") => linking::run(),
         Some("bench") => bench::run(&rest),
         _ => {
             eprintln!("{USAGE}");

@@ -17,6 +17,7 @@ pub fn run() -> Result<(), String> {
             }),
         ),
         ("tests against PyTorch", Box::new(test::run)),
+        ("public names", Box::new(|| sh(".venv/bin/python", &["tests/public_names.py"]))),
         ("port map", Box::new(|| portmap::run(true))),
         ("dependency direction", Box::new(deps::run)),
         ("licence files", Box::new(licence_files)),
