@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/Attention.mm
+//   partial aten/src/ATen/native/mps/operations/Attention.mm (missing: _scaled_dot_product_attention_math_for_mps, which other operators stand for)
 //   replaced aten/src/ATen/native/mps/kernels/Attention.metal
-//   partial aten/src/ATen/native/transformers/cuda/attention.cpp (missing: dropout, the gradient of the mask, _scaled_dot_product_flash_attention, _scaled_dot_product_cudnn_attention, _flash_attention_forward, _efficient_attention_forward, _triton_scaled_dot_attention, _triton_multi_head_attention)
-//   partial aten/src/ATen/native/transformers/cuda/attention_backward.cpp (missing: dropout, the gradient of the mask, _scaled_dot_product_flash_attention_backward, _scaled_dot_product_cudnn_attention_backward, _flash_attention_backward, _efficient_attention_backward)
 
 //! Attention without the matrix of all scores.
+//!
+//! These are the kernels of `_scaled_dot_product_efficient_attention` and its backward operator, which the
+//! original only has for CUDA. They have no dropout and no gradient of the mask; such calls go to
+//! `_scaled_dot_product_attention_math`.
 //!
 //! One plane of 32 threads works on [`TILE`] places of the query and goes through those of the key in tiles
 //! of the same length. The scores of two tiles are in threadgroup memory, where every thread has a row, that
