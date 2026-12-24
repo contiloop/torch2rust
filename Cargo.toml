@@ -58,7 +58,7 @@ undocumented_unsafe_blocks = "deny"
 lto = "thin"
 codegen-units = 1
 
-# File and line in a backtrace are enough. Full debug information triples the size of `target`.
+# File and line in a backtrace are enough, and `target` stays much smaller.
 [profile.dev]
 debug = "line-tables-only"
 
