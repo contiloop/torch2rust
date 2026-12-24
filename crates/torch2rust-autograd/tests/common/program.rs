@@ -4,7 +4,6 @@
 //! follows, and compares what they do with PyTorch.
 
 use super::grad_fn_name;
-use super::gradients::data;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -18,6 +17,7 @@ use torch2rust_c10::{DeviceType, InferenceMode, Result, Scalar, ScalarType, torc
 use torch2rust_parity::Case;
 use torch2rust_parity::boxed::{Arguments, IValue};
 use torch2rust_parity::calls::call_operator;
+use torch2rust_parity::tensors::data;
 
 type Log = Arc<Mutex<Vec<Value>>>;
 

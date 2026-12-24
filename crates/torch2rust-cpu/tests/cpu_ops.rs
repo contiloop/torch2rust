@@ -9,8 +9,9 @@ use common::{Threads, levels};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_c10::{Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType};
+use torch2rust_c10::{Device, DeviceType, Result, Scalar, ScalarType};
 use torch2rust_parity::boxed::{Arguments, IValue, call_boxed};
+use torch2rust_parity::tensors::data;
 use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
 
 fn storage(data: &TensorData) -> Tensor {
@@ -22,18 +23,6 @@ fn storage(data: &TensorData) -> Tensor {
     let target = ops::view_dtype::call(&tensor, ScalarType::Byte).unwrap();
     ops::copy_::call(&target, &bytes, false).unwrap();
     tensor
-}
-
-/// The elements in row-major order.
-fn data(tensor: &Tensor) -> TensorData {
-    let contiguous = ops::contiguous::call(tensor, MemoryFormat::Contiguous).unwrap();
-    let flat = ops::reshape::call(&contiguous, &[-1]).unwrap();
-    let bytes = ops::view_dtype::call(&flat, ScalarType::Byte).unwrap().to_vec();
-    TensorData {
-        dtype: tensor.dtype().name().to_owned(),
-        shape: tensor.sizes().iter().map(|size| *size as usize).collect(),
-        bytes,
-    }
 }
 
 fn number(value: Scalar) -> Tensor {
