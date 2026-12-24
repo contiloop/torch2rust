@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/optim/__init__.py (missing: every optimizer but SGD, Adam and AdamW, lr_scheduler, swa_utils)
 
 //! Optimizers.
 //!
@@ -8,6 +10,83 @@
 //!
 //! Each update is one operator of PyTorch, such as `_fused_adam_`, which computes everything in one pass
 //! over the parameter and makes no temporary tensors.
+//!
+//! # Example
+//!
+//! A model, a training that is saved in the middle, and another program that goes on with it. The file
+//! can also come from `torch.save` or go to `torch.load`.
+//!
+//! ```
+//! use std::io::Cursor;
+//! use torch2rust_aten::{Dict, IValue, Tensor, functions, manual_seed};
+//! use torch2rust_c10::Result;
+//! use torch2rust_nn::{CrossEntropyLoss, Dropout, Forward, Linear, Module};
+//! use torch2rust_optim::{AdamW, AdamWOpts};
+//! use torch2rust_serialize::{load_from, save_to};
+//!
+//! #[derive(Module)]
+//! struct Net {
+//!     hidden: Linear,
+//!     dropout: Dropout,
+//!     output: Linear,
+//! }
+//!
+//! impl Net {
+//!     fn new() -> Net {
+//!         Net {
+//!             hidden: Linear::new(784, 128),
+//!             dropout: Dropout::new(0.1),
+//!             output: Linear::new(128, 10),
+//!         }
+//!     }
+//! }
+//!
+//! impl Forward<&Tensor> for Net {
+//!     type Output = Tensor;
+//!
+//!     fn try_forward(&self, images: &Tensor) -> Result<Tensor> {
+//!         let x = self.hidden.try_forward(images)?.try_relu()?;
+//!         self.output.try_forward(&self.dropout.try_forward(&x)?)
+//!     }
+//! }
+//!
+//! fn train(model: &Net, optimizer: &mut AdamW, images: &Tensor, labels: &Tensor) -> f32 {
+//!     model.train(true);
+//!     optimizer.zero_grad();
+//!     let loss = CrossEntropyLoss::new().forward((&model.forward(images), labels));
+//!     loss.backward();
+//!     optimizer.step();
+//!     loss.to_vec::<f32>()[0]
+//! }
+//!
+//! // Make the operators work, on the CPU and with gradients.
+//! torch2rust_autograd::register();
+//! torch2rust_cpu::register();
+//!
+//! manual_seed(0).unwrap();
+//! let (images, labels) = (functions::rand([64, 784]), functions::randint(10, [64]));
+//! let model = Net::new();
+//! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());
+//! train(&model, &mut optimizer, &images, &labels);
+//! let checkpoint =
+//!     Dict::from([("model", model.state_dict()), ("optimizer", optimizer.state_dict())]);
+//! // `save(&checkpoint, "checkpoint.pt")` and `load("checkpoint.pt")` do this with a file on the disk.
+//! let mut file = Vec::new();
+//! save_to(&IValue::from(checkpoint), &mut file);
+//!
+//! let model = Net::new();
+//! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());
+//! let checkpoint = load_from(Cursor::new(file));
+//! model.load_state_dict(checkpoint["model"].to_dict());
+//! optimizer.load_state_dict(checkpoint["optimizer"].to_dict());
+//! for group in optimizer.param_groups_mut() {
+//!     group.opts.lr *= 0.1;
+//! }
+//! train(&model, &mut optimizer, &images, &labels);
+//!
+//! model.eval();
+//! assert_eq!(model.forward(&images).shape()[..], [64, 10]);
+//! ```
 //!
 //! # Adding an optimizer
 //!

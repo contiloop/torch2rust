@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/nn/__init__.py (missing: what the headers of the other files miss)
 
 //! Neural network modules, functional API and initialization.
 //!

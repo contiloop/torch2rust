@@ -130,9 +130,9 @@ fn check_values(case: &Case, state: &Dict) {
     assert_eq!(state.len(), case.outputs.len(), "{}", case.name);
     for ((key, value), expected) in state.iter().zip(&case.outputs) {
         let name = format!("{} of {}", key.to_str(), case.name);
-        // The normal distribution of PyTorch has the same bits only on a Mac.
+        // Elsewhere, the compiler of PyTorch rounds some random numbers differently.
         let is_float = expected.dtype.starts_with("float");
-        let is_exact = cfg!(target_os = "macos") || !is_float;
+        let is_exact = cfg!(target_vendor = "apple") || !is_float;
         let tolerance = if is_exact { Tolerance::EXACT } else { Tolerance::cpu(&expected.dtype) };
         assert_close(&name, value.to_tensor(), expected, tolerance);
     }
@@ -347,9 +347,9 @@ fn containers_have_the_errors_of_pytorch() {
     assert_eq!(net.len(), 3);
     assert_eq!(net[2].forward(&ones([3])).shape()[..], [4]);
     assert_eq!(net["2"].module_name(), "Linear");
-    let last: &dyn Module = net.try_get(-1).unwrap();
+    let last = net.try_get(-1).unwrap();
     assert_eq!(last.downcast_ref::<Linear>().unwrap().out_features, 4);
-    assert!(last.downcast_ref::<ReLU>().is_none());
+    assert!(last.downcast_ref::<ReLU>().is_none() && net[1].is::<ReLU>());
     for index in [3, -4] {
         assert_eq!(net.try_get(index).err().unwrap().kind(), ErrorKind::Index);
     }

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/nn/modules/__init__.py (missing: what the headers of the other files miss)
 
 //! The modules, in files with the names of those in Python.
 

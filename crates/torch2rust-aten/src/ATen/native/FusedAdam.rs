@@ -36,8 +36,8 @@ pub struct AdamStep {
 
 /// What depends on the number of steps that a parameter has taken.
 ///
-/// It is computed in `f64` for every device, as the optimizers do by default. The fused kernels for GPUs
-/// of the original use `f32`, whose first corrections are wrong in the fifth digit.
+/// It is computed in `f64` for every device, as the optimizers of the original do by default. Its fused
+/// kernels for GPUs use `f32`, in which `1 - beta2^step` has only four digits for the first steps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BiasCorrection {
     /// `lr / (1 - beta1^step)`

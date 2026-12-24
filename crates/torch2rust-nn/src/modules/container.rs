@@ -27,6 +27,18 @@ pub trait Layer: Module + for<'a> Forward<&'a Tensor, Output = Tensor> {}
 
 impl<M: Module + for<'a> Forward<&'a Tensor, Output = Tensor>> Layer for M {}
 
+impl dyn Layer {
+    /// Whether the module has this type.
+    pub fn is<M: Module>(&self) -> bool {
+        self.as_module().is::<M>()
+    }
+
+    /// The module as what it is, or `None` if it has another type.
+    pub fn downcast_ref<M: Module>(&self) -> Option<&M> {
+        self.as_module().downcast_ref()
+    }
+}
+
 /// The module as an `Arc<dyn Layer>`, for a [`ModuleList`] or a [`ModuleDict`].
 pub fn layer(module: impl Layer) -> Arc<dyn Layer> {
     Arc::new(module)
@@ -54,10 +66,10 @@ pub fn layer(module: impl Layer) -> Arc<dyn Layer> {
 /// ```
 /// # torch2rust_autograd::register();
 /// # torch2rust_cpu::register();
-/// # use torch2rust_nn::{Linear, Module, ReLU, Sequential};
+/// # use torch2rust_nn::{Linear, ReLU, Sequential};
 /// let net = Sequential::new((Linear::new(4, 2), ReLU::new()));
-/// let linear: &dyn Module = &net[0];
-/// assert_eq!(linear.downcast_ref::<Linear>().unwrap().out_features, 2);
+/// assert_eq!(net[0].downcast_ref::<Linear>().unwrap().out_features, 2);
+/// assert!(net["1"].is::<ReLU>());
 /// ```
 #[derive(Default)]
 pub struct Sequential(ModuleDict);

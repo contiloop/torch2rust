@@ -9,6 +9,7 @@
 //!   [`loops::cpu_kernel_vec`] or [`loops::unary_kernel`] and its siblings.
 //! - One that combines the elements of dimensions: [`reduce::reduce`] with a [`reduce::Fold`].
 //! - One that does something to every line along a dimension: [`lines::Lines`].
+//! - One that updates a parameter with the state of its optimizer: [`fused::update_parameter`].
 //! - One with loops of its own: a [`vec::Kernel`] that [`vec::with_isa`] runs, with the rows from
 //!   [`vec::functional`], and [`crate::engine::parallel_for`] around it.
 //!

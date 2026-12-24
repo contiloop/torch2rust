@@ -71,9 +71,9 @@ fn new_values_are_those_of_pytorch() {
         }
         let result = result.unwrap_or_else(|error| panic!("{}: {error}", case.name));
         assert!(result.is_same(&parameter) && result.is_leaf(), "{}", case.name);
-        // The normal distribution of PyTorch has the same bits only on a Mac.
+        // Elsewhere, the compiler of PyTorch rounds some random numbers differently.
         let dtype = &case.outputs[0].dtype;
-        let is_exact = cfg!(target_os = "macos");
+        let is_exact = cfg!(target_vendor = "apple");
         let tolerance = if is_exact { Tolerance::EXACT } else { Tolerance::cpu(dtype) };
         assert_close(&case.name, &result, &case.outputs[0], tolerance);
     }
