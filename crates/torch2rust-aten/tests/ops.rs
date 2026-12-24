@@ -32,8 +32,6 @@ fn is_known_difference(family: &str, call: &Value, expected: &Value) -> bool {
         }
         // The original fails to copy its result into an output that cannot be viewed as a matrix.
         "linear.out" | "matmul.out" => message.contains("must match the size of tensor b"),
-        // The step becomes 0, and the original divides by it.
-        "arange.start_step" => argument("dtype", "dtype") == "int64" && call["args"]["step"] == 0.3,
         // Half precision can be stored, but not computed with.
         "uniform_" => argument("self", "dtype").as_str().is_some_and(|dtype| dtype.contains("16")),
         // C++ does not define this conversion for negative numbers. In one tensor, the original lets

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Compares the random numbers of the CPU generator with those of the reference PyTorch, bit by bit.
-//! See `tests/parity/suites/aten_random.py`.
+//! Compares the random numbers of the CPU generator with those of the reference PyTorch. See
+//! `tests/parity/suites/aten_random.py`.
+//!
+//! On a Mac every bit is the same. PyTorch for other systems rounds real numbers differently in the
+//! last place: it multiplies and adds in two steps, and has its own sine and logarithm for x86. The
+//! numbers of torch2rust are those of the Mac everywhere, so there they are compared within the usual
+//! tolerance. Integers and states are the same on all systems.
 
 mod common;
 
@@ -11,7 +16,7 @@ use torch2rust_aten::distributions_helper::{
 use torch2rust_aten::mt19937_rng_engine::Mt19937;
 use torch2rust_aten::{CPUGeneratorImpl, Tensor, make_generator, ops, with_cpu_generator};
 use torch2rust_c10::{DEFAULT_RNG_SEED_VAL, DeviceType, ErrorKind, ScalarType, SharedGenerator};
-use torch2rust_parity::{Case, Suite, TensorData};
+use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
 
 const SEED: u64 = 7;
 
@@ -68,6 +73,11 @@ fn check(case: &Case, actual: &Tensor) {
 
 fn check_bytes(case: &Case, actual: &[u8], expected: &TensorData) {
     assert_eq!(actual.len(), expected.bytes.len(), "{}: the length differs", case.name);
+    if !cfg!(target_vendor = "apple") && expected.dtype.starts_with("float") {
+        let actual = TensorData { bytes: actual.to_vec(), ..expected.clone() };
+        let result = actual.check(expected, Tolerance::cpu(&expected.dtype));
+        return result.unwrap_or_else(|why| panic!("{}: {why}", case.name));
+    }
     let size = expected.bytes.len() / expected.shape.iter().product::<usize>().max(1);
     let wrong = (0..actual.len()).filter(|i| actual[*i] != expected.bytes[*i]).map(|i| i / size);
     let wrong: std::collections::BTreeSet<usize> = wrong.collect();

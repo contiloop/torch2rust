@@ -731,6 +731,8 @@ def factories():
         yield call("dropout", input=a, p=R.choice([0.0, 0.5, 1.0, 1.5]), train=R.random() < 0.8)
     for start, end, step in [(0, 5, 1), (1, 5, 2), (5, 0, -1), (0, 1, 0.3), (0, 5, 0), (0, 5, -1), (0.5, 3, 1), (2, 2, 1), (0, INF, 1)]:
         for kind in [None, dtype("float32"), dtype("int64"), dtype("int32")]:
+            if kind == dtype("int64") and 0 < abs(step) < 1:
+                continue  # The step becomes 0 and PyTorch divides by it, which ends the process on x86.
             for device in ["cpu", "meta"]:
                 yield call("arange.start_step", device, start=start, end=end, step=step, dtype=kind, device={"device": device})
     for n in [0, 1, 4, -1]:
