@@ -7,10 +7,10 @@
 
 use crate::binding::{Binding, Object, binding};
 use crate::exceptions::without_gil;
-use crate::python_variable::{Class, parameter_class, remember, tensor_class, wrap_with_class};
+use crate::python_variable::{Class, remember, tensor_class, wrap_with_class};
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyType};
 use torch2rust::nn::{Parameter, ParameterOpts};
 use torch2rust::{Tensor, try_empty};
 
@@ -46,7 +46,6 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         binding!(Tensor, c"__repr__", ["__repr__(*, std::string? tensor_contents=None)"], repr);
     let namespace = PyDict::new(py);
     namespace.set_item("__module__", "torch2rust.nn.parameter")?;
-    namespace.set_item("__slots__", PyTuple::empty(py))?;
     let new = new.function(py, "torch2rust.nn.parameter")?;
     namespace.set_item("__new__", new)?;
     namespace.set_item("__torch_function__", module.getattr("_disabled_torch_function_impl")?)?;
@@ -55,6 +54,5 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     repr.add_to_class(&class)?;
     module.add("Parameter", &class)?;
     remember(class, Class::Parameter);
-    let _ = parameter_class;
     Ok(())
 }

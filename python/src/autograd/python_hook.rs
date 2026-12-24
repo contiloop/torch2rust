@@ -38,6 +38,10 @@ impl PythonHooks {
         self.dict.as_ptr()
     }
 
+    pub fn is_empty(&self, py: Python<'_>) -> bool {
+        self.dict.bind(py).is_empty()
+    }
+
     pub fn clear(&self, py: Python<'_>) {
         self.dict.bind(py).clear();
     }

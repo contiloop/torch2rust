@@ -125,6 +125,10 @@ impl MissingMember {
 pub fn add_missing_members(class: &Bound<'_, PyType>, place: &str) -> PyResult<()> {
     let py = class.py();
     for name in names().get(place).into_iter().flatten() {
+        // The list can be older than the class.
+        if class.hasattr(*name)? {
+            continue;
+        }
         class.setattr(*name, Bound::new(py, MissingMember(format!("{place}.{name}")))?)?;
     }
     Ok(())

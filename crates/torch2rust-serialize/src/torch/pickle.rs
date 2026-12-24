@@ -97,6 +97,8 @@ enum Memorized {
     Global(&'static str, String),
     /// The address of a tensor, which the value keeps alive.
     Tensor(usize),
+    /// The same for a parameter, which has a tensor inside.
+    Parameter(usize),
 }
 
 /// How many items Python adds to a list or a dictionary with one operation.
@@ -171,7 +173,9 @@ impl Pickler {
             IValue::Device(device) => self.save_device(*device)?,
             IValue::ScalarType(dtype) => self.save_global("torch", dtype.name())?,
             IValue::Tensor(tensor) => self.save_tensor(tensor)?,
+            IValue::Parameter(tensor) => self.save_parameter(tensor)?,
             IValue::Tuple(items) => self.save_tuple(items, depth)?,
+            IValue::Size(sizes) => self.save_size(sizes)?,
             IValue::List(items) => self.save_list(items, depth)?,
             IValue::Dict(dict) => self.save_dict(dict, depth)?,
         }
@@ -320,7 +324,7 @@ impl Pickler {
     }
 
     fn save_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
-        if dict.metadata().is_some() {
+        if dict.is_ordered() {
             return self.save_ordered_dict(dict, depth);
         }
         self.data.push(EMPTY_DICT);
@@ -333,8 +337,8 @@ impl Pickler {
         Ok(())
     }
 
-    /// What `Module.state_dict` returns: an `OrderedDict` with the attribute `_metadata`, which is one
-    /// as well. A plain dictionary cannot have attributes in Python.
+    /// An `OrderedDict`. What `Module.state_dict` returns has the attribute `_metadata`, which a plain
+    /// dictionary cannot have in Python.
     fn save_ordered_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
         check_depth(depth)?;
         self.save_empty_ordered_dict()?;
@@ -343,7 +347,7 @@ impl Pickler {
             self.data.push(EMPTY_DICT);
             self.memorize()?;
             self.save_constant(METADATA)?;
-            self.save_ordered_dict(metadata, depth + 1)?;
+            self.save_dict(metadata, depth + 1)?;
             self.data.extend([SETITEM, BUILD]);
         }
         Ok(())
@@ -377,6 +381,12 @@ impl Pickler {
         if self.recall(&thing) {
             return Ok(());
         }
+        let number = self.save_new_tensor(tensor, tensor.requires_grad())?;
+        self.memo.insert(thing, number);
+        Ok(())
+    }
+
+    fn save_new_tensor(&mut self, tensor: &Tensor, requires_grad: bool) -> Result<u32> {
         let meta = tensor.meta();
         torch_check_not_implemented!(
             meta.has_storage() && !meta.device().is_meta(),
@@ -398,13 +408,39 @@ impl Pickler {
         self.save_int(meta.storage_offset());
         self.save_ints(meta.sizes())?;
         self.save_ints(meta.strides())?;
-        self.save_bool(tensor.requires_grad());
+        self.save_bool(requires_grad);
         // The hooks of the tensor. PyTorch never saves any.
         self.save_empty_ordered_dict()?;
         self.data.push(TUPLE);
         self.memorize()?;
         self.data.push(REDUCE);
+        self.memorize()
+    }
+
+    /// A call of `_rebuild_parameter` with the tensor inside.
+    fn save_parameter(&mut self, parameter: &Tensor) -> Result<()> {
+        let thing = Memorized::Parameter(Arc::as_ptr(parameter.as_impl()).addr());
+        if self.recall(&thing) {
+            return Ok(());
+        }
+        self.save_global("torch._utils", "_rebuild_parameter")?;
+        // Python makes a new object for the tensor inside, so nothing refers to it a second time.
+        self.save_new_tensor(parameter, false)?;
+        self.save_bool(parameter.requires_grad());
+        self.save_empty_ordered_dict()?;
+        self.end_tuple(3)?;
+        self.data.push(REDUCE);
         self.memorize_as(thing)
+    }
+
+    /// `torch.Size` is a tuple with a class of its own, which gets the plain one.
+    fn save_size(&mut self, sizes: &[i64]) -> Result<()> {
+        self.save_global("torch", "Size")?;
+        self.save_ints(sizes)?;
+        self.end_tuple(1)?;
+        self.data.push(REDUCE);
+        self.memorize()?;
+        Ok(())
     }
 
     /// `persistent_id`: the storage itself becomes a record of the archive.

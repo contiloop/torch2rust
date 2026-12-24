@@ -40,7 +40,7 @@ pub fn bytes_of(storage: &Storage) -> Vec<u8> {
 }
 
 impl Description {
-    fn tensor(&mut self, tensor: &Tensor) -> Value {
+    fn tensor(&mut self, tensor: &Tensor, is_parameter: bool) -> Value {
         let storage = tensor.storage();
         let number = (storage.nbytes() > 0).then(|| {
             let next = self.numbers.len();
@@ -61,6 +61,7 @@ impl Description {
             "offset": tensor.storage_offset(),
             "storage": number,
             "requires_grad": tensor.requires_grad(),
+            "is_parameter": is_parameter,
             "device": tensor.device().device_type().to_string(),
         })
     }
@@ -72,17 +73,20 @@ impl Description {
             IValue::String(text) => json!(&**text),
             IValue::Int(value) => json!({"int": value.to_string()}),
             IValue::Double(value) => json!({"float": format!("{:016x}", value.to_bits())}),
-            IValue::Tensor(tensor) => self.tensor(tensor),
+            IValue::Tensor(tensor) => self.tensor(tensor, false),
+            IValue::Parameter(tensor) => self.tensor(tensor, true),
             IValue::ScalarType(dtype) => json!({"dtype": dtype.name()}),
             IValue::Device(device) => json!({"device": device.to_string()}),
             IValue::List(items) => json!({"list": self.values(items)}),
             IValue::Tuple(items) => json!({"tuple": self.values(items)}),
+            IValue::Size(sizes) => json!({"size": sizes}),
             IValue::Dict(dict) => {
                 let mut entry = |(key, value): (&_, _)| {
                     let key = IValue::from(torch2rust_aten::DictKey::clone(key));
                     json!([self.value(&key), self.value(value)])
                 };
-                let mut result = json!({"dict": dict.iter().map(&mut entry).collect::<Vec<_>>()});
+                let entries = dict.iter().map(&mut entry).collect::<Vec<_>>();
+                let mut result = json!({"dict": entries, "is_ordered": dict.is_ordered()});
                 if let Some(metadata) = dict.metadata() {
                     result["metadata"] = self.value(&metadata.clone().into());
                 }

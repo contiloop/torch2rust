@@ -14,6 +14,7 @@ mod device;
 mod dtype;
 #[path = "Exceptions.rs"]
 mod exceptions;
+mod files;
 mod functional;
 #[path = "Generator.rs"]
 mod generator;
@@ -36,7 +37,7 @@ mod utils;
 use autograd::python_variable;
 use binding::{Binding, Place};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyType};
 use python_variable::{Class, remember, tensor_base_class};
 
 /// The functions that call operators.
@@ -69,7 +70,6 @@ fn make_tensor(module: &Bound<'_, PyModule>) -> PyResult<()> {
     missing::add_missing_members(&base, "torch.Tensor")?;
     let namespace = PyDict::new(py);
     namespace.set_item("__module__", "torch2rust")?;
-    namespace.set_item("__slots__", PyTuple::empty(py))?;
     // NumPy then leaves `array + tensor` to the tensor.
     namespace.set_item("__array_priority__", 1000)?;
     let function = wrap_pyfunction!(utils::python_torch_function::default_torch_function, module)?;
@@ -134,6 +134,11 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     random::init(module)?;
     settings::init(module)?;
     serialization::init(module)?;
+    files::init(module)?;
+    for name in ["UntypedStorage", "Generator", "Size", "device", "dtype"] {
+        let class = module.getattr(name)?.cast_into::<PyType>()?;
+        missing::add_missing_members(&class, &format!("torch.{name}"))?;
+    }
     mps::init(module)?;
     cuda::init(module)?;
     let mut functions = utils::tensor_new::bindings();
