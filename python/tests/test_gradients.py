@@ -75,7 +75,8 @@ def run(way, call, expands_self=False):
                 arguments[name] = convert(module, value, "cpu")
         if expands_self:
             arguments["self"] = arguments["self"].expand(arguments["target"].shape)
-        module.manual_seed(1)
+        # `torch.manual_seed` also notes a stack trace for every device, which takes longer than the operator.
+        module.default_generator.manual_seed(1)
         results = way(module, arguments)
         results = results if isinstance(results, (list, tuple)) else [results]
         results = [result for result in results if is_tensor(result)]

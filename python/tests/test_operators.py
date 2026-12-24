@@ -99,7 +99,8 @@ def ways(call):
 def run(way, call, device):
     def with_module(module):
         arguments = arguments_of(module, call, device)
-        module.manual_seed(1)
+        # `torch.manual_seed` also notes a stack trace for every device, which takes longer than the operator.
+        module.default_generator.manual_seed(1)
         result = way(module, arguments)
         # What an operator has changed belongs to its result.
         tensors = [t for a in arguments.values() for t in (a if isinstance(a, list) else [a]) if is_tensor(t)]
