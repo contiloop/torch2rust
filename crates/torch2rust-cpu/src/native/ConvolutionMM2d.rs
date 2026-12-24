@@ -272,6 +272,12 @@ impl<'a> Patches<'a> {
     }
 }
 
+/// Whether [`PackPositions`] writes a whole value of `k` before the next one. Otherwise it writes all values
+/// of `k` for the positions in a row of the output, and then goes to the next row. The first way made a
+/// convolution 4 to 9 % faster on an M4 Pro, whose matrix unit reads what the core has just written, and 5 to
+/// 10 % slower on a Xeon 6973P.
+const IS_BY_PLACE: bool = cfg!(target_arch = "aarch64");
+
 /// Writes patches as panels with a lane for each position.
 struct PackPositions<'a, T> {
     patches: &'a Patches<'a>,
@@ -293,8 +299,26 @@ impl<T: Float> Kernel for PackPositions<'_, T> {
         let PackPositions { patches, first, positions, places, width, mut to } = self;
         let stride = patches.shape.stride[1];
         let offsets = &patches.offsets[places];
+        let mut starts = Vec::new();
         for start in positions.clone().step_by(width) {
             let lanes = start..positions.end.min(start + width);
+            if IS_BY_PLACE && stride == 1 {
+                starts.clear();
+                starts.extend(
+                    runs(lanes, patches.shape.output[1])
+                        .map(|run| (first.wrapping_add(patches.distance(run.y, run.x)), run)),
+                );
+                for (k, offset) in offsets.iter().enumerate() {
+                    for (from, run) in &starts {
+                        // SAFETY: as below.
+                        unsafe {
+                            copy_short(from.add(*offset), to.add(k * width + run.offset), run.len);
+                        }
+                    }
+                }
+                to = to.wrapping_add(PanelKernel::<T>::packed_len(width, width, offsets.len()));
+                continue;
+            }
             for run in runs(lanes, patches.shape.output[1]) {
                 let from = first.wrapping_add(patches.distance(run.y, run.x));
                 let to = to.wrapping_add(run.offset);
