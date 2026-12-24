@@ -11,6 +11,7 @@
 
 use super::loops::{Stored, grain};
 use crate::engine::parallel_for;
+use std::mem::MaybeUninit;
 use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
     UniformRealDistribution, uniform_int, uniform_int_full_range,
@@ -63,6 +64,49 @@ fn fill_from<T: Element>(
     })
 }
 
+/// Sets every element to what `f` makes of the next number from 0 to 1. The numbers are drawn in
+/// blocks, and exactly as many as there are elements.
+#[inline(always)]
+fn fill_from_units<T: Element, U: Real>(
+    iter: &TensorIterator,
+    generator: Generator,
+    zero: U,
+    f: impl Fn(U) -> T,
+) -> Result<()> {
+    let mut units = [zero; 256];
+    let locked = iter.lock()?;
+    with_cpu_generator(generator, |generator| {
+        locked.serial_for_each(0..locked.numel(), |ptrs, strides, size0, size1| {
+            for j in 0..size1 {
+                let row = ptrs[0].wrapping_offset((j * strides[1]) as isize);
+                for start in (0..size0 as usize).step_by(units.len()) {
+                    let count = units.len().min(size0 as usize - start);
+                    let units = &mut units[..count];
+                    U::fill_units(generator, units);
+                    let place = |i: usize| {
+                        row.wrapping_offset((start + i) as isize * strides[0] as isize).cast::<T>()
+                    };
+                    if strides[0] == size_of::<T>() as i64 {
+                        // SAFETY: the operand is locked for writing, and has these elements next
+                        // to each other. Their old values are not read.
+                        let out = unsafe {
+                            std::slice::from_raw_parts_mut(place(0).cast::<MaybeUninit<T>>(), count)
+                        };
+                        for (out, unit) in out.iter_mut().zip(units) {
+                            out.write(f(*unit));
+                        }
+                    } else {
+                        for (i, unit) in units.iter().enumerate() {
+                            // SAFETY: as above.
+                            unsafe { place(i).write(f(*unit)) };
+                        }
+                    }
+                }
+            }
+        });
+    })
+}
+
 pub fn random_kernel(
     iter: &mut TensorIterator,
     range: RandomRange,
@@ -86,13 +130,13 @@ pub fn uniform_kernel(
 ) -> Result<()> {
     at_dispatch_floating_types!(iter.dtype(0), "uniform_kernel_cpu", T => {
         let distribution = UniformRealDistribution::new(from as T, to as T)?;
-        fill_from::<T>(iter, generator, |generator| distribution.sample_below(generator))
+        fill_from_units::<T, T>(iter, generator, 0.0, |unit| distribution.below(unit))
     })
 }
 
 /// Fills a contiguous tensor with at least 16 elements with normal numbers.
 fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGeneratorImpl) {
-    data.iter_mut().for_each(|value| *value = T::unit(generator));
+    T::fill_units(generator, data);
     let (blocks, rest) = data.as_chunks_mut::<16>();
     let has_rest = !rest.is_empty();
     let place = SharedPtr::new(blocks.as_mut_ptr().cast());
@@ -135,8 +179,8 @@ pub fn bernoulli_scalar_kernel(
     let distribution = BernoulliDistribution::new(p);
     at_dispatch_stored_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
         let [no, yes] = [false, true].map(|value| T::cast(Scalar::Bool(value)));
-        fill_from::<T>(iter, generator, |generator| {
-            if distribution.sample(generator) { yes } else { no }
+        fill_from_units::<T, f64>(iter, generator, 0.0, |unit| {
+            if distribution.holds(unit) { yes } else { no }
         })
     })
 }

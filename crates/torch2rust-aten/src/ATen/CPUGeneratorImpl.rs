@@ -55,6 +55,11 @@ impl CPUGeneratorImpl {
         u64::from(high) << 32 | u64::from(low)
     }
 
+    /// The next numbers of [`CPUGeneratorImpl::random`].
+    pub fn fill(&mut self, out: &mut [u32]) {
+        self.engine.fill(out);
+    }
+
     pub fn engine(&self) -> &Mt19937 {
         &self.engine
     }

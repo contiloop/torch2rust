@@ -105,6 +105,20 @@ fn the_engine_gives_the_same_numbers() {
     }
 }
 
+/// However the numbers are divided into blocks, also across the places where the state is mixed.
+#[test]
+fn blocks_have_the_numbers_of_single_draws() {
+    for seed in [0, 5489] {
+        let (mut single, mut blocks) = (Mt19937::new(seed), Mt19937::new(seed));
+        for size in [0, 1, 5, 617, 1, 623, 624, 625, 0, 2000, 3, 1248] {
+            let mut block = vec![0; size];
+            blocks.fill(&mut block);
+            let expected: Vec<u32> = (0..size).map(|_| single.random()).collect();
+            assert!(block == expected && blocks == single, "a block of {size} numbers");
+        }
+    }
+}
+
 /// The reference implementation of the authors gives this number with the seed 5489, which the C++
 /// standard names for `std::mt19937`.
 #[test]
