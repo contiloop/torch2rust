@@ -50,18 +50,23 @@ use torch2rust_c10::{
 /// # Random numbers
 ///
 /// An item that needs random numbers, for example to crop an image, should make a generator from a
-/// seed of the dataset and the index. Then it is the same for every number of workers. The default
-/// generator belongs to the whole program: worker threads draw from it in an order that nobody
-/// knows, and the training loop gets other numbers too. In the original every worker process has a
-/// default generator of its own, with the seed that `get_worker_info` tells.
+/// seed of the dataset, the epoch and the index. Then it is the same for every number of workers.
+///
+/// The default generator belongs to the whole program: worker threads draw from it in an order that
+/// nobody knows, and the training loop gets other numbers too. In the original every worker process
+/// has a default generator of its own, with the seed that `get_worker_info` tells, so there too the
+/// items depend on the number of workers.
 ///
 /// ```
+/// use std::sync::Arc;
+/// use std::sync::atomic::{AtomicU64, Ordering};
 /// use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
 /// use torch2rust_c10::Result;
-/// use torch2rust_data::{Dataset, draw_seed};
+/// use torch2rust_data::{DataLoader, DataLoaderOpts, Dataset, draw_seed};
 ///
 /// struct Noise {
 ///     seed: u64,
+///     epoch: AtomicU64,
 /// }
 ///
 /// impl Dataset for Noise {
@@ -72,12 +77,24 @@ use torch2rust_c10::{
 ///     }
 ///
 ///     fn get(&self, index: usize) -> Result<i64> {
-///         let generator = create_cpu_generator(self.seed.wrapping_add(index as u64));
+///         let first = self.epoch.load(Ordering::Relaxed) * self.len() as u64;
+///         let generator = create_cpu_generator(self.seed + first + index as u64);
 ///         // `generator` serves for every operator that takes one.
 ///         Ok(draw_seed(Some(&generator))? as i64)
 ///     }
 /// }
-/// assert_eq!(Noise { seed: 1 }.get(5).unwrap(), Noise { seed: 1 }.get(5).unwrap());
+///
+/// # torch2rust_cpu::register();
+/// let dataset = Arc::new(Noise { seed: 1, epoch: AtomicU64::new(0) });
+/// let opts = DataLoaderOpts { num_workers: 2, ..Default::default() };
+/// let loader = DataLoader::new(Arc::clone(&dataset), opts);
+/// for epoch in 0..2 {
+///     // Before the loop, because the workers start at once.
+///     dataset.epoch.store(epoch, Ordering::Relaxed);
+///     for (index, batch) in loader.iter().enumerate() {
+///         assert_eq!(batch.to_vec::<i64>(), [dataset.get(index).unwrap()]);
+///     }
+/// }
 /// ```
 pub trait Dataset: Send + Sync {
     type Item;

@@ -298,6 +298,8 @@ impl<D: Dataset + 'static, C: CollateFn<D::Item>> DataLoader<D, C> {
     /// # }
     /// ```
     pub fn try_iter(&self) -> Result<TryIter<D, C>> {
+        // The original starts the sampler twice when it has workers. One that draws its order in `iter`
+        // then gives another order than without workers, which must not happen here.
         let indices = self.index_sampler.iter();
         let base_seed = draw_seed(self.generator.as_ref())?;
         Ok(TryIter(if self.num_workers == 0 {

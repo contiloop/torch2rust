@@ -8,7 +8,7 @@ use std::sync::Arc;
 use support::{assert_fails, assert_same, case, cases, count, flag, int64, state, suite, tensor};
 use torch2rust_aten::Tensor;
 use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
-use torch2rust_c10::{Result, ScalarType};
+use torch2rust_c10::{DeviceType, Result, ScalarType};
 use torch2rust_data::{
     DataLoader, DataLoaderOpts, Dataset, List, RandomSplitOpts, SplitLengths, Subset,
     TensorDataset, default_collate, random_split, try_random_split_opts,
@@ -132,7 +132,18 @@ fn a_batch_equals_its_stacked_items() {
     assert!(dataset.get_batch(&[]).is_none(), "an empty batch fails as with single items");
 }
 
-/// Items that a dataset fetches together, counted in requests.
+/// The indices go to the device of each tensor. Tensors without memory stand for those on a GPU.
+#[test]
+fn tensors_can_be_on_another_device() {
+    torch2rust_cpu::register();
+    let on_cpu = Tensor::from_vec(vec![0.0f32; 24], [6, 4]);
+    let dataset = TensorDataset::new([on_cpu.to(DeviceType::Meta), on_cpu]);
+    let [meta, cpu] = dataset.get_batch(&[5, 0, 5]).unwrap().unwrap();
+    assert!(meta.is_meta() && cpu.is_cpu());
+    assert_eq!((&meta.sizes()[..], &cpu.sizes()[..]), (&[3, 4][..], &[3, 4][..]));
+}
+
+/// Fetches all items of a batch together.
 struct Table;
 
 impl Dataset for Table {
@@ -160,5 +171,5 @@ fn several_items_are_fetched_with_one_request() {
         batch_size: Some(6),
         ..DataLoaderOpts::with_collate_fn(|items: Vec<usize>| Ok(items))
     };
-    assert_eq!(DataLoader::new(parts[1].clone(), opts).iter().next(), Some(expected.clone()));
+    assert_eq!(DataLoader::new(parts[1].clone(), opts).iter().next(), Some(expected));
 }
