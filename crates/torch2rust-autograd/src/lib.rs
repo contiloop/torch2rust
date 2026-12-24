@@ -53,7 +53,7 @@ pub mod generated {
     use crate::saved_variable::{SavedVariable, SavedVariableList};
     use crate::variable::{CreationMeta, ViewFunc};
     use crate::variable_type_utils::*;
-    use torch2rust_aten::{KernelFunction, Tensor, TensorGeometry, ops, sum_to};
+    use torch2rust_aten::{Generator, KernelFunction, Tensor, TensorGeometry, ops, sum_to};
 
     include!(concat!(env!("OUT_DIR"), "/autograd.rs"));
 }

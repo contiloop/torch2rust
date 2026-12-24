@@ -18,7 +18,7 @@
 //!
 //! ```
 //! use std::io::Cursor;
-//! use torch2rust_aten::{Dict, IValue, Tensor, functions, manual_seed};
+//! use torch2rust_aten::{Dict, Tensor, functions, manual_seed};
 //! use torch2rust_c10::Result;
 //! use torch2rust_nn::{CrossEntropyLoss, Dropout, Forward, Linear, Module};
 //! use torch2rust_optim::{AdamW, AdamWOpts};
@@ -63,7 +63,7 @@
 //! torch2rust_autograd::register();
 //! torch2rust_cpu::register();
 //!
-//! manual_seed(0).unwrap();
+//! manual_seed(0);
 //! let (images, labels) = (functions::rand([64, 784]), functions::randint(10, [64]));
 //! let model = Net::new();
 //! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());

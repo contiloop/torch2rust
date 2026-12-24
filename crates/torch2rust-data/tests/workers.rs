@@ -10,7 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use support::{LIMIT, case, suite, within};
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
+use torch2rust_aten::Generator;
 use torch2rust_c10::{ErrorKind, Result, torch_error};
 use torch2rust_data::{DataLoader, DataLoaderOpts, Dataset, List, Sampler, SamplerIter, draw_seed};
 
@@ -102,9 +102,9 @@ fn batches_keep_their_order_when_later_ones_are_faster() {
 #[test]
 fn the_number_of_workers_changes_nothing() {
     let epochs = |num_workers| {
-        let generator = create_cpu_generator(11);
+        let generator = Generator::new().manual_seed(11);
         let noise = |index: usize| {
-            let seed = draw_seed(Some(&create_cpu_generator(5 + index as u64)))?;
+            let seed = draw_seed(Some(&Generator::new().manual_seed(5 + index as u64)))?;
             Ok((index, seed))
         };
         let collate_fn: Collected<(usize, u64)> = |items| Ok(items);

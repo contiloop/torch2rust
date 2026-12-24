@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use support::{
     LIMIT, assert_fails, assert_same, case, cases, count, flag, int64, state, suite, within,
 };
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
+use torch2rust_aten::Generator;
 use torch2rust_aten::{Tensor, default_generator, manual_seed};
-use torch2rust_c10::{DeviceType, Result, SharedGenerator};
+use torch2rust_c10::{DeviceType, Result};
 use torch2rust_data::{
     BatchSampler, DataLoader, DataLoaderOpts, Dataset, List, RandomSampler, RandomSamplerOpts,
     Sampler, SequentialSampler, SubsetRandomSampler, TensorDataset, WeightedRandomSampler,
@@ -26,19 +26,19 @@ fn turn() -> MutexGuard<'static, ()> {
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn default() -> SharedGenerator {
+fn default() -> Generator {
     default_generator(DeviceType::CPU.into()).unwrap()
 }
 
 type Steps = Box<dyn Iterator<Item = Vec<usize>>>;
 
 /// Runs the program of `follow` in Python with the epochs that `start` gives, and compares.
-fn follow<S: Fn() -> Steps>(case: &Case, prepare: impl FnOnce(Option<SharedGenerator>) -> S) {
+fn follow<S: Fn() -> Steps>(case: &Case, prepare: impl FnOnce(Option<Generator>) -> S) {
     let seed = case.args["seed"].as_u64().unwrap();
-    manual_seed(seed).unwrap();
-    let own = flag(case, "own").then(|| create_cpu_generator(seed + 1));
+    manual_seed(seed);
+    let own = flag(case, "own").then(|| Generator::new().manual_seed(seed + 1));
     let start = prepare(own.clone());
-    let generators: Vec<SharedGenerator> = [default()].into_iter().chain(own).collect();
+    let generators: Vec<Generator> = [default()].into_iter().chain(own).collect();
     let epochs = case.args.get("epochs").map_or(2, |epochs| epochs.as_u64().unwrap());
     let stop_after = case.args.get("stop_after").and_then(Value::as_u64);
 
@@ -73,10 +73,7 @@ fn follow<S: Fn() -> Steps>(case: &Case, prepare: impl FnOnce(Option<SharedGener
 }
 
 /// Compares the sampler that `make` returns for a generator.
-fn follow_sampler<S: Sampler + 'static>(
-    case: &Case,
-    make: impl FnOnce(Option<SharedGenerator>) -> S,
-) {
+fn follow_sampler<S: Sampler + 'static>(case: &Case, make: impl FnOnce(Option<Generator>) -> S) {
     follow(case, |generator| {
         let sampler = make(generator);
         move || Box::new(sampler.iter().map(|step| vec![step.unwrap()]))
@@ -166,7 +163,7 @@ fn samplers_fail_like_those_of_pytorch() {
 }
 
 /// The options of a case with the names of Python.
-fn options(args: &Value, n: usize, generator: Option<SharedGenerator>) -> DataLoaderOpts {
+fn options(args: &Value, n: usize, generator: Option<Generator>) -> DataLoaderOpts {
     let mut opts = DataLoaderOpts { generator: generator.clone(), ..Default::default() };
     for (name, value) in args.as_object().unwrap() {
         match name.as_str() {
@@ -258,7 +255,7 @@ fn workers_have_the_batches_and_seeds_of_pytorch() {
     let suite = suite("data_dataloader");
     let case = case(&suite, "worker info").clone();
     within(LIMIT, move || {
-        manual_seed(3).unwrap();
+        manual_seed(3);
         let num_workers = count(&case, "num_workers");
         let opts = DataLoaderOpts { batch_size: Some(2), num_workers, ..Default::default() };
         let loader = DataLoader::new(Workers, opts);
@@ -280,7 +277,7 @@ fn tensors_come_in_the_batches_of_pytorch() {
     let suite = suite("data_dataloader");
     let case = case(&suite, "tensors");
     let tensors = ["x", "y"].map(|name| support::tensor(&case.inputs[name]));
-    manual_seed(5).unwrap();
+    manual_seed(5);
     let opts = DataLoaderOpts { batch_size: Some(6), shuffle: true, ..Default::default() };
     let batches = DataLoader::new(TensorDataset::new(tensors), opts).iter().flatten();
     let batches: Vec<_> = batches.collect();

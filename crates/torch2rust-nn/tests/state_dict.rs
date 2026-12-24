@@ -92,7 +92,7 @@ impl Nested {
 }
 
 fn make(name: &str, seed: u64) -> Box<dyn Module> {
-    manual_seed(seed).unwrap();
+    manual_seed(seed);
     match name {
         "Linear" => Box::new(Linear::new(3, 2)),
         "Block" => Box::new(Block::new(3, true)),

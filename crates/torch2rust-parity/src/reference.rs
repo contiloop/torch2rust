@@ -17,14 +17,14 @@ use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::native::loss_nll::NllLossInputs;
 use torch2rust_aten::native::*;
 use torch2rust_aten::{
-    Backend, CPUGeneratorImpl, KernelOperands, LoopNest, Reduction, Tensor, TensorIterator,
-    at_dispatch_floating_types, at_dispatch_stored_types, context, ops, register_backend,
-    with_cpu_generator,
+    Backend, CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Reduction, Tensor,
+    TensorIterator, at_dispatch_floating_types, at_dispatch_stored_types, context, ops,
+    register_backend, with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{
-    Access, Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType, SharedGenerator,
-    torch_check, torch_check_index, torch_check_not_implemented,
+    Access, Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType, torch_check,
+    torch_check_index, torch_check_not_implemented,
 };
 
 struct ReferenceCpu;
@@ -53,11 +53,11 @@ impl Backend for ReferenceCpu {
         Ok(())
     }
 
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn default_generator(&self, device: Device) -> Result<Generator> {
         context::default_generator(device)
     }
 
-    fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn new_generator(&self, device: Device) -> Result<Generator> {
         context::make_generator(device)
     }
 }
@@ -569,7 +569,7 @@ fn nll(inputs: &NllLossInputs, out: &Tensor, total_weight: &Tensor) -> Result<()
 /// Fills in row-major order with numbers that are drawn one after the other.
 fn draw(
     iter: &mut TensorIterator,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     mut next: impl FnMut(&mut CPUGeneratorImpl) -> Scalar,
 ) -> Result<()> {
     let dtype = iter.dtype(0);
@@ -582,7 +582,7 @@ fn draw(
 fn random(
     iter: &mut TensorIterator,
     range: RandomRange,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     at_dispatch_stored_types!(iter.dtype(0), "random_", T => match range {
         RandomRange::FromTo { range, base } => {
@@ -594,7 +594,7 @@ fn random(
     })
 }
 
-fn normal(self_: &Tensor, mean: f64, std: f64, generator: Option<&SharedGenerator>) -> Result<()> {
+fn normal(self_: &Tensor, mean: f64, std: f64, generator: Option<&Generator>) -> Result<()> {
     at_dispatch_floating_types!(self_.dtype(), "normal_", T => {
         let mut values: Vec<T> = vec![T::cast(Scalar::Long(0)); self_.numel() as usize];
         with_cpu_generator(generator, |generator| {
@@ -614,7 +614,7 @@ fn uniform(
     iter: &mut TensorIterator,
     from: f64,
     to: f64,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     at_dispatch_floating_types!(iter.dtype(0), "uniform_", T => {
         let [from, to] = [from, to].map(|x| T::cast(Scalar::Double(x)));
@@ -623,10 +623,10 @@ fn uniform(
     })
 }
 
-fn bernoulli_tensor(iter: &mut TensorIterator, generator: Option<&SharedGenerator>) -> Result<()> {
+fn bernoulli_tensor(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
     fn draw_with<T: Real + PartialOrd>(
         iter: &TensorIterator,
-        generator: Option<&SharedGenerator>,
+        generator: Option<&Generator>,
     ) -> Result<()> {
         let (out, input) = (iter.dtype(0), iter.dtype(1));
         let locked = iter.lock()?;

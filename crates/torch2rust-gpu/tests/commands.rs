@@ -9,8 +9,8 @@ mod common;
 use common::{MPS, has_gpu};
 use parking_lot::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
-use torch2rust_aten::{Tensor, make_generator, ops};
-use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, Scalar, ScalarType, SharedGenerator};
+use torch2rust_aten::{Generator, GeneratorOpts, Tensor, ops};
+use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, Scalar, ScalarType};
 use torch2rust_gpu::mps;
 
 const CPU: Device = Device::new(DeviceType::CPU, -1);
@@ -173,11 +173,11 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
             ops::zero_::call(&all).unwrap();
             // The call itself succeeds, because the GPU has not looked at the index yet.
             call(&index(&[2, wrong, 2])).unwrap();
-            let error = mps::synchronize().unwrap_err();
+            let error = mps::try_synchronize().unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Index, "{error}");
             assert!(error.message().contains(name), "{error}");
             // It is reported once.
-            mps::synchronize().unwrap();
+            mps::synchronize();
             let elements = all.to_vec::<f32>();
             let is_zero = |(i, x): (usize, &f32)| i == 6 || *x == 0.0;
             assert!(elements.iter().enumerate().all(is_zero), "{name} {wrong}: {elements:?}");
@@ -186,7 +186,7 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
     let input = numbers(&[3, 4], MPS);
     let nll = |target: &[i64]| {
         ops::nll_loss::call(&input, &index(target), None, 1, -100).unwrap();
-        mps::synchronize()
+        mps::try_synchronize()
     };
     nll(&[0, -100, 3]).unwrap();
     assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), ErrorKind::Index);
@@ -216,7 +216,7 @@ fn an_index_into_nothing_is_an_error_at_once() {
         assert_eq!(error.kind(), ErrorKind::Index, "{name}: {error}");
         assert!(error.message().contains("out of range"), "{name}: {error}");
     }
-    mps::synchronize().unwrap();
+    mps::synchronize();
 }
 
 fn call_and_drop(result: Result<Tensor>) {
@@ -252,7 +252,7 @@ fn what_the_gpu_cannot_do_is_an_error() {
 #[test]
 fn memory_is_kept_until_the_cache_is_emptied() {
     let Some(_turn) = turn() else { return };
-    mps::synchronize().unwrap();
+    mps::synchronize();
     mps::empty_cache();
     let (used, reserved) = (mps::current_allocated_memory(), mps::driver_allocated_memory());
     let nbytes = 64 << 20;
@@ -276,7 +276,7 @@ fn memory_is_kept_until_the_cache_is_emptied() {
     if !cfg!(feature = "metal-native") {
         assert_eq!((with_y, mps::driver_allocated_memory()), (with_x, reserved));
     }
-    assert!(mps::recommended_max_memory().unwrap() > 1 << 30);
+    assert!(mps::recommended_max_memory() > 1 << 30);
 
     let too_large = 1i64 << 42;
     let result =
@@ -284,10 +284,8 @@ fn memory_is_kept_until_the_cache_is_emptied() {
     assert_eq!(result.unwrap_err().kind(), ErrorKind::OutOfMemory);
 }
 
-fn generator(seed: u64) -> SharedGenerator {
-    let generator = make_generator(MPS).unwrap();
-    generator.lock().set_current_seed(seed);
-    generator
+fn generator(seed: u64) -> Generator {
+    Generator::new_opts(GeneratorOpts { device: MPS }).manual_seed(seed)
 }
 
 fn empty(count: i64, dtype: ScalarType) -> Tensor {
@@ -302,24 +300,24 @@ fn a_seed_gives_the_same_numbers_again() {
         ops::uniform_::call(&x, 0.0, 1.0, None).unwrap();
         x.to_vec::<f32>()
     };
-    mps::manual_seed(5).unwrap();
+    mps::manual_seed(5);
     let first = draw();
-    let state = mps::get_rng_state().unwrap();
+    let state = mps::get_rng_state();
     assert_eq!((state.device(), state.dtype()), (Device::from(DeviceType::CPU), ScalarType::Byte));
     let second = draw();
     assert_ne!(first, second);
-    mps::set_rng_state(&state).unwrap();
+    mps::set_rng_state(&state);
     assert_eq!(draw(), second);
-    torch2rust_aten::manual_seed(5).unwrap();
+    torch2rust_aten::manual_seed(5);
     assert_eq!(draw(), first);
-    mps::manual_seed(6).unwrap();
+    mps::manual_seed(6);
     assert_ne!(draw(), first);
-    assert_ne!(mps::seed().unwrap(), mps::seed().unwrap());
+    assert_ne!(mps::seed(), mps::seed());
 
     let too_short = Tensor::from_slice(&[0u8; 5], [5]);
-    assert!(mps::set_rng_state(&too_short).is_err());
+    assert!(mps::try_set_rng_state(&too_short).is_err());
     let x = empty(3, ScalarType::Float);
-    let cpu = make_generator(CPU).unwrap();
+    let cpu = Generator::new();
     assert_eq!(
         ops::uniform_::call(&x, 0.0, 1.0, Some(&cpu)).unwrap_err().kind(),
         ErrorKind::Runtime
@@ -432,7 +430,7 @@ fn waiting_ends_while_others_send_commands() {
             }
         });
         for _ in 0..100 {
-            mps::synchronize().unwrap();
+            mps::synchronize();
         }
         is_done.store(true, Ordering::Relaxed);
     });

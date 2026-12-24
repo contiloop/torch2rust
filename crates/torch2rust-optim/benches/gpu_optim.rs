@@ -13,7 +13,7 @@ fn main() {
     torch2rust_autograd::register();
     torch2rust_cpu::register();
     torch2rust_gpu::register();
-    let wait = || mps::synchronize().expect("the GPU works");
+    let wait = || mps::synchronize();
     let mut benchmarks = Place { device: MPS, repeats: 1, wait }.benchmarks();
     let many = Place { device: MPS, repeats: 16, wait }.benchmarks();
     let rename =

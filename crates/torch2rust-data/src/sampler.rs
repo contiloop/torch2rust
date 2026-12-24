@@ -15,11 +15,10 @@
 use crate::dataset::List;
 use std::iter::from_fn;
 use std::sync::Arc;
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
 use torch2rust_aten::distributions_helper::{UniformIntFromToDistribution, randperm, uniform_int};
 use torch2rust_aten::options::MultinomialOpts;
-use torch2rust_aten::{Tensor, with_cpu_generator};
-use torch2rust_c10::{Result, SharedGenerator, torch_check, torch_check_value};
+use torch2rust_aten::{Generator, Tensor, with_cpu_generator};
+use torch2rust_c10::{Result, torch_check, torch_check_value};
 
 /// The steps of one epoch. An error ends the epoch: nobody asks for a step after it.
 pub type SamplerIter<I = usize> = Box<dyn Iterator<Item = Result<I>> + Send>;
@@ -52,7 +51,7 @@ impl<I: Clone + Send + Sync + 'static> Sampler<I> for List<I> {
 
 /// A number from the generator, or from the default one, that serves as the seed of others
 /// (`torch.empty((), dtype=torch.int64).random_(generator=generator).item()`).
-pub fn draw_seed(generator: Option<&SharedGenerator>) -> Result<u64> {
+pub fn draw_seed(generator: Option<&Generator>) -> Result<u64> {
     let seed: i64 = with_cpu_generator(generator, uniform_int)?;
     Ok(seed as u64)
 }
@@ -104,7 +103,7 @@ pub struct RandomSamplerOpts {
     /// numbers give several shuffled rounds.
     pub num_samples: Option<usize>,
     /// By default, every epoch has a generator of its own, whose seed comes from the default one.
-    pub generator: Option<SharedGenerator>,
+    pub generator: Option<Generator>,
 }
 
 /// The indices in random order.
@@ -113,7 +112,7 @@ pub struct RandomSampler {
     num_items: usize,
     num_samples: usize,
     replacement: bool,
-    generator: Option<SharedGenerator>,
+    generator: Option<Generator>,
 }
 
 impl RandomSampler {
@@ -153,7 +152,7 @@ impl Sampler for RandomSampler {
             torch_check!(num_items > 0, "cannot take samples from a data source without items");
             let generator = match &generator {
                 Some(generator) => generator,
-                None => generator.insert(create_cpu_generator(draw_seed(None)?)),
+                None => generator.insert(Generator::new().manual_seed(draw_seed(None)?)),
             };
             // The last block is drawn even when nothing of it is needed. That changes a generator
             // that the rest of the program uses too.
@@ -180,14 +179,14 @@ impl Sampler for RandomSampler {
 #[derive(Clone)]
 pub struct SubsetRandomSampler {
     indices: Arc<[usize]>,
-    generator: Option<SharedGenerator>,
+    generator: Option<Generator>,
 }
 
 impl SubsetRandomSampler {
     /// Without a generator, the numbers come from the default one.
     pub fn new(
         indices: impl Into<Arc<[usize]>>,
-        generator: Option<SharedGenerator>,
+        generator: Option<Generator>,
     ) -> SubsetRandomSampler {
         SubsetRandomSampler { indices: indices.into(), generator }
     }
@@ -213,7 +212,7 @@ pub struct WeightedRandomSamplerOpts {
     /// Whether an item can come more than once in an epoch. The default is `true`.
     pub replacement: bool,
     /// By default, the numbers come from the default generator.
-    pub generator: Option<SharedGenerator>,
+    pub generator: Option<Generator>,
 }
 
 impl Default for WeightedRandomSamplerOpts {

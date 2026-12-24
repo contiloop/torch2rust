@@ -38,7 +38,13 @@ pub const fn divup(x: usize, y: usize) -> usize {
 }
 
 /// Sets how many threads a parallel region may use, the calling one included.
-pub fn set_num_threads(num_threads: usize) -> Result<()> {
+#[track_caller]
+pub fn set_num_threads(num_threads: usize) {
+    try_set_num_threads(num_threads).unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Like [`set_num_threads`], but returns the error: `Runtime` for 0.
+pub fn try_set_num_threads(num_threads: usize) -> Result<()> {
     torch_check!(num_threads > 0, "Expected positive number of threads");
     NUM_THREADS.store(num_threads, Ordering::Relaxed);
     Ok(())

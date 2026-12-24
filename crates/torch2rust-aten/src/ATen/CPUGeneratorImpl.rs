@@ -2,20 +2,17 @@
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/CPUGeneratorImpl.h
 //   ported  aten/src/ATen/CPUGeneratorImpl.cpp
-//   replaced aten/src/ATen/core/Generator.h
-//   replaced aten/src/ATen/core/Generator.cpp
 
 //! The random number generator of the CPU. With the same seed it gives the numbers of PyTorch.
 
-use crate::Tensor;
 use crate::core::mt19937_rng_engine::{MERSENNE_STATE_N, Mt19937, Mt19937Data};
+use crate::{Generator, Tensor};
 use parking_lot::{Mutex, MutexGuard};
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 use torch2rust_c10::{
-    DEFAULT_RNG_SEED_VAL, Device, DeviceType, DispatchKey, DispatchKeySet, GeneratorImpl, Result,
-    ScalarType, SharedGenerator, TensorImpl, get_non_deterministic_random, torch_check,
-    torch_error,
+    Device, DeviceType, DispatchKey, DispatchKeySet, GeneratorImpl, Result, ScalarType,
+    SharedGenerator, TensorImpl, get_non_deterministic_random, torch_check, torch_error,
 };
 
 /// The bytes of a saved state (`CPUGeneratorImplState`). States can be exchanged with PyTorch, so
@@ -187,23 +184,19 @@ impl GeneratorImpl for CPUGeneratorImpl {
 }
 
 /// The generator that operators on the CPU use when a call names none. It starts with
-/// [`DEFAULT_RNG_SEED_VAL`].
-pub fn get_default_cpu_generator() -> &'static SharedGenerator {
-    static DEFAULT: OnceLock<SharedGenerator> = OnceLock::new();
-    DEFAULT.get_or_init(|| create_cpu_generator(DEFAULT_RNG_SEED_VAL))
-}
-
-pub fn create_cpu_generator(seed: u64) -> SharedGenerator {
-    Arc::new(Mutex::new(CPUGeneratorImpl::new(seed)))
+/// [`torch2rust_c10::DEFAULT_RNG_SEED_VAL`].
+pub fn get_default_cpu_generator() -> &'static Generator {
+    static DEFAULT: OnceLock<Generator> = OnceLock::new();
+    DEFAULT.get_or_init(Generator::new)
 }
 
 /// Runs `draw` with the given generator, or the default one, while no other thread draws from it.
 /// The kernels of the CPU call it (`get_generator_or_default` and the lock of the generator).
 pub fn with_cpu_generator<R>(
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     draw: impl FnOnce(&mut CPUGeneratorImpl) -> R,
 ) -> Result<R> {
-    let mut guard: MutexGuard<dyn GeneratorImpl> =
+    let mut guard: MutexGuard<'_, dyn GeneratorImpl> =
         generator.unwrap_or_else(|| get_default_cpu_generator()).lock();
     let device = guard.device();
     let any: &mut dyn Any = &mut *guard;

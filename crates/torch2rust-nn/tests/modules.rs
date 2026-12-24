@@ -218,7 +218,7 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
     let given: Vec<Tensor> =
         given.map(|leaf| if inplace { leaf.clone() } else { leaf.shallow_clone() }).collect();
 
-    manual_seed(args["seed"].as_u64().unwrap())?;
+    manual_seed(args["seed"].as_u64().unwrap());
     let mut parameters = Vec::new();
     let output = if case.op == "module" {
         let module = module(text(args, "name"), &options)?;

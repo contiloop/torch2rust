@@ -8,9 +8,10 @@ use super::sorting_kernel::largest_places;
 use super::vec::Real;
 use torch2rust_aten::distributions_helper::UniformRealDistribution;
 use torch2rust_aten::{
-    CPUGeneratorImpl, KernelOperands, Tensor, at_dispatch_floating_types, with_cpu_generator,
+    CPUGeneratorImpl, Generator, KernelOperands, Tensor, at_dispatch_floating_types,
+    with_cpu_generator,
 };
-use torch2rust_c10::{Access, Result, SharedGenerator, torch_check};
+use torch2rust_c10::{Access, Result, torch_check};
 
 /// Rows of numbers with any strides.
 #[derive(Clone, Copy)]
@@ -31,7 +32,7 @@ pub fn multinomial_kernel(
     self_: &Tensor,
     num_samples: i64,
     replacement: bool,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<()> {
     let operands = KernelOperands::new([(out, Access::Write), (self_, Access::Read)]);

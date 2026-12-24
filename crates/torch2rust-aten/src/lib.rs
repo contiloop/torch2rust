@@ -23,6 +23,7 @@
 
 #[path = "ATen/mod.rs"]
 mod aten;
+pub mod random;
 
 /// The generated code finds everything that it does not define itself by the names here.
 mod generated {
@@ -30,14 +31,14 @@ mod generated {
         ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef,
     };
     use crate::operator_entry::{KernelFunction, OperatorHandle, StructuredHandle};
-    use crate::{StructuredOutputs, Tensor, TensorIterator};
+    use crate::{Generator, StructuredOutputs, Tensor, TensorIterator};
 
     include!(concat!(env!("OUT_DIR"), "/aten.rs"));
 }
 
 pub(crate) use aten::core;
 pub use aten::core::{
-    distributions_helper, ivalue, mt19937_rng_engine, operator_entry, reduction, tensor,
+    distributions_helper, generator, ivalue, mt19937_rng_engine, operator_entry, reduction, tensor,
     variable_hooks_interface,
 };
 pub use aten::{
@@ -46,16 +47,21 @@ pub use aten::{
     tensor_indexing, tensor_iterator, tensor_meta, tensor_utils, to, wrap_dim_utils,
 };
 pub use generated::{functions, kernels, ops, options};
+pub use generator::{Generator, GeneratorOpts};
 
 pub use arguments::{ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef};
 pub use backend::{Backend, register_backend, register_kernels, synchronize};
-pub use context::{default_generator, make_generator, manual_seed};
+pub use context::{default_generator, make_generator};
 pub use cpu_generator_impl::{CPUGeneratorImpl, with_cpu_generator};
 pub use expand_utils::sum_to;
 pub use ivalue::{Dict, DictKey, IValue};
 pub use loop_nest::LoopNest;
 pub use operands::{KernelOperands, LockedOperands};
 pub use operator_entry::{KernelFunction, OperatorHandle, StructuredHandle};
+pub use random::{
+    get_rng_state, initial_seed, manual_seed, seed, set_rng_state, try_get_rng_state,
+    try_manual_seed, try_seed, try_set_rng_state,
+};
 pub use reduction::Reduction;
 pub use tensor::Tensor;
 pub use tensor_geometry::TensorGeometry;

@@ -28,7 +28,7 @@ fn repeat<F: Fn() -> Result<Tensor> + 'static>(
             for _ in 0..count {
                 call().expect("the operator exists");
             }
-            mps::synchronize().expect("the GPU works");
+            mps::synchronize();
         }
     })
 }

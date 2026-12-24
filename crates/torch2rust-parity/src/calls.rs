@@ -181,7 +181,7 @@ pub fn call_operator(name: &str, arguments: &Arguments) -> Option<Result<Vec<IVa
 pub fn run(call: &Value, device: Device) -> Option<Value> {
     let name = call["op"].as_str().unwrap();
     let with_values = !device.is_meta() && call.get("without_values").is_none();
-    torch2rust_aten::manual_seed(1).unwrap();
+    torch2rust_aten::manual_seed(1);
     let arguments = Arguments::new(&call["args"], device);
     let results = call_operator(name, &arguments)?;
     let described = results.and_then(|results| {

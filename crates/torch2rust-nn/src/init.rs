@@ -24,9 +24,9 @@
 
 use std::fmt;
 use std::str::FromStr;
-use torch2rust_aten::{Tensor, ops};
+use torch2rust_aten::{Generator, Tensor, ops};
 use torch2rust_autograd::no_grad;
-use torch2rust_c10::{Error, Result, SharedGenerator, torch_check_value, torch_error};
+use torch2rust_c10::{Error, Result, torch_check_value, torch_error};
 
 /// Defines an enumeration whose values are strings in Python.
 macro_rules! named {
@@ -125,7 +125,7 @@ pub(crate) fn calculate_fan_in_and_fan_out(tensor: &Tensor) -> Result<(i64, i64)
 pub struct UniformOpts<'a> {
     pub a: f64,
     pub b: f64,
-    pub generator: Option<&'a SharedGenerator>,
+    pub generator: Option<&'a Generator>,
 }
 
 impl Default for UniformOpts<'_> {
@@ -139,7 +139,7 @@ impl Default for UniformOpts<'_> {
 pub struct NormalOpts<'a> {
     pub mean: f64,
     pub std: f64,
-    pub generator: Option<&'a SharedGenerator>,
+    pub generator: Option<&'a Generator>,
 }
 
 impl Default for NormalOpts<'_> {
@@ -153,7 +153,7 @@ impl Default for NormalOpts<'_> {
 pub struct XavierOpts<'a> {
     /// From [`calculate_gain`].
     pub gain: f64,
-    pub generator: Option<&'a SharedGenerator>,
+    pub generator: Option<&'a Generator>,
 }
 
 impl Default for XavierOpts<'_> {
@@ -169,7 +169,7 @@ pub struct KaimingOpts<'a> {
     pub a: f64,
     pub mode: FanMode,
     pub nonlinearity: Nonlinearity,
-    pub generator: Option<&'a SharedGenerator>,
+    pub generator: Option<&'a Generator>,
 }
 
 impl Default for KaimingOpts<'_> {

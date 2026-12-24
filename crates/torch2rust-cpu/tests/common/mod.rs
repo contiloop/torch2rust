@@ -22,14 +22,14 @@ impl Threads {
         static TURN: Mutex<()> = Mutex::new(());
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let old = get_num_threads();
-        set_num_threads(count).unwrap();
+        set_num_threads(count);
         Threads { old, _turn: turn }
     }
 }
 
 impl Drop for Threads {
     fn drop(&mut self) {
-        set_num_threads(self.old).unwrap();
+        set_num_threads(self.old);
     }
 }
 

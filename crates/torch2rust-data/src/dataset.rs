@@ -10,10 +10,8 @@
 use crate::collate::Collate;
 use std::sync::Arc;
 use torch2rust_aten::distributions_helper::randperm;
-use torch2rust_aten::{Tensor, with_cpu_generator};
-use torch2rust_c10::{
-    Result, SharedGenerator, torch_check_type, torch_check_value, torch_check_with, torch_error,
-};
+use torch2rust_aten::{Generator, Tensor, with_cpu_generator};
+use torch2rust_c10::{Result, torch_check_type, torch_check_value, torch_check_with, torch_error};
 
 /// Items that are found by a number from 0 to `len() - 1`.
 ///
@@ -60,7 +58,7 @@ use torch2rust_c10::{
 /// ```
 /// use std::sync::Arc;
 /// use std::sync::atomic::{AtomicU64, Ordering};
-/// use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
+/// use torch2rust_aten::Generator;
 /// use torch2rust_c10::Result;
 /// use torch2rust_data::{DataLoader, DataLoaderOpts, Dataset, draw_seed};
 ///
@@ -78,7 +76,7 @@ use torch2rust_c10::{
 ///
 ///     fn get(&self, index: usize) -> Result<i64> {
 ///         let first = self.epoch.load(Ordering::Relaxed) * self.len() as u64;
-///         let generator = create_cpu_generator(self.seed + first + index as u64);
+///         let generator = Generator::new().manual_seed(self.seed + first + index as u64);
 ///         // `generator` serves for every operator that takes one.
 ///         Ok(draw_seed(Some(&generator))? as i64)
 ///     }
@@ -418,7 +416,7 @@ fn compensated_sum(values: &[f64]) -> f64 {
 #[derive(Clone, Copy, Default)]
 pub struct RandomSplitOpts<'a> {
     /// By default, the numbers come from the default generator.
-    pub generator: Option<&'a SharedGenerator>,
+    pub generator: Option<&'a Generator>,
 }
 
 /// Divides a dataset at random into parts without common items.

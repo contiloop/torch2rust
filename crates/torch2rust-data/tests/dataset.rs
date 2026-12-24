@@ -6,8 +6,8 @@ mod support;
 
 use std::sync::Arc;
 use support::{assert_fails, assert_same, case, cases, count, flag, int64, state, suite, tensor};
+use torch2rust_aten::Generator;
 use torch2rust_aten::Tensor;
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
 use torch2rust_c10::{DeviceType, Result, ScalarType};
 use torch2rust_data::{
     DataLoader, DataLoaderOpts, Dataset, List, RandomSplitOpts, SplitLengths, Subset,
@@ -29,7 +29,7 @@ fn random_split_gives_the_parts_of_pytorch() {
         };
         let (n, seed) = (count(case, "n"), case.args["seed"].as_u64().unwrap());
         // The default generator is shared with other tests. One with its seed gives the same.
-        let generator = create_cpu_generator(seed + u64::from(flag(case, "own")));
+        let generator = Generator::new().manual_seed(seed + u64::from(flag(case, "own")));
         let items = List((0..n as i64).collect());
         let opts = RandomSplitOpts { generator: Some(&generator) };
         let parts = try_random_split_opts(items, lengths, opts);

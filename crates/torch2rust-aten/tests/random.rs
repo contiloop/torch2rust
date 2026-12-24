@@ -12,8 +12,10 @@ use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, UniformRealDistribution, uniform_int_full_range,
 };
 use torch2rust_aten::mt19937_rng_engine::Mt19937;
-use torch2rust_aten::{CPUGeneratorImpl, Tensor, make_generator, ops, with_cpu_generator};
-use torch2rust_c10::{DEFAULT_RNG_SEED_VAL, DeviceType, ErrorKind, ScalarType, SharedGenerator};
+use torch2rust_aten::{
+    CPUGeneratorImpl, Generator, GeneratorOpts, Tensor, ops, with_cpu_generator,
+};
+use torch2rust_c10::{DEFAULT_RNG_SEED_VAL, DeviceType, ErrorKind, ScalarType};
 use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
 
 const SEED: u64 = 7;
@@ -36,10 +38,8 @@ fn cases<'s>(suite: &'s Suite, op: &str) -> Vec<&'s Case> {
 }
 
 /// Generators of their own, because the tests run at the same time.
-fn generator(seed: u64) -> SharedGenerator {
-    let generator = make_generator(DeviceType::CPU.into()).unwrap();
-    generator.lock().set_current_seed(seed);
-    generator
+fn generator(seed: u64) -> Generator {
+    Generator::new().manual_seed(seed)
 }
 
 fn empty(count: i64, dtype: ScalarType) -> Tensor {
@@ -195,8 +195,8 @@ fn randperm() {
     }
 }
 
-fn state(generator: &SharedGenerator) -> Vec<u8> {
-    Tensor::from_impl(generator.lock().get_state().unwrap()).to_vec()
+fn state(generator: &Generator) -> Vec<u8> {
+    generator.get_state().to_vec()
 }
 
 /// The bytes that mean something. The original leaves the others as they were in memory.
@@ -234,33 +234,37 @@ fn states_can_be_restored() {
     let suite = suite();
     let case = cases(&suite, "states")[0];
     let saved = |i: usize| Tensor::from_slice(&case.outputs[i].bytes, [5056]);
-    let restored = make_generator(DeviceType::CPU.into()).unwrap();
-    restored.lock().set_state(saved(1).as_impl()).unwrap();
+    let restored = Generator::new();
+    restored.set_state(&saved(1));
     ops::uniform_::call(&empty(700, ScalarType::Float), 0.0, 1.0, Some(&restored)).unwrap();
     assert_eq!(meaningful(&state(&restored)), meaningful(&case.outputs[2].bytes));
 
-    let error = restored.lock().set_state(Tensor::from_slice(&[0u8; 8], [8]).as_impl());
-    assert_eq!(error.unwrap_err().kind(), ErrorKind::Runtime);
-    let error = restored.lock().set_state(Tensor::from_slice(&[0f32; 5056], [5056]).as_impl());
-    assert_eq!(error.unwrap_err().kind(), ErrorKind::Type);
+    let error = restored.try_set_state(&Tensor::from_slice(&[0u8; 8], [8])).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Runtime);
+    let error = restored.try_set_state(&Tensor::from_slice(&[0f32; 5056], [5056])).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Type);
 }
 
 #[test]
 fn generators_are_independent() {
     let first = generator(3);
-    let copy = first.lock().clone_impl();
-    let draw = |generator: &SharedGenerator| {
+    let copy = first.clone_state();
+    assert!(first == first.clone() && first != copy);
+    let draw = |generator: &Generator| {
         let tensor = empty(5, ScalarType::Double);
         ops::normal_::call(&tensor, 0.0, 1.0, Some(generator)).unwrap().to_vec::<f64>()
     };
     let numbers = draw(&first);
     assert_eq!(draw(&copy), numbers);
     assert_ne!(draw(&first), numbers);
-    assert_eq!(first.lock().current_seed(), 3);
-    assert_ne!(first.lock().seed(), 3);
+    assert_eq!(first.initial_seed(), 3);
+    assert_ne!(first.seed(), 3);
     assert_ne!(draw(&first), numbers);
-    let fresh = make_generator(DeviceType::CPU.into()).unwrap();
-    assert_eq!(fresh.lock().current_seed(), DEFAULT_RNG_SEED_VAL);
+    assert_eq!(draw(&first.manual_seed(3)), numbers);
+    assert_eq!(Generator::new().initial_seed(), DEFAULT_RNG_SEED_VAL);
+    let missing = GeneratorOpts { device: DeviceType::CUDA.into() };
+    let error = Generator::try_new_opts(missing).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotImplemented);
 }
 
 #[test]
@@ -293,7 +297,7 @@ fn single_numbers() {
 #[test]
 fn a_shared_generator_is_locked_for_each_draw() {
     let shared = generator(11);
-    let draw_block = |generator: &SharedGenerator| {
+    let draw_block = |generator: &Generator| {
         with_cpu_generator(Some(generator), |g| (0..100).map(|_| g.random()).collect::<Vec<_>>())
             .unwrap()
     };

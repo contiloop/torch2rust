@@ -13,13 +13,12 @@ fn register_backend() {
 /// use the same numbers and leave the generator in the same state.
 #[test]
 fn gaps_do_not_change_the_numbers() {
-    use torch2rust_aten::{make_generator, ops};
-    use torch2rust_c10::{DeviceType, ScalarType};
+    use torch2rust_aten::{Generator, ops};
+    use torch2rust_c10::ScalarType;
 
     register_backend();
     let draw = |dtype: ScalarType, has_gaps: bool| {
-        let generator = make_generator(DeviceType::CPU.into()).unwrap();
-        generator.lock().set_current_seed(3);
+        let generator = Generator::new().manual_seed(3);
         let generator = Some(&generator);
         let whole = ops::zeros::call(&[5, 1200], Some(dtype), None, None, None).unwrap();
         let step = if has_gaps { 2 } else { 1 };

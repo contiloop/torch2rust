@@ -121,9 +121,9 @@ impl<'a> Operator<'a> {
             match &p.ty {
                 Ty::Tensor => format!("{name}.key_set()"),
                 Ty::Generator => format!("{name}.lock().key_set()"),
-                Ty::Optional(elem) if **elem == Ty::Generator => format!(
-                    "{name}.map_or(DispatchKeySet::EMPTY, |generator| generator.lock().key_set())"
-                ),
+                Ty::Optional(elem) if **elem == Ty::Generator => {
+                    format!("{name}.map_or(DispatchKeySet::EMPTY, |generator| generator.key_set())")
+                }
                 Ty::Optional(_) => {
                     format!("{name}.map_or(DispatchKeySet::EMPTY, Tensor::key_set)")
                 }

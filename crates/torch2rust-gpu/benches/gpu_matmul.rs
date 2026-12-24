@@ -33,7 +33,7 @@ fn mm(name: &str, [m, k, n]: [i64; 3], transposed: &'static str, count: usize) -
             for _ in 0..count {
                 ops::mm::call(&a, &b).expect("the shapes match");
             }
-            mps::synchronize().expect("the GPU works");
+            mps::synchronize();
         }
     })
 }
@@ -45,7 +45,7 @@ fn bmm(count: i64, size: i64) -> Benchmark {
             for _ in 0..16 {
                 ops::bmm::call(&a, &b).expect("the shapes match");
             }
-            mps::synchronize().expect("the GPU works");
+            mps::synchronize();
         }
     })
 }

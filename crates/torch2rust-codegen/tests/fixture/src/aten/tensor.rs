@@ -147,6 +147,16 @@ pub fn sum_to(tensor: &Tensor, sizes: &[i64]) -> Result<Tensor> {
     Ok(Clone::clone(tensor))
 }
 
+/// Has no numbers here, because the operators that draw them have no kernel.
+#[derive(Debug)]
+pub struct Generator;
+
+impl Generator {
+    pub fn key_set(&self) -> DispatchKeySet {
+        DispatchKeySet::EMPTY
+    }
+}
+
 /// Walks over the elements of the operands. Here it only knows their number.
 #[derive(Debug)]
 pub struct TensorIterator {

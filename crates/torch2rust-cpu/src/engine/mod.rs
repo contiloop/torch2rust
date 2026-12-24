@@ -12,5 +12,5 @@ mod pool;
 pub use capability::{CpuCapability, get_cpu_capability};
 pub use parallel::{
     divup, get_num_threads, get_thread_num, in_parallel_region, parallel_for,
-    parallel_for_balanced, parallel_reduce, set_num_threads,
+    parallel_for_balanced, parallel_reduce, set_num_threads, try_set_num_threads,
 };

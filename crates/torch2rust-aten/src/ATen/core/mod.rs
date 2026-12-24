@@ -4,6 +4,8 @@
 
 #[path = "DistributionsHelper.rs"]
 pub mod distributions_helper;
+#[path = "Generator.rs"]
+pub mod generator;
 pub mod ivalue;
 #[path = "MT19937RNGEngine.rs"]
 pub mod mt19937_rng_engine;

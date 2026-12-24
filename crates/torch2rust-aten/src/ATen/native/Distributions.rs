@@ -10,13 +10,11 @@ use crate::expand_utils::infer_size;
 use crate::memory_overlap::assert_no_internal_overlap;
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
-use crate::{Tensor, TensorIterator, TensorIteratorConfig, at_dispatch, ops};
+use crate::{Generator, Tensor, TensorIterator, TensorIteratorConfig, at_dispatch, ops};
 use torch2rust_c10::{
-    MemoryFormat, Result, Scalar, ScalarType, SharedGenerator, TensorOptions, bf16, convert, f16,
-    torch_check, torch_check_not_implemented,
+    MemoryFormat, Result, Scalar, ScalarType, TensorOptions, bf16, convert, f16, torch_check,
+    torch_check_not_implemented,
 };
-
-type Generator<'a> = Option<&'a SharedGenerator>;
 
 /// Runs a kernel that only writes, unless there is nothing to write.
 fn fill(self_: &Tensor, kernel: impl FnOnce(&mut TensorIterator) -> Result<()>) -> Result<Tensor> {
@@ -100,8 +98,8 @@ pub fn random__from(
     self_: &Tensor,
     from: i64,
     to: Option<i64>,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     let dtype = self_.dtype();
     let floating = float_limits(dtype);
@@ -163,8 +161,8 @@ pub fn random__from(
 pub fn random__to(
     self_: &Tensor,
     to: i64,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     random__from(self_, 0, Some(to), generator, kernel)
 }
@@ -172,8 +170,8 @@ pub fn random__to(
 /// `random_` with the kernel of a backend.
 pub fn random_(
     self_: &Tensor,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, RandomRange, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     fill(self_, |iter| kernel(iter, RandomRange::OfType, generator))
 }
@@ -183,8 +181,8 @@ pub fn uniform_(
     self_: &Tensor,
     from: f64,
     to: f64,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, f64, f64, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, f64, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     let dtype = self_.dtype();
     let Some((_, max)) = float_limits(dtype) else {
@@ -225,8 +223,8 @@ pub fn normal_(
     self_: &Tensor,
     mean: f64,
     std: f64,
-    generator: Generator,
-    kernel: impl FnOnce(&Tensor, f64, f64, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&Tensor, f64, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     check_std(std)?;
     if self_.numel() != 0 {
@@ -239,7 +237,7 @@ pub fn normal_(
 pub fn normal_tensor_float_out(
     mean: &Tensor,
     std: f64,
-    generator: Generator,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     check_std(std)?;
@@ -253,7 +251,7 @@ pub fn normal_tensor_float_out(
 pub fn normal_float_tensor_out(
     mean: f64,
     std: &Tensor,
-    generator: Generator,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     check_std_tensor(std)?;
@@ -266,7 +264,7 @@ pub fn normal_float_tensor_out(
 pub fn normal_tensor_tensor_out(
     mean: &Tensor,
     std: &Tensor,
-    generator: Generator,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     check_std_tensor(std)?;
@@ -276,7 +274,11 @@ pub fn normal_tensor_tensor_out(
 }
 
 /// `normal.Tensor_float` for every backend.
-pub fn normal_tensor_float(mean: &Tensor, std: f64, generator: Generator) -> Result<Tensor> {
+pub fn normal_tensor_float(
+    mean: &Tensor,
+    std: f64,
+    generator: Option<&Generator>,
+) -> Result<Tensor> {
     check_std(std)?;
     let format = Some(MemoryFormat::Contiguous);
     let out = ops::empty_like::call(mean, None, None, None, None, format)?;
@@ -284,31 +286,43 @@ pub fn normal_tensor_float(mean: &Tensor, std: f64, generator: Generator) -> Res
 }
 
 /// `normal.float_Tensor` for every backend.
-pub fn normal_float_tensor(mean: f64, std: &Tensor, generator: Generator) -> Result<Tensor> {
+pub fn normal_float_tensor(
+    mean: f64,
+    std: &Tensor,
+    generator: Option<&Generator>,
+) -> Result<Tensor> {
     let format = Some(MemoryFormat::Contiguous);
     let out = ops::empty_like::call(std, None, None, None, None, format)?;
     ops::normal_float_tensor_out::call(mean, std, generator, &out)
 }
 
 /// `normal.Tensor_Tensor` for every backend.
-pub fn normal_tensor_tensor(mean: &Tensor, std: &Tensor, generator: Generator) -> Result<Tensor> {
+pub fn normal_tensor_tensor(
+    mean: &Tensor,
+    std: &Tensor,
+    generator: Option<&Generator>,
+) -> Result<Tensor> {
     ops::normal_tensor_tensor_out::call(mean, std, generator, &empty_out(mean.options())?)
 }
 
-pub fn bernoulli(self_: &Tensor, generator: Generator) -> Result<Tensor> {
+pub fn bernoulli(self_: &Tensor, generator: Option<&Generator>) -> Result<Tensor> {
     let format = Some(MemoryFormat::Contiguous);
     let result = ops::empty_like::call(self_, None, None, None, None, format)?;
     ops::bernoulli_::call(&result, self_, generator)
 }
 
-pub fn bernoulli_p(self_: &Tensor, p: f64, generator: Generator) -> Result<Tensor> {
+pub fn bernoulli_p(self_: &Tensor, p: f64, generator: Option<&Generator>) -> Result<Tensor> {
     let format = Some(MemoryFormat::Contiguous);
     let result = ops::empty_like::call(self_, None, None, None, None, format)?;
     ops::bernoulli__float::call(&result, p, generator)
 }
 
 /// `bernoulli.out` for every backend.
-pub fn bernoulli_out(self_: &Tensor, generator: Generator, out: &Tensor) -> Result<Tensor> {
+pub fn bernoulli_out(
+    self_: &Tensor,
+    generator: Option<&Generator>,
+    out: &Tensor,
+) -> Result<Tensor> {
     resize_output(out, &self_.sizes())?;
     ops::bernoulli_::call(out, self_, generator)
 }
@@ -317,8 +331,8 @@ pub fn bernoulli_out(self_: &Tensor, generator: Generator, out: &Tensor) -> Resu
 pub fn bernoulli__float(
     self_: &Tensor,
     p: f64,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, f64, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     torch_check!((0.0..=1.0).contains(&p), "bernoulli_ expects p to be in [0, 1], but got p={p}");
     assert_no_internal_overlap(&self_.meta())?;
@@ -330,8 +344,8 @@ pub fn bernoulli__float(
 pub fn bernoulli_(
     self_: &Tensor,
     p: &Tensor,
-    generator: Generator,
-    kernel: impl FnOnce(&mut TensorIterator, Generator) -> Result<()>,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     torch_check_not_implemented!(
         p.is_floating_point(),
@@ -360,9 +374,9 @@ pub fn multinomial_out(
     self_: &Tensor,
     num_samples: i64,
     replacement: bool,
-    generator: Generator,
+    generator: Option<&Generator>,
     out: &Tensor,
-    kernel: impl FnOnce(&Tensor, i64, bool, Generator, &Tensor) -> Result<()>,
+    kernel: impl FnOnce(&Tensor, i64, bool, Option<&Generator>, &Tensor) -> Result<()>,
 ) -> Result<Tensor> {
     torch_check!(out.device() == self_.device(), "multinomial arguments must have the same device");
     let sizes = self_.sizes();
@@ -397,7 +411,7 @@ pub fn multinomial(
     self_: &Tensor,
     num_samples: i64,
     replacement: bool,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<Tensor> {
     let options = TensorOptions { dtype_opt: Some(ScalarType::Long), ..self_.options() };
     let out = empty_out(options)?;
