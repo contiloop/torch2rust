@@ -24,13 +24,15 @@
 //! that waits. All other tensors stay usable. A kernel that does not compile, and memory that does not
 //! belong to the device, are errors of the operator that makes the command.
 
-use crate::command::{AnyKernel, Command, PackedNumbers, ProgramId, SharedKernel};
+use crate::command::{AnyKernel, Command, PackedNumbers, ProgramId, SharedKernel, pack};
 use crate::joining::{CommandCounts, Joiner, MAX_WAITING, Waiting};
-use crate::memory::Block;
+use crate::memory::{Block, block_of};
 use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
 use std::sync::Arc;
-use torch2rust_c10::{Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_error};
+use torch2rust_c10::{
+    Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_check, torch_error,
+};
 
 /// Memory for a buffer of a kernel.
 #[derive(Debug)]
@@ -49,6 +51,20 @@ pub(crate) struct Call<'a> {
     pub groups: [u32; 3],
     pub buffers: SmallVec<[Bound<'a>; 6]>,
     pub numbers: PackedNumbers,
+}
+
+impl<'a> Call<'a> {
+    fn new(command: &Command<'a>, program: ProgramId) -> Result<Call<'a>> {
+        let mut buffers = SmallVec::new();
+        for binding in &command.buffers {
+            let (block, offset) = (block_of(binding.memory)?, binding.offset);
+            torch_check!(offset <= block.nbytes(), "a tensor starts outside its memory");
+            buffers.push(Bound { block, offset, access: binding.access });
+        }
+        let counts = command.buffers.iter().map(|buffer| buffer.count);
+        let numbers = pack(&command.floats, &command.longs, &command.words, counts);
+        Ok(Call { program, groups: command.groups, buffers, numbers })
+    }
 }
 
 /// The way to one device.
@@ -155,26 +171,26 @@ impl Queue {
         }
         let program = self.stream.program(command.kernel)?;
         // The commands of an optimizer have nothing in common.
-        if self.together == 0 && Joiner::is_on() && self.stream.can_join() {
-            let command = Waiting::new(command, program)?;
-            // The tensors of the commands before may be gone now, those of this one are not.
-            if self.waiting.len() == MAX_WAITING || self.should_start() {
-                self.encode_waiting();
-            }
-            self.waiting.push(command);
-            return Ok(());
+        if self.together > 0 || !Joiner::is_on() || !self.stream.can_join() {
+            self.encode_waiting();
+            self.joiner.encode_alone(&Call::new(&command, program)?, &mut *self.stream)?;
+            return self.send_if_enough(1);
         }
-        self.encode_waiting();
         let command = Waiting::new(command, program)?;
-        self.joiner.encode_alone(&command, &mut *self.stream)?;
-        self.send_if_enough(1)
+        // The tensors of the commands before may be gone now, those of this one are not.
+        if self.waiting.len() == MAX_WAITING || self.should_start(&command) {
+            self.encode_waiting();
+        }
+        self.waiting.push(command);
+        Ok(())
     }
 
-    /// Whether the GPU could begin with the waiting commands. A chain is worth waiting for its end.
-    fn should_start(&mut self) -> bool {
+    /// Whether the GPU could begin with the waiting commands, because it has nothing to do and the next
+    /// one does not go on with their results.
+    fn should_start(&mut self, next: &Waiting) -> bool {
         self.waiting.len() >= FIRST_SENT as usize
             && self.unsent == 0
-            && !self.waiting.iter().all(Waiting::is_elementwise)
+            && !self.waiting.iter().any(|command| next.continues(command))
             && self.stream.is_idle()
     }
 

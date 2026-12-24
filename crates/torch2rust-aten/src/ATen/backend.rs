@@ -222,6 +222,13 @@ pub trait Backend: Send + Sync {
     fn kernels_cast(&self) -> bool {
         false
     }
+
+    /// Called when a function of the user gets to see a tensor in the middle of a computation: when a
+    /// hook is registered or `retain_grad` is called, and before a hook runs. A backend that leaves out
+    /// intermediate results which nobody can see must not leave out this one.
+    fn observe(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 struct Registry {
@@ -318,6 +325,14 @@ pub fn ensure_has_index(device: Device) -> Result<Device> {
         backend.device_count() - 1
     );
     Ok(device)
+}
+
+/// See [`Backend::observe`]. The CPU has nothing to do, because it computes every result at once.
+pub fn observe(device: Device) -> Result<()> {
+    if device.is_cpu() || device.is_meta() {
+        return Ok(());
+    }
+    get_backend(device.device_type())?.observe()
 }
 
 /// Waits until the device has run every command that was sent to it. The CPU runs each at once.

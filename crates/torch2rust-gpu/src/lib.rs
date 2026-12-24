@@ -97,6 +97,12 @@ impl Backend for GpuBackend {
     fn kernels_cast(&self) -> bool {
         true
     }
+
+    /// The tensor exists at this moment, so its command is not joined with those that read it.
+    fn observe(&self) -> Result<()> {
+        stream::queue(self.device)?.encode_waiting();
+        Ok(())
+    }
 }
 
 static MPS: GpuBackend = GpuBackend::new(mps::MPS, mps::is_available);

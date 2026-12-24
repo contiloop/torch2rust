@@ -197,9 +197,14 @@ impl Waiting {
         sizes.zip(strides).map(|(size, stride)| (size as usize - 1) * stride).sum()
     }
 
-    /// Whether the command could be joined with others.
-    pub fn is_elementwise(&self) -> bool {
+    /// Whether the command computes elements from those that another one computed.
+    pub fn continues(&self, before: &Waiting) -> bool {
+        let is_read = |output: &Operand| {
+            self.operands[self.inputs()].iter().any(|input| input.hold.is_same_owner(&output.hold))
+        };
         self.loops.is_some()
+            && before.loops.is_some()
+            && before.outputs().any(|(_, output)| is_read(output))
     }
 
     /// The number of elements that an elementwise command computes, and the sizes of all dimensions but
@@ -365,7 +370,7 @@ impl Values {
                     })
             };
             let value = |(_, output)| Value { is_visible: is_visible(output), ..Value::default() };
-            let is_elementwise = command.is_elementwise();
+            let is_elementwise = command.loops.is_some();
             all.values.push(command.outputs().filter(|_| is_elementwise).map(value).collect());
         }
         for (j, command) in commands.iter().enumerate() {
@@ -630,14 +635,10 @@ impl Joiner {
         JOINING.load(Ordering::Relaxed) != Joining::Off as u8
     }
 
-    pub fn encode_alone(
-        &mut self,
-        command: &Waiting,
-        stream: &mut dyn CommandStream,
-    ) -> Result<()> {
+    pub fn encode_alone(&mut self, call: &Call, stream: &mut dyn CommandStream) -> Result<()> {
         self.counts.commands += 1;
         self.counts.encoded += 1;
-        stream.encode(&command.call())
+        stream.encode(call)
     }
 
     /// Encodes all commands. Goes on after an error and returns the first.
@@ -649,7 +650,7 @@ impl Joiner {
             }
         };
         let Some((kernels, values)) = plan(commands) else {
-            commands.iter().for_each(|command| keep(self.encode_alone(command, stream)));
+            commands.iter().for_each(|command| keep(self.encode_alone(&command.call(), stream)));
             return result;
         };
         self.take_compiled(stream);
@@ -662,7 +663,7 @@ impl Joiner {
                 continue;
             }
             for member in members {
-                keep(self.encode_alone(&commands[usize::from(*member)], stream));
+                keep(self.encode_alone(&commands[usize::from(*member)].call(), stream));
             }
         }
         result
