@@ -4,7 +4,7 @@
 
 //! [`save`] and [`load`] for `.pt` files.
 
-use crate::atomic_file::{AtomicFile, folder_of};
+use crate::atomic_file::{AtomicFile, folder_of, open};
 use crate::caffe2::serialize::inline_container::{
     DEFAULT_ARCHIVE_NAME, PyTorchStreamReader, PyTorchStreamWriter, STORAGE_ALIGNMENT, basename,
     shorten,
@@ -13,7 +13,6 @@ use crate::torch::pickle::{PickledStorage, dump};
 use crate::torch::utils::{TypedStorage, rebuild_tensor};
 use crate::torch::weights_only_unpickler::{self, PersistentId};
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use torch2rust_aten::IValue;
@@ -191,7 +190,7 @@ pub fn load_opts(path: impl AsRef<Path>, opts: LoadOpts) -> IValue {
 
 /// Like [`load_opts`], but returns the error.
 pub fn try_load_opts(path: impl AsRef<Path>, opts: LoadOpts) -> Result<IValue> {
-    try_load_from_opts(File::open(path)?, opts)
+    try_load_from_opts(open(path.as_ref())?, opts)
 }
 
 /// Like [`load`], from the current position of a file or of `std::io::Cursor::new(bytes)` to the end.

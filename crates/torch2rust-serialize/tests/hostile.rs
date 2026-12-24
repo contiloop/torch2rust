@@ -145,7 +145,7 @@ fn small_value() -> IValue {
 
 fn small_file() -> Vec<u8> {
     let mut file = Vec::new();
-    save_to(&small_value(), &mut file);
+    save_to(small_value(), &mut file);
     file
 }
 
