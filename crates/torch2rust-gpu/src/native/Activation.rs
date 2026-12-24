@@ -120,7 +120,7 @@ fn mse_loss_backward<F: Float>(x: F, target: F, grad: F, norm: F) -> F {
 }
 
 #[cube]
-fn threshold_backward<E: Numeric>(x: E, grad: E, threshold: E) -> E {
+pub(super) fn threshold_backward<E: Numeric>(x: E, grad: E, threshold: E) -> E {
     select(x <= threshold, E::from_int(0), grad)
 }
 

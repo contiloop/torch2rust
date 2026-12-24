@@ -40,7 +40,7 @@ fn clamp_both<E: Numeric>(x: E, low: E, high: E) -> E {
 }
 
 #[cube]
-fn at_least<E: Numeric>(x: E, low: E) -> E {
+pub(super) fn at_least<E: Numeric>(x: E, low: E) -> E {
     select(x < low, low, x)
 }
 

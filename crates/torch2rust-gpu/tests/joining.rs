@@ -270,6 +270,61 @@ fn cross_entropy_is_one_command() {
     assert_eq!(error(Joining::Off), error(Joining::AtOnce));
 }
 
+/// A product and what `relu` makes of it, as in every layer of a simple network. The product may have an
+/// addend, any layout of its inputs and a batch.
+#[test]
+fn a_product_continues_with_relu() {
+    let Some(_turn) = turn() else { return };
+    let relu = |x: &Tensor| ops::relu::call(x);
+    for [m, k, n] in [[64, 784, 128], [64, 128, 10], [9, 5, 17], [40, 64, 33], [100, 8, 100]] {
+        let (a, b, bias) = (numbers(&[m, k]), numbers(&[k, n]), numbers(&[n]));
+        let (a_t, b_t) = (numbers(&[k, m]), numbers(&[n, k]));
+        let product = || Ok(vec![relu(&ops::mm::call(&a, &b)?)?]);
+        assert_eq!(compare(product), [2, 2, 1], "{m} {k} {n}");
+        let linear = || {
+            let x = ops::addmm::call(&bias, &a, &ops::t::call(&b_t)?, 0.5.into(), 2.into())?;
+            Ok(vec![ops::clamp_min::call(&x, 0.25.into())?])
+        };
+        assert_eq!(compare(linear), [2, 2, 1], "{m} {k} {n}");
+        // The result is written the other way round then.
+        let transposed = || {
+            let x = ops::mm::call(&ops::t::call(&a_t)?, &ops::t::call(&b_t)?)?;
+            Ok(vec![relu(&x)?])
+        };
+        assert_eq!(compare(transposed), [2, 2, 1], "{m} {k} {n}");
+        // The gradient of `relu`, whose mask is its output.
+        let mask = relu(&numbers(&[m, n])).unwrap();
+        let backward = || {
+            let grad = ops::mm::call(&a, &b)?;
+            Ok(vec![ops::threshold_backward::call(&grad, &mask, 0.into())?])
+        };
+        assert_eq!(compare(backward), [2, 2, 1], "{m} {k} {n}");
+        // Somebody sees the product, or needs it for something else.
+        let kept = || {
+            let x = ops::mm::call(&a, &b)?;
+            Ok(vec![relu(&x)?, x])
+        };
+        assert_eq!(compare(kept), [2, 0, 0]);
+        let read_twice = || {
+            let x = ops::mm::call(&a, &b)?;
+            Ok(vec![relu(&x)?, ops::sum::call(&x, None)?])
+        };
+        assert_eq!(compare(read_twice)[1], 0);
+        // Only a part of the product, or in another order.
+        let part = || Ok(vec![relu(&ops::narrow::call(&ops::mm::call(&a, &b)?, 0, 1, m - 1)?)?]);
+        assert_eq!(compare(part), [2, 0, 0]);
+    }
+    let (a, b) = (numbers(&[5, 20, 30]), numbers(&[5, 30, 40]));
+    let batch = || Ok(vec![relu(&ops::bmm::call(&a, &b)?)?]);
+    assert_eq!(compare(batch), [2, 2, 1]);
+    // `relu` in place is the same, because nobody sees the product before it.
+    let in_place = || {
+        let x = ops::bmm::call(&a, &b)?;
+        Ok(vec![ops::relu_::call(&x)?])
+    };
+    assert_eq!(compare(in_place), [2, 2, 1]);
+}
+
 // Memory that several commands use.
 
 #[test]

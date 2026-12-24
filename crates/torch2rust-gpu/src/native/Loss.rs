@@ -440,6 +440,7 @@ fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
             (After, 4, Write),
             (After, 5, Read),
         ],
+        floats: SmallVec::new(),
         longs: SmallVec::from_slice(sum.longs),
         words: smallvec![rows, classes, target_stride, code],
     })
@@ -464,6 +465,7 @@ pub(super) fn join_cross_entropy_backward(nll: Half, softmax: Half) -> Option<Pa
         kernel: Nll::Gradient { target, has_weight, is_mean, log_softmax: true }.to_shared(),
         groups: [count.div_ceil(UNITS), 1, 1],
         buffers,
+        floats: SmallVec::new(),
         longs: SmallVec::from_slice(nll.longs),
         words: SmallVec::from_slice(nll.words),
     })

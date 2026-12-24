@@ -27,6 +27,8 @@ pub(crate) struct PairRule {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Half<'a> {
     pub kernel: &'a dyn AnyKernel,
+    pub groups: [u32; 3],
+    pub floats: &'a [f32],
     pub longs: &'a [i64],
     pub words: &'a [u32],
 }
@@ -38,6 +40,7 @@ pub(crate) struct Pair {
     pub groups: [u32; 3],
     /// Which buffers it takes from the first command, and which from the second.
     pub buffers: SmallVec<[(Side, u8, Access); 8]>,
+    pub floats: SmallVec<[f32; 4]>,
     pub longs: SmallVec<[i64; 2]>,
     pub words: SmallVec<[u32; 24]>,
 }
@@ -56,7 +59,7 @@ pub(super) fn find_partner(commands: &[Waiting], after: usize) -> Option<usize> 
     let writes_input = |i: &usize| commands[*i].outputs().any(|(_, output)| overlap(output, input));
     let before = (0..after).rev().find(writes_input)?;
     let (_, between) = commands[before].outputs().find(|(_, output)| overlap(output, input))?;
-    if between.hold.is_same_owner(&input.hold) && between.bytes.start != input.bytes.start {
+    if !between.hold.is_same_owner(&input.hold) || between.bytes.start != input.bytes.start {
         return None;
     }
     if rule.writes_between {
@@ -72,7 +75,14 @@ pub(super) fn find_partner(commands: &[Waiting], after: usize) -> Option<usize> 
                     .iter()
                     .any(|x| x.hold.is_same_owner(&between.hold) && overlap(x, between))
         };
-        if between.hold.is_owned() || commands.iter().enumerate().any(is_read) {
+        // An elementwise command can write its result to the place of its input.
+        let is_replaced = command.loops.is_some()
+            && command.outputs().any(|(_, output)| {
+                output.hold.is_same_owner(&between.hold)
+                    && output.bytes.start == between.bytes.start
+            });
+        let is_visible = between.hold.is_owned() && !is_replaced;
+        if is_visible || commands.iter().enumerate().any(is_read) {
             return None;
         }
     }
@@ -81,10 +91,10 @@ pub(super) fn find_partner(commands: &[Waiting], after: usize) -> Option<usize> 
     if commands[before + 1..after].iter().any(is_in_the_way) {
         return None;
     }
-    // Their threads would work at the same time, so they must not write what the other one uses. What the
-    // second one reads of the result in between is up to the rule.
+    // Their threads would work at the same time, so they must not write what the other one uses. How the
+    // second one uses the result in between is up to the rule.
     let collide = |x: &Operand, y: &Operand| {
-        let is_between = std::ptr::eq(x, between) && y.access == Access::Read;
+        let is_between = [x, y].iter().all(|x| x.hold.is_same_owner(&between.hold));
         (x.access == Access::Write || y.access == Access::Write) && overlap(x, y) && !is_between
     };
     let collides =

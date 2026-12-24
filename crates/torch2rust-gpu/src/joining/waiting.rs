@@ -86,7 +86,8 @@ impl Waiting {
 
     /// What a [`PairRule`] looks at.
     pub(super) fn half<'a>(&'a self, kernel: &'a dyn AnyKernel) -> Half<'a> {
-        Half { kernel, longs: &self.longs, words: &self.words }
+        let Waiting { groups, floats, longs, words, .. } = self;
+        Half { kernel, groups: *groups, floats, longs, words }
     }
 
     /// One command for two.
@@ -106,7 +107,7 @@ impl Waiting {
             program,
             groups: pair.groups,
             operands: pair.buffers.iter().map(operand).collect(),
-            floats: SmallVec::new(),
+            floats: pair.floats,
             longs: pair.longs,
             words: pair.words,
             loops: None,

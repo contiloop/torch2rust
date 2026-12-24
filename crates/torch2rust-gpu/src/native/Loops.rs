@@ -24,12 +24,14 @@
 
 use super::elem::Elem;
 use crate::command::{Command, Kernel, SharedKernel, Target, buffer};
+use crate::joining::PairRule;
 use crate::stream::{Queue, queue};
 use cubecl::ir::Scope;
 use cubecl::ir::settings::KernelSettings;
 use cubecl::ir::{DeviceProperties, ElemType, TargetProperties};
 use cubecl::prelude::*;
 use smallvec::SmallVec;
+use std::any::Any;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -137,6 +139,8 @@ pub(crate) trait LoopKernel {
     fn rank(&self) -> usize;
     fn compute(&self) -> Elem;
     fn reads_outputs(&self) -> bool;
+    /// The [`Operation`].
+    fn operation(&self) -> &dyn Any;
     /// See [`Operation::expand`].
     fn expand(&self, scope: &Scope, values: &[V]) -> SmallVec<[V; 2]>;
 }
@@ -160,6 +164,10 @@ impl<O: Operation> LoopKernel for Elementwise<O> {
 
     fn reads_outputs(&self) -> bool {
         self.operation.reads_outputs()
+    }
+
+    fn operation(&self) -> &dyn Any {
+        &self.operation
     }
 
     fn expand(&self, scope: &Scope, values: &[V]) -> SmallVec<[V; 2]> {
@@ -208,6 +216,10 @@ impl<O: Operation> Kernel for Elementwise<O> {
 
     fn loops(&self) -> Option<&dyn LoopKernel> {
         Some(self)
+    }
+
+    fn pair_rule(&self) -> Option<PairRule> {
+        super::linear_algebra::rule_after_product(&self.operation, &self.operands)
     }
 }
 
