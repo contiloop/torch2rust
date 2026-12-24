@@ -93,7 +93,8 @@ pub fn write_rust(w: &mut Writer, all: &[Operator]) -> Result<()> {
     w.line("})");
     w.line("}");
     w.line("");
-    w.line("#[allow(non_snake_case, unused_parens, clippy::explicit_auto_deref, clippy::borrow_deref_ref)]");
+    w.line("#[allow(non_snake_case, unused_parens, clippy::double_parens, clippy::explicit_auto_deref)]");
+    w.line("#[allow(clippy::borrow_deref_ref)]");
     w.line("mod by_name {");
     w.line("use super::*;");
     for (place, operator) in operators.iter().enumerate() {
@@ -133,7 +134,6 @@ fn write_caller(w: &mut Writer, place: usize, operator: &Operator) -> Result<()>
         [] => {}
         [Ty::List(_)] => w.line("call.returns_list();"),
         [Ty::Bool] => w.line("call.returns_number(Number::Bool);"),
-        [Ty::Int] => w.line("call.returns_number(Number::Int);"),
         [Ty::Scalar] => w.line("call.returns_number(Number::Scalar);"),
         tensors => w.line(format!("call.returns_tensors({});", tensors.len())),
     }
@@ -157,7 +157,8 @@ fn changed(operator: &Operator) -> Vec<String> {
 /// them. A test compares them with those of C.
 pub fn write_layouts(sources: &[Source]) -> String {
     let mut w = Writer::default();
-    w.line("pub const LAYOUTS: &[(&str, usize, &[(&str, usize)])] = &[");
+    w.line("pub type Layout = (&'static str, usize, &'static [(&'static str, usize)]);");
+    w.line("pub const LAYOUTS: &[Layout] = &[");
     for item in sources.iter().flat_map(|source| &source.items) {
         let Kind::Structure { fields } = &item.kind else { continue };
         let name = &item.name;

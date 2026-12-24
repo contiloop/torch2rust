@@ -5,8 +5,11 @@
 
 pub mod program;
 
+use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use torch2rust::{Error, ErrorKind, Result};
+use torch2rust_c::error::t2r_last_error;
 
 pub const CRATE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -67,4 +70,14 @@ pub fn dynamic_library() -> String {
 
 pub fn source(name: &str) -> PathBuf {
     Path::new(CRATE).join("tests/programs").join(name)
+}
+
+/// The error that a status and the last message stand for.
+pub fn check(status: i32) -> Result<()> {
+    if status == 0 {
+        return Ok(());
+    }
+    // SAFETY: the text stays until the next call on this thread.
+    let message = unsafe { CStr::from_ptr(t2r_last_error()) }.to_str().unwrap();
+    Err(Error::new(ErrorKind::from_code(status).unwrap(), message))
 }

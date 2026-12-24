@@ -7,11 +7,13 @@
 //! would raise. If a function fails, its results are NULL or 0, so they can be freed in any case.
 
 use crate::give::Outputs;
+use parking_lot::Mutex;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::sync::Once;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use torch2rust::{Error, ErrorKind, Result};
 
 #[cfg(panic = "abort")]
@@ -27,9 +29,13 @@ thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::default();
     /// Whether the thread is inside of a function of the interface.
     static IS_INSIDE: Cell<bool> = const { Cell::new(false) };
-    /// Where the last panic inside of such a function happened.
-    static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
 }
+
+/// How many functions of the interface run now.
+static NUM_RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// Where the last panic inside of such a function happened.
+static PLACE: Mutex<String> = Mutex::new(String::new());
 
 /// The message of the last error on this thread, in English and UTF-8, or an empty text if there was none.
 /// The text belongs to the library and stays valid until this thread calls its next function. Functions that
@@ -85,7 +91,9 @@ fn inside<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
         keep_places_of_panics();
     });
     let was_inside = IS_INSIDE.replace(true);
+    NUM_RUNNING.fetch_add(1, Ordering::Relaxed);
     let result = catch_unwind(AssertUnwindSafe(body));
+    NUM_RUNNING.fetch_sub(1, Ordering::Relaxed);
     IS_INSIDE.set(was_inside);
     result.unwrap_or_else(|panic| Err(error_of(&*panic)))
 }
@@ -95,9 +103,11 @@ fn inside<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
 fn keep_places_of_panics() {
     let others = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info: &PanicHookInfo| {
-        if IS_INSIDE.try_with(Cell::get).unwrap_or(false) {
-            let place = info.location().map(ToString::to_string).unwrap_or_default();
-            PLACE.with_borrow_mut(|last| *last = place);
+        // The threads that help a function have no names. They hand their panic to the thread that waits.
+        let is_helper =
+            || std::thread::current().name().is_none() && NUM_RUNNING.load(Ordering::Relaxed) > 0;
+        if IS_INSIDE.try_with(Cell::get).unwrap_or(false) || is_helper() {
+            *PLACE.lock() = info.location().map(ToString::to_string).unwrap_or_default();
         } else {
             others(info);
         }
@@ -107,7 +117,7 @@ fn keep_places_of_panics() {
 fn error_of(panic: &(dyn Any + Send)) -> Error {
     let text = panic.downcast_ref::<String>().map(String::as_str);
     let text = text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("no message");
-    let place = PLACE.take();
+    let place = std::mem::take(&mut *PLACE.lock());
     let message = format!("torch2rust has a bug, please report it: {text} ({place})");
     Error::new(ErrorKind::Internal, message)
 }
@@ -152,15 +162,12 @@ mod tests {
         assert!(last_error().contains("no message"));
     }
 
-    /// The threads that compute for a function are not inside of it.
     #[test]
     fn a_panic_of_the_thread_pool_becomes_a_status() {
         // SAFETY: there is no result.
         let status = unsafe {
             returning((), || {
-                torch2rust_cpu::engine::parallel_for(0, 1 << 20, 1, |_, _| {
-                    panic!("on some thread")
-                });
+                torch2rust_cpu::engine::parallel_for(0..1 << 20, 1, |_| panic!("on some thread"));
                 Ok(())
             })
         };

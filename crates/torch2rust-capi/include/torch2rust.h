@@ -46,10 +46,10 @@
  * Rules
  * -----
  *
- * - Ownership. The program owns every pointer that a function returns, and frees it once with the
- *   function that the comment names. All of these accept NULL. No function takes an argument away:
- *   what a program passes still belongs to it, and it can be freed as soon as the function has
- *   returned.
+ * - Ownership. The program owns every pointer that a function writes to its last arguments, and
+ *   frees it once with the function that the comment names. All of these accept NULL. No function
+ *   takes an argument away: what a program passes still belongs to it, and it can be freed as soon
+ *   as the function has returned.
  * - Pointers. A pointer is NULL only where the comment allows it. NULL elsewhere is an error, and
  *   so is a number that stands for nothing. What a library in C cannot notice is a pointer to
  *   something else, one that was freed already, or a length that is too large.
@@ -600,8 +600,8 @@ t2r_status t2r_module_load_state_dict(
  *
  * Each function makes a module of torch.nn, which t2r_module_free() frees. Settings that Python can
  * leave out are arguments, or, where there are many, in a structure. NULL for it means the defaults
- * of PyTorch, and the function whose name ends with `_init` writes them into one, so a program
- * changes only what it needs:
+ * of PyTorch, and the function whose name ends with `_init` writes them into one. Always begin with
+ * it, because a structure without values has pointers to anywhere. Then change what you need:
  *
  *     t2r_conv2d_options options;
  *     t2r_conv2d_options_init(&options);
@@ -1074,8 +1074,8 @@ t2r_status t2r_bce_with_logits_loss_new(
  * Optimizers
  *
  * An optimizer updates parameters with their gradients. Its options are in a structure, and NULL
- * for it means the defaults of PyTorch. The function whose name ends with `_init` writes them into
- * one:
+ * for it means the defaults of PyTorch. Always begin with the function whose name ends with
+ * `_init`, which writes them into a structure:
  *
  *     t2r_adamw_options options;
  *     t2r_adamw_options_init(&options);

@@ -4,7 +4,8 @@
 //!
 //! Each function makes a module of torch.nn, which t2r_module_free() frees. Settings that Python can leave
 //! out are arguments, or, where there are many, in a structure. NULL for it means the defaults of PyTorch, and
-//! the function whose name ends with `_init` writes them into one, so a program changes only what it needs:
+//! the function whose name ends with `_init` writes them into one. Always begin with it, because a structure
+//! without values has pointers to anywhere. Then change what you need:
 //!
 //! ```c
 //! t2r_conv2d_options options;
@@ -30,8 +31,8 @@ use torch2rust::nn::{
     FlattenOpts, GELU, GELUOpts, GroupNorm, GroupNormOpts, Identity, Layer, LayerNorm,
     LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax, MaxPool2d,
     MaxPool2dOpts, Module, ModuleDict, ModuleList, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, Padding, PaddingMode, ReLU, ReLUOpts,
-    Sequential, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh, TransformerActivation,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, OutputSize, Padding, PaddingMode, ReLU,
+    ReLUOpts, Sequential, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh, TransformerActivation,
     TransformerEncoder, TransformerEncoderForwardOpts, TransformerEncoderLayer,
     TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts, TransformerEncoderOpts,
 };
@@ -557,7 +558,11 @@ pub unsafe extern "C" fn t2r_adaptive_avg_pool2d_new(
     unsafe {
         returning(result, || {
             let output_size = *get::required(output_size, "output_size")?;
-            let output_size = output_size.map(|size| (size != -1).then_some(size));
+            // As in Python, one number for both also allows an input without channels.
+            let output_size: OutputSize = match output_size {
+                [height, width] if height == width && height != -1 => height.into(),
+                sizes => sizes.map(|size| (size != -1).then_some(size)).into(),
+            };
             Ok(t2r_module::layer(AdaptiveAvgPool2d::new(output_size)))
         })
     }

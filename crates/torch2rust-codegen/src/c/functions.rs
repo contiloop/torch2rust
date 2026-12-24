@@ -176,7 +176,6 @@ fn output(name: &str, ty: &Ty) -> Result<Vec<(String, String)>> {
         ],
         Ty::Bool => one("*mut t2r_bool"),
         Ty::Scalar => one("*mut t2r_scalar"),
-        Ty::Int => one("*mut i64"),
         _ => bail!("C has no type for the result {ty}"),
     })
 }

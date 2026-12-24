@@ -3,7 +3,8 @@
 //! # Optimizers
 //!
 //! An optimizer updates parameters with their gradients. Its options are in a structure, and NULL for it means
-//! the defaults of PyTorch. The function whose name ends with `_init` writes them into one:
+//! the defaults of PyTorch. Always begin with the function whose name ends with `_init`, which writes them into
+//! a structure:
 //!
 //! ```c
 //! t2r_adamw_options options;

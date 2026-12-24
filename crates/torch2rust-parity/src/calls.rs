@@ -276,6 +276,9 @@ pub fn call_operator(name: &str, arguments: &Arguments) -> Option<Result<Vec<IVa
         .or_else(|| call_boxed(name.strip_suffix(".default").unwrap_or(name), arguments))
 }
 
+/// Calls the operator with a name. `None` if there is none.
+type CallOperator<'a> = dyn Fn(&str, &Arguments) -> Option<Result<Vec<IValue>>> + 'a;
+
 /// Makes a call and describes what it returns as the suites do. `None` for an operator that is not
 /// in `selection.rs`.
 pub fn run(call: &Value, device: Device) -> Option<Value> {
@@ -283,11 +286,7 @@ pub fn run(call: &Value, device: Device) -> Option<Value> {
 }
 
 /// Like [`run`], with another way to call the operator.
-fn run_with(
-    call: &Value,
-    device: Device,
-    call_operator: &dyn Fn(&str, &Arguments) -> Option<Result<Vec<IValue>>>,
-) -> Option<Value> {
+fn run_with(call: &Value, device: Device, call_operator: &CallOperator) -> Option<Value> {
     // The tests of other families draw from the same generator at the same time, which only matters for a
     // call that is compared by its random numbers.
     static GENERATOR: RwLock<()> = RwLock::new(());

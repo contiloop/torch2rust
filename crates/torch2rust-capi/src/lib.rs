@@ -48,9 +48,10 @@
 //!
 //! ## Rules
 //!
-//! - **Ownership.** The program owns every pointer that a function returns, and frees it once with the function
-//!   that the comment names. All of these accept NULL. No function takes an argument away: what a program
-//!   passes still belongs to it, and it can be freed as soon as the function has returned.
+//! - **Ownership.** The program owns every pointer that a function writes to its last arguments, and frees it
+//!   once with the function that the comment names. All of these accept NULL. No function takes an argument
+//!   away: what a program passes still belongs to it, and it can be freed as soon as the function has
+//!   returned.
 //! - **Pointers.** A pointer is NULL only where the comment allows it. NULL elsewhere is an error, and so is a
 //!   number that stands for nothing. What a library in C cannot notice is a pointer to something else, one that
 //!   was freed already, or a length that is too large.

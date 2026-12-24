@@ -82,7 +82,6 @@ fn caller(place: usize) -> Caller {
 
 pub enum Number {
     Bool,
-    Int,
     Scalar,
 }
 
@@ -285,7 +284,6 @@ impl Call {
                 }
                 Results::Number(kind) => vec![IValue::Scalar(match kind {
                     Number::Bool => Scalar::Bool(outputs[0].cast::<t2r_bool>().read() != 0),
-                    Number::Int => Scalar::Long(outputs[0].cast::<i64>().read()),
                     Number::Scalar => {
                         let scalar = outputs[0].cast::<t2r_scalar>().read();
                         match ScalarType::ALL[scalar.dtype as usize] {
