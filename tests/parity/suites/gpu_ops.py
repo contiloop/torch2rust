@@ -145,6 +145,8 @@ def products():
         inputs = {"mat1": T([m, k]), "mat2": T([k, n], layout="transposed")}
         yield call("addmm", self=T([m, n], layout="transposed"), **inputs, beta=0.5, alpha=-2)
         yield call("addmm", self=T([n]), **inputs)
+        yield call("addmm", self=T([1, n], layout="stepped"), **inputs)
+        yield call("addmm", self=T([m, 1]), **inputs)
         for layout in LAYOUTS:
             yield call("addmm_", self=T([m, n], layout=layout), **inputs, beta=2)
             yield call("mm.out", self=T([m, k]), mat2=T([k, n]), out=T([m, n], layout=layout))
@@ -356,6 +358,8 @@ def attentions():
     # Tiles have 32 places. The sizes are on both sides of that, and of the widths that have other kernels.
     shapes = [(2, 3, 33, 40, 8), (2, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 300, 64), (1, 2, 1, 100, 96), (2, 1, 31, 32, 128),
               (1, 2, 70, 90, 128), (1, 1, 40, 50, 168), (1, 1, 40, 50, 200), (1, 1, 35, 33, 169)]  # fmt: skip
+    # Narrow tiles have 8 places, and those of a key with at least 256 places have 64.
+    shapes += [(1, 2, 7, 40, 16), (1, 2, 8, 40, 16), (1, 2, 9, 31, 16), (1, 1, 12, 255, 8), (1, 1, 12, 256, 8), (1, 1, 9, 257, 12)]
     for batch, heads, length, places, width in shapes:
         folded = lambda n: T([batch, heads, n, width]) | {"stride": [heads * n * width, width, heads * width, 1]}
         q, k = T([batch, heads, length, width]), T([batch, heads, places, width])

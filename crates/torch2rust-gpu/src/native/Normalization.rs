@@ -15,6 +15,7 @@
 use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
 use super::loops::UNITS;
+use super::reduce_ops::AT_ONCE;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, PairRule};
 use crate::stream::queue;
@@ -1181,6 +1182,33 @@ fn normalize_parameters_backward(
     if channel < c {
         let own_group = channel / (c / group);
         let mut element = slice;
+        if comptime![kind.columns > 1] {
+            // Each row has one element of the channel. The loads for several rows start at once, because a
+            // thread waits long for each.
+            while element + (AT_ONCE - 1) * kind.slices < n {
+                let mut slopes = Sequence::<f32>::new();
+                let mut factors = Sequence::<f32>::new();
+                #[unroll]
+                for i in 0..AT_ONCE {
+                    let batch = element + i * kind.slices;
+                    let place = (batch * c + channel) as usize;
+                    slopes.push(dy[place]);
+                    if comptime![kind.has_weight] {
+                        let row = (batch * group + own_group) as usize;
+                        factors.push((x[place] - mean[row]) * rstd[row]);
+                    }
+                }
+                #[unroll]
+                for i in 0..AT_ONCE {
+                    let slope = slopes[i as usize];
+                    bias_sum += slope;
+                    if comptime![kind.has_weight] {
+                        weight_sum += slope * factors[i as usize];
+                    }
+                }
+                element += AT_ONCE * kind.slices;
+            }
+        }
         while element < n * hxw {
             let batch = element / hxw;
             let place = ((batch * c + channel) * hxw + element % hxw) as usize;

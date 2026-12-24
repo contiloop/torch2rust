@@ -222,6 +222,15 @@ fn long_attention_agrees_with_the_cpu() {
         (2, 1, 31, 32, 128),
         (1, 1, 40, 50, 168),
         (1, 1, 35, 33, 200),
+        // Around the 8 and 32 places of the tiles, and the 256 from which on some are wider.
+        (1, 2, 7, 40, 16),
+        (1, 2, 8, 40, 16),
+        (1, 2, 9, 32, 16),
+        (1, 2, 40, 7, 16),
+        (1, 2, 32, 9, 16),
+        (1, 1, 12, 255, 8),
+        (1, 1, 260, 256, 8),
+        (1, 1, 33, 257, 12),
     ];
     for (batch, heads, length, places, width) in shapes {
         let query = numbers(&[batch, length, heads, width], 1);

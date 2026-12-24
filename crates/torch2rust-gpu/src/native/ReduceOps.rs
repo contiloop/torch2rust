@@ -54,7 +54,7 @@ pub(super) const CHUNK: u32 = UNITS * STEPS;
 /// The planes of a group. A plane has 32 threads that run in lockstep, on all GPUs of Apple and NVIDIA.
 pub(super) const PLANES: u32 = UNITS / 32;
 /// How many elements a thread loads at the same time, if it combines many.
-const AT_ONCE: u32 = 8;
+pub(super) const AT_ONCE: u32 = 8;
 /// The rows or columns of a group. As many threads combine the elements of each, up to 128 for each thread.
 const LINES: u32 = UNITS / PLANES;
 const LINE_CHUNK: u32 = PLANES * 128;

@@ -1527,7 +1527,6 @@ fn add_to_images(convolution: Half, step: LastStep) -> Option<Pair> {
     let (first, count) = (words[0], convolution.groups[2]);
     use Access::{Read, Write};
     use Side::{After, Before};
-    let is_old = step.last == Last::ThresholdBackward;
     Some(Pair {
         kernel,
         groups: convolution.groups,
@@ -1535,7 +1534,7 @@ fn add_to_images(convolution: Half, step: LastStep) -> Option<Pair> {
             (Before, 0, Read),
             (Before, 1, Read),
             (Before, 2, Read),
-            if is_old { (After, 1, Read) } else { (Before, 3, Read) },
+            step.old(3),
             (After, 0, Write),
         ],
         floats: smallvec![step.limit],

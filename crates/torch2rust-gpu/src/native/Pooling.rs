@@ -619,16 +619,10 @@ pub(super) fn add_last_step(pooling: Half, step: LastStep) -> Option<Pair> {
     }
     use Access::{Read, Write};
     use Side::{After, Before};
-    let is_old = step.last == Last::ThresholdBackward;
     Some(Pair {
         kernel: MaxPoolBackward(kind).to_shared(),
         groups: pooling.groups,
-        buffers: smallvec![
-            (Before, 0, Read),
-            (Before, 1, Read),
-            if is_old { (After, 1, Read) } else { (Before, 2, Read) },
-            (After, 0, Write),
-        ],
+        buffers: smallvec![(Before, 0, Read), (Before, 1, Read), step.old(2), (After, 0, Write),],
         floats: smallvec![step.limit],
         longs: SmallVec::new(),
         words: SmallVec::from_slice(pooling.words),

@@ -383,7 +383,6 @@ pub(super) fn add_last_step(convolution: Half, step: LastStep) -> Option<Pair> {
     }
     use Access::{Read, Write};
     use Side::{After, Before};
-    let is_old = step.last == Last::ThresholdBackward;
     Some(Pair {
         kernel: Runs(kind).to_shared(),
         groups: convolution.groups,
@@ -391,7 +390,7 @@ pub(super) fn add_last_step(convolution: Half, step: LastStep) -> Option<Pair> {
             (Before, 0, Read),
             (Before, 1, Read),
             (Before, 2, Read),
-            if is_old { (After, 1, Read) } else { (Before, 3, Read) },
+            step.old(3),
             (After, 0, Write),
         ],
         floats: smallvec![step.limit],

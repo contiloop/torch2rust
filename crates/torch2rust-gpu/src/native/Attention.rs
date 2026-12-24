@@ -9,10 +9,9 @@
 //! original only has for CUDA. They have no dropout and no gradient of the mask; such calls go to
 //! `_scaled_dot_product_attention_math`.
 //!
-//! One plane of 32 threads works on [`TILE`] places of the query and goes through those of the key in tiles
-//! of the same length. The scores of two tiles are in threadgroup memory, where every thread has a row, that
-//! is, a place of the query. The products are made of blocks of 8x8 elements, as in
-//! [`super::linear_algebra`].
+//! One plane of 32 threads works on a tile of places of the query and one of the key at a time. Their scores
+//! are in threadgroup memory, with a row for each place of the query. A thread has a row, or shares it with
+//! others. The products are made of blocks of 8x8 elements, as in [`super::linear_algebra`].
 //!
 //! - The kernel for the output keeps the largest score of each row and the sum of the exponentials relative
 //!   to it. If a later tile has a larger score, the sum and the output so far are scaled.
@@ -20,7 +19,11 @@
 //!   the sums. One kernel computes the gradient of a tile of the query, and another one those of a tile of
 //!   the key and the value.
 //!
-//! Tiles do not have to fit. If there are at least [`TILE`] places, the last tile starts earlier, and what a
+//! The tile for which a group computes a result is narrow, and the one that it goes through is wide
+//! ([`NARROW`], [`WIDE`]). Then the group needs little threadgroup memory, and many of them run on a core at
+//! the same time.
+//!
+//! Tiles do not have to fit. If there are enough places for one, the last tile starts earlier, and what a
 //! tile before has done already counts as hidden. Otherwise, and if the elements of a place are no multiple
 //! of 8, the blocks are filled up with zeros in threadgroup memory.
 //!
@@ -40,21 +43,26 @@ use torch2rust_c10::{Access, Result, torch_check};
 
 /// Rows and columns of a block that the hardware multiplies.
 const BLOCK: u32 = 8;
-/// The threads of a plane, and so the rows of a tile.
-const TILE: u32 = 32;
-/// The blocks along a side of a tile.
-const SIDE: usize = (TILE / BLOCK) as usize;
-/// The most elements of a place, for which the backward kernels fill the 32 KB of threadgroup memory. The
-/// limit of the output is the same, because without its kernel the backward operator has no sums.
+/// The threads of a plane.
+const UNITS: u32 = 32;
+/// The blocks of the tile for which a group computes a result, and of the one that it goes through.
+const NARROW: u32 = 1;
+const WIDE: u32 = 4;
+/// The same for a key with at least [`LONG`] places, as far as a group goes through that.
+const WIDEST: u32 = 8;
+const LONG: u32 = 256;
+/// The most elements of a place, so that few kernels are compiled.
 const MAX_WIDTH: u32 = 168;
-/// Up to here, the gradients of the key and the value fit there together.
-const MAX_WIDTH_OF_TWO: u32 = 32;
 
 type Block = cmma::Matrix<f32>;
 
 /// What is fixed when a kernel is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Kind {
+    /// The blocks of a tile of the query, and of one of the key. A tile of the query has at most as many
+    /// places as there are threads.
+    rows: u32,
+    columns: u32,
     /// Room for the elements of a place, a multiple of [`BLOCK`].
     width: u32,
     /// Whether tiles are filled up with zeros.
@@ -64,10 +72,28 @@ struct Kind {
 }
 
 impl Kind {
-    /// Elements of the memory in which a tile is filled up. A group with less memory leaves room for others
-    /// on the same core.
+    /// Elements of the memory in which either of the tiles is filled up.
     fn room_to_fill(&self) -> usize {
-        if self.is_filled { (TILE * BLOCK) as usize } else { 1 }
+        let blocks = self.rows.max(self.columns);
+        if self.is_filled { (blocks * BLOCK * BLOCK) as usize } else { 1 }
+    }
+
+    /// The places of a tile of the query, and of one of the key.
+    fn row_count(&self) -> u32 {
+        self.rows * BLOCK
+    }
+
+    fn column_count(&self) -> u32 {
+        self.columns * BLOCK
+    }
+
+    fn scores(&self) -> usize {
+        (self.row_count() * self.column_count()) as usize
+    }
+
+    /// How many threads share a row of the scores.
+    fn lanes(&self) -> u32 {
+        UNITS / self.row_count()
     }
 }
 
@@ -109,8 +135,8 @@ fn load_block(
     Block::from_slice(ident, 8usize, 8usize, 8usize, layout, from, stride)
 }
 
-/// The elements from `step` to `step + 8` of all places of a tile, as blocks below each other. `count` is
-/// the number of places that exist.
+/// The elements from `step` to `step + 8` of all places of a tile, as `tile` blocks below each other. `count`
+/// is the number of places that exist.
 #[cube]
 fn load_tile(
     from: &[f32],
@@ -120,6 +146,7 @@ fn load_tile(
     width: u32,
     step: u32,
     filled: &mut [f32],
+    #[comptime] tile: u32,
     #[comptime] ident: MatrixIdent,
     #[comptime] is_transposed: bool,
     #[comptime] is_filled: bool,
@@ -129,8 +156,8 @@ fn load_tile(
         // The threads may still load what the last call has put there.
         sync_plane();
         #[unroll]
-        for i in 0..BLOCK {
-            let own = UNIT_POS_PLANE + i * TILE;
+        for i in 0..comptime!(tile * BLOCK * BLOCK / UNITS) {
+            let own = UNIT_POS_PLANE + i * UNITS;
             let (row, element) = (own / BLOCK, step + own % BLOCK);
             let mut value = 0.0f32;
             if row < count && element < width {
@@ -140,14 +167,14 @@ fn load_tile(
         }
         sync_plane();
         #[unroll]
-        for i in 0..SIDE {
+        for i in 0..comptime!(tile as usize) {
             let start = comptime!(i as u32 * BLOCK * BLOCK).runtime();
             let filled = &filled[0usize..filled.len()];
             blocks.push(load_block(filled, start, BLOCK, ident, is_transposed));
         }
     } else {
         #[unroll]
-        for i in 0..SIDE {
+        for i in 0..comptime!(tile as usize) {
             let start = start + step + comptime!(i as u32 * BLOCK) * stride;
             blocks.push(load_block(from, start, stride, ident, is_transposed));
         }
@@ -170,11 +197,14 @@ fn multiply_places(
     filled: &mut [f32],
     more_filled: &mut [f32],
     out: &mut [f32],
-    #[comptime] is_filled: bool,
+    #[comptime] kind: Kind,
 ) {
+    let is_filled = comptime!(kind.is_filled);
+    let rows = comptime!(kind.rows as usize);
+    let columns = comptime!(kind.columns as usize);
     let mut sums = Sequence::<Block>::new();
     #[unroll]
-    for _ in 0..comptime!(SIDE * SIDE) {
+    for _ in 0..comptime!(rows * columns) {
         sums.push(Block::from_value(
             MatrixIdent::Accumulator,
             8usize,
@@ -194,6 +224,7 @@ fn multiply_places(
             width,
             step,
             filled,
+            kind.rows,
             MatrixIdent::A,
             false,
             is_filled,
@@ -206,28 +237,34 @@ fn multiply_places(
             width,
             step,
             more_filled,
+            kind.columns,
             MatrixIdent::B,
             true,
             is_filled,
         );
         #[unroll]
-        for i in 0..SIDE {
+        for i in 0..rows {
             #[unroll]
-            for j in 0..SIDE {
-                let sum = &sums[comptime!(i * SIDE + j)];
+            for j in 0..columns {
+                let sum = &sums[comptime!(i * columns + j)];
                 cmma::execute(&a[i], &b[j], sum, sum);
             }
         }
         step += BLOCK;
     }
     #[unroll]
-    for i in 0..SIDE {
+    for i in 0..rows {
         #[unroll]
-        for j in 0..SIDE {
-            let place = comptime!((i as u32 * TILE + j as u32) * BLOCK).runtime();
+        for j in 0..columns {
+            let place = comptime!((i as u32 * kind.column_count() + j as u32) * BLOCK).runtime();
             let end = out.len();
-            let sum = &sums[comptime!(i * SIDE + j)];
-            cmma::store(&mut out[place as usize..end], sum, TILE, MatrixLayout::RowMajor);
+            let sum = &sums[comptime!(i * columns + j)];
+            cmma::store(
+                &mut out[place as usize..end],
+                sum,
+                kind.column_count(),
+                MatrixLayout::RowMajor,
+            );
         }
     }
     sync_plane();
@@ -248,14 +285,18 @@ fn add_product(
     #[comptime] is_transposed: bool,
     #[comptime] kind: Kind,
 ) {
+    // The blocks of the tile for which the sums are, and of the other one.
+    let own = comptime!((if is_transposed { kind.columns } else { kind.rows }) as usize);
+    let others = comptime!((if is_transposed { kind.rows } else { kind.columns }) as usize);
     let mut a = Sequence::<Block>::new();
     #[unroll]
-    for i in 0..SIDE {
+    for i in 0..own {
         #[unroll]
-        for j in 0..SIDE {
+        for j in 0..others {
             let (row, column) = comptime!(if is_transposed { (j, i) } else { (i, j) });
-            let place = comptime!((row as u32 * TILE + column as u32) * BLOCK).runtime();
-            a.push(load_block(factors, place, TILE, MatrixIdent::A, is_transposed));
+            let place =
+                comptime!((row as u32 * kind.column_count() + column as u32) * BLOCK).runtime();
+            a.push(load_block(factors, place, kind.column_count(), MatrixIdent::A, is_transposed));
         }
     }
     let mut step = 0u32;
@@ -269,19 +310,20 @@ fn add_product(
             width,
             step,
             filled,
+            comptime!(others as u32),
             MatrixIdent::B,
             false,
             is_filled,
         );
         #[unroll]
-        for i in 0..SIDE {
+        for i in 0..own {
             let place = step + comptime!(i as u32 * BLOCK * kind.width);
             let end = sums.len();
             let from = &sums[0usize..end];
             let sum = load_block(from, place, kind.width, MatrixIdent::Accumulator, false);
             #[unroll]
-            for j in 0..SIDE {
-                cmma::execute(&a[comptime!(i * SIDE + j)], &b[j], &sum, &sum);
+            for j in 0..others {
+                cmma::execute(&a[comptime!(i * others + j)], &b[j], &sum, &sum);
             }
             let to = &mut sums[place as usize..end];
             cmma::store(to, &sum, kind.width, MatrixLayout::RowMajor);
@@ -291,22 +333,67 @@ fn add_product(
     sync_plane();
 }
 
-/// Fills the row of this thread with zeros.
+/// Fills the sums for a tile of so many places with zeros.
 #[cube]
-fn clear_row(rows: &mut [f32], #[comptime] width: u32) {
-    for i in 0..width {
-        rows[(UNIT_POS_PLANE * width + i) as usize] = 0.0f32;
+fn clear(sums: &mut [f32], #[comptime] places: u32, #[comptime] width: u32) {
+    for i in 0..comptime!(places * width / UNITS) {
+        sums[(UNIT_POS_PLANE + i * UNITS) as usize] = 0.0f32;
     }
 }
 
-/// Where a tile starts that should start at `own`.
+/// Where a tile of `places` starts that should start at `own`.
 #[cube]
-fn tile_start(own: u32, length: u32, #[comptime] is_filled: bool) -> u32 {
+fn tile_start(own: u32, length: u32, places: u32, #[comptime] is_filled: bool) -> u32 {
     let mut start = own;
     if !is_filled {
-        start = clamp_max(own, length - TILE);
+        start = clamp_max(own, length - places);
     }
     start
+}
+
+/// The row of this thread in a tile, and its number among the threads that share the row. It has every
+/// `lanes`-th element of the row.
+#[cube]
+fn row_of_thread(#[comptime] kind: Kind) -> (u32, u32) {
+    let lanes = comptime!(kind.lanes());
+    (UNIT_POS_PLANE / lanes, UNIT_POS_PLANE % lanes)
+}
+
+/// Adds up a number of all threads that share a row.
+#[cube]
+fn sum_of_lanes(value: f32, shared: &mut [f32], #[comptime] kind: Kind) -> f32 {
+    let lanes = comptime!(kind.lanes());
+    let mut sum = value;
+    if comptime!(lanes > 1) {
+        shared[UNIT_POS_PLANE as usize] = value;
+        sync_plane();
+        let first = UNIT_POS_PLANE / lanes * lanes;
+        sum = shared[first as usize];
+        #[unroll]
+        for i in 1..lanes {
+            sum += shared[(first + i) as usize];
+        }
+        sync_plane();
+    }
+    sum
+}
+
+/// The same for the largest number.
+#[cube]
+fn largest_of_lanes(value: f32, shared: &mut [f32], #[comptime] kind: Kind) -> f32 {
+    let lanes = comptime!(kind.lanes());
+    let mut max = value;
+    if comptime!(lanes > 1) {
+        shared[UNIT_POS_PLANE as usize] = value;
+        sync_plane();
+        let first = UNIT_POS_PLANE / lanes * lanes;
+        #[unroll]
+        for i in 0..lanes {
+            max = larger(max, shared[(first + i) as usize]);
+        }
+        sync_plane();
+    }
+    max
 }
 
 /// The score of a place of the query and one of the key, from their product.
@@ -352,26 +439,31 @@ fn attend(
     #[comptime] kind: Kind,
     #[comptime] has_sums: bool,
 ) {
-    let mut scores = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut sums = Shared::<[f32]>::new_slice(comptime!((TILE * kind.width) as usize));
+    let rows = comptime!(kind.row_count());
+    let columns = comptime!(kind.column_count());
+    let lanes = comptime!(kind.lanes());
+    let mut scores = Shared::<[f32]>::new_slice(comptime!(kind.scores()));
+    let mut sums = Shared::<[f32]>::new_slice(comptime!((rows * kind.width) as usize));
     let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
-    let own_row = CUBE_POS_X * TILE;
-    let first_row = tile_start(own_row, query_len, kind.is_filled);
-    let row = first_row + UNIT_POS_PLANE;
+    let mut shared = Shared::<[f32]>::new_slice(UNITS as usize);
+    let own_row = CUBE_POS_X * rows;
+    let first_row = tile_start(own_row, query_len, rows, kind.is_filled);
+    let (tile_row, lane) = row_of_thread(kind);
+    let row = first_row + tile_row;
     let is_row = row < query_len;
-    clear_row(&mut sums, kind.width);
+    clear(&mut sums, rows, kind.width);
 
     let mut max = f32::NEG_INFINITY.runtime();
     let mut sum = 0.0f32;
     let mut end = key_len;
     if kind.is_causal {
-        end = clamp_max(first_row + TILE, key_len);
+        end = clamp_max(first_row + rows, key_len);
     }
     // The first key that no tile had yet.
     let mut next = 0u32;
     while next < end {
-        let first_key = tile_start(next, key_len, kind.is_filled);
+        let first_key = tile_start(next, key_len, columns, kind.is_filled);
         multiply_places(
             query,
             place_of(&strides, first_row, operand::QUERY),
@@ -385,12 +477,13 @@ fn attend(
             &mut filled,
             &mut more_filled,
             &mut scores,
-            kind.is_filled,
+            kind,
         );
         let old_max = max;
-        for i in 0..TILE {
-            let own = (UNIT_POS_PLANE * TILE + i) as usize;
-            let key = first_key + i;
+        for i in 0..comptime!(columns / lanes) {
+            let column = lane + i * lanes;
+            let own = (tile_row * columns + column) as usize;
+            let key = first_key + column;
             let mut score = f32::NEG_INFINITY.runtime();
             if is_row && key >= next && key < key_len && (!kind.is_causal || key <= row) {
                 score = masked_score(scores[own], mask, &strides, row, key, scale, kind);
@@ -398,15 +491,16 @@ fn attend(
             scores[own] = score;
             max = larger(max, score);
         }
+        max = largest_of_lanes(max, &mut shared, kind);
         if max != old_max {
             let factor = (old_max - max).exp();
             sum *= factor;
-            for i in 0..kind.width {
-                sums[(UNIT_POS_PLANE * kind.width + i) as usize] *= factor;
+            for i in 0..comptime!(kind.width / lanes) {
+                sums[(tile_row * kind.width + lane + i * lanes) as usize] *= factor;
             }
         }
-        for i in 0..TILE {
-            let own = (UNIT_POS_PLANE * TILE + i) as usize;
+        for i in 0..comptime!(columns / lanes) {
+            let own = (tile_row * columns + lane + i * lanes) as usize;
             let score = scores[own];
             let is_hidden = score == f32::NEG_INFINITY.runtime();
             let power = select(is_hidden, 0.0f32, (score - max).exp());
@@ -426,17 +520,21 @@ fn attend(
             false,
             kind,
         );
-        next += TILE;
+        next += columns;
     }
+    // Until here, each thread has the sum of its own elements.
+    let sum = sum_of_lanes(sum, &mut shared, kind);
     if is_row && row >= own_row {
         let is_blind = max == f32::NEG_INFINITY.runtime();
         let start = place_of(&strides, row, operand::OUT);
         let factor = select(is_blind, 0.0f32, sum.recip());
-        for i in 0..width {
-            let value = sums[(UNIT_POS_PLANE * kind.width + i) as usize];
+        let mut i = lane;
+        while i < width {
+            let value = sums[(tile_row * kind.width + i) as usize];
             out[(start + i) as usize] = value * factor;
+            i += lanes;
         }
-        if has_sums {
+        if has_sums && lane == 0 {
             let place = place_of(&strides, row, operand::SUMS);
             logsumexp[place as usize] = select(is_blind, 0.0f32, max + sum.ln());
         }
@@ -453,22 +551,26 @@ fn mean_of_row(
     row: u32,
     is_row: bool,
     width: u32,
+    shared: &mut [f32],
+    #[comptime] kind: Kind,
 ) -> f32 {
+    let lanes = comptime!(kind.lanes());
     let mut mean = 0.0f32;
     if is_row {
         let grad_start = place_of(strides, row, operand::GRAD_OUT);
         let out_start = place_of(strides, row, operand::OUT);
-        for i in 0..width {
+        let mut i = UNIT_POS_PLANE % lanes;
+        while i < width {
             mean += grad_out[(grad_start + i) as usize] * out[(out_start + i) as usize];
+            i += lanes;
         }
     }
-    mean
+    sum_of_lanes(mean, shared, kind)
 }
 
 /// Replaces the products of a tile of the query and one of the key by the probabilities, and those of the
 /// gradient of the output and the value by the gradients of the products. The thread has the row of a place
-/// of the query. What is outside of the tensors, or was in a tile before, becomes 0. The gradient of the
-/// value only needs the probabilities.
+/// of the query. What is outside of the tensors, or was in a tile before, becomes 0.
 #[cube]
 fn slopes_of_row(
     mask: &[f32],
@@ -484,28 +586,26 @@ fn slopes_of_row(
     mean: f32,
     scale: f32,
     #[comptime] kind: Kind,
-    #[comptime] has_slopes: bool,
 ) {
     let mut sum = 0.0f32;
     if is_row {
         sum = logsumexp[place_of(strides, row, operand::SUMS) as usize];
     }
-    for i in 0..TILE {
-        let own = (UNIT_POS_PLANE * TILE + i) as usize;
-        let key = first_key + i;
+    let (columns, lanes) = comptime!((kind.column_count(), kind.lanes()));
+    let (tile_row, lane) = row_of_thread(kind);
+    for i in 0..comptime!(columns / lanes) {
+        let column = lane + i * lanes;
+        let own = (tile_row * columns + column) as usize;
+        let key = first_key + column;
         let mut probability = 0.0f32;
         let mut slope = 0.0f32;
         if is_row && key >= next_key && key < key_len && (!kind.is_causal || key <= row) {
             let score = masked_score(probabilities[own], mask, strides, row, key, scale, kind);
             probability = (score - sum).exp();
-            if has_slopes {
-                slope = probability * (slopes[own] - mean) * scale;
-            }
+            slope = probability * (slopes[own] - mean) * scale;
         }
         probabilities[own] = probability;
-        if has_slopes {
-            slopes[own] = slope;
-        }
+        slopes[own] = slope;
     }
     sync_plane();
 }
@@ -528,24 +628,29 @@ fn query_backward(
     scale: f32,
     #[comptime] kind: Kind,
 ) {
-    let mut probabilities = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut slopes = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut sums = Shared::<[f32]>::new_slice(comptime!((TILE * kind.width) as usize));
+    let rows = comptime!(kind.row_count());
+    let columns = comptime!(kind.column_count());
+    let lanes = comptime!(kind.lanes());
+    let mut probabilities = Shared::<[f32]>::new_slice(comptime!(kind.scores()));
+    let mut slopes = Shared::<[f32]>::new_slice(comptime!(kind.scores()));
+    let mut sums = Shared::<[f32]>::new_slice(comptime!((rows * kind.width) as usize));
     let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
-    let own_row = CUBE_POS_X * TILE;
-    let first_row = tile_start(own_row, query_len, kind.is_filled);
-    let row = first_row + UNIT_POS_PLANE;
+    let mut shared = Shared::<[f32]>::new_slice(UNITS as usize);
+    let own_row = CUBE_POS_X * rows;
+    let first_row = tile_start(own_row, query_len, rows, kind.is_filled);
+    let (tile_row, lane) = row_of_thread(kind);
+    let row = first_row + tile_row;
     let is_row = row < query_len;
-    let mean = mean_of_row(grad_out, out, &strides, row, is_row, width);
-    clear_row(&mut sums, kind.width);
+    let mean = mean_of_row(grad_out, out, &strides, row, is_row, width, &mut shared, kind);
+    clear(&mut sums, rows, kind.width);
     let mut end = key_len;
     if kind.is_causal {
-        end = clamp_max(first_row + TILE, key_len);
+        end = clamp_max(first_row + rows, key_len);
     }
     let mut next = 0u32;
     while next < end {
-        let first_key = tile_start(next, key_len, kind.is_filled);
+        let first_key = tile_start(next, key_len, columns, kind.is_filled);
         multiply_places(
             query,
             place_of(&strides, first_row, operand::QUERY),
@@ -559,7 +664,7 @@ fn query_backward(
             &mut filled,
             &mut more_filled,
             &mut probabilities,
-            kind.is_filled,
+            kind,
         );
         multiply_places(
             grad_out,
@@ -574,7 +679,7 @@ fn query_backward(
             &mut filled,
             &mut more_filled,
             &mut slopes,
-            kind.is_filled,
+            kind,
         );
         slopes_of_row(
             mask,
@@ -590,7 +695,6 @@ fn query_backward(
             mean,
             scale,
             kind,
-            true,
         );
         add_product(
             &slopes,
@@ -604,17 +708,19 @@ fn query_backward(
             false,
             kind,
         );
-        next += TILE;
+        next += columns;
     }
     if is_row && row >= own_row {
         let start = place_of(&strides, row, operand::GRAD);
-        for i in 0..width {
-            grad[(start + i) as usize] = sums[(UNIT_POS_PLANE * kind.width + i) as usize];
+        let mut i = lane;
+        while i < width {
+            grad[(start + i) as usize] = sums[(tile_row * kind.width + i) as usize];
+            i += lanes;
         }
     }
 }
 
-/// The gradients of a tile of the key, of the value, or of both.
+/// The gradients of a tile of the key and of the value.
 #[cube(launch_unchecked)]
 fn key_value_backward(
     grad_out: &[f32],
@@ -632,40 +738,30 @@ fn key_value_backward(
     strides: Sequence<u32>,
     scale: f32,
     #[comptime] kind: Kind,
-    #[comptime] has_key: bool,
-    #[comptime] has_value: bool,
 ) {
-    let mut probabilities = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut slopes =
-        Shared::<[f32]>::new_slice(comptime!(if has_key { (TILE * TILE) as usize } else { 1 }));
+    let rows = comptime!(kind.row_count());
+    let columns = comptime!(kind.column_count());
+    let mut probabilities = Shared::<[f32]>::new_slice(comptime!(kind.scores()));
+    let mut slopes = Shared::<[f32]>::new_slice(comptime!(kind.scores()));
     let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
-    let mut key_sums = Shared::<[f32]>::new_slice(comptime!(if has_key {
-        (TILE * kind.width) as usize
-    } else {
-        1
-    }));
-    let mut value_sums = Shared::<[f32]>::new_slice(comptime!(if has_value {
-        (TILE * kind.width) as usize
-    } else {
-        1
-    }));
-    if has_key {
-        clear_row(&mut key_sums, kind.width);
-    }
-    if has_value {
-        clear_row(&mut value_sums, kind.width);
-    }
-    let own_key = CUBE_POS_X * TILE;
-    let first_key = tile_start(own_key, key_len, kind.is_filled);
+    let mut shared = Shared::<[f32]>::new_slice(UNITS as usize);
+    let size = comptime!((columns * kind.width) as usize);
+    let mut key_sums = Shared::<[f32]>::new_slice(size);
+    let mut value_sums = Shared::<[f32]>::new_slice(size);
+    clear(&mut key_sums, columns, kind.width);
+    clear(&mut value_sums, columns, kind.width);
+    let own_key = CUBE_POS_X * columns;
+    let first_key = tile_start(own_key, key_len, columns, kind.is_filled);
     // The first place of the query that no tile had yet.
     let mut next = 0u32;
     if kind.is_causal {
-        next = first_key / TILE * TILE;
+        next = first_key / rows * rows;
     }
     while next < query_len {
-        let first_row = tile_start(next, query_len, kind.is_filled);
-        let row = first_row + UNIT_POS_PLANE;
+        let first_row = tile_start(next, query_len, rows, kind.is_filled);
+        let (tile_row, _) = row_of_thread(kind);
+        let row = first_row + tile_row;
         let is_row = row >= next && row < query_len;
         multiply_places(
             query,
@@ -680,29 +776,24 @@ fn key_value_backward(
             &mut filled,
             &mut more_filled,
             &mut probabilities,
-            kind.is_filled,
+            kind,
         );
-        if has_key {
-            multiply_places(
-                grad_out,
-                place_of(&strides, first_row, operand::GRAD_OUT),
-                strides[comptime!(operand::GRAD_OUT + 2)],
-                query_len - first_row,
-                value,
-                place_of(&strides, first_key, operand::VALUE),
-                strides[comptime!(operand::VALUE + 2)],
-                key_len - first_key,
-                width,
-                &mut filled,
-                &mut more_filled,
-                &mut slopes,
-                kind.is_filled,
-            );
-        }
-        let mut mean = 0.0f32;
-        if has_key {
-            mean = mean_of_row(grad_out, out, &strides, row, is_row, width);
-        }
+        multiply_places(
+            grad_out,
+            place_of(&strides, first_row, operand::GRAD_OUT),
+            strides[comptime!(operand::GRAD_OUT + 2)],
+            query_len - first_row,
+            value,
+            place_of(&strides, first_key, operand::VALUE),
+            strides[comptime!(operand::VALUE + 2)],
+            key_len - first_key,
+            width,
+            &mut filled,
+            &mut more_filled,
+            &mut slopes,
+            kind,
+        );
+        let mean = mean_of_row(grad_out, out, &strides, row, is_row, width, &mut shared, kind);
         slopes_of_row(
             mask,
             logsumexp,
@@ -717,50 +808,42 @@ fn key_value_backward(
             mean,
             scale,
             kind,
-            has_key,
         );
-        if has_value {
-            add_product(
-                &probabilities,
-                grad_out,
-                place_of(&strides, first_row, operand::GRAD_OUT),
-                strides[comptime!(operand::GRAD_OUT + 2)],
-                query_len - first_row,
-                width,
-                &mut filled,
-                &mut value_sums,
-                true,
-                kind,
-            );
-        }
-        if has_key {
-            add_product(
-                &slopes,
-                query,
-                place_of(&strides, first_row, operand::QUERY),
-                strides[comptime!(operand::QUERY + 2)],
-                query_len - first_row,
-                width,
-                &mut filled,
-                &mut key_sums,
-                true,
-                kind,
-            );
-        }
-        next += TILE;
+        add_product(
+            &probabilities,
+            grad_out,
+            place_of(&strides, first_row, operand::GRAD_OUT),
+            strides[comptime!(operand::GRAD_OUT + 2)],
+            query_len - first_row,
+            width,
+            &mut filled,
+            &mut value_sums,
+            true,
+            kind,
+        );
+        add_product(
+            &slopes,
+            query,
+            place_of(&strides, first_row, operand::QUERY),
+            strides[comptime!(operand::QUERY + 2)],
+            query_len - first_row,
+            width,
+            &mut filled,
+            &mut key_sums,
+            true,
+            kind,
+        );
+        next += rows;
     }
-    let own = first_key + UNIT_POS_PLANE;
-    if own >= own_key && own < key_len {
-        for i in 0..width {
-            let place = (UNIT_POS_PLANE * kind.width + i) as usize;
-            if has_key {
-                let start = place_of(&strides, own, operand::GRAD);
-                key_grad[(start + i) as usize] = key_sums[place];
-            }
-            if has_value {
-                let start = place_of(&strides, own, operand::GRAD_VALUE);
-                value_grad[(start + i) as usize] = value_sums[place];
-            }
+    // The threads share the elements of all places of the tile.
+    for i in 0..comptime!(columns * kind.width / UNITS) {
+        let element = UNIT_POS_PLANE + i * UNITS;
+        let (place, i) = (first_key + element / kind.width, element % kind.width);
+        if place >= own_key && place < key_len && i < width {
+            let start = place_of(&strides, place, operand::GRAD);
+            key_grad[(start + i) as usize] = key_sums[element as usize];
+            let start = place_of(&strides, place, operand::GRAD_VALUE);
+            value_grad[(start + i) as usize] = value_sums[element as usize];
         }
     }
 }
@@ -769,13 +852,13 @@ fn key_value_backward(
 enum Attention {
     Forward { kind: Kind, has_sums: bool },
     QueryBackward(Kind),
-    KeyValueBackward { kind: Kind, has_key: bool, has_value: bool },
+    KeyValueBackward(Kind),
 }
 
 impl Kernel for Attention {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
-        let settings = target.settings([TILE, 1, 1]);
+        let settings = target.settings([UNITS, 1, 1]);
         match *self {
             Attention::Forward { kind, has_sums } => Box::new(attend::Attend::new(
                 settings,
@@ -814,7 +897,7 @@ impl Kernel for Attention {
                 (),
                 kind,
             )),
-            Attention::KeyValueBackward { kind, has_key, has_value } => {
+            Attention::KeyValueBackward(kind) => {
                 Box::new(key_value_backward::KeyValueBackward::new(
                     settings,
                     device,
@@ -834,8 +917,6 @@ impl Kernel for Attention {
                     numbers(operand::COUNT),
                     (),
                     kind,
-                    has_key,
-                    has_value,
                 ))
             }
         }
@@ -870,23 +951,32 @@ impl Shape {
         self.width <= MAX_WIDTH
     }
 
-    fn kind(&self, inputs: &AttentionInputs) -> Kind {
+    /// The kernel that computes a tile of the query and goes through the key.
+    fn kind_for_query(&self, inputs: &AttentionInputs) -> Kind {
+        let wide = if self.key_len >= LONG { WIDEST } else { WIDE };
+        self.kind(inputs, NARROW, wide)
+    }
+
+    /// For tiles with so many blocks.
+    fn kind(&self, inputs: &AttentionInputs, rows: u32, columns: u32) -> Kind {
         let blocks = self.width.div_ceil(BLOCK);
         // Few widths, so that similar models share the compiled kernels.
         let width = (blocks.next_power_of_two() * BLOCK).min(MAX_WIDTH);
         Kind {
+            rows,
+            columns,
             width,
-            is_filled: self.query_len < TILE
-                || self.key_len < TILE
+            is_filled: self.query_len < rows * BLOCK
+                || self.key_len < columns * BLOCK
                 || !self.width.is_multiple_of(BLOCK),
             has_mask: inputs.mask.is_some(),
             is_causal: inputs.is_causal,
         }
     }
 
-    /// One group for each tile of `length` places in each head.
+    /// One group for each narrow tile of `length` places in each head.
     fn groups(&self, length: u32) -> [u32; 3] {
-        [length.div_ceil(TILE), self.heads, self.batch]
+        [length.div_ceil(NARROW * BLOCK), self.heads, self.batch]
     }
 }
 
@@ -951,7 +1041,8 @@ pub(crate) fn attention_kernel(
     {
         return attention_by_parts(inputs, out, logsumexp);
     }
-    let kernel = Attention::Forward { kind: shape.kind(inputs), has_sums: logsumexp.is_some() };
+    let kind = shape.kind_for_query(inputs);
+    let kernel = Attention::Forward { kind, has_sums: logsumexp.is_some() };
     let mut operands = input_operands(inputs).to_vec();
     operands.push((out, Access::Write, operand::OUT));
     operands.push((logsumexp.unwrap_or(out), Access::Write, operand::SUMS));
@@ -971,25 +1062,17 @@ pub(crate) fn attention_backward_kernel(
     {
         return attention_backward_by_parts(inputs, grads);
     }
-    let kind = shape.kind(own);
     let mut operands = vec![(*grad_out, Access::Read, operand::GRAD_OUT)];
     operands.extend(input_operands(own));
     operands.push((out, Access::Read, operand::OUT));
     operands.push((logsumexp, Access::Read, operand::SUMS));
     let mut query = operands.clone();
     query.push((&grads.query, Access::Write, operand::GRAD));
-    push(&Attention::QueryBackward(kind), &shape, shape.query_len, &query, own.scale)?;
+    let kernel = Attention::QueryBackward(shape.kind_for_query(own));
+    push(&kernel, &shape, shape.query_len, &query, own.scale)?;
     let mut both = operands;
     both.push((&grads.key, Access::Write, operand::GRAD));
     both.push((&grads.value, Access::Write, operand::GRAD_VALUE));
-    let parts: &[(bool, bool)] = if kind.width <= MAX_WIDTH_OF_TWO {
-        &[(true, true)]
-    } else {
-        &[(true, false), (false, true)]
-    };
-    for (has_key, has_value) in parts.iter().copied() {
-        let kernel = Attention::KeyValueBackward { kind, has_key, has_value };
-        push(&kernel, &shape, shape.key_len, &both, own.scale)?;
-    }
-    Ok(())
+    let kernel = Attention::KeyValueBackward(shape.kind(own, WIDE, NARROW));
+    push(&kernel, &shape, shape.key_len, &both, own.scale)
 }
