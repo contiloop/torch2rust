@@ -82,7 +82,6 @@ def cases():
         for count, replacement in [(1, True), (5, True), (50, True), (1, False), (6, False)]:
             make = lambda g, c=count, r=replacement: WeightedRandomSampler(WEIGHTS, c, r, g)
             args = {"weights": WEIGHTS, "num_samples": count, "replacement": replacement}
-            args["from_mkl"] = (count == 1 or not replacement) and torch.backends.mkl.is_available()
             yield case("weighted_random", make, seed, own, **args)
         for n in [1, 10, 12]:
             for size in [1, 3, 10, 100]:

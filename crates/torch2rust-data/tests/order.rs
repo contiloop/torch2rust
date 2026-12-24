@@ -113,12 +113,6 @@ fn samplers_give_the_order_of_pytorch() {
         follow_sampler(case, |generator| SubsetRandomSampler::new(indices, generator));
     }
     for case in cases(&suite, "weighted_random") {
-        // With MKL, PyTorch takes these numbers from a generator of Intel. torch2rust gives those of
-        // the Mac everywhere.
-        if flag(case, "from_mkl") {
-            eprintln!("skipped, because this PyTorch draws with MKL: {}", case.name);
-            continue;
-        }
         let weights = case.args["weights"].as_array().unwrap();
         let weights: Vec<f64> = weights.iter().map(|weight| weight.as_f64().unwrap()).collect();
         let replacement = flag(case, "replacement");

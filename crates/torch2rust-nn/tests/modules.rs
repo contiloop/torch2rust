@@ -275,11 +275,10 @@ fn modules_and_functions_compute_what_pytorch_does() {
             let on_gpu = !device.is_cpu();
             let has_double = case.inputs.values().any(|input| input.dtype == "float64")
                 || args["options"].to_string().contains("float64");
-            // The numbers of a generator depend on the device, and those of MKL on Intel.
-            let is_random = text(args, "name").to_lowercase() == "dropout"
-                && args["training"] == true
-                && (on_gpu || args["from_mkl"] == true);
-            if (on_gpu && has_double) || (is_random && args["error"].is_null()) {
+            // The numbers of a generator depend on the device.
+            let is_random =
+                text(args, "name").to_lowercase() == "dropout" && args["training"] == true;
+            if on_gpu && (has_double || (is_random && args["error"].is_null())) {
                 skipped += 1;
                 continue;
             }

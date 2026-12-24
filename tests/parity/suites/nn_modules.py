@@ -20,7 +20,6 @@ from torch.nn import functional as F
 
 FLOATS = [torch.float32, torch.float64]
 SEED = 11
-USES_MKL = torch.backends.mkl.is_available()
 
 
 def normal(*size, dtype=torch.float32, seed=0, scale=1.0):
@@ -72,8 +71,6 @@ def case(kind, name, options, tensors, inputs, training=True):
         args |= more
     except Exception as error:  # noqa: BLE001
         args["error"] = type(error).__name__
-    # The numbers come from a generator of Intel then.
-    args["from_mkl"] = "ropout" in name and USES_MKL
     label = f"{next(COUNT)} {name} {args['options']} {[list(t.shape) for t in tensors.values()]}"
     return Case(label, kind, lambda *_: results, tensors, args=args)
 

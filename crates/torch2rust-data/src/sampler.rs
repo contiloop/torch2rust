@@ -223,9 +223,6 @@ impl Default for WeightedRandomSamplerOpts {
 }
 
 /// Indices that are drawn with a probability in proportion to their weight.
-///
-/// Without replacement, and for a single sample, the order is that of PyTorch on a Mac. Builds of
-/// PyTorch with MKL, such as those for x86, draw other numbers there.
 #[derive(Clone)]
 pub struct WeightedRandomSampler {
     weights: Arc<[f64]>,

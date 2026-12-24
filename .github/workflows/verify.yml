@@ -35,10 +35,13 @@ jobs:
         with:
           path: .cache/pytorch
           key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
-      # The tests skip the vector instructions that the processor lacks.
-      - name: Vector instructions of the processor
+      # The tests skip the vector instructions that the processor lacks, and PyTorch computes some
+      # results differently on different processors.
+      - name: Processor
         if: runner.os == 'Linux'
-        run: grep -m1 -E '^flags' /proc/cpuinfo | grep -owE 'avx2|fma'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 -E '^flags' /proc/cpuinfo | grep -owE 'avx2|fma|avx512f'
       - run: cargo xtask setup
       - run: cargo xtask verify
 
