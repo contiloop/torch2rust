@@ -92,6 +92,8 @@ impl CubeDevice {
     }
 
     fn usage(&self) -> cubecl::MemoryUsage {
+        // Waiting commands hold on to memory of tensors that are gone.
+        self.gpu.lock().encode_waiting();
         self.client.memory_report(MemoryScope::CurrentStream).usage()
     }
 
