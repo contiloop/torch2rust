@@ -30,7 +30,7 @@
 use super::binary_kernels::maximum;
 use super::elem::Elem;
 use super::loops::{Operand, Operation, T, V, run};
-use crate::stream::queue;
+use crate::stream::{Together, gpu, queue};
 use cubecl::ir::Scope;
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
@@ -227,7 +227,14 @@ fn run_line(
     run(&mut queue, &nest, &elems, &memory, compute, operation, &numbers)
 }
 
+/// Sends the commands for all parameters together.
+fn together(operands: &[KernelOperands]) -> Result<Option<Together<'static>>> {
+    let Some(first) = operands.first() else { return Ok(None) };
+    gpu(first.meta(0).device().device_type()).map(|gpu| Some(gpu.together()))
+}
+
 pub(crate) fn fused_sgd_kernel(operands: &[KernelOperands], step: &SgdStep) -> Result<()> {
+    let _together = together(operands)?;
     let operation = Sgd {
         maximize: step.maximize,
         has_weight_decay: step.weight_decay != 0.0,
@@ -248,6 +255,7 @@ pub(crate) fn fused_adam_kernel(
     corrections: &[BiasCorrection],
     step: &AdamStep,
 ) -> Result<()> {
+    let _together = together(operands)?;
     let grad_weight = 1.0 - step.beta1;
     let operation = Adam {
         maximize: step.maximize,

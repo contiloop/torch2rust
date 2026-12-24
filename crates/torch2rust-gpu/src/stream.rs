@@ -74,10 +74,15 @@ const MAX_UNSENT: u32 = 16;
 /// which the CPU can encode what follows. Without this, the chain above takes 168 µs.
 const FIRST_SENT: u32 = 2;
 
+/// How many commands of one operator are sent together at most ([`Gpu::together`]).
+const MAX_TOGETHER: u32 = 256;
+
 /// The commands of one device. It is behind a lock, so that threads take turns.
 pub(crate) struct Queue {
     stream: Box<dyn CommandStream>,
     unsent: u32,
+    /// How many [`Together`] there are.
+    together: u32,
     /// Kernels that find an index outside a tensor write an [`IndexCheck`] here.
     index_errors: Option<Arc<DataPtr>>,
     /// Whether such a kernel ran since the last look.
@@ -86,7 +91,7 @@ pub(crate) struct Queue {
 
 impl Queue {
     pub fn new(stream: Box<dyn CommandStream>) -> Queue {
-        Queue { stream, unsent: 0, index_errors: None, may_have_index_error: false }
+        Queue { stream, unsent: 0, together: 0, index_errors: None, may_have_index_error: false }
     }
 
     pub fn push(&mut self, command: Command) -> Result<()> {
@@ -96,8 +101,9 @@ impl Queue {
         }
         self.stream.encode(&command)?;
         self.unsent += 1;
+        let limit = if self.together > 0 { MAX_TOGETHER } else { MAX_UNSENT };
         let is_enough =
-            self.unsent >= MAX_UNSENT || (self.unsent == FIRST_SENT && self.stream.is_idle());
+            self.unsent >= limit || (self.unsent == FIRST_SENT && self.stream.is_idle());
         if is_enough { self.send() } else { Ok(()) }
     }
 
@@ -237,6 +243,28 @@ impl Gpu {
 
     pub fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock()
+    }
+
+    /// Until the result is dropped, more commands than usual are sent together. An operator that makes a
+    /// command for each of many tensors holds it, because a group costs as much as ten small commands
+    /// and the program will not wait for the first of them. The lock of the queue stays free.
+    pub fn together(&self) -> Together<'_> {
+        self.lock().together += 1;
+        Together(self)
+    }
+}
+
+/// See [`Gpu::together`].
+pub(crate) struct Together<'a>(&'a Gpu);
+
+impl Drop for Together<'_> {
+    fn drop(&mut self) {
+        let mut queue = self.0.lock();
+        queue.together -= 1;
+        if queue.together == 0 && queue.unsent >= MAX_UNSENT {
+            // A failure is reported by the next call that waits, as that of a command.
+            let _ = queue.send();
+        }
     }
 }
 
