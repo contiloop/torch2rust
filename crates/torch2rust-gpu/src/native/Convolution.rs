@@ -17,18 +17,19 @@
 //!
 //! - [`Tile`] and [`GradTile`] multiply blocks of 8x8 elements at once (*cooperative matrices*). A plane of
 //!   32 threads computes up to 4x4 blocks. A block has 8 neighbouring positions in a row of the image on one
-//!   side and 8 channels on the other, so most blocks go from the memory of the image straight to
-//!   registers. Where pixels are missing or are no neighbours, the threads collect the block in threadgroup
-//!   memory.
-//! - [`Each`] and [`GradEach`] compute single elements. They are for few channels, such as depthwise
-//!   convolutions, and for devices without such blocks.
+//!   side and 8 channels on the other, so blocks go from the memory of the image straight to registers.
+//! - [`Each`] and [`GradEach`] compute single elements. They are for depthwise convolutions, and for devices
+//!   without such blocks.
+//!
+//! For [`Tile`] there has to be a pixel for every element of a block. Unless that is so already, another
+//! kernel first writes images that have zeros where pixels are missing ([`Prepare`]).
 //!
 //! With groups, every group of an image is an image of its own.
 
 use super::elem::Elem;
 use super::linear_algebra::{BLOCK, Block, TILE_UNITS, load_block};
 use super::loops::UNITS;
-use crate::command::{Command, Kernel, Target, buffer};
+use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
 use cubecl::prelude::*;
@@ -133,20 +134,33 @@ impl Shape {
         Ok(())
     }
 
-    /// The numbers that [`Geometry`] stands for.
-    fn add_to<'a>(&self, command: Command<'a>) -> Command<'a> {
-        command
-            .dims(&[self.groups, self.inputs, self.outputs])
-            .dims(&self.input)
-            .dims(&self.output)
-            .dims(&self.kernel)
-            .dims(&self.stride)
-            .dims(&self.padding)
-            .dims(&self.dilation)
+    /// The numbers in the order of [`geometry`].
+    fn numbers(&self) -> [i64; COUNT] {
+        let [height, width] = self.input;
+        let [out_height, out_width] = self.output;
+        let ([kernel_height, kernel_width], [stride_y, stride_x]) = (self.kernel, self.stride);
+        let ([padding_y, padding_x], [dilation_y, dilation_x]) = (self.padding, self.dilation);
+        [
+            self.groups,
+            self.inputs,
+            self.outputs,
+            height,
+            width,
+            out_height,
+            out_width,
+            kernel_height,
+            kernel_width,
+            stride_y,
+            stride_x,
+            padding_y,
+            padding_x,
+            dilation_y,
+            dilation_x,
+        ]
     }
 }
 
-/// The order of the numbers that all kernels here get ([`Shape::add_to`]).
+/// The order of the numbers of a [`Shape`].
 mod geometry {
     pub const GROUPS: usize = 0;
     pub const INPUTS: usize = 1;
@@ -175,19 +189,33 @@ fn pixel_under(
     #[comptime] dim: usize,
     #[comptime] is_transposed: bool,
 ) -> (bool, u32) {
-    let stride = shape[STRIDE + dim];
-    let padding = shape[PADDING + dim];
     let shift = element * shape[DILATION + dim];
-    let size = shape[INPUT_HEIGHT + dim];
     if is_transposed {
-        let place = position + padding;
-        let pixel = (place - shift) / stride;
-        let is_inside = place >= shift && pixel * stride == place - shift && pixel < size;
-        (is_inside, pixel)
+        pixel_before(position + shape[PADDING + dim], shift, shape, dim, true)
     } else {
-        let place = position * stride + shift;
-        let pixel = place - padding;
-        (place >= padding && pixel < size, pixel)
+        let place = position * shape[STRIDE + dim] + shift;
+        let pixel = place - shape[PADDING + dim];
+        (place >= shape[PADDING + dim] && pixel < shape[INPUT_HEIGHT + dim], pixel)
+    }
+}
+
+/// The pixel whose number times `stride` is `place - shift`, and whether there is one. Divisions are slow,
+/// so `has_stride` says whether one is necessary.
+#[cube]
+fn pixel_before(
+    place: u32,
+    shift: u32,
+    shape: &Sequence<u32>,
+    #[comptime] dim: usize,
+    #[comptime] has_stride: bool,
+) -> (bool, u32) {
+    let distance = place - shift;
+    if has_stride {
+        let pixel = distance / shape[STRIDE + dim];
+        let is_one = pixel * shape[STRIDE + dim] == distance;
+        (place >= shift && is_one && pixel < shape[INPUT_HEIGHT + dim], pixel)
+    } else {
+        (place >= shift && distance < shape[INPUT_HEIGHT + dim], distance)
     }
 }
 
@@ -197,15 +225,35 @@ struct TileKind {
     /// The blocks of a tile: of outputs, and of positions.
     rows: u8,
     columns: u8,
-    is_transposed: bool,
     has_bias: bool,
-    /// Whether neighbouring positions have neighbouring pixels.
-    is_dense: bool,
-    /// Whether besides there is a pixel for every element of a block.
-    is_simple: bool,
+    /// Whether neighbouring positions are more than one pixel apart in a row.
+    has_stride: bool,
 }
 
-/// `weight` was made by [`pack`].
+/// The order of the numbers that the kernel for tiles gets ([`Tiling`]).
+mod tiling {
+    pub const GROUPS: usize = 0;
+    pub const INPUT_BLOCKS: usize = 1;
+    pub const OUTPUTS: usize = 2;
+    pub const OUTPUT_HEIGHT: usize = 3;
+    pub const OUTPUT_WIDTH: usize = 4;
+    pub const KERNEL_HEIGHT: usize = 5;
+    pub const KERNEL_WIDTH: usize = 6;
+    /// The height and the width of the images.
+    pub const HEIGHT: usize = 7;
+    pub const WIDTH: usize = 8;
+    /// The elements between the pixels for neighbours in a column of the output, and of the kernel.
+    pub const POSITION_ROW: usize = 9;
+    pub const KERNEL_ROW: usize = 10;
+    pub const STRIDE: usize = 11;
+    pub const DILATION: usize = 12;
+    pub const PHASE: usize = 13;
+    pub const COUNT: usize = 14;
+}
+
+/// `weight` was made by [`pack`]. Each channel of `input` has a row for each row of the image, and in it the
+/// pixels at the columns `0, stride, 2 * stride, ...`, then those at `1, stride + 1, ...` and so on, each of
+/// these phases with `PHASE` elements. So neighbouring positions always have neighbouring pixels.
 #[cube(launch_unchecked)]
 fn convolve_tile(
     input: &[f32],
@@ -219,35 +267,38 @@ fn convolve_tile(
     let rows = comptime!(kind.rows as usize);
     let columns = comptime!(kind.columns as usize);
     let lanes = comptime!(kind.rows as u32 * BLOCK);
-    let (inputs, outputs) = (shape[INPUTS], shape[OUTPUTS]);
-    let (in_width, out_width) = (shape[INPUT_WIDTH], shape[OUTPUT_WIDTH]);
-    let in_area = shape[INPUT_HEIGHT] * in_width;
-    let out_area = shape[OUTPUT_HEIGHT] * out_width;
-    let places = shape[KERNEL_HEIGHT] * shape[KERNEL_WIDTH];
-    let input_blocks = inputs.div_ceil(BLOCK);
+    let (input_blocks, outputs) = (shape[tiling::INPUT_BLOCKS], shape[tiling::OUTPUTS]);
+    let (out_height, out_width) = (shape[tiling::OUTPUT_HEIGHT], shape[tiling::OUTPUT_WIDTH]);
+    let in_area = shape[tiling::HEIGHT] * shape[tiling::WIDTH];
+    let out_area = out_height * out_width;
 
     let image = first_image + CUBE_POS_Z;
-    let group = image % shape[GROUPS];
+    let group = image % shape[tiling::GROUPS];
     let first_output = CUBE_POS_Y * lanes;
     let tile = group * outputs.div_ceil(lanes) + CUBE_POS_Y;
     let step = BLOCK * lanes;
-    let weight_start = tile * places * input_blocks * step;
-    let input_start = image * inputs * in_area;
-    let out_start = image * outputs * out_area + first_output * out_area;
+    let places = shape[tiling::KERNEL_HEIGHT] * shape[tiling::KERNEL_WIDTH];
+    let mut weight_start = tile * places * input_blocks * step;
+    let out_start = (image * outputs + first_output) * out_area;
 
     // The first position of each block. The last block of a row starts earlier, so that it ends with the
-    // row, and leaves out what its neighbour writes from `own` on. After the last row there is nothing.
+    // row, and leaves out what its neighbour writes from `own` on. A tile without enough blocks computes the
+    // last one again.
     let width_blocks = out_width.div_ceil(BLOCK);
-    let mut ys = Sequence::<u32>::new();
+    let mut starts = Sequence::<u32>::new();
     let mut owns = Sequence::<u32>::new();
     let mut xs = Sequence::<u32>::new();
+    let mut outs = Sequence::<u32>::new();
     #[unroll]
     for j in 0..columns {
         let block = CUBE_POS_X * comptime!(kind.columns as u32) + comptime!(j as u32);
-        let own = (block % width_blocks) * BLOCK;
-        ys.push(block / width_blocks);
+        let block = clamp_max(block, out_height * width_blocks - 1);
+        let (y, own) = (block / width_blocks, (block % width_blocks) * BLOCK);
+        let x = clamp_max(own, clamp_min(out_width, BLOCK) - BLOCK);
+        starts.push(image * input_blocks * BLOCK * in_area + y * shape[tiling::POSITION_ROW] + x);
         owns.push(own);
-        xs.push(clamp_max(own, clamp_min(out_width, BLOCK) - BLOCK));
+        xs.push(x);
+        outs.push(out_start + y * out_width + x);
     }
 
     let mut collected = Shared::<[f32]>::new_slice(comptime!((BLOCK * BLOCK) as usize));
@@ -285,59 +336,32 @@ fn convolve_tile(
         }
     }
 
-    for place in 0..places {
-        let kernel_y = place / shape[KERNEL_WIDTH];
-        let kernel_x = place % shape[KERNEL_WIDTH];
-        for block in 0..input_blocks {
-            let mut weights = Sequence::<Block>::new();
-            let start = weight_start + (place * input_blocks + block) * step;
-            #[unroll]
-            for i in 0..rows {
-                let start = start + comptime!(i as u32 * BLOCK);
-                weights.push(load_block(weight, start, lanes, MatrixIdent::A, true));
-            }
-            let first_input = block * BLOCK;
-            #[unroll]
-            for j in 0..columns {
-                let (is_row, y) = pixel_under(ys[j], kernel_y, &shape, 0usize, kind.is_transposed);
-                if ys[j] < shape[OUTPUT_HEIGHT] && is_row {
-                    let start = input_start + first_input * in_area + y * in_width;
-                    let (is_first, x) =
-                        pixel_under(xs[j], kernel_x, &shape, 1usize, kind.is_transposed);
-                    let is_whole = comptime!(kind.is_simple)
-                        || (comptime!(kind.is_dense)
-                            && is_first
-                            && x + BLOCK <= in_width
-                            && first_input + BLOCK <= inputs);
-                    if is_whole {
-                        let pixels = load_block(input, start + x, in_area, MatrixIdent::B, false);
-                        #[unroll]
-                        for i in 0..rows {
-                            let sum = &sums[comptime!(i * columns + j)];
-                            cmma::execute(&weights[i], &pixels, sum, sum);
-                        }
-                    } else if comptime!(!kind.is_simple) {
-                        sync_plane();
-                        #[unroll]
-                        for part in 0..comptime!(BLOCK * BLOCK / TILE_UNITS) {
-                            let place = UNIT_POS_PLANE + part * TILE_UNITS;
-                            let (channel, lane) = (place / BLOCK, place % BLOCK);
-                            let position = xs[j] + lane;
-                            let (is_inside, x) =
-                                pixel_under(position, kernel_x, &shape, 1usize, kind.is_transposed);
-                            let mut value = 0.0f32;
-                            if is_inside && position < out_width && first_input + channel < inputs {
-                                value = input[(start + channel * in_area + x) as usize];
-                            }
-                            collected[place as usize] = value;
-                        }
-                        sync_plane();
-                        let pixels = load_block(&collected, 0u32, BLOCK, MatrixIdent::B, false);
-                        #[unroll]
-                        for i in 0..rows {
-                            let sum = &sums[comptime!(i * columns + j)];
-                            cmma::execute(&weights[i], &pixels, sum, sum);
-                        }
+    // Neighbours in a row of the kernel come one after the other, because they read the same cache lines.
+    for block in 0..input_blocks {
+        for kernel_y in 0..shape[tiling::KERNEL_HEIGHT] {
+            let row = block * BLOCK * in_area + kernel_y * shape[tiling::KERNEL_ROW];
+            for kernel_x in 0..shape[tiling::KERNEL_WIDTH] {
+                let mut weights = Sequence::<Block>::new();
+                #[unroll]
+                for i in 0..rows {
+                    let start = weight_start + comptime!(i as u32 * BLOCK);
+                    weights.push(load_block(weight, start, lanes, MatrixIdent::A, true));
+                }
+                weight_start += step;
+                let mut place = kernel_x * shape[tiling::DILATION];
+                if kind.has_stride {
+                    let stride = shape[tiling::STRIDE];
+                    place = (place % stride) * shape[tiling::PHASE] + place / stride;
+                }
+                place += row;
+                #[unroll]
+                for j in 0..columns {
+                    let start = starts[j] + place;
+                    let pixels = load_block(input, start, in_area, MatrixIdent::B, false);
+                    #[unroll]
+                    for i in 0..rows {
+                        let sum = &sums[comptime!(i * columns + j)];
+                        cmma::execute(&weights[i], &pixels, sum, sum);
                     }
                 }
             }
@@ -350,26 +374,23 @@ fn convolve_tile(
         #[unroll]
         for j in 0..columns {
             let sum = &sums[comptime!(i * columns + j)];
-            let start = out_start + first * out_area + ys[j] * out_width + xs[j];
-            if ys[j] < shape[OUTPUT_HEIGHT] {
-                if owns[j] + BLOCK <= out_width && first_output + first + BLOCK <= outputs {
-                    let end = out.len();
-                    let to = &mut out[start as usize..end];
-                    cmma::store(to, sum, out_area, MatrixLayout::RowMajor);
-                } else {
-                    sync_plane();
-                    cmma::store(&mut collected[..], sum, BLOCK, MatrixLayout::RowMajor);
-                    sync_plane();
-                    #[unroll]
-                    for part in 0..comptime!(BLOCK * BLOCK / TILE_UNITS) {
-                        let place = UNIT_POS_PLANE + part * TILE_UNITS;
-                        let (output, lane) = (place / BLOCK, place % BLOCK);
-                        let x = xs[j] + lane;
-                        let is_own = x >= owns[j] && x < out_width;
-                        if is_own && first_output + first + output < outputs {
-                            out[(start + output * out_area + lane) as usize] =
-                                collected[place as usize];
-                        }
+            let start = outs[j] + first * out_area;
+            if owns[j] + BLOCK <= out_width && first_output + first + BLOCK <= outputs {
+                let end = out.len();
+                cmma::store(&mut out[start as usize..end], sum, out_area, MatrixLayout::RowMajor);
+            } else {
+                sync_plane();
+                cmma::store(&mut collected[..], sum, BLOCK, MatrixLayout::RowMajor);
+                sync_plane();
+                #[unroll]
+                for part in 0..comptime!(BLOCK * BLOCK / TILE_UNITS) {
+                    let place = UNIT_POS_PLANE + part * TILE_UNITS;
+                    let (output, lane) = (place / BLOCK, place % BLOCK);
+                    let x = xs[j] + lane;
+                    let is_own = x >= owns[j] && x < out_width;
+                    if is_own && first_output + first + output < outputs {
+                        out[(start + output * out_area + lane) as usize] =
+                            collected[place as usize];
                     }
                 }
             }
@@ -377,36 +398,125 @@ fn convolve_tile(
     }
 }
 
-/// Copies a weight so that a tile reads neighbours. For each tile of outputs and each element of the
-/// kernel, there are the inputs, up to a multiple of a block, and for each of them the outputs of the tile.
-/// What the weight does not have is 0.
+/// Copies a weight so that a tile reads neighbours. For each tile of outputs, each block of inputs and each
+/// element of the kernel, there are the 8 inputs, and for each of them the outputs of the tile. What the
+/// weight does not have is 0.
 #[cube(launch_unchecked)]
 fn pack(
     weight: &[f32],
     out: &mut [f32],
     count: u32,
     lanes: u32,
+    group_step: u32,
     inputs: u32,
     outputs: u32,
     places: u32,
     output_step: u32,
     input_step: u32,
+    #[comptime] is_reversed: bool,
 ) {
     let index = ABSOLUTE_POS_X;
     if index < count {
-        let padded = inputs.div_ceil(BLOCK) * BLOCK;
+        let blocks = inputs.div_ceil(BLOCK);
         let tiles = outputs.div_ceil(lanes);
         let rest = index / lanes;
-        let (input, rest) = (rest % padded, rest / padded);
+        let (lane, rest) = (rest % BLOCK, rest / BLOCK);
         let (place, rest) = (rest % places, rest / places);
+        let input = (rest % blocks) * BLOCK + lane;
+        let rest = rest / blocks;
         let (tile, group) = (rest % tiles, rest / tiles);
         let output = tile * lanes + index % lanes;
+        let place = if is_reversed { places - 1 - place } else { place };
         let mut value = 0.0f32;
         if input < inputs && output < outputs {
-            let start = group * inputs * outputs * places + place;
+            let start = group * group_step + place;
             value = weight[(start + output * output_step + input * input_step) as usize];
         }
         out[index as usize] = value;
+    }
+}
+
+/// How [`prepare`] fills an image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Preparation {
+    /// The pixels with the padding around them, in the phases that [`convolve_tile`] describes.
+    Pad,
+    /// The gradient of an output with zeros between its elements and around them, on which the reversed
+    /// kernel moves by one pixel at a time.
+    Spread,
+    /// A channel for each input and each element of the kernel, with a pixel for each position (`im2col`).
+    /// Few inputs then fill whole blocks.
+    Unfold,
+}
+
+/// The channel, the row and the column of the pixel for an element of an image that [`prepare`] writes, and
+/// whether there is one.
+#[cube]
+fn pixel_for(
+    channel: u32,
+    row: u32,
+    column: u32,
+    phase: u32,
+    shape: &Sequence<u32>,
+    #[comptime] preparation: Preparation,
+    #[comptime] has_stride: bool,
+) -> (bool, u32, u32, u32) {
+    let (kernel_height, kernel_width) = (shape[KERNEL_HEIGHT], shape[KERNEL_WIDTH]);
+    if comptime!(preparation == Preparation::Unfold) {
+        let places = kernel_height * kernel_width;
+        let place = channel % places;
+        let (is_row, y) = pixel_under(row, place / kernel_width, shape, 0usize, false);
+        let (is_column, x) = pixel_under(column, place % kernel_width, shape, 1usize, false);
+        (is_row && is_column && column < shape[OUTPUT_WIDTH], channel / places, y, x)
+    } else if comptime!(preparation == Preparation::Spread) {
+        // For the first position, the last element of the kernel lies over the first one of this image.
+        let up = (kernel_height - 1) * shape[DILATION];
+        let left = (kernel_width - 1) * shape[DILATION + 1];
+        let (is_row, y) = pixel_before(row + shape[PADDING], up, shape, 0usize, has_stride);
+        let (is_column, x) =
+            pixel_before(column + shape[PADDING + 1], left, shape, 1usize, has_stride);
+        (is_row && is_column, channel, y, x)
+    } else {
+        let mut column = column;
+        if has_stride {
+            column = (column % phase) * shape[STRIDE + 1] + column / phase;
+        }
+        let (y, x) = (row - shape[PADDING], column - shape[PADDING + 1]);
+        let is_row = row >= shape[PADDING] && y < shape[INPUT_HEIGHT];
+        let is_column = column >= shape[PADDING + 1] && x < shape[INPUT_WIDTH];
+        (is_row && is_column, channel, y, x)
+    }
+}
+
+/// The threads of a group of [`prepare`]: columns and rows.
+const PREPARE_UNITS: [u32; 2] = [32, 8];
+
+/// Writes images with the sizes `channels`, `height` and `width`. A group has some columns and rows of a
+/// channel, so that few divisions are necessary.
+#[cube(launch_unchecked)]
+fn prepare(
+    input: &[f32],
+    out: &mut [f32],
+    channels: u32,
+    height: u32,
+    width: u32,
+    phase: u32,
+    shape: Sequence<u32>,
+    #[comptime] preparation: Preparation,
+    #[comptime] has_stride: bool,
+) {
+    let column = CUBE_POS_X * comptime!(PREPARE_UNITS[0]) + UNIT_POS_X;
+    let row = CUBE_POS_Y * comptime!(PREPARE_UNITS[1]) + UNIT_POS_Y;
+    if column < width && row < height {
+        let (channel, image) = (CUBE_POS_Z % channels, CUBE_POS_Z / channels);
+        let (is_inside, channel, y, x) =
+            pixel_for(channel, row, column, phase, &shape, preparation, has_stride);
+        let mut value = 0.0f32;
+        if is_inside && channel < shape[INPUTS] {
+            let row = (image * shape[INPUTS] + channel) * shape[INPUT_HEIGHT] + y;
+            value = input[(row * shape[INPUT_WIDTH] + x) as usize];
+        }
+        out[((CUBE_POS_Z * height + row) * width + column) as usize] = value;
     }
 }
 
@@ -717,7 +827,7 @@ macro_rules! build {
             properties,
             $(build!(@buffer $buffer),)*
             $(build!(@number $number),)*
-            crate::command::numbers(COUNT),
+            numbers(COUNT),
             $($more,)*
         ))
     }};
@@ -730,19 +840,32 @@ struct Tile(TileKind);
 
 impl Kernel for Tile {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
-        let new = convolve_tile::ConvolveTile::new;
-        build!(target, TILE_UNITS, new, [input weight bias out], [first_image], self.0)
+        let (device, properties) = target.properties();
+        Box::new(convolve_tile::ConvolveTile::new(
+            target.settings([TILE_UNITS, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            buffer(),
+            (),
+            numbers(tiling::COUNT),
+            self.0,
+        ))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Pack;
+struct Pack {
+    is_reversed: bool,
+}
 
 impl Kernel for Pack {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let settings = target.settings([UNITS, 1, 1]);
-        let (from, to) = (buffer(), buffer());
+        let (from, to, reversed) = (buffer(), buffer(), self.is_reversed);
         Box::new(pack::Pack::new(
             settings,
             device,
@@ -756,6 +879,35 @@ impl Kernel for Pack {
             (),
             (),
             (),
+            (),
+            reversed,
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Prepare {
+    preparation: Preparation,
+    has_stride: bool,
+}
+
+impl Kernel for Prepare {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        let [columns, rows] = PREPARE_UNITS;
+        Box::new(prepare::Prepare::new(
+            target.settings([columns, rows, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            (),
+            (),
+            (),
+            (),
+            numbers(COUNT),
+            self.preparation,
+            self.has_stride,
         ))
     }
 }
@@ -804,12 +956,11 @@ impl Kernel for GradEach {
 /// between. The first number is for tiles, the second for elements.
 const MAX_WORK: [i64; 2] = [1 << 37, 1 << 33];
 
-/// With fewer channels than this, a block would have more zeros than elements.
-const MIN_BLOCK_CHANNELS: i64 = 8;
+const BLOCK_SIZE: i64 = BLOCK as i64;
 
 /// So many blocks next to each other, up to 4, cover a number of elements.
 fn blocks_for(count: i64) -> u8 {
-    match (count as u64).div_ceil(BLOCK.into()) {
+    match count_of(count, BLOCK_SIZE) {
         1 => 1,
         2 => 2,
         _ => 4,
@@ -818,20 +969,219 @@ fn blocks_for(count: i64) -> u8 {
 
 /// So many blocks next to each other, up to 4, fit into a number of elements, which is at least 8.
 fn blocks_within(count: i64) -> u8 {
-    match count / i64::from(BLOCK) {
+    match count / BLOCK_SIZE {
         1 => 1,
         2 | 3 => 2,
         _ => 4,
     }
 }
 
+/// How many parts of a size cover some elements.
+fn count_of(elements: i64, size: i64) -> i64 {
+    (elements as u64).div_ceil(size as u64) as i64
+}
+
+/// New memory for as many elements as the product of the sizes.
 fn empty_like(tensor: &Tensor, sizes: &[i64]) -> Result<Tensor> {
+    let numel: i64 = sizes.iter().product();
+    torch_check!(numel <= u32::MAX.into(), "a convolution is too large for the GPU");
     ops::empty::call(sizes, Some(tensor.dtype()), None, Some(tensor.device()), None, None)
 }
 
 /// The first element in bytes.
 fn start(meta: &TensorMeta) -> usize {
     meta.storage_offset() as usize * meta.itemsize()
+}
+
+/// Pushes a command for a kernel with the memory of some tensors, the last of which it writes, and some
+/// numbers.
+fn push<const N: usize>(
+    kernel: &(impl Kernel + std::hash::Hash + Eq + Clone),
+    groups: [i64; 3],
+    tensors: [&Tensor; N],
+    numbers: &[&[i64]],
+) -> Result<()> {
+    let access = |i: usize| if i + 1 == N { Access::Write } else { Access::Read };
+    let operands =
+        KernelOperands::new(tensors.into_iter().enumerate().map(|(i, tensor)| (tensor, access(i))));
+    let locked = operands.lock()?;
+    let mut command = Command::new(kernel, groups.map(|count| count as u32));
+    for arg in 0..N {
+        let meta = operands.meta(arg);
+        let memory = locked.guard().data_ptr(meta.storage()?)?;
+        command = if arg + 1 == N {
+            command.write(memory, start(meta), u32::MAX)
+        } else {
+            command.read(memory, start(meta), u32::MAX)
+        };
+    }
+    let command = numbers.iter().fold(command, |command, numbers| command.dims(numbers));
+    queue(tensors[0].device())?.push(command)
+}
+
+/// What the kernel for tiles convolves: images that have a pixel for every element of every block.
+struct Tiling {
+    preparation: Option<Preparation>,
+    /// The channels of an image.
+    inputs: i64,
+    height: i64,
+    width: i64,
+    kernel: [i64; 2],
+    stride: [i64; 2],
+    dilation: [i64; 2],
+    /// The elements of a row for each phase of the stride.
+    phase: i64,
+}
+
+impl Tiling {
+    fn new(shape: &Shape, is_transposed: bool) -> Tiling {
+        let Shape { inputs, output, kernel, stride, dilation, .. } = *shape;
+        let extent = |dim: usize| (kernel[dim] - 1) * dilation[dim];
+        // Every block has 8 positions, even if the output is not so wide.
+        let positions = output[1].max(BLOCK_SIZE);
+        if is_transposed {
+            let width = positions + extent(1);
+            return Tiling {
+                preparation: Some(Preparation::Spread),
+                inputs,
+                height: output[0] + extent(0),
+                width,
+                kernel,
+                stride: [1, 1],
+                dilation,
+                phase: width,
+            };
+        }
+        let places = shape.places();
+        let is_whole = shape.padding == [0, 0] && stride[1] == 1 && positions == output[1];
+        if inputs < BLOCK_SIZE && places > 1 && inputs * places <= shape.outputs.max(BLOCK_SIZE) {
+            return Tiling {
+                preparation: Some(Preparation::Unfold),
+                inputs: inputs * places,
+                height: output[0],
+                width: positions,
+                kernel: [1, 1],
+                stride: [1, 1],
+                dilation: [1, 1],
+                phase: positions,
+            };
+        }
+        if is_whole && inputs % BLOCK_SIZE == 0 {
+            return Tiling {
+                preparation: None,
+                inputs,
+                height: shape.input[0],
+                width: shape.input[1],
+                kernel,
+                stride,
+                dilation,
+                phase: shape.input[1],
+            };
+        }
+        let phase = positions + extent(1) / stride[1];
+        Tiling {
+            preparation: Some(Preparation::Pad),
+            inputs,
+            height: (output[0] - 1) * stride[0] + extent(0) + 1,
+            width: phase * stride[1].min(extent(1) + 1),
+            kernel,
+            stride,
+            dilation,
+            phase,
+        }
+    }
+
+    fn channels(&self) -> i64 {
+        count_of(self.inputs, BLOCK_SIZE) * BLOCK_SIZE
+    }
+
+    fn places(&self) -> i64 {
+        self.kernel[0] * self.kernel[1]
+    }
+}
+
+/// `out = weight * input + bias` in blocks, or its gradient if the shape is transposed.
+fn convolve_tiles(
+    shape: &Shape,
+    is_transposed: bool,
+    input: &Tensor,
+    weight: &Tensor,
+    bias: Option<&Tensor>,
+    out: &Tensor,
+) -> Result<()> {
+    let tiling = Tiling::new(shape, is_transposed);
+    let channels = tiling.channels();
+    let prepared = match tiling.preparation {
+        None => input.shallow_clone(),
+        Some(preparation) => {
+            let sizes = [shape.images, channels, tiling.height, tiling.width];
+            let images = empty_like(input, &sizes)?;
+            let [columns, rows] = PREPARE_UNITS.map(i64::from);
+            let groups = [
+                count_of(tiling.width, columns),
+                count_of(tiling.height, rows),
+                shape.images * channels,
+            ];
+            let kernel = Prepare { preparation, has_stride: shape.stride != [1, 1] };
+            let sizes = [channels, tiling.height, tiling.width, tiling.phase];
+            push(&kernel, groups, [input, &images], &[&sizes, &shape.numbers()])?;
+            images
+        }
+    };
+
+    let rows = blocks_for(shape.outputs);
+    let lanes = i64::from(rows) * BLOCK_SIZE;
+    let output_tiles = count_of(shape.outputs, lanes);
+    let packed =
+        empty_like(weight, &[shape.groups, output_tiles, channels, tiling.places(), lanes])?;
+    let count = packed.numel();
+    let is_unfolded = tiling.preparation == Some(Preparation::Unfold);
+    let groups = [count_of(count, UNITS.into()), 1, 1];
+    // The unfolded channels are neighbours in the weight.
+    let input_step = if is_unfolded { 1 } else { shape.input_step };
+    let numbers = [
+        count,
+        lanes,
+        shape.weights() / shape.groups,
+        tiling.inputs,
+        shape.outputs,
+        tiling.places(),
+        shape.output_step,
+        input_step,
+    ];
+    push(&Pack { is_reversed: is_transposed }, groups, [weight, &packed], &[&numbers])?;
+
+    let position_blocks = shape.output[0] * count_of(shape.output[1], BLOCK_SIZE);
+    let columns = blocks_for(position_blocks * BLOCK_SIZE);
+    let has_stride = tiling.stride[1] > 1;
+    let kernel = Tile(TileKind { rows, columns, has_bias: bias.is_some(), has_stride });
+    let work = shape.outputs * shape.positions() * channels * tiling.places();
+    let max_images = (MAX_WORK[0] / work).max(1);
+    for first in (0..shape.images).step_by(max_images as usize) {
+        let images = max_images.min(shape.images - first);
+        let groups = [count_of(position_blocks, columns.into()), output_tiles, images];
+        // The kernel without a bias does not look at the buffer.
+        let tensors = [&prepared, &packed, bias.unwrap_or(weight), out];
+        let numbers: [i64; 1 + tiling::COUNT] = [
+            first,
+            shape.groups,
+            channels / BLOCK_SIZE,
+            shape.outputs,
+            shape.output[0],
+            shape.output[1],
+            tiling.kernel[0],
+            tiling.kernel[1],
+            tiling.height,
+            tiling.width,
+            tiling.stride[0] * tiling.width,
+            tiling.dilation[0] * tiling.width,
+            tiling.stride[1],
+            tiling.dilation[1],
+            tiling.phase,
+        ];
+        push(&kernel, groups, tensors, &[&numbers])?;
+    }
+    Ok(())
 }
 
 /// `out = weight * input + bias`, or its gradient if the shape is transposed.
@@ -844,90 +1194,20 @@ fn convolve(
     out: &Tensor,
 ) -> Result<()> {
     shape.check()?;
-    let device = input.device();
-    let is_tiled = shape.inputs >= MIN_BLOCK_CHANNELS && queue(device)?.has_matrix_blocks();
-    let rows = blocks_for(shape.outputs);
-    let lanes = i64::from(rows) * i64::from(BLOCK);
-    let block = i64::from(BLOCK);
-    let count = |size: i64, step: i64| (size as u64).div_ceil(step as u64) as i64;
-    let packed_len = shape.groups
-        * count(shape.outputs, lanes)
-        * lanes
-        * count(shape.inputs, block)
-        * block
-        * shape.places();
-    let packed = if is_tiled {
-        torch_check!(packed_len <= u32::MAX.into(), "a weight is too large for the GPU");
-        Some(empty_like(weight, &[packed_len])?)
-    } else {
-        None
-    };
-
-    let mut tensors = vec![
-        (input, Access::Read),
-        (weight, Access::Read),
-        // The kernels without a bias do not look at the buffer.
-        (bias.unwrap_or(weight), Access::Read),
-        (out, Access::Write),
-    ];
-    tensors.extend(packed.as_ref().map(|packed| (packed, Access::Write)));
-    let operands = KernelOperands::new(tensors);
-    let locked = operands.lock()?;
-    let memory = |arg: usize| locked.guard().data_ptr(operands.meta(arg).storage()?);
-    let starts: Vec<usize> = (0..operands.len()).map(|arg| start(operands.meta(arg))).collect();
-    let mut queue = queue(device)?;
-    let max_work = MAX_WORK[usize::from(!is_tiled)];
-    let max_images = (max_work / shape.work()).max(1);
-
-    if is_tiled {
-        let command = Command::new(&Pack, [count(packed_len, UNITS.into()) as u32, 1, 1])
-            .read(memory(1)?, starts[1], u32::MAX)
-            .write(memory(4)?, starts[4], u32::MAX)
-            .dims(&[packed_len, lanes, shape.inputs, shape.outputs, shape.places()])
-            .dims(&[shape.output_step, shape.input_step]);
-        queue.push(command)?;
-        let position_blocks = shape.output[0] * count(shape.output[1], block);
-        let columns = blocks_for(position_blocks * block);
-        let is_dense = shape.stride[1] == 1;
-        let kernel = Tile(TileKind {
-            rows,
-            columns,
-            is_transposed,
-            has_bias: bias.is_some(),
-            is_dense,
-            is_simple: is_dense
-                && !is_transposed
-                && shape.padding == [0, 0]
-                && shape.inputs % block == 0
-                && shape.output[1] >= block,
-        });
-        for first in (0..shape.images).step_by(max_images as usize) {
-            let groups = [
-                count(position_blocks, columns.into()),
-                count(shape.outputs, lanes),
-                max_images.min(shape.images - first),
-            ];
-            let command = Command::new(&kernel, groups.map(|count| count as u32))
-                .read(memory(0)?, starts[0], u32::MAX)
-                .read(memory(4)?, starts[4], u32::MAX)
-                .read(memory(2)?, starts[2], u32::MAX)
-                .write(memory(3)?, starts[3], u32::MAX)
-                .u32(first as u32);
-            queue.push(shape.add_to(command))?;
-        }
-        return Ok(());
+    // Depthwise convolutions would leave most of a block empty.
+    let is_dense = shape.inputs * shape.outputs >= BLOCK_SIZE;
+    if is_dense && queue(input.device())?.has_matrix_blocks() {
+        return convolve_tiles(shape, is_transposed, input, weight, bias, out);
     }
     let kernel = Each { is_transposed, has_bias: bias.is_some() };
     let elements = shape.outputs * shape.positions();
+    let max_images = (MAX_WORK[1] / shape.work()).max(1);
     for first in (0..shape.images).step_by(max_images as usize) {
-        let numel = max_images.min(shape.images - first) * elements;
-        let command = Command::new(&kernel, [count(numel, UNITS.into()) as u32, 1, 1])
-            .read(memory(0)?, starts[0], u32::MAX)
-            .read(memory(1)?, starts[1], u32::MAX)
-            .read(memory(2)?, starts[2], u32::MAX)
-            .write(memory(3)?, starts[3], u32::MAX)
-            .dims(&[first * elements, numel, shape.output_step, shape.input_step]);
-        queue.push(shape.add_to(command))?;
+        let count = max_images.min(shape.images - first) * elements;
+        let groups = [count_of(count, UNITS.into()), 1, 1];
+        let tensors = [input, weight, bias.unwrap_or(weight), out];
+        let steps = [first * elements, count, shape.output_step, shape.input_step];
+        push(&kernel, groups, tensors, &[&steps, &shape.numbers()])?;
     }
     Ok(())
 }
@@ -936,15 +1216,12 @@ fn convolve(
 /// elements than threads. Each writes the sum of its part, and then these are added up.
 fn weight_gradient(shape: &Shape, grad: &Tensor, input: &Tensor, out: &Tensor) -> Result<()> {
     shape.check()?;
-    let device = input.device();
-    let has_blocks = shape.inputs.min(shape.outputs) >= MIN_BLOCK_CHANNELS;
-    let is_tiled = has_blocks && queue(device)?.has_matrix_blocks();
+    let has_blocks = shape.inputs.min(shape.outputs) >= BLOCK_SIZE;
+    let is_tiled = has_blocks && queue(input.device())?.has_matrix_blocks();
     let (rows, columns) =
         if is_tiled { (blocks_within(shape.outputs), blocks_within(shape.inputs)) } else { (1, 1) };
-    let block = i64::from(BLOCK);
-    let count = |size: i64, step: i64| (size as u64).div_ceil(step as u64) as i64;
-    let tiles = count(shape.outputs, i64::from(rows) * block)
-        * count(shape.inputs, i64::from(columns) * block)
+    let tiles = count_of(shape.outputs, i64::from(rows) * BLOCK_SIZE)
+        * count_of(shape.inputs, i64::from(columns) * BLOCK_SIZE)
         * shape.places()
         * shape.groups;
     let batch = shape.images / shape.groups;
@@ -952,40 +1229,26 @@ fn weight_gradient(shape: &Shape, grad: &Tensor, input: &Tensor, out: &Tensor) -
     // So many groups or threads keep a GPU busy. All parts together should not need much more memory than
     // the images.
     let (wanted, steps) = if is_tiled {
-        (count(BUSY_GROUPS, tiles), batch * count(shape.positions(), block))
+        (count_of(BUSY_GROUPS, tiles), batch * count_of(shape.positions(), BLOCK_SIZE))
     } else {
-        (count(BUSY_THREADS, weights), batch * shape.output[0])
+        (count_of(BUSY_THREADS, weights), batch * shape.output[0])
     };
     let elements =
         shape.images * (shape.inputs * shape.pixels()).max(shape.outputs * shape.positions());
     let room = (elements / weights).max(MIN_PARTS);
-    let parts = wanted.min(room).min(steps).min(u32::MAX as i64 / weights).max(1);
+    let parts = wanted.min(room).min(steps).min(i64::from(u32::MAX) / weights).max(1);
     let sums = if parts == 1 {
         out.shallow_clone()
     } else {
-        let sizes = out.sizes();
-        empty_like(out, &[&[parts], &sizes[..]].concat())?
+        empty_like(out, &[&[parts], &out.sizes()[..]].concat())?
     };
-    {
-        let operands = KernelOperands::new([
-            (grad, Access::Read),
-            (input, Access::Read),
-            (&sums, Access::Write),
-        ]);
-        let locked = operands.lock()?;
-        let memory = |arg: usize| locked.guard().data_ptr(operands.meta(arg).storage()?);
-        let tile = GradTile(GradTileKind { rows, columns, is_dense: shape.stride[1] == 1 });
-        let command = if is_tiled {
-            Command::new(&tile, [tiles as u32, parts as u32, 1])
-        } else {
-            Command::new(&GradEach, [count(parts * weights, UNITS.into()) as u32, 1, 1])
-        };
-        let command = command
-            .read(memory(0)?, start(operands.meta(0)), u32::MAX)
-            .read(memory(1)?, start(operands.meta(1)), u32::MAX)
-            .write(memory(2)?, start(operands.meta(2)), u32::MAX)
-            .dims(&[shape.images, parts, weights]);
-        queue(device)?.push(shape.add_to(command))?;
+    let numbers: [&[i64]; 2] = [&[shape.images, parts, weights], &shape.numbers()];
+    if is_tiled {
+        let kernel = GradTile(GradTileKind { rows, columns, is_dense: shape.stride[1] == 1 });
+        push(&kernel, [tiles, parts, 1], [grad, input, &sums], &numbers)?;
+    } else {
+        let groups = [count_of(parts * weights, UNITS.into()), 1, 1];
+        push(&GradEach, groups, [grad, input, &sums], &numbers)?;
     }
     if parts > 1 {
         ops::sum_intlist_out::call(&sums, Some(&[0]), false, None, out)?;
