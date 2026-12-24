@@ -4009,8 +4009,11 @@ dependencies = [
 name = "torch2rust-data"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "torch2rust-aten",
  "torch2rust-c10",
+ "torch2rust-cpu",
+ "torch2rust-parity",
 ]
 
 [[package]]
