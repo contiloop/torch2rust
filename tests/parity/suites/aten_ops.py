@@ -643,6 +643,44 @@ def indexing():
             yield call("value_selecting_reduction_backward", "cpu", grad=T(cut, a["dtype"]), dim=dim, indices=zeros, sizes=size, keepdim=True)
 
 
+    yield from indexing_nothing()
+
+
+def indexing_nothing():
+    """A tensor without elements whose places an index names. What the original says to that depends on
+    the operator and on the number of dimensions."""
+
+    def places(size, value):
+        return T(size, "int64", value=[value] * torch.Size(size).numel())
+
+    def ones(size, kind="float32"):
+        return T(size, kind, value=[1] * torch.Size(size).numel())
+
+    for picks in [V([0]), V([0], "int32"), V([5, -1]), V([], "int64")]:
+        count = len(picks["value"])
+        for name in ["index_add", "index_add_"]:
+            yield call(name, "cpu", self=ones([0]), dim=0, index=picks, source=ones([count]))
+            yield call(name, "cpu", self=ones([0, 3]), dim=0, index=picks, source=ones([count, 3]))
+            yield call(name, "cpu", self=ones([0, 3]), dim=1, index=picks, source=ones([0, count]))
+            yield call(name, "cpu", self=ones([2, 0, 3]), dim=-2, index=picks, source=ones([2, count, 3]), alpha=2)
+    # These are checked before.
+    for index, source in [
+        (T([1], "float32", value=[0]), ones([1, 3])),
+        (places([1, 1], 0), ones([1, 3])),
+        (V([0]), ones([1, 3], "float64")),
+        (V([0, 0]), ones([1, 3])),
+        (V([0]), ones([1, 4])),
+        (V([0]), ones([3])),
+    ]:
+        yield call("index_add", "cpu", self=ones([0, 3]), dim=0, index=index, source=source)
+    for size, picked in [([0], [1]), ([0, 3], [1, 3]), ([0, 3], [1, 0])]:
+        a, index, source = ones(size), places(picked, 0), ones(picked)
+        yield call("gather", "cpu", self=a, dim=0, index=index)
+        yield call("scatter.src", "cpu", self=a, dim=0, index=index, src=source)
+        yield call("scatter.value", "cpu", self=a, dim=0, index=index, value=1)
+        yield call("scatter_add_", "cpu", self=a, dim=0, index=index, src=source)
+
+
 def softmaxes():
     for _ in range(40):
         a = T(R.choice(SHAPES), R.choice(FLOATS + ["int64", "float16"]), any_layout())

@@ -36,7 +36,8 @@ use smallvec::SmallVec;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_not_implemented,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_index,
+    torch_check_not_implemented,
 };
 
 /// Where the indices of element `position` lead, relative to its place without them, and whether they
@@ -615,7 +616,16 @@ fn along_dim(
         lengths: Numbers::from_elem(indexed.sizes().get(dim).copied().unwrap_or(1), 1),
         steps: Numbers::from_elem(step, 1),
     };
-    if places.dims.numel() == 0 { Ok(()) } else { body(&places) }
+    if places.dims.numel() == 0 {
+        return Ok(());
+    }
+    // No index can be right, and there is no memory to give to a kernel.
+    torch_check_index!(
+        indexed.numel() != 0,
+        "aten::{} on the GPU got an index that is out of range",
+        check.name()
+    );
+    body(&places)
 }
 
 pub(crate) fn gather_kernel(input: &Tensor, dim: i64, index: &Tensor, out: &Tensor) -> Result<()> {

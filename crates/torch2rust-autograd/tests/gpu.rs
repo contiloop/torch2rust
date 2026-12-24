@@ -22,13 +22,22 @@ impl Setting for Gpu {
         Device::new(DeviceType::MPS, 0)
     }
 
-    fn known_difference(&self, call: &Value, _expected: &Value) -> Option<&'static str> {
+    fn known_difference(&self, call: &Value, expected: &Value) -> Option<&'static str> {
+        let message = expected["first"]["message"].as_str().unwrap_or("");
         match call["op"].as_str().unwrap().split('.').next().unwrap() {
             "dropout" | "dropout_" => Some("the numbers of a generator depend on the device"),
             // The reference ran on the CPU, where both are different calls.
             "to" if call["op"] == "to.device" => Some("the tensor is on the GPU already"),
             "tensor_split" if call["op"].as_str().unwrap().contains("tensor_indices") => {
                 Some("the indices have to be on the CPU")
+            }
+            // The gradient selects from it at an index that is out of range. PyTorch reports that on
+            // the CPU, and on `mps` only if the result has elements.
+            "index_add" | "index_add_"
+                if message.contains("out of DATA bounds")
+                    && call["args"]["self"]["value"].as_array().is_some_and(Vec::is_empty) =>
+            {
+                Some("the GPU does not look at an index that selects nothing")
             }
             _ => None,
         }

@@ -422,7 +422,7 @@ pub(crate) fn kernels() -> GpuKernels {
             indexing::gather_out(self_, dim, index, out, indexing_kernels::gather_kernel)
         },
         index_add_out: |self_, dim, index, source, alpha, out| {
-            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+            indexing::index_add_out(self_, dim, index, out, |out, dim, index| {
                 indexing_kernels::index_add_kernel(out, dim, index, source, alpha)
             })
         },

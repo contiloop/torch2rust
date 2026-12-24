@@ -45,20 +45,11 @@ pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> 
         "addmv" if call["args"]["mat"]["size"].as_array().unwrap().contains(&0.into()) => {
             Some("the result of the original has the wrong shape")
         }
-        // The original does not look at the index if there is nothing to add to. Every kernel here
-        // reports that it is out of range.
-        "index_add" | "index_add_" if adds_to_nothing(call) => Some("the index is out of range"),
         // Every other operator with an output refuses arguments that need a gradient. The original
         // fails only in the backward pass here.
         "silu_backward.grad_input" => Some("it fails before the backward pass"),
         _ => None,
     }
-}
-
-fn adds_to_nothing(call: &Value) -> bool {
-    let has_elements =
-        |name: &str| !call["args"][name]["size"].as_array().unwrap().contains(&0.into());
-    !has_elements("self") && has_elements("index")
 }
 
 /// Whether the same operators compute the result as in the original.

@@ -198,6 +198,27 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
     );
 }
 
+/// There is no memory to give to a kernel, so the call itself finds the error.
+#[test]
+fn an_index_into_nothing_is_an_error_at_once() {
+    let Some(_turn) = turn() else { return };
+    let index = Tensor::from_slice(&[0i64], [1]).to(MPS);
+    let (nothing, one) = (numbers(&[0], MPS), numbers(&[1], MPS));
+    let calls = [
+        ("gather", ops::gather::call(&nothing, 0, &index, false)),
+        ("scatter", ops::scatter::call(&nothing, 0, &index, &one)),
+        ("scatter_add", ops::scatter_add::call(&nothing, 0, &index, &one)),
+        ("index_add", ops::index_add::call(&nothing, 0, &index, &one, Scalar::Long(1))),
+        ("index_select", ops::index_select::call(&nothing, 0, &index)),
+    ];
+    for (name, result) in calls {
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Index, "{name}: {error}");
+        assert!(error.message().contains("out of range"), "{name}: {error}");
+    }
+    mps::synchronize().unwrap();
+}
+
 fn call_and_drop(result: Result<Tensor>) {
     drop(result.unwrap());
 }
