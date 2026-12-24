@@ -29,3 +29,8 @@ torch2rust-serialize.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 torch2rust-parity = { workspace = true, features = ["operators"] }
+
+# Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
+[[bench]]
+name = "mnist_mlp"
+harness = false

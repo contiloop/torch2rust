@@ -330,6 +330,23 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 - **Our side** always makes one pass over a parameter, its gradient and its state, and no temporary
   tensors.
 
+## The MNIST example
+
+The training of `examples/rust/mnist_mlp` next to that of `examples/python/mnist_mlp.py` on the CPU, with
+the functions of the two programs. Both compute the same: 784 inputs, 128 numbers after the first layer, 10
+classes, batches of 64 images, SGD.
+
+- `step` is a call of `train_step` for a batch that is there already. PyTorch uses the fastest of its three
+  implementations of SGD.
+- `epoch` is a call of `train`: 938 steps for 60,000 images in a random order, with the loading of the
+  batches and one number read at the end. Both programs are as they are in the repository.
+- `epoch_fastest_loader` is the same with the fastest loader. That is two worker threads on our side.
+  PyTorch chooses between the loader of the example, two worker processes, and a loader that takes the
+  images of a batch at once.
+
+<!-- begin mnist_mlp -->
+<!-- end mnist_mlp -->
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
