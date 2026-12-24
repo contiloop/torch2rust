@@ -52,6 +52,34 @@ jobs:
       - run: cargo xtask data
       - run: cargo xtask verify
 
+  # The kernels of the CPU, and what computes with them, on processors with fewer instructions. The job above
+  # uses the best ones of its machine.
+  instructions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CRATES: -p torch2rust-cpu -p torch2rust-autograd -p torch2rust-nn -p torch2rust-optim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: Swatinem/rust-cache@v2
+      - run: grep -m1 'model name' /proc/cpuinfo
+      - run: uv sync --locked
+      - name: Without special instructions
+        run: cargo test --no-fail-fast $CRATES
+        env:
+          TORCH2RUST_CPU_CAPABILITY: default
+      - name: With AVX2
+        if: always()
+        run: cargo test --no-fail-fast $CRATES
+        env:
+          TORCH2RUST_CPU_CAPABILITY: avx2
+      - name: On one thread
+        if: always()
+        run: cargo test --no-fail-fast $CRATES
+        env:
+          OMP_NUM_THREADS: 1
+
   # A job of its own, because it compiles everything again with other options.
   linking:
     strategy:
