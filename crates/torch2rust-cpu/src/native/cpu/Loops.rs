@@ -218,8 +218,9 @@ const UNROLL: usize = 4;
 /// Elements that pass through a buffer at a time.
 const CHUNK: usize = 128;
 
-/// The length of a repeated number, for the loop that reads the most of it at once.
-const REPEATED: usize = UNROLL * MAX_SIZE;
+/// The length of a repeated number, for the loop that reads the most of it at once: four vectors with
+/// eight lanes, or one with [`MAX_SIZE`].
+const REPEATED: usize = 32;
 
 type Buffer<T, const LEN: usize> = [MaybeUninit<T>; LEN];
 
@@ -256,46 +257,58 @@ unsafe fn scatter<T: Copy>(from: *const T, len: usize, to: *mut T, stride: i64) 
 /// All `len` elements of the inputs can be read, and nobody else uses those of `out`. An input either
 /// is `out` or does not overlap it.
 #[inline(always)]
-unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, Op: VecOp<T, N>>(
-    op: Op,
-    out: *mut T,
+unsafe fn vectorized_loop<T: Real, const N: usize, I: Isa>(
+    op: impl VecOp<T, N>,
+    mut out: *mut T,
     mut from: [*const T; N],
     steps: [usize; N],
     len: usize,
 ) {
-    let end = out.wrapping_add(len);
-    let mut out = out;
+    /// Whether the function is long, as a constant that the compiler knows.
+    #[inline(always)]
+    const fn is_long<T: Real, const N: usize, Op: VecOp<T, N>>(_: &Op) -> bool {
+        Op::IS_LONG
+    }
+    let size = T::Vec::<I>::SIZE;
+    const { assert!(UNROLL * T::Vec::<I>::SIZE <= REPEATED && MAX_SIZE <= REPEATED) };
     let mut left = len;
     // SAFETY: the loops stay below `len`, for which the caller vouches. A repeated number is at
     // least as long as what is read of it at once.
     unsafe {
-        while !Op::IS_LONG && left >= UNROLL * V::SIZE {
-            let results: [V; UNROLL] = from_fn(inlined!(|i| {
-                op.call(from_fn(
-                    #[inline(always)]
-                    |arg| V::loadu(from[arg].add(i * V::SIZE)),
-                ))
-            }));
-            for (i, result) in results.iter().enumerate() {
-                result.storeu(out.add(i * V::SIZE));
+        if is_long(&op) {
+            let size = T::LongVec::<I>::SIZE;
+            while left >= size {
+                let x = from_fn(inlined!(|arg| T::LongVec::<I>::loadu(from[arg])));
+                op.call(x).storeu(out);
+                out = out.add(size);
+                from = from_fn(|arg| from[arg].add(steps[arg] * size));
+                left -= size;
             }
-            out = out.add(UNROLL * V::SIZE);
-            from = from_fn(|arg| from[arg].add(steps[arg] * UNROLL * V::SIZE));
-            left -= UNROLL * V::SIZE;
+        } else {
+            while left >= UNROLL * size {
+                let results: [T::Vec<I>; UNROLL] = from_fn(inlined!(|i| {
+                    op.call(from_fn(inlined!(|arg| T::Vec::<I>::loadu(from[arg].add(i * size)))))
+                }));
+                for (i, result) in results.iter().enumerate() {
+                    result.storeu(out.add(i * size));
+                }
+                out = out.add(UNROLL * size);
+                from = from_fn(|arg| from[arg].add(steps[arg] * UNROLL * size));
+                left -= UNROLL * size;
+            }
         }
-        while left >= V::SIZE {
-            let x = from_fn(inlined!(|arg| V::loadu(from[arg])));
+        while left >= size {
+            let x = from_fn(inlined!(|arg| T::Vec::<I>::loadu(from[arg])));
             op.call(x).storeu(out);
-            out = out.add(V::SIZE);
-            from = from_fn(|arg| from[arg].add(steps[arg] * V::SIZE));
-            left -= V::SIZE;
+            out = out.add(size);
+            from = from_fn(|arg| from[arg].add(steps[arg] * size));
+            left -= size;
         }
         if left > 0 {
-            let x = from_fn(inlined!(|arg| V::loadu_first(from[arg], left)));
+            let x = from_fn(inlined!(|arg| T::Vec::<I>::loadu_first(from[arg], left)));
             op.call(x).storeu_first(out, left);
         }
     }
-    debug_assert!(out.wrapping_add(left) == end);
 }
 
 /// Runs a function on operands with any strides, which are in bytes.
@@ -304,7 +317,7 @@ unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, O
 /// All `len` elements of the inputs can be read, and nobody else uses those of `out`. An input either
 /// has the same places as `out` or none of them.
 #[inline(always)]
-unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
+unsafe fn vectorized_row<T: Real, const N: usize, I: Isa>(
     op: impl VecOp<T, N>,
     out: *mut T,
     out_stride: i64,
@@ -327,7 +340,7 @@ unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
     let has_no_gaps = strides.iter().all(|stride| *stride == size || *stride == 0);
     if (has_no_gaps && out_stride == size) || len == 1 {
         // SAFETY: passed on.
-        return unsafe { vectorized_loop::<T, N, V, _>(op, out, places, steps, len) };
+        return unsafe { vectorized_loop::<T, N, I>(op, out, places, steps, len) };
     }
     let mut buffers: [Buffer<T, CHUNK>; N] = [const { buffer() }; N];
     let mut results: Buffer<T, CHUNK> = buffer();
@@ -350,7 +363,7 @@ unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
             }
             let place = out.byte_offset(offset(out_stride));
             let to = if out_stride == size { place } else { results.as_mut_ptr().cast() };
-            vectorized_loop::<T, N, V, _>(op, to, places, steps, len);
+            vectorized_loop::<T, N, I>(op, to, places, steps, len);
             if out_stride != size {
                 scatter(to, len, place, out_stride);
             }
@@ -378,7 +391,7 @@ impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for VectorizedLoop2d<'_, T
             // SAFETY: `cpu_kernel_vec` holds the locks of the operands, whose elements are of this
             // type, and the iterator has checked how they overlap.
             unsafe {
-                vectorized_row::<T, N, T::Vec<I>>(
+                vectorized_row::<T, N, I>(
                     self.op,
                     place(0).cast(),
                     inner[0],

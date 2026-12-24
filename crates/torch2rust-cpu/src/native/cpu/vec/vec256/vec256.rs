@@ -8,6 +8,7 @@
 //!
 //! The original calls SLEEF for elementary functions. Those of [`super::elementary`] replace it.
 
+use super::twice::Twice;
 use super::vec_base::{Bits, Isa, Vectorized};
 use std::arch::x86_64::*;
 use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Sub};
@@ -20,6 +21,8 @@ pub struct Avx2;
 impl Isa for Avx2 {
     type F32 = F32x8;
     type F64 = F64x4;
+    type LongF32 = Twice<F32x8>;
+    type LongF64 = Twice<F64x4>;
 }
 
 #[derive(Debug, Clone, Copy)]

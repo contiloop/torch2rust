@@ -19,6 +19,8 @@ pub struct Neon;
 impl Isa for Neon {
     type F32 = F32x4;
     type F64 = F64x2;
+    type LongF32 = F32x4;
+    type LongF64 = F64x2;
 }
 
 #[derive(Debug, Clone, Copy)]

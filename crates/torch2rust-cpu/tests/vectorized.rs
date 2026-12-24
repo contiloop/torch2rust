@@ -101,22 +101,29 @@ operations! {
 
 struct Run<'a, F, T>(&'a F, &'a [T], &'a [T]);
 
-impl<F: Operation, T: Real> Kernel for Run<'_, F, T> {
-    type Output = Vec<T>;
-
+impl<F: Operation, T: Real> Run<'_, F, T> {
     #[inline(always)]
-    fn run<I: Isa>(self) -> Vec<T> {
+    fn with<V: Vectorized<Element = T>>(&self) -> Vec<T> {
         let mut out = self.1.to_vec();
-        let size = T::Vec::<I>::SIZE;
-        for start in (0..out.len()).step_by(size) {
+        for start in (0..out.len()).step_by(V::SIZE) {
             // SAFETY: the lengths are multiples of every vector size.
             unsafe {
-                let a = T::Vec::<I>::loadu(self.1.as_ptr().add(start));
-                let b = T::Vec::<I>::loadu(self.2.as_ptr().add(start));
+                let a = V::loadu(self.1.as_ptr().add(start));
+                let b = V::loadu(self.2.as_ptr().add(start));
                 self.0.apply(a, b).storeu(out.as_mut_ptr().add(start));
             }
         }
         out
+    }
+}
+
+impl<F: Operation, T: Real> Kernel for Run<'_, F, T> {
+    /// The results with both kinds of vectors that a level has for a type.
+    type Output = [Vec<T>; 2];
+
+    #[inline(always)]
+    fn run<I: Isa>(self) -> [Vec<T>; 2] {
+        [self.with::<T::Vec<I>>(), self.with::<T::LongVec<I>>()]
     }
 }
 
@@ -129,16 +136,16 @@ fn check(
 ) {
     let a: Vec<f64> = SPECIAL.iter().flat_map(|a| [*a; 16]).collect();
     let b: Vec<f64> = SPECIAL.iter().flat_map(|_| SPECIAL).collect();
-    let actual = with_capability(capability, Run(&operation, &a, &b)).unwrap();
-    for i in 0..a.len() {
+    let results = with_capability(capability, Run(&operation, &a, &b)).unwrap();
+    for (actual, i) in results.iter().flat_map(|actual| (0..a.len()).map(move |i| (actual, i))) {
         let expected = f64_(a[i], b[i]);
         let is_same =
             actual[i].to_bits() == expected.to_bits() || (actual[i].is_nan() && expected.is_nan());
         assert!(is_same, "{name}({}, {}) is {} on {capability:?}", a[i], b[i], actual[i]);
     }
     let [a, b] = [a, b].map(|x| x.into_iter().map(|x| x as f32).collect::<Vec<f32>>());
-    let actual = with_capability(capability, Run(&operation, &a, &b)).unwrap();
-    for i in 0..a.len() {
+    let results = with_capability(capability, Run(&operation, &a, &b)).unwrap();
+    for (actual, i) in results.iter().flat_map(|actual| (0..a.len()).map(move |i| (actual, i))) {
         let expected = f32_(a[i], b[i]);
         let is_same =
             actual[i].to_bits() == expected.to_bits() || (actual[i].is_nan() && expected.is_nan());
@@ -154,20 +161,25 @@ impl Kernel for Rest {
 
     #[inline(always)]
     fn run<I: Isa>(self) {
-        check_accesses::<I::F32>();
-        check_accesses::<I::F64>();
-        let size = I::F32::SIZE;
-        assert!(size <= torch2rust_cpu::native::cpu::vec::MAX_SIZE);
-        assert_eq!(size, 2 * I::F64::SIZE);
-        let bits = I::F32::splat(1.0).to_bits();
-        let shifted = I::F32::from_bits(bits.shr::<23>().shl::<23>());
-        assert_eq!(shifted.reduce(|a, b| a + b), size as f32);
-        let bits = I::F64::splat(1.5).to_bits();
-        let shifted = I::F64::from_bits(bits.shr::<52>().shl::<52>());
-        assert_eq!(shifted.reduce(|a, b| a + b), I::F64::SIZE as f64);
-        let two = I::F32::from_bits(bits_plus_one_exponent(I::F32::one()));
-        assert_eq!(two.reduce(f32::max), 2.0);
+        check_rest::<I::F32, I::F64>();
+        check_rest::<I::LongF32, I::LongF64>();
     }
+}
+
+#[inline(always)]
+fn check_rest<V: Vectorized<Element = f32>, W: Vectorized<Element = f64>>() {
+    check_accesses::<V>();
+    check_accesses::<W>();
+    assert!(V::SIZE <= torch2rust_cpu::native::cpu::vec::MAX_SIZE);
+    assert_eq!(V::SIZE, 2 * W::SIZE);
+    let bits = V::splat(1.0).to_bits();
+    let shifted = V::from_bits(bits.shr::<23>().shl::<23>());
+    assert_eq!(shifted.reduce(|a, b| a + b), V::SIZE as f32);
+    let bits = W::splat(1.5).to_bits();
+    let shifted = W::from_bits(bits.shr::<52>().shl::<52>());
+    assert_eq!(shifted.reduce(|a, b| a + b), W::SIZE as f64);
+    let two = V::from_bits(bits_plus_one_exponent(V::one()));
+    assert_eq!(two.reduce(f32::max), 2.0);
 }
 
 #[inline(always)]
@@ -201,6 +213,7 @@ fn check_accesses<V: Vectorized>() {
         let x = unsafe { V::loadu(numbers.as_ptr()) };
         let is_last = x.eq(V::constant(count as f64));
         assert!(V::any(is_last));
+        assert!(!V::all(is_last) && V::all(V::zero().lt(x)));
         assert!(!V::any(x.lt(V::one())));
     }
 }

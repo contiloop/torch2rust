@@ -13,6 +13,8 @@ pub struct Portable;
 impl Isa for Portable {
     type F32 = Array<f32, 4>;
     type F64 = Array<f64, 2>;
+    type LongF32 = Self::F32;
+    type LongF64 = Self::F64;
 }
 
 #[derive(Debug, Clone, Copy)]

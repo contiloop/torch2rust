@@ -99,7 +99,7 @@ impl<T: Real, F> Sums<T, F, 0> {
             #[inline(always)]
             fn run<I: Isa>(self) -> [f64; S] {
                 // SAFETY: `Sums::total` is only called for channels of operands that are locked.
-                unsafe { self.0.run::<T::Vec<I>, S>() }
+                unsafe { self.0.run::<T::LongVec<I>, S>() }
             }
         }
 

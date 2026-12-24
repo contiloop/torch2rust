@@ -273,17 +273,17 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
             let scores = scores.wrapping_add(row * block.keys.len());
             // SAFETY: the operands are locked, and the buffers of this thread have room for the block.
             unsafe {
-                let len = attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let len = attention.add_mask::<T::LongVec<I>>(block, row, scores);
                 scores.add(len).write_bytes(0, block.keys.len() - len);
-                let own = largest::<T::Vec<I>>(scores, len);
+                let own = largest::<T::LongVec<I>>(scores, len);
                 let new = if max[row] > own { max[row] } else { own };
                 if new == -T::INFINITY {
                     // Nothing is visible yet. The exponential of a difference of infinities is no number.
                     scores.write_bytes(0, len);
                     continue;
                 }
-                let shift = T::Vec::<I>::splat(new);
-                let zero = T::Vec::<I>::zero();
+                let shift = T::LongVec::<I>::splat(new);
+                let zero = T::LongVec::<I>::zero();
                 let own = map_reduce(
                     scores,
                     [scores.cast_const()],
@@ -299,10 +299,15 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                 if is_first {
                     sum[row] = own;
                 } else {
-                    let factor = T::Vec::<I>::splat(max[row] - new).exp();
+                    let factor = T::LongVec::<I>::splat(max[row] - new).exp();
                     sum[row] = own + sum[row] * factor.reduce(|a, _| a);
                     let out = out.wrapping_add(row * width);
-                    map(out, [out.cast_const()], width, inlined!(|[x]: [T::Vec<I>; 1]| x * factor));
+                    map(
+                        out,
+                        [out.cast_const()],
+                        width,
+                        inlined!(|[x]: [T::LongVec<I>; 1]| x * factor),
+                    );
                 }
                 max[row] = new;
             }
@@ -452,14 +457,14 @@ impl<T: Real + Numeric> Kernel for Slopes<'_, T> {
             let scores = scores.wrapping_add(row * block.keys.len());
             // SAFETY: the operands are locked, and the buffer of this thread has room for the block.
             unsafe {
-                let len = attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let len = attention.add_mask::<T::LongVec<I>>(block, row, scores);
                 scores.add(len).write_bytes(0, block.keys.len() - len);
-                let sum = T::Vec::<I>::splat(*logsumexp.at(block.batch, block.head, place));
+                let sum = T::LongVec::<I>::splat(*logsumexp.at(block.batch, block.head, place));
                 map(
                     scores,
                     [scores.cast_const()],
                     len,
-                    inlined!(|[x]: [T::Vec<I>; 1]| (x - sum).exp()),
+                    inlined!(|[x]: [T::LongVec<I>; 1]| (x - sum).exp()),
                 );
             }
         }

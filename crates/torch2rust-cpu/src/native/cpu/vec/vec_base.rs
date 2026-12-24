@@ -91,6 +91,11 @@ pub unsafe trait Vectorized:
     fn select(mask: Self::Bits, if_true: Self, if_false: Self) -> Self;
     /// Whether the mask is set in any lane.
     fn any(mask: Self::Bits) -> bool;
+    /// Whether the mask is set in every lane.
+    #[inline(always)]
+    fn all(mask: Self::Bits) -> bool {
+        !Self::any(!mask)
+    }
 
     fn to_bits(self) -> Self::Bits;
     fn from_bits(bits: Self::Bits) -> Self;
@@ -222,7 +227,7 @@ pub unsafe trait Vectorized:
 }
 
 /// The most lanes that any vector has.
-pub const MAX_SIZE: usize = 8;
+pub const MAX_SIZE: usize = 16;
 
 /// `f32` or `f64`: the types that vectors hold.
 pub trait Real:
@@ -238,6 +243,8 @@ pub trait Real:
     type Lane: Copy;
     /// The vectors of a processor for this type.
     type Vec<I: Isa>: Vectorized<Element = Self>;
+    /// Those for functions of many instructions, see [`Isa::LongF32`].
+    type LongVec<I: Isa>: Vectorized<Element = Self>;
 
     const ZERO: Self;
     const ONE: Self;
@@ -272,4 +279,8 @@ pub trait Real:
 pub trait Isa: Copy + Send + Sync + 'static {
     type F32: Vectorized<Element = f32>;
     type F64: Vectorized<Element = f64>;
+    /// What the elementary functions and others with many instructions are computed with. They can have
+    /// more lanes than those above, if the processor has too little to do otherwise.
+    type LongF32: Vectorized<Element = f32>;
+    type LongF64: Vectorized<Element = f64>;
 }

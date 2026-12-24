@@ -61,14 +61,14 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
             if steps == [1; OPERANDS] {
                 for line in 0..run.count as isize {
                     let (out, from) = first(line);
-                    one_line::<T::Vec<I>, N>(function, out, from, len);
+                    one_line::<T::LongVec<I>, N>(function, out, from, len);
                 }
             } else if run.strides == [1; OPERANDS] {
                 for line in (0..run.count).step_by(COLUMNS) {
                     let (out, from) = first(line as isize);
                     let columns = COLUMNS.min(run.count - line);
                     let steps = (steps[0], std::array::from_fn(|i| steps[i + 1]));
-                    columns_together::<T::Vec<I>, N>(function, out, from, steps, len, columns);
+                    columns_together::<T::LongVec<I>, N>(function, out, from, steps, len, columns);
                 }
             } else {
                 // An output with gaps, which only a user can give.
@@ -83,7 +83,7 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
                     }
                     let (result, inputs) = buffers.split_at_mut(len);
                     let inputs = std::array::from_fn(|i| inputs[i * len..].as_ptr());
-                    one_line::<T::Vec<I>, N>(function, result.as_mut_ptr(), inputs, len);
+                    one_line::<T::LongVec<I>, N>(function, result.as_mut_ptr(), inputs, len);
                     for (i, value) in result.iter().enumerate() {
                         out.wrapping_offset(i as isize * steps[0]).write(*value);
                     }

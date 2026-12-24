@@ -39,6 +39,8 @@
 mod elementary;
 pub mod functional;
 mod portable;
+#[cfg(target_arch = "x86_64")]
+mod twice;
 #[cfg(target_arch = "aarch64")]
 #[path = "vec128/vec128.rs"]
 mod vec128;

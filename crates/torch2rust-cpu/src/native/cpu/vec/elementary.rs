@@ -93,6 +93,16 @@ fn exponent_f32<V: Vectorized<Element = f32>>(x: V) -> (V, V::Bits) {
     (V::from_bits(k) - V::splat(8_388_608.0 + 256.0), distance)
 }
 
+/// The logarithm of `2^-shift x` for a number in the normal range.
+#[inline(always)]
+fn log_normal_f32<V: Vectorized<Element = f32>>(x: V, shift: V) -> V {
+    let (k, distance) = exponent_f32(x);
+    let mantissa = V::Bits::splat((1 << 23) - 1);
+    let m = V::from_bits((distance & mantissa) + V::Bits::splat(SQRT_HALF_F32));
+    let (sum, rest) = log_sum_f32(k - shift, m - V::one());
+    sum + rest
+}
+
 /// `sin(x + shift * pi)`, where `shift` is 0 or 1/2. Computed in `f64`: in `f32`, the digits of the
 /// rest modulo pi would need as many instructions and still round the result badly near 1.
 #[inline(always)]
@@ -140,6 +150,7 @@ fn or_single<V: Vectorized>(
 impl Real for f32 {
     type Lane = u32;
     type Vec<I: Isa> = I::F32;
+    type LongVec<I: Isa> = I::LongF32;
 
     const ZERO: f32 = 0.0;
     const ONE: f32 = 1.0;
@@ -169,6 +180,9 @@ impl Real for f32 {
 
     #[inline(always)]
     fn exp<V: Vectorized<Element = f32>>(x: V) -> V {
+        if V::all(x.abs().le(V::splat(87.0))) {
+            return exp_normal_f32(x);
+        }
         // Beyond these limits the result is 0 or infinite.
         let x = x.maximum(V::splat(-110.0)).minimum(V::splat(100.0));
         let (shifted, e) = reduce_exp_f32(x);
@@ -182,15 +196,14 @@ impl Real for f32 {
 
     #[inline(always)]
     fn log<V: Vectorized<Element = f32>>(x: V) -> V {
+        let infinity = V::splat(f32::INFINITY);
+        if V::all(V::splat(f32::MIN_POSITIVE).le(x) & x.lt(infinity)) {
+            return log_normal_f32(x, V::zero());
+        }
         let is_small = x.lt(V::splat(f32::MIN_POSITIVE));
         let normal = V::select(is_small, x * V::splat(8_388_608.0), x);
-        let (k, distance) = exponent_f32(normal);
-        let k = k - V::select(is_small, V::splat(23.0), V::zero());
-        let mantissa = V::Bits::splat((1 << 23) - 1);
-        let m = V::from_bits((distance & mantissa) + V::Bits::splat(SQRT_HALF_F32));
-        let (sum, rest) = log_sum_f32(k, m - V::one());
-        let result = sum + rest;
-        let result = V::select(x.eq(V::splat(f32::INFINITY)), x, result);
+        let result = log_normal_f32(normal, V::select(is_small, V::splat(23.0), V::zero()));
+        let result = V::select(x.eq(infinity), x, result);
         let result = V::select(x.eq(V::zero()), V::splat(f32::NEG_INFINITY), result);
         V::select(V::zero().le(x), result, V::splat(f32::NAN))
     }
@@ -278,6 +291,9 @@ impl Real for f32 {
 #[inline(always)]
 fn exp_f64<V: Vectorized<Element = f64>>(x: V) -> V {
     // As for `f32`.
+    if V::all(x.abs().le(V::splat(708.0))) {
+        return exp_normal_f64(x);
+    }
     let x = x.maximum(V::splat(-760.0)).minimum(V::splat(720.0));
     let (shifted, e) = reduce_exp_f64(x);
     let n = shifted.to_bits() - V::Bits::splat(SHIFT_F64.to_bits());
@@ -383,6 +399,7 @@ fn sin_f64<V: Vectorized<Element = f64>>(x: V, quarters: u64) -> V {
 impl Real for f64 {
     type Lane = u64;
     type Vec<I: Isa> = I::F64;
+    type LongVec<I: Isa> = I::LongF64;
 
     const ZERO: f64 = 0.0;
     const ONE: f64 = 1.0;
