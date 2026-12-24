@@ -142,7 +142,7 @@ def describe(result, arguments, with_values):
             "is_same": any(a is result for _, a in arguments),
         }
         if with_values:
-            flat = result.detach().contiguous().reshape(-1)
+            flat = result.detach().contiguous().reshape(-1).cpu()
             flat = flat.to(torch.float64) if flat.dtype.is_floating_point else flat.to(torch.int64)
             record["values"] = [json_number(v) for v in flat.tolist()]
         return record
