@@ -211,6 +211,22 @@ fn is_contiguous<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_contiguous(r.get::<MemoryFormat>(0)?).into_object(r.py())
 }
 
+fn is_floating_point<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.self_tensor().is_floating_point().into_object(r.py())
+}
+
+fn is_complex<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.self_tensor().is_complex().into_object(r.py())
+}
+
+fn is_signed<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.self_tensor().dtype().is_signed_type().or_raise()?.into_object(r.py())
+}
+
+fn is_same_size<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.self_tensor().is_same_size(&*r.tensor(0)?).into_object(r.py())
+}
+
 fn is_view<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_view().into_object(r.py())
 }
@@ -628,6 +644,10 @@ pub fn bindings() -> Vec<&'static Binding> {
             ["is_contiguous(*, MemoryFormat memory_format=contiguous_format)"],
             is_contiguous
         ),
+        binding!(Tensor, c"is_complex", ["is_complex()"], is_complex),
+        binding!(Tensor, c"is_floating_point", ["is_floating_point()"], is_floating_point),
+        binding!(Tensor, c"is_same_size", ["is_same_size(Tensor other)"], is_same_size),
+        binding!(Tensor, c"is_signed", ["is_signed()"], is_signed),
         binding!(Tensor, c"item", ["item()"], item),
         binding!(Tensor, c"long", ["long(*, MemoryFormat? memory_format=None)"], long),
         binding!(Tensor, c"ndimension", ["ndimension()"], dim),

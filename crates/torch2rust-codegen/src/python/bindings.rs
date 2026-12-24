@@ -18,9 +18,15 @@ use crate::tools::autograd::gen_python_functions::{
     Module, PythonFunction, PythonSignatureGroup, return_type,
 };
 use crate::torchgen::api::python::{PythonSignature, has_tensor_options};
-use crate::torchgen::model::{NativeFunction, Type};
+use crate::torchgen::model::{NativeFunction, Type, Variant};
 use crate::{Error, Result, ensure};
 use std::collections::HashMap;
+
+/// Whether `cpp_dispatch_target` of the original names a function in the namespace `torch`.
+fn is_factory(f: &NativeFunction) -> bool {
+    !f.variants.contains(&Variant::Method)
+        && (has_tensor_options(f) || f.func.name.name.base.ends_with("_like"))
+}
 
 /// The named tuples, and the number of each by its name and fields.
 #[derive(Default)]
@@ -239,10 +245,16 @@ fn write_call<'a>(
     );
     let head = match return_types.number(f)? {
         Some(number) => format!("r.call_named(&RETURN_TYPES[{number}], || "),
+        // The original calls these in the namespace `torch`, where autograd does not see them.
+        None if is_factory(f) => "r.call(|| below_autograd(|| ".to_owned(),
         None => "r.call(|| ".to_owned(),
     };
     let tail = match requires_grad {
+        Some(_) if is_factory(f) => {
+            ").and_then(|result| with_requires_grad(result, requires_grad)))"
+        }
         Some(_) => ".and_then(|result| with_requires_grad(result, requires_grad)))",
+        None if is_factory(f) => "))",
         None => ")",
     };
     w.call(&format!("{head}ops::{}::call", operator.rust_name), &arguments, tail);

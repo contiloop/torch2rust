@@ -132,8 +132,8 @@ def is_known_difference(call, wrong, error):
         gaps = not neighbours(args["input"], list)
         last = neighbours(args["input"], lambda dims: [d for d in dims if d != 1] + [1])
         return gaps and (args["training"] or last)
-    if args.get("is_causal") and op != "_scaled_dot_product_attention_math" and (args.get("scale") or 1) <= 0:
-        return True  # PyTorch gives NaN on one of two paths.
+    if args.get("is_causal") and op != "_scaled_dot_product_attention_math":
+        return args.get("scale") is not None and args["scale"] <= 0  # PyTorch gives NaN on one of two paths.
     if op == "linear" and call["device"] == "meta":
         return args["bias"] is not None and len(args["bias"]["size"]) > len(args["input"]["size"])
     if op in ("linear.out", "matmul.out"):
@@ -157,6 +157,19 @@ def check_elements(exact, actual):
         elif is_tensor(exact):
             actual = to_torch(actual)
             torch.testing.assert_close(actual, exact.to(actual.dtype), equal_nan=True)
+
+
+def check_strides(expected, actual):
+    """With groups, PyTorch puts the results of several convolutions together, each with a memory format
+    that it guesses. The strides of a dimension with one element can tell, and they mean nothing."""
+    def meaningful(result):
+        if isinstance(result, (list, tuple)):
+            return [meaningful(item) for item in result]
+        if is_tensor(result):
+            return [stride for size, stride in zip(result.shape, result.stride()) if size != 1]
+        return None
+
+    assert meaningful(expected) == meaningful(actual)
 
 
 def compare(way, call):
@@ -184,6 +197,9 @@ def compare(way, call):
             check(expected, actual, values=False)
             exact, _ = outcome(run(way, in_float64(call), device), torch)
             check_elements(exact, actual)
+        elif call["args"].get("groups", 1) != 1:
+            check_strides(expected, actual)
+            check(expected, actual, values=values, skip=("stride",))
         else:
             check(expected, actual, values=values)
     except AssertionError as difference:
@@ -201,6 +217,8 @@ def test_calls(case):
             if why and result != "known":
                 failures.append((name, call, why))
     print(f"{case.name}: {dict(counts)}")
+    if not counts:
+        pytest.skip("PyTorch has no name in Python for any of these operators")
     if failures:
         by_name = collections.Counter(name for name, _, _ in failures)
         step = max(1, len(failures) // 12)

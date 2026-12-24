@@ -43,7 +43,7 @@ use python_variable::{Class, remember, tensor_base_class};
 /// The functions that call operators.
 mod generated {
     use crate::binding::{Binding, Object, binding};
-    use crate::utils::out_types::{named_dimensions, with_requires_grad};
+    use crate::utils::out_types::{below_autograd, named_dimensions, with_requires_grad};
     use crate::utils::python_arg_parser::PythonArgs;
     use crate::utils::wrap_outputs::ReturnType;
     use pyo3::PyResult;

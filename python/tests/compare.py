@@ -58,7 +58,7 @@ def look(tensor):
 def check(expected, actual, place="result", values=True, tolerance=None, skip=()):
     """Fails if a program could tell the results apart, except by numbers within the tolerance."""
     if is_tensor(expected):
-        assert isinstance(actual, torch2rust.Tensor), f"{place}: {type(actual)}"
+        assert is_tensor(actual), f"{place}: {type(actual)}"
         looks = [{k: v for k, v in look(t).items() if k not in skip} for t in (expected, actual)]
         assert looks[0] == looks[1], place
         if values and not expected.is_meta:

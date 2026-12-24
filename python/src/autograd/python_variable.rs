@@ -236,6 +236,11 @@ fn is_only_owner(tensor: &Tensor) -> bool {
     Arc::strong_count(tensor.as_impl()) == 1
 }
 
+/// Whether objects of Python can go with the tensor: the array whose memory it uses.
+fn may_own_objects(tensor: &Tensor) -> bool {
+    tensor.as_impl().with_meta(|meta| meta.storage().is_ok_and(|storage| storage.is_external()))
+}
+
 /// Whether letting the tensor go can take long: it is large, or it is the last owner of a graph.
 fn is_slow_to_drop(tensor: &Tensor) -> bool {
     const LARGE: i64 = 1 << 18;
@@ -261,8 +266,15 @@ unsafe extern "C" fn dealloc(slf: RawObject) {
         drop((*object).hooks.take());
         ffi::Py_CLEAR(&raw mut (*object).dict);
         if let Some(tensor) = tensor {
-            if is_only_owner(&tensor) && is_slow_to_drop(&tensor) {
+            if !is_only_owner(&tensor) {
+                drop(tensor);
+            } else if is_slow_to_drop(&tensor) {
                 py.detach(|| drop(tensor));
+            } else if may_own_objects(&tensor) {
+                drop(tensor);
+                // PyO3 collects objects that go where it does not know about the lock. This lets them go
+                // now instead of at the next operator.
+                Python::attach(|_| ());
             } else {
                 drop(tensor);
             }

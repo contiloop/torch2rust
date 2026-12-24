@@ -16,11 +16,12 @@ use crate::utils::python_numbers::{check_long, is_bool, unpack_index};
 use crate::utils::python_torch_function::{dispatch, has_torch_function};
 use crate::utils::tensor_new::{indexing_tensor_from_data, value_to_tensor};
 use crate::utils::tensor_numpy::is_array;
-use pyo3::exceptions::PyIndexError;
+use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PySlice, PyTuple};
-use torch2rust::{Slice, Tensor, TensorIndex};
+use torch2rust::{ScalarType, Slice, Tensor, TensorIndex};
+use torch2rust_aten::tensor_indexing::set_item_as_python;
 
 pub fn is_sequence(object: &Bound<'_, PyAny>) -> bool {
     // SAFETY: the pointer is that of an object.
@@ -33,7 +34,12 @@ fn unpack_slice(slice: &Bound<'_, PySlice>) -> PyResult<Slice> {
         let value = slice.getattr(name)?;
         if value.is_none() { Ok(None) } else { unpack_index(&value).map(Some) }
     };
-    Ok(Slice::new(part("start")?, part("stop")?, part("step")?))
+    let slice = Slice::new(part("start")?, part("stop")?, part("step")?);
+    match part("step")? {
+        Some(0) => Err(PyValueError::new_err("slice step cannot be zero")),
+        Some(..0) => Err(PyValueError::new_err("step must be greater than zero")),
+        _ => Ok(slice),
+    }
 }
 
 fn unpack_one(tensor: &Tensor, object: &Bound<'_, PyAny>) -> PyResult<TensorIndex> {
@@ -97,12 +103,33 @@ fn treat_sequence_as_tuple(index: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(false)
 }
 
+/// `count_specified_dimensions`: how many dimensions the indices are for.
+fn specified_dimensions(indices: &[Bound<'_, PyAny>]) -> i64 {
+    let count = |index: &Bound<'_, PyAny>| match as_tensor(index) {
+        Some(mask) if matches!(mask.dtype(), ScalarType::Byte | ScalarType::Bool) => mask.dim(),
+        Some(_) => 1,
+        None if index.is_none() || is_bool(index) || index.is(index.py().Ellipsis()) => 0,
+        None => 1,
+    };
+    indices.iter().map(count).sum()
+}
+
 fn unpack(tensor: &Tensor, index: &Bound<'_, PyAny>) -> PyResult<Vec<TensorIndex>> {
-    if treat_sequence_as_tuple(index)? {
-        index.try_iter()?.map(|item| unpack_one(tensor, &item?)).collect()
-    } else {
-        Ok(vec![unpack_one(tensor, index)?])
+    let is_simple = index.is_instance_of::<PySlice>() || (!is_tensor(index) && check_long(index)?);
+    if is_simple {
+        return Ok(vec![unpack_one(tensor, index)?]);
     }
+    let indices = if treat_sequence_as_tuple(index)? {
+        index.try_iter()?.collect::<PyResult<Vec<_>>>()?
+    } else {
+        vec![index.clone()]
+    };
+    if specified_dimensions(&indices) > tensor.dim() {
+        let dim = tensor.dim();
+        let message = format!("too many indices for tensor of dimension {dim}");
+        return Err(PyIndexError::new_err(message));
+    }
+    indices.iter().map(|index| unpack_one(tensor, index)).collect()
 }
 
 /// `handle_torch_function_indexing`: a class of tensors with its own `x[index]`.
@@ -157,6 +184,13 @@ pub fn setitem<'py>(
     }
     let tensor = tensor_of(object);
     let value = value_to_tensor(object.py(), tensor, value)?;
+    if is_bool(index) {
+        // The original takes the way of C++ for `x[True]`, which converts the value.
+        return match index.extract::<bool>()? {
+            true => without_gil(object.py(), || tensor.try_i_put_(true, &value)),
+            false => Ok(()),
+        };
+    }
     let indices = unpack(tensor, index)?;
-    without_gil(object.py(), || tensor.try_i_put_(indices, &value))
+    without_gil(object.py(), || set_item_as_python(tensor, &indices, &value))
 }

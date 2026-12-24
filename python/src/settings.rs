@@ -57,7 +57,7 @@ fn set_num_threads(py: Python<'_>, int: &Bound<'_, PyAny>) -> PyResult<()> {
     if !check_long(int)? {
         let name = type_name(int);
         let message = format!("set_num_threads expects an int, but got {name}");
-        return Err(PyTypeError::new_err(message));
+        return Err(PyRuntimeError::new_err(message));
     }
     let threads = usize::try_from(unpack_long(int)?).unwrap_or(0);
     if threads == 0 {

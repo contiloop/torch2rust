@@ -50,7 +50,8 @@ impl NotInTorch2rust {
     /// For `import torch2rust.jit`.
     fn module_class(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
         static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-        let bases = [Self::class(py)?.clone(), py.get_type::<PyModuleNotFoundError>()];
+        let bases =
+            [py.get_type::<PyNotImplementedError>(), py.get_type::<PyModuleNotFoundError>()];
         make_class(py, &CLASS, "ModuleNotInTorch2rust", &bases)
     }
 }

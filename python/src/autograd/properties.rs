@@ -99,7 +99,6 @@ static PROPERTIES: &[Property] = &[
     read(c"is_sparse_csr", |object, tensor| {
         (tensor.layout() == Layout::SparseCsr).into_object(object.py())
     }),
-    read(c"is_complex", |object, tensor| tensor.is_complex().into_object(object.py())),
     read(c"dtype", |object, tensor| Ok(wrap_dtype(object.py(), tensor.dtype())?.into_any())),
     read(c"layout", |object, tensor| Ok(wrap_layout(object.py(), tensor.layout())?.into_any())),
     read(c"device", |object, tensor| Ok(wrap_device(object.py(), tensor.device())?.into_any())),

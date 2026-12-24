@@ -96,6 +96,16 @@ def test_grad_fn(m):
     assert x.grad_fn is None and isinstance(node, m.autograd.graph.Node)
 
 
+def test_a_new_tensor_has_no_history():
+    """The functions that make tensors do not record where their arguments come from."""
+    makers = [
+        lambda m: m.linspace(m.tensor(0.0, requires_grad=True), 1.0, 3),
+        lambda m: m.ones_like(m.ones(2, requires_grad=True)),
+    ]
+    for make in makers:
+        same(make)
+
+
 # --- One object for each tensor
 
 

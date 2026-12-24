@@ -33,7 +33,7 @@ def tensors(m):
 NAMES = list(tensors(torch))
 
 PROPERTIES = """shape ndim dtype device layout is_leaf requires_grad retains_grad output_nr _version is_cpu is_cuda is_mps
-is_meta is_sparse is_sparse_csr is_quantized is_nested is_mkldnn is_complex itemsize nbytes data T mT mH real _is_view
+is_meta is_sparse is_sparse_csr is_quantized is_nested is_mkldnn itemsize nbytes data T mT mH real _is_view
 name is_xpu is_xla is_ipu is_vulkan is_maia is_mtia""".split()
 
 
@@ -44,7 +44,7 @@ def test_properties(name):
 
         def get(m):
             value = getattr(tensors(m)[which], name)
-            return value() if callable(value) and not isinstance(value, m.Tensor) else value
+            return value() if name == "_is_view" else value
 
         same(get)
 
@@ -77,6 +77,7 @@ METHODS = {
     "detach": lambda x: x.detach(),
     "contiguous": lambda x: (x.contiguous(), x.contiguous() is x),
     "nonzero": lambda x: (x.nonzero(), x.nonzero(as_tuple=True)),
+    "kind": lambda x: (x.is_floating_point(), x.is_complex(), x.is_signed(), x.is_same_size(x)),
     "norm": lambda x: x.norm(),
     "norm over a dimension": lambda x: x.norm(1, dim=0, keepdim=True),
     "clone": lambda x: x.clone(),
