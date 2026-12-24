@@ -33,3 +33,7 @@ torch2rust-parity = { workspace = true, features = ["operators"] }
 [[bench]]
 name = "mnist_mlp"
 harness = false
+
+[[bench]]
+name = "mnist_cnn"
+harness = false
