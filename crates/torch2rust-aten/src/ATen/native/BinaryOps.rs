@@ -6,7 +6,7 @@
 //! Elementwise operators with two inputs: arithmetic, comparison and logic.
 
 use crate::native::unary_ops::empty_out;
-use crate::scalar_ops::wrapped_scalar_tensor;
+use crate::scalar_ops::wrapped_scalar_tensor_for;
 use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig, ops};
 use torch2rust_c10::{Result, Scalar, ScalarType, TensorOptions, torch_check};
 
@@ -138,18 +138,18 @@ pub fn comparison_scalar_shape(
     self_: &Tensor,
     other: Scalar,
 ) -> Result<TensorIterator> {
-    comparison_op_shape(outputs, self_, &wrapped_scalar_tensor(other)?)
+    comparison_op_shape(outputs, self_, &wrapped_scalar_tensor_for(other, self_)?)
 }
 
 /// Defines the variants whose second input is a number.
 macro_rules! with_scalar {
     ($($name:ident($($argument:ident: $ty:ty),*) => $op:ident, $inplace:ident => $op_:ident;)*) => { $(
         pub fn $name(self_: &Tensor, other: Scalar, $($argument: $ty),*) -> Result<Tensor> {
-            ops::$op::call(self_, &wrapped_scalar_tensor(other)?, $($argument),*)
+            ops::$op::call(self_, &wrapped_scalar_tensor_for(other, self_)?, $($argument),*)
         }
 
         pub fn $inplace(self_: &Tensor, other: Scalar, $($argument: $ty),*) -> Result<Tensor> {
-            ops::$op_::call(self_, &wrapped_scalar_tensor(other)?, $($argument),*)
+            ops::$op_::call(self_, &wrapped_scalar_tensor_for(other, self_)?, $($argument),*)
         }
     )* };
 }

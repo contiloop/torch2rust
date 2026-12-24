@@ -97,8 +97,8 @@ macro_rules! number_first {
     ($($number:ty),*) => { $(
         number_first!(@$number, Add, add, |x: Scalar, t: &Tensor| functions::add_scalar(t, x));
         number_first!(@$number, Mul, mul, |x: Scalar, t: &Tensor| functions::mul_scalar(t, x));
-        number_first!(@$number, Sub, sub, |x: Scalar, t: &Tensor| functions::sub(&number(x), t));
-        number_first!(@$number, Div, div, |x: Scalar, t: &Tensor| functions::div(&number(x), t));
+        number_first!(@$number, Sub, sub, |x: Scalar, t: &Tensor| functions::sub(&number(x, t), t));
+        number_first!(@$number, Div, div, |x: Scalar, t: &Tensor| functions::div(&number(x, t), t));
     )* };
     (@$number:ty, $trait:ident, $method:ident, $body:expr) => {
         impl $trait<&Tensor> for $number {
@@ -122,8 +122,9 @@ macro_rules! number_first {
 number_first!(f64, i64);
 
 #[track_caller]
-fn number(value: Scalar) -> Tensor {
-    crate::scalar_ops::wrapped_scalar_tensor(value).unwrap_or_else(|error| panic!("{error}"))
+fn number(value: Scalar, other: &Tensor) -> Tensor {
+    let number = crate::scalar_ops::wrapped_scalar_tensor_for(value, other);
+    number.unwrap_or_else(|error| panic!("{error}"))
 }
 
 impl Neg for &Tensor {

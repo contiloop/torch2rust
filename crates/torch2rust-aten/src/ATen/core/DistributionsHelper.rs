@@ -211,12 +211,13 @@ pub fn randperm(n: usize, generator: &mut CPUGeneratorImpl) -> Vec<i64> {
     // The original uses 64 bits, and another method, where the remainder of 32 bits would favour
     // small numbers noticeably.
     if n < (u32::MAX / 20) as usize {
-        let mut result: Vec<i64> = (0..n as i64).collect();
+        // All of them fit into 32 bits, which leaves more of them in the cache.
+        let mut result: Vec<u32> = (0..n as u32).collect();
         for i in 0..n.saturating_sub(1) {
-            let step = u64::from(generator.random()) % (n - i) as u64;
+            let step = generator.random() % (n - i) as u32;
             result.swap(i, i + step as usize);
         }
-        return result;
+        return result.into_iter().map(i64::from).collect();
     }
     let mut result = Vec::with_capacity(n);
     for i in 0..n {
