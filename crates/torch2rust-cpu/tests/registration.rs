@@ -3,8 +3,9 @@
 //! Every operator of the CPU has a kernel.
 
 use std::collections::BTreeSet;
+use torch2rust_aten::Tensor;
+use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::registration::INCOMPLETE;
-use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::ErrorKind;
 use torch2rust_codegen::{Codegen, Model, Selection};
 
@@ -45,9 +46,8 @@ fn registering_twice_does_no_harm() {
 }
 
 #[test]
-fn a_missing_operator_says_so() {
-    torch2rust_cpu::register();
-    let x = Tensor::from_slice(&[1f32; 16], [1, 1, 4, 4]);
-    let error = ops::avg_pool2d::call(&x, &[2, 2], &[], &[0, 0], false, true, None).unwrap_err();
+fn a_missing_kernel_says_so() {
+    let x = Tensor::from_slice(&[1f32; 4], [2, 2]);
+    let error = (CpuKernels::incomplete().mm_out)(&x, &x, &x).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
 }

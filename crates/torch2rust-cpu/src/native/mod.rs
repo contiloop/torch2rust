@@ -5,6 +5,8 @@
 //! The kernels of the original are in `native/cpu/` as far as they use vectors, and in the files of
 //! the operators in `native/` otherwise. Here they are at the same places.
 
+#[path = "ConvolutionMM2d.rs"]
+pub mod convolution_mm2d;
 pub mod cpu;
 #[path = "LinearAlgebra.rs"]
 pub mod linear_algebra;

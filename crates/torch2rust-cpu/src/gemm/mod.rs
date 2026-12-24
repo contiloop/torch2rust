@@ -26,11 +26,12 @@ mod avx2;
 pub mod blas_kernel;
 #[path = "CPUBlas.rs"]
 pub mod cpu_blas;
-mod driver;
+pub(crate) mod driver;
 mod kernel;
 mod matrix;
 #[cfg(target_arch = "aarch64")]
 mod neon;
+pub(crate) mod panels;
 mod portable;
 mod simd;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
