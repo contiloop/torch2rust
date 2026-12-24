@@ -149,7 +149,6 @@ fn shape_functions() -> ShapeFunctions {
         topk_values: sorting::topk_shape,
         tril_out: triangular_ops::triangle_shape,
         triu_out: triangular_ops::triangle_shape,
-        ..ShapeFunctions::incomplete()
     }
 }
 
