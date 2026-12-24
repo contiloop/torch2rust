@@ -489,38 +489,38 @@ and the width of an image. `backward` computes the gradients of the input, the w
 rows with `mps` make four calls and then wait for the GPU, which takes about 0.1 ms for each row.
 
 <!-- begin mnist_cnn -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 6.10 5.02 5.54.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 4.51 5.60 9.97.
 
 | benchmark                             | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------------------------- | ---------: | ------: | -------------------: |
-| step                                  |    4.83 ms | 28.1 ms |                 5.83 |
-| conv3x3_32_64_26x26                   |     640 µs | 6.74 ms |                10.54 |
-| conv3x3_32_64_26x26_backward          |    1.43 ms | 12.2 ms |                 8.55 |
-| conv1x1_64_64_26x26                   |     260 µs | 13.2 ms |                50.66 |
-| conv1x1_64_64_26x26_backward          |     609 µs | 6.90 ms |                11.33 |
-| depthwise3x3_64_26x26                 |     590 µs |  692 µs |                 1.17 |
-| depthwise3x3_64_26x26_backward        |    1.71 ms |  151 ms |                88.40 |
-| conv3x3_64_128_56x56                  |    20.1 ms | 47.3 ms |                 2.36 |
-| conv3x3_64_128_56x56_backward         |    37.3 ms | 96.9 ms |                 2.60 |
-| max_pool2d                            |     519 µs |  886 µs |                 1.71 |
-| max_pool2d_backward                   |    50.2 µs |  427 µs |                 8.51 |
-| avg_pool2d                            |     232 µs |  345 µs |                 1.48 |
-| batch_norm                            |     210 µs |  796 µs |                 3.79 |
-| batch_norm_backward                   |     167 µs |  425 µs |                 2.55 |
-| step_mps_x4                           |    5.29 ms | 8.64 ms |                 1.63 |
-| conv3x3_32_64_26x26_mps_x4            |     738 µs | 1.05 ms |                 1.42 |
-| conv3x3_32_64_26x26_backward_mps_x4   |    2.13 ms | 2.58 ms |                 1.21 |
-| conv1x1_64_64_26x26_mps_x4            |     543 µs |  624 µs |                 1.15 |
-| conv1x1_64_64_26x26_backward_mps_x4   |    1.13 ms | 1.34 ms |                 1.19 |
-| depthwise3x3_64_26x26_mps_x4          |     494 µs |  572 µs |                 1.16 |
-| depthwise3x3_64_26x26_backward_mps_x4 |     993 µs | 3.03 ms |                 3.06 |
-| conv3x3_64_128_56x56_mps_x4           |    14.7 ms | 17.5 ms |                 1.19 |
-| conv3x3_64_128_56x56_backward_mps_x4  |    29.2 ms | 43.7 ms |                 1.50 |
-| max_pool2d_mps_x4                     |     261 µs |  353 µs |                 1.35 |
-| max_pool2d_backward_mps_x4            |     263 µs | 1.51 ms |                 5.76 |
-| avg_pool2d_mps_x4                     |     255 µs |  522 µs |                 2.05 |
-| batch_norm_mps_x4                     |     627 µs |  700 µs |                 1.12 |
-| batch_norm_backward_mps_x4            |     661 µs | 1.04 ms |                 1.57 |
+| step                                  |    4.00 ms | 28.6 ms |                 7.15 |
+| conv3x3_32_64_26x26                   |     679 µs | 6.80 ms |                10.01 |
+| conv3x3_32_64_26x26_backward          |    1.74 ms | 12.3 ms |                 7.06 |
+| conv1x1_64_64_26x26                   |     270 µs | 12.4 ms |                45.79 |
+| conv1x1_64_64_26x26_backward          |     592 µs | 7.03 ms |                11.89 |
+| depthwise3x3_64_26x26                 |     575 µs |  679 µs |                 1.18 |
+| depthwise3x3_64_26x26_backward        |    1.45 ms |  160 ms |               110.27 |
+| conv3x3_64_128_56x56                  |    20.4 ms | 52.5 ms |                 2.58 |
+| conv3x3_64_128_56x56_backward         |    35.4 ms | 96.5 ms |                 2.72 |
+| max_pool2d                            |     524 µs |  783 µs |                 1.50 |
+| max_pool2d_backward                   |    50.5 µs |  372 µs |                 7.37 |
+| avg_pool2d                            |     229 µs |  399 µs |                 1.74 |
+| batch_norm                            |     208 µs |  722 µs |                 3.47 |
+| batch_norm_backward                   |     173 µs |  424 µs |                 2.46 |
+| step_mps_x4                           |    5.47 ms | 8.71 ms |                 1.59 |
+| conv3x3_32_64_26x26_mps_x4            |     799 µs | 1.07 ms |                 1.35 |
+| conv3x3_32_64_26x26_backward_mps_x4   |    2.57 ms | 2.63 ms |                 1.02 |
+| conv1x1_64_64_26x26_mps_x4            |     557 µs |  652 µs |                 1.17 |
+| conv1x1_64_64_26x26_backward_mps_x4   |    1.13 ms | 1.35 ms |                 1.20 |
+| depthwise3x3_64_26x26_mps_x4          |     502 µs |  585 µs |                 1.17 |
+| depthwise3x3_64_26x26_backward_mps_x4 |     972 µs | 3.07 ms |                 3.16 |
+| conv3x3_64_128_56x56_mps_x4           |    14.8 ms | 17.5 ms |                 1.18 |
+| conv3x3_64_128_56x56_backward_mps_x4  |    40.1 ms | 43.8 ms |                 1.09 |
+| max_pool2d_mps_x4                     |     278 µs |  377 µs |                 1.35 |
+| max_pool2d_backward_mps_x4            |     278 µs | 1.55 ms |                 5.58 |
+| avg_pool2d_mps_x4                     |     281 µs |  552 µs |                 1.96 |
+| batch_norm_mps_x4                     |     647 µs |  729 µs |                 1.13 |
+| batch_norm_backward_mps_x4            |     672 µs | 1.07 ms |                 1.59 |
 <!-- end mnist_cnn -->
 
 **On the CPU,** a convolution is a product of matrices for the matrix unit. Patches of the image go straight into
@@ -542,7 +542,7 @@ uses it, and its gradients are up to 160 times as far from the exact ones as our
 - **Kernels of 3x3** use the method of Winograd, which needs fewer multiplications. With tiles of 4x4 positions,
   a convolution needs a quarter of them, and with tiles of 2x2 four ninths. The longer the sums over the
   channels are, the less exact it gets, so there are 4x4 positions up to 32 channels before the convolution, and
-  2x2 with more. PyTorch does not use this method: if one pixel changes, only the 3x3 positions around it change
+  2x2 with more. The gradient of the weight always has 2x2. PyTorch does not use this method: if one pixel changes, only the 3x3 positions around it change
   there. Its library computes up to 3.7 TMAC/s for 3x3. For other kernels it reaches 2.6, as our products do.
   How it does that is not known.
 - **Small kernels with one input channel for each output,** as in depthwise convolutions and for images with one
@@ -554,8 +554,8 @@ uses it, and its gradients are up to 160 times as far from the exact ones as our
 `relu` after a convolution, and its gradient before one, cost no time of their own, because they are the last step
 of these kernels ([joined commands](#joined-commands)). For `conv3x3_64_128_56x56` that would be 0.7 ms more.
 
-If each kernel runs alone, the GPU needs 1.33 ms for a step on `mps`: 0.81 for the convolutions and their
-gradients, 0.18 for the products of the linear layers, 0.15 for the pooling and 0.13 for Adam. Before these
+If each kernel runs alone, the GPU needs 1.30 ms for a step on `mps`: 0.85 for the convolutions and their
+gradients, 0.16 for the products of the linear layers, 0.13 for the pooling and 0.14 for Adam. Before these
 kernels it was 2.25 ms.
 
 What limits them now:
@@ -564,7 +564,8 @@ What limits them now:
   the time for 32 channels. If all are written before the first is used, they do not fit the cache of the GPU,
   and a large convolution took 6 % longer. So the tiles are computed in parts of 16 MB.
 - **Tiles of 2x2** need four times the memory of the image. Up to 64 outputs, each group of threads transforms
-  its pixels itself instead, which is a quarter faster. Between the steps of a group, all of its threads wait
+  its pixels itself instead, which is a quarter faster. For the gradient of the weight it does so with less than
+  6144 pairs of an input and an output channel. Between the steps of a group, all of its threads wait
   for each other. CubeCL also puts a barrier after each block that is stored. The same kernel without these was
   15 % faster for 64 channels.
 - **`max_pool2d_backward`** reads and writes at the speed of the memory. The kernel looks only at the windows that
@@ -578,9 +579,23 @@ the gradient of the input was up to 2.6e-4 away from the exact one with tiles of
 tiles of 2x2, whose error was 3e-5. PyTorch is not always within the tolerance either: its gradient of the input
 on `mps` was 3.0e-4 away with 256 channels, and ours as well.
 
-The gradient of the weight adds up all positions of all images, which makes long sums. For 16 images of 18x19
-with 40 channels before and 48 after, ours was up to 3.6e-4 away, that of PyTorch 1.1e-4 on `mps` and 1.9e-3 on
-the CPU.
+The gradient of the weight adds up all positions of all images, which makes long sums. So the hardware only adds
+up 16 products at a time, or 32 for large weights. These short sums are added up in two numbers, the sum and what
+it lost by rounding, until the elements of the weight are known. The largest errors by the measure of the tests,
+with tiles of 4x4 and plain sums, with the kernels as they are, and in PyTorch:
+
+| images and size | channels | 4x4, plain sums |    now | PyTorch, `mps` | PyTorch, CPU |
+| --------------- | -------- | --------------: | -----: | -------------: | -----------: |
+| 3 of 18x19      | 70 to 72 |          1.1e-4 | 3.0e-5 |              0 |       7.2e-4 |
+| 16 of 18x19     | 40 to 40 |          7.5e-4 | 1.9e-7 |         3.5e-7 |       2.9e-5 |
+| 16 of 18x19     | 40 to 48 |          3.6e-4 | 7.6e-5 |         1.1e-4 |       1.9e-3 |
+| 16 of 18x19     | 48 to 48 |          2.4e-5 | 1.8e-7 |         3.4e-7 |       3.0e-5 |
+| 64 of 26x26     | 32 to 64 |          1.4e-3 | 4.6e-5 |         3.1e-5 |       1.1e-3 |
+
+For all other sizes of the suite `gpu_ops`, the error is below 1e-6 now. With random numbers it is up to 2.2e-5 for
+the sizes of the suite, 3.4e-5 for the 16 images and 1.0e-4 for the 64, where PyTorch has 4.0e-4 on `mps`. This
+costs time: `step_mps_x4` takes 1 to 3 % longer than before, `conv3x3_32_64_26x26_backward_mps_x4` 18 %, and
+`conv3x3_64_128_56x56_backward_mps_x4` 36 %.
 
 A pixel that is not finite reaches all positions of its tiles, and not only the 9 whose kernel covers it.
 PyTorch does the same on the CPU from 16 images on, but not on `mps`.
@@ -595,8 +610,12 @@ What was tried:
   best ones are in use.
 - Two buffers for the transformed pixels that take turns, so that the GPU transforms the next part while it
   multiplies the last one: up to 20 % slower, because both have to fit the cache.
-- 8 and 16 parts for the gradient of the weight instead of 4: more exact for some sizes, and up to a quarter
-  slower.
+- For the gradient of the weight, tiles of 4x4 with short sums of 8 products: up to 6.9e-5 away for the sizes of
+  the suite, and hardly faster than now. In a simulation with exact sums, they were still 1e-4 away with 64
+  channels, because the numbers are rounded on the way to the points and back.
+- For the gradient of the weight, short sums of 64 products: more than a tenth faster than 16, and up to 1e-4 away.
+- For the gradient of the weight, groups that evaluate the tiles for 4x2 or 4x4 blocks of the weight instead of
+  2x2: mostly a fifth to a third slower, probably because fewer of them run at the same time.
 
 ## Products on the GPU of a Mac
 
