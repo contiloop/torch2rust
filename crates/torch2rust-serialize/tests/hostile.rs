@@ -580,6 +580,10 @@ fn a_pickle_cannot_make_the_machine_work_or_grow_without_end() {
     let shared = [&b"](K\x01K\x02\x86q\0"[..], &b"h\0".repeat(10000), b"e"].concat();
     assert_eq!(load_pickle(&shared).unwrap().to_list().len(), 10001);
 
+    // Tuples that take over a stack which was high before.
+    let high = [b"(".repeat(1000), b"N".repeat(MANY), b"t".repeat(1000)].concat();
+    assert!(failed(&high).contains("levels deep"));
+
     // Many small things.
     assert_eq!(
         load_pickle(&[&b"]("[..], &b"N".repeat(MANY), b"e"].concat()).unwrap().to_list().len(),

@@ -5,7 +5,7 @@
 mod common;
 
 use common::{Folder, check_with_pytorch, describe, kind, register_autograd};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::Cursor;
 use std::sync::Arc;
 use torch2rust_aten::{Dict, IValue, Tensor};
@@ -212,4 +212,60 @@ fn tensors_can_be_read_while_they_are_saved() {
     }
     save_to(&IValue::from(&x), Reads(x.shallow_clone()));
     assert_eq!(Arc::strong_count(x.as_impl()), 1);
+}
+
+/// Which bytes of an archive belong to records that torch2rust does not read, headers included.
+fn unread(file: &[u8]) -> Vec<bool> {
+    let is_header = |i: &usize| {
+        let magics = [b"PK\x03\x04", b"PK\x01\x02", b"PK\x06\x06"];
+        magics.iter().any(|magic| file[*i..].starts_with(*magic))
+    };
+    let mut starts: Vec<usize> = (0..file.len()).filter(is_header).collect();
+    starts.push(file.len());
+    let mut unread = vec![false; file.len()];
+    for region in starts.windows(2) {
+        // The header has at most 46 bytes, and the longest name follows it.
+        let name = &file[region[0]..region[1].min(region[0] + 80)];
+        let has = |part: &str| name.windows(part.len()).any(|bytes| bytes == part.as_bytes());
+        if [".format_version", ".storage_alignment", ".data/serialization_id"].into_iter().any(has)
+        {
+            unread[region[0]..region[1]].fill(true);
+        }
+    }
+    unread
+}
+
+/// Whatever torch2rust accepts of a damaged file is what PyTorch loads.
+#[test]
+fn changed_files_load_as_in_pytorch_or_not_at_all() {
+    register_autograd();
+    let cases = Suite::load("serialize_changes").cases;
+    let file = &cases[0].outputs[0].bytes;
+    let load = |file: &[u8]| {
+        let (value, storages) = describe(&try_load_from(Cursor::new(file)).ok()?);
+        let hex = |bytes: &Vec<u8>| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        Some(json!({"value": value, "storages": storages.iter().map(hex).collect::<Vec<_>>()}))
+    };
+    let (unchanged, unread) = (load(file).unwrap(), unread(file));
+    let mut counts = [0; 3];
+    for change in cases[0].args["changes"].as_array().unwrap() {
+        let (place, byte) = (change[0].as_u64().unwrap() as usize, change[1].as_u64().unwrap());
+        let expected = if change[2].is_null() { &unchanged } else { &change[2] };
+        let mut changed = file.clone();
+        changed[place] = byte as u8;
+        match load(&changed) {
+            None => counts[0] += 1,
+            Some(value) if value == *expected => counts[1] += 1,
+            Some(_) => {
+                counts[2] += 1;
+                // PyTorch takes a record with this attribute for a folder and does not read its data.
+                let is_attribute =
+                    place.checked_sub(38).is_some_and(|i| file[i..].starts_with(b"PK\x01\x02"));
+                let is_folder = is_attribute && byte & 0x10 != 0;
+                assert!(unread[place] || is_folder, "byte {place} as {byte}: {expected}");
+            }
+        }
+    }
+    // Refused, the same, and other than in PyTorch for the reasons above.
+    assert!(counts[0] > 1000 && counts[1] > 1000 && counts[2] < 500, "{counts:?}");
 }

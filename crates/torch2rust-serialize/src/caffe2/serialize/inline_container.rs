@@ -49,7 +49,8 @@ const DIRECTORY_END_SIZE: u64 = 22;
 const DIRECTORY_END_64_SIZE: u64 = 56;
 const DIRECTORY_LOCATOR_64_SIZE: u64 = 20;
 
-const FLAG_ENCRYPTED: u16 = 1;
+/// Encryption of three kinds, and data that is only a change to an older file.
+const FLAGS_UNSUPPORTED: u16 = 1 | 1 << 5 | 1 << 6 | 1 << 13;
 const FLAG_HAS_DESCRIPTOR: u16 = 1 << 3;
 const FLAG_UTF8: u16 = 1 << 11;
 
@@ -273,19 +274,20 @@ impl<R: Read + Seek> PyTorchStreamReader<R> {
         let mut fields = Fields(&tail[place..]);
         fields.bytes(4)?;
         let disks = (fields.u16()?, fields.u16()?);
-        let counts = (u64::from(fields.u16()?), u64::from(fields.u16()?));
+        let mut counts = (u64::from(fields.u16()?), u64::from(fields.u16()?));
         let mut end = tail_start + place as u64;
         let (mut size, mut start) = (u64::from(fields.u32()?), u64::from(fields.u32()?));
         let mut disks = (u32::from(disks.0), u32::from(disks.1));
-        let mut counts = counts;
 
         if let Some(locator) = end.checked_sub(DIRECTORY_LOCATOR_64_SIZE) {
             let bytes = self.read_vec(locator, DIRECTORY_LOCATOR_64_SIZE)?;
             let mut fields = Fields(&bytes);
             if fields.u32()? == DIRECTORY_LOCATOR_64 {
                 fields.bytes(4)?;
-                let position = fields.u64()?;
-                if locator.checked_sub(DIRECTORY_END_64_SIZE).is_none_or(|last| position > last) {
+                let (position, parts) = (fields.u64()?, fields.u32()?);
+                if parts != 1
+                    || locator.checked_sub(DIRECTORY_END_64_SIZE).is_none_or(|last| position > last)
+                {
                     return Err(broken("reading zip archive: invalid header"));
                 }
                 let bytes = self.read_vec(position, DIRECTORY_END_64_SIZE)?;
@@ -350,7 +352,8 @@ fn read_entry<'a>(fields: &mut Fields<'a>) -> Result<(&'a str, Record)> {
     let mut numbers = [0u64; 3];
     let (stored_size, size) = (fields.u32()?, fields.u32()?);
     let (path_size, extra_size, comment_size) = (fields.u16()?, fields.u16()?, fields.u16()?);
-    fields.bytes(8)?;
+    let disk = fields.u16()?;
+    fields.bytes(6)?;
     let header = fields.u32()?;
     let path = fields.bytes(path_size.into())?;
     let mut extra = Fields(fields.bytes(extra_size.into())?);
@@ -374,7 +377,14 @@ fn read_entry<'a>(fields: &mut Fields<'a>) -> Result<(&'a str, Record)> {
 
     let path = std::str::from_utf8(path)
         .map_err(|_| broken("reading zip archive: the name of a file is not UTF-8"))?;
-    torch_check!(flags & FLAG_ENCRYPTED == 0, "The record {} is encrypted.", shorten(path));
+    torch_check!(
+        flags & FLAGS_UNSUPPORTED == 0,
+        "The record {} is encrypted or not complete.",
+        shorten(path)
+    );
+    if disk != 0 {
+        return Err(broken("reading zip archive: it has several parts"));
+    }
     let is_compressed = method != 0;
     if !is_compressed && size != stored_size {
         return Err(broken(format_args!(

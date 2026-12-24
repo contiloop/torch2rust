@@ -148,9 +148,9 @@ pub fn try_save_file_opts(
     path: impl AsRef<Path>,
     opts: SaveFileOpts,
 ) -> Result<()> {
-    let (header, tensors) = prepare(tensors, &opts.metadata)?;
+    let prepared = prepare(tensors, &opts.metadata)?;
     let mut file = AtomicFile::create(path.as_ref())?;
-    write(&header, &tensors, &mut file)?;
+    write(&prepared, &mut file)?;
     file.commit()?;
     Ok(())
 }
@@ -163,15 +163,22 @@ pub fn save(tensors: &Dict, metadata: &Metadata) -> Vec<u8> {
 
 /// Like [`save`], but returns the error.
 pub fn try_save(tensors: &Dict, metadata: &Metadata) -> Result<Vec<u8>> {
-    let (header, tensors) = prepare(tensors, metadata)?;
+    let prepared = prepare(tensors, metadata)?;
     let mut bytes = Vec::new();
-    write(&header, &tensors, &mut bytes)?;
+    write(&prepared, &mut bytes)?;
     Ok(bytes)
 }
 
-fn write(header: &[u8], tensors: &[Tensor], output: &mut impl Write) -> Result<()> {
-    output.write_all(header)?;
-    for tensor in tensors {
+struct Prepared {
+    /// The first part of the file, with the length in front.
+    header: Vec<u8>,
+    /// The tensors in the order in which they follow, with their sizes in bytes.
+    tensors: Vec<(Tensor, usize)>,
+}
+
+fn write(prepared: &Prepared, output: &mut impl Write) -> Result<()> {
+    output.write_all(&prepared.header)?;
+    for (tensor, nbytes) in &prepared.tensors {
         let on_cpu;
         let meta = if tensor.is_cpu() {
             tensor.meta()
@@ -179,18 +186,21 @@ fn write(header: &[u8], tensors: &[Tensor], output: &mut impl Write) -> Result<(
             on_cpu = tensor.try_cpu()?;
             on_cpu.meta()
         };
+        torch_check!(
+            meta.is_contiguous(MemoryFormat::Contiguous)
+                && meta.numel() as usize * meta.itemsize() == *nbytes,
+            "another thread changed the shape of a tensor while it was saved"
+        );
         let storage = meta.storage()?;
         let locked = lock_storages([(storage, Access::Read)])?;
         meta.check_storage_bounds(storage.nbytes())?;
         let start = meta.storage_offset() as usize * meta.itemsize();
-        let size = meta.numel() as usize * meta.itemsize();
-        output.write_all(locked.slice(storage, start, size)?)?;
+        output.write_all(locked.slice(storage, start, *nbytes)?)?;
     }
     Ok(())
 }
 
-/// The first part of the file, and the tensors in the order in which they follow it.
-fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<(Vec<u8>, Vec<Tensor>)> {
+fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<Prepared> {
     let mut entries = Vec::with_capacity(tensors.len());
     for (name, tensor) in tensors {
         let name = name.try_to_str()?;
@@ -198,16 +208,14 @@ fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<(Vec<u8>, Vec<Tensor>)
         let IValue::Tensor(tensor) = tensor else {
             return Err(torch_error!(
                 Value,
-                "Key `{name}` is invalid, expected a tensor but received {}",
+                "safetensors stores only tensors, but `{name}` is {}",
                 tensor.tag_kind()
             ));
         };
         torch_check_value!(
             tensor.is_contiguous(MemoryFormat::Contiguous),
-            "You are trying to save a non contiguous tensor: `{name}` which is not allowed. It either \
-             means you are trying to save tensors which are reference of each other in which case \
-             it's recommended to save only the full tensors, and reslice at load time, or simply \
-             call `.contiguous()` on your tensor to pack it before saving."
+            "the tensor `{name}` is not contiguous, and safetensors cannot store a view; save \
+             x.contiguous() instead"
         );
         let place = DTYPES.iter().position(|(_, dtype)| *dtype == tensor.dtype());
         let place = place.ok_or_else(|| {
@@ -225,12 +233,16 @@ fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<(Vec<u8>, Vec<Tensor>)
         parts.push(format!("\"{METADATA}\":{metadata}"));
     }
     let mut end = 0;
-    for (place, name, tensor) in &entries {
+    let mut sized = Vec::with_capacity(entries.len());
+    for (place, name, tensor) in entries {
+        let sizes = tensor.sizes();
+        let nbytes = sizes.iter().product::<i64>() as usize * tensor.itemsize();
+        sized.push((tensor.shallow_clone(), nbytes));
         let start = end;
-        end += (tensor.numel() as usize * tensor.itemsize()) as u64;
+        end += nbytes as u64;
         let info = TensorInfo {
-            dtype: DTYPES[*place].0.to_owned(),
-            shape: tensor.sizes().iter().map(|size| *size as u64).collect(),
+            dtype: DTYPES[place].0.to_owned(),
+            shape: sizes.iter().map(|size| *size as u64).collect(),
             data_offsets: (start, end),
         };
         let name = serde_json::to_string(name).map_err(json)?;
@@ -240,11 +252,14 @@ fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<(Vec<u8>, Vec<Tensor>)
     // Spaces up to a multiple of 8, so that the tensors are aligned when a program maps the file.
     let size = header.len().next_multiple_of(LENGTH_SIZE as usize);
     header.extend(std::iter::repeat_n(' ', size - header.len()));
-    torch_check_value!(size as u64 <= MAX_HEADER_SIZE, "header too large");
+    torch_check_value!(
+        size as u64 <= MAX_HEADER_SIZE,
+        "the header has {size} bytes, but only {MAX_HEADER_SIZE} are allowed"
+    );
 
     let mut bytes = (size as u64).to_le_bytes().to_vec();
     bytes.extend(header.as_bytes());
-    Ok((bytes, entries.into_iter().map(|(_, _, tensor)| tensor.shallow_clone()).collect()))
+    Ok(Prepared { header: bytes, tensors: sized })
 }
 
 /// `_find_shared_tensors`: fails if an element belongs to several of the tensors, which are contiguous.
@@ -265,8 +280,8 @@ fn check_not_shared(entries: &[(usize, &str, &Tensor)]) -> Result<()> {
         };
         torch_check!(
             storage != next_storage || next_start >= end,
-            "Some tensors share memory, this will lead to duplicate memory on disk and potential \
-             differences when loading them again: `{name}` and `{next_name}`."
+            "the tensors `{name}` and `{next_name}` share elements, which safetensors cannot store; \
+             save one of them, or x.clone() of one"
         );
     }
     Ok(())
@@ -367,18 +382,23 @@ fn read_header(input: &mut (impl Read + Seek)) -> Result<(Metadata, Vec<Entry>)>
     let file_size = input.seek(SeekFrom::End(0))?;
     input.seek(SeekFrom::Start(0))?;
     let after_length = file_size.checked_sub(LENGTH_SIZE);
-    let after_length = after_length.ok_or_else(|| torch_error!(Value, "header too small"))?;
+    let after_length = after_length
+        .ok_or_else(|| torch_error!(Value, "a safetensors file has at least 8 bytes"))?;
     let mut length = [0; LENGTH_SIZE as usize];
     input.read_exact(&mut length)?;
     let length = u64::from_le_bytes(length);
-    torch_check_value!(length <= MAX_HEADER_SIZE, "header too large");
+    torch_check_value!(
+        length <= MAX_HEADER_SIZE,
+        "the header has {length} bytes, but only {MAX_HEADER_SIZE} are allowed"
+    );
     let data_size = after_length.checked_sub(length);
-    let data_size = data_size.ok_or_else(|| torch_error!(Value, "invalid header length"))?;
+    let data_size =
+        data_size.ok_or_else(|| torch_error!(Value, "the header is longer than the file"))?;
 
     let mut header = zeroed(length)?;
     input.read_exact(&mut header)?;
     let Header { metadata, mut tensors } = serde_json::from_slice(&header)
-        .map_err(|error| torch_error!(Value, "invalid JSON in header: {error}"))?;
+        .map_err(|error| torch_error!(Value, "the header is not valid: {error}"))?;
     tensors.sort_by_key(|(_, info)| info.data_offsets);
     let mut end = 0;
     let mut entries = Vec::with_capacity(tensors.len());
@@ -386,7 +406,10 @@ fn read_header(input: &mut (impl Read + Seek)) -> Result<(Metadata, Vec<Entry>)>
         entries.push(check(name, &info, end)?);
         end = info.data_offsets.1;
     }
-    torch_check_value!(end == data_size, "incomplete metadata, file not fully covered");
+    torch_check_value!(
+        end == data_size,
+        "the tensors need {end} bytes, but the file has {data_size}"
+    );
     Ok((metadata, entries))
 }
 
@@ -395,12 +418,17 @@ fn check(name: String, info: &TensorInfo, expected_start: u64) -> Result<Entry> 
     let (start, end) = info.data_offsets;
     torch_check_value!(
         start == expected_start && end >= start,
-        "invalid offset for tensor `{}`",
+        "the tensor `{}` does not start where the one before it ends",
         shorten(&name)
     );
     let dtype = DTYPES.iter().find(|(name, _)| *name == info.dtype).map(|(_, dtype)| *dtype);
     let dtype = dtype.ok_or_else(|| {
-        torch_error!(Value, "unknown type {} of tensor `{}`", shorten(&info.dtype), shorten(&name))
+        torch_error!(
+            Value,
+            "the type {} of tensor `{}` is unknown",
+            shorten(&info.dtype),
+            shorten(&name)
+        )
     })?;
     torch_check_value!(
         info.shape.len() <= MAX_DIMS,
@@ -409,13 +437,13 @@ fn check(name: String, info: &TensorInfo, expected_start: u64) -> Result<Entry> 
         shorten(&name)
     );
     let overflows =
-        || torch_error!(Value, "overflow computing the size of tensor `{}`", shorten(&name));
+        || torch_error!(Value, "the size of tensor `{}` does not fit 64 bits", shorten(&name));
     let numel = info.shape.iter().try_fold(1u64, |numel, size| numel.checked_mul(*size));
     let nbytes = numel.and_then(|numel| numel.checked_mul(dtype.element_size() as u64));
     let nbytes = nbytes.ok_or_else(overflows)?;
     torch_check_value!(
         nbytes == end - start,
-        "invalid shape, data type, or offset for tensor `{}`",
+        "the shape and the place of tensor `{}` have different sizes",
         shorten(&name)
     );
     dtype.check_storage_supported()?;

@@ -159,6 +159,11 @@ impl<const N: usize> From<[(&str, &str); N]> for MapLocation {
 ///
 /// The file may come from anybody. Nothing in it is run, no number in it is trusted, and memory is
 /// reserved only for what the file really contains.
+///
+/// Some Python types become simpler ones: an `OrderedDict` a [`torch2rust_aten::Dict`] without its
+/// attributes (`_metadata`, in which PyTorch keeps the versions of the modules of a `state_dict`), a
+/// `torch.Size` a tuple, and a parameter a tensor that requires a gradient. A list that is in several
+/// places of the value is loaded as several lists, while a tensor stays one tensor.
 #[track_caller]
 pub fn load(path: impl AsRef<Path>) -> IValue {
     try_load(path).unwrap_or_else(|error| panic!("{error}"))

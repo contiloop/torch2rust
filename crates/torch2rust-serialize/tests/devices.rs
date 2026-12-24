@@ -21,11 +21,11 @@ fn register() {
 /// Tests that need the GPU of a Mac do nothing elsewhere, and say so.
 fn has_mps() -> bool {
     register();
-    let has_mps = Tensor::from_slice(&[0.0f32], [1]).try_to(DeviceType::MPS).is_ok();
-    if !has_mps {
-        eprintln!("skipped: this machine has no device mps");
+    let is_available = torch2rust_gpu::mps::is_available();
+    if !is_available {
+        println!("skipped, because this machine has no GPU for torch2rust");
     }
-    has_mps
+    is_available
 }
 
 fn to(location: impl Into<MapLocation>) -> LoadOpts {
