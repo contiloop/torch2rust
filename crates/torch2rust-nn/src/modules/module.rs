@@ -643,7 +643,7 @@ impl<F: ModuleField> ModuleField for Option<F> {
     }
 }
 
-/// Settings, alone and in arrays and lists.
+/// Settings, alone and in arrays, pairs and lists.
 macro_rules! settings {
     ($($ty:ty),* $(,)?) => { $(
         impl ModuleField for $ty {
@@ -651,6 +651,10 @@ macro_rules! settings {
         }
 
         impl<const N: usize> ModuleField for [$ty; N] {
+            fn visit<'a>(&'a self, _: &str, _: &mut dyn FnMut(&str, Member<'a>)) {}
+        }
+
+        impl ModuleField for ($ty, $ty) {
             fn visit<'a>(&'a self, _: &str, _: &mut dyn FnMut(&str, Member<'a>)) {}
         }
 

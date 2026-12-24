@@ -23,6 +23,7 @@ struct Settings {
     ratio: f64,
     size: i64,
     kernel: [usize; 2],
+    betas: (f64, f64),
     widths: Vec<i64>,
     is_causal: bool,
     name: String,
@@ -46,6 +47,7 @@ fn settings_and_skipped_fields_are_no_members() {
         ratio: 0.5,
         size: 3,
         kernel: [2, 2],
+        betas: (0.9, 0.999),
         widths: vec![1, 2],
         is_causal: true,
         name: "a".to_owned(),
@@ -62,8 +64,10 @@ fn settings_and_skipped_fields_are_no_members() {
     assert_eq!(names(&settings), ["type"]);
     assert_eq!(settings.module_name(), "Settings");
     // The compiler would find fields that nobody reads.
-    let Settings { ratio, size, kernel, widths, is_causal, name, label, limit, .. } = &settings;
+    let Settings { ratio, size, kernel, betas, widths, is_causal, .. } = &settings;
+    assert_eq!(betas.0, 0.9);
     assert_eq!((*ratio, *size, kernel[0], widths[1], *is_causal), (0.5, 3, 2, 2, true));
+    let Settings { name, label, limit, .. } = &settings;
     assert_eq!((name.as_str(), *label, *limit), ("a", "b", None));
     let Settings { device, dtype, reduction, cache, tensor, .. } = &settings;
     assert_eq!((*device, *dtype, *reduction), (None, ScalarType::Float, Reduction::Mean));
