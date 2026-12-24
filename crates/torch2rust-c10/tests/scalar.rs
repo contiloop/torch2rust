@@ -177,3 +177,14 @@ fn equality_compares_values_and_not_representations() {
     assert!(Scalar::from(Complex::new(2.0, 0.0)).equal(2i64));
     assert!(!Scalar::from(Complex::new(2.0, 1.0)).equal(2i64));
 }
+
+#[test]
+fn a_number_is_read_and_printed_in_the_type_that_is_wanted() {
+    let half = Scalar::from(0.5f32);
+    assert_eq!((half.to_double(), half.to_float(), half.to_long()), (0.5, 0.5, 0));
+    assert!(half.to_bool());
+    assert_eq!(Scalar::from(1e300).try_to_float().unwrap_err().kind(), ErrorKind::Runtime);
+    assert_eq!(format!("{half} {half:.3} {}", Scalar::from(7)), "0.5 0.500 7");
+    let complex = Scalar::from(Complex::new(1.0, -2.5));
+    assert_eq!(format!("{complex} {}", Scalar::from(true)), "(1,-2.5) true");
+}
