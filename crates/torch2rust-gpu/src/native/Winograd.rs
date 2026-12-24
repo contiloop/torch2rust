@@ -14,12 +14,14 @@
 //!    so the sums never get to the memory of the device.
 //!
 //! The gradient of the input is a convolution as well ([`super::Shape::transpose`]). That of the weight takes
-//! the steps the other way round: the gradient of each tile is evaluated at the points, a product of matrices
-//! adds up the tiles ([`correlate_points`]), and its points lead back to 3x3 elements ([`finish_weight`]).
+//! the steps the other way round, with tiles of 2x2 positions: the gradient of each tile is evaluated at the
+//! points, a product of matrices adds up the tiles, and its points lead back to 3x3 elements. With few pairs
+//! of channels, a group does all of that by itself ([`correlate_small_tiles`]). With more, the points are
+//! written once for all groups ([`transform_tiles`], [`correlate_points`], [`finish_weight`]).
 //!
 //! # Memory
 //!
-//! At the points, the pixels need 9/4 of their memory. Reading and writing that costs more time than the
+//! At the points, the pixels need 9/4 of their memory, and 4 times as much with tiles of 2x2. Reading and writing that costs more time than the
 //! products, unless it stays in the cache of the GPU. So the tiles are computed in parts ([`PART`]).
 //!
 //! # Exactness
@@ -30,10 +32,17 @@
 //! points 0, ±1 and infinity have a fifth of the error and need 64 products instead of 36 for 4x4 positions.
 //! They are used from [`MAX_CHANNELS`] on, where larger tiles would miss the tolerance of the tests.
 //!
+//! A convolution adds up its input channels, and the gradient of the weight all tiles of all images, often
+//! thousands. So its tiles always have 2x2 positions: with larger ones, rounding on the way to the points and
+//! back would cost 1e-4 even if the sums were exact. The hardware rounds after each product that it adds to a
+//! block, so blocks only hold short sums ([`SHORT`]). These are added up in two numbers, the sum and what it
+//! lost by rounding ([`Exact`]), until the elements of the weight are known.
+//!
 //! A pixel that is not finite reaches all positions of its tiles, not only those whose kernel covers it.
 
 use super::{
-    MAX_WORK, Shape, before, blocks_for, blocks_within, count_of, empty_like, push_all, scratch,
+    MAX_WORK, Shape, add_parts, before, blocks_for, blocks_within, count_of, count_parts,
+    empty_like, push_all, scratch,
 };
 use crate::command::{AnyKernel as _, Kernel, Target, buffer};
 use crate::joining::{Half, MAX_EXPECTED, Pair, Part, Side};
@@ -94,9 +103,9 @@ enum Transform {
     Weight,
     /// From the points to the positions of the output.
     ToOutput,
-    /// The transposed ways of [`Transform::ToOutput`] and [`Transform::Weight`], for gradients.
+    /// The transposed way of [`Transform::ToOutput`], for tiles of 2 positions. [`to_weight`] is that of
+    /// [`Transform::Weight`].
     Gradient,
-    ToWeight,
 }
 
 impl Transform {
@@ -109,7 +118,6 @@ impl Transform {
             Transform::Weight => (3, points),
             Transform::ToOutput => (points, positions),
             Transform::Gradient => (positions, points),
-            Transform::ToWeight => (points, 3),
         }
     }
 }
@@ -142,30 +150,14 @@ fn transform_long_line(x: &Sequence<f32>, #[comptime] kind: Transform) -> Sequen
         y.push(far_even + far_odd);
         y.push(far_even - far_odd);
         y.push(x[2]);
-    } else if comptime!(kind == Transform::ToOutput) {
+    } else {
+        comptime!(assert!(kind == Transform::ToOutput, "gradients have tiles of 2 positions"));
         let (sum, difference) = (x[1] + x[2], x[1] - x[2]);
         let (far_sum, far_difference) = (x[3] + x[4], x[3] - x[4]);
         y.push(x[0] + sum + far_sum);
         y.push(fma(near, difference, far * far_difference));
         y.push(fma(0.5f32, sum, 2.0f32 * far_sum));
         y.push(fma(0.5 * FRAC_1_SQRT_2, difference, fma(2.0 * SQRT_2, far_difference, x[5])));
-    } else if comptime!(kind == Transform::Gradient) {
-        let even = fma(0.5f32, x[2], x[0]);
-        let odd = fma(near, x[1], (0.5 * FRAC_1_SQRT_2) * x[3]);
-        let far_even = fma(2.0f32, x[2], x[0]);
-        let far_odd = fma(far, x[1], (2.0 * SQRT_2) * x[3]);
-        y.push(x[0]);
-        y.push(even + odd);
-        y.push(even - odd);
-        y.push(far_even + far_odd);
-        y.push(far_even - far_odd);
-        y.push(x[3]);
-    } else {
-        let (sum, difference) = (x[1] + x[2], x[1] - x[2]);
-        let (far_sum, far_difference) = (x[3] + x[4], x[3] - x[4]);
-        y.push(fma(2.0f32 / 3.0, sum, fma(1.0f32 / 6.0, far_sum, x[0])));
-        y.push(fma(SQRT_2 / 3.0, difference, (SQRT_2 / 6.0) * far_difference));
-        y.push(fma(1.0f32 / 3.0, sum + far_sum, x[5]));
     }
     y
 }
@@ -188,16 +180,11 @@ fn transform_short_line(x: &Sequence<f32>, #[comptime] kind: Transform) -> Seque
     } else if comptime!(kind == Transform::ToOutput) {
         y.push(x[0] + x[1] + x[2]);
         y.push(x[1] - x[2] + x[3]);
-    } else if comptime!(kind == Transform::Gradient) {
+    } else {
         y.push(x[0]);
         y.push(x[0] + x[1]);
         y.push(x[0] - x[1]);
         y.push(x[1]);
-    } else {
-        let half_sum = 0.5f32 * (x[1] + x[2]);
-        y.push(x[0] + half_sum);
-        y.push(0.5f32 * (x[1] - x[2]));
-        y.push(half_sum + x[3]);
     }
     y
 }
@@ -563,12 +550,12 @@ fn multiply_points(
     }
 }
 
-/// The blocks of inputs, and those of tiles, that a group of [`convolve_small_tiles`] has at the points at
-/// the same time. A thread evaluates one tile and channel of them.
-const SMALL_INPUTS: u32 = 2;
-const SMALL_COLUMNS: u32 = 2;
+/// The blocks of channels, and those of tiles, that a group of [`convolve_small_tiles`] and
+/// [`correlate_small_tiles`] has at the points at the same time. A thread evaluates one tile and channel.
+const SMALL_CHANNELS: u32 = 2;
+const SMALL_TILES: u32 = 2;
 /// The threads of its groups, and the points for each plane.
-const SMALL_UNITS: u32 = SMALL_INPUTS * SMALL_COLUMNS * BLOCK_UNITS;
+const SMALL_UNITS: u32 = SMALL_CHANNELS * SMALL_TILES * BLOCK_UNITS;
 const SMALL_POINTS: u32 = Size::Two.points() * TILE_UNITS / SMALL_UNITS;
 
 /// Computes tiles of 2x2 positions. It does the same as [`transform_tiles`] and [`multiply_points`] do for
@@ -609,9 +596,9 @@ fn convolve_small_tiles(
 
     // The tile of this thread, which stays the same from the pixels to the output.
     let (row, lane) = (UNIT_POS / BLOCK % BLOCK, UNIT_POS % BLOCK);
-    let own_column = UNIT_POS / BLOCK_UNITS % SMALL_COLUMNS;
-    let part = UNIT_POS / comptime!(SMALL_COLUMNS * BLOCK_UNITS);
-    let tile = (first_block + CUBE_POS_X * SMALL_COLUMNS + own_column) * BLOCK + lane;
+    let own_column = UNIT_POS / BLOCK_UNITS % SMALL_TILES;
+    let part = UNIT_POS / comptime!(SMALL_TILES * BLOCK_UNITS);
+    let tile = (first_block + CUBE_POS_X * SMALL_TILES + own_column) * BLOCK + lane;
     let (image, place) = (tile / (down * across), tile % (down * across));
     let first_y = place / across * positions;
     let first_x = place % across * positions;
@@ -622,8 +609,8 @@ fn convolve_small_tiles(
     for _ in 0..own_points * rows * columns {
         sums.push(zeros());
     }
-    for step in 0..input_blocks.div_ceil(SMALL_INPUTS) {
-        let first_input = step * SMALL_INPUTS;
+    for step in 0..input_blocks.div_ceil(SMALL_CHANNELS) {
+        let first_input = step * SMALL_CHANNELS;
         let channel = (first_input + part) * BLOCK + row;
         let is_there = tile < tiles && channel < inputs;
         let start = (image * inputs + channel) * height * width;
@@ -640,7 +627,7 @@ fn convolve_small_tiles(
         }
         sync_cube();
         #[unroll]
-        for input in 0..SMALL_INPUTS {
+        for input in 0..SMALL_CHANNELS {
             if first_input + input < input_blocks {
                 #[unroll]
                 for point in 0..own_points {
@@ -648,7 +635,7 @@ fn convolve_small_tiles(
                     #[unroll]
                     for j in 0..columns {
                         let start = (first_point + comptime!(point as u32)) * SMALL_UNITS
-                            + comptime!((input * SMALL_COLUMNS + j as u32) * BLOCK_UNITS);
+                            + comptime!((input * SMALL_TILES + j as u32) * BLOCK_UNITS);
                         blocks.push(load_block(&shared, start, BLOCK, MatrixIdent::B, false));
                     }
                     #[unroll]
@@ -669,7 +656,7 @@ fn convolve_small_tiles(
     }
 
     // As many blocks of outputs as there were of inputs find room for their points.
-    let stage = comptime!(rows.min(SMALL_INPUTS as usize));
+    let stage = comptime!(rows.min(SMALL_CHANNELS as usize));
     #[unroll]
     for first in 0..comptime!(rows / stage) {
         sync_cube();
@@ -680,7 +667,7 @@ fn convolve_small_tiles(
                 #[unroll]
                 for j in 0..columns {
                     let place = (first_point + comptime!(point as u32)) * SMALL_UNITS
-                        + comptime!((i as u32 * SMALL_COLUMNS + j as u32) * BLOCK_UNITS);
+                        + comptime!((i as u32 * SMALL_TILES + j as u32) * BLOCK_UNITS);
                     let end = shared.len();
                     let k = comptime!((point * rows + first * stage + i) * columns + j);
                     let to = &mut shared[place as usize..end];
@@ -724,19 +711,104 @@ fn convolve_small_tiles(
     }
 }
 
-/// What is fixed when the kernel for the gradient of the weight is compiled.
+/// A sum and what it lost by rounding, so that both together are nearly exact.
+type Exact = (f32, f32);
+
+#[cube]
+fn add_exactly(a: Exact, b: Exact) -> Exact {
+    let sum = a.0 + b.0;
+    let added = sum - a.0;
+    let error = (a.0 - (sum - added)) + (b.0 - added);
+    (sum, a.1 + b.1 + error)
+}
+
+/// Adds a number to one of several sums.
+#[cube]
+fn add_to_sum(sums: &mut Array<f32>, lost: &mut Array<f32>, i: usize, x: f32) {
+    let sum = add_exactly((sums[i], lost[i]), (x, 0.0f32));
+    sums[i] = sum.0;
+    lost[i] = sum.1;
+}
+
+/// The sum in one number. If it is not finite, it lost nothing.
+#[cube]
+fn round_sum(x: Exact) -> f32 {
+    x.0 + select(x.1.abs() <= f32::MAX, x.1, 0.0f32)
+}
+
+/// The transposed way of [`Transform::Weight`] for tiles of 2 positions: from the points in a line to 3
+/// elements. The halves are exact.
+#[cube]
+fn to_weight_line(x: &Sequence<Exact>) -> Sequence<Exact> {
+    let sum = add_exactly(x[1], x[2]);
+    let difference = add_exactly(x[1], (-x[2].0, -x[2].1));
+    let half_sum = (0.5f32 * sum.0, 0.5f32 * sum.1);
+    let mut y = Sequence::<Exact>::new();
+    y.push(add_exactly(x[0], half_sum));
+    y.push((0.5f32 * difference.0, 0.5f32 * difference.1));
+    y.push(add_exactly(half_sum, x[3]));
+    y
+}
+
+/// The 3x3 elements of a kernel from their sums at the points.
+#[cube]
+fn to_weight(sums: &Array<f32>, lost: &Array<f32>) -> Sequence<f32> {
+    let mut columns = Sequence::<Exact>::new();
+    #[unroll]
+    for column in 0..4usize {
+        let mut line = Sequence::<Exact>::new();
+        #[unroll]
+        for row in 0..4usize {
+            let i = comptime!(row * 4 + column);
+            line.push((sums[i], lost[i]));
+        }
+        let line = to_weight_line(&line);
+        #[unroll]
+        for row in 0..3usize {
+            columns.push(line[row]);
+        }
+    }
+    let mut elements = Sequence::<f32>::new();
+    #[unroll]
+    for row in 0..3usize {
+        let mut line = Sequence::<Exact>::new();
+        #[unroll]
+        for column in 0..4usize {
+            line.push(columns[comptime!(column * 3 + row)]);
+        }
+        let line = to_weight_line(&line);
+        #[unroll]
+        for column in 0..3usize {
+            elements.push(round_sum(line[column]));
+        }
+    }
+    elements
+}
+
+/// The blocks of tiles in a short sum of [`correlate_points`], which the hardware adds up. With half as many,
+/// the gradient of a large weight takes a tenth more time. A short sum of [`correlate_small_tiles`] has the
+/// blocks that a group evaluates at once, [`SMALL_TILES`].
+const SHORT: u32 = 4;
+
+/// What is fixed when a kernel for the gradient of the weight is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct CorrelationKind {
     /// The blocks of outputs and of inputs that a group computes.
     rows: u8,
     columns: u8,
-    /// Whether the result goes on with the sums that are there.
+    /// Whether [`correlate_points`] goes on with the sums that are there.
     has_old: bool,
+    /// Whether it writes what the sums lost by rounding as well.
+    is_last: bool,
+    /// Whether [`correlate_small_tiles`] computes the gradient of the bias as well.
+    has_bias: bool,
 }
 
 /// Multiplies the gradient of the output and the pixels at each point, and adds up the tiles. A group has
 /// one point, and one of the parts of the tiles. For each part, each point, and each block of outputs and
-/// inputs, the result has the 8x8 elements of the block.
+/// inputs, the result has the 8x8 elements of the block. After the sums of all parts comes what they lost by
+/// rounding, which only the last command writes. That takes time for a large weight, and there are few
+/// commands.
 #[cube(launch_unchecked)]
 fn correlate_points(
     grad: &[f32],
@@ -760,48 +832,81 @@ fn correlate_points(
     // The last tile starts earlier, so that it ends with the weight.
     let first_row = clamp_max(own_row, output_blocks - comptime!(kind.rows as u32));
     let first_column = clamp_max(own_column, input_blocks - comptime!(kind.columns as u32));
-    let all_points = comptime!(Size::Four.points());
-    let step = comptime!(Size::Four.step());
+    let all_points = comptime!(Size::Two.points());
+    let step = comptime!(Size::Two.step());
 
+    // A thread has some elements of each block.
+    let own_elements = comptime!((BLOCK_UNITS / TILE_UNITS) as usize);
+    let count = comptime!(rows * columns * own_elements);
+    let lost_start = parts * all_points * output_blocks * input_blocks * BLOCK_UNITS;
     let mut places = Sequence::<u32>::new();
-    let mut sums = Sequence::<Block>::new();
+    let mut sums = Array::<f32>::new(count);
+    let mut lost = Array::<f32>::new(count);
     #[unroll]
     for i in 0..rows {
-        let row = first_row + comptime!(i as u32);
         #[unroll]
         for j in 0..columns {
-            let place = (CUBE_POS_Y * all_points + point) * output_blocks + row;
-            let place = (place * input_blocks + first_column + comptime!(j as u32)) * BLOCK_UNITS;
+            let place = (CUBE_POS_Y * all_points + point) * output_blocks;
+            let place = (place + first_row + comptime!(i as u32)) * input_blocks;
+            let place = (place + first_column + comptime!(j as u32)) * BLOCK_UNITS + UNIT_POS;
             places.push(place);
-            if kind.has_old {
-                sums.push(load_block(&*out, place, BLOCK, MatrixIdent::Accumulator, false));
-            } else {
-                sums.push(zeros());
+            #[unroll]
+            for k in 0..own_elements {
+                let own = comptime!((i * columns + j) * own_elements + k);
+                if kind.has_old {
+                    sums[own] = out[(place + comptime!(k as u32 * TILE_UNITS)) as usize];
+                } else {
+                    sums[own] = 0.0f32;
+                }
+                lost[own] = 0.0f32;
             }
         }
     }
+
+    let mut shared = Shared::<[f32]>::new_slice(comptime!(rows * columns * BLOCK_UNITS as usize));
     let first = CUBE_POS_Y * blocks / parts;
     let end = (CUBE_POS_Y + 1) * blocks / parts;
-    for block in first..end {
-        let grad_start = (block * output_blocks + first_row) * step + point * BLOCK_UNITS;
-        let pixel_start = (block * input_blocks + first_column) * step + point * BLOCK_UNITS;
-        let mut grads = Sequence::<Block>::new();
+    for short_start in range_stepped(first, end, SHORT) {
+        let mut short_sums = Sequence::<Block>::new();
         #[unroll]
-        for i in 0..rows {
-            let start = grad_start + comptime!(i as u32 * step);
-            grads.push(load_block(grad, start, BLOCK, MatrixIdent::A, false));
+        for _ in 0..rows * columns {
+            short_sums.push(zeros());
         }
-        #[unroll]
-        for j in 0..columns {
-            let start = pixel_start + comptime!(j as u32 * step);
-            let tiles = load_block(pixels, start, BLOCK, MatrixIdent::B, true);
+        for block in short_start..clamp_max(short_start + SHORT, end) {
+            let grad_start = (block * output_blocks + first_row) * step + point * BLOCK_UNITS;
+            let pixel_start = (block * input_blocks + first_column) * step + point * BLOCK_UNITS;
+            let mut grads = Sequence::<Block>::new();
             #[unroll]
             for i in 0..rows {
-                let sum = &sums[comptime!(i * columns + j)];
-                cmma::execute(&grads[i], &tiles, sum, sum);
+                let start = grad_start + comptime!(i as u32 * step);
+                grads.push(load_block(grad, start, BLOCK, MatrixIdent::A, false));
+            }
+            #[unroll]
+            for j in 0..columns {
+                let start = pixel_start + comptime!(j as u32 * step);
+                let tiles = load_block(pixels, start, BLOCK, MatrixIdent::B, true);
+                #[unroll]
+                for i in 0..rows {
+                    let sum = &short_sums[comptime!(i * columns + j)];
+                    cmma::execute(&grads[i], &tiles, sum, sum);
+                }
             }
         }
+        sync_cube();
+        #[unroll]
+        for i in 0..rows * columns {
+            let start = comptime!(i * BLOCK_UNITS as usize);
+            let end = shared.len();
+            cmma::store(&mut shared[start..end], &short_sums[i], BLOCK, MatrixLayout::RowMajor);
+        }
+        sync_cube();
+        #[unroll]
+        for i in 0..count {
+            let short = shared[(UNIT_POS + comptime!(i as u32 * TILE_UNITS)) as usize];
+            add_to_sum(&mut sums, &mut lost, i, short);
+        }
     }
+
     #[unroll]
     for i in 0..rows {
         #[unroll]
@@ -809,57 +914,256 @@ fn correlate_points(
             let is_own = first_row + comptime!(i as u32) >= own_row
                 && first_column + comptime!(j as u32) >= own_column;
             if is_own {
-                let k = comptime!(i * columns + j);
-                let end = out.len();
-                let to = &mut out[places[k] as usize..end];
-                cmma::store(to, &sums[k], BLOCK, MatrixLayout::RowMajor);
+                #[unroll]
+                for k in 0..own_elements {
+                    let own = comptime!((i * columns + j) * own_elements + k);
+                    let place =
+                        places[comptime!(i * columns + j)] + comptime!(k as u32 * TILE_UNITS);
+                    if kind.is_last {
+                        out[place as usize] = sums[own];
+                        out[(lost_start + place) as usize] = lost[own];
+                    } else {
+                        out[place as usize] = round_sum((sums[own], lost[own]));
+                    }
+                }
             }
         }
     }
 }
 
-/// Adds up the parts from [`correlate_points`] and computes the gradient of the weight from the points. A
-/// group has a block of outputs and inputs.
+/// Adds up the lines from [`correlate_points`], which are the sums of all parts and what they lost, and
+/// computes the elements of the weight. A group has an 8x8 block of outputs and inputs.
 #[cube(launch_unchecked)]
 fn finish_weight(
     points: &[f32],
     out: &mut [f32],
-    parts: u32,
+    lines: u32,
     outputs: u32,
     inputs: u32,
     output_blocks: u32,
     input_blocks: u32,
 ) {
-    let all_points = comptime!(Size::Four.points());
+    let all_points = comptime!(Size::Two.points());
     let output = CUBE_POS_Y * BLOCK + UNIT_POS / BLOCK;
     let input = CUBE_POS_X * BLOCK + UNIT_POS % BLOCK;
     if output < outputs && input < inputs {
         let point_step = output_blocks * input_blocks * BLOCK_UNITS;
         let first = (CUBE_POS_Y * input_blocks + CUBE_POS_X) * BLOCK_UNITS + UNIT_POS;
         let mut sums = Array::<f32>::new(all_points as usize);
+        let mut lost = Array::<f32>::new(all_points as usize);
         #[unroll]
         for point in 0..all_points {
             sums[point as usize] = points[(first + point * point_step) as usize];
+            lost[point as usize] = 0.0f32;
         }
-        // The loads for all points of a part start at once.
-        for part in 1..parts {
+        for line in 1..lines {
             #[unroll]
             for point in 0..all_points {
-                let place = first + (part * all_points + point) * point_step;
-                sums[point as usize] += points[place as usize];
+                let place = first + (line * all_points + point) * point_step;
+                add_to_sum(&mut sums, &mut lost, point as usize, points[place as usize]);
             }
         }
-        let mut all = Sequence::<f32>::new();
-        #[unroll]
-        for point in 0..all_points {
-            all.push(sums[point as usize]);
-        }
-        let elements = transform_square(&all, Transform::ToWeight, Size::Four);
+        let elements = to_weight(&sums, &lost);
         let start = (output * inputs + input) * 9;
         #[unroll]
         for i in 0..9 {
             out[(start + i) as usize] = elements[i as usize];
         }
+    }
+}
+
+/// Does the same as the kernels above for up to 2x2 blocks of the weight, without memory for the points. A
+/// thread evaluates a tile of the gradient and one of the pixels, and adds up an element of the weight at all
+/// points. A group has one of the parts of the tiles. A part of the result has the elements of the weight and
+/// then those of the bias.
+#[cube(launch_unchecked)]
+fn correlate_small_tiles(
+    grad: &[f32],
+    pixels: &[f32],
+    out: &mut [f32],
+    first_part: u32,
+    parts: u32,
+    part_size: u32,
+    tiles: u32,
+    down: u32,
+    across: u32,
+    inputs: u32,
+    outputs: u32,
+    height: u32,
+    width: u32,
+    out_height: u32,
+    out_width: u32,
+    top: u32,
+    left: u32,
+    #[comptime] kind: CorrelationKind,
+) {
+    let rows = comptime!(kind.rows as u32);
+    let columns = comptime!(kind.columns as u32);
+    let positions = comptime!(Size::Two.positions());
+    let all_points = comptime!(Size::Two.points());
+    let output_blocks = outputs.div_ceil(BLOCK);
+    let input_blocks = inputs.div_ceil(BLOCK);
+    let column_tiles = input_blocks.div_ceil(columns);
+    let own_row = CUBE_POS_X / column_tiles * rows;
+    let own_column = CUBE_POS_X % column_tiles * columns;
+    // The last tile starts earlier, so that it ends with the weight.
+    let first_row = clamp_max(own_row, output_blocks - rows);
+    let first_column = clamp_max(own_column, input_blocks - columns);
+
+    let first_point = PLANE_POS * SMALL_POINTS;
+    let element = UNIT_POS % BLOCK_UNITS;
+    let (row, lane) = (element / BLOCK, element % BLOCK);
+    let own_channels = UNIT_POS / BLOCK_UNITS % SMALL_CHANNELS;
+    let own_tiles = UNIT_POS / comptime!(SMALL_CHANNELS * BLOCK_UNITS);
+    let output = (first_row + own_channels) * BLOCK + row;
+    let input = (first_column + own_channels) * BLOCK + row;
+    let is_output = own_channels < rows && output < outputs;
+    let is_input = own_channels < columns && input < inputs;
+
+    let own_part = first_part + CUBE_POS_Y;
+    let blocks = tiles.div_ceil(BLOCK);
+    let first = own_part * blocks / parts;
+    let end = (own_part + 1) * blocks / parts;
+    // Division is slow, so a thread gets from a tile to its next one by additions.
+    let first_tile = (first + own_tiles) * BLOCK + lane;
+    let mut image = first_tile / (down * across);
+    let mut tile_y = first_tile % (down * across) / across;
+    let mut tile_x = first_tile % across;
+    let step = comptime!(SMALL_TILES * BLOCK);
+    let step_images = step / (down * across);
+    let step_y = step % (down * across) / across;
+    let step_x = step % across;
+
+    // At each point, the tiles of the gradient come first, and then those of the pixels.
+    let point_step = comptime!(2 * SMALL_UNITS);
+    let mut shared = Shared::<[f32]>::new_slice(comptime!((all_points * point_step) as usize));
+    let mut sums = Array::<f32>::new(all_points as usize);
+    let mut lost = Array::<f32>::new(all_points as usize);
+    #[unroll]
+    for point in 0..all_points as usize {
+        sums[point] = 0.0f32;
+        lost[point] = 0.0f32;
+    }
+    let mut total = Array::<f32>::new(1usize);
+    let mut total_lost = Array::<f32>::new(1usize);
+    total[0] = 0.0f32;
+    total_lost[0] = 0.0f32;
+    let has_total = kind.has_bias && own_column == 0 && own_tiles == 0 && lane == 0 && is_output;
+
+    for block in range_stepped(first, end, SMALL_TILES) {
+        let mut short_sums = Sequence::<Block>::new();
+        #[unroll]
+        for _ in 0..comptime!((SMALL_POINTS * rows * columns) as usize) {
+            short_sums.push(zeros());
+        }
+        let is_there = block + own_tiles < end && (block + own_tiles) * BLOCK + lane < tiles;
+        let (y, x) = (tile_y * positions, tile_x * positions);
+        let start = (image * outputs + output) * out_height * out_width;
+        let is_tile = is_there && is_output;
+        let square = load_square(grad, start, out_height, out_width, y, x, is_tile, positions);
+        let grad_points = transform_square(&square, Transform::Gradient, Size::Two);
+        let start = (image * inputs + input) * height * width;
+        let (y, x) = (y + top, x + left);
+        let is_tile = is_there && is_input;
+        let size = comptime!(positions + 2);
+        let square = load_square(pixels, start, height, width, y, x, is_tile, size);
+        let pixel_points = transform_square(&square, Transform::Pixels, Size::Two);
+        tile_x += step_x;
+        let is_behind = tile_x >= across;
+        tile_x -= select(is_behind, across, 0u32);
+        tile_y += step_y + u32::cast_from(is_behind);
+        let is_below = tile_y >= down;
+        tile_y -= select(is_below, down, 0u32);
+        image += step_images + u32::cast_from(is_below);
+
+        // The planes may still read the points of the step before.
+        sync_cube();
+        #[unroll]
+        for point in 0..all_points {
+            let place = UNIT_POS + comptime!(point * point_step);
+            shared[place as usize] = grad_points[point as usize];
+            shared[(place + SMALL_UNITS) as usize] = pixel_points[point as usize];
+        }
+        sync_cube();
+        if has_total {
+            // At the point (1, 1), a tile of the gradient is the sum of its elements.
+            let first = UNIT_POS + comptime!(5 * point_step);
+            let mut short = 0.0f32;
+            #[unroll]
+            for i in 0..SMALL_TILES {
+                #[unroll]
+                for j in 0..BLOCK {
+                    let place = first + comptime!(i * SMALL_CHANNELS * BLOCK_UNITS + j);
+                    short += shared[place as usize];
+                }
+            }
+            add_to_sum(&mut total, &mut total_lost, 0usize, short);
+        }
+        #[unroll]
+        for point in 0..SMALL_POINTS {
+            #[unroll]
+            for i in 0..SMALL_TILES {
+                let start = (first_point + point) * point_step
+                    + comptime!(i * SMALL_CHANNELS * BLOCK_UNITS);
+                let mut grads = Sequence::<Block>::new();
+                #[unroll]
+                for row in 0..rows {
+                    let start = start + comptime!(row * BLOCK_UNITS);
+                    grads.push(load_block(&shared, start, BLOCK, MatrixIdent::A, false));
+                }
+                #[unroll]
+                for column in 0..columns {
+                    let start = start + comptime!(SMALL_UNITS + column * BLOCK_UNITS);
+                    let tiles = load_block(&shared, start, BLOCK, MatrixIdent::B, true);
+                    #[unroll]
+                    for row in 0..rows {
+                        let k = comptime!(((point * rows + row) * columns + column) as usize);
+                        let sum = &short_sums[k];
+                        cmma::execute(&grads[row as usize], &tiles, sum, sum);
+                    }
+                }
+            }
+        }
+        sync_cube();
+        #[unroll]
+        for point in 0..SMALL_POINTS {
+            #[unroll]
+            for i in 0..comptime!(rows * columns) {
+                let place = (first_point + point) * SMALL_UNITS + comptime!(i * BLOCK_UNITS);
+                let end = shared.len();
+                let sum = &short_sums[comptime!((point * rows * columns + i) as usize)];
+                let to = &mut shared[place as usize..end];
+                cmma::store(to, sum, BLOCK, MatrixLayout::RowMajor);
+            }
+        }
+        sync_cube();
+        if UNIT_POS < comptime!(rows * columns * BLOCK_UNITS) {
+            #[unroll]
+            for point in 0..all_points {
+                let short = shared[(UNIT_POS + comptime!(point * SMALL_UNITS)) as usize];
+                add_to_sum(&mut sums, &mut lost, point as usize, short);
+            }
+        }
+    }
+
+    let start = own_part * part_size;
+    let block_row = first_row + UNIT_POS / BLOCK_UNITS / columns;
+    let block_column = first_column + UNIT_POS / BLOCK_UNITS % columns;
+    let (to, from) = (block_row * BLOCK + row, block_column * BLOCK + lane);
+    let is_own = UNIT_POS < comptime!(rows * columns * BLOCK_UNITS)
+        && block_row >= own_row
+        && block_column >= own_column;
+    if is_own && to < outputs && from < inputs {
+        let elements = to_weight(&sums, &lost);
+        let start = start + (to * inputs + from) * 9;
+        #[unroll]
+        for i in 0..9 {
+            out[(start + i) as usize] = elements[i as usize];
+        }
+    }
+    if has_total && first_row + own_channels >= own_row {
+        out[(start + outputs * inputs * 9 + output) as usize] =
+            round_sum((total[0], total_lost[0]));
     }
 }
 
@@ -994,6 +1298,38 @@ impl Kernel for FinishWeight {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CorrelateSmallTiles(CorrelationKind);
+
+impl Kernel for CorrelateSmallTiles {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        Box::new(correlate_small_tiles::CorrelateSmallTiles::new(
+            target.settings([SMALL_UNITS, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            self.0,
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SmallTiles(PointsKind);
 
 impl Kernel for SmallTiles {
@@ -1045,11 +1381,13 @@ const MIN_TILES: i64 = 8;
 /// With fewer channels, most of a block would be empty.
 const MIN_CHANNELS: i64 = 4;
 
-/// The groups that keep a GPU busy with the gradient of a weight.
-const BUSY_GROUPS: i64 = 256;
+/// From so many pairs of an input and an output channel on, it is faster to write the points for all groups
+/// than to let each one evaluate the tiles that it needs for the gradient of the weight.
+const MIN_PAIRS: i64 = 6144;
 
-/// The gradient of a weight has at most so many parts, unless more are necessary to keep the GPU busy.
-const MAX_PARTS: i64 = 4;
+/// The groups of [`correlate_points`] and of [`correlate_small_tiles`] that keep a GPU busy.
+const BUSY_GROUPS: i64 = 256;
+const BUSY_SMALL_GROUPS: i64 = 64;
 
 const BLOCK_SIZE: i64 = BLOCK as i64;
 
@@ -1162,7 +1500,7 @@ pub(super) fn convolve(
     // One command does it all if few groups evaluate the same tiles.
     let is_single = size == Size::Two && outputs <= MAX_SINGLE_OUTPUTS;
     let (rows, columns) = match size {
-        Size::Two => (blocks_for(outputs), if is_single { SMALL_COLUMNS as u8 } else { 4 }),
+        Size::Two => (blocks_for(outputs), if is_single { SMALL_TILES as u8 } else { 4 }),
         Size::Four => (blocks_for(outputs).min(2), 3),
     };
     let kind = PointsKind { size, rows, columns, has_bias: bias.is_some(), last: Last::Nothing };
@@ -1290,8 +1628,11 @@ pub(super) fn weight_gradient(
     out: &Tensor,
     bias: Option<&Tensor>,
 ) -> Result<()> {
-    let Shape { images, inputs, outputs, .. } = *shape;
-    let tiles = Tiles::new(Size::Four, images, shape.output);
+    let tiles = Tiles::new(Size::Two, shape.images, shape.output);
+    if shape.inputs * shape.outputs < MIN_PAIRS {
+        return small_weight_gradient(shape, &tiles, grad, input, out, bias);
+    }
+    let Shape { inputs, outputs, .. } = *shape;
     let grads = Images {
         images: grad,
         tiles: &tiles,
@@ -1313,14 +1654,13 @@ pub(super) fn weight_gradient(
         (blocks_within(output_blocks * BLOCK_SIZE), blocks_within(input_blocks * BLOCK_SIZE));
     let part = (PART / (grads.step() + pixels.step())).clamp(1, tiles.blocks);
 
-    let groups = i64::from(Size::Four.points())
-        * count_of(output_blocks, rows.into())
-        * count_of(input_blocks, columns.into());
+    let points = i64::from(Size::Two.points());
+    let groups =
+        points * count_of(output_blocks, rows.into()) * count_of(input_blocks, columns.into());
     let elements = output_blocks * input_blocks * i64::from(BLOCK_UNITS);
-    // The error grows with the length of a sum, so there are several where they need little memory.
-    let exact_parts = MAX_PARTS.min(PART / 4 / (i64::from(Size::Four.points()) * elements));
-    let parts = count_of(BUSY_GROUPS, groups).max(exact_parts).min(part);
-    let sums = empty_like(out, &[parts, Size::Four.points().into(), elements])?;
+    let parts = count_of(BUSY_GROUPS, groups).min(part);
+    let lines = 2 * parts;
+    let sums = empty_like(out, &[lines, points, elements])?;
     let grad_points = empty_like(grad, &[part, grads.step()])?;
     let pixel_points = empty_like(input, &[part, pixels.step()])?;
     let totals = match bias {
@@ -1331,15 +1671,77 @@ pub(super) fn weight_gradient(
         let blocks = part.min(tiles.blocks - first);
         grads.transform(first, blocks, totals.as_ref(), &grad_points)?;
         pixels.transform(first, blocks, None, &pixel_points)?;
-        let kernel = CorrelatePoints(CorrelationKind { rows, columns, has_old: first > 0 });
+        let is_last = first + blocks == tiles.blocks;
+        let has_old = first > 0;
+        let kind = CorrelationKind { rows, columns, has_old, is_last, has_bias: false };
         let numbers = [blocks, parts, output_blocks, input_blocks];
         let inputs = [&grad_points, &pixel_points];
-        push_all(&kernel, [groups, parts, 1], &inputs, &[&sums], None, &numbers)?;
+        push_all(&CorrelatePoints(kind), [groups, parts, 1], &inputs, &[&sums], None, &numbers)?;
     }
-    let numbers = [parts, outputs, inputs, output_blocks, input_blocks];
+    let numbers = [lines, outputs, inputs, output_blocks, input_blocks];
     push_all(&FinishWeight, [input_blocks, output_blocks, 1], &[&sums], &[out], None, &numbers)?;
     if let (Some(bias), Some(totals)) = (bias, totals) {
         ops::sum_intlist_out::call(&totals, Some(&[0]), false, None, bias)?;
     }
     Ok(())
+}
+
+/// The same with [`correlate_small_tiles`].
+fn small_weight_gradient(
+    shape: &Shape,
+    tiles: &Tiles,
+    grad: &Tensor,
+    input: &Tensor,
+    out: &Tensor,
+    bias: Option<&Tensor>,
+) -> Result<()> {
+    let Shape { inputs, outputs, input: [height, width], .. } = *shape;
+    let [out_height, out_width] = shape.output;
+    let (output_blocks, input_blocks) =
+        (count_of(outputs, BLOCK_SIZE), count_of(inputs, BLOCK_SIZE));
+    let rows = output_blocks.min(SMALL_CHANNELS.into());
+    let columns = input_blocks.min(SMALL_CHANNELS.into());
+    let groups = count_of(output_blocks, rows) * count_of(input_blocks, columns);
+
+    // The products for a block of tiles.
+    let work = i64::from(Size::Two.step()) * BLOCK_SIZE * output_blocks * input_blocks;
+    let commands = count_of(tiles.blocks * work, MAX_WORK[0]);
+    let steps = count_of(tiles.blocks, SMALL_TILES.into());
+    let parts = count_parts(shape, groups, BUSY_SMALL_GROUPS, steps).max(commands);
+    let weights = shape.weights();
+    let part_size = weights + if bias.is_some() { outputs } else { 0 };
+    let is_direct = parts == 1 && bias.is_none();
+    let sums = if is_direct { out.shallow_clone() } else { empty_like(out, &[parts, part_size])? };
+    let (rows, columns) = (rows as u8, columns as u8);
+    let has_bias = bias.is_some();
+    let kind = CorrelationKind { rows, columns, has_old: false, is_last: true, has_bias };
+    let step = parts / commands;
+    for first in (0..parts).step_by(step as usize) {
+        let numbers = [
+            first,
+            parts,
+            part_size,
+            tiles.count,
+            tiles.down,
+            tiles.across,
+            inputs,
+            outputs,
+            height,
+            width,
+            out_height,
+            out_width,
+            before(shape.padding[0]),
+            before(shape.padding[1]),
+        ];
+        let groups = [groups, step.min(parts - first), 1];
+        push_all(&CorrelateSmallTiles(kind), groups, &[grad, input], &[&sums], None, &numbers)?;
+    }
+    if is_direct {
+        return Ok(());
+    }
+    add_parts(&ops::narrow::call(&sums, 1, 0, weights)?, out)?;
+    match bias {
+        Some(bias) => add_parts(&ops::narrow::call(&sums, 1, weights, outputs)?, bias),
+        None => Ok(()),
+    }
 }

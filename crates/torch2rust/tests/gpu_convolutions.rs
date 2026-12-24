@@ -59,7 +59,8 @@ fn large_convolutions_are_as_exact_as_rounding_allows() {
     }
     torch::manual_seed(0);
     // Images, channels before and after, the height, the width and the padding. Up to 32 channels before the
-    // convolution, the tiles have 4x4 positions, and 2x2 with more. The first two have several parts.
+    // convolution, the tiles have 4x4 positions, and 2x2 with more. The first two have several parts. The
+    // gradient of the weight has a kernel for less than 6144 pairs of channels and another one for more.
     let sizes = [
         [16, 32, 40, 62, 62, 1],
         [2, 64, 128, 100, 97, 1],
@@ -68,6 +69,9 @@ fn large_convolutions_are_as_exact_as_rounding_allows() {
         [3, 70, 64, 21, 22, 2],
         [3, 70, 72, 21, 22, 2],
         [2, 256, 256, 10, 11, 1],
+        [3, 64, 95, 21, 22, 1],
+        [3, 64, 96, 21, 22, 1],
+        [2, 500, 13, 14, 15, 1],
     ];
     for [images, inputs, outputs, height, width, padding] in sizes {
         let convolution = Convolution { weight: [outputs, inputs, 3, 3], padding };
@@ -95,5 +99,44 @@ fn large_convolutions_are_as_exact_as_rounding_allows() {
         }
         println!("{images}x{inputs}x{height}x{width} to {outputs}: {errors:.2?} of the limit");
         assert!(errors.iter().all(|error| *error <= 1.0), "{errors:?}");
+    }
+}
+
+/// The numbers of the suites, which are multiples of 1/256.
+fn numbers(size: [i64; 4]) -> Tensor {
+    let numbers =
+        (0..size.iter().product()).map(|i: i64| ((i * 37 + 11) % 1025 - 512) as f32 / 256.0);
+    Tensor::from_slice(&numbers.collect::<Vec<_>>(), size)
+}
+
+/// The gradient of a weight adds up all positions of all images, so its error grows with them unless the
+/// kernel takes care. Here are the longest sums, compared in the way of the suites with their tolerance.
+#[test]
+fn gradients_of_weights_stay_exact_with_many_images() {
+    if !torch::mps::is_available() {
+        println!("skipped, because this machine has no GPU for torch2rust");
+        return;
+    }
+    let sizes = [
+        [16, 40, 40, 18, 19, 1],
+        [16, 40, 48, 18, 19, 1],
+        [16, 48, 48, 18, 19, 1],
+        [64, 32, 64, 26, 26, 0],
+        [16, 64, 96, 18, 19, 1],
+    ];
+    for [images, inputs, outputs, height, width, padding] in sizes {
+        let convolution = Convolution { weight: [outputs, inputs, 3, 3], padding };
+        let x = numbers([images, inputs, height, width]);
+        let weight = numbers(convolution.weight);
+        let grad = numbers([images, outputs, height + 2 * padding - 2, width + 2 * padding - 2]);
+        let backward = |of: &dyn Fn(&Tensor) -> Tensor| {
+            let [_, grad, _] = convolution.backward(&of(&grad), &of(&x), &of(&weight));
+            grad
+        };
+        let actual = backward(&|x| x.to(torch::device("mps")));
+        let exact = backward(&|x| x.to(torch::float64));
+        let error = error(&actual, &exact, &exact.abs().clamp_min(1.0));
+        println!("{images}x{inputs}x{height}x{width} to {outputs}: {error:.1e}");
+        assert!(error <= 1e-4, "{error:.1e}");
     }
 }
