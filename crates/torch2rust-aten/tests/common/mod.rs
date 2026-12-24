@@ -3,9 +3,10 @@
 //! Helpers of the integration tests.
 #![allow(dead_code)]
 
+pub mod boxed;
+pub mod calls;
 pub mod random;
-
-pub use torch2rust_parity::reference;
+pub mod reference;
 
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;

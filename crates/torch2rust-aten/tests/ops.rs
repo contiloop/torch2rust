@@ -6,9 +6,9 @@
 
 mod common;
 
+use common::calls::{Setting, compare};
 use serde_json::Value;
 use torch2rust_parity::Suite;
-use torch2rust_parity::calls::{Setting, compare};
 
 /// Calls whose result differs from PyTorch on purpose, with the reason.
 fn is_known_difference(family: &str, call: &Value, expected: &Value) -> bool {

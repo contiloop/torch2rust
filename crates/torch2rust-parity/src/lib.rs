@@ -9,12 +9,19 @@
 //! With the feature `operators`, [`calls`] makes the calls of a suite and compares them, and
 //! [`reference`] is a CPU backend with plain loops.
 
+// The tests of `torch2rust-aten` have these files, and those of the backends use them through this
+// crate.
 #[cfg(feature = "operators")]
+#[path = "../../torch2rust-aten/tests/common/boxed.rs"]
 pub mod boxed;
 #[cfg(feature = "operators")]
+#[path = "../../torch2rust-aten/tests/common/calls.rs"]
 pub mod calls;
 #[cfg(feature = "operators")]
+#[path = "../../torch2rust-aten/tests/common/reference.rs"]
 pub mod reference;
+
+extern crate self as torch2rust_parity;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Plain kernels for the CPU, only for tests: one loop, one element at a time, and every number as a
-//! [`Scalar`]. They let the tests of `torch2rust-aten` compare the values of composite operators with
-//! PyTorch, and use the interface for backends in every way it has. Other tests take them as the CPU
-//! when they need no fast one.
+//! Plain kernels for the CPU, only for the tests of this crate: one loop, one element at a time, and
+//! every number as a [`Scalar`]. They let the tests compare the values of composite operators with
+//! PyTorch before `torch2rust-cpu` exists, and use the interface for backends in every way it has.
 
 use std::sync::Once;
 use torch2rust_aten::distributions_helper::{

@@ -3,13 +3,13 @@
 //! Makes the operator calls of a suite such as `aten_ops` and compares the results with those of
 //! PyTorch.
 
-use crate::Case;
-use crate::boxed::{Arguments, IValue, call_boxed};
+use super::boxed::{Arguments, IValue, call_boxed};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use torch2rust_aten::Tensor;
 use torch2rust_c10::{Device, Result, Scalar};
+use torch2rust_parity::Case;
 
 /// How a test makes the calls and what it accepts.
 pub trait Setting {
