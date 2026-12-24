@@ -9,6 +9,7 @@ A generator among the arguments is described by its seed: ``{"generator": 7}``. 
 numbers from the default generator.
 """
 
+import itertools
 import json
 import random
 
@@ -75,6 +76,41 @@ def result_types():
         )  # fmt: skip
 
 
+def without_ordinary_calls():
+    """``values`` finds no calls for these."""
+    a, b, c = T([2, 3], "float64"), T([3, 4], "float64"), T([2, 4], "float64")
+    batches = {"batch1": T([5, 2, 3], "float64"), "batch2": T([5, 3, 4], "float64")}
+    yield on_cpu("addmm.out", self=c, mat1=a, mat2=b, beta=2, alpha=3, out=c)
+    yield on_cpu("baddbmm.out", self=T([5, 2, 4], "float64"), **batches, beta=2, alpha=3, out=T([5, 2, 4], "float64"))
+    yield on_cpu("matmul.out", self=a, other=b, out=c)
+    places = T([2, 2], "int64", value=[0, 2, 1, 0])
+    for form, given in [("src", {"src": T([2, 3], "float64", value=[9, 8, 7, 6, 5, 4])}), ("value", {"value": 2.5})]:
+        yield on_cpu(f"scatter.{form}", self=a, dim=1, index=places, **given)
+        yield on_cpu(f"scatter_.{form}", self=a, dim=1, index=places, **given)
+        yield on_cpu(f"scatter.{form}_out", self=a, dim=1, index=places, **given, out=a)
+        reduce = "reduce" if form == "src" else "value_reduce"
+        yield on_cpu(f"scatter_.{reduce}", self=a, dim=1, index=places, **given, reduce="multiply")
+    source = T([2, 2], "float64", value=[1, 2, 3, 4])
+    yield on_cpu("index_add", self=a, dim=1, index=T([2], "int64", value=[2, 0]), source=source, alpha=3)
+    yield on_cpu("lerp.Scalar_out", self=a, end=T([2, 3], "float64", value=[1, 2, 3, 4, 5, 6]), weight=0.25, out=a)
+    yield on_cpu("norm.out", self=a, p=3, dim=[1], keepdim=True, out=T([2, 1], "float64"))
+    yield on_cpu("gelu.out", self=a, approximate="tanh", out=a)
+    yield on_cpu("std.correction_out", self=b, dim=[0], correction=2, keepdim=True, out=T([1, 4], "float64"))
+    ranks = T([2, 4], "float64", value=[3, 1, 4, 2, 8, 5, 7, 6])
+    found = {"values": T([2, 2], "float64"), "indices": T([2, 2], "int64")}
+    yield on_cpu("topk.values", self=ranks, k=2, dim=1, largest=False, sorted=True, **found)
+    target = {"target": T([2], "int64", value=[2, 0]), "weight": T([3], "float64", value=[1, 2, 3])}
+    outputs = {"output": T([], "float64"), "total_weight": T([], "float64")}
+    yield on_cpu("nll_loss_forward.output", self=a, **target, reduction=1, ignore_index=-100, **outputs)
+    for op in ["_softmax_backward_data", "_log_softmax_backward_data"]:
+        arguments = {"grad_output": a, "output": T([2, 3], "float64", value=[1, 2, 3, 4, 5, 6]), "dim": 1}
+        yield on_cpu(f"{op}.out", **arguments, input_dtype=dtype("float64"), **{"grad_input" if op[1] == "s" else "out": a})
+    for op, size in [("rand", [5]), ("randn", [20])]:
+        yield on_cpu(f"{op}.out", size=size, out=T(size)) | {"draws": True}
+    yield on_cpu("randperm.out", n=7, out=T([7], "int64")) | {"draws": True}
+    yield on_cpu("normal.float_float_out", mean=1.0, std=3.0, size=[9], out=T([9])) | {"draws": True}
+
+
 def others():
     for name in ["float32", "int64", "bool"]:
         yield on_cpu("_local_scalar_dense", self=T([1, 1], name))
@@ -89,17 +125,24 @@ DRAWING = ["rand", "randn", "randint", "randperm", "bernoulli", "normal", "rando
 CALLS_EACH = 12
 
 
-def is_plain(arguments):
-    """Whether all tensors have elements one after the other. Those of other shapes, layouts and types take other
-    ways through the kernels, which the suites for these cover."""
-    tensors = [value for value in arguments.values() if aten_ops.is_tensor(value)]
-    lists = [value for value in arguments.values() if isinstance(value, list)]
-    tensors += [item for items in lists for item in items if aten_ops.is_tensor(item)]
-    return all(
-        0 not in tensor["size"] and tensor["stride"] == aten_ops.strides_of(tensor["size"]) and tensor["offset"] == 0
-        and "shares" not in tensor and "16" not in tensor["dtype"]
-        for tensor in tensors
-    )  # fmt: skip
+def is_plain(tensor):
+    """Whether the elements come one after the other."""
+    return tensor["stride"] == aten_ops.strides_of(tensor["size"]) and tensor["offset"] == 0
+
+
+def is_ordinary(call, has_plain_inputs):
+    """Whether the call takes the usual way through a kernel. Tensors without elements, that share memory, or whose
+    type the CPU can only store take others, which the suites for the kernels cover."""
+    name, _, overload = call["op"].partition(".")
+    schema = getattr(getattr(torch.ops.aten, name), overload or "default")._schema
+    written = [a.name for a in schema.arguments if a.alias_info and a.alias_info.is_write]
+    for name, value in call["args"].items():
+        for tensor in filter(aten_ops.is_tensor, value if isinstance(value, list) else [value]):
+            if 0 in tensor["size"] or "shares" in tensor or "16" in tensor["dtype"]:
+                return False
+            if (has_plain_inputs or name in written) and not is_plain(tensor):
+                return False
+    return True
 
 
 def values(cases):
@@ -111,10 +154,11 @@ def values(cases):
             if original["device"] == "cpu" and not original.get("without_values"):
                 compared.add(original["op"])
     seen = {}
-    for original in calls:
+    # Some operators have only calls with other layouts.
+    for has_plain_inputs, original in itertools.product([True, False], calls):
         op = original["op"]
         name = op.partition(".")[0]
-        if op in compared or name in WITHOUT_VALUES or seen.get(op, 0) >= CALLS_EACH:
+        if op in compared or name in WITHOUT_VALUES or seen.get(op, 0) >= (CALLS_EACH if has_plain_inputs else 3):
             continue
         on_meta = json.dumps(original["args"])
         again = {"op": op, "device": "cpu", "args": json.loads(on_meta.replace('"device": "meta"', '"device": "cpu"'))}
@@ -126,7 +170,7 @@ def values(cases):
             random.Random(0).shuffle(elements)
             again["args"]["self"] = T(size, "float32", value=elements)
         # An error shows nothing about the order of the arguments.
-        if is_plain(again["args"]) and "results" in aten_ops.run_call(again):
+        if is_ordinary(again, has_plain_inputs) and "results" in aten_ops.run_call(again):
             seen[op] = seen.get(op, 0) + 1
             yield again
 
@@ -135,4 +179,5 @@ def cases():
     yield family("values", values(aten_ops.cases()))
     yield family("generators", generators())
     yield family("result_types", result_types())
+    yield family("without_ordinary_calls", without_ordinary_calls())
     yield family("others", others())
