@@ -2,9 +2,9 @@
 
 //! # Devices and threads
 //!
-//! T2R_DEVICE_MPS is the GPU of a Mac with an Apple processor and macOS 15 or later. T2R_DEVICE_CUDA, for GPUs
-//! of NVIDIA, is an experiment that nobody has run on such a GPU yet, so results can be wrong. A program has
-//! to switch it on. An operator that a device does not have is an error; it is never computed on the CPU
+//! T2R_DEVICE_MPS is the GPU of a Mac with an Apple processor and macOS 15 or later. T2R_DEVICE_CUDA, for
+//! GPUs of NVIDIA, is an experiment that nobody has run on such a GPU yet, so results can be wrong. A program
+//! has to switch it on. An operator that a device does not have is an error; it is never computed on the CPU
 //! instead.
 
 use crate::error::{returning, t2r_status};

@@ -3,8 +3,9 @@
 //! # Errors
 //!
 //! Every function returns a t2r_status, except the few that cannot fail: those whose names end with
-//! `_free` or begin with `t2r_scalar_`, t2r_last_error(), t2r_version() and t2r_abi_version(). The status says which exception Python
-//! would raise. If a function fails, its results are NULL or 0, so they can be freed in any case.
+//! `_free` or begin with `t2r_scalar_`, t2r_last_error(), t2r_version() and t2r_abi_version(). The status
+//! says which exception Python would raise. If a function fails, its results are NULL or 0, so they can be
+//! freed in any case.
 
 use crate::give::Outputs;
 use parking_lot::Mutex;
@@ -13,7 +14,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::sync::Once;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use torch2rust::{Error, ErrorKind, Result};
 
 #[cfg(panic = "abort")]
@@ -30,9 +30,6 @@ thread_local! {
     /// Whether the thread is inside of a function of the interface.
     static IS_INSIDE: Cell<bool> = const { Cell::new(false) };
 }
-
-/// How many functions of the interface run now.
-static NUM_RUNNING: AtomicUsize = AtomicUsize::new(0);
 
 /// Where the last panic inside of such a function happened.
 static PLACE: Mutex<String> = Mutex::new(String::new());
@@ -91,9 +88,7 @@ fn inside<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
         keep_places_of_panics();
     });
     let was_inside = IS_INSIDE.replace(true);
-    NUM_RUNNING.fetch_add(1, Ordering::Relaxed);
     let result = catch_unwind(AssertUnwindSafe(body));
-    NUM_RUNNING.fetch_sub(1, Ordering::Relaxed);
     IS_INSIDE.set(was_inside);
     result.unwrap_or_else(|panic| Err(error_of(&*panic)))
 }
@@ -103,9 +98,9 @@ fn inside<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
 fn keep_places_of_panics() {
     let others = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info: &PanicHookInfo| {
-        // The threads that help a function have no names. They hand their panic to the thread that waits.
-        let is_helper =
-            || std::thread::current().name().is_none() && NUM_RUNNING.load(Ordering::Relaxed) > 0;
+        // The threads of torch2rust that help a function have no names. They hand their panic to the thread
+        // that waits.
+        let is_helper = || std::thread::current().name().is_none();
         if IS_INSIDE.try_with(Cell::get).unwrap_or(false) || is_helper() {
             *PLACE.lock() = info.location().map(ToString::to_string).unwrap_or_default();
         } else {

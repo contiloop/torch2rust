@@ -163,7 +163,8 @@ pub unsafe extern "C" fn t2r_tensor_retain_grad(tensor: *mut t2r_tensor) -> t2r_
 }
 
 /// Switches on or off whether operators on this thread remember anything for gradients. Without it, they need
-/// less memory, and a parameter can be changed in place. `previous` gets the value from before and can be NULL:
+/// less memory, and a parameter can be changed in place. `previous` gets the value from before and can be
+/// NULL:
 ///
 /// ```c
 /// t2r_bool previous;

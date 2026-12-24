@@ -3,9 +3,9 @@
 //! # Layers
 //!
 //! Each function makes a module of torch.nn, which t2r_module_free() frees. Settings that Python can leave
-//! out are arguments, or, where there are many, in a structure. NULL for it means the defaults of PyTorch, and
-//! the function whose name ends with `_init` writes them into one. Always begin with it, because a structure
-//! without values has pointers to anywhere. Then change what you need:
+//! out are arguments, or, where there are many, in a structure. NULL for it means the defaults of PyTorch,
+//! and the function whose name ends with `_init` writes them into one. Always begin with it, because a
+//! structure without values has pointers to anywhere. Then change what you need:
 //!
 //! ```c
 //! t2r_conv2d_options options;
@@ -1045,11 +1045,11 @@ pub unsafe extern "C" fn t2r_multihead_attention_new(
 /// The inputs have the shape (places, batch, elements), or (batch, places, elements) with `batch_first`, or
 /// (places, elements).
 ///
-/// `key_padding_mask` hides places of the key, and `attn_mask` hides them from places of the query. Both can be
-/// NULL. A mask of T2R_BOOL is true at what is hidden, and other masks are added to the scores. `is_causal`
-/// says that `attn_mask` hides exactly the later places. With `need_weights`, `weights` gets how much each value
-/// counted, as the mean over the heads if `average_attn_weights` is true, and NULL otherwise. Without them it is
-/// much faster.
+/// `key_padding_mask` hides places of the key, and `attn_mask` hides them from places of the query. Both can
+/// be NULL. A mask of T2R_BOOL is true at what is hidden, and other masks are added to the scores.
+/// `is_causal` says that `attn_mask` hides exactly the later places. With `need_weights`, `weights` gets how
+/// much each value counted, as the mean over the heads if `average_attn_weights` is true, and NULL otherwise.
+/// Without them it is much faster.
 ///
 /// Free `result` and `weights` with t2r_tensor_free().
 #[unsafe(no_mangle)]
@@ -1204,9 +1204,10 @@ pub unsafe extern "C" fn t2r_transformer_encoder_layer_forward(
     }
 }
 
-/// `num_layers` copies of a t2r_transformer_encoder_layer_new(), one after the other, and then `norm`, which can
-/// be NULL. Python has true for `enable_nested_tensor`, which makes the output 0 at the places that a padding
-/// mask hides in evaluation, and for `mask_check`, which looks whether these are at the end of each row.
+/// `num_layers` copies of a t2r_transformer_encoder_layer_new(), one after the other, and then `norm`, which
+/// can be NULL. Python has true for `enable_nested_tensor`, which makes the output 0 at the places that a
+/// padding mask hides in evaluation, and for `mask_check`, which looks whether these are at the end of each
+/// row.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn t2r_transformer_encoder_new(
     encoder_layer: *const t2r_module,
