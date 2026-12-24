@@ -88,9 +88,9 @@
 //!   `task_should_compute_output(&self, IndexRange) -> bool`.
 //! - `NotImplemented`, a node with `new(NodeBase, &'static str)`, for operators without a formula.
 //! - `SavedVariable`, whose default is an undefined tensor, with `new(Option<&Tensor>, is_output:
-//!   bool)`, `new_inplace_output(&Tensor)`, `unpack(&self, Option<&Arc<dyn Node>>) ->
-//!   Result<Option<Tensor>>` and `reset_data(&mut self)`. It checks the version. Unpacking an
-//!   output gets the node, which becomes its `grad_fn`.
+//!   bool) -> Result<SavedVariable>`, `new_inplace_output(&Tensor) -> Result<SavedVariable>`,
+//!   `unpack(&self, Option<&Arc<dyn Node>>) -> Result<Option<Tensor>>` and `reset_data(&mut self)`.
+//!   It checks the version. Unpacking an output gets the node, which becomes its `grad_fn`.
 //! - `SavedVariableList`, the same for `Tensor?[]`.
 //! - `TypeAndSize` with `new(&Tensor)` and `zeros(&self) -> Result<Tensor>`.
 //! - `ViewFunc`, which is `Arc<dyn Fn(&Tensor) -> Result<Tensor> + Send + Sync>`, and
@@ -98,9 +98,10 @@
 //!   `InferenceMode`.
 //! - The functions of `VariableTypeUtils.h`. Where one takes several tensors, it takes an `impl
 //!   IntoIterator<Item = Option<&Tensor>>`: `compute_requires_grad(tensors) -> bool`,
-//!   `collect_next_edges(tensors)`, `check_inplace(&Tensor, bool)`,
+//!   `collect_next_edges(tensors) -> Result<_>` for `NodeBase::new`, `check_inplace(&Tensor, bool)`,
 //!   `check_no_requires_grad(tensors, argument, function)`, `set_history(tensors, &Arc<dyn
-//!   Node>)`, `rebase_history(tensors, &Arc<dyn Node>)`, `increment_version(&Tensor)`,
+//!   Node>)`, `rebase_history(tensors, &Arc<dyn Node>)`, `only_differentiable(tensors)`, which
+//!   replaces tensors of integers with `None`, `increment_version(&Tensor)`,
 //!   `throw_error_out_requires_grad(name)`, `throw_error_for_complex_autograd(&Tensor, name)`,
 //!   `to_args_sizes(&[Tensor])`, `to_args_scalartypes(&[Tensor])`, and `as_view(base, output,
 //!   is_bw_differentiable, is_fw_differentiable, Option<ViewFunc>, CreationMeta) ->

@@ -176,3 +176,16 @@ fn variables_never_have_the_name_of_a_keyword() {
     assert_eq!(naming::variable("HxW"), "hxw");
     assert_eq!(naming::variable("dim"), "dim");
 }
+
+/// Otherwise the result would silently have no gradient.
+#[test]
+fn operators_without_a_formula_get_a_node_that_fails() {
+    let model = Model::load().unwrap();
+    let code = Codegen::new(&model, &Selection::stage1()).unwrap().autograd().unwrap();
+    for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_reduce", "scatter")] {
+        assert!(code.contains(&format!("ops::{operator}::OP.register(DispatchKey::Autograd,")));
+        assert!(code.contains(&format!("NotImplemented::new(base, \"{name}\")")));
+    }
+    // The type of a result may allow no gradient.
+    assert!(code.contains("set_history(only_differentiable([Some(&result)]), &node)?;"));
+}

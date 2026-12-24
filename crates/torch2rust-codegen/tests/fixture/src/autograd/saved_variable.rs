@@ -18,7 +18,7 @@ pub struct SavedVariable {
 
 impl SavedVariable {
     /// Without a version, a tensor counts as changed at once.
-    pub fn new(tensor: Option<&Tensor>, is_output: bool) -> SavedVariable {
+    pub fn new(tensor: Option<&Tensor>, is_output: bool) -> Result<SavedVariable> {
         // An output would keep its own node alive, so only its data is saved.
         let save = |tensor: &Tensor| {
             let version = tensor.as_impl().current_version().unwrap_or(u32::MAX);
@@ -30,11 +30,11 @@ impl SavedVariable {
             };
             (saved, version)
         };
-        SavedVariable { saved: tensor.map(save), is_released: false }
+        Ok(SavedVariable { saved: tensor.map(save), is_released: false })
     }
 
     /// The result of an in-place operator, which can be a view.
-    pub fn new_inplace_output(tensor: &Tensor) -> SavedVariable {
+    pub fn new_inplace_output(tensor: &Tensor) -> Result<SavedVariable> {
         SavedVariable::new(Some(tensor), true)
     }
 
@@ -73,9 +73,9 @@ impl SavedVariableList {
     pub fn new<'a>(
         tensors: impl IntoIterator<Item = Option<&'a Tensor>>,
         is_output: bool,
-    ) -> SavedVariableList {
+    ) -> Result<SavedVariableList> {
         let save = |tensor| SavedVariable::new(tensor, is_output);
-        SavedVariableList(tensors.into_iter().map(save).collect())
+        tensors.into_iter().map(save).collect::<Result<_>>().map(SavedVariableList)
     }
 
     pub fn unpack(&self, node: Option<&Arc<dyn Node>>) -> Result<Vec<Option<Tensor>>> {

@@ -625,6 +625,11 @@ pub fn write_kernel(
         } else {
             "set_history"
         };
+        // An operator without a formula may have results that cannot have a gradient.
+        let outputs = match plan.node() {
+            Some(_) => outputs,
+            None => format!("only_differentiable({outputs})"),
+        };
         w.line("if let Some(grad_fn) = &grad_fn {");
         w.line("let node: Arc<dyn Node> = grad_fn.clone();");
         w.line(format!("{history}({outputs}, &node)?;"));
@@ -647,9 +652,9 @@ pub fn write_kernel(
                 let field = variable(&save.attribute.name);
                 if is_inplace {
                     ensure!(field == "result", "{name} saves {field}, but changes self");
-                    w.line("saved.result = SavedVariable::new_inplace_output(self_);");
+                    w.line("saved.result = SavedVariable::new_inplace_output(self_)?;");
                 } else {
-                    w.line(format!("saved.{field} = SavedVariable::new(Some(&{field}), true);"));
+                    w.line(format!("saved.{field} = SavedVariable::new(Some(&{field}), true)?;"));
                 }
             }
             w.line("}");
@@ -700,7 +705,7 @@ fn write_node_creation(
 
     w.line("let grad_fn = if any_requires_grad {");
     w.line(format!(
-        "let base = NodeBase::new(collect_next_edges({}));",
+        "let base = NodeBase::new(collect_next_edges({})?);",
         tensors(&plan.args_with_derivatives)
     ));
     let Some(op) = plan.node() else {
@@ -737,13 +742,13 @@ fn write_node_creation(
             let ty = &save.attribute.ty;
             let source = variable(&save.attribute.expr);
             let value = if changes_first(f, save) {
-                "SavedVariable::new(original_self.as_ref(), false)".to_owned()
+                "SavedVariable::new(original_self.as_ref(), false)?".to_owned()
             } else if *ty == Ty::Tensor {
-                format!("SavedVariable::new(Some({source}), false)")
+                format!("SavedVariable::new(Some({source}), false)?")
             } else if *ty == Ty::Tensor.optional() {
-                format!("SavedVariable::new({source}, false)")
+                format!("SavedVariable::new({source}, false)?")
             } else {
-                format!("SavedVariableList::new({}, false)", tensors(&[(source, ty.clone())]))
+                format!("SavedVariableList::new({}, false)?", tensors(&[(source, ty.clone())]))
             };
             if save.guard.is_empty() || changes_first(f, save) {
                 w.line(format!("{field}: {value},"));
