@@ -27,6 +27,7 @@ pub fn run_on_every_level() {
             .unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(output.status.success(), "{} fails:\n{text}", capability.name());
-        println!("{}: {}", capability.name(), text.lines().last().unwrap_or_default());
+        let result = text.lines().find(|line| line.starts_with("test result"));
+        println!("{}: {}", capability.name(), result.expect("the program ran its tests"));
     }
 }
