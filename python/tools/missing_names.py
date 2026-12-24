@@ -47,7 +47,9 @@ def is_own(place, name, value):
     origin = getattr(value, "__module__", None)
     if not isinstance(origin, str):
         return True
-    return origin.split(".")[0] not in sys.stdlib_module_names or origin == "builtins"
+    # The versions of Python differ in what they take from `typing_extensions`.
+    imported = {*sys.stdlib_module_names, "typing_extensions"} - {"builtins"}
+    return origin.split(".")[0] not in imported
 
 
 def missing(place, original, own):
