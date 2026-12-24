@@ -118,3 +118,34 @@ fn numbers_are_the_same_key_as_in_python() {
     dict.insert(f64::NAN, 0);
     assert!(dict.contains_key(f64::NAN) && dict.contains_key(-0.0) == dict.contains_key(0));
 }
+
+#[test]
+fn metadata_is_no_entry() {
+    let versions = || Dict::from([("", Dict::from([("version", 2)]))]);
+    let version = |dict: &Dict| dict.metadata().unwrap()[""]["version"].to_int();
+    let mut dict = Dict::new();
+    assert!(dict.metadata().is_none());
+    dict.set_metadata(Some(versions()));
+    assert!(dict.is_empty() && dict.get("").is_none() && dict.iter().next().is_none());
+
+    // It stays when the dictionary grows, shrinks or is copied.
+    for i in 0..20 {
+        dict.insert(i, i);
+        assert_eq!((dict.len(), dict[i / 2].to_int(), version(&dict)), (i as usize + 1, i / 2, 2));
+    }
+    for i in 0..20 {
+        assert_eq!((dict.remove(i).unwrap().to_int(), version(&dict)), (i, 2));
+    }
+    dict.insert("a", 1);
+    let mut copy = dict.clone();
+    copy.set_metadata(None);
+    assert!(copy.metadata().is_none() && copy.contains_key("a"));
+    assert_eq!(version(&IValue::from(dict).into_dict()), 2);
+
+    // A large dictionary finds its keys with and without it.
+    let mut large: Dict = (0..100).map(|i| (i, i)).collect();
+    for metadata in [Some(versions()), None, Some(versions())] {
+        large.set_metadata(metadata);
+        assert!((0..100).all(|i| large[i].to_int() == i));
+    }
+}

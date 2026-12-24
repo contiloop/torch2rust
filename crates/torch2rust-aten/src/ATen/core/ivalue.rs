@@ -369,15 +369,24 @@ impl From<DictKey> for IValue {
 }
 
 /// A dictionary that keeps the order in which its keys were inserted.
+///
+/// The `state_dict` of a module also has [`Dict::metadata`].
 #[derive(Debug, Clone, Default)]
 pub struct Dict {
     entries: Vec<(DictKey, IValue)>,
-    /// Where each key is, as soon as there are more than [`SEARCHED`] entries.
-    places: Option<Box<Places>>,
+    /// What only some dictionaries have, so that the others stay small.
+    rest: Option<Box<Rest>>,
 }
 
-#[derive(Debug, Clone)]
-struct Places(HashMap<DictKey, usize>);
+#[derive(Debug, Clone, Default)]
+struct Rest {
+    /// Where each key is, as soon as there are more than [`SEARCHED`] entries.
+    places: Option<HashMap<DictKey, usize>>,
+    metadata: Option<Dict>,
+}
+
+// A value is as large as its largest kind, which are the string, the lists and the dictionary.
+const _: () = assert!(size_of::<IValue>() <= 4 * size_of::<u64>());
 
 /// Up to this many entries, looking at each key is as fast as a hash table and needs no memory.
 const SEARCHED: usize = 8;
@@ -389,7 +398,7 @@ impl Dict {
 
     /// An empty dictionary with memory for `capacity` entries.
     pub fn with_capacity(capacity: usize) -> Dict {
-        Dict { entries: Vec::with_capacity(capacity), places: None }
+        Dict { entries: Vec::with_capacity(capacity), rest: None }
     }
 
     pub fn len(&self) -> usize {
@@ -401,9 +410,24 @@ impl Dict {
     }
 
     fn place(&self, key: &DictKey) -> Option<usize> {
-        match &self.places {
-            Some(places) => places.0.get(key).copied(),
+        match self.rest.as_ref().and_then(|rest| rest.places.as_ref()) {
+            Some(places) => places.get(key).copied(),
             None => self.entries.iter().position(|(other, _)| other == key),
+        }
+    }
+
+    /// What a `state_dict` says about its modules: a dictionary from the name of each module to
+    /// `{"version": 1}` or another number. It is the attribute `_metadata` in Python.
+    ///
+    /// It is not one of the entries. [`Dict::len`], [`Dict::iter`] and the other methods do not see it.
+    pub fn metadata(&self) -> Option<&Dict> {
+        self.rest.as_ref()?.metadata.as_ref()
+    }
+
+    /// Replaces [`Dict::metadata`]; `None` removes it.
+    pub fn set_metadata(&mut self, metadata: Option<Dict>) {
+        if metadata.is_some() || self.rest.is_some() {
+            self.rest.get_or_insert_default().metadata = metadata;
         }
     }
 
@@ -414,19 +438,28 @@ impl Dict {
         if let Some(place) = self.place(&key) {
             return Some(std::mem::replace(&mut self.entries[place].1, value));
         }
-        if let Some(places) = &mut self.places {
-            places.0.insert(key.clone(), self.entries.len());
-        }
-        self.entries.push((key, value));
-        if self.places.is_none() && self.entries.len() > SEARCHED {
-            self.find_places();
+        match self.rest.as_mut().and_then(|rest| rest.places.as_mut()) {
+            Some(places) => {
+                places.insert(key.clone(), self.entries.len());
+                self.entries.push((key, value));
+            }
+            None => {
+                self.entries.push((key, value));
+                self.find_places();
+            }
         }
         None
     }
 
+    /// Notes where each key is, or forgets it if there are only a few.
     fn find_places(&mut self) {
-        let keys = self.entries.iter().enumerate().map(|(place, (key, _))| (key.clone(), place));
-        self.places = Some(Box::new(Places(keys.collect())));
+        if self.entries.len() > SEARCHED {
+            let keys = self.entries.iter().enumerate();
+            let places = keys.map(|(place, (key, _))| (key.clone(), place)).collect();
+            self.rest.get_or_insert_default().places = Some(places);
+        } else if let Some(rest) = &mut self.rest {
+            rest.places = None;
+        }
     }
 
     /// Takes a key out and keeps the order of the others (`erase`). Takes time in proportion to the
@@ -434,10 +467,7 @@ impl Dict {
     pub fn remove(&mut self, key: impl Into<DictKey>) -> Option<IValue> {
         let place = self.place(&key.into())?;
         let (_, value) = self.entries.remove(place);
-        self.places = None;
-        if self.entries.len() > SEARCHED {
-            self.find_places();
-        }
+        self.find_places();
         Some(value)
     }
 
