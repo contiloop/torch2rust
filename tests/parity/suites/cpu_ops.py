@@ -83,7 +83,8 @@ class Call:
     ``ulps`` is the largest difference in units in the last place. ``in_float64`` computes the expected
     results from arguments in ``float64``, for operators that are not exact enough in ``float32``. ``values_only`` leaves out the places,
     which PyTorch does not define for equal elements. ``only_on_mac`` marks results that depend on the
-    processor.
+    processor. ``rounding`` has a tensor for each result with what its elements may differ in addition to the
+    usual tolerance. These tensors follow the results of the call.
     """
 
     def __init__(self, op, arguments, checks):
@@ -109,6 +110,7 @@ class Call:
         both = lambda v: [convert(i) for i in v] if isinstance(v, (list, tuple)) else convert(v)
         result = self.function(**{n.removesuffix("_"): both(v) for n, v in self.arguments.items()})
         results = result if isinstance(result, (list, tuple)) else [result]
+        results = [r for r in results if r is not None]
         return [r if isinstance(r, torch.Tensor) else torch.tensor(r) for r in results]
 
 
@@ -150,7 +152,9 @@ class Group:
         records, outputs = [], []
         for call in self.calls:
             arguments = {n.removesuffix("_"): self.describe(v) for n, v in call.arguments.items()}
-            record = {"op": call.op, "args": arguments, **call.checks}
+            checks = dict(call.checks)
+            allowed = checks.pop("rounding", [])
+            record = {"op": call.op, "args": arguments, **checks}
             storages = {}
 
             def replace(tensor):
@@ -160,8 +164,8 @@ class Group:
 
             try:
                 results = [r.contiguous().clone() for r in call.run(replace)]
-                record["outputs"] = len(results)
-                outputs += results
+                record |= {"outputs": len(results), "has_rounding": bool(allowed)}
+                outputs += results + allowed
             except Exception as error:  # noqa: BLE001
                 record["error"] = type(error).__name__
             records.append(record)
@@ -564,9 +568,136 @@ def matrices():
         yield call(name, self=torch.ones(2, 2, dtype=torch.bool), **more)
 
 
+# Batch, channels in and out, groups, kernel, image and the other settings. The sizes lie around the panels
+# of the matrix product, which have up to 64 lanes, and around its blocks of 1024 values.
+CONVOLUTIONS = [
+    (1, 1, 1, 1, (3, 3), (5, 5), {}),
+    (2, 3, 5, 1, (3, 3), (8, 9), {"padding": 1}),
+    (3, 16, 17, 1, (3, 2), (9, 23), {"stride": 2, "padding": (1, 0)}),
+    (17, 1, 32, 1, (3, 3), (28, 28), {}),
+    (18, 32, 33, 1, (3, 3), (12, 13), {}),
+    (2, 65, 70, 1, (1, 1), (11, 17), {}),
+    (2, 6, 40, 1, (1, 1), (9, 9), {"stride": 3, "padding": 0}),
+    (1, 130, 20, 1, (3, 3), (10, 40), {"padding": 2, "dilation": 2}),
+    (1, 3, 24, 1, (7, 7), (64, 65), {"stride": 2, "padding": 3}),
+    (1, 4, 1030, 1, (2, 2), (6, 5), {}),
+    (2, 5, 7, 1, (4, 5), (17, 70), {"stride": (3, 1), "padding": (1, 2), "dilation": (1, 3)}),
+    (3, 8, 12, 2, (3, 3), (15, 14), {"padding": 1}),
+    (2, 30, 20, 10, (2, 3), (9, 20), {"stride": (1, 2)}),
+    (20, 24, 24, 24, (3, 3), (14, 15), {"padding": 1}),
+    (2, 7, 14, 7, (5, 3), (20, 33), {"stride": 2, "padding": (2, 1)}),
+    (3, 9, 9, 9, (3, 3), (12, 11), {"dilation": 3, "padding": 3}),
+    (2, 5, 40, 5, (3, 3), (9, 10), {}),
+    (2, 3, 20, 1, (1, 9), (1, 3000), {"padding": (0, 4)}),
+    (2, 33, 8, 1, (1, 5), (1, 700), {"stride": (1, 5)}),
+    (2, 6, 6, 6, (1, 4), (1, 2500), {}),
+]  # fmt: skip
+
+
+def exact(dtype):
+    """PyTorch adds up the products of a convolution and of a batch norm in ``float32``, and gives batches from
+    16 images on to NNPACK, which computes them by the method of Winograd. For 64 images of 32x26x26 its
+    results are up to 48 times as far from the exact ones as the usual tolerance allows, and the gradient of
+    the weight 160 times. So the expected results are computed in ``float64``."""
+    return {"in_float64": True} if dtype == torch.float32 else {}
+
+
+def rounding(function, tensors, counts, **options):
+    """How far a sum of products in ``float32`` may be from the exact one, for each result of a function that
+    is linear in each of the tensors. ``counts`` has the number of products of a sum.
+
+    The sum after ``j`` of ``k`` products is about ``q * sqrt(j / k)``, where ``q`` is the root of the sum of
+    their squares, and adding the next one changes it by up to ``2**-24`` of that. Such errors add up to about
+    ``2**-24 * q * sqrt(k / 6)`` if their signs are random. Five times as much is allowed, as there are up to
+    100,000 results."""
+    squares = {name: t.double().square() if isinstance(t, torch.Tensor) else t for name, t in tensors.items()}
+    sums = function(**squares, **options)
+    sums = [q for q in (sums if isinstance(sums, tuple) else [sums]) if q is not None]
+    return [(q.sqrt() * 2**-24 * 5 * math.sqrt(count / 6)).float() for q, count in zip(sums, counts, strict=True)]
+
+
+def convolutions():
+    for (n, c, o, groups, kernel, image, more), dtype in itertools.product(CONVOLUTIONS, FLOATS):
+        settings = {"stride": 1, "padding": 0, "dilation": 1} | more
+        options = {name: [value, value] if isinstance(value, int) else list(value) for name, value in settings.items()}
+        x, weight = real(n, c, *image, dtype=dtype), real(o, c // groups, *kernel, dtype=dtype)
+        places = c // groups * math.prod(kernel)
+
+        def both(op, tensors, counts, **options):
+            function = getattr(torch.ops.aten, op).default
+            checks = exact(dtype)
+            if checks:
+                checks["rounding"] = rounding(function, tensors, counts, **options)
+            return call(op, checks, **tensors, **options)
+
+        for bias in [real(o, dtype=dtype), None]:
+            tensors = {"input": x, "weight": weight, "bias": bias}
+            yield both("conv2d", tensors, [places + 1], groups=groups, **options)
+        out = torch.conv2d(x, weight, groups=groups, **options)
+        options |= {"transposed": False, "output_padding": [0, 0], "groups": groups, "bias_sizes": [o]}
+        tensors = {"grad_output": real(*out.shape, dtype=dtype), "input": x, "weight": weight}
+        positions = n * math.prod(out.shape[2:])
+        counts = [o // groups * math.prod(kernel), positions, positions]
+        for mask in [[True, True, True], [True, False, False], [False, True, False]]:
+            wanted = [count for count, is_wanted in zip(counts, mask) if is_wanted]
+            yield both("convolution_backward", tensors, wanted, output_mask=mask, **options)
+    # Elements that are not finite reach every sum in which they are.
+    x = real(2, 3, 20, 20)
+    x[0, 1, 5, 7], x[1, 2, 0, 0] = INF, NAN
+    weight = real(18, 3, 3, 3)
+    weight[2, 1, 1, 1], weight[17] = NAN, 0.0
+    yield call("conv2d", input=x, weight=weight, bias=None, padding=[1, 1])
+
+
+def poolings():
+    for dtype, size in itertools.product(FLOATS, [(1, 1, 5, 5), (3, 40, 24, 24), (2, 17, 31, 9), (5, 64, 65)]):
+        for kernel, stride, padding, ceil in [(2, 2, 0, False), (3, 2, 1, True), (3, 1, 1, False), ((5, 2), (1, 3), (2, 1), True)]:
+            pair = lambda value: [value, value] if isinstance(value, int) else list(value)
+            options = {"kernel_size": pair(kernel), "stride": pair(stride), "padding": pair(padding), "ceil_mode": ceil}
+            for x in [real(*size, dtype=dtype), ties(*size, dtype=dtype)]:
+                for dilation in [1, 2] if min(size[-2:]) > 8 else [1]:
+                    more = options | {"dilation": [dilation, dilation]}
+                    yield call("max_pool2d_with_indices", self=x, **more)
+                    out, indices = torch.nn.functional.max_pool2d_with_indices(x, **more)
+                    grad = real(*out.shape, dtype=dtype)
+                    yield call("max_pool2d_with_indices_backward", grad_output=grad, self=x, indices=indices, **more)
+            x = real(*size, dtype=dtype)
+            for include in [True, False]:
+                more = options | {"count_include_pad": include, "divisor_override": None}
+                yield call("avg_pool2d", self=x, **more)
+                grad = real(*torch.nn.functional.avg_pool2d(x, **more).shape, dtype=dtype)
+                yield call("avg_pool2d_backward", grad_output=grad, self=x, **more)
+        for target in [(1, 1), (3, 4), (7, 7), (30, 11)]:
+            x = real(*size, dtype=dtype)
+            yield call("_adaptive_avg_pool2d", self=x, output_size=list(target))
+            grad = real(*size[:-2], *target, dtype=dtype)
+            yield call("_adaptive_avg_pool2d_backward", grad_output=grad, self=x)
+    for dtype in INTS:
+        yield call("max_pool2d", self=whole(3, 20, 21, dtype=dtype), kernel_size=[3, 3], padding=[1, 1])
+    x = torch.full((1, 4, 4), -INF)
+    yield call("max_pool2d_with_indices", self=x, kernel_size=[2, 2])
+
+
+def batch_norms():
+    for dtype, size in itertools.product(FLOATS, [(2, 1), (64, 100), (7, 3, 5), (20, 33, 9, 11), (2, 5, 70, 65)]):
+        # A mean that is much larger than the deviations, as pixels and activations have it.
+        x, channels = real(*size, dtype=dtype) + 3, size[1]
+        weight, bias, mean = (real(channels, dtype=dtype) for _ in range(3))
+        var = real(channels, dtype=dtype).abs() + 0.1
+        grad = real(*size, dtype=dtype)
+        for training, affine in itertools.product([True, False], [True, False]):
+            some = {"weight": weight, "bias": bias} if affine else {"weight": None, "bias": None}
+            options = {"input": x, "running_mean": mean, "running_var": var}
+            yield call("native_batch_norm", exact(dtype), **options, **some, training=training, momentum=0.1, eps=1e-5)
+            _, save_mean, save_invstd = torch.native_batch_norm(x, some["weight"], some["bias"], mean.clone(), var.clone(), training, 0.1, 1e-5)
+            saved = {"save_mean": save_mean, "save_invstd": save_invstd}
+            yield call("native_batch_norm_backward", exact(dtype), grad_out=grad, **options, **saved, weight=some["weight"], train=training, eps=1e-5, output_mask=[True] * 3)
+
+
 def cases():
     warnings.simplefilter("ignore")
-    for family in [unary, binary, ternary, reductions, softmaxes, losses, indexing, sorting, copies, matrices]:
+    for family in [unary, binary, ternary, reductions, softmaxes, losses, indexing, sorting, copies, matrices,
+                   convolutions, poolings, batch_norms]:  # fmt: skip
         group, count = Group(), 0
         for one in family():
             group.add(one)
