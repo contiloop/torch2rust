@@ -228,6 +228,21 @@ fn an_index_into_nothing_is_an_error_at_once() {
     mps::synchronize();
 }
 
+/// CUDA starts 65,535 groups in one direction at most, each for 32 rows. The numbers are small enough for the
+/// type.
+#[test]
+fn a_product_can_have_more_rows_than_a_command_has_groups() {
+    let Some(_turn) = turn() else { return };
+    let rows = 65_535 * 32 + 100;
+    let column: Vec<i32> = (0..rows).map(|i| i % 1000 - 500).collect();
+    let a = Tensor::from_slice(&column, [rows.into(), 1]).to(MPS);
+    let b = Tensor::from_slice(&[1i32, 2, 3, 4, 5, 6, 7, 8], [1, 8]).to(MPS);
+    let product = ops::mm::call(&a, &b).unwrap().to_vec::<i32>();
+    let expected = column.iter().flat_map(|x| (1..=8).map(move |y| x * y));
+    assert_eq!(product.len(), column.len() * 8);
+    assert!(product.iter().zip(expected).all(|(a, b)| *a == b));
+}
+
 fn call_and_drop(result: Result<Tensor>) {
     drop(result.unwrap());
 }

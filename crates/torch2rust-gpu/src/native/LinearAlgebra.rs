@@ -32,7 +32,7 @@
 
 use super::elem::Elem;
 use super::last_step::{Last, LastStep, finish};
-use crate::command::{AnyKernel as _, Command, Kernel, Target, buffer, number};
+use crate::command::{AnyKernel as _, Command, Kernel, MAX_GROUPS, Target, buffer, number};
 use crate::joining::{Half, Pair, Part, Side};
 use crate::stream::{Queue, queue};
 use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
@@ -773,9 +773,10 @@ impl<'a> Product<'a> {
         }
         let [m, n, k] = self.sizes;
         let max_work = MAX_WORK[usize::from(!is_tiled)];
-        // Whole matrices, or rows of one matrix.
-        let max_batch = (max_work / (m * n * k).max(1)).max(1);
-        let max_rows = (max_work / (n * k).max(1) / MAX_ROWS).max(1) * MAX_ROWS;
+        // Whole matrices, or rows of one matrix. A group has one matrix, and some of its rows.
+        let max_groups = i64::from(MAX_GROUPS);
+        let max_batch = (max_work / (m * n * k).max(1)).clamp(1, max_groups);
+        let max_rows = (max_work / (n * k).max(1) / MAX_ROWS).clamp(1, max_groups) * MAX_ROWS;
         for first in (0..self.batch).step_by(max_batch as usize) {
             for row in (0..m).step_by(max_rows as usize) {
                 let itemsize = self.elem.nbytes();

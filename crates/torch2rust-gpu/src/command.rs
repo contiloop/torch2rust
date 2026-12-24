@@ -35,6 +35,21 @@
 //! The kernels run without bounds checks. A kernel must stay inside the elements that the command
 //! gives it. For that, the caller has checked the sizes of its tensors, which happens when their
 //! storages are locked, and kernels compare every index that comes from a tensor with the size.
+//!
+//! # Kernels for GPUs of NVIDIA
+//!
+//! `cuda` gets the same kernels, but nobody can run them there yet. So keep to these rules, some of which a
+//! Mac does not enforce. The tests in `recorder` look at every kernel and command that the suites cause.
+//!
+//! - A command has at most [`MAX_GROUPS`] groups in the second and in the third direction.
+//! - Combine the numbers of a plane with the functions in `native::planes`.
+//! - The compiler takes for granted that the buffers of a command have no element in common, unless all of
+//!   them are only read. An output may still be an input as well (`x.add_(1)`) if a thread reads an element
+//!   before it writes there, and no thread reads it later or needs what another has written.
+//! - A buffer of vectors starts at a multiple of the size of a vector.
+//! - A product and a sum may be rounded once instead of twice, as on a Mac.
+//! - There are no blocks of `f32` that the hardware multiplies ([`crate::stream::Queue::has_matrix_blocks`]),
+//!   so every kernel with them needs another one beside it.
 
 use crate::joining::PairRule;
 use crate::native::loops::LoopKernel;
@@ -123,6 +138,8 @@ pub(crate) trait AnyKernel: Debug + Send + Sync {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel>;
     fn loops(&self) -> Option<&dyn LoopKernel>;
     fn pair_rule(&self) -> Option<PairRule>;
+    #[cfg(test)]
+    fn type_name(&self) -> &'static str;
 }
 
 impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
@@ -155,6 +172,11 @@ impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
 
     fn pair_rule(&self) -> Option<PairRule> {
         Kernel::pair_rule(self)
+    }
+
+    #[cfg(test)]
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<K>()
     }
 }
 
@@ -313,6 +335,9 @@ pub(crate) struct Binding<'a> {
     pub count: u32,
     pub access: Access,
 }
+
+/// CUDA starts at most so many groups in the second and in the third direction. Metal has no such limit.
+pub(crate) const MAX_GROUPS: u32 = 65_535;
 
 /// One call of a kernel.
 #[derive(Debug)]
