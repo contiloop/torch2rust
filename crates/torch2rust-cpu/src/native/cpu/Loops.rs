@@ -19,6 +19,7 @@
 //! through the same instructions, whatever the layout and the number of threads, and the result does
 //! not depend on them.
 
+use super::transpose::transpose_2d;
 use super::vec::functional::{from_fn, inlined};
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
@@ -285,10 +286,27 @@ unsafe fn vectorized_loop<T: Real, const N: usize, I: Isa>(
                 left -= size;
             }
         } else {
+            // A number as the last input stays in a register.
+            let is_last_repeated = steps == from_fn(|arg| usize::from(arg + 1 < N));
+            let number = T::Vec::<I>::splat(if is_last_repeated { *from[N - 1] } else { T::ZERO });
             while left >= UNROLL * size {
-                let results: [T::Vec<I>; UNROLL] = from_fn(inlined!(|i| {
-                    op.call(from_fn(inlined!(|arg| T::Vec::<I>::loadu(from[arg].add(i * size)))))
-                }));
+                let results: [T::Vec<I>; UNROLL] = if is_last_repeated {
+                    from_fn(inlined!(|i| {
+                        op.call(from_fn(inlined!(|arg| {
+                            if arg + 1 == N {
+                                number
+                            } else {
+                                T::Vec::<I>::loadu(from[arg].add(i * size))
+                            }
+                        })))
+                    }))
+                } else {
+                    from_fn(inlined!(|i| {
+                        op.call(from_fn(inlined!(|arg| T::Vec::<I>::loadu(
+                            from[arg].add(i * size)
+                        ))))
+                    }))
+                };
                 for (i, result) in results.iter().enumerate() {
                     result.storeu(out.add(i * size));
                 }
@@ -386,6 +404,11 @@ impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for VectorizedLoop2d<'_, T
     #[inline(always)]
     fn run<I: Isa>(self) {
         let (inner, outer) = self.strides.split_at(N + 1);
+        let size = size_of::<T>() as i64;
+        let is_turned = |arg: usize| ![0, size].contains(&inner[arg]) && outer[arg] == size;
+        if inner[0] == size && self.size1 > 1 && (1..=N).any(is_turned) {
+            return self.run_turned::<I>(from_fn(|arg| is_turned(arg + 1)));
+        }
         for j in 0..self.size1 {
             let place = |arg: usize| self.ptrs[arg].wrapping_offset((j * outer[arg]) as isize);
             // SAFETY: `cpu_kernel_vec` holds the locks of the operands, whose elements are of this
@@ -399,6 +422,51 @@ impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for VectorizedLoop2d<'_, T
                     from_fn(|arg| inner[arg + 1]),
                     self.size0 as usize,
                 );
+            }
+        }
+    }
+}
+
+impl<T: Real, Op: VecOp<T, N>, const N: usize> VectorizedLoop2d<'_, T, Op, N> {
+    /// For inputs like a transposed matrix, whose neighbours in the outer loop are neighbours in memory.
+    /// They are turned around in blocks, so that a cache line is not loaded for each of its elements.
+    #[inline(always)]
+    fn run_turned<I: Isa>(self, is_turned: [bool; N]) {
+        const ROWS: usize = 16;
+        let (inner, outer) = self.strides.split_at(N + 1);
+        let size = size_of::<T>();
+        let mut buffers: [Buffer<T, { ROWS * CHUNK }>; N] = [const { buffer() }; N];
+        let (num_rows, num_columns) = (self.size1 as usize, self.size0 as usize);
+        for row in (0..num_rows).step_by(ROWS) {
+            let rows = ROWS.min(num_rows - row);
+            for column in (0..num_columns).step_by(CHUNK) {
+                let columns = CHUNK.min(num_columns - column);
+                let place = |arg: usize, row: usize| {
+                    let offset = row as i64 * outer[arg] + column as i64 * inner[arg];
+                    self.ptrs[arg].wrapping_offset(offset as isize).cast::<T>()
+                };
+                // SAFETY: as in `run`. The block is a part of the operands, and the buffers have room for
+                // it.
+                unsafe {
+                    for arg in (0..N).filter(|arg| is_turned[*arg]) {
+                        let from = place(arg + 1, row).cast_const();
+                        let to = buffers[arg].as_mut_ptr().cast::<T>();
+                        let step = inner[arg + 1] as isize;
+                        transpose_2d(from, step, to, (CHUNK * size) as isize, rows, columns);
+                    }
+                    for j in 0..rows {
+                        let from = from_fn(|arg| match is_turned[arg] {
+                            true => buffers[arg].as_ptr().cast::<T>().add(j * CHUNK),
+                            false => place(arg + 1, row + j).cast_const(),
+                        });
+                        let strides =
+                            from_fn(
+                                |arg| if is_turned[arg] { size as i64 } else { inner[arg + 1] },
+                            );
+                        let out = place(0, row + j);
+                        vectorized_row::<T, N, I>(self.op, out, inner[0], from, strides, columns);
+                    }
+                }
             }
         }
     }
