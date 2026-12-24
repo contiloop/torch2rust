@@ -50,4 +50,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p torch2rust-gpu --features cuda
+      # The skipped tests need PyTorch, and the job above runs them.
+      - run: cargo test -p torch2rust-gpu --features cuda -- --skip every_family_has_a_test
