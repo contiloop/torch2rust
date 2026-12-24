@@ -53,7 +53,7 @@ impl<'a> Arguments<'a> {
         Arguments { variables: Some(variables), ..self }
     }
 
-    fn get<T: FromJson>(&self, name: &str) -> Result<T> {
+    pub fn get<T: FromJson>(&self, name: &str) -> Result<T> {
         Ok(self.find(name)?.unwrap_or_else(|| panic!("the argument {name} is missing")))
     }
 
@@ -62,7 +62,7 @@ impl<'a> Arguments<'a> {
     }
 }
 
-trait FromJson: Sized {
+pub trait FromJson: Sized {
     fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self>;
 }
 

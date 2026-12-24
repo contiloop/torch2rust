@@ -7,6 +7,7 @@
 //! Hooks of tensors: functions that see a gradient while `backward` runs.
 
 use crate::function::VariableList;
+use crate::variable::materialize_autograd_meta;
 use parking_lot::Mutex;
 use std::sync::{Arc, Weak};
 use torch2rust_aten::{Tensor, TensorHook, ops};
@@ -91,6 +92,9 @@ impl RetainsGradHook {
             None => ops::clone::call(grad, Some(MemoryFormat::Contiguous))?,
             Some(old) => old.try_add(grad)?,
         };
-        tensor.try_set_grad(Some(&sum))
+        // Not `set_grad`, which wants the shape that the tensor has now. An operator may have changed
+        // it since.
+        materialize_autograd_meta(&tensor).replace_grad(Some(sum.into_impl()));
+        Ok(())
     }
 }

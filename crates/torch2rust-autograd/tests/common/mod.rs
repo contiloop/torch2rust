@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod gradients;
+pub mod program;
 
 use torch2rust_aten::Tensor;
 use torch2rust_autograd::NodeHandle;

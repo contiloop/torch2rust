@@ -179,10 +179,11 @@ def family(name, calls):
     return Case(name, "calls", run, args={"calls": calls})
 
 
-def cases():
+def cases(change=lambda call: call):
+    """``change`` can replace the tensors of a call."""
     everything = []
     for name in FAMILIES:
-        calls = list(getattr(aten_ops, name)())
+        calls = [change(call) for call in getattr(aten_ops, name)()]
         everything += calls
         yield family(name, calls)
     # In place, as far as the families do not make these calls themselves.

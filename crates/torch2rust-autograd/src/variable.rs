@@ -611,11 +611,11 @@ impl VariableHooksInterface for VariableHooks {
             "can't retain_grad on Tensor that has requires_grad=False"
         );
         // A leaf keeps its gradient anyway.
-        let Some((grad_fn, output_nr)) = grad_fn_and_output_nr(tensor)? else { return Ok(()) };
-        let meta = materialize_autograd_meta(tensor);
-        if std::mem::replace(&mut meta.state.lock().retains_grad, true) {
+        if is_leaf(tensor) || self.retains_grad(tensor) {
             return Ok(());
         }
+        let Some((grad_fn, output_nr)) = grad_fn_and_output_nr(tensor)? else { return Ok(()) };
+        materialize_autograd_meta(tensor).state.lock().retains_grad = true;
         let hook = RetainsGradHook { tensor: Arc::downgrade(tensor.as_impl()), output_nr };
         grad_fn.base().add_retains_grad_hook(hook);
         Ok(())

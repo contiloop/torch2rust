@@ -23,9 +23,10 @@ impl Setting for Reference {
 }
 
 gradient_tests!(
+    "autograd_ops",
     || {
         common::register();
-        true
+        Some(())
     },
     Reference
 );

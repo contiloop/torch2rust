@@ -10,7 +10,7 @@ use crate::edge::EdgeList;
 use crate::function::{Node, NodeBase, VariableList};
 use crate::functions::utils::check_input_variables;
 use crate::utils::grad_layout_contract::{clone_obey_contract, obeys_layout_contract};
-use crate::variable::{is_tensor_stealable, materialize_autograd_meta};
+use crate::variable::{grad_fn, is_tensor_stealable, materialize_autograd_meta};
 use std::sync::Arc;
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{GradMode, Result, Scalar, torch_check};
@@ -70,7 +70,7 @@ impl Node for AccumulateGrad {
     fn apply(self: Arc<Self>, mut grads: VariableList) -> Result<VariableList> {
         check_input_variables("AccumulateGrad", &grads, 1)?;
         torch_check!(
-            self.variable.is_leaf(),
+            grad_fn(&self.variable)?.is_none(),
             "leaf variable has been moved into the graph interior"
         );
         let Some(new_grad) = grads.pop().flatten() else { return Ok(Vec::new()) };

@@ -45,11 +45,20 @@ pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> 
         "addmv" if call["args"]["mat"]["size"].as_array().unwrap().contains(&0.into()) => {
             Some("the result of the original has the wrong shape")
         }
+        // The original does not look at the index if there is nothing to add to. Every kernel here
+        // reports that it is out of range.
+        "index_add" | "index_add_" if adds_to_nothing(call) => Some("the index is out of range"),
         // Every other operator with an output refuses arguments that need a gradient. The original
         // fails only in the backward pass here.
         "silu_backward.grad_input" => Some("it fails before the backward pass"),
         _ => None,
     }
+}
+
+fn adds_to_nothing(call: &Value) -> bool {
+    let has_elements =
+        |name: &str| !call["args"][name]["size"].as_array().unwrap().contains(&0.into());
+    !has_elements("self") && has_elements("index")
 }
 
 /// Whether the same operators compute the result as in the original.
@@ -312,23 +321,21 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
     }
 }
 
-/// Defines a test for each family of the suite. The arguments register the backend, which returns
-/// whether it can run, and give the [`Setting`].
+/// Defines a test for each family of the suite. The other arguments register the backend, which returns
+/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`].
 #[macro_export]
 macro_rules! gradient_tests {
-    ($register:expr, $setting:expr) => {
-        $crate::gradient_tests! { @families $register, $setting,
+    ($suite:literal, $register:expr, $setting:expr) => {
+        $crate::gradient_tests! { @families $suite, $register, $setting,
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
             softmaxes losses sorting factories conversions backwards others variants
         }
     };
-    (@families $register:expr, $setting:expr, $($name:ident)*) => {
+    (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {
         $(#[test]
         fn $name() {
-            if !$register() {
-                return;
-            }
-            let suite = torch2rust_parity::Suite::load("autograd_ops");
+            let Some(_turn) = $register() else { return };
+            let suite = torch2rust_parity::Suite::load($suite);
             let case = suite.cases.iter().find(|case| case.name == stringify!($name)).unwrap();
             common::gradients::compare(case, &$setting);
         })*
@@ -336,7 +343,7 @@ macro_rules! gradient_tests {
         #[test]
         fn every_family_has_a_test() {
             let names = [$(stringify!($name)),*];
-            let suite = torch2rust_parity::Suite::load("autograd_ops");
+            let suite = torch2rust_parity::Suite::load($suite);
             assert!(suite.cases.iter().all(|case| names.contains(&case.name.as_str())));
         }
     };

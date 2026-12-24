@@ -590,7 +590,10 @@ pub fn evenly_distribute_backward(grad: &Tensor, input: &Tensor, value: &Tensor)
     let is_nan: bool = ops::item::call(&ops::isnan::call(value)?)?.to()?;
     let mask = if is_nan { ops::isnan::call(input)? } else { input.try_eq(value)? };
     let share = grad.try_div(&mask.try_sum()?)?;
-    ops::masked_fill_::call(&zeros(&input.sizes(), input.options())?, &mask, &share)
+    let TensorOptions { dtype_opt, layout_opt, device_opt, .. } = input.options();
+    let sizes = input.sizes();
+    let zeros = ops::new_zeros::call(grad, &sizes, dtype_opt, layout_opt, device_opt, None)?;
+    ops::masked_fill_::call(&zeros, &mask, &share)
 }
 
 pub fn var_backward(
@@ -980,7 +983,7 @@ pub fn as_strided_backward(
     let output_offset = storage_offset - shared_offset;
     let base_size =
         min_storage_size(&input, input_offset).max(min_storage_size(&output, output_offset));
-    let storage = zeros(&[base_size], grad.options())?;
+    let storage = ops::new_zeros::call(&grad, &[base_size], None, None, None, None)?;
     // The number of each element, seen with the sizes and strides of a tensor.
     let places_of = |(sizes, strides): &Places, offset| {
         let device = Some(grad.device());
