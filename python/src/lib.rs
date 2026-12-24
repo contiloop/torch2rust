@@ -3,6 +3,61 @@
 //   partial torch/csrc/Module.cpp (missing: settings of backends that torch2rust does not have, the parts of the interpreter that the profiler, the compiler and distributed training use)
 
 //! The Python package `torch2rust`: the native module `torch2rust._C`.
+//!
+//! `cargo xtask python` builds it into `target/python`, for `PYTHONPATH`. The Python files in
+//! `python/torch2rust` only say where each name is. The stubs next to them and the list of missing names
+//! come from the scripts in `python/tools`.
+//!
+//! # A call
+//!
+//! `torch.add(x, y)` arrives at a [`binding::Binding`]: the name of a function, its signatures and its
+//! code. The [parser](utils::python_arg_parser) finds the signature that fits the arguments. The code,
+//! which `torch2rust_codegen` generates from `native_functions.yaml`, takes them from the parser and calls
+//! the operator, and [`utils::wrap_outputs`] turns the results into objects. What PyTorch writes by hand
+//! is written by hand here as well, as a `binding!` with the signatures of the original. An argument with
+//! `__torch_function__` gets the call instead.
+//!
+//! # Locks
+//!
+//! A thread that holds the lock of the interpreter must not wait for one of ours, because the thread that
+//! has it may want the interpreter. So everything that computes, waits or takes a lock runs in
+//! [`exceptions::without_gil`], which gives the lock up. The other way round, nothing asks for the
+//! interpreter while it has a lock of ours: hooks run between the nodes of the graph, and the memory of an
+//! array is given back after the lock of the storage. `without_gil` also turns errors and panics into
+//! exceptions, and brings an exception of a hook back as it was.
+//!
+//! # Tensors
+//!
+//! [`autograd::python_variable`] explains how a tensor and its object belong together. In short: `wrap`
+//! returns the object that a tensor already has, so a tensor can go through Rust and come back as itself.
+//!
+//! # Modules and optimizers
+//!
+//! `nn.Module` and `optim.Optimizer` are not here yet. This is how they fit in.
+//!
+//! **The state of a module belongs to Python.** Programs write `self.weight = Parameter(...)`, tie weights
+//! with `a.weight = b.weight`, replace a layer and look into `_parameters`. So a module is a Python object
+//! with the dictionaries `_parameters`, `_buffers` and `_modules`, which its `__setattr__` fills with the
+//! objects themselves. A structure of `torch2rust_nn` next to it would be a second truth. `Module` is a
+//! class of this library that programs inherit from, and `Linear` and the like are classes that inherit
+//! from it: `__init__` makes the structure of Rust, puts its parameters into the dictionaries with
+//! `wrap_with_class(tensor, parameter_class(py))` and lets the structure go. `forward` calls the function
+//! of `nn.functional` with what the dictionaries have.
+//!
+//! **Rust sees a module through an adapter.** `state_dict`, `load_state_dict`, `named_parameters` and
+//! `clip_grad_norm_` exist for `dyn torch2rust_nn::Module`, which only needs `visit_members`. The adapter
+//! copies the tree of dictionaries once, as handles, while it has the interpreter, and implements the trait
+//! with the copy. Handles are the same tensors, so what `load_state_dict` copies arrives in the objects, and
+//! `wrap` gives the results back as the objects that the program knows. `torch2rust_nn::Parameter::new`
+//! makes another tensor, so the adapter needs a constructor for a leaf that is a parameter already. Methods
+//! that a program overrides, such as `forward` or `extra_repr`, are called through Python and never through
+//! the trait.
+//!
+//! **An optimizer keeps the objects.** `param_groups` is a list of dictionaries that programs change
+//! (`group["lr"] *= 0.1`), and `state` has the parameters as keys. Both hold the objects, so their `id`
+//! stays. `step` reads the options from the dictionaries, hands the tensors over as handles, and lets
+//! `torch2rust_optim` compute without the interpreter. `python/tests/test_modules.py` does all this with a
+//! small `Module` in Python.
 #![allow(non_snake_case, reason = "Python wants the name of the library in the names here")]
 
 mod autograd;

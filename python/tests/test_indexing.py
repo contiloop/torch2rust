@@ -168,7 +168,7 @@ def test_gradients():
         y.sum().backward()
         return x.grad, y
 
-    same(run)
+    same(run, works=True)
 
 
 def test_a_tensor_is_an_index_for_python(m):

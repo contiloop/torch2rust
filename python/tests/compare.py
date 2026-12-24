@@ -103,9 +103,12 @@ def kind(error):
     return None if error is None else type(error).__name__
 
 
-def same(run, **options):
-    """Runs ``run(module)`` with both modules: the results must be equal, or the kinds of exceptions."""
+def same(run, works=False, **options):
+    """Runs ``run(module)`` with both modules: the results must be equal, or the kinds of exceptions.
+    ``works`` says that there must be results."""
     (expected, wrong), (actual, error) = (outcome(run, module) for module in MODULES)
+    if works and wrong is not None:
+        raise wrong
     if wrong is None and error is not None:
         if isinstance(error, NotImplementedError) and "not implemented for 'Half'" in str(error):
             return expected, None  # Half precision can be stored, but no kernel computes with it yet.

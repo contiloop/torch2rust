@@ -164,7 +164,7 @@ def test_random_numbers_are_those_of_pytorch():
         chosen = m.multinomial(m.ones(4), 2), m.bernoulli(m.full((5,), 0.5)), m.empty(3).uniform_(-1, 1)
         return first, state, x, again, dropped, chosen, m.initial_seed()
 
-    same(numbers)
+    same(numbers, works=True)
 
 
 def test_generators():
@@ -177,7 +177,7 @@ def test_generators():
         g.manual_seed(-1)
         return first, both, g.initial_seed(), str(g.device), g.get_state(), m.default_generator.initial_seed() >= 0
 
-    same(numbers)
+    same(numbers, works=True)
     for seed in ("a", 1.5, None, 2**70):
         same(lambda m: m.Generator().manual_seed(seed) and None)
     for m in (torch, torch2rust):
@@ -201,7 +201,7 @@ def test_mps():
         z[0] = 5
         return y, x.grad, z.cpu(), z.cpu().to(m.float64), str(x.device), x.is_mps, x.get_device(), z.tolist()
 
-    same(compute)
+    same(compute, works=True)
     assert torch2rust.mps.is_available() and torch2rust.mps.device_count() == 1
     torch2rust.mps.manual_seed(3)
     state = torch2rust.mps.get_rng_state()
