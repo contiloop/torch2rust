@@ -144,7 +144,7 @@ impl<'a> NllLossInputs<'a> {
 }
 
 /// `nll_loss_forward.output` with the kernel of a backend, which also gets the output and the total
-/// weight: the sum of the weights of the targets that count, or 0 if the losses are not reduced. An
+/// weight: the sum of the weights of the targets that count, or 0 if there is a loss for each row. An
 /// input without a batch dimension stands for one row, whose class is the first target.
 #[allow(clippy::too_many_arguments)]
 pub fn nll_loss_forward_out(

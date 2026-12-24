@@ -75,6 +75,17 @@ unsafe fn matrix<'a, T>(locked: &LockedOperands<'_>, arg: usize, is_vector: bool
     }
 }
 
+/// `out = beta * out`, which is left when the matrices have no inner dimension. This works for types that the
+/// products do not have, such as `bool`.
+fn scale(beta: Scalar, out: &Tensor) -> Result<()> {
+    if beta.equal(0.0) {
+        ops::zero_::call(out)?;
+    } else {
+        ops::mul__scalar::call(out, beta)?;
+    }
+    Ok(())
+}
+
 /// `out = beta * out + alpha * a @ b` for two matrices, or for a matrix and a vector.
 fn product(
     a: &Tensor,
@@ -86,6 +97,9 @@ fn product(
 ) -> Result<()> {
     if out.numel() == 0 {
         return Ok(());
+    }
+    if a.numel() == 0 {
+        return scale(beta, out);
     }
     let (a, b) = (apart_from(out, a)?, apart_from(out, b)?);
     let operands = [(out, Access::Write), (&a, Access::Read), (&b, Access::Read)];
@@ -129,6 +143,11 @@ fn product(
 }
 
 pub fn mm_out_cpu(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
+    let (a_dtype, b_dtype) = (a.dtype(), b.dtype());
+    torch_check!(
+        a_dtype == b_dtype,
+        "expected m1 and m2 to have the same dtype, but got: {a_dtype} != {b_dtype}"
+    );
     product(a, b, Scalar::Long(0), Scalar::Long(1), out, "addmm_impl_cpu_")
 }
 
@@ -174,6 +193,11 @@ pub fn addmv_out_cpu(
 ) -> Result<()> {
     let (a, b) = (apart_from(out, a)?, apart_from(out, b)?);
     copy_addend(self_, beta, out)?;
+    if a.numel() == 0 && !beta.equal(0.0) {
+        // Here the factor first gets the type of the output, so that 0.5 is true for `bool`.
+        let beta = ops::scalar_tensor::call(beta, Some(out.dtype()), None, None, None)?;
+        return ops::mul_::call(out, &beta).map(|_| ());
+    }
     product(&a, &b, beta, alpha, out, "addmv_impl_cpu")
 }
 
