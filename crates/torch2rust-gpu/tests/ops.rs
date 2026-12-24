@@ -44,12 +44,16 @@ impl Setting for Gpu {
         if NOT_ON_GPU.contains(&name.trim_end_matches('_')) {
             return true;
         }
-        match name {
+        match name.trim_end_matches('_') {
+            // The elements are random, or whatever the memory held before.
+            "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
+                expected.get("error").is_none()
+            }
             // A GPU has no error for a division of integers by zero.
-            "div" | "div_" => expected["message"] == "ZeroDivisionError",
+            "div" => expected["message"] == "ZeroDivisionError",
             // C++ does not define this conversion for negative numbers, and PyTorch mixes two
             // results in one tensor. In torch2rust they wrap around on every device.
-            "to" | "copy_" | "copy" => is_float_to_uint8(call),
+            "to" | "copy" => is_float_to_uint8(call),
             _ => false,
         }
     }
@@ -61,18 +65,35 @@ impl Setting for Gpu {
         if is_missing && call["args"].to_string().contains("float16") {
             return true;
         }
-        let both_fail = actual.get("error").is_some() && expected.get("error").is_some();
+        // PyTorch says the same on `mps`. The reference ran on the CPU, which has the type, or found
+        // another mistake in the call first.
+        let is_float64 = actual["error"] == "TypeError"
+            && actual["message"].as_str().unwrap().contains("float64");
+        if is_float64 && call["args"].to_string().contains("float64") {
+            return true;
+        }
         match op {
             // The tensor is on the GPU and not where the call wants it.
             "to.device" => call["args"]["device"]["device"] == "cpu",
             // It takes indices only from the CPU, and says so before it checks anything else.
             "tensor_split.tensor_indices_or_sections" => actual["error"] == "RuntimeError",
-            // The missing type is noticed before the memory format that does not fit.
-            "to.dtype" | "to.dtype_layout" => both_fail && actual["error"] == "TypeError",
+            // Only the CPU looks at the classes before it writes.
+            "one_hot" => {
+                actual["error"] == "IndexError"
+                    && expected["message"] == "Class values must be smaller than num_classes."
+            }
+            // Which of several values for one place wins is not defined, and the devices of PyTorch
+            // disagree as well.
+            "scatter.src" | "scatter.src_out" | "index_put" | "index_put_" => {
+                actual.get("error").is_none() && expected["results"][0]["mps"] == "differs"
+            }
             // The CPU of PyTorch turns 0.5 into a `uint8` first, which is false. `mps` does not.
             "all.out" | "any.out" => {
-                call["args"]["out"]["dtype"] == "uint8" && call["args"].to_string().contains("float")
+                call["args"]["out"]["dtype"] == "uint8"
+                    && call["args"].to_string().contains("float")
             }
+            // The CPU of PyTorch writes this result without the gaps that the output has.
+            "_softmax_backward_data.out" => expected["results"][0]["mps"] == "differs",
             // PyTorch refuses the call on `mps` as well, although not on the CPU.
             _ => expected["mps"] == "error" && actual.get("error").is_some() && !is_missing,
         }

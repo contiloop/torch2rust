@@ -15,11 +15,19 @@ mod binary_ops;
 #[path = "Copy.rs"]
 pub(crate) mod copy;
 mod dims;
+#[path = "Distributions.rs"]
+mod distribution_kernels;
 mod elem;
 #[path = "Indexing.rs"]
 mod indexing_kernels;
 #[path = "Loops.rs"]
 mod loops;
+#[path = "LossNLL.rs"]
+mod loss_nll;
+#[path = "Nonzero.rs"]
+mod nonzero;
+#[path = "Normalization.rs"]
+mod normalization;
 #[path = "PointwiseOps.rs"]
 mod pointwise_ops;
 #[path = "RangeFactories.rs"]
@@ -192,9 +200,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 target,
                 reduction,
                 grad_input,
-                |iter, norm| {
-                    activation_kernel(iter, Activation::MseLossBackward, &[norm.into()])
-                },
+                |iter, norm| activation_kernel(iter, Activation::MseLossBackward, &[norm.into()]),
             )
         },
         mse_loss_out: |iter, self_, target, reduction, out| {
@@ -224,9 +230,7 @@ pub(crate) fn kernels() -> GpuKernels {
         relu_: aten::activation::relu_,
         resize_: resize::resize_,
         roll: tensor_transformations::roll,
-        round_decimals_out: |iter, _, decimals, _| {
-            unary_ops::round_decimals_kernel(iter, decimals)
-        },
+        round_decimals_out: |iter, _, decimals, _| unary_ops::round_decimals_kernel(iter, decimals),
         round_out: |iter, self_, out| {
             aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
                 real_kernel(iter, Real::Round)
@@ -327,11 +331,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 reduce_ops::extremum_all_kernel(x, out, true)
             })
         },
-        mean_out: |self_, dim, keepdim, _, out| {
-            aten::reduce_ops::mean_out_with(self_, dim, keepdim, out, |iter| {
-                reduce_ops::mean_kernel(iter)
-            })
-        },
+        mean_out: |self_, dim, keepdim, _, out| reduce_ops::mean_out(self_, dim, keepdim, out),
         min: |self_| {
             aten::reduce_ops::min(self_, |x, out| reduce_ops::extremum_all_kernel(x, out, false))
         },
@@ -352,14 +352,17 @@ pub(crate) fn kernels() -> GpuKernels {
             })
         },
         std_correction_out: |self_, dim, correction, keepdim, out| {
-            aten::reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
-                reduce_ops::variance_kernel(iter, correction, true)
-            })
+            aten::reduce_ops::std_var_out(
+                self_,
+                dim,
+                correction,
+                keepdim,
+                out,
+                |iter, correction| reduce_ops::variance_kernel(iter, correction, true),
+            )
         },
         sum_intlist_out: |self_, dim, keepdim, _, out| {
-            aten::reduce_ops::sum_out(self_, dim, keepdim, out, |iter| {
-                reduce_ops::sum_kernel(iter)
-            })
+            aten::reduce_ops::sum_out(self_, dim, keepdim, out, |iter| reduce_ops::sum_kernel(iter))
         },
         var_correction: |self_, dim, correction, keepdim| {
             aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
@@ -367,9 +370,14 @@ pub(crate) fn kernels() -> GpuKernels {
             })
         },
         var_correction_out: |self_, dim, correction, keepdim, out| {
-            aten::reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
-                reduce_ops::variance_kernel(iter, correction, false)
-            })
+            aten::reduce_ops::std_var_out(
+                self_,
+                dim,
+                correction,
+                keepdim,
+                out,
+                |iter, correction| reduce_ops::variance_kernel(iter, correction, false),
+            )
         },
         argmax_out: |self_, dim, keepdim, out| {
             aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
@@ -454,6 +462,151 @@ pub(crate) fn kernels() -> GpuKernels {
         },
         tril_out: |self_, k, out| shape::triangle_kernel(self_, k, out, false),
         triu_out: |self_, k, out| shape::triangle_kernel(self_, k, out, true),
+        _log_softmax_backward_data_out: |grad, output, dim, _, out| {
+            aten::soft_max::softmax_backward_out(
+                grad,
+                output,
+                dim,
+                out,
+                normalization::log_softmax_backward_kernel,
+            )
+        },
+        _log_softmax_out: |self_, dim, half_to_float, out| {
+            aten::soft_max::softmax_out(
+                self_,
+                dim,
+                half_to_float,
+                out,
+                normalization::log_softmax_kernel,
+            )
+        },
+        _softmax_backward_data_out: |grad, output, dim, _, out| {
+            aten::soft_max::softmax_backward_out(
+                grad,
+                output,
+                dim,
+                out,
+                normalization::softmax_backward_kernel,
+            )
+        },
+        _softmax_out: |self_, dim, half_to_float, out| {
+            aten::soft_max::softmax_out(
+                self_,
+                dim,
+                half_to_float,
+                out,
+                normalization::softmax_kernel,
+            )
+        },
+        bernoulli_: |self_, p, generator| {
+            distributions::bernoulli_(self_, p, generator, |iter, generator| {
+                distribution_kernels::bernoulli_tensor_kernel(iter, generator)
+            })
+        },
+        bernoulli__float: |self_, p, generator| {
+            distributions::bernoulli__float(self_, p, generator, |iter, p, generator| {
+                distribution_kernels::bernoulli_kernel(iter, p, generator)
+            })
+        },
+        nll_loss2d_backward: aten::loss_nll2d::nll_loss2d_backward,
+        nll_loss2d_backward_grad_input: |grad_output,
+                                         self_,
+                                         target,
+                                         weight,
+                                         reduction,
+                                         ignore_index,
+                                         total_weight,
+                                         grad_input| {
+            aten::loss_nll2d::nll_loss2d_backward_out(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+                grad_input,
+                loss_nll::nll_backward_kernel,
+            )
+        },
+        nll_loss2d_forward: aten::loss_nll2d::nll_loss2d_forward,
+        nll_loss2d_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            aten::loss_nll2d::nll_loss2d_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                loss_nll::nll_kernel,
+            )
+        },
+        nll_loss_backward_grad_input: |grad_output,
+                                       self_,
+                                       target,
+                                       weight,
+                                       reduction,
+                                       ignore_index,
+                                       total_weight,
+                                       grad_input| {
+            aten::loss_nll::nll_loss_backward_out(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+                grad_input,
+                loss_nll::nll_backward_kernel,
+            )
+        },
+        nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            aten::loss_nll::nll_loss_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                loss_nll::nll_kernel,
+            )
+        },
+        nonzero: indexing::nonzero,
+        nonzero_out: nonzero::nonzero_out,
+        normal_: |self_, mean, std, generator| {
+            distributions::normal_(self_, mean, std, generator, distribution_kernels::normal_kernel)
+        },
+        random_: |self_, generator| {
+            distributions::random_(self_, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        random__from: |self_, from, to, generator| {
+            distributions::random__from(self_, from, to, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        random__to: |self_, to, generator| {
+            distributions::random__to(self_, to, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        randperm_generator_out: |n, generator, out| {
+            tensor_factories::randperm_generator_out(
+                n,
+                generator,
+                out,
+                distribution_kernels::randperm_kernel,
+            )
+        },
+        uniform_: |self_, from, to, generator| {
+            distributions::uniform_(self_, from, to, generator, |iter, from, to, generator| {
+                distribution_kernels::uniform_kernel(iter, from, to, generator)
+            })
+        },
         ..GpuKernels::incomplete()
     }
 }

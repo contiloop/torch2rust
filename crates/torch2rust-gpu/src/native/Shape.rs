@@ -115,10 +115,8 @@ pub(crate) fn triangle_kernel(
     let dims = dims.simplify();
     torch_check!(dims.fits_32_bits(), "a tensor is too large for tril and triu on the GPU");
     let kernel = Triangle { elem: Elem::stored(input.dtype())?, rank: dims.rank() as u8, is_upper };
-    let memory = [
-        locked.guard().data_ptr(input.storage()?)?,
-        locked.guard().data_ptr(output.storage()?)?,
-    ];
+    let memory =
+        [locked.guard().data_ptr(input.storage()?)?, locked.guard().data_ptr(output.storage()?)?];
     let command = Command::new(&kernel, [(count as u32).div_ceil(UNITS), 1, 1])
         .read(memory[0], dims.walks[0].start, count as u32)
         .write(memory[1], dims.walks[1].start, count as u32)

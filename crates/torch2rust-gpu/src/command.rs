@@ -71,6 +71,11 @@ impl Target {
         KernelSettings::new(Dim3 { x, y, z }, ExecutionMode::Unchecked, AddressType::U32)
     }
 
+    /// The least number of threads that run in lockstep, a *plane*.
+    pub fn min_plane_size(&self) -> u32 {
+        self.device.hardware.plane_size_min
+    }
+
     /// The other two arguments with which the kernels of CubeCL are made.
     pub fn properties(&self) -> (Arc<DeviceProperties>, Arc<TargetProperties>) {
         (self.device.clone(), self.target.clone())

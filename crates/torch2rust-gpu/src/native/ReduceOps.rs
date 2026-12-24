@@ -28,15 +28,16 @@
 //!   which is then reduced in the same way. A rounding error so grows with the depth of the tree and
 //!   not with the number of elements.
 
+use super::dims::{Dims, Numbers, Walk, load, offset_of};
 use super::elem::Elem;
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
-use super::dims::{Dims, Numbers, Walk, load, offset_of};
 use cubecl::prelude::*;
 use smallvec::SmallVec;
+use torch2rust_aten::native::reduce_ops;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, ops};
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, get_allocator, TensorMeta, torch_check,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta, get_allocator, torch_check,
     torch_check_not_implemented,
 };
 
@@ -474,11 +475,8 @@ impl<'a> Reduction<'a> {
             (&temporaries[0], 0, &scaled)
         };
 
-        let groups = if in_groups {
-            (count * chunks) as u32
-        } else {
-            (count as u32).div_ceil(UNITS)
-        };
+        let groups =
+            if in_groups { (count * chunks) as u32 } else { (count as u32).div_ceil(UNITS) };
         let mut command = Command::new(&kernel, [groups, 1, 1])
             .read(self.a.memory, self.reduced.walks[0].start, u32::MAX)
             .read(self.b.memory, self.reduced.walks[1].start, u32::MAX)
@@ -547,12 +545,21 @@ pub(crate) fn sum_kernel(iter: &TensorIterator) -> Result<()> {
     reduce(iter, (Map::Identity, Combine::Sum, Finish::Nothing), |_| {})
 }
 
-pub(crate) fn mean_kernel(iter: &TensorIterator) -> Result<()> {
-    let out = iter.dtype(0);
+pub(crate) fn mean_out(
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    keepdim: bool,
+    out: &Tensor,
+) -> Result<()> {
     torch_check!(
-        out.is_floating_type(),
-        "result type Float can't be cast to the desired output type {out}"
+        out.is_floating_point(),
+        "result type Float can't be cast to the desired output type {}",
+        out.dtype()
     );
+    reduce_ops::mean_out_with(self_, dim, keepdim, out, |iter| mean_kernel(iter))
+}
+
+fn mean_kernel(iter: &TensorIterator) -> Result<()> {
     reduce(iter, (Map::Identity, Combine::Sum, Finish::Mean), |reduction| {
         reduction.divisor = reduction.reduced.numel() as f32;
     })
@@ -582,11 +589,7 @@ pub(crate) fn norm_kernel(iter: &TensorIterator, order: f64) -> Result<()> {
 }
 
 /// The variance, or its square root: the mean first, and then the squared distances from it.
-pub(crate) fn variance_kernel(
-    iter: &TensorIterator,
-    correction: f64,
-    is_std: bool,
-) -> Result<()> {
+pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bool) -> Result<()> {
     let elem = Elem::floating(iter.common_dtype(), "std")?;
     let device = iter.common_device();
     let locked = iter.lock()?;
@@ -597,7 +600,8 @@ pub(crate) fn variance_kernel(
     let [out_walk, input_walk] = [0, 1].map(|arg| dims.walks[arg].clone());
 
     let is_reduced = |dim: usize| out_walk.strides[dim] == 0;
-    let count: i64 = (0..dims.rank()).filter(|dim| !is_reduced(*dim)).map(|dim| dims.sizes[dim]).product();
+    let count: i64 =
+        (0..dims.rank()).filter(|dim| !is_reduced(*dim)).map(|dim| dims.sizes[dim]).product();
     let mean = get_allocator(device.device_type())?.allocate(count as usize * elem.nbytes())?;
     let mean = Operand { memory: &mean, elem };
     let mut step = 1;
@@ -649,8 +653,13 @@ fn reduce_pair(a: &Tensor, b: &Tensor, out: &Tensor, map: Map, combine: Combine)
     let start = out.storage_offset() as usize * out.itemsize();
     dims.walks.push(Walk { start, strides: Numbers::from_elem(0, 1) });
     let state = Elem::computed(a.dtype(), &name)?;
-    let mut reduction =
-        Reduction::new([operand(a)?, operand(b)?, operand(out)?], dims, map, combine, Finish::Nothing);
+    let mut reduction = Reduction::new(
+        [operand(a)?, operand(b)?, operand(out)?],
+        dims,
+        map,
+        combine,
+        Finish::Nothing,
+    );
     reduction.state = state;
     reduction.run(a.device())
 }

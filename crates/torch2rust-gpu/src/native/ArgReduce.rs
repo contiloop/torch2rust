@@ -41,13 +41,7 @@ struct Kind {
 
 /// Whether the first of two elements is the better one.
 #[cube]
-fn is_better<S: Numeric>(
-    a: S,
-    a_place: u32,
-    b: S,
-    b_place: u32,
-    #[comptime] is_max: bool,
-) -> bool {
+fn is_better<S: Numeric>(a: S, a_place: u32, b: S, b_place: u32, #[comptime] is_max: bool) -> bool {
     let is_first = a_place < b_place;
     let (a_is_nan, b_is_nan) = (a != a, b != b);
     let wins = if is_max { a > b } else { a < b };
@@ -347,8 +341,11 @@ pub(crate) fn extremum_dim_kernel(
     is_max: bool,
 ) -> Result<()> {
     let elem = Elem::computed(self_.dtype(), if is_max { "max" } else { "min" })?;
-    let operands =
-        KernelOperands::new([(self_, Access::Read), (indices, Access::Write), (values, Access::Write)]);
+    let operands = KernelOperands::new([
+        (self_, Access::Read),
+        (indices, Access::Write),
+        (values, Access::Write),
+    ]);
     let locked = operands.lock()?;
     let input = operands.meta(0);
     let dim = dim as usize;

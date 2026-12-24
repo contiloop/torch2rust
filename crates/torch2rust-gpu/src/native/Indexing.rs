@@ -35,8 +35,7 @@ use smallvec::SmallVec;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check,
-    torch_check_not_implemented,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_not_implemented,
 };
 
 const UNITS: u32 = 1024;
@@ -426,7 +425,8 @@ const IN_TURN: i64 = 1 << 16;
 impl<'a> Places<'a> {
     fn check_size(&self) -> Result<()> {
         torch_check!(
-            self.dims.fits_32_bits() && self.lengths.iter().all(|length| *length <= u32::MAX.into()),
+            self.dims.fits_32_bits()
+                && self.lengths.iter().all(|length| *length <= u32::MAX.into()),
             "a tensor is too large to be indexed on the GPU"
         );
         Ok(())
@@ -651,7 +651,8 @@ pub(crate) fn scatter_kernel(
     source: Result<&Tensor, Scalar>,
     update: Update,
 ) -> Result<()> {
-    let check = if update == Update::Replace { IndexCheck::Scatter } else { IndexCheck::ScatterAdd };
+    let check =
+        if update == Update::Replace { IndexCheck::Scatter } else { IndexCheck::ScatterAdd };
     along_dim(
         (out, Access::Write),
         dim,

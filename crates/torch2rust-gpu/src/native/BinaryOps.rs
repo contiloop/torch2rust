@@ -23,9 +23,9 @@
 use super::elem::{Elem, checked};
 use super::loops::{elementwise, operations};
 use cubecl::prelude::*;
+use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{Tensor, TensorIterator, ops};
-use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{Result, Scalar};
 

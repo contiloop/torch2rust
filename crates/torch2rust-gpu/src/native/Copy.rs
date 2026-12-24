@@ -109,6 +109,37 @@ fn push_copy_bytes(
     queue.push(command.read(from, 0, steps).write(to, offset, steps).u32(steps))
 }
 
+/// Sets 32-bit words to zero.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct FillZero;
+
+#[cube(launch_unchecked)]
+fn zero_words(to: &mut [u32], count: u32) {
+    let i = ABSOLUTE_POS_X;
+    if i < count {
+        to[i as usize] = 0u32;
+    }
+}
+
+impl Kernel for FillZero {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        let settings = target.settings([UNITS, 1, 1]);
+        Box::new(zero_words::ZeroWords::new(settings, device, properties, buffer(), ()))
+    }
+}
+
+/// Sets bytes from a place in memory on to zero. Both numbers are multiples of 4.
+pub(crate) fn fill_zero(
+    queue: &mut Queue,
+    (memory, offset): (&DataPtr, usize),
+    nbytes: usize,
+) -> Result<()> {
+    let words = (nbytes / 4) as u32;
+    let command = Command::new(&FillZero, [words.div_ceil(UNITS), 1, 1]);
+    queue.push(command.write(memory, offset, words).u32(words))
+}
+
 /// Copies the first bytes of one block of the GPU to another.
 pub(crate) fn copy_bytes(from: &DataPtr, to: &DataPtr, count: usize) -> Result<()> {
     push_copy_bytes(&mut *queue(to.device())?, from, to, 0, count)

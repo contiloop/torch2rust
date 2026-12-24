@@ -96,9 +96,10 @@ impl Dims {
             }
             let previous = kept.wrapping_sub(1);
             let is_joined = kept > 0
-                && self.walks.iter().all(|walk| {
-                    walk.strides[dim] == walk.strides[previous] * self.sizes[previous]
-                });
+                && self
+                    .walks
+                    .iter()
+                    .all(|walk| walk.strides[dim] == walk.strides[previous] * self.sizes[previous]);
             if is_joined {
                 self.sizes[previous] *= self.sizes[dim];
                 continue;
@@ -182,7 +183,10 @@ mod tests {
     #[test]
     fn neighbours_are_joined() {
         assert_eq!(dims(&[2, 3, 4], &[&[1, 2, 6]]).simplify(), dims(&[24], &[&[1]]));
-        assert_eq!(dims(&[2, 3], &[&[1, 2], &[0, 1]]).simplify(), dims(&[2, 3], &[&[1, 2], &[0, 1]]));
+        assert_eq!(
+            dims(&[2, 3], &[&[1, 2], &[0, 1]]).simplify(),
+            dims(&[2, 3], &[&[1, 2], &[0, 1]])
+        );
         assert_eq!(dims(&[1, 5, 1, 2], &[&[9, 1, 7, 5]]).simplify(), dims(&[10], &[&[1]]));
         assert_eq!(dims(&[1, 1], &[&[3, 4]]).simplify(), dims(&[1], &[&[0]]));
         assert_eq!(dims(&[], &[&[]]).simplify(), dims(&[1], &[&[0]]));

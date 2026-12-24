@@ -21,7 +21,7 @@ use super::unary_ops::sigmoid;
 use cubecl::ir::Scope;
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
-use std::f32::consts::{FRAC_2_SQRT_PI, FRAC_1_SQRT_2, SQRT_2};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI, SQRT_2};
 use torch2rust_aten::TensorIterator;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_c10::{Result, Scalar};

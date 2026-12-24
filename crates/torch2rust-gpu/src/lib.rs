@@ -4,17 +4,15 @@
 
 #[allow(dead_code)]
 mod command;
+mod generator;
 pub mod mps;
 #[allow(non_snake_case)]
 mod native;
 mod stream;
 
 use std::sync::Once;
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
 use torch2rust_aten::{Backend, TensorIterator, register_backend};
-use torch2rust_c10::{
-    DEFAULT_RNG_SEED_VAL, Device, DeviceType, DispatchKey, Result, SharedGenerator, set_allocator,
-};
+use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, SharedGenerator, set_allocator};
 
 struct Mps;
 
@@ -34,12 +32,12 @@ impl Backend for Mps {
     fn synchronize(&self, device: Device) -> Result<()> {
         stream::queue(device)?.synchronize()
     }
-    fn default_generator(&self, _device: Device) -> Result<SharedGenerator> {
+    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
         static DEFAULT: std::sync::OnceLock<SharedGenerator> = std::sync::OnceLock::new();
-        Ok(DEFAULT.get_or_init(|| create_cpu_generator(DEFAULT_RNG_SEED_VAL)).clone())
+        Ok(DEFAULT.get_or_init(|| generator::create(device)).clone())
     }
-    fn new_generator(&self, _device: Device) -> Result<SharedGenerator> {
-        Ok(create_cpu_generator(DEFAULT_RNG_SEED_VAL))
+    fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+        Ok(generator::create(device))
     }
     fn kernels_cast(&self) -> bool {
         true
