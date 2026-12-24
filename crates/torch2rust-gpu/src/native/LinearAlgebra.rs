@@ -20,10 +20,12 @@
 //! the matrix, and leaves out what its neighbour writes. An inner dimension that is no multiple of 8
 //! ends with a step whose blocks are filled up with zeros in threadgroup memory.
 //!
-//! [`Element`] is for everything else: other types, devices without such blocks, vectors, and
-//! matrices with fewer than 8 rows or columns. A thread computes one element. For large matrices, a
-//! group copies a block of each input to threadgroup memory first, because its threads read every
-//! element many times.
+//! Several planes can share the steps of a tile and add their results up at the end. That is for small
+//! products, which are too few tiles for a whole GPU ([`TileShape`]).
+//!
+//! [`Element`] is for everything else: other types and devices without such blocks, where groups copy
+//! blocks of the inputs to threadgroup memory because their threads read every element many times,
+//! and outputs with fewer than 8 rows or columns, such as vectors.
 
 use super::elem::Elem;
 use crate::command::{Command, Kernel, Target, buffer, number};
@@ -50,6 +52,8 @@ struct TileKind {
     columns: u8,
     a_is_transposed: bool,
     b_is_transposed: bool,
+    /// How many planes divide the inner dimension among them.
+    planes: u8,
     /// Whether the output is the plain product, with neighbouring elements in a row.
     is_plain: bool,
     has_old: bool,
@@ -145,6 +149,7 @@ fn multiply_tile(
     // The first row that belongs to this tile, and the first one that it computes.
     let own_row = CUBE_POS_Y * tile_m;
     let own_column = CUBE_POS_X * tile_n;
+    let matrix = CUBE_POS_Z;
     let row = clamp_max(own_row, m - tile_m);
     let column = clamp_max(own_column, n - tile_n);
 
@@ -161,8 +166,20 @@ fn multiply_tile(
         b_column = b_stride;
         b_step = 1u32;
     }
-    let mut a_start = CUBE_POS_Z * a_matrix + row * a_row;
-    let mut b_start = CUBE_POS_Z * b_matrix + column * b_column;
+    let mut a_start = matrix * a_matrix + row * a_row;
+    let mut b_start = matrix * b_matrix + column * b_column;
+
+    // The steps of this plane.
+    let steps = k / BLOCK;
+    let planes = comptime!(kind.planes as u32);
+    let mut first = 0u32.runtime();
+    let mut end = steps;
+    if comptime!(kind.planes > 1) {
+        first = PLANE_POS * steps / planes;
+        end = (PLANE_POS + 1) * steps / planes;
+        a_start += first * BLOCK * a_step;
+        b_start += first * BLOCK * b_step;
+    }
 
     let mut sums = Sequence::<Block>::new();
     #[unroll]
@@ -176,7 +193,18 @@ fn multiply_tile(
             0.0f32,
         ));
     }
-    for _ in 0..k / BLOCK {
+    // Two at a time, which reads whole cache lines.
+    for _ in 0..(end - first) / 2 {
+        #[unroll]
+        for _ in 0..2 {
+            multiply_step(
+                a, a_start, a_stride, a_row, b, b_start, b_stride, b_column, &sums, kind, false,
+            );
+            a_start += BLOCK * a_step;
+            b_start += BLOCK * b_step;
+        }
+    }
+    if (end - first) % 2 == 1 {
         multiply_step(
             a, a_start, a_stride, a_row, b, b_start, b_stride, b_column, &sums, kind, false,
         );
@@ -187,10 +215,10 @@ fn multiply_tile(
     let mut a_filled = Shared::<[f32]>::new_slice(comptime!((tile_m * BLOCK) as usize));
     let mut b_filled = Shared::<[f32]>::new_slice(comptime!((tile_n * BLOCK) as usize));
     let rest = k % BLOCK;
-    if rest > 0 {
+    if rest > 0 && PLANE_POS + 1 == planes {
         #[unroll]
         for i in 0..comptime!(tile_m * BLOCK / TILE_UNITS) {
-            let place = UNIT_POS + i * TILE_UNITS;
+            let place = UNIT_POS_PLANE + i * TILE_UNITS;
             let (row, step) = (place / BLOCK, place % BLOCK);
             let mut value = 0.0f32;
             if step < rest {
@@ -200,7 +228,7 @@ fn multiply_tile(
         }
         #[unroll]
         for i in 0..comptime!(tile_n * BLOCK / TILE_UNITS) {
-            let place = UNIT_POS + i * TILE_UNITS;
+            let place = UNIT_POS_PLANE + i * TILE_UNITS;
             let (step, column) = (place / tile_n, place % tile_n);
             let mut value = 0.0f32;
             if step < rest {
@@ -208,15 +236,15 @@ fn multiply_tile(
             }
             b_filled[place as usize] = value;
         }
-        sync_cube();
+        sync_plane();
         multiply_step(
             &a_filled, 0u32, BLOCK, BLOCK, &b_filled, 0u32, tile_n, 1u32, &sums, kind, true,
         );
     }
 
     let is_whole = row == own_row && column == own_column;
-    let start = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
-    if kind.is_plain && is_whole {
+    let start = matrix * out_matrix + row * out_row + column * out_column;
+    if comptime!(kind.is_plain && kind.planes == 1) && is_whole {
         let end = out.len();
         #[unroll]
         for i in 0..rows {
@@ -229,25 +257,34 @@ fn multiply_tile(
             }
         }
     } else {
-        let mut tile = Shared::<[f32]>::new_slice(comptime!((tile_m * tile_n) as usize));
+        // Every plane puts its part of the sums there, and then all threads add them up.
+        let size = comptime!(tile_m * tile_n);
+        let mut tile = Shared::<[f32]>::new_slice(comptime!((size * planes) as usize));
         #[unroll]
         for i in 0..rows {
             #[unroll]
             for j in 0..columns {
                 let place = comptime!(i as u32 * BLOCK * tile_n + j as u32 * BLOCK);
                 let sum = &sums[comptime!(i * columns + j)];
+                let place = PLANE_POS * size + place;
                 let end = tile.len();
                 cmma::store(&mut tile[place as usize..end], sum, tile_n, MatrixLayout::RowMajor);
             }
         }
         sync_cube();
-        let old_start = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
+        let old_start = matrix * old_matrix + row * old_row + column * old_column;
+        let units = comptime!(TILE_UNITS * planes);
         #[unroll]
-        for i in 0..comptime!(tile_m * tile_n / TILE_UNITS) {
-            let place = UNIT_POS + i * TILE_UNITS;
+        for i in 0..comptime!(size.div_ceil(units)) {
+            let place = UNIT_POS + i * units;
             let (y, x) = (place / tile_n, place % tile_n);
-            if row + y >= own_row && column + x >= own_column {
-                let mut value = alpha * tile[place as usize];
+            if place < size && row + y >= own_row && column + x >= own_column {
+                let mut sum = tile[place as usize];
+                #[unroll]
+                for plane in 1..planes {
+                    sum += tile[(place + plane * size) as usize];
+                }
+                let mut value = alpha * sum;
                 if kind.has_old {
                     value += beta * old[(old_start + y * old_row + x * old_column) as usize];
                 }
@@ -264,7 +301,7 @@ impl Kernel for Tile {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         Box::new(multiply_tile::MultiplyTile::new(
-            target.settings([TILE_UNITS, 1, 1]),
+            target.settings([TILE_UNITS * u32::from(self.0.planes), 1, 1]),
             device,
             properties,
             buffer(),
@@ -291,18 +328,27 @@ impl Kernel for Tile {
     }
 }
 
-/// What is fixed when the kernel for elements is compiled, apart from the type.
+/// How the threads of a group divide the work of [`multiply_element`] and [`multiply_narrow`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Division {
+    /// Each thread computes an element, from blocks of the inputs in threadgroup memory.
+    Blocks,
+    /// Several threads share an element. This says whether the threads of a plane do, or compute
+    /// neighbouring elements. Either way they should read neighbours in memory.
+    Narrow { planes_share: bool },
+}
+
+/// What is fixed when the kernels for elements are compiled, apart from the type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ElementKind {
-    /// The rows and columns of the output that a group computes.
-    rows: u32,
-    columns: u32,
-    /// How many steps along the inner dimension are copied to threadgroup memory at once, or 0 if the
-    /// threads read the inputs directly.
-    depth: u32,
+    division: Division,
     is_float: bool,
     has_old: bool,
 }
+
+/// The rows and columns of the output that a group computes, and how many steps along the inner
+/// dimension it copies to threadgroup memory at once.
+const SIDE: u32 = 32;
 
 /// Every tensor has three strides, to the next row, column and matrix.
 #[cube(launch_unchecked)]
@@ -331,66 +377,103 @@ fn multiply_element<E: Numeric>(
     #[comptime] kind: ElementKind,
     #[define(E)] _e: ElemType,
 ) {
-    let units = comptime!(kind.rows * kind.columns);
-    let (y, x) = (UNIT_POS / kind.columns, UNIT_POS % kind.columns);
-    let first_row = CUBE_POS_Y * kind.rows;
-    let first_column = CUBE_POS_X * kind.columns;
-    let (row, column) = (first_row + y, first_column + x);
-    let is_inside = row < m && column < n;
-    let a_start = CUBE_POS_Z * a_matrix;
-    let b_start = CUBE_POS_Z * b_matrix;
+    let (y, x) = (UNIT_POS / SIDE, UNIT_POS % SIDE);
+    let (row, column) = (CUBE_POS_Y * SIDE + y, CUBE_POS_X * SIDE + x);
+    let a_start = CUBE_POS_Z * a_matrix + row * a_row;
+    let b_start = CUBE_POS_Z * b_matrix + column * b_column;
+    let mut a_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
+    let mut b_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
 
     let mut sum = E::from_int(0);
-    if comptime!(kind.depth == 0) {
-        if is_inside {
-            let mut a_place = a_start + row * a_row;
-            let mut b_place = b_start + column * b_column;
-            for _ in 0..k {
-                sum = add_product::<E>(a[a_place as usize], b[b_place as usize], sum, kind);
-                a_place += a_step;
-                b_place += b_step;
+    let mut start = 0u32;
+    while start < k {
+        sync_cube();
+        // The threads are numbered by the row and the step of `a`, and by the step and the column of
+        // `b`.
+        if row < m && start + x < k {
+            a_block[UNIT_POS as usize] = a[(a_start + (start + x) * a_step) as usize];
+        }
+        if column < n && start + y < k {
+            b_block[UNIT_POS as usize] = b[(b_start + (start + y) * b_step) as usize];
+        }
+        sync_cube();
+        if row < m && column < n {
+            for step in 0..clamp_max(k - start, SIDE) {
+                let (a, b) = (y * SIDE + step, step * SIDE + x);
+                sum = add_product::<E>(a_block[a as usize], b_block[b as usize], sum, kind);
             }
         }
-    } else {
-        let mut a_block = Shared::<[E]>::new_slice(comptime!((kind.rows * kind.depth) as usize));
-        let mut b_block = Shared::<[E]>::new_slice(comptime!((kind.depth * kind.columns) as usize));
-        let mut start = 0u32;
-        while start < k {
-            sync_cube();
-            #[unroll]
-            for i in 0..comptime!((kind.rows * kind.depth).div_ceil(units)) {
-                let place = UNIT_POS + i * units;
-                let (y, step) = (place / kind.depth, start + place % kind.depth);
-                if place < comptime!(kind.rows * kind.depth) && first_row + y < m && step < k {
-                    let from = a_start + (first_row + y) * a_row + step * a_step;
-                    a_block[place as usize] = a[from as usize];
-                }
-            }
-            #[unroll]
-            for i in 0..comptime!((kind.depth * kind.columns).div_ceil(units)) {
-                let place = UNIT_POS + i * units;
-                let (step, x) = (start + place / kind.columns, place % kind.columns);
-                if place < comptime!(kind.depth * kind.columns) && first_column + x < n && step < k
-                {
-                    let from = b_start + (first_column + x) * b_column + step * b_step;
-                    b_block[place as usize] = b[from as usize];
-                }
-            }
-            sync_cube();
-            if is_inside {
-                for step in 0..clamp_max(k - start, kind.depth) {
-                    sum = add_product::<E>(
-                        a_block[(y * kind.depth + step) as usize],
-                        b_block[(step * kind.columns + x) as usize],
-                        sum,
-                        kind,
-                    );
-                }
-            }
-            start += kind.depth;
+        start += SIDE;
+    }
+    if row < m && column < n {
+        let mut value = alpha.get::<E>() * sum;
+        if kind.has_old {
+            let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
+            value += beta.get::<E>() * old[place as usize];
+        }
+        let place = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
+        out[place as usize] = value;
+    }
+}
+
+/// For outputs with few rows or columns. A group computes 32 elements, each with 32 threads, which
+/// take turns along the inner dimension.
+#[cube(launch_unchecked)]
+fn multiply_narrow<E: Numeric>(
+    a: &[E],
+    b: &[E],
+    old: &[E],
+    out: &mut [E],
+    m: u32,
+    n: u32,
+    k: u32,
+    a_row: u32,
+    a_step: u32,
+    a_matrix: u32,
+    b_step: u32,
+    b_column: u32,
+    b_matrix: u32,
+    old_row: u32,
+    old_column: u32,
+    old_matrix: u32,
+    out_row: u32,
+    out_column: u32,
+    out_matrix: u32,
+    alpha: InputScalar,
+    beta: InputScalar,
+    #[comptime] kind: ElementKind,
+    #[define(E)] _e: ElemType,
+) {
+    let mut own = UNIT_POS % SIDE;
+    let mut lane = UNIT_POS / SIDE;
+    if comptime!(kind.division == Division::Narrow { planes_share: true }) {
+        own = UNIT_POS / SIDE;
+        lane = UNIT_POS % SIDE;
+    }
+    let element = CUBE_POS_X * SIDE + own;
+    let row = element / n;
+    let column = element - row * n;
+    let is_inside = row < m;
+
+    let mut sums = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
+    let mut sum = E::from_int(0);
+    if is_inside {
+        let mut a_place = CUBE_POS_Z * a_matrix + row * a_row + lane * a_step;
+        let mut b_place = CUBE_POS_Z * b_matrix + column * b_column + lane * b_step;
+        let mut step = lane;
+        while step < k {
+            sum = add_product::<E>(a[a_place as usize], b[b_place as usize], sum, kind);
+            a_place += SIDE * a_step;
+            b_place += SIDE * b_step;
+            step += SIDE;
         }
     }
-    if is_inside {
+    sums[(own * SIDE + lane) as usize] = sum;
+    sync_cube();
+    if is_inside && lane == 0 {
+        for other in 1..SIDE {
+            sum += sums[(own * SIDE + other) as usize];
+        }
         let mut value = alpha.get::<E>() * sum;
         if kind.has_old {
             let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
@@ -420,34 +503,44 @@ impl Kernel for Element {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let scalar = || number(if self.kind.is_float { Elem::F32 } else { Elem::I64 }.ty());
-        Box::new(multiply_element::MultiplyElement::new(
-            target.settings([self.kind.rows * self.kind.columns, 1, 1]),
-            device,
-            properties,
-            buffer(),
-            buffer(),
-            buffer(),
-            buffer(),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            (),
-            scalar(),
-            scalar(),
-            self.kind,
-            self.elem.ty(),
-        ))
+        let settings = target.settings([SIDE * SIDE, 1, 1]);
+        /// Both kernels have the same arguments.
+        macro_rules! build {
+            ($kernel:path) => {
+                Box::new($kernel(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    scalar(),
+                    scalar(),
+                    self.kind,
+                    self.elem.ty(),
+                ))
+            };
+        }
+        match self.kind.division {
+            Division::Blocks => build!(multiply_element::MultiplyElement::new),
+            Division::Narrow { .. } => build!(multiply_narrow::MultiplyNarrow::new),
+        }
     }
 }
 
@@ -480,6 +573,11 @@ impl<'a> Matrices<'a> {
         Matrices { row: self.column, column: self.row, ..self }
     }
 
+    /// The distance from the first element to the last one.
+    fn extent(&self, [rows, columns]: [i64; 2], batch: i64) -> i64 {
+        (rows - 1) * self.row + (columns - 1) * self.column + (batch - 1) * self.matrix
+    }
+
     fn skip(self, rows: i64, matrices: i64, itemsize: usize) -> Matrices<'a> {
         let elements = rows * self.row + matrices * self.matrix;
         Matrices { start: self.start + elements as usize * itemsize, ..self }
@@ -500,6 +598,59 @@ struct Product<'a> {
     alpha: Scalar,
 }
 
+/// The size of a tile in blocks, and how many planes compute it together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TileShape {
+    rows: u8,
+    columns: u8,
+    planes: u8,
+}
+
+impl TileShape {
+    /// Large tiles need the fewest loads for each product. But a plane has a latency: on an M4 Pro, one
+    /// alone takes 38 µs for a tile of 4x4 blocks and an inner dimension of 784, while the whole GPU
+    /// could compute 64x784x128 in 3 µs. So small products get smaller tiles, and several planes for
+    /// each, until there is work for the whole GPU. The numbers come from measurements of 20 shapes.
+    fn choose([m, n, k]: [i64; 3], batch: i64) -> TileShape {
+        /// The planes that keep a GPU busy, and the tiles from which on more planes for each only help
+        /// if they have many steps, or not at all.
+        const BUSY: i64 = 128;
+        const MANY_TILES: i64 = 256;
+        const VERY_MANY_TILES: i64 = 2048;
+        /// The sums of all planes of a group are in its memory. So much of the 32 KB is for them.
+        const MAX_SHARED_BLOCKS: i64 = 64;
+        const MAX_PLANES: i64 = 16;
+
+        let block = i64::from(BLOCK);
+        // Sizes up to the same power of two share a compiled kernel, such as those of the last batch
+        // of a data set and of the others.
+        let class = |size: i64| (size.max(1) as u64).next_power_of_two() as i64;
+        let (all_m, all_n) = (class(m), class(n));
+        let steps = if k < block { 0 } else { class(k) / block };
+        let narrow = if all_m > all_n { (4, 2) } else { (2, 4) };
+        let mut smallest = TileShape { rows: 1, columns: 1, planes: 1 };
+        for (rows, columns) in [(4, 4), narrow, (2, 2), (1, 2), (2, 1), (1, 1)] {
+            let (tile_m, tile_n) = (rows * block, columns * block);
+            if tile_m > m || tile_n > n {
+                continue;
+            }
+            let tiles = (all_m / tile_m).max(1) * (all_n / tile_n).max(1) * batch;
+            let useful = match tiles {
+                VERY_MANY_TILES.. => 1,
+                MANY_TILES.. => steps / 16,
+                _ => steps / 2,
+            };
+            let room = (MAX_SHARED_BLOCKS / (rows * columns)).min(MAX_PLANES);
+            let planes = 1 << useful.clamp(1, room).ilog2();
+            smallest = TileShape { rows: rows as u8, columns: columns as u8, planes: planes as u8 };
+            if tiles * planes >= BUSY {
+                break;
+            }
+        }
+        smallest
+    }
+}
+
 /// How many products of two numbers a command computes at most, so that the screen can be drawn in
 /// between. The first number is for tiles, the second for elements.
 const MAX_WORK: [i64; 2] = [1 << 37, 1 << 33];
@@ -517,6 +668,18 @@ impl<'a> Product<'a> {
         }
     }
 
+    /// Whether the places of all elements fit 32 bits, which the kernels use for them.
+    fn fits_32_bits(&self) -> bool {
+        let [m, n, k] = self.sizes;
+        let old = self.old.map_or(0, |(old, _)| old.extent([m, n], self.batch));
+        let others = [
+            self.a.extent([m, k], self.batch),
+            self.b.extent([k, n], self.batch),
+            self.out.extent([m, n], self.batch),
+        ];
+        others.into_iter().all(|extent| extent.max(old) <= u32::MAX.into()) && k < 1 << 28
+    }
+
     /// Whether the kernel for tiles can compute this on a device with the blocks for it.
     fn fits_tiles(&self) -> bool {
         let [m, n, _] = self.sizes;
@@ -525,10 +688,19 @@ impl<'a> Product<'a> {
     }
 
     fn push(mut self, queue: &mut Queue) -> Result<()> {
-        if self.out.row == 1 && self.out.column != 1 {
-            self = self.transpose();
-        }
+        torch_check!(self.fits_32_bits(), "a matrix is too large for a product on the GPU");
         let is_tiled = self.fits_tiles() && queue.has_matrix_blocks();
+        if is_tiled {
+            let [_, n, k] = self.sizes;
+            let a_is_transposed = lines(self.a.row, self.a.column, k).0;
+            let b_is_transposed = lines(self.b.row, self.b.column, n).0;
+            // To write a result the other way round costs less than to load both inputs so.
+            // For few steps along the inner dimension, it is the other way round.
+            let is_worse = a_is_transposed && b_is_transposed && k >= 128;
+            if is_worse || (self.out.column != 1 && self.out.row == 1) {
+                self = self.transpose();
+            }
+        }
         let [m, n, k] = self.sizes;
         let max_work = MAX_WORK[usize::from(!is_tiled)];
         // Whole matrices, or rows of one matrix.
@@ -558,16 +730,13 @@ impl<'a> Product<'a> {
 
     fn push_tiles(&self, queue: &mut Queue) -> Result<()> {
         let [m, n, k] = self.sizes;
-        let blocks = |length: i64| match length / i64::from(BLOCK) {
-            0..2 => 1,
-            2..4 => 2,
-            _ => 4u8,
-        };
+        let TileShape { rows, columns, planes } = TileShape::choose(self.sizes, self.batch);
         let (a_is_transposed, a_stride) = lines(self.a.row, self.a.column, k);
         let (b_is_transposed, b_stride) = lines(self.b.row, self.b.column, n);
         let kernel = Tile(TileKind {
-            rows: blocks(m),
-            columns: blocks(n),
+            rows,
+            columns,
+            planes,
             a_is_transposed,
             b_is_transposed,
             is_plain: self.old.is_none() && self.alpha.equal(1.0) && self.out.column == 1,
@@ -588,21 +757,20 @@ impl<'a> Product<'a> {
 
     fn push_elements(&self, queue: &mut Queue) -> Result<()> {
         let [m, n, k] = self.sizes;
-        // Narrow outputs need no threadgroup memory, because few threads read the same element.
-        let (rows, columns, depth) = match (m, n) {
-            (_, ..8) => (256 / (n as u32).next_power_of_two(), (n as u32).next_power_of_two(), 0),
-            (..8, _) => ((m as u32).next_power_of_two(), 256 / (m as u32).next_power_of_two(), 0),
-            _ => (32, 32, 32),
+        let block = i64::from(BLOCK);
+        let division = match (m, n) {
+            (_, n) if n < block => Division::Narrow { planes_share: self.a.column == 1 },
+            (m, _) if m < block => Division::Narrow { planes_share: self.b.column != 1 },
+            _ => Division::Blocks,
         };
-        let kind = ElementKind {
-            rows,
-            columns,
-            depth,
-            is_float: self.elem.is_float(),
-            has_old: self.old.is_some(),
-        };
+        let kind =
+            ElementKind { division, is_float: self.elem.is_float(), has_old: self.old.is_some() };
         let kernel = Element { kind, elem: self.elem };
-        let groups = [(n as u32).div_ceil(columns), (m as u32).div_ceil(rows), self.batch as u32];
+        let count = |size: i64| (size as u32).div_ceil(SIDE);
+        let groups = match division {
+            Division::Blocks => [count(n), count(m), self.batch as u32],
+            Division::Narrow { .. } => [count(m * n), 1, self.batch as u32],
+        };
         let (old, beta) = self.old.unwrap_or((self.out, Scalar::Long(0)));
         let command = self
             .bind(Command::new(&kernel, groups), old)
@@ -773,4 +941,27 @@ pub(crate) fn multiply_as(
     };
     multiply(old, a, b, alpha, out)?;
     Ok(out.shallow_clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiles_fit_and_keep_the_gpu_busy() {
+        let choose = |m, k, n| {
+            let shape = TileShape::choose([m, n, k], 1);
+            assert!(i64::from(shape.rows) * 8 <= m && i64::from(shape.columns) * 8 <= n);
+            let blocks = shape.rows * shape.columns * shape.planes;
+            assert!(blocks <= 64 && shape.planes.is_power_of_two());
+            (shape.rows, shape.columns, shape.planes)
+        };
+        assert_eq!(choose(8, 1, 8), (1, 1, 1));
+        assert_eq!(choose(9, 100_000, 100), (1, 2, 16));
+        assert_eq!(choose(40, 784, 128), choose(64, 784, 128));
+        assert_eq!(choose(64, 784, 128), (2, 4, 8));
+        assert_eq!(choose(1024, 1024, 1024), (4, 4, 4));
+        assert_eq!(choose(1024, 32, 1024), (4, 4, 1));
+        assert_eq!(choose(100_000, 100_000, 100_000), (4, 4, 1));
+    }
 }
