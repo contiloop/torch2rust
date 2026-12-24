@@ -3,9 +3,11 @@
 
 A case calls a module (``op`` is ``"module"``) or a function (``"functional"``) of the name ``args["name"]``.
 ``args["options"]`` has the arguments of the constructor or the function. A string that begins with ``$`` is
-one of the inputs. ``args["inputs"]`` names the inputs of ``forward``.
+one of the inputs, or a new module after ``$module``. ``args["inputs"]`` names the inputs of ``forward``, and
+``args["call"]`` has its optional arguments. ``TransformerEncoder`` gets the options of its layer as well.
+``args["only_on"]`` is the type of the device for which PyTorch has this result.
 
-The first output is the result. The parameters of the module follow, then the gradients that ``args["grads"]``
+The first output is the result, with ``args["more"]`` further ones. The parameters of the module follow, then the gradients that ``args["grads"]``
 names, and then what the inputs are afterwards if ``args["inplace"]`` is set. ``args["error"]`` is the name of
 the exception instead.
 """
@@ -19,6 +21,7 @@ from torch import nn
 from torch.nn import functional as F
 
 FLOATS = [torch.float32, torch.float64]
+INFINITY = float("inf")
 SEED = 11
 
 
@@ -27,11 +30,37 @@ def normal(*size, dtype=torch.float32, seed=0, scale=1.0):
     return torch.randn(size, dtype=dtype, generator=generator) * scale
 
 
-def outcome(kind, name, options, tensors, inputs, training):
+def resolve(options, leaves):
+    """Puts the tensors and modules there that strings stand for."""
+
+    def value(v):
+        if not isinstance(v, str) or v[0] != "$":
+            return v
+        return getattr(nn, v.split()[1])() if v.startswith("$module ") else leaves[v[1:]]
+
+    return {k: value(v) for k, v in options.items()}
+
+
+def build(name, options):
+    if name != "TransformerEncoder":
+        module = nn
+        for part in name.split("."):
+            module = getattr(module, part)
+        return module(**options)
+    frozen = options.pop("frozen", False)
+    own = {name: options.pop(name) for name in ["num_layers", "norm", "enable_nested_tensor"] if name in options}
+    if "norm" in own:
+        own["norm"] = nn.LayerNorm(own["norm"])
+    module = nn.TransformerEncoder(nn.TransformerEncoderLayer(**options), **own)
+    return module.requires_grad_(not frozen)
+
+
+def outcome(kind, name, options, tensors, inputs, training, call):
+    has_grad = {*inputs} if not options.get("frozen") else set()
     leaves = {
-        key: t.clone().requires_grad_(t.is_floating_point() and key in inputs) for key, t in tensors.items()
+        key: t.clone().requires_grad_(t.is_floating_point() and key in has_grad) for key, t in tensors.items()
     }
-    resolved = {k: leaves[v[1:]] if isinstance(v, str) and v[0] == "$" else v for k, v in options.items()}
+    resolved = resolve(options, leaves)
     args = {}
     torch.manual_seed(SEED)
     parameters = {}
@@ -39,14 +68,21 @@ def outcome(kind, name, options, tensors, inputs, training):
     # A leaf cannot be changed in place.
     given = [leaves[key].clone() if inplace else leaves[key] for key in inputs]
     if kind == "module":
-        module = getattr(nn, name)(**resolved)
-        module.to(given[0].dtype).train(training)
+        module = build(name, resolved)
+        if given[0].is_floating_point():
+            module.to(given[0].dtype)
+        module.train(training)
         args["repr"] = repr(module)
         parameters = dict(module.named_parameters())
-        output = module(*given)
+        output = module(*given, **resolve(call, leaves))
     else:
         output = getattr(F, name)(*given, **resolved)
-    results = [output, *parameters.values()]
+    more = []
+    if isinstance(output, tuple):
+        output, *more = output
+        more = [x for x in more if x is not None]
+    args["more"] = len(more)
+    results = [output, *more, *parameters.values()]
     args["parameters"] = list(parameters)
     if output.requires_grad:
         output.backward(cotangent(output))
@@ -62,16 +98,28 @@ def outcome(kind, name, options, tensors, inputs, training):
 COUNT = itertools.count()
 
 
-def case(kind, name, options, tensors, inputs, training=True):
-    args = {"name": name, "options": {k: str(v) if isinstance(v, torch.dtype) else v for k, v in options.items()}}
+def in_other_type(tensors, given, wanted):
+    return [t.to(wanted) if t.dtype == given else t for t in tensors]
+
+
+def case(kind, name, options, tensors, inputs, training=True, call=None, in_float64=False):
+    # JSON has no infinity.
+    text = lambda v: str(v) if isinstance(v, torch.dtype) or v == INFINITY else v
+    args = {"name": name, "options": {k: text(v) for k, v in options.items()}, "call": call or {}}
     args |= {"inputs": inputs, "training": training, "error": None, "seed": SEED}
     results = []
     try:
-        more, results = outcome(kind, name, options, tensors, inputs, training)
+        given = tensors
+        if in_float64:
+            given = dict(zip(tensors, in_other_type(tensors.values(), torch.float32, torch.float64)))
+        more, results = outcome(kind, name, options, given, inputs, training, call or {})
+        if in_float64:
+            results = in_other_type(results, torch.float64, torch.float32)
         args |= more
     except Exception as error:  # noqa: BLE001
         args["error"] = type(error).__name__
     label = f"{next(COUNT)} {name} {args['options']} {[list(t.shape) for t in tensors.values()]}"
+    label += f" {call}" if call else ""
     return Case(label, kind, lambda *_: results, tensors, args=args)
 
 
@@ -176,6 +224,189 @@ def losses():
         yield case("module", "CrossEntropyLoss", {}, tensors, ["input", "target"])
 
 
+def embeddings():
+    table = normal(6, 3, seed=1)
+    options = [{}, {"padding_idx": 2}, {"padding_idx": -1}, {"padding_idx": 0, "scale_grad_by_freq": True}]
+    options += [{"max_norm": 1.0}, {"max_norm": 1.5, "norm_type": 1.0, "padding_idx": 4}, {"max_norm": 100.0}]
+    options += [{"max_norm": 0.5, "norm_type": INFINITY}, {"padding_idx": 6}, {"padding_idx": -7}]
+    indices = [[2, 0, 5, 2], [[1, 2, 2], [4, 2, 0]], 3, [], [[[5]]], [6], [-1]]
+    for option, index, kind in itertools.product(options, indices, [torch.int64, torch.int32]):
+        tensors = {"input": torch.tensor(index, dtype=kind), "weight": table}
+        yield case("functional", "embedding", option, tensors, ["input", "weight"])
+        size = {"num_embeddings": 6, "embedding_dim": 3}
+        # The type of the module is that of its input, so its weights stay as they were made.
+        yield case("module", "Embedding", size | option, {"input": tensors["input"]}, ["input"])
+    tensors = {"input": torch.tensor([1, 3]), "weight": table}
+    for option in [{}, {"freeze": False}, {"freeze": False, "padding_idx": 1, "max_norm": 0.7}, {"padding_idx": 9}]:
+        given = {"embeddings": "$weight"} | option
+        yield case("module", "Embedding.from_pretrained", given, tensors, ["input"])
+    yield case("module", "Embedding.from_pretrained", {"embeddings": "$weight"}, tensors | {"weight": normal(6)}, ["input"])
+    yield case("functional", "embedding", {}, {"input": normal(3), "weight": table}, ["input", "weight"])
+
+
+def normalizations():
+    for dtype in FLOATS:
+        for shape, size in [((4,), (3, 4)), ((3, 4), (2, 3, 4)), ((4,), (4,)), ((4,), (0, 4)), ((4,), (3, 5)), ((3, 4), (4,))]:
+            for more in [{}, {"bias": False}, {"elementwise_affine": False}, {"eps": 0.1}]:
+                # Python prints this list as a tuple.
+                options = {"normalized_shape": list(shape)} | more
+                yield case("module", "LayerNorm", options, {"input": normal(*size, dtype=dtype)}, ["input"])
+            tensors = {"input": normal(*size, dtype=dtype), "weight": normal(*shape, dtype=dtype), "bias": normal(*shape, dtype=dtype, seed=3)}
+            for names in [["weight", "bias"], ["weight"], []]:
+                options = {"normalized_shape": list(shape), "eps": 0.01} | {name: f"${name}" for name in names}
+                yield case("functional", "layer_norm", options, tensors, ["input"])
+        yield case("module", "LayerNorm", {"normalized_shape": 4}, {"input": normal(3, 4, dtype=dtype)}, ["input"])
+        for groups, size in itertools.product([1, 2, 4, 3], [(2, 4), (2, 4, 3), (2, 4, 3, 2), (1, 4), (0, 4, 2), (2, 5, 3), (4,)]):
+            # A group with one element is its own mean, so the result is 0. In ``float32``, the original
+            # computes the variance as the difference of two close numbers, and gets 0.00002.
+            exactly = {"in_float64": dtype == torch.float32 and size == (2, 4) and groups == 4}
+            for more in [{}, {"bias": False}, {"affine": False}, {"eps": 0.1}]:
+                options = {"num_groups": groups, "num_channels": 4} | more
+                yield case("module", "GroupNorm", options, {"input": normal(*size, dtype=dtype)}, ["input"], **exactly)
+            tensors = {"input": normal(*size, dtype=dtype), "weight": normal(4, dtype=dtype), "bias": normal(4, dtype=dtype, seed=3)}
+            for names in [["weight", "bias"], ["weight"], []]:
+                options = {"num_groups": groups, "eps": 0.01} | {name: f"${name}" for name in names}
+                yield case("functional", "group_norm", options, tensors, ["input"], **exactly)
+
+
+def masks(length, places, dtype):
+    """Masks for a query with ``length`` places: hidden with ``True``, added, and causal."""
+    hidden = normal(length, places, seed=4) > 0.4
+    hidden[:, 0] = False
+    return {"hidden": hidden, "added": normal(length, places, dtype=dtype, seed=8)}
+
+
+def attentions():
+    """``MultiheadAttention``, whose inputs after the first three are options of ``forward``."""
+    for dtype in FLOATS:
+        q, k, v = normal(5, 2, 8, dtype=dtype), normal(6, 2, 8, dtype=dtype), normal(6, 2, 8, dtype=dtype, seed=3)
+        size = {"embed_dim": 8, "num_heads": 2}
+        padding = torch.tensor([[False] * 4 + [True] * 2, [False] * 6])
+        with_masks = {"query": q, "key": k, "value": v, "padding": padding} | masks(5, 6, dtype)
+        # One mask for each head of each sample, and one for the place of padding.
+        with_masks["each"] = normal(4, 5, 6, seed=4) > 0.5
+        with_masks["each"][..., 1] = False
+        with_masks["added_padding"] = normal(2, 6, dtype=dtype)
+        calls = [{}, {"need_weights": False}, {"average_attn_weights": False}]
+        for mask, pad in itertools.product([None, "hidden", "added", "each"], [None, "padding", "added_padding"]):
+            for call in calls:
+                more = {"attn_mask": f"${mask}"} if mask else {}
+                more |= {"key_padding_mask": f"${pad}"} if pad else {}
+                yield attention(size, call | more, with_masks, [q, k, v])
+        for more, call in itertools.product(
+            [{"bias": False}, {"add_bias_kv": True}, {"add_zero_attn": True}, {"add_bias_kv": True, "add_zero_attn": True, "bias": False}, {"num_heads": 8}],
+            [{}, {"need_weights": False}, {"need_weights": False, "attn_mask": "$hidden"}, {"attn_mask": "$added", "key_padding_mask": "$added_padding"}],
+        ):  # fmt: skip
+            yield attention(size | more, call, with_masks, [q, k, v])
+        # Other widths of the key and the value.
+        narrow = with_masks | {"key": normal(6, 2, 3, dtype=dtype), "value": normal(6, 2, 7, dtype=dtype)}
+        for more, call in itertools.product([{}, {"bias": False}, {"add_bias_kv": True}], calls[:2]):
+            yield attention(size | {"kdim": 3, "vdim": 7} | more, call, narrow, None)
+        # The same tensor several times, for which there are shorter ways.
+        for names, call, batch_first in itertools.product(["xxx", "xyy", "xyx"], calls[:2], [False, True]):
+            tensors = {"x": normal(5, 5, 8, dtype=dtype), "y": normal(5, 5, 8, dtype=dtype, seed=6)}
+            tensors["causal"] = torch.full((5, 5), -INFINITY, dtype=dtype).triu(1)
+            options = size | {"batch_first": batch_first}
+            yield attention(options, call, tensors, None, list(names))
+            for is_causal in [{}, {"is_causal": True}]:
+                yield attention(options, call | {"attn_mask": "$causal"} | is_causal, tensors, None, list(names))
+        # Without a batch.
+        single = {name: x[:, 0] for name, x in with_masks.items() if name in ["query", "key", "value"]}
+        single |= {"padding": padding[0], "hidden": with_masks["hidden"], "each": with_masks["each"][:2]}
+        for batch_first, call in itertools.product([False, True], calls):
+            for more in [{}, {"key_padding_mask": "$padding"}, {"attn_mask": "$hidden"}, {"attn_mask": "$each"}]:
+                yield attention(size | {"batch_first": batch_first}, call | more, single, None)
+        # Dropout, which draws the same numbers on the CPU, and none in evaluation mode.
+        for training, call in itertools.product([True, False], calls[:2]):
+            yield attention(size | {"dropout": 0.4}, call, with_masks, None, training=training)
+
+    # Mistakes.
+    q = normal(5, 2, 8)
+    tensors = {"query": q, "key": q, "value": q, "flat": q[:, 0], "long": normal(6, 2, 8), "narrow": normal(5, 2, 7)}
+    tensors |= {"mask": normal(5, 4), "numbers": torch.ones(5, 5, dtype=torch.int64), "four": normal(1, 1, 5, 5)}
+    tensors |= {"padding": torch.zeros(2, 4, dtype=torch.bool), "line": torch.zeros(5, dtype=torch.bool)}
+    for call in [{"attn_mask": "$mask"}, {"attn_mask": "$numbers"}, {"attn_mask": "$four"}, {"key_padding_mask": "$padding"}, {"key_padding_mask": "$line"}, {"is_causal": True}]:  # fmt: skip
+        yield attention(size, call, tensors, None)
+    for names in [["query", "flat", "flat"], ["flat", "key", "key"], ["query", "long", "key"], ["narrow"] * 3, ["mask", "four", "four"], ["line"] * 3]:
+        yield attention(size, {}, tensors, None, names)
+    for options in [{"embed_dim": 8, "num_heads": 3}, {"embed_dim": 0, "num_heads": 1}, {"embed_dim": 8, "num_heads": 0}]:
+        yield attention(options, {}, tensors, None)
+
+
+def attention(options, call, tensors, _, names=("query", "key", "value"), training=True):
+    used = {v[1:] for v in call.values() if isinstance(v, str)}
+    tensors = {name: x for name, x in tensors.items() if name in used or name in names}
+    return case("module", "MultiheadAttention", options, tensors, list(names), training, call)
+
+
+def transformers():
+    size = {"d_model": 8, "nhead": 2, "dim_feedforward": 12}
+    for dtype in FLOATS:
+        src = normal(3, 5, 8, dtype=dtype)
+        padding = torch.tensor([[False] * 5, [False] * 3 + [True] * 2, [False, True, True, True, True]])
+        holes = torch.tensor([[False] * 5, [False, True, False, False, True], [False] * 5])
+        tensors = {"src": src, "padding": padding, "holes": holes, "single": src[0], "line": padding[1]}
+        tensors |= {"causal": torch.full((5, 5), -INFINITY, dtype=dtype).triu(1), "hidden": masks(5, 5, dtype)["hidden"]}
+        tensors |= {"added": normal(3, 5, dtype=dtype), "all_hidden": torch.tensor([[False] * 5, [True] * 5, [False] * 5])}
+        layers = [
+            {"batch_first": True},
+            {"batch_first": True, "norm_first": True, "activation": "gelu"},
+            {"batch_first": True, "bias": False, "layer_norm_eps": 0.1},
+            {"batch_first": True, "activation": "$module GELU", "nhead": 4},
+            {"batch_first": True, "activation": "$module Tanh", "nhead": 1},
+        ]
+        mask, pad = "src_mask", "src_key_padding_mask"
+        calls = [{}, {mask: "$causal"}, {mask: "$causal", "is_causal": True}, {mask: "$hidden"}, {pad: "$padding"}]
+        calls += [{pad: "$holes"}, {pad: "$added"}, {mask: "$hidden", pad: "$padding"}]
+        for more, call, training in itertools.product(layers, calls, [True, False]):
+            options = size | {"dropout": 0.0} | more
+            yield from transformer("TransformerEncoderLayer", options, call, tensors, "src", training)
+        for more in [{"num_layers": 2}, {"num_layers": 1, "norm": 8}, {"num_layers": 2, "enable_nested_tensor": False, "norm": 8}]:
+            for layer, call, training in itertools.product(layers[:4], [*calls, {pad: "$all_hidden"}], [True, False]):
+                call = {"mask" if name == mask else name: value for name, value in call.items()}
+                options = size | {"dropout": 0.0} | layer | more
+                yield from transformer("TransformerEncoder", options, call, tensors, "src", training)
+                # Without gradients, PyTorch takes shorter ways, and leaves out what is hidden.
+                if not training:
+                    yield from transformer("TransformerEncoder", options | {"frozen": True}, call, tensors, "src", training)
+        for call in [{}, {pad: "$line"}]:
+            yield from transformer("TransformerEncoderLayer", size | {"dropout": 0.0}, call, tensors, "single", True)
+            yield from transformer("TransformerEncoder", size | {"dropout": 0.0, "num_layers": 1}, call, tensors, "single", True)
+        # The batch second, and dropout.
+        for more, training in itertools.product([{}, {"dropout": 0.3}, {"norm_first": True, "dropout": 0.3}], [True, False]):
+            yield from transformer("TransformerEncoderLayer", size | more, {}, tensors, "src", training)
+            yield from transformer("TransformerEncoder", size | more | {"num_layers": 2}, {}, tensors, "src", training)
+    for options in [{"activation": "tanh"}, {"nhead": 3}, {"dropout": 1.5}]:
+        yield from transformer("TransformerEncoderLayer", size | options, {}, tensors, "src", True)
+    yield from transformer("TransformerEncoder", size | {"num_layers": 0}, {}, tensors, "src", True)
+    yield from transformer("TransformerEncoderLayer", size, {"is_causal": True}, tensors, "src", True)
+
+
+def transformer(name, options, call, tensors, src, training):
+    used = {v[1:] for v in call.values() if isinstance(v, str)}
+    tensors = {key: x for key, x in tensors.items() if key == src or key in used}
+    make = lambda: case("module", name, options, tensors, [src], training, call)
+    if not options.get("frozen") or "src_key_padding_mask" not in call:
+        yield make()
+        return
+    # Without gradients and training, the shorter ways of the original contradict its other ways and its
+    # documentation in two points. They take a number that a mask should add for a place to hide, and they
+    # return NaN if a mask hides everything, unless they leave out the hidden places altogether.
+    leaves_out = options.get("enable_nested_tensor", True) and not options.get("norm_first")
+    padding = call["src_key_padding_mask"]
+    is_wrong = padding == "$added" or (padding == "$all_hidden" and not leaves_out)
+    # On ``mps``, the original leaves out nothing.
+    ways = [(None, False)] if is_wrong else [("cpu", True), ("mps", False)]
+    for device, is_short in ways:
+        torch.backends.mha.set_fastpath_enabled(is_short)
+        try:
+            result = make()
+        finally:
+            torch.backends.mha.set_fastpath_enabled(True)
+        result.args["only_on"] = device
+        yield result
+
+
 def cases():
-    for family in [activations, layers, dropouts, losses]:
+    for family in [activations, layers, dropouts, losses, embeddings, normalizations, attentions, transformers]:
         yield from family()

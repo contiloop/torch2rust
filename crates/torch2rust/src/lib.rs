@@ -159,8 +159,9 @@
 //!
 //! # What is missing
 //!
-//! This is the first stage of the port. It has no convolutions, pooling, embeddings, normalization and
-//! attention yet, and no modules for them. Learning rate schedulers, complex and quantized numbers and
+//! This is the first stage of the port. It has no convolutions, pooling and batch normalization yet, and
+//! no modules for them. An embedding has no sparse gradients, and of the transformer there is the encoder,
+//! with which a language model like GPT can be built, but no decoder. Learning rate schedulers, complex and quantized numbers and
 //! distributed training are missing as well. An operator that has a name here but no computation
 //! returns an error of the kind [`ErrorKind::NotImplemented`].
 //!
