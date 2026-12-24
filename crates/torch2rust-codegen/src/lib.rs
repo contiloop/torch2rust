@@ -116,6 +116,7 @@
 
 mod codegen;
 mod error;
+pub mod python;
 pub mod rust;
 pub mod selection;
 pub mod tools;
@@ -127,6 +128,7 @@ pub use error::{Context, Error, Result};
 
 pub const NATIVE_FUNCTIONS: &str = include_str!("../upstream/native_functions.yaml");
 pub const TAGS: &str = include_str!("../upstream/tags.yaml");
+pub const DEPRECATED: &str = include_str!("../upstream/deprecated.yaml");
 pub const DERIVATIVES: &str = include_str!("../upstream/derivatives.yaml");
 /// The header of the functions that the formulas call. Only their signatures are used.
 pub const FUNCTIONS_MANUAL: &str = include_str!("../upstream/FunctionsManual.h");

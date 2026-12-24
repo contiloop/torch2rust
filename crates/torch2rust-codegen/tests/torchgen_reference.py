@@ -51,6 +51,7 @@ from torchgen.gen import (  # noqa: E402
     parse_native_yaml,
 )
 from torchgen.model import NativeFunction  # noqa: E402
+from torchgen.packaged.autograd import gen_python_functions as python_functions  # noqa: E402
 from torchgen.packaged.autograd import gen_variable_type as variable_type  # noqa: E402
 from torchgen.packaged.autograd.gen_inplace_or_view_type import (  # noqa: E402
     get_view_info,
@@ -228,6 +229,28 @@ def describe_match(fn):
     }
 
 
+def python_bindings(predicate, method):
+    """The signatures from which the parser of arguments learns, in the order in which it tries them."""
+    natives = list(filter(python_functions.should_generate_py_binding, functions))
+    path = str(folder / "deprecated.yaml")
+    pairs = python_functions.load_signatures(natives, path, method=method)
+    grouped = python_functions.group_filter_overloads(pairs, predicate)
+    return [
+        {
+            "name": str(name),
+            "overloads": [
+                [
+                    g.signature.signature_str(symint=True),
+                    str(g.base.func.name),
+                    str(g.outplace.func.name) if g.outplace else "",
+                ]
+                for g in python_functions.group_overloads(grouped[name])
+            ],
+        }
+        for name in sorted(grouped, key=str)
+    ]
+
+
 ordered = sorted(functions, key=lambda f: cpp.name(f.func))
 json.dump(
     {
@@ -236,6 +259,12 @@ json.dump(
         "view_groups": groups(get_grouped_by_view_native_functions(functions)),
         "derivatives": derivatives,
         "used_keys": sorted(used_keys),
+        "python": {
+            "Tensor": python_bindings(python_functions.is_py_variable_method, True),
+            "Torch": python_bindings(python_functions.is_py_torch_function, False),
+            "Nn": python_bindings(python_functions.is_py_nn_function, False),
+            "Linalg": python_bindings(python_functions.is_py_linalg_function, False),
+        },
         "matched": [matched(fn) for fn in match_differentiability_info(ordered, infos)],
     },
     sys.stdout,

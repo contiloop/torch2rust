@@ -4,4 +4,5 @@
 
 pub mod autograd;
 pub mod cpp;
+pub mod python;
 pub mod structured;

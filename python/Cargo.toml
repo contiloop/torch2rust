@@ -1,0 +1,33 @@
+[package]
+name = "torch2rust-python"
+description = "The Python package of torch2rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "_C"
+crate-type = ["cdylib"]
+# Python starts this library, not cargo. The tests are in `tests` and run with pytest.
+test = false
+doctest = false
+
+[features]
+# Experimental: the device `cuda`, as in the crate `torch2rust`.
+cuda = ["torch2rust/cuda"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+torch2rust.workspace = true
+torch2rust-aten.workspace = true
+torch2rust-c10.workspace = true
+
+[build-dependencies]
+pyo3-build-config = "0.30"
+torch2rust-codegen.workspace = true
