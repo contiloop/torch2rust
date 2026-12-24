@@ -642,10 +642,10 @@ fn a_loop_reaches_a_state_without_compiling() {
     set_joining(Joining::Off);
     let expected = bits(&step());
     set_joining(Joining::On);
-    let (_, [commands, joined, _]) = count(&step);
+    let (_, [commands, joined, _]) = count(step);
     assert_eq!([commands, joined], [5, 0]);
     let start = Instant::now();
-    while count(&step).1 != [5, 5, 1] {
+    while count(step).1 != [5, 5, 1] {
         assert!(start.elapsed() < Duration::from_secs(60), "the kernel does not get ready");
         std::thread::sleep(Duration::from_millis(1));
     }
