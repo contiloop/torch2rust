@@ -1,0 +1,543 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/transformers/attention.cpp (missing: _native_multi_head_attention, _transform_bias_rescale_qkv, _masked_softmax, _triton_multi_head_attention, _fused_sdp_choice, nested tensors, the padding for the kernels of CUDA)
+//   partial aten/src/ATen/native/transformers/attention.h (missing: _masked_softmax, _transform_bias_rescale_qkv, _fused_sdp_choice)
+//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.h (missing: nested tensors, the switches for each kernel, the warnings with the reason for a choice)
+//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.cpp (missing: the switches for each kernel, the warnings with the reason for a choice)
+//   replaced aten/src/ATen/native/transformers/sdp_utils.h
+//   replaced aten/src/ATen/native/transformers/cuda/sdp_utils.cpp
+
+//! Attention: `softmax(query @ key^T * scale + mask) @ value`.
+//!
+//! There are two ways to compute it, between which [`scaled_dot_product_attention`] chooses:
+//!
+//! - One kernel for everything. On the CPU this is `_scaled_dot_product_flash_attention_for_cpu`, as in
+//!   the original. On a GPU it is `_scaled_dot_product_efficient_attention`, which the original only has
+//!   for CUDA. The kernels never hold the scores of all pairs at once.
+//! - [`_scaled_dot_product_attention_math`], which consists of other operators, for everything that the
+//!   kernels do not support, dropout above all.
+
+use crate::{Tensor, ops};
+use std::borrow::Cow;
+use torch2rust_c10::{
+    DimVector, GradMode, MemoryFormat, Result, Scalar, ScalarType, torch_check,
+    torch_check_not_implemented,
+};
+
+/// What the kernels get. All tensors have the same floating point type and at least one element.
+#[derive(Debug, Clone, Copy)]
+pub struct AttentionInputs<'a> {
+    /// With the shape `(batch, heads, L, E)`.
+    pub query: &'a Tensor,
+    /// With the shape `(batch, K, S, E)`. `K` divides the number of heads, and so many neighbouring heads
+    /// of the query share one of the key. On a GPU both numbers are equal.
+    pub key: &'a Tensor,
+    /// With the shape of the key.
+    pub value: &'a Tensor,
+    /// What is added to the scores, expanded to `(batch, heads, L, S)`.
+    pub mask: Option<&'a Tensor>,
+    /// Whether the place `i` of the query only sees the places up to `i` of the key.
+    pub is_causal: bool,
+    pub scale: f64,
+}
+
+/// What the kernels of the backward operators get in addition.
+#[derive(Debug, Clone, Copy)]
+pub struct AttentionBackwardInputs<'a> {
+    pub inputs: AttentionInputs<'a>,
+    /// With the shape of the query, like `out`.
+    pub grad_out: &'a Tensor,
+    pub out: &'a Tensor,
+    /// The logarithm of the sum over `exp(scores)` for each place of the query: `(batch, heads, L)`. For
+    /// a place that sees nothing it is 0.
+    pub logsumexp: &'a Tensor,
+}
+
+/// The gradients that the kernels write, with the shapes of the inputs.
+#[derive(Debug)]
+pub struct AttentionGrads {
+    pub query: Tensor,
+    pub key: Tensor,
+    pub value: Tensor,
+}
+
+fn calculate_scale(query: &Tensor, scale: Option<f64>) -> Result<f64> {
+    Ok(scale.unwrap_or(1.0 / (query.try_size(-1)? as f64).sqrt()))
+}
+
+fn validate_sdpa_input(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_mask: Option<&Tensor>,
+) -> Result<()> {
+    let tensors = [query, key, value];
+    let [dtypes, devices] = [0, 1].map(|what| {
+        tensors.map(|x| if what == 0 { x.dtype().to_string() } else { x.device().to_string() })
+    });
+    torch_check!(
+        dtypes.iter().all(|dtype| *dtype == dtypes[0]),
+        "Expected query, key, and value to have the same dtype, but got query.dtype: {} key.dtype: {} \
+         and value.dtype: {} instead.",
+        dtypes[0],
+        dtypes[1],
+        dtypes[2]
+    );
+    torch_check!(
+        devices.iter().all(|device| *device == devices[0]),
+        "Expected query, key, and value to have the same device type, but got query.device: {} \
+         key.device: {} and value.device: {} instead.",
+        devices[0],
+        devices[1],
+        devices[2]
+    );
+    torch_check!(
+        tensors.iter().all(|x| x.dim() >= 2),
+        "Expected query, key, and value to all be  at least 2 dimensional, but got query.dim: {} \
+         key.dim: {} and value.dim: {} instead.",
+        query.dim(),
+        key.dim(),
+        value.dim()
+    );
+    if let Some(mask) = attn_mask {
+        let dtype = mask.dtype();
+        torch_check!(
+            matches!(dtype, ScalarType::Bool | ScalarType::Float) || dtype == query.dtype(),
+            "Expected attn_mask dtype to be bool or float or to match query dtype, but got \
+             attn_mask.dtype: {dtype} and  query.dtype: {} instead.",
+            query.dtype()
+        );
+    }
+    Ok(())
+}
+
+/// Turns a mask that is true for what takes part into one that is added to the scores.
+fn convert_boolean_attn_mask(mask: &Tensor, dtype: ScalarType) -> Result<Tensor> {
+    if mask.dtype() != ScalarType::Bool {
+        return Ok(mask.shallow_clone());
+    }
+    let (hidden, device) = (Scalar::Double(f64::NEG_INFINITY), Some(mask.device()));
+    let hidden = ops::scalar_tensor::call(hidden, Some(dtype), None, device, None)?;
+    ops::where_scalarself::call(mask, Scalar::Double(0.0), &hidden)
+}
+
+/// Repeats the heads of a key or a value, so that each head of the query has its own.
+fn repeat_heads(x: &Tensor, repeats: i64) -> Result<Tensor> {
+    let mut sizes = x.sizes();
+    let dim = sizes.len() - 3;
+    let mut expanded = sizes.clone();
+    expanded.insert(dim + 1, repeats);
+    sizes[dim] *= repeats;
+    let x = ops::unsqueeze::call(x, dim as i64 + 1)?;
+    ops::reshape::call(&ops::expand::call(&x, &expanded, false)?, &sizes)
+}
+
+fn pre_process_group_query_attention_input(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+) -> Result<(Tensor, Tensor)> {
+    let [heads, key_heads, value_heads] =
+        [query.try_size(-3)?, key.try_size(-3)?, value.try_size(-3)?];
+    torch_check!(
+        heads % key_heads == 0 && heads % value_heads == 0,
+        "Number of heads in key and value must divide the number of heads in the query"
+    );
+    if heads == key_heads && heads == value_heads {
+        return Ok((key.shallow_clone(), value.shallow_clone()));
+    }
+    Ok((repeat_heads(key, heads / key_heads)?, repeat_heads(value, heads / value_heads)?))
+}
+
+/// `softmax` that gives 0 instead of NaN where all inputs are minus infinity.
+pub fn _safe_softmax(self_: &Tensor, dim: i64, dtype: Option<ScalarType>) -> Result<Tensor> {
+    let out = ops::softmax::call(self_, dim, dtype)?;
+    let is_hidden = ops::eq_scalar::call(self_, Scalar::Double(f64::NEG_INFINITY))?;
+    let is_hidden = ops::all_dim::call(&is_hidden, dim, true)?;
+    ops::masked_fill__scalar::call(&out, &is_hidden, Scalar::Long(0))
+}
+
+/// Whether the mask can be expanded to the scores, and no gradient is wanted for it.
+fn check_attn_mask_shape(query: &Tensor, key: &Tensor, mask: &Tensor) -> Result<bool> {
+    if mask.requires_grad() {
+        return Ok(false);
+    }
+    let fits = |dim: i64, size: i64| mask.try_size(dim).map(|own| own == size || own == 1);
+    let fits_scores = fits(-2, query.try_size(2)?)? && fits(-1, key.try_size(2)?)?;
+    Ok(fits_scores
+        && match mask.dim() {
+            2 => true,
+            4 => fits(0, query.try_size(0)?)? && fits(1, query.try_size(1)?)?,
+            _ => false,
+        })
+}
+
+/// Whether one kernel can compute everything (`use_flash_attention_cpp`).
+#[allow(clippy::too_many_arguments)]
+fn use_fused_kernel(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_mask: Option<&Tensor>,
+    dropout_p: f64,
+    is_causal: bool,
+    enable_gqa: bool,
+) -> Result<bool> {
+    let device = query.device();
+    if device.is_meta() || dropout_p > 0.0 || [query, key, value].iter().any(|x| x.dim() != 4) {
+        return Ok(false);
+    }
+    let [q, k, v] = [query.sizes(), key.sizes(), value.sizes()];
+    let heads_fit = if enable_gqa && device.is_cpu() {
+        k[1] == v[1] && q[1] % k[1] == 0
+    } else {
+        q[1] == k[1] && q[1] == v[1]
+    };
+    if q[0] != k[0] || q[0] != v[0] || !heads_fit {
+        return Ok(false);
+    }
+    if let Some(mask) = attn_mask
+        && !check_attn_mask_shape(query, key, mask)?
+    {
+        return Ok(false);
+    }
+    // The kernel of the original looks at as many keys as there are values, even if there are fewer. The
+    // other way fails, as it should.
+    let lengths_fit = q[3] == k[3] && q[3] == v[3] && k[2] == v[2];
+    let has_lines = [query, key, value].iter().all(|x| x.strides()[3] == 1);
+    // For both, the original computes the parts on `mps`, which reject them.
+    let is_contradictory = !device.is_cpu() && is_causal && attn_mask.is_some();
+    Ok(lengths_fit && has_lines && query.dtype().is_floating_type() && !is_contradictory)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn scaled_dot_product_attention(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_mask: Option<&Tensor>,
+    dropout_p: f64,
+    is_causal: bool,
+    scale: Option<f64>,
+    enable_gqa: bool,
+) -> Result<Tensor> {
+    validate_sdpa_input(query, key, value, attn_mask)?;
+    let tensors = [query, key, value];
+    if tensors.iter().any(|x| x.numel() == 0) {
+        // Depends on all inputs, so that each gets a gradient, which is 0.
+        let mut shape = query.sizes();
+        *shape.last_mut().expect("there are at least two dimensions") = value.try_size(-1)?;
+        let (dtype, device) = (Some(query.dtype()), Some(query.device()));
+        let out = ops::zeros::call(&shape, dtype, None, device, None)?;
+        let sum =
+            tensors[1..].iter().try_fold(query.try_sum()?, |sum, x| sum.try_add(&x.try_sum()?))?;
+        return out.try_add(&sum.try_mul_scalar(0)?);
+    }
+    let is_fused =
+        use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
+    let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
+    let mask = mask.as_ref();
+    if !is_fused {
+        return Ok(ops::_scaled_dot_product_attention_math::call(
+            query, key, value, mask, dropout_p, is_causal, None, scale, enable_gqa,
+        )?
+        .0);
+    }
+    if query.is_cpu() {
+        return Ok(ops::_scaled_dot_product_flash_attention_for_cpu::call(
+            query, key, value, dropout_p, is_causal, mask, scale,
+        )?
+        .0);
+    }
+    // The backward operator takes a tensor for the mask in any case. One without elements stands for none.
+    let mask = match mask {
+        Some(mask) => mask.shallow_clone(),
+        None => no_elements(query)?,
+    };
+    let needs_logsumexp = GradMode::is_enabled() && tensors.iter().any(|x| x.requires_grad());
+    Ok(ops::_scaled_dot_product_efficient_attention::call(
+        query,
+        key,
+        value,
+        Some(&mask),
+        needs_logsumexp,
+        dropout_p,
+        is_causal,
+        scale,
+    )?
+    .0)
+}
+
+fn no_elements(like: &Tensor) -> Result<Tensor> {
+    ops::empty::call(&[0], Some(like.dtype()), None, Some(like.device()), None, None)
+}
+
+/// Returns the output and the probabilities.
+#[allow(clippy::too_many_arguments)]
+pub fn _scaled_dot_product_attention_math(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_mask: Option<&Tensor>,
+    dropout_p: f64,
+    is_causal: bool,
+    dropout_mask: Option<&Tensor>,
+    scale: Option<f64>,
+    enable_gqa: bool,
+) -> Result<(Tensor, Tensor)> {
+    let origin_dtype = query.dtype();
+    let in_high_precision = |x: &Tensor| match x.dtype() {
+        ScalarType::Half | ScalarType::BFloat16 => x.try_to(ScalarType::Float),
+        _ => Ok(x.shallow_clone()),
+    };
+    let (query, key) = (in_high_precision(query)?, in_high_precision(key)?);
+    let value = in_high_precision(value)?;
+    // Both sides get a part of the scale before the product, which keeps the scores small.
+    let scale = calculate_scale(&query, scale)?;
+    let factor = scale.abs().sqrt();
+    let query = query.try_mul_scalar(if scale < 0.0 { -factor } else { factor })?;
+    let mut attn_mask = attn_mask.map(Cow::Borrowed);
+    if is_causal {
+        torch_check!(
+            attn_mask.is_none(),
+            "_scaled_dot_product_attention: Explicit attn_mask should not be set when is_causal=True"
+        );
+        let size = [query.try_size(-2)?, key.try_size(-2)?];
+        let (dtype, device) = (Some(ScalarType::Bool), Some(query.device()));
+        let visible = ops::ones::call(&size, dtype, None, device, None)?;
+        let visible = ops::tril::call(&visible, 0)?;
+        attn_mask = Some(Cow::Owned(convert_boolean_attn_mask(&visible, query.dtype())?));
+    }
+    let (key, value) = if enable_gqa {
+        pre_process_group_query_attention_input(&query, &key, &value)?
+    } else {
+        (key, value)
+    };
+    let key = ops::transpose::call(&key, -2, -1)?.try_mul_scalar(factor)?;
+    let attn = ops::matmul::call(&query, &key)?;
+    if let Some(mask) = attn_mask {
+        ops::add_::call(&attn, &mask, Scalar::Long(1))?;
+    }
+    let mut attn = ops::_safe_softmax::call(&attn, -1, None)?;
+    let mut value = value;
+    if dropout_p > 0.0 {
+        if let Some(kept) = dropout_mask {
+            let is_dropped = ops::logical_not::call(kept)?;
+            attn = ops::masked_fill_scalar::call(&attn, &is_dropped, Scalar::Double(0.0))?;
+            value = value.try_mul_scalar(1.0 / (1.0 - dropout_p))?;
+        } else {
+            attn = ops::dropout::call(&attn, dropout_p, true)?;
+        }
+    }
+    let out = ops::matmul::call(&attn, &value)?;
+    Ok((out.try_to(origin_dtype)?, attn.try_to(origin_dtype)?))
+}
+
+/// The mask with the type and the shape of the scores (`reshape_attn_mask_to_4d`). A mask without
+/// elements is none.
+fn expand_mask(
+    mask: Option<&Tensor>,
+    query: &Tensor,
+    key: &Tensor,
+    name: &str,
+) -> Result<Option<Tensor>> {
+    let Some(mask) = mask else { return Ok(None) };
+    torch_check!(
+        mask.dtype() == ScalarType::Float || mask.dtype() == query.dtype(),
+        "{name}: Attention mask is the same data type as query"
+    );
+    if mask.numel() == 0 {
+        return Ok(None);
+    }
+    torch_check!(matches!(mask.dim(), 2 | 4), "{name}: Attention mask dim in {{2, 4}}");
+    let mask = mask.try_to(query.dtype())?;
+    let scores = [query.try_size(0)?, query.try_size(1)?, query.try_size(2)?, key.try_size(2)?];
+    ops::expand::call(&mask, &scores, false).map(Some)
+}
+
+fn check_fused_inputs([query, key, value]: [&Tensor; 3], dropout_p: f64, name: &str) -> Result<()> {
+    torch_check!(
+        query.dtype().is_floating_type(),
+        "{name}: Expected data type in FP32, FP64, BF16, FP16, but got {} instead.",
+        query.dtype()
+    );
+    torch_check!(
+        [query, key, value].iter().all(|x| x.dim() == 4),
+        "{name}: Accept only 4 dims inputs shape of {{B, H, T, K}}"
+    );
+    torch_check!(dropout_p == 0.0, "{name}: Currently do not support dropout > 0");
+    let [q, k, v] = [query.sizes(), key.sizes(), value.sizes()];
+    torch_check!(q[3] == v[3] && k[3] == v[3], "{name}: Q/K/V should have the same head size");
+    // The original relies on its caller for these.
+    let heads_fit = if query.is_cpu() { k[1] > 0 && q[1] % k[1] == 0 } else { q[1] == k[1] };
+    torch_check!(
+        k == v && q[0] == k[0] && heads_fit && query.numel() > 0 && key.numel() > 0,
+        "{name}: a query of the size {q:?} does not fit a key of {k:?} and a value of {v:?}"
+    );
+    torch_check!(
+        query.dtype() == key.dtype() && query.dtype() == value.dtype(),
+        "{name}: Q/K/V should have the same data type"
+    );
+    Ok(())
+}
+
+/// A new tensor with these sizes, seen with its second and third dimension exchanged.
+fn empty_transposed(sizes: &[i64], like: &Tensor) -> Result<Tensor> {
+    let mut sizes = DimVector::from_slice(sizes);
+    sizes.swap(1, 2);
+    let (dtype, device) = (Some(like.dtype()), Some(like.device()));
+    ops::transpose::call(&ops::empty::call(&sizes, dtype, None, device, None, None)?, 1, 2)
+}
+
+const FLASH: &str = "scaled_dot_product_attention_flash_attention";
+
+/// `_scaled_dot_product_flash_attention_for_cpu` with the kernel of the CPU, which also gets the output
+/// and the logarithm of the sums ([`AttentionBackwardInputs::logsumexp`]).
+#[allow(clippy::too_many_arguments)]
+pub fn flash_attention_for_cpu(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    dropout_p: f64,
+    is_causal: bool,
+    attn_mask: Option<&Tensor>,
+    scale: Option<f64>,
+    kernel: impl FnOnce(&AttentionInputs, &Tensor, &Tensor) -> Result<()>,
+) -> Result<(Tensor, Tensor)> {
+    check_fused_inputs([query, key, value], dropout_p, FLASH)?;
+    let mask = expand_mask(attn_mask, query, key, FLASH)?;
+    let scale = calculate_scale(query, scale)?;
+    let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
+    let output = ops::empty_like::call(query, None, None, None, None, None)?;
+    let logsumexp = empty_transposed(&query.sizes()[..3], query)?;
+    kernel(&inputs, &output, &logsumexp)?;
+    Ok((output, logsumexp))
+}
+
+/// Checks what a backward operator gets, and gives it to the kernel.
+#[allow(clippy::too_many_arguments)]
+fn attention_backward(
+    grad_out: &Tensor,
+    [query, key, value]: [&Tensor; 3],
+    out: &Tensor,
+    logsumexp: &Tensor,
+    is_causal: bool,
+    attn_mask: Option<&Tensor>,
+    scale: Option<f64>,
+    name: &str,
+    kernel: impl FnOnce(&AttentionBackwardInputs, &AttentionGrads) -> Result<()>,
+) -> Result<AttentionGrads> {
+    torch_check!(
+        grad_out.is_same_size(query)
+            && out.is_same_size(query)
+            && *logsumexp.sizes() == query.sizes()[..3],
+        "{name}: the gradient, the output and the sums do not fit a query of the size {:?}",
+        query.sizes()
+    );
+    let dtype = query.dtype();
+    torch_check!(
+        [grad_out, out, logsumexp].iter().all(|x| x.dtype() == dtype),
+        "{name}: the gradient, the output and the sums should have the data type of the query"
+    );
+    let mask = expand_mask(attn_mask, query, key, name)?;
+    let scale = calculate_scale(query, scale)?;
+    let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
+    let grads = AttentionGrads {
+        query: empty_transposed(&query.sizes(), query)?,
+        key: empty_transposed(&key.sizes(), key)?,
+        value: empty_transposed(&value.sizes(), value)?,
+    };
+    // A gradient that was expanded has no neighbours in memory.
+    let grad_out = &ops::contiguous::call(grad_out, MemoryFormat::Contiguous)?;
+    kernel(&AttentionBackwardInputs { inputs, grad_out, out, logsumexp }, &grads)?;
+    Ok(grads)
+}
+
+/// `_scaled_dot_product_flash_attention_for_cpu_backward` with the kernel of the CPU.
+#[allow(clippy::too_many_arguments)]
+pub fn flash_attention_for_cpu_backward(
+    grad_out: &Tensor,
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    out: &Tensor,
+    logsumexp: &Tensor,
+    dropout_p: f64,
+    is_causal: bool,
+    attn_mask: Option<&Tensor>,
+    scale: Option<f64>,
+    kernel: impl FnOnce(&AttentionBackwardInputs, &AttentionGrads) -> Result<()>,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    let tensors = [query, key, value];
+    check_fused_inputs(tensors, dropout_p, FLASH)?;
+    let AttentionGrads { query, key, value } = attention_backward(
+        grad_out, tensors, out, logsumexp, is_causal, attn_mask, scale, FLASH, kernel,
+    )?;
+    Ok((query, key, value))
+}
+
+const EFFICIENT: &str = "_scaled_dot_product_efficient_attention";
+
+/// `_scaled_dot_product_efficient_attention` with the kernel of a GPU, which also gets the output and,
+/// if there will be a gradient, a place for the logarithm of the sums.
+///
+/// The last two results of the operator belong to dropout, which the kernel does not support.
+#[allow(clippy::too_many_arguments)]
+pub fn efficient_attention(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_bias: Option<&Tensor>,
+    compute_log_sumexp: bool,
+    dropout_p: f64,
+    is_causal: bool,
+    scale: Option<f64>,
+    kernel: impl FnOnce(&AttentionInputs, &Tensor, Option<&Tensor>) -> Result<()>,
+) -> Result<(Tensor, Tensor, Tensor, Tensor)> {
+    check_fused_inputs([query, key, value], dropout_p, EFFICIENT)?;
+    let mask = expand_mask(attn_bias, query, key, EFFICIENT)?;
+    let scale = calculate_scale(query, scale)?;
+    let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
+    let output = ops::empty_like::call(query, None, None, None, None, None)?;
+    let logsumexp = if compute_log_sumexp {
+        empty_transposed(&query.sizes()[..3], query)?
+    } else {
+        no_elements(query)?
+    };
+    kernel(&inputs, &output, compute_log_sumexp.then_some(&logsumexp))?;
+    Ok((output, logsumexp, no_elements(query)?, no_elements(query)?))
+}
+
+/// `_scaled_dot_product_efficient_attention_backward` with the kernel of a GPU.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn efficient_attention_backward(
+    grad_out: &Tensor,
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_bias: &Tensor,
+    out: &Tensor,
+    logsumexp: &Tensor,
+    dropout_p: f64,
+    grad_input_mask: [bool; 4],
+    is_causal: bool,
+    scale: Option<f64>,
+    kernel: impl FnOnce(&AttentionBackwardInputs, &AttentionGrads) -> Result<()>,
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    let [needs_query, needs_key, needs_value, needs_bias] = grad_input_mask;
+    torch_check_not_implemented!(
+        !needs_bias,
+        "{EFFICIENT}: the gradient of the mask is not implemented; scaled_dot_product_attention \
+         computes it with other operators"
+    );
+    if !(needs_query || needs_key || needs_value) {
+        return Ok((None, None, None, None));
+    }
+    let tensors = [query, key, value];
+    check_fused_inputs(tensors, dropout_p, EFFICIENT)?;
+    let mask = Some(attn_bias);
+    let AttentionGrads { query, key, value } = attention_backward(
+        grad_out, tensors, out, logsumexp, is_causal, mask, scale, EFFICIENT, kernel,
+    )?;
+    Ok((needs_query.then_some(query), needs_key.then_some(key), needs_value.then_some(value), None))
+}

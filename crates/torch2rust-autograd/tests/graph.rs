@@ -320,21 +320,12 @@ fn the_list_of_missing_formulas_is_right() {
     missing.sort_unstable();
     assert_eq!(missing, functions_manual::NOT_IMPLEMENTED);
     let x = leaf(&[1.0]);
-    let error = functions_manual::layer_norm_double_backward(
-        &x,
-        None,
-        None,
-        None,
-        None,
-        &x,
-        &x,
-        &x,
-        &[1],
-        [true; 3],
+    let error = functions_manual::batchnorm_double_backward(
+        &x, None, None, None, None, &x, None, None, true, 1e-5, None, None, [true; 3],
     );
     let error = error.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
-    assert!(error.message().contains("native_layer_norm"));
+    assert!(error.message().contains("native_batch_norm"));
 }
 
 /// An operator without a formula fails with the general error of the original. As a part of a first

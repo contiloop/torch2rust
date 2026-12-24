@@ -13,7 +13,9 @@ fn fields(text: &str, start: &str, end: &str) -> BTreeSet<String> {
     let start = text.find(start).unwrap_or_else(|| panic!("no {start}")) + start.len();
     let lines = text[start..].lines().skip(1).take_while(|line| line.trim() != end);
     let name = |line: &str| {
-        let (name, _) = line.trim().trim_start_matches("pub ").split_once(": ")?;
+        let line = line.trim().trim_start_matches("pub ");
+        // The value of a field with a long name is in the next line.
+        let name = line.strip_suffix(':').or_else(|| Some(line.split_once(": ")?.0))?;
         let is_name = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         is_name.then(|| name.to_owned())
     };

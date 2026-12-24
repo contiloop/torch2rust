@@ -8,6 +8,7 @@ use crate::boxed::{Arguments, IValue, call_boxed};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::str::FromStr;
+use std::sync::{PoisonError, RwLock};
 use torch2rust_aten::Tensor;
 use torch2rust_c10::{Device, Result, Scalar};
 
@@ -45,6 +46,19 @@ pub trait Setting {
     }
 }
 
+/// Whether the original multiplies the minus infinity of a causal mask by a scale that is not positive.
+///
+/// Its kernel for the CPU first hides the places after the own one and then applies the scale, so a scale
+/// of 0 or below makes every row NaN. `_scaled_dot_product_attention_math`, which it uses for the same call
+/// with three dimensions, applies the scale first. The suite has these calls for both, and here both
+/// compute what the latter does.
+pub fn gives_nan_for_a_causal_mask(call: &Value) -> bool {
+    let args = &call["args"];
+    call["op"].as_str().unwrap() != "_scaled_dot_product_attention_math"
+        && args["is_causal"] == true
+        && args["scale"].as_f64().is_some_and(|scale| scale <= 0.0)
+}
+
 /// The calls of `aten_ops` on the CPU and on tensors without memory.
 pub struct AtenOps {
     /// Whether the kernels compute with every type, as those of [`crate::reference`] do. Those of
@@ -58,8 +72,13 @@ impl Setting for AtenOps {
         let message = expected["message"].as_str().unwrap_or("");
         let argument = |name: &str, key: &str| call["args"][name][key].clone();
         // Which types a kernel has is a matter of the backend.
-        if family == "computed" && self.has_all_types && message.contains(" not implemented for '")
-        {
+        let needs_types = ["computed", "normalizations", "attentions"].contains(&family);
+        let is_type = message.contains(" not implemented for '")
+            || message.starts_with("expected scalar type");
+        if needs_types && self.has_all_types && is_type {
+            return true;
+        }
+        if gives_nan_for_a_causal_mask(call) {
             return true;
         }
         match op {
@@ -107,7 +126,8 @@ macro_rules! aten_ops_tests {
     ($register:expr, $setting:expr) => {
         $crate::aten_ops_tests! { @families $register, $setting,
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others overlaps variants computed
+            softmaxes losses sorting factories conversions backwards others overlaps normalizations
+            embeddings attentions variants computed
         }
     };
     (@families $register:expr, $setting:expr, $($name:ident)*) => {
@@ -179,6 +199,12 @@ pub fn call_operator(name: &str, arguments: &Arguments) -> Option<Result<Vec<IVa
 /// Makes a call and describes what it returns as the suites do. `None` for an operator that is not
 /// in `selection.rs`.
 pub fn run(call: &Value, device: Device) -> Option<Value> {
+    // The tests of other families draw from the same generator at the same time, which only matters for a
+    // call that is compared by its random numbers.
+    static GENERATOR: RwLock<()> = RwLock::new(());
+    let is_random = call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0);
+    let _alone = is_random.then(|| GENERATOR.write().unwrap_or_else(PoisonError::into_inner));
+    let _others = (!is_random).then(|| GENERATOR.read().unwrap_or_else(PoisonError::into_inner));
     let name = call["op"].as_str().unwrap();
     let with_values = !device.is_meta() && call.get("without_values").is_none();
     torch2rust_aten::manual_seed(1);

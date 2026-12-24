@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use torch2rust_aten::native::registration::INCOMPLETE;
 use torch2rust_aten::{Tensor, ops};
+use torch2rust_autograd::functions_manual::infinitely_differentiable_attention_backward;
 use torch2rust_autograd::{GradOpts, Node, no_grad, try_grad_opts};
 use torch2rust_c10::{Result, Scalar, ScalarType};
 use torch2rust_codegen::rust::naming::takes_dimname;
@@ -412,6 +413,107 @@ const LOSSES: &[Case] = cases! {
     };
 };
 
+const NORMALIZATIONS: &[Case] = cases! {
+    "layer_norm" [&[2, 4], &[4], &[4]], |x| {
+        ops::layer_norm::call(&x[0], &[4], Some(&x[1]), Some(&x[2]), 0.1, false)
+    };
+    // The second derivative of the original leaves the bias out.
+    "layer_norm without a weight" [&[2, 3, 2], &[3, 2]], |x| {
+        ops::layer_norm::call(&x[0], &[3, 2], None, Some(&x[1]), 0.1, false)
+    };
+    "group_norm" [&[2, 4, 3], &[4], &[4]], |x| {
+        ops::group_norm::call(&x[0], 2, Some(&x[1]), Some(&x[2]), 0.1, false)
+    };
+    "the statistics of native_group_norm" [&[2, 4, 3], &[4]], |x| {
+        let (y, mean, rstd) =
+            ops::native_group_norm::call(&x[0], Some(&x[1]), None, 2, 4, 3, 2, 0.1)?;
+        let flat = [y, mean, rstd].map(|x| x.reshape([-1]));
+        ops::cat::call(&flat, 0)
+    };
+};
+
+const TRANSFORMERS: &[Case] = cases! {
+    "embedding" [&[4, 3]], |x| {
+        ops::embedding::call(&x[0], &index(&[2, 0, 2, 1], &[2, 2]), -1, false, false)
+    };
+    "_safe_softmax" [M], |x| ops::_safe_softmax::call(&x[0], 1, None);
+    "attention" [&[2, 2, 3, 2], &[2, 2, 4, 2], &[2, 2, 4, 2], &[3, 4]], |x| {
+        ops::scaled_dot_product_attention::call(
+            &x[0], &x[1], &x[2], Some(&x[3]), 0.0, false, Some(0.5), false,
+        )
+    };
+};
+
+/// The kernel for the CPU has no second derivative, and neither has that of the original.
+#[test]
+fn the_kernel_of_attention() {
+    register();
+    let shapes = [vec![2, 2, 3, 2], vec![2, 1, 4, 2], vec![2, 1, 4, 2]];
+    let inputs: Vec<_> = shapes
+        .into_iter()
+        .enumerate()
+        .map(|(seed, shape)| (numbers(shape.iter().product(), seed), shape))
+        .collect();
+    let mask = &index(&[1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1], &[3, 4]).ne_scalar(0);
+    for (mask, is_causal) in [(None, false), (None, true), (Some(mask), false)] {
+        let f = |x: &[Tensor]| {
+            ops::scaled_dot_product_attention::call(
+                &x[0], &x[1], &x[2], mask, 0.0, is_causal, None, true,
+            )
+        };
+        gradcheck("attention", &f, &inputs);
+        let mut names = BTreeSet::new();
+        let leaves: Vec<Tensor> = inputs.iter().map(|(v, s)| leaf(v, s)).collect();
+        collect_nodes(&f(&leaves).unwrap(), &mut names);
+        assert!(names.contains("ScaledDotProductFlashAttentionForCpuBackward0"));
+    }
+}
+
+/// The form of the first derivative that a GPU uses while it is recorded.
+#[test]
+fn the_gradient_of_attention_can_be_differentiated() {
+    register();
+    let mut names = BTreeSet::new();
+    let shape = |len: i64| vec![1, 2, len, 2];
+    let inputs = [shape(3), shape(3), shape(4), shape(4)].into_iter().enumerate();
+    let inputs = inputs.map(|(seed, shape)| (numbers(shape.iter().product(), seed), shape));
+    let inputs: Vec<_> = inputs.collect();
+    for is_causal in [false, true] {
+        let none = Tensor::from_slice::<f64>(&[], [0]);
+        let backward = |x: &[Tensor]| {
+            infinitely_differentiable_attention_backward(
+                &x[0],
+                &x[1],
+                &x[2],
+                &x[3],
+                &none,
+                [true, true, true, false],
+                is_causal,
+                None,
+            )
+        };
+        let flat = |x: &[Tensor]| {
+            let (query, key, value, _) = backward(x)?;
+            let grads = [query, key, value].map(|grad| grad.unwrap().reshape([-1]));
+            ops::cat::call(&grads, 0)
+        };
+        check("the gradient of attention", &flat, inputs.clone(), &mut names);
+        // The same as from the kernel.
+        let leaves: Vec<Tensor> = inputs[1..].iter().map(|(v, s)| leaf(v, s)).collect();
+        let (q, k, v) = (&leaves[0], &leaves[1], &leaves[2]);
+        let y = ops::scaled_dot_product_attention::call(q, k, v, None, 0.0, is_causal, None, false);
+        let given = Tensor::from_slice(&inputs[0].0, &inputs[0].1[..]);
+        let opts = GradOpts { grad_outputs: Some(&[Some(given.clone())]), ..GradOpts::default() };
+        let expected = try_grad_opts(&[y.unwrap()], &leaves, opts).unwrap();
+        let expected = expected.into_iter().flatten().map(|grad| grad.reshape([-1]));
+        let expected = ops::cat::call(&expected.collect::<Vec<_>>(), 0).unwrap().to_vec::<f64>();
+        let actual = flat(&[&[given], &leaves[..]].concat()).unwrap().to_vec::<f64>();
+        for (actual, expected) in actual.into_iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-12, "{actual} and {expected}");
+        }
+    }
+}
+
 fn check_all(cases: &[Case]) -> BTreeSet<&'static str> {
     register();
     let mut names = BTreeSet::new();
@@ -440,7 +542,7 @@ macro_rules! tests {
 
 tests! {
     elementwise ELEMENTWISE, products PRODUCTS, reductions REDUCTIONS, views VIEWS, places PLACES,
-    losses LOSSES
+    losses LOSSES, normalizations NORMALIZATIONS, transformers TRANSFORMERS
 }
 
 /// Nodes whose gradient is not the slope of a function of numbers.
@@ -461,6 +563,10 @@ const NOT_CHECKED: &[&str] = &[
     "ConjBackward0",
     // Only the formula of another operator calls these, and `index_put` covers them.
     "IndexPutImplBackward0",
+    // See `the_kernel_of_attention`.
+    "ScaledDotProductFlashAttentionForCpuBackward0",
+    // Only GPUs use it. `gpu.rs` compares its gradients with PyTorch.
+    "ScaledDotProductEfficientAttentionBackward0",
 ];
 
 /// Whether every node that a first derivative can meet has been compared with differences. Those that

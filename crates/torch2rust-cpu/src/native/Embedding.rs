@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! The kernel of `embedding_dense_backward`. The other half of `aten/src/ATen/native/Embedding.cpp` is
+//! in `torch2rust-aten`.
+
+use super::cpu::loops::grain;
+use super::cpu::vec::functional::map;
+use super::cpu::vec::{Isa, Kernel, Real, Vectorized, with_isa};
+use crate::engine::{get_num_threads, parallel_for};
+use std::ops::Range;
+use torch2rust_aten::native::embedding::EmbeddingGrads;
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_c10::{Access, Result, ScalarType, SharedPtr};
+
+/// Adds a part of the rows of a matrix to the rows of a table that `places` names.
+struct AddRows<'a, T> {
+    from: SharedPtr,
+    to: SharedPtr,
+    width: usize,
+    /// Where each row goes, or nothing.
+    places: &'a [Option<usize>],
+    /// The factor of each row of the table.
+    scales: Option<&'a [T]>,
+    /// The rows of the table and the columns that belong to this thread.
+    rows: Range<usize>,
+    columns: Range<usize>,
+}
+
+impl<T: Real> Kernel for AddRows<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let AddRows { from, to, width, places, scales, rows, columns } = self;
+        let at = |start: SharedPtr, row: usize| {
+            start.get().cast::<T>().wrapping_add(row * width + columns.start)
+        };
+        for (i, place) in places.iter().enumerate() {
+            let Some(row) = place.filter(|row| rows.contains(row)) else { continue };
+            let (from, to) = (at(from, i).cast_const(), at(to, row));
+            // SAFETY: the kernel holds the locks of both matrices, which have so many columns and at least
+            // so many rows. No other thread writes these columns of these rows.
+            unsafe {
+                let both = [to.cast_const(), from];
+                match scales {
+                    Some(scales) => {
+                        let scale = T::Vec::<I>::splat(scales[row]);
+                        map(to, both, columns.len(), |[sum, x]: [T::Vec<I>; 2]| {
+                            x.mul_add(scale, sum)
+                        });
+                    }
+                    None => map(to, both, columns.len(), |[sum, x]: [T::Vec<I>; 2]| sum + x),
+                }
+            }
+        }
+    }
+}
+
+/// The row of the table for each row of the gradient. The original also ignores those that the table
+/// does not have, unless it counts them, in which case it writes to memory that is not its own.
+///
+/// # Safety
+/// `indices` has `count` numbers of the type.
+unsafe fn read_places(
+    indices: SharedPtr,
+    dtype: ScalarType,
+    count: usize,
+    rows: usize,
+    padding_idx: i64,
+) -> Vec<Option<usize>> {
+    let place = |i: usize| {
+        // SAFETY: passed on.
+        let index = unsafe {
+            match dtype {
+                ScalarType::Int => i64::from(*indices.get().cast::<i32>().add(i)),
+                _ => *indices.get().cast::<i64>().add(i),
+            }
+        };
+        usize::try_from(index).ok().filter(|row| *row < rows && index != padding_idx)
+    };
+    (0..count).map(place).collect()
+}
+
+pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Result<()> {
+    let EmbeddingGrads { grad, indices, padding_idx, scale_grad_by_freq } = *inputs;
+    let tensors = [(out, Access::Write), (grad, Access::Read), (indices, Access::Read)];
+    let operands = KernelOperands::new(tensors);
+    let (rows, width) = (out.try_size(0)? as usize, out.try_size(1)? as usize);
+    let count = indices.numel() as usize;
+    at_dispatch_floating_types!(grad.dtype(), "embedding_dense_backward_cpu", T => {
+        let locked = operands.lock()?;
+        let (to, from) = (locked.ptr(0), locked.ptr(1));
+        // SAFETY: the operand is locked and contiguous, and has this type and so many elements.
+        let places =
+            unsafe { read_places(locked.ptr(2), indices.dtype(), count, rows, padding_idx) };
+        let scales = scale_grad_by_freq.then(|| {
+            let mut counts = vec![0u32; rows];
+            places.iter().flatten().for_each(|row| counts[*row] += 1);
+            let scale = |count: u32| T::from_f64(1.0 / f64::from(count.max(1)));
+            counts.into_iter().map(scale).collect::<Vec<T>>()
+        });
+        let (places, scales) = (&places[..], scales.as_deref());
+        let add = |rows, columns| {
+            with_isa(AddRows::<T> { from, to, width, places, scales, rows, columns });
+        };
+        // Some rows occur much more often than others, so the columns are divided if there are enough. A
+        // block of them has whole cache lines.
+        const BLOCK: usize = 16;
+        let numel = count * width;
+        if numel <= grain::SIMPLE {
+            add(0..rows, 0..width);
+        } else if width >= BLOCK * get_num_threads() {
+            let grain = (grain::SIMPLE / count).div_ceil(BLOCK).max(1);
+            parallel_for(0..width.div_ceil(BLOCK), grain, |blocks| {
+                add(0..rows, blocks.start * BLOCK..width.min(blocks.end * BLOCK));
+            });
+        } else {
+            let grain = (rows * grain::SIMPLE).div_ceil(numel);
+            parallel_for(0..rows, grain, |rows| add(rows, 0..width));
+        }
+        Ok(())
+    })
+}

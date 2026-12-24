@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cpu/FlashAttentionKernel.cpp (missing: half precision with its packing)
+
+//! Attention without the matrix of all scores.
+//!
+//! A thread computes a block of the scores at a time, for [`QUERY_BLOCK`] places of the query and
+//! [`KEY_BLOCK`] of the key. Of each row it keeps the largest score and the sum of the exponentials so
+//! far, relative to that score. When a later block has a larger one, the sum and the output are scaled.
+
+use super::vec::functional::{map, map_reduce, reduce_all};
+use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
+use crate::engine::{parallel_for, parallel_for_balanced};
+use crate::gemm::{self, MatMut, MatRef, Numeric};
+use std::ops::Range;
+use torch2rust_aten::native::transformers::attention::{
+    AttentionBackwardInputs, AttentionGrads, AttentionInputs,
+};
+use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_c10::{Access, Result};
+
+/// The most places of the query and of the key in a block of scores.
+const QUERY_BLOCK: usize = 64;
+const KEY_BLOCK: usize = 512;
+
+/// A tensor with the dimensions batch, head, place and element, or without the last.
+#[derive(Clone, Copy)]
+struct View<T> {
+    start: *mut T,
+    strides: [isize; 4],
+}
+
+// SAFETY: an address by itself gives access to nothing.
+unsafe impl<T> Send for View<T> {}
+// SAFETY: as above.
+unsafe impl<T> Sync for View<T> {}
+
+impl<T: Copy> View<T> {
+    fn new(locked: &LockedOperands, arg: usize) -> View<T> {
+        let mut strides = [1; 4];
+        for (to, from) in strides.iter_mut().zip(locked.meta(arg).strides()) {
+            *to = *from as isize;
+        }
+        View { start: locked.ptr(arg).get().cast(), strides }
+    }
+
+    /// The first element of a place.
+    fn at(&self, batch: usize, head: usize, place: usize) -> *mut T {
+        let [b, h, p, _] = self.strides;
+        self.start.wrapping_offset(batch as isize * b + head as isize * h + place as isize * p)
+    }
+
+    /// Some places of a head as the rows of a matrix.
+    ///
+    /// # Safety
+    /// The elements can be read during `'a`, and nobody writes them.
+    unsafe fn matrix<'a>(
+        &self,
+        (batch, head): (usize, usize),
+        places: &Range<usize>,
+        width: usize,
+    ) -> MatRef<'a, T> {
+        let start = self.at(batch, head, places.start);
+        // SAFETY: passed on.
+        unsafe { MatRef::from_raw(start, places.len(), width, self.strides[2], self.strides[3]) }
+    }
+
+    /// Like [`View::matrix`], to write.
+    ///
+    /// # Safety
+    /// The elements can be read and written during `'a`, by nobody else.
+    unsafe fn matrix_mut<'a>(
+        &self,
+        (batch, head): (usize, usize),
+        places: &Range<usize>,
+        width: usize,
+    ) -> MatMut<'a, T> {
+        let start = self.at(batch, head, places.start);
+        // SAFETY: passed on.
+        unsafe { MatMut::from_raw(start, places.len(), width, self.strides[2], self.strides[3]) }
+    }
+}
+
+/// A buffer of rows without gaps, as a matrix.
+///
+/// # Safety
+/// As for [`View::matrix`] or [`View::matrix_mut`].
+unsafe fn dense<'a, T>(start: *const T, rows: usize, columns: usize) -> MatRef<'a, T> {
+    // SAFETY: passed on.
+    unsafe { MatRef::from_raw(start, rows, columns, columns as isize, 1) }
+}
+
+/// See [`dense`].
+///
+/// # Safety
+/// As there.
+unsafe fn dense_mut<'a, T>(start: *mut T, rows: usize, columns: usize) -> MatMut<'a, T> {
+    // SAFETY: passed on.
+    unsafe { MatMut::from_raw(start, rows, columns, columns as isize, 1) }
+}
+
+fn zero<T: Real>() -> T {
+    T::ZERO
+}
+
+fn one<T: Real>() -> T {
+    T::ONE
+}
+
+/// `c = alpha * a @ b + beta * c` for matrices that fit.
+fn multiply<T: Numeric>(alpha: T, a: MatRef<T>, b: MatRef<T>, beta: T, c: MatMut<T>) {
+    gemm::gemm(alpha, a, b, beta, c).expect("the sizes of the matrices fit");
+}
+
+/// What both kernels know.
+struct Attention<T> {
+    query: View<T>,
+    key: View<T>,
+    value: View<T>,
+    mask: Option<View<T>>,
+    is_causal: bool,
+    scale: T,
+    batch: usize,
+    heads: usize,
+    /// How many heads of the query share one of the key.
+    repeats: usize,
+    query_len: usize,
+    key_len: usize,
+    width: usize,
+}
+
+/// A block of scores: some places of the query in one head, and some of the key.
+struct Block {
+    batch: usize,
+    head: usize,
+    rows: Range<usize>,
+    keys: Range<usize>,
+}
+
+impl<T: Real + Numeric> Attention<T> {
+    /// The operands from `first` on are the query, the key, the value and the mask.
+    fn new(inputs: &AttentionInputs, locked: &LockedOperands, first: usize) -> Attention<T> {
+        let [query, key] = [0, 1].map(|i| locked.meta(first + i).sizes());
+        let size = |sizes: &[i64], dim: usize| sizes[dim] as usize;
+        let [query_view, key_view, value_view] = [0, 1, 2].map(|i| View::new(locked, first + i));
+        Attention {
+            query: query_view,
+            key: key_view,
+            value: value_view,
+            mask: inputs.mask.map(|_| View::new(locked, first + 3)),
+            is_causal: inputs.is_causal,
+            scale: T::from_f64(inputs.scale),
+            batch: size(query, 0),
+            heads: size(query, 1),
+            repeats: size(query, 1) / size(key, 1),
+            query_len: size(query, 2),
+            key_len: size(key, 2),
+            width: size(query, 3),
+        }
+    }
+
+    /// The places of the key that some places of the query see, in blocks.
+    fn key_blocks(&self, rows: &Range<usize>) -> impl Iterator<Item = Range<usize>> + use<T> {
+        let end = if self.is_causal { self.key_len.min(rows.end) } else { self.key_len };
+        (0..end).step_by(KEY_BLOCK).map(move |start| start..end.min(start + KEY_BLOCK))
+    }
+
+    /// How many blocks the query of a head has.
+    fn query_blocks(&self) -> usize {
+        self.query_len.div_ceil(QUERY_BLOCK)
+    }
+
+    /// Writes `query @ key^T * scale` for a block, before the mask.
+    ///
+    /// # Safety
+    /// The operands are locked, and `scores` has room for the block.
+    unsafe fn scores(&self, block: &Block, scores: *mut T) {
+        let Block { batch, head, rows, keys } = block;
+        // SAFETY: passed on.
+        unsafe {
+            let query = self.query.matrix((*batch, *head), rows, self.width);
+            let key = self.key.matrix((*batch, head / self.repeats), keys, self.width);
+            let scores = dense_mut(scores, rows.len(), keys.len());
+            multiply(self.scale, query, key.t(), zero(), scores);
+        }
+    }
+
+    /// Adds the masks to a row of a block of scores.
+    ///
+    /// # Safety
+    /// As for [`Attention::scores`].
+    #[inline(always)]
+    unsafe fn add_mask<V: Vectorized<Element = T>>(
+        &self,
+        block: &Block,
+        row: usize,
+        scores: *mut T,
+    ) {
+        let (place, len) = (block.rows.start + row, block.keys.len());
+        // SAFETY: passed on. The mask has an element for each score.
+        unsafe {
+            if let Some(mask) = &self.mask {
+                let step = mask.strides[3];
+                let from = mask.at(block.batch, block.head, place);
+                let from = from.wrapping_offset(block.keys.start as isize * step).cast_const();
+                match step {
+                    1 => map(scores, [scores.cast_const(), from], len, |[a, b]: [V; 2]| a + b),
+                    0 => {
+                        let mask = V::splat(*from);
+                        map(scores, [scores.cast_const()], len, |[a]: [V; 1]| a + mask);
+                    }
+                    _ => {
+                        for i in 0..len {
+                            let own = scores.add(i);
+                            own.write(*own + *from.offset(i as isize * step));
+                        }
+                    }
+                }
+            }
+            if self.is_causal {
+                for i in (place + 1).saturating_sub(block.keys.start).min(len)..len {
+                    scores.add(i).write(-T::INFINITY);
+                }
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn add<V: Vectorized>(a: V, b: V) -> V {
+    a + b
+}
+
+/// The largest number, or NaN if there is one.
+///
+/// # Safety
+/// There are `len` numbers.
+#[inline(always)]
+unsafe fn largest<V: Vectorized>(x: *const V::Element, len: usize) -> V::Element {
+    let lowest = V::splat(-V::Element::INFINITY);
+    // SAFETY: passed on.
+    let max = unsafe { reduce_all([x], len, lowest, |max, [x]| x.maximum(max), V::maximum) };
+    max.reduce(|a, b| if a > b || a.is_nan() { a } else { b })
+}
+
+/// Turns the scores of a block into exponentials, relative to the largest score of each row so far.
+struct Exponentials<'a, T> {
+    attention: &'a Attention<T>,
+    block: &'a Block,
+    scores: *mut T,
+    /// The largest score and the sum of the exponentials of each row.
+    max: &'a mut [T],
+    sum: &'a mut [T],
+    /// The output so far, before the division by the sums.
+    out: *mut T,
+}
+
+impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let Exponentials { attention, block, scores, max, sum, out } = self;
+        let (len, width) = (block.keys.len(), attention.width);
+        let is_first = block.keys.start == 0;
+        for row in 0..block.rows.len() {
+            let scores = scores.wrapping_add(row * len);
+            // SAFETY: the operands are locked, and the buffers of this thread have room for the block.
+            unsafe {
+                attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let own = largest::<T::Vec<I>>(scores, len);
+                let new = if max[row] > own { max[row] } else { own };
+                if new == -T::INFINITY {
+                    // Nothing is visible yet. The exponential of a difference of infinities is no number.
+                    map(scores, [scores.cast_const()], len, |[_]: [T::Vec<I>; 1]| {
+                        T::Vec::<I>::zero()
+                    });
+                    continue;
+                }
+                let shift = T::Vec::<I>::splat(new);
+                let exp = |[x]: [T::Vec<I>; 1], sum: T::Vec<I>| {
+                    let y = (x - shift).exp();
+                    (y, sum + y)
+                };
+                let zero = T::Vec::<I>::zero();
+                let own = map_reduce(scores, [scores.cast_const()], len, zero, exp, add);
+                let own = own.reduce(|a, b| a + b);
+                if is_first {
+                    sum[row] = own;
+                } else {
+                    let factor = T::Vec::<I>::splat(max[row] - new).exp();
+                    sum[row] = own + sum[row] * factor.reduce(|a, _| a);
+                    let out = out.wrapping_add(row * width);
+                    map(out, [out.cast_const()], width, |[x]: [T::Vec<I>; 1]| x * factor);
+                }
+                max[row] = new;
+            }
+        }
+    }
+}
+
+/// Divides the output of some rows by the sums, and stores the logarithms of these.
+struct Finish<'a, T> {
+    from: *const T,
+    out: View<T>,
+    logsumexp: View<T>,
+    max: &'a [T],
+    sum: &'a [T],
+    batch: usize,
+    head: usize,
+    rows: Range<usize>,
+    width: usize,
+}
+
+impl<T: Real> Kernel for Finish<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let Finish { from, out, logsumexp, max, sum, batch, head, rows, width } = self;
+        for (row, place) in rows.enumerate() {
+            // Where nothing is visible, the output is 0.
+            let is_blind = max[row] == -T::INFINITY;
+            let (max, sum) = if is_blind { (T::ZERO, T::ONE) } else { (max[row], sum[row]) };
+            let from = from.wrapping_add(row * width);
+            let (to, step) = (out.at(batch, head, place), out.strides[3]);
+            // SAFETY: the operands are locked, and this place belongs to one thread.
+            unsafe {
+                if step == 1 {
+                    let factor = T::Vec::<I>::splat(T::ONE / sum);
+                    map(to, [from], width, |[x]: [T::Vec<I>; 1]| x * factor);
+                } else {
+                    for i in 0..width {
+                        to.offset(i as isize * step).write(*from.add(i) * (T::ONE / sum));
+                    }
+                }
+                let log = T::Vec::<I>::splat(sum).log().reduce(|a, _| a);
+                logsumexp.at(batch, head, place).write(max + log);
+            }
+        }
+    }
+}
+
+fn operands<'t>(
+    inputs: &AttentionInputs<'t>,
+    more: impl IntoIterator<Item = (&'t Tensor, Access)>,
+) -> KernelOperands {
+    let own = [Some(inputs.query), Some(inputs.key), Some(inputs.value), inputs.mask];
+    let own = own.into_iter().flatten().map(|tensor| (tensor, Access::Read));
+    KernelOperands::new(own.chain(more))
+}
+
+/// `_scaled_dot_product_flash_attention_for_cpu`.
+pub fn flash_attention_kernel(
+    inputs: &AttentionInputs,
+    out: &Tensor,
+    logsumexp: &Tensor,
+) -> Result<()> {
+    let operands = operands(inputs, [(out, Access::Write), (logsumexp, Access::Write)]);
+    let next = 3 + usize::from(inputs.mask.is_some());
+    at_dispatch_floating_types!(inputs.query.dtype(), "flash_attention", T => {
+        let locked = operands.lock()?;
+        let attention = Attention::<T>::new(inputs, &locked, 0);
+        let [out, logsumexp] = [0, 1].map(|i| View::<T>::new(&locked, next + i));
+        let forward = Forward { attention: &attention, out, logsumexp };
+        let tasks = attention.batch * attention.heads * attention.query_blocks();
+        parallel_for_balanced(0..tasks, 1, |tasks| {
+            // SAFETY: the operands are locked, and each task belongs to one thread.
+            unsafe { forward.run(tasks) };
+        });
+        Ok(())
+    })
+}
+
+struct Forward<'a, T> {
+    attention: &'a Attention<T>,
+    out: View<T>,
+    logsumexp: View<T>,
+}
+
+impl<T: Real + Numeric> Forward<'_, T> {
+    /// Computes the output for some blocks of the query, which are counted through all heads.
+    ///
+    /// # Safety
+    /// The operands are locked, and nobody else writes the results of these blocks.
+    unsafe fn run(&self, tasks: Range<usize>) {
+        let Forward { attention, out, logsumexp } = *self;
+        let Attention { heads, query_len, key_len, width, .. } = *attention;
+        let blocks = attention.query_blocks();
+        let mut scores = vec![zero::<T>(); QUERY_BLOCK.min(query_len) * KEY_BLOCK.min(key_len)];
+        let mut sums = vec![zero::<T>(); QUERY_BLOCK.min(query_len) * width];
+        for task in tasks {
+            let (unit, start) = (task / blocks, task % blocks * QUERY_BLOCK);
+            let (batch, head) = (unit / heads, unit % heads);
+            let rows = start..query_len.min(start + QUERY_BLOCK);
+            let mut max = [-T::INFINITY; QUERY_BLOCK];
+            let mut sum = [zero::<T>(); QUERY_BLOCK];
+            for keys in attention.key_blocks(&rows) {
+                let is_added = if keys.start == 0 { zero() } else { one() };
+                let block = Block { batch, head, rows: rows.clone(), keys };
+                // SAFETY: passed on. The buffers have room for a block.
+                unsafe {
+                    attention.scores(&block, scores.as_mut_ptr());
+                    with_isa(Exponentials {
+                        attention,
+                        block: &block,
+                        scores: scores.as_mut_ptr(),
+                        max: &mut max,
+                        sum: &mut sum,
+                        out: sums.as_mut_ptr(),
+                    });
+                    let scores = dense(scores.as_ptr(), block.rows.len(), block.keys.len());
+                    let head = (batch, head / attention.repeats);
+                    let value = attention.value.matrix(head, &block.keys, width);
+                    let sums = dense_mut(sums.as_mut_ptr(), block.rows.len(), width);
+                    multiply(one(), scores, value, is_added, sums);
+                }
+            }
+            let (from, max, sum) = (sums.as_ptr(), &max[..], &sum[..]);
+            with_isa(Finish { from, out, logsumexp, max, sum, batch, head, rows, width });
+        }
+    }
+}
+
+/// Turns the scores of a block into probabilities with the logarithms of their sums, and the gradients
+/// of the probabilities into those of the scores.
+struct Slopes<'a, T> {
+    attention: &'a Attention<T>,
+    block: &'a Block,
+    logsumexp: View<T>,
+    scores: *mut T,
+}
+
+impl<T: Real + Numeric> Kernel for Slopes<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let Slopes { attention, block, logsumexp, scores } = self;
+        let len = block.keys.len();
+        for (row, place) in block.rows.clone().enumerate() {
+            let scores = scores.wrapping_add(row * len);
+            // SAFETY: the operands are locked, and the buffer of this thread has room for the block.
+            unsafe {
+                attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let sum = T::Vec::<I>::splat(*logsumexp.at(block.batch, block.head, place));
+                map(scores, [scores.cast_const()], len, |[x]: [T::Vec<I>; 1]| (x - sum).exp());
+            }
+        }
+    }
+}
+
+/// `scores * (slopes - mean)` for each row, in the place of the slopes.
+struct Centered<'a, T> {
+    scores: *const T,
+    slopes: *mut T,
+    means: &'a [T],
+    len: usize,
+}
+
+impl<T: Real> Kernel for Centered<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let Centered { scores, slopes, means, len } = self;
+        for (row, mean) in means.iter().enumerate() {
+            let slopes = slopes.wrapping_add(row * len);
+            let mean = T::Vec::<I>::splat(*mean);
+            let from = [scores.wrapping_add(row * len), slopes.cast_const()];
+            // SAFETY: both buffers belong to this thread and have so many rows.
+            unsafe {
+                map(slopes, from, len, |[score, slope]: [T::Vec<I>; 2]| score * (slope - mean))
+            };
+        }
+    }
+}
+
+/// The sum of the products of two rows, for some places.
+struct Means<'a, T> {
+    a: View<T>,
+    b: View<T>,
+    batch: usize,
+    head: usize,
+    first: usize,
+    width: usize,
+    means: &'a mut [T],
+}
+
+impl<T: Real> Kernel for Means<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let Means { a, b, batch, head, first, width, means } = self;
+        for (row, mean) in means.iter_mut().enumerate() {
+            let [from_a, from_b] = [a, b].map(|x| x.at(batch, head, first + row).cast_const());
+            let steps = [a.strides[3], b.strides[3]];
+            // SAFETY: the operands are locked and have such rows.
+            *mean = unsafe {
+                if steps == [1, 1] {
+                    let zero = T::Vec::<I>::zero();
+                    let product = |sum: T::Vec<I>, [a, b]: [T::Vec<I>; 2]| a.mul_add(b, sum);
+                    let sum = reduce_all([from_a, from_b], width, zero, product, add);
+                    sum.reduce(|a, b| a + b)
+                } else {
+                    (0..width as isize).fold(T::ZERO, |sum, i| {
+                        sum + *from_a.offset(i * steps[0]) * *from_b.offset(i * steps[1])
+                    })
+                }
+            };
+        }
+    }
+}
+
+/// `_scaled_dot_product_flash_attention_for_cpu_backward`.
+pub fn flash_attention_backward_kernel(
+    inputs: &AttentionBackwardInputs,
+    grads: &AttentionGrads,
+) -> Result<()> {
+    let AttentionBackwardInputs { inputs, grad_out, out, logsumexp } = inputs;
+    let more = [grad_out, out, logsumexp].map(|tensor| (*tensor, Access::Read));
+    let results = [&grads.query, &grads.key, &grads.value].map(|grad| (grad, Access::Write));
+    let operands = operands(inputs, more.into_iter().chain(results));
+    let next = 3 + usize::from(inputs.mask.is_some());
+    at_dispatch_floating_types!(inputs.query.dtype(), "flash_attention_backward", T => {
+        let locked = operands.lock()?;
+        let attention = Attention::<T>::new(inputs, &locked, 0);
+        let [grad_out, out, logsumexp] = [0, 1, 2].map(|i| View::<T>::new(&locked, next + i));
+        let grads = [3, 4, 5].map(|i| View::<T>::new(&locked, next + i));
+        let backward = Backward { attention: &attention, grad_out, out, logsumexp, grads };
+        // A head of the key gets sums over the whole query, so it belongs to one thread.
+        parallel_for(0..attention.batch * attention.heads / attention.repeats, 1, |units| {
+            // SAFETY: the operands are locked, and each head belongs to one thread.
+            unsafe { backward.run(units) };
+        });
+        Ok(())
+    })
+}
+
+struct Backward<'a, T> {
+    attention: &'a Attention<T>,
+    grad_out: View<T>,
+    out: View<T>,
+    logsumexp: View<T>,
+    /// For the query, the key and the value.
+    grads: [View<T>; 3],
+}
+
+impl<T: Real + Numeric> Backward<'_, T> {
+    /// Computes the gradients for some heads of the key and the heads of the query that use them.
+    ///
+    /// # Safety
+    /// The operands are locked, and nobody else writes the gradients of these heads.
+    unsafe fn run(&self, units: Range<usize>) {
+        let Backward { attention, grad_out, out, logsumexp, grads } = *self;
+        let Attention { heads, repeats, query_len, key_len, width, .. } = *attention;
+        let size = QUERY_BLOCK.min(query_len) * KEY_BLOCK.min(key_len);
+        let (mut scores, mut slopes) = (vec![zero::<T>(); size], vec![zero::<T>(); size]);
+        let key_heads = heads / repeats;
+        for unit in units {
+            let (batch, key_head) = (unit / key_heads, unit % key_heads);
+            let from_key = (batch, key_head);
+            let tasks = (0..repeats).flat_map(|i| {
+                (0..query_len)
+                    .step_by(QUERY_BLOCK)
+                    .map(move |start| (key_head * repeats + i, start))
+            });
+            // Places that nobody saw yet hold no sum, but whatever the memory held before.
+            let mut seen = 0;
+            for (head, start) in tasks {
+                let rows = start..query_len.min(start + QUERY_BLOCK);
+                let mut means = [zero::<T>(); QUERY_BLOCK];
+                let means = &mut means[..rows.len()];
+                let (a, b) = (grad_out, out);
+                with_isa(Means { a, b, batch, head, first: rows.start, width, means: &mut *means });
+                for keys in attention.key_blocks(&rows) {
+                    let block = Block { batch, head, rows: rows.clone(), keys: keys.clone() };
+                    // SAFETY: passed on. The buffers have room for a block.
+                    unsafe {
+                        // Clears what comes for the first time.
+                        if keys.end > seen {
+                            let new = seen..keys.end;
+                            for grad in &grads[1..] {
+                                clear(grad, from_key, &new, width);
+                            }
+                            seen = keys.end;
+                        }
+                        if keys.start == 0 {
+                            clear(&grads[0], (batch, head), &rows, width);
+                        }
+                        attention.scores(&block, scores.as_mut_ptr());
+                        with_isa(Slopes {
+                            attention,
+                            block: &block,
+                            logsumexp,
+                            scores: scores.as_mut_ptr(),
+                        });
+                        let (n, m) = (rows.len(), keys.len());
+                        let grad = grad_out.matrix((batch, head), &rows, width);
+                        let probabilities = dense(scores.as_ptr(), n, m);
+                        let to = grads[2].matrix_mut(from_key, &keys, width);
+                        multiply(one(), probabilities.t(), grad, one(), to);
+                        let value = attention.value.matrix(from_key, &keys, width);
+                        let to = dense_mut(slopes.as_mut_ptr(), n, m);
+                        multiply(one(), grad, value.t(), zero(), to);
+                        let slopes_ptr = slopes.as_mut_ptr();
+                        with_isa(Centered {
+                            scores: scores.as_ptr(),
+                            slopes: slopes_ptr,
+                            means: &*means,
+                            len: m,
+                        });
+                        let own = dense(slopes_ptr.cast_const(), n, m);
+                        let key = attention.key.matrix(from_key, &keys, width);
+                        let to = grads[0].matrix_mut((batch, head), &rows, width);
+                        multiply(attention.scale, own, key, one(), to);
+                        let query = attention.query.matrix((batch, head), &rows, width);
+                        let to = grads[1].matrix_mut(from_key, &keys, width);
+                        multiply(attention.scale, own.t(), query, one(), to);
+                    }
+                }
+            }
+            // SAFETY: passed on.
+            unsafe {
+                for grad in &grads[1..] {
+                    clear(grad, from_key, &(seen..key_len), width);
+                }
+            }
+        }
+    }
+}
+
+/// Fills some places of a head with zeros.
+///
+/// # Safety
+/// The operand is locked, and nobody else uses these places.
+unsafe fn clear<T: Real>(
+    x: &View<T>,
+    (batch, head): (usize, usize),
+    places: &Range<usize>,
+    width: usize,
+) {
+    for place in places.clone() {
+        let start = x.at(batch, head, place);
+        for i in 0..width as isize {
+            // SAFETY: passed on.
+            unsafe { start.offset(i * x.strides[3]).write(T::ZERO) };
+        }
+    }
+}
