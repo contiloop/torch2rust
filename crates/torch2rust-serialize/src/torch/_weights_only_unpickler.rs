@@ -20,7 +20,7 @@
 //!   how much the value may grow because the pickle uses the same object in several places.
 
 use crate::caffe2::serialize::inline_container::shorten;
-use crate::torch::pickle::{MAX_DEPTH, opcode::*};
+use crate::torch::pickle::{MAX_DEPTH, METADATA, opcode::*};
 use crate::torch::utils::{
     MAX_DIMS, TypedStorage, rebuild_parameter, rebuild_tensor_v2, rebuild_tensor_v3,
 };
@@ -174,6 +174,11 @@ struct Machine<'a> {
     /// The items of lists and tuples.
     sequences: Vec<Vec<Object>>,
     dicts: Vec<DictObject>,
+    /// The value for the key `_metadata` in those dictionaries that have it. A state can be large and
+    /// be set many times, so nobody may search it.
+    metadata_entries: HashMap<usize, Object>,
+    /// The dictionary that is the attribute `_metadata`, for each `OrderedDict` that has it.
+    metadata: HashMap<usize, usize>,
 }
 
 impl<'a> Machine<'a> {
@@ -315,15 +320,16 @@ impl<'a> Machine<'a> {
                 }
                 SETITEM => {
                     let (value, key) = (self.pop()?, self.pop()?);
-                    self.top_dict()?.entries.push((key, value));
+                    let dict = self.top_dict()?;
+                    self.set_item(dict, key, value);
                 }
                 SETITEMS => {
                     let items = self.pop_mark()?;
                     check!(items.len() % 2 == 0, "The pickle has a key without a value.");
                     let mut items = items.into_iter();
-                    let entries = &mut self.top_dict()?.entries;
+                    let dict = self.top_dict()?;
                     while let (Some(key), Some(value)) = (items.next(), items.next()) {
-                        entries.push((key, value));
+                        self.set_item(dict, key, value);
                     }
                 }
                 GLOBAL => {
@@ -345,18 +351,8 @@ impl<'a> Machine<'a> {
                     self.stack.push(result);
                 }
                 BUILD => {
-                    // The attributes of an `OrderedDict`. PyTorch keeps the versions of the modules in
-                    // `_metadata` there, and a `Dict` has no place for them.
                     let state = self.pop()?;
-                    let target = self.top()?;
-                    let is_ordered_dict =
-                        matches!(target, Object::Dict(dict) if self.dicts[*dict].is_ordered_dict);
-                    check!(
-                        is_ordered_dict && matches!(state, Object::Dict(_)),
-                        "Only an OrderedDict can have attributes, but the pickle gives {} to {}.",
-                        state.kind(),
-                        target.kind()
-                    );
+                    self.set_attributes(&state)?;
                 }
                 BINPERSID => {
                     let id = self.pop()?;
@@ -410,12 +406,43 @@ impl<'a> Machine<'a> {
         }
     }
 
-    fn top_dict(&mut self) -> Result<&mut DictObject> {
-        match self.top()? {
-            Object::Dict(dict) => {
-                let dict = *dict;
-                Ok(&mut self.dicts[dict])
+    /// Adds the attributes in `state` to the `OrderedDict` on top of the stack. Only `_metadata` has a
+    /// place in a [`Dict`]; the others are dropped.
+    fn set_attributes(&mut self, state: &Object) -> Result<()> {
+        let (state, target) = match (state, self.top()?) {
+            (Object::Dict(state), Object::Dict(target)) if self.dicts[*target].is_ordered_dict => {
+                (*state, *target)
             }
+            (state, target) => {
+                return Err(failed(format_args!(
+                    "Only an OrderedDict can have attributes, but the pickle gives {} to {}.",
+                    state.kind(),
+                    target.kind()
+                )));
+            }
+        };
+        match self.metadata_entries.get(&state) {
+            Some(Object::Dict(metadata)) => {
+                self.metadata.insert(target, *metadata);
+            }
+            Some(_) => {
+                self.metadata.remove(&target);
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    fn set_item(&mut self, dict: usize, key: Object, value: Object) {
+        if matches!(&key, Object::String(name) if &**name == METADATA) {
+            self.metadata_entries.insert(dict, value.clone());
+        }
+        self.dicts[dict].entries.push((key, value));
+    }
+
+    fn top_dict(&self) -> Result<usize> {
+        match self.top()? {
+            Object::Dict(dict) => Ok(*dict),
             other => Err(failed(format_args!(
                 "Can only set an item of a dictionary, but got {}.",
                 other.kind()
@@ -541,16 +568,18 @@ impl<'a> Machine<'a> {
         Ok(())
     }
 
-    /// Copies an object into a value. `copies` limits how many values there may be in the end.
+    /// Copies an object into a value. `copies` limits how many values and keys there may be in the end.
     fn value(&self, object: &Object, depth: usize, copies: &mut usize) -> Result<IValue> {
         check!(
             depth <= MAX_DEPTH,
             "torch2rust loads lists, tuples and dictionaries up to {MAX_DEPTH} levels deep, and none \
              that contains itself."
         );
-        *copies = copies
-            .checked_sub(1)
-            .ok_or_else(|| failed("The pickle uses the same lists in too many places."))?;
+        let count = |copies: &mut usize| {
+            let too_many = || failed("The pickle uses the same lists in too many places.");
+            copies.checked_sub(1).map(|rest| *copies = rest).ok_or_else(too_many)
+        };
+        count(copies)?;
         let mut items = |items: &usize| -> Result<Vec<IValue>> {
             let items = &self.sequences[*items];
             let mut values = Vec::with_capacity(items.len().min(*copies));
@@ -574,7 +603,13 @@ impl<'a> Machine<'a> {
                 let entries = &self.dicts[*dict].entries;
                 let mut result = Dict::with_capacity(entries.len().min(*copies));
                 for (key, value) in entries {
+                    // With its place in the hash table, a key needs as much memory as a value.
+                    count(copies)?;
                     result.insert(key_of(key)?, self.value(value, depth + 1, copies)?);
+                }
+                if let Some(metadata) = self.metadata.get(dict) {
+                    let metadata = self.value(&Object::Dict(*metadata), depth + 1, copies)?;
+                    result.set_metadata(Some(metadata.try_into_dict()?));
                 }
                 IValue::Dict(result)
             }

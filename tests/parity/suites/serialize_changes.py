@@ -19,6 +19,7 @@ from suites import serialize_pt
 def value():
     x = torch.arange(6.0).reshape(2, 3)
     model = OrderedDict(weight=torch.nn.Parameter(x), view=x.t(), count=torch.tensor(7))
+    model._metadata = OrderedDict({"": {"version": 2}})
     return {"model": model, 0: [1.5, (True, None)], "size": x.shape, "type": torch.int32}
 
 

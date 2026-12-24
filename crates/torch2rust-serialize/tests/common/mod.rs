@@ -123,7 +123,11 @@ impl Description {
                     let key = IValue::from(torch2rust_aten::DictKey::clone(key));
                     json!([self.value(&key), self.value(value)])
                 };
-                json!({"dict": dict.iter().map(&mut entry).collect::<Vec<_>>()})
+                let mut result = json!({"dict": dict.iter().map(&mut entry).collect::<Vec<_>>()});
+                if let Some(metadata) = dict.metadata() {
+                    result["metadata"] = self.value(&metadata.clone().into());
+                }
+                result
             }
         }
     }

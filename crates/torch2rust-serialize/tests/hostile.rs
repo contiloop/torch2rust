@@ -103,7 +103,12 @@ fn check(value: &IValue) {
             assert!(tensor.storage_offset() >= 0 && end <= storage.nbytes() as i128);
         }
         IValue::List(items) | IValue::Tuple(items) => items.iter().for_each(check),
-        IValue::Dict(dict) => dict.values().for_each(check),
+        IValue::Dict(dict) => {
+            dict.values().for_each(check);
+            if let Some(metadata) = dict.metadata() {
+                metadata.values().for_each(check);
+            }
+        }
         _ => {}
     }
 }
@@ -127,7 +132,8 @@ impl Random {
 
 fn small_value() -> IValue {
     let x = Tensor::from_slice(&[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
-    let state = Dict::from([(0, IValue::from((0.9, 7))), (1, vec![Some("text"), None].into())]);
+    let mut state = Dict::from([(0, IValue::from((0.9, 7))), (1, vec![Some("text"), None].into())]);
+    state.set_metadata(Some(Dict::from([("", Dict::from([("version", 2)]))])));
     let bytes = IValue::from(Tensor::from_slice(&[1u8, 2, 3], [3]));
     IValue::from(Dict::from([
         ("x", (&x).into()),
@@ -397,7 +403,9 @@ fn random_pickles_do_no_harm() {
     ]
     .map(<[u8]>::to_vec)
     .into();
-    parts.extend(["storage", "0", "1", "cpu"].map(text));
+    parts.extend(["storage", "0", "1", "cpu", "_metadata"].map(text));
+    parts.push([&b"ccollections\nOrderedDict\n)R}"[..], &text("_metadata")].concat());
+    parts.push([&b"ccollections\nOrderedDict\n)R}"[..], &text("_metadata"), b"}sb"].concat());
     let storage = [
         &b"("[..],
         &text("storage"),
@@ -576,6 +584,10 @@ fn a_pickle_cannot_make_the_machine_work_or_grow_without_end() {
     // One long list that is used many times.
     let long = [&b"](("[..], &b"N".repeat(20000), b"tq\0", &b"h\0".repeat(20000), b"e"].concat();
     assert!(failed(&long).contains("too many places"));
+    let keys = (0..2000u16).flat_map(|i| [&b"M"[..], &i.to_le_bytes(), b"N"].concat());
+    let keys: Vec<u8> = keys.collect();
+    let long = [&b"](}("[..], &keys, b"uq\0", &b"h\0".repeat(2000), b"e"].concat();
+    assert!(failed(&long).contains("too many places"));
     // Lists that share something small, as programs do, are fine.
     let shared = [&b"](K\x01K\x02\x86q\0"[..], &b"h\0".repeat(10000), b"e"].concat();
     assert_eq!(load_pickle(&shared).unwrap().to_list().len(), 10001);
@@ -583,6 +595,29 @@ fn a_pickle_cannot_make_the_machine_work_or_grow_without_end() {
     // Tuples that take over a stack which was high before.
     let high = [b"(".repeat(1000), b"N".repeat(MANY), b"t".repeat(1000)].concat();
     assert!(failed(&high).contains("levels deep"));
+
+    // The same with metadata, which counts like the entries.
+    let ordered = b"ccollections\nOrderedDict\nq\0)Rq\x01";
+    let metadata = b"X\x09\0\0\0_metadataq\x02";
+    let state = [&b"}"[..], metadata].concat();
+    assert!(failed(&[ordered, &state[..], b"h\x01sb"].concat()).contains("levels deep"));
+    let level = b"q\x03h\0)R}h\x02h\x03sb";
+    let nested = |depth: usize| [&ordered[..], &state, b"}sb", &level.repeat(depth)].concat();
+    load_pickle(&nested(127)).unwrap();
+    assert!(failed(&nested(128)).contains("levels deep"));
+    assert!(failed(&nested(MANY / 10)).contains("levels deep"));
+    let level = b"q\x03h\0)R(K\0h\x03K\x01h\x03u}h\x02h\x03sb";
+    let shared = [&ordered[..], &state, b"}sb", &level.repeat(100)].concat();
+    assert!(failed(&shared).contains("too many places"));
+    // One large metadata for many dictionaries.
+    let large = [&b"}("[..], &keys, b"uq\x03"].concat();
+    let many =
+        [b"](", &ordered[..], &state, &large, b"sq\x04b", &b"h\0)Rh\x04b".repeat(2000), b"e"];
+    assert!(failed(&many.concat()).contains("too many places"));
+    // One state with many attributes that is set again and again.
+    let keys = (0..MANY as u32 / 4).flat_map(|i| [&b"J"[..], &i.to_le_bytes(), b"N"].concat());
+    let state = [&b"}("[..], &keys.collect::<Vec<u8>>(), b"uq\x04b"].concat();
+    load_pickle(&[&ordered[..], &state, &b"h\x04b".repeat(MANY)].concat()).unwrap();
 
     // Many small things.
     assert_eq!(

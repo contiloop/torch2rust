@@ -24,7 +24,9 @@ from torch.utils.serialization import config
 
 class Description:
     """A value as JSON. Two values with the same description cannot be told apart by a program that
-    torch2rust supports, except that dictionaries and sizes have several types in Python."""
+    torch2rust supports, except that dictionaries and sizes have several types in Python.
+
+    ``_metadata`` is the attribute in which ``Module.state_dict`` keeps the versions of the modules."""
 
     def __init__(self):
         self.storages, self.numbers, self.tensors = [], {}, {}
@@ -57,7 +59,11 @@ class Description:
         if isinstance(value, torch.Tensor):
             return self.tensor(value)
         if isinstance(value, dict):
-            return {"dict": [[self(key), self(item)] for key, item in value.items()]}
+            result = {"dict": [[self(key), self(item)] for key, item in value.items()]}
+            metadata = getattr(value, "_metadata", None)
+            if isinstance(metadata, dict):
+                result["metadata"] = self(metadata)
+            return result
         if isinstance(value, (list, tuple)):
             name = "list" if isinstance(value, list) else "tuple"
             return {name: [self(item) for item in value]}
@@ -188,7 +194,6 @@ def cases():
     shapes = [torch.zeros(shape) for shape in ((), (0,), (0, 3), (3, 0, 2), (1, 1), (2, 1, 3, 1, 2))]
     yield file_case("shapes", saved(shapes), identical=True)
 
-    # PyTorch writes a string again when it is another object with the same text.
     for name, value in plain_values().items():
         yield file_case(name, saved(value), identical=True)
     for count in (999, 1000, 1001, 2001):
@@ -207,7 +212,21 @@ def cases():
     yield file_case("size", saved(torch.ones(2, 3).shape))
 
     model, adam, sgd = training()
-    yield file_case("module", saved(model.state_dict()))
+    yield file_case("module", saved(model.state_dict()), identical=True)
+    # Python writes a string again when it is another object with the same text. Here that happens with
+    # the names of the modules and the numbers of the storages, and with the names of the devices.
+    twice = [torch.nn.Linear(1, 1).state_dict(), torch.nn.Sequential(model, model[0]).state_dict()]
+    yield file_case("two modules", saved(twice), identical=True)
+    devices = [torch.device("cpu"), torch.zeros(1), torch.device("cpu"), torch.zeros(1)]
+    yield file_case("equal names", saved([*devices, "".join(["c", "pu"])]), identical=True)
+    # Python has one object for this text in the program and in PyTorch, which a loaded value cannot
+    # know. torch2rust writes the text a second time.
+    yield file_case("a name that PyTorch uses itself", saved([torch.zeros(1), "cpu"]))
+    yield file_case("module without parameters", saved(torch.nn.ReLU().state_dict()), identical=True)
+    for count in (1, 1000, 1001, 2001):
+        ordered = OrderedDict((i, None) for i in range(count))
+        ordered._metadata = OrderedDict((i, {"version": 1}) for i in range(count))
+        yield file_case(f"{count} items with metadata", saved(ordered), identical=True)
     yield file_case("parameters of a module", saved(dict(model.named_parameters())))
     yield file_case("AdamW", saved(adam.state_dict()))
     yield file_case("SGD", saved(sgd.state_dict()))

@@ -85,6 +85,24 @@ fn loads_what_pytorch_saves_and_writes_the_same_bytes() {
     check_with_pytorch(&folder, &expected);
 }
 
+/// `load_state_dict` decides with the versions which entries an old file cannot have.
+#[test]
+fn a_state_dict_keeps_the_versions_of_its_modules() {
+    let cases = Suite::load("serialize_pt").cases;
+    let load = |name: &str| {
+        let case = cases.iter().find(|case| case.name == name).unwrap();
+        try_load_from(Cursor::new(&case.outputs[0].bytes)).unwrap().into_dict()
+    };
+    let model = load("module");
+    let versions = model.metadata().unwrap();
+    // The second module is a `BatchNorm1d`.
+    assert_eq!((versions["0"]["version"].to_int(), versions["1"]["version"].to_int()), (1, 2));
+    assert!(model.contains_key("1.num_batches_tracked") && !model.contains_key("_metadata"));
+    let empty = load("module without parameters");
+    assert!(empty.is_empty() && empty.metadata().unwrap().contains_key(""));
+    assert!(load("ordered").metadata().is_none());
+}
+
 /// Values that no file of PyTorch has, or that come from Rust.
 #[test]
 fn pytorch_loads_what_rust_builds() {
@@ -96,8 +114,14 @@ fn pytorch_loads_what_rust_builds() {
     for _ in 0..50 {
         deep = IValue::from(vec![deep]);
     }
+    let mut model = Dict::from([("weight", &shared), ("tied", &shared)]);
+    let version = |version| Dict::from([("version", version)]);
+    model.set_metadata(Some(Dict::from([("", version(1)), ("norm", version(2))])));
+    let mut empty = Dict::new();
+    empty.set_metadata(Some(Dict::new()));
     let value = Dict::from([
-        ("model", IValue::from(Dict::from([("weight", &shared), ("tied", &shared)]))),
+        ("model", IValue::from(model)),
+        ("empty model", empty.into()),
         ("half", Tensor::from_slice(&[f16::from_f32(1.5), f16::NAN], [2]).into()),
         ("bfloat", Tensor::from_slice(&[bf16::from_f32(-2.5)], []).into()),
         ("bool", Tensor::from_slice(&[true, false], [2, 1]).into()),

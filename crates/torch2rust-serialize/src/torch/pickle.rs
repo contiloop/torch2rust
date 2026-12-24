@@ -4,8 +4,11 @@
 //! `pickle` of Python.
 //!
 //! The result is what `torch.save` writes for the same value in Python: the operations have the same
-//! order, and the memo has the same numbers. Only the text of a string that occurs again is always
-//! taken from the memo here, while Python does that for the same object.
+//! order, and the memo has the same numbers. As in Python, a string is written once if it is the same
+//! object in several places, which is a clone of the same `Arc` here, and not if only the text is the
+//! same. A value from a file therefore becomes the same file again. The exception is text that PyTorch
+//! also has in its own code, such as `"cpu"`: Python can have one object for both, and here it is
+//! written twice.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -86,7 +89,10 @@ pub fn dump(value: &IValue) -> Result<Pickled> {
 /// Something that the pickle refers to by its number after it was written once.
 #[derive(PartialEq, Eq, Hash)]
 enum Memorized {
-    String(Arc<str>),
+    /// The address of a string, which the value keeps alive.
+    String(usize),
+    /// Text that PyTorch has in its own code, such as the location of a storage.
+    Constant(String),
     /// Module and name.
     Global(&'static str, String),
     /// The address of a tensor, which the value keeps alive.
@@ -95,6 +101,17 @@ enum Memorized {
 
 /// How many items Python adds to a list or a dictionary with one operation.
 const BATCH: usize = 1000;
+
+/// The attribute of an `OrderedDict` that [`Dict::metadata`] stands for.
+pub const METADATA: &str = "_metadata";
+
+fn check_depth(depth: usize) -> Result<()> {
+    torch_check_value!(
+        depth <= MAX_DEPTH,
+        "torch2rust saves lists, tuples and dictionaries up to {MAX_DEPTH} levels deep"
+    );
+    Ok(())
+}
 
 #[derive(Default)]
 struct Pickler {
@@ -144,10 +161,7 @@ impl Pickler {
     }
 
     fn save(&mut self, value: &IValue, depth: usize) -> Result<()> {
-        torch_check_value!(
-            depth <= MAX_DEPTH,
-            "torch2rust saves lists, tuples and dictionaries up to {MAX_DEPTH} levels deep"
-        );
+        check_depth(depth)?;
         match value {
             IValue::None => self.data.push(NONE),
             IValue::Bool(value) => self.save_bool(*value),
@@ -192,16 +206,28 @@ impl Pickler {
     }
 
     fn save_string(&mut self, text: &Arc<str>) -> Result<()> {
-        let thing = Memorized::String(Arc::clone(text));
+        self.save_text_as(Memorized::String(Arc::as_ptr(text).addr()), text)
+    }
+
+    fn save_constant(&mut self, text: &str) -> Result<()> {
+        self.save_text_as(Memorized::Constant(text.to_owned()), text)
+    }
+
+    fn save_text_as(&mut self, thing: Memorized, text: &str) -> Result<()> {
         if self.recall(&thing) {
             return Ok(());
         }
+        self.write_text(text)?;
+        self.memorize_as(thing)
+    }
+
+    fn write_text(&mut self, text: &str) -> Result<()> {
         let size = u32::try_from(text.len())
             .map_err(|_| torch_error!(Runtime, "a string of {} bytes is too long", text.len()))?;
         self.data.push(BINUNICODE);
         self.data.extend(size.to_le_bytes());
         self.data.extend(text.as_bytes());
-        self.memorize_as(thing)
+        Ok(())
     }
 
     fn save_global(&mut self, module: &'static str, name: impl Into<String>) -> Result<()> {
@@ -251,25 +277,28 @@ impl Pickler {
         self.end_tuple(numbers.len())
     }
 
-    /// Writes the content of a list or a dictionary in parts, like Python.
+    /// Writes the content of a list or a dictionary in parts, like Python. A single item needs no
+    /// mark: `one` adds it. Python notices that for the only item, and in an `OrderedDict`
+    /// (`is_ordered_dict`) also for a last part of one item.
     fn save_batches<T>(
         &mut self,
         items: impl ExactSizeIterator<Item = T>,
         [one, many]: [u8; 2],
+        is_ordered_dict: bool,
         mut save: impl FnMut(&mut Self, T) -> Result<()>,
     ) -> Result<()> {
         let len = items.len();
         for (i, item) in items.enumerate() {
-            if len > 1 && i % BATCH == 0 {
+            let place = i % BATCH;
+            let part = (len - (i - place)).min(BATCH);
+            let is_alone = part == 1 && (len == 1 || is_ordered_dict);
+            if place == 0 && !is_alone {
                 self.data.push(MARK);
             }
             save(self, item)?;
-            if len > 1 && ((i + 1) % BATCH == 0 || i + 1 == len) {
-                self.data.push(many);
+            if place + 1 == part {
+                self.data.push(if is_alone { one } else { many });
             }
-        }
-        if len == 1 {
-            self.data.push(one);
         }
         Ok(())
     }
@@ -277,16 +306,26 @@ impl Pickler {
     fn save_list(&mut self, items: &[IValue], depth: usize) -> Result<()> {
         self.data.push(EMPTY_LIST);
         self.memorize()?;
-        self.save_batches(items.iter(), [APPEND, APPENDS], |own, item| own.save(item, depth + 1))
+        self.save_batches(items.iter(), [APPEND, APPENDS], false, |own, item| {
+            own.save(item, depth + 1)
+        })
+    }
+
+    fn save_entries(&mut self, dict: &Dict, is_ordered_dict: bool, depth: usize) -> Result<()> {
+        let operations = [SETITEM, SETITEMS];
+        self.save_batches(dict.iter(), operations, is_ordered_dict, |own, (key, value)| {
+            own.save(&key.clone().into(), depth + 1)?;
+            own.save(value, depth + 1)
+        })
     }
 
     fn save_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
+        if dict.metadata().is_some() {
+            return self.save_ordered_dict(dict, depth);
+        }
         self.data.push(EMPTY_DICT);
         self.memorize()?;
-        self.save_batches(dict.iter(), [SETITEM, SETITEMS], |own, (key, value)| {
-            own.save(&key.clone().into(), depth + 1)?;
-            own.save(value, depth + 1)
-        })?;
+        self.save_entries(dict, false, depth)?;
         // Python looks for more entries after a full part, and then ends an empty one.
         if !dict.is_empty() && dict.len().is_multiple_of(BATCH) {
             self.data.extend([MARK, SETITEMS]);
@@ -294,9 +333,35 @@ impl Pickler {
         Ok(())
     }
 
+    /// What `Module.state_dict` returns: an `OrderedDict` with the attribute `_metadata`, which is one
+    /// as well. A plain dictionary cannot have attributes in Python.
+    fn save_ordered_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
+        check_depth(depth)?;
+        self.save_empty_ordered_dict()?;
+        self.save_entries(dict, true, depth)?;
+        if let Some(metadata) = dict.metadata() {
+            self.data.push(EMPTY_DICT);
+            self.memorize()?;
+            self.save_constant(METADATA)?;
+            self.save_ordered_dict(metadata, depth + 1)?;
+            self.data.extend([SETITEM, BUILD]);
+        }
+        Ok(())
+    }
+
+    fn save_empty_ordered_dict(&mut self) -> Result<()> {
+        self.save_global("collections", "OrderedDict")?;
+        self.end_tuple(0)?;
+        self.data.push(REDUCE);
+        self.memorize()?;
+        Ok(())
+    }
+
     fn save_device(&mut self, device: Device) -> Result<()> {
         self.save_global("torch", "device")?;
-        self.save_string(&device.device_type().to_string().into())?;
+        // PyTorch makes a new string every time.
+        self.write_text(&device.device_type().to_string())?;
+        self.memorize()?;
         if device.has_index() {
             self.save_int(device.index().into());
         }
@@ -335,10 +400,7 @@ impl Pickler {
         self.save_ints(meta.strides())?;
         self.save_bool(tensor.requires_grad());
         // The hooks of the tensor. PyTorch never saves any.
-        self.save_global("collections", "OrderedDict")?;
-        self.end_tuple(0)?;
-        self.data.push(REDUCE);
-        self.memorize()?;
+        self.save_empty_ordered_dict()?;
         self.data.push(TUPLE);
         self.memorize()?;
         self.data.push(REDUCE);
@@ -364,10 +426,10 @@ impl Pickler {
         );
 
         self.data.push(MARK);
-        self.save_string(&"storage".into())?;
+        self.save_constant("storage")?;
         self.save_global("torch", format!("{dtype}Storage"))?;
-        self.save_string(&key.to_string().into())?;
-        self.save_string(&location_tag(storage).into())?;
+        self.save_constant(&key.to_string())?;
+        self.save_constant(&location_tag(storage))?;
         self.save_int((nbytes / dtype.element_size()) as i64);
         self.data.push(TUPLE);
         self.memorize()?;
