@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cpu/DistributionKernels.cpp (missing: cauchy_kernel, exponential_kernel, geometric_kernel, log_normal_kernel, the paths through MKL)
+//   merged  aten/src/ATen/native/cpu/DistributionTemplates.h
+
+//! Fills tensors with random numbers.
+//!
+//! The numbers come from the generator one after the other, on one thread, in the order in which the
+//! elements lie in memory. So a seed gives the numbers of PyTorch on a Mac, to the last bit.
+
+use super::loops::Stored;
+use torch2rust_aten::distributions_helper::{
+    BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
+    UniformRealDistribution, normal_fill, uniform_int, uniform_int_full_range,
+};
+use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::{
+    CPUGeneratorImpl, KernelOperands, LoopNest, Tensor, TensorIterator, TensorIteratorConfig,
+    at_dispatch_floating_types, at_dispatch_stored_types, with_cpu_generator,
+};
+use torch2rust_c10::type_cast::Cast;
+use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedGenerator};
+
+type Generator<'a> = Option<&'a SharedGenerator>;
+
+/// Calls `f` with the addresses of the operands for every element, on this thread.
+#[inline(always)]
+fn cpu_serial_kernel(nest: &LoopNest, mut f: impl FnMut(&dyn Fn(usize) -> *mut u8)) {
+    let count = nest.ntensors();
+    nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
+        for j in 0..size1 {
+            for i in 0..size0 {
+                f(&|arg| {
+                    ptrs[arg]
+                        .wrapping_offset((i * strides[arg] + j * strides[count + arg]) as isize)
+                });
+            }
+        }
+    });
+}
+
+/// Sets every element to the next number.
+#[inline(always)]
+fn fill_from<T: Element>(
+    iter: &TensorIterator,
+    generator: Generator,
+    mut next: impl FnMut(&mut CPUGeneratorImpl) -> T,
+) -> Result<()> {
+    let locked = iter.lock()?;
+    with_cpu_generator(generator, |generator| {
+        locked.serial_for_each(0..locked.numel(), |ptrs, strides, size0, size1| {
+            for j in 0..size1 {
+                for i in 0..size0 {
+                    let offset = (i * strides[0] + j * strides[1]) as isize;
+                    let place = ptrs[0].wrapping_offset(offset).cast::<T>();
+                    // SAFETY: the operand is locked for writing, and the loops stay inside it.
+                    unsafe { place.write(next(generator)) };
+                }
+            }
+        });
+    })
+}
+
+pub fn random_kernel(
+    iter: &mut TensorIterator,
+    range: RandomRange,
+    generator: Generator,
+) -> Result<()> {
+    at_dispatch_stored_types!(iter.dtype(0), "random_kernel_cpu", T => match range {
+        RandomRange::FromTo { range, base } => {
+            let distribution = UniformIntFromToDistribution::new(range, base);
+            fill_from::<T>(iter, generator, |generator| distribution.sample(generator))
+        }
+        RandomRange::Full => fill_from::<T>(iter, generator, uniform_int_full_range),
+        RandomRange::OfType => fill_from::<T>(iter, generator, uniform_int),
+    })
+}
+
+pub fn uniform_kernel(
+    iter: &mut TensorIterator,
+    from: f64,
+    to: f64,
+    generator: Generator,
+) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "uniform_kernel_cpu", T => {
+        let distribution = UniformRealDistribution::new(from as T, to as T)?;
+        fill_from::<T>(iter, generator, |generator| distribution.sample_below(generator))
+    })
+}
+
+pub fn normal_kernel(self_: &Tensor, mean: f64, std: f64, generator: Generator) -> Result<()> {
+    at_dispatch_floating_types!(self_.dtype(), "normal_kernel_cpu", T => {
+        if self_.numel() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
+            let operands = KernelOperands::new([(self_, Access::Write)]);
+            let mut locked = operands.lock()?;
+            let data = locked.slice_mut::<T>(0)?;
+            return with_cpu_generator(generator, |generator| {
+                normal_fill(data, mean as T, std as T, generator);
+            });
+        }
+        let iter = TensorIteratorConfig::nullary_op(self_).build()?;
+        let normal = NormalDistribution::<f64>::new(mean, std);
+        fill_from::<T>(&iter, generator, |generator| normal.sample(generator) as T)
+    })
+}
+
+pub fn bernoulli_scalar_kernel(
+    iter: &mut TensorIterator,
+    p: f64,
+    generator: Generator,
+) -> Result<()> {
+    let distribution = BernoulliDistribution::new(p);
+    at_dispatch_stored_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
+        let [no, yes] = [false, true].map(|value| T::cast(Scalar::Bool(value)));
+        fill_from::<T>(iter, generator, |generator| {
+            if distribution.sample(generator) { yes } else { no }
+        })
+    })
+}
+
+/// The second operand has the probability of each element.
+pub fn bernoulli_tensor_kernel(iter: &mut TensorIterator, generator: Generator) -> Result<()> {
+    fn draw<P: Real + Stored + PartialOrd>(
+        iter: &TensorIterator,
+        generator: Generator,
+    ) -> Result<()> {
+        at_dispatch_stored_types!(iter.dtype(0), "bernoulli_tensor_cpu_self_", T => {
+            let locked = iter.lock()?;
+            with_cpu_generator(generator, |generator| {
+                cpu_serial_kernel(&locked, |place| {
+                    // SAFETY: the operands are locked, and the loops stay inside them.
+                    unsafe {
+                        let p = P::read(*place(1).cast::<P::Memory>());
+                        let value = BernoulliDistribution::new(p).sample(generator);
+                        place(0).cast::<T>().write(T::cast(Scalar::Bool(value)));
+                    }
+                });
+            })
+        })
+    }
+    at_dispatch_floating_types!(iter.dtype(1), "bernoulli_tensor_cpu_p_", P => {
+        draw::<P>(iter, generator)
+    })
+}
+
+/// The numbers from 0 to `n - 1` in random order.
+pub fn randperm_kernel(out: &Tensor, generator: Generator) -> Result<()> {
+    let n = out.numel() as usize;
+    let order = with_cpu_generator(generator, |generator| {
+        torch2rust_aten::distributions_helper::randperm(n, generator)
+    })?;
+    let operands = KernelOperands::new([(out, Access::Write)]);
+    let locked = operands.lock()?;
+    let stride = operands.meta(0).strides().first().map_or(1, |stride| *stride as isize);
+    at_dispatch_stored_types!(operands.meta(0).dtype(), "randperm", T => {
+        for (i, value) in order.into_iter().enumerate() {
+            let place = locked.ptr(0).get().cast::<T>().wrapping_offset(i as isize * stride);
+            // SAFETY: the output is locked and has `n` elements.
+            unsafe { place.write(T::cast(Scalar::Long(value))) };
+        }
+        Ok(())
+    })
+}

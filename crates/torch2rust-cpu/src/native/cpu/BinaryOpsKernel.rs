@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cpu/BinaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, half precision)
+
+//! Arithmetic, comparison and logic with two operands.
+
+use super::loops::{Stored, binary_kernel, cpu_kernel_vec, grain};
+use super::vec::{Real, Vectorized};
+use crate::vec_op;
+use std::sync::atomic::{AtomicBool, Ordering};
+use torch2rust_aten::native::binary_ops::RoundingMode;
+use torch2rust_aten::{
+    TensorIterator, at_dispatch_all_types_and_bool, at_dispatch_floating_types,
+    at_dispatch_integral_types,
+};
+use torch2rust_c10::type_cast::Cast;
+use torch2rust_c10::{Element, Result, Scalar, ScalarType, torch_error};
+
+/// Arithmetic of integers, which wraps around.
+pub trait Integer: Stored + Ord {
+    fn wrapping_add(self, other: Self) -> Self;
+    fn wrapping_mul(self, other: Self) -> Self;
+    fn wrapping_neg(self) -> Self;
+    fn wrapping_div(self, other: Self) -> Self;
+    fn wrapping_rem(self, other: Self) -> Self;
+    fn is_negative(self) -> bool;
+    fn to_i64(self) -> i64;
+    const ZERO: Self;
+    const ONE: Self;
+}
+
+macro_rules! integers {
+    ($($T:ident $is_negative:expr;)*) => { $(
+        impl Integer for $T {
+            #[inline(always)]
+            fn wrapping_add(self, other: $T) -> $T {
+                self.wrapping_add(other)
+            }
+            #[inline(always)]
+            fn wrapping_mul(self, other: $T) -> $T {
+                self.wrapping_mul(other)
+            }
+            #[inline(always)]
+            fn wrapping_neg(self) -> $T {
+                self.wrapping_neg()
+            }
+            #[inline(always)]
+            fn wrapping_div(self, other: $T) -> $T {
+                self.wrapping_div(other)
+            }
+            #[inline(always)]
+            fn wrapping_rem(self, other: $T) -> $T {
+                self.wrapping_rem(other)
+            }
+            #[inline(always)]
+            fn is_negative(self) -> bool {
+                $is_negative(self)
+            }
+            #[inline(always)]
+            fn to_i64(self) -> i64 {
+                self.into()
+            }
+            const ZERO: $T = 0;
+            const ONE: $T = 1;
+        }
+    )* };
+}
+
+integers! {
+    u8 |_| false;
+    i32 |x| x < 0;
+    i64 |x| x < 0;
+}
+
+vec_op! {
+    Add: |[a, b]| a + b;
+    AddScaled { alpha }: |self, [a, b]| V::splat(self.alpha).mul_add(b, a);
+    Sub: |[a, b]| a - b;
+    Mul: |[a, b]| a * b;
+    Div: |[a, b]| a / b;
+    DivTrunc: |[a, b]| (a / b).trunc();
+    DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
+    Maximum: |[a, b]| a.maximum(b);
+    Minimum: |[a, b]| a.minimum(b);
+    SquaredDifference: |[a, b]| {
+        let difference = a - b;
+        difference * difference
+    };
+    SigmoidBackward: |[grad, y]| grad * (V::one() - y) * y;
+    TanhBackward: |[grad, y]| grad * y.neg_mul_add(y, V::one());
+}
+
+/// The largest integer that is not above `a / b`, as `//` in Python: the rest has the sign of `b`.
+fn div_floor_floating<T: Real>(a: T, b: T) -> T {
+    let [a, b] = [a, b].map(T::to_f64);
+    if b == 0.0 {
+        return T::from_f64(a / b);
+    }
+    let rest = a % b;
+    let mut quotient = (a - rest) / b;
+    if rest != 0.0 && (b < 0.0) != (rest < 0.0) {
+        quotient -= 1.0;
+    }
+    if quotient == 0.0 {
+        return T::from_f64(0f64.copysign(a / b));
+    }
+    let whole = quotient.floor();
+    T::from_f64(if quotient - whole > 0.5 { whole + 1.0 } else { whole })
+}
+
+/// [`div_floor_floating`] for vectors. In `f64`, a quotient of two numbers of `f32` never rounds up to
+/// an integer, so that rounding down is exact.
+#[inline(always)]
+fn div_floor_floating_vec<V: Vectorized>(a: V, b: V) -> V {
+    if size_of::<V::Element>() == size_of::<f64>() {
+        return a.map2(b, div_floor_floating);
+    }
+    let ([a0, a1], [b0, b1]) = (a.widen(), b.widen());
+    let result = V::narrow([(a0 / b0).floor(), (a1 / b1).floor()]);
+    let infinity = V::splat(V::Element::INFINITY);
+    let is_simple = a.abs().lt(infinity) & b.abs().lt(infinity) & !b.eq(V::zero());
+    if V::any(!is_simple) {
+        return V::select(is_simple, result, a.map2(b, div_floor_floating));
+    }
+    result
+}
+
+/// `a + alpha * b`. The original generates it from `ufunc/add.h`.
+pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
+    let dtype = iter.dtype(0);
+    if dtype == ScalarType::Bool {
+        let alpha: bool = alpha.to()?;
+        return binary_kernel(iter, grain::SIMPLE, move |a: bool, b: bool| a | (alpha & b));
+    }
+    if dtype.is_floating_type() {
+        return at_dispatch_floating_types!(dtype, "add_cpu", T => {
+            let alpha: T = alpha.to()?;
+            if alpha == T::ONE {
+                cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Add)
+            } else if alpha == -T::ONE {
+                cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Sub)
+            } else {
+                cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, AddScaled { alpha })
+            }
+        });
+    }
+    at_dispatch_integral_types!(dtype, "add_cpu", T => {
+        let alpha: T = alpha.to()?;
+        if alpha == 1 {
+            return binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.wrapping_add(b));
+        }
+        let scaled = move |a: T, b: T| a.wrapping_add(alpha.wrapping_mul(b));
+        binary_kernel(iter, grain::SIMPLE, scaled)
+    })
+}
+
+pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.common_dtype();
+    if dtype == ScalarType::Bool {
+        return binary_kernel(iter, grain::SIMPLE, |a: bool, b: bool| a & b);
+    }
+    if dtype.is_floating_type() {
+        return at_dispatch_floating_types!(dtype, "mul_cpu", T => {
+            cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Mul)
+        });
+    }
+    at_dispatch_integral_types!(dtype, "mul_cpu", T => {
+        binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.wrapping_mul(b))
+    })
+}
+
+pub fn div_kernel(iter: &mut TensorIterator, mode: RoundingMode) -> Result<()> {
+    match mode {
+        RoundingMode::True => div_true_kernel(iter),
+        RoundingMode::Trunc => div_trunc_kernel(iter),
+        RoundingMode::Floor => div_floor_kernel(iter),
+    }
+}
+
+pub fn div_true_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.common_dtype(), "div_cpu", T => {
+        cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, Div)
+    })
+}
+
+/// Runs a division of integers. Zero as a divisor is an error.
+fn divide<T: Integer>(iter: &TensorIterator, f: impl Fn(T, T) -> T + Sync) -> Result<()> {
+    let has_zero = AtomicBool::new(false);
+    binary_kernel(iter, grain::DIVISION, |a: T, b: T| {
+        if b == T::ZERO {
+            has_zero.store(true, Ordering::Relaxed);
+            return T::ZERO;
+        }
+        f(a, b)
+    })?;
+    if has_zero.into_inner() {
+        return Err(torch_error!(Runtime, "ZeroDivisionError"));
+    }
+    Ok(())
+}
+
+fn div_trunc_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.common_dtype();
+    if dtype.is_integral_type(false) {
+        return at_dispatch_integral_types!(dtype, "div_trunc_cpu", T => {
+            divide(iter, <T as Integer>::wrapping_div)
+        });
+    }
+    at_dispatch_floating_types!(dtype, "div_trunc_cpu", T => {
+        cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, DivTrunc)
+    })
+}
+
+fn div_floor_integer<T: Integer>(a: T, b: T) -> T {
+    let quotient = a.wrapping_div(b);
+    let is_inexact = a.wrapping_rem(b) != T::ZERO;
+    if is_inexact && a.is_negative() != b.is_negative() {
+        return quotient.wrapping_add(T::ONE.wrapping_neg());
+    }
+    quotient
+}
+
+fn div_floor_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.common_dtype();
+    if dtype.is_integral_type(false) {
+        return at_dispatch_integral_types!(dtype, "div_floor_cpu", T => {
+            divide(iter, div_floor_integer::<T>)
+        });
+    }
+    at_dispatch_floating_types!(dtype, "div_floor_cpu", T => {
+        cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, DivFloor)
+    })
+}
+
+/// Comparisons and logic. The output is `bool`, or of the type of the inputs if the caller gave one
+/// of another type.
+macro_rules! comparisons {
+    ($($kernel:ident, $name:literal: |$a:ident, $b:ident| $holds:expr;)*) => { $(
+        #[allow(clippy::bool_comparison, reason = "`bool` is one of several types")]
+        pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
+            let is_bool = iter.dtype(0) == ScalarType::Bool;
+            at_dispatch_all_types_and_bool!(iter.common_dtype(), $name, T => {
+                if is_bool {
+                    return binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| $holds);
+                }
+                binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| T::cast(Scalar::Bool($holds)))
+            })
+        }
+    )* };
+}
+
+comparisons! {
+    eq_kernel, "eq_cpu": |a, b| a == b;
+    ne_kernel, "ne_cpu": |a, b| a != b;
+    lt_kernel, "lt_cpu": |a, b| a < b;
+    le_kernel, "le_cpu": |a, b| a <= b;
+    gt_kernel, "gt_cpu": |a, b| a > b;
+    ge_kernel, "ge_cpu": |a, b| a >= b;
+    logical_and_kernel, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_or_kernel, "logical_or_cpu": |a, b| truth(a) | truth(b);
+}
+
+/// Whether a number is not zero.
+#[inline(always)]
+pub fn truth<T: Element>(x: T) -> bool {
+    x != T::cast(Scalar::Bool(false))
+}
+
+macro_rules! extremes {
+    ($($kernel:ident, $name:literal, $Op:ident, $of_integers:ident, $of_bools:expr;)*) => { $(
+        pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
+            let dtype = iter.dtype(0);
+            if dtype == ScalarType::Bool {
+                return binary_kernel(iter, grain::SIMPLE, $of_bools);
+            }
+            if dtype.is_integral_type(false) {
+                return at_dispatch_integral_types!(dtype, $name, T => {
+                    binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.$of_integers(b))
+                });
+            }
+            at_dispatch_floating_types!(dtype, $name, T => {
+                cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
+            })
+        }
+    )* };
+}
+
+extremes! {
+    maximum_kernel, "maximum_cpu", Maximum, max, |a: bool, b: bool| a | b;
+    minimum_kernel, "minimum_cpu", Minimum, min, |a: bool, b: bool| a & b;
+}
+
+macro_rules! floating_kernels {
+    ($($kernel:ident, $name:literal, $Op:ident;)*) => { $(
+        pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
+            at_dispatch_floating_types!(iter.dtype(0), $name, T => {
+                cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
+            })
+        }
+    )* };
+}
+
+floating_kernels! {
+    mse_kernel, "mse_cpu", SquaredDifference;
+    sigmoid_backward_kernel, "sigmoid_backward_cpu", SigmoidBackward;
+    tanh_backward_kernel, "tanh_backward_cpu", TanhBackward;
+}

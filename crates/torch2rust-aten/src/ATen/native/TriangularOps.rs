@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/TriangularOps.cpp (missing: compute_triu_tril, trace_backward, which belong to the kernels and to later stages)
+//   partial aten/src/ATen/native/TriangularOps.cpp (missing: trace_backward, which belongs to later stages)
 
 //! The upper and lower triangle of matrices.
 

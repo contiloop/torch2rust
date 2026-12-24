@@ -37,6 +37,7 @@
 //! compiled without the special instructions and calls each of them as a function.
 
 mod elementary;
+pub mod functional;
 mod portable;
 #[cfg(target_arch = "aarch64")]
 #[path = "vec128/vec128.rs"]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/LinearAlgebra.h (missing: linalg_vector_norm_scalar_type)
-//   partial aten/src/ATen/native/LinearAlgebra.cpp (missing: operators outside selection.rs, addmm_impl_cpu_ and bmm_out_or_baddbmm_ which belong to the kernels)
+//   partial aten/src/ATen/native/LinearAlgebra.cpp (missing: operators outside selection.rs)
 //   merged  aten/src/ATen/native/LinearAlgebraUtils.h
 //   partial aten/src/ATen/native/Blas.cpp (missing: gemv, dot_impl, vdot, scaled_dot_product_attention math)
 

@@ -20,8 +20,14 @@ use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
 
 const SEED: u64 = 7;
 
-fn suite() -> Suite {
+/// The tests of `torch2rust-cpu` include this file, and have their own version of this function.
+#[allow(dead_code)]
+fn register_backend() {
     common::reference::register();
+}
+
+fn suite() -> Suite {
+    crate::register_backend();
     Suite::load("aten_random")
 }
 
@@ -247,7 +253,7 @@ fn generators_are_independent() {
 
 #[test]
 fn distributions_check_their_arguments() {
-    common::reference::register();
+    crate::register_backend();
     let tensor = empty(3, ScalarType::Float);
     let kind = |result: torch2rust_c10::Result<Tensor>| result.unwrap_err().kind();
     assert_eq!(kind(ops::uniform_::call(&tensor, 1.0, 0.0, None)), ErrorKind::Runtime);

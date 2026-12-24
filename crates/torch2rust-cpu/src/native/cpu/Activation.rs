@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cpu/Activation.cpp (missing: operators outside selection.rs, half precision)
+//   ported  aten/src/ATen/native/cpu/Gelu.h
+
+//! Activation functions and their gradients.
+
+use super::loops::{binary_kernel, cpu_kernel_vec, grain, vectorized_for_each};
+use crate::vec_op;
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI, SQRT_2};
+use torch2rust_aten::native::activation::GeluType;
+use torch2rust_aten::{TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types};
+use torch2rust_c10::{Result, Scalar};
+
+const GELU_BETA: f64 = SQRT_2 * FRAC_2_SQRT_PI * 0.5;
+const GELU_KAPPA: f64 = 0.044715;
+
+vec_op! {
+    Gelu: long |[x]| {
+        let twice_cdf = (x * V::constant(FRAC_1_SQRT_2)).erf() + V::one();
+        x * V::constant(0.5) * twice_cdf
+    };
+    GeluTanh: long |[x]| {
+        let inner = V::constant(GELU_BETA) * (V::constant(GELU_KAPPA) * (x * x * x) + x);
+        V::constant(0.5) * x * (V::one() + inner.tanh())
+    };
+    GeluBackward: long |[grad, x]| {
+        let cdf = V::constant(0.5) * ((x * V::constant(FRAC_1_SQRT_2)).erf() + V::one());
+        let density = (x * x * V::constant(-0.5)).exp();
+        let density = V::constant(FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5) * density;
+        grad * x.mul_add(density, cdf)
+    };
+    GeluTanhBackward: long |[grad, x]| {
+        let (beta, kappa, half) =
+            (V::constant(GELU_BETA), V::constant(GELU_KAPPA), V::constant(0.5));
+        let square = x * x;
+        let tanh = (beta * (kappa * (square * x) + x)).tanh();
+        let left = half * (V::one() + tanh);
+        let inner = beta * (V::constant(3.0) * kappa * square + V::one());
+        let right = half * x * tanh.neg_mul_add(tanh, V::one()) * inner;
+        grad * (left + right)
+    };
+    Silu: long |[x]| x / ((-x).exp() + V::one());
+    SiluBackward: long |[grad, x]| {
+        let sigmoid = ((-x).exp() + V::one()).reciprocal();
+        grad * sigmoid * x.mul_add(V::one() - sigmoid, V::one())
+    };
+    LeakyRelu { slope }: |self, [x]| {
+        x * V::select(V::zero().lt(x), V::one(), V::splat(self.slope))
+    };
+    LeakyReluBackward { slope }: |self, [x, grad]| {
+        grad * V::select(V::zero().lt(x), V::one(), V::splat(self.slope))
+    };
+    ThresholdBackward { threshold }: |self, [x, grad]| {
+        V::select(x.le(V::splat(self.threshold)), V::zero(), grad)
+    };
+    /// What `LogSigmoid` keeps for its gradient.
+    LogSigmoidBuffer: long |[x]| (-x.abs()).exp();
+    LogSigmoid: long |[x, buffer]| x.minimum(V::zero()) - buffer.log1p();
+    LogSigmoidBackward: |[x, buffer, grad]| {
+        let share = buffer / (V::one() + buffer);
+        V::select(x.lt(V::zero()), V::one() - share, share) * grad
+    };
+}
+
+pub fn gelu_kernel_impl(iter: &mut TensorIterator, approximate: GeluType) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "GeluKernelImpl", T => match approximate {
+        GeluType::None => cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, Gelu),
+        GeluType::Tanh => cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, GeluTanh),
+    })
+}
+
+pub fn gelu_backward_kernel_impl(iter: &mut TensorIterator, approximate: GeluType) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "GeluBackwardKernelImpl", T => match approximate {
+        GeluType::None => cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, GeluBackward),
+        GeluType::Tanh => cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, GeluTanhBackward),
+    })
+}
+
+pub fn silu_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "silu_cpu", T => {
+        cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, Silu)
+    })
+}
+
+pub fn silu_backward_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "silu_backward_cpu", T => {
+        cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, SiluBackward)
+    })
+}
+
+pub fn leaky_relu_kernel(iter: &mut TensorIterator, slope: Scalar) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "leaky_relu_cpu", T => {
+        let slope: T = slope.to()?;
+        cpu_kernel_vec::<T, 1>(iter, grain::SIMPLE, LeakyRelu { slope })
+    })
+}
+
+pub fn leaky_relu_backward_kernel(iter: &mut TensorIterator, slope: Scalar) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "leaky_relu_backward_cpu", T => {
+        let slope: T = slope.to()?;
+        cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, LeakyReluBackward { slope })
+    })
+}
+
+/// 0 where the first input is not above the threshold, and the second input elsewhere: the gradient
+/// of `relu`.
+pub fn threshold_backward_kernel(iter: &mut TensorIterator, threshold: Scalar) -> Result<()> {
+    let dtype = iter.dtype(0);
+    if dtype.is_floating_type() {
+        return at_dispatch_floating_types!(dtype, "threshold_cpu", T => {
+            let threshold: T = threshold.to()?;
+            cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ThresholdBackward { threshold })
+        });
+    }
+    at_dispatch_integral_types!(dtype, "threshold_cpu", T => {
+        let threshold: T = threshold.to()?;
+        binary_kernel(iter, grain::SIMPLE, move |x: T, grad: T| {
+            if x <= threshold { 0 } else { grad }
+        })
+    })
+}
+
+/// The outputs are the result and the buffer.
+pub fn log_sigmoid_cpu_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(2), "log_sigmoid_cpu", T => {
+        let locked = iter.lock()?;
+        let mut first = locked.clone();
+        first.remove_operand(0);
+        vectorized_for_each::<T, 1>(&first, grain::FUNCTION, LogSigmoidBuffer);
+        // The second pass reads the buffer as its second input.
+        let mut second = locked.clone();
+        let (buffer, input) = (second.data_ptr(1), second.data_ptr(2));
+        let strides = [1, 2].map(|arg| second.strides(arg).to_vec());
+        second.set_operand(1, input, &strides[1]);
+        second.set_operand(2, buffer, &strides[0]);
+        vectorized_for_each::<T, 2>(&second, grain::FUNCTION, LogSigmoid);
+        Ok(())
+    })
+}
+
+pub fn log_sigmoid_backward_cpu_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "log_sigmoid_backward_cpu", T => {
+        cpu_kernel_vec::<T, 3>(iter, grain::DIVISION, LogSigmoidBackward)
+    })
+}
