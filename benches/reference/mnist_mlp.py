@@ -46,25 +46,20 @@ def step():
 
     def make(options):
         model = example.Net(128)
-        optimizer = example.SGD(model.parameters(), lr=LR, **options)
+        optimizer = torch.optim.SGD(model.parameters(), lr=LR, **options)
         return lambda: example.train_step(model, optimizer, images, labels)
 
     return fastest("step", {label: make(options) for label, options in OPTIMIZERS.items()}, 20)
 
 
-def epoch(loader, options):
+def epoch(loader):
     model = example.Net(128)
-    optimizer = example.SGD(model.parameters(), lr=LR, **options)
+    optimizer = torch.optim.SGD(model.parameters(), lr=LR)
     return lambda: example.train(model, optimizer, loader, CPU)
 
 
 def epoch_fastest_loader():
-    calls = {
-        f"{loader_label} with {label}": epoch(loader, options)
-        for loader_label, loader in loaders().items()
-        for label, options in OPTIMIZERS.items()
-    }
-    return fastest("epoch_fastest_loader", calls, 1)
+    return fastest("epoch_fastest_loader", {label: epoch(loader) for label, loader in loaders().items()}, 1)
 
 
 if __name__ == "__main__":
@@ -72,7 +67,7 @@ if __name__ == "__main__":
     serve(
         {
             "step": step,
-            "epoch": lambda: epoch(loaders()["the loader of the example"], {}),
+            "epoch": lambda: epoch(loaders()["the loader of the example"]),
             "epoch_fastest_loader": epoch_fastest_loader,
         }
     )

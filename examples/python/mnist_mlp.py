@@ -13,20 +13,16 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn.functional as F
-from torch import nn
-from torch.optim import SGD
-from torch.utils.data import DataLoader, TensorDataset
 
 
-class Net(nn.Module):
+class Net(torch.nn.Module):
     """Two linear layers with ``width`` numbers between them. The input has 28 * 28 pixels, and the output a
     score for each digit."""
 
     def __init__(self, width):
         super().__init__()
-        self.hidden = nn.Linear(28 * 28, width)
-        self.output = nn.Linear(width, 10)
+        self.hidden = torch.nn.Linear(28 * 28, width)
+        self.output = torch.nn.Linear(width, 10)
 
     def forward(self, images):
         x = self.hidden(images).relu()
@@ -47,13 +43,13 @@ def read(folder, part):
     images = read_idx(folder / f"{part}-images-idx3-ubyte")
     labels = read_idx(folder / f"{part}-labels-idx1-ubyte")
     images = images.reshape(-1, 28 * 28).to(torch.float32) / 255
-    return TensorDataset(images, labels.to(torch.int64))
+    return torch.utils.data.TensorDataset(images, labels.to(torch.int64))
 
 
 def train_step(model, optimizer, images, labels):
     """Changes the parameters a little, so that the loss for these images gets smaller. Returns the loss."""
     optimizer.zero_grad()
-    loss = F.cross_entropy(model(images), labels)
+    loss = torch.nn.functional.cross_entropy(model(images), labels)
     loss.backward()
     optimizer.step()
     return loss.detach()
@@ -93,14 +89,18 @@ def main():
     device = torch.device(options.device)
     torch.manual_seed(options.seed)
 
-    train_loader = DataLoader(read(options.data, "train"), 64, shuffle=True, num_workers=options.workers)
-    test_loader = DataLoader(read(options.data, "t10k"), 1000, num_workers=options.workers)
+    train_loader = torch.utils.data.DataLoader(
+        read(options.data, "train"), batch_size=64, shuffle=True, num_workers=options.workers
+    )
+    test_loader = torch.utils.data.DataLoader(
+        read(options.data, "t10k"), batch_size=1000, num_workers=options.workers
+    )
 
     model = Net(128)
     if options.load:
         model.load_state_dict(torch.load(options.load, map_location=device))
     model.to(device)
-    optimizer = SGD(model.parameters(), lr=0.1)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
 
     for epoch in range(1, options.epochs + 1):
         loss = train(model, optimizer, train_loader, device)

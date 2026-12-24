@@ -13,6 +13,7 @@ from pathlib import Path
 
 import torch
 from parity import Case
+from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "examples/python"))
@@ -28,7 +29,7 @@ CPU = torch.device("cpu")
 
 def make():
     model = example.Net(128)
-    return model, example.SGD(model.parameters(), lr=0.1)
+    return model, torch.optim.SGD(model.parameters(), lr=0.1)
 
 
 def steps(train_data):
@@ -37,7 +38,7 @@ def steps(train_data):
     params = [param.detach().clone() for param in model.parameters()]
     batches = torch.randperm(len(train_data))[: STEPS * BATCH_SIZE].reshape(STEPS, BATCH_SIZE)
     grads, losses = [], []
-    for images, labels in example.DataLoader(train_data, batch_sampler=batches.tolist()):
+    for images, labels in DataLoader(train_data, batch_sampler=batches.tolist()):
         losses.append(example.train_step(model, optimizer, images, labels))
         grads = grads or [param.grad.clone() for param in model.parameters()]
     return [*params, batches, *grads, torch.stack(losses)]
@@ -45,8 +46,8 @@ def steps(train_data):
 
 def epochs(train_data, test_data):
     torch.manual_seed(SEED)
-    train_loader = example.DataLoader(train_data, BATCH_SIZE, shuffle=True)
-    test_loader = example.DataLoader(test_data, 1000)
+    train_loader = DataLoader(train_data, BATCH_SIZE, shuffle=True)
+    test_loader = DataLoader(test_data, 1000)
     model, optimizer = make()
     results = []
     for _ in range(EPOCHS):

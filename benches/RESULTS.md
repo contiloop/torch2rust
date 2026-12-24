@@ -342,10 +342,47 @@ classes, batches of 64 images, SGD.
   batches and one number read at the end. Both programs are as they are in the repository.
 - `epoch_fastest_loader` is the same with the fastest loader. That is two worker threads on our side.
   PyTorch chooses between the loader of the example, two worker processes, and a loader that takes the
-  images of a batch at once.
+  images of a batch at once. For our loader that is the usual way.
 
 <!-- begin mnist_mlp -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 9.22 11.83 12.92.
+
+| benchmark            | torch2rust | PyTorch | PyTorch / torch2rust |
+| -------------------- | ---------: | ------: | -------------------: |
+| step                 |    70.3 µs |  345 µs |                 4.92 |
+| epoch                |    83.3 ms |  469 ms |                 5.63 |
+| epoch_fastest_loader |    77.9 ms |  355 ms |                 4.55 |
 <!-- end mnist_mlp -->
+
+A step took 54 µs in a program that measured its parts, as medians of 20,000 steps at a load average
+of 12:
+
+| part                                 |    time |
+| ------------------------------------ | ------: |
+| first layer                          | 16.0 µs |
+| `relu`                               |  1.5 µs |
+| second layer                         |  2.6 µs |
+| cross entropy                        |  3.7 µs |
+| `backward`                           | 23.3 µs |
+| `optimizer.step`                     |  5.8 µs |
+| removing old gradients and the graph |  1.0 µs |
+
+- **Two products** of 64x784x128 are the largest part. The one for the gradient of the first layer takes
+  9.0 µs and reads both operands in place. The one in the layer itself takes 12.3 µs, because the matrix
+  unit needs its weights and images transposed. The weights change in every step, so nothing of that can
+  be kept for the next one.
+- **About 30 operators** share the rest, most of it for checks, nodes and the 148 allocations of a step.
+  Setting up `TensorIterator` was only 3 % of the samples of a profiler, because five of these operators
+  use one.
+
+What was tried after our side was faster than PyTorch, as changes of the whole step:
+
+- Copying the bias to the rows of the output directly instead of with `expand` and `copy_`, and making the
+  table of the graph large enough at once: 2 % faster.
+- Summing the gradient of a bias without a view of the result: 1 % faster.
+- 1, 2, 3, 4 or 7 threads for the update of the parameters. More threads update faster, but then the next
+  step has to fetch the weights from the caches of several cores. Between 2 and 7 threads the difference
+  was below 2 %, and one thread was 8 % slower. Nothing was changed.
 
 ## Products on the GPU of a Mac
 

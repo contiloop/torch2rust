@@ -159,9 +159,13 @@
 //!
 //! # What is missing
 //!
-//! This is the first stage of the port. Convolutions, pooling, embeddings, normalization, attention and
-//! their modules are not there yet, and neither are learning rate schedulers, complex and quantized
-//! numbers and distributed training. The documentation of each module names what else is missing.
+//! This is the first stage of the port. It has no convolutions, pooling, embeddings, normalization and
+//! attention yet, and no modules for them. Learning rate schedulers, complex and quantized numbers and
+//! distributed training are missing as well. An operator that has a name here but no computation
+//! returns an error of the kind [`ErrorKind::NotImplemented`].
+//!
+//! `{x:?}` shows the shape and the type of a tensor but not its elements, which
+//! [`x.to_vec()`](Tensor::to_vec) returns.
 #![deny(unsafe_code)]
 
 mod constants;
