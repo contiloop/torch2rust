@@ -424,7 +424,7 @@ pub fn norm_backward_kernel(
         // The sums of the weights of each block, and then those of the biases.
         let mut buffer = vec![0f64; if has_sums { 2 * blocks * channels } else { 0 }];
         let buffer = Place(buffer.as_mut_ptr());
-        parallel_for(0..blocks, 1, |own| {
+        parallel_for_balanced(0..blocks, 1, |own| {
             for block in own {
                 let range = block * per_block..rows.count.min((block + 1) * per_block);
                 let own = [block, blocks + block].map(|i| Place(buffer.at(i * channels)));

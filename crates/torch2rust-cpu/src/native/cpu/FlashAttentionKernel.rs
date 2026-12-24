@@ -10,7 +10,7 @@
 
 use super::vec::functional::{map, map_reduce, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
-use crate::engine::{parallel_for, parallel_for_balanced};
+use crate::engine::parallel_for_balanced;
 use crate::gemm::{self, MatMut, MatRef, Numeric};
 use std::ops::Range;
 use torch2rust_aten::native::transformers::attention::{
@@ -185,7 +185,8 @@ impl<T: Real + Numeric> Attention<T> {
         }
     }
 
-    /// Adds the masks to a row of a block of scores.
+    /// Adds the mask to a row of a block of scores. Returns how many of its first scores can be seen if
+    /// `is_causal` is set, and all otherwise. The others are left as they are.
     ///
     /// # Safety
     /// As for [`Attention::scores`].
@@ -195,8 +196,11 @@ impl<T: Real + Numeric> Attention<T> {
         block: &Block,
         row: usize,
         scores: *mut T,
-    ) {
-        let (place, len) = (block.rows.start + row, block.keys.len());
+    ) -> usize {
+        let (place, mut len) = (block.rows.start + row, block.keys.len());
+        if self.is_causal {
+            len = (place + 1).saturating_sub(block.keys.start).min(len);
+        }
         // SAFETY: passed on. The mask has an element for each score.
         unsafe {
             if let Some(mask) = &self.mask {
@@ -217,12 +221,8 @@ impl<T: Real + Numeric> Attention<T> {
                     }
                 }
             }
-            if self.is_causal {
-                for i in (place + 1).saturating_sub(block.keys.start).min(len)..len {
-                    scores.add(i).write(-T::INFINITY);
-                }
-            }
         }
+        len
     }
 }
 
@@ -261,20 +261,19 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
     #[inline(always)]
     fn run<I: Isa>(self) {
         let Exponentials { attention, block, scores, max, sum, out } = self;
-        let (len, width) = (block.keys.len(), attention.width);
+        let width = attention.width;
         let is_first = block.keys.start == 0;
         for row in 0..block.rows.len() {
-            let scores = scores.wrapping_add(row * len);
+            let scores = scores.wrapping_add(row * block.keys.len());
             // SAFETY: the operands are locked, and the buffers of this thread have room for the block.
             unsafe {
-                attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let len = attention.add_mask::<T::Vec<I>>(block, row, scores);
+                scores.add(len).write_bytes(0, block.keys.len() - len);
                 let own = largest::<T::Vec<I>>(scores, len);
                 let new = if max[row] > own { max[row] } else { own };
                 if new == -T::INFINITY {
                     // Nothing is visible yet. The exponential of a difference of infinities is no number.
-                    map(scores, [scores.cast_const()], len, |[_]: [T::Vec<I>; 1]| {
-                        T::Vec::<I>::zero()
-                    });
+                    scores.write_bytes(0, len);
                     continue;
                 }
                 let shift = T::Vec::<I>::splat(new);
@@ -437,12 +436,12 @@ impl<T: Real + Numeric> Kernel for Slopes<'_, T> {
     #[inline(always)]
     fn run<I: Isa>(self) {
         let Slopes { attention, block, logsumexp, scores } = self;
-        let len = block.keys.len();
         for (row, place) in block.rows.clone().enumerate() {
-            let scores = scores.wrapping_add(row * len);
+            let scores = scores.wrapping_add(row * block.keys.len());
             // SAFETY: the operands are locked, and the buffer of this thread has room for the block.
             unsafe {
-                attention.add_mask::<T::Vec<I>>(block, row, scores);
+                let len = attention.add_mask::<T::Vec<I>>(block, row, scores);
+                scores.add(len).write_bytes(0, block.keys.len() - len);
                 let sum = T::Vec::<I>::splat(*logsumexp.at(block.batch, block.head, place));
                 map(scores, [scores.cast_const()], len, |[x]: [T::Vec<I>; 1]| (x - sum).exp());
             }
@@ -530,7 +529,7 @@ pub fn flash_attention_backward_kernel(
         let grads = [3, 4, 5].map(|i| View::<T>::new(&locked, next + i));
         let backward = Backward { attention: &attention, grad_out, out, logsumexp, grads };
         // A head of the key gets sums over the whole query, so it belongs to one thread.
-        parallel_for(0..attention.batch * attention.heads / attention.repeats, 1, |units| {
+        parallel_for_balanced(0..attention.batch * attention.heads / attention.repeats, 1, |units| {
             // SAFETY: the operands are locked, and each head belongs to one thread.
             unsafe { backward.run(units) };
         });
@@ -643,9 +642,13 @@ unsafe fn clear<T: Real>(
 ) {
     for place in places.clone() {
         let start = x.at(batch, head, place);
-        for i in 0..width as isize {
-            // SAFETY: passed on.
-            unsafe { start.offset(i * x.strides[3]).write(T::ZERO) };
+        // SAFETY: passed on. A number whose bytes are 0 is 0.
+        unsafe {
+            if x.strides[3] == 1 {
+                start.write_bytes(0, width);
+            } else {
+                (0..width as isize).for_each(|i| start.offset(i * x.strides[3]).write(T::ZERO));
+            }
         }
     }
 }
