@@ -4,8 +4,9 @@
 
 use cubecl::ir::{ElemType, FloatKind, IntKind, UIntKind};
 use cubecl::prelude::*;
+use std::fmt::Display;
 use torch2rust_aten::at_dispatch_stored_types;
-use torch2rust_c10::{Result, Scalar, ScalarType, torch_error};
+use torch2rust_c10::{Error, Result, Scalar, ScalarType, torch_error};
 
 /// A type that tensors on the GPU store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,8 +22,8 @@ pub(crate) enum Elem {
 }
 
 impl Elem {
-    /// Any type that can be stored.
-    pub fn stored(dtype: ScalarType) -> Result<Elem> {
+    /// Any type that can be stored. `name` is that of the operator, for the error.
+    pub fn stored(dtype: ScalarType, name: impl Display) -> Result<Elem> {
         Ok(match dtype {
             ScalarType::Float => Elem::F32,
             ScalarType::Half => Elem::F16,
@@ -31,14 +32,12 @@ impl Elem {
             ScalarType::Int => Elem::I32,
             ScalarType::Byte => Elem::U8,
             ScalarType::Bool => Elem::Bool,
-            ScalarType::Double => {
-                return Err(torch_error!(
-                    Type,
-                    "The GPU does not support float64. Please use float32 instead."
-                ));
-            }
+            ScalarType::Double => return Err(no_float64(name)),
             other => {
-                return Err(torch_error!(NotImplemented, "the GPU has no kernels for {other}"));
+                return Err(torch_error!(
+                    NotImplemented,
+                    "\"{name}\" not implemented for '{other}' on the GPU"
+                ));
             }
         })
     }
@@ -46,7 +45,7 @@ impl Elem {
     /// A type that kernels compute with. The types with half precision can only be stored and
     /// converted.
     pub fn computed(dtype: ScalarType, name: &str) -> Result<Elem> {
-        match Elem::stored(dtype) {
+        match Elem::stored(dtype, name) {
             Ok(Elem::F16 | Elem::BF16) => Err(torch_error!(
                 NotImplemented,
                 "\"{name}\" not implemented for '{dtype}' on the GPU"
@@ -59,6 +58,7 @@ impl Elem {
     pub fn floating(dtype: ScalarType, name: &str) -> Result<Elem> {
         match dtype {
             ScalarType::Float => Ok(Elem::F32),
+            ScalarType::Double => Err(no_float64(name)),
             _ => Err(torch_error!(
                 NotImplemented,
                 "\"{name}\" not implemented for '{dtype}' on the GPU"
@@ -90,6 +90,26 @@ impl Elem {
     pub fn is_float(self) -> bool {
         matches!(self, Elem::F32 | Elem::F16 | Elem::BF16)
     }
+}
+
+/// The error for `float64`, which no kernel has. A Mac has no GPU of NVIDIA, and no other system has `mps`.
+#[cold]
+fn no_float64(name: impl Display) -> Error {
+    if cfg!(target_os = "macos") {
+        torch_error!(Type, "The GPU does not support float64. Please use float32 instead.")
+    } else {
+        no_float64_on_cuda(name)
+    }
+}
+
+/// GPUs of NVIDIA have the type, but nobody could test kernels for it, and those of `mps` cannot have it.
+#[cold]
+pub(super) fn no_float64_on_cuda(name: impl Display) -> Error {
+    torch_error!(
+        NotImplemented,
+        "\"{name}\" is not implemented for 'float64' on the device 'cuda' of torch2rust, where no tensor can \
+         have this type. Please use float32 instead."
+    )
 }
 
 /// The number as an element of the type. Fails if the type has no such number.

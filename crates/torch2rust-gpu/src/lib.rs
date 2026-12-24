@@ -2,8 +2,9 @@
 
 //! GPU backend: kernels written in Rust with CubeCL for Metal and CUDA.
 //!
-//! [`register`] adds the device `mps` on Macs with Apple processors. With the feature `cuda`, it also
-//! adds the experimental device `cuda`, which has never run on the hardware ([`cuda`]).
+//! [`register`] adds the devices `mps`, for Macs with Apple processors, and `cuda`. The latter is an
+//! experiment that has never run on the hardware. It needs the feature `cuda` and a switch in the program
+//! ([`cuda`]).
 //!
 //! # From an operator to the GPU
 //!
@@ -24,7 +25,6 @@
 mod command;
 #[cfg(any(feature = "cuda", all(target_os = "macos", feature = "metal-native")))]
 mod cubecl_stream;
-#[cfg_attr(not(feature = "cuda"), path = "cuda_missing.rs")]
 pub mod cuda;
 mod generator;
 mod joining;
@@ -36,11 +36,12 @@ mod stream;
 
 use std::sync::{Once, OnceLock};
 use torch2rust_aten::{Backend, Generator, TensorIterator, register_backend};
-use torch2rust_c10::{Device, DeviceType, DispatchKey, Result};
+use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, torch_check_not_implemented};
 
 /// How operators become commands of the GPU, for tests and measurements.
 pub mod commands {
     pub use crate::joining::{CommandCounts, Joining, set_joining};
+    pub use crate::stream::set_matrix_blocks;
     use torch2rust_c10::{Device, Result};
 
     /// Counts the commands of all operators that were called on the device so far. Those that wait for
@@ -55,13 +56,14 @@ pub mod commands {
 /// A kind of GPU, of which the first one is used.
 struct GpuBackend {
     device: Device,
-    is_available: fn() -> bool,
+    /// Fails if there is no GPU, and says why.
+    check: fn() -> Result<()>,
     generator: OnceLock<Generator>,
 }
 
 impl GpuBackend {
-    const fn new(device: Device, is_available: fn() -> bool) -> GpuBackend {
-        GpuBackend { device, is_available, generator: OnceLock::new() }
+    const fn new(device: Device, check: fn() -> Result<()>) -> GpuBackend {
+        GpuBackend { device, check, generator: OnceLock::new() }
     }
 }
 
@@ -71,7 +73,11 @@ impl Backend for GpuBackend {
     }
 
     fn device_count(&self) -> usize {
-        usize::from((self.is_available)())
+        usize::from((self.check)().is_ok())
+    }
+
+    fn check_device(&self) -> Result<()> {
+        (self.check)()
     }
 
     fn current_device(&self) -> Device {
@@ -87,7 +93,15 @@ impl Backend for GpuBackend {
     }
 
     fn default_generator(&self, _device: Device) -> Result<Generator> {
-        Ok(self.generator.get_or_init(|| generator::create(self.device)).clone())
+        let create = || {
+            let generator = generator::create(self.device);
+            if self.device.is_cuda() {
+                // The program may have called `manual_seed` before it switched the device on.
+                generator.manual_seed(torch2rust_aten::initial_seed());
+            }
+            generator
+        };
+        Ok(self.generator.get_or_init(create).clone())
     }
 
     fn new_generator(&self, device: Device) -> Result<Generator> {
@@ -116,9 +130,13 @@ impl Backend for GpuBackend {
     }
 }
 
-static MPS: GpuBackend = GpuBackend::new(mps::MPS, mps::is_available);
-#[cfg(feature = "cuda")]
-static CUDA: GpuBackend = GpuBackend::new(cuda::CUDA, cuda::is_available);
+fn check_mps() -> Result<()> {
+    torch_check_not_implemented!(mps::is_available(), "this machine has no device 'mps'");
+    Ok(())
+}
+
+static MPS: GpuBackend = GpuBackend::new(mps::MPS, check_mps);
+static CUDA: GpuBackend = GpuBackend::new(cuda::CUDA, cuda::check);
 
 /// Registers the GPUs, whether or not this machine has one. A device that is missing gives an error
 /// when it is used.
@@ -129,9 +147,8 @@ pub fn register() {
         torch2rust_c10::set_allocator(DeviceType::MPS, &mps::ALLOCATOR, 0);
         register_backend(&MPS, || native::kernels().register(DispatchKey::MPS));
         #[cfg(feature = "cuda")]
-        {
-            torch2rust_c10::set_allocator(DeviceType::CUDA, &cuda::ALLOCATOR, 0);
-            register_backend(&CUDA, || native::kernels().register(DispatchKey::CUDA));
-        }
+        torch2rust_c10::set_allocator(DeviceType::CUDA, &cuda::ALLOCATOR, 0);
+        // Without the feature, every operator finds out that there is no device, and says why.
+        register_backend(&CUDA, || native::kernels_without_float64().register(DispatchKey::CUDA));
     });
 }

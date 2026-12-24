@@ -81,11 +81,13 @@ pub(crate) fn lerp_kernel(iter: &TensorIterator, weight: Option<Scalar>) -> Resu
 }
 
 pub(crate) fn fill_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    elementwise(iter, passing_type(Elem::stored(iter.dtype(0))?), Identity, &[value])
+    let elem = Elem::stored(iter.dtype(0), "fill_")?;
+    elementwise(iter, passing_type(elem), Identity, &[value])
 }
 
 pub(crate) fn masked_fill_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
     // The original refuses a number that the type does not have, even if no element changes.
     checked(value, iter.dtype(0))?;
-    elementwise(iter, passing_type(Elem::stored(iter.dtype(0))?), MaskedFill, &[value])
+    let elem = Elem::stored(iter.dtype(0), "masked_fill_")?;
+    elementwise(iter, passing_type(elem), MaskedFill, &[value])
 }
