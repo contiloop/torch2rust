@@ -10,7 +10,26 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use torch2rust_c10::Device;
 use torch2rust_parity::Suite;
-use torch2rust_parity::calls::{Setting, compare, cpu_tolerance};
+use torch2rust_parity::calls::{Setting, compare, cpu_tolerance, has_mixed_types};
+
+/// Operators that the requirements leave to the CPU, and those that consist of them.
+const NOT_ON_GPU: &[&str] = &[
+    "cumprod",
+    "cumprod_backward",
+    "cumsum",
+    "multinomial",
+    "prod",
+    "sort",
+    "topk",
+    "unfold",
+    "unfold_backward",
+];
+
+fn is_float_to_uint8(call: &Value) -> bool {
+    let dtype = |name: &str| call["args"][name]["dtype"].as_str().unwrap_or("").to_owned();
+    let is_float = ["self", "src"].iter().any(|name| dtype(name).contains("float"));
+    is_float && ["dtype", "other", "self"].iter().any(|name| dtype(name) == "uint8")
+}
 
 struct Gpu;
 
@@ -19,8 +38,50 @@ impl Setting for Gpu {
         MPS
     }
 
-    fn is_known_difference(&self, _family: &str, _call: &Value, _expected: &Value) -> bool {
-        false
+    fn is_known_difference(&self, _family: &str, call: &Value, expected: &Value) -> bool {
+        let op = call["op"].as_str().unwrap();
+        let name = op.split('.').next().unwrap();
+        if NOT_ON_GPU.contains(&name.trim_end_matches('_')) {
+            return true;
+        }
+        match name {
+            // A GPU has no error for a division of integers by zero.
+            "div" | "div_" => expected["message"] == "ZeroDivisionError",
+            // C++ does not define this conversion for negative numbers, and PyTorch mixes two
+            // results in one tensor. In torch2rust they wrap around on every device.
+            "to" | "copy_" | "copy" => is_float_to_uint8(call),
+            _ => false,
+        }
+    }
+
+    fn accepts(&self, call: &Value, actual: &Value, expected: &Value) -> bool {
+        let op = call["op"].as_str().unwrap();
+        let is_missing = actual["error"] == "NotImplementedError";
+        // Numbers with half precision can be stored, moved and converted, but not computed with.
+        if is_missing && call["args"].to_string().contains("float16") {
+            return true;
+        }
+        let both_fail = actual.get("error").is_some() && expected.get("error").is_some();
+        match op {
+            // The tensor is on the GPU and not where the call wants it.
+            "to.device" => call["args"]["device"]["device"] == "cpu",
+            // It takes indices only from the CPU, and says so before it checks anything else.
+            "tensor_split.tensor_indices_or_sections" => actual["error"] == "RuntimeError",
+            // The missing type is noticed before the memory format that does not fit.
+            "to.dtype" | "to.dtype_layout" => both_fail && actual["error"] == "TypeError",
+            // The CPU of PyTorch turns 0.5 into a `uint8` first, which is false. `mps` does not.
+            "all.out" | "any.out" => {
+                call["args"]["out"]["dtype"] == "uint8" && call["args"].to_string().contains("float")
+            }
+            // PyTorch refuses the call on `mps` as well, although not on the CPU.
+            _ => expected["mps"] == "error" && actual.get("error").is_some() && !is_missing,
+        }
+    }
+
+    /// The reference for strides ran on the CPU, where operands of another type are converted first
+    /// and can get other strides. The kernels of the GPU convert while they compute.
+    fn compares_strides(&self, call: &Value, _expected: &Value) -> bool {
+        !has_mixed_types(call)
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.

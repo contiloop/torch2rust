@@ -3,7 +3,8 @@
 //! The types of the elements in memory and in kernels.
 
 use cubecl::ir::{ElemType, FloatKind, IntKind, UIntKind};
-use torch2rust_c10::{Result, ScalarType, torch_error};
+use torch2rust_aten::at_dispatch_stored_types;
+use torch2rust_c10::{Result, Scalar, ScalarType, torch_error};
 
 /// A type that tensors on the GPU store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,6 +30,12 @@ impl Elem {
             ScalarType::Int => Elem::I32,
             ScalarType::Byte => Elem::U8,
             ScalarType::Bool => Elem::Bool,
+            ScalarType::Double => {
+                return Err(torch_error!(
+                    Type,
+                    "The GPU does not support float64. Please use float32 instead."
+                ));
+            }
             other => {
                 return Err(torch_error!(NotImplemented, "the GPU has no kernels for {other}"));
             }
@@ -39,7 +46,7 @@ impl Elem {
     /// converted.
     pub fn computed(dtype: ScalarType, name: &str) -> Result<Elem> {
         match Elem::stored(dtype) {
-            Ok(Elem::F16 | Elem::BF16) | Err(_) => Err(torch_error!(
+            Ok(Elem::F16 | Elem::BF16) => Err(torch_error!(
                 NotImplemented,
                 "\"{name}\" not implemented for '{dtype}' on the GPU"
             )),
@@ -82,4 +89,9 @@ impl Elem {
     pub fn is_float(self) -> bool {
         matches!(self, Elem::F32 | Elem::F16 | Elem::BF16)
     }
+}
+
+/// The number as an element of the type. Fails if the type has no such number.
+pub(crate) fn checked(value: Scalar, dtype: ScalarType) -> Result<Scalar> {
+    at_dispatch_stored_types!(dtype, "number", E => value.to::<E>().map(Scalar::from))
 }

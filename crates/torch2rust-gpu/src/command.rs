@@ -36,9 +36,9 @@
 //! gives it. For that, the caller has checked the sizes of its tensors, which happens when their
 //! storages are locked, and kernels compare every index that comes from a tensor with the size.
 
-use cubecl::frontend::{BufferCompilationArg, SequenceCompilationArg};
+use cubecl::frontend::{BufferCompilationArg, InputScalarCompilationArg, SequenceCompilationArg};
 use cubecl::ir::settings::{Dim3, ExecutionMode, KernelSettings};
-use cubecl::ir::{AddressType, DeviceProperties, TargetProperties};
+use cubecl::ir::{AddressType, DeviceProperties, ElemType, TargetProperties};
 use cubecl::prelude::CubeKernel;
 use smallvec::SmallVec;
 use std::any::{Any, TypeId};
@@ -80,6 +80,12 @@ impl Target {
 /// Describes an argument that is a buffer to the constructor of a kernel.
 pub(crate) fn buffer() -> BufferCompilationArg {
     BufferCompilationArg { inplace: None }
+}
+
+/// Describes an argument that is an [`cubecl::prelude::InputScalar`]: a number of a type that is
+/// chosen when the kernel is made. A [`Command`] has numbers of `f32`, `i64` and `u32`.
+pub(crate) fn number(ty: ElemType) -> InputScalarCompilationArg {
+    InputScalarCompilationArg::new(ty)
 }
 
 /// Describes an argument that is a [`cubecl::prelude::Sequence`] of `count` numbers.

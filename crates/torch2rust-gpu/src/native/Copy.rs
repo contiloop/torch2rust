@@ -36,7 +36,7 @@ impl Operation for Identity {
 }
 
 /// The type in which a conversion passes through the kernel. It holds every value of `from`.
-fn passing_type(from: Elem) -> Elem {
+pub(crate) fn passing_type(from: Elem) -> Elem {
     match from {
         Elem::F16 | Elem::BF16 => Elem::F32,
         other => other,

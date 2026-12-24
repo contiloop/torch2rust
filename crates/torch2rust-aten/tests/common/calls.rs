@@ -21,6 +21,19 @@ pub trait Setting {
     /// Whether the result differs from PyTorch on purpose. Every case needs its reason in the code.
     fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool;
 
+    /// Like [`Setting::is_known_difference`], when it depends on what this side returned.
+    fn accepts(&self, _call: &Value, _actual: &Value, _expected: &Value) -> bool {
+        false
+    }
+
+    /// Whether the strides must be those of PyTorch.
+    fn compares_strides(&self, call: &Value, expected: &Value) -> bool {
+        // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of
+        // another type are converted first, which can give them other strides, and with them the
+        // result.
+        !(expected.get("ran_on").is_some() && has_mixed_types(call))
+    }
+
     /// How far an element of the type may be from that of PyTorch, relative to its size or to 1.
     fn tolerance(&self, _call: &Value, dtype: &str) -> f64 {
         cpu_tolerance(dtype)
@@ -109,7 +122,7 @@ fn is_close(actual: &Value, expected: &Value, tolerance: f64) -> bool {
     a == e || (a.is_nan() && e.is_nan()) || is_near
 }
 
-fn has_mixed_types(call: &Value) -> bool {
+pub fn has_mixed_types(call: &Value) -> bool {
     let mut dtypes = call["args"].as_object().unwrap().values().filter_map(|v| v.get("dtype"));
     dtypes.next().is_some_and(|first| dtypes.any(|dtype| dtype != first))
 }
@@ -127,9 +140,7 @@ fn difference(
     if actual.get("error").is_some() {
         return Some("unexpected error".to_owned());
     }
-    // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of another
-    // type are converted first, which can give them other strides, and with them the result.
-    let strides_depend_on_device = expected.get("ran_on").is_some() && has_mixed_types(call);
+    let compares_strides = setting.compares_strides(call, expected);
     let list = |value: &Value| value["results"].as_array().cloned().unwrap_or_default();
     let (actual, expected) = (list(actual), list(expected));
     if actual.len() != expected.len() {
@@ -143,7 +154,7 @@ fn difference(
             continue;
         }
         let mut keys = vec!["size", "offset", "dtype", "alias", "is_same"];
-        if !strides_depend_on_device {
+        if compares_strides {
             keys.push("stride");
         }
         if let Some(key) = keys.into_iter().find(|key| a[key] != e[key]) {
@@ -188,6 +199,10 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             continue;
         };
         if let Some(what) = difference(call, &actual, expected, setting) {
+            if setting.accepts(call, &actual, expected) {
+                skipped += 1;
+                continue;
+            }
             failed += 1;
             let key = (call["op"].as_str().unwrap().to_owned(), what);
             wrong

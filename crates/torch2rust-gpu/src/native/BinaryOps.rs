@@ -1,48 +1,348 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
+//   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
+//   replaced aten/src/ATen/native/mps/operations/BinaryKernel.mm
+//   replaced aten/src/ATen/native/mps/kernels/BinaryKernel.metal
+//   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
+//   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
+//   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
+//   replaced aten/src/ATen/native/cuda/BinaryInternal.h
+//   replaced aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu
+//   replaced aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu
+//   replaced aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu
+//   replaced aten/src/ATen/native/cuda/BinaryMulKernel.cu
+//   replaced aten/src/ATen/native/cuda/CompareEQKernel.cu
+//   replaced aten/src/ATen/native/cuda/CompareKernels.cu
+//   replaced aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu
+//   replaced aten/src/ATen/native/cuda/Pow.cuh
+//   replaced aten/src/ATen/native/cuda/PowKernel.cu
 
-//! Arithmetic with two tensors.
+//! Functions of two elements: arithmetic, comparisons, powers and some derivatives.
 
-use super::elem::Elem;
-use super::loops::{Operation, T, V, elementwise};
-use cubecl::ir::Scope;
+use super::elem::{Elem, checked};
+use super::loops::{elementwise, operations};
 use cubecl::prelude::*;
-use smallvec::{SmallVec, smallvec};
-use torch2rust_aten::TensorIterator;
+use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
+use torch2rust_aten::{Tensor, TensorIterator, ops};
+use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
+use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{Result, Scalar};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Binary {
-    Add,
-    /// `a + alpha * b`
-    AddScaled,
+operations! {
+    /// Functions for every type. Comparisons return 0 or 1.
+    Binary {
+        Add => add(a, b),
+        // `a + alpha * b`
+        AddScaled => add_scaled(a, b, alpha),
+        Sub => sub(a, b),
+        Mul => mul(a, b),
+        Eq => eq(a, b),
+        Ne => ne(a, b),
+        Lt => lt(a, b),
+        Le => le(a, b),
+        Gt => gt(a, b),
+        Ge => ge(a, b),
+        LogicalAnd => logical_and(a, b),
+        LogicalOr => logical_or(a, b),
+        Maximum => maximum(a, b),
+        Minimum => minimum(a, b),
+    }
+}
+
+operations! {
+    RealBinary {
+        Div => div(a, b),
+        DivFloor => div_floor(a, b),
+        DivTrunc => div_trunc(a, b),
+        Pow => pow(a, b),
+        SquaredDifference => squared_difference(a, b),
+        // The derivatives of functions, from the gradient of their output and the output itself.
+        SigmoidBackward => sigmoid_backward(grad, y),
+        TanhBackward => tanh_backward(grad, y),
+    }
+}
+
+operations! {
+    IntBinary {
+        DivFloor => int_div_floor(a, b),
+        DivTrunc => int_div_trunc(a, b),
+        Pow => int_pow(a, b),
+    }
+}
+
+operations! {
+    /// Powers with a fixed exponent that need no logarithm.
+    FixedPower {
+        Square => square(x),
+        Cube => cube_power(x),
+        InverseSquare => inverse_square(x),
+    }
 }
 
 #[cube]
-fn add(a: T, b: T) -> T {
+fn add<E: Numeric>(a: E, b: E) -> E {
     a + b
 }
 
 #[cube]
-fn add_scaled(a: T, b: T, alpha: T) -> T {
+fn add_scaled<E: Numeric>(a: E, b: E, alpha: E) -> E {
     a + b * alpha
 }
 
-impl Operation for Binary {
-    fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
-        smallvec![match self {
-            Binary::Add => add::expand(scope, x[0], x[1]),
-            Binary::AddScaled => add_scaled::expand(scope, x[0], x[1], x[2]),
-        }]
+#[cube]
+fn sub<E: Numeric>(a: E, b: E) -> E {
+    a - b
+}
+
+#[cube]
+fn mul<E: Numeric>(a: E, b: E) -> E {
+    a * b
+}
+
+#[cube]
+fn eq<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a == b)
+}
+
+#[cube]
+fn ne<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a != b)
+}
+
+#[cube]
+fn lt<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a < b)
+}
+
+#[cube]
+fn le<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a <= b)
+}
+
+#[cube]
+fn gt<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a > b)
+}
+
+#[cube]
+fn ge<E: Numeric>(a: E, b: E) -> E {
+    E::cast_from(a >= b)
+}
+
+#[cube]
+fn logical_and<E: Numeric>(a: E, b: E) -> E {
+    let zero = E::from_int(0);
+    E::cast_from(a != zero && b != zero)
+}
+
+#[cube]
+fn logical_or<E: Numeric>(a: E, b: E) -> E {
+    let zero = E::from_int(0);
+    E::cast_from(a != zero || b != zero)
+}
+
+/// NaN if one of the two is.
+#[cube]
+fn maximum<E: Numeric>(a: E, b: E) -> E {
+    select(a > b || a != a, a, b)
+}
+
+#[cube]
+fn minimum<E: Numeric>(a: E, b: E) -> E {
+    select(a < b || a != a, a, b)
+}
+
+#[cube]
+fn div<F: Float>(a: F, b: F) -> F {
+    a / b
+}
+
+#[cube]
+fn div_trunc<F: Float>(a: F, b: F) -> F {
+    (a / b).trunc()
+}
+
+/// `div_floor_floating`: finds the quotient from the remainder, which is exact, so that a quotient
+/// just below an integer is not rounded up to it.
+#[cube]
+fn div_floor<F: Float>(a: F, b: F) -> F {
+    let zero = F::new(0.0_f32);
+    let one = F::new(1.0_f32);
+    let remainder = a % b;
+    let is_below = (b < zero && remainder > zero) || (b > zero && remainder < zero);
+    let quotient = (a - remainder) / b - select(is_below, one, zero);
+    let floor = quotient.floor();
+    let floor = floor + select(quotient - floor > F::new(0.5_f32), one, zero);
+    let plain = a / b;
+    // Keeps the sign of a zero.
+    let floor = select(quotient == zero, plain * zero, floor);
+    select(b == zero, plain, floor)
+}
+
+/// A division by zero has no result on a GPU. Here it gives 0.
+#[cube]
+fn int_div_trunc<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let is_zero = b == zero;
+    let quotient = a / select(is_zero, I::from_int(1), b);
+    select(is_zero, zero, quotient)
+}
+
+#[cube]
+fn int_div_floor<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let quotient = int_div_trunc::<I>(a, b);
+    let is_exact = quotient * b == a || b == zero;
+    let is_below = !is_exact && ((a < zero && b > zero) || (a > zero && b < zero));
+    quotient - I::cast_from(is_below)
+}
+
+/// The function of Metal needs help with negative bases.
+#[cube]
+fn pow<F: Float>(base: F, exponent: F) -> F {
+    let zero = F::new(0.0_f32);
+    let one = F::new(1.0_f32);
+    let half = exponent * F::new(0.5_f32);
+    let is_integer = exponent.floor() == exponent;
+    let is_even = half.floor() == half;
+    let size = base.abs().powf(exponent);
+    // An infinite exponent is even.
+    let is_negative = base < zero && is_integer && !is_even;
+    let result = select(is_negative, -size, size);
+    let nan = zero / zero;
+    let has_no_result = base < zero && !is_integer && base.abs() != F::INFINITY;
+    let result = select(has_no_result, nan, result);
+    let result = select(base != base || exponent != exponent, nan, result);
+    select(exponent == zero || base == one, one, result)
+}
+
+/// `powi`: a negative exponent gives 0, except for a base of 1 or -1.
+#[cube]
+fn int_pow<I: Int>(base: I, exponent: I) -> I {
+    let zero = I::from_int(0);
+    let one = I::from_int(1);
+    let mut result = one;
+    if exponent < zero {
+        let is_odd = (exponent & one) == one;
+        let minus_one = zero - one;
+        let of_minus_one = select(is_odd, minus_one, one);
+        result = select(base == one, one, select(base == minus_one, of_minus_one, zero));
+    } else {
+        let mut factor = base;
+        let mut rest = exponent;
+        while rest > zero {
+            if (rest & one) == one {
+                result *= factor;
+            }
+            factor *= factor;
+            rest = rest >> one;
+        }
+    }
+    result
+}
+
+#[cube]
+fn square<E: Numeric>(x: E) -> E {
+    x * x
+}
+
+#[cube]
+fn cube_power<E: Numeric>(x: E) -> E {
+    x * x * x
+}
+
+#[cube]
+fn inverse_square<F: Float>(x: F) -> F {
+    (x * x).recip()
+}
+
+#[cube]
+fn squared_difference<F: Float>(a: F, b: F) -> F {
+    let difference = a - b;
+    difference * difference
+}
+
+#[cube]
+fn sigmoid_backward<F: Float>(grad: F, y: F) -> F {
+    grad * (F::new(1.0_f32) - y) * y
+}
+
+#[cube]
+fn tanh_backward<F: Float>(grad: F, y: F) -> F {
+    grad * (F::new(1.0_f32) - y * y)
+}
+
+pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), &format!("{op:?}"))?;
+    elementwise(iter, compute, op, &[])
+}
+
+/// `a + alpha * b`. For `sub`, `alpha` is negated.
+pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
+    // The shape function has looked at the type of the output, which can be another one here.
+    alpha_check(iter.common_dtype(), alpha)?;
+    if alpha.equal(1.0) {
+        binary_kernel(iter, Binary::Add)
+    } else if alpha.equal(-1.0) {
+        binary_kernel(iter, Binary::Sub)
+    } else {
+        let compute = Elem::computed(iter.common_dtype(), "add")?;
+        let alpha = checked(alpha, iter.common_dtype())?;
+        elementwise(iter, compute, Binary::AddScaled, &[alpha])
     }
 }
 
-pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
-    let compute = Elem::computed(iter.common_dtype(), "add")?;
-    if alpha.equal(1.0) {
-        elementwise(iter, compute, Binary::Add, &[])
-    } else {
-        elementwise(iter, compute, Binary::AddScaled, &[alpha])
+pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Result<()> {
+    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    elementwise(iter, compute, op, &[])
+}
+
+pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), "div")?;
+    match (mode, compute.is_float()) {
+        (RoundingMode::True, _) => real_binary_kernel(iter, RealBinary::Div),
+        (RoundingMode::Floor, true) => elementwise(iter, compute, RealBinary::DivFloor, &[]),
+        (RoundingMode::Trunc, true) => elementwise(iter, compute, RealBinary::DivTrunc, &[]),
+        (RoundingMode::Floor, false) => elementwise(iter, compute, IntBinary::DivFloor, &[]),
+        (RoundingMode::Trunc, false) => elementwise(iter, compute, IntBinary::DivTrunc, &[]),
     }
+}
+
+pub(crate) fn pow_kernel(iter: &TensorIterator) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), "pow")?;
+    if compute.is_float() {
+        elementwise(iter, compute, RealBinary::Pow, &[])
+    } else {
+        elementwise(iter, compute, IntBinary::Pow, &[])
+    }
+}
+
+pub(crate) fn pow_scalar_kernel(iter: &TensorIterator, exponent: Scalar) -> Result<()> {
+    use super::unary_ops::Real;
+    let compute = Elem::computed(iter.common_dtype(), "pow")?;
+    if !compute.is_float() {
+        let exponent = checked(exponent, iter.common_dtype())?;
+        return elementwise(iter, compute, IntBinary::Pow, &[exponent]);
+    }
+    let fixed = |op| elementwise(iter, compute, op, &[]);
+    match f64::cast(exponent) {
+        2.0 => fixed(FixedPower::Square),
+        3.0 => fixed(FixedPower::Cube),
+        -2.0 => fixed(FixedPower::InverseSquare),
+        0.5 => elementwise(iter, compute, Real::Sqrt, &[]),
+        -0.5 => elementwise(iter, compute, Real::Rsqrt, &[]),
+        -1.0 => elementwise(iter, compute, Real::Reciprocal, &[]),
+        _ => elementwise(iter, compute, RealBinary::Pow, &[exponent]),
+    }
+}
+
+/// `pow.Scalar_out`. The base stays a number on the CPU, because the GPU may lack its type.
+pub(crate) fn pow_scalar_out(base: Scalar, exponent: &Tensor, out: &Tensor) -> Result<()> {
+    if base.equal(1.0) {
+        ops::fill__scalar::call(out, Scalar::Long(1))?;
+    } else {
+        ops::pow_tensor_tensor_out::call(&wrapped_scalar_tensor(base)?, exponent, out)?;
+    }
+    Ok(())
 }

@@ -42,9 +42,42 @@ pub(crate) type V = NativeExpand<T>;
 
 /// What happens to one element. Equal values are the same program.
 pub(crate) trait Operation: Debug + Clone + Eq + Hash + Send + Sync + 'static {
+    /// Whether the old elements of the outputs come before the inputs.
+    fn reads_outputs(&self) -> bool {
+        false
+    }
+
     /// Gets the inputs of the iterator and then the constants of the call, and returns the outputs.
     fn expand(&self, scope: &Scope, values: &[V]) -> SmallVec<[V; 2]>;
 }
+
+/// Defines operations with one output. Each is a `#[cube]` function that is generic over the type.
+macro_rules! operations {
+    ($(#[$attribute:meta])* $name:ident { $($variant:ident => $function:ident($($value:ident),*),)* }) => {
+        $(#[$attribute])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub(crate) enum $name { $($variant,)* }
+
+        impl crate::native::loops::Operation for $name {
+            fn expand(
+                &self,
+                scope: &cubecl::ir::Scope,
+                values: &[crate::native::loops::V],
+            ) -> smallvec::SmallVec<[crate::native::loops::V; 2]> {
+                let mut values = values.iter().copied();
+                let result = match self {
+                    $($name::$variant => {
+                        $(let $value = values.next().expect("the call has all values");)*
+                        $function::expand::<crate::native::loops::T>(scope, $($value),*)
+                    })*
+                };
+                assert!(values.next().is_none(), "{self:?} got too many values");
+                smallvec::smallvec![result]
+            }
+        }
+    };
+}
+pub(crate) use operations;
 
 /// Where the elements of an operand are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -157,7 +190,8 @@ impl<O: Operation> CubeKernel for Built<O> {
         if_expand(scope, is_inside, |scope| {
             let index = coordinates(scope, position, &sizes);
             let outputs = usize::from(kernel.outputs);
-            let values: Vec<V> = (outputs..kernel.operands.len())
+            let first = if kernel.operation.reads_outputs() { 0 } else { outputs };
+            let values: Vec<V> = (first..kernel.operands.len())
                 .map(|arg| {
                     let operand = kernel.operands[arg];
                     if let Some(number) = numbers[arg] {
@@ -178,7 +212,8 @@ impl<O: Operation> CubeKernel for Built<O> {
                 let is_bool = operand.elem == Elem::Bool;
                 let buffer = buffers[arg].as_mut().expect("the output has a buffer");
                 let place = place(scope, operand, position, &index, &strides[arg]);
-                store::expand(scope, buffer, place, result, is_bool);
+                let wraps = operand.elem == Elem::U8 && kernel.compute.is_float();
+                store::expand(scope, buffer, place, result, is_bool, wraps);
             }
         });
         builder.build()
@@ -252,9 +287,18 @@ fn load(buffer: &[M], place: u32, #[comptime] is_bool: bool) -> T {
 }
 
 #[cube]
-fn store(buffer: &mut [M], place: u32, value: T, #[comptime] is_bool: bool) {
+fn store(
+    buffer: &mut [M],
+    place: u32,
+    value: T,
+    #[comptime] is_bool: bool,
+    #[comptime] wraps: bool,
+) {
     if is_bool {
         buffer[place as usize] = M::cast_from(value != T::from_int(0));
+    } else if wraps {
+        // Alone, the conversion would turn negative numbers into 0. On the CPU they wrap around.
+        buffer[place as usize] = M::cast_from(i64::cast_from(value));
     } else {
         buffer[place as usize] = M::cast_from(value);
     }
@@ -394,5 +438,9 @@ fn push(
 
 /// A number for a kernel that computes in the type. Integers beyond its range wrap around there.
 fn add_number(command: Command<'_>, compute: Elem, value: Scalar) -> Command<'_> {
-    if compute.is_float() { command.f32(f32::cast(value)) } else { command.i64(i64::cast(value)) }
+    match compute {
+        Elem::Bool => command.i64(bool::cast(value).into()),
+        compute if compute.is_float() => command.f32(f32::cast(value)),
+        _ => command.i64(i64::cast(value)),
+    }
 }

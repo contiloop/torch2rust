@@ -1,29 +1,393 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! The kernels, and which operator uses which.
+//!
+//! [`kernels`] fills the table. The files have the names of those files of the original that contain
+//! the same operators, and one file here often replaces several there: the Metal kernel, the code
+//! that calls it, and the kernel for CUDA.
 
+#[path = "Activation.rs"]
+mod activation;
+#[path = "ArgReduce.rs"]
+mod arg_reduce;
 #[path = "BinaryOps.rs"]
 mod binary_ops;
 #[path = "Copy.rs"]
 pub(crate) mod copy;
+mod dims;
 mod elem;
 #[path = "Loops.rs"]
 mod loops;
+#[path = "PointwiseOps.rs"]
+mod pointwise_ops;
+#[path = "RangeFactories.rs"]
+mod range_factories;
+#[path = "ReduceOps.rs"]
+mod reduce_ops;
+#[path = "UnaryOps.rs"]
+mod unary_ops;
 
+use activation::{Activation, activation_kernel};
+use binary_ops::{Binary, RealBinary, binary_kernel, real_binary_kernel};
+use pointwise_ops::{clamp_kernel, in_type};
+use torch2rust_aten::Tensor;
 use torch2rust_aten::kernels::GpuKernels;
-use torch2rust_aten::native::{fill, resize, tensor_factories, tensor_shape};
+use torch2rust_aten::native::{
+    self as aten, distributions, fill, resize, tensor_advanced_indexing as indexing,
+    tensor_compare, tensor_factories, tensor_shape, tensor_transformations,
+};
+use unary_ops::{Real, Unary, real_kernel, unary_kernel};
 
+/// The kernels of the operators that work the same way for `mps` and `cuda`.
 pub(crate) fn kernels() -> GpuKernels {
     GpuKernels {
         _local_scalar_dense: copy::local_scalar_dense,
         _reshape_alias: tensor_shape::_reshape_alias,
+        abs_out: |self_, out| {
+            aten::unary_ops::abs_out(self_, out, |iter| unary_ops::abs_kernel(iter))
+        },
         add_out: |iter, _, _, alpha, _| binary_ops::add_kernel(iter, alpha),
+        addcdiv_out: |iter, _, _, _, value, _| pointwise_ops::addcdiv_kernel(iter, value),
+        addcmul_out: |iter, _, _, _, value, _| pointwise_ops::addcmul_kernel(iter, value),
+        arange_start_out: |start, end, step, out| {
+            aten::range_factories::arange_start_out(start, end, step, out, |iter| {
+                range_factories::arange_kernel(iter, start, step)
+            })
+        },
         as_strided: tensor_shape::as_strided,
+        bernoulli_out: distributions::bernoulli_out,
+        ceil_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Ceil)
+            })
+        },
+        clamp_max_out: |iter, _, max, out| {
+            tensor_compare::clamp_out(iter, None, Some(max), out, |iter, _, _| {
+                clamp_kernel(iter, &[in_type(max, iter)?], false, true)
+            })
+        },
+        clamp_max_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Minimum),
+        clamp_min_out: |iter, _, min, out| {
+            tensor_compare::clamp_out(iter, Some(min), None, out, |iter, _, _| {
+                clamp_kernel(iter, &[in_type(min, iter)?], true, false)
+            })
+        },
+        clamp_min_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Maximum),
+        clamp_out: |iter, _, min, max, out| {
+            tensor_compare::clamp_out(iter, min, max, out, |iter, min, max| {
+                let limits = min.into_iter().chain(max).map(|limit| in_type(limit, iter));
+                let limits = limits.collect::<torch2rust_c10::Result<Vec<_>>>()?;
+                clamp_kernel(iter, &limits, min.is_some(), max.is_some())
+            })
+        },
+        clamp_tensor_out: |iter, _, min, max, _| {
+            clamp_kernel(iter, &[], min.is_some(), max.is_some())
+        },
+        cos_out: |iter, _, _| real_kernel(iter, Real::Cos),
+        div_out: |iter, _, _, _| real_binary_kernel(iter, RealBinary::Div),
+        div_out_mode: |iter, _, _, mode, _| {
+            binary_ops::div_mode_kernel(iter, aten::binary_ops::RoundingMode::parse(mode)?)
+        },
         empty: tensor_factories::empty,
         empty_strided: tensor_factories::empty_strided,
+        eq_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Eq),
+        eq_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Eq),
+        exp_out: |iter, _, _| real_kernel(iter, Real::Exp),
+        eye_m_out: tensor_factories::eye_m_out,
+        eye_out: tensor_factories::eye_out,
         fill_: fill::fill_,
+        fill__scalar: |self_, value| {
+            fill::fill__scalar(self_, value, |iter, value| pointwise_ops::fill_kernel(iter, value))
+        },
+        flip: |self_, dims| {
+            tensor_transformations::flip(self_, dims, |iter| {
+                // The third operand only marks dimensions.
+                iter.nest_mut().remove_operand(2);
+                copy::copy_kernel(iter)
+            })
+        },
+        floor_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Floor)
+            })
+        },
+        ge_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Ge),
+        ge_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Ge),
+        gelu_backward_grad_input: |iter, _, _, approximate, _| {
+            activation::gelu_backward_kernel(iter, approximate)
+        },
+        gelu_out: |iter, _, approximate, _| activation::gelu_kernel(iter, approximate),
+        gt_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Gt),
+        gt_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Gt),
+        index_select: indexing::index_select,
+        isnan: tensor_compare::isnan,
+        le_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Le),
+        le_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Le),
+        leaky_relu_backward_grad_input: |iter, _, _, slope, _, _| {
+            activation_kernel(iter, Activation::LeakyReluBackward, &[slope])
+        },
+        leaky_relu_out: |iter, _, slope, _| {
+            activation_kernel(iter, Activation::LeakyRelu, &[slope])
+        },
+        lerp_scalar_out: |iter, _, _, weight, _| pointwise_ops::lerp_kernel(iter, Some(weight)),
+        lerp_tensor_out: |iter, _, _, _, _| pointwise_ops::lerp_kernel(iter, None),
+        linspace_out: |start, end, steps, out| {
+            aten::range_factories::linspace_out(start, end, steps, out, |iter| {
+                range_factories::linspace_kernel(iter, start, end, steps)
+            })
+        },
+        log1p_out: |iter, _, _| real_kernel(iter, Real::Log1p),
+        log_out: |iter, _, _| real_kernel(iter, Real::Log),
+        log_sigmoid_backward: aten::activation::log_sigmoid_backward,
+        log_sigmoid_backward_grad_input: |grad_output, self_, buffer, grad_input| {
+            aten::activation::log_sigmoid_backward_out(
+                grad_output,
+                self_,
+                buffer,
+                grad_input,
+                |iter| activation_kernel(iter, Activation::LogSigmoidBackward, &[]),
+            )
+        },
+        log_sigmoid_forward: aten::activation::log_sigmoid_forward,
+        log_sigmoid_forward_output: |self_, output, buffer| {
+            aten::activation::log_sigmoid_forward_out(self_, output, buffer, |iter| {
+                activation::log_sigmoid_kernel(iter)
+            })
+        },
+        logical_and_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalAnd)
+            })
+        },
+        logical_not_out: |self_, out| {
+            aten::unary_ops::logical_not_out(self_, out, |iter| {
+                unary_kernel(iter, Unary::LogicalNot)
+            })
+        },
+        logical_or_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalOr)
+            })
+        },
+        lt_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Lt),
+        lt_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Lt),
+        masked_fill_: indexing::masked_fill_,
+        masked_fill__scalar: |self_, mask, value| {
+            indexing::masked_fill__scalar(self_, mask, value, |iter, value| {
+                pointwise_ops::masked_fill_kernel(iter, value)
+            })
+        },
+        maximum_out: |iter, _, _, _| binary_kernel(iter, Binary::Maximum),
+        minimum_out: |iter, _, _, _| binary_kernel(iter, Binary::Minimum),
+        mse_loss_backward: aten::loss::mse_loss_backward,
+        mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
+            aten::loss::mse_loss_backward_out(
+                grad_output,
+                self_,
+                target,
+                reduction,
+                grad_input,
+                |iter, norm| {
+                    activation_kernel(iter, Activation::MseLossBackward, &[norm.into()])
+                },
+            )
+        },
+        mse_loss_out: |iter, self_, target, reduction, out| {
+            aten::loss::mse_loss_out(iter, self_, target, reduction, out, |iter| {
+                real_binary_kernel(iter, RealBinary::SquaredDifference)
+            })
+        },
+        mul_out: |iter, _, _, _| binary_kernel(iter, Binary::Mul),
+        ne_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Ne),
+        ne_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Ne),
+        neg_out: |iter, _, _| unary_kernel(iter, Unary::Neg),
+        normal: distributions::normal_tensor_float,
+        normal_float_tensor: distributions::normal_float_tensor,
+        normal_float_tensor_out: distributions::normal_float_tensor_out,
+        normal_tensor_float_out: distributions::normal_tensor_float_out,
+        normal_tensor_tensor: distributions::normal_tensor_tensor,
+        normal_tensor_tensor_out: distributions::normal_tensor_tensor_out,
+        pow_scalar_out: binary_ops::pow_scalar_out,
+        pow_tensor_scalar_out: |iter, self_, exponent, out| {
+            aten::pow::pow_tensor_scalar_out(iter, self_, exponent, out, |iter, exponent| {
+                binary_ops::pow_scalar_kernel(iter, exponent)
+            })
+        },
+        pow_tensor_tensor_out: |iter, _, _, _| binary_ops::pow_kernel(iter),
+        reciprocal_out: |iter, _, _| real_kernel(iter, Real::Reciprocal),
+        relu: aten::activation::relu,
+        relu_: aten::activation::relu_,
         resize_: resize::resize_,
+        roll: tensor_transformations::roll,
+        round_decimals_out: |iter, _, decimals, _| {
+            unary_ops::round_decimals_kernel(iter, decimals)
+        },
+        round_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Round)
+            })
+        },
+        rsqrt_out: |iter, _, _| real_kernel(iter, Real::Rsqrt),
+        sgn_out: |iter, _, _| unary_kernel(iter, Unary::Sign),
+        sigmoid_backward_grad_input: |iter, _, _, _| {
+            real_binary_kernel(iter, RealBinary::SigmoidBackward)
+        },
+        sigmoid_out: |iter, _, _| real_kernel(iter, Real::Sigmoid),
+        sign_out: |iter, _, _| unary_kernel(iter, Unary::Sign),
+        silu_backward_grad_input: |iter, _, _, _| {
+            activation_kernel(iter, Activation::SiluBackward, &[])
+        },
+        silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
+        sin_out: |iter, _, _| real_kernel(iter, Real::Sin),
+        sqrt_out: |iter, _, _| real_kernel(iter, Real::Sqrt),
+        sub_out: |iter, _, _, alpha, _| binary_ops::add_kernel(iter, alpha.negate()?),
+        tanh_backward_grad_input: |iter, _, _, _| {
+            real_binary_kernel(iter, RealBinary::TanhBackward)
+        },
+        tanh_out: |iter, _, _| real_kernel(iter, Real::Tanh),
+        threshold_backward_grad_input: |iter, _, _, threshold, _| {
+            activation::threshold_backward_kernel(iter, threshold)
+        },
         view: tensor_shape::view,
+        where_self: |condition, self_, other| {
+            tensor_compare::where_self(condition, self_, other, |iter| {
+                pointwise_ops::where_kernel(iter)
+            })
+        },
+        where_self_out: |condition, self_, other, out| {
+            tensor_compare::where_self_out(condition, self_, other, out, |iter| {
+                pointwise_ops::where_kernel(iter)
+            })
+        },
+        zero_: fill::zero_,
+        all_all_out: |self_, out| {
+            aten::reduce_ops::all_any_out(self_, None, false, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        all_dims_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, dim, keepdim, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        all_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        amax_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        amin_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        any_all_out: |self_, out| {
+            aten::reduce_ops::all_any_out(self_, None, false, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        any_dims_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, dim, keepdim, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        any_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        dot: |self_, tensor| aten::linear_algebra::dot(self_, tensor, reduce_ops::dot_kernel),
+        equal: |self_, other| {
+            aten::reduce_ops::equal(self_, other, |iter| reduce_ops::equal_kernel(iter))
+        },
+        linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
+            aten::linear_algebra::linalg_vector_norm_out(
+                self_,
+                order,
+                dim,
+                keepdim,
+                out,
+                |iter, order| reduce_ops::norm_kernel(iter, order),
+            )
+        },
+        max: |self_| {
+            aten::reduce_ops::max(self_, |x, out| reduce_ops::extremum_all_kernel(x, out, true))
+        },
+        max_unary_out: |self_, out| {
+            aten::reduce_ops::max_unary_out(self_, out, |x, out| {
+                reduce_ops::extremum_all_kernel(x, out, true)
+            })
+        },
+        mean_out: |self_, dim, keepdim, _, out| {
+            aten::reduce_ops::mean_out_with(self_, dim, keepdim, out, |iter| {
+                reduce_ops::mean_kernel(iter)
+            })
+        },
+        min: |self_| {
+            aten::reduce_ops::min(self_, |x, out| reduce_ops::extremum_all_kernel(x, out, false))
+        },
+        min_unary_out: |self_, out| {
+            aten::reduce_ops::min_unary_out(self_, out, |x, out| {
+                reduce_ops::extremum_all_kernel(x, out, false)
+            })
+        },
+        norm_dtype_out: |self_, p, dim, keepdim, dtype, out| {
+            aten::reduce_ops::norm_out(self_, p, dim, keepdim, Some(dtype), out)
+        },
+        norm_out: |self_, p, dim, keepdim, out| {
+            aten::reduce_ops::norm_out(self_, p, dim, keepdim, None, out)
+        },
+        std_correction: |self_, dim, correction, keepdim| {
+            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, true)
+            })
+        },
+        std_correction_out: |self_, dim, correction, keepdim, out| {
+            aten::reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, true)
+            })
+        },
+        sum_intlist_out: |self_, dim, keepdim, _, out| {
+            aten::reduce_ops::sum_out(self_, dim, keepdim, out, |iter| {
+                reduce_ops::sum_kernel(iter)
+            })
+        },
+        var_correction: |self_, dim, correction, keepdim| {
+            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, false)
+            })
+        },
+        var_correction_out: |self_, dim, correction, keepdim, out| {
+            aten::reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, false)
+            })
+        },
+        argmax_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                arg_reduce::arg_kernel(iter, true)
+            })
+        },
+        argmin_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                arg_reduce::arg_kernel(iter, false)
+            })
+        },
+        max_dim_max: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
+                arg_reduce::extremum_dim_kernel(x, dim, keepdim, values, indices, true)
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
+        min_dim_min: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
+                arg_reduce::extremum_dim_kernel(x, dim, keepdim, values, indices, false)
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
         ..GpuKernels::incomplete()
     }
 }
