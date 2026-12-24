@@ -59,7 +59,7 @@ fn gelu<F: Float>(x: F) -> F {
 }
 
 #[cube]
-fn gelu_backward<F: Float>(grad: F, x: F) -> F {
+pub(super) fn gelu_backward<F: Float>(grad: F, x: F) -> F {
     let scale = F::new(FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5);
     let density = scale * (F::new(-0.5_f32) * x * x).exp();
     grad * (normal_cdf::<F>(x) + x * density)

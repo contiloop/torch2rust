@@ -38,7 +38,7 @@ fn pair(function: &str, name: &str, list: &[i64]) -> Result<[i64; 2]> {
 
 impl Pool2dParams {
     /// Reads the lists that a user gives. An empty `stride` is that of windows side by side.
-    pub(crate) fn new(
+    pub fn new(
         function: &str,
         kernel_size: &[i64],
         stride: &[i64],

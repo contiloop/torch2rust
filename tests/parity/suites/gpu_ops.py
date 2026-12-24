@@ -86,6 +86,17 @@ def reductions():
             yield call("max.dim", self=T(size, layout=layout), dim=dim)
             yield call("argmin", self=T(size, "int64", layout), dim=dim)
             yield call("sum.dim_IntList", self=T(size, layout=layout), dim=[dim])
+    # A plane works on a row, or a thread of it on a column. This lies on both sides of the limits for that: the
+    # length and the number of the rows, the same for columns, and how much a group combines for each.
+    rows = [(64, 63), (64, 64), (63, 64), (4096, 64), (4097, 127), (4097, 128), (64, 4097), (64, 16_384), (64, 16_385)]
+    columns = [(511, 32), (512, 32), (512, 31), (4096, 33), (4097, 33), (513, 4096), (513, 4097)]
+    for size, dim in [(size, 1) for size in rows] + [(size, 0) for size in columns]:
+        x = T(size)
+        yield call("sum.dim_IntList", self=x, dim=[dim])
+        yield call("amax", self=x, dim=[dim])
+        yield call("var.correction", self=x, dim=[dim], correction=1)
+        yield call("sum.dim_IntList", self=T(size, "int64"), dim=[dim])
+        yield call("sum.dim_IntList", self=T(size, layout="stepped"), dim=[dim])
 
 
 def softmaxes():
@@ -134,6 +145,8 @@ def products():
         inputs = {"mat1": T([m, k]), "mat2": T([k, n], layout="transposed")}
         yield call("addmm", self=T([m, n], layout="transposed"), **inputs, beta=0.5, alpha=-2)
         yield call("addmm", self=T([n]), **inputs)
+        yield call("addmm", self=T([1, n], layout="stepped"), **inputs)
+        yield call("addmm", self=T([m, 1]), **inputs)
         for layout in LAYOUTS:
             yield call("addmm_", self=T([m, n], layout=layout), **inputs, beta=2)
             yield call("mm.out", self=T([m, k]), mat2=T([k, n]), out=T([m, n], layout=layout))
@@ -212,6 +225,32 @@ CONVOLUTIONS = [
     (2, 7, 14, 7, (5, 3), (20, 33), {"stride": 2, "padding": (2, 1)}),
     (2, 20, 20, 1, (1, 9), (1, 600), {"padding": (0, 4)}),
     (1, 16, 8, 1, (1, 5), (1, 700), {"stride": (1, 5)}),
+    # Kernels of 3x3 have a way of their own from 8 tiles of 4x4 positions on, with more than 8 channels after
+    # the convolution. Their gradients need 4 channels on both sides. Tiles can end outside the image.
+    (1, 16, 16, 1, (3, 3), (30, 6), {}),
+    (1, 16, 16, 1, (3, 3), (31, 6), {}),
+    (2, 12, 8, 1, (3, 3), (15, 21), {}),
+    (2, 12, 9, 1, (3, 3), (15, 21), {}),
+    (2, 3, 40, 1, (3, 3), (16, 13), {"padding": 1}),
+    (2, 4, 40, 1, (3, 3), (16, 13), {"padding": 1}),
+    (2, 40, 3, 1, (3, 3), (16, 13), {"padding": 1}),
+    (2, 40, 4, 1, (3, 3), (16, 13), {"padding": 1}),
+    (3, 33, 35, 1, (3, 3), (18, 11), {"padding": (0, 2)}),
+    (3, 16, 24, 1, (3, 3), (9, 10), {"padding": (3, 4)}),
+    (3, 16, 24, 1, (3, 3), (17, 18), {"padding": 1, "dilation": (1, 2)}),
+    (3, 16, 24, 1, (3, 3), (17, 18), {"padding": 1, "stride": (1, 2)}),
+    (3, 70, 72, 1, (3, 3), (18, 19), {"padding": 1}),
+    # So have kernels with up to 25 elements and one channel before the convolution, or up to 96 pairs of
+    # channels for the gradient of the weight. A thread computes 4 neighbours in a row.
+    (2, 1, 6, 1, (5, 5), (14, 13), {}),
+    (2, 1, 6, 1, (3, 9), (14, 13), {}),
+    (2, 1, 9, 1, (2, 3), (9, 5), {"padding": (1, 2)}),
+    (2, 5, 10, 5, (4, 3), (13, 6), {"padding": (4, 0)}),
+    (2, 5, 5, 5, (3, 3), (40, 3), {}),
+    (2, 6, 6, 6, (3, 3), (12, 11), {"padding": 2, "dilation": 2}),
+    (2, 8, 12, 1, (3, 3), (12, 11), {"padding": 1, "stride": 2}),
+    (2, 8, 13, 1, (3, 3), (12, 11), {"padding": 1, "stride": 2}),
+    (2, 30, 6, 1, (5, 4), (12, 11), {"padding": 1, "stride": 2}),
 ]  # fmt: skip
 
 
@@ -227,7 +266,12 @@ def convolutions():
             for d in range(2)
         ]
         options |= {"transposed": False, "output_padding": [0, 0], "groups": groups, "bias_sizes": [o]}
-        yield call("convolution_backward", grad_output=T([n, o, *size]), input=x, weight=weight, output_mask=[True] * 3, **options)
+        backward = call("convolution_backward", grad_output=T([n, o, *size]), input=x, weight=weight, output_mask=[True] * 3, **options)
+        if (n, c, o) == (3, 70, 72):
+            # PyTorch's gradient of this weight in `float32` is 7.2e-4 away from the exact one on the CPU, but
+            # exact on `mps`. As they differ by more than the tolerance, the record would have that of the CPU.
+            backward["in_float64"] = True
+        yield backward
 
 
 def poolings():
@@ -243,6 +287,20 @@ def poolings():
         yield call("avg_pool2d", self=x, kernel_size=[3, 3], divisor_override=5)
         for target in [(1, 1), (3, 4), (7, 7), (30, 11)]:
             yield call("_adaptive_avg_pool2d", self=x, output_size=list(target))
+    # The gradient has one kernel for windows up to twice as long as the stride, which is at most 4, and
+    # another one for all others.
+    for kernel, stride, padding, ceil in [
+        (2, 2, 0, False), (3, 2, 1, False), (3, 2, 0, True), (2, 3, 1, True), ((4, 5), (4, 3), 2, False),
+        ((1, 8), (1, 4), (0, 3), False), (3, 1, 1, False), (5, 5, 0, True), ((2, 4), 2, (0, 2), True),
+    ]:  # fmt: skip
+        pair = lambda value: [value, value] if isinstance(value, int) else list(value)
+        options = {"kernel_size": pair(kernel), "stride": pair(stride), "padding": pair(padding), "ceil_mode": ceil}
+        for dilation in [1, 2] if kernel == 3 else [1]:
+            options["dilation"] = [dilation, dilation]
+            x = T((3, 5, 24, 25))
+            values, places = aten_ops.run_call(call("max_pool2d_with_indices", "cpu", self=x, **options))["results"]
+            given = V(places["values"]) | {"size": places["size"], "stride": places["stride"]}
+            yield call("max_pool2d_with_indices_backward", grad_output=T(values["size"]), self=x, indices=given, **options)
 
 
 def batch_norms():
@@ -271,8 +329,9 @@ def copies():
 
 
 def normalizations():
-    # Up to 511 elements, a plane has a row, and 8 planes from then on.
-    for (rows, length), layout in itertools.product([(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10)], LAYOUTS):
+    # Up to 511 elements, a plane has a row, and 8 planes from then on. Up to 256 elements, a group has 32 rows.
+    sizes = [(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10), (31, 33), (32, 65), (33, 256), (33, 257)]
+    for (rows, length), layout in itertools.product(sizes, LAYOUTS):
         x, weight, bias = T([rows, length], layout=layout), T([length]) | {"offset": 5}, T([length]) | {"offset": 9}
         for w, b in [(None, None), (weight, bias), (weight, None), (None, bias)]:
             options = {"normalized_shape": [length], "weight": w, "bias": b}
@@ -305,6 +364,8 @@ def attentions():
     # Tiles have 32 places. The sizes are on both sides of that, and of the widths that have other kernels.
     shapes = [(2, 3, 33, 40, 8), (2, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 300, 64), (1, 2, 1, 100, 96), (2, 1, 31, 32, 128),
               (1, 2, 70, 90, 128), (1, 1, 40, 50, 168), (1, 1, 40, 50, 200), (1, 1, 35, 33, 169)]  # fmt: skip
+    # Narrow tiles have 8 places, and those of a key with at least 256 places have 64.
+    shapes += [(1, 2, 7, 40, 16), (1, 2, 8, 40, 16), (1, 2, 9, 31, 16), (1, 1, 12, 255, 8), (1, 1, 12, 256, 8), (1, 1, 9, 257, 12)]
     for batch, heads, length, places, width in shapes:
         folded = lambda n: T([batch, heads, n, width]) | {"stride": [heads * n * width, width, heads * width, 1]}
         q, k = T([batch, heads, length, width]), T([batch, heads, places, width])

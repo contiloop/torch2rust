@@ -325,6 +325,192 @@ fn a_product_continues_with_relu() {
     assert_eq!(compare(in_place), [2, 2, 1]);
 }
 
+/// The queue does not end a group of commands between two that belong together.
+#[test]
+fn a_full_queue_makes_room_for_relu() {
+    let Some(_turn) = turn() else { return };
+    let (a, b, other) = (numbers(&[20, 30]), numbers(&[30, 40]), numbers(&[5]));
+    for before in 0..40 {
+        let program = || {
+            let sums = (0..before).map(|_| ops::sum::call(&other, None));
+            let mut results = sums.collect::<Result<Vec<_>>>()?;
+            results.push(ops::relu::call(&ops::mm::call(&a, &b)?)?);
+            Ok(results)
+        };
+        assert_eq!(compare(program), [before + 2, 2, 1]);
+    }
+}
+
+/// The same with the gradient of `gelu`, which needs the input of `gelu`, and with a bias from which the sums
+/// begin.
+#[test]
+fn a_product_continues_with_the_gradient_of_gelu() {
+    let Some(_turn) = turn() else { return };
+    for [m, k, n] in [[2048, 128, 512], [300, 16, 300], [64, 784, 128], [9, 5, 17]] {
+        let (a, b, x) = (numbers(&[m, k]), numbers(&[k, n]), numbers(&[m, n]));
+        let backward = |approximate: &'static str| {
+            let (a, b, x) = (&a, &b, &x);
+            move || Ok(vec![ops::gelu_backward::call(&ops::mm::call(a, b)?, x, approximate)?])
+        };
+        assert_eq!(compare(backward("none")), [2, 2, 1], "{m} {k} {n}");
+        assert_eq!(compare(backward("tanh")), [2, 0, 0]);
+        let bias = numbers(&[n]);
+        let linear = || Ok(vec![ops::relu::call(&ops::addmm::call(&bias, &a, &b, ONE, ONE)?)?]);
+        assert_eq!(compare(linear), [2, 2, 1], "{m} {k} {n}");
+        // The product is not the gradient but the input of `gelu`.
+        let other = || Ok(vec![ops::gelu_backward::call(&x, &ops::mm::call(&a, &b)?, "none")?]);
+        assert_eq!(compare(other), [2, 0, 0]);
+    }
+    let (x, weight, bias) = (numbers(&[2, 40, 21, 18]), numbers(&[24, 40, 3, 3]), numbers(&[24]));
+    let old = numbers(&[2, 24, 21, 18]);
+    let convolution = || {
+        let y = convolve(&x, &weight, &bias, 1, 1)?;
+        Ok(vec![ops::gelu_backward::call(&y, &old, "none")?])
+    };
+    assert_eq!(compare(convolution)[1..], [2, 1]);
+}
+
+fn convolve(
+    x: &Tensor,
+    weight: &Tensor,
+    bias: &Tensor,
+    stride: i64,
+    groups: i64,
+) -> Result<Tensor> {
+    ops::conv2d::call(x, weight, Some(bias), &[stride], &[1], &[1], groups)
+}
+
+/// The same for convolutions. Each size has another kernel.
+#[test]
+fn a_convolution_continues_with_relu() {
+    let Some(_turn) = turn() else { return };
+    // Channels before and after, the kernel, the stride and the groups.
+    let sizes = [
+        [16, 24, 3, 1, 1],
+        [40, 24, 3, 1, 1],
+        [40, 72, 3, 1, 1],
+        [16, 24, 1, 1, 1],
+        [16, 24, 5, 2, 1],
+        [6, 6, 3, 1, 6],
+        [6, 6, 3, 2, 6],
+    ];
+    for [c, o, kernel, stride, groups] in sizes {
+        let (x, bias) = (numbers(&[2, c, 21, 18]), numbers(&[o]));
+        let weight = numbers(&[o, c / groups, kernel, kernel]);
+        let relu = || Ok(vec![ops::relu::call(&convolve(&x, &weight, &bias, stride, groups)?)?]);
+        assert_eq!(compare(relu)[1..], [2, 1], "{c} {o} {kernel} {stride} {groups}");
+        let in_place = || {
+            let y = convolve(&x, &weight, &bias, stride, groups)?;
+            Ok(vec![ops::clamp_min_::call(&y, 0.25.into())?])
+        };
+        assert_eq!(compare(in_place)[1..], [2, 1], "{c} {o} {kernel} {stride} {groups}");
+        // The gradient of the input, and that of a `relu` before the convolution.
+        let grad = convolve(&x, &weight, &bias, stride, groups).unwrap();
+        let mask = ops::relu::call(&x).unwrap();
+        let backward = || {
+            let (ones, mask_only) = (&[1, 1], [true, false, false]);
+            let grads = ops::convolution_backward::call(
+                &grad,
+                &x,
+                &weight,
+                None,
+                &[stride, stride],
+                ones,
+                ones,
+                false,
+                &[0, 0],
+                groups,
+                mask_only,
+            )?;
+            let grad = grads.0.expect("it is wanted");
+            Ok(vec![ops::threshold_backward::call(&grad, &mask, 0.into())?])
+        };
+        assert_eq!(compare(backward)[1..], [2, 1], "{c} {o} {kernel} {stride} {groups}");
+        let kept = || {
+            let y = convolve(&x, &weight, &bias, stride, groups)?;
+            Ok(vec![ops::relu::call(&y)?, y])
+        };
+        assert_eq!(compare(kept)[1], 0);
+    }
+}
+
+/// A large convolution has several commands, each for a part of the output. They stay one after the other in
+/// the queue, however many commands are there already.
+#[test]
+fn all_parts_of_a_convolution_continue_with_relu() {
+    let Some(_turn) = turn() else { return };
+    let (x, weight, bias) = (numbers(&[1, 8, 700, 700]), numbers(&[16, 8, 3, 3]), numbers(&[16]));
+    let other = numbers(&[5]);
+    for before in [0, 9, 15] {
+        let program = || {
+            let mut results = Vec::new();
+            for _ in 0..before {
+                results.push(ops::sum::call(&other, None)?);
+            }
+            results.push(ops::relu::call(&convolve(&x, &weight, &bias, 1, 1)?)?);
+            Ok(results)
+        };
+        let [commands, joined, kernels] = compare(program);
+        // The weight, two commands for each part, and `relu`.
+        assert!(commands > before + 1 + 2 * 3, "{commands} commands");
+        assert_eq!([joined, kernels], [2, 1], "after {before} others");
+    }
+    // Two complete results in the same memory: `relu` sees only the second one.
+    let out = ops::empty_like::call(&x, None, None, None, None, None).unwrap();
+    let twice = || {
+        let y = ops::relu::call(&ops::clone::call(&x, None)?)?;
+        for _ in 0..2 {
+            ops::mul_out::call(&y, &x, &out)?;
+        }
+        Ok(vec![ops::relu::call(&out)?])
+    };
+    compare(twice);
+}
+
+/// The gradient of `max_pool2d` is one command for indices that come from it, and that nobody has changed.
+#[test]
+fn the_gradient_of_max_pooling_continues_with_that_of_relu() {
+    let Some(_turn) = turn() else { return };
+    let x = numbers(&[2, 3, 25, 24]);
+    let mask = ops::relu::call(&x).unwrap();
+    let one = [1, 1];
+    for (size, stride, padding, ceil) in [(2, 2, 0, false), (3, 2, 1, true), (2, 3, 0, true)] {
+        let (size, stride, padding) = ([size; 2], [stride; 2], [padding; 2]);
+        let pool = |x: &Tensor| {
+            ops::max_pool2d_with_indices::call(x, &size, &stride, &padding, &one, ceil).unwrap()
+        };
+        let backward = |grad: &Tensor, indices: &Tensor, stride: [i64; 2]| {
+            let backward = ops::max_pool2d_with_indices_backward::call;
+            backward(grad, &x, &size, &stride, &padding, &one, ceil, indices)
+        };
+        let (out, indices) = pool(&x);
+        let joined = || {
+            let grad = backward(&out, &indices, stride)?;
+            Ok(vec![ops::threshold_backward::call(&grad, &mask, 0.into())?])
+        };
+        assert_eq!(compare(joined), [2, 2, 1]);
+        // A copy could come from anywhere. The result is the same.
+        let copy = ops::clone::call(&indices, None).unwrap();
+        let (known, others) = count(|| {
+            (count(|| backward(&out, &indices, stride).unwrap()), backward(&out, &copy, stride))
+        });
+        let ((expected, [commands, ..]), copied) = known;
+        assert_eq!(commands, 1);
+        assert!(others[0] > 2, "{others:?}");
+        assert_eq!(bits(&copied.unwrap()), bits(&expected));
+        // All windows name the last pixel now, which most of them do not cover.
+        ops::fill__scalar::call(&indices, (25 * 24 - 1).into()).unwrap();
+        let changed = backward(&out, &indices, stride).unwrap();
+        let sum = |x: &Tensor, dims: &[i64]| {
+            ops::sum_dim_intlist::call(x, Some(dims), false, None).unwrap().to_vec::<f32>()
+        };
+        let last = ops::select::call(&ops::view::call(&changed, &[6, 600]).unwrap(), 1, 599);
+        let pairs = last.unwrap().to_vec::<f32>().into_iter().zip(sum(&out, &[2, 3]));
+        let pairs: Vec<_> = pairs.collect();
+        assert!(pairs.iter().all(|(a, b)| (a - b).abs() < 1e-3), "{pairs:?}");
+    }
+}
+
 // Memory that several commands use.
 
 #[test]

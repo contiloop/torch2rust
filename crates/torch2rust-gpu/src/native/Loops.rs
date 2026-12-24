@@ -219,7 +219,7 @@ impl<O: Operation> Kernel for Elementwise<O> {
     }
 
     fn pair_rule(&self) -> Option<PairRule> {
-        super::linear_algebra::rule_after_product(&self.operation, &self.operands)
+        super::last_step::rule(&self.operation, &self.operands)
     }
 }
 

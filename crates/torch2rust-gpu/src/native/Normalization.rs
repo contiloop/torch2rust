@@ -15,6 +15,7 @@
 use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
 use super::loops::UNITS;
+use super::reduce_ops::AT_ONCE;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, PairRule};
 use crate::stream::queue;
@@ -26,14 +27,54 @@ use torch2rust_c10::{Access, Result, torch_check};
 
 // === Softmax ===
 //
-// A short line belongs to one thread. For a long one, a group of threads works together, because
+// A short line belongs to one thread. For a longer one, a plane or a group of threads works together, because
 // neighbouring threads then read neighbouring elements.
 
-/// From this length on, a group of threads shares a line.
+/// From this length on, a plane shares a line.
 const MIN_SHARED_LINE: i64 = 32;
 
-/// So many threads share it.
+/// Up to this length, the threads of a plane load their elements at once and keep them in registers. Longer
+/// lines have a group each.
+const MAX_KEPT_LINE: i64 = 256;
+
+/// So many threads are in such a group.
 const SHARED_UNITS: u32 = 256;
+
+/// Who works on a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum LineWay {
+    Thread,
+    /// Each thread has so many elements at most.
+    Plane {
+        kept: u32,
+    },
+    Group,
+}
+
+impl LineWay {
+    fn new(length: i64) -> LineWay {
+        if length < MIN_SHARED_LINE {
+            LineWay::Thread
+        } else if length <= MAX_KEPT_LINE {
+            // Lengths up to the same power of two share a kernel.
+            LineWay::Plane { kept: (length as u32).div_ceil(PLANE_UNITS).next_power_of_two() }
+        } else {
+            LineWay::Group
+        }
+    }
+
+    /// The groups for so many lines.
+    fn groups(self, lines: u32) -> u32 {
+        match self {
+            LineWay::Thread => lines.div_ceil(UNITS),
+            LineWay::Plane { .. } => lines.div_ceil(UNITS / PLANE_UNITS),
+            LineWay::Group => lines,
+        }
+    }
+}
+
+/// The threads of a plane.
+const PLANE_UNITS: u32 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum SoftmaxKind {
@@ -138,6 +179,80 @@ fn softmax_line(
     }
 }
 
+/// The largest number of a plane, or NaN if there is one.
+#[cube]
+fn largest_of_plane(value: f32) -> f32 {
+    // The functions for a plane do not promise anything about NaN, so it goes separately.
+    let has_nan = plane_max(select(is_nan::<f32>(value), 1u32, 0u32));
+    let max = plane_max(select(is_nan::<f32>(value), f32::NEG_INFINITY, value));
+    select(has_nan != 0u32, f32::NAN, max)
+}
+
+/// One plane for each line.
+#[cube(launch_unchecked)]
+fn softmax_plane(
+    x: &[f32],
+    y: &[f32],
+    out: &mut [f32],
+    lines: u32,
+    length: u32,
+    x_stride: u32,
+    y_stride: u32,
+    out_stride: u32,
+    sizes: Sequence<u32>,
+    x_strides: Sequence<u32>,
+    y_strides: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    #[comptime] kind: SoftmaxKind,
+    #[comptime] kept: u32,
+) {
+    let line = CUBE_POS_X * comptime!(UNITS / PLANE_UNITS) + UNIT_POS / PLANE_UNITS;
+    let lane = UNIT_POS % PLANE_UNITS;
+    if line < lines {
+        let x_start = offset_of(line, &sizes, &x_strides);
+        let y_start = offset_of(line, &sizes, &y_strides);
+        let out_start = offset_of(line, &sizes, &out_strides);
+        let mut xs = Sequence::<f32>::new();
+        let mut ys = Sequence::<f32>::new();
+        let mut exist = Sequence::<bool>::new();
+        let mut max = f32::NEG_INFINITY.runtime();
+        #[unroll]
+        for i in 0..kept {
+            let element = lane + i * PLANE_UNITS;
+            let is_there = element < length;
+            // Where there is none, the first one of the line stands in and does not count.
+            let element = select(is_there, element, 0u32);
+            let a = x[(x_start + element * x_stride) as usize];
+            xs.push(a);
+            exist.push(is_there);
+            if comptime![kind.is_backward()] {
+                ys.push(y[(y_start + element * y_stride) as usize]);
+            } else {
+                ys.push(a);
+                max = larger(max, select(is_there, a, f32::NEG_INFINITY));
+            }
+        }
+        if comptime![!kind.is_backward()] {
+            max = largest_of_plane(max);
+        }
+        let mut sum = 0.0f32;
+        #[unroll]
+        for i in 0..kept {
+            let k = i as usize;
+            sum += select(exist[k], summand(xs[k], ys[k], max, kind), 0.0f32);
+        }
+        let scale = scale_of(plane_sum(sum), kind);
+        #[unroll]
+        for i in 0..kept {
+            let k = i as usize;
+            if exist[k] {
+                let place = out_start + (lane + i * PLANE_UNITS) * out_stride;
+                out[place as usize] = softmax_result(xs[k], ys[k], max, scale, kind);
+            }
+        }
+    }
+}
+
 /// One group for each line.
 #[cube(launch_unchecked)]
 fn softmax_group(
@@ -167,10 +282,7 @@ fn softmax_group(
             max = larger(max, x[(x_start + i * x_stride) as usize]);
             i += SHARED_UNITS;
         }
-        // The functions for a plane do not promise anything about NaN, so it goes separately.
-        let has_nan = plane_max(select(is_nan::<f32>(max), 1u32, 0u32));
-        max = plane_max(select(is_nan::<f32>(max), f32::NEG_INFINITY, max));
-        max = select(has_nan != 0u32, f32::NAN, max);
+        max = largest_of_plane(max);
         shared[PLANE_POS as usize] = max;
         sync_cube();
         for plane in 0..planes {
@@ -236,12 +348,13 @@ pub(super) fn log_softmax_row(
 /// each other without gaps in all operands.
 pub(super) fn softmax_rows(command: Half, kind: SoftmaxKind) -> Option<(u32, u32)> {
     let softmax = command.kernel.as_any().downcast_ref::<Softmax>()?;
-    let is_shared_forward = softmax.is_shared && !kind.is_backward();
+    let is_shared_forward = softmax.way != LineWay::Thread && !kind.is_backward();
     if softmax.kind != kind || softmax.rank != 1 || is_shared_forward {
         return None;
     }
-    // A kernel with a thread for each line has their number first.
-    let words = if softmax.is_shared { command.words } else { &command.words[1..] };
+    // Only the kernel with a group for each line does not have their number first.
+    let is_group = softmax.way == LineWay::Group;
+    let words = if is_group { command.words } else { &command.words[1..] };
     let &[length, x, y, out, rows, x_row, y_row, out_row] = words else { return None };
     let is_dense = [x, y, out] == [1; 3] && (rows == 1 || [x_row, y_row, out_row] == [length; 3]);
     is_dense.then_some((rows, length))
@@ -250,7 +363,7 @@ pub(super) fn softmax_rows(command: Half, kind: SoftmaxKind) -> Option<(u32, u32
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Softmax {
     kind: SoftmaxKind,
-    is_shared: bool,
+    way: LineWay,
     rank: u8,
 }
 
@@ -264,46 +377,39 @@ impl Kernel for Softmax {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);
-        if self.is_shared {
-            // The smallest planes need the most places.
-            let planes = SHARED_UNITS.div_ceil(target.min_plane_size());
-            Box::new(softmax_group::SoftmaxGroup::new(
-                target.settings([SHARED_UNITS, 1, 1]),
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                buffer(),
-                (),
-                (),
-                (),
-                (),
-                numbers(rank),
-                numbers(rank),
-                numbers(rank),
-                numbers(rank),
-                self.kind,
-                planes,
-            ))
-        } else {
-            Box::new(softmax_line::SoftmaxLine::new(
-                target.settings([UNITS, 1, 1]),
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                buffer(),
-                (),
-                (),
-                (),
-                (),
-                (),
-                numbers(rank),
-                numbers(rank),
-                numbers(rank),
-                numbers(rank),
-                self.kind,
-            ))
+        // The kernels have nearly the same arguments.
+        macro_rules! build {
+            ($kernel:path, $units:expr, [$($count:expr),*] $(, $more:expr)*) => {
+                Box::new($kernel(
+                    target.settings([$units, 1, 1]),
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    $($count,)*
+                    numbers(rank),
+                    numbers(rank),
+                    numbers(rank),
+                    numbers(rank),
+                    self.kind,
+                    $($more,)*
+                ))
+            };
+        }
+        match self.way {
+            LineWay::Thread => {
+                build!(softmax_line::SoftmaxLine::new, UNITS, [(), (), (), (), ()])
+            }
+            LineWay::Plane { kept } => {
+                build!(softmax_plane::SoftmaxPlane::new, UNITS, [(), (), (), (), ()], kept)
+            }
+            LineWay::Group => {
+                // The smallest planes need the most places.
+                let planes = SHARED_UNITS.div_ceil(target.min_plane_size());
+                let new = softmax_group::SoftmaxGroup::new;
+                build!(new, SHARED_UNITS, [(), (), (), ()], planes)
+            }
         }
     }
 }
@@ -320,15 +426,15 @@ fn softmax_along(x: &Tensor, y: &Tensor, dim: i64, out: &Tensor, kind: SoftmaxKi
     let lines = Dims::select(&metas, sizes, &others).simplify();
     torch_check!(lines.fits_32_bits(), "a tensor is too large for softmax on the GPU");
     let (count, length) = (lines.numel(), sizes[dim]);
-    let is_shared = length >= MIN_SHARED_LINE;
-    let kernel = Softmax { kind, is_shared, rank: lines.rank() as u8 };
-    let groups = if is_shared { count as u32 } else { (count as u32).div_ceil(UNITS) };
+    let way = LineWay::new(length);
+    let kernel = Softmax { kind, way, rank: lines.rank() as u8 };
+    let groups = way.groups(count as u32);
     let memory = |arg: usize| locked.guard().data_ptr(metas[arg].storage()?);
     let mut command = Command::new(&kernel, [groups, 1, 1])
         .read(memory(0)?, lines.walks[0].start, u32::MAX)
         .read(memory(1)?, lines.walks[1].start, u32::MAX)
         .write(memory(2)?, lines.walks[2].start, u32::MAX);
-    if !is_shared {
+    if way != LineWay::Group {
         command = command.u32(count as u32);
     }
     command =
@@ -983,14 +1089,21 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
 
 // === Layer norm and group norm ===
 //
-// Both normalize rows of neighbouring elements ([`Groups`]). A group of threads works on one row, or, for
-// the gradients of the weight and the bias, on one channel or some neighbouring ones.
+// Both normalize rows of neighbouring elements ([`Groups`]). A group of threads works on one long row or on
+// several short ones, or, for the gradients of the weight and the bias, on one channel or some neighbouring
+// ones.
 
 /// The threads that share a row. More only pay off for long rows.
 const ROW_UNITS: [u32; 2] = [32, 256];
 
 /// From this length on, a row gets the larger number of threads.
 const MIN_LONG_ROW: i64 = 512;
+
+/// The rows of a group if a plane has one. The GPU starts groups at a limited rate.
+const PLANE_ROWS: u32 = 32;
+
+/// Up to this length, the threads load the elements of their row at once and keep them in registers.
+const MAX_KEPT_ROW: i64 = 256;
 
 /// The sums of two numbers over all threads of a group.
 #[cube]
@@ -1016,9 +1129,13 @@ fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -
 /// What is fixed when a kernel for rows is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RowKind {
-    /// The threads of a group, and the planes that they form at most.
+    /// The threads for a row, and the planes that they form at most.
     units: u32,
     planes: u32,
+    /// The rows of a group.
+    rows: u32,
+    /// How many elements a thread loads at once and keeps, or 0 if it loads them each time it needs them.
+    kept: u32,
     has_weight: bool,
     has_bias: bool,
 }
@@ -1027,6 +1144,158 @@ struct RowKind {
 #[cube]
 fn channel_of(row: u32, element: u32, group: u32, channels: u32, hxw: u32) -> u32 {
     (row % group) * channels + element / hxw
+}
+
+/// The row of this thread, and its number among the threads for that row.
+#[cube]
+fn own_row(#[comptime] kind: RowKind) -> (u32, u32) {
+    let mut row = CUBE_POS_X;
+    let mut lane = UNIT_POS;
+    if comptime![kind.rows > 1] {
+        row = CUBE_POS_X * kind.rows + UNIT_POS / kind.units;
+        lane = UNIT_POS % kind.units;
+    }
+    (row, lane)
+}
+
+/// The elements of a short row that belong to this thread, and whether they exist.
+#[cube]
+fn load_row(
+    from: &[f32],
+    start: u32,
+    lane: u32,
+    length: u32,
+    #[comptime] kind: RowKind,
+) -> (Sequence<f32>, Sequence<bool>) {
+    let mut values = Sequence::<f32>::new();
+    let mut exist = Sequence::<bool>::new();
+    #[unroll]
+    for i in 0..kind.kept {
+        let element = lane + i * kind.units;
+        let is_there = element < length;
+        // Where there is none, the first one of the row stands in and does not count.
+        let place = select(is_there, start + element, start);
+        values.push(from[place as usize]);
+        exist.push(is_there);
+    }
+    (values, exist)
+}
+
+/// Normalizes a short row.
+#[cube(launch_unchecked)]
+fn normalize_short_row(
+    x: &[f32],
+    weight: &[f32],
+    bias: &[f32],
+    y: &mut [f32],
+    mean: &mut [f32],
+    rstd: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    rows: u32,
+    eps: f32,
+    #[comptime] kind: RowKind,
+) {
+    let (row, lane) = own_row(kind);
+    if row < rows {
+        let start = row * length;
+        let count = f32::cast_from(length);
+        let (values, exist) = load_row(x, start, lane, length, kind);
+        let mut sum = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            sum += select(exist[i as usize], values[i as usize], 0.0f32);
+        }
+        // The same steps as in `normalize_row`.
+        let near = plane_sum(sum) / count;
+        let mut sum = 0.0f32;
+        let mut squares = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            let distance = select(exist[i as usize], values[i as usize] - near, 0.0f32);
+            sum += distance;
+            squares += distance * distance;
+        }
+        let rest = plane_sum(sum) / count;
+        let variance = max(plane_sum(squares) / count - rest * rest, 0.0f32);
+        let scale = (variance + eps).sqrt().recip();
+        #[unroll]
+        for i in 0..kind.kept {
+            if exist[i as usize] {
+                let element = lane + i * kind.units;
+                let mut value = (values[i as usize] - near - rest) * scale;
+                let channel = channel_of(row, element, group, channels, hxw);
+                if comptime![kind.has_weight] {
+                    value *= weight[channel as usize];
+                }
+                if comptime![kind.has_bias] {
+                    value += bias[channel as usize];
+                }
+                y[(start + element) as usize] = value;
+            }
+        }
+        if lane == 0 {
+            mean[row as usize] = near + rest;
+            rstd[row as usize] = scale;
+        }
+    }
+}
+
+/// The gradient of the input in a short row.
+#[cube(launch_unchecked)]
+fn normalize_short_row_backward(
+    dy: &[f32],
+    x: &[f32],
+    weight: &[f32],
+    mean: &[f32],
+    rstd: &[f32],
+    dx: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    rows: u32,
+    #[comptime] kind: RowKind,
+) {
+    let (row, lane) = own_row(kind);
+    if row < rows {
+        let start = row * length;
+        let count = f32::cast_from(length);
+        let (values, exist) = load_row(x, start, lane, length, kind);
+        let (grads, _) = load_row(dy, start, lane, length, kind);
+        let (mean, scale) = (mean[row as usize], rstd[row as usize]);
+        let mut slopes = Sequence::<f32>::new();
+        let mut normals = Sequence::<f32>::new();
+        let mut sum = 0.0f32;
+        let mut along = 0.0f32;
+        #[unroll]
+        for i in 0..kind.kept {
+            let is_there = exist[i as usize];
+            let mut slope = grads[i as usize];
+            if comptime![kind.has_weight] {
+                let element = select(is_there, lane + i * kind.units, 0u32);
+                slope *= weight[channel_of(row, element, group, channels, hxw) as usize];
+            }
+            let slope = select(is_there, slope, 0.0f32);
+            let normal = select(is_there, (values[i as usize] - mean) * scale, 0.0f32);
+            sum += slope;
+            along += slope * normal;
+            slopes.push(slope);
+            normals.push(normal);
+        }
+        let average = plane_sum(sum) / count;
+        let along = plane_sum(along) / count;
+        #[unroll]
+        for i in 0..kind.kept {
+            if exist[i as usize] {
+                let (slope, normal) = (slopes[i as usize], normals[i as usize]);
+                let place = start + lane + i * kind.units;
+                dx[place as usize] = (slope - average - along * normal) * scale;
+            }
+        }
+    }
 }
 
 /// Normalizes the row with the number of the group.
@@ -1181,6 +1450,33 @@ fn normalize_parameters_backward(
     if channel < c {
         let own_group = channel / (c / group);
         let mut element = slice;
+        if comptime![kind.columns > 1] {
+            // Each row has one element of the channel. The loads for several rows start at once, because a
+            // thread waits long for each.
+            while element + (AT_ONCE - 1) * kind.slices < n {
+                let mut slopes = Sequence::<f32>::new();
+                let mut factors = Sequence::<f32>::new();
+                #[unroll]
+                for i in 0..AT_ONCE {
+                    let batch = element + i * kind.slices;
+                    let place = (batch * c + channel) as usize;
+                    slopes.push(dy[place]);
+                    if comptime![kind.has_weight] {
+                        let row = (batch * group + own_group) as usize;
+                        factors.push((x[place] - mean[row]) * rstd[row]);
+                    }
+                }
+                #[unroll]
+                for i in 0..AT_ONCE {
+                    let slope = slopes[i as usize];
+                    bias_sum += slope;
+                    if comptime![kind.has_weight] {
+                        weight_sum += slope * factors[i as usize];
+                    }
+                }
+                element += AT_ONCE * kind.slices;
+            }
+        }
         while element < n * hxw {
             let batch = element / hxw;
             let place = ((batch * c + channel) * hxw + element % hxw) as usize;
@@ -1230,9 +1526,50 @@ impl Kernel for Normalize {
         // The smallest planes are the most.
         let rows = |kind: &RowKind| {
             let planes = kind.units.div_ceil(target.min_plane_size());
-            (target.settings([kind.units, 1, 1]), RowKind { planes, ..*kind })
+            (target.settings([kind.units * kind.rows, 1, 1]), RowKind { planes, ..*kind })
         };
         match self {
+            Normalize::Forward(kind) if kind.kept > 0 => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_short_row::NormalizeShortRow::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
+            Normalize::InputBackward(kind) if kind.kept > 0 => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_short_row_backward::NormalizeShortRowBackward::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
             Normalize::Forward(kind) => {
                 let (settings, kind) = rows(kind);
                 Box::new(normalize_row::NormalizeRow::new(
@@ -1296,8 +1633,25 @@ impl Kernel for Normalize {
 
 impl RowKind {
     fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> RowKind {
-        let units = ROW_UNITS[usize::from(groups.row_len() >= MIN_LONG_ROW)];
-        RowKind { units, planes: 0, has_weight, has_bias }
+        let length = groups.row_len();
+        let units = ROW_UNITS[usize::from(length >= MIN_LONG_ROW)];
+        let (rows, kept) = if length <= MAX_KEPT_ROW {
+            // Lengths up to the same power of two share a kernel.
+            (PLANE_ROWS, (length as u32).div_ceil(units).next_power_of_two())
+        } else {
+            (1, 0)
+        };
+        RowKind { units, planes: 0, rows, kept, has_weight, has_bias }
+    }
+
+    /// The groups for so many rows, and the numbers that the kernels need for the sizes.
+    fn numbers(&self, groups: &Groups) -> (i64, Vec<i64>) {
+        let rows = groups.rows();
+        let mut numbers = vec![groups.row_len(), groups.group, groups.row_channels(), groups.hxw];
+        if self.kept > 0 {
+            numbers.push(rows);
+        }
+        ((rows as u64).div_ceil(self.rows.into()) as i64, numbers)
     }
 }
 
@@ -1329,14 +1683,16 @@ pub(crate) fn norm_kernel(
 ) -> Result<()> {
     let NormInputs { input, weight, bias, groups, eps } = inputs;
     check_input(input)?;
-    let kernel = Normalize::Forward(RowKind::new(groups, weight.is_some(), bias.is_some()));
+    let kind = RowKind::new(groups, weight.is_some(), bias.is_some());
+    let kernel = Normalize::Forward(kind);
     // A missing operand is the input again, which the kernel does not read then.
     let read = [input, weight.unwrap_or(input), bias.unwrap_or(input)];
     let operands = read.map(|x| (x, Access::Read)).into_iter();
     let operands = operands.chain([out, mean, rstd].map(|x| (x, Access::Write)));
     let operands = KernelOperands::new(operands);
     let locked = operands.lock()?;
-    let mut command = Command::new(&kernel, [groups.rows() as u32, 1, 1]);
+    let (count, numbers) = kind.numbers(groups);
+    let mut command = Command::new(&kernel, [count as u32, 1, 1]);
     for arg in 0..operands.len() {
         let meta = operands.meta(arg);
         let start = meta.storage_offset() as usize * meta.itemsize();
@@ -1347,9 +1703,7 @@ pub(crate) fn norm_kernel(
             command.write(memory, start, u32::MAX)
         };
     }
-    let command =
-        command.dims(&[groups.row_len(), groups.group, groups.row_channels(), groups.hxw]);
-    queue(input.device())?.push(command.f32(*eps as f32))
+    queue(input.device())?.push(command.dims(&numbers).f32(*eps as f32))
 }
 
 /// `native_layer_norm_backward` and `native_group_norm_backward`.
@@ -1359,16 +1713,16 @@ pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrad
     let NormGrads { input: dx, weight: dweight, bias: dbias } = grads;
     let mut commands = Vec::with_capacity(2);
     if let Some(dx) = dx {
-        let kernel = Normalize::InputBackward(RowKind::new(&groups, weight.is_some(), false));
+        let kind = RowKind::new(&groups, weight.is_some(), false);
         let read = vec![grad_out, input, weight.unwrap_or(input), mean, rstd];
-        let sizes = [groups.row_len(), groups.group, groups.row_channels(), groups.hxw];
-        commands.push((kernel, groups.rows(), read, vec![dx], sizes));
+        let (count, sizes) = kind.numbers(&groups);
+        commands.push((Normalize::InputBackward(kind), count, read, vec![dx], sizes));
     }
     if let Some(any) = dweight.as_ref().or(dbias.as_ref()) {
         let kind = ChannelKind::new(&groups, dweight.is_some(), dbias.is_some());
         let count = i64::from((groups.c as u32).div_ceil(kind.columns));
         let write = vec![dweight.as_ref().unwrap_or(any), dbias.as_ref().unwrap_or(any)];
-        let sizes = [groups.n, groups.c, groups.hxw, groups.group];
+        let sizes = vec![groups.n, groups.c, groups.hxw, groups.group];
         let read = vec![grad_out, input, mean, rstd];
         commands.push((Normalize::ParametersBackward(kind), count, read, write, sizes));
     }

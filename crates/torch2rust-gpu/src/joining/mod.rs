@@ -50,13 +50,13 @@ mod pairs;
 mod plan;
 mod waiting;
 
-pub(crate) use pairs::{Half, Pair, PairRule, Side};
+pub(crate) use pairs::{Half, Pair, PairRule, Part, Side};
 pub(crate) use waiting::Waiting;
 
 use crate::command::{AnyKernel as _, KeyHasher, PackedNumbers, ProgramId, SharedKernel, pack};
 use crate::native::loops::{JoinedLoops, Layout, Place, Step, UNITS};
 use crate::stream::{Bound, Call, CommandStream};
-use pairs::find_partner;
+use pairs::{Partners, find_partners};
 use plan::{Members, Places, Values, plan};
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -67,6 +67,10 @@ use waiting::Dims;
 
 /// How many commands wait at most.
 pub(crate) const MAX_WAITING: usize = 16;
+
+/// How many commands of one operator can wait together ([`crate::stream::Queue::expect`]). With the one after
+/// them, there is a bit for each in [`plan`].
+pub(crate) const MAX_EXPECTED: usize = 31;
 
 /// How often a combination runs as separate kernels before it is compiled.
 const MIN_SEEN: u32 = 4;
@@ -205,30 +209,58 @@ impl Joiner {
     fn join_pairs(&mut self, commands: &mut Vec<Waiting>, stream: &mut dyn CommandStream) {
         let mut after = 1;
         while after < commands.len() {
-            let joined = find_partner(commands, after).and_then(|before| {
-                let command = self.join_pair(&commands[before], &commands[after], stream)?;
-                Some((before, command))
+            let joined = find_partners(commands, after).and_then(|partners| {
+                let joined = self.join_partners(commands, &partners.before, after, stream)?;
+                Some((partners, joined))
             });
-            if let Some((before, command)) = joined {
-                commands[after] = command;
-                commands.remove(before);
-            } else {
+            let Some((Partners { before, moves_up }, mut joined)) = joined else {
                 after += 1;
+                continue;
+            };
+            if moves_up {
+                for (command, place) in joined.into_iter().zip(before) {
+                    commands[place] = command;
+                }
+                commands.remove(after);
+            } else {
+                commands[after] = joined.remove(0);
+                commands.remove(before[0]);
             }
         }
     }
 
-    fn join_pair(
+    /// The commands that take the places of those before a command, the last one first. Together they
+    /// compute its whole result.
+    fn join_partners(
         &mut self,
-        before: &Waiting,
-        after: &Waiting,
+        commands: &[Waiting],
+        before: &[usize],
+        after: usize,
         stream: &mut dyn CommandStream,
-    ) -> Option<Waiting> {
-        let kernels = [stream.kernel(before.program), stream.kernel(after.program)];
-        let pair = (after.pair_rule?.join)(before.half(&*kernels[0]), after.half(&*kernels[1]))?;
-        let key = Key::from_slice(&[PAIR, before.program.0, after.program.0]);
-        let program = self.program(key, |_| pair.kernel.clone(), stream)?;
-        Some(Waiting::pair(before, after, pair, program))
+    ) -> Option<SmallVec<[Waiting; 1]>> {
+        let after = &commands[after];
+        let mut joined = SmallVec::new();
+        let mut rest = None;
+        for before in before {
+            let before = &commands[*before];
+            let kernels = [stream.kernel(before.program), stream.kernel(after.program)];
+            let join = after.pair_rule?.join;
+            let pair = join(before.half(&*kernels[0]), after.half(&*kernels[1]))?;
+            let Part { first, end, all } = pair.part;
+            if rest.unwrap_or((all, all)) != (end, all) {
+                return None;
+            }
+            let key = Key::from_slice(&[PAIR, before.program.0, after.program.0]);
+            let program = self.program(key, |_| pair.kernel.clone(), stream)?;
+            // The second command counts once.
+            let count = if rest.is_none() { after.num_commands } else { 0 };
+            joined.push(Waiting::pair(before, after, pair, program, count));
+            rest = Some((first, all));
+            if first == 0 {
+                return Some(joined);
+            }
+        }
+        None
     }
 
     /// The call of the kernel for several commands, if it is ready.

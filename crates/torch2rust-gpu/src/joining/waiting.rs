@@ -52,12 +52,16 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
+    /// Counts what the command writes, so call it once.
     pub fn new(command: Command, program: ProgramId, composite: u32) -> Result<Waiting> {
         let mut operands: SmallVec<[Operand; 6]> = SmallVec::new();
         for binding in &command.buffers {
             let hold = Hold::new(binding.memory)?;
             let nbytes = hold.block.nbytes();
             torch_check!(binding.offset <= nbytes, "a tensor starts outside its memory");
+            if binding.access == Access::Write {
+                hold.block.owners().count_write();
+            }
             operands.push(Operand {
                 hold,
                 bytes: binding.offset..nbytes,
@@ -90,12 +94,13 @@ impl Waiting {
         Half { kernel, groups: *groups, floats, longs, words }
     }
 
-    /// One command for two.
+    /// One command for two, the second of which counts as so many.
     pub(super) fn pair(
         before: &Waiting,
         after: &Waiting,
         pair: Pair,
         program: ProgramId,
+        count: u32,
     ) -> Waiting {
         let operand = |(side, number, access): &(Side, u8, Access)| {
             let command = if *side == Side::Before { before } else { after };
@@ -113,7 +118,7 @@ impl Waiting {
             loops: None,
             pair_rule: None,
             composite: 0,
-            num_commands: before.num_commands + after.num_commands,
+            num_commands: before.num_commands + count,
         }
     }
 
@@ -163,6 +168,11 @@ impl Waiting {
         };
         (self.loops.is_some() || before.loops.is_some())
             && before.outputs().any(|(_, output)| is_read(output))
+    }
+
+    /// Whether a [`PairRule`] could join the command with one that it continues.
+    pub fn can_join(&self, before: &Waiting) -> bool {
+        self.pair_rule.is_some() && self.continues(before)
     }
 
     /// The number of elements that an elementwise command computes, and the sizes of all dimensions but

@@ -25,7 +25,7 @@
 //! belong to the device, are errors of the operator that makes the command.
 
 use crate::command::{AnyKernel, Command, PackedNumbers, ProgramId, SharedKernel, pack};
-use crate::joining::{CommandCounts, Joiner, MAX_WAITING, Waiting};
+use crate::joining::{CommandCounts, Joiner, MAX_EXPECTED, MAX_WAITING, Waiting};
 use crate::memory::{Block, block_of};
 use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
@@ -54,11 +54,15 @@ pub(crate) struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
+    /// Counts what the command writes, so call it once.
     fn new(command: &Command<'a>, program: ProgramId) -> Result<Call<'a>> {
         let mut buffers = SmallVec::new();
         for binding in &command.buffers {
             let (block, offset) = (block_of(binding.memory)?, binding.offset);
             torch_check!(offset <= block.nbytes(), "a tensor starts outside its memory");
+            if binding.access == Access::Write {
+                block.owners().count_write();
+            }
             buffers.push(Bound { block, offset, access: binding.access });
         }
         let counts = command.buffers.iter().map(|buffer| buffer.count);
@@ -137,6 +141,8 @@ pub(crate) struct Queue {
     stream: Box<dyn CommandStream>,
     /// The newest commands. All that came before them are encoded.
     waiting: Vec<Waiting>,
+    /// How many of the next commands wait in any case ([`Queue::expect`]).
+    expected: usize,
     joiner: Joiner,
     /// How many commands were encoded since the last time that they were sent. Joined ones count too.
     unsent: u32,
@@ -160,6 +166,7 @@ impl Queue {
         Queue {
             stream,
             waiting: Vec::with_capacity(MAX_WAITING),
+            expected: 0,
             joiner: Joiner::default(),
             unsent: 0,
             composite: 0,
@@ -187,11 +194,32 @@ impl Queue {
         }
         let command = Waiting::new(command, program, self.composite)?;
         // The tensors of the commands before may be gone now, those of this one are not.
-        if self.waiting.len() == MAX_WAITING || self.should_start(&command) {
+        if self.expected > 0 {
+            self.expected -= 1;
+        } else if self.is_full_for(&command) || self.should_start(&command) {
             self.encode_waiting();
         }
         self.waiting.push(command);
         Ok(())
+    }
+
+    /// Says that an operator is about to push so many commands, at most [`MAX_EXPECTED`]. They will wait
+    /// together with the command after them, even if that makes more than usual. So this one can be joined
+    /// with all of them.
+    pub fn expect(&mut self, commands: usize) {
+        let expected = commands.min(MAX_EXPECTED) + 1;
+        if self.waiting.len() + expected > MAX_EXPECTED + 1 {
+            self.encode_waiting();
+        }
+        self.expected = expected;
+    }
+
+    /// Whether as many commands wait as may. A command that can become one with the last of them still finds
+    /// room.
+    fn is_full_for(&self, next: &Waiting) -> bool {
+        self.waiting.len() >= MAX_WAITING
+            && !(self.waiting.len() <= MAX_EXPECTED
+                && self.waiting.last().is_some_and(|last| next.can_join(last)))
     }
 
     /// Whether the GPU could begin with the waiting commands, because it has nothing to do and the next
@@ -224,6 +252,7 @@ impl Queue {
 
     /// Encodes the commands that wait. Call it when somebody gets to see their results.
     pub fn encode_waiting(&mut self) {
+        self.expected = 0;
         if self.waiting.is_empty() {
             return;
         }
@@ -286,6 +315,7 @@ impl Queue {
         from: &[u8],
         copy: impl FnOnce(&mut Queue, &DataPtr) -> Result<()>,
     ) -> Result<()> {
+        block_of(memory)?.owners().count_write();
         // The stream knows only of encoded commands that they use memory.
         self.encode_waiting();
         if from.is_empty() || self.stream.write(memory, offset, from)? {

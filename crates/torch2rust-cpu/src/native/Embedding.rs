@@ -103,13 +103,13 @@ pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Re
         let add = |rows, columns| {
             with_isa(AddRows::<T> { from, to, width, places, scales, rows, columns });
         };
-        // Some rows occur much more often than others, so the columns are divided if there are enough. A
-        // block of them has whole cache lines.
-        const BLOCK: usize = 16;
+        // Some rows occur much more often than others, so the columns are divided if there are enough. No
+        // cache line should belong to two threads. It has 128 bytes on Apple's processors.
+        const BLOCK: usize = 32;
         let numel = count * width;
         if numel <= grain::SIMPLE {
             add(0..rows, 0..width);
-        } else if width >= BLOCK * get_num_threads() {
+        } else if width >= 4 * BLOCK || width >= BLOCK * get_num_threads() {
             let grain = (grain::SIMPLE / count).div_ceil(BLOCK).max(1);
             parallel_for(0..width.div_ceil(BLOCK), grain, |blocks| {
                 add(0..rows, blocks.start * BLOCK..width.min(blocks.end * BLOCK));
