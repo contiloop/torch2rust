@@ -25,3 +25,7 @@ torch2rust-macros.workspace = true
 torch2rust-nn.workspace = true
 torch2rust-optim.workspace = true
 torch2rust-serialize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }

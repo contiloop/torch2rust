@@ -133,13 +133,16 @@ fn is_stale(json: &Path, root: &Path, name: &str) -> bool {
     sources.into_iter().any(|path| modified(path).unwrap_or_else(SystemTime::now) > written)
 }
 
-/// The file of a suite and those of the suites that it imports.
+/// The file of a suite, those of the suites that it imports, and those that it names in lines such as
+/// `# Depends on examples/python/mnist_mlp.py`.
 fn suites_of(parity: &Path, name: &str) -> Vec<PathBuf> {
     let path = parity.join(format!("suites/{name}.py"));
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let imports = text.lines().filter_map(|line| line.strip_prefix("from suites import "));
     let imported = imports.flat_map(|names| names.split(", "));
     let mut files: Vec<PathBuf> = imported.flat_map(|name| suites_of(parity, name)).collect();
+    let others = text.lines().filter_map(|line| line.strip_prefix("# Depends on "));
+    files.extend(others.map(|other| parity.join("../..").join(other)));
     files.push(path);
     files
 }
@@ -299,6 +302,9 @@ mod tests {
             files,
             ["aten_ops", "gpu_aten_ops"].map(|name| parity.join(format!("suites/{name}.py")))
         );
+        let files = suites_of(&parity, "mnist_mlp");
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().all(|file| file.exists()), "{files:?}");
     }
 
     #[test]
