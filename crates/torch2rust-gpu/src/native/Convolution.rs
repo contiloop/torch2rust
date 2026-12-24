@@ -345,8 +345,8 @@ fn convolve_tile(
                 let mut weights = Sequence::<Block>::new();
                 #[unroll]
                 for i in 0..rows {
-                    let start = weight_start + comptime!(i as u32 * BLOCK);
-                    weights.push(load_block(weight, start, lanes, MatrixIdent::A, true));
+                    let start = weight_start + comptime!(i as u32 * BLOCK * BLOCK);
+                    weights.push(load_block(weight, start, BLOCK, MatrixIdent::A, false));
                 }
                 weight_start += step;
                 let mut place = kernel_x * shape[tiling::DILATION];
@@ -400,7 +400,7 @@ fn convolve_tile(
 }
 
 /// Copies a weight so that a tile reads neighbours. For each tile of outputs, each block of inputs and each
-/// element of the kernel, there are the 8 inputs, and for each of them the outputs of the tile. What the
+/// element of the kernel, there are the outputs of the tile, and for each of them the 8 inputs. What the
 /// weight does not have is 0.
 #[cube(launch_unchecked)]
 fn pack(
@@ -420,13 +420,13 @@ fn pack(
     if index < count {
         let blocks = inputs.div_ceil(BLOCK);
         let tiles = outputs.div_ceil(lanes);
-        let rest = index / lanes;
-        let (lane, rest) = (rest % BLOCK, rest / BLOCK);
+        let (lane, rest) = (index % BLOCK, index / BLOCK);
+        let (row, rest) = (rest % lanes, rest / lanes);
         let (place, rest) = (rest % places, rest / places);
         let input = (rest % blocks) * BLOCK + lane;
         let rest = rest / blocks;
         let (tile, group) = (rest % tiles, rest / tiles);
-        let output = tile * lanes + index % lanes;
+        let output = tile * lanes + row;
         let place = if is_reversed { places - 1 - place } else { place };
         let mut value = 0.0f32;
         if input < inputs && output < outputs {
