@@ -7,6 +7,7 @@ use super::grad_fn_name;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
 use torch2rust_c10::{Device, DeviceType, Error, MemoryFormat, Result, ScalarType};
@@ -105,10 +106,16 @@ fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
         leaves.borrow_mut().insert(argument.to_owned(), leaf.shallow_clone());
         if is_inplace && argument == "self" { ops::clone::call(&leaf, None) } else { Ok(leaf) }
     };
-    torch2rust_aten::manual_seed(1).unwrap();
     let arguments = Arguments::new(&call["args"], device).with_prepare(&prepare);
-    let results =
-        call_operator(name, &arguments).unwrap_or_else(|| panic!("no operator {name}"))?;
+    let results = {
+        // The tests run at the same time and share the default generator. Between the seed and the
+        // operator, no other test may draw from it.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        torch2rust_aten::manual_seed(1).unwrap();
+        call_operator(name, &arguments)
+    };
+    let results = results.unwrap_or_else(|| panic!("no operator {name}"))?;
     drop(arguments);
     let tensors = results.into_iter().filter_map(|result| match result {
         IValue::Tensor(tensor) => Some(tensor),
