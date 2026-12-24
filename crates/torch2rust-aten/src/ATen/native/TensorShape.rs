@@ -53,9 +53,16 @@ pub fn as_strided(
     new_view(self_, &meta, meta.dtype(), size, stride, storage_offset)
 }
 
-/// The kernel of `view` for every device, and of `_unsafe_view`, whose result autograd does not
-/// treat as a view.
+/// The kernel of `view` for every device.
 pub fn view(self_: &Tensor, size: &[i64]) -> Result<Tensor> {
+    let view = _unsafe_view(self_, size)?;
+    view.as_impl().set_version_counter(self_.as_impl().version_counter())?;
+    Ok(view)
+}
+
+/// Like `view`, for an argument that nobody uses afterwards. The result is no view for autograd, and
+/// it has a version of its own.
+pub fn _unsafe_view(self_: &Tensor, size: &[i64]) -> Result<Tensor> {
     let meta = self_.meta();
     let size = infer_size(size, meta.numel())?;
     let strides = compute_stride(meta.sizes(), meta.strides(), &size);
@@ -66,7 +73,9 @@ pub fn view(self_: &Tensor, size: &[i64]) -> Result<Tensor> {
              spans across two contiguous subspaces). Use .reshape(...) instead."
         )
     })?;
-    new_view(self_, &meta, meta.dtype(), &size, &strides, meta.storage_offset())
+    let mut view = TensorImpl::new_view(meta.storage()?.clone(), meta.key_set(), meta.dtype());
+    view.get_mut().set_sizes_and_strides(&size, &strides, Some(meta.storage_offset()))?;
+    Ok(Tensor::from_impl(Arc::new(view)))
 }
 
 /// The kernel of `_reshape_alias` for every device.

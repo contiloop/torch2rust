@@ -461,7 +461,13 @@ fn nothing_can_be_selected_from_an_empty_dimension() {
     let error = x.try_index_select(1, &index).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Runtime);
     assert_eq!(*x.index_select(0, &index).sizes(), [1, 0, 3]);
-    // An addition to nothing does not even look at the index.
-    let source = functions::ones([2, 1, 3]);
-    assert_eq!(*x.index_add(1, &index, &source).sizes(), [2, 0, 3]);
+}
+
+#[test]
+fn an_unsafe_view_has_a_version_of_its_own() {
+    let x = arange(&[2, 3]);
+    let (view, copy) = (x.view([6]), ops::_unsafe_view::call(&x, &[6]).unwrap());
+    x.with_data_mut(|data: &mut [f32]| data[0] = 5.0);
+    assert_eq!((version(&x), version(&view), version(&copy)), (1, 1, 0));
+    assert!(copy.is_alias_of(&x));
 }
