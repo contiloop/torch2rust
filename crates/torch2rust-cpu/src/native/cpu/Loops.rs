@@ -85,8 +85,40 @@ pub fn may_overlap(a: &TensorMeta, b: &TensorMeta) -> bool {
 
 /// Runs the loops of a kernel, on several threads if there are more than `grain_size` elements.
 pub fn for_each(nest: &LoopNest, grain_size: usize, body: &Loop2d) {
+    for_each_in_steps(nest, grain_size, |_| 1, body);
+}
+
+/// [`for_each`] for a body that reads several elements before it writes the first. If an output is
+/// [entangled](is_entangled) with an input, the result depends on how many these are. `step` says how
+/// many the original reads for an inner loop with these strides.
+fn for_each_in_steps(
+    nest: &LoopNest,
+    grain_size: usize,
+    step: impl Fn(&[i64]) -> i64,
+    body: &Loop2d,
+) {
     let numel = nest.numel();
-    if numel as usize <= grain_size || available_threads() == 1 || is_entangled(nest) {
+    if is_entangled(nest) {
+        let mut places: Vec<*mut u8> = Vec::new();
+        return nest.serial_for_each(0..numel, |ptrs, strides, size0, size1| {
+            let step = step(&strides[..ptrs.len()]);
+            for j in 0..size1 {
+                let mut i = 0;
+                while i < size0 {
+                    let count = if i + step <= size0 { step } else { 1 };
+                    let place = |(arg, ptr): (usize, &*mut u8)| {
+                        let offset = i * strides[arg] + j * strides[ptrs.len() + arg];
+                        ptr.wrapping_offset(offset as isize)
+                    };
+                    places.clear();
+                    places.extend(ptrs.iter().enumerate().map(place));
+                    body(&places, strides, count, 1);
+                    i += count;
+                }
+            }
+        });
+    }
+    if numel as usize <= grain_size || available_threads() == 1 {
         return nest.serial_for_each(0..numel, body);
     }
     parallel_for(0..numel as usize, grain_size, |range| {
@@ -371,7 +403,16 @@ pub fn vectorized_for_each<T: Real, const N: usize>(
     op: impl VecOp<T, N>,
 ) {
     assert_eq!(nest.ntensors(), N + 1);
-    for_each(nest, grain_size, &|ptrs, strides, size0, size1| {
+    // The original reads two vectors of 128 bits at a time from contiguous operands, of which one may
+    // be a single number, and otherwise single elements.
+    let size = size_of::<T>() as i64;
+    let step = |strides: &[i64]| {
+        let is_simple = strides[0] == size
+            && strides[1..].iter().all(|stride| *stride == size || *stride == 0)
+            && strides[1..].iter().filter(|stride| **stride == 0).count() <= 1;
+        if is_simple { 32 / size } else { 1 }
+    };
+    for_each_in_steps(nest, grain_size, step, &|ptrs, strides, size0, size1| {
         let element = std::marker::PhantomData;
         with_isa(VectorizedLoop2d::<T, _, N> { op, ptrs, strides, size0, size1, element });
     });

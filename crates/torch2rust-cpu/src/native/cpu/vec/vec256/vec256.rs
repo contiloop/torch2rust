@@ -99,9 +99,62 @@ bits! {
 static MASKS_32: [i32; 16] = [-1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0];
 static MASKS_64: [i64; 8] = [-1, -1, -1, -1, 0, 0, 0, 0];
 
+/// Stores the first lanes in up to three parts. A masked store does the same, but takes dozens of
+/// cycles on processors of AMD, and Rosetta writes the other lanes back, which another thread may
+/// have changed.
+///
+/// # Safety
+/// The processor has AVX2, and `count` numbers, at most 8, can be written.
+#[inline(always)]
+unsafe fn store_first_ps(mut to: *mut f32, count: usize, x: __m256) {
+    // SAFETY: the parts together have `count` numbers.
+    unsafe {
+        if count >= 8 {
+            return _mm256_storeu_ps(to, x);
+        }
+        let mut rest = _mm256_castps256_ps128(x);
+        if count & 4 != 0 {
+            _mm_storeu_ps(to, rest);
+            rest = _mm256_extractf128_ps::<1>(x);
+            to = to.add(4);
+        }
+        if count & 2 != 0 {
+            _mm_storel_epi64(to.cast(), _mm_castps_si128(rest));
+            rest = _mm_movehl_ps(rest, rest);
+            to = to.add(2);
+        }
+        if count & 1 != 0 {
+            _mm_store_ss(to, rest);
+        }
+    }
+}
+
+/// Like [`store_first_ps`].
+///
+/// # Safety
+/// The processor has AVX2, and `count` numbers, at most 4, can be written.
+#[inline(always)]
+unsafe fn store_first_pd(mut to: *mut f64, count: usize, x: __m256d) {
+    // SAFETY: the parts together have `count` numbers.
+    unsafe {
+        if count >= 4 {
+            return _mm256_storeu_pd(to, x);
+        }
+        let mut rest = _mm256_castpd256_pd128(x);
+        if count & 2 != 0 {
+            _mm_storeu_pd(to, rest);
+            rest = _mm256_extractf128_pd::<1>(x);
+            to = to.add(2);
+        }
+        if count & 1 != 0 {
+            _mm_store_sd(to, rest);
+        }
+    }
+}
+
 macro_rules! vectors {
     ($($V:ident, $T:ident, $U:ident, $size:literal, $masks:ident, $set1:ident,
-       [$load:ident, $store:ident, $maskload:ident, $maskstore:ident],
+       [$load:ident, $store:ident, $maskload:ident, $store_first:ident],
        [$fmadd:ident, $fnmadd:ident, $sqrt:ident, $max:ident, $min:ident, $round:ident],
        [$cmp:ident, $blendv:ident, $movemask:ident, $or:ident], [$to_bits:ident, $from_bits:ident],
        widen $widen:expr, narrow $narrow:expr;)*) => { $(
@@ -129,8 +182,8 @@ macro_rules! vectors {
             }
         }
 
-        // SAFETY: each access has the size that the trait says. The masked ones leave the memory of
-        // the other lanes alone.
+        // SAFETY: each access has the size that the trait says. A masked load does not touch the
+        // memory of the other lanes.
         unsafe impl Vectorized for $V {
             type Element = $T;
             type Bits = $U;
@@ -156,7 +209,7 @@ macro_rules! vectors {
             #[inline(always)]
             unsafe fn storeu_first(self, to: *mut $T, count: usize) {
                 // SAFETY: as in `loadu_first`.
-                unsafe { $maskstore(to, Self::mask(count), self.0) }
+                unsafe { $store_first(to, count, self.0) }
             }
             #[inline(always)]
             fn splat(value: $T) -> Self {
@@ -265,7 +318,7 @@ macro_rules! vectors {
 
 vectors! {
     F32x8, f32, U32x8, 8, MASKS_32, _mm256_set1_ps,
-        [_mm256_loadu_ps, _mm256_storeu_ps, _mm256_maskload_ps, _mm256_maskstore_ps],
+        [_mm256_loadu_ps, _mm256_storeu_ps, _mm256_maskload_ps, store_first_ps],
         [_mm256_fmadd_ps, _mm256_fnmadd_ps, _mm256_sqrt_ps, _mm256_max_ps, _mm256_min_ps,
          _mm256_round_ps],
         [_mm256_cmp_ps, _mm256_blendv_ps, _mm256_movemask_ps, _mm256_or_ps],
@@ -282,7 +335,7 @@ vectors! {
             F32x8(unsafe { _mm256_set_m128(_mm256_cvtpd_ps(high.0), _mm256_cvtpd_ps(low.0)) })
         };
     F64x4, f64, U64x4, 4, MASKS_64, _mm256_set1_pd,
-        [_mm256_loadu_pd, _mm256_storeu_pd, _mm256_maskload_pd, _mm256_maskstore_pd],
+        [_mm256_loadu_pd, _mm256_storeu_pd, _mm256_maskload_pd, store_first_pd],
         [_mm256_fmadd_pd, _mm256_fnmadd_pd, _mm256_sqrt_pd, _mm256_max_pd, _mm256_min_pd,
          _mm256_round_pd],
         [_mm256_cmp_pd, _mm256_blendv_pd, _mm256_movemask_pd, _mm256_or_pd],
