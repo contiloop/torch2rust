@@ -266,7 +266,12 @@ def convolutions():
             for d in range(2)
         ]
         options |= {"transposed": False, "output_padding": [0, 0], "groups": groups, "bias_sizes": [o]}
-        yield call("convolution_backward", grad_output=T([n, o, *size]), input=x, weight=weight, output_mask=[True] * 3, **options)
+        backward = call("convolution_backward", grad_output=T([n, o, *size]), input=x, weight=weight, output_mask=[True] * 3, **options)
+        if (n, c, o) == (3, 70, 72):
+            # PyTorch's gradient of this weight in `float32` is 7.2e-4 away from the exact one on the CPU, but
+            # exact on `mps`. As they differ by more than the tolerance, the record would have that of the CPU.
+            backward["in_float64"] = True
+        yield backward
 
 
 def poolings():
