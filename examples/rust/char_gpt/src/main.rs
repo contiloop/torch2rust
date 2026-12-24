@@ -32,7 +32,7 @@ pub const BATCH_SIZE: i64 = 32;
 /// `context`. The output has a score for each of the `num_chars` characters:
 /// `(batch, length, num_chars)`.
 #[derive(Module)]
-pub struct GPT {
+pub struct Gpt {
     tokens: nn::Embedding,
     positions: nn::Embedding,
     blocks: nn::TransformerEncoder,
@@ -41,23 +41,23 @@ pub struct GPT {
     mask: nn::Buffer,
 }
 
-/// The size of a [`GPT`].
-pub struct GPTOpts {
+/// The size of a [`Gpt`].
+pub struct GptOpts {
     pub context: i64,
     pub width: i64,
     pub heads: i64,
     pub layers: usize,
 }
 
-impl Default for GPTOpts {
-    fn default() -> GPTOpts {
-        GPTOpts { context: CONTEXT, width: 128, heads: 4, layers: 2 }
+impl Default for GptOpts {
+    fn default() -> GptOpts {
+        GptOpts { context: CONTEXT, width: 128, heads: 4, layers: 2 }
     }
 }
 
-impl GPT {
-    pub fn new(num_chars: i64, opts: GPTOpts) -> GPT {
-        let GPTOpts { context, width, heads, layers } = opts;
+impl Gpt {
+    pub fn new(num_chars: i64, opts: GptOpts) -> Gpt {
+        let GptOpts { context, width, heads, layers } = opts;
         let tokens = nn::Embedding::new(num_chars, width);
         let positions = nn::Embedding::new(context, width);
         let opts = nn::TransformerEncoderLayerOpts {
@@ -80,11 +80,11 @@ impl GPT {
         let mask = torch::full([context, context], f64::NEG_INFINITY);
         let mask = mask.triu_opts(TriuOpts { diagonal: 1 });
         let mask = nn::Buffer::new_opts(mask, nn::BufferOpts { persistent: false });
-        GPT { tokens, positions, blocks, head, mask }
+        Gpt { tokens, positions, blocks, head, mask }
     }
 }
 
-impl Forward<&Tensor> for GPT {
+impl Forward<&Tensor> for Gpt {
     type Output = Tensor;
 
     fn try_forward(&self, chars: &Tensor) -> Result<Tensor> {
@@ -113,14 +113,14 @@ pub fn random_batch(data: &Tensor) -> (Tensor, Tensor) {
     windows(data, &torch::randint(data.size(0) - CONTEXT, [BATCH_SIZE]))
 }
 
-pub fn loss_of(model: &GPT, chars: &Tensor, targets: &Tensor) -> Tensor {
+pub fn loss_of(model: &Gpt, chars: &Tensor, targets: &Tensor) -> Tensor {
     let scores =
         model.forward(chars).flatten_opts(FlattenOpts { end_dim: 1, ..Default::default() });
     F::cross_entropy(&scores, &targets.flatten())
 }
 
 /// Changes the parameters a little, so that the loss for these pieces gets smaller. Returns the loss.
-pub fn train_step(model: &GPT, optimizer: &mut AdamW, chars: &Tensor, targets: &Tensor) -> Tensor {
+pub fn train_step(model: &Gpt, optimizer: &mut AdamW, chars: &Tensor, targets: &Tensor) -> Tensor {
     optimizer.zero_grad();
     let loss = loss_of(model, chars, targets);
     loss.backward();
@@ -130,7 +130,7 @@ pub fn train_step(model: &GPT, optimizer: &mut AdamW, chars: &Tensor, targets: &
 
 /// Trains with random pieces of the text. Returns the mean of the losses.
 pub fn train(
-    model: &GPT,
+    model: &Gpt,
     optimizer: &mut AdamW,
     data: &Tensor,
     steps: usize,
@@ -147,7 +147,7 @@ pub fn train(
 }
 
 /// The mean loss for a text that the model has not seen, in pieces that follow each other.
-pub fn test(model: &GPT, data: &Tensor, device: Device) -> f64 {
+pub fn test(model: &Gpt, data: &Tensor, device: Device) -> f64 {
     model.eval();
     let _guard = torch::no_grad();
     let opts = ArangeStartStepOpts { step: CONTEXT.into(), ..Default::default() };
@@ -161,7 +161,7 @@ pub fn test(model: &GPT, data: &Tensor, device: Device) -> f64 {
 }
 
 /// Continues a text by `length` characters, each drawn with the probability that the model gives it.
-pub fn generate(model: &GPT, start: &Tensor, length: usize, device: Device) -> Vec<i64> {
+pub fn generate(model: &Gpt, start: &Tensor, length: usize, device: Device) -> Vec<i64> {
     model.eval();
     let _guard = torch::no_grad();
     let mut chars = start.unsqueeze(0);
@@ -183,7 +183,7 @@ fn main() -> Result<()> {
     torch::manual_seed(options.seed);
 
     let text = Text::read(&options.data)?;
-    let model = GPT::new(text.chars.len() as i64, GPTOpts::default());
+    let model = Gpt::new(text.chars.len() as i64, GptOpts::default());
     if let Some(path) = &options.load {
         let opts = LoadOpts { map_location: Some(device.into()), ..Default::default() };
         model.try_load_state_dict(torch::try_load_opts(path, opts)?.try_to_dict()?)?;

@@ -10,7 +10,7 @@ mod example;
 #[allow(clippy::duplicate_mod, reason = "the example keeps its modules to itself")]
 mod text;
 
-use example::{GPT, GPTOpts};
+use example::{Gpt, GptOpts};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -54,11 +54,11 @@ fn devices() -> Vec<(Device, Tolerance)> {
     devices
 }
 
-fn make(text: &Text) -> GPT {
-    GPT::new(text.chars.len() as i64, GPTOpts::default())
+fn make(text: &Text) -> Gpt {
+    Gpt::new(text.chars.len() as i64, GptOpts::default())
 }
 
-fn optimizer(model: &GPT) -> AdamW {
+fn optimizer(model: &Gpt) -> AdamW {
     AdamW::new(model.parameters(), AdamWOpts { lr: 3e-4, ..Default::default() })
 }
 
