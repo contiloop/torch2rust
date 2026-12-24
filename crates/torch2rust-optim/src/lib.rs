@@ -18,7 +18,7 @@
 //!
 //! ```
 //! use std::io::Cursor;
-//! use torch2rust_aten::{Dict, IValue, Tensor, functions, manual_seed};
+//! use torch2rust_aten::{Dict, Tensor, functions, manual_seed};
 //! use torch2rust_c10::Result;
 //! use torch2rust_nn::{CrossEntropyLoss, Dropout, Forward, Linear, Module};
 //! use torch2rust_optim::{AdamW, AdamWOpts};
@@ -63,16 +63,16 @@
 //! torch2rust_autograd::register();
 //! torch2rust_cpu::register();
 //!
-//! manual_seed(0).unwrap();
+//! manual_seed(0);
 //! let (images, labels) = (functions::rand([64, 784]), functions::randint(10, [64]));
 //! let model = Net::new();
 //! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());
 //! train(&model, &mut optimizer, &images, &labels);
 //! let checkpoint =
 //!     Dict::from([("model", model.state_dict()), ("optimizer", optimizer.state_dict())]);
-//! // `save(&checkpoint, "checkpoint.pt")` and `load("checkpoint.pt")` do this with a file on the disk.
+//! // `save(checkpoint, "checkpoint.pt")` and `load("checkpoint.pt")` do this with a file on the disk.
 //! let mut file = Vec::new();
-//! save_to(&IValue::from(checkpoint), &mut file);
+//! save_to(checkpoint, &mut file);
 //!
 //! let model = Net::new();
 //! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());

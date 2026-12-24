@@ -6,18 +6,18 @@ mod support;
 
 use serde_json::Value;
 use support::{devices, text, tolerance, turn};
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
+use torch2rust_aten::Generator;
 use torch2rust_aten::functions::zeros;
 use torch2rust_aten::options::ZerosOpts;
 use torch2rust_aten::{Tensor, functions, manual_seed};
-use torch2rust_c10::{Device, ErrorKind, Result, ScalarType, SharedGenerator};
+use torch2rust_c10::{Device, ErrorKind, Result, ScalarType};
 use torch2rust_nn::init::*;
 use torch2rust_nn::utils::{ClipGradNormOpts, try_clip_grad_norm__opts};
 use torch2rust_nn::{Linear, Parameter};
 use torch2rust_parity::tensors::{assert_close, assert_fails, tensor};
 use torch2rust_parity::{Case, Suite, Tolerance};
 
-fn initialize(case: &Case, x: &Tensor, generator: Option<&SharedGenerator>) -> Result<Tensor> {
+fn initialize(case: &Case, x: &Tensor, generator: Option<&Generator>) -> Result<Tensor> {
     let options = &case.args["options"];
     let number =
         |name: &str, default: f64| options.get(name).map_or(default, |v| v.as_f64().unwrap());
@@ -62,8 +62,9 @@ fn new_values_are_those_of_pytorch() {
         let dtype = ScalarType::from_name(text(&case.args, "dtype"));
         let x = functions::zeros_opts(size, ZerosOpts { dtype, ..Default::default() });
         let parameter = Parameter::new(x.fill__scalar(2.0));
-        manual_seed(7).unwrap();
-        let generator = (case.args["own_generator"] == true).then(|| create_cpu_generator(9));
+        manual_seed(7);
+        let generator =
+            (case.args["own_generator"] == true).then(|| Generator::new().manual_seed(9));
         let result = initialize(case, &parameter, generator.as_ref());
         if case.error.is_some() {
             assert_fails(case, result);
@@ -148,7 +149,7 @@ fn a_seed_repeats_the_weights_on_every_device() {
     let _turn = turn();
     for device in devices() {
         let new = |seed| {
-            manual_seed(seed).unwrap();
+            manual_seed(seed);
             let opts = torch2rust_nn::LinearOpts { device: Some(device), ..Default::default() };
             Linear::new_opts(30, 20, opts).weight.to_vec::<f32>()
         };

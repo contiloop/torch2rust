@@ -5,11 +5,8 @@ PyTorch has three implementations of each optimizer, and the fastest depends on 
 benchmark tries them all first, takes the fastest, and names it on the standard error.
 """
 
-import sys
-from time import perf_counter
-
 import torch
-from harness import serve
+from harness import fastest, serve
 from torch import nn
 
 # So small that a million steps change nothing that matters for the speed.
@@ -25,20 +22,9 @@ MNIST = [(128, 784), (128,), (10, 128), (10,)]
 SMALL = [(64,)] * 100
 
 
-def fastest(name, device, make):
+def fastest_implementation(title, make):
     """The call that ``make`` returns for the options of the fastest implementation."""
-    calls = {label: make(options) for label, options in IMPLEMENTATIONS.items()}
-    times = dict.fromkeys(calls, float("inf"))
-    for _ in range(4):
-        for label, call in calls.items():
-            start = perf_counter()
-            for _ in range(20):
-                call()
-            times[label] = min(times[label], (perf_counter() - start) / 20)
-    best = min(times, key=times.get)
-    others = ", ".join(f"{label} {time * 1e6:.0f} µs" for label, time in times.items())
-    print(f"PyTorch uses {best} for {name} on {device}: {others}", file=sys.stderr)
-    return calls[best]
+    return fastest(title, {label: make(options) for label, options in IMPLEMENTATIONS.items()}, 20)
 
 
 def benchmarks_on(device, repeats, wait):
@@ -64,7 +50,7 @@ def benchmarks_on(device, repeats, wait):
         def make(implementation):
             return repeated(cls(parameters(sizes), lr=LR, **options, **implementation).step)
 
-        return lambda: fastest(title, device, make)
+        return lambda: fastest_implementation(title, make)
 
     def zero_grad(set_to_none):
         params = parameters(SMALL)
@@ -94,7 +80,7 @@ def benchmarks_on(device, repeats, wait):
 
             return repeated(call)
 
-        return lambda: fastest(title, device, make)
+        return lambda: fastest_implementation(title, make)
 
     benchmarks = {}
     for name in OPTIMIZERS:

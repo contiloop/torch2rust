@@ -8,3 +8,4 @@ __pycache__
 *.dylib
 *.pyc
 .DS_Store
+tests/linking/Cargo.lock

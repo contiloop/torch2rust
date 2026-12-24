@@ -144,7 +144,7 @@ impl<'a> Codegen<'a> {
         w.line("#[allow(unused_imports)]");
         w.line("use ::torch2rust_c10::{");
         w.line("Device, DimVector, DispatchKey, Error, Layout, MemoryFormat, Result, Scalar,");
-        w.line("ScalarType, SharedGenerator, compute_dispatch_key, torch_error,");
+        w.line("ScalarType, compute_dispatch_key, torch_error,");
         w.line("};");
         w.line("");
         operators::write(&mut w, &self.operators)?;
@@ -175,7 +175,7 @@ impl<'a> Codegen<'a> {
         w.line("#[allow(unused_imports)]");
         w.line("use ::torch2rust_c10::{");
         w.line("Complex, Device, DeviceType, DimVector, Layout, MemoryFormat, Scalar, ScalarType,");
-        w.line("SharedGenerator, TensorOptions,");
+        w.line("TensorOptions,");
         w.line("};");
         w.line("use ::parking_lot::Mutex;");
         w.line("use ::std::sync::Arc;");

@@ -68,14 +68,17 @@ fn check_type<T: Element>(meta: &TensorMeta) -> Result<()> {
 }
 
 impl Tensor {
+    #[doc(hidden)]
     pub fn from_impl(tensor: Arc<TensorImpl>) -> Tensor {
         Tensor(tensor)
     }
 
+    #[doc(hidden)]
     pub fn as_impl(&self) -> &Arc<TensorImpl> {
         &self.0
     }
 
+    #[doc(hidden)]
     pub fn into_impl(self) -> Arc<TensorImpl> {
         self.0
     }
@@ -196,10 +199,12 @@ impl Tensor {
 
     /// A copy of everything that describes the tensor. Asking it several questions is cheaper than
     /// asking the tensor, and the answers belong together even if another thread changes the tensor.
+    #[doc(hidden)]
     pub fn meta(&self) -> TensorMeta {
         self.0.meta()
     }
 
+    #[doc(hidden)]
     #[inline]
     pub fn key_set(&self) -> DispatchKeySet {
         self.0.key_set()
@@ -269,11 +274,13 @@ impl Tensor {
     }
 
     #[track_caller]
+    #[doc(hidden)]
     pub fn storage(&self) -> Storage {
         self.try_storage().unwrap_or_else(|error| panic!("{error}"))
     }
 
     /// Like [`Tensor::storage`], but returns the error.
+    #[doc(hidden)]
     pub fn try_storage(&self) -> Result<Storage> {
         self.0.with_meta(|meta| meta.storage().cloned())
     }
@@ -284,6 +291,7 @@ impl Tensor {
     }
 
     /// The type, device and layout, for a new tensor like this one.
+    #[doc(hidden)]
     pub fn options(&self) -> TensorOptions {
         self.0.with_meta(|meta| TensorOptions {
             dtype_opt: Some(meta.dtype()),

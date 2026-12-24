@@ -7,14 +7,13 @@
 //!
 //! [`save_file`] and [`load_file`] work with files, [`save`] and [`load`] with bytes.
 
-use crate::atomic_file::AtomicFile;
+use crate::atomic_file::{AtomicFile, open};
 use crate::caffe2::serialize::inline_container::{shorten, zeroed};
 use crate::torch::utils::{MAX_DIMS, rebuild_tensor};
 use serde::de::{Deserialize, Deserializer, Error as _, MapAccess, Visitor};
 use serde::{Deserialize as DeriveDeserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
-use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -323,7 +322,7 @@ pub fn load_file_opts(path: impl AsRef<Path>, opts: LoadFileOpts) -> Dict {
 
 /// Like [`load_file_opts`], but returns the error.
 pub fn try_load_file_opts(path: impl AsRef<Path>, opts: LoadFileOpts) -> Result<Dict> {
-    read(File::open(path)?, opts.device)
+    read(open(path.as_ref())?, opts.device)
 }
 
 /// Like [`load_file`], from the bytes of a file.
@@ -345,7 +344,7 @@ pub fn load_metadata(path: impl AsRef<Path>) -> Metadata {
 
 /// Like [`load_metadata`], but returns the error.
 pub fn try_load_metadata(path: impl AsRef<Path>) -> Result<Metadata> {
-    Ok(read_header(&mut File::open(path)?)?.0)
+    Ok(read_header(&mut open(path.as_ref())?)?.0)
 }
 
 /// What the header says about a tensor, after it was checked.

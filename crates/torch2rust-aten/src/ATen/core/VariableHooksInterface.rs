@@ -30,7 +30,7 @@
 use crate::Tensor;
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
-use torch2rust_c10::{Result, torch_error};
+use torch2rust_c10::{Result, ensure_registered, torch_error};
 
 /// A node of the graph. The autograd crate defines the type and converts it back.
 pub type NodeRef = Arc<dyn Any + Send + Sync>;
@@ -95,6 +95,7 @@ pub fn set_variable_hooks(hooks: &'static dyn VariableHooksInterface) {
 }
 
 pub fn get_variable_hooks() -> Result<&'static dyn VariableHooksInterface> {
+    ensure_registered();
     HOOKS.get().copied().ok_or_else(|| {
         torch_error!(
             Runtime,
@@ -105,5 +106,6 @@ pub fn get_variable_hooks() -> Result<&'static dyn VariableHooksInterface> {
 
 /// Whether the autograd crate is there.
 pub fn has_variable_hooks() -> bool {
+    ensure_registered();
     HOOKS.get().is_some()
 }

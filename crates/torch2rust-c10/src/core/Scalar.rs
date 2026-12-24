@@ -8,6 +8,7 @@
 use crate::util::complex::Complex;
 use crate::util::type_cast::{checked_convert, overflows};
 use crate::{Element, Result, ScalarType, bf16, f16, torch_error};
+use std::fmt;
 
 /// A number in the widest type of its category. It represents a mathematical quantity rather than
 /// a type: an `i32` becomes an `i64`, and an `f32` becomes an `f64`.
@@ -61,6 +62,52 @@ macro_rules! from_complex {
 }
 
 from_complex!(f16, f32, f64);
+
+/// Defines the conversions with the names of the original (`DEFINE_ACCESSOR`), for the types in which a
+/// program goes on with a number.
+macro_rules! accessors {
+    ($($to:ident, $try_to:ident, $type:ty;)*) => {
+        impl Scalar { $(
+            #[doc = concat!("The number as `", stringify!($type), "`. Panics where [`Scalar::")]
+            #[doc = concat!(stringify!($try_to), "`] returns an error.")]
+            #[track_caller]
+            pub fn $to(self) -> $type {
+                self.$try_to().unwrap_or_else(|error| panic!("{error}"))
+            }
+
+            #[doc = concat!("The number as `", stringify!($type), "`. See [`Scalar::to`].")]
+            pub fn $try_to(self) -> Result<$type> {
+                self.to()
+            }
+        )* }
+    };
+}
+
+accessors! {
+    to_double, try_to_double, f64;
+    to_float, try_to_float, f32;
+    to_long, try_to_long, i64;
+    to_bool, try_to_bool, bool;
+}
+
+/// The number alone, with the precision of the format: `{:.4}`.
+impl fmt::Display for Scalar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Scalar::Double(value) => value.fmt(f),
+            Scalar::Long(value) => value.fmt(f),
+            Scalar::UInt64(value) => value.fmt(f),
+            Scalar::ComplexDouble(value) => {
+                write!(f, "(")?;
+                value.re.fmt(f)?;
+                write!(f, ",")?;
+                value.im.fmt(f)?;
+                write!(f, ")")
+            }
+            Scalar::Bool(value) => value.fmt(f),
+        }
+    }
+}
 
 impl Scalar {
     /// Converts to an element type. A number outside its range is a `Runtime` error; a fraction is

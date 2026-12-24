@@ -2,12 +2,23 @@
 
 //! Files that replace another one only when they are complete. This file has no original: PyTorch
 //! writes over the old file, and a failure leaves neither the old nor the new one.
+//!
+//! [`open`] is for the other direction.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use torch2rust_c10::{Error, Result};
+
+/// Opens a file for reading. The error names the file, as in Python.
+pub fn open(path: &Path) -> Result<File> {
+    File::open(path).map_err(|error| {
+        let message = format!("{error}: '{}'", path.display());
+        Error::from(error).with_message(message)
+    })
+}
 
 /// A file that is written under another name in the same folder and gets its own name in
 /// [`AtomicFile::commit`]. Until then, and after any error, the old file is as it was.

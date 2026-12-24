@@ -2476,6 +2476,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnist_mlp"
+version = "0.1.0"
+dependencies = [
+ "torch2rust",
+]
+
+[[package]]
 name = "mutants"
 version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3934,6 +3941,7 @@ dependencies = [
  "torch2rust-macros",
  "torch2rust-nn",
  "torch2rust-optim",
+ "torch2rust-parity",
  "torch2rust-serialize",
 ]
 

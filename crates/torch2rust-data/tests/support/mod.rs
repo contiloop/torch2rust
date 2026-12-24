@@ -9,8 +9,8 @@ mod common;
 pub use common::within;
 
 use std::time::Duration;
+use torch2rust_aten::Generator;
 use torch2rust_aten::Tensor;
-use torch2rust_c10::SharedGenerator;
 use torch2rust_parity::tensors::assert_close;
 pub use torch2rust_parity::tensors::{assert_fails, tensor};
 use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
@@ -50,8 +50,8 @@ pub fn flag(case: &Case, key: &str) -> bool {
     case.args[key].as_bool().unwrap_or_else(|| panic!("{}: no flag {key}", case.name))
 }
 
-pub fn state(generator: &SharedGenerator) -> Vec<u8> {
-    Tensor::from_impl(generator.lock().get_state().unwrap()).to_vec()
+pub fn state(generator: &Generator) -> Vec<u8> {
+    generator.get_state().to_vec()
 }
 
 /// Type, shape and every element have to be the same.

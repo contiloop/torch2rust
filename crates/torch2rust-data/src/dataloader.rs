@@ -27,7 +27,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{Builder, JoinHandle};
-use torch2rust_c10::{Error, Result, SharedGenerator, torch_check_value, torch_error};
+use torch2rust_aten::Generator;
+use torch2rust_c10::{Error, Result, torch_check_value, torch_error};
 
 /// How many batches per worker are prepared before anybody asks for them.
 const PREFETCH_FACTOR: usize = 2;
@@ -66,7 +67,7 @@ pub struct DataLoaderOpts<C = DefaultCollate> {
     /// Whether items at the end that do not fill a batch are left out.
     pub drop_last: bool,
     /// The generator of `shuffle` and of the seeds of the workers, instead of the default one.
-    pub generator: Option<SharedGenerator>,
+    pub generator: Option<Generator>,
 }
 
 impl Default for DataLoaderOpts {
@@ -112,7 +113,7 @@ impl<C> DataLoaderOpts<C> {
 ///     TensorDataset::new([images, labels]),
 ///     DataLoaderOpts { batch_size: Some(4), shuffle: true, num_workers: 2, ..Default::default() },
 /// );
-/// manual_seed(0).unwrap();
+/// manual_seed(0);
 /// for epoch in 0..2 {
 ///     let mut num_items = 0;
 ///     for [x, y] in &loader {
@@ -147,7 +148,7 @@ pub struct DataLoader<D, C = DefaultCollate> {
     batch_size: Option<usize>,
     drop_last: bool,
     num_workers: usize,
-    generator: Option<SharedGenerator>,
+    generator: Option<Generator>,
 }
 
 /// The sampler whose steps are those of the loader.

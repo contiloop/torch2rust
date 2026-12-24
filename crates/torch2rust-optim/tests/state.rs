@@ -44,7 +44,7 @@ struct Training<A: Algorithm> {
 impl<A: Algorithm> Training<A> {
     /// `training` in the suite.
     fn new(case: &Case, seed: u64, device: Device) -> Training<A> {
-        manual_seed(seed).unwrap();
+        manual_seed(seed);
         let model = Sequential::new((Linear::new(4, 3), Tanh::new(), Linear::new(3, 2)));
         model.to(device);
         let groups = case.args["groups"].as_array().unwrap();
@@ -80,7 +80,7 @@ impl<A: Algorithm> Training<A> {
             ("model", self.model.state_dict()),
             ("optimizer", self.optimizer.state_dict()),
         ]);
-        save(&checkpoint.into(), path);
+        save(checkpoint, path);
     }
 
     fn load(&mut self, checkpoint: &IValue) {

@@ -18,13 +18,11 @@ use torch2rust_aten::distributions_helper::{
 };
 use torch2rust_aten::native::distributions::RandomRange;
 use torch2rust_aten::{
-    CPUGeneratorImpl, KernelOperands, LoopNest, Tensor, TensorIterator, TensorIteratorConfig,
-    at_dispatch_floating_types, at_dispatch_stored_types, with_cpu_generator,
+    CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Tensor, TensorIterator,
+    TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_stored_types, with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
-use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedGenerator, SharedPtr};
-
-type Generator<'a> = Option<&'a SharedGenerator>;
+use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedPtr};
 
 /// Calls `f` with the addresses of the operands for every element, on this thread.
 #[inline(always)]
@@ -46,7 +44,7 @@ fn cpu_serial_kernel(nest: &LoopNest, mut f: impl FnMut(&dyn Fn(usize) -> *mut u
 #[inline(always)]
 fn fill_from<T: Element>(
     iter: &TensorIterator,
-    generator: Generator,
+    generator: Option<&Generator>,
     mut next: impl FnMut(&mut CPUGeneratorImpl) -> T,
 ) -> Result<()> {
     let locked = iter.lock()?;
@@ -69,7 +67,7 @@ fn fill_from<T: Element>(
 #[inline(always)]
 fn fill_from_units<T: Element, U: Real>(
     iter: &TensorIterator,
-    generator: Generator,
+    generator: Option<&Generator>,
     zero: U,
     f: impl Fn(U) -> T,
 ) -> Result<()> {
@@ -110,7 +108,7 @@ fn fill_from_units<T: Element, U: Real>(
 pub fn random_kernel(
     iter: &mut TensorIterator,
     range: RandomRange,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     at_dispatch_stored_types!(iter.dtype(0), "random_kernel_cpu", T => match range {
         RandomRange::FromTo { range, base } => {
@@ -126,7 +124,7 @@ pub fn uniform_kernel(
     iter: &mut TensorIterator,
     from: f64,
     to: f64,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     at_dispatch_floating_types!(iter.dtype(0), "uniform_kernel_cpu", T => {
         let distribution = UniformRealDistribution::new(from as T, to as T)?;
@@ -155,7 +153,12 @@ fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGene
     }
 }
 
-pub fn normal_kernel(self_: &Tensor, mean: f64, std: f64, generator: Generator) -> Result<()> {
+pub fn normal_kernel(
+    self_: &Tensor,
+    mean: f64,
+    std: f64,
+    generator: Option<&Generator>,
+) -> Result<()> {
     at_dispatch_floating_types!(self_.dtype(), "normal_kernel_cpu", T => {
         if self_.numel() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
             let operands = KernelOperands::new([(self_, Access::Write)]);
@@ -174,7 +177,7 @@ pub fn normal_kernel(self_: &Tensor, mean: f64, std: f64, generator: Generator) 
 pub fn bernoulli_scalar_kernel(
     iter: &mut TensorIterator,
     p: f64,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     let distribution = BernoulliDistribution::new(p);
     at_dispatch_stored_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
@@ -186,10 +189,13 @@ pub fn bernoulli_scalar_kernel(
 }
 
 /// The second operand has the probability of each element.
-pub fn bernoulli_tensor_kernel(iter: &mut TensorIterator, generator: Generator) -> Result<()> {
+pub fn bernoulli_tensor_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
     fn draw<P: Real + Stored + PartialOrd>(
         iter: &TensorIterator,
-        generator: Generator,
+        generator: Option<&Generator>,
     ) -> Result<()> {
         at_dispatch_stored_types!(iter.dtype(0), "bernoulli_tensor_cpu_self_", T => {
             let locked = iter.lock()?;
@@ -211,7 +217,7 @@ pub fn bernoulli_tensor_kernel(iter: &mut TensorIterator, generator: Generator) 
 }
 
 /// The numbers from 0 to `n - 1` in random order.
-pub fn randperm_kernel(out: &Tensor, generator: Generator) -> Result<()> {
+pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()> {
     let n = out.numel() as usize;
     let order = with_cpu_generator(generator, |generator| {
         torch2rust_aten::distributions_helper::randperm(n, generator)

@@ -25,7 +25,8 @@
 //! ```
 //!
 //! The kernels are registered when the first operator is called, so `register` costs almost
-//! nothing. It must run before that first call.
+//! nothing. It must run before that first call. The crate `torch2rust` calls the functions of all
+//! backends by itself, with [`torch2rust_c10::register_on_first_use`].
 //!
 //! # Kernels
 //!
@@ -61,11 +62,11 @@
 //! use torch2rust_aten::kernels::CpuKernels;
 //! use torch2rust_aten::native::{reduce_ops, tensor_factories, tensor_shape};
 //! use torch2rust_aten::{
-//!     Backend, KernelOperands, Tensor, TensorIterator, at_dispatch_floating_types, context,
+//!     Backend, Generator, KernelOperands, Tensor, TensorIterator, at_dispatch_floating_types, context,
 //!     register_backend,
 //! };
 //! use torch2rust_c10::type_cast::Cast;
-//! use torch2rust_c10::{Access, Device, DeviceType, Result, Scalar, SharedGenerator};
+//! use torch2rust_c10::{Access, Device, DeviceType, Result, Scalar};
 //!
 //! // The operands are the output and the two inputs, all of the common type.
 //! fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
@@ -144,10 +145,10 @@
 //!     fn synchronize(&self, _device: Device) -> Result<()> {
 //!         Ok(())
 //!     }
-//!     fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
+//!     fn default_generator(&self, device: Device) -> Result<Generator> {
 //!         context::default_generator(device) // the generator of the CPU is in this crate
 //!     }
-//!     fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+//!     fn new_generator(&self, device: Device) -> Result<Generator> {
 //!         context::make_generator(device)
 //!     }
 //! }
@@ -177,12 +178,12 @@
 //! The tests have a complete backend with plain loops (`crates/torch2rust-parity/src/reference.rs`)
 //! and one whose memory the CPU cannot reach (`tests/devices.rs`).
 
-use crate::TensorIterator;
+use crate::{Generator, TensorIterator};
 use parking_lot::{Mutex, RwLock};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_c10::{
-    Device, DeviceType, Result, SharedGenerator, torch_check, torch_check_not_implemented,
+    Device, DeviceType, Result, ensure_registered, torch_check, torch_check_not_implemented,
     torch_error,
 };
 
@@ -211,10 +212,10 @@ pub trait Backend: Send + Sync {
     fn synchronize(&self, device: Device) -> Result<()>;
 
     /// The generator that is used when a call names none.
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator>;
+    fn default_generator(&self, device: Device) -> Result<Generator>;
 
     /// A new generator with [`torch2rust_c10::DEFAULT_RNG_SEED_VAL`] as its seed.
-    fn new_generator(&self, device: Device) -> Result<SharedGenerator>;
+    fn new_generator(&self, device: Device) -> Result<Generator>;
 
     /// Whether elementwise kernels convert between the types of their operands themselves. If not,
     /// a [`TensorIterator`] gives them operands of the common type and converts the results.
@@ -260,8 +261,9 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Registers the kernels of this crate and of every backend. The dispatcher calls it before it
 /// computes the first table.
-pub(crate) fn ensure_registered() {
+pub(crate) fn ensure_kernels() {
     REGISTERED.get_or_init(|| {
+        ensure_registered();
         crate::native::registration::register();
         STARTED.store(true, Ordering::Release);
         run_pending();
@@ -280,12 +282,14 @@ fn run_pending() {
 
 /// The backends that were registered.
 pub fn backends() -> Vec<&'static dyn Backend> {
+    ensure_registered();
     REGISTRY.read().backends.clone()
 }
 
 /// The backend of a kind of device. Fails with `NotImplemented` when there is none, or when it has no
 /// device.
 pub fn get_backend(device_type: DeviceType) -> Result<&'static dyn Backend> {
+    ensure_registered();
     let find = |b: &&&'static dyn Backend| b.device_type() == device_type;
     let backend = REGISTRY.read().backends.iter().find(find).copied();
     let backend = backend.ok_or_else(|| {

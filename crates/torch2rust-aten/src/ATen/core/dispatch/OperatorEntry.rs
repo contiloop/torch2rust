@@ -16,7 +16,7 @@
 //! The tables are computed when an operator is called for the first time. Until then kernels can be
 //! registered in any order; afterwards the tables never change, and reading them takes no lock.
 
-use crate::backend::ensure_registered;
+use crate::backend::ensure_kernels;
 use crate::ops::OperatorInfo;
 use parking_lot::Mutex;
 use std::sync::OnceLock;
@@ -96,7 +96,7 @@ impl<K: Copy, KK: Copy> OperatorHandle<K, KK> {
 
     #[cold]
     fn compute_table(&self) -> &Table<K, KK> {
-        ensure_registered();
+        ensure_kernels();
         self.table.get_or_init(|| Table::new(&self.registered.lock()))
     }
 }

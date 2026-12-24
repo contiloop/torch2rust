@@ -8,7 +8,7 @@
 //! The memory of a storage and the interface of the allocators that provide it.
 
 use crate::device_type::COMPILE_TIME_MAX_DEVICE_TYPES;
-use crate::{Device, DeviceType, Result, torch_check, torch_error};
+use crate::{Device, DeviceType, Result, ensure_registered, torch_check, torch_error};
 use parking_lot::Mutex;
 use std::any::Any;
 use std::fmt;
@@ -276,6 +276,14 @@ pub fn get_allocator(device_type: DeviceType) -> Result<&'static dyn Allocator> 
     match (registered(device_type), device_type) {
         (Some(registration), _) => Ok(registration.allocator),
         (None, DeviceType::CPU) => Ok(crate::get_default_cpu_allocator()),
-        (None, _) => Err(torch_error!(Runtime, "Allocator for {device_type} is not set.")),
+        (None, _) => get_allocator_of_backend(device_type),
     }
+}
+
+#[cold]
+fn get_allocator_of_backend(device_type: DeviceType) -> Result<&'static dyn Allocator> {
+    ensure_registered();
+    registered(device_type)
+        .map(|registration| registration.allocator)
+        .ok_or_else(|| torch_error!(Runtime, "Allocator for {device_type} is not set."))
 }

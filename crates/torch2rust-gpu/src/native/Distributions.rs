@@ -29,10 +29,8 @@ use crate::generator::{Counters, PHILOX_M, PHILOX_W, philox};
 use crate::stream::queue;
 use cubecl::prelude::*;
 use torch2rust_aten::native::distributions::RandomRange;
-use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
-use torch2rust_c10::{Access, Result, ScalarType, SharedGenerator, torch_check};
-
-type Generator<'a> = Option<&'a SharedGenerator>;
+use torch2rust_aten::{Generator, KernelOperands, Tensor, TensorIterator};
+use torch2rust_c10::{Access, Result, ScalarType, torch_check};
 
 /// Four random words for a counter. `words` has the seed and the first counter of the call.
 #[cube]
@@ -309,7 +307,7 @@ fn real(
     iter: &TensorIterator,
     distribution: Distribution,
     (a, b): (f64, f64),
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     let elem = Elem::stored(iter.dtype(0))?;
     let dims = loops(iter)?;
@@ -339,7 +337,7 @@ pub(crate) fn uniform_kernel(
     iter: &TensorIterator,
     from: f64,
     to: f64,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     Elem::floating(iter.dtype(0), "uniform_")?;
     real(iter, Distribution::Uniform, (from, to), generator)
@@ -349,18 +347,25 @@ pub(crate) fn normal_kernel(
     self_: &Tensor,
     mean: f64,
     std: f64,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     Elem::floating(self_.dtype(), "normal_")?;
     let iter = torch2rust_aten::TensorIteratorConfig::nullary_op(self_).build()?;
     real(&iter, Distribution::Normal, (mean, std), generator)
 }
 
-pub(crate) fn bernoulli_kernel(iter: &TensorIterator, p: f64, generator: Generator) -> Result<()> {
+pub(crate) fn bernoulli_kernel(
+    iter: &TensorIterator,
+    p: f64,
+    generator: Option<&Generator>,
+) -> Result<()> {
     real(iter, Distribution::Bernoulli, (p, 0.0), generator)
 }
 
-pub(crate) fn bernoulli_tensor_kernel(iter: &TensorIterator, generator: Generator) -> Result<()> {
+pub(crate) fn bernoulli_tensor_kernel(
+    iter: &TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
     Elem::floating(iter.dtype(1), "bernoulli_")?;
     real(iter, Distribution::BernoulliTensor, (0.0, 0.0), generator)
 }
@@ -368,7 +373,7 @@ pub(crate) fn bernoulli_tensor_kernel(iter: &TensorIterator, generator: Generato
 pub(crate) fn random_kernel(
     iter: &TensorIterator,
     range: RandomRange,
-    generator: Generator,
+    generator: Option<&Generator>,
 ) -> Result<()> {
     let elem = Elem::computed(iter.dtype(0), "random_")?;
     let (range, base) = match range {
@@ -406,7 +411,7 @@ pub(crate) fn random_kernel(
     queue(device)?.push(command)
 }
 
-pub(crate) fn randperm_kernel(out: &Tensor, generator: Generator) -> Result<()> {
+pub(crate) fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()> {
     let count = out.numel();
     torch_check!(count <= 1 << 31, "randperm of {count} numbers is too large for the GPU");
     if count == 0 {

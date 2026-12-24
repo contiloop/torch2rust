@@ -25,8 +25,8 @@ use crate::sizes_and_strides::SizesAndStrides;
 use crate::strides::contiguous_strides;
 use crate::{
     BackendComponent, Device, DimVector, DispatchKey, DispatchKeySet, InferenceMode, Layout,
-    MemoryFormat, Result, ScalarType, Storage, maybe_wrap_dim, torch_check, torch_error,
-    torch_internal_assert,
+    MemoryFormat, Result, ScalarType, Storage, ensure_registered, maybe_wrap_dim, torch_check,
+    torch_error, torch_internal_assert,
 };
 use parking_lot::{RecursiveRwLock, RwLock};
 use std::any::Any;
@@ -66,6 +66,7 @@ pub fn set_autograd_meta_factory(factory: &'static dyn AutogradMetaFactory) {
 }
 
 pub fn get_autograd_meta_factory() -> Result<&'static dyn AutogradMetaFactory> {
+    ensure_registered();
     META_FACTORY.get().copied().ok_or_else(|| {
         torch_error!(
             Runtime,

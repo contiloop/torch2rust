@@ -9,7 +9,7 @@
 use crate::gemm::{BatchMut, BatchRef, MatMut, MatRef, Numeric, bmm, gemm};
 use torch2rust_aten::native::linear_algebra::expand_addend;
 use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_all_types, ops};
-use torch2rust_c10::{Access, MemoryFormat, Result, Scalar};
+use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, TensorMeta};
 
 /// The operand itself, or a copy if it shares its memory with the output.
 fn apart_from(out: &Tensor, operand: &Tensor) -> Result<Tensor> {
@@ -25,6 +25,28 @@ fn copy_addend(self_: &Tensor, beta: Scalar, out: &Tensor) -> Result<()> {
         ops::copy_::call(out, &expand_addend(self_, out)?, false)?;
     }
     Ok(())
+}
+
+/// Writes an addend that is a single row, such as the bias of a linear layer, to every row of the output.
+/// Returns whether it did. [`copy_addend`] would take longer than the product of small matrices.
+fn copy_row(row: &Tensor, beta: Scalar, out: &Tensor) -> Result<bool> {
+    let operands = KernelOperands::new([(out, Access::Write), (row, Access::Read)]);
+    let (to, from) = (operands.meta(0), operands.meta(1));
+    let is_contiguous = |meta: &TensorMeta| meta.is_contiguous(MemoryFormat::Contiguous);
+    let is_row = to.dim() == 2 && from.dim() == 1 && to.sizes()[1] == from.sizes()[0];
+    let is_simple = to.dtype() == from.dtype() && is_contiguous(to) && is_contiguous(from);
+    if beta.equal(0.0) || !is_row || !is_simple || to.is_empty() || row.is_alias_of(out) {
+        return Ok(false);
+    }
+    let locked = operands.lock()?;
+    let row_bytes = from.sizes()[0] as usize * from.itemsize();
+    let (to, from) = (locked.ptr(0).get(), locked.ptr(1).get().cast_const());
+    for i in 0..operands.meta(0).sizes()[0] as usize {
+        // SAFETY: the operands are locked and lie in different storages. Both are contiguous, so that
+        // each row of the output has as many bytes as `row`.
+        unsafe { to.add(i * row_bytes).copy_from_nonoverlapping(from, row_bytes) };
+    }
+    Ok(true)
 }
 
 /// The last two dimensions of an operand as a matrix, or a vector as a matrix with one column.
@@ -113,7 +135,9 @@ pub fn addmm_out_cpu(
     out: &Tensor,
 ) -> Result<()> {
     let (a, b) = (apart_from(out, a)?, apart_from(out, b)?);
-    copy_addend(self_, beta, out)?;
+    if !copy_row(self_, beta, out)? {
+        copy_addend(self_, beta, out)?;
+    }
     product(&a, &b, beta, alpha, out, "addmm_impl_cpu_")
 }
 

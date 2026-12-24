@@ -7,9 +7,9 @@
 
 use crate::empty_tensor::{empty_strided_with_options, empty_with_options};
 use crate::expand_utils::infer_dense_strides;
-use crate::{Tensor, ops};
+use crate::{Generator, Tensor, ops};
 use torch2rust_c10::{
-    Device, Layout, MemoryFormat, Result, Scalar, ScalarType, SharedGenerator, TensorOptions,
+    Device, Layout, MemoryFormat, Result, Scalar, ScalarType, TensorOptions,
     get_default_complex_dtype, get_default_dtype, torch_check,
 };
 
@@ -199,7 +199,7 @@ macro_rules! with_generator {
     ($($name:ident, $out:ident, $like:ident => $fill:expr;)*) => { $(
         pub fn $name(
             size: &[i64],
-            generator: Option<&SharedGenerator>,
+            generator: Option<&Generator>,
             dtype: Option<ScalarType>,
             layout: Option<Layout>,
             device: Option<Device>,
@@ -210,7 +210,7 @@ macro_rules! with_generator {
 
         pub fn $out(
             size: &[i64],
-            generator: Option<&SharedGenerator>,
+            generator: Option<&Generator>,
             out: &Tensor,
         ) -> Result<Tensor> {
             $fill(&ops::resize_::call(out, size, None)?, generator)
@@ -218,7 +218,7 @@ macro_rules! with_generator {
 
         pub fn $like(
             self_: &Tensor,
-            generator: Option<&SharedGenerator>,
+            generator: Option<&Generator>,
             dtype: Option<ScalarType>,
             layout: Option<Layout>,
             device: Option<Device>,
@@ -233,9 +233,9 @@ macro_rules! with_generator {
 
 with_generator! {
     rand_generator, rand_generator_out, rand_like_generator =>
-        |tensor: &Tensor, generator: Option<&SharedGenerator>| ops::uniform_::call(tensor, 0.0, 1.0, generator);
+        |tensor: &Tensor, generator: Option<&Generator>| ops::uniform_::call(tensor, 0.0, 1.0, generator);
     randn_generator, randn_generator_out, randn_like_generator =>
-        |tensor: &Tensor, generator: Option<&SharedGenerator>| ops::normal_::call(tensor, 0.0, 1.0, generator);
+        |tensor: &Tensor, generator: Option<&Generator>| ops::normal_::call(tensor, 0.0, 1.0, generator);
 }
 
 pub fn full_like(
@@ -257,7 +257,7 @@ pub fn randint_low_generator(
     low: i64,
     high: i64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     dtype: Option<ScalarType>,
     layout: Option<Layout>,
     device: Option<Device>,
@@ -282,7 +282,7 @@ pub fn randint_low(
 pub fn randint_generator(
     high: i64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     dtype: Option<ScalarType>,
     layout: Option<Layout>,
     device: Option<Device>,
@@ -306,7 +306,7 @@ pub fn randint_low_generator_out(
     low: i64,
     high: i64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     let result = ops::resize_::call(out, size, None)?;
@@ -320,7 +320,7 @@ pub fn randint_low_out(low: i64, high: i64, size: &[i64], out: &Tensor) -> Resul
 pub fn randint_generator_out(
     high: i64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     randint_low_generator_out(0, high, size, generator, out)
@@ -332,7 +332,7 @@ pub fn randint_out(high: i64, size: &[i64], out: &Tensor) -> Result<Tensor> {
 
 pub fn randperm_generator(
     n: i64,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     dtype: Option<ScalarType>,
     layout: Option<Layout>,
     device: Option<Device>,
@@ -361,9 +361,9 @@ pub fn randperm_out(n: i64, out: &Tensor) -> Result<Tensor> {
 /// and the generator. See [`crate::distributions_helper::randperm`].
 pub fn randperm_generator_out(
     n: i64,
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     out: &Tensor,
-    kernel: impl FnOnce(&Tensor, Option<&SharedGenerator>) -> Result<()>,
+    kernel: impl FnOnce(&Tensor, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     torch_check!(n >= 0, "n must be non-negative, got {n}");
     if let Some(generator) = generator {
@@ -401,7 +401,7 @@ pub fn normal_float_float(
     mean: f64,
     std: f64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     dtype: Option<ScalarType>,
     layout: Option<Layout>,
     device: Option<Device>,
@@ -415,7 +415,7 @@ pub fn normal_float_float_out(
     mean: f64,
     std: f64,
     size: &[i64],
-    generator: Option<&SharedGenerator>,
+    generator: Option<&Generator>,
     out: &Tensor,
 ) -> Result<Tensor> {
     ops::normal_::call(&ops::resize_::call(out, size, None)?, mean, std, generator)

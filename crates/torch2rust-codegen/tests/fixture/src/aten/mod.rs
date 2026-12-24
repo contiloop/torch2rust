@@ -13,9 +13,9 @@ mod generated {
         ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef,
     };
     use super::dispatch::{KernelFunction, OperatorHandle, StructuredHandle};
-    use super::tensor::{StructuredOutputs, Tensor, TensorIterator};
+    use super::tensor::{Generator, StructuredOutputs, Tensor, TensorIterator};
 
     include!(concat!(env!("OUT_DIR"), "/aten.rs"));
 }
 
-pub use generated::{functions, kernels as registration, ops, options};
+pub use generated::{functions, kernels as registration, ops, options, torch};

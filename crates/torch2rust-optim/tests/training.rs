@@ -22,7 +22,7 @@ fn train<A: Algorithm>(case: &Case, data: &Case, device: Device) {
     let images = tensor(&data.outputs[0]).to(device);
     let labels = tensor(&data.outputs[1]).to(device);
 
-    manual_seed(0).unwrap();
+    manual_seed(0);
     let model =
         Sequential::new((Flatten::new(), Linear::new(784, 128), ReLU::new(), Linear::new(128, 10)));
     model.to(device);

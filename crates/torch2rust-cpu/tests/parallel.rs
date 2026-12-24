@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use torch2rust_c10::ErrorKind;
 use torch2rust_cpu::engine::{
     get_num_threads, get_thread_num, in_parallel_region, parallel_for, parallel_for_balanced,
-    parallel_reduce, set_num_threads,
+    parallel_reduce, set_num_threads, try_set_num_threads,
 };
 
 /// The number of threads belongs to the process, so tests that depend on it take turns. The old
@@ -26,14 +26,14 @@ impl Threads {
         static TURN: Mutex<()> = Mutex::new(());
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let old = get_num_threads();
-        set_num_threads(count).unwrap();
+        set_num_threads(count);
         Threads { old, _turn: turn }
     }
 }
 
 impl Drop for Threads {
     fn drop(&mut self) {
-        set_num_threads(self.old).unwrap();
+        set_num_threads(self.old);
     }
 }
 
@@ -238,11 +238,11 @@ fn the_number_of_threads_can_change() {
     let _threads = Threads::set(2);
     assert_eq!(ranges_of(0..100, 1).len(), 2);
     for count in [7, 1, 12, 3] {
-        set_num_threads(count).unwrap();
+        set_num_threads(count);
         assert_eq!(get_num_threads(), count);
         assert_eq!(ranges_of(0..1200, 1).len(), count);
     }
-    let error = set_num_threads(0).unwrap_err();
+    let error = try_set_num_threads(0).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Runtime);
     assert_eq!(error.message(), "Expected positive number of threads");
     assert_eq!(get_num_threads(), 3);

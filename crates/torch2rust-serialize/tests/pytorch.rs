@@ -206,7 +206,8 @@ fn what_cannot_be_saved_or_loaded_says_so() {
     let opts = LoadOpts { weights_only: false, ..LoadOpts::default() };
     let result = try_load_from_opts(Cursor::new(b""), opts);
     assert_eq!(refused(result, "weights_only"), ErrorKind::NotImplemented);
-    assert!(try_load("no/such/file.pt").unwrap_err().is_not_found());
+    let error = try_load("no/such/file.pt").unwrap_err();
+    assert!(error.is_not_found() && error.message().contains("no/such/file.pt"), "{error}");
 
     let mut deep = IValue::None;
     for _ in 0..129 {
@@ -234,7 +235,7 @@ fn tensors_can_be_read_while_they_are_saved() {
             Ok(())
         }
     }
-    save_to(&IValue::from(&x), Reads(x.shallow_clone()));
+    save_to(&x, Reads(x.shallow_clone()));
     assert_eq!(Arc::strong_count(x.as_impl()), 1);
 }
 

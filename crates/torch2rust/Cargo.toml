@@ -10,6 +10,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Experimental: the device `cuda`. It has never run on the hardware.
+cuda = ["torch2rust-gpu/cuda"]
+
 [dependencies]
 torch2rust-aten.workspace = true
 torch2rust-autograd.workspace = true
@@ -21,3 +25,11 @@ torch2rust-macros.workspace = true
 torch2rust-nn.workspace = true
 torch2rust-optim.workspace = true
 torch2rust-serialize.workspace = true
+
+[dev-dependencies]
+torch2rust-parity = { workspace = true, features = ["operators"] }
+
+# Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
+[[bench]]
+name = "mnist_mlp"
+harness = false

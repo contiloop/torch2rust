@@ -140,7 +140,7 @@ impl Ty {
             Ty::Layout => "Layout".to_owned(),
             Ty::Device => "Device".to_owned(),
             Ty::MemoryFormat => "MemoryFormat".to_owned(),
-            Ty::Generator => "SharedGenerator".to_owned(),
+            Ty::Generator => "Generator".to_owned(),
             Ty::TensorOptions => "TensorOptions".to_owned(),
             Ty::TensorGeometry => "TensorGeometry".to_owned(),
             Ty::TypeAndSize => "TypeAndSize".to_owned(),

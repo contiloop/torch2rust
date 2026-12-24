@@ -24,11 +24,11 @@ pub(crate) use driver::ALLOCATOR;
 pub(crate) use driver::gpu;
 pub use driver::{
     current_allocated_memory, driver_allocated_memory, empty_cache, is_available,
-    recommended_max_memory,
+    try_recommended_max_memory,
 };
 
-use torch2rust_aten::Tensor;
-use torch2rust_c10::{DeviceType, Result, SharedGenerator};
+use torch2rust_aten::{Generator, Tensor};
+use torch2rust_c10::{DeviceType, Result};
 
 /// Commands and memory as this crate handles them itself.
 #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
@@ -80,8 +80,8 @@ mod own {
         ALLOCATOR.driver_allocated_memory()
     }
 
-    /// How many bytes the GPU can use without getting slower (`torch.mps.recommended_max_memory`).
-    pub fn recommended_max_memory() -> Result<usize> {
+    /// Like [`super::recommended_max_memory`], but returns the error.
+    pub fn try_recommended_max_memory() -> Result<usize> {
         Ok(device()?.recommended_max_memory())
     }
 }
@@ -121,7 +121,7 @@ mod with_cubecl {
         device().map_or(0, CubeDevice::reserved_memory)
     }
 
-    pub fn recommended_max_memory() -> Result<usize> {
+    pub fn try_recommended_max_memory() -> Result<usize> {
         let device = super::mps_device::find_device();
         let device = device
             .ok_or_else(|| torch_error!(NotImplemented, "this machine has no device 'mps'"))?;
@@ -153,7 +153,7 @@ mod missing {
         0
     }
 
-    pub fn recommended_max_memory() -> Result<usize> {
+    pub fn try_recommended_max_memory() -> Result<usize> {
         Err(torch_error!(NotImplemented, "this machine has no device 'mps'"))
     }
 }
@@ -161,39 +161,80 @@ mod missing {
 /// The device `mps`.
 pub const MPS: torch2rust_c10::Device = torch2rust_c10::Device::new(DeviceType::MPS, 0);
 
+/// The number of GPUs, which is 0 or 1 (`torch.mps.device_count`).
+pub fn device_count() -> usize {
+    usize::from(is_available())
+}
+
 /// Waits until the GPU has finished all commands (`torch.mps.synchronize`).
 ///
 /// Operators return before the GPU has done their work, so an error on the GPU comes later, from
 /// whatever waits next: this function, or an operator that needs a number on the CPU. An index outside
 /// a tensor is such an error. The kernels leave out the elements at such places and never touch other
 /// memory. If several threads use the GPU, the one that waits first gets the error.
-pub fn synchronize() -> Result<()> {
+#[track_caller]
+pub fn synchronize() {
+    try_synchronize().unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Like [`synchronize`], but returns the error.
+pub fn try_synchronize() -> Result<()> {
     crate::stream::queue(MPS)?.synchronize()
 }
 
-fn default_generator() -> Result<SharedGenerator> {
+fn default_generator() -> Result<Generator> {
     // Fails on a machine without a GPU.
     crate::stream::gpu(DeviceType::MPS)?;
     torch2rust_aten::Backend::default_generator(&crate::MPS, MPS)
 }
 
 /// Sets the seed for the random numbers of the GPU (`torch.mps.manual_seed`).
-pub fn manual_seed(seed: u64) -> Result<()> {
-    default_generator()?.lock().set_current_seed(seed);
+#[track_caller]
+pub fn manual_seed(seed: u64) {
+    try_manual_seed(seed).unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Like [`manual_seed`], but returns the error.
+pub fn try_manual_seed(seed: u64) -> Result<()> {
+    default_generator()?.manual_seed(seed);
     Ok(())
 }
 
 /// Sets the seed to a random number and returns it (`torch.mps.seed`).
-pub fn seed() -> Result<u64> {
-    Ok(default_generator()?.lock().seed())
+#[track_caller]
+pub fn seed() -> u64 {
+    try_seed().unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`seed`], but returns the error.
+pub fn try_seed() -> Result<u64> {
+    Ok(default_generator()?.seed())
 }
 
 /// The state of the random numbers as a tensor of bytes (`torch.mps.get_rng_state`).
-pub fn get_rng_state() -> Result<Tensor> {
-    default_generator()?.lock().get_state().map(Tensor::from_impl)
+#[track_caller]
+pub fn get_rng_state() -> Tensor {
+    try_get_rng_state().unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`get_rng_state`], but returns the error.
+pub fn try_get_rng_state() -> Result<Tensor> {
+    default_generator()?.try_get_state()
 }
 
 /// Goes back to a state from [`get_rng_state`] (`torch.mps.set_rng_state`).
-pub fn set_rng_state(state: &Tensor) -> Result<()> {
-    default_generator()?.lock().set_state(state.as_impl())
+#[track_caller]
+pub fn set_rng_state(new_state: &Tensor) {
+    try_set_rng_state(new_state).unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Like [`set_rng_state`], but returns the error.
+pub fn try_set_rng_state(new_state: &Tensor) -> Result<()> {
+    default_generator()?.try_set_state(new_state)
+}
+
+/// How many bytes the GPU can use without getting slower (`torch.mps.recommended_max_memory`).
+#[track_caller]
+pub fn recommended_max_memory() -> usize {
+    try_recommended_max_memory().unwrap_or_else(|error| panic!("{error}"))
 }

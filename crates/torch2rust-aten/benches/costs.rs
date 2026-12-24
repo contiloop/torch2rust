@@ -5,13 +5,14 @@
 
 use std::hint::black_box;
 use std::time::Instant;
+use torch2rust_aten::Generator;
 use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::{tensor_factories, tensor_shape, unary_ops};
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{
     Backend, Tensor, TensorIterator, TensorIteratorConfig, context, ops, register_backend,
 };
-use torch2rust_c10::{Device, DeviceType, Result, Scalar, SharedGenerator};
+use torch2rust_c10::{Device, DeviceType, Result, Scalar};
 
 struct EmptyBackend;
 
@@ -36,11 +37,11 @@ impl Backend for EmptyBackend {
         Ok(())
     }
 
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn default_generator(&self, device: Device) -> Result<Generator> {
         context::default_generator(device)
     }
 
-    fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn new_generator(&self, device: Device) -> Result<Generator> {
         context::make_generator(device)
     }
 }

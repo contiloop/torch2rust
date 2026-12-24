@@ -17,8 +17,8 @@ use crate::stream::gpu;
 use parking_lot::Mutex;
 use std::any::Any;
 use std::sync::Arc;
-use torch2rust_aten::Tensor;
 use torch2rust_aten::backend::get_backend;
+use torch2rust_aten::{Generator, Tensor};
 use torch2rust_c10::{
     DEFAULT_RNG_SEED_VAL, Device, DeviceType, DispatchKey, DispatchKeySet, GeneratorImpl, Result,
     ScalarType, SharedGenerator, TensorImpl, get_non_deterministic_random, torch_check,
@@ -36,8 +36,8 @@ pub(crate) struct GpuGeneratorImpl {
 const STATE_SIZE: usize = 16;
 
 /// A new generator with the default seed.
-pub(crate) fn create(device: Device) -> SharedGenerator {
-    Arc::new(Mutex::new(GpuGeneratorImpl { device, seed: DEFAULT_RNG_SEED_VAL, offset: 0 }))
+pub(crate) fn create(device: Device) -> Generator {
+    Generator::from_impl(GpuGeneratorImpl { device, seed: DEFAULT_RNG_SEED_VAL, offset: 0 })
 }
 
 /// The seed and the counters of one kernel call.
@@ -49,11 +49,7 @@ pub(crate) struct Counters {
 
 impl Counters {
     /// Takes counters from a generator, or from that of the device if the call names none.
-    pub fn take(
-        generator: Option<&SharedGenerator>,
-        device: Device,
-        count: u64,
-    ) -> Result<Counters> {
+    pub fn take(generator: Option<&Generator>, device: Device, count: u64) -> Result<Counters> {
         // Makes sure that the device exists.
         gpu(device.device_type())?;
         let default;

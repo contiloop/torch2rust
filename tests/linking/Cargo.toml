@@ -1,0 +1,26 @@
+# A program and a shared library as somebody else would write them: they depend on `torch2rust` alone
+# and are linked with the options that remove the most. `cargo xtask linking` builds and runs them.
+[package]
+name = "linking"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# No member of the workspace, whose profile would hold otherwise.
+[workspace]
+
+[lib]
+name = "plugin"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "program"
+path = "src/main.rs"
+
+[dependencies]
+torch2rust = { path = "../../crates/torch2rust" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true

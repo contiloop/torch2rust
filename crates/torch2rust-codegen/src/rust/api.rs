@@ -5,11 +5,12 @@
 
 use crate::Result;
 use crate::rust::defaults;
-use crate::rust::naming::camel_case;
+use crate::rust::naming::{camel_case, takes_dimname};
 use crate::rust::operator::{Operator, Parameter};
 use crate::rust::types::Ty;
 use crate::rust::writer::Writer;
 use crate::selection::HAND_WRITTEN_METHODS;
+use crate::tools::autograd::gen_python_functions::is_py_torch_function;
 use crate::torchgen::model::Variant;
 
 /// The functions of an operator, without those that have the same name in the module `ops`.
@@ -63,6 +64,8 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     }
     w.line("}");
     w.line("");
+    write_torch(w, &operators)?;
+    w.line("");
     w.doc("Panics with the message of the error, at the place of the caller.");
     w.line("#[track_caller]");
     w.line("#[inline]");
@@ -71,6 +74,34 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     w.line("Ok(value) => value,");
     w.line("Err(error) => panic!(\"{error}\"),");
     w.line("}");
+    w.line("}");
+    Ok(())
+}
+
+/// Writes the module that has what Python has in `torch`, and no more. The others are in `torch.nn` and
+/// `torch.linalg` there, or for internal use.
+fn write_torch(w: &mut Writer, operators: &[&Operator]) -> Result<()> {
+    let (mut functions, mut options) = (Vec::new(), Vec::new());
+    for operator in operators.iter().filter(|o| !takes_dimname(&o.f.func)) {
+        let is_function = is_py_torch_function(operator.f);
+        let is_method = operator.f.variants.contains(&Variant::Method);
+        let has_options = options_type(operator)?.is_some();
+        if is_function {
+            functions.extend(function_names(operator.rust_name, has_options));
+        }
+        if has_options && (is_function || is_method) && !operator.rust_name.starts_with('_') {
+            options.push(options_name(operator.rust_name));
+        }
+    }
+    w.doc(
+        "The functions that Python has in the module `torch`, with the optional arguments of these",
+    );
+    w.doc("functions and of the methods.");
+    w.line("pub mod torch {");
+    w.line("#[doc(inline)]");
+    w.line(format!("pub use super::functions::{{{}}};", functions.join(", ")));
+    w.line("#[doc(inline)]");
+    w.line(format!("pub use super::options::{{{}}};", options.join(", ")));
     w.line("}");
     Ok(())
 }
@@ -159,6 +190,13 @@ fn options_type(operator: &Operator) -> Result<Option<String>> {
     Ok((!fields.is_empty()).then(|| format!("{name}{lifetime}")))
 }
 
+/// Leaves overloads with named dimensions out of the documentation, because they only return an error.
+fn hide_from_users(w: &mut Writer, operator: &Operator) {
+    if takes_dimname(&operator.f.func) {
+        w.line("#[doc(hidden)]");
+    }
+}
+
 fn write_options(w: &mut Writer, operator: &Operator) -> Result<()> {
     let Some(ty) = options_type(operator)? else { return Ok(()) };
     let mut defaults = Vec::new();
@@ -171,6 +209,7 @@ fn write_options(w: &mut Writer, operator: &Operator) -> Result<()> {
     });
     w.line("");
     w.doc(format!("Optional arguments of `{}`.", operator.f.func));
+    hide_from_users(w, operator);
     w.line(if is_derived { "#[derive(Clone, Default)]" } else { "#[derive(Clone)]" });
     w.line(format!("pub struct {ty} {{"));
     for (p, _) in &defaults {
@@ -254,6 +293,7 @@ fn write_pair(
 
     w.line("");
     w.doc(format!("`{}`", operator.f.func));
+    hide_from_users(w, operator);
     w.line("#[track_caller]");
     let head = format!("pub fn {rust_name}{suffix}{lifetime}");
     let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
@@ -262,6 +302,7 @@ fn write_pair(
     w.line("}");
     w.line("");
     w.doc(format!("Like [`{path}{rust_name}{suffix}()`], but returns the error."));
+    hide_from_users(w, operator);
     let head = format!("pub fn try_{rust_name}{suffix}{lifetime}");
     w.call(&head, &declarations, &format!(" -> Result<{result}> {{"));
     for conversion in conversions {

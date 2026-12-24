@@ -36,9 +36,11 @@ impl Benchmark {
 fn measure(call: &mut dyn FnMut()) -> f64 {
     let run = |duration: Duration, call: &mut dyn FnMut()| {
         let start = Instant::now();
-        let mut calls = 0u32;
+        // A call may take longer than all of `duration`.
+        call();
+        let mut calls = 1u32;
         // Looking at the clock costs little next to eight calls.
-        while start.elapsed() < duration || calls == 0 {
+        while start.elapsed() < duration {
             (0..8).for_each(|_| call());
             calls += 8;
         }

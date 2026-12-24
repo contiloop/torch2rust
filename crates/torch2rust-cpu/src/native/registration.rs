@@ -42,8 +42,10 @@ use torch2rust_aten::native::{
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations, unary_ops,
     unfold_backward,
 };
-use torch2rust_aten::{Backend, KernelOperands, TensorIterator, context, register_backend};
-use torch2rust_c10::{Device, DeviceType, Result, SharedGenerator};
+use torch2rust_aten::{
+    Backend, Generator, KernelOperands, TensorIterator, context, register_backend,
+};
+use torch2rust_c10::{Device, DeviceType, Result};
 
 struct Cpu;
 
@@ -68,11 +70,11 @@ impl Backend for Cpu {
         Ok(())
     }
 
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn default_generator(&self, device: Device) -> Result<Generator> {
         context::default_generator(device)
     }
 
-    fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn new_generator(&self, device: Device) -> Result<Generator> {
         context::make_generator(device)
     }
 }

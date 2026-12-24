@@ -7,7 +7,7 @@ mod common;
 use common::{case, dtype, numbers};
 use torch2rust_c10::{
     ErrorKind, Result, ScalarType, can_cast, get_default_complex_dtype, get_default_dtype,
-    promote_types, set_default_dtype,
+    promote_types, set_default_dtype, try_set_default_dtype,
 };
 use torch2rust_parity::Suite;
 
@@ -137,4 +137,6 @@ fn default_dtype_decides_the_complex_default() {
         set_default_dtype(dtype);
         assert_eq!((get_default_dtype(), get_default_complex_dtype()), (dtype, complex));
     }
+    let error = try_set_default_dtype(ScalarType::Long).unwrap_err();
+    assert_eq!((error.kind(), get_default_dtype()), (ErrorKind::Type, ScalarType::Float));
 }

@@ -34,9 +34,20 @@ pub fn is_available() -> bool {
     device().is_some()
 }
 
+/// The number of GPUs that can be used, which is 0 or 1 (`torch.cuda.device_count`).
+pub fn device_count() -> usize {
+    usize::from(is_available())
+}
+
 /// Waits until the GPU has finished all commands (`torch.cuda.synchronize`). It reports errors like
 /// [`crate::mps::synchronize`].
-pub fn synchronize() -> Result<()> {
+#[track_caller]
+pub fn synchronize() {
+    try_synchronize().unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Like [`synchronize`], but returns the error.
+pub fn try_synchronize() -> Result<()> {
     crate::stream::queue(CUDA)?.synchronize()
 }
 

@@ -92,7 +92,7 @@ impl Nested {
 }
 
 fn make(name: &str, seed: u64) -> Box<dyn Module> {
-    manual_seed(seed).unwrap();
+    manual_seed(seed);
     match name {
         "Linear" => Box::new(Linear::new(3, 2)),
         "Block" => Box::new(Block::new(3, true)),
@@ -248,7 +248,7 @@ fn a_state_dict_is_the_model_until_it_is_saved() {
     assert!(kept["embedding"].to_tensor().is_same(&model.embedding));
 
     let mut file = Vec::new();
-    torch2rust_serialize::save_to(&state.into(), &mut file);
+    torch2rust_serialize::save_to(state, &mut file);
     let loaded = torch2rust_serialize::load_from(std::io::Cursor::new(file)).into_dict();
     let other = Nested::new();
     assert!(data(&other.embedding).bytes != data(&model.embedding).bytes);

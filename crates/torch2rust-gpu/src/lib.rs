@@ -22,7 +22,7 @@
 mod command;
 #[cfg(any(feature = "cuda", all(target_os = "macos", feature = "metal-native")))]
 mod cubecl_stream;
-#[cfg(feature = "cuda")]
+#[cfg_attr(not(feature = "cuda"), path = "cuda_missing.rs")]
 pub mod cuda;
 mod generator;
 pub mod mps;
@@ -31,14 +31,14 @@ mod native;
 mod stream;
 
 use std::sync::{Once, OnceLock};
-use torch2rust_aten::{Backend, TensorIterator, register_backend};
-use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, SharedGenerator};
+use torch2rust_aten::{Backend, Generator, TensorIterator, register_backend};
+use torch2rust_c10::{Device, DeviceType, DispatchKey, Result};
 
 /// A kind of GPU, of which the first one is used.
 struct GpuBackend {
     device: Device,
     is_available: fn() -> bool,
-    generator: OnceLock<SharedGenerator>,
+    generator: OnceLock<Generator>,
 }
 
 impl GpuBackend {
@@ -68,11 +68,11 @@ impl Backend for GpuBackend {
         stream::queue(device)?.synchronize()
     }
 
-    fn default_generator(&self, _device: Device) -> Result<SharedGenerator> {
+    fn default_generator(&self, _device: Device) -> Result<Generator> {
         Ok(self.generator.get_or_init(|| generator::create(self.device)).clone())
     }
 
-    fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
+    fn new_generator(&self, device: Device) -> Result<Generator> {
         Ok(generator::create(device))
     }
 

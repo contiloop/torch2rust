@@ -96,7 +96,7 @@ fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
         // operator, no other test may draw from it.
         static TURN: Mutex<()> = Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-        torch2rust_aten::manual_seed(1).unwrap();
+        torch2rust_aten::manual_seed(1);
         call_operator(name, &arguments)
     };
     let results = results.unwrap_or_else(|| panic!("no operator {name}"))?;

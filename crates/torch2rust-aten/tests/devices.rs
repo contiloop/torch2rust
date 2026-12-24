@@ -10,16 +10,16 @@ use common::reference::copy_elements;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Once, OnceLock};
-use torch2rust_aten::cpu_generator_impl::create_cpu_generator;
 use torch2rust_aten::kernels::GpuKernels;
 use torch2rust_aten::native::{fill, resize, scalar, tensor_factories, tensor_shape};
 use torch2rust_aten::{
-    Backend, Tensor, TensorIterator, ToOpts, default_generator, make_generator, manual_seed, ops,
-    register_backend, synchronize,
+    Backend, Generator, GeneratorOpts, Tensor, TensorIterator, ToOpts, default_generator,
+    get_rng_state, initial_seed, manual_seed, ops, register_backend, seed, set_rng_state,
+    synchronize,
 };
 use torch2rust_c10::{
     Allocator, DEFAULT_RNG_SEED_VAL, DataPtr, Device, DeviceType, DispatchKey, ErrorKind, Result,
-    Scalar, ScalarType, SharedGenerator, SharedPtr, get_cpu_allocator, set_allocator, torch_check,
+    Scalar, ScalarType, SharedPtr, get_cpu_allocator, set_allocator, torch_check,
 };
 
 const DEVICE: Device = Device::new(DeviceType::MPS, 0);
@@ -92,14 +92,14 @@ impl Backend for StandIn {
         Ok(())
     }
 
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
-        static DEFAULT: OnceLock<SharedGenerator> = OnceLock::new();
+    fn default_generator(&self, device: Device) -> Result<Generator> {
+        static DEFAULT: OnceLock<Generator> = OnceLock::new();
         assert_eq!(device, DEVICE);
-        Ok(DEFAULT.get_or_init(|| create_cpu_generator(DEFAULT_RNG_SEED_VAL)).clone())
+        Ok(DEFAULT.get_or_init(Generator::new).clone())
     }
 
-    fn new_generator(&self, _device: Device) -> Result<SharedGenerator> {
-        Ok(create_cpu_generator(DEFAULT_RNG_SEED_VAL))
+    fn new_generator(&self, _device: Device) -> Result<Generator> {
+        Ok(Generator::new())
     }
 }
 
@@ -225,10 +225,17 @@ fn memory_of_another_device_cannot_be_accessed_directly() {
 #[test]
 fn a_seed_reaches_every_device() {
     numbers();
-    manual_seed(77).unwrap();
     let generator = default_generator(DeviceType::MPS.into()).unwrap();
-    assert_eq!(generator.lock().current_seed(), 77);
-    assert_eq!(make_generator(DEVICE).unwrap().lock().current_seed(), DEFAULT_RNG_SEED_VAL);
+    assert_eq!(manual_seed(77), default_generator(DeviceType::CPU.into()).unwrap());
+    assert_eq!((initial_seed(), generator.initial_seed()), (77, 77));
+    let state = get_rng_state();
+    let unpredictable = seed();
+    assert_ne!(unpredictable, 77);
+    assert_eq!((initial_seed(), generator.initial_seed()), (unpredictable, unpredictable));
+    set_rng_state(&state);
+    assert_eq!(initial_seed(), 77);
+    let new = Generator::new_opts(GeneratorOpts { device: DEVICE });
+    assert_eq!(new.initial_seed(), DEFAULT_RNG_SEED_VAL);
     synchronize(DeviceType::MPS.into()).unwrap();
     assert_eq!(SYNCHRONIZED.load(Ordering::SeqCst), 1);
 }

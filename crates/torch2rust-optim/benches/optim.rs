@@ -136,7 +136,7 @@ impl Place {
 fn main() {
     torch2rust_autograd::register();
     torch2rust_cpu::register();
-    manual_seed(0).expect("the CPU has a generator");
+    manual_seed(0);
     let place = Place { device: DeviceType::CPU.into(), repeats: 1, wait: || () };
     serve(&place.benchmarks());
 }

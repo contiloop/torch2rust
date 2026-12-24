@@ -19,7 +19,7 @@ mod generated {
     use super::variable_type_utils::*;
     use crate::aten::dispatch::KernelFunction;
     use crate::aten::ops;
-    use crate::aten::tensor::{Tensor, TensorGeometry, sum_to};
+    use crate::aten::tensor::{Generator, Tensor, TensorGeometry, sum_to};
 
     include!(concat!(env!("OUT_DIR"), "/autograd.rs"));
 }

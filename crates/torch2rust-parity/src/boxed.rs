@@ -6,9 +6,9 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::str::FromStr;
-use torch2rust_aten::{Tensor, ops};
+use torch2rust_aten::{Generator, Tensor, ops};
 use torch2rust_c10::{
-    Device, DimVector, Element, Layout, MemoryFormat, Result, Scalar, ScalarType, SharedGenerator,
+    Device, DimVector, Element, Layout, MemoryFormat, Result, Scalar, ScalarType,
 };
 
 include!(concat!(env!("OUT_DIR"), "/boxed.rs"));
@@ -177,7 +177,7 @@ impl FromJson for Layout {
     }
 }
 
-impl FromJson for SharedGenerator {
+impl FromJson for Generator {
     fn from_json(value: &Value, name: &str, _arguments: &Arguments) -> Result<Self> {
         panic!("no suite gives a generator, but {name} is {value}")
     }

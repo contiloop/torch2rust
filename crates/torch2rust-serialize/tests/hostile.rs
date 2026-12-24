@@ -145,7 +145,7 @@ fn small_value() -> IValue {
 
 fn small_file() -> Vec<u8> {
     let mut file = Vec::new();
-    save_to(&small_value(), &mut file);
+    save_to(small_value(), &mut file);
     file
 }
 
@@ -267,7 +267,7 @@ fn a_file_that_ends_early_is_an_error() {
     }
     // Longer than what the search for the directory reads at once.
     let mut large = Vec::new();
-    save_to(&Tensor::from_vec(vec![1.5f32; 50000], [50000]).into(), &mut large);
+    save_to(Tensor::from_vec(vec![1.5f32; 50000], [50000]), &mut large);
     load(&large).unwrap();
     let mut random = Random(1);
     for _ in 0..500 {
