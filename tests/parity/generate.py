@@ -83,6 +83,9 @@ def main():
     suite, folder = sys.argv[1], Path(sys.argv[2])
     if torch.__version__.split("+")[0] != REFERENCE:
         sys.exit(f"the reference is PyTorch {REFERENCE}, found {torch.__version__}")
+    # On x86 PyTorch hands some operators to oneDNN, which rejects operands that broadcast. torch2rust
+    # ports PyTorch's own kernels, so those are the reference on every machine.
+    torch.backends.mkldnn.set_flags(False)
     torch.manual_seed(0)
     blob = Blob()
     records = []
