@@ -33,4 +33,4 @@ objc2-metal = "0.3"
 
 [dev-dependencies]
 serde_json.workspace = true
-torch2rust-parity.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }
