@@ -35,6 +35,12 @@ jobs:
         with:
           path: .cache/pytorch
           key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
+      # The images of MNIST, on which the tests train the example. They never change either.
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: data-${{ hashFiles('xtask/src/data.rs') }}
+          enableCrossOsArchive: true
       # The tests skip the vector instructions that the processor lacks, and PyTorch computes some
       # results differently on different processors.
       - name: Processor
@@ -43,7 +49,21 @@ jobs:
           grep -m1 'model name' /proc/cpuinfo
           grep -m1 -E '^flags' /proc/cpuinfo | grep -owE 'avx2|fma|avx512f'
       - run: cargo xtask setup
+      - run: cargo xtask data
       - run: cargo xtask verify
+
+  # A job of its own, because it compiles everything again with other options.
+  linking:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo xtask linking
 
   # A job of its own, because a dependency downloads LLVM for it. The machine has no such GPU, so the
   # tests only show that the feature compiles and that a missing GPU is noticed.
