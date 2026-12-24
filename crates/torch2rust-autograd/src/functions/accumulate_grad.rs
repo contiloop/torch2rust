@@ -5,32 +5,73 @@
 
 //! The node at the end of each path, which adds the gradient to the `grad` of a leaf.
 
-use crate::cpp_hook::TensorPreHook;
+use crate::cpp_hook::{HooksList, TensorPreHook};
 use crate::edge::EdgeList;
 use crate::function::{Node, NodeBase, VariableList};
 use crate::functions::utils::check_input_variables;
 use crate::utils::grad_layout_contract::{clone_obey_contract, obeys_layout_contract};
-use crate::variable::{grad_fn, is_tensor_stealable, materialize_autograd_meta};
-use std::sync::Arc;
+use crate::variable::{grad_fn, is_tensor_stealable, materialize_autograd_meta, view_info};
+use parking_lot::Mutex;
+use std::sync::{Arc, Weak};
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_c10::{GradMode, Result, Scalar, torch_check};
+use torch2rust_c10::{GradMode, Result, Scalar, TensorImpl, torch_check};
 
 pub struct AccumulateGrad {
     base: NodeBase,
-    variable: Tensor,
+    variable: Mutex<Variable>,
+}
+
+/// How the node refers to its leaf.
+///
+/// It keeps the leaf until the gradient has arrived. But if the leaf, or the tensor of which it is a
+/// view, gets a history, that history can lead to this node, and then they must not own each other.
+enum Variable {
+    Leaf(Tensor),
+    /// Nobody can see the gradient of a view that is gone, except its hooks.
+    View(Weak<TensorImpl>, Option<Arc<HooksList>>),
+    /// An operator has changed the leaf. A gradient that arrives is an error now, unless the tensor
+    /// became a leaf again.
+    Changed(Weak<TensorImpl>),
 }
 
 impl AccumulateGrad {
-    pub(crate) fn new(variable: &Tensor) -> AccumulateGrad {
+    pub(crate) fn new(variable: &Tensor, hooks: Option<Arc<HooksList>>) -> AccumulateGrad {
         // The highest number, so that it runs as soon as it can.
         let base = NodeBase::with_sequence_nr(u64::MAX, EdgeList::new());
         base.set_input_metadata([Some(variable)]);
-        AccumulateGrad { base, variable: variable.shallow_clone() }
+        let variable = match view_info(variable) {
+            None => Variable::Leaf(variable.shallow_clone()),
+            Some(_) => Variable::View(Arc::downgrade(variable.as_impl()), hooks),
+        };
+        AccumulateGrad { base, variable: Mutex::new(variable) }
     }
 
-    /// The leaf to which the node belongs.
-    pub fn variable(&self) -> &Tensor {
-        &self.variable
+    /// The leaf to which the node belongs, or `None` if it is gone.
+    pub fn variable(&self) -> Option<Tensor> {
+        match &*self.variable.lock() {
+            Variable::Leaf(variable) => Some(variable.shallow_clone()),
+            Variable::View(variable, _) | Variable::Changed(variable) => {
+                variable.upgrade().map(Tensor::from_impl)
+            }
+        }
+    }
+
+    /// Tells the node that its leaf is getting a history.
+    pub(crate) fn let_go(&self) {
+        let mut variable = self.variable.lock();
+        if let Variable::Leaf(leaf) = &*variable {
+            let changed = Variable::Changed(Arc::downgrade(leaf.as_impl()));
+            let leaf = std::mem::replace(&mut *variable, changed);
+            drop(variable);
+            drop(leaf);
+        }
+    }
+
+    /// Tells the node that its leaf has got its first hook.
+    pub(crate) fn set_hooks(&self, new: &Arc<HooksList>) {
+        if let Variable::View(_, hooks) = &mut *self.variable.lock() {
+            *hooks = Some(new.clone());
+        }
     }
 
     /// The new value of `grad`, or `None` when the old one changed in place.
@@ -69,18 +110,21 @@ impl Node for AccumulateGrad {
 
     fn apply(self: Arc<Self>, mut grads: VariableList) -> Result<VariableList> {
         check_input_variables("AccumulateGrad", &grads, 1)?;
-        torch_check!(
-            grad_fn(&self.variable)?.is_none(),
-            "leaf variable has been moved into the graph interior"
-        );
+        let moved = "leaf variable has been moved into the graph interior";
+        let Some(variable) = self.variable() else {
+            let is_changed = matches!(&*self.variable.lock(), Variable::Changed(_));
+            torch_check!(!is_changed, "{moved}");
+            return Ok(Vec::new());
+        };
+        torch_check!(grad_fn(&variable)?.is_none(), "{moved}");
         let Some(new_grad) = grads.pop().flatten() else { return Ok(Vec::new()) };
-        if !self.variable.requires_grad() {
+        if !variable.requires_grad() {
             return Ok(Vec::new());
         }
-        let meta = materialize_autograd_meta(&self.variable);
+        let meta = materialize_autograd_meta(&variable);
         // Another pass may bring a gradient for the same leaf.
         let _alone = meta.accumulating.lock();
-        if let Some(grad) = AccumulateGrad::accumulate_grad(&self.variable, new_grad)? {
+        if let Some(grad) = AccumulateGrad::accumulate_grad(&variable, new_grad)? {
             meta.replace_grad(Some(grad.into_impl()));
         }
         Ok(Vec::new())
@@ -88,6 +132,14 @@ impl Node for AccumulateGrad {
 
     /// Only the leaf knows its hooks, because this node can come and go while the leaf stays.
     fn tensor_pre_hooks(&self) -> Vec<TensorPreHook> {
-        materialize_autograd_meta(&self.variable).leaf_hooks()
+        let hooks = match &*self.variable.lock() {
+            Variable::Leaf(leaf) => materialize_autograd_meta(leaf).hooks(),
+            Variable::View(_, hooks) => hooks.clone(),
+            Variable::Changed(leaf) => {
+                let leaf = leaf.upgrade().map(Tensor::from_impl);
+                leaf.and_then(|leaf| materialize_autograd_meta(&leaf).hooks())
+            }
+        };
+        hooks.map(|hooks| TensorPreHook { hooks, output_nr: 0 }).into_iter().collect()
     }
 }

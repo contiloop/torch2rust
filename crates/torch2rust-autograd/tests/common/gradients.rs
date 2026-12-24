@@ -328,7 +328,7 @@ macro_rules! gradient_tests {
     ($suite:literal, $register:expr, $setting:expr) => {
         $crate::gradient_tests! { @families $suite, $register, $setting,
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others variants
+            softmaxes losses sorting factories conversions backwards others more variants
         }
     };
     (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {

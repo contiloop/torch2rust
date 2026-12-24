@@ -130,6 +130,8 @@ struct State {
     grad_accumulator: Weak<AccumulateGrad>,
     hooks: Option<Arc<HooksList>>,
     retains_grad: bool,
+    /// What the nodes keep that saved this tensor as an input; see [`saved_input`].
+    saved: Weak<TensorImpl>,
 }
 
 impl AutogradMeta {
@@ -176,10 +178,8 @@ impl AutogradMeta {
         drop(old);
     }
 
-    /// The hooks of a leaf.
-    pub(crate) fn leaf_hooks(&self) -> Vec<TensorPreHook> {
-        let hooks = self.state.lock().hooks.clone();
-        hooks.map(|hooks| TensorPreHook { hooks, output_nr: 0 }).into_iter().collect()
+    pub(crate) fn hooks(&self) -> Option<Arc<HooksList>> {
+        self.state.lock().hooks.clone()
     }
 }
 
@@ -345,7 +345,7 @@ fn grad_accumulator(tensor: &Tensor) -> Option<Arc<AccumulateGrad>> {
     }
     let mut state = meta.state.lock();
     Some(state.grad_accumulator.upgrade().unwrap_or_else(|| {
-        let accumulator = Arc::new(AccumulateGrad::new(tensor));
+        let accumulator = Arc::new(AccumulateGrad::new(tensor, state.hooks.clone()));
         state.grad_accumulator = Arc::downgrade(&accumulator);
         accumulator
     }))
@@ -372,8 +372,12 @@ pub(crate) fn set_gradient_edge(tensor: &Tensor, edge: Edge) -> Result<()> {
     let mut state = meta.state.lock();
     state.attr_version = version;
     let old_fn = meta.replace_grad_fn(&mut state, Some(edge.function), edge.input_nr);
+    let accumulator = state.grad_accumulator.upgrade();
     drop(state);
     drop(old_fn);
+    if let Some(accumulator) = accumulator {
+        accumulator.let_go();
+    }
     Ok(())
 }
 
@@ -438,11 +442,51 @@ pub(crate) fn rebase_history(tensor: &Tensor, edge: Edge) -> Result<()> {
     Ok(())
 }
 
+/// The tensor that a node keeps when it saves this one as an input.
+///
+/// It shares the memory and the version, but knows no history, so that no node owns a tensor whose
+/// history may lead to the node. All nodes get the same one. That is how they notice what the
+/// original shows them because it saves the tensor itself: other memory ([`Tensor::set_data`]) and
+/// `detach_`.
+pub(crate) fn saved_input(tensor: &Tensor) -> Tensor {
+    let own = tensor.as_impl();
+    let mut state = materialize_autograd_meta(tensor).state.lock();
+    let looks_same = |saved: &Arc<TensorImpl>| {
+        own.with_meta(|own| {
+            saved.with_meta(|saved| {
+                own.sizes() == saved.sizes()
+                    && own.strides() == saved.strides()
+                    && own.storage_offset() == saved.storage_offset()
+            })
+        })
+    };
+    // An operator such as `unsqueeze_` may have changed the shape since. The nodes that saved the old
+    // one will fail because of the version.
+    let saved = state.saved.upgrade().filter(looks_same).unwrap_or_else(|| {
+        let copy = Arc::new(own.shallow_copy_and_detach(own.version_counter()));
+        state.saved = Arc::downgrade(&copy);
+        copy
+    });
+    Tensor::from_impl(saved)
+}
+
+/// Whether `detach_` was called for the tensor for which [`saved_input`] returned this one.
+pub(crate) fn is_input_detached(saved: &Tensor) -> bool {
+    saved.as_impl().autograd_meta().is_some()
+}
+
 /// Turns the tensor into a leaf that wants no gradient (`detach_`).
 pub(crate) fn detach_in_place(tensor: &Tensor) -> Result<()> {
     let meta = materialize_autograd_meta(tensor);
     meta.set_requires_grad(false, tensor.as_impl())?;
-    let old_fn = meta.replace_grad_fn(&mut meta.state.lock(), None, 0);
+    let mut state = meta.state.lock();
+    let old_fn = meta.replace_grad_fn(&mut state, None, 0);
+    let saved = std::mem::take(&mut state.saved).upgrade();
+    drop(state);
+    if let Some(saved) = saved.filter(|_| old_fn.is_some()) {
+        // Otherwise it never has metadata, so this is the mark.
+        saved.autograd_meta_or_init(|| ConcreteAutogradMetaFactory.make());
+    }
     drop(old_fn);
     Ok(())
 }
@@ -557,7 +601,9 @@ impl VariableHooksInterface for VariableHooks {
         {
             meta.state.lock().grad_accumulator = Weak::new();
         }
-        tensor.as_impl().shallow_copy_from(data.as_impl())
+        tensor.as_impl().shallow_copy_from(data.as_impl())?;
+        let saved = autograd_meta(tensor).and_then(|meta| meta.state.lock().saved.upgrade());
+        saved.map_or(Ok(()), |saved| saved.shallow_copy_from(data.as_impl()))
     }
 
     fn requires_grad_(&self, tensor: &Tensor, requires_grad: bool) -> Result<()> {
@@ -633,16 +679,19 @@ impl VariableHooksInterface for VariableHooks {
         let grad_fn = grad_fn_and_output_nr(tensor)?;
         let meta = materialize_autograd_meta(tensor);
         let mut state = meta.state.lock();
-        let hooks = state.hooks.get_or_insert_with(|| {
+        if state.hooks.is_none() {
             let hooks = Arc::new(HooksList::default());
-            // The node calls the hooks. That of a leaf asks the leaf for them.
-            if let Some((grad_fn, output_nr)) = &grad_fn {
-                let hook = TensorPreHook { hooks: hooks.clone(), output_nr: *output_nr };
-                grad_fn.base().add_tensor_pre_hook(hook);
+            state.hooks = Some(hooks.clone());
+            // The node calls the hooks.
+            if let Some((grad_fn, output_nr)) = grad_fn {
+                grad_fn.base().add_tensor_pre_hook(TensorPreHook { hooks, output_nr });
+            } else if let Some(accumulator) = state.grad_accumulator.upgrade() {
+                accumulator.set_hooks(&hooks);
             }
-            hooks
-        });
-        let mut hooks = hooks.lock();
+        }
+        let hooks = state.hooks.clone();
+        drop(state);
+        let mut hooks = hooks.as_ref().expect("they were just made").lock();
         hooks.push(Some(hook));
         Ok(hooks.len() - 1)
     }

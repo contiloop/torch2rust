@@ -209,6 +209,9 @@ impl Machine {
                 let grad = subject().grad().expect("the program knows that there is one");
                 self.names.insert(name_of(&s["to"]).to_owned(), grad);
             }
+            "drop" => {
+                self.names.remove(name_of(&s["of"]));
+            }
             "look" => {}
             other => panic!("no statement {other}"),
         }
@@ -295,6 +298,23 @@ impl Machine {
     }
 }
 
+impl Machine {
+    /// Drops every tensor of the program and checks that this frees them, which shows that no node
+    /// and tensor own each other.
+    fn check_that_nothing_is_left(&mut self, program: &Value) {
+        // A hook that keeps a tensor of the graph to which it belongs is the program's own doing.
+        if program.to_string().contains("backward $") {
+            return;
+        }
+        // `create_graph` leaves gradients that lead back to their leaf, also in the original.
+        self.names.values().for_each(|tensor| tensor.set_grad(None));
+        let tensors: Vec<_> =
+            self.names.drain().map(|(_, tensor)| Arc::downgrade(tensor.as_impl())).collect();
+        let left = tensors.iter().filter(|tensor| tensor.strong_count() > 0).count();
+        assert!(left == 0, "{left} tensors are left of {program}");
+    }
+}
+
 /// Runs a program and describes what it does as the suite does. `None` if PyTorch contradicts itself
 /// about it.
 fn run(program: &Value) -> Option<Value> {
@@ -311,6 +331,7 @@ fn run(program: &Value) -> Option<Value> {
     let all = machine.sorted().into_iter().map(|(name, x)| (name.clone(), values(x)));
     let all: Map<String, Value> = all.collect();
     let log = std::mem::take(&mut *machine.log.lock());
+    machine.check_that_nothing_is_left(program);
     (!machine.is_unclear).then(|| {
         json!({
             "steps": machine.records, "state": state, "grads": grads, "values": all, "log": log,
@@ -368,15 +389,6 @@ fn listing(body: &[Value], indent: usize, actual: &mut std::slice::Iter<Value>) 
     text
 }
 
-/// The original saves the input of an operator itself and refuses to go on if `detach_` was called for
-/// it, but not if it saved an output. Here the graph does not depend on what happens to the tensor
-/// later, so that both work.
-fn uses_detached_input(expected: &Value) -> bool {
-    items(&expected["steps"]).iter().any(|step| {
-        step["message"].as_str().is_some_and(|m| m.contains("has been detached in-place"))
-    })
-}
-
 /// Runs the programs of a case. Panics with an example of each difference.
 pub fn compare(case: &Case) {
     let programs = items(&case.args["programs"]);
@@ -385,10 +397,6 @@ pub fn compare(case: &Case) {
     let (mut failed, mut skipped, mut text) = (0, 0, String::new());
     for (program, expected) in programs.iter().zip(&expected) {
         let name = program["name"].as_str().unwrap();
-        if uses_detached_input(expected) {
-            skipped += 1;
-            continue;
-        }
         let Some(actual) = run(program) else {
             skipped += 1;
             continue;

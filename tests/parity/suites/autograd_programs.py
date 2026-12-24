@@ -354,6 +354,33 @@ def errors():
                   do("set_data", "$x", from_=T([5], "float32")), total("$x", "u"), do("backward", ["$u"]))  # fmt: skip
 
 
+    # What a node sees of a tensor that it saved as an input, or as an output, and that gets other
+    # numbers or loses its history afterwards.
+    makes = {
+        "leaf": ("$x", []),
+        "computed": ("$u", [op("mul.Scalar", "u", self="$x", other=2)]),
+        "plain": ("$u", [leaf("u", requires_grad=False)]),
+        "view": ("$u", [op("mul.Scalar", "z", self="$x", other=2), op("alias", "u", self="$z")]),
+    }
+    acts = ["data of an input", "data of a result", "detach_ of an input", "detach_ of a result"]
+    for (kind, (name, make)), saved, act in itertools.product(makes.items(), ["mul.Tensor", "sin", "exp"], acts):
+        two = {"other": "$w"} if saved == "mul.Tensor" else {}
+        target = name if "input" in act else "$y"
+        change = do("set_data", target, from_="$p") if "data" in act else op("detach_", self=target)
+        for forgets in [False, True]:
+            yield program(
+                f"{act}, {saved} of {kind}{', which is dropped' if forgets else ''}",
+                [x, w, leaf("p", requires_grad=False, start=7), *make],
+                op(saved, "y", self=name, **two),
+                op("mul.Tensor", "o", self="$y", other="$w"),
+                total("$o", "s"),
+                change,
+                *([do("drop", target)] if forgets else []),
+                do("backward", ["$s"], retain=True),
+                do("grad", ["$s"], inputs=["$w"], create=True, to=["g"]),
+            )
+
+
 def hooks():
     """What hooks see, change and break, and in which order."""
     start = [leaf("x"), op("mul.Scalar", "y", self="$x", other=2), op("mul.Tensor", "z", self="$y", other="$x")]
@@ -565,10 +592,19 @@ class Author:
 
     def other(self):
         name = f"${self.usually(lambda x: x.requires_grad)}"
+        subject = self.machine.names[name[1:]]
+
+        def is_source(tensor):
+            # An inference tensor that gets the data of a normal one says that it is normal, but every
+            # view of it fails, because it has no version. The other way round it is as odd.
+            return tensor.shape == subject.shape and tensor.is_inference() == subject.is_inference()
+
         return self.random.choice([
             do("hook", name, id=self.new(), action=self.random.choice(["see", "double"])),
             do("retain_grad", name),
             do("requires_grad_", name, value=self.random.random() < 0.7),
+            do("set_data", name, from_=f"${self.pick(is_source)}"),
+            op("detach_", self=name),
             do("look"),
         ])  # fmt: skip
 

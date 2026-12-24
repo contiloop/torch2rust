@@ -22,6 +22,7 @@ import warnings
 import torch
 from parity import Case
 from suites import aten_ops
+from suites.aten_ops import T, V, call, pairs
 
 R = random.Random(7)
 
@@ -105,7 +106,7 @@ def gradients(call, store):
             forward(call, False)
         except Exception:  # noqa: BLE001
             return None
-        return {"error": type(error).__name__}
+        return failure(error)
     record = {"outputs": [node(result) for result in results]}
     roots = [result for result in results if result.requires_grad]
     if not roots:
@@ -142,18 +143,25 @@ def choose(calls):
         if not is_wanted(call) or text in seen or count.get(call["op"], 0) >= CALLS:
             continue
         seen.add(text)
-        names = [name for name, value in tensors(call["args"]) if is_float(value)]
-        if R.random() < 0.3:
-            names = R.sample(names, R.randrange(1, len(names) + 1))
-        call["requires_grad"] = sorted(names)
-        record = gradients(call, lambda grad: None)
-        if record is None or (record.get("error"), call["op"]) in errors:
-            continue
-        if "error" in record:
-            errors.add((record["error"], call["op"]))
-        else:
-            count[call["op"]] = count.get(call["op"], 0) + 1
-        yield call
+        names = sorted(name for name, value in tensors(call["args"]) if is_float(value))
+        if count.get(call["op"], 0) > 2 and R.random() < 0.4:
+            names = sorted(R.sample(names, R.randrange(1, len(names) + 1)))
+        while names:
+            attempt = call | {"requires_grad": names}
+            record = gradients(attempt, lambda grad: None)
+            if record is None:
+                break
+            if "error" not in record:
+                count[call["op"]] = count.get(call["op"], 0) + 1
+                yield attempt
+                break
+            if (record["error"], call["op"]) not in errors:
+                errors.add((record["error"], call["op"]))
+                yield attempt
+            # Some arguments cannot have a gradient, which says nothing about the others.
+            names = [name for name in names if f"with respect to argument '{name}'" not in record["message"]]
+            if names == attempt["requires_grad"]:
+                break
 
 
 def family(name, calls):
@@ -179,6 +187,24 @@ def family(name, calls):
     return Case(name, "calls", run, args={"calls": calls})
 
 
+def more():
+    """Calls that `aten_ops` makes only with integers, or only to compare their shapes."""
+    for a, b in pairs(40, aten_ops.FLOATS):
+        yield call("addcdiv_", self=a, tensor1=b, tensor2=T(R.choice([a["size"], []]), a["dtype"]), value=0.5)
+        yield call("normal_", self=a, mean=0.0, std=1.0)
+        yield call("bernoulli_.Tensor", self=a, p=T([], a["dtype"], value=[0.5]))
+    for size, indices, values in [([4], [V([0, 2])], [2]), ([3, 2], [V([0, 2])], [2]), ([3, 2], [None, V([1, 0])], [3, 2])]:
+        for accumulate in [False, True]:
+            options = {"values": T(values, "float64"), "accumulate": accumulate}
+            yield call("_index_put_impl_", self=T(size, "float64"), indices=indices, **options)
+    for reduction, weight in [(0, None), (1, None), (2, T([3], "float64")), (1, T([3], "float64"))]:
+        target = T([2, 2, 3], "int64", value=[0, 1, 2, 1, 0, 2, 2, 0, 1, 1, 0, 2])
+        grad = T([] if reduction else [2, 2, 3], "float64")
+        options = dict(target=target, weight=weight, reduction=reduction, ignore_index=-100)
+        image = T([2, 3, 2, 3], "float64")
+        yield call("nll_loss2d_backward", grad_output=grad, self=image, total_weight=T([], "float64", value=[9.0]), **options)
+
+
 def cases(change=lambda call: call):
     """``change`` can replace the tensors of a call."""
     everything = []
@@ -186,6 +212,7 @@ def cases(change=lambda call: call):
         calls = [change(call) for call in getattr(aten_ops, name)()]
         everything += calls
         yield family(name, calls)
+    yield family("more", map(change, more()))
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

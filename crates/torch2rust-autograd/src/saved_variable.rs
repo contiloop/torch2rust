@@ -7,7 +7,9 @@
 
 use crate::edge::Edge;
 use crate::function::{Node, release_node};
+use crate::functions::accumulate_grad::AccumulateGrad;
 use crate::variable::{self, gradient_edge, is_leaf, set_gradient_edge, view_info};
+use std::any::Any;
 use std::sync::{Arc, Weak};
 use torch2rust_aten::Tensor;
 use torch2rust_c10::{Error, GradMode, Result, torch_check, torch_error, torch_internal_assert};
@@ -15,10 +17,10 @@ use torch2rust_c10::{Error, GradMode, Result, torch_check, torch_error, torch_in
 /// A tensor with the version that it had when it was saved. The default stands for an undefined
 /// tensor.
 ///
-/// Except for a leaf that wants a gradient, this is not the tensor itself but another one that shares
-/// its memory and version, next to the history that the tensor had at that moment. The original saves
-/// the inputs of an operator themselves. If such a tensor is changed in place later and its new value
-/// depends on the operator, it owns the node that owns it, and neither is ever freed.
+/// The node never owns the tensor itself, only another one with the same memory and version, next to
+/// the history that the tensor had at that moment. The original often saves the tensor itself. If that
+/// is changed in place later and its new value depends on the operator, it owns the node that owns it,
+/// and neither is ever freed.
 #[derive(Default)]
 pub struct SavedVariable {
     data: Option<Tensor>,
@@ -27,12 +29,20 @@ pub struct SavedVariable {
     is_defined: bool,
 }
 
+/// A tensor without a history that shares the memory and the version.
+fn copy_of(tensor: &Tensor) -> Tensor {
+    let tensor = tensor.as_impl();
+    Tensor::from_impl(Arc::new(tensor.shallow_copy_and_detach(tensor.version_counter())))
+}
+
 /// How to connect the saved tensor with the graph again.
 #[derive(Default)]
 enum History {
-    /// It has none, or `data` is the tensor itself.
     #[default]
     None,
+    /// The tensor says that it wants a gradient, but none can reach it. This is a view that was made
+    /// without recording and whose base wants a gradient.
+    LeadsNowhere,
     Input(Edge),
     /// It is an output of the node that saves it, which passes itself to `unpack`.
     Output {
@@ -46,14 +56,16 @@ impl SavedVariable {
     /// Saves an input of an operator, or an output that got its history already.
     pub fn new(tensor: Option<&Tensor>, is_output: bool) -> Result<SavedVariable> {
         let Some(tensor) = tensor else { return Ok(SavedVariable::default()) };
-        let history = if is_leaf(tensor) && view_info(tensor).is_none() {
-            History::None
-        } else if is_output {
-            History::Output { output_nr: variable::output_nr(tensor) }
+        if is_output && !is_leaf(tensor) {
+            let history = History::Output { output_nr: variable::output_nr(tensor) };
+            return SavedVariable::with_history(tensor, history, copy_of);
+        }
+        let history = if tensor.requires_grad() {
+            gradient_edge(tensor)?.map_or(History::LeadsNowhere, History::Input)
         } else {
-            gradient_edge(tensor)?.map_or(History::None, History::Input)
+            History::None
         };
-        SavedVariable::with_history(tensor, history)
+        SavedVariable::with_history(tensor, history, variable::saved_input)
     }
 
     /// Saves the result of an operator that changed its argument.
@@ -65,27 +77,23 @@ impl SavedVariable {
         torch_internal_assert!(grad_fn.is_some());
         let history =
             grad_fn.map_or(History::None, |node| History::ViewOutput(Arc::downgrade(&node)));
-        SavedVariable::with_history(tensor, history)
+        SavedVariable::with_history(tensor, history, copy_of)
     }
 
-    fn with_history(tensor: &Tensor, history: History) -> Result<SavedVariable> {
-        let tensor_impl = tensor.as_impl();
+    fn with_history(
+        tensor: &Tensor,
+        history: History,
+        save: fn(&Tensor) -> Tensor,
+    ) -> Result<SavedVariable> {
         torch_check!(
-            !tensor_impl.is_inference(),
+            !tensor.as_impl().is_inference(),
             "Inference tensors cannot be saved for backward. Please do not use Tensors created in \
              inference mode in computation tracked by autograd. To work around this, you can make a \
              clone to get a normal tensor and use it in autograd, or use `no_grad()` instead of \
              `inference_mode()`."
         );
-        let is_kept = matches!(history, History::None) && tensor.requires_grad();
-        let data = if is_kept {
-            tensor.shallow_clone()
-        } else {
-            let copy = tensor_impl.shallow_copy_and_detach(tensor_impl.version_counter());
-            Tensor::from_impl(Arc::new(copy))
-        };
-        let version = data.as_impl().current_version()?;
-        Ok(SavedVariable { data: Some(data), version, history, is_defined: true })
+        let version = tensor.as_impl().current_version()?;
+        Ok(SavedVariable { data: Some(save(tensor)), version, history, is_defined: true })
     }
 
     /// The tensor, unless it changed. `node` is the node that saved it, if it is one of its outputs.
@@ -103,6 +111,11 @@ impl SavedVariable {
                  tensors after calling backward."
             )
         })?;
+        torch_check!(
+            !(matches!(self.history, History::Input(_)) && variable::is_input_detached(data)),
+            "Trying to use a saved tensor that has been detached in-place, i.e. with .detach_(). This \
+             is not supported, please use out-of-place `.detach()` instead"
+        );
         let current = data.as_impl().current_version()?;
         if current != self.version {
             return Err(self.changed(data, current, node));
@@ -111,18 +124,32 @@ impl SavedVariable {
         if matches!(self.history, History::None) || !GradMode::is_enabled() {
             return Ok(Some(data.shallow_clone()));
         }
+        if let Some(leaf) = self.leaf() {
+            return Ok(Some(leaf));
+        }
+        let variable = copy_of(data);
+        if matches!(self.history, History::LeadsNowhere) {
+            variable.as_impl().set_requires_grad(true)?;
+            return Ok(Some(variable));
+        }
         let Some(edge) = self.edge(node) else {
             return Err(torch_error!(Runtime, "No grad_fn for non-leaf saved tensor"));
         };
-        let version = data.as_impl().version_counter();
-        let variable = Tensor::from_impl(Arc::new(data.as_impl().shallow_copy_and_detach(version)));
         set_gradient_edge(&variable, edge)?;
         Ok(Some(variable))
     }
 
+    /// The tensor itself, if it is a leaf. It says best whether it still wants a gradient. The node
+    /// that accumulates its gradient keeps it.
+    fn leaf(&self) -> Option<Tensor> {
+        let History::Input(Edge { function, .. }) = &self.history else { return None };
+        let function: &dyn Any = &**function;
+        function.downcast_ref::<AccumulateGrad>()?.variable()
+    }
+
     fn edge(&self, node: Option<&Arc<dyn Node>>) -> Option<Edge> {
         match &self.history {
-            History::None => None,
+            History::None | History::LeadsNowhere => None,
             History::Input(edge) => Some(edge.clone()),
             History::Output { output_nr } => Some(Edge::new(node?.clone(), *output_nr)),
             // The view may have got yet another function meanwhile.
