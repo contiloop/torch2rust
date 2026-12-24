@@ -35,6 +35,7 @@ mod loss_kernels;
 mod nonzero;
 #[path = "Normalization.rs"]
 mod normalization;
+mod planes;
 #[path = "PointwiseOpsKernel.rs"]
 mod pointwise_kernels;
 #[path = "Pooling.rs"]

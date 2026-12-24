@@ -14,6 +14,7 @@ use crate::joining::{Half, Pair, Part, Side};
 use crate::native::last_step::{Last, LastStep, finish};
 use crate::native::linear_algebra::{BLOCK, TILE_UNITS};
 use crate::native::loops::UNITS;
+use crate::native::planes::sum_of_plane;
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::{Tensor, ops};
@@ -232,13 +233,13 @@ fn weight_gradient_positions(
     let start = part * part_size + CUBE_POS_X * places;
     #[unroll]
     for i in 0..places {
-        let sum = plane_sum(sums[i as usize]);
+        let sum = sum_of_plane(sums[i as usize]);
         if UNIT_POS_PLANE == i {
             out[(start + i) as usize] = sum;
         }
     }
     if kind.has_bias && channel == 0 {
-        let total = plane_sum(total);
+        let total = sum_of_plane(total);
         if UNIT_POS_PLANE == 0 {
             out[(part * part_size + weights + group * outputs + output) as usize] = total;
         }
