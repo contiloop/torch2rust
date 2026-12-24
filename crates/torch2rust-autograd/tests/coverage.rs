@@ -57,8 +57,20 @@ fn compared() -> BTreeSet<String> {
 fn every_formula_is_compared_with_pytorch() {
     let (formulas, compared) = (formulas(), compared());
     println!("{} formulas", formulas.len());
-    // No operator makes a complex tensor yet, and a real one is its own conjugate.
-    let expected = ["_conj: self"];
-    let missing: Vec<_> = formulas.difference(&compared).filter(|x| **x != expected[0]).collect();
+    let expected = [
+        // No operator makes a complex tensor yet, and a real one is its own conjugate.
+        "_conj: self",
+        // These formulas only say that there is no gradient, or return none.
+        "native_layer_norm_backward: bias",
+        "native_layer_norm_backward: mean",
+        "native_layer_norm_backward: rstd",
+        // Only GPUs use this one, in `scaled_dot_product_attention`. `gpu.rs` compares it there.
+        "_scaled_dot_product_efficient_attention: query",
+        "_scaled_dot_product_efficient_attention: key",
+        "_scaled_dot_product_efficient_attention: value",
+        "_scaled_dot_product_efficient_attention: attn_bias",
+    ];
+    let missing: Vec<_> =
+        formulas.difference(&compared).filter(|x| !expected.contains(&x.as_str())).collect();
     assert!(missing.is_empty(), "{} are missing: {missing:#?}", missing.len());
 }

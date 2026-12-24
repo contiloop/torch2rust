@@ -102,10 +102,10 @@ fn the_list_of_incomplete_operators_is_true() {
 
 #[test]
 fn incomplete_operators_say_so() {
-    let x = Tensor::from_slice(&[1f32; 4], [1, 1, 4]).to(DeviceType::Meta);
-    let error = error(ops::layer_norm::call(&x, &[4], None, None, 1e-5, false));
+    let x = Tensor::from_slice(&[1f32; 4], [1, 1, 2, 2]).to(DeviceType::Meta);
+    let error = error(ops::batch_norm::call(&x, None, None, None, None, true, 0.1, 1e-5, false));
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
-    assert!(error.message().contains("aten::layer_norm"));
+    assert!(error.message().contains("aten::batch_norm"));
 }
 
 #[test]

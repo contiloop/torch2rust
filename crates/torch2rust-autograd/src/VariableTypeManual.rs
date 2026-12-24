@@ -7,17 +7,18 @@
 use crate::function::{Node, NodeBase};
 use crate::functions::tensor::CopyBackwards;
 use crate::functions::utils::is_differentiable_type;
+use crate::functions_manual::infinitely_differentiable_attention_backward;
 use crate::generated::{ManualADInplaceOrViewKernels, ManualAutogradKernels};
 use crate::variable::{detach_in_place, view_info};
 use crate::variable_type_utils::*;
 use std::sync::Arc;
-use torch2rust_aten::{Tensor, ops};
+use torch2rust_aten::{KernelFunction, Tensor, ops};
 use torch2rust_c10::dispatch_key_set::{
     AFTER_AD_INPLACE_OR_VIEW_KEYSET, AFTER_AUTOGRAD_KEYSET, AUTOGRAD_DISPATCH_KEYSET,
     AUTOGRAD_DISPATCH_KEYSET_WITH_AD_INPLACE_OR_VIEW,
 };
 use torch2rust_c10::local_dispatch_key_set::ExcludeDispatchKeyGuard;
-use torch2rust_c10::{DispatchKeySet, MemoryFormat, Result, torch_check};
+use torch2rust_c10::{DispatchKey, DispatchKeySet, MemoryFormat, Result, torch_check};
 
 pub(crate) const AUTOGRAD: ManualAutogradKernels = ManualAutogradKernels {
     copy_: autograd::copy_,
@@ -32,8 +33,67 @@ pub(crate) const AD_INPLACE_OR_VIEW: ManualADInplaceOrViewKernels = ManualADInpl
     resize_: inplace_or_view::resize_,
 };
 
+/// Registers what the original does not write by hand. It replaces the generated kernels.
+pub(crate) fn register_more() {
+    ops::_scaled_dot_product_efficient_attention_backward::OP.register(
+        DispatchKey::Autograd,
+        KernelFunction::Keyed(autograd::_scaled_dot_product_efficient_attention_backward),
+    );
+}
+
 mod autograd {
     use super::*;
+
+    /// The operator has no formula. In the original it only runs on CUDA, where a second derivative of
+    /// attention is an error. Here all GPUs use it, and on `mps` the second derivative exists.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub fn _scaled_dot_product_efficient_attention_backward(
+        keys: DispatchKeySet,
+        grad_out: &Tensor,
+        query: &Tensor,
+        key: &Tensor,
+        value: &Tensor,
+        attn_bias: &Tensor,
+        out: &Tensor,
+        logsumexp: &Tensor,
+        philox_seed: &Tensor,
+        philox_offset: &Tensor,
+        dropout_p: f64,
+        grad_input_mask: [bool; 4],
+        is_causal: bool,
+        scale: Option<f64>,
+    ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+        let inputs = [grad_out, query, key, value, attn_bias];
+        if compute_requires_grad(inputs.map(Some)) {
+            return infinitely_differentiable_attention_backward(
+                grad_out,
+                query,
+                key,
+                value,
+                attn_bias,
+                grad_input_mask,
+                is_causal,
+                scale,
+            );
+        }
+        let _guard = ExcludeDispatchKeyGuard::new(AUTOGRAD_DISPATCH_KEYSET);
+        ops::_scaled_dot_product_efficient_attention_backward::redispatch(
+            keys & AFTER_AUTOGRAD_KEYSET,
+            grad_out,
+            query,
+            key,
+            value,
+            attn_bias,
+            out,
+            logsumexp,
+            philox_seed,
+            philox_offset,
+            dropout_p,
+            grad_input_mask,
+            is_causal,
+            scale,
+        )
+    }
 
     pub fn copy_(
         keys: DispatchKeySet,

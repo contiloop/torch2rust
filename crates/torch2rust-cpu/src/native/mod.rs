@@ -6,6 +6,8 @@
 //! the operators in `native/` otherwise. Here they are at the same places.
 
 pub mod cpu;
+#[path = "Embedding.rs"]
+pub mod embedding;
 #[path = "LinearAlgebra.rs"]
 pub mod linear_algebra;
 #[path = "LossNLL.rs"]

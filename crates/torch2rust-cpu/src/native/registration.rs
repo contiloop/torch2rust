@@ -7,8 +7,10 @@ use super::cpu::binary_ops_kernel::*;
 use super::cpu::copy_kernel::copy_kernel;
 use super::cpu::distribution_kernels as random;
 use super::cpu::fill_kernel::fill_kernel;
+use super::cpu::flash_attention_kernel::{flash_attention_backward_kernel, flash_attention_kernel};
 use super::cpu::fused_adam_kernel::fused_adam_kernel;
 use super::cpu::fused_sgd_kernel::fused_sgd_kernel;
+use super::cpu::group_norm_kernel::{norm_backward_kernel, norm_kernel};
 use super::cpu::index_kernel::*;
 use super::cpu::lerp_kernel::*;
 use super::cpu::multinomial_kernel::multinomial_kernel;
@@ -23,6 +25,7 @@ use super::cpu::sorting_kernel::*;
 use super::cpu::sum_kernel::sum_kernel_impl;
 use super::cpu::tensor_compare_kernel::*;
 use super::cpu::unary_ops_kernel::*;
+use super::embedding::embedding_dense_backward_cpu;
 use super::linear_algebra::*;
 use super::loss_nll::*;
 use super::tensor_advanced_indexing as slices;
@@ -36,11 +39,12 @@ use torch2rust_aten::native::foreach_utils::FusedKernels;
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::indexing_utils::ReductionType;
+use torch2rust_aten::native::transformers::attention;
 use torch2rust_aten::native::{
-    activation, binary_ops, distributions, fill, linear_algebra, loss, loss_nll, loss_nll2d, pow,
-    range_factories, reduce_ops, resize, scalar, soft_max, sorting, tensor_advanced_indexing,
-    tensor_compare, tensor_factories, tensor_shape, tensor_transformations, unary_ops,
-    unfold_backward,
+    activation, binary_ops, distributions, embedding, fill, group_norm, layer_norm, linear_algebra,
+    loss, loss_nll, loss_nll2d, pow, range_factories, reduce_ops, resize, scalar, soft_max,
+    sorting, tensor_advanced_indexing, tensor_compare, tensor_factories, tensor_shape,
+    tensor_transformations, unary_ops, unfold_backward,
 };
 use torch2rust_aten::{
     Backend, Generator, KernelOperands, TensorIterator, context, register_backend,
@@ -349,7 +353,79 @@ pub fn cpu_kernels() -> CpuKernels {
             )
         },
 
+        // Normalization.
+        native_layer_norm: |x, shape, weight, bias, eps| {
+            layer_norm::native_layer_norm(x, shape, weight, bias, eps, |inputs, y, mean, rstd| {
+                norm_kernel(inputs, y, mean, rstd, "LayerNormKernelImpl")
+            })
+        },
+        native_layer_norm_backward: |grad, x, shape, mean, rstd, weight, bias, mask| {
+            layer_norm::native_layer_norm_backward(
+                grad,
+                x,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                |inputs, grads| norm_backward_kernel(inputs, grads, "LayerNormBackwardKernelImpl"),
+            )
+        },
+        native_group_norm: |x, weight, bias, n, c, hxw, group, eps| {
+            group_norm::native_group_norm(
+                x,
+                weight,
+                bias,
+                n,
+                c,
+                hxw,
+                group,
+                eps,
+                |inputs, y, mean, rstd| norm_kernel(inputs, y, mean, rstd, "GroupNormKernelImpl"),
+            )
+        },
+        native_group_norm_backward: |grad, x, mean, rstd, weight, n, c, hxw, group, mask| {
+            group_norm::native_group_norm_backward(
+                grad,
+                x,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                |inputs, grads| norm_backward_kernel(inputs, grads, "GroupNormBackwardKernelImpl"),
+            )
+        },
+
+        // Attention.
+        _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
+            let kernel = flash_attention_kernel;
+            attention::flash_attention_for_cpu(query, key, value, p, causal, mask, scale, kernel)
+        },
+        _scaled_dot_product_flash_attention_for_cpu_backward:
+            |grad, query, key, value, out, sums, p, causal, mask, scale| {
+                let kernel = flash_attention_backward_kernel;
+                attention::flash_attention_for_cpu_backward(
+                    grad, query, key, value, out, sums, p, causal, mask, scale, kernel,
+                )
+            },
+
         // Elements at given places.
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            let kernel = embedding_dense_backward_cpu;
+            embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                kernel,
+            )
+        },
         index_tensor_out: |iter, _, sizes, strides, _| index_kernel(iter, sizes, strides),
         _index_put_impl_: |a, indices, values, accumulate, _unsafe| {
             indexing::_index_put_impl_(a, indices, values, accumulate, index_put_kernel)

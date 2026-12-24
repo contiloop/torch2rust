@@ -42,11 +42,12 @@ fn run(case: &Case, call: &Value) -> (Vec<Tensor>, Result<Vec<Tensor>>) {
     let results = call_boxed(name, &arguments).unwrap_or_else(|| panic!("no operator {name}"));
     let results = results.map(|results| {
         let tensor = |result| match result {
-            IValue::Tensor(tensor) => tensor,
-            IValue::Scalar(value) => number(value),
-            IValue::None => panic!("{name} returns nothing"),
+            IValue::Tensor(tensor) => Some(tensor),
+            IValue::Scalar(value) => Some(number(value)),
+            // A gradient that the call does not want. The suite leaves it out as well.
+            IValue::None => None,
         };
-        results.into_iter().map(tensor).collect()
+        results.into_iter().filter_map(tensor).collect()
     });
     let arguments = arguments.tensors.borrow().iter().map(|(_, tensor)| tensor.clone()).collect();
     (arguments, results)
@@ -170,7 +171,10 @@ macro_rules! families {
     };
 }
 
-families! { unary binary ternary reductions softmaxes losses indexing sorting copies matrices }
+families! {
+    unary binary ternary reductions softmaxes losses indexing sorting copies matrices
+    normalizations embeddings attentions
+}
 
 #[test]
 fn every_family_has_a_test() {

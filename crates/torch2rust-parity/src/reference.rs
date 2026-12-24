@@ -13,8 +13,13 @@ use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_aten::native::binary_ops::RoundingMode;
 use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::native::embedding::EmbeddingGrads;
+use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
 use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::native::loss_nll::NllLossInputs;
+use torch2rust_aten::native::transformers::attention::{
+    self, AttentionBackwardInputs, AttentionGrads, AttentionInputs,
+};
 use torch2rust_aten::native::*;
 use torch2rust_aten::{
     Backend, CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Reduction, Tensor,
@@ -673,6 +678,160 @@ fn power(base: Scalar, exponent: Scalar) -> Scalar {
     arithmetic(base, exponent, f64::powf, |a, b| if b < 0 { 0 } else { a.wrapping_pow(b as u32) })
 }
 
+/// The elements as real numbers.
+fn numbers(tensor: &Tensor) -> Result<Vec<f64>> {
+    Ok(read(tensor)?.into_iter().map(f64::cast).collect())
+}
+
+fn write_numbers(tensor: &Tensor, values: &[f64]) -> Result<()> {
+    write(tensor, &values.iter().copied().map(Scalar::Double).collect::<Vec<_>>())
+}
+
+/// The forms of the operators that consist of others, which no other backend uses.
+fn norm_kernel(inputs: &NormInputs, out: &Tensor, mean: &Tensor, rstd: &Tensor) -> Result<()> {
+    let NormInputs { input, weight, bias, groups, eps } = *inputs;
+    let Groups { n, c, hxw, group } = groups;
+    let results = if hxw == 1 && group == 1 {
+        let rows = ops::view::call(input, &[n, c])?;
+        let flat = |x: Option<&Tensor>| x.map(|x| ops::view::call(x, &[c])).transpose();
+        let (weight, bias) = (flat(weight)?, flat(bias)?);
+        layer_norm::math_native_layer_norm(&rows, &[c], weight.as_ref(), bias.as_ref(), eps)?
+    } else {
+        group_norm::math_group_norm(input, weight, bias, n, c, hxw, group, eps)?
+    };
+    for (to, from) in [out, mean, rstd].into_iter().zip([results.0, results.1, results.2]) {
+        ops::copy_::call(to, &ops::view::call(&from, &to.sizes())?, false)?;
+    }
+    Ok(())
+}
+
+fn norm_backward(inputs: &NormBackwardInputs, grads: &NormGrads) -> Result<()> {
+    let NormBackwardInputs { grad_out, input, mean, rstd, weight, groups } = inputs;
+    let (dy, x) = (numbers(grad_out)?, numbers(input)?);
+    let (mean, rstd) = (numbers(mean)?, numbers(rstd)?);
+    let (channels, hxw) = (groups.c as usize, groups.hxw as usize);
+    let weight = weight.map_or(Ok(vec![1.0; channels]), numbers)?;
+    let len = groups.row_len() as usize;
+    let mut dx = vec![0.0; x.len()];
+    let (mut dweight, mut dbias) = (vec![0.0; channels], vec![0.0; channels]);
+    for row in 0..groups.rows() as usize {
+        let channel = |i: usize| (row * len + i) / hxw % channels;
+        let normal = |i: usize| (x[row * len + i] - mean[row]) * rstd[row];
+        let slope = |i: usize| dy[row * len + i] * weight[channel(i)];
+        let along: f64 = (0..len).map(|i| slope(i) * normal(i)).sum::<f64>() / len as f64;
+        let average = (0..len).map(slope).sum::<f64>() / len as f64;
+        for i in 0..len {
+            dx[row * len + i] = rstd[row] * (slope(i) - average - along * normal(i));
+            dweight[channel(i)] += dy[row * len + i] * normal(i);
+            dbias[channel(i)] += dy[row * len + i];
+        }
+    }
+    for (grad, values) in [(&grads.input, dx), (&grads.weight, dweight), (&grads.bias, dbias)] {
+        if let Some(grad) = grad {
+            write_numbers(grad, &values)?;
+        }
+    }
+    Ok(())
+}
+
+/// The scores of each place of the query for all places of the key.
+fn attention_scores(inputs: &AttentionInputs) -> Result<Vec<f64>> {
+    let AttentionInputs { query, key, mask, is_causal, scale, .. } = *inputs;
+    let (sizes, key_sizes) = (query.sizes(), key.sizes());
+    let [batch, heads, len, width] = [0, 1, 2, 3].map(|dim| sizes[dim] as usize);
+    let [key_heads, key_len] = [1, 2].map(|dim| key_sizes[dim] as usize);
+    let (q, k) = (numbers(query)?, numbers(key)?);
+    let mask = mask.map(numbers).transpose()?;
+    let score = |place: usize| {
+        let (row, j) = (place / key_len, place % key_len);
+        let (head, i) = (row / len, row % len);
+        let key_row = (head / heads * key_heads + head % heads / (heads / key_heads)) * key_len + j;
+        let product = |e: usize| q[row * width + e] * k[key_row * width + e];
+        let hidden = if is_causal && j > i { f64::NEG_INFINITY } else { 0.0 };
+        let mask = mask.as_ref().map_or(0.0, |mask| mask[place]);
+        (0..width).map(product).sum::<f64>() * scale + mask + hidden
+    };
+    Ok((0..batch * heads * len * key_len).map(score).collect())
+}
+
+fn attention_kernel(inputs: &AttentionInputs, out: &Tensor, logsumexp: &Tensor) -> Result<()> {
+    let sizes = [inputs.query.sizes(), inputs.key.sizes()].concat();
+    let [heads, len, width, key_heads, key_len] = [1, 2, 3, 5, 6].map(|dim| sizes[dim] as usize);
+    let v = numbers(inputs.value)?;
+    let (mut scores, mut sums) = (attention_scores(inputs)?, Vec::new());
+    for row in scores.chunks_mut(key_len) {
+        let max = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let sum = row.iter().map(|x| (x - max).exp()).sum::<f64>().ln() + max;
+        let sum = if max == f64::NEG_INFINITY { 0.0 } else { sum };
+        row.iter_mut().for_each(|x| *x = (*x - sum).exp());
+        sums.push(sum);
+    }
+    let result = (0..out.numel() as usize).map(|place| {
+        let (row, e) = (place / width, place % width);
+        let head = row / len;
+        let key_head = head / heads * key_heads + head % heads / (heads / key_heads);
+        let term = |j: usize| scores[row * key_len + j] * v[(key_head * key_len + j) * width + e];
+        (0..key_len).map(term).sum()
+    });
+    write_numbers(out, &result.collect::<Vec<f64>>())?;
+    write_numbers(logsumexp, &sums)
+}
+
+fn attention_backward_kernel(
+    inputs: &AttentionBackwardInputs,
+    grads: &AttentionGrads,
+) -> Result<()> {
+    let AttentionBackwardInputs { inputs, grad_out, out, logsumexp } = inputs;
+    let (out, sums) = (numbers(out)?, numbers(logsumexp)?);
+    let scores = attention_scores(inputs)?;
+    let sizes = [inputs.query.sizes(), inputs.key.sizes()].concat();
+    let [heads, len, width, key_heads, key_len] = [1, 2, 3, 5, 6].map(|dim| sizes[dim] as usize);
+    let (q, k, v) = (numbers(inputs.query)?, numbers(inputs.key)?, numbers(inputs.value)?);
+    let dy = numbers(grad_out)?;
+    let (mut dq, mut dk, mut dv) = (vec![0.0; q.len()], vec![0.0; k.len()], vec![0.0; v.len()]);
+    for row in 0..q.len() / width {
+        let head = row / len;
+        let key_head = head / heads * key_heads + head % heads / (heads / key_heads);
+        let places = |j: usize| {
+            (0..width).map(move |e| (row * width + e, (key_head * key_len + j) * width + e))
+        };
+        let slopes: Vec<f64> =
+            (0..key_len).map(|j| places(j).map(|(y, x)| dy[y] * v[x]).sum()).collect();
+        let row_scores = &scores[row * key_len..][..key_len];
+        let row_scores: Vec<f64> = row_scores.iter().map(|x| (x - sums[row]).exp()).collect();
+        let mean: f64 = (0..width).map(|e| dy[row * width + e] * out[row * width + e]).sum();
+        for j in 0..key_len {
+            let slope = row_scores[j] * (slopes[j] - mean) * inputs.scale;
+            for (y, x) in places(j) {
+                dq[y] += slope * k[x];
+                dk[x] += slope * q[y];
+                dv[x] += row_scores[j] * dy[y];
+            }
+        }
+    }
+    write_numbers(&grads.query, &dq)?;
+    write_numbers(&grads.key, &dk)?;
+    write_numbers(&grads.value, &dv)
+}
+
+fn embedding_backward(inputs: &EmbeddingGrads, out: &Tensor) -> Result<()> {
+    let EmbeddingGrads { grad, indices, padding_idx, scale_grad_by_freq } = *inputs;
+    let (grad, width) = (numbers(grad)?, out.try_size(1)? as usize);
+    let places: Vec<i64> = read(indices)?.into_iter().map(i64::cast).collect();
+    let mut sums = numbers(out)?;
+    for (row, place) in places.iter().enumerate() {
+        if *place == padding_idx || !(0..out.try_size(0)?).contains(place) {
+            continue;
+        }
+        let count = places.iter().filter(|other| *other == place).count() as f64;
+        let scale = if scale_grad_by_freq { 1.0 / count } else { 1.0 };
+        for e in 0..width {
+            sums[*place as usize * width + e] += grad[row * width + e] * scale;
+        }
+    }
+    write_numbers(out, &sums)
+}
+
 fn cpu_kernels() -> CpuKernels {
     use tensor_advanced_indexing as indexing;
     CpuKernels {
@@ -684,6 +843,17 @@ fn cpu_kernels() -> CpuKernels {
                 })
             })
         },
+        _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
+            let kernel = attention_kernel;
+            attention::flash_attention_for_cpu(query, key, value, p, causal, mask, scale, kernel)
+        },
+        _scaled_dot_product_flash_attention_for_cpu_backward:
+            |grad, query, key, value, out, sums, p, causal, mask, scale| {
+                let kernel = attention_backward_kernel;
+                attention::flash_attention_for_cpu_backward(
+                    grad, query, key, value, out, sums, p, causal, mask, scale, kernel,
+                )
+            },
         _softmax_backward_data_out: |grad, output, dim, _, out| {
             soft_max::softmax_backward_out(grad, output, dim, out, |grad, output, dim, out| {
                 along_pairs(grad, output, dim, out, |grad, output| {
@@ -807,6 +977,41 @@ fn cpu_kernels() -> CpuKernels {
             tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
         },
         minimum_out: |iter, _, _, _| elementwise(iter, |x| clamp(x[0], None, Some(x[1]))),
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = norm_kernel;
+            group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                norm_backward,
+            )
+        },
+        native_layer_norm: |input, shape, weight, bias, eps| {
+            layer_norm::native_layer_norm(input, shape, weight, bias, eps, norm_kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                norm_backward,
+            )
+        },
         nll_loss2d_backward: loss_nll2d::nll_loss2d_backward,
         nll_loss2d_backward_grad_input: |grad_output,
                                          self_,
@@ -1063,6 +1268,17 @@ fn cpu_kernels() -> CpuKernels {
                 let products = read(a)?.into_iter().zip(read(b)?).map(|(a, b)| mul(a, b));
                 write(out, &[products.fold(Scalar::Long(0), add)])
             })
+        },
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            let kernel = embedding_backward;
+            embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                kernel,
+            )
         },
         empty: tensor_factories::empty,
         empty_strided: tensor_factories::empty_strided,

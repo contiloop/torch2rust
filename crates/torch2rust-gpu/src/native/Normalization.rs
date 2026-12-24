@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Normalization.mm (missing: batch_norm, layer_norm)
+//   partial aten/src/ATen/native/mps/operations/Normalization.mm (missing: batch_norm)
+//   replaced aten/src/ATen/native/mps/kernels/LayerNorm.metal
+//   replaced aten/src/ATen/native/cuda/layer_norm_kernel.cu
+//   replaced aten/src/ATen/native/cuda/group_norm_kernel.cu
 //   replaced aten/src/ATen/native/mps/operations/SoftMax.mm
 //   partial aten/src/ATen/native/cuda/SoftMax.cu (missing: _masked_softmax)
 //   replaced aten/src/ATen/native/cuda/PersistentSoftmax.cuh
@@ -15,6 +18,7 @@ use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, PairRule};
 use crate::stream::queue;
 use cubecl::prelude::*;
+use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
 use torch2rust_aten::{KernelOperands, Tensor};
 use torch2rust_c10::{Access, Result, torch_check};
 
@@ -359,6 +363,414 @@ pub(crate) fn log_softmax_backward_kernel(
 
 // === Batch norm ===
 
-// === Layer norm ===
+// === Layer norm and group norm ===
+//
+// Both normalize rows of neighbouring elements ([`Groups`]). A group of threads works on one row, or, for
+// the gradients of the weight and the bias, on one channel or some neighbouring ones.
 
-// === Group norm ===
+/// The threads that share a row. More only pay off for long rows.
+const ROW_UNITS: [u32; 2] = [32, 256];
+
+/// From this length on, a row gets the larger number of threads.
+const MIN_LONG_ROW: i64 = 512;
+
+/// The sums of two numbers over all threads of a group.
+#[cube]
+fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -> (f32, f32) {
+    let mut a = plane_sum(a);
+    let mut b = plane_sum(b);
+    if comptime![planes > 1] {
+        shared[PLANE_POS as usize] = a;
+        shared[(planes + PLANE_POS) as usize] = b;
+        sync_cube();
+        a = 0.0f32;
+        b = 0.0f32;
+        #[unroll]
+        for plane in 0..planes {
+            a += shared[plane as usize];
+            b += shared[(planes + plane) as usize];
+        }
+        sync_cube();
+    }
+    (a, b)
+}
+
+/// What is fixed when a kernel for rows is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct RowKind {
+    /// The threads of a group, and the planes that they form at most.
+    units: u32,
+    planes: u32,
+    has_weight: bool,
+    has_bias: bool,
+}
+
+/// The number of the channel of an element of a row.
+#[cube]
+fn channel_of(row: u32, element: u32, group: u32, channels: u32, hxw: u32) -> u32 {
+    (row % group) * channels + element / hxw
+}
+
+/// Normalizes the row with the number of the group.
+#[cube(launch_unchecked)]
+fn normalize_row(
+    x: &[f32],
+    weight: &[f32],
+    bias: &[f32],
+    y: &mut [f32],
+    mean: &mut [f32],
+    rstd: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    eps: f32,
+    #[comptime] kind: RowKind,
+) {
+    let mut shared = Shared::<[f32]>::new_slice(comptime![(2 * kind.planes) as usize]);
+    let row = CUBE_POS_X;
+    let start = row * length;
+    let count = f32::cast_from(length);
+
+    let mut sum = 0.0f32;
+    let mut i = UNIT_POS;
+    while i < length {
+        sum += x[(start + i) as usize];
+        i += kind.units;
+    }
+    let (sum, _) = sum_over_group(sum, 0.0f32, &mut shared, kind.planes);
+    let near = sum / count;
+    // The distances from a number near the mean are small, so their sums are exact enough to correct it.
+    let mut sum = 0.0f32;
+    let mut squares = 0.0f32;
+    let mut i = UNIT_POS;
+    while i < length {
+        let distance = x[(start + i) as usize] - near;
+        sum += distance;
+        squares += distance * distance;
+        i += kind.units;
+    }
+    let (sum, squares) = sum_over_group(sum, squares, &mut shared, kind.planes);
+    let rest = sum / count;
+    let variance = max(squares / count - rest * rest, 0.0f32);
+    let scale = (variance + eps).sqrt().recip();
+
+    let mut i = UNIT_POS;
+    while i < length {
+        let mut value = (x[(start + i) as usize] - near - rest) * scale;
+        let channel = channel_of(row, i, group, channels, hxw);
+        if comptime![kind.has_weight] {
+            value *= weight[channel as usize];
+        }
+        if comptime![kind.has_bias] {
+            value += bias[channel as usize];
+        }
+        y[(start + i) as usize] = value;
+        i += kind.units;
+    }
+    if UNIT_POS == 0 {
+        mean[row as usize] = near + rest;
+        rstd[row as usize] = scale;
+    }
+}
+
+/// The gradient of the input in the row with the number of the group.
+#[cube(launch_unchecked)]
+fn normalize_row_backward(
+    dy: &[f32],
+    x: &[f32],
+    weight: &[f32],
+    mean: &[f32],
+    rstd: &[f32],
+    dx: &mut [f32],
+    length: u32,
+    group: u32,
+    channels: u32,
+    hxw: u32,
+    #[comptime] kind: RowKind,
+) {
+    let mut shared = Shared::<[f32]>::new_slice(comptime![(2 * kind.planes) as usize]);
+    let row = CUBE_POS_X;
+    let start = row * length;
+    let count = f32::cast_from(length);
+    let (mean, scale) = (mean[row as usize], rstd[row as usize]);
+
+    let mut sum = 0.0f32;
+    let mut along = 0.0f32;
+    let mut i = UNIT_POS;
+    while i < length {
+        let mut slope = dy[(start + i) as usize];
+        if comptime![kind.has_weight] {
+            slope *= weight[channel_of(row, i, group, channels, hxw) as usize];
+        }
+        sum += slope;
+        along += slope * ((x[(start + i) as usize] - mean) * scale);
+        i += kind.units;
+    }
+    let (sum, along) = sum_over_group(sum, along, &mut shared, kind.planes);
+    let average = sum / count;
+    let along = along / count;
+
+    let mut i = UNIT_POS;
+    while i < length {
+        let mut slope = dy[(start + i) as usize];
+        if comptime![kind.has_weight] {
+            slope *= weight[channel_of(row, i, group, channels, hxw) as usize];
+        }
+        let normal = (x[(start + i) as usize] - mean) * scale;
+        dx[(start + i) as usize] = (slope - average - along * normal) * scale;
+        i += kind.units;
+    }
+}
+
+/// What is fixed when the kernel for the gradients of the parameters is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ChannelKind {
+    /// How many neighbouring channels a group computes, and how many threads share each.
+    columns: u32,
+    slices: u32,
+    has_weight: bool,
+    has_bias: bool,
+}
+
+/// The gradients of the weight and the bias, which are sums over all elements of a channel: `n` times
+/// `hxw`.
+///
+/// Neighbouring threads should read neighbours in memory. These are different channels if each has one
+/// element in a row, and elements of the same channel otherwise.
+#[cube(launch_unchecked)]
+fn normalize_parameters_backward(
+    dy: &[f32],
+    x: &[f32],
+    mean: &[f32],
+    rstd: &[f32],
+    dweight: &mut [f32],
+    dbias: &mut [f32],
+    n: u32,
+    c: u32,
+    hxw: u32,
+    group: u32,
+    #[comptime] kind: ChannelKind,
+) {
+    let size = comptime![(kind.columns * kind.slices) as usize];
+    let mut weights = Shared::<[f32]>::new_slice(size);
+    let mut biases = Shared::<[f32]>::new_slice(size);
+    let column = UNIT_POS % kind.columns;
+    let slice = UNIT_POS / kind.columns;
+    let channel = CUBE_POS_X * kind.columns + column;
+    let mut weight_sum = 0.0f32;
+    let mut bias_sum = 0.0f32;
+    if channel < c {
+        let own_group = channel / (c / group);
+        let mut element = slice;
+        while element < n * hxw {
+            let batch = element / hxw;
+            let place = ((batch * c + channel) * hxw + element % hxw) as usize;
+            let slope = dy[place];
+            bias_sum += slope;
+            if comptime![kind.has_weight] {
+                let row = (batch * group + own_group) as usize;
+                weight_sum += slope * ((x[place] - mean[row]) * rstd[row]);
+            }
+            element += kind.slices;
+        }
+    }
+    weights[UNIT_POS as usize] = weight_sum;
+    biases[UNIT_POS as usize] = bias_sum;
+    sync_cube();
+    // Halves the number of sums for each channel until one is left.
+    let mut left = comptime![kind.slices].runtime();
+    while left > 1 {
+        left /= 2;
+        if slice < left {
+            let other = (UNIT_POS + left * kind.columns) as usize;
+            weights[UNIT_POS as usize] += weights[other];
+            biases[UNIT_POS as usize] += biases[other];
+        }
+        sync_cube();
+    }
+    if slice == 0 && channel < c {
+        if comptime![kind.has_weight] {
+            dweight[channel as usize] = weights[UNIT_POS as usize];
+        }
+        if comptime![kind.has_bias] {
+            dbias[channel as usize] = biases[UNIT_POS as usize];
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Normalize {
+    Forward(RowKind),
+    InputBackward(RowKind),
+    ParametersBackward(ChannelKind),
+}
+
+impl Kernel for Normalize {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        // The smallest planes are the most.
+        let rows = |kind: &RowKind| {
+            let planes = kind.units.div_ceil(target.min_plane_size());
+            (target.settings([kind.units, 1, 1]), RowKind { planes, ..*kind })
+        };
+        match self {
+            Normalize::Forward(kind) => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_row::NormalizeRow::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
+            Normalize::InputBackward(kind) => {
+                let (settings, kind) = rows(kind);
+                Box::new(normalize_row_backward::NormalizeRowBackward::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    kind,
+                ))
+            }
+            Normalize::ParametersBackward(kind) => {
+                Box::new(normalize_parameters_backward::NormalizeParametersBackward::new(
+                    target.settings([kind.columns * kind.slices, 1, 1]),
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    *kind,
+                ))
+            }
+        }
+    }
+}
+
+impl RowKind {
+    fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> RowKind {
+        let units = ROW_UNITS[usize::from(groups.row_len() >= MIN_LONG_ROW)];
+        RowKind { units, planes: 0, has_weight, has_bias }
+    }
+}
+
+impl ChannelKind {
+    fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> ChannelKind {
+        // So many threads share the elements of a channel that each has some.
+        let slices = |most: i64| (groups.n * groups.hxw / 4).clamp(1, most) as u64;
+        let (columns, slices) = if groups.hxw == 1 { (32, slices(32)) } else { (1, slices(256)) };
+        let slices = if slices.is_power_of_two() { slices } else { slices.next_power_of_two() / 2 };
+        ChannelKind { columns, slices: slices as u32, has_weight, has_bias }
+    }
+}
+
+fn check_input(input: &Tensor) -> Result<()> {
+    Elem::floating(input.dtype(), "GroupNormKernelImpl")?;
+    torch_check!(
+        input.numel() <= u32::MAX.into(),
+        "a tensor is too large to be normalized on the GPU"
+    );
+    Ok(())
+}
+
+/// `native_layer_norm` and `native_group_norm`.
+pub(crate) fn norm_kernel(
+    inputs: &NormInputs,
+    out: &Tensor,
+    mean: &Tensor,
+    rstd: &Tensor,
+) -> Result<()> {
+    let NormInputs { input, weight, bias, groups, eps } = inputs;
+    check_input(input)?;
+    let kernel = Normalize::Forward(RowKind::new(groups, weight.is_some(), bias.is_some()));
+    // A missing operand is the input again, which the kernel does not read then.
+    let read = [input, weight.unwrap_or(input), bias.unwrap_or(input)];
+    let operands = read.map(|x| (x, Access::Read)).into_iter();
+    let operands = operands.chain([out, mean, rstd].map(|x| (x, Access::Write)));
+    let operands = KernelOperands::new(operands);
+    let locked = operands.lock()?;
+    let mut command = Command::new(&kernel, [groups.rows() as u32, 1, 1]);
+    for arg in 0..operands.len() {
+        let meta = operands.meta(arg);
+        let start = meta.storage_offset() as usize * meta.itemsize();
+        let memory = locked.guard().data_ptr(meta.storage()?)?;
+        command = if arg < read.len() {
+            command.read(memory, start, u32::MAX)
+        } else {
+            command.write(memory, start, u32::MAX)
+        };
+    }
+    let command =
+        command.dims(&[groups.row_len(), groups.group, groups.row_channels(), groups.hxw]);
+    queue(input.device())?.push(command.f32(*eps as f32))
+}
+
+/// `native_layer_norm_backward` and `native_group_norm_backward`.
+pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrads) -> Result<()> {
+    let NormBackwardInputs { grad_out, input, mean, rstd, weight, groups } = *inputs;
+    check_input(input)?;
+    let NormGrads { input: dx, weight: dweight, bias: dbias } = grads;
+    let mut commands = Vec::with_capacity(2);
+    if let Some(dx) = dx {
+        let kernel = Normalize::InputBackward(RowKind::new(&groups, weight.is_some(), false));
+        let read = vec![grad_out, input, weight.unwrap_or(input), mean, rstd];
+        let sizes = [groups.row_len(), groups.group, groups.row_channels(), groups.hxw];
+        commands.push((kernel, groups.rows(), read, vec![dx], sizes));
+    }
+    if let Some(any) = dweight.as_ref().or(dbias.as_ref()) {
+        let kind = ChannelKind::new(&groups, dweight.is_some(), dbias.is_some());
+        let count = i64::from((groups.c as u32).div_ceil(kind.columns));
+        let write = vec![dweight.as_ref().unwrap_or(any), dbias.as_ref().unwrap_or(any)];
+        let sizes = [groups.n, groups.c, groups.hxw, groups.group];
+        let read = vec![grad_out, input, mean, rstd];
+        commands.push((Normalize::ParametersBackward(kind), count, read, write, sizes));
+    }
+    for (kernel, count, read, write, sizes) in &commands {
+        let operands = read.iter().map(|x| (*x, Access::Read));
+        let operands = operands.chain(write.iter().map(|x| (*x, Access::Write)));
+        let operands = KernelOperands::new(operands);
+        let locked = operands.lock()?;
+        let mut command = Command::new(kernel, [*count as u32, 1, 1]);
+        for arg in 0..operands.len() {
+            let meta = operands.meta(arg);
+            let start = meta.storage_offset() as usize * meta.itemsize();
+            let memory = locked.guard().data_ptr(meta.storage()?)?;
+            command = if arg < read.len() {
+                command.read(memory, start, u32::MAX)
+            } else {
+                command.write(memory, start, u32::MAX)
+            };
+        }
+        queue(input.device())?.push(command.dims(sizes))?;
+    }
+    Ok(())
+}

@@ -34,7 +34,8 @@ pub mod parameter;
 pub mod utils;
 
 pub use modules::activation::{
-    GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
+    GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, MultiheadAttention,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
     Softmax, Tanh,
 };
 pub use modules::container::{
@@ -50,6 +51,13 @@ pub use modules::loss::{
 pub use modules::module::{
     Forward, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField, NamedOpts,
     StateDictOpts, Training,
+};
+pub use modules::normalization::{GroupNorm, GroupNormOpts, LayerNorm, LayerNormOpts};
+pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
+pub use modules::transformer::{
+    TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
+    TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
+    TransformerEncoderOpts,
 };
 pub use parameter::{Buffer, BufferOpts, Parameter, ParameterOpts};
 pub use torch2rust_aten::Reduction;

@@ -55,7 +55,7 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     w.line("}");
     w.line("");
     w.doc("The operators as functions that take every tensor as an argument.");
-    w.line("#[allow(non_snake_case, clippy::too_many_arguments)]");
+    w.line("#[allow(non_snake_case, clippy::too_many_arguments, clippy::type_complexity)]");
     w.line("pub mod functions {");
     w.line("use super::options::*;");
     w.line("use super::*;");

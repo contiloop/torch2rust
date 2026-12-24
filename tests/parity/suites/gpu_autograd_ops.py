@@ -2,9 +2,12 @@
 """The calls of ``autograd_ops`` for a GPU, which has no ``float64``, and some that only a GPU needs.
 
 The reference runs on the CPU, because PyTorch 2.12.1 writes wrong elements for some of these calls on
-``mps``; see ``gpu_aten_ops``. Only the case ``moves`` runs on ``mps``. Its first output is a JSON list that
-has for each move the name of the node and where the gradient is, with which type. The others are the
-gradients. Without a GPU there is only an empty list.
+``mps``; see ``gpu_aten_ops``. Attention consists of other operators, as on ``mps``, instead of the kernel
+of the CPU, which has no second derivative.
+
+Only the case ``moves`` runs on ``mps``. Its first output is a JSON list that has for each move the name of
+the node and where the gradient is, with which type. The others are the gradients. Without a GPU there is
+only an empty list.
 """
 
 import json
@@ -55,6 +58,7 @@ def moves():
 
 
 def cases():
+    torch.backends.cuda.enable_flash_sdp(False)  # The switch is the same for the CPU.
     yield from autograd_ops.cases(on_gpu)
     yield autograd_ops.family("only_here", only_here())
     yield Case("moves", "to", moves, args={"moves": MOVES})

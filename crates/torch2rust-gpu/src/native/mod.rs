@@ -8,6 +8,8 @@
 
 #[path = "Activation.rs"]
 mod activation;
+#[path = "Attention.rs"]
+mod attention_kernels;
 #[path = "BinaryKernel.rs"]
 mod binary_kernels;
 #[path = "Copy.rs"]
@@ -51,6 +53,7 @@ use torch2rust_aten::kernels::GpuKernels;
 use torch2rust_aten::native::foreach_utils::FusedKernels;
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
+use torch2rust_aten::native::transformers::attention;
 use torch2rust_aten::native::{
     self as aten, distributions, fill, resize, tensor_advanced_indexing as indexing,
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations,
@@ -681,6 +684,83 @@ pub(crate) fn kernels() -> GpuKernels {
             linear_algebra::multiply_as(None, self_, mat2, out_dtype, Scalar::Long(1), Some(out))
         },
         unfold_backward: aten::unfold_backward::unfold_backward,
+        _scaled_dot_product_efficient_attention:
+            |query, key, value, bias, needs_sums, p, causal, scale| {
+                attention::efficient_attention(
+                    query,
+                    key,
+                    value,
+                    bias,
+                    needs_sums,
+                    p,
+                    causal,
+                    scale,
+                    attention_kernels::attention_kernel,
+                )
+            },
+        _scaled_dot_product_efficient_attention_backward:
+            |grad, query, key, value, bias, out, sums, _, _, p, mask, causal, scale| {
+                attention::efficient_attention_backward(
+                    grad,
+                    query,
+                    key,
+                    value,
+                    bias,
+                    out,
+                    sums,
+                    p,
+                    mask,
+                    causal,
+                    scale,
+                    attention_kernels::attention_backward_kernel,
+                )
+            },
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            aten::embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                aten::embedding::add_rows,
+            )
+        },
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            aten::group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
+        native_layer_norm: |input, shape, weight, bias, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::layer_norm::native_layer_norm(input, shape, weight, bias, eps, kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            aten::layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
         ..GpuKernels::incomplete()
     }
 }

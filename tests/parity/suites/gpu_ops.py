@@ -204,8 +204,54 @@ def copies():
         yield call("clone", self=T([33_000], layout=layout))
 
 
+def normalizations():
+    # Up to 511 elements, a plane has a row, and 8 planes from then on.
+    for (rows, length), layout in itertools.product([(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10)], LAYOUTS):
+        x, weight, bias = T([rows, length], layout=layout), T([length]) | {"offset": 5}, T([length]) | {"offset": 9}
+        for w, b in [(None, None), (weight, bias), (weight, None), (None, bias)]:
+            options = {"normalized_shape": [length], "weight": w, "bias": b}
+            yield call("native_layer_norm", input=x, **options, eps=1e-5)
+            grads = {"grad_out": T([rows, length], layout=layout) | {"offset": 3}, "input": T([rows, length])}
+            statistics = {"mean": T([rows, 1]), "rstd": T([rows, 1])}
+            wanted = [True, w is not None, b is not None]
+            yield call("native_layer_norm_backward", **grads, **options, **statistics, output_mask=wanted)
+    for n, c, h, w in [(2, 8, 5, 7), (3, 6, 33, 10), (1, 2, 90, 111), (64, 12, 1, 1), (2, 70, 1, 3)]:
+        for groups, mask in itertools.product([1, 2, c], [[True, True, True], [True, True, False], [False, False, True]]):
+            x, weight, bias = T([n, c, h, w]), T([c]) | {"offset": 5}, T([c]) | {"offset": 9}
+            sizes = {"N": n, "C": c, "HxW": h * w, "group": groups}
+            arguments = {"input": x, "weight": weight if mask[1] else None, "bias": bias if mask[2] else None}
+            yield call("native_group_norm", **arguments, **sizes, eps=1e-5) | {"in_float64": True}
+            grads = {"grad_out": T([n, c, h, w]) | {"offset": 3}, "input": x, "weight": weight}
+            statistics = {"mean": T([n, groups]), "rstd": T([n, groups])}
+            yield call("native_group_norm_backward", **grads, **statistics, **sizes, output_mask=mask) | {"in_float64": True}
+
+
+def embeddings():
+    for (rows, width), size in itertools.product([(7, 3), (65, 128), (3000, 5)], [[5], [32, 64], [3, 1000]]):
+        index = indices(size, rows)
+        yield call("embedding", weight=T([rows, width]), indices=index)
+        for padding, by_frequency in [(-1, False), (3, False), (-1, True), (3, True)]:
+            options = {"num_weights": rows, "padding_idx": padding, "scale_grad_by_freq": by_frequency}
+            yield call("embedding_dense_backward", grad_output=T([*size, width]), indices=index, **options)
+
+
+def attentions():
+    # Tiles have 32 places. The sizes are on both sides of that, and of the widths that have other kernels.
+    shapes = [(2, 3, 33, 40, 8), (2, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 300, 64), (1, 2, 1, 100, 96), (2, 1, 31, 32, 128),
+              (1, 2, 70, 90, 128), (1, 1, 40, 50, 168), (1, 1, 40, 50, 200), (1, 1, 35, 33, 169)]  # fmt: skip
+    for batch, heads, length, places, width in shapes:
+        folded = lambda n: T([batch, heads, n, width]) | {"stride": [heads * n * width, width, heads * width, 1]}
+        q, k = T([batch, heads, length, width]), T([batch, heads, places, width])
+        added = T([batch, 1, length, places])
+        for query, key in [(q, k), (folded(length), folded(places))]:
+            value = dict(key, offset=7)
+            for options in [{}, {"is_causal": True}, {"attn_mask": T([length, places], "bool")}, {"attn_mask": added, "scale": 0.3}, {"attn_mask": T([length, 1], "bool")}]:
+                yield call("scaled_dot_product_attention", query=query, key=key, value=value, **options)
+
+
 def cases():
     makers = [elementwise, reductions, softmaxes, losses, products, indexing, shapes, copies]
+    makers += [normalizations, embeddings, attentions]
     for make in makers:
         calls = list(make())
         for item in calls:
