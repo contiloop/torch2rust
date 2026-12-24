@@ -65,7 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask linking
 
-  # A job of its own, because PyTorch and torch2rust both train a network for three epochs.
+  # A job of its own, because PyTorch and torch2rust both train networks for three epochs.
   training:
     strategy:
       fail-fast: false
@@ -116,6 +116,8 @@ jobs:
       - run: cargo xtask setup
       - run: cargo test -p torch2rust-gpu --features cuda
       - run: cargo test -p torch2rust --features cuda --test cuda
+      # The same for programs in C. The library for Linux is released with the feature, so all of them run.
+      - run: cargo test -p torch2rust-capi --features cuda --test programs
       # The Python package with the feature, on a machine without a driver.
       - run: cargo xtask python --debug --cuda
       - run: .venv/bin/python -m pytest python/tests/test_module.py -k cuda

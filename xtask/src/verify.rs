@@ -3,7 +3,7 @@
 //! Runs every check and reports each result. A check that cannot run here is reported as skipped.
 
 use crate::util::{root, run as sh};
-use crate::{deps, portmap, python, test};
+use crate::{deps, header, portmap, python, test};
 
 type Check = Box<dyn FnOnce() -> Result<(), String>>;
 
@@ -22,6 +22,7 @@ pub fn run() -> Result<(), String> {
         ("missing names of Python", Box::new(|| python::tool("missing_names.py", "--check"))),
         ("type hints of Python", Box::new(|| python::tool("stubs.py", "--check"))),
         ("port map", Box::new(|| portmap::run(true))),
+        ("header for C", Box::new(|| header::run(true))),
         ("dependency direction", Box::new(deps::run)),
         ("licence files", Box::new(licence_files)),
         (

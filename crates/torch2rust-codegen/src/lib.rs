@@ -25,7 +25,8 @@
 //! and `aten/arguments.rs` are complete implementations.
 //!
 //! [`torchgen`] and [`tools`] follow the files of the original. [`rust`] is what the original does
-//! for C++. To add another language, write a module that takes the operators of [`Codegen`].
+//! for C++, and [`c`] writes the interface for programs in C. To add another language, write a module that
+//! takes the operators of [`Codegen`].
 //!
 //! # What the operator crate provides
 //!
@@ -114,6 +115,7 @@
 //!   functions of `FunctionsManual.h` that the formulas call. The generated code ends with a list
 //!   of their signatures, and [`Codegen::manual_skeleton`] writes them as functions to start with.
 
+pub mod c;
 mod codegen;
 mod error;
 pub mod python;
