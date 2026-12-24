@@ -138,7 +138,7 @@ pub const AVX2_F32: Tuning = Tuning {
     max_in_place_bytes: 256 << 10,
     conflicting_stride: 512,
     max_conflicting_bytes: [128 << 10; 2],
-    conflicting_rows: 4096,
+    conflicting_rows: 8192,
     min_uses: 2,
     max_cached_bytes: 1 << 20,
     parallel_work: 1 << 17,
