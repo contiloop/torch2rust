@@ -86,15 +86,17 @@ def V(value, dtype="int64"):
     return T(tensor.shape, dtype, value=tensor.flatten().tolist())
 
 
-def pattern(count, dtype):
-    base = (torch.arange(count) * 37 + 11) % 17
+def pattern(count, dtype, period=17):
+    """The elements of a tensor without values. Suites with large tensors choose another period."""
+    base = (torch.arange(count) * 37 + 11) % period
+    half = period // 2
     if dtype == torch.bool:
         return base % 2 == 0
     if dtype == torch.uint8:
-        return base.to(dtype)
+        return (base % 256).to(dtype)
     if not dtype.is_floating_point:
-        return (base - 8).to(dtype)
-    return ((base - 8).to(torch.float64) / 4).to(dtype)
+        return (base - half).to(dtype)
+    return ((base - half).to(torch.float64) / (half / 2)).to(dtype)
 
 
 def is_tensor(value):
@@ -106,7 +108,10 @@ def make(spec, device):
     size, stride, offset = spec["size"], spec["stride"], spec["offset"]
     count = 0 if 0 in size else 1 + offset + sum((n - 1) * s for n, s in zip(size, stride))
     count = max(count, spec.get("storage", 0))
-    storage = torch.tensor(spec["value"], dtype=dtype) if "value" in spec else pattern(count, dtype)
+    if "value" in spec:
+        storage = torch.tensor(spec["value"], dtype=dtype)
+    else:
+        storage = pattern(count, dtype, spec.get("period", 17))
     tensor = storage.to(device).as_strided(size, stride, offset if count else 0)
     # A view of a tensor that nobody else has; `detach` makes it a tensor of its own.
     return tensor.detach()
