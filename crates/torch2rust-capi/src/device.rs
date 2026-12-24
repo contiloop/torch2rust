@@ -56,6 +56,7 @@ pub unsafe extern "C" fn t2r_get_num_threads(result: *mut i64) -> t2r_status {
     unsafe { returning(result, || Ok(torch2rust::get_num_threads() as i64)) }
 }
 
+/// Changes that number for the whole program. It is at least 1.
 #[unsafe(no_mangle)]
 pub extern "C" fn t2r_set_num_threads(num_threads: i64) -> t2r_status {
     // SAFETY: there is no result.

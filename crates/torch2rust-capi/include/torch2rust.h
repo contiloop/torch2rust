@@ -219,7 +219,6 @@ static inline t2r_scalar t2r_scalar_bool(t2r_bool value) {
 typedef int64_t t2r_reduction;
 #define T2R_REDUCTION_NONE 0 /* a loss for each */
 #define T2R_REDUCTION_MEAN 1 /* the default in Python */
-
 #define T2R_REDUCTION_SUM 2
 
 /*==================================================================================================
@@ -439,6 +438,7 @@ t2r_status t2r_cuda_enable_experimental(void);
  */
 t2r_status t2r_get_num_threads(int64_t* result);
 
+/** Changes that number for the whole program. It is at least 1. */
 t2r_status t2r_set_num_threads(int64_t num_threads);
 
 /*==================================================================================================
@@ -645,7 +645,6 @@ t2r_status t2r_linear_new(
 
 /** What a convolution adds around its input. */
 typedef int32_t t2r_padding_mode;
-
 #define T2R_PADDING_ZEROS 0
 #define T2R_PADDING_REFLECT 1 /* the elements next to the border, mirrored at it */
 #define T2R_PADDING_REPLICATE 2 /* the element at the border again and again */

@@ -82,8 +82,8 @@ pub fn write(sources: &[Source], constants: &[Constants]) -> Result<Header> {
         for item in &source.items {
             let is_constant = matches!(item.kind, Kind::Constant { .. });
             match (&item.kind, item.doc.as_slice()) {
-                (Kind::Constant { value }, [doc]) if has_values => {
-                    write_value(&mut text, &item.name, value, doc);
+                (Kind::Constant { value }, [] | [_]) if has_values => {
+                    write_value(&mut text, &item.name, value, &item.doc.concat());
                 }
                 _ => {
                     text.push('\n');
