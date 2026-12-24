@@ -26,7 +26,7 @@ fn tensors(number: i64) -> Dict {
 fn a_new_file_replaces_the_old_one() {
     let folder = Folder::new();
     for number in 0..3 {
-        save(&value(number), folder.join("a.pt"));
+        save(value(number), folder.join("a.pt"));
         save_file(&tensors(number), folder.join("a.safetensors"));
         assert_eq!(load(folder.join("a.pt"))["number"].to_int(), number);
         assert_eq!(
@@ -67,9 +67,9 @@ fn a_failure_while_writing_leaves_the_old_file() {
     let old = [&pt, &safetensors].map(|path| fs::read(path).unwrap());
 
     // 800 KB, where 200 blocks of 512 or 1024 bytes are allowed.
-    assert_eq!(kind(try_save(&value(1), &pt)), ErrorKind::Io);
+    assert_eq!(kind(try_save(value(1), &pt)), ErrorKind::Io);
     assert_eq!(kind(try_save_file(&tensors(1), &safetensors)), ErrorKind::Io);
-    assert_eq!(kind(try_save(&value(1), folder.join("new.pt"))), ErrorKind::Io);
+    assert_eq!(kind(try_save(value(1), folder.join("new.pt"))), ErrorKind::Io);
     assert_eq!([&pt, &safetensors].map(|path| fs::read(path).unwrap()), old);
     assert_eq!(folder.names(), ["a.pt", "a.safetensors"]);
 }
@@ -79,12 +79,12 @@ fn links_and_permissions_stay_as_in_pytorch() {
     let folder = Folder::new();
     fs::create_dir(folder.join("data")).unwrap();
     let real = folder.join("data/real.pt");
-    save(&value(0), &real);
+    save(value(0), &real);
     fs::set_permissions(&real, Permissions::from_mode(0o640)).unwrap();
     // Relative links, one through the other.
     symlink("data/real.pt", folder.join("one.pt")).unwrap();
     symlink("one.pt", folder.join("two.pt")).unwrap();
-    save(&value(1), folder.join("two.pt"));
+    save(value(1), folder.join("two.pt"));
     assert_eq!(load(&real)["number"].to_int(), 1);
     assert_eq!(fs::metadata(&real).unwrap().mode() & 0o777, 0o640);
     for link in ["one.pt", "two.pt"] {
@@ -92,11 +92,11 @@ fn links_and_permissions_stay_as_in_pytorch() {
     }
 
     symlink("data/new.pt", folder.join("to nothing.pt")).unwrap();
-    save(&value(2), folder.join("to nothing.pt"));
+    save(value(2), folder.join("to nothing.pt"));
     assert_eq!(load(folder.join("data/new.pt"))["number"].to_int(), 2);
 
     symlink("circle.pt", folder.join("circle.pt")).unwrap();
-    assert_eq!(kind(try_save(&value(3), folder.join("circle.pt"))), ErrorKind::Runtime);
+    assert_eq!(kind(try_save(value(3), folder.join("circle.pt"))), ErrorKind::Runtime);
     assert_eq!(folder.names(), ["circle.pt", "data", "one.pt", "to nothing.pt", "two.pt"]);
 }
 
@@ -109,18 +109,18 @@ fn what_is_no_file_is_not_replaced() {
         assert!(error.message().to_lowercase().contains(word), "{error}");
     };
     fs::create_dir(folder.join("folder.pt")).unwrap();
-    refused(try_save(&value(0), folder.join("folder.pt")), "directory");
-    refused(try_save(&value(0), folder.join("missing/a.pt")), "does not exist");
+    refused(try_save(value(0), folder.join("folder.pt")), "directory");
+    refused(try_save(value(0), folder.join("missing/a.pt")), "does not exist");
     let _socket = UnixListener::bind(folder.join("s")).unwrap();
-    refused(try_save(&value(0), folder.join("s")), "regular file");
+    refused(try_save(value(0), folder.join("s")), "regular file");
     assert_eq!(kind(try_save_file(&tensors(0), folder.join("missing/a"))), ErrorKind::Io);
 
     let read_only = folder.join("read only.pt");
-    save(&value(0), &read_only);
+    save(value(0), &read_only);
     fs::set_permissions(&read_only, Permissions::from_mode(0o444)).unwrap();
     // The administrator may write to any file.
     if fs::OpenOptions::new().write(true).open(&read_only).is_err() {
-        refused(try_save(&value(1), &read_only), "permission denied");
+        refused(try_save(value(1), &read_only), "permission denied");
     }
     assert_eq!(load(&read_only)["number"].to_int(), 0);
     assert_eq!(folder.names(), ["folder.pt", "read only.pt", "s"]);
@@ -130,7 +130,7 @@ fn what_is_no_file_is_not_replaced() {
 fn a_file_without_a_folder_goes_to_the_current_one() {
     // The current folder belongs to the whole process, so nothing else may use it here.
     let name = format!("torch2rust-serialize-{}.pt", std::process::id());
-    save(&value(4), &name);
+    save(value(4), &name);
     let loaded = load(&name);
     fs::remove_file(&name).unwrap();
     assert_eq!(loaded["number"].to_int(), 4);

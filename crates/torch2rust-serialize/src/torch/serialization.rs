@@ -30,7 +30,7 @@ use torch2rust_c10::{
 /// # use torch2rust_serialize::{load, save};
 /// let weight = Tensor::from_slice(&[1.0f32, 2.0], [2]);
 /// let checkpoint = Dict::from([("weight", IValue::from(weight)), ("epoch", 3.into())]);
-/// save(&checkpoint.into(), "checkpoint.pt");
+/// save(checkpoint, "checkpoint.pt");
 /// assert_eq!(load("checkpoint.pt")["epoch"].to_int(), 3);
 /// ```
 ///
@@ -43,13 +43,13 @@ use torch2rust_c10::{
 /// The file gets its name when it is complete. If saving fails, a file that was there before is
 /// unchanged. When `path` is a symbolic link, the file that it points to is replaced, and the link stays.
 #[track_caller]
-pub fn save(value: &IValue, path: impl AsRef<Path>) {
+pub fn save(value: impl Into<IValue>, path: impl AsRef<Path>) {
     try_save(value, path).unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// Like [`save`], but returns the error: `Runtime` when the file cannot be created, and `Io` when
 /// writing fails.
-pub fn try_save(value: &IValue, path: impl AsRef<Path>) -> Result<()> {
+pub fn try_save(value: impl Into<IValue>, path: impl AsRef<Path>) -> Result<()> {
     let path = path.as_ref();
     // PyTorch gives a name with other characters to a part of its code that does not know the name.
     let name = path.to_str().filter(|name| name.is_ascii());
@@ -60,19 +60,19 @@ pub fn try_save(value: &IValue, path: impl AsRef<Path>) -> Result<()> {
 
     let file = AtomicFile::create(path)
         .map_err(|error| torch_error!(Runtime, "open file failed with strerror: {error}"))?;
-    write(value, file, archive_name)?.commit()?;
+    write(&value.into(), file, archive_name)?.commit()?;
     Ok(())
 }
 
 /// Like [`save`], to anything that takes bytes, such as a `Vec<u8>`.
 #[track_caller]
-pub fn save_to(value: &IValue, output: impl Write) {
+pub fn save_to(value: impl Into<IValue>, output: impl Write) {
     try_save_to(value, output).unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// Like [`save_to`], but returns the error.
-pub fn try_save_to(value: &IValue, output: impl Write) -> Result<()> {
-    write(value, output, DEFAULT_ARCHIVE_NAME)?.flush()?;
+pub fn try_save_to(value: impl Into<IValue>, output: impl Write) -> Result<()> {
+    write(&value.into(), output, DEFAULT_ARCHIVE_NAME)?.flush()?;
     Ok(())
 }
 

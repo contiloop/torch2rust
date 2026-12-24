@@ -234,7 +234,7 @@ fn tensors_can_be_read_while_they_are_saved() {
             Ok(())
         }
     }
-    save_to(&IValue::from(&x), Reads(x.shallow_clone()));
+    save_to(&x, Reads(x.shallow_clone()));
     assert_eq!(Arc::strong_count(x.as_impl()), 1);
 }
 

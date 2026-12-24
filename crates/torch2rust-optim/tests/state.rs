@@ -80,7 +80,7 @@ impl<A: Algorithm> Training<A> {
             ("model", self.model.state_dict()),
             ("optimizer", self.optimizer.state_dict()),
         ]);
-        save(&checkpoint.into(), path);
+        save(checkpoint, path);
     }
 
     fn load(&mut self, checkpoint: &IValue) {

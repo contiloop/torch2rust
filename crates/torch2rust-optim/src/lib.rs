@@ -70,9 +70,9 @@
 //! train(&model, &mut optimizer, &images, &labels);
 //! let checkpoint =
 //!     Dict::from([("model", model.state_dict()), ("optimizer", optimizer.state_dict())]);
-//! // `save(&checkpoint, "checkpoint.pt")` and `load("checkpoint.pt")` do this with a file on the disk.
+//! // `save(checkpoint, "checkpoint.pt")` and `load("checkpoint.pt")` do this with a file on the disk.
 //! let mut file = Vec::new();
-//! save_to(&IValue::from(checkpoint), &mut file);
+//! save_to(checkpoint, &mut file);
 //!
 //! let model = Net::new();
 //! let mut optimizer = AdamW::new(model.parameters(), AdamWOpts::default());

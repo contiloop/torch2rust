@@ -233,6 +233,8 @@ from_values! {
     DeviceType => |device| IValue::Device(device.into());
     ScalarType => |dtype| IValue::ScalarType(dtype);
     Dict => |dict| IValue::Dict(dict);
+    &Dict => |dict| IValue::Dict(dict.clone());
+    &IValue => |value| value.clone();
 }
 
 impl<T: Into<IValue>> From<Option<T>> for IValue {

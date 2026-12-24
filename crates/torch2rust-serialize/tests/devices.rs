@@ -34,7 +34,7 @@ fn to(location: impl Into<MapLocation>) -> LoadOpts {
 
 fn saved(value: impl Into<IValue>) -> Vec<u8> {
     let mut file = Vec::new();
-    save_to(&value.into(), &mut file);
+    save_to(value, &mut file);
     file
 }
 
