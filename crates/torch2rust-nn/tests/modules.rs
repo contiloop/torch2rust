@@ -60,7 +60,8 @@ impl Options<'_> {
 
     /// An input, which the suite names with a dollar sign.
     fn tensor(&self, name: &str) -> Option<&Tensor> {
-        self.json.get(name).map(|name| &self.tensors[&name.as_str().unwrap()[1..]])
+        let name = self.json.get(name).filter(|name| !name.is_null())?;
+        Some(&self.tensors[&name.as_str().unwrap()[1..]])
     }
 
     fn reduction(&self) -> Reduction {
@@ -373,6 +374,40 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
     }
 }
 
+fn multi_head_attention(options: &Options, inputs: &[Tensor]) -> Result<Vec<Tensor>> {
+    let default = F::MultiHeadAttentionForwardOpts::default();
+    let opts = F::MultiHeadAttentionForwardOpts {
+        in_proj_weight: options.tensor("in_proj_weight"),
+        in_proj_bias: options.tensor("in_proj_bias"),
+        bias_k: options.tensor("bias_k"),
+        bias_v: options.tensor("bias_v"),
+        add_zero_attn: options.flag("add_zero_attn", default.add_zero_attn),
+        dropout_p: options.number("dropout_p", default.dropout_p),
+        out_proj_bias: options.tensor("out_proj_bias"),
+        training: options.flag("training", default.training),
+        need_weights: options.flag("need_weights", default.need_weights),
+        use_separate_proj_weight: options
+            .flag("use_separate_proj_weight", default.use_separate_proj_weight),
+        q_proj_weight: options.tensor("q_proj_weight"),
+        k_proj_weight: options.tensor("k_proj_weight"),
+        v_proj_weight: options.tensor("v_proj_weight"),
+        static_k: options.tensor("static_k"),
+        static_v: options.tensor("static_v"),
+        ..default
+    };
+    let size = |name| options.integer(name).unwrap();
+    let (output, weights) = F::try_multi_head_attention_forward_opts(
+        &inputs[0],
+        &inputs[1],
+        &inputs[2],
+        size("embed_dim_to_check"),
+        size("num_heads"),
+        options.tensor("out_proj_weight").unwrap(),
+        opts,
+    )?;
+    Ok(std::iter::once(output).chain(weights).collect())
+}
+
 /// `cotangent` in `tests/parity/generate.py`.
 fn cotangent(output: &Tensor) -> Tensor {
     let count = output.numel();
@@ -415,6 +450,8 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
         parameters = module.named_parameters();
         let opts = Options { json: &args["call"], tensors: &tensors };
         module.call_opts(&given, &opts)?
+    } else if text(args, "name") == "multi_head_attention_forward" {
+        multi_head_attention(&options, &given)?
     } else {
         vec![functional(text(args, "name"), &options, &given)?]
     };
@@ -452,6 +489,25 @@ fn run(case: &Case, device: Device) -> Result<Vec<(String, Tensor)>> {
     Ok(results)
 }
 
+/// Whether an error has the text of PyTorch, and not only its kind. A wrong index has another one with
+/// `max_norm`, because the original finds it while it shortens the rows.
+fn has_text_of_pytorch(args: &Value) -> bool {
+    const NAMES: &[&str] = &[
+        "Embedding",
+        "Embedding.from_pretrained",
+        "embedding",
+        "LayerNorm",
+        "layer_norm",
+        "GroupNorm",
+        "group_norm",
+        "MultiheadAttention",
+        "multi_head_attention_forward",
+        "TransformerEncoderLayer",
+        "TransformerEncoder",
+    ];
+    NAMES.contains(&text(args, "name")) && args["options"].get("max_norm").is_none()
+}
+
 /// Whether the module or function leaves out random elements.
 fn has_dropout(args: &Value) -> bool {
     let default = match text(args, "name") {
@@ -459,6 +515,9 @@ fn has_dropout(args: &Value) -> bool {
         "MultiheadAttention" => MultiheadAttentionOpts::default().dropout,
         "TransformerEncoder" | "TransformerEncoderLayer" => {
             TransformerEncoderLayerOpts::default().dropout
+        }
+        "multi_head_attention_forward" => {
+            return args["options"]["dropout_p"] != 0.0 && args["options"]["training"] != false;
         }
         _ => return false,
     };
@@ -493,6 +552,10 @@ fn modules_and_functions_compute_what_pytorch_does() {
                     // The GPU reports an index that is out of range when somebody waits for it.
                     torch2rust_aten::synchronize(device).map(|()| results)
                 });
+                if device.is_cpu() && has_text_of_pytorch(args) {
+                    let actual = result.as_ref().err().map(|error| error.message());
+                    assert_eq!(actual, args["message"].as_str(), "{}", case.name);
+                }
                 assert_error(&format!("{} on {device}", case.name), result, error);
                 continue;
             }

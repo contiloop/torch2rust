@@ -9,7 +9,7 @@ one of the inputs, or a new module after ``$module``. ``args["inputs"]`` names t
 
 The first output is the result, with ``args["more"]`` further ones. The parameters of the module follow, then the gradients that ``args["grads"]``
 names, and then what the inputs are afterwards if ``args["inplace"]`` is set. ``args["error"]`` is the name of
-the exception instead.
+the exception instead, and ``args["message"]`` its text.
 """
 
 import itertools
@@ -117,7 +117,7 @@ def case(kind, name, options, tensors, inputs, training=True, call=None, in_floa
             results = in_other_type(results, torch.float64, torch.float32)
         args |= more
     except Exception as error:  # noqa: BLE001
-        args["error"] = type(error).__name__
+        args["error"], args["message"] = type(error).__name__, str(error)
     label = f"{next(COUNT)} {name} {args['options']} {[list(t.shape) for t in tensors.values()]}"
     label += f" {call}" if call else ""
     return Case(label, kind, lambda *_: results, tensors, args=args)
@@ -333,6 +333,35 @@ def attentions():
         yield attention(options, {}, tensors, None)
 
 
+def attention_functions():
+    """``multi_head_attention_forward`` with what the module never passes: a key and a value that are projected
+    already, and arguments that do not belong together."""
+    tensors = {"query": normal(5, 2, 8), "key": normal(6, 2, 8), "value": normal(6, 2, 8, seed=3)}
+    # Weights as large as those of a new model. With larger ones, the gradients are small differences of large
+    # numbers, of which ``float32`` keeps fewer digits than the test asks for, also in the original.
+    weight = lambda *size, seed=0: normal(*size, seed=seed, scale=0.25)
+    tensors |= {"packed": weight(24, 8, seed=1), "in_bias": weight(24, seed=2), "out": weight(8, 8, seed=5)}
+    tensors |= {"static": normal(4, 7, 4, seed=6), "few": normal(3, 7, 4), "thin": normal(4, 7, 3)}
+    tensors |= {"place": weight(1, 1, 8), "square": weight(8, 8, seed=9), "flat": weight(7, 8), "short_bias": weight(21)}
+    fixed = {"embed_dim_to_check": 8, "num_heads": 2, "in_proj_weight": "$packed", "in_proj_bias": "$in_bias"}
+    fixed |= {"bias_k": None, "bias_v": None, "add_zero_attn": False, "dropout_p": 0.0}
+    fixed |= {"out_proj_weight": "$out", "out_proj_bias": None}
+    static = {"static_k": "$static", "static_v": "$static"}
+    separate = {"use_separate_proj_weight": True} | {f"{name}_proj_weight": "$square" for name in "qkv"}
+    changes = [{}, static, static | {"add_zero_attn": True}, separate, separate | {"in_proj_bias": None}]
+    changes += [{"dropout_p": 0.5}, {"dropout_p": 0.5, "training": False}]
+    changes += [{"static_k": "$few"}, {"static_k": "$thin"}, {"static_v": "$few"}, {"static_v": "$thin"}]
+    changes += [static | {"bias_k": "$place", "bias_v": "$place"}, {"bias_k": "$place"}, {"bias_v": "$place"}]
+    changes += [{"embed_dim_to_check": 9}, {"num_heads": 3}, {"in_proj_weight": None}, {"use_separate_proj_weight": True}]
+    changes += [separate | {f"{name}_proj_weight": other} for name in "qkv" for other in [None, "$flat"]]
+    changes += [separate | {"in_proj_bias": "$short_bias"}]
+    for change, call in itertools.product(changes, [{}, {"need_weights": False}]):
+        options = fixed | change | call
+        used = {v[1:] for v in options.values() if isinstance(v, str)} | {"query", "key", "value"}
+        given = {name: x for name, x in tensors.items() if name in used}
+        yield case("functional", "multi_head_attention_forward", options, given, ["query", "key", "value"])
+
+
 def attention(options, call, tensors, _, names=("query", "key", "value"), training=True):
     used = {v[1:] for v in call.values() if isinstance(v, str)}
     tensors = {name: x for name, x in tensors.items() if name in used or name in names}
@@ -408,5 +437,5 @@ def transformer(name, options, call, tensors, src, training):
 
 
 def cases():
-    for family in [activations, layers, dropouts, losses, embeddings, normalizations, attentions, transformers]:
+    for family in [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions, transformers]:
         yield from family()

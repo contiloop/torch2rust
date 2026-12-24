@@ -6,16 +6,21 @@
 
 use crate::{Tensor, ops};
 use torch2rust_c10::{
-    MemoryFormat, Result, Scalar, ScalarType, torch_check, torch_check_not_implemented,
+    DeviceType, MemoryFormat, Result, Scalar, ScalarType, torch_check, torch_check_not_implemented,
 };
 
 /// Fails unless the elements are of the type `int64` or `int32` (`checkScalarTypes`).
 fn check_indices(name: &str, indices: &Tensor, position: usize) -> Result<()> {
+    let dtype = indices.dtype();
+    let own = match indices.device().device_type() {
+        DeviceType::CPU => format!("torch.{dtype}Tensor"),
+        DeviceType::CUDA => format!("torch.cuda.{dtype}Tensor"),
+        other => format!("{}{dtype}Type", other.to_string().to_uppercase()),
+    };
     torch_check!(
-        matches!(indices.dtype(), ScalarType::Long | ScalarType::Int),
+        matches!(dtype, ScalarType::Long | ScalarType::Int),
         "Expected tensor for argument #{position} 'indices' to have one of the following scalar types: \
-         Long, Int; but got {} instead (while checking arguments for {name})",
-        indices.dtype()
+         Long, Int; but got {own} instead (while checking arguments for {name})"
     );
     Ok(())
 }

@@ -176,3 +176,14 @@ fn a_causal_mask_is_found() {
         }
     }
 }
+
+#[test]
+fn an_index_of_another_type_is_named() {
+    let _turn = turn();
+    for (device, expected) in devices().into_iter().zip(["torch.FloatTensor", "MPSFloatType"]) {
+        let embedding = Embedding::new(3, 2);
+        embedding.to(device);
+        let text = message(embedding.try_forward(&randn([2]).to(device)), ErrorKind::Runtime);
+        assert!(text.contains(&format!("but got {expected} instead")), "{text}");
+    }
+}
