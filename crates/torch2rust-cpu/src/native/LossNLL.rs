@@ -194,8 +194,8 @@ pub fn nll_loss_out_frame(
         }
         let is_mean = inputs.reduction == Reduction::Mean;
         write(output.get(), T::from_f64(if is_mean { sum / weights } else { sum }));
-        let is_reduced = inputs.reduction != Reduction::None;
-        write(total.get(), T::from_f64(if is_reduced { weights } else { 0.0 }));
+        // Also without a reduction, for a single row without a batch.
+        write(total.get(), T::from_f64(weights));
         Ok(())
     })
 }
