@@ -52,7 +52,8 @@
 //! assert!(last < 0.02);
 //! ```
 //!
-//! The repository has a complete program that trains on MNIST, in `examples/rust/mnist_mlp`.
+//! The repository has two complete programs: `examples/rust/mnist_mlp` reads the digits of MNIST, and
+//! `examples/rust/char_gpt` trains a small language model.
 //!
 //! # From Python to Rust
 //!
