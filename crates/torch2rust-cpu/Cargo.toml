@@ -33,3 +33,7 @@ harness = false
 [[bench]]
 name = "parallel"
 harness = false
+
+[[bench]]
+name = "ops"
+harness = false

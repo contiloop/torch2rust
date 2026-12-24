@@ -95,3 +95,12 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 | empty_parallel_for |     707 ns | 31.2 µs |                44.16 |
 | call_overhead      |    2.70 ns |  112 ns |                41.39 |
 <!-- end parallel -->
+
+## Operators
+
+The methods of `Tensor` next to those of `torch.Tensor`, which are called from Python. `ops.py` says
+what each row does. A name ends with the number of elements or the shape. A `_` at its end means that
+the operator writes to its first operand, so that no result has to be allocated.
+
+<!-- begin ops -->
+<!-- end ops -->
