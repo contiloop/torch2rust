@@ -14,6 +14,8 @@ pub struct Tuning {
     /// have to stay in the cache that the kernel reads from.
     pub m_block: usize,
     pub n_block: usize,
+    /// The elements that a convolution packs at a time.
+    pub packed_elements: usize,
     /// An operand that a kernel can read in place is packed when the values for the first and the
     /// last `k` of a block are farther apart than this.
     pub max_in_place_bytes: usize,
@@ -54,6 +56,7 @@ pub const SME2_F32: Tuning = Tuning {
     k_block: 1024,
     m_block: 2048,
     n_block: 2048,
+    packed_elements: 128 << 10,
     max_in_place_bytes: 6 << 20,
     max_conflicting_bytes: [256 << 10, 4 << 20],
     max_cached_bytes: 4 << 20,
@@ -82,6 +85,7 @@ pub const NEON_F32: Tuning = Tuning {
     k_block: 256,
     m_block: 1024,
     n_block: 3072,
+    packed_elements: 128 << 10,
     max_in_place_bytes: 6 << 20,
     max_conflicting_bytes: [256 << 10, 4 << 20],
     max_cached_bytes: 4 << 20,

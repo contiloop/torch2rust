@@ -50,6 +50,17 @@ impl<T: Float> PanelKernel<T> {
         self.0.tuning.k_block
     }
 
+    /// How many elements of an operand should be packed at a time, so that they stay in a cache that is
+    /// close to the thread.
+    pub fn packed_elements(&self) -> usize {
+        self.0.tuning.packed_elements
+    }
+
+    /// The threads for so many multiplications.
+    pub fn threads(&self, work: usize) -> usize {
+        threads_for(&self.0.tuning, work)
+    }
+
     /// The panels of a matrix that is `lanes` wide, in a buffer where each has room for `k` values.
     pub fn packed(data: *const T, width: usize, k: usize) -> Panels<T> {
         Panels { data, k: width as isize, panel: (width * padded_k(k)) as isize }
@@ -123,7 +134,7 @@ impl<T: Float> PanelKernel<T> {
         count: usize,
         f: impl Fn(usize) -> Result<()> + Sync,
     ) -> Result<()> {
-        let threads = threads_for(&self.0.tuning, work).min(count);
+        let threads = self.threads(work).min(count);
         if threads <= 1 {
             return (0..count).try_for_each(f);
         }
