@@ -19,6 +19,9 @@
 //! 2. `kernel` describes what a set of kernels provides. `sme2`, `neon`, `avx2` and `portable` are
 //!    such sets. The last three share the loops in `simd`.
 //! 3. `tuning` holds every size at which the method changes.
+//!
+//! Convolutions do not go through `driver`. They write the panels of the kernels themselves, with the help
+//! of `panels`.
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;

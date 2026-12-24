@@ -466,6 +466,83 @@ What was tried after our side was faster than PyTorch:
 - After that, the same for the normalizations, blocks of 32 places of the query instead of 64, and wider
   parts for the gradient of an embedding: below 2 % each. Only the first was kept.
 
+## Convolutions and the example that uses them
+
+`step` is a call of `train_step` of `examples/rust/mnist_cnn` next to that of `examples/python/mnist_cnn.py`,
+for a batch of 64 images that is there already. PyTorch uses the fastest of its three implementations of Adam.
+The other rows make single calls with 64 images. Their names have the channels before and after, and the height
+and the width of an image. `backward` computes the gradients of the input, the weight and the bias at once. The
+rows with `mps` make four calls and then wait for the GPU, which takes about 0.1 ms for each row.
+
+<!-- begin mnist_cnn -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.72 8.13 11.43.
+
+| benchmark                             | torch2rust | PyTorch | PyTorch / torch2rust |
+| ------------------------------------- | ---------: | ------: | -------------------: |
+| step                                  |    3.97 ms | 28.8 ms |                 7.25 |
+| conv3x3_32_64_26x26                   |     663 µs | 6.75 ms |                10.18 |
+| conv3x3_32_64_26x26_backward          |    1.82 ms | 12.2 ms |                 6.68 |
+| conv1x1_64_64_26x26                   |     257 µs | 12.3 ms |                47.99 |
+| conv1x1_64_64_26x26_backward          |     566 µs | 6.98 ms |                12.33 |
+| depthwise3x3_64_26x26                 |     582 µs |  694 µs |                 1.19 |
+| depthwise3x3_64_26x26_backward        |    1.43 ms |  153 ms |               107.14 |
+| conv3x3_64_128_56x56                  |    19.1 ms | 46.5 ms |                 2.44 |
+| conv3x3_64_128_56x56_backward         |    37.6 ms |  101 ms |                 2.69 |
+| max_pool2d                            |     524 µs |  832 µs |                 1.59 |
+| max_pool2d_backward                   |    58.1 µs |  355 µs |                 6.11 |
+| avg_pool2d                            |     245 µs |  350 µs |                 1.43 |
+| batch_norm                            |     166 µs |  867 µs |                 5.22 |
+| batch_norm_backward                   |     163 µs |  497 µs |                 3.05 |
+| step_mps_x4                           |    8.52 ms | 8.76 ms |                 1.03 |
+| conv3x3_32_64_26x26_mps_x4            |    1.34 ms | 1.06 ms |                 0.79 |
+| conv3x3_32_64_26x26_backward_mps_x4   |    3.77 ms | 2.61 ms |                 0.69 |
+| conv1x1_64_64_26x26_mps_x4            |     539 µs |  637 µs |                 1.18 |
+| conv1x1_64_64_26x26_backward_mps_x4   |    1.14 ms | 1.32 ms |                 1.16 |
+| depthwise3x3_64_26x26_mps_x4          |     920 µs |  560 µs |                 0.61 |
+| depthwise3x3_64_26x26_backward_mps_x4 |    2.09 ms | 3.07 ms |                 1.47 |
+| conv3x3_64_128_56x56_mps_x4           |    25.3 ms | 17.5 ms |                 0.69 |
+| conv3x3_64_128_56x56_backward_mps_x4  |    64.8 ms | 43.9 ms |                 0.68 |
+| max_pool2d_mps_x4                     |     366 µs |  346 µs |                 0.94 |
+| max_pool2d_backward_mps_x4            |     488 µs | 1.51 ms |                 3.10 |
+| avg_pool2d_mps_x4                     |     275 µs |  513 µs |                 1.86 |
+| batch_norm_mps_x4                     |     639 µs |  701 µs |                 1.10 |
+| batch_norm_backward_mps_x4            |     664 µs | 1.00 ms |                 1.51 |
+<!-- end mnist_cnn -->
+
+**On the CPU,** a convolution is a product of matrices for the matrix unit. Patches of the image go straight into
+the panels that the unit reads, for a part of the image that fits into the cache. PyTorch computes the forward
+pass of batches from 16 images on with NNPACK, and has no fast way for the gradients of depthwise convolutions.
+
+What was tried after our side was faster:
+
+- Parts of 32K, 64K, 256K and 512K elements for the patches instead of 128K. None was faster for the step.
+- 8 or 32 parts for the gradient of the weight instead of 16. The difference was within the noise.
+- A `max_pool2d` that compares a whole row of the output with one element of the kernel at a time, as vector
+  instructions would like it. It took 1.5 ms instead of 0.2 ms for these images, whose rows are short.
+
+The method of Winograd is not used. It would need fewer multiplications, but its results are less exact: NNPACK
+uses it, and its gradients are up to 160 times as far from the exact ones as our tolerance allows.
+
+**On the GPU,** a group of 32 threads multiplies blocks of 8 channels and 8 neighbouring positions, up to 4x4 at a
+time. Where an image has a padding, another kernel writes it with zeros around it first.
+
+- **Kernels of 3x3** are where PyTorch is faster. Its library for `mps` does something special for them. With 64
+  images of 64x58x58 and 128 channels after, it computes 3.5 TMAC/s for a kernel of 3x3, but 2.5 to 2.6 for 4x4, 5x5,
+  7x7, for 3x3 with a dilation, and for `torch.mm`. Ours computes 2.5. The GPU could do 3.25 (see below), so the
+  library must need fewer multiplications. A method like that of Winograd adds blocks to each other, and CubeCL
+  0.11.4 has no additions of blocks for Metal. Without them, the additions cost as much as they save.
+- **Loads** of blocks from memory take a sixth of the time of a large convolution, and the products the rest.
+- **The gradient of the bias** costs little, because the kernel for the weight adds it up as well.
+- **Depthwise convolutions** compute single elements. With a program for each small kernel, all loads of an element
+  start at once, which made them twice as fast.
+
+The step was 2.7 ms at first. Images with their padding instead of blocks that threads collect at the borders made
+it 2.25 ms, and the gradient of the bias along with that of the weight 2.16 ms. After that:
+
+- Tiles of 2x4, 4x2, 4x3, 4x5, 4x6, 5x4, 6x4, 8x1, 8x2 and 8x4 blocks. None was faster than 4x4.
+- 256, 512, 1024 and 2048 groups for the gradient of the weight. 512 made the step 2 % faster than 1024.
+- Weights in an order in which no block has to be transposed when it is loaded: 2 % faster.
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
