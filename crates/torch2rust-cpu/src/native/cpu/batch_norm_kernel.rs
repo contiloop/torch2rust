@@ -238,6 +238,10 @@ impl<T: Real> Kernel for Row<T> {
     }
 }
 
+/// Whether a thread computes the rows of a channel while its elements are still in the cache, instead of
+/// going through memory in order. The cores of an M4 Pro share their second cache, and it was slower there.
+const KEEPS_CHANNELS: bool = cfg!(target_arch = "x86_64");
+
 /// Finds the function of each channel and computes the rows with it. `find` gets a channel, and `compute`
 /// a row, which is a channel of an image.
 fn for_each_channel(
@@ -246,8 +250,7 @@ fn for_each_channel(
     compute: impl Fn(usize, Function) + Sync,
 ) {
     let grain = Shape::grain(shape.batch * shape.len);
-    if shape.channels >= 2 * get_num_threads() {
-        // The elements of a channel are still in the cache when its rows are computed.
+    if KEEPS_CHANNELS && shape.channels >= 2 * get_num_threads() {
         return parallel_for(0..shape.channels, grain, |channels| {
             for channel in channels {
                 let function = find(channel);
