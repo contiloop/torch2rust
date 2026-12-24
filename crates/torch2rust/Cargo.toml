@@ -10,6 +10,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Experimental: the device `cuda`. It has never run on the hardware.
+cuda = ["torch2rust-gpu/cuda"]
+
 [dependencies]
 torch2rust-aten.workspace = true
 torch2rust-autograd.workspace = true

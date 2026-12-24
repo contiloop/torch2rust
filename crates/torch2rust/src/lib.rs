@@ -1,10 +1,313 @@
 // SPDX-License-Identifier: BSD-3-Clause
-//! PyTorch ported to pure Rust.
 
-/// Neural network modules, functional API and initialization.
+//! PyTorch 2.12.1 in pure Rust: tensors, automatic differentiation, neural networks and optimizers, on
+//! the CPU and on the GPU of a Mac.
+//!
+//! A program needs this crate and no other. Everything is where Python has it, so with
+//! `use torch2rust as torch;` the paths are those of PyTorch: [`torch::randn`](randn()),
+//! [`torch::nn::Linear`](nn::Linear), [`torch::optim::SGD`](optim::SGD),
+//! [`torch::utils::data::DataLoader`](utils::data::DataLoader).
+//!
+//! # A training
+//!
+//! ```
+//! use torch2rust as torch;
+//!
+//! use torch::nn::{self, Forward, Module, functional as F};
+//! use torch::optim::{SGD, SGDOpts};
+//! use torch::{Result, Tensor};
+//!
+//! // class Net(nn.Module)
+//! #[derive(Module)]
+//! struct Net {
+//!     hidden: nn::Linear,
+//!     output: nn::Linear,
+//! }
+//!
+//! impl Forward<&Tensor> for Net {
+//!     type Output = Tensor;
+//!
+//!     fn try_forward(&self, x: &Tensor) -> Result<Tensor> {
+//!         self.output.try_forward(&self.hidden.try_forward(x)?.try_tanh()?)
+//!     }
+//! }
+//!
+//! torch::manual_seed(0);
+//! let x = torch::linspace(-1.0, 1.0, 100).unsqueeze(1);
+//! let y = x.square();
+//!
+//! let model = Net { hidden: nn::Linear::new(1, 16), output: nn::Linear::new(16, 1) };
+//! let mut optimizer = SGD::new(model.parameters(), SGDOpts { lr: 0.1, ..Default::default() });
+//! let mut last = f64::INFINITY;
+//! for step in 0..500 {
+//!     optimizer.zero_grad();
+//!     let loss = F::mse_loss(&model.forward(&x), &y);
+//!     loss.backward();
+//!     optimizer.step();
+//!     if step % 100 == 0 {
+//!         println!("step {step}: loss {:.4}", loss.item());
+//!     }
+//!     last = loss.item().to_double();
+//! }
+//! assert!(last < 0.02);
+//! ```
+//!
+//! The repository has a complete program that trains on MNIST, in `examples/rust/mnist_mlp`.
+//!
+//! # From Python to Rust
+//!
+//! Names, arguments, defaults, results and errors are those of PyTorch. Rust has no overloading and no
+//! optional arguments, so one function of Python can have several names here:
+//!
+//! - **`f`** takes the arguments that Python requires.
+//! - **`f_opts`** also takes the optional ones, in a structure with the name of the function and `Opts`.
+//!   What it does not name has the default of PyTorch.
+//! - **`try_f`** and **`try_f_opts`** return a [`Result`] where the others panic.
+//! - A function with several forms, such as `x.sum()` and `x.sum(dim)`, adds to the name what PyTorch's
+//!   `native_functions.yaml` calls the form: `sum` and `sum_dim_intlist`. An operator with a number
+//!   instead of a second tensor ends with `_scalar`.
+//! - As in Python, a function whose name ends with `_` changes its tensor.
+//!
+//! ```
+//! use torch2rust as torch;
+//! use torch::{RandnOpts, SumDimIntlistOpts, Tensor};
+//!
+//! // x = torch.tensor([[1., 2., 3.], [4., 5., 6.]])
+//! let x = Tensor::from_slice(&[1f32, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+//! // noise = torch.randn(2, 3, dtype=torch.float64)
+//! let noise =
+//!     torch::randn_opts([2, 3], RandnOpts { dtype: Some(torch::float64), ..Default::default() });
+//! // y = x @ x.T; z = 2 * x + 1
+//! let (y, z) = (x.matmul(&x.t()), 2.0 * &x + 1.0);
+//! // rows = x.sum(1, keepdim=True)
+//! let opts = SumDimIntlistOpts { keepdim: true, ..Default::default() };
+//! let rows = x.sum_dim_intlist_opts(1, opts);
+//! assert_eq!((&rows.shape()[..], rows.to_vec::<f32>()), (&[2, 1][..], vec![6.0, 15.0]));
+//! // x[0, 1:]
+//! assert_eq!(x.i((0, 1..)).to_vec::<f32>(), [2.0, 3.0]);
+//! // x.to(torch.int64), (x + noise).dtype
+//! assert_eq!(x.to(torch::int64).to_vec::<i64>(), [1, 2, 3, 4, 5, 6]);
+//! assert_eq!((&x + &noise).dtype(), torch::float64);
+//! // x.max().item()
+//! let largest: f64 = x.max().item().to_double();
+//! assert_eq!(largest, 6.0);
+//! // with torch.no_grad(): ...
+//! {
+//!     let _guard = torch::no_grad();
+//!     x.mul__scalar(2.0);
+//! }
+//! # assert_eq!((y.numel(), z.numel()), (4, 6));
+//! ```
+//!
+//! A [`Tensor`] is a handle, as in Python: [`x.shallow_clone()`](Tensor::shallow_clone) is the same
+//! tensor again, and `x.clone()` copies the data, as it does in PyTorch.
+//!
+//! # Data types and devices
+//!
+//! The data types are constants with their names in Python, such as [`torch::float32`](float32) and
+//! [`torch::int64`](int64). They are lower-case, which causes no warning in a program that writes them
+//! with their path. Their type is [`ScalarType`], which is `torch.dtype`.
+//!
+//! [`torch::device("mps")`](device()) is a [`Device`]. [`Tensor::to`] and
+//! [`Module::to`](nn::Module::to) take a device, a data type or a pair of both. `mps` is the GPU of a Mac
+//! with an Apple processor and macOS 15 or later; [`backends::mps::is_available`] tells whether it is
+//! there. An operator that a device does not have is an error; it is never computed on the CPU instead.
+//!
+//! `cuda` is an experiment behind the feature `cuda` of this crate, which is off by default. **It has never
+//! run on the hardware.** Without the feature, [`cuda::is_available`] is always `false`.
+//!
+//! # Errors
+//!
+//! `x.matmul(&y)` panics with the message of PyTorch when the shapes do not fit, like the operators `+`,
+//! `-`, `*` and `/`. `x.try_matmul(&y)` returns the [`Error`], whose [`ErrorKind`] corresponds to the
+//! exception in Python:
+//!
+//! ```
+//! use torch2rust as torch;
+//!
+//! let error = torch::ones([2, 3]).try_matmul(&torch::ones([2, 3])).unwrap_err();
+//! assert_eq!(error.kind(), torch::ErrorKind::Runtime);
+//! assert_eq!(error.message(), "mat1 and mat2 shapes cannot be multiplied (2x3 and 2x3)");
+//! ```
+//!
+//! [`nn::Forward`] asks for `try_forward`, in which `?` passes errors on. `forward` comes with it.
+//!
+//! # Threads
+//!
+//! Operators on large tensors use several threads, one for each fast core. [`set_num_threads`] changes
+//! that. Tensors, modules and optimizers can be sent to other threads, and threads can share tensors:
+//! an operator locks the memory that it uses. The guards of [`no_grad`] and [`inference_mode`] hold for
+//! their own thread.
+//!
+//! # Files
+//!
+//! [`save`] and [`load`] exchange `.pt` files with `torch.save` and `torch.load`, and [`safetensors`] reads
+//! and writes that format. A file cannot run code.
+//!
+//! ```
+//! use torch2rust as torch;
+//! use torch::nn::{Linear, Module};
+//!
+//! # let path = std::env::temp_dir().join(format!("torch2rust-{}.pt", std::process::id()));
+//! let model = Linear::new(4, 2);
+//! // torch.save(model.state_dict(), path)
+//! torch::save(model.state_dict(), &path);
+//! // model.load_state_dict(torch.load(path))
+//! model.load_state_dict(torch::load(&path).to_dict());
+//! # std::fs::remove_file(path).unwrap();
+//! ```
+//!
+//! # What is missing
+//!
+//! This is the first stage of the port. Convolutions, pooling, embeddings, normalization, attention and
+//! their modules are not there yet, and neither are learning rate schedulers, complex and quantized
+//! numbers and distributed training. The documentation of each module names what else is missing.
+#![deny(unsafe_code)]
+
+mod constants;
+mod device;
+mod registration;
+
+#[doc(inline)]
+pub use constants::{
+    bfloat16, bool, cdouble, cfloat, chalf, channels_last, channels_last_3d, complex32, complex64,
+    complex128, contiguous_format, double, float, float16, float32, float64, half, int, int8,
+    int16, int32, int64, long, preserve_format, short, strided, uint8, uint16, uint32, uint64,
+};
+#[doc(inline)]
+pub use device::{device, try_device};
+pub use registration::register;
+
+// Tensors and the operators of `torch`.
+#[doc(inline)]
+pub use torch2rust_aten::torch::*;
+#[doc(inline)]
+pub use torch2rust_aten::{
+    BackwardOpts, Dict, DictKey, Ellipsis, ExpandingArray, Generator, GeneratorOpts, IValue,
+    IntArrayRef, NewAxis, OptionalExpandingArray, OptionalIntArrayRef, Slice, Tensor, TensorHook,
+    TensorIndex, ToOpts, tensor_indexing::IntoTensorIndices, to::ToOptions,
+};
+#[doc(inline)]
+pub use torch2rust_c10::{
+    Device, DeviceType, Element, Error, ErrorKind, Layout, MemoryFormat, Result, Scalar,
+    ScalarType, bf16, can_cast, f16, get_default_dtype, promote_types, set_default_dtype,
+    try_set_default_dtype,
+};
+
+#[doc(inline)]
+pub use random::{
+    default_generator, get_rng_state, initial_seed, manual_seed, seed, set_rng_state,
+    try_get_rng_state, try_manual_seed, try_seed, try_set_rng_state,
+};
+#[doc(inline)]
+pub use torch2rust_aten::random;
+
+#[doc(inline)]
+pub use torch2rust_autograd::{
+    enable_grad, inference_mode, is_grad_enabled, is_inference_mode_enabled, no_grad,
+    set_grad_enabled,
+};
+
+#[doc(inline)]
+pub use torch2rust_cpu::engine::{get_num_threads, set_num_threads, try_set_num_threads};
+
+#[doc(inline)]
+pub use torch2rust_serialize::{
+    LoadOpts, MapLocation, load, load_from, load_from_opts, load_opts, save, save_to, try_load,
+    try_load_from, try_load_from_opts, try_load_opts, try_save, try_save_to,
+};
+
+/// Automatic differentiation (`torch.autograd`).
+///
+/// ```
+/// use torch2rust as torch;
+///
+/// let x = torch::ones([3]).requires_grad_();
+/// let y = (&x * &x).sum();
+/// // torch.autograd.grad(y, x)
+/// let grads = torch::autograd::grad(&[y.shallow_clone()], &[x.shallow_clone()]);
+/// assert_eq!(grads[0].to_vec::<f32>(), [2.0; 3]);
+///
+/// // y.backward() adds to x.grad
+/// (&x * 3.0).sum().backward();
+/// assert_eq!(x.grad().unwrap().to_vec::<f32>(), [3.0; 3]);
+/// ```
+pub mod autograd {
+    #[doc(inline)]
+    pub use torch2rust_autograd::{
+        BackwardOpts, GradOpts, backward, backward_opts, enable_grad, grad, grad_opts,
+        inference_mode, no_grad, set_grad_enabled, try_backward, try_backward_opts, try_grad,
+        try_grad_opts,
+    };
+}
+
+/// Linear algebra (`torch.linalg`).
+pub mod linalg {
+    #[doc(inline)]
+    pub use torch2rust_aten::functions::{
+        linalg_vector_norm as vector_norm, linalg_vector_norm_opts as vector_norm_opts,
+        try_linalg_vector_norm as try_vector_norm,
+        try_linalg_vector_norm_opts as try_vector_norm_opts,
+    };
+    #[doc(inline)]
+    pub use torch2rust_aten::options::LinalgVectorNormOpts as VectorNormOpts;
+}
+
+/// Neural networks: modules, losses, functions and first values of parameters (`torch.nn`).
 pub mod nn {
     /// Makes a structure a [`trait@Module`].
     // This one writes `::torch2rust::nn`, so that programs need no other crate.
     pub use torch2rust_macros::Module;
+    #[doc(inline)]
     pub use torch2rust_nn::*;
+}
+
+/// Optimizers (`torch.optim`).
+pub mod optim {
+    #[doc(inline)]
+    pub use torch2rust_optim::{
+        Adam, AdamOpts, AdamW, AdamWOpts, Algorithm, IntoParamGroups, Optimizer, ParamGroup, SGD,
+        SGDOpts, ZeroGradOpts,
+    };
+}
+
+/// `torch.utils`.
+pub mod utils {
+    /// Datasets, samplers and the loader that makes batches (`torch.utils.data`).
+    pub mod data {
+        #[doc(inline)]
+        pub use torch2rust_data::{
+            BatchSampler, Collate, CollateFn, DataLoader, DataLoaderOpts, Dataset, DefaultCollate,
+            List, RandomSampler, RandomSamplerOpts, RandomSplitOpts, Sampler, SamplerIter,
+            SequentialSampler, SplitLengths, Subset, SubsetRandomSampler, TensorDataset,
+            WeightedRandomSampler, WeightedRandomSamplerOpts, WorkerInfo, dataloader, dataset,
+            default_collate, draw_seed, get_worker_info, random_split, random_split_opts, sampler,
+            try_default_collate, try_random_split, try_random_split_opts,
+        };
+    }
+}
+
+/// Files in the format safetensors, as the Python package `safetensors.torch` reads and writes them.
+#[doc(inline)]
+pub use torch2rust_serialize::safetensors;
+
+/// The GPU of a Mac (`torch.mps`).
+#[doc(inline)]
+pub use torch2rust_gpu::mps;
+
+#[doc(inline)]
+pub use torch2rust_gpu::cuda;
+
+/// `torch.backends`.
+pub mod backends {
+    /// Whether the GPU of a Mac can be used (`torch.backends.mps`).
+    pub mod mps {
+        #[doc(inline)]
+        pub use torch2rust_gpu::mps::is_available;
+
+        /// Whether this program was compiled for a Mac.
+        pub fn is_built() -> bool {
+            cfg!(target_os = "macos")
+        }
+    }
 }
