@@ -555,8 +555,8 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. 
 
 ### The training step of the MNIST example
 
-The GPU decides how long a step takes if the program does not wait for each. These are the times for a step
-when 16 are sent before a wait, as medians of 500 calls in the better two of three runs, at a load average
+If the program does not wait for each step, the GPU was the limit at first, and now the CPU nearly is. These
+are the times for a step when 16 are sent before a wait, as medians of 500 calls in the better two of three runs, at a load average
 of 7. *Busy* is the time in which the GPU worked.
 
 | change                                                                     |    busy |   total |
