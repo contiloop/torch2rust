@@ -144,7 +144,7 @@ fn logical_or<E: Numeric>(a: E, b: E) -> E {
 
 /// NaN if one of the two is.
 #[cube]
-fn maximum<E: Numeric>(a: E, b: E) -> E {
+pub(super) fn maximum<E: Numeric>(a: E, b: E) -> E {
     select(a > b || is_nan::<E>(a), a, b)
 }
 

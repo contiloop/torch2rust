@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
-use torch2rust_c10::{Device, DeviceType, Error, MemoryFormat, Result, ScalarType};
+use torch2rust_c10::{Device, DeviceType, Error, Result};
 use torch2rust_parity::boxed::{Arguments, IValue, pattern};
 use torch2rust_parity::calls::call_operator;
-use torch2rust_parity::{Case, TensorData, Tolerance};
+use torch2rust_parity::tensors::data;
+use torch2rust_parity::{Case, Tolerance};
 
 /// Where the calls run and what counts as right.
 pub trait Setting {
@@ -57,23 +58,6 @@ pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> 
 fn has_same_nodes(call: &Value) -> bool {
     // This one has a formula of its own here, which needs no look at the elements.
     call["op"] != "cumprod_backward"
-}
-
-/// The elements in row-major order.
-pub fn data(tensor: &Tensor) -> TensorData {
-    let tensor = ops::detach::call(tensor).unwrap().cpu();
-    let copy = ops::clone::call(&tensor, Some(MemoryFormat::Contiguous)).unwrap();
-    let flat = ops::view::call(&copy, &[-1]).unwrap();
-    let bytes = if flat.numel() == 0 {
-        Vec::new()
-    } else {
-        ops::view_dtype::call(&flat, ScalarType::Byte).unwrap().to_vec()
-    };
-    TensorData {
-        dtype: tensor.dtype().name().to_owned(),
-        shape: tensor.sizes().iter().map(|size| *size as usize).collect(),
-        bytes,
-    }
 }
 
 /// `weight` in the suite.

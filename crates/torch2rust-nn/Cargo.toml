@@ -15,3 +15,11 @@ torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
 torch2rust-autograd.workspace = true
 torch2rust-macros.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+torch2rust-cpu.workspace = true
+torch2rust-gpu.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }
+torch2rust-serialize.workspace = true

@@ -3,6 +3,7 @@
 //! Registers what every backend shares: the shape functions, the composite operators, and the
 //! operators on tensors without memory.
 
+use super::foreach_utils::NoKernels;
 use super::*;
 use crate::kernels::{
     CompositeExplicitAutogradKernels, CompositeImplicitAutogradKernels, MetaKernels,
@@ -400,6 +401,12 @@ fn meta_kernels() -> MetaKernels {
     use distributions as random;
     use tensor_advanced_indexing as indexing;
     MetaKernels {
+        _fused_adam_: fused_adam::_fused_adam_::<NoKernels>,
+        _fused_adam__tensor_lr: fused_adam::_fused_adam__tensor_lr::<NoKernels>,
+        _fused_adamw_: fused_adam::_fused_adamw_::<NoKernels>,
+        _fused_adamw__tensor_lr: fused_adam::_fused_adamw__tensor_lr::<NoKernels>,
+        _fused_sgd_: fused_sgd::_fused_sgd_::<NoKernels>,
+        _fused_sgd__tensor_lr: fused_sgd::_fused_sgd__tensor_lr::<NoKernels>,
         _index_put_impl_: |self_, indices, values, accumulate, _unsafe| {
             indexing::_index_put_impl_(self_, indices, values, accumulate, |_, _, _, _| Ok(()))
         },

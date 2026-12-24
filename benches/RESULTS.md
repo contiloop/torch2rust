@@ -295,6 +295,41 @@ What our side spends on gradients, for tensors with one element:
 - **The backward pass** of `chain_of_100` spends most of its time in the kernels, above all in setting
   up the iteration over the elements. The engine itself needs little.
 
+## Optimizers and training steps
+
+`step` updates the four parameters of the MNIST example (`mnist`) or 100 tensors with 64 elements
+(`100x64`), whose gradients are there already. `zero_grad` gives the 100 tensors their gradients back and
+then removes them or fills them with zeros. `train` is a whole step for the MNIST example: `zero_grad`,
+the network, the cross entropy, `backward` and `step`, for a batch of 64 images.
+
+PyTorch has three implementations of each optimizer: the default, `foreach` and `fused`. Its side of the
+table tries all of them before the measurement and uses the fastest.
+
+<!-- begin optim -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.91 7.00 7.00.
+
+| benchmark                 | torch2rust | PyTorch | PyTorch / torch2rust |
+| ------------------------- | ---------: | ------: | -------------------: |
+| step_sgd_mnist            |    7.93 µs | 54.4 µs |                 6.86 |
+| step_sgd_100x64           |    14.8 µs | 66.1 µs |                 4.47 |
+| step_sgd_momentum_mnist   |    15.0 µs |  107 µs |                 7.18 |
+| step_sgd_momentum_100x64  |    21.2 µs |  200 µs |                 9.41 |
+| step_adam_mnist           |    12.8 µs |  126 µs |                 9.85 |
+| step_adam_100x64          |    45.3 µs |  602 µs |                13.30 |
+| step_adamw_mnist          |    14.1 µs |  124 µs |                 8.81 |
+| step_adamw_100x64         |    44.3 µs |  686 µs |                15.51 |
+| zero_grad_100x64          |    2.22 µs | 17.6 µs |                 7.93 |
+| zero_grad_to_zeros_100x64 |    26.3 µs | 40.2 µs |                 1.53 |
+| train_sgd_mnist           |    59.7 µs |  285 µs |                 4.77 |
+| train_adam_mnist          |    67.4 µs |  363 µs |                 5.39 |
+<!-- end optim -->
+
+- **PyTorch's side** used `foreach` for all rows with 100 small tensors. For the MNIST example it used
+  `fused` for momentum, Adam and AdamW, and the default or `foreach` for plain SGD and
+  `train_sgd_mnist`, which take about the same time there.
+- **Our side** always makes one pass over a parameter, its gradient and its state, and no temporary
+  tensors.
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
@@ -386,3 +421,46 @@ on either side:
 
 The first call of a kernel compiles it. That takes about 10 ms, or 60 ms if macOS has not seen the
 kernel before. Sizes are no part of a kernel, so a training loop compiles nothing after its first step.
+
+## Optimizers and training steps on the GPU of a Mac
+
+The same on `mps`. A call makes one step, or 16 if the name ends with `x16`, and then waits for the GPU.
+The wait takes about 0.1 ms, as the row `wait` of the table before shows.
+
+<!-- begin gpu_optim -->
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 7.12 7.06 7.03.
+
+| benchmark                     | torch2rust | PyTorch | PyTorch / torch2rust |
+| ----------------------------- | ---------: | ------: | -------------------: |
+| step_sgd_mnist                |     121 µs |  163 µs |                 1.35 |
+| step_sgd_100x64               |     140 µs |  252 µs |                 1.79 |
+| step_sgd_momentum_mnist       |     107 µs |  189 µs |                 1.76 |
+| step_sgd_momentum_100x64      |     163 µs |  301 µs |                 1.84 |
+| step_adam_mnist               |     109 µs |  397 µs |                 3.63 |
+| step_adam_100x64              |     249 µs |  616 µs |                 2.47 |
+| step_adamw_mnist              |     110 µs |  416 µs |                 3.78 |
+| step_adamw_100x64             |     228 µs |  606 µs |                 2.66 |
+| zero_grad_100x64              |    2.23 µs | 18.1 µs |                 8.14 |
+| zero_grad_to_zeros_100x64     |     181 µs |  348 µs |                 1.92 |
+| train_sgd_mnist               |     166 µs |  701 µs |                 4.21 |
+| train_adam_mnist              |     169 µs |  927 µs |                 5.48 |
+| step_sgd_mnist_x16            |     153 µs |  488 µs |                 3.19 |
+| step_sgd_100x64_x16           |    1.07 ms | 1.89 ms |                 1.77 |
+| step_sgd_momentum_mnist_x16   |     177 µs |  934 µs |                 5.29 |
+| step_sgd_momentum_100x64_x16  |    1.23 ms | 2.67 ms |                 2.18 |
+| step_adam_mnist_x16           |     218 µs | 4.13 ms |                18.93 |
+| step_adam_100x64_x16          |    1.90 ms | 6.72 ms |                 3.54 |
+| step_adamw_mnist_x16          |     222 µs | 4.33 ms |                19.47 |
+| step_adamw_100x64_x16         |    1.94 ms | 6.81 ms |                 3.50 |
+| zero_grad_100x64_x16          |    35.9 µs |  286 µs |                 7.98 |
+| zero_grad_to_zeros_100x64_x16 |    1.74 ms | 3.12 ms |                 1.79 |
+| train_sgd_mnist_x16           |    1.09 ms | 7.16 ms |                 6.58 |
+| train_adam_mnist_x16          |    1.13 ms | 8.24 ms |                 7.31 |
+<!-- end gpu_optim -->
+
+- **PyTorch's side** used `fused` for all rows with 100 small tensors, for which the other two take up to
+  12 times as long.
+- **Our side** makes one command for each parameter. Metal needs about 7 µs to begin and hand over a group
+  of commands, which are usually 16. With 100 small tensors that was 40 % of the time, so an optimizer now
+  sends the commands of a step together. `step_sgd_100x64_x16` went from 1.74 to 1.07 ms, and from 0.92 to
+  1.77 times the speed of PyTorch.

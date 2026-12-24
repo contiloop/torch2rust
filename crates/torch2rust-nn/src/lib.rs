@@ -1,3 +1,57 @@
 // SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/nn/__init__.py (missing: what the headers of the other files miss)
+
 //! Neural network modules, functional API and initialization.
+//!
+//! This crate corresponds to `torch/nn` in PyTorch, with its names, defaults and errors.
+//!
+//! - [`Module`] is what all modules can do, and `#[derive(Module)]` makes a structure one.
+//!   [`Forward`] says what a module computes.
+//! - The layers and losses are at the top level, as in `torch.nn`: [`Linear`], [`ReLU`],
+//!   [`CrossEntropyLoss`] and so on. [`Sequential`], [`ModuleList`] and [`ModuleDict`] hold others.
+//! - [`Parameter`] and [`Buffer`] are the tensors of a module.
+//! - [`functional`] has the same computations as functions, [`init`] fills parameters, and [`utils`]
+//!   works on gradients.
+//!
+//! # Adding a module
+//!
+//! Write the structure into the file with the name of the original, with `#[derive(Module)]`, its
+//! fields in the order in which Python registers them, and the settings that `extra_repr` shows there.
+//! Its computation goes to [`functional`]. A module with `_version` 2 gets `#[module(version = 2)]`. Add
+//! its options to `tests/parity/suites/nn_modules.py`.
 #![forbid(unsafe_code)]
+
+// The derive macro names this crate by a path that must also work inside of it.
+extern crate self as torch2rust_nn;
+
+pub mod functional;
+#[allow(non_snake_case, reason = "`_opts` follows the name, and that ends with an underscore")]
+pub mod init;
+pub mod modules;
+pub mod parameter;
+#[allow(non_snake_case, reason = "as for `init`")]
+pub mod utils;
+
+pub use modules::activation::{
+    GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
+    Softmax, Tanh,
+};
+pub use modules::container::{
+    IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
+};
+pub use modules::dropout::{Dropout, DropoutOpts};
+pub use modules::flatten::{Flatten, FlattenOpts};
+pub use modules::linear::{Identity, Linear, LinearOpts};
+pub use modules::loss::{
+    BCEWithLogitsLoss, BCEWithLogitsLossOpts, CrossEntropyLoss, CrossEntropyLossOpts, L1Loss,
+    L1LossOpts, MSELoss, MSELossOpts, NLLLoss, NLLLossOpts,
+};
+pub use modules::module::{
+    Forward, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField, NamedOpts,
+    StateDictOpts, Training,
+};
+pub use parameter::{Buffer, BufferOpts, Parameter, ParameterOpts};
+pub use torch2rust_autograd::ZeroGradOpts;
+/// Makes a structure a [`trait@Module`].
+pub use torch2rust_macros::ModuleInWorkspace as Module;

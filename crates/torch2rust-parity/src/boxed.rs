@@ -264,6 +264,13 @@ impl Results for Tensor {
     }
 }
 
+/// Some operators only change their arguments.
+impl Results for () {
+    fn results(self) -> Result<Vec<IValue>> {
+        Ok(Vec::new())
+    }
+}
+
 impl Results for Option<Tensor> {
     fn results(self) -> Result<Vec<IValue>> {
         Ok(vec![self.map_or(IValue::None, IValue::Tensor)])

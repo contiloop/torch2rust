@@ -7,7 +7,7 @@
 //! same machine; no test states them by hand.
 //!
 //! With the feature `operators`, [`calls`] makes the calls of a suite and compares them, and
-//! [`reference`] is a CPU backend with plain loops.
+//! [`reference`] is a CPU backend with plain loops. [`tensors`] turns the data of a suite into tensors.
 
 #[cfg(feature = "operators")]
 pub mod boxed;
@@ -15,6 +15,8 @@ pub mod boxed;
 pub mod calls;
 #[cfg(feature = "operators")]
 pub mod reference;
+#[cfg(feature = "operators")]
+pub mod tensors;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;

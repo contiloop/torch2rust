@@ -41,6 +41,7 @@ mod variable;
 mod variable_type_manual;
 #[path = "VariableTypeUtils.rs"]
 mod variable_type_utils;
+mod zero_grad;
 
 /// The nodes and kernels from `derivatives.yaml`.
 ///
@@ -74,6 +75,7 @@ pub use saved_variable::{SavedVariable, SavedVariableList};
 pub use variable::{
     AutogradMeta, CreationMeta, NodeHandle, ViewInfo, grad_fn, gradient_edge, view_info,
 };
+pub use zero_grad::ZeroGradOpts;
 
 /// Connects autograd with tensors and operators.
 ///

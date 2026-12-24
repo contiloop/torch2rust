@@ -19,8 +19,8 @@ item _local_scalar_dense equal allclose multinomial
 abs_ addcdiv addcmul addmm_ as_strided_ baddbmm_ bernoulli ceil_ clamp_ clamp_max_ clamp_min_ copy cos_ cumsum_ dropout_ eq_ exp_ fill floor_ ge_ gelu_ gt_ index_put le_ leaky_relu_ lerp log1p_ log_ logical_and_ logical_not_ logical_or_ lt_ ne_ neg_ normal pow_ reciprocal_ relu_ round_ rsqrt_ scatter scatter_add sigmoid_ sign_ silu_ sin_ sqrt_ square_ squeeze_ t_ tanh_ transpose_ tril_ triu_ unsqueeze_
 ";
 
-/// The operators that the kernels above and the functions in `FunctionsManual` call in the
-/// original. Operators that a formula in `derivatives.yaml` calls need no entry; the generator
+/// The operators that the kernels above, the functions in `FunctionsManual` and the optimizers call in
+/// the original. Operators that a formula in `derivatives.yaml` calls need no entry; the generator
 /// finds them.
 ///
 /// The task that implements an operator may find that its kernel does without one of these, or
@@ -33,6 +33,7 @@ max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode
 _batch_norm_impl_index native_group_norm embedding_dense_backward
 nll_loss_forward nll_loss_nd nll_loss2d nll_loss2d_forward log_sigmoid log_sigmoid_forward
 _scaled_dot_product_attention_math
+_fused_sgd_ _fused_adam_ _fused_adamw_
 ";
 
 /// Operators that GPUs do not support in stage 1, so that a missing kernel is no mistake.
