@@ -21,34 +21,34 @@ its dispatcher, and ours do not. `f32_1`, a product of two numbers, shows how mu
 training step of the MNIST example, in the memory layout that they have there.
 
 <!-- begin matmul -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.28 9.36 12.04.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 4.81 4.81 5.55.
 
 | benchmark             | torch2rust | PyTorch | PyTorch / torch2rust |
 | --------------------- | ---------: | ------: | -------------------: |
-| f32_1                 |    43.3 ns |  428 ns |                 9.88 |
-| f32_16                |     141 ns |  755 ns |                 5.35 |
-| f32_32                |     158 ns |  825 ns |                 5.22 |
-| f32_64                |     452 ns | 1.32 µs |                 2.92 |
-| f32_128               |    2.53 µs | 4.21 µs |                 1.66 |
-| f32_256               |    14.0 µs | 24.5 µs |                 1.75 |
-| f32_512               |    86.4 µs |  103 µs |                 1.19 |
-| f32_1024              |     673 µs |  674 µs |                 1.00 |
-| f32_2048              |    5.22 ms | 5.69 ms |                 1.09 |
-| f64_64                |    1.31 µs | 2.55 µs |                 1.94 |
-| f64_512               |     338 µs |  354 µs |                 1.05 |
-| mnist_forward_1       |    9.78 µs | 14.0 µs |                 1.43 |
-| mnist_forward_2       |     482 ns | 1.52 µs |                 3.15 |
-| mnist_backward_2      |     169 ns |  902 ns |                 5.32 |
-| mnist_backward_hidden |     288 ns | 1.06 µs |                 3.67 |
-| mnist_backward_1      |    7.32 µs | 9.55 µs |                 1.31 |
-| bmm_32x64             |    10.8 µs | 55.6 µs |                 5.17 |
-| mv_64                 |     177 ns |  737 ns |                 4.17 |
-| mv_512                |    2.82 µs | 3.76 µs |                 1.34 |
-| mv_512_transposed     |    1.49 µs | 2.18 µs |                 1.46 |
-| mv_2048               |    29.0 µs | 50.0 µs |                 1.73 |
-| mv_2048_transposed    |    41.4 µs | 64.0 µs |                 1.55 |
-| dot_4096              |     215 ns |  861 ns |                 4.01 |
-| dot_1048576           |    6.49 µs | 12.8 µs |                 1.97 |
+| f32_1                 |    47.8 ns |  416 ns |                 8.71 |
+| f32_16                |     143 ns |  780 ns |                 5.45 |
+| f32_32                |     157 ns |  826 ns |                 5.26 |
+| f32_64                |     438 ns | 1.33 µs |                 3.04 |
+| f32_128               |    2.53 µs | 4.21 µs |                 1.67 |
+| f32_256               |    13.8 µs | 24.5 µs |                 1.78 |
+| f32_512               |    87.4 µs |  103 µs |                 1.18 |
+| f32_1024              |     679 µs |  679 µs |                 1.00 |
+| f32_2048              |    5.45 ms | 5.56 ms |                 1.02 |
+| f64_64                |    1.29 µs | 2.53 µs |                 1.95 |
+| f64_512               |     357 µs |  349 µs |                 0.98 |
+| mnist_forward_1       |    9.58 µs | 14.0 µs |                 1.47 |
+| mnist_forward_2       |     490 ns | 1.57 µs |                 3.20 |
+| mnist_backward_2      |     165 ns |  867 ns |                 5.25 |
+| mnist_backward_hidden |     291 ns | 1.02 µs |                 3.50 |
+| mnist_backward_1      |    7.21 µs | 9.52 µs |                 1.32 |
+| bmm_32x64             |    10.0 µs | 53.2 µs |                 5.30 |
+| mv_64                 |     178 ns |  696 ns |                 3.90 |
+| mv_512                |    2.79 µs | 3.70 µs |                 1.33 |
+| mv_512_transposed     |    1.57 µs | 2.14 µs |                 1.36 |
+| mv_2048               |    28.5 µs | 55.5 µs |                 1.95 |
+| mv_2048_transposed    |    39.5 µs | 69.6 µs |                 1.76 |
+| dot_4096              |     214 ns |  842 ns |                 3.93 |
+| dot_1048576           |    6.63 µs | 12.3 µs |                 1.86 |
 <!-- end matmul -->
 
 What limits the closest rows:
@@ -88,12 +88,12 @@ An empty `parallel_for` with one part per thread, next to an empty region of the
 PyTorch uses for its own. `call_overhead` is what calling any function costs in the two languages.
 
 <!-- begin parallel -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 5.62 9.11 11.92.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 4.99 5.78 5.77.
 
 | benchmark          | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------ | ---------: | ------: | -------------------: |
-| empty_parallel_for |     707 ns | 31.2 µs |                44.16 |
-| call_overhead      |    2.70 ns |  112 ns |                41.39 |
+| empty_parallel_for |     705 ns | 26.7 µs |                37.90 |
+| call_overhead      |    2.69 ns |  112 ns |                41.82 |
 <!-- end parallel -->
 
 ## Operators
@@ -103,158 +103,158 @@ what each row does. A name ends with the number of elements or the shape. A `_` 
 the operator writes to its first operand, so that no result has to be allocated.
 
 <!-- begin ops -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 13.21 11.18 10.21.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 5.71 6.01 5.84.
 
-| benchmark                              | torch2rust |  PyTorch | PyTorch / torch2rust |
-| -------------------------------------- | ---------: | -------: | -------------------: |
-| add_1                                  |     470 ns |   623 ns |                 1.32 |
-| add_100                                |     470 ns |   596 ns |                 1.27 |
-| add_10000                              |    1.12 µs |  1.37 µs |                 1.22 |
-| add_1000000                            |    20.1 µs |  77.9 µs |                 3.87 |
-| add__1                                 |     383 ns |   425 ns |                 1.11 |
-| add__100                               |     388 ns |   432 ns |                 1.11 |
-| add__10000                             |     889 ns |  1.08 µs |                 1.21 |
-| add__1000000                           |    18.5 µs |  64.0 µs |                 3.46 |
-| add_scalar_1                           |     728 ns |  1.49 µs |                 2.05 |
-| add_scalar_100                         |     726 ns |  1.52 µs |                 2.10 |
-| add_scalar_10000                       |    1.33 µs |  1.94 µs |                 1.46 |
-| add_scalar_1000000                     |    18.3 µs |  72.7 µs |                 3.97 |
-| mul_1                                  |     440 ns |   611 ns |                 1.39 |
-| mul_100                                |     444 ns |   610 ns |                 1.38 |
-| mul_10000                              |    1.08 µs |  1.26 µs |                 1.16 |
-| mul_1000000                            |    20.2 µs |  70.9 µs |                 3.50 |
-| mul_scalar__1                          |     579 ns |  1.18 µs |                 2.04 |
-| mul_scalar__100                        |     585 ns |  1.20 µs |                 2.06 |
-| mul_scalar__10000                      |    1.08 µs |  1.54 µs |                 1.43 |
-| mul_scalar__1000000                    |    15.6 µs |  49.8 µs |                 3.20 |
-| div_100                                |     456 ns |   606 ns |                 1.33 |
-| div_10000                              |    1.09 µs |  1.35 µs |                 1.23 |
-| div_1000000                            |    18.5 µs |  83.6 µs |                 4.51 |
-| sqrt_100                               |     400 ns |   533 ns |                 1.33 |
-| sqrt_10000                             |    1.32 µs |  34.3 µs |                25.90 |
-| sqrt_1000000                           |    24.2 µs |  88.6 µs |                 3.66 |
-| lt_100                                 |     475 ns |   553 ns |                 1.16 |
-| lt_10000                               |     960 ns |  3.41 µs |                 3.55 |
-| lt_1000000                             |    16.0 µs |   108 µs |                 6.75 |
-| relu_1                                 |     425 ns |   531 ns |                 1.25 |
-| relu_100                               |     424 ns |   566 ns |                 1.33 |
-| relu_10000                             |     970 ns |  1.04 µs |                 1.07 |
-| relu_1000000                           |    17.8 µs |  66.3 µs |                 3.73 |
-| exp_1                                  |     391 ns |   532 ns |                 1.36 |
-| exp_100                                |     432 ns |   595 ns |                 1.38 |
-| exp_10000                              |    2.22 µs |  34.9 µs |                15.74 |
-| exp_1000000                            |    59.5 µs |   246 µs |                 4.14 |
-| log_100                                |     455 ns |   661 ns |                 1.45 |
-| log_10000                              |    3.00 µs |  39.2 µs |                13.07 |
-| log_1000000                            |     107 µs |   386 µs |                 3.62 |
-| tanh_100                               |     446 ns |   796 ns |                 1.79 |
-| tanh_10000                             |    2.90 µs |  33.9 µs |                11.70 |
-| tanh_1000000                           |    93.0 µs |   582 µs |                 6.26 |
-| sigmoid_100                            |     435 ns |   608 ns |                 1.40 |
-| sigmoid_10000                          |    2.50 µs |  8.60 µs |                 3.45 |
-| sigmoid_1000000                        |    64.5 µs |   248 µs |                 3.85 |
-| gelu_100                               |     469 ns |   656 ns |                 1.40 |
-| gelu_10000                             |    3.29 µs | 10.00 µs |                 3.04 |
-| gelu_1000000                           |     133 µs |   271 µs |                 2.04 |
-| gelu_tanh_100                          |     474 ns |   865 ns |                 1.83 |
-| gelu_tanh_10000                        |    3.24 µs |  29.1 µs |                 9.01 |
-| gelu_tanh_1000000                      |     176 µs |   711 µs |                 4.05 |
-| silu_100                               |     428 ns |   700 ns |                 1.64 |
-| silu_10000                             |    2.44 µs |  8.91 µs |                 3.66 |
-| silu_1000000                           |    78.8 µs |   264 µs |                 3.35 |
-| sin_100                                |     452 ns |   647 ns |                 1.43 |
-| sin_10000                              |    3.15 µs |  39.2 µs |                12.42 |
-| sin_1000000                            |     136 µs |   305 µs |                 2.24 |
-| pow_2_100                              |     416 ns |   757 ns |                 1.82 |
-| pow_2_10000                            |     893 ns |  1.26 µs |                 1.41 |
-| pow_2_1000000                          |    19.5 µs |  71.6 µs |                 3.67 |
-| pow_1.7_100                            |     788 ns |  1.34 µs |                 1.70 |
-| pow_1.7_10000                          |    7.52 µs |  55.5 µs |                 7.37 |
-| pow_1.7_1000000                        |     548 µs |  1.29 ms |                 2.35 |
-| add_row                                |    17.3 µs |  81.5 µs |                 4.72 |
-| add_column                             |    19.9 µs |  72.3 µs |                 3.63 |
-| add_bias_64x10                         |     736 ns |   877 ns |                 1.19 |
-| add_transposed                         |    77.1 µs |   220 µs |                 2.85 |
-| sum_64x10                              |     652 ns |   862 ns |                 1.32 |
-| sum_rows_64x10                         |     963 ns |  1.13 µs |                 1.17 |
-| sum_columns_64x10                      |     789 ns |  1.03 µs |                 1.30 |
-| mean_64x10                             |     645 ns |  1.79 µs |                 2.77 |
-| max_64x10                              |     245 ns |   609 ns |                 2.48 |
-| max_rows_64x10                         |     961 ns |  36.5 µs |                37.94 |
-| argmax_rows_64x10                      |    1.12 µs |  1.33 µs |                 1.19 |
-| argmax_columns_64x10                   |     979 ns |  2.13 µs |                 2.17 |
-| softmax_64x10                          |    1.26 µs |  35.8 µs |                28.35 |
-| log_softmax_64x10                      |    1.78 µs |  36.0 µs |                20.26 |
-| sum_1000x1000                          |    10.8 µs |  53.9 µs |                 4.99 |
-| sum_rows_1000x1000                     |    12.2 µs |  52.7 µs |                 4.33 |
-| sum_columns_1000x1000                  |    28.4 µs |  55.6 µs |                 1.96 |
-| mean_1000x1000                         |    9.93 µs |  49.1 µs |                 4.94 |
-| max_1000x1000                          |    8.33 µs |  71.1 µs |                 8.53 |
-| max_rows_1000x1000                     |    85.8 µs |   132 µs |                 1.54 |
-| argmax_rows_1000x1000                  |    91.3 µs |   177 µs |                 1.94 |
-| argmax_columns_1000x1000               |    62.1 µs |   476 µs |                 7.66 |
-| softmax_1000x1000                      |    86.7 µs |   316 µs |                 3.64 |
-| log_softmax_1000x1000                  |    87.3 µs |   282 µs |                 3.23 |
-| softmax_columns_1000x1000              |     154 µs |   405 µs |                 2.64 |
-| var_1000x1000                          |     250 µs |   328 µs |                 1.31 |
-| norm_1000x1000                         |    9.62 µs |   185 µs |                19.19 |
-| cumsum_1000x1000                       |    56.7 µs |   194 µs |                 3.42 |
-| nll_loss_64x10                         |     545 ns |   969 ns |                 1.78 |
-| cross_entropy_64x10                    |    2.38 µs |  41.0 µs |                17.22 |
-| mse_loss_64x10                         |    1.40 µs |  3.59 µs |                 2.56 |
-| clone_100                              |     417 ns |   605 ns |                 1.45 |
-| copy__100                              |     290 ns |   408 ns |                 1.41 |
-| zeros_100                              |     354 ns |   506 ns |                 1.43 |
-| fill__100                              |     236 ns |   435 ns |                 1.84 |
-| clone_1000000                          |    18.9 µs |  63.6 µs |                 3.36 |
-| copy__1000000                          |    18.5 µs |  46.3 µs |                 2.51 |
-| zeros_1000000                          |    17.9 µs |  62.4 µs |                 3.49 |
-| fill__1000000                          |    17.1 µs |  46.8 µs |                 2.73 |
-| copy_transposed_1000x1000              |    41.4 µs |   347 µs |                 8.40 |
-| copy_transposed_64x784                 |    2.69 µs |  18.1 µs |                 6.74 |
-| uint8_to_float_64x784                  |    2.00 µs |  34.9 µs |                17.44 |
-| float_to_double_1000x1000              |    35.7 µs |   275 µs |                 7.71 |
-| index_select_rows                      |    2.66 µs |  35.7 µs |                13.41 |
-| index_select_columns                   |    20.4 µs |  30.8 µs |                 1.51 |
-| index_rows                             |    16.2 µs |  40.9 µs |                 2.52 |
-| gather_1000x100                        |    16.7 µs |  40.3 µs |                 2.40 |
-| scatter_add_1000x100                   |    24.1 µs |  43.6 µs |                 1.81 |
-| masked_fill_1000x1000                  |    58.4 µs |   497 µs |                 8.51 |
-| where_1000x1000                        |    29.3 µs |   123 µs |                 4.18 |
-| sgd_add_784x128                        |    7.50 µs |  41.0 µs |                 5.47 |
-| adam_lerp_784x128                      |    7.57 µs |  38.2 µs |                 5.04 |
-| adam_addcmul_784x128                   |    8.24 µs |  35.6 µs |                 4.32 |
-| adam_addcdiv_784x128                   |    5.95 µs |  35.6 µs |                 5.98 |
-| cat_4x64x784                           |    5.79 µs |   140 µs |                24.11 |
-| cat_columns_4x1000x100                 |    10.6 µs |   161 µs |                15.22 |
-| tril_1000x1000                         |    15.1 µs |  72.3 µs |                 4.79 |
-| sort_100                               |    1.26 µs |  2.47 µs |                 1.95 |
-| sort_10000                             |    69.8 µs |   255 µs |                 3.65 |
-| sort_1000000                           |    7.93 ms |  63.6 ms |                 8.02 |
-| topk_10_of_10000                       |    7.39 µs |  13.1 µs |                 1.78 |
-| rand_64x784                            |    36.7 µs |  64.6 µs |                 1.76 |
-| randn_64x784                           |    96.1 µs |   346 µs |                 3.60 |
-| randperm_60000                         |    92.3 µs |   144 µs |                 1.56 |
-| arange_1000                            |     654 ns |   941 ns |                 1.44 |
-| view                                   |    65.5 ns |   501 ns |                 7.65 |
-| item                                   |    80.3 ns |   106 ns |                 1.31 |
-| mm_1x1                                 |     371 ns |   581 ns |                 1.57 |
-| mnist_linear_64x784x128                |    13.7 µs |  16.1 µs |                 1.17 |
-| layer_norm_32x64x128                   |    19.8 µs |  58.9 µs |                 2.97 |
-| layer_norm_backward_32x64x128          |    36.4 µs |   105 µs |                 2.87 |
-| layer_norm_64x512x1024                 |    1.68 ms |  5.44 ms |                 3.24 |
-| layer_norm_backward_64x512x1024        |    2.77 ms |  7.45 ms |                 2.69 |
-| group_norm_32x64x32x32                 |    79.6 µs |   330 µs |                 4.15 |
-| embedding_32x64x128                    |    7.26 µs |  41.2 µs |                 5.67 |
-| embedding_backward_32x64x128           |    55.8 µs |  56.2 µs |                 1.01 |
-| attention_32x4x64x32                   |     132 µs |   236 µs |                 1.79 |
-| attention_backward_32x4x64x32          |     203 µs |   641 µs |                 3.15 |
-| attention_causal_32x4x64x32            |     130 µs |   313 µs |                 2.41 |
-| attention_backward_causal_32x4x64x32   |     211 µs |   679 µs |                 3.22 |
-| attention_1x12x1024x64                 |    2.63 ms |  2.97 ms |                 1.13 |
-| attention_backward_1x12x1024x64        |    5.28 ms |  8.12 ms |                 1.54 |
-| attention_causal_1x12x1024x64          |    1.53 ms |  3.05 ms |                 1.99 |
-| attention_backward_causal_1x12x1024x64 |    2.92 ms |  6.52 ms |                 2.24 |
+| benchmark                              | torch2rust | PyTorch | PyTorch / torch2rust |
+| -------------------------------------- | ---------: | ------: | -------------------: |
+| add_1                                  |     500 ns |  703 ns |                 1.41 |
+| add_100                                |     429 ns |  570 ns |                 1.33 |
+| add_10000                              |    1.02 µs | 1.18 µs |                 1.16 |
+| add_1000000                            |    16.8 µs | 54.7 µs |                 3.25 |
+| add__1                                 |     359 ns |  391 ns |                 1.09 |
+| add__100                               |     367 ns |  396 ns |                 1.08 |
+| add__10000                             |     834 ns |  981 ns |                 1.18 |
+| add__1000000                           |    14.4 µs | 44.1 µs |                 3.07 |
+| add_scalar_1                           |     673 ns | 1.35 µs |                 2.01 |
+| add_scalar_100                         |     685 ns | 1.39 µs |                 2.03 |
+| add_scalar_10000                       |    1.24 µs | 1.82 µs |                 1.47 |
+| add_scalar_1000000                     |    16.2 µs | 46.9 µs |                 2.90 |
+| mul_1                                  |     414 ns |  563 ns |                 1.36 |
+| mul_100                                |     428 ns |  561 ns |                 1.31 |
+| mul_10000                              |     964 ns | 1.18 µs |                 1.22 |
+| mul_1000000                            |    16.4 µs | 49.1 µs |                 2.99 |
+| mul_scalar__1                          |     549 ns | 1.13 µs |                 2.05 |
+| mul_scalar__100                        |     555 ns | 1.14 µs |                 2.06 |
+| mul_scalar__10000                      |    1.02 µs | 1.48 µs |                 1.44 |
+| mul_scalar__1000000                    |    13.0 µs | 40.8 µs |                 3.13 |
+| div_100                                |     430 ns |  565 ns |                 1.32 |
+| div_10000                              |    1.01 µs | 1.24 µs |                 1.23 |
+| div_1000000                            |    16.5 µs | 46.9 µs |                 2.84 |
+| sqrt_100                               |     374 ns |  513 ns |                 1.37 |
+| sqrt_10000                             |    1.26 µs | 28.4 µs |                22.57 |
+| sqrt_1000000                           |    18.1 µs | 60.6 µs |                 3.35 |
+| lt_100                                 |     447 ns |  528 ns |                 1.18 |
+| lt_10000                               |     901 ns | 3.03 µs |                 3.36 |
+| lt_1000000                             |    12.0 µs | 71.8 µs |                 6.00 |
+| relu_1                                 |     394 ns |  521 ns |                 1.32 |
+| relu_100                               |     402 ns |  513 ns |                 1.28 |
+| relu_10000                             |     866 ns | 1.06 µs |                 1.22 |
+| relu_1000000                           |    15.7 µs | 43.1 µs |                 2.73 |
+| exp_1                                  |     359 ns |  510 ns |                 1.42 |
+| exp_100                                |     395 ns |  566 ns |                 1.43 |
+| exp_10000                              |    2.14 µs | 29.7 µs |                13.89 |
+| exp_1000000                            |    49.5 µs |  157 µs |                 3.16 |
+| log_100                                |     425 ns |  618 ns |                 1.45 |
+| log_10000                              |    2.66 µs | 28.6 µs |                10.76 |
+| log_1000000                            |    84.3 µs |  214 µs |                 2.54 |
+| tanh_100                               |     421 ns |  734 ns |                 1.74 |
+| tanh_10000                             |    2.58 µs | 28.0 µs |                10.85 |
+| tanh_1000000                           |    85.7 µs |  350 µs |                 4.08 |
+| sigmoid_100                            |     402 ns |  581 ns |                 1.45 |
+| sigmoid_10000                          |    2.26 µs | 8.04 µs |                 3.56 |
+| sigmoid_1000000                        |    61.1 µs |  144 µs |                 2.36 |
+| gelu_100                               |     439 ns |  597 ns |                 1.36 |
+| gelu_10000                             |    3.20 µs | 9.23 µs |                 2.88 |
+| gelu_1000000                           |     113 µs |  172 µs |                 1.52 |
+| gelu_tanh_100                          |     445 ns |  796 ns |                 1.79 |
+| gelu_tanh_10000                        |    3.11 µs | 27.5 µs |                 8.82 |
+| gelu_tanh_1000000                      |     103 µs |  401 µs |                 3.88 |
+| silu_100                               |     404 ns |  640 ns |                 1.59 |
+| silu_10000                             |    2.36 µs | 8.16 µs |                 3.46 |
+| silu_1000000                           |    59.1 µs |  143 µs |                 2.41 |
+| sin_100                                |     436 ns |  587 ns |                 1.34 |
+| sin_10000                              |    2.91 µs | 29.2 µs |                10.06 |
+| sin_1000000                            |     106 µs |  182 µs |                 1.71 |
+| pow_2_100                              |     404 ns |  708 ns |                 1.75 |
+| pow_2_10000                            |     834 ns | 1.15 µs |                 1.37 |
+| pow_2_1000000                          |    15.8 µs | 59.8 µs |                 3.78 |
+| pow_1.7_100                            |     777 ns | 1.28 µs |                 1.65 |
+| pow_1.7_10000                          |    7.24 µs | 51.9 µs |                 7.16 |
+| pow_1.7_1000000                        |     505 µs |  786 µs |                 1.56 |
+| add_row                                |    14.6 µs | 57.2 µs |                 3.91 |
+| add_column                             |    16.3 µs | 56.9 µs |                 3.49 |
+| add_bias_64x10                         |     664 ns |  822 ns |                 1.24 |
+| add_transposed                         |    58.4 µs | 87.5 µs |                 1.50 |
+| sum_64x10                              |     610 ns |  827 ns |                 1.35 |
+| sum_rows_64x10                         |     940 ns | 1.09 µs |                 1.16 |
+| sum_columns_64x10                      |     760 ns |  978 ns |                 1.29 |
+| mean_64x10                             |     612 ns | 1.70 µs |                 2.78 |
+| max_64x10                              |     232 ns |  579 ns |                 2.49 |
+| max_rows_64x10                         |     921 ns | 28.8 µs |                31.23 |
+| argmax_rows_64x10                      |    1.07 µs | 1.28 µs |                 1.19 |
+| argmax_columns_64x10                   |     951 ns | 2.03 µs |                 2.13 |
+| softmax_64x10                          |    1.21 µs | 27.7 µs |                22.94 |
+| log_softmax_64x10                      |    1.66 µs | 27.7 µs |                16.71 |
+| sum_1000x1000                          |    8.70 µs | 39.7 µs |                 4.56 |
+| sum_rows_1000x1000                     |    9.23 µs | 38.7 µs |                 4.19 |
+| sum_columns_1000x1000                  |    19.7 µs | 42.9 µs |                 2.18 |
+| mean_1000x1000                         |    8.10 µs | 40.8 µs |                 5.04 |
+| max_1000x1000                          |    6.97 µs | 48.8 µs |                 7.00 |
+| max_rows_1000x1000                     |    68.5 µs | 80.1 µs |                 1.17 |
+| argmax_rows_1000x1000                  |    69.9 µs |  139 µs |                 1.98 |
+| argmax_columns_1000x1000               |    47.1 µs |  309 µs |                 6.55 |
+| softmax_1000x1000                      |    80.2 µs |  182 µs |                 2.27 |
+| log_softmax_1000x1000                  |    75.2 µs |  167 µs |                 2.22 |
+| softmax_columns_1000x1000              |     103 µs |  279 µs |                 2.71 |
+| var_1000x1000                          |     113 µs |  194 µs |                 1.72 |
+| norm_1000x1000                         |    9.20 µs |  173 µs |                18.84 |
+| cumsum_1000x1000                       |    47.6 µs |  164 µs |                 3.46 |
+| nll_loss_64x10                         |     516 ns |  920 ns |                 1.78 |
+| cross_entropy_64x10                    |    2.29 µs | 30.5 µs |                13.31 |
+| mse_loss_64x10                         |    1.33 µs | 3.46 µs |                 2.61 |
+| clone_100                              |     394 ns |  586 ns |                 1.49 |
+| copy__100                              |     282 ns |  365 ns |                 1.29 |
+| zeros_100                              |     345 ns |  492 ns |                 1.43 |
+| fill__100                              |     223 ns |  407 ns |                 1.83 |
+| clone_1000000                          |    17.6 µs | 48.5 µs |                 2.76 |
+| copy__1000000                          |    17.8 µs | 38.7 µs |                 2.18 |
+| zeros_1000000                          |    15.8 µs | 45.0 µs |                 2.85 |
+| fill__1000000                          |    15.7 µs | 36.3 µs |                 2.32 |
+| copy_transposed_1000x1000              |    31.5 µs |  317 µs |                10.08 |
+| copy_transposed_64x784                 |    2.52 µs | 17.3 µs |                 6.88 |
+| uint8_to_float_64x784                  |    1.83 µs | 29.0 µs |                15.88 |
+| float_to_double_1000x1000              |    32.2 µs |  162 µs |                 5.04 |
+| index_select_rows                      |    2.36 µs | 30.2 µs |                12.78 |
+| index_select_columns                   |    23.0 µs | 29.4 µs |                 1.28 |
+| index_rows                             |    12.1 µs | 32.3 µs |                 2.67 |
+| gather_1000x100                        |    13.3 µs | 33.3 µs |                 2.50 |
+| scatter_add_1000x100                   |    16.9 µs | 37.8 µs |                 2.23 |
+| masked_fill_1000x1000                  |    36.9 µs |  331 µs |                 8.95 |
+| where_1000x1000                        |    20.8 µs | 91.6 µs |                 4.39 |
+| sgd_add_784x128                        |    3.22 µs | 30.1 µs |                 9.34 |
+| adam_lerp_784x128                      |    5.92 µs | 30.4 µs |                 5.12 |
+| adam_addcmul_784x128                   |    5.40 µs | 30.2 µs |                 5.59 |
+| adam_addcdiv_784x128                   |    5.01 µs | 30.5 µs |                 6.08 |
+| cat_4x64x784                           |    4.87 µs |  110 µs |                22.63 |
+| cat_columns_4x1000x100                 |    8.58 µs |  115 µs |                13.41 |
+| tril_1000x1000                         |    12.6 µs | 52.5 µs |                 4.17 |
+| sort_100                               |    1.16 µs | 2.36 µs |                 2.04 |
+| sort_10000                             |    64.0 µs |  231 µs |                 3.61 |
+| sort_1000000                           |    7.17 ms | 60.9 ms |                 8.50 |
+| topk_10_of_10000                       |    6.89 µs | 12.4 µs |                 1.81 |
+| rand_64x784                            |    34.4 µs | 59.2 µs |                 1.72 |
+| randn_64x784                           |    73.1 µs |  338 µs |                 4.63 |
+| randperm_60000                         |    80.5 µs |  128 µs |                 1.59 |
+| arange_1000                            |     613 ns |  841 ns |                 1.37 |
+| view                                   |    59.0 ns |  482 ns |                 8.18 |
+| item                                   |    73.1 ns | 99.5 ns |                 1.36 |
+| mm_1x1                                 |     330 ns |  574 ns |                 1.74 |
+| mnist_linear_64x784x128                |    13.0 µs | 15.2 µs |                 1.17 |
+| layer_norm_32x64x128                   |    13.7 µs | 46.9 µs |                 3.43 |
+| layer_norm_backward_32x64x128          |    24.7 µs | 80.4 µs |                 3.26 |
+| layer_norm_64x512x1024                 |    1.17 ms | 4.45 ms |                 3.81 |
+| layer_norm_backward_64x512x1024        |    1.88 ms | 5.43 ms |                 2.88 |
+| group_norm_32x64x32x32                 |    56.7 µs |  219 µs |                 3.86 |
+| embedding_32x64x128                    |    6.00 µs | 34.2 µs |                 5.69 |
+| embedding_backward_32x64x128           |    44.7 µs | 52.9 µs |                 1.18 |
+| attention_32x4x64x32                   |     101 µs |  179 µs |                 1.78 |
+| attention_backward_32x4x64x32          |     173 µs |  463 µs |                 2.68 |
+| attention_causal_32x4x64x32            |     103 µs |  194 µs |                 1.88 |
+| attention_backward_causal_32x4x64x32   |     158 µs |  545 µs |                 3.45 |
+| attention_1x12x1024x64                 |    2.47 ms | 2.46 ms |                 1.00 |
+| attention_backward_1x12x1024x64        |    5.06 ms | 7.32 ms |                 1.45 |
+| attention_causal_1x12x1024x64          |    1.43 ms | 2.68 ms |                 1.87 |
+| attention_backward_causal_1x12x1024x64 |    2.80 ms | 5.80 ms |                 2.07 |
 <!-- end ops -->
 
 How to read the table:
@@ -269,8 +269,10 @@ How to read the table:
 - **Rows where PyTorch takes about 30 µs:** it starts its threads, which takes that long in this
   build. Our pool needs less than 1 µs.
 - **`embedding_backward`** adds 2048 rows to a table of 65. PyTorch gives a thread at least 1000 rows of the
-  table, so one thread does it. On our side the threads divide the columns, and each goes through all
-  2048 rows, which costs about what it saves.
+  table, so one thread does it. On our side four threads divide the 128 columns. They took twice as long when
+  there were eight with 16 columns each, because two of them then shared every cache line.
+- **`attention_1x12x1024x64`** has been between equal and 1.13 times as fast. At the speed of large products, its
+  products would take 1.1 of the 2.5 ms, and its 12.6 million exponentials another 0.6 ms.
 - **Large tensors:** with 8 threads on a machine that others use as well, times of the same program
   differed by a factor of two between runs.
 
@@ -284,23 +286,23 @@ already, and `mnist_step` also changes the parameters, as plain gradient descent
 side includes Python, as in the other tables.
 
 <!-- begin autograd -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 3.54 5.55 6.37.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 6.13 5.75 6.09.
 
 | benchmark              | torch2rust | PyTorch | PyTorch / torch2rust |
 | ---------------------- | ---------: | ------: | -------------------: |
-| mul_1                  |     470 ns |  599 ns |                 1.27 |
-| mul_recorded_1         |     836 ns | 1.22 µs |                 1.46 |
-| mul_no_grad_1          |     427 ns | 1.27 µs |                 2.98 |
-| mul_10000              |     989 ns | 1.13 µs |                 1.15 |
-| mul_recorded_10000     |    1.40 µs | 1.85 µs |                 1.32 |
-| mul_no_grad_10000      |     997 ns | 1.99 µs |                 1.99 |
-| backward_of_mul_1      |    2.88 µs | 10.8 µs |                 3.74 |
-| chain_of_100_forward   |    69.4 µs | 99.9 µs |                 1.44 |
-| chain_of_100           |     151 µs |  277 µs |                 1.84 |
-| mnist_forward          |    25.2 µs | 75.1 µs |                 2.99 |
-| mnist_forward_backward |    50.0 µs |  199 µs |                 3.97 |
-| mnist_accumulating     |    54.3 µs |  239 µs |                 4.40 |
-| mnist_step             |    56.6 µs |  247 µs |                 4.36 |
+| mul_1                  |     537 ns |  670 ns |                 1.25 |
+| mul_recorded_1         |     827 ns | 1.26 µs |                 1.52 |
+| mul_no_grad_1          |     413 ns | 1.28 µs |                 3.10 |
+| mul_10000              |    1.02 µs | 1.16 µs |                 1.13 |
+| mul_recorded_10000     |    1.42 µs | 1.83 µs |                 1.29 |
+| mul_no_grad_10000      |     985 ns | 1.93 µs |                 1.96 |
+| backward_of_mul_1      |    2.89 µs | 10.7 µs |                 3.70 |
+| chain_of_100_forward   |    67.3 µs |  100 µs |                 1.49 |
+| chain_of_100           |     148 µs |  283 µs |                 1.90 |
+| mnist_forward          |    23.7 µs | 73.7 µs |                 3.10 |
+| mnist_forward_backward |    47.7 µs |  193 µs |                 4.05 |
+| mnist_accumulating     |    53.4 µs |  229 µs |                 4.29 |
+| mnist_step             |    55.1 µs |  234 µs |                 4.24 |
 <!-- end autograd -->
 
 What our side spends on gradients, for tensors with one element:
@@ -324,22 +326,22 @@ PyTorch has three implementations of each optimizer: the default, `foreach` and 
 table tries all of them before the measurement and uses the fastest.
 
 <!-- begin optim -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.91 7.00 7.00.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 5.53 5.91 5.81.
 
 | benchmark                 | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------------- | ---------: | ------: | -------------------: |
-| step_sgd_mnist            |    7.93 µs | 54.4 µs |                 6.86 |
-| step_sgd_100x64           |    14.8 µs | 66.1 µs |                 4.47 |
-| step_sgd_momentum_mnist   |    15.0 µs |  107 µs |                 7.18 |
-| step_sgd_momentum_100x64  |    21.2 µs |  200 µs |                 9.41 |
-| step_adam_mnist           |    12.8 µs |  126 µs |                 9.85 |
-| step_adam_100x64          |    45.3 µs |  602 µs |                13.30 |
-| step_adamw_mnist          |    14.1 µs |  124 µs |                 8.81 |
-| step_adamw_100x64         |    44.3 µs |  686 µs |                15.51 |
-| zero_grad_100x64          |    2.22 µs | 17.6 µs |                 7.93 |
-| zero_grad_to_zeros_100x64 |    26.3 µs | 40.2 µs |                 1.53 |
-| train_sgd_mnist           |    59.7 µs |  285 µs |                 4.77 |
-| train_adam_mnist          |    67.4 µs |  363 µs |                 5.39 |
+| step_sgd_mnist            |    11.7 µs | 49.1 µs |                 4.20 |
+| step_sgd_100x64           |    14.6 µs | 64.3 µs |                 4.42 |
+| step_sgd_momentum_mnist   |    20.0 µs |  107 µs |                 5.35 |
+| step_sgd_momentum_100x64  |    20.6 µs |  196 µs |                 9.50 |
+| step_adam_mnist           |    10.7 µs |  121 µs |                11.30 |
+| step_adam_100x64          |    43.0 µs |  566 µs |                13.16 |
+| step_adamw_mnist          |    11.1 µs |  121 µs |                10.92 |
+| step_adamw_100x64         |    43.4 µs |  646 µs |                14.90 |
+| zero_grad_100x64          |    2.20 µs | 17.1 µs |                 7.77 |
+| zero_grad_to_zeros_100x64 |    25.9 µs | 39.1 µs |                 1.51 |
+| train_sgd_mnist           |    61.2 µs |  255 µs |                 4.17 |
+| train_adam_mnist          |    60.7 µs |  329 µs |                 5.42 |
 <!-- end optim -->
 
 - **PyTorch's side** used `foreach` for all rows with 100 small tensors. For the MNIST example it used
@@ -365,17 +367,17 @@ classes, batches of 64 images, SGD.
   after a step, so the second one is nearer to it.
 
 <!-- begin mnist_mlp -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 8.96 9.33 10.93.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 5.20 5.03 5.48.
 
 | benchmark                | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------------ | ---------: | ------: | -------------------: |
-| step                     |    62.5 µs |  280 µs |                 4.47 |
-| epoch                    |    76.5 ms |  402 ms |                 5.26 |
-| epoch_fastest_loader     |    68.9 ms |  353 ms |                 5.13 |
-| gpu_step                 |     144 µs |  657 µs |                 4.57 |
-| gpu_epoch                |    70.7 ms |  944 ms |                13.34 |
-| gpu_epoch_fastest_loader |    54.3 ms |  885 ms |                16.31 |
-| gpu_step_x16             |     754 µs | 6.79 ms |                 9.00 |
+| step                     |    61.7 µs |  379 µs |                 6.14 |
+| epoch                    |    65.3 ms |  419 ms |                 6.42 |
+| epoch_fastest_loader     |    62.9 ms |  357 ms |                 5.67 |
+| gpu_step                 |     149 µs |  578 µs |                 3.89 |
+| gpu_epoch                |    52.8 ms |  797 ms |                15.10 |
+| gpu_epoch_fastest_loader |    49.2 ms |  739 ms |                15.02 |
+| gpu_step_x16             |     731 µs | 5.47 ms |                 7.47 |
 <!-- end mnist_mlp -->
 
 A step on the CPU took 54 µs in a program that measured its parts, as medians of 20,000 steps at a load average
@@ -419,46 +421,58 @@ batches of 32, AdamW. The rows that begin with `mps` run on the GPU, 8 times bef
   implementations of AdamW.
 
 <!-- begin char_gpt -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 15.33 10.39 9.76.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 6.03 5.78 6.09.
 
 | benchmark      | torch2rust | PyTorch | PyTorch / torch2rust |
 | -------------- | ---------: | ------: | -------------------: |
-| forward        |    2.18 ms | 7.54 ms |                 3.45 |
-| step           |    6.64 ms | 24.1 ms |                 3.63 |
-| mps_forward_x8 |    6.51 ms | 10.7 ms |                 1.65 |
-| mps_step_x8    |    21.5 ms | 34.4 ms |                 1.60 |
+| forward        |    1.72 ms | 5.63 ms |                 3.27 |
+| step           |    4.75 ms | 17.3 ms |                 3.64 |
+| mps_forward_x8 |    5.33 ms | 9.80 ms |                 1.84 |
+| mps_step_x8    |    16.8 ms | 31.6 ms |                 1.88 |
 <!-- end char_gpt -->
 
-The parts of a step, each measured by itself with its gradients, as the fastest tenth of 210 calls at load
-averages from 7 to 11. A step has two layers. The three projections of attention are one product with 384
-columns, and their outputs are not copied. Attention on the CPU stands for its two operators alone.
+The parts of a step on the CPU, each measured by itself with its gradients, as the fastest tenth of 210 calls at
+load averages from 7 to 11. A step has two layers. The three projections of attention are one product with 384
+columns, and their outputs are not copied. Attention stands for its two operators alone.
 
-| part, with gradients                |     CPU |     mps |
-| ----------------------------------- | ------: | ------: |
-| the four linear layers of a layer   | 1030 µs |  680 µs |
-| attention of a layer                |  250 µs |  280 µs |
-| GELU of a layer                     |  450 µs |   66 µs |
-| the two normalizations of a layer   |   64 µs |  107 µs |
-| cross entropy                       |   41 µs |  120 µs |
-| both tables of numbers              |   74 µs |   46 µs |
-| AdamW for the parameters of a layer |   40 µs |   22 µs |
+| part, with gradients                |    time |
+| ----------------------------------- | ------: |
+| the four linear layers of a layer   | 1030 µs |
+| attention of a layer                |  250 µs |
+| GELU of a layer                     |  450 µs |
+| the two normalizations of a layer   |   64 µs |
+| cross entropy                       |   41 µs |
+| both tables of numbers              |   74 µs |
+| AdamW for the parameters of a layer |   40 µs |
 
-- **The products of the linear layers** are the largest part on both devices. Their 2.4 billion operations
-  per layer would take 460 µs at the speed that the GPU reaches for large products.
-- **Attention on the GPU** multiplies at 1,000 to 1,500 GFLOPS, where large products reach 5,200. Between two
-  products, the scores of a tile go through threadgroup memory, where each thread computes the exponentials
-  of a row one by one. Its backward pass needs 7 products for the 2 of the forward pass, and takes 4 times
-  as long.
+On `mps`, the times are those that the GPU needs for the kernels of a whole step if each runs alone, as means of
+640 steps at load averages from 7 to 12. Together that is 2.46 ms. A step takes 2.1 ms, because independent
+commands overlap.
+
+| kernels                                     | commands |    time |
+| ------------------------------------------- | -------: | ------: |
+| products of the linear layers               |       27 | 1345 µs |
+| attention and its gradients                 |        6 |  337 µs |
+| layer norm and its gradients                |       15 |  203 µs |
+| AdamW                                       |       30 |  142 µs |
+| GELU and its gradient                       |        3 |  108 µs |
+| sums for the gradients of the biases        |       10 |   92 µs |
+| cross entropy                               |        3 |   24 µs |
+| additions, copies and the tables of numbers |       25 |  211 µs |
+
+- **The products of the linear layers** are the largest part on both devices. On the GPU they run at 3,700 to
+  4,700 GFLOPS, where large ones reach 5,200. Thirteen other tiles were tried for each of their sizes, and for
+  the large ones none was more than 4 % faster.
+- **Attention on the GPU** took 565 µs of a step before its tiles were narrow ([operators on the
+  GPU](#operators-on-the-gpu-of-a-mac)). Its products alone would take 90 µs. The rest goes into the
+  exponentials, and into waiting between two products, whose scores go through threadgroup memory.
 - **GELU on the CPU** is an exponential and two polynomials for each of a million numbers, about 25 cycles
   for 4 of them.
 
 What was tried after our side was faster than PyTorch:
 
-- On the GPU, less threadgroup memory for each group, so that more of them fit on a core: a sixth faster for
-  a causal text of 1024 places, and nothing for 64. The gradients of the key and the value in kernels of their
-  own for heads with more than 32 elements: 2 to 5 % for long texts. The mean of the gradients in a row
-  only once: 7 % for long texts with gradients. With 64 places, each changed attention by less than 3 %, which
-  is less than 1 % of a step.
+- On the GPU, narrow tiles for attention, sums that load whole rows, 32 rows in each group for layer norm and
+  softmax, and the gradient of GELU as the last step of a product. Together they made a step a quarter faster.
 - On the CPU, only the visible scores of a causal mask: 40 % less time for the exponentials, about 1 % of a
   step. Sharing the heads in the backward pass so that a thread can take over those of another one: from about
   375 to 160 µs in each layer, about 7 % of a step. The threads share two matrix units, so they do not finish
@@ -475,38 +489,38 @@ and the width of an image. `backward` computes the gradients of the input, the w
 rows with `mps` make four calls and then wait for the GPU, which takes about 0.1 ms for each row.
 
 <!-- begin mnist_cnn -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 6.72 8.13 11.43.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 6.10 5.02 5.54.
 
 | benchmark                             | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------------------------- | ---------: | ------: | -------------------: |
-| step                                  |    3.97 ms | 28.8 ms |                 7.25 |
-| conv3x3_32_64_26x26                   |     663 µs | 6.75 ms |                10.18 |
-| conv3x3_32_64_26x26_backward          |    1.82 ms | 12.2 ms |                 6.68 |
-| conv1x1_64_64_26x26                   |     257 µs | 12.3 ms |                47.99 |
-| conv1x1_64_64_26x26_backward          |     566 µs | 6.98 ms |                12.33 |
-| depthwise3x3_64_26x26                 |     582 µs |  694 µs |                 1.19 |
-| depthwise3x3_64_26x26_backward        |    1.43 ms |  153 ms |               107.14 |
-| conv3x3_64_128_56x56                  |    19.1 ms | 46.5 ms |                 2.44 |
-| conv3x3_64_128_56x56_backward         |    37.6 ms |  101 ms |                 2.69 |
-| max_pool2d                            |     524 µs |  832 µs |                 1.59 |
-| max_pool2d_backward                   |    58.1 µs |  355 µs |                 6.11 |
-| avg_pool2d                            |     245 µs |  350 µs |                 1.43 |
-| batch_norm                            |     166 µs |  867 µs |                 5.22 |
-| batch_norm_backward                   |     163 µs |  497 µs |                 3.05 |
-| step_mps_x4                           |    8.52 ms | 8.76 ms |                 1.03 |
-| conv3x3_32_64_26x26_mps_x4            |    1.34 ms | 1.06 ms |                 0.79 |
-| conv3x3_32_64_26x26_backward_mps_x4   |    3.77 ms | 2.61 ms |                 0.69 |
-| conv1x1_64_64_26x26_mps_x4            |     539 µs |  637 µs |                 1.18 |
-| conv1x1_64_64_26x26_backward_mps_x4   |    1.14 ms | 1.32 ms |                 1.16 |
-| depthwise3x3_64_26x26_mps_x4          |     920 µs |  560 µs |                 0.61 |
-| depthwise3x3_64_26x26_backward_mps_x4 |    2.09 ms | 3.07 ms |                 1.47 |
-| conv3x3_64_128_56x56_mps_x4           |    25.3 ms | 17.5 ms |                 0.69 |
-| conv3x3_64_128_56x56_backward_mps_x4  |    64.8 ms | 43.9 ms |                 0.68 |
-| max_pool2d_mps_x4                     |     366 µs |  346 µs |                 0.94 |
-| max_pool2d_backward_mps_x4            |     488 µs | 1.51 ms |                 3.10 |
-| avg_pool2d_mps_x4                     |     275 µs |  513 µs |                 1.86 |
-| batch_norm_mps_x4                     |     639 µs |  701 µs |                 1.10 |
-| batch_norm_backward_mps_x4            |     664 µs | 1.00 ms |                 1.51 |
+| step                                  |    4.83 ms | 28.1 ms |                 5.83 |
+| conv3x3_32_64_26x26                   |     640 µs | 6.74 ms |                10.54 |
+| conv3x3_32_64_26x26_backward          |    1.43 ms | 12.2 ms |                 8.55 |
+| conv1x1_64_64_26x26                   |     260 µs | 13.2 ms |                50.66 |
+| conv1x1_64_64_26x26_backward          |     609 µs | 6.90 ms |                11.33 |
+| depthwise3x3_64_26x26                 |     590 µs |  692 µs |                 1.17 |
+| depthwise3x3_64_26x26_backward        |    1.71 ms |  151 ms |                88.40 |
+| conv3x3_64_128_56x56                  |    20.1 ms | 47.3 ms |                 2.36 |
+| conv3x3_64_128_56x56_backward         |    37.3 ms | 96.9 ms |                 2.60 |
+| max_pool2d                            |     519 µs |  886 µs |                 1.71 |
+| max_pool2d_backward                   |    50.2 µs |  427 µs |                 8.51 |
+| avg_pool2d                            |     232 µs |  345 µs |                 1.48 |
+| batch_norm                            |     210 µs |  796 µs |                 3.79 |
+| batch_norm_backward                   |     167 µs |  425 µs |                 2.55 |
+| step_mps_x4                           |    5.29 ms | 8.64 ms |                 1.63 |
+| conv3x3_32_64_26x26_mps_x4            |     738 µs | 1.05 ms |                 1.42 |
+| conv3x3_32_64_26x26_backward_mps_x4   |    2.13 ms | 2.58 ms |                 1.21 |
+| conv1x1_64_64_26x26_mps_x4            |     543 µs |  624 µs |                 1.15 |
+| conv1x1_64_64_26x26_backward_mps_x4   |    1.13 ms | 1.34 ms |                 1.19 |
+| depthwise3x3_64_26x26_mps_x4          |     494 µs |  572 µs |                 1.16 |
+| depthwise3x3_64_26x26_backward_mps_x4 |     993 µs | 3.03 ms |                 3.06 |
+| conv3x3_64_128_56x56_mps_x4           |    14.7 ms | 17.5 ms |                 1.19 |
+| conv3x3_64_128_56x56_backward_mps_x4  |    29.2 ms | 43.7 ms |                 1.50 |
+| max_pool2d_mps_x4                     |     261 µs |  353 µs |                 1.35 |
+| max_pool2d_backward_mps_x4            |     263 µs | 1.51 ms |                 5.76 |
+| avg_pool2d_mps_x4                     |     255 µs |  522 µs |                 2.05 |
+| batch_norm_mps_x4                     |     627 µs |  700 µs |                 1.12 |
+| batch_norm_backward_mps_x4            |     661 µs | 1.04 ms |                 1.57 |
 <!-- end mnist_cnn -->
 
 **On the CPU,** a convolution is a product of matrices for the matrix unit. Patches of the image go straight into
@@ -520,29 +534,67 @@ What was tried after our side was faster:
 - A `max_pool2d` that compares a whole row of the output with one element of the kernel at a time, as vector
   instructions would like it. It took 1.5 ms instead of 0.2 ms for these images, whose rows are short.
 
-The method of Winograd is not used. It would need fewer multiplications, but its results are less exact: NNPACK
-uses it, and its gradients are up to 160 times as far from the exact ones as our tolerance allows.
+The method of Winograd is not used here. It would need fewer multiplications, but its results are less exact: NNPACK
+uses it, and its gradients are up to 160 times as far from the exact ones as our tolerance for the CPU allows.
 
-**On the GPU,** a group of 32 threads multiplies blocks of 8 channels and 8 neighbouring positions, up to 4x4 at a
-time. Where an image has a padding, another kernel writes it with zeros around it first.
+**On the GPU,** there are several kernels:
 
-- **Kernels of 3x3** are where PyTorch is faster. Its library for `mps` does something special for them. With 64
-  images of 64x58x58 and 128 channels after, it computes 3.5 TMAC/s for a kernel of 3x3, but 2.5 to 2.6 for 4x4, 5x5,
-  7x7, for 3x3 with a dilation, and for `torch.mm`. Ours computes 2.5. The GPU could do 3.25 (see below), so the
-  library must need fewer multiplications. A method like that of Winograd adds blocks to each other, and CubeCL
-  0.11.4 has no additions of blocks for Metal. As products with matrices of ones, the additions would cost about
-  as much as they save. That is an estimate from the times of loads and products, and was not measured.
-- **Loads** of blocks from memory take a sixth of the time of a large convolution, and the products the rest.
-- **The gradient of the bias** costs little, because the kernel for the weight adds it up as well.
-- **Depthwise convolutions** compute single elements. With a program for each small kernel, all loads of an element
-  start at once, which made them twice as fast.
+- **Kernels of 3x3** use the method of Winograd, which needs fewer multiplications. With tiles of 4x4 positions,
+  a convolution needs a quarter of them, and with tiles of 2x2 four ninths. The longer the sums over the
+  channels are, the less exact it gets, so there are 4x4 positions up to 32 channels before the convolution, and
+  2x2 with more. PyTorch does not use this method: if one pixel changes, only the 3x3 positions around it change
+  there. Its library computes up to 3.7 TMAC/s for 3x3. For other kernels it reaches 2.6, as our products do.
+  How it does that is not known.
+- **Small kernels with one input channel for each output,** as in depthwise convolutions and for images with one
+  channel, have a kernel in which a thread computes four neighbouring positions, whose pixels are mostly the
+  same.
+- **All others** are products of blocks of 8 channels and 8 neighbouring positions, up to 4x4 blocks at a time.
+  Where an image has a padding, another kernel writes it with zeros around it first.
 
-The step was 2.7 ms at first. Images with their padding instead of blocks that threads collect at the borders made
-it 2.25 ms, and the gradient of the bias along with that of the weight 2.16 ms. After that:
+`relu` after a convolution, and its gradient before one, cost no time of their own, because they are the last step
+of these kernels ([joined commands](#joined-commands)). For `conv3x3_64_128_56x56` that would be 0.7 ms more.
 
-- Tiles of 2x4, 4x2, 4x3, 4x5, 4x6, 5x4, 6x4, 8x1, 8x2 and 8x4 blocks. None was faster than 4x4.
-- 256, 512, 1024 and 2048 groups for the gradient of the weight. 512 made the step 2 % faster than 1024.
-- Weights in an order in which no block has to be transposed when it is loaded: 2 % faster.
+If each kernel runs alone, the GPU needs 1.33 ms for a step on `mps`: 0.81 for the convolutions and their
+gradients, 0.18 for the products of the linear layers, 0.15 for the pooling and 0.13 for Adam. Before these
+kernels it was 2.25 ms.
+
+What limits them now:
+
+- **Tiles of 4x4** need 9/4 of the memory of the image for the transformed pixels. Writing them takes a third of
+  the time for 32 channels. If all are written before the first is used, they do not fit the cache of the GPU,
+  and a large convolution took 6 % longer. So the tiles are computed in parts of 16 MB.
+- **Tiles of 2x2** need four times the memory of the image. Up to 64 outputs, each group of threads transforms
+  its pixels itself instead, which is a quarter faster. Between the steps of a group, all of its threads wait
+  for each other. CubeCL also puts a barrier after each block that is stored. The same kernel without these was
+  15 % faster for 64 channels.
+- **`max_pool2d_backward`** reads and writes at the speed of the memory. The kernel looks only at the windows that
+  cover a pixel. That is right for the indices that `max_pool2d` has computed itself and that nobody has changed,
+  which the backend checks. For all others, `scatter_add` adds up the elements as before.
+
+**Exactness.** With random numbers, the error of tiles of 4x4 is about twice that of a direct sum in `float32`.
+The tests have a harder case: numbers that are multiples of 1/256, for which a direct sum has no error at all.
+The errors here are for such numbers, by the measure of the tests, whose tolerance is 1e-4. With 64 channels,
+the gradient of the input was up to 2.6e-4 away from the exact one with tiles of 4x4. That is why there are
+tiles of 2x2, whose error was 3e-5. PyTorch is not always within the tolerance either: its gradient of the input
+on `mps` was 3.0e-4 away with 256 channels, and ours as well.
+
+The gradient of the weight adds up all positions of all images, which makes long sums. For 16 images of 18x19
+with 40 channels before and 48 after, ours was up to 3.6e-4 away, that of PyTorch 1.1e-4 on `mps` and 1.9e-3 on
+the CPU. A pixel that is not finite reaches all positions of its tiles, and not only those whose kernel covers
+it, as on the CPU of PyTorch.
+
+What was tried:
+
+- The points 0, ±1, ±2 for tiles of 4x4, which are the usual ones: twice the error of 0, ±√2/2, ±√2. A
+  search over other points found none that is more than 6 % better.
+- Tiles of 4x4 whose pixels are transformed in the kernel for the products: 1.4 to 1.6 times as long for large
+  images, because the threads wait for each other twice for every 8 channels.
+- More than 20 other numbers of blocks and planes for the products of the transformed tiles of either size. The
+  best ones are in use.
+- Two buffers for the transformed pixels that take turns, so that the GPU transforms the next part while it
+  multiplies the last one: up to 20 % slower, because both have to fit the cache.
+- 8 and 16 parts for the gradient of the weight instead of 4: more exact for some sizes, and up to a quarter
+  slower.
 
 ## Products on the GPU of a Mac
 
@@ -552,27 +604,27 @@ about 0.1 ms on both sides, as the row `wait` of the next table shows, and it de
 small product.
 
 <!-- begin gpu_matmul -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 7.11 10.28 11.77.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 4.78 5.49 5.97.
 
 | benchmark                 | torch2rust | PyTorch | PyTorch / torch2rust |
 | ------------------------- | ---------: | ------: | -------------------: |
-| f32_64_x16                |     148 µs |  416 µs |                 2.80 |
-| f32_128_x16               |     147 µs |  349 µs |                 2.37 |
-| f32_256_x16               |     256 µs |  379 µs |                 1.48 |
-| f32_512                   |     146 µs |  186 µs |                 1.27 |
-| f32_1024                  |     518 µs |  570 µs |                 1.10 |
-| f32_2048                  |    3.34 ms | 3.41 ms |                 1.02 |
-| f32_1000                  |     526 µs |  548 µs |                 1.04 |
-| f32_2048_transposed       |    3.38 ms | 3.86 ms |                 1.14 |
-| mnist_forward_1_x16       |     199 µs |  573 µs |                 2.89 |
-| mnist_forward_2_x16       |     127 µs |  390 µs |                 3.07 |
-| mnist_backward_2_x16      |     130 µs |  425 µs |                 3.27 |
-| mnist_backward_hidden_x16 |     131 µs |  375 µs |                 2.86 |
-| mnist_backward_1_x16      |     205 µs |  365 µs |                 1.78 |
-| bmm_32x64_x16             |     212 µs |  339 µs |                 1.60 |
-| bmm_256x16_x16            |     143 µs |  363 µs |                 2.55 |
-| matrix_vector_x16         |    1.15 ms | 1.19 ms |                 1.03 |
-| vector_matrix_x16         |    1.09 ms | 1.31 ms |                 1.20 |
+| f32_64_x16                |     152 µs |  679 µs |                 4.46 |
+| f32_128_x16               |     152 µs |  336 µs |                 2.21 |
+| f32_256_x16               |     260 µs |  385 µs |                 1.48 |
+| f32_512                   |     148 µs |  182 µs |                 1.23 |
+| f32_1024                  |     511 µs |  549 µs |                 1.07 |
+| f32_2048                  |    3.32 ms | 3.32 ms |                 1.00 |
+| f32_1000                  |     531 µs |  548 µs |                 1.03 |
+| f32_2048_transposed       |    3.36 ms | 3.74 ms |                 1.11 |
+| mnist_forward_1_x16       |     194 µs |  561 µs |                 2.88 |
+| mnist_forward_2_x16       |     133 µs |  361 µs |                 2.71 |
+| mnist_backward_2_x16      |     133 µs |  407 µs |                 3.05 |
+| mnist_backward_hidden_x16 |     134 µs |  350 µs |                 2.60 |
+| mnist_backward_1_x16      |     208 µs |  335 µs |                 1.61 |
+| bmm_32x64_x16             |     217 µs |  323 µs |                 1.49 |
+| bmm_256x16_x16            |     150 µs |  316 µs |                 2.11 |
+| matrix_vector_x16         |    1.24 ms | 1.25 ms |                 1.01 |
+| vector_matrix_x16         |    1.02 ms | 1.26 ms |                 1.24 |
 <!-- end gpu_matmul -->
 
 - **Large products** run at 5,200 to 5,300 GFLOPS on the GPU itself, without the wait. The GPU could
@@ -592,50 +644,61 @@ one operator on one element. `chain_of_20` adds 20 times, each time to the resul
 `expression_1000000` is `(x - y) * (x - y) * 0.5 + x` in four operators. `item` reads a number back.
 
 <!-- begin gpu_ops -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 12.60 15.70 16.13.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 4.27 5.25 5.84.
 
 | benchmark                                       | torch2rust | PyTorch | PyTorch / torch2rust |
 | ----------------------------------------------- | ---------: | ------: | -------------------: |
-| wait                                            |    96.6 µs | 91.0 µs |                 0.94 |
-| add_1_x16                                       |     127 µs |  136 µs |                 1.07 |
-| add_1000_x16                                    |     126 µs |  130 µs |                 1.03 |
-| add_100000_x4                                   |     107 µs |  118 µs |                 1.10 |
-| add_1000000_x4                                  |     212 µs |  247 µs |                 1.17 |
-| add_10000000_x4                                 |    2.30 ms | 2.24 ms |                 0.97 |
-| relu_1000000_x4                                 |     184 µs |  167 µs |                 0.91 |
-| gelu_1000000_x4                                 |     211 µs |  255 µs |                 1.21 |
-| sum_1000000_x4                                  |     151 µs |  214 µs |                 1.42 |
-| sum_rows_1000x1000_x4                           |     199 µs |  202 µs |                 1.01 |
-| softmax_64x10_x16                               |     162 µs |  398 µs |                 2.45 |
-| softmax_1000x1000_x4                            |     250 µs |  343 µs |                 1.37 |
-| cross_entropy_64x10_x16                         |     175 µs | 1.32 ms |                 7.50 |
-| sgd_784x128_x16                                 |     108 µs |  158 µs |                 1.47 |
-| transposed_copy_1000x1000_x4                    |     345 µs |  345 µs |                 1.00 |
-| convert_1000000_x4                              |     224 µs |  278 µs |                 1.24 |
-| from_cpu_1000000                                |    53.9 µs |  151 µs |                 2.81 |
-| to_cpu_1000000                                  |    55.5 µs |  160 µs |                 2.88 |
-| chain_of_20                                     |     132 µs |  140 µs |                 1.06 |
-| expression_1000000_x4                           |     207 µs |  476 µs |                 2.30 |
-| item                                            |    86.0 µs |  106 µs |                 1.24 |
-| group_norm_32x64x32x32_x4                       |     404 µs | 4.47 ms |                11.08 |
-| embedding_32x64x128_x16                         |     277 µs |  444 µs |                 1.61 |
-| layer_norm_with_gradients_32x64x128_x16         |     894 µs | 2.31 ms |                 2.58 |
-| layer_norm_32x64x128_x16                        |     293 µs |  293 µs |                 1.00 |
-| layer_norm_64x512x1024                          |    1.40 ms | 1.50 ms |                 1.08 |
-| attention_32x4x64x32_x16                        |     857 µs | 2.04 ms |                 2.38 |
-| attention_causal_32x4x64x32_x16                 |     838 µs | 2.06 ms |                 2.46 |
-| attention_with_gradients_causal_32x4x64x32_x16  |    3.89 ms | 6.34 ms |                 1.63 |
-| attention_1x12x1024x64_x4                       |    7.10 ms | 9.93 ms |                 1.40 |
-| attention_causal_1x12x1024x64_x4                |    4.35 ms | 10.1 ms |                 2.32 |
-| attention_with_gradients_causal_1x12x1024x64_x4 |    22.5 ms | 23.7 ms |                 1.05 |
+| wait                                            |     113 µs |  109 µs |                 0.96 |
+| add_1_x16                                       |     136 µs |  137 µs |                 1.00 |
+| add_1000_x16                                    |     120 µs |  130 µs |                 1.08 |
+| add_100000_x4                                   |     107 µs |  109 µs |                 1.02 |
+| add_1000000_x4                                  |     206 µs |  207 µs |                 1.00 |
+| add_10000000_x4                                 |    2.10 ms | 2.11 ms |                 1.00 |
+| relu_1000000_x4                                 |     181 µs |  177 µs |                 0.98 |
+| gelu_1000000_x4                                 |     217 µs |  260 µs |                 1.20 |
+| sum_1000000_x4                                  |     147 µs |  214 µs |                 1.45 |
+| sum_rows_1000x1000_x4                           |     145 µs |  189 µs |                 1.30 |
+| softmax_64x10_x16                               |     157 µs |  376 µs |                 2.40 |
+| softmax_1000x1000_x4                            |     238 µs |  333 µs |                 1.40 |
+| cross_entropy_64x10_x16                         |     165 µs | 1.13 ms |                 6.88 |
+| sgd_784x128_x16                                 |     113 µs |  155 µs |                 1.37 |
+| transposed_copy_1000x1000_x4                    |     340 µs |  345 µs |                 1.02 |
+| convert_1000000_x4                              |     223 µs |  262 µs |                 1.17 |
+| from_cpu_1000000                                |    50.8 µs |  149 µs |                 2.93 |
+| to_cpu_1000000                                  |    49.0 µs |  153 µs |                 3.13 |
+| chain_of_20                                     |     117 µs |  141 µs |                 1.20 |
+| expression_1000000_x4                           |     207 µs |  477 µs |                 2.30 |
+| item                                            |    93.5 µs |  105 µs |                 1.13 |
+| group_norm_32x64x32x32_x4                       |     412 µs | 4.27 ms |                10.36 |
+| embedding_32x64x128_x16                         |     252 µs |  405 µs |                 1.61 |
+| layer_norm_with_gradients_32x64x128_x16         |     602 µs | 1.91 ms |                 3.18 |
+| layer_norm_32x64x128_x16                        |     291 µs |  292 µs |                 1.00 |
+| layer_norm_64x512x1024                          |    1.34 ms | 1.45 ms |                 1.08 |
+| attention_32x4x64x32_x16                        |     655 µs | 2.05 ms |                 3.14 |
+| attention_causal_32x4x64x32_x16                 |     567 µs | 2.10 ms |                 3.71 |
+| attention_with_gradients_causal_32x4x64x32_x16  |    2.18 ms | 5.41 ms |                 2.48 |
+| attention_1x12x1024x64_x4                       |    4.36 ms | 9.38 ms |                 2.15 |
+| attention_causal_1x12x1024x64_x4                |    2.51 ms | 9.53 ms |                 3.79 |
+| attention_with_gradients_causal_1x12x1024x64_x4 |    13.4 ms | 22.6 ms |                 1.69 |
 <!-- end gpu_ops -->
 
 For operators on a million elements the memory is the limit, so both sides take the same time.
+`layer_norm_32x64x128_x16` is equal as well: 0.1 ms of it is the wait, and the rest 12 µs for each call.
 
 The rows with gradients of attention and layer norm run the operator, its backward pass and the engine.
 For more than 8 places of the query, `mps` of PyTorch makes the matrix of all scores, so a causal mask
-saves it nothing. For a text of 1024 places with gradients both sides are equal. The section about the GPT
-example says what limits our side.
+saves it nothing.
+
+What made some operators faster than before:
+
+- **Sums** over the rows or the columns of a matrix: a group of threads works on 32 of them at once, so that the
+  threads of a plane always load neighbours in memory. The sum over 2048 rows of 512 numbers took 78 µs with a
+  group for each column, and takes 14 now.
+- **Attention:** a group computes 8 places of the result and goes through 32 or 64 of the others at a time. With
+  32 for both, it needed up to four times the threadgroup memory, and few groups found room on a core. This made
+  attention 1.3 to 1.8 times as fast. Of six pairs of sizes these were the best.
+- **Layer norm and softmax** of rows with up to 256 elements: a group has 32 rows instead of one, and the threads
+  keep their elements in registers.
 
 The rows near 1 are equal to PyTorch: in seven runs at load averages from 6 to 32, `add_100000_x4` lay
 between 0.91 and 1.02. It consists of 15 µs of work and a wait that is the same for both. With one addition
@@ -646,7 +709,9 @@ of 100,000 numbers, the command goes to the GPU after 6 µs, the GPU begins afte
 
 Commands wait until 16 have come together or somebody waits for a result. Then elementwise commands become
 one kernel where nobody can see the results between them any more, and so do the two parts of
-`cross_entropy`. Medians of 9 rounds at a load average of 7, with joining turned off and on:
+`cross_entropy`. Products, convolutions and the gradient of `max_pool2d` can do one more step for each element
+before they write it: `relu`, or the gradient of `relu` or `gelu`. Medians of 9 rounds at a load average of 7, with
+joining turned off and on:
 
 | benchmark               | separate |  joined | PyTorch |
 | ----------------------- | -------: | ------: | ------: |
@@ -686,34 +751,34 @@ The same on `mps`. A call makes one step, or 16 if the name ends with `x16`, and
 The wait takes about 0.1 ms, as the row `wait` of the table before shows.
 
 <!-- begin gpu_optim -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 7.17 9.44 11.23.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. Median of 9 rounds. Load averages afterwards: 3.20 4.61 5.53.
 
 | benchmark                     | torch2rust | PyTorch | PyTorch / torch2rust |
 | ----------------------------- | ---------: | ------: | -------------------: |
-| step_sgd_mnist                |     101 µs |  153 µs |                 1.52 |
-| step_sgd_100x64               |     130 µs |  230 µs |                 1.76 |
-| step_sgd_momentum_mnist       |    92.5 µs |  182 µs |                 1.96 |
-| step_sgd_momentum_100x64      |     146 µs |  309 µs |                 2.12 |
-| step_adam_mnist               |     108 µs |  427 µs |                 3.95 |
-| step_adam_100x64              |     210 µs |  600 µs |                 2.85 |
-| step_adamw_mnist              |    98.1 µs |  442 µs |                 4.51 |
-| step_adamw_100x64             |     212 µs |  601 µs |                 2.83 |
-| zero_grad_100x64              |    2.27 µs | 18.1 µs |                 8.00 |
-| zero_grad_to_zeros_100x64     |     177 µs |  317 µs |                 1.78 |
-| train_sgd_mnist               |     132 µs |  620 µs |                 4.69 |
-| train_adam_mnist              |     136 µs |  874 µs |                 6.43 |
-| step_sgd_mnist_x16            |     148 µs |  447 µs |                 3.02 |
-| step_sgd_100x64_x16           |    1.08 ms | 1.67 ms |                 1.54 |
-| step_sgd_momentum_mnist_x16   |     169 µs |  886 µs |                 5.23 |
-| step_sgd_momentum_100x64_x16  |    1.28 ms | 2.52 ms |                 1.97 |
-| step_adam_mnist_x16           |     216 µs | 3.59 ms |                16.64 |
-| step_adam_100x64_x16          |    1.92 ms | 6.44 ms |                 3.36 |
-| step_adamw_mnist_x16          |     214 µs | 3.82 ms |                17.89 |
-| step_adamw_100x64_x16         |    2.00 ms | 6.57 ms |                 3.28 |
-| zero_grad_100x64_x16          |    36.1 µs |  289 µs |                 8.01 |
-| zero_grad_to_zeros_100x64_x16 |    1.93 ms | 2.86 ms |                 1.48 |
-| train_sgd_mnist_x16           |     779 µs | 6.70 ms |                 8.60 |
-| train_adam_mnist_x16          |     810 µs | 7.85 ms |                 9.69 |
+| step_sgd_mnist                |     112 µs |  152 µs |                 1.35 |
+| step_sgd_100x64               |     136 µs |  215 µs |                 1.58 |
+| step_sgd_momentum_mnist       |    94.7 µs |  151 µs |                 1.60 |
+| step_sgd_momentum_100x64      |     158 µs |  228 µs |                 1.44 |
+| step_adam_mnist               |     102 µs |  320 µs |                 3.15 |
+| step_adam_100x64              |     212 µs |  495 µs |                 2.33 |
+| step_adamw_mnist              |    97.4 µs |  346 µs |                 3.55 |
+| step_adamw_100x64             |     218 µs |  512 µs |                 2.35 |
+| zero_grad_100x64              |    2.24 µs | 17.3 µs |                 7.72 |
+| zero_grad_to_zeros_100x64     |     179 µs |  282 µs |                 1.58 |
+| train_sgd_mnist               |     136 µs |  531 µs |                 3.90 |
+| train_adam_mnist              |     140 µs |  678 µs |                 4.83 |
+| step_sgd_mnist_x16            |     151 µs |  420 µs |                 2.78 |
+| step_sgd_100x64_x16           |    1.07 ms | 1.47 ms |                 1.37 |
+| step_sgd_momentum_mnist_x16   |     168 µs |  860 µs |                 5.12 |
+| step_sgd_momentum_100x64_x16  |    1.25 ms | 2.57 ms |                 2.07 |
+| step_adam_mnist_x16           |     212 µs | 3.41 ms |                16.09 |
+| step_adam_100x64_x16          |    1.89 ms | 6.67 ms |                 3.52 |
+| step_adamw_mnist_x16          |     214 µs | 3.50 ms |                16.33 |
+| step_adamw_100x64_x16         |    1.91 ms | 6.69 ms |                 3.50 |
+| zero_grad_100x64_x16          |    35.5 µs |  277 µs |                 7.80 |
+| zero_grad_to_zeros_100x64_x16 |    1.76 ms | 2.86 ms |                 1.62 |
+| train_sgd_mnist_x16           |     725 µs | 5.77 ms |                 7.96 |
+| train_adam_mnist_x16          |     790 µs | 6.92 ms |                 8.76 |
 <!-- end gpu_optim -->
 
 - **PyTorch's side** used `fused` for all rows with 100 small tensors, for which the other two take up to
