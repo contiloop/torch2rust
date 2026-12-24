@@ -16,7 +16,10 @@ pub fn run() -> Result<(), String> {
                 sh("cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
             }),
         ),
-        ("tests against PyTorch", Box::new(|| sh("cargo", &["test", "--workspace"]))),
+        (
+            "tests against PyTorch",
+            Box::new(|| sh("cargo", &["test", "--no-fail-fast", "--workspace"])),
+        ),
         ("port map", Box::new(|| portmap::run(true))),
         ("dependency direction", Box::new(deps::run)),
         ("licence files", Box::new(licence_files)),

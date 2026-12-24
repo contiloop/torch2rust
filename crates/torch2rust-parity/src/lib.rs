@@ -137,11 +137,13 @@ fn generate(root: &Path, name: &str, folder: &Path) {
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()
         .expect("Python starts");
-    assert!(
-        output.status.success(),
-        "cannot generate suite {name}:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    if !output.status.success() {
+        // The reason comes last, after any number of warnings.
+        let text = String::from_utf8_lossy(&output.stderr);
+        let lines: Vec<&str> = text.lines().collect();
+        let end = lines[lines.len().saturating_sub(40)..].join("\n");
+        panic!("cannot generate suite {name} ({}):\n{end}", output.status);
+    }
 }
 
 /// How far a value may be from the reference: `|actual - expected| <= atol + rtol * |expected|`.

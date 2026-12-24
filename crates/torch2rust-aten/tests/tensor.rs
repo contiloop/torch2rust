@@ -46,6 +46,16 @@ fn data_goes_in_and_comes_out() {
     assert_eq!(Tensor::from_slice(&[7i64], []).to_vec::<i64>(), [7]);
 }
 
+/// As an integer the step is 0. The original divides by it, which ends the process on x86.
+#[test]
+fn an_integer_range_needs_a_step_of_at_least_one() {
+    let range = |step: f64, dtype| {
+        ops::arange_start_step::call(0.into(), 1.into(), step.into(), Some(dtype), None, None, None)
+    };
+    assert_eq!(kind(range(0.3, ScalarType::Long)), ErrorKind::Runtime);
+    assert_eq!(range(0.3, ScalarType::Float).unwrap().numel(), 4);
+}
+
 #[test]
 fn data_can_be_used_in_place() {
     let x = arange(&[4]);
