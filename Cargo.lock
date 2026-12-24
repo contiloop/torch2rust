@@ -4057,6 +4057,9 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "torch2rust-aten",
+ "torch2rust-c10",
+ "torch2rust-codegen",
 ]
 
 [[package]]

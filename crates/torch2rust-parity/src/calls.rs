@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Makes the operator calls of a suite such as `aten_ops` and compares the results with those of
+//! PyTorch.
+
+use crate::Case;
+use crate::boxed::{Arguments, IValue, call_boxed};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::str::FromStr;
+use torch2rust_aten::Tensor;
+use torch2rust_c10::{Device, Result, Scalar};
+
+/// How a test makes the calls and what it accepts.
+pub trait Setting {
+    /// Where the tensors of the call are.
+    fn device(&self, call: &Value) -> Device {
+        Device::from_str(call["device"].as_str().unwrap()).unwrap()
+    }
+
+    /// Whether the result differs from PyTorch on purpose. Every case needs its reason in the code.
+    fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool;
+
+    /// How far an element of the type may be from that of PyTorch, relative to its size or to 1.
+    fn tolerance(&self, _call: &Value, dtype: &str) -> f64 {
+        cpu_tolerance(dtype)
+    }
+}
+
+fn number(value: Scalar) -> Value {
+    match value {
+        Scalar::Bool(value) => json!(value),
+        Scalar::Long(value) => json!(value),
+        Scalar::Double(value) if value.is_finite() => json!(value),
+        Scalar::Double(value) => json!(value.to_string()),
+        other => panic!("no operator returns {other:?}"),
+    }
+}
+
+fn elements(tensor: &Tensor) -> Result<Vec<Value>> {
+    torch2rust_aten::at_dispatch_stored_types!(tensor.dtype(), "elements", T => {
+        Ok(tensor.try_to_vec::<T>()?.into_iter().map(|value| match value.into() {
+            Scalar::Bool(value) => json!(i64::from(value)),
+            other => number(other),
+        }).collect())
+    })
+}
+
+fn describe(result: &IValue, arguments: &Arguments, with_values: bool) -> Result<Value> {
+    let tensor = match result {
+        IValue::None => return Ok(json!({"value": null})),
+        IValue::Scalar(value) => return Ok(json!({"value": number(*value)})),
+        IValue::Tensor(tensor) => tensor,
+    };
+    let arguments = arguments.tensors.borrow();
+    let alias = arguments.iter().find(|(_, argument)| argument.is_alias_of(tensor));
+    let mut record = json!({
+        "size": tensor.sizes().to_vec(),
+        "stride": tensor.strides().to_vec(),
+        "offset": tensor.storage_offset(),
+        "dtype": tensor.dtype().name(),
+        "alias": alias.map(|(name, _)| name),
+        "is_same": arguments.iter().any(|(_, argument)| argument.is_same(tensor)),
+    });
+    if with_values {
+        record["values"] = elements(tensor)?.into();
+    }
+    Ok(record)
+}
+
+/// Makes a call and describes what it returns as the suites do. `None` for an operator that is not
+/// in `selection.rs`.
+pub fn run(call: &Value, device: Device) -> Option<Value> {
+    let name = call["op"].as_str().unwrap();
+    let with_values = !device.is_meta() && call.get("without_values").is_none();
+    torch2rust_aten::manual_seed(1).unwrap();
+    let arguments = Arguments::new(&call["args"], device);
+    let results = call_boxed(name, &arguments)
+        .or_else(|| call_boxed(name.strip_suffix(".default").unwrap_or(name), &arguments))?;
+    let described = results.and_then(|results| {
+        results.iter().map(|result| describe(result, &arguments, with_values)).collect()
+    });
+    Some(match described {
+        Ok::<Vec<Value>, _>(results) => json!({"results": results}),
+        Err(error) => {
+            json!({"error": error.kind().python_name(), "message": error.message()})
+        }
+    })
+}
+
+/// The tolerance of the CPU for the type of a result.
+pub fn cpu_tolerance(dtype: &str) -> f64 {
+    match dtype {
+        "float16" => 1e-3,
+        "bfloat16" => 1e-2,
+        "float32" => 1e-5,
+        _ => 1e-9,
+    }
+}
+
+fn is_close(actual: &Value, expected: &Value, tolerance: f64) -> bool {
+    if actual == expected {
+        return true;
+    }
+    let as_number = |value: &Value| value.as_f64().or_else(|| value.as_str()?.parse().ok());
+    let (Some(a), Some(e)) = (as_number(actual), as_number(expected)) else { return false };
+    // Next to an infinite number, any distance would be allowed.
+    let is_near = e.is_finite() && (a - e).abs() <= tolerance * e.abs().max(1.0);
+    a == e || (a.is_nan() && e.is_nan()) || is_near
+}
+
+fn has_mixed_types(call: &Value) -> bool {
+    let mut dtypes = call["args"].as_object().unwrap().values().filter_map(|v| v.get("dtype"));
+    dtypes.next().is_some_and(|first| dtypes.any(|dtype| dtype != first))
+}
+
+/// What differs, or `None`.
+fn difference(
+    call: &Value,
+    actual: &Value,
+    expected: &Value,
+    setting: &impl Setting,
+) -> Option<String> {
+    if let Some(error) = expected.get("error") {
+        return (actual.get("error") != Some(error)).then(|| "error".to_owned());
+    }
+    if actual.get("error").is_some() {
+        return Some("unexpected error".to_owned());
+    }
+    // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of another
+    // type are converted first, which can give them other strides, and with them the result.
+    let strides_depend_on_device = expected.get("ran_on").is_some() && has_mixed_types(call);
+    let list = |value: &Value| value["results"].as_array().cloned().unwrap_or_default();
+    let (actual, expected) = (list(actual), list(expected));
+    if actual.len() != expected.len() {
+        return Some("number of results".to_owned());
+    }
+    for (a, e) in actual.iter().zip(&expected) {
+        if let Some(value) = e.get("value") {
+            if !is_close(&a["value"], value, setting.tolerance(call, "float32")) {
+                return Some("value".to_owned());
+            }
+            continue;
+        }
+        let mut keys = vec!["size", "offset", "dtype", "alias", "is_same"];
+        if !strides_depend_on_device {
+            keys.push("stride");
+        }
+        if let Some(key) = keys.into_iter().find(|key| a[key] != e[key]) {
+            return Some(key.to_owned());
+        }
+        if let (Some(Value::Array(a_values)), Some(Value::Array(e_values))) =
+            (a.get("values"), e.get("values"))
+        {
+            // A computation is as exact as its least exact argument.
+            let has_float32 = call["args"].to_string().contains("float32");
+            let dtype = e["dtype"].as_str().unwrap();
+            let dtype = if dtype == "float64" && has_float32 { "float32" } else { dtype };
+            let tolerance = setting.tolerance(call, dtype);
+            let mut pairs = a_values.iter().zip(e_values);
+            if a_values.len() != e_values.len() || !pairs.all(|(a, e)| is_close(a, e, tolerance)) {
+                return Some("values".to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Makes the calls of a case and compares the results. Panics with an example of each difference.
+/// The backends must be registered.
+pub fn compare(case: &Case, setting: &impl Setting) {
+    let calls = case.args["calls"].as_array().unwrap();
+    let expected: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
+    assert_eq!(calls.len(), expected.len());
+    let mut wrong: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let (mut skipped, mut failed) = (0, 0);
+    for (call, expected) in calls.iter().zip(&expected) {
+        if expected.get("skipped").is_some()
+            || setting.is_known_difference(&case.name, call, expected)
+        {
+            skipped += 1;
+            continue;
+        }
+        let Some(actual) = run(call, setting.device(call)) else {
+            // The suite finds the variants by itself, and so also those that nobody selected.
+            assert_eq!(case.name, "variants", "there is no operator {}", call["op"]);
+            skipped += 1;
+            continue;
+        };
+        if let Some(what) = difference(call, &actual, expected, setting) {
+            failed += 1;
+            let key = (call["op"].as_str().unwrap().to_owned(), what);
+            wrong
+                .entry(key)
+                .or_default()
+                .push(format!("    {call}\n      got      {actual}\n      expected {expected}"));
+        }
+    }
+    println!("{}: {} calls, {skipped} skipped, {failed} wrong", case.name, calls.len());
+    if !wrong.is_empty() {
+        let mut text = String::new();
+        for ((op, what), examples) in &wrong {
+            text += &format!("  {op}: {what} ({} calls)\n{}\n", examples.len(), examples[0]);
+        }
+        panic!("{failed} of {} calls in {} differ:\n{text}", calls.len(), case.name);
+    }
+}

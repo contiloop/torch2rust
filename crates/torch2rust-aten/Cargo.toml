@@ -20,7 +20,7 @@ torch2rust-codegen.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-torch2rust-parity.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }
 
 # The measurements are in benches/costs.rs; the library has none of its own.
 [lib]

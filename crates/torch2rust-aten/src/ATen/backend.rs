@@ -174,8 +174,8 @@
 //! assert_eq!(x.mm(&x).to_vec::<f32>(), [7.0, 10.0, 15.0, 22.0]);
 //! ```
 //!
-//! The tests of this crate have a complete backend with plain loops (`tests/common/reference.rs`)
-//! and one whose memory the CPU cannot reach (`tests/devices.rs`).
+//! The crate for tests, `torch2rust-parity`, has a complete backend with plain loops
+//! (`src/reference.rs`), and the tests of this crate have one whose memory the CPU cannot reach (`tests/devices.rs`).
 
 use crate::TensorIterator;
 use parking_lot::{Mutex, RwLock};

@@ -5,6 +5,16 @@
 //! `Suite::load("name")` runs `tests/parity/suites/name.py` when its stored results are missing or
 //! older than the suite. The expected values therefore always come from the pinned PyTorch on the
 //! same machine; no test states them by hand.
+//!
+//! With the feature `operators`, [`calls`] makes the calls of a suite and compares them, and
+//! [`reference`] is a CPU backend with plain loops.
+
+#[cfg(feature = "operators")]
+pub mod boxed;
+#[cfg(feature = "operators")]
+pub mod calls;
+#[cfg(feature = "operators")]
+pub mod reference;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
