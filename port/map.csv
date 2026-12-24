@@ -4318,7 +4318,7 @@ torch/ao/quantization/quantize_fx.py,todo,,
 torch/ao/quantization/quantize_jit.py,todo,,
 torch/ao/quantization/stubs.py,todo,,
 torch/ao/quantization/utils.py,todo,,
-torch/autograd/__init__.py,todo,,
+torch/autograd/__init__.py,partial,crates/torch2rust-autograd/src/autograd.rs,GradientEdge is_grads_batched only_inputs grad_variables variable _is_checkpoint_valid __torch_function__
 torch/autograd/_functions/__init__.py,todo,,
 torch/autograd/_functions/tensor.py,todo,,
 torch/autograd/_functions/utils.py,todo,,
@@ -4326,7 +4326,7 @@ torch/autograd/anomaly_mode.py,todo,,
 torch/autograd/forward_ad.py,todo,,
 torch/autograd/function.py,todo,,
 torch/autograd/functional.py,todo,,
-torch/autograd/grad_mode.py,todo,,
+torch/autograd/grad_mode.py,partial,crates/torch2rust-autograd/src/grad_mode.rs,decorators set_multithreading_enabled _force_original_view_tracking _unsafe_preserve_version_counter
 torch/autograd/gradcheck.py,todo,,
 torch/autograd/graph.py,todo,,
 torch/autograd/profiler.py,todo,,
@@ -4636,50 +4636,50 @@ torch/csrc/api/src/serialize.cpp,todo,,
 torch/csrc/api/src/serialize/input-archive.cpp,todo,,
 torch/csrc/api/src/serialize/output-archive.cpp,todo,,
 torch/csrc/api/src/xpu.cpp,todo,,
-torch/csrc/autograd/FunctionsManual.cpp,todo,,
-torch/csrc/autograd/FunctionsManual.h,todo,,
-torch/csrc/autograd/InferenceMode.h,todo,,
+torch/csrc/autograd/FunctionsManual.cpp,partial,crates/torch2rust-autograd/src/FunctionsManual.rs,every function that no operator of stage 1 calls forward mode batchnorm_double_backward layer_norm_double_backward infinitely_differentiable_native_group_norm_backward
+torch/csrc/autograd/FunctionsManual.h,partial,crates/torch2rust-autograd/src/FunctionsManual.rs,every function that no operator of stage 1 calls forward mode
+torch/csrc/autograd/InferenceMode.h,merged,crates/torch2rust-autograd/src/grad_mode.rs,
 torch/csrc/autograd/TraceTypeManual.cpp,todo,,
-torch/csrc/autograd/VariableTypeManual.cpp,todo,,
-torch/csrc/autograd/VariableTypeUtils.h,todo,,
+torch/csrc/autograd/VariableTypeManual.cpp,partial,crates/torch2rust-autograd/src/VariableTypeManual.rs,_fw_primal _make_dual resize_as_ forward gradients allCPUTypes allCUDATypes
+torch/csrc/autograd/VariableTypeUtils.h,partial,crates/torch2rust-autograd/src/VariableTypeUtils.rs,forward gradients reverse view functions isFwGradDefined run_jit_decomposition_with_args_for_jvp
 torch/csrc/autograd/anomaly_mode.cpp,todo,,
 torch/csrc/autograd/anomaly_mode.h,todo,,
-torch/csrc/autograd/autograd.cpp,todo,,
-torch/csrc/autograd/autograd.h,todo,,
+torch/csrc/autograd/autograd.cpp,partial,crates/torch2rust-autograd/src/autograd.rs,forward_ad
+torch/csrc/autograd/autograd.h,partial,crates/torch2rust-autograd/src/autograd.rs,forward_ad
 torch/csrc/autograd/autograd_meta.cpp,todo,,
 torch/csrc/autograd/autograd_not_implemented_fallback.cpp,todo,,
 torch/csrc/autograd/autograd_not_implemented_fallback.h,todo,,
-torch/csrc/autograd/cpp_hook.cpp,todo,,
-torch/csrc/autograd/cpp_hook.h,todo,,
+torch/csrc/autograd/cpp_hook.cpp,partial,crates/torch2rust-autograd/src/cpp_hook.rs,compiled_args
+torch/csrc/autograd/cpp_hook.h,partial,crates/torch2rust-autograd/src/cpp_hook.rs,compiled_args
 torch/csrc/autograd/custom_function.cpp,todo,,
 torch/csrc/autograd/custom_function.h,todo,,
-torch/csrc/autograd/edge.h,todo,,
-torch/csrc/autograd/engine.cpp,todo,,
-torch/csrc/autograd/engine.h,todo,,
+torch/csrc/autograd/edge.h,ported,crates/torch2rust-autograd/src/edge.rs,
+torch/csrc/autograd/engine.cpp,partial,crates/torch2rust-autograd/src/engine.rs,device threads streams queue_callback anomaly mode compiled autograd checkpoints
+torch/csrc/autograd/engine.h,partial,crates/torch2rust-autograd/src/engine.rs,device threads streams queue_callback anomaly mode compiled autograd checkpoints
 torch/csrc/autograd/forward_grad.cpp,todo,,
 torch/csrc/autograd/forward_grad.h,todo,,
-torch/csrc/autograd/function.cpp,todo,,
-torch/csrc/autograd/function.h,todo,,
-torch/csrc/autograd/function_hook.h,todo,,
-torch/csrc/autograd/functions/accumulate_grad.cpp,todo,,
-torch/csrc/autograd/functions/accumulate_grad.h,todo,,
-torch/csrc/autograd/functions/basic_ops.cpp,todo,,
-torch/csrc/autograd/functions/basic_ops.h,todo,,
+torch/csrc/autograd/function.cpp,partial,crates/torch2rust-autograd/src/function.rs,anomaly metadata get_current_node
+torch/csrc/autograd/function.h,partial,crates/torch2rust-autograd/src/function.rs,pre and post hooks of a node streams thread_id metadata compiled_args apply_with_saved TraceableFunction
+torch/csrc/autograd/function_hook.h,partial,crates/torch2rust-autograd/src/cpp_hook.rs,FunctionPostHook PostAccumulateGradHook compiled_args
+torch/csrc/autograd/functions/accumulate_grad.cpp,partial,crates/torch2rust-autograd/src/functions/accumulate_grad.rs,tensor_post_acc_grad_hooks compiled autograd
+torch/csrc/autograd/functions/accumulate_grad.h,partial,crates/torch2rust-autograd/src/functions/accumulate_grad.rs,sparse MKLDNN and nested gradients tensor_post_acc_grad_hooks compiled autograd
+torch/csrc/autograd/functions/basic_ops.cpp,partial,crates/torch2rust-autograd/src/functions/basic_ops.rs,DelayedError UndefinedGrad UndefinedGradBackward compiled autograd
+torch/csrc/autograd/functions/basic_ops.h,partial,crates/torch2rust-autograd/src/functions/basic_ops.rs,DelayedError UndefinedGrad UndefinedGradBackward compiled autograd
 torch/csrc/autograd/functions/comm.cpp,todo,,
 torch/csrc/autograd/functions/comm.h,todo,,
 torch/csrc/autograd/functions/init.cpp,todo,,
 torch/csrc/autograd/functions/pybind.h,todo,,
-torch/csrc/autograd/functions/tensor.cpp,todo,,
-torch/csrc/autograd/functions/tensor.h,todo,,
-torch/csrc/autograd/functions/utils.cpp,todo,,
-torch/csrc/autograd/functions/utils.h,todo,,
-torch/csrc/autograd/grad_mode.h,todo,,
-torch/csrc/autograd/graph_task.h,todo,,
+torch/csrc/autograd/functions/tensor.cpp,partial,crates/torch2rust-autograd/src/functions/tensor.rs,complex numbers compiled autograd
+torch/csrc/autograd/functions/tensor.h,partial,crates/torch2rust-autograd/src/functions/tensor.rs,compiled autograd
+torch/csrc/autograd/functions/utils.cpp,partial,crates/torch2rust-autograd/src/functions/utils.rs,wrap_outputs
+torch/csrc/autograd/functions/utils.h,partial,crates/torch2rust-autograd/src/functions/utils.rs,wrap_outputs
+torch/csrc/autograd/grad_mode.h,ported,crates/torch2rust-autograd/src/grad_mode.rs,
+torch/csrc/autograd/graph_task.h,partial,crates/torch2rust-autograd/src/graph_task.rs,capture hooks final callbacks streams execution order checkpoints
 torch/csrc/autograd/init.cpp,todo,,
-torch/csrc/autograd/input_buffer.cpp,todo,,
-torch/csrc/autograd/input_buffer.h,todo,,
-torch/csrc/autograd/input_metadata.cpp,todo,,
-torch/csrc/autograd/input_metadata.h,todo,,
+torch/csrc/autograd/input_buffer.cpp,partial,crates/torch2rust-autograd/src/input_buffer.rs,streams sparse gradients
+torch/csrc/autograd/input_buffer.h,partial,crates/torch2rust-autograd/src/input_buffer.rs,streams
+torch/csrc/autograd/input_metadata.cpp,partial,crates/torch2rust-autograd/src/input_metadata.rs,streams nested tensors tensor subclasses grad_dtype
+torch/csrc/autograd/input_metadata.h,partial,crates/torch2rust-autograd/src/input_metadata.rs,streams nested tensors tensor subclasses grad_dtype
 torch/csrc/autograd/jit_decomp_interface.cpp,todo,,
 torch/csrc/autograd/jit_decomp_interface.h,todo,,
 torch/csrc/autograd/profiler.h,todo,,
@@ -4720,19 +4720,19 @@ torch/csrc/autograd/python_variable_indexing.cpp,todo,,
 torch/csrc/autograd/python_variable_indexing.h,todo,,
 torch/csrc/autograd/record_function_ops.cpp,todo,,
 torch/csrc/autograd/record_function_ops.h,todo,,
-torch/csrc/autograd/saved_variable.cpp,todo,,
-torch/csrc/autograd/saved_variable.h,todo,,
+torch/csrc/autograd/saved_variable.cpp,partial,crates/torch2rust-autograd/src/saved_variable.rs,hooks forward gradients
+torch/csrc/autograd/saved_variable.h,partial,crates/torch2rust-autograd/src/saved_variable.rs,hooks forward gradients
 torch/csrc/autograd/saved_variable_hooks.h,todo,,
 torch/csrc/autograd/symbolic.h,todo,,
-torch/csrc/autograd/utils/error_messages.h,todo,,
-torch/csrc/autograd/utils/grad_layout_contract.h,todo,,
+torch/csrc/autograd/utils/error_messages.h,merged,crates/torch2rust-autograd/src/variable.rs,
+torch/csrc/autograd/utils/grad_layout_contract.h,ported,crates/torch2rust-autograd/src/utils/grad_layout_contract.rs,
 torch/csrc/autograd/utils/lambda_post_hook.h,todo,,
 torch/csrc/autograd/utils/python_arg_parsing.h,todo,,
 torch/csrc/autograd/utils/warnings.cpp,todo,,
 torch/csrc/autograd/utils/warnings.h,todo,,
 torch/csrc/autograd/utils/wrap_outputs.h,todo,,
-torch/csrc/autograd/variable.cpp,todo,,
-torch/csrc/autograd/variable.h,todo,,
+torch/csrc/autograd/variable.cpp,partial,crates/torch2rust-autograd/src/variable.rs,names forward gradients grad_dtype post_acc_grad_hooks IN_CUSTOM_FUNCTION reverse view functions basic_autograd_not_implemented_fallback
+torch/csrc/autograd/variable.h,partial,crates/torch2rust-autograd/src/variable.rs,names forward gradients grad_dtype post_acc_grad_hooks IN_CUSTOM_FUNCTION reverse view functions make_variable
 torch/csrc/autograd/variable_info.cpp,todo,,
 torch/csrc/autograd/variable_info.h,todo,,
 torch/csrc/copy_utils.h,todo,,
