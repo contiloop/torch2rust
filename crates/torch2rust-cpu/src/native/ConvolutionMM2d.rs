@@ -786,7 +786,7 @@ fn backward_bias<T: Float + Real>(shape: &Shape, grad: Memory, out: Memory) {
                 let start = grad.at::<T>((image * channels + channel) * positions);
                 // SAFETY: the gradient is locked and has these elements.
                 let row = unsafe { std::slice::from_raw_parts(start, positions) };
-                sum += sum_f64(row);
+                sum += with_isa(WideSum(row));
             }
             // SAFETY: the output is locked, and this element belongs to this thread.
             unsafe { *out.at::<T>(channel) = T::from_f64(sum) };
@@ -794,15 +794,24 @@ fn backward_bias<T: Float + Real>(shape: &Shape, grad: Memory, out: Memory) {
     });
 }
 
-/// Several sums at the same time are as fast as one.
-fn sum_f64<T: Real>(values: &[T]) -> f64 {
-    const LANES: usize = 16;
-    let (chunks, rest) = values.as_chunks::<LANES>();
-    let mut sums = [0f64; LANES];
-    for chunk in chunks {
-        sums.iter_mut().zip(chunk).for_each(|(sum, value)| *sum += value.to_f64());
+/// The sum of all numbers. Several sums at the same time are as fast as one.
+struct WideSum<'a, T>(&'a [T]);
+
+impl<T: Real> Kernel for WideSum<'_, T> {
+    type Output = f64;
+
+    #[inline(always)]
+    fn run<I: Isa>(self) -> f64 {
+        const LANES: usize = 16;
+        let (chunks, rest) = self.0.as_chunks::<LANES>();
+        let mut sums = [0f64; LANES];
+        for chunk in chunks {
+            for (sum, value) in sums.iter_mut().zip(chunk) {
+                *sum += value.to_f64();
+            }
+        }
+        sums.iter().sum::<f64>() + rest.iter().map(|value| value.to_f64()).sum::<f64>()
     }
-    sums.iter().sum::<f64>() + rest.iter().map(|value| value.to_f64()).sum::<f64>()
 }
 
 pub fn convolution_kernel(
