@@ -15,6 +15,7 @@
 //! other. An operand whose lanes are adjacent already is read where it is.
 
 use super::Float;
+use crate::native::cpu::transpose::transpose_rows;
 use std::mem::offset_of;
 
 /// One block: `C = alpha * A * B`, or `C += alpha * A * B` if `accumulate` is not 0.
@@ -98,6 +99,48 @@ pub struct Kernel<T: 'static> {
     /// Packs `B`, in panels of `columns` lanes.
     pub pack_b: unsafe fn(&Pack<T>),
     pub tuning: super::tuning::Tuning,
+}
+
+/// The most lanes of a panel that [`pack`] writes.
+const MAX_LANES: usize = 16;
+
+/// Packs lanes with any strides. Those that are contiguous in memory in one of the two directions, as in
+/// nearly every tensor, are copied or transposed by whole vectors.
+///
+/// # Safety
+/// The requirements of [`Pack`] hold for panels of `width` lanes, of which there are at most
+/// [`MAX_LANES`].
+#[inline(always)]
+pub unsafe fn pack<T: Float>(pack: &Pack<T>, width: usize) {
+    let &Pack { src, src_lane, src_k, lanes, k, dst } = pack;
+    if src_k != 1 && src_lane != 1 {
+        // SAFETY: passed on.
+        return unsafe { pack_any(pack, width) };
+    }
+    for first in (0..lanes).step_by(width) {
+        let lanes = width.min(lanes - first);
+        let lane = |i: usize| src.wrapping_offset((first + i) as isize * src_lane);
+        // SAFETY: the offsets are those that the caller vouches for.
+        unsafe {
+            let dst = dst.add(first * padded_k(k));
+            if src_k == 1 {
+                let mut rows = [src; MAX_LANES];
+                rows[..lanes].iter_mut().enumerate().for_each(|(i, row)| *row = lane(i));
+                transpose_rows(&rows[..lanes], k, dst, width);
+            } else if lanes == width {
+                // The compiler knows the width and makes a few moves of this.
+                for l in 0..k {
+                    let src = lane(0).offset(l as isize * src_k);
+                    std::ptr::copy_nonoverlapping(src, dst.add(l * width), width);
+                }
+            } else {
+                for l in 0..k {
+                    let src = lane(0).offset(l as isize * src_k);
+                    (0..lanes).for_each(|i| *dst.add(l * width + i) = *src.add(i));
+                }
+            }
+        }
+    }
 }
 
 /// Packs lanes with any strides, one element at a time.
