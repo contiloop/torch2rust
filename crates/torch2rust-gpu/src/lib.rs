@@ -98,6 +98,17 @@ impl Backend for GpuBackend {
         true
     }
 
+    fn begin_composite(&self) -> Result<()> {
+        stream::queue(self.device)?.begin_composite();
+        Ok(())
+    }
+
+    fn end_composite(&self) {
+        if let Ok(mut queue) = stream::queue(self.device) {
+            queue.end_composite();
+        }
+    }
+
     /// The tensor exists at this moment, so its command is not joined with those that read it.
     fn observe(&self) -> Result<()> {
         stream::queue(self.device)?.encode_waiting();

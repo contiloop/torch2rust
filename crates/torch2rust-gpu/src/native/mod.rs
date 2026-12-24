@@ -583,7 +583,7 @@ pub(crate) fn kernels() -> GpuKernels {
                                        ignore_index,
                                        total_weight,
                                        grad_input| {
-            aten::loss_nll::nll_loss_backward_out(
+            let inputs = aten::loss_nll::nll_loss_backward_inputs(
                 grad_output,
                 self_,
                 target,
@@ -591,9 +591,8 @@ pub(crate) fn kernels() -> GpuKernels {
                 reduction,
                 ignore_index,
                 total_weight,
-                grad_input,
-                loss_kernels::nll_backward_kernel,
-            )
+            )?;
+            loss_kernels::nll_gradient_kernel(&inputs, grad_output, total_weight, grad_input)
         },
         nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
             aten::loss_nll::nll_loss_forward_out(

@@ -222,6 +222,54 @@ fn different_numbers_of_elements_stay_apart() {
     assert_eq!(compare(program), [2, 0, 0]);
 }
 
+/// `cross_entropy_loss` is one operator in the original, so it is one command, although `log_softmax`
+/// has a result of its own that autograd keeps. The two operators on their own are two commands.
+#[test]
+fn cross_entropy_is_one_command() {
+    let Some(_turn) = turn() else { return };
+    const MEAN: i64 = 1;
+    let target = |classes: &[i64]| Tensor::from_slice(classes, [classes.len() as i64]).to(MPS);
+    let weight = ops::exp::call(&numbers(&[7])).unwrap();
+    for rows in [1i64, 9, 1024] {
+        let x = numbers(&[rows, 7]);
+        let classes: Vec<i64> = (0..rows).map(|i| if i % 5 == 3 { -100 } else { i % 7 }).collect();
+        let classes = target(&classes);
+        for (weight, reduction) in [(None, MEAN), (Some(&weight), MEAN), (Some(&weight), 2)] {
+            let loss = || {
+                ops::cross_entropy_loss::call(&x, &classes, weight, reduction, -100, 0.0)
+                    .map(|loss| vec![loss])
+            };
+            assert_eq!(compare(loss), [2, 2, 1], "{rows} rows");
+            let parts = || {
+                let y = ops::log_softmax::call(&x, 1, None)?;
+                let loss = ops::nll_loss::call(&y, &classes, weight, reduction, -100)?;
+                Ok(vec![y, loss])
+            };
+            assert_eq!(compare(parts), [2, 0, 0]);
+        }
+    }
+    // Gaps, more rows than a group has threads, and rows that threads share have other kernels.
+    let x = numbers(&[1500, 8]);
+    let classes = target(&vec![2; 1500]);
+    let loss = |x: &Tensor, classes: &Tensor| {
+        let loss = ops::cross_entropy_loss::call(x, classes, None, MEAN, -100, 0.0)?;
+        Ok(vec![loss])
+    };
+    assert_eq!(compare(|| loss(&x, &classes))[1], 0);
+    let x = ops::narrow::call(&x, 0, 0, 20).unwrap();
+    let classes = ops::narrow::call(&classes, 0, 0, 20).unwrap();
+    assert_eq!(compare(|| loss(&ops::narrow::call(&x, 1, 1, 6)?, &classes))[1], 2);
+    assert_eq!(compare(|| loss(&numbers(&[20, 40]), &classes))[1], 0);
+    // A class that does not exist is reported as before.
+    let error = |joining| {
+        set_joining(joining);
+        loss(&x, &target(&[9; 20])).unwrap();
+        let error = mps::try_synchronize().unwrap_err();
+        (error.kind(), error.to_string())
+    };
+    assert_eq!(error(Joining::Off), error(Joining::AtOnce));
+}
+
 // Memory that several commands use.
 
 #[test]

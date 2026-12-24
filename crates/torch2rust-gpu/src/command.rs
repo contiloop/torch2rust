@@ -36,6 +36,7 @@
 //! gives it. For that, the caller has checked the sizes of its tensors, which happens when their
 //! storages are locked, and kernels compare every index that comes from a tensor with the size.
 
+use crate::joining::PairRule;
 use crate::native::loops::LoopKernel;
 use cubecl::frontend::{BufferCompilationArg, InputScalarCompilationArg, SequenceCompilationArg};
 use cubecl::ir::settings::{Dim3, ExecutionMode, KernelSettings};
@@ -56,6 +57,11 @@ pub(crate) trait Kernel: Debug + Send + Sync + 'static {
 
     /// What [`crate::joining`] needs to know, for a kernel that can be joined with others.
     fn loops(&self) -> Option<&dyn LoopKernel> {
+        None
+    }
+
+    /// Which command before this one a special kernel can be joined with.
+    fn pair_rule(&self) -> Option<PairRule> {
         None
     }
 }
@@ -116,6 +122,7 @@ pub(crate) trait AnyKernel: Debug + Send + Sync {
     fn to_shared(&self) -> SharedKernel;
     fn build(&self, target: &Target) -> Box<dyn CubeKernel>;
     fn loops(&self) -> Option<&dyn LoopKernel>;
+    fn pair_rule(&self) -> Option<PairRule>;
 }
 
 impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
@@ -144,6 +151,10 @@ impl<K: Kernel + Hash + Eq + Clone> AnyKernel for K {
 
     fn loops(&self) -> Option<&dyn LoopKernel> {
         Kernel::loops(self)
+    }
+
+    fn pair_rule(&self) -> Option<PairRule> {
+        Kernel::pair_rule(self)
     }
 }
 

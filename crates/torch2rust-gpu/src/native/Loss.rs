@@ -8,18 +8,26 @@
 //! The rows of an input are the places of its target. The kernels find the element that belongs to
 //! the class, so a target outside the classes is an index out of range, which is reported as for the
 //! other operators with indices ([`IndexCheck`]).
+//!
+//! `cross_entropy_loss` is `log_softmax` and `nll_loss`, forward and backward. There are kernels for both
+//! together ([`join_cross_entropy`], [`join_cross_entropy_backward`]), which the queue uses when the
+//! commands of the two follow each other.
 
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::Elem;
 use super::loops::UNITS;
+use super::normalization::{SoftmaxKind, log_softmax_row, softmax_rows};
 use super::reduce_ops::{CHUNK, FAN, STEPS};
-use crate::command::{Command, Kernel, Target, buffer, numbers};
+use crate::command::{AnyKernel, Command, Kernel, Target, buffer, numbers};
+use crate::joining::{Half, Pair, PairRule, Side};
 use crate::stream::{IndexCheck, queue};
 use cubecl::prelude::*;
+use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::loss_nll::NllLossInputs;
-use torch2rust_aten::{KernelOperands, Reduction, Tensor};
+use torch2rust_aten::{KernelOperands, Reduction, Tensor, ops};
 use torch2rust_c10::{
-    Access, DataPtr, Result, TensorMeta, get_allocator, torch_check, torch_internal_assert,
+    Access, DataPtr, MemoryFormat, Result, TensorMeta, get_allocator, torch_check,
+    torch_internal_assert,
 };
 
 /// The class of a row and its weight. The weight is 0 for a class that does not count, and for one
@@ -95,25 +103,78 @@ fn nll_sum<G: Numeric>(
     }
     losses[UNIT_POS as usize] = loss;
     weights[UNIT_POS as usize] = sum;
+    add_up(&mut losses);
+    add_up(&mut weights);
+    if UNIT_POS == 0 {
+        let sum = weights[0];
+        let loss = losses[0];
+        out[CUBE_POS_X as usize] = if is_mean { loss / sum } else { loss };
+        total[CUBE_POS_X as usize] = sum;
+    }
+}
+
+/// Adds up the numbers of all threads of a group. The first number is the sum.
+#[cube]
+fn add_up(numbers: &mut Shared<[f32]>) {
     sync_cube();
     if UNIT_POS < FAN {
         let first = UNIT_POS * FAN;
         for i in 1..FAN {
-            let place = (first + i) as usize;
-            losses[first as usize] += losses[place];
-            weights[first as usize] += weights[place];
+            numbers[first as usize] += numbers[(first + i) as usize];
         }
     }
     sync_cube();
     if UNIT_POS == 0 {
         for i in 1..FAN {
-            losses[0] += losses[(i * FAN) as usize];
-            weights[0] += weights[(i * FAN) as usize];
+            numbers[0] += numbers[(i * FAN) as usize];
         }
+    }
+}
+
+/// `log_softmax` and the loss of its result, with a thread for each row. There is one group.
+#[cube(launch_unchecked)]
+fn cross_entropy<G: Numeric>(
+    input: &[f32],
+    target: &[G],
+    weight: &[f32],
+    log_softmax: &mut [f32],
+    out: &mut [f32],
+    total: &mut [f32],
+    errors: &mut [u32],
+    rows: u32,
+    classes: u32,
+    target_stride: u32,
+    code: u32,
+    ignore_index: i64,
+    #[comptime] has_weight: bool,
+    #[comptime] is_mean: bool,
+    #[define(G)] _g: ElemType,
+) {
+    let mut losses = Shared::<[f32]>::new_slice(UNITS as usize);
+    let mut weights = Shared::<[f32]>::new_slice(UNITS as usize);
+    let mut loss = 0.0f32;
+    let mut sum = 0.0f32;
+    let row = UNIT_POS;
+    if row < rows {
+        let place = row * target_stride;
+        let (class, factor) =
+            class_of::<G>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let start = row * classes;
+        let picked = log_softmax_row(input, log_softmax, start, classes, class);
+        if factor != 0.0f32 {
+            loss -= factor * picked;
+        }
+        sum = factor;
+    }
+    losses[UNIT_POS as usize] = loss;
+    weights[UNIT_POS as usize] = sum;
+    add_up(&mut losses);
+    add_up(&mut weights);
+    if UNIT_POS == 0 {
         let sum = weights[0];
         let loss = losses[0];
-        out[CUBE_POS_X as usize] = if is_mean { loss / sum } else { loss };
-        total[CUBE_POS_X as usize] = sum;
+        out[0] = if is_mean { loss / sum } else { loss };
+        total[0] = sum;
     }
 }
 
@@ -182,17 +243,132 @@ fn nll_each<G: Numeric>(
     }
 }
 
+/// Writes the gradient for every element of an input whose rows follow each other without gaps. Only one
+/// element of a row has one, that of the class. With `log_softmax`, it is the gradient of the input of
+/// that function, whose result is `y`: `grad - exp(y)·Σ grad`, where the sum has only one summand.
+#[cube(launch_unchecked)]
+fn nll_gradient<G: Numeric>(
+    grad: &[f32],
+    target: &[G],
+    weight: &[f32],
+    total: &[f32],
+    y: &[f32],
+    out: &mut [f32],
+    errors: &mut [u32],
+    count: u32,
+    classes: u32,
+    grad_stride: u32,
+    target_stride: u32,
+    code: u32,
+    ignore_index: i64,
+    #[comptime] has_weight: bool,
+    #[comptime] is_mean: bool,
+    #[comptime] log_softmax: bool,
+    #[define(G)] _g: ElemType,
+) {
+    let i = ABSOLUTE_POS_X;
+    if i < count {
+        let row = i / classes;
+        let place = row * target_stride;
+        let (class, factor) =
+            class_of::<G>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let mut of_class = 0.0f32;
+        if factor != 0.0f32 {
+            let result = -factor * grad[(row * grad_stride) as usize];
+            of_class = if is_mean { result / total[0] } else { result };
+        }
+        let own = select(i - row * classes == class, of_class, 0.0f32);
+        out[i as usize] = if log_softmax { own - y[i as usize].exp() * of_class } else { own };
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Nll {
-    Sum { target: Elem, rank: u8, has_weight: bool, is_mean: bool },
-    Combine { is_mean: bool },
-    Each { target: Elem, rank: u8, has_weight: bool, is_mean: bool, is_backward: bool },
+    /// `log_softmax` and [`Nll::Sum`].
+    CrossEntropy {
+        target: Elem,
+        has_weight: bool,
+        is_mean: bool,
+    },
+    Gradient {
+        target: Elem,
+        has_weight: bool,
+        is_mean: bool,
+        log_softmax: bool,
+    },
+    Sum {
+        target: Elem,
+        rank: u8,
+        has_weight: bool,
+        is_mean: bool,
+    },
+    Combine {
+        is_mean: bool,
+    },
+    Each {
+        target: Elem,
+        rank: u8,
+        has_weight: bool,
+        is_mean: bool,
+        is_backward: bool,
+    },
 }
 
 impl Kernel for Nll {
+    fn pair_rule(&self) -> Option<PairRule> {
+        let is_sum = matches!(self, Nll::Sum { .. });
+        is_sum.then_some(PairRule { input: 0, writes_between: true, join: join_cross_entropy })
+    }
+
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         match self {
+            Nll::CrossEntropy { target: class, has_weight, is_mean } => {
+                Box::new(cross_entropy::CrossEntropy::new(
+                    target.settings([UNITS, 1, 1]),
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    *has_weight,
+                    *is_mean,
+                    class.ty(),
+                ))
+            }
+            Nll::Gradient { target: class, has_weight, is_mean, log_softmax } => {
+                Box::new(nll_gradient::NllGradient::new(
+                    target.settings([UNITS, 1, 1]),
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    (),
+                    *has_weight,
+                    *is_mean,
+                    *log_softmax,
+                    class.ty(),
+                ))
+            }
             Nll::Sum { target: class, rank, has_weight, is_mean } => {
                 let rank = usize::from(*rank);
                 Box::new(nll_sum::NllSum::new(
@@ -258,6 +434,65 @@ impl Kernel for Nll {
             }
         }
     }
+}
+
+/// Makes one command of `log_softmax` and the sum of the losses. For many rows one group of threads would
+/// be too slow, and long rows have a kernel that shares them among threads.
+fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
+    let kernel = sum.kernel.as_any().downcast_ref::<Nll>()?;
+    let &Nll::Sum { target, rank: 1, has_weight, is_mean } = kernel else { return None };
+    let &[rows, classes, class_stride, code, _, input_stride, target_stride] = sum.words else {
+        return None;
+    };
+    let is_dense = class_stride == 1 && (rows == 1 || input_stride == classes);
+    if !is_dense
+        || rows > UNITS
+        || softmax_rows(softmax, SoftmaxKind::LogSoftmax) != Some((rows, classes))
+    {
+        return None;
+    }
+    use Access::{Read, Write};
+    use Side::{After, Before};
+    Some(Pair {
+        kernel: Nll::CrossEntropy { target, has_weight, is_mean }.to_shared(),
+        groups: [1, 1, 1],
+        buffers: smallvec![
+            (Before, 0, Read),
+            (After, 1, Read),
+            // Without weights, any buffer will do.
+            if has_weight { (After, 2, Read) } else { (Before, 0, Read) },
+            (Before, 2, Write),
+            (After, 3, Write),
+            (After, 4, Write),
+            (After, 5, Read),
+        ],
+        longs: SmallVec::from_slice(sum.longs),
+        words: smallvec![rows, classes, target_stride, code],
+    })
+}
+
+/// Makes one command of the gradients of the loss and of `log_softmax`.
+pub(super) fn join_cross_entropy_backward(nll: Half, softmax: Half) -> Option<Pair> {
+    let kernel = nll.kernel.as_any().downcast_ref::<Nll>()?;
+    let &Nll::Gradient { target, has_weight, is_mean, log_softmax: false } = kernel else {
+        return None;
+    };
+    let (count, classes) = (nll.words[0], nll.words[1]);
+    if softmax_rows(softmax, SoftmaxKind::LogBackward) != Some((count / classes, classes)) {
+        return None;
+    }
+    let mut buffers: SmallVec<[(Side, u8, Access); 8]> = SmallVec::new();
+    buffers.extend((0..4).map(|i| (Side::Before, i, Access::Read)));
+    buffers.push((Side::After, 1, Access::Read));
+    buffers.push((Side::After, 2, Access::Write));
+    buffers.push((Side::Before, 6, Access::Read));
+    Some(Pair {
+        kernel: Nll::Gradient { target, has_weight, is_mean, log_softmax: true }.to_shared(),
+        groups: [count.div_ceil(UNITS), 1, 1],
+        buffers,
+        longs: SmallVec::from_slice(nll.longs),
+        words: SmallVec::from_slice(nll.words),
+    })
 }
 
 /// How the rows lie in a tensor. `dims` are the numbers of its dimensions without the classes, the
@@ -394,6 +629,68 @@ pub(crate) fn nll_kernel(
         queue.push(command.u32(groups))?;
     }
     Ok(())
+}
+
+/// `nll_loss_backward`. Writes every element of the gradient of the input.
+pub(crate) fn nll_gradient_kernel(
+    inputs: &NllLossInputs,
+    grad_output: &Tensor,
+    total_weight: &Tensor,
+    grad_input: &Tensor,
+) -> Result<()> {
+    let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
+    Elem::floating(input.dtype(), "nll_loss_backward")?;
+    let is_simple = grad_input.dim() == 2
+        && grad_input.is_contiguous(MemoryFormat::Contiguous)
+        && grad_input.numel() <= i64::from(u32::MAX);
+    if !is_simple {
+        ops::zero_::call(grad_input)?;
+        if grad_input.numel() == 0 {
+            return Ok(());
+        }
+        return nll_backward_kernel(inputs, grad_output, total_weight, grad_input);
+    }
+    if grad_input.numel() == 0 {
+        return Ok(());
+    }
+    let mut tensors = vec![
+        (grad_output, Access::Read),
+        (*target, Access::Read),
+        (total_weight, Access::Read),
+        (grad_input, Access::Write),
+    ];
+    tensors.extend(weight.as_ref().map(|weight| (weight, Access::Read)));
+    let operands = KernelOperands::new(tensors);
+    let locked = operands.lock()?;
+    let bind = |arg: usize| -> Result<(&DataPtr, usize)> {
+        let meta = operands.meta(arg);
+        let start = meta.storage_offset() as usize * meta.itemsize();
+        Ok((locked.guard().data_ptr(meta.storage()?)?, start))
+    };
+    let stride = |arg: usize| operands.meta(arg).strides().first().copied().unwrap_or(0);
+    let (count, classes) = (grad_input.numel(), grad_input.try_size(1)?);
+    let kernel = Nll::Gradient {
+        target: Elem::stored(target.dtype())?,
+        has_weight: weight.is_some(),
+        is_mean: *reduction == Reduction::Mean,
+        log_softmax: false,
+    };
+    let grad_stride = if *reduction == Reduction::None { stride(0) } else { 0 };
+    let (grad, target, total, out) = (bind(0)?, bind(1)?, bind(2)?, bind(3)?);
+    let weight = if weight.is_some() { bind(4)? } else { grad };
+    let mut queue = queue(input.device())?;
+    let errors = queue.index_errors()?;
+    let command = Command::new(&kernel, [(count as u32).div_ceil(UNITS), 1, 1])
+        .read(grad.0, grad.1, u32::MAX)
+        .read(target.0, target.1, u32::MAX)
+        .read(weight.0, weight.1, u32::MAX)
+        .read(total.0, total.1, 1)
+        // Only the kernel with `log_softmax` uses this one.
+        .read(grad.0, grad.1, u32::MAX)
+        .write(out.0, out.1, u32::MAX)
+        .read(&errors, 0, 1)
+        .dims(&[count, classes, grad_stride, stride(1), IndexCheck::NllLossBackward.code().into()]);
+    queue.push(command.i64(*ignore_index))
 }
 
 /// `nll_loss_backward` and `nll_loss2d_backward`. The gradient of the input is zero already.

@@ -140,6 +140,11 @@ pub(crate) struct Queue {
     joiner: Joiner,
     /// How many commands were encoded since the last time that they were sent. Joined ones count too.
     unsent: u32,
+    /// The number of the composite operator whose commands come now, or 0.
+    composite: u32,
+    /// How many composite operators there were, and how many have not ended.
+    num_composites: u32,
+    open_composites: u32,
     /// How many [`Together`] there are.
     together: u32,
     /// Kernels that find an index outside a tensor write an [`IndexCheck`] here.
@@ -157,6 +162,9 @@ impl Queue {
             waiting: Vec::with_capacity(MAX_WAITING),
             joiner: Joiner::default(),
             unsent: 0,
+            composite: 0,
+            num_composites: 0,
+            open_composites: 0,
             together: 0,
             error: None,
             index_errors: None,
@@ -173,10 +181,11 @@ impl Queue {
         // The commands of an optimizer have nothing in common.
         if self.together > 0 || !Joiner::is_on() || !self.stream.can_join() {
             self.encode_waiting();
-            self.joiner.encode_alone(&Call::new(&command, program)?, &mut *self.stream)?;
+            self.joiner.count_direct();
+            self.stream.encode(&Call::new(&command, program)?)?;
             return self.send_if_enough(1);
         }
-        let command = Waiting::new(command, program)?;
+        let command = Waiting::new(command, program, self.composite)?;
         // The tensors of the commands before may be gone now, those of this one are not.
         if self.waiting.len() == MAX_WAITING || self.should_start(&command) {
             self.encode_waiting();
@@ -190,8 +199,27 @@ impl Queue {
     fn should_start(&mut self, next: &Waiting) -> bool {
         self.waiting.len() >= FIRST_SENT as usize
             && self.unsent == 0
+            && !Joiner::is_at_once()
             && !self.waiting.iter().any(|command| next.continues(command))
             && self.stream.is_idle()
+    }
+
+    /// Everything until [`Queue::end_composite`] belongs to one operator. With several threads, or if one
+    /// such operator calls another, it can be more than that, which only means that some more commands
+    /// may be joined.
+    pub fn begin_composite(&mut self) {
+        if self.open_composites == 0 {
+            self.num_composites = self.num_composites.wrapping_add(1).max(1);
+            self.composite = self.num_composites;
+        }
+        self.open_composites += 1;
+    }
+
+    pub fn end_composite(&mut self) {
+        self.open_composites -= 1;
+        if self.open_composites == 0 {
+            self.composite = 0;
+        }
     }
 
     /// Encodes the commands that wait. Call it when somebody gets to see their results.
@@ -200,7 +228,7 @@ impl Queue {
             return;
         }
         let count = self.waiting.len() as u32;
-        let result = self.joiner.encode(&self.waiting, &mut *self.stream);
+        let result = self.joiner.encode(&mut self.waiting, &mut *self.stream);
         self.waiting.clear();
         let result = result.and(self.send_if_enough(count));
         // The operators of these commands have returned already.

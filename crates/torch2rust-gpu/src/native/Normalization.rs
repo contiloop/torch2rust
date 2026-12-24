@@ -12,6 +12,7 @@ use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
 use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
+use crate::joining::{Half, PairRule};
 use crate::stream::queue;
 use cubecl::prelude::*;
 use torch2rust_aten::{KernelOperands, Tensor};
@@ -29,7 +30,7 @@ const MIN_SHARED_LINE: i64 = 32;
 const SHARED_UNITS: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum SoftmaxKind {
+pub(super) enum SoftmaxKind {
     Softmax,
     LogSoftmax,
     /// `(grad - Σ grad·y)·y`
@@ -193,6 +194,53 @@ fn softmax_group(
     }
 }
 
+/// Computes `log_softmax` of a row without gaps from `start` on, and returns the result for one class.
+#[cube]
+pub(super) fn log_softmax_row(
+    x: &[f32],
+    out: &mut [f32],
+    start: u32,
+    length: u32,
+    class: u32,
+) -> f32 {
+    let kind = comptime!(SoftmaxKind::LogSoftmax);
+    let mut max = f32::NEG_INFINITY.runtime();
+    for i in 0..length {
+        max = larger(max, x[(start + i) as usize]);
+    }
+    let mut sum = 0.0f32;
+    for i in 0..length {
+        let x = x[(start + i) as usize];
+        sum += summand(x, x, max, kind);
+    }
+    let scale = scale_of(sum, kind);
+    let mut picked = 0.0f32;
+    for i in 0..length {
+        let x = x[(start + i) as usize];
+        let result = softmax_result(x, x, max, scale, kind);
+        out[(start + i) as usize] = result;
+        if i == class {
+            picked = result;
+        }
+    }
+    picked
+}
+
+/// The number of rows and their length, if a command does this kind of softmax along rows that follow
+/// each other without gaps in all operands.
+pub(super) fn softmax_rows(command: Half, kind: SoftmaxKind) -> Option<(u32, u32)> {
+    let softmax = command.kernel.as_any().downcast_ref::<Softmax>()?;
+    let is_shared_forward = softmax.is_shared && !kind.is_backward();
+    if softmax.kind != kind || softmax.rank != 1 || is_shared_forward {
+        return None;
+    }
+    // A kernel with a thread for each line has their number first.
+    let words = if softmax.is_shared { command.words } else { &command.words[1..] };
+    let &[length, x, y, out, rows, x_row, y_row, out_row] = words else { return None };
+    let is_dense = [x, y, out] == [1; 3] && (rows == 1 || [x_row, y_row, out_row] == [length; 3]);
+    is_dense.then_some((rows, length))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Softmax {
     kind: SoftmaxKind,
@@ -201,6 +249,12 @@ struct Softmax {
 }
 
 impl Kernel for Softmax {
+    fn pair_rule(&self) -> Option<PairRule> {
+        let is_log = self.kind == SoftmaxKind::LogBackward;
+        let join = super::loss_kernels::join_cross_entropy_backward;
+        is_log.then_some(PairRule { input: 0, writes_between: false, join })
+    }
+
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);

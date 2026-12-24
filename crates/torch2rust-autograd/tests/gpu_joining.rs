@@ -140,6 +140,40 @@ fn a_tensor_with_a_hook_stays_apart() {
     assert_eq!(compare(|| program(Some(false))), 0);
 }
 
+/// The gradient of the loss is a command for each of the two operators, and nobody sees the one between.
+#[test]
+fn the_gradient_of_cross_entropy_is_one_command() {
+    let Some(_turn) = turn() else { return };
+    let classes: Vec<i64> = (0..100).map(|i| if i == 7 { -100 } else { i % 5 }).collect();
+    let classes = Tensor::from_vec(classes, [100]).to(MPS);
+    let weight = Tensor::from_slice(&[0.5f32, 1.0, 0.0, 2.0, 3.0], [5]).to(MPS);
+    for (weight, reduction) in [(None, 1), (Some(&weight), 1), (Some(&weight), 2), (None, 0)] {
+        for length in [5, 50] {
+            let program = || {
+                let x = leaf();
+                let rows = x.reshape(&[500 / length, length][..]);
+                let classes = classes.narrow(0, 0, 500 / length);
+                let weight = weight.filter(|_| length == 5);
+                let loss =
+                    ops::cross_entropy_loss::call(&rows, &classes, weight, reduction, -100, 0.0);
+                mps::synchronize();
+                let before = try_counts(MPS).unwrap();
+                let loss = loss.unwrap();
+                let gradient =
+                    Some(&ops::ones_like::call(&loss, None, None, None, None, None).unwrap());
+                loss.backward_opts(BackwardOpts { gradient, ..Default::default() });
+                let after = try_counts(MPS).unwrap();
+                let gradient = x.grad().unwrap();
+                let counts = [after.joined - before.joined, after.encoded - before.encoded];
+                // The other one fills the gradient of the loss.
+                assert!([[0, 3], [2, 2]].contains(&counts), "{counts:?}");
+                vec![loss, gradient]
+            };
+            assert!(compare(program) >= 2);
+        }
+    }
+}
+
 /// The hook reads the gradient while the commands before and after it wait.
 #[test]
 fn a_hook_sees_the_right_numbers() {
