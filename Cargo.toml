@@ -58,6 +58,10 @@ undocumented_unsafe_blocks = "deny"
 lto = "thin"
 codegen-units = 1
 
+# File and line in a backtrace are enough. Full debug information triples the size of `target`.
+[profile.dev]
+debug = "line-tables-only"
+
 # Kernels are unusably slow without optimization, and the parity tests run them.
 [profile.dev.package.torch2rust-cpu]
 opt-level = 3

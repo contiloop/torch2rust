@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/mps/operations/Activation.mm (missing: glu, hardtanh_backward, mish, prelu, softplus)
+//   partial aten/src/ATen/native/mps/operations/ActivationKernel.mm (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/mps/operations/LossOps.mm (missing: binary_cross_entropy, huber_loss, smooth_l1_loss)
+//   replaced aten/src/ATen/native/mps/kernels/Activation.h
+//   partial aten/src/ATen/native/mps/kernels/ActivationKernel.metal (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/cuda/Activation.cpp (missing: glu)
+//   replaced aten/src/ATen/native/cuda/Activation.h
+//   replaced aten/src/ATen/native/cuda/ActivationGeluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationLeakyReluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationLogSigmoidKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationSiluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationThresholdKernel.cu
+
+//! Activation functions, the squared loss, and their derivatives.
+
+use super::elem::Elem;
+use super::loops::{Operation, T, V, elementwise, operations};
+use super::unary_ops::sigmoid;
+use cubecl::ir::Scope;
+use cubecl::prelude::*;
+use smallvec::{SmallVec, smallvec};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI, SQRT_2};
+use torch2rust_aten::TensorIterator;
+use torch2rust_aten::native::activation::GeluType;
+use torch2rust_c10::{Result, Scalar};
+
+operations! {
+    Activation {
+        Gelu => gelu(x),
+        GeluTanh => gelu_tanh(x),
+        GeluBackward => gelu_backward(grad, x),
+        GeluTanhBackward => gelu_tanh_backward(grad, x),
+        LeakyRelu => leaky_relu(x, slope),
+        LeakyReluBackward => leaky_relu_backward(x, grad, slope),
+        LogSigmoidBackward => log_sigmoid_backward(x, rest, grad),
+        MseLossBackward => mse_loss_backward(x, target, grad, norm),
+        Silu => silu(x),
+        SiluBackward => silu_backward(grad, x),
+    }
+}
+
+operations! {
+    Threshold {
+        Backward => threshold_backward(x, grad, threshold),
+    }
+}
+
+/// The normal distribution up to `x`.
+#[cube]
+fn normal_cdf<F: Float>(x: F) -> F {
+    F::new(0.5_f32) * (F::new(1.0_f32) + (x * F::new(FRAC_1_SQRT_2)).erf())
+}
+
+#[cube]
+fn gelu<F: Float>(x: F) -> F {
+    x * normal_cdf::<F>(x)
+}
+
+#[cube]
+fn gelu_backward<F: Float>(grad: F, x: F) -> F {
+    let scale = F::new(FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5);
+    let density = scale * (F::new(-0.5_f32) * x * x).exp();
+    grad * (normal_cdf::<F>(x) + x * density)
+}
+
+/// What the approximation takes the hyperbolic tangent of.
+#[cube]
+fn gelu_inner<F: Float>(x: F) -> F {
+    F::new(SQRT_2 * FRAC_2_SQRT_PI * 0.5) * (x + F::new(0.044715_f32) * x * x * x)
+}
+
+#[cube]
+fn gelu_tanh<F: Float>(x: F) -> F {
+    F::new(0.5_f32) * x * (F::new(1.0_f32) + gelu_inner::<F>(x).tanh())
+}
+
+#[cube]
+fn gelu_tanh_backward<F: Float>(grad: F, x: F) -> F {
+    let one = F::new(1.0_f32);
+    let tanh = gelu_inner::<F>(x).tanh();
+    let slope = F::new(SQRT_2 * FRAC_2_SQRT_PI * 0.5) * (one + F::new(3.0 * 0.044715_f32) * x * x);
+    let left = F::new(0.5_f32) * (one + tanh);
+    grad * (left + F::new(0.5_f32) * x * (one - tanh * tanh) * slope)
+}
+
+#[cube]
+fn leaky_relu<F: Float>(x: F, slope: F) -> F {
+    select(x > F::new(0.0_f32), x, x * slope)
+}
+
+#[cube]
+fn leaky_relu_backward<F: Float>(x: F, grad: F, slope: F) -> F {
+    select(x > F::new(0.0_f32), grad, grad * slope)
+}
+
+#[cube]
+fn silu<F: Float>(x: F) -> F {
+    x * sigmoid::<F>(x)
+}
+
+#[cube]
+fn silu_backward<F: Float>(grad: F, x: F) -> F {
+    let y = sigmoid::<F>(x);
+    grad * y * (F::new(1.0_f32) + x * (F::new(1.0_f32) - y))
+}
+
+/// `rest` is `exp(-|x|)`, which the forward kernel has computed.
+#[cube]
+fn log_sigmoid_backward<F: Float>(x: F, rest: F, grad: F) -> F {
+    let one = F::new(1.0_f32);
+    let part = rest / (one + rest);
+    grad * select(x < F::new(0.0_f32), one - part, part)
+}
+
+#[cube]
+fn mse_loss_backward<F: Float>(x: F, target: F, grad: F, norm: F) -> F {
+    norm * (x - target) * grad
+}
+
+#[cube]
+fn threshold_backward<E: Numeric>(x: E, grad: E, threshold: E) -> E {
+    select(x <= threshold, E::from_int(0), grad)
+}
+
+/// Returns the logarithm of `sigmoid`, and `exp(-|x|)` for the backward kernel.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct LogSigmoid;
+
+#[cube]
+fn decay<F: Float>(x: F) -> F {
+    (-x.abs()).exp()
+}
+
+#[cube]
+fn log_sigmoid<F: Float>(x: F, rest: F) -> F {
+    clamp_max(x, F::new(0.0_f32)) - rest.log1p()
+}
+
+impl Operation for LogSigmoid {
+    fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
+        let rest = decay::expand::<T>(scope, x[0]);
+        smallvec![log_sigmoid::expand::<T>(scope, x[0], rest), rest]
+    }
+}
+
+pub(crate) fn activation_kernel(
+    iter: &TensorIterator,
+    op: Activation,
+    constants: &[Scalar],
+) -> Result<()> {
+    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    elementwise(iter, compute, op, constants)
+}
+
+pub(crate) fn gelu_kernel(iter: &TensorIterator, approximate: &str) -> Result<()> {
+    let op = match GeluType::parse(approximate)? {
+        GeluType::None => Activation::Gelu,
+        GeluType::Tanh => Activation::GeluTanh,
+    };
+    activation_kernel(iter, op, &[])
+}
+
+pub(crate) fn gelu_backward_kernel(iter: &TensorIterator, approximate: &str) -> Result<()> {
+    let op = match GeluType::parse(approximate)? {
+        GeluType::None => Activation::GeluBackward,
+        GeluType::Tanh => Activation::GeluTanhBackward,
+    };
+    activation_kernel(iter, op, &[])
+}
+
+pub(crate) fn threshold_backward_kernel(iter: &TensorIterator, threshold: Scalar) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), "threshold")?;
+    elementwise(iter, compute, Threshold::Backward, &[threshold])
+}
+
+pub(crate) fn log_sigmoid_kernel(iter: &TensorIterator) -> Result<()> {
+    elementwise(iter, Elem::floating(iter.common_dtype(), "log_sigmoid")?, LogSigmoid, &[])
+}

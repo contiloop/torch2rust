@@ -174,7 +174,7 @@
 //! assert_eq!(x.mm(&x).to_vec::<f32>(), [7.0, 10.0, 15.0, 22.0]);
 //! ```
 //!
-//! The tests of this crate have a complete backend with plain loops (`tests/common/reference.rs`)
+//! The tests have a complete backend with plain loops (`crates/torch2rust-parity/src/reference.rs`)
 //! and one whose memory the CPU cannot reach (`tests/devices.rs`).
 
 use crate::TensorIterator;

@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! What holds for all operators of the GPU: the order of the commands, errors, memory, threads and
+//! seeds. Whole programs run on the GPU and on the plain CPU backend, which the tests of
+//! `torch2rust-aten` compare with PyTorch.
+
+mod common;
+
+use common::{MPS, has_gpu};
+use parking_lot::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use torch2rust_aten::{Tensor, make_generator, ops};
+use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, Scalar, ScalarType, SharedGenerator};
+use torch2rust_gpu::mps;
+
+const CPU: Device = Device::new(DeviceType::CPU, -1);
+
+/// The tests take turns, because an index outside a tensor is reported to whoever waits next, and
+/// because some look at how much memory is in use.
+fn turn() -> Option<MutexGuard<'static, ()>> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let turn = TURN.lock();
+    has_gpu().then_some(turn)
+}
+
+fn numbers(sizes: &[i64], device: Device) -> Tensor {
+    let count = sizes.iter().product::<i64>();
+    let values: Vec<f32> = (0..count).map(|i| ((i * 37 + 11) % 101 - 50) as f32 / 16.0).collect();
+    Tensor::from_vec(values, sizes).to(device)
+}
+
+fn assert_same(program: impl Fn(Device) -> Result<Vec<Tensor>>) {
+    let (gpu, cpu) = (program(MPS).unwrap(), program(CPU).unwrap());
+    assert_eq!(gpu.len(), cpu.len());
+    for (i, (gpu, cpu)) in gpu.iter().zip(&cpu).enumerate() {
+        assert_eq!((gpu.device(), gpu.sizes()), (MPS, cpu.sizes()));
+        let [a, b] = [gpu, cpu].map(|x| x.to(ScalarType::Float).to_vec::<f32>());
+        let is_close = |(a, b): (&f32, &f32)| a == b || (a - b).abs() <= 1e-4 + 1e-4 * b.abs();
+        assert!(a.iter().zip(&b).all(is_close), "result {i} differs:\n{a:?}\n{b:?}");
+    }
+}
+
+#[test]
+fn updates_through_views_are_seen_in_order() {
+    let Some(_turn) = turn() else { return };
+    assert_same(|device| {
+        let x = numbers(&[40, 50], device);
+        let rows = ops::slice::call(&x, 0, Some(1), None, 2)?;
+        let transposed = ops::t::call(&x)?;
+        ops::add_::call(&rows, &numbers(&[50], device), Scalar::Long(2))?;
+        ops::mul__scalar::call(&transposed, 1.5.into())?;
+        let copy = x.clone();
+        ops::copy_::call(&ops::select::call(&x, 0, 3)?, &ops::select::call(&x, 0, 4)?, false)?;
+        // A row that depends on what the last three commands wrote.
+        ops::add_::call(
+            &ops::select::call(&transposed, 0, 7)?,
+            &ops::select::call(&copy, 1, 8)?,
+            Scalar::Long(1),
+        )?;
+        ops::zero_::call(&ops::slice::call(&transposed, 0, Some(45), None, 1)?)?;
+        let product = ops::mm::call(&x, &transposed)?;
+        ops::fill__scalar::call(&rows, 9.into())?;
+        Ok(vec![x, copy, product])
+    });
+}
+
+#[test]
+fn a_long_chain_gives_the_same_result() {
+    let Some(_turn) = turn() else { return };
+    assert_same(|device| {
+        let (mut x, y) = (numbers(&[300], device), numbers(&[300], device));
+        for i in 0..200 {
+            x = ops::add::call(&x, &y, (0.01 * f64::from(i)).into())?;
+            ops::mul__scalar::call(&x, 0.9.into())?;
+            if i % 50 == 0 {
+                ops::item::call(&ops::sum::call(&x, None)?)?;
+            }
+        }
+        Ok(vec![x])
+    });
+}
+
+#[test]
+fn writes_from_the_cpu_do_not_overtake_commands() {
+    let Some(_turn) = turn() else { return };
+    assert_same(|device| {
+        let x = numbers(&[5000], device);
+        let mut results = vec![];
+        for i in 0..20 {
+            results.push(ops::mul_scalar::call(&x, 2.into())?);
+            // The commands above have not run yet, and must see the old elements.
+            let new = Tensor::from_vec(vec![i as f32; 5000], [5000]);
+            ops::copy_::call(&x, &new, false)?;
+        }
+        Ok(results)
+    });
+}
+
+#[test]
+fn memory_is_not_reused_too_early() {
+    let Some(_turn) = turn() else { return };
+    assert_same(|device| {
+        let x = numbers(&[100, 100], device);
+        let mut sum = ops::zeros_like::call(&x, None, None, None, None, None)?;
+        for i in 0..100 {
+            // Every step drops tensors whose commands are still on their way, and the next one gets
+            // their memory.
+            let a = ops::add_scalar::call(&x, i.into(), Scalar::Long(1))?;
+            let b = ops::mul::call(&a, &x)?;
+            drop(a);
+            let c = ops::neg::call(&b)?;
+            drop(b);
+            sum = ops::add::call(&sum, &c, Scalar::Long(1))?;
+        }
+        Ok(vec![sum])
+    });
+}
+
+#[test]
+fn threads_can_share_the_gpu() {
+    let Some(_turn) = turn() else { return };
+    let program = |thread: i64, device: Device| -> Result<Tensor> {
+        let x = numbers(&[30 + thread, 40], device);
+        let mut y = ops::mm::call(&x, &ops::t::call(&x)?)?;
+        for i in 0..40 {
+            y = ops::tanh::call(&ops::add_scalar::call(&y, (i % 3).into(), Scalar::Long(1))?)?;
+            if i % 10 == thread {
+                ops::item::call(&ops::max::call(&y)?)?;
+            }
+        }
+        Ok(y)
+    };
+    let shared = numbers(&[1000], MPS);
+    std::thread::scope(|scope| {
+        for thread in 0..8 {
+            let shared = &shared;
+            scope.spawn(move || {
+                for _ in 0..5 {
+                    assert_same(|device| Ok(vec![program(thread, device)?]));
+                    ops::add__scalar::call(shared, 1.into(), Scalar::Long(1)).unwrap();
+                }
+            });
+        }
+    });
+    let expected: Vec<f32> =
+        numbers(&[1000], CPU).to_vec().iter().map(|x: &f32| x + 40.0).collect();
+    assert_eq!(shared.to_vec::<f32>(), expected);
+}
+
+#[test]
+fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
+    let Some(_turn) = turn() else { return };
+    let index = |values: &[i64]| Tensor::from_slice(values, [values.len() as i64]).to(MPS);
+    // The rows are parts of a larger tensor, so that wrong accesses would be visible.
+    let all = ops::zeros::call(&[3, 4], Some(ScalarType::Float), None, Some(MPS), None).unwrap();
+    let row = ops::select::call(&all, 0, 1).unwrap();
+    let ones =
+        ops::ones_like::call(&index(&[0; 3]).to(ScalarType::Float), None, None, None, None, None);
+    let ones = ones.unwrap();
+    type Call<'a> = Box<dyn Fn(&Tensor) -> Result<Tensor> + 'a>;
+    let calls: [(&str, Call); 5] = [
+        ("gather", Box::new(|i| ops::gather::call(&row, 0, i, false))),
+        ("index_select", Box::new(|i| ops::index_select::call(&row, 0, i))),
+        ("scatter", Box::new(|i| ops::scatter_::call(&row, 0, i, &ones))),
+        ("scatter_add", Box::new(|i| ops::scatter_add_::call(&row, 0, i, &ones))),
+        (
+            "index_put",
+            Box::new(|i| ops::index_put_::call(&row, &[Some(i.shallow_clone())], &ones, true)),
+        ),
+    ];
+    for (name, call) in &calls {
+        for wrong in [4, 7, i64::MAX, -5, i64::MIN] {
+            ops::zero_::call(&all).unwrap();
+            // The call itself succeeds, because the GPU has not looked at the index yet.
+            call(&index(&[2, wrong, 2])).unwrap();
+            let error = mps::synchronize().unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Index, "{error}");
+            assert!(error.message().contains(name), "{error}");
+            // It is reported once.
+            mps::synchronize().unwrap();
+            let elements = all.to_vec::<f32>();
+            let is_zero = |(i, x): (usize, &f32)| i == 6 || *x == 0.0;
+            assert!(elements.iter().enumerate().all(is_zero), "{name} {wrong}: {elements:?}");
+        }
+    }
+    let input = numbers(&[3, 4], MPS);
+    let nll = |target: &[i64]| {
+        ops::nll_loss::call(&input, &index(target), None, 1, -100).unwrap();
+        mps::synchronize()
+    };
+    nll(&[0, -100, 3]).unwrap();
+    assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), ErrorKind::Index);
+    // A number that the CPU needs reports the error as well.
+    call_and_drop(ops::gather::call(&row, 0, &index(&[9]), false));
+    assert_eq!(
+        ops::item::call(&ops::sum::call(&all, None).unwrap()).unwrap_err().kind(),
+        ErrorKind::Index
+    );
+}
+
+fn call_and_drop(result: Result<Tensor>) {
+    drop(result.unwrap());
+}
+
+#[test]
+fn what_the_gpu_cannot_do_is_an_error() {
+    let Some(_turn) = turn() else { return };
+    let x = numbers(&[4], MPS);
+    let doubles = Tensor::from_slice(&[1f64], [1]);
+    for result in [x.try_to(ScalarType::Double), doubles.try_to(MPS)] {
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Type);
+        assert!(error.message().contains("float64"), "{error}");
+    }
+    // Nothing runs on the CPU instead without a word.
+    let error = ops::cumsum::call(&x, 0, None).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotImplemented);
+    let message = error.message();
+    assert!(message.contains("aten::cumsum") && message.contains("mps"), "{message}");
+    // Half precision is stored and converted, but not computed with.
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let half = x.to(dtype);
+        assert_eq!(half.to(ScalarType::Float).to_vec::<f32>(), x.to_vec::<f32>());
+        let error = ops::exp::call(&half).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotImplemented, "{error}");
+    }
+    let mixed = ops::add::call(&x, &x.to(CPU), Scalar::Long(1)).unwrap_err();
+    assert_eq!(mixed.kind(), ErrorKind::Runtime);
+}
+
+#[test]
+fn memory_is_kept_until_the_cache_is_emptied() {
+    let Some(_turn) = turn() else { return };
+    mps::synchronize().unwrap();
+    mps::empty_cache();
+    let (used, reserved) = (mps::current_allocated_memory(), mps::driver_allocated_memory());
+    let nbytes = 64 << 20;
+    let empty = || {
+        let sizes = [nbytes / 4];
+        ops::empty::call(&sizes, Some(ScalarType::Float), None, Some(MPS), None, None).unwrap()
+    };
+    let x = empty();
+    assert!(mps::current_allocated_memory() >= used + nbytes as usize);
+    let with_x = mps::driver_allocated_memory();
+    assert!(with_x >= reserved + nbytes as usize);
+    ops::fill__scalar::call(&x, 1.into()).unwrap();
+    drop(x);
+    assert_eq!(mps::current_allocated_memory(), used);
+    assert_eq!(mps::driver_allocated_memory(), with_x);
+    let y = empty();
+    let with_y = mps::driver_allocated_memory();
+    drop(y);
+    mps::empty_cache();
+    // The pools of CubeCL decide themselves what they reuse and how much they give back.
+    if !cfg!(feature = "metal-native") {
+        assert_eq!((with_y, mps::driver_allocated_memory()), (with_x, reserved));
+    }
+    assert!(mps::recommended_max_memory().unwrap() > 1 << 30);
+
+    let too_large = 1i64 << 42;
+    let result =
+        ops::empty::call(&[too_large], Some(ScalarType::Byte), None, Some(MPS), None, None);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::OutOfMemory);
+}
+
+fn generator(seed: u64) -> SharedGenerator {
+    let generator = make_generator(MPS).unwrap();
+    generator.lock().set_current_seed(seed);
+    generator
+}
+
+fn empty(count: i64, dtype: ScalarType) -> Tensor {
+    ops::empty::call(&[count], Some(dtype), None, Some(MPS), None, None).unwrap()
+}
+
+#[test]
+fn a_seed_gives_the_same_numbers_again() {
+    let Some(_turn) = turn() else { return };
+    let draw = || {
+        let x = empty(1000, ScalarType::Float);
+        ops::uniform_::call(&x, 0.0, 1.0, None).unwrap();
+        x.to_vec::<f32>()
+    };
+    mps::manual_seed(5).unwrap();
+    let first = draw();
+    let state = mps::get_rng_state().unwrap();
+    assert_eq!((state.device(), state.dtype()), (Device::from(DeviceType::CPU), ScalarType::Byte));
+    let second = draw();
+    assert_ne!(first, second);
+    mps::set_rng_state(&state).unwrap();
+    assert_eq!(draw(), second);
+    torch2rust_aten::manual_seed(5).unwrap();
+    assert_eq!(draw(), first);
+    mps::manual_seed(6).unwrap();
+    assert_ne!(draw(), first);
+    assert_ne!(mps::seed().unwrap(), mps::seed().unwrap());
+
+    let too_short = Tensor::from_slice(&[0u8; 5], [5]);
+    assert!(mps::set_rng_state(&too_short).is_err());
+    let x = empty(3, ScalarType::Float);
+    let cpu = make_generator(CPU).unwrap();
+    assert_eq!(
+        ops::uniform_::call(&x, 0.0, 1.0, Some(&cpu)).unwrap_err().kind(),
+        ErrorKind::Runtime
+    );
+}
+
+/// The mean and the standard deviation.
+fn moments(values: &[f32]) -> (f64, f64) {
+    let count = values.len() as f64;
+    let mean = values.iter().map(|x| f64::from(*x)).sum::<f64>() / count;
+    let square = values.iter().map(|x| (f64::from(*x) - mean).powi(2)).sum::<f64>() / count;
+    (mean, square.sqrt())
+}
+
+#[test]
+fn random_numbers_have_the_right_distribution() {
+    let Some(_turn) = turn() else { return };
+    const COUNT: i64 = 1 << 18;
+    // A mean of so many numbers lies within five of these with near certainty.
+    let error = 1.0 / (COUNT as f64).sqrt();
+    let own = generator(3);
+    let own = Some(&own);
+
+    let x = empty(COUNT, ScalarType::Float);
+    ops::uniform_::call(&x, -1.0, 3.0, own).unwrap();
+    let values = x.to_vec::<f32>();
+    assert!(values.iter().all(|x| (-1.0..3.0).contains(x)));
+    let (mean, deviation) = moments(&values);
+    let expected = 4.0 / 12f64.sqrt();
+    assert!((mean - 1.0).abs() < 5.0 * expected * error && (deviation - expected).abs() < 0.01);
+    // Every sixteenth of the range has its share, and neighbours do not depend on each other.
+    let mut counts = [[0u32; 16]; 2];
+    for pair in values.as_chunks::<2>().0 {
+        for (counts, x) in counts.iter_mut().zip(pair) {
+            counts[((x + 1.0) * 4.0) as usize] += 1;
+        }
+    }
+    let share = COUNT as f64 / 32.0;
+    assert!(counts.iter().flatten().all(|n| (f64::from(*n) - share).abs() < 5.0 * share.sqrt()));
+    let products: Vec<f32> = values.windows(2).map(|x| (x[0] - 1.0) * (x[1] - 1.0)).collect();
+    assert!(moments(&products).0.abs() < 5.0 * expected * expected * error);
+
+    ops::normal_::call(&x, 2.0, 0.5, own).unwrap();
+    let values = x.to_vec::<f32>();
+    let (mean, deviation) = moments(&values);
+    assert!((mean - 2.0).abs() < 2.5 * error && (deviation - 0.5).abs() < 0.01);
+    let within = |width: f32| {
+        let inside = values.iter().filter(|x| (**x - 2.0).abs() < 0.5 * width).count();
+        inside as f64 / COUNT as f64
+    };
+    assert!((within(1.0) - 0.6827).abs() < 0.005 && (within(2.0) - 0.9545).abs() < 0.003);
+
+    ops::bernoulli__float::call(&x, 0.3, own).unwrap();
+    let values = x.to_vec::<f32>();
+    assert!(values.iter().all(|x| *x == 0.0 || *x == 1.0));
+    assert!((moments(&values).0 - 0.3).abs() < 2.5 * error);
+    let p = ops::expand::call(
+        &Tensor::from_slice(&[0.0f32, 0.8, 1.0], [3, 1]).to(MPS),
+        &[3, 9999],
+        false,
+    );
+    let drawn = ops::bernoulli::call(&p.unwrap(), own).unwrap().to_vec::<f32>();
+    let means: Vec<f64> = drawn.chunks(9999).map(|row| moments(row).0).collect();
+    assert!(means[0] == 0.0 && (means[1] - 0.8).abs() < 0.025 && means[2] == 1.0);
+
+    let x = empty(COUNT, ScalarType::Long);
+    ops::random__from::call(&x, -3, Some(4), own).unwrap();
+    let values = x.to_vec::<i64>();
+    let share = COUNT as f64 / 7.0;
+    for value in -3..4 {
+        let count = values.iter().filter(|x| **x == value).count() as f64;
+        assert!((count - share).abs() < 5.0 * share.sqrt(), "{value} came {count} times");
+    }
+    ops::random_::call(&x, own).unwrap();
+    let values = x.to_vec::<i64>();
+    assert!(values.iter().all(|x| *x >= 0) && values.iter().any(|x| *x > 1 << 62));
+}
+
+#[test]
+fn permutations_have_every_number_once() {
+    let Some(_turn) = turn() else { return };
+    let own = generator(4);
+    let options = |n: i64| {
+        ops::randperm_generator::call(n, Some(&own), Some(ScalarType::Long), None, Some(MPS), None)
+    };
+    for n in [0, 1, 2, 3, 255, 256, 257, 1000, 60_000] {
+        let values = options(n).unwrap().to_vec::<i64>();
+        let mut sorted = values.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..n).collect::<Vec<i64>>());
+        assert!(n < 100 || values != sorted);
+    }
+    // Every order of three numbers is equally likely.
+    let mut counts = std::collections::BTreeMap::new();
+    for _ in 0..3000 {
+        *counts.entry(options(3).unwrap().to_vec::<i64>()).or_insert(0) += 1;
+    }
+    assert!(counts.len() == 6 && counts.values().all(|n| (400..600).contains(n)), "{counts:?}");
+}
+
+#[test]
+fn waiting_ends_while_others_send_commands() {
+    let Some(_turn) = turn() else { return };
+    let is_done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let x = numbers(&[100], MPS);
+            while !is_done.load(Ordering::Relaxed) {
+                ops::add__scalar::call(&x, 1.into(), Scalar::Long(1)).unwrap();
+            }
+        });
+        for _ in 0..100 {
+            mps::synchronize().unwrap();
+        }
+        is_done.store(true, Ordering::Relaxed);
+    });
+}

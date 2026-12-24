@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   replaced aten/src/ATen/mps/MPSAllocator.h
+//   replaced aten/src/ATen/mps/MPSAllocator.mm
+//   replaced aten/src/ATen/mps/MPSAllocatorInterface.h
+
+//! The memory of the GPU, with a cache of freed blocks.
+//!
+//! Blocks have size classes, those of the cache on the CPU. A freed block goes to the front of the
+//! list of its class at once, even if commands that use it have not run yet: the next owner uses it
+//! only in later commands, and commands run in order. When the CPU wants to write to memory
+//! directly, it needs a block that no command uses ([`MPSAllocator::allocate_unused`]).
+//!
+//! Small blocks are parts of larger buffers, because a buffer takes at least a page of 16 KiB.
+//!
+//! The Metal buffers belong to the allocator and not to the tensors. So a buffer outlives the
+//! commands that use it, even if the tensor is gone, and only [`MPSAllocator::release_unused`] gives
+//! buffers back. Whoever calls that waits for the commands first.
+
+use super::mps_stream::{Buffer, Device};
+use crate::stream::foreign_memory;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use torch2rust_c10::cpu_caching_allocator::size_class;
+use torch2rust_c10::{Allocator, DataPtr, DeviceType, Result, torch_check, torch_error};
+
+/// Blocks up to this size are cut from slabs.
+const MAX_SMALL: usize = 64 << 10;
+const SLAB: usize = 4 << 20;
+const PAGE: usize = 16 << 10;
+
+/// How much more memory than Metal recommends may be in use, as in the original
+/// (`PYTORCH_MPS_HIGH_WATERMARK_RATIO`). Beyond it, the whole machine would start to swap.
+const HIGH_WATERMARK_RATIO: f64 = 1.7;
+
+/// A buffer of Metal, which has one block or many.
+#[derive(Debug)]
+struct Slab {
+    buffer: Buffer,
+    /// How many blocks belong to tensors now.
+    used_blocks: AtomicUsize,
+}
+
+/// A part of a buffer, and which commands use it. The numbers stay with the block when it is freed.
+/// Only the stream changes them, under the lock of its queue.
+#[derive(Debug)]
+pub(super) struct Block {
+    slab: Arc<Slab>,
+    offset: usize,
+    nbytes: usize,
+    pub usage: Usage,
+}
+
+/// See [`super::mps_stream`] for what the numbers count.
+#[derive(Debug, Default)]
+pub(super) struct Usage {
+    /// The epoch of the last command that wrote to the block, and of the last that read it.
+    pub written: AtomicU64,
+    pub read: AtomicU64,
+    /// The submission of the last command that used the block, and of the last that wrote to it.
+    pub submission: AtomicU64,
+    pub written_in: AtomicU64,
+}
+
+impl Block {
+    pub fn buffer(&self) -> &Buffer {
+        &self.slab.buffer
+    }
+
+    /// Where the block starts in its buffer.
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    pub fn nbytes(&self) -> usize {
+        self.nbytes
+    }
+}
+
+/// What the `DataPtr` of a tensor owns. The block goes back to the cache with it.
+#[derive(Debug)]
+struct Memory {
+    /// `None` only while it is dropped.
+    block: Option<Block>,
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        if let Some(block) = self.block.take() {
+            ALLOCATOR.free(block);
+        }
+    }
+}
+
+/// The block behind the memory of a tensor.
+pub(super) fn block_of(memory: &DataPtr) -> Result<&Block> {
+    let block = memory.context::<Memory>().and_then(|memory| memory.block.as_ref());
+    block.ok_or_else(foreign_memory)
+}
+
+#[derive(Default)]
+struct Pool {
+    /// Unused blocks by their size, the most recently freed ones last.
+    free: HashMap<usize, Vec<Block>>,
+    /// The slab from which new small blocks are cut, and how much of it is used up.
+    open: Option<(Arc<Slab>, usize)>,
+    /// The sizes of all buffers.
+    reserved: usize,
+    /// The sizes of all blocks that belong to tensors.
+    allocated: usize,
+}
+
+pub(crate) struct MPSAllocator {
+    pool: Mutex<Option<Pool>>,
+}
+
+pub(crate) static ALLOCATOR: MPSAllocator = MPSAllocator { pool: Mutex::new(None) };
+
+impl MPSAllocator {
+    fn with_pool<R>(&self, body: impl FnOnce(&mut Pool) -> R) -> R {
+        body(self.pool.lock().get_or_insert_default())
+    }
+
+    /// `None` when there is not enough memory. Takes no other lock.
+    fn allocate_where(
+        &self,
+        device: &Device,
+        nbytes: usize,
+        fits: impl Fn(&Block) -> bool,
+    ) -> Option<DataPtr> {
+        let class = size_class(nbytes);
+        let block = self.with_pool(|pool| {
+            let free = pool.free.get_mut(&class);
+            let block = free.and_then(|free| {
+                let place = free.iter().rposition(&fits)?;
+                Some(if place + 1 == free.len() { free.pop()? } else { free.remove(place) })
+            });
+            let block = block.or_else(|| pool.new_block(device, class))?;
+            pool.allocated += class;
+            block.slab.used_blocks.fetch_add(1, Ordering::Relaxed);
+            Some(block)
+        })?;
+        let memory = Memory { block: Some(block) };
+        Some(DataPtr::opaque(Box::new(memory), torch2rust_c10::Device::new(DeviceType::MPS, 0)))
+    }
+
+    /// Memory for a call from inside the queue, which cannot wait for itself.
+    pub fn allocate_unused(
+        &self,
+        device: &Device,
+        nbytes: usize,
+        completed: u64,
+    ) -> Option<DataPtr> {
+        self.allocate_where(device, nbytes, |block| {
+            block.usage.submission.load(Ordering::Relaxed) <= completed
+        })
+    }
+
+    fn free(&self, block: Block) {
+        self.with_pool(|pool| {
+            block.slab.used_blocks.fetch_sub(1, Ordering::Relaxed);
+            pool.allocated -= block.nbytes;
+            pool.free.entry(block.nbytes).or_default().push(block);
+        });
+    }
+
+    /// Gives unused buffers back to the system. Call it only while no command is on its way.
+    pub fn release_unused(&self) {
+        let released = self.with_pool(|pool| {
+            let is_used = |slab: &Slab| slab.used_blocks.load(Ordering::Relaxed) > 0;
+            if pool.open.as_ref().is_some_and(|(slab, _)| !is_used(slab)) {
+                pool.open = None;
+            }
+            let is_open = |slab: &Arc<Slab>| {
+                pool.open.as_ref().is_some_and(|(open, _)| Arc::ptr_eq(open, slab))
+            };
+            let mut released = Vec::new();
+            for free in pool.free.values_mut() {
+                released.extend(
+                    free.extract_if(.., |block| !is_used(&block.slab) && !is_open(&block.slab)),
+                );
+            }
+            // Many small blocks share a slab, which goes with the last of them.
+            let mut slabs: Vec<Arc<Slab>> =
+                released.into_iter().map(|block: Block| block.slab).collect();
+            slabs.sort_by_key(|slab| Arc::as_ptr(slab).addr());
+            slabs.dedup_by(|a, b| Arc::ptr_eq(a, b));
+            pool.reserved -= slabs.iter().map(|slab| slab.buffer.nbytes()).sum::<usize>();
+            slabs
+        });
+        // Outside the lock, because this can take long.
+        drop(released);
+    }
+
+    /// The bytes that tensors use, rounded up to the sizes of their blocks.
+    pub fn current_allocated_memory(&self) -> usize {
+        self.with_pool(|pool| pool.allocated)
+    }
+
+    /// The bytes of all buffers, in use or not.
+    pub fn driver_allocated_memory(&self) -> usize {
+        self.with_pool(|pool| pool.reserved)
+    }
+}
+
+impl Pool {
+    fn new_block(&mut self, device: &Device, class: usize) -> Option<Block> {
+        if class > MAX_SMALL {
+            let slab = self.new_slab(device, class.checked_next_multiple_of(PAGE)?)?;
+            return Some(Block { slab, offset: 0, nbytes: class, usage: Usage::default() });
+        }
+        let (slab, offset) = match self.open.take() {
+            Some((slab, offset)) if offset + class <= slab.buffer.nbytes() => (slab, offset),
+            // What is left of the old slab is lost until all its blocks are free.
+            _ => (self.new_slab(device, SLAB)?, 0),
+        };
+        self.open = Some((slab.clone(), offset + class));
+        Some(Block { slab, offset, nbytes: class, usage: Usage::default() })
+    }
+
+    fn new_slab(&mut self, device: &Device, nbytes: usize) -> Option<Arc<Slab>> {
+        let limit = device.recommended_max_memory() as f64 * HIGH_WATERMARK_RATIO;
+        if (self.reserved.checked_add(nbytes)?) as f64 > limit {
+            return None;
+        }
+        let buffer = device.new_buffer(nbytes)?;
+        self.reserved += buffer.nbytes();
+        Some(Arc::new(Slab { buffer, used_blocks: AtomicUsize::new(0) }))
+    }
+}
+
+impl Allocator for MPSAllocator {
+    fn allocate(&'static self, nbytes: usize) -> Result<DataPtr> {
+        let mps = torch2rust_c10::Device::new(DeviceType::MPS, 0);
+        if nbytes == 0 {
+            return Ok(DataPtr::null(mps));
+        }
+        let device = super::driver::device()?;
+        if let Some(memory) = self.allocate_where(device, nbytes, |_| true) {
+            return Ok(memory);
+        }
+        super::driver::empty_cache();
+        self.allocate_where(device, nbytes, |_| true).ok_or_else(|| {
+            torch_error!(
+                OutOfMemory,
+                "MPS backend out of memory: tried to allocate {nbytes} bytes while tensors use {} \
+                 bytes",
+                self.current_allocated_memory()
+            )
+        })
+    }
+
+    fn copy_data(&self, dest: &mut DataPtr, src: &DataPtr, count: usize) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        let (to, from) = (block_of(dest)?.nbytes(), block_of(src)?.nbytes());
+        torch_check!(
+            count <= to && count <= from,
+            "cannot copy {count} bytes from {from} bytes to {to} bytes"
+        );
+        crate::native::copy::copy_bytes(src, dest, count)
+    }
+
+    fn empty_cache(&self) {
+        super::driver::empty_cache();
+    }
+}

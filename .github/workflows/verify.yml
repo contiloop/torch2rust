@@ -35,5 +35,18 @@ jobs:
         with:
           path: .cache/pytorch
           key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
+      # The tests skip the vector instructions that the processor lacks.
+      - name: Vector instructions of the processor
+        if: runner.os == 'Linux'
+        run: grep -m1 -E '^flags' /proc/cpuinfo | grep -owE 'avx2|fma'
       - run: cargo xtask setup
       - run: cargo xtask verify
+
+  # A job of its own, because a dependency downloads LLVM for it. No machine here can run the result.
+  cuda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p torch2rust-gpu --features cuda

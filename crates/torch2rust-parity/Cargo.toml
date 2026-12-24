@@ -11,6 +11,15 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Calls operators by name (`calls`), and a plain CPU backend (`reference`).
+operators = ["dep:torch2rust-aten", "dep:torch2rust-c10", "dep:torch2rust-codegen"]
+
 [dependencies]
+torch2rust-aten = { workspace = true, optional = true }
+torch2rust-c10 = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+
+[build-dependencies]
+torch2rust-codegen = { workspace = true, optional = true }

@@ -164,13 +164,14 @@ fn dims(value: &Value) -> Vec<i64> {
 }
 
 /// The element `i` of a storage without values (`pattern` in the suite).
-fn pattern(i: usize, dtype: ScalarType) -> Scalar {
-    let base = ((i * 37 + 11) % 17) as i64;
+fn pattern(i: usize, dtype: ScalarType, period: usize) -> Scalar {
+    let base = ((i * 37 + 11) % period) as i64;
+    let half = (period / 2) as i64;
     match dtype {
         ScalarType::Bool => Scalar::Bool(base % 2 == 0),
-        ScalarType::Byte => Scalar::Long(base),
-        dtype if dtype.is_integral_type(false) => Scalar::Long(base - 8),
-        _ => Scalar::Double((base - 8) as f64 / 4.0),
+        ScalarType::Byte => Scalar::Long(base % 256),
+        dtype if dtype.is_integral_type(false) => Scalar::Long(base - half),
+        _ => Scalar::Double((base - half) as f64 / (half as f64 / 2.0)),
     }
 }
 
@@ -203,7 +204,10 @@ impl FromJson for Tensor {
                 .iter()
                 .map(|v| Scalar::from_json(v, name, arguments).unwrap())
                 .collect(),
-            None => (0..count as usize).map(|i| pattern(i, dtype)).collect(),
+            None => {
+                let period = value["period"].as_u64().unwrap_or(17) as usize;
+                (0..count as usize).map(|i| pattern(i, dtype, period)).collect()
+            }
         };
         let storage = torch2rust_aten::at_dispatch_stored_types!(dtype, "make", T => {
             Ok(storage::<T>(&values))

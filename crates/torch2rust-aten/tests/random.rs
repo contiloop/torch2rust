@@ -8,8 +8,6 @@
 //! numbers of torch2rust are those of the Mac everywhere, so there they are compared within the usual
 //! tolerance. Integers and states are the same on all systems.
 
-mod common;
-
 use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, UniformRealDistribution, uniform_int_full_range,
 };
@@ -23,7 +21,7 @@ const SEED: u64 = 7;
 /// The tests of `torch2rust-cpu` include this file, and have their own version of this function.
 #[allow(dead_code)]
 fn register_backend() {
-    common::reference::register();
+    torch2rust_parity::reference::register();
 }
 
 fn suite() -> Suite {

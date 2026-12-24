@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Generates the operators. `boxed.rs` is only for the tests, which include it.
+//! Generates the operators.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -12,6 +12,5 @@ fn main() -> Result<(), Box<dyn Error>> {
     let model = Model::load()?;
     let codegen = Codegen::new(&model, &Selection::stage1())?;
     std::fs::write(folder.join("aten.rs"), codegen.aten()?)?;
-    std::fs::write(folder.join("boxed.rs"), codegen.boxed()?)?;
     Ok(())
 }

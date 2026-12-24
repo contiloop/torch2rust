@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, frac, logit, signbit)
+//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   replaced aten/src/ATen/native/cuda/AbsKernel.cu
+//   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: frac, round with decimals, trunc)
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu
+//   partial aten/src/ATen/native/cuda/UnaryLogKernels.cu (missing: log10, log2)
+//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: bitwise_not, expm1, frexp, nan_to_num)
+//   partial aten/src/ATen/native/cuda/UnarySignKernels.cu (missing: signbit)
+
+//! Functions of one element.
+
+use super::elem::Elem;
+use super::loops::{elementwise, operations};
+use cubecl::prelude::*;
+use torch2rust_aten::TensorIterator;
+use torch2rust_c10::{Result, Scalar, ScalarType, torch_check_not_implemented};
+
+operations! {
+    /// Functions of real numbers.
+    Real {
+        Cos => cos(x),
+        Ceil => ceil(x),
+        Exp => exp(x),
+        Floor => floor(x),
+        Log => log(x),
+        Log1p => log1p(x),
+        Reciprocal => reciprocal(x),
+        Round => round(x),
+        // To a number of digits before or behind the point.
+        RoundToDigits => round_to_digits(x, scale),
+        RoundToTens => round_to_tens(x, scale),
+        Rsqrt => rsqrt(x),
+        Sigmoid => sigmoid(x),
+        Sin => sin(x),
+        Sqrt => sqrt(x),
+        Tanh => tanh(x),
+    }
+}
+
+operations! {
+    /// Functions of numbers of any type.
+    Unary {
+        Abs => abs(x),
+        LogicalNot => logical_not(x),
+        Neg => neg(x),
+        Sign => sign(x),
+    }
+}
+
+#[cube]
+fn cos<F: Float>(x: F) -> F {
+    x.cos()
+}
+
+#[cube]
+fn ceil<F: Float>(x: F) -> F {
+    x.ceil()
+}
+
+#[cube]
+fn exp<F: Float>(x: F) -> F {
+    x.exp()
+}
+
+#[cube]
+fn floor<F: Float>(x: F) -> F {
+    x.floor()
+}
+
+#[cube]
+fn log<F: Float>(x: F) -> F {
+    x.ln()
+}
+
+/// Corrects for the digits that `1 + x` loses, by the ratio of `x` to what was added in fact.
+#[cube]
+fn log1p<F: Float>(x: F) -> F {
+    let one = F::new(1.0_f32);
+    let sum = one + x;
+    let added = sum - one;
+    // Infinity divided by itself is no number, and nothing is lost for large numbers.
+    let is_small = x.abs() < one;
+    let corrected = select(added == F::new(0.0_f32), x, sum.ln() * (x / added));
+    select(is_small, corrected, sum.ln())
+}
+
+#[cube]
+fn reciprocal<F: Float>(x: F) -> F {
+    x.recip()
+}
+
+#[cube]
+fn round<F: Float>(x: F) -> F {
+    x.round()
+}
+
+#[cube]
+fn round_to_digits<F: Float>(x: F, scale: F) -> F {
+    (x * scale).round() / scale
+}
+
+#[cube]
+fn round_to_tens<F: Float>(x: F, scale: F) -> F {
+    (x / scale).round() * scale
+}
+
+#[cube]
+fn rsqrt<F: Float>(x: F) -> F {
+    x.inverse_sqrt()
+}
+
+#[cube]
+pub(crate) fn sigmoid<F: Float>(x: F) -> F {
+    (F::new(1.0_f32) + (-x).exp()).recip()
+}
+
+#[cube]
+fn sin<F: Float>(x: F) -> F {
+    x.sin()
+}
+
+#[cube]
+fn sqrt<F: Float>(x: F) -> F {
+    x.sqrt()
+}
+
+#[cube]
+fn tanh<F: Float>(x: F) -> F {
+    x.tanh()
+}
+
+#[cube]
+fn abs<E: Numeric>(x: E) -> E {
+    x.abs()
+}
+
+#[cube]
+fn logical_not<E: Numeric>(x: E) -> E {
+    E::cast_from(x == E::from_int(0))
+}
+
+#[cube]
+fn neg<E: Numeric>(x: E) -> E {
+    // `0 - x` would lose the sign of zero.
+    x * E::from_int(-1)
+}
+
+/// 0 for NaN, as in the original.
+#[cube]
+fn sign<E: Numeric>(x: E) -> E {
+    let zero = E::from_int(0);
+    E::cast_from(x > zero) - E::cast_from(x < zero)
+}
+
+pub(crate) fn real_kernel(iter: &TensorIterator, op: Real) -> Result<()> {
+    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    elementwise(iter, compute, op, &[])
+}
+
+pub(crate) fn unary_kernel(iter: &TensorIterator, op: Unary) -> Result<()> {
+    let compute = Elem::computed(iter.input_dtype(0), &format!("{op:?}"))?;
+    elementwise(iter, compute, op, &[])
+}
+
+pub(crate) fn abs_kernel(iter: &TensorIterator) -> Result<()> {
+    torch_check_not_implemented!(
+        iter.input_dtype(0) != ScalarType::Bool,
+        "\"abs\" not implemented for 'bool'"
+    );
+    unary_kernel(iter, Unary::Abs)
+}
+
+pub(crate) fn round_decimals_kernel(iter: &TensorIterator, decimals: i64) -> Result<()> {
+    let compute = Elem::floating(iter.common_dtype(), "round")?;
+    // A power of ten with a negative exponent would not be exact.
+    let scale = Scalar::Double(10f64.powi(decimals.unsigned_abs().min(400) as i32));
+    let op = if decimals >= 0 { Real::RoundToDigits } else { Real::RoundToTens };
+    elementwise(iter, compute, op, &[scale])
+}

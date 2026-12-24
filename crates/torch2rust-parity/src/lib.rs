@@ -5,6 +5,16 @@
 //! `Suite::load("name")` runs `tests/parity/suites/name.py` when its stored results are missing or
 //! older than the suite. The expected values therefore always come from the pinned PyTorch on the
 //! same machine; no test states them by hand.
+//!
+//! With the feature `operators`, [`calls`] makes the calls of a suite and compares them, and
+//! [`reference`] is a CPU backend with plain loops.
+
+#[cfg(feature = "operators")]
+pub mod boxed;
+#[cfg(feature = "operators")]
+pub mod calls;
+#[cfg(feature = "operators")]
+pub mod reference;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -107,14 +117,21 @@ fn is_stale(json: &Path, root: &Path, name: &str) -> bool {
     let modified = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let Some(written) = modified(json.to_owned()) else { return true };
     let parity = root.join("tests/parity");
-    [
-        parity.join("generate.py"),
-        parity.join("parity.py"),
-        parity.join(format!("suites/{name}.py")),
-        root.join("uv.lock"),
-    ]
-    .into_iter()
-    .any(|source| modified(source).unwrap_or_else(SystemTime::now) > written)
+    let mut sources =
+        vec![parity.join("generate.py"), parity.join("parity.py"), root.join("uv.lock")];
+    sources.extend(suites_of(&parity, name));
+    sources.into_iter().any(|path| modified(path).unwrap_or_else(SystemTime::now) > written)
+}
+
+/// The file of a suite and those of the suites that it imports.
+fn suites_of(parity: &Path, name: &str) -> Vec<PathBuf> {
+    let path = parity.join(format!("suites/{name}.py"));
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let imports = text.lines().filter_map(|line| line.strip_prefix("from suites import "));
+    let imported = imports.flat_map(|names| names.split(", "));
+    let mut files: Vec<PathBuf> = imported.flat_map(|name| suites_of(parity, name)).collect();
+    files.push(path);
+    files
 }
 
 fn generate(root: &Path, name: &str, folder: &Path) {
@@ -262,6 +279,16 @@ mod tests {
         assert_eq!(case("bool").args["other"], 2);
         assert_eq!(case("half").outputs[0].to_f64(), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         assert_eq!(case("shape").error.as_deref(), Some("RuntimeError"));
+    }
+
+    #[test]
+    fn a_suite_depends_on_those_it_imports() {
+        let parity = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity");
+        let files = suites_of(&parity, "gpu_aten_ops");
+        assert_eq!(
+            files,
+            ["aten_ops", "gpu_aten_ops"].map(|name| parity.join(format!("suites/{name}.py")))
+        );
     }
 
     #[test]

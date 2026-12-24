@@ -3,16 +3,14 @@
 //! Compares calls that need more than a few elements to go wrong with the reference PyTorch. See
 //! `tests/parity/suites/cpu_ops.py`.
 
-#[path = "../../torch2rust-aten/tests/common/mod.rs"]
-mod calls;
 mod common;
 
-use calls::boxed::{Arguments, IValue, call_boxed};
 use common::{Threads, levels};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType};
+use torch2rust_parity::boxed::{Arguments, IValue, call_boxed};
 use torch2rust_parity::{Case, Suite, TensorData, Tolerance};
 
 fn storage(data: &TensorData) -> Tensor {
