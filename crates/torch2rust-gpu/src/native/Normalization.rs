@@ -343,6 +343,8 @@ fn batch_statistics(
     let mut seen = 0.0f32;
     let mut mean = 0.0f32;
     let mut squares = 0.0f32;
+    // After an infinity, the mean is NaN, but this is still infinite.
+    let mut sum = 0.0f32;
     let mut index = first + UNIT_POS;
     while index < end {
         let x = input[place_in_images(index, channel, channels, length) as usize];
@@ -350,30 +352,35 @@ fn batch_statistics(
         seen += 1.0f32;
         mean += distance / seen;
         squares += distance * (x - mean);
+        sum += x;
         index += SHARED_UNITS;
     }
     let plane_seen = plane_sum(seen);
     let plane_mean = plane_sum(seen * mean) / max(plane_seen, 1.0f32);
     let distance = mean - plane_mean;
-    let plane_squares = plane_sum(squares + seen * distance * distance);
-    let mut shared = Shared::<[f32]>::new_slice(comptime!((3 * planes) as usize));
-    shared[(3 * PLANE_POS) as usize] = plane_seen;
-    shared[(3 * PLANE_POS + 1) as usize] = plane_mean;
-    shared[(3 * PLANE_POS + 2) as usize] = plane_squares;
+    let mut shared = Shared::<[f32]>::new_slice(comptime!((4 * planes) as usize));
+    let place = 4 * PLANE_POS;
+    shared[place as usize] = plane_seen;
+    shared[(place + 1) as usize] = plane_mean;
+    shared[(place + 2) as usize] = plane_sum(squares + seen * distance * distance);
+    shared[(place + 3) as usize] = plane_sum(sum);
     sync_cube();
     if UNIT_POS == 0 {
+        let count = f32::cast_from(end - first);
+        let mut mean = 0.0f32;
         let mut sum = 0.0f32;
         for plane in 0..SHARED_UNITS / PLANE_DIM {
-            sum += shared[(3 * plane) as usize] * shared[(3 * plane + 1) as usize];
+            mean += shared[(4 * plane) as usize] * shared[(4 * plane + 1) as usize];
+            sum += shared[(4 * plane + 3) as usize];
         }
-        let mean = sum / f32::cast_from(end - first);
+        mean /= count;
         let mut squares = 0.0f32;
         for plane in 0..SHARED_UNITS / PLANE_DIM {
-            let distance = shared[(3 * plane + 1) as usize] - mean;
-            squares += shared[(3 * plane + 2) as usize]
-                + shared[(3 * plane) as usize] * distance * distance;
+            let distance = shared[(4 * plane + 1) as usize] - mean;
+            squares += shared[(4 * plane + 2) as usize]
+                + shared[(4 * plane) as usize] * distance * distance;
         }
-        out[(2 * CUBE_POS_X) as usize] = mean;
+        out[(2 * CUBE_POS_X) as usize] = select(is_nan::<f32>(mean), sum / count, mean);
         out[(2 * CUBE_POS_X + 1) as usize] = squares;
     }
 }
@@ -409,14 +416,11 @@ fn finish_statistics(
     if channel < channels {
         let start = 2 * channel * parts;
         let total = f32::cast_from(count);
-        let first_mean = from[start as usize];
-        let mut sum = 0.0f32;
-        for part in 1..parts {
+        let mut mean = 0.0f32;
+        for part in 0..parts {
             let (first, end) = part_of_channel(part, count);
-            let distance = from[(start + 2 * part) as usize] - first_mean;
-            sum += f32::cast_from(end - first) * distance;
+            mean += from[(start + 2 * part) as usize] * (f32::cast_from(end - first) / total);
         }
-        let mean = first_mean + sum / total;
         let mut squares = 0.0f32;
         for part in 0..parts {
             let (first, end) = part_of_channel(part, count);
