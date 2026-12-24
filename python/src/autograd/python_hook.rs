@@ -20,8 +20,9 @@ use std::sync::{Arc, OnceLock};
 use torch2rust::{Tensor, TensorHook};
 
 pub struct PythonHooks {
-    /// An `OrderedDict` from numbers to functions.
-    dict: Py<PyDict>,
+    /// An `OrderedDict` from numbers to functions. It has an order of its own next to the dictionary
+    /// inside of it, so everything goes through its methods.
+    dict: Py<PyAny>,
     /// What Rust calls. It holds these hooks too.
     registered: OnceLock<
         std::sync::Weak<dyn Fn(&Tensor) -> torch2rust::Result<Option<Tensor>> + Send + Sync>,
@@ -31,27 +32,31 @@ pub struct PythonHooks {
 impl PythonHooks {
     pub fn new(py: Python<'_>) -> PyResult<PythonHooks> {
         let dict = py.import("collections")?.getattr("OrderedDict")?.call0()?;
-        Ok(PythonHooks { dict: dict.cast_into::<PyDict>()?.unbind(), registered: OnceLock::new() })
+        Ok(PythonHooks { dict: dict.unbind(), registered: OnceLock::new() })
     }
 
     pub fn as_ptr(&self) -> RawObject {
         self.dict.as_ptr()
     }
 
-    pub fn is_empty(&self, py: Python<'_>) -> bool {
+    pub fn is_empty(&self, py: Python<'_>) -> PyResult<bool> {
         self.dict.bind(py).is_empty()
     }
 
-    pub fn clear(&self, py: Python<'_>) {
-        self.dict.bind(py).clear();
+    pub fn clear(&self, py: Python<'_>) -> PyResult<()> {
+        self.dict.bind(py).call_method0("clear").map(drop)
+    }
+
+    fn functions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        self.dict.bind(py).call_method0("values")?.try_iter()?.collect()
     }
 
     /// Calls the hooks one after the other. Each sees what the one before has returned.
     fn call(&self, py: Python<'_>, grad: &Tensor) -> PyResult<Option<Tensor>> {
         let mut value = wrap(py, grad.shallow_clone())?;
         let mut is_modified = false;
-        // A hook can remove itself, so this goes over a copy.
-        for (_, hook) in self.dict.bind(py).copy()?.iter() {
+        // A hook can remove itself, so this goes over a list of them.
+        for hook in self.functions(py)? {
             let result = hook.call1((&value,))?;
             if result.is_none() {
                 continue;
@@ -109,7 +114,7 @@ pub fn register_hook<'py>(
         }
     };
     let dict = hooks.dict.bind(py);
-    let handle = Bound::new(py, RemovableHandle::new(dict.as_any(), None)?)?;
+    let handle = Bound::new(py, RemovableHandle::new(dict, None)?)?;
     dict.set_item(handle.get().id, hook)?;
     Ok(handle.into_any())
 }
@@ -117,7 +122,7 @@ pub fn register_hook<'py>(
 pub fn get_backward_hooks<'py>(object: &Bound<'py, PyAny>, _: &Tensor) -> PyResult<Object<'py>> {
     let py = object.py();
     Ok(match existing_hooks(object) {
-        Some(hooks) => hooks.dict.bind(py).clone().into_any(),
+        Some(hooks) => hooks.dict.bind(py).clone(),
         None => py.None().into_bound(py),
     })
 }
@@ -137,7 +142,7 @@ pub fn set_backward_hooks(
         set_hooks(object, None);
         return Ok(());
     };
-    let dict = value.clone().cast_into::<PyDict>()?.unbind();
+    let dict = value.clone().unbind();
     let hooks = Arc::new(PythonHooks { dict, registered: OnceLock::new() });
     register(py, &hooks, tensor)?;
     set_hooks(object, Some(hooks));

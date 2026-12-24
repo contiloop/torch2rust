@@ -67,6 +67,7 @@ fn make_tensor(module: &Bound<'_, PyModule>) -> PyResult<()> {
     for binding in autograd::python_variable_methods::static_bindings() {
         base.setattr(binding.name(), binding.function(py, "torch2rust")?)?;
     }
+    autograd::slots::add_iadd(&base)?;
     missing::add_missing_members(&base, "torch.Tensor")?;
     let namespace = PyDict::new(py);
     namespace.set_item("__module__", "torch2rust")?;
@@ -147,7 +148,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     add_functions(module, "_nn", Place::Nn, Vec::new())?;
     add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
-    functional::init(&functions)?;
+    functional::init(module)?;
     utils::tensor_numpy::init(&functions)?;
     let types = add_module(module, "_return_types")?;
     for ty in &generated::RETURN_TYPES {

@@ -17,6 +17,7 @@ use crate::utils::python_arg_parser::RawObject;
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::types::PyType;
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
@@ -312,6 +313,24 @@ unsafe extern "C" fn contains(slf: RawObject, element: RawObject) -> c_int {
     }
 }
 
+/// Adds `__iadd__` as a method. As a slot, Python would also take it for the one that appends to a
+/// sequence, whose result it does not check for `NotImplemented`.
+pub fn add_iadd(class: &Bound<'_, PyType>) -> PyResult<()> {
+    let definition = Box::into_raw(Box::new(ffi::PyMethodDef {
+        ml_name: c"__iadd__".as_ptr(),
+        ml_meth: ffi::PyMethodDefPointer { PyCFunction: inplace_add },
+        ml_flags: ffi::METH_O,
+        ml_doc: std::ptr::null(),
+    }));
+    // SAFETY: the class is valid, and the definition lives forever. The result is a new reference or an
+    // error.
+    let method = unsafe {
+        let method = ffi::PyDescr_NewMethod(class.as_type_ptr(), definition);
+        Bound::from_owned_ptr_or_err(class.py(), method)?
+    };
+    class.setattr("__iadd__", method)
+}
+
 pub fn slots() -> Vec<ffi::PyType_Slot> {
     let slot = |slot, pfunc| ffi::PyType_Slot { slot, pfunc };
     vec![
@@ -328,7 +347,6 @@ pub fn slots() -> Vec<ffi::PyType_Slot> {
         slot(ffi::Py_nb_remainder, remainder as *mut c_void),
         slot(ffi::Py_nb_lshift, lshift as *mut c_void),
         slot(ffi::Py_nb_rshift, rshift as *mut c_void),
-        slot(ffi::Py_nb_inplace_add, inplace_add as *mut c_void),
         slot(ffi::Py_nb_inplace_subtract, inplace_subtract as *mut c_void),
         slot(ffi::Py_nb_inplace_multiply, inplace_multiply as *mut c_void),
         slot(ffi::Py_nb_inplace_true_divide, inplace_divide as *mut c_void),

@@ -310,9 +310,10 @@ unsafe extern "C" fn clear(slf: RawObject) -> c_int {
     unsafe {
         guarded(FAILED, |py| {
             if (*object).tensor.as_ref().is_none_or(is_only_owner) {
+                let is_visible = !visible_hooks(&*object).is_null();
                 ffi::Py_CLEAR(&raw mut (*object).dict);
-                if let Some(hooks) = (*object).hooks.clone() {
-                    hooks.clear(py);
+                if let Some(hooks) = (*object).hooks.clone().filter(|_| is_visible) {
+                    hooks.clear(py)?;
                 }
             }
             Ok(0)

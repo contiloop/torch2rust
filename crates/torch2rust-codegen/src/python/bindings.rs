@@ -180,7 +180,9 @@ fn write_call<'a>(
                 // The original passes `out` first.
                 let order = f.func.arguments.out.iter().chain(f.func.arguments.flat_non_out());
                 let place = order.map(|a| &a.name).position(|other| other == name);
-                place.and_then(|place| deprecated.call_args.get(place)).map(String::as_str)
+                // The text names `out` also where this is the form without.
+                let mut given = deprecated.call_args.iter().filter(|a| is_out || *a != "out");
+                place.and_then(|place| given.nth(place)).map(String::as_str)
             }
         };
         if name == "self" && signature.method {

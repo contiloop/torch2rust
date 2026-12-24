@@ -67,6 +67,11 @@ fn is_numpy_int(object: &Bound<'_, PyAny>) -> PyResult<bool> {
     numpy_scalars(py).map_or(Ok(false), |numpy| object.is_instance(numpy.integer.bind(py)))
 }
 
+pub fn is_numpy_bool(object: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = object.py();
+    numpy_scalars(py).map_or(Ok(false), |numpy| object.is_instance(numpy.bool_.bind(py)))
+}
+
 pub fn is_numpy_scalar(object: &Bound<'_, PyAny>) -> PyResult<bool> {
     let py = object.py();
     let Some(numpy) = numpy_scalars(py) else { return Ok(false) };
@@ -101,13 +106,13 @@ pub fn check_index(object: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(check_long(object)? || index(object).is_ok())
 }
 
-fn index<'py>(object: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+pub fn index<'py>(object: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     // SAFETY: the pointer is that of an object, and the function returns a new reference or an error.
     unsafe { Bound::from_owned_ptr_or_err(object.py(), ffi::PyNumber_Index(object.as_ptr())) }
 }
 
 /// The value and whether it is too large (1) or too small (-1).
-fn as_long_and_overflow(object: &Bound<'_, PyAny>) -> PyResult<(i64, i32)> {
+pub fn as_long_and_overflow(object: &Bound<'_, PyAny>) -> PyResult<(i64, i32)> {
     let mut overflow = 0;
     // SAFETY: the pointers are those of an object and of a variable.
     let value = unsafe { ffi::PyLong_AsLongLongAndOverflow(object.as_ptr(), &raw mut overflow) };
@@ -135,6 +140,11 @@ pub fn unpack_index(object: &Bound<'_, PyAny>) -> PyResult<i64> {
 
 pub fn unpack_double(object: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Some(tensor) = as_tensor(object) {
+        if tensor.numel() != 1 {
+            return Err(PyValueError::new_err(
+                "only one element tensors can be converted to Python scalars",
+            ));
+        }
         return without_gil(object.py(), || tensor.try_item()?.to::<f64>());
     }
     // SAFETY: the pointer is that of an object.

@@ -63,13 +63,17 @@ for _name, _value in vars(_C._VariableFunctions).items():
 
 del _name, _value
 
+from .functional import einsum, norm, split  # noqa: E402
+
 _sys.meta_path.append(_C._missing_modules)
 
 # The names above are complete before the modules below use them.
 from . import (  # noqa: E402
+    _tensor_str,
     autograd,
     backends,
     cuda,
+    functional,
     linalg,
     mps,
     nn,

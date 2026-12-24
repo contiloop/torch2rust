@@ -100,7 +100,9 @@ impl<'py> Writer<'py> {
     fn container(&mut self, object: &Bound<'py, PyAny>) -> PyResult<IValue> {
         if let Ok(dict) = object.cast::<PyDict>() {
             let mut result = Dict::with_capacity(dict.len());
-            for (key, value) in dict.iter() {
+            // An `OrderedDict` has an order of its own, which only its methods know.
+            for item in dict.call_method0("items")?.try_iter()? {
+                let (key, value) = item?.extract::<(Bound<'_, PyAny>, Bound<'_, PyAny>)>()?;
                 result.insert(dict_key(&key)?, self.value(&value)?);
             }
             if object.is_instance(&self.ordered_dict)? {
@@ -128,7 +130,7 @@ fn tensor_value(object: &Bound<'_, PyAny>) -> PyResult<IValue> {
             "saving the attributes that a program has given a tensor",
         ));
     }
-    if existing_hooks(object).is_some_and(|hooks| !hooks.is_empty(py)) {
+    if existing_hooks(object).map_or(Ok(true), |hooks| hooks.is_empty(py))? == false {
         warn(
             py,
             "backward hooks defined on a tensor won't be serialized; add them again after loading",

@@ -152,7 +152,11 @@ pub fn dispatch<'py>(
     )?;
     for object in overloaded.iter() {
         let method = object.bind(py).getattr(intern!(py, "__torch_function__"))?;
-        let result = method.call1((function, &types, args, kwargs))?;
+        let result = if kwargs.is_empty() {
+            method.call1((function, &types, args))?
+        } else {
+            method.call1((function, &types, args, kwargs))?
+        };
         if !result.is(py.NotImplemented()) {
             return Ok(result);
         }

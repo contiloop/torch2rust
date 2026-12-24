@@ -17,7 +17,7 @@ use crate::utils::tuple_call::parse_tuple;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
+use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use std::ptr::null_mut;
 use torch2rust::{Device, DeviceType, Element, Scalar, ScalarType, Tensor, ToOpts, promote_types};
 use torch2rust_aten::{ops, to::ToOptions};
@@ -27,6 +27,10 @@ const MAX_DIMS: usize = 128;
 
 fn invalid_type(object: &Bound<'_, PyAny>) -> PyErr {
     PyTypeError::new_err(format!("new(): invalid data type '{}'", type_name(object)))
+}
+
+fn is_text(object: &Bound<'_, PyAny>) -> bool {
+    object.is_instance_of::<PyString>() || object.is_instance_of::<PyBytes>()
 }
 
 fn compute_sizes(data: &Bound<'_, PyAny>) -> PyResult<Vec<i64>> {
@@ -80,7 +84,7 @@ fn infer_scalar_type(data: &Bound<'_, PyAny>) -> PyResult<ScalarType> {
     if is_complex(data) {
         return torch2rust::get_default_dtype().to_complex_type().or_raise();
     }
-    if data.is_instance_of::<PyString>() {
+    if is_text(data) {
         return Err(invalid_type(data));
     }
     if !is_sequence(data) {
@@ -145,16 +149,16 @@ fn recursive_store<T>(
 
 /// An integer for a type of integers. A number with a fraction is cut, as Python once did itself.
 fn unpack_integral<T: Element>(object: &Bound<'_, PyAny>) -> PyResult<T> {
-    let number = if object.is_instance_of::<PyFloat>() {
-        Scalar::Double(unpack_double(object)?)
-    } else if let Some(tensor) = as_tensor(object) {
-        without_gil(object.py(), || tensor.try_item())?
-    } else {
-        unpack_scalar(object)?
-    };
-    let number = match number {
-        Scalar::Double(value) => Scalar::Double(value.trunc()),
-        other => other,
+    if object.is_instance_of::<PyFloat>()
+        || as_tensor(object).is_some_and(Tensor::is_floating_point)
+    {
+        return Scalar::Double(unpack_double(object)?.trunc()).to::<T>().or_raise();
+    }
+    let object = &index(object)?;
+    let number = match as_long_and_overflow(object)? {
+        (value, 0) => Scalar::Long(value),
+        (_, 1) if T::SCALAR_TYPE == ScalarType::UInt64 => Scalar::from(object.extract::<u64>()?),
+        _ => return Err(PyValueError::new_err("Overflow when unpacking long long")),
     };
     number.to::<T>().or_raise()
 }
@@ -163,10 +167,11 @@ fn unpack_bool(object: &Bound<'_, PyAny>) -> PyResult<bool> {
     if let Some(tensor) = as_tensor(object) {
         return without_gil(object.py(), || tensor.try_item()?.to::<f64>()).map(|v| v != 0.0);
     }
-    if is_complex(object) || object.is_instance_of::<PyInt>() || check_double(object)? {
-        return object.is_truthy();
-    }
-    unpack_long(object).map(|value| value != 0)
+    let has_truth = is_complex(object)
+        || object.is_instance_of::<PyInt>()
+        || object.is_instance_of::<PyFloat>()
+        || is_numpy_bool(object)?;
+    if has_truth { object.is_truthy() } else { index(object)?.is_truthy() }
 }
 
 /// A tensor on the CPU with the numbers of nested sequences.
@@ -219,7 +224,7 @@ struct New {
 fn from_data(data: &Bound<'_, PyAny>, new: New) -> PyResult<Tensor> {
     let py = data.py();
     let New { dtype, device, copy } = new;
-    if data.is_instance_of::<PyString>() {
+    if is_text(data) {
         return Err(invalid_type(data));
     }
     let opts = ToOpts { copy, ..Default::default() };
@@ -286,7 +291,8 @@ fn tensor<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 pub fn new_tensor<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let like = r.self_tensor();
     let device = r.get::<Option<Device>>(2)?.unwrap_or(like.device());
-    let new = New { dtype: r.get(1)?, device: Some(device), copy: true };
+    let dtype = r.get::<Option<ScalarType>>(1)?.unwrap_or(like.dtype());
+    let new = New { dtype: Some(dtype), device: Some(device), copy: true };
     copied(r, new, r.get(3)?, "sourceTensor.detach().clone()")
 }
 
@@ -362,13 +368,6 @@ fn legacy_new(args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) -> 
             0 => empty(&[0]),
             1 | 2 => {
                 let other = r.tensor(0)?;
-                if Some(other.dtype()) != dtype {
-                    return Err(PyTypeError::new_err(format!(
-                        "expected {} (got {})",
-                        dtype.unwrap_or(ScalarType::Float),
-                        other.dtype()
-                    )));
-                }
                 without_gil(py, || ops::alias::call(&other))
             }
             _ => {

@@ -148,10 +148,12 @@ fn nonzero<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     if r.idx() == 1 && r.get(1)? {
         return r.call(|| ops::nonzero_numpy::call(&input));
     }
-    match r.idx() {
-        0 if !r.is_none(1) => Err(NotInTorch2rust::error("torch.nonzero with out")),
-        _ => r.call(|| ops::nonzero::call(&input)),
+    if r.idx() == 0
+        && let Some(out) = r.optional_tensor(1)?
+    {
+        return r.call(|| ops::nonzero_out::call(&input, &out));
     }
+    r.call(|| ops::nonzero::call(&input))
 }
 
 fn numel<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -159,6 +161,7 @@ fn numel<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| Ok(input.numel()))
 }
 
+/// Functions that the original writes by hand although an operator has their name.
 pub fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
@@ -170,25 +173,31 @@ pub fn bindings() -> Vec<&'static Binding> {
             ],
             nonzero
         ),
+        binding!(Torch, c"numel", ["numel(Tensor input)"], numel),
+    ]
+}
+
+/// The functions of `torch.functional`. `torch` has them instead of the operators with their names.
+pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    let functional = crate::add_module(module, "_functional")?;
+    let bindings: [&'static Binding; 2] = [
         binding!(
             Torch,
             c"norm",
             [
-                "norm(Tensor input, PyObject* p=\"fro\", IntArrayRef[1]? dim=None, bool keepdim=False, \
-              Tensor? out=None, ScalarType? dtype=None)"
+                "norm(Tensor input, PyObject* p=\"fro\", IntArrayRef[1]? dim=None, bool keepdim=False, Tensor? out=None, ScalarType? dtype=None)"
             ],
             torch_norm
         ),
-        binding!(Torch, c"numel", ["numel(Tensor input)"], numel),
         binding!(
             Torch,
             c"split",
             ["split(Tensor tensor, PyObject* split_size_or_sections, int64_t dim=0)"],
             torch_split
         ),
-    ]
-}
-
-pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(einsum, module)?)
+    ];
+    for binding in bindings {
+        functional.add(binding.name(), binding.function(module.py(), "torch2rust.functional")?)?;
+    }
+    functional.add_function(wrap_pyfunction!(einsum, &functional)?)
 }
