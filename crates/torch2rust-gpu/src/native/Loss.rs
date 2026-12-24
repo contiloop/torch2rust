@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/cuda/Loss.cu
+//   partial aten/src/ATen/native/cuda/Loss.cu (missing: binary_cross_entropy)
 //   replaced aten/src/ATen/native/cuda/NLLLoss2d.cu
 
 //! The loss of a classification, for rows and for images.
@@ -11,6 +11,8 @@
 
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::Elem;
+use super::loops::UNITS;
+use super::reduce_ops::{CHUNK, FAN, STEPS};
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::{IndexCheck, queue};
 use cubecl::prelude::*;
@@ -19,12 +21,6 @@ use torch2rust_aten::{KernelOperands, Reduction, Tensor};
 use torch2rust_c10::{
     Access, DataPtr, Result, TensorMeta, get_allocator, torch_check, torch_internal_assert,
 };
-
-const UNITS: u32 = 1024;
-const FAN: u32 = 32;
-/// How many rows a thread takes from a chunk.
-const STEPS: u32 = 32;
-const CHUNK: u32 = UNITS * STEPS;
 
 /// The class of a row and its weight. The weight is 0 for a class that does not count, and for one
 /// that does not exist, which is reported.

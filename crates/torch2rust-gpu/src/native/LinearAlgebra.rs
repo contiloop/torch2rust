@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/LinearAlgebra.mm
-//   replaced aten/src/ATen/native/mps/operations/Blas.cpp
-//   replaced aten/src/ATen/native/mps/kernels/LinearAlgebra.metal
-//   replaced aten/src/ATen/native/cuda/Blas.cpp
+//   partial aten/src/ATen/native/mps/operations/LinearAlgebra.mm (missing: addbmm, addr, cholesky, linalg_inv, linalg_lu_factor, linalg_qr, linalg_solve, triangular_solve)
+//   partial aten/src/ATen/native/mps/operations/Blas.mm (missing: vdot)
+//   partial aten/src/ATen/native/mps/kernels/LinearAlgebra.metal (missing: decompositions, triangular solve)
+//   partial aten/src/ATen/native/cuda/Blas.cpp (missing: _int_mm, _addmm_activation, vdot)
 
 //! Products of matrices: `beta·old + alpha·(a @ b)`, for one pair of matrices or a batch.
 //!

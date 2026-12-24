@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/Shape.mm
-//   replaced aten/src/ATen/native/mps/operations/TriangularOps.mm
+//   partial aten/src/ATen/native/mps/operations/Shape.mm (missing: topk)
+//   partial aten/src/ATen/native/mps/operations/TriangularOps.mm (missing: tril_indices, triu_indices)
 //   replaced aten/src/ATen/native/mps/kernels/Shape.h
 //   replaced aten/src/ATen/native/mps/kernels/Shape.metal
 //   replaced aten/src/ATen/native/mps/kernels/TriangularOps.metal
 //   replaced aten/src/ATen/native/cuda/Shape.cu
-//   replaced aten/src/ATen/native/cuda/TriangularOps.cu
+//   partial aten/src/ATen/native/cuda/TriangularOps.cu (missing: trace)
 
 //! Joining tensors, and the triangles of matrices.
 
 use super::dims::{Dims, offset_of};
 use super::elem::Elem;
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::prelude::*;
@@ -29,8 +30,6 @@ pub(crate) fn cat_kernel(tensors: &[Tensor], dim: i64, out: &Tensor) -> Result<(
     }
     Ok(())
 }
-
-const UNITS: u32 = 1024;
 
 /// Copies the elements on one side of a diagonal and sets the others to 0. The first two dimensions
 /// are the columns and the rows of a matrix.

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/Activation.mm
-//   replaced aten/src/ATen/native/mps/operations/ActivationKernel.mm
-//   replaced aten/src/ATen/native/mps/operations/LossOps.mm
+//   partial aten/src/ATen/native/mps/operations/Activation.mm (missing: glu, hardtanh_backward, mish, prelu, softplus)
+//   partial aten/src/ATen/native/mps/operations/ActivationKernel.mm (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/mps/operations/LossOps.mm (missing: binary_cross_entropy, huber_loss, smooth_l1_loss)
 //   replaced aten/src/ATen/native/mps/kernels/Activation.h
-//   replaced aten/src/ATen/native/mps/kernels/ActivationKernel.metal
-//   replaced aten/src/ATen/native/cuda/Activation.cpp
+//   partial aten/src/ATen/native/mps/kernels/ActivationKernel.metal (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/cuda/Activation.cpp (missing: glu)
 //   replaced aten/src/ATen/native/cuda/Activation.h
 //   replaced aten/src/ATen/native/cuda/ActivationGeluKernel.cu
 //   replaced aten/src/ATen/native/cuda/ActivationLeakyReluKernel.cu

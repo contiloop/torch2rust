@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/mps/operations/Normalization.mm (missing: batch_norm, layer_norm)
 //   replaced aten/src/ATen/native/mps/operations/SoftMax.mm
-//   replaced aten/src/ATen/native/cuda/SoftMax.cu
+//   partial aten/src/ATen/native/cuda/SoftMax.cu (missing: _masked_softmax)
 //   replaced aten/src/ATen/native/cuda/PersistentSoftmax.cuh
 
 //! Kernels that bring the elements of a line into relation with each other. Every kind has its
@@ -9,6 +10,7 @@
 
 use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::prelude::*;
@@ -23,7 +25,7 @@ use torch2rust_c10::{Access, Result, torch_check};
 /// From this length on, a group of threads shares a line.
 const MIN_SHARED_LINE: i64 = 32;
 
-const LINE_UNITS: u32 = 1024;
+/// So many threads share it.
 const SHARED_UNITS: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,7 +158,7 @@ fn softmax_group(
         let mut i = UNIT_POS;
         while i < length {
             max = larger(max, x[(x_start + i * x_stride) as usize]);
-            i += UNITS_OF_GROUP;
+            i += SHARED_UNITS;
         }
         // The functions for a plane do not promise anything about NaN, so it goes separately.
         let has_nan = plane_max(select(is_nan::<f32>(max), 1u32, 0u32));
@@ -174,7 +176,7 @@ fn softmax_group(
     while i < length {
         let (a, b) = (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
         sum += summand(a, b, max, kind);
-        i += UNITS_OF_GROUP;
+        i += SHARED_UNITS;
     }
     shared[PLANE_POS as usize] = plane_sum(sum);
     sync_cube();
@@ -187,11 +189,9 @@ fn softmax_group(
     while i < length {
         let (a, b) = (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
         out[(out_start + i * out_stride) as usize] = softmax_result(a, b, max, scale, kind);
-        i += UNITS_OF_GROUP;
+        i += SHARED_UNITS;
     }
 }
-
-const UNITS_OF_GROUP: u32 = SHARED_UNITS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Softmax {
@@ -227,7 +227,7 @@ impl Kernel for Softmax {
             ))
         } else {
             Box::new(softmax_line::SoftmaxLine::new(
-                target.settings([LINE_UNITS, 1, 1]),
+                target.settings([UNITS, 1, 1]),
                 device,
                 properties,
                 buffer(),
@@ -262,7 +262,7 @@ fn softmax_along(x: &Tensor, y: &Tensor, dim: i64, out: &Tensor, kind: SoftmaxKi
     let (count, length) = (lines.numel(), sizes[dim]);
     let is_shared = length >= MIN_SHARED_LINE;
     let kernel = Softmax { kind, is_shared, rank: lines.rank() as u8 };
-    let groups = if is_shared { count as u32 } else { (count as u32).div_ceil(LINE_UNITS) };
+    let groups = if is_shared { count as u32 } else { (count as u32).div_ceil(UNITS) };
     let memory = |arg: usize| locked.guard().data_ptr(metas[arg].storage()?);
     let mut command = Command::new(&kernel, [groups, 1, 1])
         .read(memory(0)?, lines.walks[0].start, u32::MAX)

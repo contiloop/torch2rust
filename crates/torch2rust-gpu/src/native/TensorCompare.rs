@@ -1,32 +1,89 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/mps/operations/TensorCompare.mm (missing: isin, isneginf, isposinf, nan_to_num)
+//   replaced aten/src/ATen/native/mps/kernels/TensorCompare.h
+//   replaced aten/src/ATen/native/mps/kernels/TensorCompare.metal
 //   replaced aten/src/ATen/native/cuda/ReduceArgMaxKernel.cu
 //   replaced aten/src/ATen/native/cuda/ReduceArgMinKernel.cu
-//   replaced aten/src/ATen/native/cuda/TensorCompare.cpp
-//   replaced aten/src/ATen/native/cuda/TensorCompare.cu
+//   partial aten/src/ATen/native/cuda/TensorCompare.cpp (missing: isin)
+//   partial aten/src/ATen/native/cuda/TensorCompare.cu (missing: isneginf, isposinf)
 
-//! The largest or smallest element along a dimension, and its place.
-//!
-//! Of equal elements the first one counts, and the first NaN wins over all numbers, as on the CPU.
-//! The two ways to compute are those of [`super::reduce_ops`]: a thread for each line, or groups of
-//! threads for long lines, whose results are combined in a second round.
+//! Limits, choices, and the largest and smallest elements.
 
+use super::copy::passing_type;
 use super::dims::{Dims, Walk, offset_of};
 use super::elem::{Elem, is_nan, load};
+use super::loops::{UNITS, elementwise, operations};
+use super::reduce_ops::{CHUNK, FAN, use_groups};
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
-use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
-use torch2rust_c10::{Access, DataPtr, Device, Result, get_allocator, torch_check};
+use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, at_dispatch_stored_types};
+use torch2rust_c10::type_cast::Cast as _;
+use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar, get_allocator, torch_check};
 
-const UNITS: u32 = 1024;
-const FAN: u32 = 32;
-const STEPS: u32 = 32;
-const CHUNK: u32 = UNITS * STEPS;
+// === Clamp and where ===
 
-/// From this length on, groups of threads share a line, unless there are many lines.
-const MIN_GROUP_LENGTH: i64 = 512;
-const MAX_GROUP_LINES: i64 = 4096;
+operations! {
+    Compare {
+        Clamp => clamp_both(x, low, high),
+        ClampMin => at_least(x, low),
+        ClampMax => at_most(x, high),
+        Where => choose(condition, a, b),
+    }
+}
+
+/// NaN stays NaN, and `high` wins if it is lower than `low`.
+#[cube]
+fn clamp_both<E: Numeric>(x: E, low: E, high: E) -> E {
+    at_most::<E>(at_least::<E>(x, low), high)
+}
+
+#[cube]
+fn at_least<E: Numeric>(x: E, low: E) -> E {
+    select(x < low, low, x)
+}
+
+#[cube]
+fn at_most<E: Numeric>(x: E, high: E) -> E {
+    select(high < x, high, x)
+}
+
+#[cube]
+pub(crate) fn choose<E: Numeric>(condition: E, a: E, b: E) -> E {
+    select(condition != E::from_int(0), a, b)
+}
+
+/// `clamp` with limits that are numbers, or else further inputs of the iterator.
+pub(crate) fn clamp_kernel(
+    iter: &TensorIterator,
+    limits: &[Scalar],
+    has_min: bool,
+    has_max: bool,
+) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), "clamp")?;
+    let op = match (has_min, has_max) {
+        (true, true) => Compare::Clamp,
+        (true, false) => Compare::ClampMin,
+        _ => Compare::ClampMax,
+    };
+    elementwise(iter, compute, op, limits)
+}
+
+pub(crate) fn where_kernel(iter: &TensorIterator) -> Result<()> {
+    elementwise(iter, passing_type(Elem::stored(iter.dtype(0))?), Compare::Where, &[])
+}
+
+/// What the original does with a limit before it compares: numbers wrap around into the type.
+pub(crate) fn in_type(value: Scalar, iter: &TensorIterator) -> Result<Scalar> {
+    at_dispatch_stored_types!(iter.dtype(0), "clamp", E => Ok(E::cast(value).into()))
+}
+
+// === The largest or smallest element along a dimension, and its place ===
+//
+// Of equal elements the first one counts, and the first NaN wins over all numbers, as on the CPU.
+// The two ways to compute are those of [`super::reduce_ops`]: a thread for each line, or groups of
+// threads for long lines, whose results are combined in a second round.
 
 /// What is fixed when the kernel is compiled, apart from the types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -249,10 +306,6 @@ impl Round<'_> {
             (_, is_max) => command.i64(if is_max { 0 } else { 255 }),
         })
     }
-}
-
-fn use_groups(length: i64, count: i64) -> bool {
-    length >= MIN_GROUP_LENGTH && count <= MAX_GROUP_LINES
 }
 
 /// Finds the best element of every line. `lines` has the other dimensions, with the input, the

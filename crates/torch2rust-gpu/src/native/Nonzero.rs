@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/cuda/Nonzero.cu
+//   partial aten/src/ATen/native/cuda/Nonzero.cu (missing: nonzero_static)
 
 //! The places of the elements that are not zero.
 //!
@@ -10,6 +10,7 @@
 
 use super::dims::{Dims, Walk, offset_of};
 use super::elem::{Elem, load};
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::stream::queue;
 use cubecl::prelude::*;
@@ -18,7 +19,6 @@ use torch2rust_aten::native::tensor_advanced_indexing;
 use torch2rust_aten::{KernelOperands, Tensor};
 use torch2rust_c10::{Access, DataPtr, Result, get_allocator, torch_check, torch_internal_assert};
 
-const UNITS: u32 = 1024;
 /// A group adds its flags up in two steps of this width.
 const FAN: u32 = 32;
 

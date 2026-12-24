@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/UnaryOps.mm
-//   replaced aten/src/ATen/native/mps/operations/UnaryKernel.mm
-//   replaced aten/src/ATen/native/mps/kernels/UnaryKernel.metal
+//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, frac, logit, signbit)
+//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
 //   replaced aten/src/ATen/native/cuda/AbsKernel.cu
-//   replaced aten/src/ATen/native/cuda/UnaryFractionKernels.cu
+//   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: frac, round with decimals, trunc)
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu
-//   replaced aten/src/ATen/native/cuda/UnaryLogKernels.cu
-//   replaced aten/src/ATen/native/cuda/UnaryOpsKernel.cu
-//   replaced aten/src/ATen/native/cuda/UnarySignKernels.cu
+//   partial aten/src/ATen/native/cuda/UnaryLogKernels.cu (missing: log10, log2)
+//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: bitwise_not, expm1, frexp, nan_to_num)
+//   partial aten/src/ATen/native/cuda/UnarySignKernels.cu (missing: signbit)
 
 //! Functions of one element.
 

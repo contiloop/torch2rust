@@ -2,19 +2,19 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
 //   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
-//   replaced aten/src/ATen/native/mps/operations/BinaryKernel.mm
-//   replaced aten/src/ATen/native/mps/kernels/BinaryKernel.metal
+//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, fmax, fmin, fmod, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, remainder, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, fmax, fmin, fmod, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, remainder, xlogy, zeta)
 //   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryInternal.h
-//   replaced aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu
-//   replaced aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu
-//   replaced aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu
+//   partial aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu (missing: logical_xor)
+//   partial aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu (missing: logit_backward)
+//   partial aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu (missing: huber_loss, ldexp, smooth_l1_loss, xlog1py, xlogy)
 //   replaced aten/src/ATen/native/cuda/BinaryMulKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareEQKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareKernels.cu
-//   replaced aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu
+//   partial aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu (missing: fmax, fmin)
 //   replaced aten/src/ATen/native/cuda/Pow.cuh
 //   replaced aten/src/ATen/native/cuda/PowKernel.cu
 

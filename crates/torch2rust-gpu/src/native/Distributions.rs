@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/Distributions.mm
-//   replaced aten/src/ATen/native/mps/kernels/Distributions.metal
+//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: cauchy, exponential, gamma, geometric, log_normal, multinomial)
+//   partial aten/src/ATen/native/mps/kernels/Distributions.metal (missing: cauchy, exponential, gamma, geometric, log_normal)
 //   replaced aten/src/ATen/native/cuda/DistributionBernoulli.cu
 //   replaced aten/src/ATen/native/cuda/DistributionNormal.cu
 //   replaced aten/src/ATen/native/cuda/DistributionRandomKernel.cu
@@ -23,6 +23,7 @@
 
 use super::dims::{Dims, offset_of};
 use super::elem::Elem;
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::generator::{Counters, PHILOX_M, PHILOX_W, philox};
 use crate::stream::queue;
@@ -32,8 +33,6 @@ use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::{Access, Result, ScalarType, SharedGenerator, torch_check};
 
 type Generator<'a> = Option<&'a SharedGenerator>;
-
-const UNITS: u32 = 1024;
 
 /// Four random words for a counter. `words` has the seed and the first counter of the call.
 #[cube]

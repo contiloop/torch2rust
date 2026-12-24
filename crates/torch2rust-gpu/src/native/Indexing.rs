@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/mps/IndexKernels.h
-//   replaced aten/src/ATen/native/mps/operations/Indexing.mm
+//   partial aten/src/ATen/native/mps/operations/Indexing.mm (missing: index_copy, index_fill, masked_scatter_, masked_select, nonzero_static)
 //   replaced aten/src/ATen/native/mps/operations/ScatterGather.mm
 //   replaced aten/src/ATen/native/mps/kernels/Indexing.h
-//   replaced aten/src/ATen/native/mps/kernels/Indexing.metal
-//   replaced aten/src/ATen/native/cuda/IndexKernel.cpp
-//   replaced aten/src/ATen/native/cuda/IndexKernel.cu
+//   partial aten/src/ATen/native/mps/kernels/Indexing.metal (missing: index_copy, index_fill, put, take)
+//   partial aten/src/ATen/native/cuda/IndexKernel.cpp (missing: masked_scatter_, masked_select)
+//   partial aten/src/ATen/native/cuda/IndexKernel.cu (missing: index_copy, index_fill, put, take, quantized types)
 //   replaced aten/src/ATen/native/cuda/IndexKernel.h
-//   replaced aten/src/ATen/native/cuda/Indexing.cu
+//   partial aten/src/ATen/native/cuda/Indexing.cu (missing: sparse and quantized types)
 //   replaced aten/src/ATen/native/cuda/ScatterGatherKernel.cu
 //   replaced aten/src/ATen/cuda/Atomic.cuh
 
@@ -26,6 +26,7 @@
 
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::{Elem, load};
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{IndexCheck, queue};
 use cubecl::frontend::SequenceCompilationArg;
@@ -37,8 +38,6 @@ use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
     Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_not_implemented,
 };
-
-const UNITS: u32 = 1024;
 
 /// Where the indices of element `position` lead, relative to its place without them, and whether they
 /// all are inside their dimensions.

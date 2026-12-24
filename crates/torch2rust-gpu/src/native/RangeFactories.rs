@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/RangeFactories.mm
-//   replaced aten/src/ATen/native/cuda/RangeFactories.cu
+//   partial aten/src/ATen/native/mps/operations/RangeFactories.mm (missing: range)
+//   partial aten/src/ATen/native/cuda/RangeFactories.cu (missing: logspace, range)
 
 //! Tensors whose elements follow from their places.
 
 use super::elem::Elem;
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, number};
 use crate::stream::queue;
 use cubecl::prelude::*;
@@ -44,8 +45,6 @@ fn range<E: Numeric, S: Numeric>(
         out[i as usize] = E::cast_from(value);
     }
 }
-
-const UNITS: u32 = 1024;
 
 impl Kernel for Range {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {

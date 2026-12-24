@@ -113,7 +113,7 @@ struct Elementwise<O> {
 
 /// Threads per group. The GPU starts groups at a limited rate, so with 256 threads a sum of a million
 /// elements would take twice as long. Handling several elements per thread gains nothing beyond that.
-const UNITS: u32 = 1024;
+pub(super) const UNITS: u32 = 1024;
 
 impl<O: Operation> Kernel for Elementwise<O> {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {

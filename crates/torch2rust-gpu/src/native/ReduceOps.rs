@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   replaced aten/src/ATen/native/mps/operations/ReduceOps.mm
+//   partial aten/src/ATen/native/mps/operations/ReduceOps.mm (missing: _cdist_forward, aminmax, count_nonzero, median, nanmedian, nansum, prod, trace)
 //   replaced aten/src/ATen/native/mps/kernels/ReduceOps.h
 //   replaced aten/src/ATen/native/mps/kernels/ReduceOps.metal
 //   replaced aten/src/ATen/native/mps/operations/Equal.cpp
@@ -13,9 +13,9 @@
 //   replaced aten/src/ATen/native/cuda/ReduceMinValuesKernel.cu
 //   replaced aten/src/ATen/native/cuda/ReduceMomentKernel.cu
 //   replaced aten/src/ATen/native/cuda/ReduceNormKernel.cu
-//   replaced aten/src/ATen/native/cuda/ReduceOps.cpp
+//   partial aten/src/ATen/native/cuda/ReduceOps.cpp (missing: aminmax)
 //   replaced aten/src/ATen/native/cuda/ReduceOps.h
-//   replaced aten/src/ATen/native/cuda/ReduceSumProdKernel.cu
+//   partial aten/src/ATen/native/cuda/ReduceSumProdKernel.cu (missing: nansum, xor_sum, prod)
 
 //! Kernels that combine many elements into one.
 //!
@@ -30,6 +30,7 @@
 
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::{Elem, is_nan, load};
+use super::loops::UNITS;
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
@@ -41,13 +42,11 @@ use torch2rust_c10::{
     torch_check_not_implemented,
 };
 
-/// Threads per group.
-const UNITS: u32 = 1024;
 /// How many threads combine the results of the others, and how many results each takes.
-const FAN: u32 = 32;
+pub(super) const FAN: u32 = 32;
 /// How many elements a thread takes from a chunk.
-const STEPS: u32 = 32;
-const CHUNK: u32 = UNITS * STEPS;
+pub(super) const STEPS: u32 = 32;
+pub(super) const CHUNK: u32 = UNITS * STEPS;
 
 /// What happens to an element, or to one of each input, before it is combined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -370,6 +369,12 @@ struct Reduction<'a> {
 const MIN_GROUP_LENGTH: i64 = 512;
 const MAX_GROUP_OUTPUTS: i64 = 4096;
 
+/// Whether groups of threads should share an output, given how many elements it combines and how many
+/// outputs there are.
+pub(super) fn use_groups(length: i64, count: i64) -> bool {
+    length >= MIN_GROUP_LENGTH && count <= MAX_GROUP_OUTPUTS
+}
+
 impl<'a> Reduction<'a> {
     /// A reduction to the dimensions in which the output, the last of the three operands, moves. The
     /// others must be the innermost ones.
@@ -418,8 +423,7 @@ impl<'a> Reduction<'a> {
     }
 
     fn in_groups(&self) -> bool {
-        let (length, count) = (self.reduced.numel(), self.kept.numel());
-        length >= MIN_GROUP_LENGTH && count <= MAX_GROUP_OUTPUTS
+        use_groups(self.reduced.numel(), self.kept.numel())
     }
 
     /// The number that changes nothing.

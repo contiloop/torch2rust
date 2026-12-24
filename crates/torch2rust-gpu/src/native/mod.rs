@@ -8,10 +8,8 @@
 
 #[path = "Activation.rs"]
 mod activation;
-#[path = "ArgReduce.rs"]
-mod arg_reduce;
-#[path = "BinaryOps.rs"]
-mod binary_ops;
+#[path = "BinaryKernel.rs"]
+mod binary_kernels;
 #[path = "Copy.rs"]
 pub(crate) mod copy;
 mod dims;
@@ -24,27 +22,29 @@ mod indexing_kernels;
 mod linear_algebra;
 #[path = "Loops.rs"]
 mod loops;
-#[path = "LossNLL.rs"]
-mod loss_nll;
+#[path = "Loss.rs"]
+mod loss_kernels;
 #[path = "Nonzero.rs"]
 mod nonzero;
 #[path = "Normalization.rs"]
 mod normalization;
-#[path = "PointwiseOps.rs"]
-mod pointwise_ops;
+#[path = "PointwiseOpsKernel.rs"]
+mod pointwise_kernels;
 #[path = "RangeFactories.rs"]
 mod range_factories;
 #[path = "ReduceOps.rs"]
 mod reduce_ops;
 #[path = "Shape.rs"]
 mod shape;
+#[path = "TensorCompare.rs"]
+mod tensor_compare_kernels;
 #[path = "UnaryOps.rs"]
 mod unary_ops;
 
 use activation::{Activation, activation_kernel};
-use binary_ops::{Binary, RealBinary, binary_kernel, real_binary_kernel};
+use binary_kernels::{Binary, RealBinary, binary_kernel, real_binary_kernel};
 use indexing_kernels::{Update, scatter_kernel};
-use pointwise_ops::{clamp_kernel, in_type};
+use tensor_compare_kernels::{clamp_kernel, in_type};
 use torch2rust_aten::Tensor;
 use torch2rust_aten::kernels::GpuKernels;
 use torch2rust_aten::native::{
@@ -62,9 +62,9 @@ pub(crate) fn kernels() -> GpuKernels {
         abs_out: |self_, out| {
             aten::unary_ops::abs_out(self_, out, |iter| unary_ops::abs_kernel(iter))
         },
-        add_out: |iter, _, _, alpha, _| binary_ops::add_kernel(iter, alpha),
-        addcdiv_out: |iter, _, _, _, value, _| pointwise_ops::addcdiv_kernel(iter, value),
-        addcmul_out: |iter, _, _, _, value, _| pointwise_ops::addcmul_kernel(iter, value),
+        add_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha),
+        addcdiv_out: |iter, _, _, _, value, _| pointwise_kernels::addcdiv_kernel(iter, value),
+        addcmul_out: |iter, _, _, _, value, _| pointwise_kernels::addcmul_kernel(iter, value),
         arange_start_out: |start, end, step, out| {
             aten::range_factories::arange_start_out(start, end, step, out, |iter| {
                 range_factories::arange_kernel(iter, start, step)
@@ -102,7 +102,7 @@ pub(crate) fn kernels() -> GpuKernels {
         cos_out: |iter, _, _| real_kernel(iter, Real::Cos),
         div_out: |iter, _, _, _| real_binary_kernel(iter, RealBinary::Div),
         div_out_mode: |iter, _, _, mode, _| {
-            binary_ops::div_mode_kernel(iter, aten::binary_ops::RoundingMode::parse(mode)?)
+            binary_kernels::div_mode_kernel(iter, aten::binary_ops::RoundingMode::parse(mode)?)
         },
         empty: tensor_factories::empty,
         empty_strided: tensor_factories::empty_strided,
@@ -113,7 +113,9 @@ pub(crate) fn kernels() -> GpuKernels {
         eye_out: tensor_factories::eye_out,
         fill_: fill::fill_,
         fill__scalar: |self_, value| {
-            fill::fill__scalar(self_, value, |iter, value| pointwise_ops::fill_kernel(iter, value))
+            fill::fill__scalar(self_, value, |iter, value| {
+                pointwise_kernels::fill_kernel(iter, value)
+            })
         },
         flip: |self_, dims| {
             tensor_transformations::flip(self_, dims, |iter| {
@@ -145,8 +147,8 @@ pub(crate) fn kernels() -> GpuKernels {
         leaky_relu_out: |iter, _, slope, _| {
             activation_kernel(iter, Activation::LeakyRelu, &[slope])
         },
-        lerp_scalar_out: |iter, _, _, weight, _| pointwise_ops::lerp_kernel(iter, Some(weight)),
-        lerp_tensor_out: |iter, _, _, _, _| pointwise_ops::lerp_kernel(iter, None),
+        lerp_scalar_out: |iter, _, _, weight, _| pointwise_kernels::lerp_kernel(iter, Some(weight)),
+        lerp_tensor_out: |iter, _, _, _, _| pointwise_kernels::lerp_kernel(iter, None),
         linspace_out: |start, end, steps, out| {
             aten::range_factories::linspace_out(start, end, steps, out, |iter| {
                 range_factories::linspace_kernel(iter, start, end, steps)
@@ -190,7 +192,7 @@ pub(crate) fn kernels() -> GpuKernels {
         masked_fill_: indexing::masked_fill_,
         masked_fill__scalar: |self_, mask, value| {
             indexing::masked_fill__scalar(self_, mask, value, |iter, value| {
-                pointwise_ops::masked_fill_kernel(iter, value)
+                pointwise_kernels::masked_fill_kernel(iter, value)
             })
         },
         maximum_out: |iter, _, _, _| binary_kernel(iter, Binary::Maximum),
@@ -221,13 +223,13 @@ pub(crate) fn kernels() -> GpuKernels {
         normal_tensor_float_out: distributions::normal_tensor_float_out,
         normal_tensor_tensor: distributions::normal_tensor_tensor,
         normal_tensor_tensor_out: distributions::normal_tensor_tensor_out,
-        pow_scalar_out: binary_ops::pow_scalar_out,
+        pow_scalar_out: binary_kernels::pow_scalar_out,
         pow_tensor_scalar_out: |iter, self_, exponent, out| {
             aten::pow::pow_tensor_scalar_out(iter, self_, exponent, out, |iter, exponent| {
-                binary_ops::pow_scalar_kernel(iter, exponent)
+                binary_kernels::pow_scalar_kernel(iter, exponent)
             })
         },
-        pow_tensor_tensor_out: |iter, _, _, _| binary_ops::pow_kernel(iter),
+        pow_tensor_tensor_out: |iter, _, _, _| binary_kernels::pow_kernel(iter),
         reciprocal_out: |iter, _, _| real_kernel(iter, Real::Reciprocal),
         relu: aten::activation::relu,
         relu_: aten::activation::relu_,
@@ -252,7 +254,7 @@ pub(crate) fn kernels() -> GpuKernels {
         silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
         sin_out: |iter, _, _| real_kernel(iter, Real::Sin),
         sqrt_out: |iter, _, _| real_kernel(iter, Real::Sqrt),
-        sub_out: |iter, _, _, alpha, _| binary_ops::add_kernel(iter, alpha.negate()?),
+        sub_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha.negate()?),
         tanh_backward_grad_input: |iter, _, _, _| {
             real_binary_kernel(iter, RealBinary::TanhBackward)
         },
@@ -263,12 +265,12 @@ pub(crate) fn kernels() -> GpuKernels {
         view: tensor_shape::view,
         where_self: |condition, self_, other| {
             tensor_compare::where_self(condition, self_, other, |iter| {
-                pointwise_ops::where_kernel(iter)
+                tensor_compare_kernels::where_kernel(iter)
             })
         },
         where_self_out: |condition, self_, other, out| {
             tensor_compare::where_self_out(condition, self_, other, out, |iter| {
-                pointwise_ops::where_kernel(iter)
+                tensor_compare_kernels::where_kernel(iter)
             })
         },
         zero_: fill::zero_,
@@ -384,23 +386,23 @@ pub(crate) fn kernels() -> GpuKernels {
         },
         argmax_out: |self_, dim, keepdim, out| {
             aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
-                arg_reduce::arg_kernel(iter, true)
+                tensor_compare_kernels::arg_kernel(iter, true)
             })
         },
         argmin_out: |self_, dim, keepdim, out| {
             aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
-                arg_reduce::arg_kernel(iter, false)
+                tensor_compare_kernels::arg_kernel(iter, false)
             })
         },
         max_dim_max: |self_, dim, keepdim, values, indices| {
             let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
-                arg_reduce::extremum_dim_kernel(x, dim, keepdim, values, indices, true)
+                tensor_compare_kernels::extremum_dim_kernel(x, dim, keepdim, values, indices, true)
             };
             tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
         },
         min_dim_min: |self_, dim, keepdim, values, indices| {
             let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
-                arg_reduce::extremum_dim_kernel(x, dim, keepdim, values, indices, false)
+                tensor_compare_kernels::extremum_dim_kernel(x, dim, keepdim, values, indices, false)
             };
             tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
         },
@@ -529,7 +531,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 ignore_index,
                 total_weight,
                 grad_input,
-                loss_nll::nll_backward_kernel,
+                loss_kernels::nll_backward_kernel,
             )
         },
         nll_loss2d_forward: aten::loss_nll2d::nll_loss2d_forward,
@@ -542,7 +544,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 ignore_index,
                 out,
                 total,
-                loss_nll::nll_kernel,
+                loss_kernels::nll_kernel,
             )
         },
         nll_loss_backward_grad_input: |grad_output,
@@ -562,7 +564,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 ignore_index,
                 total_weight,
                 grad_input,
-                loss_nll::nll_backward_kernel,
+                loss_kernels::nll_backward_kernel,
             )
         },
         nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
@@ -574,7 +576,7 @@ pub(crate) fn kernels() -> GpuKernels {
                 ignore_index,
                 out,
                 total,
-                loss_nll::nll_kernel,
+                loss_kernels::nll_kernel,
             )
         },
         nonzero: indexing::nonzero,
