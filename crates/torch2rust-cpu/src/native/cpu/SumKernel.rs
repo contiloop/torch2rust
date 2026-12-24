@@ -184,27 +184,20 @@ unsafe fn add_rows<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
         // SAFETY: passed on.
         unsafe {
             row += match rows - row {
-                8.. => add_group::<T, V, M, 8, false>(map, sums, from, stride, columns),
-                4.. => add_group::<T, V, M, 4, false>(map, sums, from, stride, columns),
-                _ => add_group::<T, V, M, 1, false>(map, sums, from, stride, columns),
+                8.. => add_group::<T, V, M, 8>(map, sums, from, stride, columns),
+                4.. => add_group::<T, V, M, 4>(map, sums, from, stride, columns),
+                _ => add_group::<T, V, M, 1>(map, sums, from, stride, columns),
             };
         }
     }
 }
 
-/// [`add_rows`] for `ROWS` rows, which is also the result. If `IS_JOINED`, the rows are added to each
-/// other first and the result to the sums.
+/// [`add_rows`] for `ROWS` rows, which is also the result.
 ///
 /// # Safety
 /// As there.
 #[inline(always)]
-unsafe fn add_group<
-    T: Real,
-    V: Vectorized<Element = T>,
-    M: VecOp<T, 1>,
-    const ROWS: usize,
-    const IS_JOINED: bool,
->(
+unsafe fn add_group<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const ROWS: usize>(
     map: M,
     sums: *mut T,
     from: *const T,
@@ -216,27 +209,69 @@ unsafe fn add_group<
     // SAFETY: the loops stay inside the rows, for which the caller vouches.
     unsafe {
         while column + V::SIZE <= columns {
-            let old = V::loadu(sums.add(column));
-            let mut sum = if IS_JOINED { V::zero() } else { old };
+            let mut sum = V::loadu(sums.add(column));
             for from in &from {
                 sum = sum + map.call([V::loadu(from.add(column))]);
             }
-            let sum = if IS_JOINED { old + sum } else { sum };
             sum.storeu(sums.add(column));
             column += V::SIZE;
         }
         if column < columns {
             let left = columns - column;
-            let old = V::loadu_first(sums.add(column), left);
-            let mut sum = if IS_JOINED { V::zero() } else { old };
+            let mut sum = V::loadu_first(sums.add(column), left);
             for from in &from {
                 sum = sum + map.call([V::loadu_first(from.add(column), left)]);
             }
-            let sum = if IS_JOINED { old + sum } else { sum };
             sum.storeu_first(sums.add(column), left);
         }
     }
     ROWS
+}
+
+/// Adds the sums of 16 rows to the `columns` numbers from `sums` on. The rows are added in registers, a
+/// few vectors of each at a time, so that the processor sees one row after the other.
+///
+/// # Safety
+/// As for [`add_rows`].
+#[inline(always)]
+unsafe fn add_sixteen<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
+    map: M,
+    sums: *mut T,
+    from: *const T,
+    stride: isize,
+    columns: usize,
+) {
+    const ROWS: usize = 16;
+    let width = VECTORS * V::SIZE;
+    let row = |i: usize| from.wrapping_byte_offset(i as isize * stride);
+    let mut column = 0;
+    // SAFETY: the loops stay inside the rows, for which the caller vouches.
+    unsafe {
+        while column + width <= columns {
+            let mut own = [V::zero(); VECTORS];
+            for i in 0..ROWS {
+                let from = row(i).add(column);
+                for (k, sum) in own.iter_mut().enumerate() {
+                    *sum = *sum + map.call([V::loadu(from.add(k * V::SIZE))]);
+                }
+            }
+            for (k, own) in own.iter().enumerate() {
+                let to = sums.add(column + k * V::SIZE);
+                (V::loadu(to) + *own).storeu(to);
+            }
+            column += width;
+        }
+        while column < columns {
+            let count = V::SIZE.min(columns - column);
+            let mut own = V::zero();
+            for i in 0..ROWS {
+                own = own + map.call([V::loadu_first(row(i).add(column), count)]);
+            }
+            let to = sums.add(column);
+            (V::loadu_first(to, count) + own).storeu_first(to, count);
+            column += count;
+        }
+    }
 }
 
 /// Adds the rows to the `columns` numbers from `out` on, of which there are at most [`COLUMNS`].
@@ -271,7 +306,7 @@ unsafe fn outer_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
             // The usual step fits into the registers and leaves the first level out.
             let is_joined = step == 16;
             if is_joined {
-                add_group::<T, V, M, 16, true>(map, place[1], at(row), stride, columns);
+                add_sixteen::<T, V, M>(map, place[1], at(row), stride, columns);
             } else {
                 add_rows::<T, V, M>(map, place[0], at(row), stride, step, columns);
             }
