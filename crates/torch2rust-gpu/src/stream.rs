@@ -54,11 +54,15 @@ pub(crate) struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
+    /// Counts what the command writes, so call it once.
     fn new(command: &Command<'a>, program: ProgramId) -> Result<Call<'a>> {
         let mut buffers = SmallVec::new();
         for binding in &command.buffers {
             let (block, offset) = (block_of(binding.memory)?, binding.offset);
             torch_check!(offset <= block.nbytes(), "a tensor starts outside its memory");
+            if binding.access == Access::Write {
+                block.owners().count_write();
+            }
             buffers.push(Bound { block, offset, access: binding.access });
         }
         let counts = command.buffers.iter().map(|buffer| buffer.count);
@@ -181,11 +185,6 @@ impl Queue {
             return Ok(());
         }
         let program = self.stream.program(command.kernel)?;
-        for binding in &command.buffers {
-            if binding.access == Access::Write {
-                block_of(binding.memory)?.owners().count_write();
-            }
-        }
         // The commands of an optimizer have nothing in common.
         if self.together > 0 || !Joiner::is_on() || !self.stream.can_join() {
             self.encode_waiting();

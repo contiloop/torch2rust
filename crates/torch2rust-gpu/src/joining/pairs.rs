@@ -83,41 +83,37 @@ pub(super) fn find_partners(commands: &[Waiting], after: usize) -> Option<Partne
     let command = &commands[after];
     let rule = command.pair_rule?;
     let input = &command.operands[usize::from(rule.input)];
-    let is_input = |(_, output): &(usize, &Operand)| overlap(output, input);
-    let mut before: SmallVec<[usize; 4]> =
-        (0..after).rev().filter(|i| commands[*i].outputs().any(|x| is_input(&x))).collect();
-    if rule.writes_between {
-        before.truncate(1);
-    }
-    for i in &before {
-        let (_, between) = commands[*i].outputs().find(is_input)?;
-        if !between.hold.is_same_owner(&input.hold) || between.bytes.start != input.bytes.start {
-            return None;
-        }
-    }
-    let last = &commands[*before.first()?];
-    if rule.writes_between {
-        if command.composite == 0 || command.composite != last.composite {
-            return None;
-        }
-    } else {
-        let is_read = |(i, other): (usize, &Waiting)| {
-            i != after
-                && !before.contains(&i)
-                && other
-                    .operands
-                    .iter()
-                    .any(|x| x.hold.is_same_owner(&input.hold) && overlap(x, input))
-        };
+    if !rule.writes_between {
         // An elementwise command can write its result to the place of its input.
         let is_replaced = command.loops.is_some()
             && command.outputs().any(|(_, output)| {
                 output.hold.is_same_owner(&input.hold) && output.bytes.start == input.bytes.start
             });
-        let is_visible = input.hold.is_owned() && !is_replaced;
-        if is_visible || commands.iter().enumerate().any(is_read) {
+        if input.hold.is_owned() && !is_replaced {
             return None;
         }
+    }
+    let mut before: SmallVec<[usize; 4]> = SmallVec::new();
+    for (i, other) in commands.iter().enumerate().rev() {
+        let is_input = |x: &&Operand| x.hold.is_same_owner(&input.hold) && overlap(x, input);
+        let mut uses = other.operands.iter().filter(is_input).peekable();
+        if i == after || uses.peek().is_none() {
+            continue;
+        }
+        let is_whole =
+            |x: &Operand| x.access == Access::Write && x.bytes.start == input.bytes.start;
+        if i < after && uses.any(is_whole) {
+            before.push(i);
+            if rule.writes_between {
+                break;
+            }
+        } else if !rule.writes_between {
+            return None;
+        }
+    }
+    let last = &commands[*before.first()?];
+    if rule.writes_between && (command.composite == 0 || command.composite != last.composite) {
+        return None;
     }
     // One of the two moves past the commands between them.
     let first = *before.last()?;
@@ -125,8 +121,8 @@ pub(super) fn find_partners(commands: &[Waiting], after: usize) -> Option<Partne
         let between = (from + 1..after).filter(|i| !before.contains(i));
         between.map(|i| &commands[i])
     };
-    let moves_up = !others(first).any(|other| depend(command, other));
-    if !moves_up && (before.len() > 1 || others(first).any(|other| depend(last, other))) {
+    let moves_up = before.len() > 1 || others(first).any(|other| depend(last, other));
+    if moves_up && others(first).any(|other| depend(command, other)) {
         return None;
     }
     // Their threads would work at the same time, so they must not write what the other one uses. How the

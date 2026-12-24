@@ -52,12 +52,16 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
+    /// Counts what the command writes, so call it once.
     pub fn new(command: Command, program: ProgramId, composite: u32) -> Result<Waiting> {
         let mut operands: SmallVec<[Operand; 6]> = SmallVec::new();
         for binding in &command.buffers {
             let hold = Hold::new(binding.memory)?;
             let nbytes = hold.block.nbytes();
             torch_check!(binding.offset <= nbytes, "a tensor starts outside its memory");
+            if binding.access == Access::Write {
+                hold.block.owners().count_write();
+            }
             operands.push(Operand {
                 hold,
                 bytes: binding.offset..nbytes,

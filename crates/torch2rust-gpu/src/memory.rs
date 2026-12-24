@@ -33,9 +33,9 @@ pub(crate) struct Owners {
 }
 
 impl Owners {
-    /// The queue calls this under its lock for everything that changes the block.
+    /// The queue calls this for everything that changes the block. Its lock makes sure that no count is lost.
     pub fn count_write(&self) {
-        self.writes.fetch_add(1, Ordering::Relaxed);
+        self.writes.store(self.writes.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
     }
 }
 
@@ -111,6 +111,15 @@ impl Mark {
         let Memory { block, owner } = memory_of(memory)?;
         let writes = block.owners().writes.load(Ordering::Relaxed);
         Ok(Mark { block: Arc::downgrade(block), owner: *owner, writes })
+    }
+
+    /// Whether the owner still has the block as it was.
+    pub fn is_current(&self) -> bool {
+        self.block.upgrade().is_some_and(|block| {
+            let Owners { lost, writes } = block.owners();
+            let (lost, writes) = (lost.load(Ordering::Acquire), writes.load(Ordering::Relaxed));
+            (lost, writes) == (self.owner, self.writes)
+        })
     }
 
     pub fn is_on(&self, memory: &DataPtr) -> bool {

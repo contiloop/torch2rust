@@ -524,6 +524,9 @@ impl KnownIndices {
     fn add(params: &Pool2dParams, input: [i64; 2], start: i64, memory: &DataPtr) -> Result<()> {
         let mut all = KNOWN.lock();
         if all.len() == MAX_KNOWN {
+            all.retain(|known| known.memory.is_current());
+        }
+        if all.len() == MAX_KNOWN {
             all.pop_front();
         }
         all.push_back(KnownIndices { memory: Mark::new(memory)?, start, params: *params, input });
