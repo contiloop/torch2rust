@@ -267,6 +267,7 @@ macro_rules! neon_kernel {
         pub static $name: Kernel<$ty> = Kernel {
             rows: ROWS,
             columns: VECTORS * <$vector>::LANES,
+            vector: <$vector>::LANES,
             reads_any_rows: true,
             block: $module::block,
             pack_a: $module::pack_a,

@@ -1184,6 +1184,7 @@ macro_rules! sme2_kernels {
         pub static $name: Kernel<$ty> = Kernel {
             rows: STREAMING_VECTOR_BYTES / size_of::<$ty>(),
             columns: 4 * STREAMING_VECTOR_BYTES / size_of::<$ty>(),
+            vector: STREAMING_VECTOR_BYTES / size_of::<$ty>(),
             reads_any_rows: false,
             block: $module::block,
             pack_a: $module::pack_a,

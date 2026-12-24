@@ -108,6 +108,7 @@ pub const fn kernel<T: Float>() -> Kernel<T> {
     Kernel {
         rows: ROWS,
         columns: VECTORS * LANES,
+        vector: LANES,
         reads_any_rows: true,
         block: block::<T>,
         pack_a: pack_a::<T>,

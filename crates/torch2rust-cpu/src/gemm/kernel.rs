@@ -90,6 +90,8 @@ pub struct Kernel<T: 'static> {
     pub rows: usize,
     /// Columns of a panel of `B`.
     pub columns: usize,
+    /// Columns of a vector. A panel of `B` with fewer columns is as fast if it has whole vectors.
+    pub vector: usize,
     /// Whether the rows of a panel of `A` may be apart in memory, so that `A` needs no packing.
     pub reads_any_rows: bool,
     /// Computes a block.
@@ -104,15 +106,19 @@ pub struct Kernel<T: 'static> {
 /// The most lanes of a panel that [`pack`] writes.
 const MAX_LANES: usize = 48;
 
+/// Bytes that a processor of x86 fetches together.
+const CACHE_LINE: usize = 64;
+
 /// How many values of `k` before their use lanes are fetched that are copied one row at a time.
 const ROWS_AHEAD: usize = 8;
 
-/// Asks for the cache line of a number, which will be needed soon.
+/// Asks for the cache line of a number, which will be needed soon. It does nothing on processors for
+/// which that was not measured.
 ///
 /// # Safety
 /// The number can be read.
 #[inline(always)]
-unsafe fn prefetch<T>(from: *const T) {
+pub unsafe fn prefetch<T>(from: *const T) {
     #[cfg(target_arch = "x86_64")]
     // SAFETY: every processor of this target has the instruction, and it changes nothing.
     unsafe {
@@ -151,7 +157,10 @@ pub unsafe fn pack<T: Float>(pack: &Pack<T>, width: usize) {
                     let src = lane(0).offset(l as isize * src_k);
                     // Rows that lie far apart are not expected by the processor.
                     if l + ROWS_AHEAD < k {
-                        prefetch(src.offset(ROWS_AHEAD as isize * src_k));
+                        let ahead = src.offset(ROWS_AHEAD as isize * src_k);
+                        for i in (0..width).step_by(CACHE_LINE / size_of::<T>()) {
+                            prefetch(ahead.add(i));
+                        }
                     }
                     // The compiler knows the width and makes a few moves of this.
                     std::ptr::copy_nonoverlapping(src, dst.add(l * width), width);

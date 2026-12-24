@@ -138,6 +138,7 @@ const fn kernel<T: Float + Real>(tuning: super::tuning::Tuning) -> Kernel<T> {
     Kernel {
         rows: ROWS,
         columns: VECTORS * Vector::<T>::LANES,
+        vector: Vector::<T>::LANES,
         reads_any_rows: true,
         block: block::<T>,
         pack_a: pack_a::<T>,

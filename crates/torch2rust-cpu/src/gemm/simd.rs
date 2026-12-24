@@ -6,7 +6,7 @@
 //! adds the products. The values of `A` are loaded one by one, so its rows may be anywhere, and `A`
 //! is not packed unless its rows lie far apart in memory.
 
-use super::kernel::Block;
+use super::kernel::{Block, prefetch};
 use super::{Float, Numeric};
 
 /// A vector of `LANES` values.
@@ -50,6 +50,14 @@ unsafe fn tile<S: Simd, const R: usize, const C: usize, const CUT: bool>(
     c: *mut S::Element,
     last: usize,
 ) {
+    if block.prefetch != 0 {
+        for i in 0..R {
+            for j in 0..C {
+                // SAFETY: each vector of the tile has at least one element.
+                unsafe { prefetch(c.offset(i as isize * block.c_row).add(j * S::LANES)) };
+            }
+        }
+    }
     let mut sums = [[S::splat(S::Element::ZERO); C]; R];
     let (mut a, mut b) = (a, b);
     for _ in 0..block.k {

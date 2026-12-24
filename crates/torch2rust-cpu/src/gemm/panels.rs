@@ -88,6 +88,29 @@ impl<T: Float> PanelKernel<T> {
         unsafe { (self.0.pack_a)(&pack) };
     }
 
+    /// Writes the columns of `B` into panels.
+    ///
+    /// # Safety
+    /// As for [`PanelKernel::pack_a`].
+    pub unsafe fn pack_b(&self, b: MatRef<'_, T>, to: *mut T) {
+        let pack = super::kernel::Pack {
+            src: b.as_ptr(),
+            src_lane: b.column_stride(),
+            src_k: b.row_stride(),
+            lanes: b.columns(),
+            k: b.rows(),
+            dst: to,
+        };
+        // SAFETY: as there.
+        unsafe { (self.0.pack_b)(&pack) };
+    }
+
+    /// Whether an operand whose values for successive `k` are `stride` elements apart is faster to read
+    /// when it is packed.
+    pub fn is_far(&self, stride: usize, k: usize) -> bool {
+        self.0.tuning.is_far(stride * size_of::<T>(), k, false)
+    }
+
     /// `C = A * B`, or `C += A * B`, with `m` rows, `n` columns and `k` products, none of them 0. The
     /// columns of `C` are neighbours and its rows `c_row` apart.
     ///

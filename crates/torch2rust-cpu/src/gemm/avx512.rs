@@ -154,6 +154,7 @@ const fn kernel<S: Simd>(tuning: super::tuning::Tuning) -> Kernel<S::Element> {
     Kernel {
         rows: ROWS,
         columns: VECTORS * S::LANES,
+        vector: S::LANES,
         reads_any_rows: true,
         block: block::<S>,
         pack_a: pack_a::<S>,
