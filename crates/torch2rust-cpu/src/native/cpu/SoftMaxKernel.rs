@@ -98,6 +98,38 @@ fn add<V: Vectorized>(a: V, b: V) -> V {
     a + b
 }
 
+/// The sum of `f` over a line, added in `f64`. Gradients have both signs, so the sum of many can be much
+/// smaller than its parts, and in `f32` it would lose digits that the result needs. `f` of zeros is
+/// zero.
+///
+/// # Safety
+/// The inputs have `len` numbers.
+#[inline(always)]
+unsafe fn wide_sum<V: Vectorized, const N: usize>(
+    from: [*const V::Element; N],
+    len: usize,
+    f: impl Fn([V; N]) -> V,
+) -> V::Element {
+    let mut sums = [V::Double::zero(); 2];
+    for i in (0..len).step_by(V::SIZE) {
+        let count = V::SIZE.min(len - i);
+        // SAFETY: the loop stays below `len`, for which the caller vouches.
+        let x = std::array::from_fn(|arg| unsafe {
+            if count == V::SIZE {
+                V::loadu(from[arg].add(i))
+            } else {
+                V::loadu_first(from[arg].add(i), count)
+            }
+        });
+        let halves = f(x).widen();
+        sums = [sums[0] + halves[0], sums[1] + halves[1]];
+    }
+    // The halves of a vector of `f64` are both the whole vector.
+    let is_double = V::Double::SIZE == V::SIZE;
+    let total = if is_double { sums[0] } else { sums[0] + sums[1] };
+    V::Element::from_f64(total.reduce(|a, b| a + b))
+}
+
 /// # Safety
 /// The inputs have `len` numbers, and nobody else uses those of `out`.
 #[inline(always)]
@@ -135,14 +167,12 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
             }
             SoftmaxBackward => {
                 let from = [from[0], from[N - 1]];
-                let product = |sum: V, [grad, y]: [V; 2]| grad.mul_add(y, sum);
-                let total = V::splat(sum(reduce_all(from, len, V::zero(), product, add)));
+                let total = V::splat(wide_sum(from, len, |[grad, y]: [V; 2]| grad * y));
                 map(out, from, len, |[grad, y]: [V; 2]| (grad - total) * y);
             }
             LogSoftmaxBackward => {
                 let from = [from[0], from[N - 1]];
-                let one = |sum: V, [grad]: [V; 1]| sum + grad;
-                let total = V::splat(sum(reduce_all([from[0]], len, V::zero(), one, add)));
+                let total = V::splat(wide_sum([from[0]], len, |[grad]: [V; 1]| grad));
                 map(out, from, len, |[grad, y]: [V; 2]| y.exp().neg_mul_add(total, grad));
             }
         }

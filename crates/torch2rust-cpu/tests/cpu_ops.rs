@@ -214,6 +214,32 @@ fn results_do_not_depend_on_the_number_of_threads() {
     }
 }
 
+/// The gradients are large and nearly cancel each other. PyTorch adds them in `f32`, so its own result
+/// depends on the length of its vectors.
+#[test]
+fn gradients_of_softmax_keep_the_digits_of_their_sum() {
+    torch2rust_cpu::register();
+    let count = 40_003;
+    let numbers = |f: fn(i64) -> f64| {
+        let numbers: Vec<f64> = (0..count).map(|i| f64::from(f(i) as f32)).collect();
+        Tensor::from_slice(&numbers, [count])
+    };
+    let grad = numbers(|i| (if i % 2 == 0 { 1e3 } else { -1e3 }) + (i % 7) as f64 * 0.1);
+    let y = numbers(|i| if i == 5 { 0.5 } else { 1e-5 });
+    let (single, double) = (ScalarType::Float, ScalarType::Double);
+    let results = [single, double].map(|dtype| {
+        let (grad, y, log) = (grad.to(dtype), y.to(dtype), y.log().to(dtype));
+        [
+            ops::_softmax_backward_data::call(&grad, &y, 0, dtype).unwrap(),
+            ops::_log_softmax_backward_data::call(&grad, &log, 0, dtype).unwrap(),
+        ]
+    });
+    for (single, double) in results[0].iter().zip(&results[1]) {
+        let exact = data(&double.to(ScalarType::Float));
+        data(single).check(&exact, Tolerance::cpu("float32")).unwrap();
+    }
+}
+
 #[test]
 fn the_other_tests_pass_on_every_level() {
     levels::run_on_every_level();
