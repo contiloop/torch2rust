@@ -335,7 +335,7 @@ pub fn cpu_kernels() -> CpuKernels {
             indexing::index_select_out(a, dim, index, out, slices::index_select_out_cpu_)
         },
         index_add_out: |a, dim, index, source, alpha, out| {
-            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+            indexing::index_add_out(a, dim, index, out, |out, dim, index| {
                 slices::index_add_cpu_(out, dim, index, source, alpha)
             })
         },

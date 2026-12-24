@@ -253,7 +253,7 @@ fn composite_explicit() -> CompositeExplicitAutogradKernels {
     CompositeExplicitAutogradKernels {
         _conj: unary_ops::_conj,
         _to_copy: tensor_conversions::_to_copy,
-        _unsafe_view: tensor_shape::view,
+        _unsafe_view: tensor_shape::_unsafe_view,
         abs: unary_ops::abs,
         abs_: unary_ops::abs_,
         add__scalar: binary_ops::add__scalar,

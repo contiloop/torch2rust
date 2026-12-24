@@ -15,8 +15,8 @@ pub fn compute_requires_grad<'a>(tensors: impl IntoIterator<Item = Option<&'a Te
 
 pub fn collect_next_edges<'a>(
     tensors: impl IntoIterator<Item = Option<&'a Tensor>>,
-) -> Vec<Option<Edge>> {
-    tensors.into_iter().map(|tensor| gradient_edge(tensor?)).collect()
+) -> Result<Vec<Option<Edge>>> {
+    Ok(tensors.into_iter().map(|tensor| gradient_edge(tensor?)).collect())
 }
 
 /// Whether the tensor may change in place.
@@ -66,6 +66,13 @@ pub fn throw_error_for_complex_autograd(tensor: &Tensor, name: &str) -> Result<(
         "{name} does not support automatic differentiation for outputs with complex dtype."
     );
     Ok(())
+}
+
+/// The tensors that can have a gradient, with `None` in the place of the others.
+pub fn only_differentiable<'a>(
+    tensors: impl IntoIterator<Item = Option<&'a Tensor>>,
+) -> impl Iterator<Item = Option<&'a Tensor>> {
+    tensors.into_iter().map(|tensor| tensor.filter(|tensor| tensor.dtype().is_floating_type()))
 }
 
 /// Makes the node the function that computed these tensors.

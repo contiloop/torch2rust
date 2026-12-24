@@ -139,6 +139,8 @@ impl Setting for Gpu {
             }
             // The CPU of PyTorch writes this result without the gaps that the output has.
             "_softmax_backward_data.out" => expected["results"][0]["mps"] == "differs",
+            // `mps` fails an assertion of its own if there is nothing to add to.
+            "index_add" | "index_add_" => false,
             // PyTorch refuses the call on `mps` as well, although not on the CPU.
             _ => expected["mps"] == "error" && actual.get("error").is_some() && !is_missing,
         }

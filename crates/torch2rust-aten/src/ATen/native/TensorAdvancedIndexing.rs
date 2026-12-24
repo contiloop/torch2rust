@@ -147,6 +147,21 @@ pub fn scatter_out(
     kernel(out, maybe_wrap_dim(dim, self_.dim(), true)?, index)
 }
 
+/// Like [`scatter_out`], for `index_add`.
+pub fn index_add_out(
+    self_: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, &Tensor) -> Result<()>,
+) -> Result<()> {
+    // With one dimension, the original still finds that the index is out of range.
+    if out.dim() > 1 && out.numel() == 0 {
+        return Ok(());
+    }
+    scatter_out(self_, dim, index, out, kernel)
+}
+
 /// The original works on slices with iterators, which check that they do not overlap.
 fn check_first_slices(out: &Tensor, input: &Tensor, dim: i64) -> Result<()> {
     let out = ops::select::call(out, dim, 0)?.meta();
@@ -386,6 +401,10 @@ pub fn index_select_out(
     assert_no_overlap(out, self_)?;
     assert_no_overlap(out, index)?;
     resize_output(out, &sizes)?;
+    torch_check!(
+        self_.dim() <= 1 || index.numel() == 0 || self_.try_size(dim)? != 0,
+        "index_select(): self indexing axis dim should be positive"
+    );
     if out.numel() != 0 {
         if out.dim() > 1 {
             check_first_slices(out, self_, dim)?;

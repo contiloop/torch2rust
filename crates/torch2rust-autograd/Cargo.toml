@@ -13,3 +13,20 @@ workspace = true
 [dependencies]
 torch2rust-c10.workspace = true
 torch2rust-aten.workspace = true
+parking_lot.workspace = true
+smallvec.workspace = true
+
+[build-dependencies]
+torch2rust-codegen.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+torch2rust-codegen.workspace = true
+torch2rust-cpu.workspace = true
+torch2rust-gpu.workspace = true
+torch2rust-parity = { workspace = true, features = ["operators"] }
+
+# Run by `cargo xtask bench`, next to `benches/reference/autograd.py`.
+[[bench]]
+name = "autograd"
+harness = false

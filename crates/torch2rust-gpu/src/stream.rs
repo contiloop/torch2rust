@@ -195,7 +195,7 @@ macro_rules! index_checks {
         impl IndexCheck {
             const ALL: &[IndexCheck] = &[$(IndexCheck::$variant,)*];
 
-            fn name(self) -> &'static str {
+            pub fn name(self) -> &'static str {
                 match self { $(IndexCheck::$variant => $name,)* }
             }
         }

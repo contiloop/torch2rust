@@ -27,12 +27,15 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// Formulas for operators that consist of others (`CompositeImplicitAutograd`) are left out. The
 /// dispatcher prefers the parts of such an operator unless a backend has a kernel for the whole.
-/// In the original only nested tensors and MPS do.
+/// In the original only nested tensors and MPS do, and every device if the operator is structured,
+/// as `silu_backward` is.
 fn has_autograd_kernel(function: &NativeFunctionWithDifferentiabilityInfo) -> bool {
     let f = function.func;
+    let consists_of_others =
+        f.has_composite_implicit_autograd_kernel && f.structured_delegate.is_none();
     function.uses_derived_kernel()
         && !is_manual_autograd(&cpp::name(&f.func))
-        && !f.has_composite_implicit_autograd_kernel
+        && !consists_of_others
         && f.func.arguments.flat_all().any(|a| a.type_.is_tensor_like())
 }
 

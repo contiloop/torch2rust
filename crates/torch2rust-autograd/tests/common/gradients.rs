@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+//! Computes the gradients of the calls in `tests/parity/suites/autograd_ops.py` and compares them with
+//! those of PyTorch.
+
+use super::grad_fn_name;
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use torch2rust_aten::{Tensor, ops};
+use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
+use torch2rust_c10::{Device, DeviceType, Error, MemoryFormat, Result, ScalarType};
+use torch2rust_parity::boxed::{Arguments, IValue, pattern};
+use torch2rust_parity::calls::call_operator;
+use torch2rust_parity::{Case, TensorData, Tolerance};
+
+/// Where the calls run and what counts as right.
+pub trait Setting {
+    fn device(&self) -> Device {
+        DeviceType::CPU.into()
+    }
+
+    /// Why the result differs from PyTorch on purpose, if it does.
+    fn known_difference(&self, call: &Value, expected: &Value) -> Option<&'static str>;
+
+    /// Like [`Setting::known_difference`], when it depends on the error on this side.
+    fn accepts(&self, _call: &Value, _error: &Error) -> bool {
+        false
+    }
+
+    fn tolerance(&self, call: &Value, dtype: &str) -> Tolerance;
+}
+
+/// Differences that do not depend on the kernels.
+pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> {
+    let message = |stage: &str| expected[stage]["message"].as_str().unwrap_or("");
+    match call["op"].as_str().unwrap() {
+        // The original combines two conditions in the memory of the first, which is too small when only
+        // the second limit is broadcast. The gradient exists.
+        "clamp.Tensor" if message("first").contains("doesn't match the broadcast shape") => {
+            Some("the original fails to broadcast a condition")
+        }
+        // Without elements, the original gives the product the shape of `self`, and then its own
+        // formula rejects that. Here the result has the shape of the product.
+        "addmv" if call["args"]["mat"]["size"].as_array().unwrap().contains(&0.into()) => {
+            Some("the result of the original has the wrong shape")
+        }
+        // Every other operator with an output refuses arguments that need a gradient. The original
+        // fails only in the backward pass here.
+        "silu_backward.grad_input" => Some("it fails before the backward pass"),
+        _ => None,
+    }
+}
+
+/// Whether the same operators compute the result as in the original.
+fn has_same_nodes(call: &Value) -> bool {
+    // This one has a formula of its own here, which needs no look at the elements.
+    call["op"] != "cumprod_backward"
+}
+
+/// The elements in row-major order.
+pub fn data(tensor: &Tensor) -> TensorData {
+    let tensor = ops::detach::call(tensor).unwrap().cpu();
+    let copy = ops::clone::call(&tensor, Some(MemoryFormat::Contiguous)).unwrap();
+    let flat = ops::view::call(&copy, &[-1]).unwrap();
+    let bytes = if flat.numel() == 0 {
+        Vec::new()
+    } else {
+        ops::view_dtype::call(&flat, ScalarType::Byte).unwrap().to_vec()
+    };
+    TensorData {
+        dtype: tensor.dtype().name().to_owned(),
+        shape: tensor.sizes().iter().map(|size| *size as usize).collect(),
+        bytes,
+    }
+}
+
+/// `weight` in the suite.
+fn weight(output: &Tensor, period: usize) -> Tensor {
+    let count = output.numel() as usize;
+    let values = (0..count).map(|i| pattern(i, output.dtype(), period).to::<f64>().unwrap());
+    let flat = Tensor::from_slice(&values.collect::<Vec<_>>(), [count as i64]);
+    flat.reshape(&output.sizes()[..]).to((output.dtype(), output.device()))
+}
+
+type Leaves = BTreeMap<String, Tensor>;
+
+/// Makes the call with leaves as its arguments. Returns the leaves and the results. The operator must
+/// exist.
+fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
+    let name = call["op"].as_str().unwrap();
+    let is_inplace = name.split('.').next().unwrap().ends_with('_');
+    let wanted: Vec<&str> = call["requires_grad"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    let leaves = RefCell::new(Leaves::new());
+    let prepare = |argument: &str, tensor: Tensor| {
+        if !wanted.contains(&argument) {
+            return Ok(tensor);
+        }
+        let leaf = ops::requires_grad_::call(&tensor, true)?;
+        leaves.borrow_mut().insert(argument.to_owned(), leaf.shallow_clone());
+        if is_inplace && argument == "self" { ops::clone::call(&leaf, None) } else { Ok(leaf) }
+    };
+    torch2rust_aten::manual_seed(1).unwrap();
+    let arguments = Arguments::new(&call["args"], device).with_prepare(&prepare);
+    let results =
+        call_operator(name, &arguments).unwrap_or_else(|| panic!("no operator {name}"))?;
+    drop(arguments);
+    let tensors = results.into_iter().filter_map(|result| match result {
+        IValue::Tensor(tensor) => Some(tensor),
+        _ => None,
+    });
+    let tensors = tensors.collect();
+    Ok((leaves.into_inner(), tensors))
+}
+
+fn roots_of(results: Vec<Tensor>) -> (Vec<Tensor>, Vec<Option<Tensor>>) {
+    let roots: Vec<Tensor> = results.into_iter().filter(Tensor::requires_grad).collect();
+    let weights = roots.iter().map(|root| Some(weight(root, 19))).collect();
+    (roots, weights)
+}
+
+fn first(leaves: &Leaves, results: Vec<Tensor>) -> Result<Vec<Option<Tensor>>> {
+    let (roots, weights) = roots_of(results);
+    let opts = BackwardOpts { grad_tensors: Some(&weights), ..BackwardOpts::default() };
+    try_backward_opts(&roots, opts)?;
+    Ok(leaves.values().map(Tensor::grad).collect())
+}
+
+/// The gradients once more, and the gradients of them.
+fn second(leaves: &Leaves, results: Vec<Tensor>) -> Result<[Vec<Option<Tensor>>; 2]> {
+    let (roots, weights) = roots_of(results);
+    let inputs: Vec<Tensor> = leaves.values().map(Tensor::shallow_clone).collect();
+    let opts = GradOpts {
+        grad_outputs: Some(&weights),
+        create_graph: true,
+        allow_unused: Some(true),
+        ..GradOpts::default()
+    };
+    let first = try_grad_opts(&roots, &inputs, opts)?;
+    let roots: Vec<Tensor> =
+        first.iter().flatten().filter(|grad| grad.requires_grad()).cloned().collect();
+    if roots.is_empty() {
+        return Ok([first, vec![None; inputs.len()]]);
+    }
+    let weights: Vec<_> = roots.iter().map(|root| Some(weight(root, 23))).collect();
+    let opts =
+        GradOpts { grad_outputs: Some(&weights), allow_unused: Some(true), ..GradOpts::default() };
+    let second = try_grad_opts(&roots, &inputs, opts)?;
+    Ok([first, second])
+}
+
+/// What went wrong with a call.
+struct Wrong {
+    what: String,
+    error: Option<Error>,
+}
+
+impl Wrong {
+    fn new(what: impl Into<String>) -> Wrong {
+        Wrong { what: what.into(), error: None }
+    }
+}
+
+fn check_error<T>(
+    stage: &str,
+    result: Result<T>,
+    expected: &Value,
+) -> std::result::Result<(), Wrong> {
+    match result {
+        Ok(_) => Err(Wrong::new(format!("{stage}: no {expected}"))),
+        Err(error) if error.kind().python_name() == expected.as_str().unwrap() => Ok(()),
+        Err(error) => {
+            let what = format!("{stage}: {} instead of {expected}", error.kind().python_name());
+            Err(Wrong { what, error: Some(error) })
+        }
+    }
+}
+
+fn succeed<T>(stage: &str, result: Result<T>) -> std::result::Result<T, Wrong> {
+    result.map_err(|error| Wrong {
+        what: format!("{stage}: unexpected {}", error.kind().python_name()),
+        error: Some(error),
+    })
+}
+
+/// Compares gradients with those of the record, which refers to the outputs of the case.
+fn check_grads(
+    stage: &str,
+    case: &Case,
+    call: &Value,
+    grads: &[Option<Tensor>],
+    expected: &Value,
+    setting: &dyn Setting,
+) -> std::result::Result<(), Wrong> {
+    let expected = expected.as_object().unwrap();
+    for ((name, expected), grad) in expected.iter().zip(grads) {
+        let place = format!("{stage} of {name}");
+        let (grad, expected) = match (grad, expected.as_array()) {
+            (None, None) => continue,
+            (Some(grad), Some(expected)) => (grad, expected),
+            (Some(grad), None) => {
+                let zeros = data(grad).to_f64().iter().all(|x| *x == 0.0);
+                let kind = if zeros { "zeros" } else { "a gradient" };
+                return Err(Wrong::new(format!("{place}: {kind} instead of None")));
+            }
+            (None, Some(_)) => {
+                return Err(Wrong::new(format!("{place}: None instead of a gradient")));
+            }
+        };
+        let expected = &case.outputs[expected[0].as_u64().unwrap() as usize];
+        let has_float32 = call["args"].to_string().contains("float32");
+        // A computation is as exact as its least exact argument.
+        let dtype = if has_float32 { "float32" } else { expected.dtype.as_str() };
+        data(grad)
+            .check(expected, setting.tolerance(call, dtype))
+            .map_err(|why| Wrong::new(format!("{place}: {why}")))?;
+    }
+    Ok(())
+}
+
+fn check(
+    case: &Case,
+    call: &Value,
+    expected: &Value,
+    setting: &dyn Setting,
+) -> std::result::Result<(), Wrong> {
+    let device = setting.device();
+    if let Some(error) = expected.get("error") {
+        return check_error("forward", forward(call, device), error);
+    }
+    let (leaves, results) = succeed("forward", forward(call, device))?;
+    let nodes: Vec<Value> = results
+        .iter()
+        .map(|result| {
+            serde_json::json!([result.requires_grad(), grad_fn_name(result), result.output_nr()])
+        })
+        .collect();
+    if has_same_nodes(call) && Value::from(nodes.clone()) != expected["outputs"] {
+        return Err(Wrong::new(format!("nodes: {} differs", Value::from(nodes))));
+    }
+    let Some(expected_first) = expected.get("first") else { return Ok(()) };
+    let grads = first(&leaves, results);
+    if let Some(error) = expected_first.get("error").filter(|error| error.is_string()) {
+        return check_error("first", grads, error);
+    }
+    check_grads("first", case, call, &succeed("first", grads)?, expected_first, setting)?;
+
+    let (leaves, results) = succeed("forward", forward(call, device))?;
+    let grads = second(&leaves, results);
+    let expected_second = &expected["second"];
+    if let Some(error) = expected_second.get("error").filter(|error| error.is_string()) {
+        return check_error("second", grads, error);
+    }
+    let [first, second] = succeed("second", grads)?;
+    check_grads("first with create_graph", case, call, &first, expected_first, setting)?;
+    check_grads("second", case, call, &second, expected_second, setting)
+}
+
+fn exists(call: &Value) -> bool {
+    use std::sync::OnceLock;
+    use torch2rust_codegen::{Codegen, Model, Selection};
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let model = Model::load().unwrap();
+        let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
+        codegen.operators.iter().map(|operator| operator.f.func.name.to_string()).collect()
+    });
+    let name = call["op"].as_str().unwrap();
+    names.iter().any(|other| other == name.trim_end_matches(".default"))
+}
+
+/// Makes the calls of a case. Panics with an example of each difference.
+pub fn compare(case: &Case, setting: &dyn Setting) {
+    let calls = case.args["calls"].as_array().unwrap();
+    let expected: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
+    assert_eq!(calls.len(), expected.len());
+    let mut wrong: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let (mut skipped, mut failed) = (0, 0);
+    for (call, expected) in calls.iter().zip(&expected) {
+        let is_known = known_difference(call, expected).is_some()
+            || setting.known_difference(call, expected).is_some();
+        // The suite finds the variants by itself, and so also those that nobody selected.
+        if is_known || (case.name == "variants" && !exists(call)) {
+            skipped += 1;
+            continue;
+        }
+        let Err(why) = check(case, call, expected, setting) else { continue };
+        if why.error.as_ref().is_some_and(|error| setting.accepts(call, error)) {
+            skipped += 1;
+            continue;
+        }
+        failed += 1;
+        let stage = why.what.split(':').next().unwrap().to_owned();
+        let error = why.error.map_or(String::new(), |error| format!("\n      {error}"));
+        wrong
+            .entry((call["op"].as_str().unwrap().to_owned(), stage))
+            .or_default()
+            .push(format!("    {}{error}\n      {call}\n      {expected}", why.what));
+    }
+    println!("{}: {} calls, {skipped} skipped, {failed} wrong", case.name, calls.len());
+    if !wrong.is_empty() {
+        let mut text = String::new();
+        for ((op, stage), examples) in &wrong {
+            text += &format!("  {op}: {stage} ({} calls)\n{}\n", examples.len(), examples[0]);
+        }
+        panic!("{failed} of {} calls in {} differ:\n{text}", calls.len(), case.name);
+    }
+}
+
+/// Defines a test for each family of the suite. The other arguments register the backend, which returns
+/// something to hold while the test runs, or `None` if it cannot, and give the [`Setting`].
+#[macro_export]
+macro_rules! gradient_tests {
+    ($suite:literal, $register:expr, $setting:expr) => {
+        $crate::gradient_tests! { @families $suite, $register, $setting,
+            binary unary clamps ternary reductions matrices einsums views concatenations indexing
+            softmaxes losses sorting factories conversions backwards others more variants
+        }
+    };
+    (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {
+        $(#[test]
+        fn $name() {
+            let Some(_turn) = $register() else { return };
+            let suite = torch2rust_parity::Suite::load($suite);
+            let case = suite.cases.iter().find(|case| case.name == stringify!($name)).unwrap();
+            common::gradients::compare(case, &$setting);
+        })*
+
+        #[test]
+        fn every_family_has_a_test() {
+            let names = [$(stringify!($name)),*];
+            let suite = torch2rust_parity::Suite::load($suite);
+            assert!(suite.cases.iter().all(|case| names.contains(&case.name.as_str())));
+        }
+    };
+}

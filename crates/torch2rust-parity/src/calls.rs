@@ -160,13 +160,20 @@ fn describe(result: &IValue, arguments: &Arguments, with_values: bool) -> Result
         "stride": tensor.strides().to_vec(),
         "offset": tensor.storage_offset(),
         "dtype": tensor.dtype().name(),
-        "alias": alias.map(|(name, _)| name),
+        // The suite does not say which tensor of a list it is.
+        "alias": alias.map(|(name, _)| name.split('.').next()),
         "is_same": arguments.iter().any(|(_, argument)| argument.is_same(tensor)),
     });
     if with_values {
         record["values"] = elements(tensor)?.into();
     }
     Ok(record)
+}
+
+/// Calls the operator that PyTorch calls by this name. `None` if it is not in `selection.rs`.
+pub fn call_operator(name: &str, arguments: &Arguments) -> Option<Result<Vec<IValue>>> {
+    call_boxed(name, arguments)
+        .or_else(|| call_boxed(name.strip_suffix(".default").unwrap_or(name), arguments))
 }
 
 /// Makes a call and describes what it returns as the suites do. `None` for an operator that is not
@@ -176,8 +183,7 @@ pub fn run(call: &Value, device: Device) -> Option<Value> {
     let with_values = !device.is_meta() && call.get("without_values").is_none();
     torch2rust_aten::manual_seed(1).unwrap();
     let arguments = Arguments::new(&call["args"], device);
-    let results = call_boxed(name, &arguments)
-        .or_else(|| call_boxed(name.strip_suffix(".default").unwrap_or(name), &arguments))?;
+    let results = call_operator(name, &arguments)?;
     let described = results.and_then(|results| {
         results.iter().map(|result| describe(result, &arguments, with_values)).collect()
     });

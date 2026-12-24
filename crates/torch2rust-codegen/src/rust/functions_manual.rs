@@ -43,6 +43,9 @@ const OVERLOADS: &[(&str, &[&str])] = &[
     ("copy_range", &["copy_range_list"]),
 ];
 
+/// Functions that return an undefined tensor for some arguments, which the declaration does not say.
+const MAYBE_UNDEFINED: &[&str] = &["linalg_vector_norm_backward", "norm_backward"];
+
 impl ManualFunction {
     /// Reads all declarations of the header.
     pub fn parse_header(text: &str) -> Result<Vec<ManualFunction>> {
@@ -164,6 +167,7 @@ fn parse_declaration(text: &str) -> Result<Option<ManualFunction>> {
         Ty::Tuple(items) => Ty::Tuple(
             items.into_iter().map(|ty| if ty == Ty::Tensor { ty.optional() } else { ty }).collect(),
         ),
+        Ty::Tensor if MAYBE_UNDEFINED.contains(&name) => Ty::Tensor.optional(),
         ty => ty,
     };
     let name = name.to_owned();
@@ -269,6 +273,7 @@ mod tests {
             "(grad: &Tensor, sizes: &[DimVector], dtypes: &[ScalarType], dim: i64) -> \
              Result<Vec<Tensor>>"
         );
+        assert!(signature("norm_backward_dim").ends_with("-> Result<Option<Tensor>>"));
         assert_eq!(functions.iter().filter(|f| f.name == "unsqueeze_to").count(), 3);
     }
 }

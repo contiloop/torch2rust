@@ -7,51 +7,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use torch2rust_aten::{IValue, Tensor};
-use torch2rust_c10::{
-    Access, AutogradMetaFactory, AutogradMetaInterface, ErrorKind, Result, Storage, TensorImpl,
-    lock_storages, set_autograd_meta_factory, torch_check,
-};
-
-/// The part of autograd that files need, which belongs to a crate above this one.
-#[derive(Default)]
-struct Meta {
-    requires_grad: AtomicBool,
-    grad: Mutex<Option<Arc<TensorImpl>>>,
-}
-
-impl AutogradMetaInterface for Meta {
-    fn set_requires_grad(&self, requires_grad: bool, tensor: &TensorImpl) -> Result<()> {
-        torch_check!(
-            !requires_grad || tensor.dtype().is_floating_type(),
-            "only Tensors of floating point dtype can require gradients"
-        );
-        self.requires_grad.store(requires_grad, Ordering::Relaxed);
-        Ok(())
-    }
-    fn requires_grad(&self) -> bool {
-        self.requires_grad.load(Ordering::Relaxed)
-    }
-    fn grad(&self) -> Option<Arc<TensorImpl>> {
-        self.grad.lock().unwrap().clone()
-    }
-    fn set_grad(&self, grad: Option<Arc<TensorImpl>>) {
-        *self.grad.lock().unwrap() = grad;
-    }
-}
-
-pub fn register_autograd() {
-    struct Factory;
-    impl AutogradMetaFactory for Factory {
-        fn make(&self) -> Arc<dyn AutogradMetaInterface> {
-            Arc::new(Meta::default())
-        }
-    }
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| set_autograd_meta_factory(&Factory));
-}
+use torch2rust_c10::{Access, ErrorKind, Result, Storage, lock_storages};
 
 pub fn kind<T>(result: Result<T>) -> ErrorKind {
     match result {

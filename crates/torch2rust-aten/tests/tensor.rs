@@ -6,7 +6,7 @@
 mod common;
 
 use torch2rust_aten::{
-    Ellipsis, NewAxis, Slice, Tensor, ToOpts, ops, sum_to, tensor_indexing::TensorIndex,
+    Ellipsis, NewAxis, Slice, Tensor, ToOpts, functions, ops, sum_to, tensor_indexing::TensorIndex,
 };
 use torch2rust_c10::{
     DeviceType, ErrorKind, InferenceMode, MemoryFormat, Result, Scalar, ScalarType, f16,
@@ -451,4 +451,23 @@ fn assignment_operators_change_every_handle() {
 #[should_panic(expected = "must match the size of tensor b")]
 fn operators_panic_with_the_message_of_the_error() {
     let _ = arange(&[2]) + arange(&[3]);
+}
+
+/// The suite leaves out calls of `index_select` without elements to select from.
+#[test]
+fn nothing_can_be_selected_from_an_empty_dimension() {
+    common::reference::register();
+    let (x, index) = (functions::zeros([2, 0, 3]), Tensor::from_slice(&[0i64], [1]));
+    let error = x.try_index_select(1, &index).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Runtime);
+    assert_eq!(*x.index_select(0, &index).sizes(), [1, 0, 3]);
+}
+
+#[test]
+fn an_unsafe_view_has_a_version_of_its_own() {
+    let x = arange(&[2, 3]);
+    let (view, copy) = (x.view([6]), ops::_unsafe_view::call(&x, &[6]).unwrap());
+    x.with_data_mut(|data: &mut [f32]| data[0] = 5.0);
+    assert_eq!((version(&x), version(&view), version(&copy)), (1, 1, 0));
+    assert!(copy.is_alias_of(&x));
 }
