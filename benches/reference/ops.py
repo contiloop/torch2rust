@@ -314,4 +314,62 @@ def linear():
     return lambda: F.linear(x, weight, bias)
 
 
+for shape in [(32, 64, 128), (64, 512, 1024)]:
+    size = "x".join(map(str, shape))
+
+    def norm(shape=shape):
+        x, weight, bias = rand(*shape), rand(shape[-1]), rand(shape[-1])
+        return x, [shape[-1]], weight, bias
+
+    @bench(f"layer_norm_{size}")
+    def layer_norm(norm=norm):
+        arguments = norm()
+        return lambda: F.layer_norm(*arguments)
+
+    @bench(f"layer_norm_backward_{size}")
+    def layer_norm_backward(norm=norm):
+        x, length, weight, bias = norm()
+        _, mean, rstd = torch.native_layer_norm(x, length, weight, bias, 1e-5)
+        backward = torch.ops.aten.native_layer_norm_backward
+        return lambda: backward(x, x, length, mean, rstd, weight, bias, [True] * 3)
+
+
+@bench("group_norm_32x64x32x32")
+def group_norm():
+    x, weight, bias = rand(32, 64, 32, 32), rand(64), rand(64)
+    return lambda: F.group_norm(x, 8, weight, bias)
+
+
+@bench("embedding_32x64x128")
+def embedding():
+    weight, index = rand(65, 128), (torch.arange(32 * 64) * 7 % 65).view(32, 64)
+    return lambda: F.embedding(index, weight)
+
+
+@bench("embedding_backward_32x64x128")
+def embedding_backward():
+    grad, index = rand(32, 64, 128), (torch.arange(32 * 64) * 7 % 65).view(32, 64)
+    backward = torch.ops.aten.embedding_dense_backward
+    return lambda: backward(grad, index, 65, -1, False)
+
+
+for name, shape, options in [
+    ("32x4x64x32", (32, 4, 64, 32), {}),
+    ("causal_32x4x64x32", (32, 4, 64, 32), {"is_causal": True}),
+    ("1x12x1024x64", (1, 12, 1024, 64), {}),
+    ("causal_1x12x1024x64", (1, 12, 1024, 64), {"is_causal": True}),
+]:
+
+    @bench(f"attention_{name}")
+    def attention(shape=shape, options=options):
+        q, k, v = (rand(*shape) for _ in range(3))
+        return lambda: F.scaled_dot_product_attention(q, k, v, **options)
+
+    @bench(f"attention_backward_{name}")
+    def attention_backward(shape=shape, options=options):
+        q, k, v = (rand(*shape) for _ in range(3))
+        out, sums = torch._scaled_dot_product_flash_attention_for_cpu(q, k, v, **options)
+        backward = torch.ops.aten._scaled_dot_product_flash_attention_for_cpu_backward
+        return lambda: backward(q, q, k, v, out, sums, 0.0, options.get("is_causal", False))
+
 serve(benchmarks)

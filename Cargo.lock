@@ -4055,6 +4055,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "torch2rust-aten",
+ "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-parity",
 ]

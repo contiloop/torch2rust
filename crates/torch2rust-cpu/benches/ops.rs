@@ -223,5 +223,67 @@ fn main() {
         move || ops::linear::call(&x, &weight, Some(&bias)).unwrap()
     });
 
+    for shape in [[32, 64, 128], [64, 512, 1024]] {
+        let size = shape.map(|size| size.to_string()).join("x");
+        let make = move || (rand(&shape), rand(&shape[2..]), rand(&shape[2..]));
+        b.add(format!("layer_norm_{size}"), move || {
+            let (x, weight, bias) = make();
+            move || {
+                let (weight, bias) = (Some(&weight), Some(&bias));
+                ops::layer_norm::call(&x, &shape[2..], weight, bias, 1e-5, true).unwrap()
+            }
+        });
+        b.add(format!("layer_norm_backward_{size}"), move || {
+            let ((x, w, b), length) = (make(), &shape[2..]);
+            let statistics = ops::native_layer_norm::call(&x, length, Some(&w), Some(&b), 1e-5);
+            let (_, mean, rstd) = statistics.unwrap();
+            move || {
+                let (length, w, b) = (&shape[2..], Some(&w), Some(&b));
+                let all = [true; 3];
+                ops::native_layer_norm_backward::call(&x, &x, length, &mean, &rstd, w, b, all)
+                    .unwrap()
+            }
+        });
+    }
+    b.add("group_norm_32x64x32x32", || {
+        let (x, weight, bias) = (rand(&[32, 64, 32, 32]), rand(&[64]), rand(&[64]));
+        move || ops::group_norm::call(&x, 8, Some(&weight), Some(&bias), 1e-5, true).unwrap()
+    });
+    b.add("embedding_32x64x128", || {
+        let (weight, index) = (rand(&[65, 128]), places(32 * 64, 7, 65, &[32, 64]));
+        move || ops::embedding::call(&weight, &index, -1, false, false).unwrap()
+    });
+    b.add("embedding_backward_32x64x128", || {
+        let (grad, index) = (rand(&[32, 64, 128]), places(32 * 64, 7, 65, &[32, 64]));
+        move || ops::embedding_dense_backward::call(&grad, &index, 65, -1, false).unwrap()
+    });
+    for (name, shape, is_causal) in [
+        ("32x4x64x32", [32, 4, 64, 32], false),
+        ("causal_32x4x64x32", [32, 4, 64, 32], true),
+        ("1x12x1024x64", [1, 12, 1024, 64], false),
+        ("causal_1x12x1024x64", [1, 12, 1024, 64], true),
+    ] {
+        b.add(format!("attention_{name}"), move || {
+            let [q, k, v] = [0; 3].map(|_| rand(&shape));
+            move || {
+                ops::scaled_dot_product_attention::call(
+                    &q, &k, &v, None, 0.0, is_causal, None, false,
+                )
+                .unwrap()
+            }
+        });
+        b.add(format!("attention_backward_{name}"), move || {
+            let [q, k, v] = [0; 3].map(|_| rand(&shape));
+            let forward = ops::_scaled_dot_product_flash_attention_for_cpu::call;
+            let (out, sums) = forward(&q, &k, &v, 0.0, is_causal, None, None).unwrap();
+            move || {
+                ops::_scaled_dot_product_flash_attention_for_cpu_backward::call(
+                    &q, &q, &k, &v, &out, &sums, 0.0, is_causal, None, None,
+                )
+                .unwrap()
+            }
+        });
+    }
+
     serve(&b.0);
 }
