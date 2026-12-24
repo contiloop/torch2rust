@@ -42,11 +42,12 @@ jobs:
       - run: cargo xtask setup
       - run: cargo xtask verify
 
-  # A job of its own, because a dependency downloads LLVM for it. No machine here can run the result.
+  # A job of its own, because a dependency downloads LLVM for it. The machine has no such GPU, so the
+  # tests only show that the feature compiles and that a missing GPU is noticed.
   cuda:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check -p torch2rust-gpu --features cuda
+      - run: cargo test -p torch2rust-gpu --features cuda
