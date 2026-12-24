@@ -30,3 +30,10 @@ gradient_tests!(
     },
     Cpu
 );
+
+#[test]
+fn group_norm_of_a_frozen_input() {
+    torch2rust_autograd::register();
+    torch2rust_cpu::register();
+    common::gradients::group_norm_of_a_frozen_input(torch2rust_c10::DeviceType::CPU.into());
+}

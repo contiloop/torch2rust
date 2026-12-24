@@ -139,6 +139,13 @@ def gradients(call, store):
     return record
 
 
+def crashes(call, names):
+    """The original ends the program in the backward pass of ``group_norm`` if the input has channels last and
+    needs no gradient. ``group_norm_of_a_frozen_input`` in the tests has this case."""
+    has_groups = call["op"] in ["group_norm", "native_group_norm"]
+    return has_groups and len(call["args"]["input"]["size"]) == 4 and "input" not in names
+
+
 def choose(calls):
     """Calls that give a gradient, a few for each operator, and one for each way to fail."""
     seen, count, errors = set(), {}, set()
@@ -153,6 +160,8 @@ def choose(calls):
             names = [name for name in names if name not in WITHOUT_FORMULA.get(call["op"], [])]
         if count.get(call["op"], 0) > 2 and R.random() < 0.4:
             names = sorted(R.sample(names, R.randrange(1, len(names) + 1)))
+        if crashes(call, names):
+            names = sorted([*names, "input"])
         while names:
             attempt = call | {"requires_grad": names}
             record = gradients(attempt, lambda grad: None)

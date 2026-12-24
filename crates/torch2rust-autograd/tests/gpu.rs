@@ -135,6 +135,12 @@ fn every_gradient_is_compared() {
     assert_eq!(missing, ["to.device: self"], "only this one has a test of its own");
 }
 
+#[test]
+fn group_norm_of_a_frozen_input() {
+    let Some(_turn) = turn() else { return };
+    common::gradients::group_norm_of_a_frozen_input(Gpu.device());
+}
+
 /// The gradient goes through the elements that the function kept, with the same factor.
 #[test]
 fn a_random_mask_applies_to_the_gradient() {

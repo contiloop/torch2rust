@@ -64,7 +64,7 @@ def outcome(kind, name, options, tensors, inputs, training, call):
     resolved = resolve(options, leaves)
     args = {}
     torch.manual_seed(SEED)
-    parameters = {}
+    parameters, first = {}, []
     inplace = bool(options.get("inplace"))
     # A leaf cannot be changed in place.
     given = [leaves[key].clone() if inplace else leaves[key] for key in inputs]
@@ -75,6 +75,7 @@ def outcome(kind, name, options, tensors, inputs, training, call):
         module.train(training)
         args["repr"] = repr(module)
         parameters = dict(module.named_parameters())
+        first = [parameter.detach().clone() for parameter in parameters.values()]
         output = module(*given, **resolve(call, leaves))
     else:
         output = getattr(F, name)(*given, **resolved)
@@ -95,6 +96,8 @@ def outcome(kind, name, options, tensors, inputs, training, call):
     args["inplace"] = inplace
     if inplace:
         results += given
+    # The parameters before the call, which can change them.
+    results += first
     return args, [r.detach() for r in results]
 
 
