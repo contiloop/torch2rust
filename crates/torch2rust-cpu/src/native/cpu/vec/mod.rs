@@ -34,7 +34,9 @@
 //! Elementwise kernels need not do this themselves; [`super::loops`] has the loops for them.
 //!
 //! Everything between `run` and the instructions must be `#[inline(always)]`. Otherwise it is
-//! compiled without the special instructions and calls each of them as a function.
+//! compiled without the special instructions and calls each of them as a function. That holds for
+//! closures too, which `functional::inlined` marks, and for functions of the standard library that take
+//! closures, such as `std::array::from_fn`.
 
 mod elementary;
 pub mod functional;

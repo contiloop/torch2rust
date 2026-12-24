@@ -15,8 +15,8 @@ use std::mem::MaybeUninit;
 /// A closure that is always inlined, for the argument of a call. Rust has no such attribute for closures
 /// in other places.
 ///
-/// Any closure that computes with more than a few vectors needs it. The compiler may leave others as
-/// functions of their own, which are compiled without the special instructions and call each of them as a
+/// Any closure that computes with more than a few vectors needs it. The compiler may leave it as a function
+/// of its own otherwise, which is compiled without the special instructions and calls each of them as a
 /// function. `tests::no_instruction_is_a_function` finds such calls on x86.
 macro_rules! inlined {
     ($($closure:tt)*) => {

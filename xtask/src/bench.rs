@@ -427,9 +427,11 @@ mod tests {
         assert!(suites.contains(&HARNESS.to_owned()) && suites.len() > 1);
         for suite in suites.iter().filter(|suite| *suite != HARNESS) {
             crate_with_bench(&root, suite).unwrap();
-            assert!(
-                read(&root.join(RESULTS)).unwrap().contains(&format!("<!-- begin {suite} -->"))
-            );
+            let results = read(&root.join(RESULTS)).unwrap();
+            assert!(results.contains(&format!("<!-- begin {suite} -->")));
+            // The suites of the GPU run only on a Mac.
+            let is_on_linux = results.contains(&format!("<!-- begin {suite} x86-64 -->"));
+            assert_eq!(is_on_linux, !suite.starts_with("gpu_"));
         }
     }
 }

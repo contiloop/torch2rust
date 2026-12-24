@@ -617,6 +617,50 @@ What was tried:
 - For the gradient of the weight, groups that evaluate the tiles for 4x2 or 4x4 blocks of the weight instead of
   2x2: mostly a fifth to a third slower, probably because fewer of them run at the same time.
 
+## x86-64 Linux
+
+INTRO
+
+### Products of matrices and vectors
+
+<!-- begin matmul x86-64 -->
+<!-- end matmul x86-64 -->
+
+### Operators
+
+<!-- begin ops x86-64 -->
+<!-- end ops x86-64 -->
+
+### Gradients
+
+<!-- begin autograd x86-64 -->
+<!-- end autograd x86-64 -->
+
+### Optimizers and training steps
+
+<!-- begin optim x86-64 -->
+<!-- end optim x86-64 -->
+
+### Parallel regions
+
+<!-- begin parallel x86-64 -->
+<!-- end parallel x86-64 -->
+
+### The MNIST example
+
+<!-- begin mnist_mlp x86-64 -->
+<!-- end mnist_mlp x86-64 -->
+
+### Convolutions and the example that uses them
+
+<!-- begin mnist_cnn x86-64 -->
+<!-- end mnist_cnn x86-64 -->
+
+### The GPT example
+
+<!-- begin char_gpt x86-64 -->
+<!-- end char_gpt x86-64 -->
+
 ## Products on the GPU of a Mac
 
 Both sides make the same calls on `mps`: `torch.mm` and `torch.bmm`, which allocate their results. A
