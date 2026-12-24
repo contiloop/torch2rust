@@ -147,6 +147,10 @@ fn is_one(value: &OsStr) -> bool {
 
 /// Fails unless the device can be used, and says why not.
 pub(crate) fn check() -> Result<()> {
+    #[cfg(test)]
+    if crate::recorder::gpu().is_some() {
+        return Ok(());
+    }
     check_is_compiled()?;
     torch_check_with!(
         Assertion,
@@ -179,6 +183,10 @@ fn started_device() -> Option<&'static CudaDevice> {
 }
 
 pub(crate) fn gpu() -> Result<&'static Gpu> {
+    #[cfg(test)]
+    if let Some(gpu) = crate::recorder::gpu() {
+        return Ok(gpu);
+    }
     Ok(device()?.gpu())
 }
 

@@ -32,6 +32,8 @@ mod memory;
 pub mod mps;
 #[allow(non_snake_case)]
 mod native;
+#[cfg(test)]
+mod recorder;
 mod stream;
 
 use std::sync::{Once, OnceLock};
