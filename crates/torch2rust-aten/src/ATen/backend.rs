@@ -195,6 +195,16 @@ pub trait Backend: Send + Sync {
     /// returns 0.
     fn device_count(&self) -> usize;
 
+    /// Fails if there is no device, and says why. [`get_backend`] asks this for every call that needs one.
+    fn check_device(&self) -> Result<()> {
+        torch_check_not_implemented!(
+            self.device_count() > 0,
+            "this machine has no device '{}'",
+            self.device_type()
+        );
+        Ok(())
+    }
+
     /// The device that `mps` or `cuda` without a number stands for. It has a number, except on the
     /// CPU.
     fn current_device(&self) -> Device;
@@ -302,8 +312,8 @@ pub fn backends() -> Vec<&'static dyn Backend> {
     REGISTRY.read().backends.clone()
 }
 
-/// The backend of a kind of device. Fails with `NotImplemented` when there is none, or when it has no
-/// device.
+/// The backend of a kind of device. Fails with `NotImplemented` when there is none, and with the error of
+/// [`Backend::check_device`] when it has no device.
 pub fn get_backend(device_type: DeviceType) -> Result<&'static dyn Backend> {
     ensure_registered();
     let find = |b: &&&'static dyn Backend| b.device_type() == device_type;
@@ -311,10 +321,7 @@ pub fn get_backend(device_type: DeviceType) -> Result<&'static dyn Backend> {
     let backend = backend.ok_or_else(|| {
         torch_error!(NotImplemented, "torch2rust has no backend for the device '{device_type}'")
     })?;
-    torch_check_not_implemented!(
-        backend.device_count() > 0,
-        "this machine has no device '{device_type}'"
-    );
+    backend.check_device()?;
     Ok(backend)
 }
 

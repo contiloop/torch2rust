@@ -164,7 +164,9 @@ fn div_trunc<F: Float>(a: F, b: F) -> F {
 }
 
 /// `div_floor_floating`: finds the quotient from the remainder, which is exact, so that a quotient
-/// just below an integer is not rounded up to it.
+/// just below an integer is not rounded up to it. For GPUs of NVIDIA, CubeCL computes the remainder from the
+/// rounded quotient, and it can have the other sign. The result is the same up to quotients of 4 million, and
+/// then differs by 2.4e-7 of its size at most.
 #[cube]
 fn div_floor<F: Float>(a: F, b: F) -> F {
     let zero = F::new(0.0_f32);

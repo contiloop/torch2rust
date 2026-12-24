@@ -422,6 +422,9 @@ def losses():
             grad = real(3, 40, 50, dtype=dtype) if reduction == 0 else real(1, dtype=dtype)[0]
             total = torch.tensor(9.0, dtype=dtype)
             yield call("nll_loss2d_backward", grad_output=grad, self=x, target=target, total_weight=total, **more)
+        for reduction, ignored in itertools.product([0, 1, 2], [-100, 1]):
+            more = {"weight": torch.tensor([0.5, 0.7, 2], dtype=dtype), "reduction": reduction, "ignore_index": ignored}
+            yield call("nll_loss_forward", self=torch.tensor([-3, 1.3, 9], dtype=dtype), target=torch.tensor(1), **more)
         yield call("nll_loss_forward", self=real(4, 3), target=torch.tensor([0, 1, 3, 2]), weight=None, reduction=1, ignore_index=-100)
         yield call("binary_cross_entropy_with_logits", self=real(4099, dtype=dtype, scale=9.0), target=real(4099, dtype=dtype).sigmoid())
 
@@ -562,7 +565,23 @@ def matrices():
         yield call("bmm", self=x, mat2=y[:1].expand(6, 9, 13))
         yield call("bmm", self=x.permute(2, 0, 1), mat2=numbers(9, 20, 5, dtype=dtype))
         yield call("baddbmm", self=numbers(20, 13, dtype=dtype), batch1=x, batch2=y, beta=3, alpha=2)
-        yield call("mm", self=torch.zeros(3, 0, dtype=dtype), mat2=torch.zeros(0, 4, dtype=dtype))
+    # Without an inner dimension, only `beta * self` is left, also for types that have no products.
+    for dtype in [*FLOATS, torch.int64, torch.uint8, torch.bool]:
+        a, b = torch.zeros(3, 0, dtype=dtype), torch.zeros(0, 4, dtype=dtype)
+        c = torch.arange(12).view(3, 4).to(dtype)
+        yield call("mm", self=a, mat2=b)
+        yield call("mm", self=b, mat2=torch.zeros(4, 2, dtype=dtype))
+        yield call("mv", self=a, vec=b[:, 0])
+        yield call("bmm", self=a[None], mat2=b[None])
+        for beta in [0, 1, 3, 0.5, True]:
+            yield call("addmm", self=c, mat1=a, mat2=b, beta=beta)
+            yield call("addmm", self=c[0], mat1=a, mat2=b, beta=beta)
+            yield call("baddbmm", self=c, batch1=a[None], batch2=b[None], beta=beta)
+            yield call("addmv", self=c[:, 0], mat=a, vec=b[:, 0], beta=beta)
+    a, b = torch.zeros(3, 0), torch.zeros(0, 4, dtype=torch.float64)
+    yield call("bmm", self=a[None], mat2=b[None])
+    yield call("mm", self=a, mat2=b)
+    yield call("mm", self=a.t(), mat2=torch.zeros(3, 4, dtype=torch.float64))
     for name, more in [("mm", {"mat2": torch.ones(2, 2, dtype=torch.bool)}), ("mv", {"vec": torch.ones(2, dtype=torch.bool)})]:
         yield call(name, self=torch.ones(2, 2, dtype=torch.bool), **more)
 

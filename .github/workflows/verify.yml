@@ -93,7 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask linking
 
-  # A job of its own, because PyTorch and torch2rust both train a network for three epochs.
+  # A job of its own, because PyTorch and torch2rust both train networks for three epochs.
   training:
     strategy:
       fail-fast: false
@@ -122,13 +122,27 @@ jobs:
       - run: cargo xtask data
       - run: cargo xtask training
 
-  # A job of its own, because a dependency downloads LLVM for it. The machine has no such GPU, so the
-  # tests only show that the feature compiles and that a missing GPU is noticed.
+  # A job of its own, because a dependency downloads LLVM for it. The machine has no such GPU. So the tests
+  # show that nobody gets the device without switching it on, that a missing or broken driver is noticed, and
+  # that every kernel becomes GPU code. They do not show that a kernel is right on such a GPU.
   cuda:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
       - uses: Swatinem/rust-cache@v2
-      # The skipped tests need PyTorch, and the job above runs them.
-      - run: cargo test -p torch2rust-gpu --features cuda -- --skip every_family_has_a_test
+      - uses: actions/cache@v4
+        with:
+          path: .cache/tools
+          key: tools-ubuntu-24.04-${{ hashFiles('xtask/src/setup.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: .cache/pytorch
+          key: pytorch-ubuntu-24.04-${{ hashFiles('xtask/src/upstream.rs') }}
+      # The calls that cause the kernels come from the suites for PyTorch.
+      - run: cargo xtask setup
+      - run: cargo test -p torch2rust-gpu --features cuda
+      - run: cargo test -p torch2rust --features cuda --test cuda
+      # The same for programs in C. The library for Linux is released with the feature, so all of them run.
+      - run: cargo test -p torch2rust-capi --features cuda --test programs

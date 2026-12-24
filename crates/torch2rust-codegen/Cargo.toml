@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 saphyr-parser.workspace = true
+# Reads the functions of the C interface, for its header.
+syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
 serde_json.workspace = true

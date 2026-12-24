@@ -41,7 +41,7 @@ use super::elem::Elem;
 use super::last_step::{Last, LastStep, finish};
 use super::linear_algebra::{BLOCK, Block, TILE_UNITS, load_block};
 use super::loops::UNITS;
-use crate::command::{AnyKernel as _, Command, Kernel, Target, buffer, numbers};
+use crate::command::{AnyKernel as _, Command, Kernel, MAX_GROUPS, Target, buffer, numbers};
 use crate::joining::{Half, Pair, Part, Side};
 use crate::stream::queue;
 use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
@@ -1414,12 +1414,14 @@ fn convolve(
     let kernel = if is_small { shape.kernel.map(|size| size as u8) } else { [0, 0] };
     let (has_bias, last) = (bias.is_some(), Last::Nothing);
     let kernel = Each(EachKind { kernel, is_transposed, has_bias, has_stride, last });
+    // A group has a part of one channel of one image.
+    let channels = shape.images * shape.outputs;
     let max_images = (MAX_WORK[1] / shape.work()).max(1);
-    for first in (0..shape.images).step_by(max_images as usize) {
-        let images = max_images.min(shape.images - first);
-        let groups = image_groups(shape.output, images * shape.outputs);
+    let max_channels = max_images.saturating_mul(shape.outputs).min(MAX_GROUPS.into());
+    for first in (0..channels).step_by(max_channels as usize) {
+        let groups = image_groups(shape.output, max_channels.min(channels - first));
         let inputs = [input, weight, bias.unwrap_or(weight), weight];
-        let steps = [first * shape.outputs, shape.output_step, shape.input_step];
+        let steps = [first, shape.output_step, shape.input_step];
         let numbers = [&steps[..], &shape.numbers()].concat();
         push_all(&kernel, groups, &inputs, &[out], Some(0.0), &numbers)?;
     }

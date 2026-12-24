@@ -189,6 +189,23 @@ impl<'a> Codegen<'a> {
         Ok(w.finish())
     }
 
+    /// The operators as functions for C. Those with named dimensions, which only return an error, are in a
+    /// file of their own. See [`crate::c::functions`] for the names that the code expects.
+    pub fn c_functions(&self, with_names: bool) -> Result<String> {
+        let mut w = Writer::default();
+        crate::c::functions::write(&mut w, &self.operators, with_names)?;
+        Ok(w.finish())
+    }
+
+    /// The two files with which tests call the operators in C, the first in C and the second in Rust. See
+    /// [`crate::c::calls`].
+    pub fn c_calls(&self) -> Result<(String, String)> {
+        let mut w = Writer::default();
+        write_header(&mut w, "native_functions.yaml");
+        crate::c::calls::write_rust(&mut w, &self.operators)?;
+        Ok((crate::c::calls::write_c(&self.operators)?, w.finish()))
+    }
+
     /// The functions of `FunctionsManual.h` that the code from [`Codegen::autograd`] calls.
     pub fn manual_functions(&self) -> Result<Vec<&ManualFunction>> {
         let functions = self.operators.iter().map(|o| &self.differentiability[&o.f.func.name]);

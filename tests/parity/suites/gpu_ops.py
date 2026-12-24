@@ -161,6 +161,10 @@ def products():
             yield call("baddbmm", self=T([m, n]), batch1=batch1, batch2=batch2, beta=3, alpha=0.5)
         one = T([m, k]) | {"size": [5, m, k], "stride": [0, k, 1]}
         yield call("bmm", self=one, mat2=T([5, k, n]))
+    # CUDA starts 65,535 groups in one direction at most, so more matrices take several commands.
+    many = 65_600
+    batches = {"batch1": T([many, 2, 3]), "batch2": T([many, 3, 1])}
+    yield call("baddbmm", self=T([many, 2, 1]), **batches, beta=0.5, alpha=2)
 
 
 def indexing():
@@ -222,6 +226,8 @@ CONVOLUTIONS = [
     (2, 32, 48, 2, (3, 3), (15, 14), {"padding": 1}),
     (2, 6, 12, 2, (3, 3), (15, 14), {"padding": 1}),
     (3, 24, 24, 24, (3, 3), (14, 15), {"padding": 1}),
+    # Images times channels are more than the groups that CUDA starts in one direction.
+    (22_000, 3, 3, 1, (1, 1), (1, 2), {}),
     (2, 7, 14, 7, (5, 3), (20, 33), {"stride": 2, "padding": (2, 1)}),
     (2, 20, 20, 1, (1, 9), (1, 600), {"padding": (0, 4)}),
     (1, 16, 8, 1, (1, 5), (1, 700), {"stride": (1, 5)}),

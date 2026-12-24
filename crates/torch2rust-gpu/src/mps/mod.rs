@@ -89,22 +89,27 @@ mod own {
 /// The same functions with the runtime of CubeCL, to test on a Mac what CUDA uses.
 #[cfg(all(target_os = "macos", feature = "metal-native"))]
 mod with_cubecl {
-    use crate::cubecl_stream::{CubeAllocator, CubeDevice, Found};
+    use crate::cubecl_stream::{CubeAllocator, CubeDevice};
     use crate::stream::Gpu;
+    use std::sync::OnceLock;
     use torch2rust_c10::{Result, torch_error};
 
     pub use super::mps_device::is_available;
 
-    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(device);
+    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(try_device);
 
     fn device() -> Option<&'static CubeDevice> {
-        static FOUND: Found = Found::new();
-        let find = || is_available().then(|| cubecl::Device::Metal(Default::default()));
-        FOUND.get_or_init(|| CubeDevice::new(super::MPS, find)).as_ref()
+        static DEVICE: OnceLock<Option<CubeDevice>> = OnceLock::new();
+        let metal = cubecl::Device::Metal(Default::default());
+        DEVICE.get_or_init(|| is_available().then(|| CubeDevice::new(super::MPS, &metal))).as_ref()
+    }
+
+    fn try_device() -> Result<&'static CubeDevice> {
+        device().ok_or_else(|| torch_error!(NotImplemented, "this machine has no device 'mps'"))
     }
 
     pub(crate) fn gpu() -> Option<&'static Gpu> {
-        device().map(|device| &device.gpu)
+        device().map(CubeDevice::gpu)
     }
 
     pub fn empty_cache() {
@@ -114,7 +119,7 @@ mod with_cubecl {
     }
 
     pub fn current_allocated_memory() -> usize {
-        device().map_or(0, CubeDevice::current_allocated_memory)
+        device().map_or(0, CubeDevice::allocated_memory)
     }
 
     pub fn driver_allocated_memory() -> usize {

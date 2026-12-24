@@ -3,8 +3,10 @@
 //! Development commands. Run `cargo xtask` to list them.
 
 mod bench;
+mod capi;
 mod data;
 mod deps;
+mod header;
 mod linking;
 mod portmap;
 mod setup;
@@ -23,9 +25,11 @@ cargo xtask <command>
   data               download the example datasets and check their SHA-256
   portmap [--check]  write port/map.csv from the headers of the ported files, or check that it is current
   deps               check that the core crates depend on no outside tool
+  header [--check]   write the header of the C interface, or check that it is current
+  capi [--cuda]      build the libraries for programs in C, with their header, into target/capi
   verify             run every check but the next two
   linking            check that programs with fat LTO and shared libraries register the backends
-  training           train the convolutional example and compare its accuracy with PyTorch
+  training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
   bench [name...]    measure speed next to the reference PyTorch";
 
 fn main() -> ExitCode {
@@ -36,6 +40,8 @@ fn main() -> ExitCode {
         Some("data") => data::run(),
         Some("portmap") => portmap::run(rest.contains(&"--check")),
         Some("deps") => deps::run(),
+        Some("header") => header::run(rest.contains(&"--check")),
+        Some("capi") => capi::run(&rest),
         Some("verify") => verify::run(),
         Some("linking") => linking::run(),
         Some("training") => training::run(),

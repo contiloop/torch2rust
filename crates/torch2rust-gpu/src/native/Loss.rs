@@ -556,7 +556,7 @@ pub(crate) fn nll_kernel(
     let weights = if has_weight { (memory(4)?, start(4)) } else { (memory(0)?, 0) };
     let out = (memory(2)?, start(2));
     let total = (memory(3)?, start(3));
-    let class = Elem::stored(target.dtype())?;
+    let class = Elem::stored(target.dtype(), "nll_loss")?;
     let numbers = [rows, classes, metas[0].strides()[class_dim], IndexCheck::NllLoss.code().into()];
     let walks = &dims.walks;
 
@@ -648,7 +648,7 @@ pub(crate) fn nll_gradient_kernel(
     let stride = |arg: usize| operands.meta(arg).strides().first().copied().unwrap_or(0);
     let (count, classes) = (grad_input.numel(), grad_input.try_size(1)?);
     let kernel = Nll::Gradient {
-        target: Elem::stored(target.dtype())?,
+        target: Elem::stored(target.dtype(), "nll_loss")?,
         has_weight: weight.is_some(),
         is_mean: *reduction == Reduction::Mean,
         log_softmax: false,
@@ -715,7 +715,7 @@ pub(crate) fn nll_backward_kernel(
     let has_weight = weight.is_some();
     let weights = if has_weight { (memory(4)?, start(4)) } else { (memory(0)?, 0) };
     let kernel = Nll::Each {
-        target: Elem::stored(target.dtype())?,
+        target: Elem::stored(target.dtype(), "nll_loss")?,
         rank: dims.rank() as u8,
         has_weight,
         is_mean: *reduction == Reduction::Mean,

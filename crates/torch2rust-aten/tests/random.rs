@@ -247,6 +247,7 @@ fn states_can_be_restored() {
 
 #[test]
 fn generators_are_independent() {
+    crate::register_backend();
     let first = generator(3);
     let copy = first.clone_state();
     assert!(first == first.clone() && first != copy);

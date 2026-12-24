@@ -309,7 +309,7 @@ fn real(
     (a, b): (f64, f64),
     generator: Option<&Generator>,
 ) -> Result<()> {
-    let elem = Elem::stored(iter.dtype(0))?;
+    let elem = Elem::stored(iter.dtype(0), "bernoulli_")?;
     let dims = loops(iter)?;
     let count = dims.numel() as u32;
     let device = iter.common_device();
@@ -427,7 +427,7 @@ pub(crate) fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Re
     });
     // With very few bits, the network could not make every permutation.
     let bits = ((count as u32).next_power_of_two().trailing_zeros()).max(8);
-    let kernel = Random::Permutation { elem: Elem::stored(out.dtype())? };
+    let kernel = Random::Permutation { elem: Elem::stored(out.dtype(), "randperm")? };
     let operands = KernelOperands::new([(out, Access::Write)]);
     let locked = operands.lock()?;
     let meta = operands.meta(0);

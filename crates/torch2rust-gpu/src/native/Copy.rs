@@ -44,7 +44,7 @@ pub(crate) fn passing_type(from: Elem) -> Elem {
 }
 
 pub(crate) fn copy_kernel(iter: &TensorIterator) -> Result<()> {
-    let from = Elem::stored(iter.dtype(1))?;
+    let from = Elem::stored(iter.dtype(1), "copy_")?;
     elementwise(iter, passing_type(from), Identity, &[])
 }
 
@@ -192,7 +192,8 @@ fn copy_through(
     let mut nest = nest.clone();
     let strides = dense_strides(nest.shape(), dtypes[dense_arg].element_size() as i64);
     nest.set_operand(dense_arg, SharedPtr::new(null_mut()), &strides);
-    let elems = [Elem::stored(dtypes[0])?, Elem::stored(dtypes[1])?];
+    let elem = |arg: usize| Elem::stored(dtypes[arg], "copy_");
+    let elems = [elem(0)?, elem(1)?];
     let sources = memory.map(Operand::Memory);
     run(queue, &nest, &elems, &sources, passing_type(elems[1]), &Identity, &[])
 }

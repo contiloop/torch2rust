@@ -15,6 +15,7 @@
 use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
 use super::loops::UNITS;
+use super::planes::{max_of_plane, sum_of_plane};
 use super::reduce_ops::AT_ONCE;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, PairRule};
@@ -183,8 +184,8 @@ fn softmax_line(
 #[cube]
 fn largest_of_plane(value: f32) -> f32 {
     // The functions for a plane do not promise anything about NaN, so it goes separately.
-    let has_nan = plane_max(select(is_nan::<f32>(value), 1u32, 0u32));
-    let max = plane_max(select(is_nan::<f32>(value), f32::NEG_INFINITY, value));
+    let has_nan = max_of_plane::<u32>(select(is_nan::<f32>(value), 1u32, 0u32));
+    let max = max_of_plane::<f32>(select(is_nan::<f32>(value), f32::NEG_INFINITY, value));
     select(has_nan != 0u32, f32::NAN, max)
 }
 
@@ -241,7 +242,7 @@ fn softmax_plane(
             let k = i as usize;
             sum += select(exist[k], summand(xs[k], ys[k], max, kind), 0.0f32);
         }
-        let scale = scale_of(plane_sum(sum), kind);
+        let scale = scale_of(sum_of_plane(sum), kind);
         #[unroll]
         for i in 0..kept {
             let k = i as usize;
@@ -297,7 +298,7 @@ fn softmax_group(
         sum += summand(a, b, max, kind);
         i += SHARED_UNITS;
     }
-    shared[PLANE_POS as usize] = plane_sum(sum);
+    shared[PLANE_POS as usize] = sum_of_plane(sum);
     sync_cube();
     let mut sum = 0.0f32;
     for plane in 0..planes {
@@ -520,15 +521,15 @@ fn batch_statistics(
         sum += x;
         index += SHARED_UNITS;
     }
-    let plane_seen = plane_sum(seen);
-    let plane_mean = plane_sum(seen * mean) / max(plane_seen, 1.0f32);
+    let plane_seen = sum_of_plane(seen);
+    let plane_mean = sum_of_plane(seen * mean) / max(plane_seen, 1.0f32);
     let distance = mean - plane_mean;
     let mut shared = Shared::<[f32]>::new_slice(comptime!((4 * planes) as usize));
     let place = 4 * PLANE_POS;
     shared[place as usize] = plane_seen;
     shared[(place + 1) as usize] = plane_mean;
-    shared[(place + 2) as usize] = plane_sum(squares + seen * distance * distance);
-    shared[(place + 3) as usize] = plane_sum(sum);
+    shared[(place + 2) as usize] = sum_of_plane(squares + seen * distance * distance);
+    shared[(place + 3) as usize] = sum_of_plane(sum);
     sync_cube();
     if UNIT_POS == 0 {
         let count = f32::cast_from(end - first);
@@ -676,8 +677,8 @@ fn gradient_sums(
         index += SHARED_UNITS;
     }
     let mut shared = Shared::<[f32]>::new_slice(comptime!((2 * planes) as usize));
-    shared[(2 * PLANE_POS) as usize] = plane_sum(sum);
-    shared[(2 * PLANE_POS + 1) as usize] = plane_sum(product);
+    shared[(2 * PLANE_POS) as usize] = sum_of_plane(sum);
+    shared[(2 * PLANE_POS + 1) as usize] = sum_of_plane(product);
     sync_cube();
     if UNIT_POS == 0 {
         let mut sum = 0.0f32;
@@ -1108,8 +1109,8 @@ const MAX_KEPT_ROW: i64 = 256;
 /// The sums of two numbers over all threads of a group.
 #[cube]
 fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -> (f32, f32) {
-    let mut a = plane_sum(a);
-    let mut b = plane_sum(b);
+    let mut a = sum_of_plane(a);
+    let mut b = sum_of_plane(b);
     if comptime![planes > 1] {
         shared[PLANE_POS as usize] = a;
         shared[(planes + PLANE_POS) as usize] = b;
@@ -1209,7 +1210,7 @@ fn normalize_short_row(
             sum += select(exist[i as usize], values[i as usize], 0.0f32);
         }
         // The same steps as in `normalize_row`.
-        let near = plane_sum(sum) / count;
+        let near = sum_of_plane(sum) / count;
         let mut sum = 0.0f32;
         let mut squares = 0.0f32;
         #[unroll]
@@ -1218,8 +1219,8 @@ fn normalize_short_row(
             sum += distance;
             squares += distance * distance;
         }
-        let rest = plane_sum(sum) / count;
-        let variance = max(plane_sum(squares) / count - rest * rest, 0.0f32);
+        let rest = sum_of_plane(sum) / count;
+        let variance = max(sum_of_plane(squares) / count - rest * rest, 0.0f32);
         let scale = (variance + eps).sqrt().recip();
         #[unroll]
         for i in 0..kind.kept {
@@ -1285,8 +1286,8 @@ fn normalize_short_row_backward(
             slopes.push(slope);
             normals.push(normal);
         }
-        let average = plane_sum(sum) / count;
-        let along = plane_sum(along) / count;
+        let average = sum_of_plane(sum) / count;
+        let along = sum_of_plane(along) / count;
         #[unroll]
         for i in 0..kind.kept {
             if exist[i as usize] {

@@ -4000,7 +4000,15 @@ dependencies = [
 name = "torch2rust-capi"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "parking_lot 0.13.0",
+ "serde_json",
  "torch2rust",
+ "torch2rust-aten",
+ "torch2rust-c10",
+ "torch2rust-codegen",
+ "torch2rust-cpu",
+ "torch2rust-parity",
 ]
 
 [[package]]
@@ -4009,6 +4017,7 @@ version = "0.1.0"
 dependencies = [
  "saphyr-parser",
  "serde_json",
+ "syn 2.0.119",
  "torch2rust-c10",
  "torch2rust-codegen-fixture",
 ]
@@ -4052,7 +4061,9 @@ dependencies = [
  "cubecl",
  "cubecl-cpp",
  "cubecl-environment",
+ "cubecl-llvm",
  "cubecl-runtime",
+ "cudarc",
  "llvm-sys",
  "objc2",
  "objc2-foundation",
@@ -5193,6 +5204,8 @@ dependencies = [
  "flate2",
  "serde_json",
  "sha2",
+ "torch2rust-c10",
+ "torch2rust-codegen",
 ]
 
 [[package]]

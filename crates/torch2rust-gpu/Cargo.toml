@@ -11,8 +11,16 @@ repository.workspace = true
 workspace = true
 
 [features]
-# Experimental: the same kernels for NVIDIA. It has never run on such hardware.
-cuda = ["cubecl/cuda", "dep:cubecl-environment", "dep:cubecl-runtime", "dep:llvm-sys"]
+# Experimental: the same kernels for NVIDIA. It has never run on such hardware, and a program has to switch
+# it on as well (`src/cuda/mod.rs`).
+cuda = [
+    "cubecl/cuda",
+    "dep:cubecl-environment",
+    "dep:cubecl-llvm",
+    "dep:cubecl-runtime",
+    "dep:cudarc",
+    "dep:llvm-sys",
+]
 # Runs `mps` through CubeCL's runtime instead of the command stream of this crate. That is the way
 # that CUDA takes, so the tests can check it on a Mac.
 metal-native = ["cubecl/metal-native", "dep:cubecl-environment", "dep:cubecl-runtime"]
@@ -26,8 +34,11 @@ smallvec.workspace = true
 cubecl = { version = "=0.11.4", default-features = false, features = ["std"] }
 cubecl-environment = { version = "=0.11.4", default-features = false, optional = true }
 cubecl-runtime = { version = "=0.11.4", default-features = false, optional = true }
-# Not used here. From 231.0.6 on, it no longer declares functions that a dependency of CubeCL imports
-# (`pliron-llvm` 0.19.0), so that `cuda` does not compile.
+# The driver of NVIDIA, as CubeCL calls it. CubeCL chooses the other features.
+cudarc = { version = "0.19.10", default-features = false, features = ["driver"], optional = true }
+# These two are for the tests, which translate every kernel. From 231.0.6 on, `llvm-sys` no longer declares
+# functions that a dependency of CubeCL imports (`pliron-llvm` 0.19.0), so that `cuda` does not compile.
+cubecl-llvm = { version = "=0.11.4", default-features = false, features = ["nvptx", "std"], optional = true }
 llvm-sys = { version = "=231.0.5", default-features = false, features = ["disable-alltargets-init", "no-llvm-linking"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
