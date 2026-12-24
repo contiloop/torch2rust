@@ -292,7 +292,8 @@ fn run_with(
     // call that is compared by its random numbers.
     static GENERATOR: RwLock<()> = RwLock::new(());
     let is_random = call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0)
-        || call["args"].get("generator").is_some();
+        || call["args"].get("generator").is_some()
+        || call.get("draws").is_some();
     let _alone = is_random.then(|| GENERATOR.write().unwrap_or_else(PoisonError::into_inner));
     let _others = (!is_random).then(|| GENERATOR.read().unwrap_or_else(PoisonError::into_inner));
     let name = call["op"].as_str().unwrap();
@@ -410,8 +411,9 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         }
         let call_operator = |name: &str, arguments: &Arguments| setting.call(name, arguments);
         let Some(mut actual) = run_with(call, setting.device(call), &call_operator) else {
-            // The suite finds the variants by itself, and so also those that nobody selected.
-            assert_eq!(case.name, "variants", "there is no operator {}", call["op"]);
+            // The suites find the variants by themselves, and so also those that nobody selected.
+            let is_found = ["variants", "values"].contains(&case.name.as_str());
+            assert!(is_found, "there is no operator {}", call["op"]);
             skipped += 1;
             continue;
         };

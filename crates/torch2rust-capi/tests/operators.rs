@@ -32,7 +32,18 @@ impl Setting for InC {
     }
 
     fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool {
-        self.0.is_known_difference(family, call, expected)
+        let args = &call["args"];
+        match call["op"].as_str().unwrap() {
+            // With an output of this type, PyTorch first turns the elements into `uint8`, so that 0.5 is false.
+            // The kernels here look at the elements as they are.
+            "all.out" | "any.out" if family == "values" => args["out"]["dtype"] == "uint8",
+            // Without a reduction, the weight of a single sample is 0 here, as it is for a batch, and 0.5 in
+            // PyTorch. No operator reads it then.
+            "nll_loss_forward" if family == "values" => {
+                args["reduction"] == 0 && args["target"]["size"].as_array().unwrap().is_empty()
+            }
+            _ => self.0.is_known_difference(family, call, expected),
+        }
     }
 
     fn accepts(&self, call: &Value, actual: &Value, expected: &Value) -> bool {

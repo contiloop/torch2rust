@@ -1,9 +1,16 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Calls of the operators of the C interface that ``aten_ops`` leaves out, in the form of that suite: those with a
-generator, those with ``out_dtype``, and two others.
+"""Calls of the operators of the C interface that ``aten_ops`` leaves out, in the form of that suite.
 
-A generator among the arguments is described by its seed: ``{"generator": 7}``.
+``aten_ops`` compares only the shapes that many operators return. ``values`` repeats some of its calls for each of
+these on the CPU, because arguments in the wrong order show in the elements. The other families have operators
+that ``aten_ops`` does not call: those with a generator, those with ``out_dtype``, and two others.
+
+A generator among the arguments is described by its seed: ``{"generator": 7}``. ``"draws"`` marks a call that takes
+numbers from the default generator.
 """
+
+import json
+import random
 
 import torch
 from suites import aten_ops
@@ -76,7 +83,56 @@ def others():
         yield on_cpu("requires_grad_", self=T([2], name), requires_grad=False)
 
 
+# What is in new memory is not defined.
+WITHOUT_VALUES = ["empty", "empty_like", "empty_strided", "new_empty", "resize_"]
+DRAWING = ["rand", "randn", "randint", "randperm", "bernoulli", "normal", "random", "uniform", "multinomial"]
+CALLS_EACH = 12
+
+
+def is_plain(arguments):
+    """Whether all tensors have elements one after the other. Those of other shapes, layouts and types take other
+    ways through the kernels, which the suites for these cover."""
+    tensors = [value for value in arguments.values() if aten_ops.is_tensor(value)]
+    lists = [value for value in arguments.values() if isinstance(value, list)]
+    tensors += [item for items in lists for item in items if aten_ops.is_tensor(item)]
+    return all(
+        0 not in tensor["size"] and tensor["stride"] == aten_ops.strides_of(tensor["size"]) and tensor["offset"] == 0
+        and "shares" not in tensor and "16" not in tensor["dtype"]
+        for tensor in tensors
+    )  # fmt: skip
+
+
+def values(cases):
+    """A few calls of every operator of which ``aten_ops`` never compares the elements."""
+    calls, compared = [], set()
+    for case in cases:
+        for original in case.args["calls"]:
+            calls.append(original)
+            if original["device"] == "cpu" and not original.get("without_values"):
+                compared.add(original["op"])
+    seen = {}
+    for original in calls:
+        op = original["op"]
+        name = op.partition(".")[0]
+        if op in compared or name in WITHOUT_VALUES or seen.get(op, 0) >= CALLS_EACH:
+            continue
+        on_meta = json.dumps(original["args"])
+        again = {"op": op, "device": "cpu", "args": json.loads(on_meta.replace('"device": "meta"', '"device": "cpu"'))}
+        if name.rstrip("_").removesuffix("_like") in DRAWING:
+            again["draws"] = True
+        if name == "topk":  # Which of several equal elements it finds is not defined.
+            size = original["args"]["self"]["size"]
+            elements = list(range(torch.Size(size).numel()))
+            random.Random(0).shuffle(elements)
+            again["args"]["self"] = T(size, "float32", value=elements)
+        # An error shows nothing about the order of the arguments.
+        if is_plain(again["args"]) and "results" in aten_ops.run_call(again):
+            seen[op] = seen.get(op, 0) + 1
+            yield again
+
+
 def cases():
+    yield family("values", values(aten_ops.cases()))
     yield family("generators", generators())
     yield family("result_types", result_types())
     yield family("others", others())

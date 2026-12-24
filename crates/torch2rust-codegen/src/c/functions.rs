@@ -26,7 +26,7 @@ pub fn operators<'o, 'a>(operators: &'o [Operator<'a>]) -> Vec<&'o Operator<'a>>
     let base = |o: &Operator| o.f.func.name.name.to_string();
     let is_public = |o: &Operator| {
         let is_method = o.f.variants.contains(&Variant::Method) && !o.rust_name.starts_with('_');
-        is_method || is_py_torch_function(o.f)
+        (is_method || is_py_torch_function(o.f)) && !takes_dimname(&o.f.func)
     };
     let is_wanted = |o: &&Operator| {
         let base = base(o);
