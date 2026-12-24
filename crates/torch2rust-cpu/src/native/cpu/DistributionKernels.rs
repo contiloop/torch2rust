@@ -6,12 +6,14 @@
 //! Fills tensors with random numbers.
 //!
 //! The numbers come from the generator one after the other, on one thread, in the order in which the
-//! elements lie in memory. So a seed gives the numbers of PyTorch on a Mac, to the last bit.
+//! elements lie in memory. So a seed gives the numbers of PyTorch on a Mac, to the last bit. What is
+//! computed from them afterwards may run on several threads.
 
-use super::loops::Stored;
+use super::loops::{Stored, grain};
+use crate::engine::parallel_for;
 use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
-    UniformRealDistribution, normal_fill, uniform_int, uniform_int_full_range,
+    UniformRealDistribution, uniform_int, uniform_int_full_range,
 };
 use torch2rust_aten::native::distributions::RandomRange;
 use torch2rust_aten::{
@@ -19,7 +21,7 @@ use torch2rust_aten::{
     at_dispatch_floating_types, at_dispatch_stored_types, with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
-use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedGenerator};
+use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedGenerator, SharedPtr};
 
 type Generator<'a> = Option<&'a SharedGenerator>;
 
@@ -86,6 +88,27 @@ pub fn uniform_kernel(
         let distribution = UniformRealDistribution::new(from as T, to as T)?;
         fill_from::<T>(iter, generator, |generator| distribution.sample_below(generator))
     })
+}
+
+/// Fills a contiguous tensor with at least 16 elements with normal numbers.
+fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGeneratorImpl) {
+    data.iter_mut().for_each(|value| *value = T::unit(generator));
+    let (blocks, rest) = data.as_chunks_mut::<16>();
+    let has_rest = !rest.is_empty();
+    let place = SharedPtr::new(blocks.as_mut_ptr().cast());
+    parallel_for(0..blocks.len(), grain::FUNCTION / 16, |range| {
+        // SAFETY: each thread has blocks of its own, which `data` lends to this call.
+        let blocks = unsafe {
+            let start = place.get().cast::<[T; 16]>().add(range.start);
+            std::slice::from_raw_parts_mut(start, range.len())
+        };
+        blocks.iter_mut().for_each(|block| T::normal_fill_16(block, mean, std));
+    });
+    if has_rest && let Some(last) = data.last_chunk_mut::<16>() {
+        // The last 16 numbers are made again, together with those that are left.
+        last.iter_mut().for_each(|value| *value = T::unit(generator));
+        T::normal_fill_16(last, mean, std);
+    }
 }
 
 pub fn normal_kernel(self_: &Tensor, mean: f64, std: f64, generator: Generator) -> Result<()> {

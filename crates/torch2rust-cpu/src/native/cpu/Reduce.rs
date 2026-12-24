@@ -221,6 +221,40 @@ fn fill_output<T: Element>(nest: &LoopNest, value: T) {
     for_each_result(nest, |place| unsafe { place.cast::<T>().write(value) });
 }
 
+/// The dimension along which a reduction to one result is divided into parts.
+pub fn largest_dim(nest: &LoopNest) -> usize {
+    (0..nest.ndim()).max_by_key(|dim| nest.shape()[*dim]).unwrap_or(0)
+}
+
+/// The size of `dim`, and the length of the parts along it, so that each has about [`PART`] elements.
+/// Loops without dimensions run once.
+fn size_and_part(nest: &LoopNest, dim: usize) -> (usize, usize) {
+    let size = nest.shape().get(dim).map_or(1, |size| *size as usize);
+    (size, size.div_ceil((nest.numel() as usize).div_ceil(PART).clamp(1, size.max(1))).max(1))
+}
+
+/// How many parts [`for_each_part`] makes.
+pub fn num_parts(nest: &LoopNest, dim: usize) -> usize {
+    let (size, part_size) = size_and_part(nest, dim);
+    size.div_ceil(part_size)
+}
+
+/// Calls `f` with the number and the loops of each part along `dim`, on several threads. The parts
+/// depend only on the shape.
+pub fn for_each_part(nest: &LoopNest, dim: usize, f: impl Fn(usize, &mut LoopNest) + Sync) {
+    let (size, part_size) = size_and_part(nest, dim);
+    parallel_for(0..num_parts(nest, dim), 1, |range| {
+        for index in range {
+            let start = index * part_size;
+            let mut part = nest.clone();
+            if part_size < size {
+                part.narrow(dim, start as i64, part_size.min(size - start) as i64);
+            }
+            f(index, &mut part);
+        }
+    });
+}
+
 fn reduce_in_parts<T: Stored>(
     nest: &LoopNest,
     dim: usize,
@@ -229,10 +263,7 @@ fn reduce_in_parts<T: Stored>(
     fold: &impl Fold<T>,
     step: &(impl Fn(&[*mut u8], &[i64], i64, i64) + Sync),
 ) {
-    let size = nest.shape()[dim] as usize;
-    let parts = (nest.numel() as usize).div_ceil(PART).min(size);
-    let part_size = size.div_ceil(parts);
-    let parts = size.div_ceil(part_size);
+    let parts = num_parts(nest, dim);
     // The results of a part are neighbours, in the order of `for_each_result`.
     let mut next = size_of::<T>() as i64;
     let strides: DimVector = (0..nest.ndim())
@@ -245,15 +276,10 @@ fn reduce_in_parts<T: Stored>(
         .collect();
     let mut partial = vec![identity; parts * results];
     let place = SharedPtr::new(partial.as_mut_ptr().cast());
-    parallel_for(0..parts, 1, |range| {
-        for index in range {
-            let start = index * part_size;
-            let mut part = nest.clone();
-            let own = place.byte_offset((index * results * size_of::<T>()) as i64);
-            part.set_operand(0, own, &strides);
-            part.narrow(dim, start as i64, part_size.min(size - start) as i64);
-            part.serial_for_each(0..part.numel(), step);
-        }
+    for_each_part(nest, dim, |index, part| {
+        let own = place.byte_offset((index * results * size_of::<T>()) as i64);
+        part.set_operand(0, own, &strides);
+        part.serial_for_each(0..part.numel(), step);
     });
     let mut index = 0;
     for_each_result(nest, |place| {

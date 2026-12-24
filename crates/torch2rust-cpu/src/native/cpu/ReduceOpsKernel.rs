@@ -9,11 +9,16 @@ use super::binary_ops_kernel::Integer;
 use super::lines::{Lines, Run, nonempty};
 use super::loops::{Stored, for_each, grain};
 use super::reduce::{
-    Fold, FoldSingle, FoldVec, for_each_result, foreach_reduced_elt, reduce, reduce_nest,
+    Fold, FoldSingle, FoldVec, for_each_part, for_each_result, foreach_reduced_elt, largest_dim,
+    num_parts, reduce, reduce_nest,
 };
 use super::sum_kernel::{CascadeSum, Identity};
+use super::transpose::transpose_2d;
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::vec_op;
+use std::array::from_fn;
+use std::mem::MaybeUninit;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::{
     KernelOperands, LoopNest, Tensor, TensorIterator, at_dispatch_all_types,
@@ -174,13 +179,18 @@ impl<T: Real> Kernel for Moments<T> {
 
     #[inline(always)]
     fn run<I: Isa>(self) -> [f64; 2] {
-        const CHUNK: usize = 64;
+        const CHUNK: usize = 256;
         type Wide<V> = <V as Vectorized>::Double;
+        let size = T::Vec::<I>::SIZE;
         let zero = Wide::<T::Vec<I>>::zero();
         let center = Wide::<T::Vec<I>>::splat(self.center);
         let is_contiguous = self.stride == size_of::<T>() as isize;
-        let has_two_halves = size_of::<T>() < size_of::<f64>();
-        let (mut sums, mut squares) = ([zero; 4], [zero; 4]);
+        let mut sums = [[zero; 2]; 4];
+        // Adds a vector to one of the four sums. `f64` has only one half.
+        let add = |[sum, squares]: [Wide<T::Vec<I>>; 2], x: Wide<T::Vec<I>>| {
+            let difference = x - center;
+            [sum + difference, difference.mul_add(difference, squares)]
+        };
         let mut buffer = [T::ZERO; CHUNK];
         let mut rest = [0.0; 2];
         for start in (0..self.len).step_by(CHUNK) {
@@ -194,18 +204,17 @@ impl<T: Real> Kernel for Moments<T> {
                 from = buffer.as_ptr();
             }
             let mut i = 0;
-            while i + T::Vec::<I>::SIZE <= len {
+            while i + 2 * size <= len {
                 // SAFETY: as above.
-                let x = unsafe { T::Vec::<I>::loadu(from.add(i)) };
-                let slot = i / T::Vec::<I>::SIZE % 2 * 2;
-                for (half, x) in x.widen().into_iter().enumerate() {
-                    if half == 0 || has_two_halves {
-                        let difference = x - center;
-                        sums[slot + half] = sums[slot + half] + difference;
-                        squares[slot + half] = difference.mul_add(difference, squares[slot + half]);
-                    }
+                let [a, b] = [0, size].map(|k| unsafe { T::Vec::<I>::loadu(from.add(i + k)) });
+                let ([a0, a1], [b0, b1]) = (a.widen(), b.widen());
+                sums[0] = add(sums[0], a0);
+                sums[1] = add(sums[1], b0);
+                if size_of::<T>() < size_of::<f64>() {
+                    sums[2] = add(sums[2], a1);
+                    sums[3] = add(sums[3], b1);
                 }
-                i += T::Vec::<I>::SIZE;
+                i += 2 * size;
             }
             for i in i..len {
                 // SAFETY: as above.
@@ -214,8 +223,9 @@ impl<T: Real> Kernel for Moments<T> {
                 rest[1] += difference * difference;
             }
         }
-        let total = |x: [Wide<T::Vec<I>>; 4]| ((x[0] + x[1]) + (x[2] + x[3])).reduce(|a, b| a + b);
-        [rest[0] + total(sums), rest[1] + total(squares)]
+        let total =
+            |k: usize| ((sums[0][k] + sums[1][k]) + (sums[2][k] + sums[3][k])).reduce(|a, b| a + b);
+        [rest[0] + total(0), rest[1] + total(1)]
     }
 }
 
@@ -233,16 +243,22 @@ pub fn std_var_kernel_impl(
         foreach_reduced_elt(&locked, |nest| {
             let count = nest.numel() as f64;
             let moments = |center: f64| {
-                let mut total = [0.0; 2];
-                nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
-                    for j in 0..size1 {
-                        let from = ptrs[1].wrapping_offset((j * strides[3]) as isize).cast();
-                        let (stride, len) = (strides[1] as isize, size0 as usize);
-                        let row = with_isa(Moments::<T> { from, stride, len, center });
-                        total = [total[0] + row[0], total[1] + row[1]];
-                    }
+                let dim = largest_dim(nest);
+                let partial = Mutex::new(vec![[0.0; 2]; num_parts(nest, dim)]);
+                for_each_part(nest, dim, |index, part| {
+                    let mut total = [0.0; 2];
+                    part.serial_for_each(0..part.numel(), |ptrs, strides, size0, size1| {
+                        for j in 0..size1 {
+                            let from = ptrs[1].wrapping_offset((j * strides[3]) as isize).cast();
+                            let (stride, len) = (strides[1] as isize, size0 as usize);
+                            let row = with_isa(Moments::<T> { from, stride, len, center });
+                            total = [total[0] + row[0], total[1] + row[1]];
+                        }
+                    });
+                    partial.lock().expect("no part panics")[index] = total;
                 });
-                total
+                let partial = partial.into_inner().expect("no part panics");
+                partial.into_iter().fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
             };
             let mean = moments(0.0)[0] / count;
             let [rest, squares] = moments(mean);
@@ -386,6 +402,9 @@ impl<T: Stored + PartialOrd> Kernel for BestOfLine<T> {
     }
 }
 
+/// The longest lines that [`best_of_lines`] turns around, and how many it takes at a time.
+const SHORT: usize = 64;
+
 /// Calls `write(line, best, place)` for each line of a run, whose operands end with the input.
 ///
 /// # Safety
@@ -405,6 +424,35 @@ pub unsafe fn best_of_lines<T: Stored + PartialOrd, const N: usize>(
             let (best, places) = (&mut best[..count], &mut places[..count]);
             let from = from.wrapping_add(start);
             with_isa(BestOfColumns { from, stride, rows: len, best, places, is_max });
+            for (i, (best, place)) in best.iter().zip(places).enumerate() {
+                write((start + i) as isize, *best, i64::from(*place));
+            }
+        }
+        return;
+    }
+    if stride == 1 && (2..=SHORT).contains(&len) && run.count >= 8 {
+        // Whether the next number of a line is better is hard to predict. As columns, many lines are
+        // searched at once without a branch.
+        let mut turned = [const { MaybeUninit::<T::Memory>::uninit() }; SHORT * SHORT];
+        let turned = turned.as_mut_ptr().cast::<T::Memory>();
+        let (mut best, mut places) = ([T::cast(Scalar::Long(0)); SHORT], [0; SHORT]);
+        let row = (SHORT * size_of::<T>()) as isize;
+        for start in (0..run.count).step_by(SHORT) {
+            let count = SHORT.min(run.count - start);
+            let (best, places) = (&mut best[..count], &mut places[..count]);
+            let from = from.wrapping_offset(start as isize * run.strides[N - 1]);
+            let line = run.strides[N - 1] * size_of::<T>() as isize;
+            // SAFETY: the caller vouches for the elements, and the buffer has room for as many.
+            unsafe { transpose_2d(from, line, turned, row, len, count) };
+            let from = turned.cast_const();
+            with_isa(BestOfColumns {
+                from,
+                stride: SHORT as isize,
+                rows: len,
+                best,
+                places,
+                is_max,
+            });
             for (i, (best, place)) in best.iter().zip(places).enumerate() {
                 write((start + i) as isize, *best, i64::from(*place));
             }
@@ -511,22 +559,39 @@ fn cum_kernel<T: Stored, Sum: Copy + Send + Sync>(
     lines.parallel_for_each(grain::DIVISION / len, |run| {
         let out = ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
         let from = ptrs[1].get().cast_const().cast::<T::Memory>().wrapping_offset(run.offsets[1]);
-        // Lines next to each other are added together, a row at a time.
-        let width = if run.strides == [1, 1] && steps != [1, 1] { COLUMNS } else { 1 };
-        for first in (0..run.count).step_by(width) {
-            let count = width.min(run.count - first);
-            let mut sums = [start; COLUMNS];
-            for i in 0..len as isize {
-                for (line, sum) in sums[..count].iter_mut().enumerate() {
-                    let line = (first + line) as isize;
-                    // SAFETY: the operands are locked, and the loops stay inside them.
-                    unsafe {
-                        let from = from.offset(line * run.strides[1] + i * steps[1]);
-                        *sum = f(*sum, T::read(*from));
-                        out.offset(line * run.strides[0] + i * steps[0]).write(convert(*sum));
+        let step = |sum: Sum, line: usize, i: usize| {
+            let place = |arg: usize| line as isize * run.strides[arg] + i as isize * steps[arg];
+            // SAFETY: the operands are locked, and the loops stay inside them.
+            unsafe {
+                let sum = f(sum, T::read(*from.offset(place(1))));
+                out.offset(place(0)).write(convert(sum));
+                sum
+            }
+        };
+        if run.strides == [1, 1] && steps != [1, 1] {
+            // Lines next to each other are added together, a row at a time.
+            for first in (0..run.count).step_by(COLUMNS) {
+                let count = COLUMNS.min(run.count - first);
+                let mut sums = [start; COLUMNS];
+                for i in 0..len {
+                    for (line, sum) in sums[..count].iter_mut().enumerate() {
+                        *sum = step(*sum, first + line, i);
                     }
                 }
             }
+            return;
+        }
+        // Each sum waits for the one before it, so the processor has time for other lines.
+        const LANES: usize = 8;
+        let whole = run.count / LANES * LANES;
+        for first in (0..whole).step_by(LANES) {
+            let mut sums = [start; LANES];
+            for i in 0..len {
+                sums = from_fn(|line| step(sums[line], first + line, i));
+            }
+        }
+        for line in whole..run.count {
+            (0..len).fold(start, |sum, i| step(sum, line, i));
         }
     });
     Ok(())

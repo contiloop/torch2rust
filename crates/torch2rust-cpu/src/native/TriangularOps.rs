@@ -32,11 +32,15 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
     let is_same = locked.ptr(0) == locked.ptr(1);
     let ptrs = (locked.ptr(0), locked.ptr(1));
     dispatch_by_size!(to.itemsize(), T => {
-        lines.parallel_for_each(grain::SIMPLE / (rows * columns) as usize, |run| {
-            for index in 0..run.count as isize {
-                let start = |arg: usize| run.offsets[arg] + index * run.strides[arg];
-                let (to_start, from_start) = (start(0), start(1));
-                parallel_for(0..rows as usize, grain::SIMPLE.div_ceil(columns as usize), |rows| {
+        // The rows of all matrices are divided among the threads.
+        let height = rows as usize;
+        let grain_size = grain::SIMPLE.div_ceil(columns as usize);
+        parallel_for(0..lines.count() * height, grain_size, |range| {
+            for matrix in range.start / height..range.end.div_ceil(height) {
+                let first = matrix * height;
+                let rows = range.start.max(first) - first..range.end.min(first + height) - first;
+                lines.for_each(matrix..matrix + 1, |run| {
+                    let [to_start, from_start] = run.offsets;
                     for row in rows.start as i64..rows.end as i64 {
                         let to = ptrs.0.get().cast::<T>();
                         let to = to.wrapping_offset(to_start + row as isize * to_steps[0]);
@@ -61,8 +65,13 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
                                         *from.wrapping_offset(column * from_steps[1]);
                                 }
                             }
-                            for column in cleared {
-                                *to.wrapping_offset(column * to_steps[1]) = 0;
+                            if to_steps[1] == 1 {
+                                let start = to.wrapping_offset(cleared.start);
+                                std::slice::from_raw_parts_mut(start, cleared.len()).fill(0);
+                            } else {
+                                for column in cleared {
+                                    *to.wrapping_offset(column * to_steps[1]) = 0;
+                                }
                             }
                         }
                     }
