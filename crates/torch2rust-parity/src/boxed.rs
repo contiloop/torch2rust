@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::str::FromStr;
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{
@@ -20,18 +21,36 @@ pub enum IValue {
     Scalar(Scalar),
 }
 
+/// Gets a new tensor with the name of its argument and returns what the operator is called with. The
+/// tensors in a list are named `tensors.0`, `tensors.1` and so on.
+type Prepare<'a> = dyn Fn(&str, Tensor) -> Result<Tensor> + 'a;
+
 pub struct Arguments<'a> {
     json: &'a serde_json::Map<String, Value>,
     /// The device for the tensors, because the description does not name it.
     device: Device,
     /// Every tensor that was made, with the name of its argument.
     pub tensors: RefCell<Vec<(String, Tensor)>>,
+    prepare: Option<&'a Prepare<'a>>,
+    variables: Option<&'a HashMap<String, Tensor>>,
 }
 
 impl<'a> Arguments<'a> {
     pub fn new(json: &'a Value, device: Device) -> Arguments<'a> {
         let json = json.as_object().expect("the arguments have names");
-        Arguments { json, device, tensors: RefCell::default() }
+        Arguments { json, device, tensors: RefCell::default(), prepare: None, variables: None }
+    }
+
+    /// Calls the function with each tensor that is made.
+    #[must_use]
+    pub fn with_prepare(self, prepare: &'a Prepare<'a>) -> Arguments<'a> {
+        Arguments { prepare: Some(prepare), ..self }
+    }
+
+    /// Lets an argument `"$x"` stand for the variable `x`.
+    #[must_use]
+    pub fn with_variables(self, variables: &'a HashMap<String, Tensor>) -> Arguments<'a> {
+        Arguments { variables: Some(variables), ..self }
     }
 
     fn get<T: FromJson>(&self, name: &str) -> Result<T> {
@@ -57,15 +76,20 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().unwrap_or_else(|| panic!("{value} is no list"))
 }
 
+fn items<T: FromJson>(value: &Value, name: &str, arguments: &Arguments) -> Result<Vec<T>> {
+    let item = |(i, item)| T::from_json(item, &format!("{name}.{i}"), arguments);
+    list(value).iter().enumerate().map(item).collect()
+}
+
 impl FromJson for Vec<Tensor> {
     fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
-        list(value).iter().map(|item| Tensor::from_json(item, name, arguments)).collect()
+        items(value, name, arguments)
     }
 }
 
 impl FromJson for Vec<Option<Tensor>> {
     fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
-        list(value).iter().map(|item| Option::from_json(item, name, arguments)).collect()
+        items(value, name, arguments)
     }
 }
 
@@ -164,7 +188,7 @@ fn dims(value: &Value) -> Vec<i64> {
 }
 
 /// The element `i` of a storage without values (`pattern` in the suite).
-fn pattern(i: usize, dtype: ScalarType, period: usize) -> Scalar {
+pub fn pattern(i: usize, dtype: ScalarType, period: usize) -> Scalar {
     let base = ((i * 37 + 11) % period) as i64;
     let half = (period / 2) as i64;
     match dtype {
@@ -181,6 +205,10 @@ impl FromJson for Tensor {
         fn storage<T: Element>(values: &[Scalar]) -> Tensor {
             let values: Vec<T> = values.iter().map(|value| T::cast(*value)).collect();
             Tensor::from_slice(&values, [values.len() as i64])
+        }
+        if let Some(variable) = value.as_str() {
+            let variables = arguments.variables.expect("the test has variables");
+            return Ok(variables[variable.trim_start_matches('$')].shallow_clone());
         }
         let dtype = ScalarType::from_name(value["dtype"].as_str().expect("a type")).unwrap();
         let (size, stride) = (dims(&value["size"]), dims(&value["stride"]));
@@ -214,7 +242,12 @@ impl FromJson for Tensor {
         })?;
         let storage = storage.try_to(arguments.device)?;
         let offset = Some(if count == 0 { 0 } else { offset });
+        // A view of a tensor that nobody else has; `detach` makes it a tensor of its own.
         let tensor = ops::as_strided::call(&storage, &size, &stride, offset)?;
+        let mut tensor = ops::detach::call(&tensor)?;
+        if let Some(prepare) = arguments.prepare {
+            tensor = prepare(name, tensor)?;
+        }
         arguments.tensors.borrow_mut().push((name.to_owned(), tensor.shallow_clone()));
         Ok(tensor)
     }
