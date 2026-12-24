@@ -4,10 +4,11 @@
 
 use crate::util::{files_under, root, run as sh};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-/// The folder for `PYTHONPATH`.
-pub fn folder() -> PathBuf {
-    root().join("target/python")
+/// The folder for `PYTHONPATH`. The package for the tests is slower, so it has a folder of its own.
+pub fn folder(is_debug: bool) -> PathBuf {
+    root().join(if is_debug { "target/python-debug" } else { "target/python" })
 }
 
 /// Options: `--debug` builds with the profile of the tests, which takes less time but gives slow
@@ -28,7 +29,7 @@ pub fn run(options: &[&str]) -> Result<(), String> {
     let extension = if cfg!(target_os = "macos") { "dylib" } else { "so" };
     let profile = if is_debug { "debug" } else { "release" };
     let library = root().join(format!("target/{profile}/lib_C.{extension}"));
-    let package = folder().join("torch2rust");
+    let package = folder(is_debug).join("torch2rust");
     if package.exists() {
         std::fs::remove_dir_all(&package).map_err(|e| format!("{}: {e}", package.display()))?;
     }
@@ -40,8 +41,25 @@ pub fn run(options: &[&str]) -> Result<(), String> {
         }
     }
     copy(&library, &package.join("_C.abi3.so"))?;
-    println!("the package is in {}", folder().display());
+    println!("the package is in {}", folder(is_debug).display());
     Ok(())
+}
+
+/// Runs a program with the Python of the development environment, which finds the package for the tests.
+pub fn command(arguments: &[&str]) -> Command {
+    let mut command = Command::new(root().join(".venv/bin/python"));
+    command.args(arguments).current_dir(root());
+    command.env("PYTHONPATH", folder(true)).env("PYTHONDONTWRITEBYTECODE", "1");
+    command
+}
+
+/// Runs a script of `python/tools` on the package for the tests.
+pub fn tool(name: &str, option: &str) -> Result<(), String> {
+    let status = command(&[&format!("python/tools/{name}"), option]).status();
+    match status.map_err(|e| format!("cannot start Python: {e}"))? {
+        status if status.success() => Ok(()),
+        status => Err(format!("{name} failed ({status})")),
+    }
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), String> {

@@ -2,11 +2,11 @@
 
 //! `torch/csrc/utils`: arguments and results.
 
+pub mod disable_torch_function;
 pub mod invalid_arguments;
 pub mod out_types;
 pub mod python_arg_parser;
 pub mod python_numbers;
-pub mod python_torch_function;
 pub mod tensor_new;
 pub mod tensor_numpy;
 pub mod tuple_call;

@@ -9,8 +9,8 @@
 //! interface of Python has no place for data next to the pointer of a method.
 
 use crate::exceptions::{from_panic, without_gil};
+use crate::utils::disable_torch_function::handle_torch_function;
 use crate::utils::python_arg_parser::{CallArguments, LazyParser, PythonArgs, RawObject};
-use crate::utils::python_torch_function::handle_torch_function;
 use crate::utils::wrap_outputs::{IntoObject, ReturnType};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi;

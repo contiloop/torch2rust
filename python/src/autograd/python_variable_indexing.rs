@@ -11,9 +11,9 @@ use crate::exceptions::{warn, without_gil};
 use crate::python_variable::{
     as_tensor, is_exact_tensor, is_tensor, tensor_class, tensor_of, wrap,
 };
+use crate::utils::disable_torch_function::{dispatch, has_torch_function};
 use crate::utils::python_arg_parser::{Overloaded, type_name};
 use crate::utils::python_numbers::{check_long, is_bool, unpack_index};
-use crate::utils::python_torch_function::{dispatch, has_torch_function};
 use crate::utils::tensor_new::{indexing_tensor_from_data, value_to_tensor};
 use crate::utils::tensor_numpy::is_array;
 use pyo3::exceptions::{PyIndexError, PyValueError};

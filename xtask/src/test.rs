@@ -5,6 +5,7 @@
 //! `cargo test` runs one program after the other. The longest of them wait for the GPU or use few
 //! threads, so on a machine with many cores others can run meanwhile.
 
+use crate::python;
 use crate::util::root;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,20 @@ use std::time::Instant;
 
 /// These take longest, so they start first.
 const LONGEST: &[&str] = &["torch2rust-gpu", "torch2rust-cpu"];
+
+/// The tests of the Python package, in parts that take about as long as each other.
+const PYTHON: &[(&str, &[&str])] = &[
+    ("python operators", &["python/tests/test_operators.py"]),
+    ("python gradients", &["python/tests/test_gradients.py"]),
+    (
+        "python others",
+        &[
+            "python/tests",
+            "--ignore=python/tests/test_operators.py",
+            "--ignore=python/tests/test_gradients.py",
+        ],
+    ),
+];
 
 /// How many cores a program needs to be worth running next to others.
 const CORES_PER_PROGRAM: usize = 4;
@@ -33,6 +48,12 @@ pub fn run() -> Result<(), String> {
     let mut examples = Command::new("cargo");
     examples.args(["test", "--no-fail-fast", "--workspace", "--doc"]).current_dir(root());
     programs.insert(0, Program { name: "documentation".to_owned(), command: examples });
+    python::run(&["--debug"])?;
+    for (name, arguments) in PYTHON {
+        let pytest = ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"];
+        let command = python::command(&[&pytest[..], *arguments].concat());
+        programs.insert(0, Program { name: (*name).to_owned(), command });
+    }
 
     let failed = run_all(programs);
     if failed.is_empty() { Ok(()) } else { Err(format!("tests failed in {}", failed.join(", "))) }

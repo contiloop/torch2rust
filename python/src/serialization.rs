@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   merged  torch/_weights_only_unpickler.py
 //   merged  torch/csrc/serialization.h
 
 //! `pickle` and `copy.deepcopy` of tensors.

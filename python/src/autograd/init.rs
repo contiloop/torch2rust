@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/csrc/autograd/init.cpp (missing: the profiler, autocast, forward gradients, saved tensor hooks, view replay, multithreading)
-//   partial torch/autograd/__init__.py (missing: is_grads_batched, gradients of gradient edges, variable)
-//   partial torch/autograd/grad_mode.py (missing: set_multithreading_enabled, _unsafe_preserve_version_counter)
 //   merged  torch/csrc/autograd/python_engine.h
 //   partial torch/csrc/autograd/python_engine.cpp (missing: queue_callback, gradient edges, batched gradients, checkpoints, is_checkpoint_valid)
 
-//! `torch.no_grad` and the like, `torch.autograd.backward` and `torch.autograd.grad`.
+//! `torch.no_grad` and the like, `torch.autograd.backward` and `torch.autograd.grad`, which
+//! `torch2rust_autograd` implements.
 
 use crate::binding::{Binding, Object, binding};
 use crate::exceptions::without_gil;
@@ -127,7 +126,7 @@ fn is_inference_mode_enabled() -> bool {
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    crate::autograd::context::init(module)?;
+    crate::autograd::_contextlib::init(module)?;
     module.add_function(wrap_pyfunction!(is_grad_enabled, module)?)?;
     module.add_function(wrap_pyfunction!(is_inference_mode_enabled, module)?)
 }

@@ -73,10 +73,10 @@ fn make_tensor(module: &Bound<'_, PyModule>) -> PyResult<()> {
     namespace.set_item("__module__", "torch2rust")?;
     // NumPy then leaves `array + tensor` to the tensor.
     namespace.set_item("__array_priority__", 1000)?;
-    let function = wrap_pyfunction!(utils::python_torch_function::default_torch_function, module)?;
+    let function = wrap_pyfunction!(utils::disable_torch_function::default_torch_function, module)?;
     namespace.set_item(
         "__torch_function__",
-        utils::python_torch_function::class_method(py, function.into_any())?,
+        utils::disable_torch_function::class_method(py, function.into_any())?,
     )?;
     let class = py.get_type::<PyType>().call1(("Tensor", (base,), namespace))?;
     let class = class.cast_into::<PyType>()?;
@@ -127,7 +127,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     size::init(module)?;
     storage::init(module)?;
     python_variable::init(module)?;
-    utils::python_torch_function::init(module)?;
+    utils::disable_torch_function::init(module)?;
     make_tensor(module)?;
     parameter::init(module)?;
     generator::init(module)?;

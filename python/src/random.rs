@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   partial torch/random.py (missing: fork_rng, thread_safe_generator)
 
-//! The default generator of random numbers.
+//! `torch/random.py`: the default generator of random numbers, which is in `torch2rust_aten`.
 
 use crate::binding::Object;
 use crate::exceptions::without_gil;

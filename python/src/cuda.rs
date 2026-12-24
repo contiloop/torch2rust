@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   partial torch/cuda/__init__.py (missing: streams, events, properties, amp, storages, nvml, compile information)
-//   partial torch/cuda/random.py (missing: states of all devices)
 
 //! `torch.cuda`: the experiment with GPUs of NVIDIA, which is switched off until a program switches it
 //! on. Without the feature `cuda`, the functions say what is missing.

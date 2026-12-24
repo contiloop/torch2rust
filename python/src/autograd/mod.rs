@@ -2,7 +2,7 @@
 
 //! `torch/csrc/autograd`: tensors with their gradients.
 
-mod context;
+mod _contextlib;
 mod init;
 pub mod properties;
 pub mod python_cpp_function;
