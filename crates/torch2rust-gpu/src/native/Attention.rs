@@ -46,7 +46,7 @@ const SIDE: usize = (TILE / BLOCK) as usize;
 /// limit of the output is the same, because without its kernel the backward operator has no sums.
 const MAX_WIDTH: u32 = 168;
 /// Up to here, the gradients of the key and the value fit there together.
-const MAX_WIDTH_OF_TWO: u32 = 64;
+const MAX_WIDTH_OF_TWO: u32 = 32;
 
 type Block = cmma::Matrix<f32>;
 
@@ -59,6 +59,14 @@ struct Kind {
     is_filled: bool,
     has_mask: bool,
     is_causal: bool,
+}
+
+impl Kind {
+    /// Elements of the memory in which a tile is filled up. A group with less memory leaves room for others
+    /// on the same core.
+    fn room_to_fill(&self) -> usize {
+        if self.is_filled { (TILE * BLOCK) as usize } else { 1 }
+    }
 }
 
 /// Where the strides of an operand begin. Each has one for the batch, the head and the place, and the mask
@@ -344,8 +352,8 @@ fn attend(
 ) {
     let mut scores = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
     let mut sums = Shared::<[f32]>::new_slice(comptime!((TILE * kind.width) as usize));
-    let mut filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
-    let mut more_filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
+    let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
+    let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let own_row = CUBE_POS_X * TILE;
     let first_row = tile_start(own_row, query_len, kind.is_filled);
     let row = first_row + UNIT_POS_PLANE;
@@ -433,14 +441,35 @@ fn attend(
     }
 }
 
+/// The mean of the gradients of the products in the row of this thread, weighted with the probabilities.
+/// That is the product of the gradient of the output and the output.
+#[cube]
+fn mean_of_row(
+    grad_out: &[f32],
+    out: &[f32],
+    strides: &Sequence<u32>,
+    row: u32,
+    is_row: bool,
+    width: u32,
+) -> f32 {
+    let mut mean = 0.0f32;
+    if is_row {
+        let grad_start = place_of(strides, row, operand::GRAD_OUT);
+        let out_start = place_of(strides, row, operand::OUT);
+        for i in 0..width {
+            mean += grad_out[(grad_start + i) as usize] * out[(out_start + i) as usize];
+        }
+    }
+    mean
+}
+
 /// Replaces the products of a tile of the query and one of the key by the probabilities, and those of the
 /// gradient of the output and the value by the gradients of the products. The thread has the row of a place
-/// of the query. What is outside of the tensors, or was in a tile before, becomes 0.
+/// of the query. What is outside of the tensors, or was in a tile before, becomes 0. The gradient of the
+/// value only needs the probabilities.
 #[cube]
 fn slopes_of_row(
-    grad_out: &[f32],
     mask: &[f32],
-    out: &[f32],
     logsumexp: &[f32],
     probabilities: &mut [f32],
     slopes: &mut [f32],
@@ -450,18 +479,13 @@ fn slopes_of_row(
     first_key: u32,
     next_key: u32,
     key_len: u32,
-    width: u32,
+    mean: f32,
     scale: f32,
     #[comptime] kind: Kind,
+    #[comptime] has_slopes: bool,
 ) {
-    let mut mean = 0.0f32;
     let mut sum = 0.0f32;
     if is_row {
-        let grad_start = place_of(strides, row, operand::GRAD_OUT);
-        let out_start = place_of(strides, row, operand::OUT);
-        for i in 0..width {
-            mean += grad_out[(grad_start + i) as usize] * out[(out_start + i) as usize];
-        }
         sum = logsumexp[place_of(strides, row, operand::SUMS) as usize];
     }
     for i in 0..TILE {
@@ -472,10 +496,14 @@ fn slopes_of_row(
         if is_row && key >= next_key && key < key_len && (!kind.is_causal || key <= row) {
             let score = masked_score(probabilities[own], mask, strides, row, key, scale, kind);
             probability = (score - sum).exp();
-            slope = probability * (slopes[own] - mean) * scale;
+            if has_slopes {
+                slope = probability * (slopes[own] - mean) * scale;
+            }
         }
         probabilities[own] = probability;
-        slopes[own] = slope;
+        if has_slopes {
+            slopes[own] = slope;
+        }
     }
     sync_plane();
 }
@@ -501,12 +529,13 @@ fn query_backward(
     let mut probabilities = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
     let mut slopes = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
     let mut sums = Shared::<[f32]>::new_slice(comptime!((TILE * kind.width) as usize));
-    let mut filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
-    let mut more_filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
+    let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
+    let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let own_row = CUBE_POS_X * TILE;
     let first_row = tile_start(own_row, query_len, kind.is_filled);
     let row = first_row + UNIT_POS_PLANE;
     let is_row = row < query_len;
+    let mean = mean_of_row(grad_out, out, &strides, row, is_row, width);
     clear_row(&mut sums, kind.width);
     let mut end = key_len;
     if kind.is_causal {
@@ -546,9 +575,7 @@ fn query_backward(
             kind.is_filled,
         );
         slopes_of_row(
-            grad_out,
             mask,
-            out,
             logsumexp,
             &mut probabilities,
             &mut slopes,
@@ -558,9 +585,10 @@ fn query_backward(
             first_key,
             next,
             key_len,
-            width,
+            mean,
             scale,
             kind,
+            true,
         );
         add_product(
             &slopes,
@@ -606,9 +634,10 @@ fn key_value_backward(
     #[comptime] has_value: bool,
 ) {
     let mut probabilities = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut slopes = Shared::<[f32]>::new_slice(comptime!((TILE * TILE) as usize));
-    let mut filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
-    let mut more_filled = Shared::<[f32]>::new_slice(comptime!((TILE * BLOCK) as usize));
+    let mut slopes =
+        Shared::<[f32]>::new_slice(comptime!(if has_key { (TILE * TILE) as usize } else { 1 }));
+    let mut filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
+    let mut more_filled = Shared::<[f32]>::new_slice(comptime!(kind.room_to_fill()));
     let mut key_sums = Shared::<[f32]>::new_slice(comptime!(if has_key {
         (TILE * kind.width) as usize
     } else {
@@ -651,25 +680,29 @@ fn key_value_backward(
             &mut probabilities,
             kind.is_filled,
         );
-        multiply_places(
-            grad_out,
-            place_of(&strides, first_row, operand::GRAD_OUT),
-            strides[comptime!(operand::GRAD_OUT + 2)],
-            query_len - first_row,
-            value,
-            place_of(&strides, first_key, operand::VALUE),
-            strides[comptime!(operand::VALUE + 2)],
-            key_len - first_key,
-            width,
-            &mut filled,
-            &mut more_filled,
-            &mut slopes,
-            kind.is_filled,
-        );
+        if has_key {
+            multiply_places(
+                grad_out,
+                place_of(&strides, first_row, operand::GRAD_OUT),
+                strides[comptime!(operand::GRAD_OUT + 2)],
+                query_len - first_row,
+                value,
+                place_of(&strides, first_key, operand::VALUE),
+                strides[comptime!(operand::VALUE + 2)],
+                key_len - first_key,
+                width,
+                &mut filled,
+                &mut more_filled,
+                &mut slopes,
+                kind.is_filled,
+            );
+        }
+        let mut mean = 0.0f32;
+        if has_key {
+            mean = mean_of_row(grad_out, out, &strides, row, is_row, width);
+        }
         slopes_of_row(
-            grad_out,
             mask,
-            out,
             logsumexp,
             &mut probabilities,
             &mut slopes,
@@ -679,9 +712,10 @@ fn key_value_backward(
             first_key,
             first_key,
             key_len,
-            width,
+            mean,
             scale,
             kind,
+            has_key,
         );
         if has_value {
             add_product(
