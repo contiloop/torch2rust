@@ -412,6 +412,50 @@ const LOSSES: &[Case] = cases! {
     };
 };
 
+const IMAGE: &[i64] = &[2, 2, 4, 3];
+
+/// Tensors with fixed numbers for the statistics of a batch norm.
+fn statistics() -> [Tensor; 2] {
+    [[0.9, 1.1], [0.5, 0.3]].map(|values| Tensor::from_slice(&values, [2]))
+}
+
+const IMAGES: &[Case] = cases! {
+    "convolution" [IMAGE, &[4, 1, 2, 2], &[4]], |x| {
+        let bias = Some(&x[2]);
+        ops::convolution::call(
+            &x[0], &x[1], bias, &[2, 1], &[1, 0], &[1, 2], false, &[0], 2,
+        )
+    };
+    "_convolution over one dimension" [&[2, 2, 5], &[3, 2, 2]], |x| ops::_convolution::call(
+        &x[0], &x[1], None, &[1], &[1], &[2], false, &[0], 1, false, false, true, true,
+    );
+    "convolution_overrideable" [&[1, 2, 3, 3], &[1, 2, 2, 2], &[1]], |x| {
+        let bias = Some(&x[2]);
+        ops::convolution_overrideable::call(
+            &x[0], &x[1], bias, &[1, 1], &[0, 0], &[1, 1], false, &[0, 0], 1,
+        )
+    };
+    "conv2d with the same size" [&[1, 1, 3, 4], &[1, 1, 2, 3]], |x| {
+        ops::conv2d_padding::call(&x[0], &x[1], None, &[1], "same", &[1], 1)
+    };
+    "max_pool2d" [IMAGE], |x| ops::max_pool2d::call(&x[0], &[3, 2], &[1], &[1], &[1], false);
+    "avg_pool2d" [IMAGE], |x| {
+        ops::avg_pool2d::call(&x[0], &[2], &[1, 2], &[1, 0], true, false, None)
+    };
+    "adaptive_avg_pool2d" [IMAGE], |x| ops::adaptive_avg_pool2d::call(&x[0], &[3, 2]);
+    "batch_norm in training" [IMAGE, &[2], &[2]], |x| {
+        let (weight, bias) = (Some(&x[1]), Some(&x[2]));
+        ops::batch_norm::call(&x[0], weight, bias, None, None, true, 0.1, 1e-3, true)
+    };
+    "batch_norm in training without a weight" [&[5, 2], &[2]], |x| {
+        ops::batch_norm::call(&x[0], None, Some(&x[1]), None, None, true, 0.1, 1e-3, true)
+    };
+    "batch_norm in evaluation" [IMAGE, &[2], &[2]], |x| {
+        let ([mean, var], weight, bias) = (statistics(), Some(&x[1]), Some(&x[2]));
+        ops::batch_norm::call(&x[0], weight, bias, Some(&mean), Some(&var), false, 0.1, 0.1, true)
+    };
+};
+
 fn check_all(cases: &[Case]) -> BTreeSet<&'static str> {
     register();
     let mut names = BTreeSet::new();
@@ -440,7 +484,7 @@ macro_rules! tests {
 
 tests! {
     elementwise ELEMENTWISE, products PRODUCTS, reductions REDUCTIONS, views VIEWS, places PLACES,
-    losses LOSSES
+    losses LOSSES, images IMAGES
 }
 
 /// Nodes whose gradient is not the slope of a function of numbers.

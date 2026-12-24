@@ -57,8 +57,16 @@ fn compared() -> BTreeSet<String> {
 fn every_formula_is_compared_with_pytorch() {
     let (formulas, compared) = (formulas(), compared());
     println!("{} formulas", formulas.len());
-    // No operator makes a complex tensor yet, and a real one is its own conjugate.
-    let expected = ["_conj: self"];
-    let missing: Vec<_> = formulas.difference(&compared).filter(|x| **x != expected[0]).collect();
+    let is_expected = |formula: &str| {
+        // No operator makes a complex tensor yet, and a real one is its own conjugate.
+        formula == "_conj: self"
+            // These formulas only say that there is none.
+            || formula.starts_with("native_batch_norm_backward: save_")
+            // PyTorch has no kernel for these, only an error for the backends from outside that do not
+            // bring one. `gradcheck.rs` covers them.
+            || formula.starts_with("convolution_overrideable: ")
+            || formula.starts_with("convolution_backward_overrideable: ")
+    };
+    let missing: Vec<_> = formulas.difference(&compared).filter(|x| !is_expected(x)).collect();
     assert!(missing.is_empty(), "{} are missing: {missing:#?}", missing.len());
 }

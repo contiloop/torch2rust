@@ -12,7 +12,7 @@ use torch2rust_aten::{Tensor, ops};
 use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
 use torch2rust_c10::{Device, DeviceType, Error, Result};
 use torch2rust_parity::boxed::{Arguments, IValue, pattern};
-use torch2rust_parity::calls::call_operator;
+use torch2rust_parity::calls::{call_operator, has_mixed_types};
 use torch2rust_parity::tensors::data;
 use torch2rust_parity::{Case, Tolerance};
 
@@ -50,14 +50,33 @@ pub fn known_difference(call: &Value, expected: &Value) -> Option<&'static str> 
         // Every other operator with an output refuses arguments that need a gradient. The original
         // fails only in the backward pass here.
         "silu_backward.grad_input" => Some("it fails before the backward pass"),
+        // `batchnorm_double_backward` forgets that there can be a bias without a weight. It passes an
+        // undefined tensor on, or returns it as the gradient.
+        op if op.contains("batch_norm") && call["args"]["weight"].is_null() => {
+            let is_undefined = |stage: &str| message(stage).contains("proper Tensor");
+            let is_wrong = op == "native_batch_norm_backward"
+                && call["args"]["output_mask"][2] == true
+                && expected["first"]["grad_out"].is_null();
+            (is_undefined("first") || is_undefined("second") || is_wrong)
+                .then_some("the original forgets a bias without a weight")
+        }
+        // Only some paths of the original look at the types.
+        op if op.contains("conv") && has_mixed_types(call) && expected.get("error").is_none() => {
+            Some("a convolution takes tensors of one type")
+        }
         _ => None,
     }
 }
 
 /// Whether the same operators compute the result as in the original.
 fn has_same_nodes(call: &Value) -> bool {
-    // This one has a formula of its own here, which needs no look at the elements.
-    call["op"] != "cumprod_backward"
+    match call["op"].as_str().unwrap() {
+        // This one has a formula of its own here, which needs no look at the elements.
+        "cumprod_backward" => false,
+        // Here it uses the gradients of a convolution and no transposed ones.
+        "_convolution_double_backward" => false,
+        _ => true,
+    }
 }
 
 /// `weight` in the suite.
@@ -310,7 +329,8 @@ macro_rules! gradient_tests {
     ($suite:literal, $register:expr, $setting:expr) => {
         $crate::gradient_tests! { @families $suite, $register, $setting,
             binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others more variants
+            softmaxes losses sorting factories conversions backwards others convolutions poolings
+            batch_norms more variants
         }
     };
     (@families $suite:literal, $register:expr, $setting:expr, $($name:ident)*) => {
