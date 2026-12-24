@@ -2,9 +2,10 @@
 
 //! A whole training loop on the GPU, with and without joined kernels.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use torch::nn::{self, Forward, Module, functional as F};
-use torch::optim::{Adam, AdamOpts};
-use torch::{Result, Tensor};
+use torch::optim::{Adam, AdamOpts, AdamWOpts, Algorithm, Optimizer, SGDOpts};
+use torch::{BackwardOpts, Result, Tensor};
 use torch2rust as torch;
 use torch2rust_gpu::commands::{Joining, set_joining, try_counts};
 
@@ -25,6 +26,53 @@ impl Forward<&Tensor> for Net {
         let y = &(&(&y * 0.5) + &x).tanh() * 2.0;
         self.last.try_forward(&y)
     }
+}
+
+/// The switch and the counters belong to the whole process.
+fn turn() -> Option<MutexGuard<'static, ()>> {
+    static TURN: Mutex<()> = Mutex::new(());
+    if !torch::mps::is_available() {
+        println!("skipped, because this machine has no GPU for torch2rust");
+        return None;
+    }
+    Some(TURN.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn commands_of<R>(function: impl FnOnce() -> R) -> (R, u64) {
+    let count = || try_counts(torch::device("mps")).unwrap().commands;
+    let before = count();
+    let result = function();
+    (result, count() - before)
+}
+
+/// What is one operator in the original is one command from the start, without joining anything.
+#[test]
+fn layers_and_optimizers_make_few_commands() {
+    let Some(_turn) = turn() else { return };
+    set_joining(Joining::Off);
+    let device = torch::device("mps");
+    let layer = nn::Linear::new(20, 7);
+    layer.to(device);
+    let x = torch::randn([6, 20]).to(device).requires_grad_();
+    let (y, commands) = commands_of(|| layer.forward(&x));
+    assert_eq!(commands, 1, "the product and the bias");
+    let gradient = torch::randn([6, 7]).to(device);
+    let ((), commands) = commands_of(|| {
+        y.backward_opts(BackwardOpts { gradient: Some(&gradient), ..Default::default() });
+    });
+    assert_eq!(commands, 3, "the gradients of the input, the weight and the bias");
+
+    fn step<A: Algorithm>(layer: &nn::Linear, opts: A) -> u64 {
+        let mut optimizer = Optimizer::new(layer.parameters(), opts);
+        // The first step makes the state.
+        optimizer.step();
+        commands_of(|| optimizer.step()).1
+    }
+    let sgd = SGDOpts { lr: 0.1, momentum: 0.9, weight_decay: 0.1, ..Default::default() };
+    assert_eq!(step(&layer, sgd), 2, "one for each parameter");
+    assert_eq!(step(&layer, AdamOpts::default()), 2);
+    assert_eq!(step(&layer, AdamWOpts::default()), 2);
+    set_joining(Joining::On);
 }
 
 /// The bits of the losses and of all parameters after some steps.
@@ -59,9 +107,7 @@ fn train(joining: Joining, steps: usize) -> Vec<Vec<u32>> {
 
 #[test]
 fn training_gives_the_same_bits_with_fewer_commands() {
-    if !torch::mps::is_available() {
-        return println!("skipped, because this machine has no GPU for torch2rust");
-    }
+    let Some(_turn) = turn() else { return };
     let counts = || try_counts(torch::device("mps")).unwrap();
     let separate = train(Joining::Off, 40);
     let before = counts();
