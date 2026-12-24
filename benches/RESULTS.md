@@ -514,41 +514,42 @@ one operator on one element. `chain_of_20` adds 20 times, each time to the resul
 `expression_1000000` is `(x - y) * (x - y) * 0.5 + x` in four operators. `item` reads a number back.
 
 <!-- begin gpu_ops -->
-Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 9.04 9.85 9.65.
+Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-24. Median of 9 rounds. Load averages afterwards: 12.60 15.70 16.13.
 
 | benchmark                                       | torch2rust | PyTorch | PyTorch / torch2rust |
 | ----------------------------------------------- | ---------: | ------: | -------------------: |
-| wait                                            |    97.4 µs | 98.3 µs |                 1.01 |
-| add_1_x16                                       |     120 µs |  136 µs |                 1.14 |
-| add_1000_x16                                    |     115 µs |  129 µs |                 1.12 |
-| add_100000_x4                                   |     106 µs |  108 µs |                 1.02 |
-| add_1000000_x4                                  |     203 µs |  203 µs |                 1.00 |
-| add_10000000_x4                                 |    2.16 ms | 2.16 ms |                 1.00 |
-| relu_1000000_x4                                 |     176 µs |  176 µs |                 1.00 |
-| gelu_1000000_x4                                 |     209 µs |  256 µs |                 1.23 |
-| sum_1000000_x4                                  |     149 µs |  216 µs |                 1.45 |
-| sum_rows_1000x1000_x4                           |     205 µs |  190 µs |                 0.93 |
-| softmax_64x10_x16                               |     154 µs |  372 µs |                 2.42 |
-| softmax_1000x1000_x4                            |     232 µs |  326 µs |                 1.40 |
-| cross_entropy_64x10_x16                         |     277 µs | 1.11 ms |                 4.00 |
-| sgd_784x128_x16                                 |     143 µs |  154 µs |                 1.08 |
-| transposed_copy_1000x1000_x4                    |     333 µs |  341 µs |                 1.02 |
-| convert_1000000_x4                              |     222 µs |  271 µs |                 1.22 |
-| from_cpu_1000000                                |    52.7 µs |  150 µs |                 2.84 |
-| to_cpu_1000000                                  |    52.0 µs |  155 µs |                 2.98 |
-| chain_of_20                                     |     130 µs |  137 µs |                 1.06 |
-| item                                            |    92.9 µs |  105 µs |                 1.13 |
-| group_norm_32x64x32x32_x4                       |     418 µs | 4.30 ms |                10.29 |
-| embedding_32x64x128_x16                         |     249 µs |  420 µs |                 1.68 |
-| layer_norm_with_gradients_32x64x128_x16         |     884 µs | 1.89 ms |                 2.14 |
-| layer_norm_32x64x128_x16                        |     299 µs |  289 µs |                 0.97 |
-| layer_norm_64x512x1024                          |    1.37 ms | 1.47 ms |                 1.07 |
-| attention_32x4x64x32_x16                        |     846 µs | 2.05 ms |                 2.42 |
-| attention_causal_32x4x64x32_x16                 |     878 µs | 2.06 ms |                 2.35 |
-| attention_with_gradients_causal_32x4x64x32_x16  |    3.89 ms | 5.63 ms |                 1.45 |
-| attention_1x12x1024x64_x4                       |    6.69 ms | 9.64 ms |                 1.44 |
-| attention_causal_1x12x1024x64_x4                |    4.28 ms | 9.81 ms |                 2.29 |
-| attention_with_gradients_causal_1x12x1024x64_x4 |    22.6 ms | 23.2 ms |                 1.03 |
+| wait                                            |    96.6 µs | 91.0 µs |                 0.94 |
+| add_1_x16                                       |     127 µs |  136 µs |                 1.07 |
+| add_1000_x16                                    |     126 µs |  130 µs |                 1.03 |
+| add_100000_x4                                   |     107 µs |  118 µs |                 1.10 |
+| add_1000000_x4                                  |     212 µs |  247 µs |                 1.17 |
+| add_10000000_x4                                 |    2.30 ms | 2.24 ms |                 0.97 |
+| relu_1000000_x4                                 |     184 µs |  167 µs |                 0.91 |
+| gelu_1000000_x4                                 |     211 µs |  255 µs |                 1.21 |
+| sum_1000000_x4                                  |     151 µs |  214 µs |                 1.42 |
+| sum_rows_1000x1000_x4                           |     199 µs |  202 µs |                 1.01 |
+| softmax_64x10_x16                               |     162 µs |  398 µs |                 2.45 |
+| softmax_1000x1000_x4                            |     250 µs |  343 µs |                 1.37 |
+| cross_entropy_64x10_x16                         |     175 µs | 1.32 ms |                 7.50 |
+| sgd_784x128_x16                                 |     108 µs |  158 µs |                 1.47 |
+| transposed_copy_1000x1000_x4                    |     345 µs |  345 µs |                 1.00 |
+| convert_1000000_x4                              |     224 µs |  278 µs |                 1.24 |
+| from_cpu_1000000                                |    53.9 µs |  151 µs |                 2.81 |
+| to_cpu_1000000                                  |    55.5 µs |  160 µs |                 2.88 |
+| chain_of_20                                     |     132 µs |  140 µs |                 1.06 |
+| expression_1000000_x4                           |     207 µs |  476 µs |                 2.30 |
+| item                                            |    86.0 µs |  106 µs |                 1.24 |
+| group_norm_32x64x32x32_x4                       |     404 µs | 4.47 ms |                11.08 |
+| embedding_32x64x128_x16                         |     277 µs |  444 µs |                 1.61 |
+| layer_norm_with_gradients_32x64x128_x16         |     894 µs | 2.31 ms |                 2.58 |
+| layer_norm_32x64x128_x16                        |     293 µs |  293 µs |                 1.00 |
+| layer_norm_64x512x1024                          |    1.40 ms | 1.50 ms |                 1.08 |
+| attention_32x4x64x32_x16                        |     857 µs | 2.04 ms |                 2.38 |
+| attention_causal_32x4x64x32_x16                 |     838 µs | 2.06 ms |                 2.46 |
+| attention_with_gradients_causal_32x4x64x32_x16  |    3.89 ms | 6.34 ms |                 1.63 |
+| attention_1x12x1024x64_x4                       |    7.10 ms | 9.93 ms |                 1.40 |
+| attention_causal_1x12x1024x64_x4                |    4.35 ms | 10.1 ms |                 2.32 |
+| attention_with_gradients_causal_1x12x1024x64_x4 |    22.5 ms | 23.7 ms |                 1.05 |
 <!-- end gpu_ops -->
 
 For operators on a million elements the memory is the limit, so both sides take the same time.
