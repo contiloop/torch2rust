@@ -11,7 +11,7 @@ repository.workspace = true
 workspace = true
 
 [features]
-# Experimental: the device `cuda`. It has never run on the hardware.
+# Experimental: the device `cuda`. It has never run on the hardware, and a program has to switch it on as well.
 cuda = ["torch2rust-gpu/cuda"]
 
 [dependencies]

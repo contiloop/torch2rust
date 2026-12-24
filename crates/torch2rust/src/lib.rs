@@ -115,8 +115,10 @@
 //! with an Apple processor and macOS 15 or later; [`backends::mps::is_available`] tells whether it is
 //! there. An operator that a device does not have is an error; it is never computed on the CPU instead.
 //!
-//! `cuda` is an experiment behind the feature `cuda` of this crate, which is off by default. **It has never
-//! run on the hardware.** Without the feature, [`cuda::is_available`] is always `false`.
+//! `cuda`, for GPUs of NVIDIA, is an experiment. **Nobody has run it on such a GPU yet.** It is switched off
+//! until you compile this crate with the feature `cuda` and your program also calls
+//! [`cuda::enable_experimental`] or gets the environment variable `TORCH2RUST_EXPERIMENTAL_CUDA=1`. Before
+//! that, [`cuda::is_available`] is `false`. It needs the CUDA Toolkit, and has no `float64`; see [`cuda`].
 //!
 //! # Errors
 //!
@@ -315,6 +317,15 @@ pub mod backends {
         /// Whether this program was compiled for a Mac.
         pub fn is_built() -> bool {
             cfg!(target_os = "macos")
+        }
+    }
+
+    /// Whether the experiment with GPUs of NVIDIA is compiled in (`torch.backends.cuda`).
+    pub mod cuda {
+        /// Whether this program was compiled with the feature `cuda`. [`crate::cuda::is_available`] tells
+        /// whether it can use a GPU.
+        pub fn is_built() -> bool {
+            cfg!(feature = "cuda")
         }
     }
 }
