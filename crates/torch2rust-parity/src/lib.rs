@@ -292,7 +292,10 @@ mod tests {
     fn a_suite_depends_on_those_it_imports() {
         let parity = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity");
         let files = suites_of(&parity, "gpu_aten_ops");
-        assert_eq!(files, ["aten_ops", "gpu_aten_ops"].map(|name| parity.join(format!("suites/{name}.py"))));
+        assert_eq!(
+            files,
+            ["aten_ops", "gpu_aten_ops"].map(|name| parity.join(format!("suites/{name}.py")))
+        );
     }
 
     #[test]

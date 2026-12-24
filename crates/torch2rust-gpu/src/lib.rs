@@ -10,7 +10,7 @@ pub mod mps;
 mod native;
 mod stream;
 
-use std::sync::Once;
+use std::sync::{Once, OnceLock};
 use torch2rust_aten::{Backend, TensorIterator, register_backend};
 use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, SharedGenerator, set_allocator};
 
@@ -24,7 +24,7 @@ impl Backend for Mps {
         usize::from(mps::is_available())
     }
     fn current_device(&self) -> Device {
-        Device::new(DeviceType::MPS, 0)
+        mps::MPS
     }
     fn copy(&self, iterator: &mut TensorIterator, non_blocking: bool) -> Result<()> {
         native::copy::copy(iterator, non_blocking)
@@ -32,9 +32,8 @@ impl Backend for Mps {
     fn synchronize(&self, device: Device) -> Result<()> {
         stream::queue(device)?.synchronize()
     }
-    fn default_generator(&self, device: Device) -> Result<SharedGenerator> {
-        static DEFAULT: std::sync::OnceLock<SharedGenerator> = std::sync::OnceLock::new();
-        Ok(DEFAULT.get_or_init(|| generator::create(device)).clone())
+    fn default_generator(&self, _device: Device) -> Result<SharedGenerator> {
+        Ok(default_generator())
     }
     fn new_generator(&self, device: Device) -> Result<SharedGenerator> {
         Ok(generator::create(device))
@@ -42,6 +41,12 @@ impl Backend for Mps {
     fn kernels_cast(&self) -> bool {
         true
     }
+}
+
+/// The generator of `mps` for calls that name none.
+fn default_generator() -> SharedGenerator {
+    static DEFAULT: OnceLock<SharedGenerator> = OnceLock::new();
+    DEFAULT.get_or_init(|| generator::create(mps::MPS)).clone()
 }
 
 /// Registers the GPU.

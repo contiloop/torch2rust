@@ -664,3 +664,90 @@ fn reduction(reduce: &str) -> torch2rust_c10::Result<Update> {
         ReductionType::Prod => Update::Multiply,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use torch2rust_aten::native::registration::INCOMPLETE;
+    use torch2rust_aten::{Tensor, ops};
+    use torch2rust_c10::{DeviceType, DispatchKey, Result, Scalar, ScalarType};
+
+    /// The requirements leave these to the CPU, although the original has kernels for GPUs. The
+    /// generated structure has no fields for them.
+    const ONLY_ON_CPU: &[&str] = &[
+        "cumprod_out",
+        "cumsum_out",
+        "multinomial",
+        "multinomial_out",
+        "prod",
+        "prod_int_out",
+        "sort_values_stable",
+        "topk_values",
+        "unfold",
+    ];
+
+    #[test]
+    fn every_operator_has_a_kernel() {
+        let source = include_str!("mod.rs");
+        let (_, table) = source.split_once("    GpuKernels {\n").unwrap();
+        let (table, _) = table.split_once("        ..GpuKernels::incomplete()\n").unwrap();
+        // The fields are the lines with an indentation of eight.
+        let fields = table.lines().filter_map(|line| line.strip_prefix("        "));
+        let fields = fields.filter(|line| line.starts_with(|c: char| c == '_' || c.is_lowercase()));
+        let filled: BTreeSet<&str> =
+            fields.map(|line| line.split([':', ',']).next().unwrap()).collect();
+        let on_gpus = ops::OPERATORS
+            .iter()
+            .filter(|info| info.is_supported && info.kernels.contains(&DispatchKey::CUDA));
+        let expected: BTreeSet<&str> = on_gpus
+            .map(|info| info.rust_name)
+            .filter(|name| !INCOMPLETE.contains(name) && !ONLY_ON_CPU.contains(name))
+            .collect();
+        assert!(expected.len() > 150);
+        assert_eq!(filled, expected);
+    }
+
+    /// One step of training a network with two layers.
+    fn step(batch: i64, w1: &Tensor, w2: &Tensor) -> Result<f64> {
+        let device = Some(DeviceType::MPS.into());
+        let x = ops::ones::call(&[batch, 784], Some(ScalarType::Float), None, device, None)?;
+        let target = ops::zeros::call(&[batch], Some(ScalarType::Long), None, device, None)?;
+        let hidden = ops::relu::call(&ops::mm::call(&x, w1)?)?;
+        let y = ops::log_softmax::call(&ops::mm::call(&hidden, w2)?, 1, None)?;
+        let (loss, total) = ops::nll_loss_forward::call(&y, &target, None, 1, -100)?;
+        let one = ops::ones_like::call(&loss, None, None, None, None, None)?;
+        let grad = ops::nll_loss_backward::call(&one, &y, &target, None, 1, -100, &total)?;
+        let grad = ops::_log_softmax_backward_data::call(&grad, &y, 1, ScalarType::Float)?;
+        let grad_w2 = ops::mm::call(&ops::t::call(&hidden)?, &grad)?;
+        let grad = ops::mm::call(&grad, &ops::t::call(w2)?)?;
+        let grad = ops::threshold_backward::call(&grad, &hidden, 0.into())?;
+        let grad_w1 = ops::mm::call(&ops::t::call(&x)?, &grad)?;
+        ops::add_::call(w1, &grad_w1, Scalar::Double(-0.1))?;
+        ops::add_::call(w2, &grad_w2, Scalar::Double(-0.1))?;
+        ops::item::call(&loss)?.to::<f64>()
+    }
+
+    #[test]
+    fn a_training_loop_compiles_nothing_after_its_first_step() {
+        crate::register();
+        if !crate::mps::is_available() {
+            return println!("skipped, because this machine has no GPU for torch2rust");
+        }
+        let weights = |sizes: [i64; 2]| {
+            let x = Tensor::from_vec(vec![0.01f32; (sizes[0] * sizes[1]) as usize], sizes);
+            x.to(DeviceType::MPS)
+        };
+        let (w1, w2) = (weights([784, 128]), weights([128, 10]));
+        let programs = || crate::stream::gpu(DeviceType::MPS).unwrap().lock().num_programs();
+        let first = step(64, &w1, &w2).unwrap();
+        let compiled = programs();
+        let mut last = first;
+        for _ in 0..5 {
+            last = step(64, &w1, &w2).unwrap();
+        }
+        assert!(last < first);
+        // The last batch of a data set is often smaller.
+        step(40, &w1, &w2).unwrap();
+        assert_eq!(programs(), compiled);
+    }
+}

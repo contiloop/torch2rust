@@ -222,7 +222,11 @@ impl Round<'_> {
             places_are_long: is_last,
             rank: self.sizes.len() as u8,
         };
-        let groups = if in_groups { count * self.chunks } else { count.div_ceil(UNITS.into()) };
+        let groups = if in_groups {
+            count * self.chunks
+        } else {
+            (count as u64).div_ceil(UNITS.into()) as i64
+        };
         // An argument that the kernel does not use still needs some buffer.
         let values = self.values.unwrap_or(self.places);
         let command = Command::new(&kernel, [groups as u32, 1, 1])
