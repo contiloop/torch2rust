@@ -25,7 +25,8 @@
 //! ```
 //!
 //! The kernels are registered when the first operator is called, so `register` costs almost
-//! nothing. It must run before that first call.
+//! nothing. It must run before that first call. The crate `torch2rust` calls the functions of all
+//! backends by itself, with [`torch2rust_c10::register_on_first_use`].
 //!
 //! # Kernels
 //!
@@ -182,8 +183,8 @@ use parking_lot::{Mutex, RwLock};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_c10::{
-    Device, DeviceType, Result, SharedGenerator, torch_check, torch_check_not_implemented,
-    torch_error,
+    Device, DeviceType, Result, SharedGenerator, ensure_registered, torch_check,
+    torch_check_not_implemented, torch_error,
 };
 
 /// A kind of device: everything besides its kernels and its allocator.
@@ -260,8 +261,9 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Registers the kernels of this crate and of every backend. The dispatcher calls it before it
 /// computes the first table.
-pub(crate) fn ensure_registered() {
+pub(crate) fn ensure_kernels() {
     REGISTERED.get_or_init(|| {
+        ensure_registered();
         crate::native::registration::register();
         STARTED.store(true, Ordering::Release);
         run_pending();
@@ -280,12 +282,14 @@ fn run_pending() {
 
 /// The backends that were registered.
 pub fn backends() -> Vec<&'static dyn Backend> {
+    ensure_registered();
     REGISTRY.read().backends.clone()
 }
 
 /// The backend of a kind of device. Fails with `NotImplemented` when there is none, or when it has no
 /// device.
 pub fn get_backend(device_type: DeviceType) -> Result<&'static dyn Backend> {
+    ensure_registered();
     let find = |b: &&&'static dyn Backend| b.device_type() == device_type;
     let backend = REGISTRY.read().backends.iter().find(find).copied();
     let backend = backend.ok_or_else(|| {

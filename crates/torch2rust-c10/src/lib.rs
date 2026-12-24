@@ -27,7 +27,7 @@ pub use crate::core::{
     inference_mode, layout, memory_format, scalar, scalar_type, storage, storage_impl,
     storage_lock, tensor_impl, tensor_options, wrap_dim_minimal,
 };
-pub use crate::util::{complex, dim_vector, exception, sin_cos, strides, type_cast};
+pub use crate::util::{complex, dim_vector, exception, first_use, sin_cos, strides, type_cast};
 
 pub use alloc_cpu::{RawAllocator, SystemAllocator};
 pub use allocator::{Allocator, DataPtr, Deallocator, get_allocator, set_allocator};
@@ -41,6 +41,7 @@ pub use dim_vector::DimVector;
 pub use dispatch_key::{BackendComponent, DispatchKey};
 pub use dispatch_key_set::DispatchKeySet;
 pub use exception::{Error, ErrorKind, Result};
+pub use first_use::{ensure_registered, register_on_first_use};
 pub use generator_impl::{
     DEFAULT_RNG_SEED_VAL, GeneratorImpl, SharedGenerator, get_non_deterministic_random,
 };
