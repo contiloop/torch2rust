@@ -83,7 +83,11 @@ fn has_no_second_reference(call: &Value) -> bool {
 }
 
 /// Whether the same operators compute the result as in the original.
-fn has_same_nodes(call: &Value) -> bool {
+fn has_same_nodes(call: &Value, device: Device) -> bool {
+    if call["op"] == "scaled_dot_product_attention" && !device.is_cpu() {
+        // The original has a kernel for all of it only on CUDA.
+        return false;
+    }
     // The first has a formula of its own here, which needs no look at the elements. The second has none,
     // and the original numbers its results without those that nobody wants.
     call["op"] != "cumprod_backward" && call["op"] != "native_group_norm_backward"
@@ -266,7 +270,7 @@ fn check(
             serde_json::json!([result.requires_grad(), grad_fn_name(result), result.output_nr()])
         })
         .collect();
-    if has_same_nodes(call) && Value::from(nodes.clone()) != expected["outputs"] {
+    if has_same_nodes(call, device) && Value::from(nodes.clone()) != expected["outputs"] {
         return Err(Wrong::new(format!("nodes: {} differs", Value::from(nodes))));
     }
     let Some(expected_first) = expected.get("first") else { return Ok(()) };

@@ -203,7 +203,8 @@ pub fn native_group_norm(
 ) -> Result<(Tensor, Tensor, Tensor)> {
     check_group_norm_inputs(input, weight, bias, c, group)?;
     let format = memory_format(input);
-    torch_check!(input.is_contiguous(format));
+    // On a GPU, a copy is made below if it is needed, as the original does on `mps`.
+    torch_check!(!input.is_cpu() || input.is_contiguous(format));
     let is_mixed = check_mixed_data_type(input, [weight, bias])?;
     let groups = Groups { n, c, hxw, group };
     torch_check!(

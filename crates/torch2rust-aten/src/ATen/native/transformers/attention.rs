@@ -541,3 +541,56 @@ pub fn efficient_attention_backward(
     )?;
     Ok((needs_query.then_some(query), needs_key.then_some(key), needs_value.then_some(value), None))
 }
+
+/// The probabilities with which each place of the query looks at those of the key.
+fn probabilities_by_parts(inputs: &AttentionInputs) -> Result<Tensor> {
+    let AttentionInputs { query, key, mask, is_causal, scale, .. } = *inputs;
+    let scores = ops::matmul::call(query, &ops::transpose::call(key, -2, -1)?)?;
+    let mut scores = scores.try_mul_scalar(scale)?;
+    if let Some(mask) = mask {
+        scores = scores.try_add(mask)?;
+    }
+    if is_causal {
+        let size = [query.try_size(-2)?, key.try_size(-2)?];
+        let (dtype, device) = (Some(ScalarType::Bool), Some(query.device()));
+        let hidden = ops::triu::call(&ops::ones::call(&size, dtype, None, device, None)?, 1)?;
+        let infinity = Scalar::Double(f64::NEG_INFINITY);
+        scores = ops::masked_fill_scalar::call(&scores, &hidden, infinity)?;
+    }
+    ops::_safe_softmax::call(&scores, -1, None)
+}
+
+/// The kernel of [`efficient_attention`] for a GPU that has none for these sizes, with other operators.
+pub fn attention_by_parts(
+    inputs: &AttentionInputs,
+    out: &Tensor,
+    logsumexp: Option<&Tensor>,
+) -> Result<()> {
+    let probabilities = probabilities_by_parts(inputs)?;
+    ops::copy_::call(out, &ops::matmul::call(&probabilities, inputs.value)?, false)?;
+    // The backward operator below does without the sums.
+    logsumexp.map_or(Ok(()), |sums| ops::zero_::call(sums).map(|_| ()))
+}
+
+/// The kernel of [`efficient_attention_backward`] that belongs to [`attention_by_parts`].
+pub fn attention_backward_by_parts(
+    inputs: &AttentionBackwardInputs,
+    grads: &AttentionGrads,
+) -> Result<()> {
+    let AttentionInputs { query, key, value, scale, .. } = inputs.inputs;
+    let grad = inputs.grad_out;
+    let transposed = |x: &Tensor| ops::transpose::call(x, -2, -1);
+    let probabilities = probabilities_by_parts(&inputs.inputs)?;
+    let slope = ops::matmul::call(grad, &transposed(value)?)?;
+    let along = slope.try_mul(&probabilities)?;
+    let mean = ops::sum_dim_intlist::call(&along, Some(&[-1]), true, None)?;
+    let slope = slope.try_sub(&mean)?.try_mul(&probabilities)?.try_mul_scalar(scale)?;
+    for (to, a, b) in [
+        (&grads.query, &slope, key),
+        (&grads.key, &transposed(&slope)?, query),
+        (&grads.value, &transposed(&probabilities)?, grad),
+    ] {
+        ops::copy_::call(to, &ops::matmul::call(a, b)?, false)?;
+    }
+    Ok(())
+}

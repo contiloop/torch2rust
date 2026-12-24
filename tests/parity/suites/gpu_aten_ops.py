@@ -64,6 +64,8 @@ def run_call(call):
         return {"skipped": cpu["message"]}
     if "error" in cpu or call.get("without_values") or not HAS_MPS:
         return cpu
+    if aborts_on_mps(call):
+        return cpu | {"mps": "error"}
     # `run_on` leaves the elements out unless the call says that it is for the CPU.
     try:
         gpu = aten_ops.run_on(dict(call, device="cpu"), "mps")
@@ -91,6 +93,17 @@ def crashes(call):
     tensors = [value for value in call["args"].values() if aten_ops.is_tensor(value)]
     is_scattered = any(len(t["size"]) > 3 and t["stride"] != aten_ops.strides_of(t["size"]) for t in tensors)
     return call["op"].startswith(("tril", "triu")) and is_scattered
+
+
+def aborts_on_mps(call):
+    """``scaled_dot_product_attention`` on ``mps`` ends the process when it gets both kinds of masks, or keys
+    and values with different numbers of heads."""
+    if call["op"] != "scaled_dot_product_attention":
+        return False
+    arguments = call["args"]
+    has_both = arguments.get("is_causal") and arguments.get("attn_mask") is not None
+    heads = [arguments[name]["size"][-3:-2] for name in ("key", "value")]
+    return has_both or heads[0] != heads[1]
 
 
 def family(name, calls):
