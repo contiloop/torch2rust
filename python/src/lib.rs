@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial torch/csrc/Module.cpp (missing: settings of backends that torch2rust does not have, the parts of the interpreter that the profiler, the compiler and distributed training use)
+
+//! The Python package `torch2rust`: the native module `torch2rust._C`.
+//!
+//! `cargo xtask python` builds it into `target/python`, for `PYTHONPATH`. The Python files in
+//! `python/torch2rust` only say where each name is. The stubs next to them and the list of missing names
+//! come from the scripts in `python/tools`.
+//!
+//! # A call
+//!
+//! `torch.add(x, y)` arrives at a [`binding::Binding`]: the name of a function, its signatures and its
+//! code. The [parser](utils::python_arg_parser) finds the signature that fits the arguments. The code,
+//! which `torch2rust_codegen` generates from `native_functions.yaml`, takes them from the parser and calls
+//! the operator, and [`utils::wrap_outputs`] turns the results into objects. What PyTorch writes by hand
+//! is written by hand here as well, as a `binding!` with the signatures of the original. An argument with
+//! `__torch_function__` gets the call instead.
+//!
+//! # Locks
+//!
+//! A thread that holds the lock of the interpreter must not wait for one of ours, because the thread that
+//! has it may want the interpreter. So everything that computes, waits or takes a lock runs in
+//! [`exceptions::without_gil`], which gives the lock up. The other way round, nothing asks for the
+//! interpreter while it has a lock of ours: hooks run between the nodes of the graph, and the memory of an
+//! array is given back after the lock of the storage. `without_gil` also turns errors and panics into
+//! exceptions, and brings an exception of a hook back as it was.
+//!
+//! # Tensors
+//!
+//! [`autograd::python_variable`] explains how a tensor and its object belong together. In short: `wrap`
+//! returns the object that a tensor already has, so a tensor can go through Rust and come back as itself.
+//!
+//! # Modules and optimizers
+//!
+//! `nn.Module` and `optim.Optimizer` are not here yet. This is how they fit in.
+//!
+//! **The state of a module belongs to Python.** Programs write `self.weight = Parameter(...)`, tie weights
+//! with `a.weight = b.weight`, replace a layer and look into `_parameters`. So a module is a Python object
+//! with the dictionaries `_parameters`, `_buffers` and `_modules`, which its `__setattr__` fills with the
+//! objects themselves. A structure of `torch2rust_nn` next to it would be a second truth. `Module` is a
+//! class of this library that programs inherit from, and `Linear` and the like are classes that inherit
+//! from it: `__init__` makes the structure of Rust, puts its parameters into the dictionaries with
+//! `wrap_with_class(tensor, parameter_class(py))` and lets the structure go. `forward` calls the function
+//! of `nn.functional` with what the dictionaries have.
+//!
+//! **Rust sees a module through an adapter.** `state_dict`, `load_state_dict`, `named_parameters` and
+//! `clip_grad_norm_` exist for `dyn torch2rust_nn::Module`, which only needs `visit_members`. The adapter
+//! copies the tree of dictionaries once, as handles, while it has the interpreter, and implements the trait
+//! with the copy. Handles are the same tensors, so what `load_state_dict` copies arrives in the objects, and
+//! `wrap` gives the results back as the objects that the program knows. `torch2rust_nn::Parameter::new`
+//! makes another tensor, so the adapter needs a constructor for a leaf that is a parameter already. Methods
+//! that a program overrides, such as `forward` or `extra_repr`, are called through Python and never through
+//! the trait.
+//!
+//! **An optimizer keeps the objects.** `param_groups` is a list of dictionaries that programs change
+//! (`group["lr"] *= 0.1`), and `state` has the parameters as keys. Both hold the objects, so their `id`
+//! stays. `step` reads the options from the dictionaries, hands the tensors over as handles, and lets
+//! `torch2rust_optim` compute without the interpreter. `python/tests/test_modules.py` does all this with a
+//! small `Module` in Python.
+#![allow(non_snake_case, reason = "Python wants the name of the library in the names here")]
+
+mod autograd;
+mod binding;
+mod cuda;
+#[path = "Device.rs"]
+mod device;
+#[path = "Dtype.rs"]
+mod dtype;
+#[path = "Exceptions.rs"]
+mod exceptions;
+mod files;
+mod functional;
+#[path = "Generator.rs"]
+mod generator;
+#[path = "Layout.rs"]
+mod layout;
+#[path = "MemoryFormat.rs"]
+mod memory_format;
+mod missing;
+mod mps;
+mod parameter;
+mod random;
+mod serialization;
+mod settings;
+#[path = "Size.rs"]
+mod size;
+#[path = "Storage.rs"]
+mod storage;
+mod utils;
+
+use autograd::python_variable;
+use binding::{Binding, Place};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyType};
+use python_variable::{Class, remember, tensor_base_class};
+
+/// The functions that call operators.
+mod generated {
+    use crate::binding::{Binding, Object, binding};
+    use crate::utils::out_types::{below_autograd, named_dimensions, with_requires_grad};
+    use crate::utils::python_arg_parser::PythonArgs;
+    use crate::utils::wrap_outputs::ReturnType;
+    use pyo3::PyResult;
+    use std::sync::OnceLock;
+    use torch2rust::{Device, Generator, Layout, MemoryFormat, Scalar, ScalarType, Tensor};
+    use torch2rust_aten::ops;
+    use torch2rust_c10::DimVector;
+
+    include!(concat!(env!("OUT_DIR"), "/python.rs"));
+}
+
+/// Makes the class `Tensor`. Its methods are in `TensorBase`, as in the original.
+fn make_tensor(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = module.py();
+    let base = tensor_base_class(py);
+    // A method that is written by hand takes the place of a generated one.
+    let methods = generated::bindings().iter().copied().filter(|b| b.place == Place::Tensor);
+    for binding in methods.chain(autograd::python_variable_methods::bindings()) {
+        binding.add_to_class(&base)?;
+    }
+    for binding in autograd::python_variable_methods::static_bindings() {
+        base.setattr(binding.name(), binding.function(py, "torch2rust")?)?;
+    }
+    autograd::slots::add_iadd(&base)?;
+    missing::add_missing_members(&base, "torch.Tensor")?;
+    let namespace = PyDict::new(py);
+    namespace.set_item("__module__", "torch2rust")?;
+    // NumPy then leaves `array + tensor` to the tensor.
+    namespace.set_item("__array_priority__", 1000)?;
+    let function = wrap_pyfunction!(utils::disable_torch_function::default_torch_function, module)?;
+    namespace.set_item(
+        "__torch_function__",
+        utils::disable_torch_function::class_method(py, function.into_any())?,
+    )?;
+    let class = py.get_type::<PyType>().call1(("Tensor", (base,), namespace))?;
+    let class = class.cast_into::<PyType>()?;
+    module.add("Tensor", &class)?;
+    remember(class, Class::Tensor);
+    Ok(())
+}
+
+/// Makes a module inside of this one, which `import` finds as well.
+pub fn add_module<'py>(
+    parent: &Bound<'py, PyModule>,
+    name: &str,
+) -> PyResult<Bound<'py, PyModule>> {
+    let py = parent.py();
+    let full_name = format!("torch2rust._C.{name}");
+    let module = PyModule::new(py, &full_name)?;
+    parent.add(name, &module)?;
+    py.import("sys")?.getattr("modules")?.set_item(full_name, &module)?;
+    Ok(module)
+}
+
+/// Adds the functions of a module to an object that holds them.
+fn add_functions(
+    parent: &Bound<'_, PyModule>,
+    name: &str,
+    place: Place,
+    more: Vec<&'static Binding>,
+) -> PyResult<()> {
+    let py = parent.py();
+    let module = add_module(parent, name)?;
+    let generated = generated::bindings().iter().copied().filter(|b| b.place == place);
+    for binding in generated.chain(more) {
+        module.add(binding.name(), binding.function(py, "torch2rust")?)?;
+    }
+    Ok(())
+}
+
+#[pymodule]
+fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = module.py();
+    module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("OutOfMemoryError", py.get_type::<exceptions::OutOfMemoryError>())?;
+    missing::init(module)?;
+    dtype::init(module)?;
+    layout::init(module)?;
+    memory_format::init(module)?;
+    module.add_class::<device::PyDevice>()?;
+    size::init(module)?;
+    storage::init(module)?;
+    python_variable::init(module)?;
+    utils::disable_torch_function::init(module)?;
+    make_tensor(module)?;
+    parameter::init(module)?;
+    generator::init(module)?;
+    autograd::init(module)?;
+    random::init(module)?;
+    settings::init(module)?;
+    serialization::init(module)?;
+    files::init(module)?;
+    for name in ["UntypedStorage", "Generator", "Size", "device", "dtype"] {
+        let class = module.getattr(name)?.cast_into::<PyType>()?;
+        missing::add_missing_members(&class, &format!("torch.{name}"))?;
+    }
+    mps::init(module)?;
+    cuda::init(module)?;
+    let mut functions = utils::tensor_new::bindings();
+    functions.extend(functional::bindings());
+    add_functions(module, "_VariableFunctions", Place::Torch, functions)?;
+    add_functions(module, "_nn", Place::Nn, Vec::new())?;
+    add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
+    let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
+    functional::init(module)?;
+    utils::tensor_numpy::init(&functions)?;
+    let types = add_module(module, "_return_types")?;
+    for ty in &generated::RETURN_TYPES {
+        types.add(ty.name(), ty.class(py)?)?;
+    }
+    Ok(())
+}

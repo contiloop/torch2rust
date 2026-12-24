@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial c10/core/TensorImpl.h (missing: symbolic sizes, ExtraMeta, BackendMeta, NamedTensorMetaInterface, PyObjectSlot, SizesStridesPolicy, forward gradients, set_size, set_stride, raw_mutable_data, Extend, ReserveSpace, Resize, Reshape, FreeMemory, ShareData, ShareExternalPointer)
+//   partial c10/core/TensorImpl.h (missing: symbolic sizes, ExtraMeta, BackendMeta, NamedTensorMetaInterface, SizesStridesPolicy, forward gradients, set_size, set_stride, raw_mutable_data, Extend, ReserveSpace, Resize, Reshape, FreeMemory, ShareData, ShareExternalPointer)
 //   partial c10/core/TensorImpl.cpp (missing: symbolic sizes, PlacementDeleteContext, _change_backend_component_keys, forward gradients, Extend, ReserveSpace, Reshape, FreeMemory, ShareData, ShareExternalPointer)
 //   replaced c10/core/UndefinedTensorImpl.h
 //   replaced c10/core/UndefinedTensorImpl.cpp
@@ -25,8 +25,8 @@ use crate::sizes_and_strides::SizesAndStrides;
 use crate::strides::contiguous_strides;
 use crate::{
     BackendComponent, Device, DimVector, DispatchKey, DispatchKeySet, InferenceMode, Layout,
-    MemoryFormat, Result, ScalarType, Storage, ensure_registered, maybe_wrap_dim, torch_check,
-    torch_error, torch_internal_assert,
+    MemoryFormat, PyObjectSlot, Result, ScalarType, Storage, ensure_registered, maybe_wrap_dim,
+    torch_check, torch_error, torch_internal_assert,
 };
 use parking_lot::{RecursiveRwLock, RwLock};
 use std::any::Any;
@@ -550,6 +550,7 @@ pub struct TensorImpl {
     version: RwLock<VersionSlot>,
     /// Set at most once, which makes reading it as cheap as reading a pointer.
     autograd_meta: OnceLock<Arc<dyn AutogradMetaInterface>>,
+    pyobj_slot: PyObjectSlot,
 }
 
 // The original keeps a tensor within 26 words; see Note [TensorImpl size constraints] there.
@@ -566,6 +567,7 @@ impl TensorImpl {
             meta: RecursiveRwLock::new(meta),
             version: RwLock::new(version),
             autograd_meta: OnceLock::new(),
+            pyobj_slot: PyObjectSlot::default(),
         }
     }
 
@@ -777,6 +779,12 @@ impl TensorImpl {
         init: impl FnOnce() -> Arc<dyn AutogradMetaInterface>,
     ) -> &Arc<dyn AutogradMetaInterface> {
         self.autograd_meta.get_or_init(init)
+    }
+
+    /// Where a binding for another language notes its object for this tensor.
+    #[inline]
+    pub fn pyobj_slot(&self) -> &PyObjectSlot {
+        &self.pyobj_slot
     }
 
     pub fn requires_grad(&self) -> bool {

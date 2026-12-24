@@ -43,6 +43,8 @@ pub enum IValue {
     #[default]
     None,
     Tensor(Tensor),
+    /// A tensor that is a `torch.nn.Parameter` in Python. Everything that wants a tensor takes it too.
+    Parameter(Tensor),
     Double(f64),
     Int(i64),
     Bool(bool),
@@ -52,6 +54,8 @@ pub enum IValue {
     ScalarType(ScalarType),
     List(Vec<IValue>),
     Tuple(Vec<IValue>),
+    /// The shape of a tensor (`torch.Size`).
+    Size(Vec<i64>),
     Dict(Dict),
 }
 
@@ -87,7 +91,8 @@ fn expected(name: &str, found: &IValue) -> torch2rust_c10::Error {
 }
 
 accessors! {
-    is_tensor, to_tensor, try_to_tensor, "tensor", &Tensor, {IValue::Tensor(tensor) => tensor};
+    is_tensor, to_tensor, try_to_tensor, "tensor", &Tensor,
+        {IValue::Tensor(tensor) => tensor, IValue::Parameter(tensor) => tensor};
     is_int, to_int, try_to_int, "integer", i64, {IValue::Int(value) => *value};
     is_bool, to_bool, try_to_bool, "boolean", bool, {IValue::Bool(value) => *value};
     is_string, to_str, try_to_str, "string", &str, {IValue::String(text) => text};
@@ -96,6 +101,7 @@ accessors! {
         {IValue::ScalarType(dtype) => *dtype};
     is_list, to_list, try_to_list, "list", &[IValue], {IValue::List(items) => items};
     is_tuple, to_tuple, try_to_tuple, "tuple", &[IValue], {IValue::Tuple(items) => items};
+    is_size, to_size, try_to_size, "size", &[i64], {IValue::Size(sizes) => sizes};
     is_dict, to_dict, try_to_dict, "dictionary", &Dict, {IValue::Dict(dict) => dict};
 }
 
@@ -186,6 +192,7 @@ impl IValue {
         match self {
             IValue::None => "None",
             IValue::Tensor(_) => "Tensor",
+            IValue::Parameter(_) => "Parameter",
             IValue::Double(_) => "Double",
             IValue::Int(_) => "Int",
             IValue::Bool(_) => "Bool",
@@ -194,6 +201,7 @@ impl IValue {
             IValue::ScalarType(_) => "ScalarType",
             IValue::List(_) => "List",
             IValue::Tuple(_) => "Tuple",
+            IValue::Size(_) => "Size",
             IValue::Dict(_) => "Dict",
         }
     }
@@ -385,6 +393,7 @@ struct Rest {
     /// Where each key is, as soon as there are more than [`SEARCHED`] entries.
     places: Option<HashMap<DictKey, usize>>,
     metadata: Option<Dict>,
+    is_ordered: bool,
 }
 
 // A value is as large as its largest kind, which are the string, the lists and the dictionary.
@@ -430,6 +439,18 @@ impl Dict {
     pub fn set_metadata(&mut self, metadata: Option<Dict>) {
         if metadata.is_some() || self.rest.is_some() {
             self.rest.get_or_insert_default().metadata = metadata;
+        }
+    }
+
+    /// Whether the dictionary is an `OrderedDict` in Python. Here, the entries of every dictionary have an
+    /// order, so this only decides about the class in a file.
+    pub fn is_ordered(&self) -> bool {
+        self.rest.as_ref().is_some_and(|rest| rest.is_ordered || rest.metadata.is_some())
+    }
+
+    pub fn set_ordered(&mut self, is_ordered: bool) {
+        if is_ordered || self.rest.is_some() {
+            self.rest.get_or_insert_default().is_ordered = is_ordered;
         }
     }
 

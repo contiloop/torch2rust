@@ -24,7 +24,7 @@ from torch.utils.serialization import config
 
 class Description:
     """A value as JSON. Two values with the same description cannot be told apart by a program that
-    torch2rust supports, except that dictionaries and sizes have several types in Python.
+    torch2rust supports.
 
     ``_metadata`` is the attribute in which ``Module.state_dict`` keeps the versions of the modules."""
 
@@ -46,6 +46,7 @@ class Description:
             "offset": value.storage_offset(),
             "storage": number,
             "requires_grad": value.requires_grad,
+            "is_parameter": isinstance(value, torch.nn.Parameter),
             "device": value.device.type,
         }
 
@@ -59,11 +60,14 @@ class Description:
         if isinstance(value, torch.Tensor):
             return self.tensor(value)
         if isinstance(value, dict):
-            result = {"dict": [[self(key), self(item)] for key, item in value.items()]}
+            entries = [[self(key), self(item)] for key, item in value.items()]
+            result = {"dict": entries, "is_ordered": isinstance(value, OrderedDict)}
             metadata = getattr(value, "_metadata", None)
             if isinstance(metadata, dict):
                 result["metadata"] = self(metadata)
             return result
+        if isinstance(value, torch.Size):
+            return {"size": list(value)}
         if isinstance(value, (list, tuple)):
             name = "list" if isinstance(value, list) else "tuple"
             return {name: [self(item) for item in value]}
@@ -205,11 +209,11 @@ def cases():
     leaf = torch.ones(2, requires_grad=True)
     yield file_case("requires_grad", saved([leaf, leaf.detach(), torch.zeros(1)]), identical=True)
     parameters = [torch.nn.Parameter(torch.ones(2)), torch.nn.Parameter(torch.ones(2), False)]
-    yield file_case("parameters", saved(parameters))
+    yield file_case("parameters", saved(parameters), identical=True)
     yield file_case("results of an operation", saved({"y": leaf * 2}), identical=True)
     yield file_case("shared", saved(shared()))
-    yield file_case("ordered", saved(OrderedDict(b=1, a=OrderedDict(), c=torch.ones(1))))
-    yield file_case("size", saved(torch.ones(2, 3).shape))
+    yield file_case("ordered", saved(OrderedDict(b=1, a=OrderedDict(), c=torch.ones(1))), identical=True)
+    yield file_case("size", saved(torch.ones(2, 3).shape), identical=True)
 
     model, adam, sgd = training()
     yield file_case("module", saved(model.state_dict()), identical=True)
@@ -227,7 +231,7 @@ def cases():
         ordered = OrderedDict((i, None) for i in range(count))
         ordered._metadata = OrderedDict((i, {"version": 1}) for i in range(count))
         yield file_case(f"{count} items with metadata", saved(ordered), identical=True)
-    yield file_case("parameters of a module", saved(dict(model.named_parameters())))
+    yield file_case("parameters of a module", saved(dict(model.named_parameters())), identical=True)
     yield file_case("AdamW", saved(adam.state_dict()))
     yield file_case("SGD", saved(sgd.state_dict()))
     checkpoint = {"model": model.state_dict(), "optimizer": adam.state_dict(), "epoch": 2}

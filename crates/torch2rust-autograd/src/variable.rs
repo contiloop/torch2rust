@@ -244,6 +244,31 @@ pub fn view_info(tensor: &Tensor) -> Option<&ViewInfo> {
     autograd_meta(tensor)?.view()
 }
 
+/// Whether the node that computed the tensor, and with it the hooks of the tensor, belongs to nothing
+/// else. The garbage collector of a binding asks this about a tensor that nobody else has.
+pub fn owns_history(tensor: &Tensor) -> bool {
+    autograd_meta(tensor).is_none_or(|meta| {
+        let state = meta.state.lock();
+        state.grad_fn.as_ref().is_none_or(|grad_fn| Arc::strong_count(grad_fn) == 1)
+    })
+}
+
+/// Whether the hook was registered since the tensor has its present value, and not removed.
+pub fn has_hook(tensor: &Tensor, hook: &TensorHook) -> bool {
+    let hooks = autograd_meta(tensor).and_then(AutogradMeta::hooks);
+    hooks.is_some_and(|hooks| {
+        hooks.lock().iter().flatten().any(|registered| Arc::ptr_eq(registered, hook))
+    })
+}
+
+/// Removes every hook of the present value.
+pub fn clear_hooks(tensor: &Tensor) {
+    if let Some(hooks) = autograd_meta(tensor).and_then(AutogradMeta::hooks) {
+        let removed: Vec<_> = hooks.lock().iter_mut().map(Option::take).collect();
+        drop(removed);
+    }
+}
+
 /// Whether nobody else has the tensor.
 pub(crate) fn is_tensor_stealable(tensor: &Tensor) -> bool {
     Arc::strong_count(tensor.as_impl()) == 1
@@ -630,6 +655,10 @@ impl VariableHooksInterface for VariableHooks {
 
     fn grad_fn(&self, tensor: &Tensor) -> Result<Option<NodeRef>> {
         Ok(grad_fn(tensor)?.map(|node| -> NodeRef { Arc::new(NodeHandle(node)) }))
+    }
+
+    fn grad_fn_name(&self, tensor: &Tensor) -> Result<Option<&'static str>> {
+        Ok(grad_fn(tensor)?.map(|node| node.name()))
     }
 
     fn is_leaf(&self, tensor: &Tensor) -> bool {

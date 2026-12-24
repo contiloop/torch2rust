@@ -400,6 +400,7 @@ pub trait Module: Any + Send + Sync {
         let keep_vars = opts.keep_vars;
         let module = self.as_module();
         save_to_state_dict(module, opts.prefix, keep_vars, &mut destination, &mut metadata)?;
+        metadata.set_ordered(true);
         destination.set_metadata(Some(metadata));
         Ok(destination)
     }
@@ -977,6 +978,7 @@ fn python_type(value: &IValue) -> &'static str {
     match value {
         IValue::None => "<class 'NoneType'>",
         IValue::Tensor(_) => "<class 'torch.Tensor'>",
+        IValue::Parameter(_) => "<class 'torch.nn.parameter.Parameter'>",
         IValue::Double(_) => "<class 'float'>",
         IValue::Int(_) => "<class 'int'>",
         IValue::Bool(_) => "<class 'bool'>",
@@ -985,6 +987,7 @@ fn python_type(value: &IValue) -> &'static str {
         IValue::ScalarType(_) => "<class 'torch.dtype'>",
         IValue::List(_) => "<class 'list'>",
         IValue::Tuple(_) => "<class 'tuple'>",
+        IValue::Size(_) => "<class 'torch.Size'>",
         IValue::Dict(_) => "<class 'dict'>",
     }
 }

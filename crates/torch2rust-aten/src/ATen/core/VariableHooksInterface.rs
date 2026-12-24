@@ -65,6 +65,9 @@ pub trait VariableHooksInterface: Send + Sync {
     /// The node that computed the tensor, or `None` for a leaf.
     fn grad_fn(&self, tensor: &Tensor) -> Result<Option<NodeRef>>;
 
+    /// The name of that node, such as `MulBackward0`.
+    fn grad_fn_name(&self, tensor: &Tensor) -> Result<Option<&'static str>>;
+
     fn is_leaf(&self, tensor: &Tensor) -> bool;
 
     /// Which output of its node the tensor is.

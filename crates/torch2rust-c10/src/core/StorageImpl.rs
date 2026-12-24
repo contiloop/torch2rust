@@ -11,7 +11,7 @@
 use crate::{Allocator, DataPtr, Device, Result, torch_check, torch_internal_assert};
 use parking_lot::RwLock;
 use std::fmt;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A buffer on one device. Views of a tensor share it.
 ///
@@ -24,7 +24,7 @@ pub struct StorageImpl {
     pub(super) nbytes: AtomicUsize,
     device: Device,
     allocator: Option<&'static dyn Allocator>,
-    resizable: bool,
+    resizable: AtomicBool,
     is_external: bool,
 }
 
@@ -47,7 +47,7 @@ impl StorageImpl {
             device: data_ptr.device(),
             allocator,
             // Growing would leave the memory that its owner still looks at.
-            resizable: resizable && !data_ptr.is_external(),
+            resizable: AtomicBool::new(resizable && !data_ptr.is_external()),
             is_external: data_ptr.is_external(),
             data_ptr: RwLock::new(data_ptr),
         })
@@ -76,7 +76,13 @@ impl StorageImpl {
     }
 
     pub fn resizable(&self) -> bool {
-        self.resizable
+        self.resizable.load(Ordering::Acquire)
+    }
+
+    /// Whoever hands the address of the memory to somebody else forbids that it moves. Memory without
+    /// an allocator can never move.
+    pub fn set_resizable(&self, resizable: bool) {
+        self.resizable.store(resizable && self.allocator.is_some(), Ordering::Release);
     }
 
     /// Whether the memory belongs to somebody else, such as NumPy. The lock does not protect it.
@@ -101,7 +107,7 @@ impl fmt::Debug for StorageImpl {
         f.debug_struct("StorageImpl")
             .field("nbytes", &self.nbytes())
             .field("device", &self.device)
-            .field("resizable", &self.resizable)
+            .field("resizable", &self.resizable())
             .field("is_external", &self.is_external)
             .finish_non_exhaustive()
     }

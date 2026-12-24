@@ -13,6 +13,7 @@ use torch2rust_codegen::rust::types::Ty;
 use torch2rust_codegen::tools::autograd::gen_inplace_or_view_type::{
     get_view_info, modifies_arguments,
 };
+use torch2rust_codegen::tools::autograd::gen_python_functions::{Module, python_functions};
 use torch2rust_codegen::tools::autograd::gen_trace_type::is_manual_autograd;
 use torch2rust_codegen::tools::autograd::gen_variable_type::Plan;
 use torch2rust_codegen::tools::autograd::load_derivatives::load_derivatives;
@@ -21,7 +22,7 @@ use torch2rust_codegen::torchgen::api::cpp;
 use torch2rust_codegen::torchgen::gen_::*;
 use torch2rust_codegen::torchgen::model::*;
 use torch2rust_codegen::yaml::Yaml;
-use torch2rust_codegen::{DERIVATIVES, NATIVE_FUNCTIONS, TAGS};
+use torch2rust_codegen::{DEPRECATED, DERIVATIVES, NATIVE_FUNCTIONS, TAGS};
 
 fn to_json(node: &Yaml) -> Value {
     match node {
@@ -44,6 +45,7 @@ fn reference() -> &'static Value {
             "native_functions.yaml": to_json(&Yaml::parse(NATIVE_FUNCTIONS).unwrap()),
             "tags.yaml": to_json(&Yaml::parse(TAGS).unwrap()),
             "derivatives.yaml": to_json(&Yaml::parse(DERIVATIVES).unwrap()),
+            "deprecated.yaml": to_json(&Yaml::parse(DEPRECATED).unwrap()),
         });
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
         let python = folder.join("../../.venv/bin/python");
@@ -423,4 +425,23 @@ fn autograd_kernels_decide_like_the_original() {
         }
     }
     assert!(count > 2000, "only {count} kernels were compared");
+}
+
+#[test]
+fn python_tries_the_overloads_like_the_original() {
+    for module in [Module::Tensor, Module::Torch, Module::Nn, Module::Linalg] {
+        let functions = python_functions(&parsed().native_functions, DEPRECATED, module).unwrap();
+        let described: Vec<Value> = functions
+            .iter()
+            .map(|function| {
+                let overloads = function.overloads.iter().map(|group| {
+                    let signature = group.signature.signature_str(false).unwrap();
+                    let out = group.outplace.map(|f| f.func.name.to_string()).unwrap_or_default();
+                    json!([signature, group.base.func.name.to_string(), out])
+                });
+                json!({"name": function.name, "overloads": overloads.collect::<Vec<_>>()})
+            })
+            .collect();
+        compare(&format!("{module:?}"), &described, &reference()["python"][format!("{module:?}")]);
+    }
 }

@@ -1,0 +1,27 @@
+# The wheel of the Python package: `maturin build --release` in this folder. For work on the repository,
+# `cargo xtask python` is enough, which installs nothing.
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "torch2rust"
+description = "PyTorch 2.12.1 in pure Rust"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+numpy = ["numpy"]
+
+[tool.maturin]
+module-name = "torch2rust._C"
+python-source = "."
+exclude = ["tests/**", "tools/**"]
