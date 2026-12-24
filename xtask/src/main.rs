@@ -7,6 +7,7 @@ mod data;
 mod deps;
 mod portmap;
 mod setup;
+mod test;
 mod upstream;
 mod util;
 mod verify;

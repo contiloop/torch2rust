@@ -18,6 +18,7 @@ pub mod reference;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
@@ -81,7 +82,14 @@ impl Suite {
         let folder = root.join("target/parity");
         let json = folder.join(format!("{name}.json"));
         if is_stale(&json, &root, name) {
-            generate(&root, name, &folder);
+            // Tests in several threads and programs want the same suite, and one of them makes it.
+            std::fs::create_dir_all(&folder).expect("the folder for suites can be made");
+            let lock =
+                File::create(folder.join(format!("{name}.lock"))).expect("a file for the lock");
+            lock.lock().expect("the lock can be taken");
+            if is_stale(&json, &root, name) {
+                generate(&root, name, &folder);
+            }
         }
         let text = std::fs::read(&json).expect("the generator wrote the suite");
         let blob = std::fs::read(json.with_extension("bin")).expect("the generator wrote the data");

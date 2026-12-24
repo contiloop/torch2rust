@@ -3,7 +3,7 @@
 //! Runs every check and reports each result. A check that cannot run here is reported as skipped.
 
 use crate::util::{root, run as sh};
-use crate::{deps, portmap};
+use crate::{deps, portmap, test};
 
 type Check = Box<dyn FnOnce() -> Result<(), String>>;
 
@@ -16,10 +16,7 @@ pub fn run() -> Result<(), String> {
                 sh("cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
             }),
         ),
-        (
-            "tests against PyTorch",
-            Box::new(|| sh("cargo", &["test", "--no-fail-fast", "--workspace"])),
-        ),
+        ("tests against PyTorch", Box::new(test::run)),
         ("port map", Box::new(|| portmap::run(true))),
         ("dependency direction", Box::new(deps::run)),
         ("licence files", Box::new(licence_files)),
