@@ -26,6 +26,11 @@ pub trait Setting {
         false
     }
 
+    /// Waits until the device has done everything. It may report an error of the call only then.
+    fn synchronize(&self) -> Result<()> {
+        Ok(())
+    }
+
     /// Whether the strides must be those of PyTorch.
     fn compares_strides(&self, call: &Value, expected: &Value) -> bool {
         // PyTorch lacks the shape function, so the reference ran on the CPU. There, arguments of
@@ -192,12 +197,15 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             skipped += 1;
             continue;
         }
-        let Some(actual) = run(call, setting.device(call)) else {
+        let Some(mut actual) = run(call, setting.device(call)) else {
             // The suite finds the variants by itself, and so also those that nobody selected.
             assert_eq!(case.name, "variants", "there is no operator {}", call["op"]);
             skipped += 1;
             continue;
         };
+        if let Err(error) = setting.synchronize() {
+            actual = json!({"error": error.kind().python_name(), "message": error.message()});
+        }
         if let Some(what) = difference(call, &actual, expected, setting) {
             if setting.accepts(call, &actual, expected) {
                 skipped += 1;

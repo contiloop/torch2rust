@@ -7,28 +7,51 @@ mod common;
 
 use common::{MPS, has_gpu};
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{Value, json};
 use torch2rust_c10::Device;
 use torch2rust_parity::Suite;
 use torch2rust_parity::calls::{Setting, compare, cpu_tolerance, has_mixed_types};
 
 /// Operators that the requirements leave to the CPU, and those that consist of them.
-const NOT_ON_GPU: &[&str] = &[
-    "cumprod",
-    "cumprod_backward",
-    "cumsum",
-    "multinomial",
-    "prod",
-    "sort",
-    "topk",
-    "unfold",
-    "unfold_backward",
-];
+const NOT_ON_GPU: &[&str] =
+    &["cumprod", "cumprod_backward", "cumsum", "multinomial", "prod", "sort", "topk", "unfold"];
 
 fn is_float_to_uint8(call: &Value) -> bool {
     let dtype = |name: &str| call["args"][name]["dtype"].as_str().unwrap_or("").to_owned();
     let is_float = ["self", "src"].iter().any(|name| dtype(name).contains("float"));
     is_float && ["dtype", "other", "self"].iter().any(|name| dtype(name) == "uint8")
+}
+
+/// Whether an output shares some memory with an input that has another layout, or with itself. What a
+/// thread reads then depends on which others were faster.
+fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
+    let numbers = |list: &Value| -> Vec<i64> {
+        list.as_array().map_or(vec![], |list| list.iter().map(|x| x.as_i64().unwrap()).collect())
+    };
+    // The first and the last element, and the layout.
+    let place = |tensor: &Value| {
+        let (sizes, strides) = (numbers(&tensor["size"]), numbers(&tensor["stride"]));
+        let first = tensor["offset"].as_i64().unwrap_or(0);
+        let length = |(size, stride): (&i64, &i64)| (size - 1) * stride;
+        let last = first + sizes.iter().zip(&strides).map(length).sum::<i64>();
+        (first, last, sizes, strides)
+    };
+    let arguments = call["args"].as_object().unwrap();
+    // All tensors that share memory share that of `self`.
+    let inputs = arguments
+        .iter()
+        .filter(|(name, value)| *name == "self" || (*name != "out" && !value["shares"].is_null()));
+    let inputs: Vec<_> = inputs.map(|(_, value)| place(value)).collect();
+    let mut outputs =
+        expected["results"].as_array().unwrap().iter().filter(|x| !x["alias"].is_null());
+    outputs.any(|output| {
+        let output = place(output);
+        let overlaps_itself = output.1 - output.0 + 1 < output.2.iter().product();
+        overlaps_itself
+            || inputs
+                .iter()
+                .any(|input| input.0 <= output.1 && output.0 <= input.1 && *input != output)
+    })
 }
 
 struct Gpu;
@@ -72,6 +95,17 @@ impl Setting for Gpu {
         if is_float64 && call["args"].to_string().contains("float64") {
             return true;
         }
+        // The reference found the index before it wrote anything.
+        let message = expected["message"].as_str().unwrap_or("");
+        if actual["error"] == "IndexError" && message.contains("out of bounds") {
+            return true;
+        }
+        if actual.get("error").is_none()
+            && expected.get("error").is_none()
+            && has_partial_overlap(call, expected)
+        {
+            return true;
+        }
         match op {
             // The tensor is on the GPU and not where the call wants it.
             "to.device" => call["args"]["device"]["device"] == "cpu",
@@ -82,6 +116,17 @@ impl Setting for Gpu {
                 actual["error"] == "IndexError"
                     && expected["message"] == "Class values must be smaller than num_classes."
             }
+            // PyTorch writes to elements that share memory on `mps`, but not on the CPU.
+            "tril.out" | "triu.out" | "tril_" | "triu_" => {
+                actual["message"].as_str().is_some_and(|text| text.contains("single memory"))
+            }
+            // The original gives the result the shape of the vector, which has no dimensions.
+            "addmv" | "addmv_" | "addmv.out" => {
+                call["args"]["mat"]["size"].as_array().unwrap().contains(&json!(0))
+                    && expected["results"][0]["mps"] == "differs"
+            }
+            // Only without elements, the CPU of PyTorch accepts matrices of different types.
+            "baddbmm" => has_mixed_types(call) && actual["error"] == "RuntimeError",
             // Which of several values for one place wins is not defined, and the devices of PyTorch
             // disagree as well.
             "scatter.src" | "scatter.src_out" | "index_put" | "index_put_" => {
@@ -97,6 +142,10 @@ impl Setting for Gpu {
             // PyTorch refuses the call on `mps` as well, although not on the CPU.
             _ => expected["mps"] == "error" && actual.get("error").is_some() && !is_missing,
         }
+    }
+
+    fn synchronize(&self) -> torch2rust_c10::Result<()> {
+        torch2rust_aten::synchronize(MPS)
     }
 
     /// The reference for strides ran on the CPU, where operands of another type are converted first

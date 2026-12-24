@@ -405,6 +405,8 @@ pub(crate) struct Places<'a> {
     /// The operands are the indexed tensor, the other tensor, and the indices.
     pub dims: Dims,
     pub memory: SmallVec<[&'a DataPtr; 4]>,
+    /// Whether there is another tensor. If not, the indexed one stands in its place.
+    pub has_other: bool,
     /// The size of each indexed dimension, and the distance between its elements.
     pub lengths: Numbers,
     pub steps: Numbers,
@@ -473,7 +475,7 @@ impl<'a> Places<'a> {
     /// `value`, or are `value` if there is no second one.
     pub fn put(&self, device: Device, update: Update, value: Option<Scalar>) -> Result<()> {
         self.check_size()?;
-        let has_values = !std::ptr::eq(self.memory[0], self.memory[1]);
+        let has_values = self.has_other;
         let method = match (update, self.elem) {
             (Update::Replace, _) => Method::Replace,
             (_, Elem::F16 | Elem::BF16) => {
@@ -610,6 +612,7 @@ fn along_dim(
         memory: [memory(indexed)?, memory(other.unwrap_or(indexed))?, memory(index)?]
             .into_iter()
             .collect(),
+        has_other: other.is_some(),
         lengths: Numbers::from_elem(indexed.sizes().get(dim).copied().unwrap_or(1), 1),
         steps: Numbers::from_elem(step, 1),
     };
@@ -709,6 +712,7 @@ fn with_indices(
         wraps: true,
         dims: dims.simplify(),
         memory,
+        has_other: true,
         lengths: sizes.iter().copied().collect(),
         steps: strides.iter().map(|stride| stride / elem.nbytes() as i64).collect(),
     })

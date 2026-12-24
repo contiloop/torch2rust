@@ -59,6 +59,9 @@ pub(crate) trait CommandStream: Send {
 
     /// How many programs were compiled.
     fn num_programs(&self) -> usize;
+
+    /// Whether kernels can multiply blocks of 8x8 `f32` as one operation.
+    fn has_matrix_blocks(&self) -> bool;
 }
 
 /// How many commands are sent together at most. Larger groups cost less for each command, but the
@@ -174,6 +177,10 @@ impl Queue {
 
     pub fn num_programs(&self) -> usize {
         self.stream.num_programs()
+    }
+
+    pub fn has_matrix_blocks(&self) -> bool {
+        self.stream.has_matrix_blocks()
     }
 }
 

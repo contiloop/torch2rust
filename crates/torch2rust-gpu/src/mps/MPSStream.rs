@@ -465,4 +465,10 @@ impl CommandStream for MPSStream {
     fn num_programs(&self) -> usize {
         self.programs.len()
     }
+
+    fn has_matrix_blocks(&self) -> bool {
+        // All GPUs of Macs with Apple silicon have them, and macOS 15 runs on no older one with 32
+        // threads in a plane.
+        self.target.min_plane_size() == 32
+    }
 }
