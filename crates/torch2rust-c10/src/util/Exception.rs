@@ -97,6 +97,13 @@ impl Error {
         &self.0.message
     }
 
+    /// The same kind of error with another message, for a caller that knows more about it.
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<String>) -> Error {
+        self.0.message = message.into();
+        self
+    }
+
     /// True for an [`ErrorKind::Io`] error about a missing file.
     pub fn is_not_found(&self) -> bool {
         self.0.is_not_found
