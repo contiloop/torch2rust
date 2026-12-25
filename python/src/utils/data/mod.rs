@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/utils/data/__init__.py
-//   merged  torch/utils/data/_utils/__init__.py
 
 //! `torch.utils.data` for Python.
 //!
 //! [`dataloader`] has the loader, [`worker`] what its processes do, and [`batch`] how a batch comes from
 //! there. The orders of the samplers, the rules of the options and the seeds are those of
 //! `torch2rust_data`.
+//!
+//! The crate `torch2rust_data` is a port of the same files, so `port/map.csv` lists them there, with what only this
+//! package has.
 
 mod batch;
 mod channel;

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/nn/init.py
-//   merged  torch/nn/utils/clip_grad.py
 
 //! `torch.nn.init`, which fills parameters with their first values, and `torch.nn.utils`.
 

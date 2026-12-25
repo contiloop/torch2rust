@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/nn/__init__.py
-//   merged  torch/nn/modules/__init__.py
 
 //! `torch.nn` for Python. [`module`] has the class `Module`, and [`layers`] explains how a layer of Rust
 //! becomes a class.
+//!
+//! The crate `torch2rust_nn` is a port of the same files, so `port/map.csv` lists them there, with what only this
+//! package has.
 
 pub mod container;
 pub mod functional;

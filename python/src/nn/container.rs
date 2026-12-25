@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/nn/modules/container.py
 
 //! `Sequential`, `ModuleList`, `ModuleDict` and `ParameterList`. What they hold is in the dictionaries
 //! `_modules` and `_parameters`.

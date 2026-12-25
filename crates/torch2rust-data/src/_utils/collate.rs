@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/_utils/collate.py (missing: default_collate_fn_map, arrays of NumPy)
+//   partial torch/utils/data/_utils/collate.py (missing: in Rust what only the Python package has: default_collate_fn_map, arrays of NumPy)
 //   merged  torch/csrc/api/include/torch/data/transforms/collate.h
 //   merged  torch/csrc/api/include/torch/data/transforms/stack.h
 

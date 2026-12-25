@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/optim/__init__.py
 
 //! `torch.optim` for Python.
+//!
+//! The crate `torch2rust_optim` is a port of the same files, so `port/map.csv` lists them there, with what only this
+//! package has.
 
 mod algorithms;
 mod optimizer;

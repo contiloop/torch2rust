@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/optim/optimizer.py
 
 //! `torch.optim.Optimizer`, from which programs make their own optimizers.
 //!

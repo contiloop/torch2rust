@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/module.py (missing: hooks for all modules, backward hooks that are not full, compile, share_memory, type, to_empty, swapping tensors, tracing)
 
 //! `torch.nn.Module`.
 //!

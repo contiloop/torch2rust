@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/utils/data/dataloader.py
 
 //! `torch.utils.data.DataLoader`.
 //!

@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/nn/modules/linear.py
-//   merged  torch/nn/modules/conv.py
-//   merged  torch/nn/modules/pooling.py
-//   merged  torch/nn/modules/batchnorm.py
-//   merged  torch/nn/modules/normalization.py
-//   merged  torch/nn/modules/sparse.py
-//   merged  torch/nn/modules/dropout.py
-//   merged  torch/nn/modules/flatten.py
-//   merged  torch/nn/modules/activation.py
-//   merged  torch/nn/modules/loss.py
 
 //! The layers and losses of `torch.nn` as classes.
 //!

@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/utils/data/sampler.py
 
 //! The samplers. The order of the numbers comes from `torch2rust_data`; the classes note what a program
 //! can look at and change, such as `data_source`.

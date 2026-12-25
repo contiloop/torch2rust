@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/dataloader.py (missing: IterableDataset, pin_memory, timeout, worker_init_fn, multiprocessing_context, prefetch_factor, persistent_workers, in_order, worker processes, datapipes, check_worker_number_rationality)
+//   partial torch/utils/data/dataloader.py (missing: pinned memory, datapipes, and in Rust what only the Python package has: IterableDataset, timeout, worker_init_fn, multiprocessing_context, prefetch_factor, persistent_workers, in_order, worker processes, check_worker_number_rationality)
 //   merged  torch/csrc/api/include/torch/data/dataloader.h
 //   merged  torch/csrc/api/include/torch/data/dataloader/base.h
 //   merged  torch/csrc/api/include/torch/data/dataloader/stateless.h

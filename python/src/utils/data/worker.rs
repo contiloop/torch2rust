@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   merged  torch/utils/data/_utils/worker.py
 //   replaced torch/utils/data/_utils/signal_handling.py
 //   merged  torch/csrc/DataLoader.h
 //   merged  torch/csrc/DataLoader.cpp

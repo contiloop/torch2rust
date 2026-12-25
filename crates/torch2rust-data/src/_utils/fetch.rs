@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/_utils/fetch.py (missing: _IterableDatasetFetcher)
+//   partial torch/utils/data/_utils/fetch.py (missing: in Rust _IterableDatasetFetcher, which only the Python package has)
 
 //! Fetches the items of one step from a dataset.
 

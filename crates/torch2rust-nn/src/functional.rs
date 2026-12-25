@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/functional.py (missing: the functions of modules that do not exist yet, size_average, reduce)
+//   partial torch/nn/functional.py (missing: the functions of modules that do not exist yet, and in Rust size_average and reduce)
 //   merged  torch/nn/_reduction.py
 //   merged  torch/nn/functional.pyi.in
 //   merged  torch/csrc/api/include/torch/nn/functional/activation.h

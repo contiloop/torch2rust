@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/parameter.py (missing: UninitializedParameter, UninitializedBuffer, is_lazy, __deepcopy__, __repr__)
+//   partial torch/nn/parameter.py (missing: UninitializedParameter, UninitializedBuffer, is_lazy, and in Rust __deepcopy__ and __repr__)
 //   merged  torch/nn/parameter.pyi
 
 //! The tensors that belong to a module.

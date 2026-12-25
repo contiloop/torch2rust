@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/optim/sgd.py
-//   merged  torch/optim/adam.py
-//   merged  torch/optim/adamw.py
 
 //! `SGD`, `Adam` and `AdamW`, whose options, defaults, checks and formulas are those of
 //! `torch2rust_optim`.

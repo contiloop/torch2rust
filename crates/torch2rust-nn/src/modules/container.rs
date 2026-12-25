@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/container.py (missing: Container, ParameterDict, addition and multiplication of Sequential)
+//   partial torch/nn/modules/container.py (missing: Container, ParameterDict, and in Rust what only the Python package has: addition and multiplication of Sequential)
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any.h
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any_module_holder.h
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any_value.h

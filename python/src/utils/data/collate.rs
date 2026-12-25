@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/utils/data/_utils/collate.py
 
 //! Turns the items of a batch into tensors, by the rules for the types of Python.
 

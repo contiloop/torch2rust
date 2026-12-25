@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/optimizer.py (missing: hooks, __repr__, capturable, differentiable, tensors as options, state that belongs to no parameter)
+//   partial torch/optim/optimizer.py (missing: capturable, differentiable, tensors as options, and in Rust what only the Python package has: hooks, __repr__, state that belongs to no parameter)
 //   merged  torch/csrc/api/include/torch/optim/optimizer.h
 //   merged  torch/csrc/api/include/torch/optim/serialize.h
 //   merged  torch/csrc/api/src/optim/optimizer.cpp

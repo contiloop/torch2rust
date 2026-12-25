@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/dataset.py (missing: IterableDataset, StackDataset, ConcatDataset, ChainDataset, the warning of random_split about empty parts)
+//   partial torch/utils/data/dataset.py (missing: StackDataset, ConcatDataset, ChainDataset, and in Rust IterableDataset and the warning of random_split about empty parts)
 //   partial torch/csrc/api/include/torch/data/datasets/base.h (missing: BatchDataset, StreamDataset, map)
 //   merged  torch/csrc/api/include/torch/data/datasets/tensor.h
 //   merged  torch/csrc/api/include/torch/data/example.h

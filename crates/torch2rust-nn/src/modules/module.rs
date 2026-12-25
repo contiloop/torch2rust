@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/module.py (missing: hooks, extra state, get_submodule, set_submodule, get_parameter, get_buffer, to_empty, share_memory, assign of load_state_dict, compile, type and the shortcuts of to)
+//   partial torch/nn/modules/module.py (missing: hooks for all modules, backward hooks that are not full, to_empty, share_memory, compile, type, and in Rust what only the Python package has: hooks, extra state, get_submodule, set_submodule, get_parameter, get_buffer, assign of load_state_dict, the shortcuts of to)
 //   merged  torch/csrc/api/include/torch/nn/module.h
 //   merged  torch/csrc/api/include/torch/nn/cloneable.h
 //   merged  torch/csrc/api/include/torch/nn/pimpl.h

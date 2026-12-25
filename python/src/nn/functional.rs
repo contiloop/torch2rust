@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Ported from PyTorch v2.12.1:
-//   merged  torch/nn/functional.py
-//   merged  torch/nn/_reduction.py
 
 //! `torch.nn.functional`: the functions of `torch2rust_nn::functional` with the arguments of Python.
 //!

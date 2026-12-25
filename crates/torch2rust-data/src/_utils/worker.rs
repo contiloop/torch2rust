@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/_utils/worker.py (missing: worker processes, worker_init_fn, WorkerInfo::dataset, WorkerInfo::rng, IterableDataset, persistent workers)
+//   partial torch/utils/data/_utils/worker.py (missing: datapipes, and in Rust what only the Python package has: worker processes, worker_init_fn, WorkerInfo::dataset, IterableDataset, persistent workers)
 //   merged  torch/csrc/api/include/torch/data/worker_exception.h
 
 //! What a worker of the loader does. Here it is a thread.
