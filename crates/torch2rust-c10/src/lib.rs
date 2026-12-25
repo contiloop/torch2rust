@@ -20,7 +20,9 @@
 pub mod core;
 pub mod util;
 
-pub use crate::core::impl_::{alloc_cpu, local_dispatch_key_set, sizes_and_strides};
+pub use crate::core::impl_::{
+    alloc_cpu, local_dispatch_key_set, py_object_slot, sizes_and_strides,
+};
 pub use crate::core::{
     alignment, allocator, autograd_state, contiguity, cpu_allocator, cpu_caching_allocator,
     default_dtype, device, device_type, dispatch_key, dispatch_key_set, generator_impl, grad_mode,
@@ -52,6 +54,7 @@ pub use half::{bf16, f16};
 pub use inference_mode::InferenceMode;
 pub use layout::Layout;
 pub use memory_format::MemoryFormat;
+pub use py_object_slot::PyObjectSlot;
 pub use scalar::Scalar;
 pub use scalar_type::{Element, ScalarType, can_cast, promote_types};
 pub use storage::Storage;

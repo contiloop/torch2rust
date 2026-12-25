@@ -24,6 +24,8 @@
 #[path = "ATen/mod.rs"]
 mod aten;
 pub mod random;
+#[path = "_tensor_str.rs"]
+pub mod tensor_str;
 
 /// The generated code finds everything that it does not define itself by the names here.
 mod generated {
@@ -68,6 +70,7 @@ pub use tensor_geometry::TensorGeometry;
 pub use tensor_indexing::{Ellipsis, NewAxis, Slice, TensorIndex};
 pub use tensor_iterator::{LockedIterator, TensorIterator, TensorIteratorConfig};
 pub use tensor_meta::StructuredOutputs;
+pub use tensor_str::{PrintOpts, get_printoptions, set_printoptions};
 pub use to::ToOpts;
 pub use variable_hooks_interface::{
     BackwardOpts, NodeRef, TensorHook, VariableHooksInterface, set_variable_hooks,

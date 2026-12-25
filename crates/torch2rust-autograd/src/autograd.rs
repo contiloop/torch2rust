@@ -2,7 +2,7 @@
 // Ported from PyTorch v2.12.1:
 //   partial torch/csrc/autograd/autograd.h (missing: forward_ad)
 //   partial torch/csrc/autograd/autograd.cpp (missing: forward_ad)
-//   partial torch/autograd/__init__.py (missing: GradientEdge, is_grads_batched, only_inputs, grad_variables, variable, _is_checkpoint_valid, __torch_function__)
+//   partial torch/autograd/__init__.py (missing: GradientEdge, is_grads_batched, variable, _is_checkpoint_valid)
 
 //! The functions with which a user computes gradients.
 //!

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! `port/map.csv`: the state of every original file, generated from the headers of the Rust files.
+//! `port/map.csv`: the state of every original file, generated from the headers of the ported files.
 
 use crate::upstream;
 use crate::util::{files_under, read, root, write};
@@ -23,11 +23,18 @@ pub fn run(check: bool) -> Result<(), String> {
     let list = read(&root.join(LIST))?;
     let originals: Vec<&str> = list.lines().collect();
     let mut sources = files_under(&root.join("crates"), "rs");
+    sources.extend(files_under(&root.join("python"), "rs"));
+    sources.extend(files_under(&root.join("python/torch2rust"), "py"));
     sources.extend(files_under(&root.join("xtask"), "rs"));
     let mut files = Vec::new();
     for path in sources {
         let relative = path.strip_prefix(&root).expect("file is in the workspace");
-        files.push((relative.to_string_lossy().into_owned(), read(&path)?));
+        let mut text = read(&path)?;
+        if path.extension().is_some_and(|extension| extension == "py") {
+            // The header is the same, but in the comments of Python.
+            text = text.replace("\n# ", "\n// ");
+        }
+        files.push((relative.to_string_lossy().into_owned(), text));
     }
     let map = render(&originals, &files)?;
     let done = map.lines().skip(1).filter(|line| !line.contains(",todo,")).count();
@@ -118,7 +125,11 @@ fn parse_header(rust_path: &str, text: &str) -> Result<Vec<(String, String, Stri
     if found.is_empty() {
         return Err(format!("{rust_path}: the header names no original file"));
     }
-    let stem = |path: &str| Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned());
+    // The file `__init__.py` of a package stands for its folder.
+    let stem = |path: &str| {
+        let path = Path::new(path.strip_suffix("/__init__.py").unwrap_or(path));
+        path.file_stem().map(|stem| stem.to_string_lossy().into_owned())
+    };
     let is_index = matches!(stem(rust_path).as_deref(), Some("lib" | "mod" | "main"));
     let direct: Vec<_> =
         found.iter().filter(|(_, status, _)| status == "ported" || status == "partial").collect();

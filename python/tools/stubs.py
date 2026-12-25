@@ -1,0 +1,704 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Writes the type hints of the package. With ``--check``, it says whether they are current, and lets
+``stubtest`` of mypy compare them with the package.
+
+The types come from PyTorch: from its own stubs, and where it has none from the annotations in its Python
+files. The package says which names there are, and the documentation of each operator says which of its
+overloads. So a program gets the hints that it gets from PyTorch, as far as the names exist here.
+
+``cargo xtask python`` has to build the package before, and ``PYTHONPATH`` has to name its folder.
+"""
+
+import ast
+import copy
+import functools
+import importlib.util
+import inspect
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+import torch2rust
+from mypy.stubtest import _is_disjoint_base
+from torch2rust import _C
+
+PACKAGE = Path(__file__).resolve().parent.parent / "torch2rust"
+TORCH = Path(importlib.util.find_spec("torch").origin).parent
+SAFETENSORS = Path(importlib.util.find_spec("safetensors").origin).parent
+
+# PyTorch leaves these operators out of its stubs, because `torch.functional` has other functions with their names.
+HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
+
+# --- Where PyTorch has the type of what
+
+C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
+
+# For the names of `_C` and its modules: the file of PyTorch, and the names.
+SOURCES = {
+    "": {
+        C_STUB: "dtype layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
+        FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
+        "promote_types can_cast get_num_threads",
+        TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype",
+        TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
+        TORCH / "_tensor_str.py": "get_printoptions set_printoptions",
+        TORCH / "serialization.py": "load",
+        TORCH / "autograd/grad_mode.py": "no_grad enable_grad set_grad_enabled inference_mode",
+        TORCH / "autograd/graph.py": "Node",
+        TORCH / "utils/hooks.py": "RemovableHandle",
+    },
+    "_VariableFunctions": {FUNCTIONS_STUB: "*"},
+    "_nn": {TORCH / "_C/_nn.pyi": "*"},
+    "_linalg": {},
+    "_functional": {TORCH / "functional.py": "norm split einsum"},
+    "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
+    "_return_types": {TORCH / "return_types.pyi": "*"},
+    "_mps": {TORCH / "mps/__init__.py": "*"},
+    "_cuda": {TORCH / "cuda/__init__.py": "*", TORCH / "cuda/memory.py": "*", TORCH / "cuda/random.py": "*"},
+    "_safetensors": {SAFETENSORS / "torch.py": "*"},
+}
+
+# What PyTorch has no type for, or what has another type here.
+WRITTEN = {
+    "": """
+__version__: str
+default_generator: Generator
+class NotInTorch2rust(NotImplementedError, AttributeError): ...
+class Tensor(TensorBase):
+    __array_priority__: _int
+    @classmethod
+    def __torch_function__(cls, func: Any, types: Any, args: Any = (), kwargs: Any = None) -> Any: ...
+class Parameter(Tensor):
+    def __new__(cls, data: Tensor | None = None, requires_grad: _bool = True) -> Self: ...
+    @classmethod
+    def __torch_function__(cls, func: Any, types: Any, args: Any = None, kwargs: Any = None) -> Any: ...
+@final
+class UntypedStorage:
+    @property
+    def device(self) -> _device: ...
+    @property
+    def is_cuda(self) -> _bool: ...
+    def data_ptr(self) -> _int: ...
+    def nbytes(self) -> _int: ...
+    def resizable(self) -> _bool: ...
+    def size(self) -> _int: ...
+def set_num_threads(num: _int, /) -> None: ...
+def set_printoptions(precision: _int | None = None, threshold: _int | None = None, edgeitems: _int | None = None,
+    linewidth: _int | None = None, profile: Literal["default", "short", "full"] | None = None,
+    sci_mode: _bool | None = None) -> None: ...
+def _mps_is_built() -> _bool: ...
+def _cuda_is_built() -> _bool: ...
+def save(obj: _object, f: FileLike, pickle_module: Any = ..., pickle_protocol: _int = 2,
+    _use_new_zipfile_serialization: _bool = True) -> None: ...
+def _disabled_torch_function_impl(func: Any, types: Any, args: Any = None, kwargs: Any = None) -> Any: ...
+def _rebuild_tensor(cls: type[_S], storage: Any, dtype: _str, storage_offset: _int, size: tuple[_int, ...],
+    stride: tuple[_int, ...], requires_grad: _bool, device: _str, state: Any) -> _S: ...
+def _missing_attribute(module: _str, name: _str) -> AttributeError: ...
+_missing_modules: Any
+""",
+    "_cuda": """
+def enable_experimental() -> None: ...
+def init() -> None: ...
+def is_initialized() -> _bool: ...
+""",
+    "_functional": """
+def norm(input: Tensor, p: _float | _str | None = "fro", dim: _int | _size | None = None, keepdim: _bool = False,
+    out: Tensor | None = None, dtype: _dtype | None = None) -> Tensor: ...
+""",
+    "_safetensors": """
+def load_metadata(filename: _str | os.PathLike[_str]) -> dict[_str, _str]: ...
+def save_file(tensors: dict[_str, Tensor], filename: _str | os.PathLike[_str], metadata: dict[_str, _str] | None = None) -> None: ...
+def load_file(filename: _str | os.PathLike[_str], device: _str | _int = "cpu") -> dict[_str, Tensor]: ...
+""",
+}
+
+HEADER = '''\
+# SPDX-License-Identifier: BSD-3-Clause
+# Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+'''
+
+IMPORTS = """\
+# mypy: disable-error-code="misc,overload-cannot-match,overload-overlap,override,type-arg,no-untyped-def"
+import os
+from builtins import (
+    bool as _bool, bytes as _bytes, complex as _complex, float as _float, int as _int, object as _object, str as _str
+)
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
+from types import EllipsisType
+from typing import Any, Final, Literal, NoReturn, Protocol, SupportsIndex, TypeAlias, TypeVar, overload
+
+import numpy
+from typing_extensions import Self, TypeGuard, TypeIs, disjoint_base, final
+"""
+
+# --- Reading the files of PyTorch
+
+FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def members(body):
+    """The definitions in a file or a class by their names, with all overloads."""
+    found = {}
+    for node in body:
+        if isinstance(node, (*FUNCTION, ast.ClassDef)):
+            found.setdefault(node.name, []).append(node)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            found.setdefault(node.target.id, []).append(node)
+    return {name: without_implementation(nodes) for name, nodes in found.items()}
+
+
+def without_implementation(nodes):
+    overloads = [node for node in nodes if is_decorated(node, "overload")]
+    return overloads or nodes
+
+
+def is_decorated(node, name):
+    return any(ast.unparse(d).split(".")[-1] == name for d in getattr(node, "decorator_list", []))
+
+
+@functools.cache
+def definitions(path):
+    return members(ast.parse(path.read_text()).body)
+
+
+# --- Types
+
+# Names of PyTorch that have another name here, or that stand for less.
+RENAMED = {
+    "torch.Tensor": "Tensor",
+    "torch.device": "_device",
+    "torch.dtype": "_dtype",
+    "torch.memory_format": "memory_format",
+    "torch._C.Generator": "Generator",
+    "torch.Generator": "Generator",
+    "types.Device": "Device",
+    "_Any": "Any",
+    "_TypeIs": "TypeIs",
+    "_TypeGuard": "TypeGuard",
+    "_Node": "Node",
+    "Dict": "dict",
+    "bool": "_bool",
+    "int": "_int",
+    "float": "_float",
+    "str": "_str",
+    "bytes": "_bytes",
+    "object": "_object",
+    "_TensorOrTensorsOrGradEdge": "_TensorOrTensors",
+    "MAP_LOCATION": "_device | _str | None",
+    "Storage": "UntypedStorage",
+    "F": "_F",
+    "S": "_S",
+    "_NoParamDecoratorContextManager": "_ContextDecorator",
+}
+# These do not exist here, so no argument can have one.
+DROPPED = {"SymInt", "SymFloat", "SymBool", "torch.SymInt", "torch.SymFloat", "TypedStorage"}
+
+
+def parse(text):
+    return ast.parse(text, mode="eval").body
+
+
+def alternatives(node):
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return alternatives(node.left) + alternatives(node.right)
+    if isinstance(node, ast.Subscript) and ast.unparse(node.value) in ("Optional", "Union"):
+        items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        extra = [ast.Constant(None)] if ast.unparse(node.value) == "Optional" else []
+        return [a for item in items for a in alternatives(item)] + extra
+    return [node]
+
+
+def type_text(node):
+    """A type of PyTorch with the names of this package."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return type_text(parse(node.value))
+    parts = []
+    for part in alternatives(node):
+        text = ast.unparse(part)
+        if text in DROPPED:
+            continue
+        if text in RENAMED:
+            text = RENAMED[text]
+        elif isinstance(part, ast.Subscript):
+            items = part.slice.elts if isinstance(part.slice, ast.Tuple) else [part.slice]
+            name = type_text(part.value)
+            is_literal = name.endswith("Literal")
+            text = f"{name}[{', '.join(ast.unparse(i) if is_literal else type_text(i) for i in items)}]"
+        elif isinstance(part, ast.List):
+            text = f"[{', '.join(type_text(item) for item in part.elts)}]"
+        elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+            text = type_text(part)
+        elif text.startswith("torch.return_types."):
+            text = text.removeprefix("torch.")
+        parts += [p for p in text.split(" | ") if p not in parts] if "[" not in text else [text]
+    return " | ".join(dict.fromkeys(parts))
+
+
+def cleaned(node, keeps_defaults=True):
+    """A definition without its body, with the types of this package."""
+    node = copy.deepcopy(node)
+    if isinstance(node, ast.AnnAssign):
+        return ast.AnnAssign(node.target, parse(type_text(node.annotation)), None, 1)
+    arguments = node.args
+    everything = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+    for argument in filter(None, everything):
+        if argument.annotation is not None:
+            argument.annotation = parse(type_text(argument.annotation))
+    if node.returns is not None:
+        node.returns = parse(type_text(node.returns))
+
+    def default(value):
+        is_plain = value is None or isinstance(value, ast.Constant) or isinstance(value, (ast.UnaryOp, ast.Tuple))
+        return value if is_plain else ast.Constant(...)
+
+    arguments.defaults = [default(value) for value in arguments.defaults]
+    arguments.kw_defaults = [default(value) for value in arguments.kw_defaults]
+    keeps = ("property", "classmethod", "staticmethod", "setter")
+    node.decorator_list = [d for d in node.decorator_list if ast.unparse(d).split(".")[-1] in keeps]
+    node.body = [ast.Expr(ast.Constant(...))]
+    return node
+
+
+# --- Overloads
+
+# Options that the signatures of both sides name or leave out for reasons of their own.
+OPTIONS = {"dtype", "layout", "device", "pin_memory", "requires_grad", "out", "memory_format"}
+
+
+def signatures(function):
+    """The names of the parameters of each overload, and those without a default, from the documentation."""
+    result = []
+    for line in (function.__doc__ or "").splitlines():
+        match = re.fullmatch(r"(\w+)\((.*)\)( \(deprecated\))?", line)
+        if not match or match[1] != function.__name__:
+            return []
+        parameters = [p for p in match[2].split(", ") if p and p != "*"]
+        names = [p.partition("=")[0].split(" ")[-1] for p in parameters]
+        names = ["input" if name == "self" else name for name in names]
+        required = {n for n, p in zip(names, parameters) if "=" not in p}
+        result.append((line, set(names) - OPTIONS, required - OPTIONS))
+    return result
+
+
+def parameters_of(node, is_method):
+    """The names of the parameters of a definition, and those without a default."""
+    arguments = node.args
+    positional = [a.arg for a in [*arguments.posonlyargs, *arguments.args]]
+    named = [a.arg for a in arguments.kwonlyargs]
+    required = positional[: len(positional) - len(arguments.defaults)]
+    required += [name for name, default in zip(named, arguments.kw_defaults) if default is None]
+    names = [*positional, *named, *([arguments.vararg.arg] if arguments.vararg else [])]
+    if is_method and not is_decorated(node, "staticmethod"):
+        names, required = names[1:], required[1:]
+    same = {"from_": "from", "self": "input"}
+    return tuple({same.get(name, name) for name in group} - OPTIONS for group in (names, required))
+
+
+def is_named(node):
+    """Whether a dimension has a name, which nothing here supports."""
+    return "EllipsisType" in ast.unparse(node.args) or "names" in {a.arg for a in node.args.kwonlyargs}
+
+
+# Parameters whose name in the stubs of PyTorch is not the one that PyTorch accepts.
+MISNAMED = {"to": ("other", "tensor"), "requires_grad_": ("mode", "requires_grad")}
+
+
+def overloads_here(nodes, function, is_method):
+    """The overloads of PyTorch that ``function`` has, and the signatures without one."""
+    ours = signatures(function) if function is not None else []
+    if ours and function.__name__ in MISNAMED:
+        nodes = copy.deepcopy(nodes)
+        wrong, right = MISNAMED[function.__name__]
+        for argument in (a for node in nodes for a in node.args.args if a.arg == wrong):
+            argument.arg = right
+    if not ours:
+        return nodes, []
+    kept, matched = [], set()
+    for node in nodes:
+        names, needed = parameters_of(node, is_method)
+        fits = [line for line, all_, required in ours if required <= names <= all_]
+        # One definition of PyTorch can stand for two of its overloads.
+        fits += [line for line, all_, _ in ours if fits and needed <= all_ <= names]
+        if fits and not is_named(node):
+            kept.append(node)
+            matched.update(fits)
+    left = [line for line, _, _ in ours if line not in matched and not line.endswith("(deprecated)")]
+    return kept, left
+
+
+# `argument_type_str_pyi` of `torchgen/api/python.py`, for the few operators whose type PyTorch does not tell.
+PARSED = {
+    "Tensor": "Tensor",
+    "Scalar": "Number",
+    "ScalarType": "_dtype",
+    "int64_t": "_int",
+    "SymInt": "_int",
+    "double": "_float",
+    "bool": "_bool",
+    "c10::string_view": "_str",
+    "IntArrayRef": "_size",
+    "SymIntArrayRef": "_size",
+    "TensorList": "tuple[Tensor, ...] | list[Tensor]",
+    "Generator": "Generator",
+}
+
+
+def from_signature(line, is_method):
+    name, _, parameters = line.removesuffix(")").partition("(")
+    result = ["self"] if is_method else []
+    for parameter in parameters.split(", "):
+        if parameter in ("*", ""):
+            result.append(parameter)
+            continue
+        declaration, _, default = parameter.partition("=")
+        kind, parameter_name = declaration.rsplit(" ", 1)
+        base, size = re.fullmatch(r"([\w:]+)(\[\d+\])?", kind.removesuffix("?")).groups()
+        text = f"_int | {PARSED[base]}" if size and base != "TensorList" else PARSED[base]
+        if kind.endswith("?") or (default == "None" and "None" not in text):
+            text += " | None"
+        plain = default if re.fullmatch(r"None|True|False|-?[\d.e-]+", default) else "..."
+        result.append(f"{parameter_name}: {text}" + (f" = {plain}" if default else ""))
+    return ast.parse(f"def {name}({', '.join(filter(None, result))}) -> Tensor: ...").body[0]
+
+
+def function_lines(name, nodes, function, is_method=False):
+    nodes, left = overloads_here(nodes, function, is_method)
+    nodes = [cleaned(node) for node in nodes]
+    nodes += [from_signature(line, is_method) for line in left]
+    if is_method and is_positional_only(function):
+        for node in nodes:
+            node.args.posonlyargs, node.args.args = [*node.args.posonlyargs, *node.args.args], []
+    lines = list(dict.fromkeys(ast.unparse(with_name(node, name)) for node in nodes))
+    if not lines:
+        raise SystemExit(f"nothing says what type {name} has")
+    if len(lines) > 1 and not any(line.startswith("@") for line in lines):
+        lines = [f"@overload\n{line}" for line in lines]
+    return lines
+
+
+def is_positional_only(function):
+    try:
+        parameters = inspect.signature(function).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return all(p.kind is p.POSITIONAL_ONLY for p in parameters)
+
+
+def with_name(node, name):
+    if isinstance(node, FUNCTION):
+        node.name = name
+    return node
+
+
+# --- Classes
+
+# Members that every class has, and those of the machinery of Python.
+IGNORED = set(dir(object)) | {"__dict__", "__weakref__", "__module__", "__doc__", "__qualname__", "__firstlineno__"}
+IGNORED |= {"__static_attributes__", "__annotations__", "__match_args__", "__replace__"}
+IGNORED -= {"__reduce_ex__", "__dir__", "__format__", "__repr__"}
+IGNORED -= {"__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"}
+
+# Contexts that are decorators as well, with or without parentheses.
+DECORATOR = """
+@overload
+def __new__(cls, orig_func: _F) -> _F: ...
+@overload
+def __new__(cls, orig_func: None = None) -> Self: ...
+"""
+
+# Members without a type in PyTorch, or with another one here.
+MEMBERS = {
+    "TensorBase": """
+name: _str | None
+is_xla: _bool
+@staticmethod
+def _make_subclass(cls: type[_S], data: Tensor, require_grad: _bool = False) -> _S: ...
+def cdouble(self, memory_format: memory_format = ...) -> Tensor: ...
+def cfloat(self, memory_format: memory_format = ...) -> Tensor: ...
+def __deepcopy__(self, memo: dict[_int, Any], /) -> Self: ...
+def __array__(self, dtype: Any = None, /) -> Any: ...
+def __iter__(self) -> Iterator[Tensor]: ...
+def __format__(self, format_spec: _str, /) -> _str: ...
+def __len__(self) -> _int: ...
+def __pos__(self) -> Tensor: ...
+def __pow__(self, other: Tensor | Number | _complex, mod: None = None, /) -> Tensor: ...
+def __rpow__(self, other: Tensor | Number | _complex, mod: None = None, /) -> Tensor: ...
+def __reversed__(self) -> Tensor: ...
+def __rmatmul__(self, other: Tensor, /) -> Tensor: ...
+def __ipow__(self, other: Tensor | Number | _complex, /) -> Tensor: ...
+def __itruediv__(self, other: Tensor | Number | _complex, /) -> Tensor: ...
+def __array_wrap__(self, array: Any, context: Any = None, return_scalar: _bool = False, /) -> Tensor: ...
+def backward(self, gradient: Tensor | None = None, retain_graph: _bool | None = None, create_graph: _bool = False,
+    inputs: _TensorOrTensors | None = None) -> None: ...
+def register_hook(self, hook: Callable[[Tensor], Tensor | None]) -> RemovableHandle: ...
+def split(self, split_size: _int | _size, dim: _int = 0) -> tuple[Tensor, ...]: ...
+def norm(self, p: _float | _str | None = "fro", dim: _int | _size | None = None, keepdim: _bool = False,
+    dtype: _dtype | None = None) -> Tensor: ...
+def __dir__(self) -> list[_str]: ...
+def __reduce_ex__(self, protocol: SupportsIndex, /) -> tuple[Any, ...]: ...
+def __repr__(self, *, tensor_contents: _str | None = None) -> _str: ...
+""",
+    "Node": """
+def __new__(cls, carrier: Any) -> Self: ...
+@property
+def variable(self) -> Tensor: ...
+@property
+def requires_grad(self) -> _bool: ...
+""",
+    "RemovableHandle": "hooks_dict_ref: Callable[[], Any]",
+    "no_grad": DECORATOR,
+    "enable_grad": DECORATOR,
+    "set_grad_enabled": "prev: _bool\nmode: _bool",
+    "inference_mode": "mode: _bool",
+}
+
+
+def is_there(cls, name):
+    """Whether the class has the member. A name that is missing on purpose is an error to ask for."""
+    try:
+        getattr(cls, name)
+    except AttributeError:
+        return False
+    return True
+
+
+def as_new(node):
+    node = copy.deepcopy(node)
+    node.args.args[0].arg = "cls"
+    node.returns = ast.Name("Self")
+    return node
+
+
+def decorators(cls):
+    """Whether Python refuses to inherit from the class, alone or together with others."""
+    is_native = not cls.__flags__ & (1 << 9) or cls.__module__.startswith("torch2rust")
+    if not cls.__flags__ & (1 << 10):
+        return ["final"]
+    return ["disjoint_base"] if is_native and _is_disjoint_base(cls) else []
+
+
+def class_lines(name, node, cls):
+    theirs = members(node.body)
+    written = members(ast.parse(MEMBERS.get(name, "")).body)
+    if name == "TensorBase":
+        theirs = members(definitions(TORCH / "_tensor.py")["Tensor"][0].body) | theirs
+    if "__init__" in theirs:
+        # The native classes take the arguments in `__new__`.
+        theirs["__new__"] = [as_new(node) for node in theirs["__init__"]]
+    lines = []
+    # PyO3 adds properties in an order that differs from run to run.
+    for member in sorted(vars(cls)):
+        if member == "__new__" and member in theirs and member not in written:
+            lines += function_lines(member, theirs[member], None)
+        elif member in written:
+            lines += [ast.unparse(node) for node in written[member]]
+        elif member in IGNORED or not is_there(cls, member):
+            continue
+        elif member in theirs:
+            nodes = theirs[member]
+            if isinstance(nodes[0], FUNCTION) and not is_decorated(nodes[0], "property"):
+                lines += function_lines(member, nodes, getattr(cls, member), is_method=True)
+            else:
+                lines += [ast.unparse(cleaned(n)) for n in nodes[:1]]
+        elif not member.startswith("_"):
+            raise SystemExit(f"nothing says what type {name}.{member} has")
+    bases = [type_text(base) for base in node.bases]
+    bases = [base for base in bases if base not in ("abc.ABC", "_DecoratorContextManager")]
+    if cls.__base__.__name__ == "_ContextDecorator" and not bases:
+        bases = ["_ContextDecorator"]
+    head = f"class {name}({', '.join(bases)}):" if bases else f"class {name}:"
+    head = "".join(f"@{decorator}\n" for decorator in decorators(cls)) + head
+    if not lines:
+        return [head + " ..."]
+    return [head + "\n" + "\n".join("    " + part for line in lines for part in line.splitlines())]
+
+
+# --- The files
+
+INDEX = """
+_S = TypeVar("_S", bound=Tensor)
+_F = TypeVar("_F", bound=Callable[..., Any])
+class _ContextDecorator:
+    def __call__(self, orig_func: _F, /) -> _F: ...
+    def __enter__(self) -> None: ...
+    def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None: ...
+_T_co = TypeVar("_T_co", covariant=True)
+class _NestedSequence(Protocol[_T_co]):
+    def __len__(self, /) -> _int: ...
+    def __getitem__(self, index: _int, /) -> _T_co | _NestedSequence[_T_co]: ...
+    def __contains__(self, x: _object, /) -> _bool: ...
+    def __iter__(self, /) -> Iterator[_T_co | _NestedSequence[_T_co]]: ...
+    def __reversed__(self, /) -> Iterator[_T_co | _NestedSequence[_T_co]]: ...
+    def count(self, value: Any, /) -> _int: ...
+    def index(self, value: Any, /) -> _int: ...
+_Index: TypeAlias = SupportsIndex | _bool | _int | slice | EllipsisType | Tensor | None | _NestedSequence[
+    _bool | _int | slice | EllipsisType | Tensor | None]
+"""
+
+
+def native_stub(place):
+    """The stub of ``_C`` or of a module in it."""
+    module = getattr(_C, place) if place else _C
+    sources = {}
+    for path, names in SOURCES[place].items():
+        found = definitions(path)
+        wanted = names.split() if names != "*" else list(found)
+        for name in wanted:
+            sources.setdefault(name, found[name])
+    written = members(ast.parse(WRITTEN.get(place, "")).body)
+    lines = []
+    for name, value in vars(module).items():
+        is_private = name.startswith("_") and place == "" and name not in written
+        is_private |= name in HIDDEN.get(place, ())
+        if isinstance(value, (_C.dtype, _C.layout, _C.memory_format)):
+            lines.append(f"{name}: {type(value).__name__}")
+        elif (name.startswith("__") and name not in written) or isinstance(value, types.ModuleType) or is_private:
+            continue
+        elif name in written:
+            lines += [ast.unparse(node) for node in written[name]]
+        elif isinstance(value, type):
+            # A function that writes its results into `out` has a type of its own, with the same fields.
+            node = sources[name.removesuffix("_out")][0]
+            if isinstance(node, ast.ClassDef):
+                lines += class_lines(name, node, value) if place == "" else [ast.unparse(return_type(node, name))]
+            else:
+                head = "".join(f"@{decorator}\n" for decorator in decorators(value))
+                lines.append(f"{head}class {name}(AbstractContextManager[None]): ...")
+        else:
+            lines += function_lines(name, sources.get(name, []), value)
+    needs = ["Device", "DeviceLikeType", "FileLike", "Number", "_TensorOrOptionalTensors", "_TensorOrTensors", "_size"]
+    names = ", ".join(needs)
+    aliases = "_device: TypeAlias = device\n_dtype: TypeAlias = dtype\n_layout: TypeAlias = layout\n"
+    imports = f"from torch2rust.types import {names}\n"
+    if place == "":
+        children = [child for child in SOURCES if child]
+        imports = "".join(f"from . import {child} as {child}\n" for child in children) + imports
+        head = IMPORTS + f"\nfrom torch2rust import return_types\n{imports}\n{aliases}{INDEX}"
+    else:
+        own = "Generator, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format"
+        head = IMPORTS + f"\nfrom torch2rust import return_types\nfrom torch2rust._C import {own}\n{imports}"
+    return HEADER + head + "\n" + "\n".join(lines) + "\n"
+
+
+def return_type(node, name):
+    """A named tuple as PyTorch describes it."""
+    node = copy.deepcopy(node)
+    node.name = name
+    node.bases = [parse(type_text(base)) for base in node.bases]
+    body = [n for n in node.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    fields = tuple(n.name for n in body if is_decorated(n, "property"))
+    match = ast.parse(f"__match_args__: Final = {fields!r}").body
+    node.body = match + [cleaned(n) if isinstance(n, FUNCTION) else n for n in body]
+    node.body = [n for n in node.body if getattr(n, "name", "") != "__init_subclass__"]
+    node.decorator_list = [ast.Name("final")]
+    return node
+
+
+def homes():
+    """Where the native module has each object."""
+    result = {}
+    for place in SOURCES:
+        module = getattr(_C, place) if place else _C
+        for name, value in vars(module).items():
+            if not isinstance(value, types.ModuleType) and not name.startswith("__"):
+                result.setdefault(id(value), (f"torch2rust._C.{place}".rstrip("."), name))
+    return result
+
+
+def python_stub(module, places):
+    """The stub of a Python file, which only says where each name is."""
+    lines = []
+    for name, value in vars(module).items():
+        if name.startswith("__") and name != "__version__":
+            continue
+        if isinstance(value, types.ModuleType):
+            is_child = value.__name__ == f"{module.__name__}.{name}"
+            lines += [f"from . import {name} as {name}"] if is_child else []
+        elif name == "newaxis":
+            lines.append("newaxis: None")
+        elif name in ("e", "inf", "nan", "pi"):
+            lines.append(f"from math import {name} as {name}")
+        elif name == "__version__":
+            lines.append("from torch2rust._C import __version__ as __version__")
+        elif not name.startswith("_") or id(value) in places:
+            place, original = places[id(value)]
+            lines.append(f"from {place} import {original} as {name}")
+    return HEADER + "\n".join(sorted(set(lines), key=lambda line: ("." not in line, line))) + "\n"
+
+
+def stubs():
+    result = {}
+    for place in SOURCES:
+        path = "_C/__init__.pyi" if place == "" else f"_C/{place}.pyi"
+        result[path] = native_stub(place)
+    places = homes()
+    for name, module in sorted(sys.modules.items()):
+        path = getattr(module, "__file__", None)
+        is_ours = name.split(".")[0] == "torch2rust" and path and path.endswith(".py")
+        if not is_ours or name == "torch2rust.types":
+            continue
+        folder = name.split(".")[1:]
+        is_package = path.endswith("__init__.py")
+        file = "/".join([*folder, "__init__.pyi"] if is_package else [*folder[:-1], f"{folder[-1]}.pyi"])
+        result[file] = python_stub(module, places)
+    result["types.pyi"] = types_stub()
+    return result
+
+
+def types_stub():
+    """The file with the types itself, but without the function that names what is missing."""
+    file = ast.parse((PACKAGE / "types.py").read_text())
+    file.body = [node for node in file.body if not isinstance(node, (*FUNCTION, ast.Expr))]
+    return HEADER + ast.unparse(file) + "\n"
+
+
+def stubtest():
+    """Compares the stubs with the package. A name that is missing on purpose exists only to say so."""
+    missing = [
+        f"torch2rust._C.{cls.__name__}.{name}"
+        for cls in (_C.TensorBase, _C.UntypedStorage)
+        for name in vars(cls)
+        if not name.startswith("_") and not is_there(cls, name)
+    ]
+    folder = Path(torch2rust.__file__).parent.parent
+    with tempfile.TemporaryDirectory() as temporary:
+        names = Path(temporary) / "missing.txt"
+        names.write_text("\n".join(missing))
+        lists = [Path(__file__).with_name("stubtest_allowlist.txt"), names]
+        options = [option for path in lists for option in ("--allowlist", str(path))]
+        environment = {**os.environ, "MYPYPATH": str(folder), "MYPY_CACHE_DIR": temporary}
+        command = [sys.executable, "-m", "mypy.stubtest", "torch2rust", "--concise", *options]
+        code = subprocess.run(command, env=environment, check=False).returncode
+    if code:
+        sys.exit("the stubs and the package differ")
+
+
+def main():
+    wrong = []
+    current = stubs()
+    known = {str(path.relative_to(PACKAGE)) for path in PACKAGE.rglob("*.pyi")}
+    for name in sorted(known - set(current)):
+        wrong.append(name)
+        if "--check" not in sys.argv:
+            (PACKAGE / name).unlink()
+    for name, text in current.items():
+        path = PACKAGE / name
+        if not path.exists() or path.read_text() != text:
+            wrong.append(name)
+            if "--check" not in sys.argv:
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+    if "--check" in sys.argv:
+        if wrong:
+            sys.exit(f"these stubs are not current: {', '.join(wrong)}; run python/tools/stubs.py")
+        stubtest()
+    print(f"{len(current)} stubs, {len(wrong)} of them changed" if wrong else f"{len(current)} stubs are current")
+
+
+if __name__ == "__main__":
+    main()

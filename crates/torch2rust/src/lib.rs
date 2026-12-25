@@ -169,8 +169,17 @@
 //! numbers and distributed training are missing as well. An operator that has a name here but no
 //! computation returns an error of the kind [`ErrorKind::NotImplemented`].
 //!
-//! `{x:?}` shows the shape and the type of a tensor but not its elements, which
-//! [`x.to_vec()`](Tensor::to_vec) returns.
+//! # Printing
+//!
+//! `{x}` shows what `print(x)` shows in Python, as [`set_printoptions`] wants it. `{x:?}` shows the shape
+//! and the type of a tensor but not its elements, which [`x.to_vec()`](Tensor::to_vec) returns.
+//!
+//! ```
+//! use torch2rust as torch;
+//!
+//! let x = torch::arange(6).reshape([2, 3]).to(torch::float32) / 4;
+//! assert_eq!(format!("{x}"), "tensor([[0.0000, 0.2500, 0.5000],\n        [0.7500, 1.0000, 1.2500]])");
+//! ```
 #![deny(unsafe_code)]
 
 mod constants;
@@ -193,8 +202,9 @@ pub use torch2rust_aten::torch::*;
 #[doc(inline)]
 pub use torch2rust_aten::{
     BackwardOpts, Dict, DictKey, Ellipsis, ExpandingArray, Generator, GeneratorOpts, IValue,
-    IntArrayRef, NewAxis, OptionalExpandingArray, OptionalIntArrayRef, Slice, Tensor, TensorHook,
-    TensorIndex, ToOpts, tensor_indexing::IntoTensorIndices, to::ToOptions,
+    IntArrayRef, NewAxis, OptionalExpandingArray, OptionalIntArrayRef, PrintOpts, Slice, Tensor,
+    TensorHook, TensorIndex, ToOpts, set_printoptions, tensor_indexing::IntoTensorIndices,
+    to::ToOptions,
 };
 #[doc(inline)]
 pub use torch2rust_c10::{

@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Memory that tensors share with arrays."""
+
+import gc
+import subprocess
+import sys
+import warnings
+import weakref
+
+import numpy as np
+import pytest
+import torch
+import torch2rust
+from compare import same
+
+TYPES = ["float32", "float64", "float16", "int64", "int32", "uint8", "bool"]
+
+
+@pytest.mark.parametrize("name", TYPES)
+def test_types(name):
+    data = np.array([0, 1, 1], dtype=name)
+
+    def there_and_back(m):
+        x = m.from_numpy(data)
+        back = x.numpy()
+        return x.clone(), str(back.dtype), back.tolist(), back.shape
+
+    same(there_and_back)
+
+
+def test_memory_is_shared(m):
+    array = np.arange(6, dtype=np.float32).reshape(2, 3)
+    x = m.from_numpy(array)
+    x[0, 0] = 5
+    array[1, 1] = 7
+    assert array[0, 0] == 5 and x[1, 1] == 7 and x.stride() == (3, 1)
+    y = m.arange(6.0).reshape(2, 3)
+    view = y.t().numpy()
+    view[2, 1] = 100
+    assert y[1, 2] == 100 and view.shape == (3, 2) and view.flags.writeable
+    assert m.ones(2).numpy().tolist() == [1.0, 1.0]
+    assert m.empty(0, 3).numpy().shape == (0, 3) and m.tensor(2.5).numpy().shape == ()
+    assert m.from_numpy(np.empty((0, 2))).shape == (0, 2)
+    assert m.from_numpy(np.array(3.5)).item() == 3.5
+
+
+def test_views_of_arrays():
+    array = np.arange(24.0).reshape(4, 6)
+    for view in (array[::2], array[:, 1::2], array.T, array[1:, 2:], np.broadcast_to(array[0], (3, 6)).copy()):
+        same(lambda m: m.from_numpy(view).clone())
+        same(lambda m: m.from_numpy(view).stride())
+
+
+def test_each_side_keeps_the_memory(m):
+    array = np.ones(1000, dtype=np.float32)
+    gone = weakref.ref(array)
+    x = m.from_numpy(array)[10:20]
+    del array
+    gc.collect()
+    assert gone() is not None and x.sum() == 10
+    del x
+    gc.collect()
+    assert gone() is None
+    y = m.ones(1000)
+    view = y.numpy()[5:]
+    del y
+    gc.collect()
+    np.ones(1000)
+    assert view.sum() == 995
+
+
+ERRORS = [
+    lambda m: m.from_numpy([1, 2]),
+    lambda m: m.from_numpy(np.arange(4.0)[::-1]),
+    lambda m: m.from_numpy(np.array(["a"])),
+    lambda m: m.from_numpy(np.array([object()])),
+    lambda m: m.from_numpy(np.array([1.0]).astype(">f8")),
+    lambda m: m.ones(2, requires_grad=True).numpy(),
+    lambda m: m.ones(2, requires_grad=True).numpy(force=True).tolist(),
+    lambda m: m.ones(2, requires_grad=True).detach().numpy().tolist(),
+    lambda m: m.ones(2, dtype=m.bfloat16).numpy(),
+    lambda m: m.ones(2, device="meta").numpy(),
+    lambda m: m.from_numpy(np.ones(2, dtype=[("a", "f4"), ("b", "f4")])["b"]),
+]
+
+
+@pytest.mark.parametrize("i", range(len(ERRORS)))
+def test_errors(i):
+    same(ERRORS[i])
+
+
+def test_a_tensor_on_the_gpu_is_no_array():
+    if not (torch.backends.mps.is_available() and torch2rust.backends.mps.is_available()):
+        pytest.skip("there is no GPU")
+    same(lambda m: m.ones(2, device="mps").numpy())
+    same(lambda m: m.ones(2, device="mps").numpy(force=True).tolist())
+
+
+def test_a_program_without_gradients_can_have_the_array(m):
+    x = m.ones(2, requires_grad=True)
+    with m.no_grad():
+        assert x.numpy().tolist() == [1.0, 1.0]
+
+
+def test_an_array_that_cannot_be_written(m):
+    code = f"""
+import warnings, numpy as np, {m.__name__} as m
+array = np.ones(2); array.flags.writeable = False
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    x = m.from_numpy(array); m.from_numpy(array)
+assert len(caught) == 1 and "not writable" in str(caught[0].message)
+assert m.tensor(array).tolist() == [1.0, 1.0]
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_functions_of_numpy(m):
+    x = m.tensor([1.0, 4.0])
+    assert np.asarray(x).tolist() == [1.0, 4.0]
+    assert np.asarray(x, dtype=np.float64).dtype == np.float64
+    assert np.add(np.ones(2), x.numpy()).tolist() == [2.0, 5.0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert isinstance(np.sqrt(x), m.Tensor) and np.sqrt(x).tolist() == [1.0, 2.0]
+
+
+def test_the_memory_of_an_array_cannot_move(m):
+    x = m.ones(2)
+    array = x.numpy()
+    with pytest.raises(RuntimeError):
+        x.resize_(100000)
+    assert array.tolist() == [1.0, 1.0]
+
+
+def test_numpy_is_not_needed():
+    code = """
+import sys
+sys.modules["numpy"] = None
+import torch2rust as torch
+x = torch.tensor([[1, 2.5]]) * 2
+assert x.tolist() == [[2.0, 5.0]] and repr(x) == "tensor([[2., 5.]])" and torch.zeros(2, 3)[0].sum().item() == 0
+try:
+    x.numpy()
+except RuntimeError as error:
+    assert "Numpy is not available" in str(error)
+else:
+    raise AssertionError
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_importing_the_package_does_not_import_numpy():
+    code = "import sys, torch2rust; assert 'numpy' not in sys.modules and 'torch' not in sys.modules"
+    subprocess.run([sys.executable, "-c", code], check=True)

@@ -9,6 +9,7 @@ mod deps;
 mod header;
 mod linking;
 mod portmap;
+mod python;
 mod setup;
 mod test;
 mod training;
@@ -24,6 +25,8 @@ cargo xtask <command>
   setup              check tool versions, install the Python environment, fetch the PyTorch source
   data               download the example datasets and check their SHA-256
   portmap [--check]  write port/map.csv from the headers of the ported files, or check that it is current
+  python [--debug] [--cuda]
+                     build the Python package into target/python, for PYTHONPATH
   deps               check that the core crates depend on no outside tool
   header [--check]   write the header of the C interface, or check that it is current
   capi [--cuda]      build the libraries for programs in C, with their header, into target/capi
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
         Some("setup") => setup::run(),
         Some("data") => data::run(),
         Some("portmap") => portmap::run(rest.contains(&"--check")),
+        Some("python") => python::run(&rest),
         Some("deps") => deps::run(),
         Some("header") => header::run(rest.contains(&"--check")),
         Some("capi") => capi::run(&rest),

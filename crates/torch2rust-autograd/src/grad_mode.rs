@@ -2,7 +2,7 @@
 // Ported from PyTorch v2.12.1:
 //   ported  torch/csrc/autograd/grad_mode.h
 //   merged  torch/csrc/autograd/InferenceMode.h
-//   partial torch/autograd/grad_mode.py (missing: decorators, set_multithreading_enabled, _force_original_view_tracking, _unsafe_preserve_version_counter)
+//   partial torch/autograd/grad_mode.py (missing: set_multithreading_enabled, _force_original_view_tracking, _unsafe_preserve_version_counter)
 
 //! Turns the recording of gradients on and off.
 //!

@@ -132,7 +132,10 @@ enum Object {
     Global(Global),
     Storage(TypedStorage),
     Tensor(Tensor),
+    Parameter(Tensor),
     Tuple(usize),
+    /// A tuple of integers that is a `torch.Size`.
+    Size(usize),
     List(usize),
     Dict(usize),
 }
@@ -150,7 +153,9 @@ impl Object {
             Object::Global(_) => "a class or function",
             Object::Storage(_) => "a storage",
             Object::Tensor(_) => "a tensor",
+            Object::Parameter(_) => "a parameter",
             Object::Tuple(_) => "a tuple",
+            Object::Size(_) => "a size",
             Object::List(_) => "a list",
             Object::Dict(_) => "a dictionary",
         }
@@ -482,10 +487,9 @@ impl<'a> Machine<'a> {
         let arguments = &self.sequences[*arguments][..];
         match (function, arguments) {
             (Global::OrderedDict, []) => Ok(self.new_dict(true)),
-            // It is a tuple with a method more.
             (Global::Size, [Object::Tuple(sizes)]) => {
                 self.ints(&Object::Tuple(*sizes))?;
-                Ok(Object::Tuple(*sizes))
+                Ok(Object::Size(*sizes))
             }
             (Global::Device, [Object::String(name)]) => name.parse().map(Object::Device),
             (Global::Device, [Object::String(name), Object::Int(index)]) => {
@@ -531,7 +535,7 @@ impl<'a> Machine<'a> {
                 [Object::Tensor(data), Object::Bool(requires_grad), hooks],
             ) => {
                 self.check_empty(hooks, &[])?;
-                rebuild_parameter(data, *requires_grad).map(Object::Tensor)
+                rebuild_parameter(data, *requires_grad).map(Object::Parameter)
             }
             _ => Err(wrong()),
         }
@@ -597,7 +601,9 @@ impl<'a> Machine<'a> {
             Object::Device(device) => IValue::Device(*device),
             Object::Global(Global::Dtype(dtype)) => IValue::ScalarType(*dtype),
             Object::Tensor(tensor) => IValue::Tensor(tensor.shallow_clone()),
+            Object::Parameter(tensor) => IValue::Parameter(tensor.shallow_clone()),
             Object::Tuple(tuple) => IValue::Tuple(items(tuple)?),
+            Object::Size(sizes) => IValue::Size(self.ints(&Object::Tuple(*sizes))?),
             Object::List(list) => IValue::List(items(list)?),
             Object::Dict(dict) => {
                 let entries = &self.dicts[*dict].entries;
@@ -611,6 +617,7 @@ impl<'a> Machine<'a> {
                     let metadata = self.value(&Object::Dict(*metadata), depth + 1, copies)?;
                     result.set_metadata(Some(metadata.try_into_dict()?));
                 }
+                result.set_ordered(self.dicts[*dict].is_ordered_dict);
                 IValue::Dict(result)
             }
             Object::Global(_) | Object::Storage(_) => {

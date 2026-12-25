@@ -73,7 +73,8 @@ pub use grad_mode::{
 pub use input_metadata::InputMetadata;
 pub use saved_variable::{SavedVariable, SavedVariableList};
 pub use variable::{
-    AutogradMeta, CreationMeta, NodeHandle, ViewInfo, grad_fn, gradient_edge, view_info,
+    AutogradMeta, CreationMeta, NodeHandle, ViewInfo, clear_hooks, grad_fn, gradient_edge,
+    has_hook, owns_history, view_info,
 };
 pub use zero_grad::ZeroGradOpts;
 

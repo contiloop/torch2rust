@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The Python module is built in the same way by cargo, by `cargo xtask python` and by maturin: it finds
+# the functions of Python in the program that loads it, and fits every version from 3.10 on. So no
+# interpreter has to be there.
+[env]
+PYO3_BUILD_EXTENSION_MODULE = "1"
+PYO3_NO_PYTHON = "1"

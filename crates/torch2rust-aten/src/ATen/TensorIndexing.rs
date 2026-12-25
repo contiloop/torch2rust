@@ -295,11 +295,17 @@ impl Sliced {
         ops::index::call(&self.tensor, &self.indices)
     }
 
-    fn put(self, value: &Tensor) -> Result<()> {
+    /// `converts`: whether a value of another type is converted when tensors select the elements. C++ does
+    /// that and Python does not.
+    fn put(self, value: &Tensor, converts: bool) -> Result<()> {
         if self.indices.is_empty() {
             return copy_to(&self.tensor, value);
         }
         let value = without_leading_ones(value)?;
+        if !converts {
+            ops::index_put_::call(&self.tensor, &self.indices, &value, false)?;
+            return Ok(());
+        }
         let value = ops::to_dtype::call(&value, self.tensor.dtype(), false, false, None)?;
         ops::index_put_::call(&self.tensor, &self.indices, &value, false)?;
         Ok(())
@@ -356,6 +362,13 @@ impl Tensor {
         value: impl IntoIndexValue,
     ) -> Result<()> {
         let value = value.into_value(self)?;
-        Sliced::new(self, &indices.into_indices())?.put(&value)
+        Sliced::new(self, &indices.into_indices())?.put(&value, true)
     }
+}
+
+/// `x[...] = value` with the rules of Python: where tensors select the elements, a value of another type
+/// is an error.
+#[doc(hidden)]
+pub fn set_item_as_python(tensor: &Tensor, indices: &[TensorIndex], value: &Tensor) -> Result<()> {
+    Sliced::new(tensor, indices)?.put(value, false)
 }
