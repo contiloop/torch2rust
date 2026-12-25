@@ -116,7 +116,7 @@ pub fn register_hook<'py>(
     };
     let dict = hooks.dict.bind(py);
     let handle = Bound::new(py, RemovableHandle::new(dict, None)?)?;
-    dict.set_item(handle.get().id, hook)?;
+    dict.set_item(handle.borrow().id, hook)?;
     Ok(handle.into_any())
 }
 
@@ -151,7 +151,7 @@ pub fn set_backward_hooks(
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// `torch.utils.hooks.RemovableHandle`: removes a hook from its dictionary.
-#[pyclass(module = "torch2rust.utils.hooks", frozen)]
+#[pyclass(module = "torch2rust.utils.hooks")]
 pub struct RemovableHandle {
     #[pyo3(get, name = "id")]
     id: u64,
@@ -217,6 +217,40 @@ impl RemovableHandle {
     #[getter]
     fn hooks_dict_ref<'py>(&self, py: Python<'py>) -> Bound<'py, PyWeakrefReference> {
         self.hooks_dict_ref.bind(py).clone()
+    }
+
+    fn __getstate__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        let extra = self.extra_dict_ref.iter().map(|weak| weak.bind(py).call0());
+        let extra = PyTuple::new(py, extra.collect::<PyResult<Vec<_>>>()?)?;
+        (self.hooks_dict_ref.bind(py).call0()?, self.id, extra).into_pyobject(py)
+    }
+
+    fn __setstate__(&mut self, state: &Bound<'_, PyTuple>) -> PyResult<()> {
+        let py = state.py();
+        let ordered_dict = py.import("collections")?.getattr("OrderedDict")?;
+        let hooks_dict = state.get_item(0)?;
+        // Nobody else has the new one, so the handle then has nothing to remove.
+        let hooks_dict =
+            if hooks_dict.is_none() { ordered_dict.call0()? } else { hooks_dict };
+        self.hooks_dict_ref = PyWeakrefReference::new(&hooks_dict)?.unbind();
+        self.id = state.get_item(1)?.extract()?;
+        NEXT_ID.fetch_max(self.id + 1, Ordering::Relaxed);
+        self.extra_dict_ref = Vec::new();
+        for dict in state.get_item(2)?.try_iter()? {
+            let dict = dict?;
+            if !dict.is_none() {
+                self.extra_dict_ref.push(PyWeakrefReference::new(&dict)?.unbind());
+            }
+        }
+        Ok(())
+    }
+
+    /// The class needs a dictionary, so `copy` and `pickle` give it one until they set the state.
+    fn __reduce__<'py>(slf: &Bound<'py, RemovableHandle>) -> PyResult<Bound<'py, PyTuple>> {
+        let py = slf.py();
+        let empty = py.import("collections")?.getattr("OrderedDict")?.call0()?;
+        let state = slf.borrow().__getstate__(py)?;
+        (slf.get_type(), (empty,), state).into_pyobject(py)
     }
 }
 

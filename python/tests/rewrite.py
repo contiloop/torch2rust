@@ -27,6 +27,10 @@ def rewrite(source):
 
 def load(path, module):
     """The program in a file as a module that uses ``module`` for PyTorch."""
+    folder = str(ROOT / "examples/python")
+    if folder not in sys.path:
+        # In front, because `benches/reference` has files with the names of the examples.
+        sys.path.insert(0, folder)
     is_ours = module.__name__ == "torch2rust"
     path = ROOT / path
     name = f"{module.__name__}_{path.stem}"

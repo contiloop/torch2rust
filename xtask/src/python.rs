@@ -45,17 +45,17 @@ pub fn run(options: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs a program with the Python of the development environment, which finds the package for the tests.
-pub fn command(arguments: &[&str]) -> Command {
+/// Runs a program with the Python of the development environment, which finds the package.
+pub fn command(is_debug: bool, arguments: &[&str]) -> Command {
     let mut command = Command::new(root().join(".venv/bin/python"));
     command.args(arguments).current_dir(root());
-    command.env("PYTHONPATH", folder(true)).env("PYTHONDONTWRITEBYTECODE", "1");
+    command.env("PYTHONPATH", folder(is_debug)).env("PYTHONDONTWRITEBYTECODE", "1");
     command
 }
 
 /// Runs a script of `python/tools` on the package for the tests.
 pub fn tool(name: &str, option: &str) -> Result<(), String> {
-    let status = command(&[&format!("python/tools/{name}"), option]).status();
+    let status = command(true, &[&format!("python/tools/{name}"), option]).status();
     match status.map_err(|e| format!("cannot start Python: {e}"))? {
         status if status.success() => Ok(()),
         status => Err(format!("{name} failed ({status})")),

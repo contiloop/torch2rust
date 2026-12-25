@@ -1032,3 +1032,33 @@ def test_help():
     for name in ("Module", "Sequential", "Conv2d", "CrossEntropyLoss", "MultiheadAttention"):
         assert len(inspect.getdoc(getattr(torch2rust.nn, name))) > 40
     assert "optimizer" in inspect.getdoc(torch2rust.nn.Module.to)
+
+
+def test_copies_with_a_handle():
+    """A module that keeps the handle of a hook can be copied, and the copy removes the hook of its own."""
+
+    def run(m):
+        class Net(m.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layer = m.nn.Linear(2, 2)
+                self.handle = self.layer.register_forward_hook(double)
+
+            def forward(self, x):
+                return self.layer(x)
+
+        net = Net()
+        x = m.ones(1, 2)
+        copied = copy.deepcopy(net)
+        assert copied.handle.id == net.handle.id
+        before = copied(x)
+        copied.handle.remove()
+        handle = pickle.loads(pickle.dumps(net.handle))
+        handle.remove()
+        return before, copied(x), net(x), len(net.layer._forward_hooks), len(copied.layer._forward_hooks)
+
+    same(run, works=True)
+
+
+def double(module, args, result):
+    return result * 2

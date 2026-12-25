@@ -28,7 +28,7 @@ pub fn new_handle<'py>(
     extra: &[Bound<'py, PyAny>],
 ) -> PyResult<(Object<'py>, u64)> {
     let handle = Bound::new(hooks.py(), RemovableHandle::for_dicts(hooks, extra)?)?;
-    let id = handle.get().id();
+    let id = handle.borrow().id();
     Ok((handle.into_any(), id))
 }
 

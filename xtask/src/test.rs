@@ -51,7 +51,7 @@ pub fn run() -> Result<(), String> {
     python::run(&["--debug"])?;
     for (name, arguments) in PYTHON {
         let pytest = ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"];
-        let command = python::command(&[&pytest[..], *arguments].concat());
+        let command = python::command(true, &[&pytest[..], *arguments].concat());
         programs.insert(0, Program { name: (*name).to_owned(), command });
     }
 

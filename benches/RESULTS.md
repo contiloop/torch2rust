@@ -350,6 +350,17 @@ Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25. 
 - **Our side** always makes one pass over a parameter, its gradient and its state, and no temporary
   tensors.
 
+## From Python
+
+The same Python program with PyTorch and with the Python package of torch2rust. The rows that begin with
+`step` and `gpu_step` are whole training steps of the programs in `examples/python`. For them, PyTorch uses
+the fastest of its implementations of the optimizer. The other rows are calls so small that they show what the
+way from Python to an operator costs. `load_100_batches` goes through a `DataLoader` with a `TensorDataset`.
+
+<!-- begin python -->
+Not saved yet. `cargo xtask bench python --save` measures this table.
+<!-- end python -->
+
 ## The MNIST example
 
 The training of `examples/rust/mnist_mlp` next to that of `examples/python/mnist_mlp.py`, with the
