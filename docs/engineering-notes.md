@@ -14,9 +14,10 @@ Each item: what you see, why, what to do.
 - **PyTorch has two paths with different results.** The vector loop turns -1.0 into 0 for `uint8` and the loop for the rest
   gives 255; `float64` to `int32` out of range wraps or saturates. → Look at tensors of 1 and of 100 elements before you
   believe one of them. Known cases are in `docs-site/coming-from-pytorch.md`.
-- **PyTorch crashes or aborts the process.** 18 convolution and pooling calls of the suites do on `mps`, `triu.out` with some
-  outputs, and attention with a mask and `is_causal`. → `aborts_on_mps` in `tests/parity/suites/gpu_aten_ops.py` takes the
-  CPU result for them.
+- **PyTorch crashes or aborts the process.** On `mps`, some gradients of convolutions and average pooling do,
+  `native_batch_norm.out` with an output of another size, and attention with a mask and `is_causal`. → `aborts_on_mps` in
+  `tests/parity/suites/gpu_aten_ops.py` takes the CPU result for them. On the CPU, `tril` and `triu` of a batch with gaps
+  write outside of their memory. → `crashes` in the same file leaves these calls out, so nothing compares them.
 - **`Module.to("mps", non_blocking=True)` of PyTorch gives wrong gradients**, and a worker of its `DataLoader` crashes on
   Linux when a tensor and an array of one batch share memory. → Tests avoid both on the PyTorch side.
 - **A suite passes although nothing was compared.** Two equal errors count as equal. → After writing a case, print its

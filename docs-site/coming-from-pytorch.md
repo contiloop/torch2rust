@@ -16,20 +16,23 @@ result if that is above 1.
 
 ## What is missing
 
-A missing name is a `NotImplementedError` that says so. The parts that programs use most:
+A missing name is a `NotImplementedError` that says so. Python turns it into an `ImportError` in
+`from torch2rust.nn import LSTM`. The parts that programs use most:
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** computing with half precision, and complex, quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
-- **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, the transformer decoder,
+- **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
+  (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
+- **Losses:** `BCELoss`, `SmoothL1Loss`, `HuberLoss`, `KLDivLoss` and others. `BCEWithLogitsLoss` is there.
 - **Functions of `nn.functional`:** `pad`, `interpolate`, `normalize` and the losses for which there is no layer
 - **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
 
 Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
-`torch2rust.from_numpy(tensor.numpy())`.
+`torch2rust.from_numpy(tensor.numpy())`. Using a tensor of one package in a function of the other is a `TypeError`.
 
 In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`, `prefetch_factor` or
 `persistent_workers`. The Python package has them.
@@ -76,12 +79,14 @@ of the operator or the other path says:
   minus infinity of the mask by the scale and returns NaN.
 - **Normalizing with a bias but without a weight**, which no layer does. PyTorch fails in the gradient of `group_norm`, and
   in some gradients of `batch_norm` and `layer_norm`.
-- **`clamp` with two tensors as limits**, of which only the second is broadcast. PyTorch fails in the gradient.
+- **`clamp` with two tensors as limits**, if the upper one has a larger shape than the input and the lower one. PyTorch
+  fails in the gradient.
 - **`out` tensors.** PyTorch fails for `matmul` with an `out` that cannot be viewed as a matrix. Its internal
   `native_batch_norm` returns a wrong mean there if the elements of the input are not neighbours in memory.
 - **`addmv` with a matrix without elements.** PyTorch gives the result the wrong shape, and its gradient fails.
 - **Convolutions with tensors of different types.** PyTorch accepts them on some paths. Here it is always an error.
-- **`all` and `any` with an `out` tensor of the type `uint8`** on a GPU. The CPU of PyTorch turns 0.5 into 0 first.
+- **`all` and `any` with an `out` tensor of the type `uint8`.** The CPU of PyTorch turns 0.5 into 0 first, so it is false
+  there. Its `mps` and torch2rust take it for true.
 
 The tests name every such case with its reason: `is_known_difference` in `crates/torch2rust-parity/src/calls.rs`,
 `known_difference` in `crates/torch2rust-autograd/tests/common/gradients.rs`, and

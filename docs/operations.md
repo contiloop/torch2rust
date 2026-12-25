@@ -13,9 +13,9 @@ cargo xtask data      # MNIST and Tiny Shakespeare in data/, with SHA-256; tests
 cargo xtask verify    # every check; has to print "every check passed"
 ```
 
-`setup` comes first, because the other two use `.venv`. It installs nothing outside of the folder. If `rustc` has another
-version, it stops and says how to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to a fresh
-clone.
+`setup` comes before `verify`, which uses `.venv`. It installs nothing outside of the folder, except that uv may put a Python
+3.14 into its own folder in the home directory if the system has none. If `rustc` has another version, it stops and says how
+to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to a fresh clone.
 
 ## Commands
 

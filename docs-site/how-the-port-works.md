@@ -32,7 +32,7 @@ What nobody has started is `todo` there.
 | `torch2rust-autograd` | the graph and the backward pass | `torch/csrc/autograd/` |
 | `torch2rust-nn`, `torch2rust-optim` | layers, losses, optimizers | `torch/nn/`, `torch/optim/` |
 | `torch2rust-cpu` | kernels for the CPU, products of matrices, the threads | `aten/src/ATen/native/cpu/` |
-| `torch2rust-gpu` | kernels for `mps` and `cuda` | `aten/src/ATen/native/mps/`, `native/cuda/` |
+| `torch2rust-gpu` | kernels for `mps`, and for `cuda`, an [experiment](cuda.md) that never ran on the hardware | `aten/src/ATen/native/mps/`, `native/cuda/` |
 | `torch2rust-serialize`, `torch2rust-data` | files, datasets and the loader | `torch/serialization.py`, `torch/utils/data/` |
 | `torch2rust` | what programs in Rust use | `torch/` |
 | `torch2rust-capi`, `python/` | the interface for C and the Python package | |
@@ -56,7 +56,7 @@ A kernel computes one operator for one kind of device. It writes to its outputs 
 - **CPU kernels** are written once for vectors of any length and compiled for NEON, for AVX2 and without special
   instructions. The products of matrices have their own code for SME2 and AVX-512.
 - **GPU kernels** are Rust functions with `#[cube]`, which [CubeCL](https://github.com/tracel-ai/cubecl) translates to Metal
-  and to PTX for CUDA.
+  and to PTX for CUDA. Those for CUDA have never run on an NVIDIA GPU.
 
 ## Tests
 

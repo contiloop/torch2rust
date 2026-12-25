@@ -8,7 +8,7 @@ interface. A new third number only corrects mistakes.
 The first release: PyTorch 2.12.1 ported to pure Rust, as far as the training of common small networks needs it.
 
 - Tensors with views, broadcasting, indexing and automatic differentiation
-- Layers and losses of `nn`: linear, convolutions over one and two dimensions, pooling, normalizations, dropout,
+- Layers and losses of `nn`: linear, convolutions over one and two dimensions, pooling over two, normalizations, dropout,
   embeddings, attention, the transformer encoder and activations
 - The optimizers SGD, Adam and AdamW
 - Files in the formats `.pt` and safetensors, exchanged with PyTorch

@@ -27,6 +27,30 @@ use std::cell::Cell;
 thread_local! {
     /// Set while the `__torch_function__` of `Tensor` runs the function itself.
     static IS_DISABLED: Cell<bool> = const { Cell::new(false) };
+
+    /// Set for the same time. The context manager does not change it.
+    static IS_RUNNING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A tensor of PyTorch among ours, or one of ours in a function of PyTorch. Both have a
+/// `__torch_function__` that calls the same function again, which would never end.
+fn two_packages() -> PyErr {
+    PyTypeError::new_err(
+        "torch2rust and PyTorch cannot compute with the tensors of each other. Convert them with \
+         `torch2rust.from_numpy(x.numpy())` or `torch.from_numpy(x.numpy())`.",
+    )
+}
+
+/// Whether the object is a tensor of PyTorch, if the program has imported that.
+fn is_tensor_of_pytorch(object: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = object.py();
+    let modules = py.import(intern!(py, "sys"))?.getattr(intern!(py, "modules"))?;
+    let Ok(torch) = modules.get_item(intern!(py, "torch")) else { return Ok(false) };
+    match torch.getattr_opt(intern!(py, "Tensor"))? {
+        // A program may have given torch2rust this name.
+        Some(class) if !class.is(tensor_class(py)) => object.is_instance(&class),
+        _ => Ok(false),
+    }
 }
 
 /// `torch._C.DisableTorchFunctionSubclass`: within the context, the functions ignore the class of their
@@ -69,9 +93,10 @@ fn _disabled_torch_function_impl<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let _ = types;
     let args = args.unwrap_or_else(|| PyTuple::empty(func.py()));
-    let previous = IS_DISABLED.replace(true);
+    let previous = (IS_DISABLED.replace(true), IS_RUNNING.replace(true));
     let result = func.call(args, kwargs);
-    IS_DISABLED.set(previous);
+    IS_DISABLED.set(previous.0);
+    IS_RUNNING.set(previous.1);
     result
 }
 
@@ -151,6 +176,11 @@ pub fn dispatch<'py>(
         overloaded.iter().map(|object| object.bind(py).get_type()).collect::<Vec<_>>(),
     )?;
     for object in overloaded.iter() {
+        if is_tensor_of_pytorch(object.bind(py))? {
+            return Err(two_packages());
+        }
+    }
+    for object in overloaded.iter() {
         let method = object.bind(py).getattr(intern!(py, "__torch_function__"))?;
         let result = if kwargs.is_empty() {
             method.call1((function, &types, args))?
@@ -182,6 +212,10 @@ pub fn default_torch_function<'py>(
     kwargs: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = cls.py();
+    // None of our functions gets here while one of them runs.
+    if IS_RUNNING.get() {
+        return Err(two_packages());
+    }
     for class in types.try_iter()? {
         if !cls.is_subclass(&class?)? {
             return Ok(py.NotImplemented().into_bound(py));

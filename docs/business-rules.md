@@ -74,8 +74,8 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
   `backward()` through the old graph fails.
 - The state of a parameter is made at its first `step()`, on its device.
 - `foreach` and `fused` are accepted and give the same result.
-- No parameters at all, or a parameter in two groups, is a `ValueError`. The same parameter twice in one group is one as
-  well, where PyTorch only warns and then updates it twice.
+- No parameters at all, or a parameter in two groups, is a `ValueError`. The same parameter twice in one group is a `Value`
+  error in Rust and C. Python warns and updates it twice, as PyTorch does.
 
 ## Data
 

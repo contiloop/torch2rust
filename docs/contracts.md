@@ -53,10 +53,11 @@ All packages have the same version.
 
 - **Call:** `import torch2rust as torch`. A program for PyTorch changes only the lines that import it.
 - **Missing names** raise an error that is a `NotImplementedError` and an `AttributeError`, so `hasattr` is `False`.
+  Python makes an `ImportError` of it in `from torch2rust.nn import LSTM`.
 - **One wheel** for each system works on Python 3.10 and later. NumPy is optional.
 - `from_numpy` and `.numpy()` share memory, and changes from outside are not locked.
 - Long computations give up the lock of the interpreter.
-- Tensors of torch2rust and PyTorch cannot be mixed. Packages that import PyTorch, such as torchvision, still use PyTorch;
+- A tensor of PyTorch in a function of torch2rust is a `TypeError`, and the other way round as well. Packages that import PyTorch, such as torchvision, still use PyTorch;
   NumPy arrays go between them.
 
 ## C: `torch2rust.h`

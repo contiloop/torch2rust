@@ -43,13 +43,16 @@ settings of the repository. Delete both tokens after the release.
 ```sh
 version=$(cargo xtask version)
 gh workflow run release.yml --ref main
-gh run list --workflow release.yml --limit 1      # shows the number of the run
+gh run list --workflow release.yml --commit "$(git rev-parse HEAD)" --limit 1
 gh run watch <number> --exit-status
 files=target/release-files
 gh run download <number> --name release --dir $files
-.venv/bin/python tests/release/check.py $files    # looks into all files, prints their SHA-256
+.venv/bin/python tests/release/check.py $files
 ```
 
+- **The third command shows the number of the run.** It prints nothing until the run exists; repeat it then. It has to be the
+  run of this commit: the files of an older one contain an older README.
+- **The last command** looks into all files and prints their SHA-256.
 - **All jobs have to pass.** GitHub sometimes has no Mac free and then cancels a job with "not acquired by Runner".
   `gh run rerun <number> --failed` starts it again.
 - **The machines of GitHub do not offer `mps`.** On a Mac with macOS 15, this trains there as well:
@@ -70,7 +73,8 @@ gh release create "v$version" $files/torch2rust-c-*.tar.gz $files/SHA256SUMS --d
 
 ## 4. crates.io
 
-Cargo asks for the token and stores it in the keychain of macOS:
+Cargo asks for the token and stores it in the keychain of macOS. Stay in this shell until `cargo logout` at the end, because
+another one does not know the setting, and the token would stay in the keychain:
 
 ```sh
 export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS=cargo:macos-keychain
@@ -78,7 +82,8 @@ cargo login
 ```
 
 **The first release** has 12 new crates, and crates.io allows five at once and then one every ten minutes. Before that day,
-you can ask help@crates.io for a higher limit. Otherwise this takes 70 minutes. Each crate comes after those that it needs:
+you can ask help@crates.io for a higher limit, which they give only in exceptional cases. So plan 70 minutes. Each crate
+comes after those that it needs:
 
 ```sh
 for name in torch2rust-c10 torch2rust-codegen torch2rust-macros torch2rust-aten torch2rust-autograd; do
@@ -148,4 +153,5 @@ cargo new trial && cd trial && cargo add torch2rust && cargo build --release
   the log.
 - Download the archive for C from the release and run `tests/release/c.sh <archive>`.
 
-Delete both tokens on the pages where you made them.
+Delete both tokens on the pages where you made them. Then say in `docs/tracking/status.md` and in the description of the
+repository on GitHub that the version is out.

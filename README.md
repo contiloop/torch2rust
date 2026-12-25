@@ -31,7 +31,7 @@ Names, arguments, defaults and errors are those of PyTorch. So this program prin
 It works in Python, Rust and C:
 
 - tensors with views, broadcasting and indexing, and automatic differentiation
-- layers: linear, convolutions over one and two dimensions, pooling, normalizations, dropout, embeddings,
+- layers: linear, convolutions over one and two dimensions, pooling over two, normalizations, dropout, embeddings,
   attention and the transformer encoder
 - the losses and activations that go with them
 - the optimizers SGD, Adam and AdamW
@@ -42,7 +42,8 @@ It is missing:
 
 - `torch.compile`, mixed precision and all computation with half precision
 - `optim.lr_scheduler` and the other optimizers
-- recurrent layers, transposed convolutions, convolutions over three dimensions, the transformer decoder
+- recurrent layers, transposed convolutions, convolutions over three dimensions, pooling over one or three, the
+  transformer decoder
 - complex, quantized and sparse tensors
 - several GPUs and distributed training
 - torchvision and other packages that import PyTorch

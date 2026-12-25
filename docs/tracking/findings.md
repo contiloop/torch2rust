@@ -52,11 +52,12 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **Suffers:** programs that depend on exactly these. **Why not solved:** each would cost speed or a kernel of its own, and
   nobody has asked for it.
 
-## No warnings
+## No warnings in Rust and C
 
-- **When:** PyTorch prints a warning, such as for different shapes in `mse_loss` or `softmax` without `dim`.
+- **When:** a call for which PyTorch prints a warning, such as different shapes in `mse_loss` or `softmax` without `dim`. The
+  Python package prints them itself (`warn` in `python/src/Exceptions.rs`).
 - **Suffers:** a mistake that PyTorch points out stays unnoticed.
-- **Why not solved:** c10 has no mechanism for warnings yet. It needs one that Rust, Python and C can redirect.
+- **Why not solved:** c10 has no mechanism for warnings yet. It needs one that each language can redirect.
 
 ## A killed process leaves a temporary file
 

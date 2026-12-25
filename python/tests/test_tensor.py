@@ -538,3 +538,17 @@ def test_attributes(m):
         x.name_of_mine  # noqa: B018
     with pytest.raises(AttributeError):
         x.shape = (1,)
+
+
+@pytest.mark.parametrize("name", ["all", "any"])
+def test_half_is_true_for_an_output_of_uint8(name):
+    """PyTorch's CPU makes a ``uint8`` of 0.5 first, which is 0. Its ``mps`` does not, and neither do we."""
+
+    def run(m, device):
+        out = m.zeros((), dtype=m.uint8, device=device)
+        return getattr(m, name)(m.tensor([0.5, 0.5], device=device), out=out).item()
+
+    assert run(torch, "cpu") == 0
+    assert run(torch2rust, "cpu") == 1
+    if torch2rust.backends.mps.is_available():
+        assert run(torch, "mps") == run(torch2rust, "mps") == 1

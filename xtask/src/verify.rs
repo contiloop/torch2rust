@@ -3,7 +3,7 @@
 //! Runs every check and reports each result. A check that cannot run here is reported as skipped.
 
 use crate::util::{root, run as sh};
-use crate::{deps, header, licences, portmap, python, speed, test, version};
+use crate::{deps, header, licences, notices, portmap, python, speed, test, version};
 
 type Check = Box<dyn FnOnce() -> Result<(), String>>;
 
@@ -27,6 +27,7 @@ pub fn run() -> Result<(), String> {
         ("version", Box::new(version::check)),
         ("speed in the README", Box::new(|| speed::run(true))),
         ("licence files", Box::new(licence_files)),
+        ("notices of others", Box::new(notices::check)),
         ("licences of the dependencies", Box::new(|| licences::run(true))),
         (
             "dependency licences and advisories",

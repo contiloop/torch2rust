@@ -12,14 +12,17 @@ Each rule has a check, or says what breaks.
 - Names of functions stay those of the original in snake_case, because people compare the two.
 - PyTorch has layers, optimizers and loaders twice, in Python and in C++. Ours follow the Python side. The C++ files are
   `merged`.
-- Copyright notices of PyTorch stay. `LICENSE` and `NOTICE` in the crates are links to those at the top.
+- Copyright notices of PyTorch stay. If an original contains code of others with a notice, that goes into our file and into
+  `NOTICE`, because binaries need it as well. `verify` compares the originals with `NOTICE`. Both files in the crates are
+  links to those at the top.
 
 ## Tests
 
 - The test comes before the code. A Python program in `tests/parity/suites` makes calls with the real PyTorch, and Rust
   makes the same ones. No test has a number that a person has typed.
-- Tolerance as `|a-e| <= atol + rtol*|e|`: `rtol 1.3e-6, atol 1e-5` for `float32` and `1e-7, 1e-7` for `float64` on the CPU,
-  `1e-4, 1e-4` for `float32` on a GPU. Integers and `bool` are equal. A wider one needs an error analysis in the test.
+- Tolerance for a result `a` and the expected `e`. `|a-e| <= atol + rtol*|e|`, with
+  1e-5 and 1.3e-6 for `float32` on the CPU, 1e-4 and 1e-4 on a GPU, 1e-7 and 1e-7 for `float64` (`Tolerance` in
+  `crates/torch2rust-parity/src/lib.rs`). The operator tests ask for a little more (`cpu_tolerance` in `calls.rs`). Integers and `bool` are equal. A wider one needs an error analysis in the test.
 - An intended difference from PyTorch is in one of the lists of known differences with its reason. A call that is left out
   without a reason hides mistakes.
 - A test that uses a tensor registers the backends itself (`common::reference::register()` and the like in the inner

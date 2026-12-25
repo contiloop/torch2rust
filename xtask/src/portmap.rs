@@ -22,6 +22,36 @@ pub fn run(check: bool) -> Result<(), String> {
     let root = root();
     let list = read(&root.join(LIST))?;
     let originals: Vec<&str> = list.lines().collect();
+    let map = render(&originals, &sources()?)?;
+    let done = map.lines().skip(1).filter(|line| !line.contains(",todo,")).count();
+    if check {
+        if read(&root.join(MAP))? != map {
+            return Err(format!("{MAP} is out of date; run `cargo xtask portmap`"));
+        }
+    } else {
+        write(&root.join(MAP), &map)?;
+    }
+    println!("{MAP}: {} original files, {done} started", originals.len());
+    Ok(())
+}
+
+/// The originals from which code has come, with the file that has it now. What is `replaced` or `generated`
+/// has none of the text of its original.
+pub fn originals_of_code() -> Result<Vec<(String, String)>, String> {
+    let mut found = Vec::new();
+    for (rust_path, text) in sources()? {
+        for (original, status, _) in parse_header(&rust_path, &text)? {
+            if ["ported", "partial", "merged"].contains(&status.as_str()) {
+                found.push((original, rust_path.clone()));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Our files that can have a header, with their text.
+pub fn sources() -> Result<Vec<(String, String)>, String> {
+    let root = root();
     let mut sources = files_under(&root.join("crates"), "rs");
     sources.extend(files_under(&root.join("python"), "rs"));
     sources.extend(files_under(&root.join("python/torch2rust"), "py"));
@@ -36,17 +66,7 @@ pub fn run(check: bool) -> Result<(), String> {
         }
         files.push((relative.to_string_lossy().into_owned(), text));
     }
-    let map = render(&originals, &files)?;
-    let done = map.lines().skip(1).filter(|line| !line.contains(",todo,")).count();
-    if check {
-        if read(&root.join(MAP))? != map {
-            return Err(format!("{MAP} is out of date; run `cargo xtask portmap`"));
-        }
-    } else {
-        write(&root.join(MAP), &map)?;
-    }
-    println!("{MAP}: {} original files, {done} started", originals.len());
-    Ok(())
+    Ok(files)
 }
 
 /// Rewrites the list of originals from the fetched source, or checks it.

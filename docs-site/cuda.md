@@ -26,7 +26,7 @@ The first use of the device prints a warning.
   `exp`, `log` and `tanh`, of which `softmax`, `cross_entropy`, `gelu` and `randn` are made. Without it, these are an
   error. If the toolkit is not in `/usr/local/cuda`, `/opt/cuda`, `/usr/lib/cuda` or `/usr`, set `CUDA_PATH` to its
   folder.
-- In Rust, a connection to the internet for the first build, which downloads LLVM. If `nvcc` is in the `PATH` then, its
+- In Rust, a connection to the internet for the first build, which downloads an LLVM that needs glibc 2.34 or later. If `nvcc` is in the `PATH` then, its
   version has to be one from 11.4 to 13.4.
 
 ## What differs from PyTorch

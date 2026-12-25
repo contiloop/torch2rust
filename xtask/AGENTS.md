@@ -12,5 +12,5 @@
 - `deps` lists what the inner crates may use. A longer list needs a reason that holds for all systems.
 - `bench` lets both sides take turns, and compares medians.
 
-**Tests:** `cargo test -p xtask`. The checks themselves need a test that breaks them: a file with a wrong header, a forbidden
-dependency.
+**Tests:** `cargo test -p xtask`. A check needs a test with something that it has to refuse, or it can turn green for ever.
+`deps` has none yet.

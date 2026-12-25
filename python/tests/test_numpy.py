@@ -153,3 +153,27 @@ else:
 def test_importing_the_package_does_not_import_numpy():
     code = "import sys, torch2rust; assert 'numpy' not in sys.modules and 'torch' not in sys.modules"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.parametrize(
+    "mix",
+    [
+        lambda x, y: x + y,
+        lambda x, y: y + x,
+        lambda x, y: torch2rust.stack([x, y]),
+        lambda x, y: torch.stack([y, x]),
+        lambda x, y: torch.sin(x),
+        lambda x, y: torch2rust.nn.Linear(2, 2)(y),
+        lambda x, y: torch.nn.Linear(2, 2)(x),
+        lambda x, y: x.add_(y),
+    ],
+)
+def test_tensors_of_pytorch_need_a_conversion(mix):
+    """Not a recursion without end."""
+    x, y = torch2rust.ones(2), torch.ones(2)
+    # Python replaces the message where both sides of an operator refuse.
+    with pytest.raises(TypeError, match="from_numpy|unsupported operand"):
+        mix(x, y)
+    # The error leaves nothing behind.
+    assert (x + torch2rust.from_numpy(y.numpy())).tolist() == [2.0, 2.0]
+    assert isinstance(torch2rust.Tensor.__torch_function__(torch2rust.sin, (torch2rust.Tensor,), (x,)), torch2rust.Tensor)

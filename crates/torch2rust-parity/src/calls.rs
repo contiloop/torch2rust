@@ -3,8 +3,8 @@
 //! Makes the operator calls of a suite such as `aten_ops` and compares the results with those of
 //! PyTorch.
 
-use crate::Case;
 use crate::boxed::{Arguments, IValue, call_boxed};
+use crate::{Case, Tolerance};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -45,9 +45,9 @@ pub trait Setting {
         !(expected.get("ran_on").is_some() && has_mixed_types(call)) && has_defined_strides(call)
     }
 
-    /// How far an element of the type may be from that of PyTorch, relative to its size or to 1.
-    fn tolerance(&self, _call: &Value, dtype: &str) -> f64 {
-        cpu_tolerance(dtype)
+    /// How far an element of the type may be from that of PyTorch, which is `expected`.
+    fn tolerance(&self, _call: &Value, dtype: &str, expected: f64) -> f64 {
+        cpu_tolerance(dtype, expected)
     }
 }
 
@@ -317,24 +317,33 @@ fn run_with(call: &Value, device: Device, call_operator: &CallOperator) -> Optio
     })
 }
 
-/// The tolerance of the CPU for the type of a result.
-pub fn cpu_tolerance(dtype: &str) -> f64 {
-    match dtype {
+/// The tolerance of the CPU for a result of the type: that of the requirements ([`Tolerance::cpu`]), and at
+/// most this part of the number, or of 1 if it is smaller.
+pub fn cpu_tolerance(dtype: &str, expected: f64) -> f64 {
+    let part = match dtype {
         "float16" => 1e-3,
         "bfloat16" => 1e-2,
         "float32" => 1e-5,
         _ => 1e-9,
-    }
+    };
+    let Tolerance { rtol, atol } = Tolerance::cpu(dtype);
+    let size = expected.abs();
+    let most = part * size.max(1.0);
+    if dtype.contains("float") { most.min(atol + rtol * size) } else { 0.0 }
 }
 
-fn is_close(actual: &Value, expected: &Value, tolerance: f64) -> bool {
+fn is_close(actual: &Value, expected: &Value, tolerance: impl Fn(f64) -> f64) -> bool {
     if actual == expected {
         return true;
+    }
+    // Integers are equal or wrong. Those above 2^53 would lose digits below.
+    if !actual.is_f64() && expected.is_i64() {
+        return false;
     }
     let as_number = |value: &Value| value.as_f64().or_else(|| value.as_str()?.parse().ok());
     let (Some(a), Some(e)) = (as_number(actual), as_number(expected)) else { return false };
     // Next to an infinite number, any distance would be allowed.
-    let is_near = e.is_finite() && (a - e).abs() <= tolerance * e.abs().max(1.0);
+    let is_near = e.is_finite() && (a - e).abs() <= tolerance(e);
     a == e || (a.is_nan() && e.is_nan()) || is_near
 }
 
@@ -364,7 +373,7 @@ fn difference(
     }
     for (a, e) in actual.iter().zip(&expected) {
         if let Some(value) = e.get("value") {
-            if !is_close(&a["value"], value, setting.tolerance(call, "float32")) {
+            if !is_close(&a["value"], value, |e| setting.tolerance(call, "float32", e)) {
                 return Some("value".to_owned());
             }
             continue;
@@ -383,7 +392,7 @@ fn difference(
             let has_float32 = call["args"].to_string().contains("float32");
             let dtype = e["dtype"].as_str().unwrap();
             let dtype = if dtype == "float64" && has_float32 { "float32" } else { dtype };
-            let tolerance = setting.tolerance(call, dtype);
+            let tolerance = |e| setting.tolerance(call, dtype, e);
             let mut pairs = a_values.iter().zip(e_values);
             if a_values.len() != e_values.len() || !pairs.all(|(a, e)| is_close(a, e, tolerance)) {
                 return Some("values".to_owned());
@@ -439,5 +448,25 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             text += &format!("  {op}: {what} ({} calls)\n{}\n", examples.len(), examples[0]);
         }
         panic!("{failed} of {} calls in {} differ:\n{text}", calls.len(), case.name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integers_are_equal_and_numbers_as_close_as_required() {
+        let close = |a: Value, e: Value, dtype| is_close(&a, &e, |e| cpu_tolerance(dtype, e));
+        assert!(!close(json!(5_000_000_001_i64), json!(5_000_000_000_i64), "int64"));
+        assert!(!close(json!(i64::MAX), json!(i64::MAX - 1), "int64"));
+        assert!(close(json!(1.000_009), json!(1.0), "float32"));
+        assert!(!close(json!(1.000_02), json!(1.0), "float32"));
+        // 1.3e-6 of the number, and 1e-5.
+        assert!(close(json!(1000.0012), json!(1000.0), "float32"));
+        assert!(!close(json!(1000.002), json!(1000.0), "float32"));
+        assert!(close(json!("inf"), json!("inf"), "float32"));
+        assert!(!close(json!(1e30), json!("inf"), "float32"));
+        assert!(!close(json!("nan"), json!(0.0), "float32"));
     }
 }

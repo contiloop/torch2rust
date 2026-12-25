@@ -210,8 +210,12 @@ impl Setting for Gpu {
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.
-    fn tolerance(&self, _call: &Value, dtype: &str) -> f64 {
-        if dtype == "float32" { 1e-4 } else { cpu_tolerance(dtype) }
+    fn tolerance(&self, _call: &Value, dtype: &str, expected: f64) -> f64 {
+        if dtype == "float32" {
+            1e-4 * expected.abs().max(1.0)
+        } else {
+            cpu_tolerance(dtype, expected)
+        }
     }
 }
 

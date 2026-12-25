@@ -1,6 +1,6 @@
 [package]
 name = "torch2rust-gpu"
-description = "GPU backend: kernels written in Rust with CubeCL for Metal and CUDA"
+description = "GPU backend: kernels written in Rust with CubeCL for Metal, and for CUDA as an experiment that has never run on NVIDIA hardware"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

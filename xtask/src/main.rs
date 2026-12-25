@@ -10,6 +10,7 @@ mod deps;
 mod header;
 mod licences;
 mod linking;
+mod notices;
 mod portmap;
 mod python;
 mod setup;
@@ -54,7 +55,9 @@ fn main() -> ExitCode {
         Some("python") => python::run(&rest),
         Some("deps") => deps::run(),
         Some("header") => header::run(rest.contains(&"--check")),
-        Some("licences") => licences::run(rest.contains(&"--check")),
+        Some("licences") => {
+            licences::run(rest.contains(&"--check")).and_then(|()| notices::check())
+        }
         Some("capi") => capi::run(&rest),
         Some("crates") => crates::run(),
         Some("version") => version::run(&rest),
