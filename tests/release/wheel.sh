@@ -21,8 +21,8 @@ new/bin/python --version
 
 echo "== without NumPy"
 new/bin/pip install --quiet --no-index "$wheel"
-new/bin/python - "$version" <<'PYTHON'
-import platform, sys
+new/bin/python - "$version" "$(basename "$wheel")" <<'PYTHON'
+import sys
 import torch2rust as torch
 
 assert torch.__version__ == sys.argv[1], torch.__version__
@@ -30,8 +30,8 @@ x = torch.arange(6.0).reshape(2, 3).requires_grad_()
 (x @ x.T).sum().backward()
 assert x.grad.tolist() == [[6.0, 10.0, 14.0]] * 2, x.grad
 assert "numpy" not in sys.modules
-# The experiment is in the wheel for Linux and switched off.
-assert torch.backends.cuda.is_built() == (platform.system() == "Linux")
+# The experiment is in the published wheel for Linux and switched off. pip compiles the source without it.
+assert torch.backends.cuda.is_built() == ("manylinux" in sys.argv[2])
 assert not torch.cuda.is_available()
 # This device needs macOS 15.
 if torch.backends.mps.is_available():
