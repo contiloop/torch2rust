@@ -4369,8 +4369,8 @@ torch/cpu/amp/autocast_mode.py,todo,,
 torch/cpu/amp/grad_scaler.py,todo,,
 torch/csrc/CudaIPCTypes.cpp,todo,,
 torch/csrc/CudaIPCTypes.h,todo,,
-torch/csrc/DataLoader.cpp,todo,,
-torch/csrc/DataLoader.h,todo,,
+torch/csrc/DataLoader.cpp,merged,python/src/utils/data/worker.rs,
+torch/csrc/DataLoader.h,merged,python/src/utils/data/worker.rs,
 torch/csrc/Device.cpp,partial,python/src/Device.rs,use as a context manager
 torch/csrc/Device.h,partial,python/src/Device.rs,use as a context manager
 torch/csrc/DeviceAccelerator.cpp,todo,,
@@ -4404,8 +4404,8 @@ torch/csrc/Storage.cpp,partial,python/src/Storage.rs,every method but the size t
 torch/csrc/Storage.h,partial,python/src/Storage.rs,every method but the size the address and the device typed storages
 torch/csrc/StorageMethods.cpp,todo,,
 torch/csrc/StorageMethods.h,todo,,
-torch/csrc/StorageSharing.cpp,todo,,
-torch/csrc/StorageSharing.h,todo,,
+torch/csrc/StorageSharing.cpp,replaced,python/src/utils/data/shared_memory.rs,
+torch/csrc/StorageSharing.h,replaced,python/src/utils/data/shared_memory.rs,
 torch/csrc/Stream.cpp,todo,,
 torch/csrc/Stream.h,todo,,
 torch/csrc/THConcat.h,todo,,
@@ -6887,7 +6887,7 @@ torch/multiprocessing/__init__.py,todo,,
 torch/multiprocessing/_atfork.py,todo,,
 torch/multiprocessing/pool.py,todo,,
 torch/multiprocessing/queue.py,todo,,
-torch/multiprocessing/reductions.py,todo,,
+torch/multiprocessing/reductions.py,replaced,python/src/utils/data/shared_memory.rs,
 torch/multiprocessing/spawn.py,todo,,
 torch/nativert/ModelRunner.cpp,todo,,
 torch/nativert/ModelRunner.h,todo,,
@@ -7018,7 +7018,7 @@ torch/nn/backends/__init__.py,todo,,
 torch/nn/backends/thnn.py,todo,,
 torch/nn/common_types.py,merged,crates/torch2rust-nn/src/modules/utils.rs,
 torch/nn/cpp.py,todo,,
-torch/nn/functional.py,partial,crates/torch2rust-nn/src/functional.rs,the functions of modules that do not exist yet size_average reduce
+torch/nn/functional.py,partial,crates/torch2rust-nn/src/functional.rs,the functions of modules that do not exist yet and in Rust size_average and reduce
 torch/nn/functional.pyi.in,merged,crates/torch2rust-nn/src/functional.rs,
 torch/nn/grad.py,todo,,
 torch/nn/init.py,partial,crates/torch2rust-nn/src/init.rs,trunc_normal_ eye_ dirac_ orthogonal_ sparse_ the deprecated names
@@ -7039,12 +7039,12 @@ torch/nn/intrinsic/quantized/modules/bn_relu.py,todo,,
 torch/nn/intrinsic/quantized/modules/conv_relu.py,todo,,
 torch/nn/intrinsic/quantized/modules/linear_relu.py,todo,,
 torch/nn/modules/__init__.py,partial,crates/torch2rust-nn/src/modules/mod.rs,what the headers of the other files miss
-torch/nn/modules/_functions.py,todo,,
+torch/nn/modules/_functions.py,partial,python/src/nn/hooks.rs,SyncBatchNorm CrossMapLRN2d
 torch/nn/modules/activation.py,partial,crates/torch2rust-nn/src/modules/activation.rs,Threshold RReLU Hardtanh ReLU6 Hardsigmoid Hardswish ELU CELU SELU GLU Hardshrink LogSigmoid Softplus Softshrink PReLU Softsign Tanhshrink Softmin Softmax2d Mish
 torch/nn/modules/adaptive.py,todo,,
 torch/nn/modules/batchnorm.py,partial,crates/torch2rust-nn/src/modules/batchnorm.rs,BatchNorm3d SyncBatchNorm the lazy modules
 torch/nn/modules/channelshuffle.py,todo,,
-torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict addition and multiplication of Sequential
+torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict and in Rust what only the Python package has: addition and multiplication of Sequential
 torch/nn/modules/conv.py,partial,crates/torch2rust-nn/src/modules/conv.rs,Conv3d the transposed convolutions the lazy modules
 torch/nn/modules/distance.py,todo,,
 torch/nn/modules/dropout.py,partial,crates/torch2rust-nn/src/modules/dropout.rs,Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
@@ -7054,7 +7054,7 @@ torch/nn/modules/instancenorm.py,todo,,
 torch/nn/modules/lazy.py,todo,,
 torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bilinear LazyLinear
 torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d PoissonNLLLoss GaussianNLLLoss KLDivLoss BCELoss HingeEmbeddingLoss MultiLabelMarginLoss SmoothL1Loss HuberLoss SoftMarginLoss MultiLabelSoftMarginLoss CosineEmbeddingLoss MarginRankingLoss MultiMarginLoss TripletMarginLoss TripletMarginWithDistanceLoss CTCLoss
-torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,hooks extra state get_submodule set_submodule get_parameter get_buffer to_empty share_memory assign of load_state_dict compile type and the shortcuts of to
+torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,hooks for all modules backward hooks that are not full to_empty share_memory compile type and in Rust what only the Python package has: hooks extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
 torch/nn/modules/padding.py,todo,,
 torch/nn/modules/pixelshuffle.py,todo,,
@@ -7072,7 +7072,7 @@ torch/nn/parallel/distributed.py,todo,,
 torch/nn/parallel/parallel_apply.py,todo,,
 torch/nn/parallel/replicate.py,todo,,
 torch/nn/parallel/scatter_gather.py,todo,,
-torch/nn/parameter.py,partial,crates/torch2rust-nn/src/parameter.rs,UninitializedParameter UninitializedBuffer is_lazy __deepcopy__ __repr__
+torch/nn/parameter.py,partial,crates/torch2rust-nn/src/parameter.rs,UninitializedParameter UninitializedBuffer is_lazy and in Rust __deepcopy__ and __repr__
 torch/nn/parameter.pyi,merged,crates/torch2rust-nn/src/parameter.rs,
 torch/nn/qat/__init__.py,todo,,
 torch/nn/qat/dynamic/__init__.py,todo,,
@@ -7246,7 +7246,7 @@ torch/optim/asgd.py,todo,,
 torch/optim/lbfgs.py,todo,,
 torch/optim/lr_scheduler.py,todo,,
 torch/optim/nadam.py,todo,,
-torch/optim/optimizer.py,partial,crates/torch2rust-optim/src/optimizer.rs,hooks __repr__ capturable differentiable tensors as options state that belongs to no parameter
+torch/optim/optimizer.py,partial,crates/torch2rust-optim/src/optimizer.rs,capturable differentiable tensors as options and in Rust what only the Python package has: hooks __repr__ state that belongs to no parameter
 torch/optim/radam.py,todo,,
 torch/optim/rmsprop.py,todo,,
 torch/optim/rprop.py,todo,,
@@ -7524,13 +7524,13 @@ torch/utils/cpp_backtrace.py,todo,,
 torch/utils/cpp_extension.py,todo,,
 torch/utils/data/__init__.py,partial,crates/torch2rust-data/src/lib.rs,what the headers of the other files miss
 torch/utils/data/_utils/__init__.py,replaced,crates/torch2rust-data/src/_utils/mod.rs,
-torch/utils/data/_utils/collate.py,partial,crates/torch2rust-data/src/_utils/collate.rs,default_collate_fn_map arrays of NumPy
-torch/utils/data/_utils/fetch.py,partial,crates/torch2rust-data/src/_utils/fetch.rs,_IterableDatasetFetcher
+torch/utils/data/_utils/collate.py,partial,crates/torch2rust-data/src/_utils/collate.rs,in Rust what only the Python package has: default_collate_fn_map arrays of NumPy
+torch/utils/data/_utils/fetch.py,partial,crates/torch2rust-data/src/_utils/fetch.rs,in Rust _IterableDatasetFetcher which only the Python package has
 torch/utils/data/_utils/pin_memory.py,todo,,
-torch/utils/data/_utils/signal_handling.py,todo,,
-torch/utils/data/_utils/worker.py,partial,crates/torch2rust-data/src/_utils/worker.rs,worker processes worker_init_fn WorkerInfo::dataset WorkerInfo::rng the seed of NumPy IterableDataset persistent workers
+torch/utils/data/_utils/signal_handling.py,replaced,python/src/utils/data/worker.rs,
+torch/utils/data/_utils/worker.py,partial,crates/torch2rust-data/src/_utils/worker.rs,datapipes and in Rust what only the Python package has: worker processes worker_init_fn WorkerInfo::dataset IterableDataset persistent workers
 torch/utils/data/backward_compatibility.py,todo,,
-torch/utils/data/dataloader.py,partial,crates/torch2rust-data/src/dataloader.rs,IterableDataset pin_memory timeout worker_init_fn multiprocessing_context prefetch_factor persistent_workers in_order worker processes datapipes check_worker_number_rationality
+torch/utils/data/dataloader.py,partial,crates/torch2rust-data/src/dataloader.rs,pinned memory datapipes and in Rust what only the Python package has: IterableDataset timeout worker_init_fn multiprocessing_context prefetch_factor persistent_workers in_order worker processes check_worker_number_rationality
 torch/utils/data/datapipes/__init__.py,todo,,
 torch/utils/data/datapipes/_decorator.py,todo,,
 torch/utils/data/datapipes/_hook_iterator.py,todo,,
@@ -7565,7 +7565,7 @@ torch/utils/data/datapipes/utils/__init__.py,todo,,
 torch/utils/data/datapipes/utils/common.py,todo,,
 torch/utils/data/datapipes/utils/decoder.py,todo,,
 torch/utils/data/datapipes/utils/snapshot.py,todo,,
-torch/utils/data/dataset.py,partial,crates/torch2rust-data/src/dataset.rs,IterableDataset StackDataset ConcatDataset ChainDataset the warning of random_split about empty parts
+torch/utils/data/dataset.py,partial,crates/torch2rust-data/src/dataset.rs,StackDataset ConcatDataset ChainDataset and in Rust IterableDataset and the warning of random_split about empty parts
 torch/utils/data/distributed.py,todo,,
 torch/utils/data/graph.py,todo,,
 torch/utils/data/graph_settings.py,todo,,
@@ -7579,7 +7579,7 @@ torch/utils/hipify/constants.py,todo,,
 torch/utils/hipify/cuda_to_hip_mappings.py,todo,,
 torch/utils/hipify/hipify_python.py,todo,,
 torch/utils/hipify/version.py,todo,,
-torch/utils/hooks.py,todo,,
+torch/utils/hooks.py,partial,python/src/nn/hooks.rs,hooks of nodes unserializable_hook warn_if_has_hooks
 torch/utils/jit/__init__.py,todo,,
 torch/utils/jit/log_extract.py,todo,,
 torch/utils/mkldnn.py,todo,,
