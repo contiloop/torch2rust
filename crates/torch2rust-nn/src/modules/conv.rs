@@ -11,9 +11,11 @@
 use super::module::{Forward, Member, ModuleField};
 use super::utils::{Size, python_tuple};
 use crate::{Module, Parameter, functional, init};
+use std::str::FromStr;
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{
-    Device, Result, ScalarType, torch_check, torch_check_not_implemented, torch_check_value,
+    Device, Error, Result, ScalarType, torch_check, torch_check_not_implemented, torch_check_value,
+    torch_error,
 };
 
 /// How many zeros a convolution adds around its input.
@@ -60,8 +62,26 @@ pub enum PaddingMode {
     Circular,
 }
 
+impl FromStr for PaddingMode {
+    type Err = Error;
+
+    fn from_str(name: &str) -> Result<PaddingMode> {
+        const MODES: [PaddingMode; 4] = [
+            PaddingMode::Zeros,
+            PaddingMode::Reflect,
+            PaddingMode::Replicate,
+            PaddingMode::Circular,
+        ];
+        MODES.into_iter().find(|mode| mode.name() == name).ok_or_else(|| {
+            let names = MODES.map(PaddingMode::name);
+            torch_error!(Value, "padding_mode must be one of {names:?}, but got padding_mode='{name}'")
+        })
+    }
+}
+
 impl PaddingMode {
-    fn name(self) -> &'static str {
+    /// The name in Python.
+    pub fn name(self) -> &'static str {
         match self {
             PaddingMode::Zeros => "zeros",
             PaddingMode::Reflect => "reflect",
@@ -238,6 +258,21 @@ macro_rules! convolutions {
                 kernel_size: impl Into<Size<$dims>>,
                 opts: $opts,
             ) -> Result<$name> {
+                let module = $name::try_uninit_opts(in_channels, out_channels, kernel_size, opts)?;
+                module.try_reset_parameters()?;
+                Ok(module)
+            }
+
+            #[doc = concat!(
+                "A layer whose parameters have no values yet. [`", stringify!($name),
+                "::try_reset_parameters`] draws them."
+            )]
+            pub fn try_uninit_opts(
+                in_channels: i64,
+                out_channels: i64,
+                kernel_size: impl Into<Size<$dims>>,
+                opts: $opts,
+            ) -> Result<$name> {
                 let (kernel_size, stride) = (kernel_size.into().each(), opts.stride.each());
                 let $opts { padding, groups, padding_mode, device, dtype, .. } = opts;
                 check_settings(in_channels, out_channels, groups, padding, stride)?;
@@ -248,7 +283,7 @@ macro_rules! convolutions {
                 size.extend(kernel_size);
                 let weight = parameter(&size)?;
                 let bias = if opts.bias { Some(parameter(&[out_channels])?) } else { None };
-                let module = $name {
+                Ok($name {
                     in_channels,
                     out_channels,
                     kernel_size,
@@ -259,9 +294,7 @@ macro_rules! convolutions {
                     padding_mode,
                     weight,
                     bias,
-                };
-                module.try_reset_parameters()?;
-                Ok(module)
+                })
             }
 
             /// Draws new weights.

@@ -256,6 +256,18 @@ impl Module for NonDynamicallyQuantizableLinear {
     }
 }
 
+impl From<Linear> for NonDynamicallyQuantizableLinear {
+    fn from(linear: Linear) -> NonDynamicallyQuantizableLinear {
+        NonDynamicallyQuantizableLinear(linear)
+    }
+}
+
+impl From<NonDynamicallyQuantizableLinear> for Linear {
+    fn from(linear: NonDynamicallyQuantizableLinear) -> Linear {
+        linear.0
+    }
+}
+
 impl std::ops::Deref for NonDynamicallyQuantizableLinear {
     type Target = Linear;
 
@@ -428,6 +440,18 @@ impl MultiheadAttention {
         num_heads: i64,
         opts: MultiheadAttentionOpts,
     ) -> Result<MultiheadAttention> {
+        let attention = MultiheadAttention::try_uninit_opts(embed_dim, num_heads, opts)?;
+        attention.try_reset_parameters()?;
+        Ok(attention)
+    }
+
+    /// A layer whose projections of the inputs have no values yet. The one of the output has them.
+    /// [`MultiheadAttention::try_reset_parameters`] draws the others.
+    pub fn try_uninit_opts(
+        embed_dim: i64,
+        num_heads: i64,
+        opts: MultiheadAttentionOpts,
+    ) -> Result<MultiheadAttention> {
         torch_check_value!(
             embed_dim > 0 && num_heads > 0,
             "embed_dim and num_heads must be greater than 0, got embed_dim={embed_dim} and \
@@ -449,7 +473,7 @@ impl MultiheadAttention {
         // The last layer draws its first weights before the projections do.
         let linear = LinearOpts { bias, device, dtype };
         let out_proj = Linear::try_new_opts(embed_dim, embed_dim, linear)?;
-        let attention = MultiheadAttention {
+        Ok(MultiheadAttention {
             embed_dim,
             kdim,
             vdim,
@@ -467,14 +491,12 @@ impl MultiheadAttention {
             out_proj: NonDynamicallyQuantizableLinear(out_proj),
             add_zero_attn: opts.add_zero_attn,
             training: Training::default(),
-        };
-        attention.try_reset_parameters()?;
-        Ok(attention)
+        })
     }
 
     /// `_reset_parameters`: draws new projections. The weight of the last layer stays, as in the
     /// original.
-    fn try_reset_parameters(&self) -> Result<()> {
+    pub fn try_reset_parameters(&self) -> Result<()> {
         let projections =
             [&self.in_proj_weight, &self.q_proj_weight, &self.k_proj_weight, &self.v_proj_weight];
         for weight in projections.into_iter().flatten() {

@@ -31,13 +31,14 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use smallvec::SmallVec;
 use std::ops::Deref;
 use std::ptr::null_mut;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust::{Device, Generator, Layout, MemoryFormat, Scalar, ScalarType, Tensor};
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_c10::DimVector;
 
 /// The number of parameters that a signature can have.
-const MAX_ARGS: usize = 24;
+const MAX_ARGS: usize = 25;
 
 pub type RawObject = *mut ffi::PyObject;
 
@@ -833,22 +834,57 @@ impl PythonArgParser {
     }
 }
 
+/// The signatures of a function.
+pub enum Texts {
+    Constant(&'static [&'static str]),
+    /// One signature whose defaults are defined elsewhere.
+    Made(fn() -> String),
+}
+
 /// A [`PythonArgParser`] that is made when a function is called for the first time.
 pub struct LazyParser {
-    texts: &'static [&'static str],
+    texts: Texts,
+    made: OnceLock<[&'static str; 1]>,
     parser: PyOnceLock<PythonArgParser>,
 }
 
 impl LazyParser {
     pub const fn new(texts: &'static [&'static str]) -> LazyParser {
-        LazyParser { texts, parser: PyOnceLock::new() }
+        LazyParser::from_texts(Texts::Constant(texts))
+    }
+
+    pub const fn from_texts(texts: Texts) -> LazyParser {
+        LazyParser { texts, made: OnceLock::new(), parser: PyOnceLock::new() }
+    }
+
+    fn texts(&self) -> &[&'static str] {
+        match self.texts {
+            Texts::Constant(texts) => texts,
+            // The function lives as long as the program, and so does its signature.
+            Texts::Made(make) => self.made.get_or_init(|| [make().leak()]),
+        }
+    }
+
+    /// The signature as `inspect` reads it: `forward($self, input, *, scale=None)`.
+    pub fn text_signature(&self) -> String {
+        let text = self.texts()[0];
+        let (name, params) = text.split_once('(').unwrap_or((text, ")"));
+        let params = params.strip_suffix(')').unwrap_or(params).split(", ").map(|param| {
+            // Without the type.
+            let param = param.split_once(' ').map_or(param, |(_, param)| param);
+            param.replace(['{', '}'], "")
+        });
+        let params = std::iter::once("$self".to_owned()).chain(params);
+        let params: Vec<String> = params.filter(|param| !param.is_empty()).collect();
+        format!("{name}({})", params.join(", "))
     }
 
     /// The signatures for people, a line for each. Those whose dimensions have names are not among them,
     /// because calling one is an error.
     pub fn documentation(&self) -> String {
         let is_supported = |text: &&&str| !text.contains("Dimname");
-        let lines = self.texts.iter().filter(is_supported).map(|text| match text.split_once('|') {
+        let texts = self.texts().iter().filter(is_supported);
+        let lines = texts.map(|text| match text.split_once('|') {
             Some((text, _)) => format!("{text} (deprecated)"),
             None => (*text).to_owned(),
         });
@@ -857,7 +893,7 @@ impl LazyParser {
 
     #[inline]
     pub fn get(&self, py: Python<'_>) -> &PythonArgParser {
-        self.parser.get_or_init(py, || PythonArgParser::new(py, self.texts))
+        self.parser.get_or_init(py, || PythonArgParser::new(py, self.texts()))
     }
 }
 
@@ -882,7 +918,7 @@ impl Deref for TensorArg<'_> {
 /// The arguments of a call after the parser has found the signature.
 pub struct PythonArgs<'a, 'py> {
     call: CallArguments<'a, 'py>,
-    self_: Option<&'a Bound<'py, PyAny>>,
+    pub self_: Option<&'a Bound<'py, PyAny>>,
     signature: &'a FunctionSignature,
     parsed: ParsedArgs,
     pub overloaded: Overloaded,
@@ -908,7 +944,7 @@ impl<'a, 'py> PythonArgs<'a, 'py> {
 
     #[inline]
     pub fn self_object(&self) -> &'a Bound<'py, PyAny> {
-        self.self_.expect("only methods ask for their tensor")
+        self.self_.expect("only methods ask for their object")
     }
 
     #[inline]
@@ -920,6 +956,32 @@ impl<'a, 'py> PythonArgs<'a, 'py> {
     #[inline]
     pub fn object(&self, i: usize) -> Option<Borrowed<'a, 'py, PyAny>> {
         (!self.is_none(i)).then(|| self.call.object(self.parsed.args[i]))
+    }
+
+    /// Adds the names of the function and the argument to an error about its type or value.
+    #[cold]
+    pub fn explain(&self, i: usize, error: PyErr) -> PyErr {
+        let (py, name) = (self.py(), self.signature.name);
+        let message = format!("{name}(): argument '{}': {}", self.param(i).name, error.value(py));
+        if error.is_instance_of::<PyTypeError>(py) {
+            PyTypeError::new_err(message)
+        } else if error.is_instance_of::<PyValueError>(py) {
+            PyValueError::new_err(message)
+        } else {
+            error
+        }
+    }
+
+    /// Whether an argument of any type is true, as Python decides it.
+    pub fn truth(&self, i: usize) -> PyResult<bool> {
+        let default = || Ok(self.param(i).default_value == "True");
+        self.object(i).map_or_else(default, |object| object.is_truthy())
+    }
+
+    /// An argument of any type that has to be a text.
+    pub fn text(&self, i: usize) -> PyResult<String> {
+        let default = || Ok(self.param(i).default_value.trim_matches('\'').to_owned());
+        self.object(i).map_or_else(default, |object| object.extract())
     }
 
     /// The object of an argument that is not optional.

@@ -80,6 +80,12 @@ impl ParamState for SGDState {
         let buffer = values.get("momentum_buffer").filter(|buffer| !buffer.is_none());
         Ok(SGDState { momentum_buffer: buffer.map(|buffer| cast(buffer, param)).transpose()? })
     }
+
+    fn from_own_dict(values: &Dict) -> Result<SGDState> {
+        let buffer = values.get("momentum_buffer").filter(|buffer| !buffer.is_none());
+        let buffer = buffer.map(|buffer| buffer.try_to_tensor().map(|b| b.shallow_clone()));
+        Ok(SGDState { momentum_buffer: buffer.transpose()? })
+    }
 }
 
 impl Algorithm for SGDOpts {

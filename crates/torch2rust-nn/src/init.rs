@@ -110,7 +110,7 @@ pub fn calculate_gain(nonlinearity: Nonlinearity, param: Option<f64>) -> f64 {
 
 /// How many inputs and outputs a weight connects. The dimensions after the second are those of a
 /// convolution.
-pub(crate) fn calculate_fan_in_and_fan_out(tensor: &Tensor) -> Result<(i64, i64)> {
+pub fn calculate_fan_in_and_fan_out(tensor: &Tensor) -> Result<(i64, i64)> {
     let sizes = tensor.sizes();
     torch_check_value!(
         sizes.len() >= 2,

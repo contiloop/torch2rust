@@ -134,12 +134,23 @@ impl Embedding {
         embedding_dim: i64,
         opts: EmbeddingOpts,
     ) -> Result<Embedding> {
+        let embedding = Embedding::try_uninit_opts(num_embeddings, embedding_dim, opts)?;
+        embedding.try_reset_parameters()?;
+        Ok(embedding)
+    }
+
+    /// A layer whose table has no values yet. [`Embedding::try_reset_parameters`] draws them.
+    pub fn try_uninit_opts(
+        num_embeddings: i64,
+        embedding_dim: i64,
+        opts: EmbeddingOpts,
+    ) -> Result<Embedding> {
         let wrap = |padding_idx| functional::wrap_padding_idx(padding_idx, num_embeddings);
         let padding_idx = opts.padding_idx.map(wrap).transpose()?;
         functional::check_not_sparse(opts.sparse)?;
         let size = [num_embeddings, embedding_dim];
         let weight = ops::empty::call(&size, opts.dtype, None, opts.device, None, None)?;
-        let embedding = Embedding {
+        Ok(Embedding {
             num_embeddings,
             embedding_dim,
             padding_idx,
@@ -147,9 +158,7 @@ impl Embedding {
             norm_type: opts.norm_type,
             scale_grad_by_freq: opts.scale_grad_by_freq,
             weight: Parameter::try_new(weight)?,
-        };
-        embedding.try_reset_parameters()?;
-        Ok(embedding)
+        })
     }
 
     /// An embedding with the rows of a matrix as its vectors. They are not learned further, unless the

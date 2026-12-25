@@ -153,11 +153,30 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 /// `torch.utils.hooks.RemovableHandle`: removes a hook from its dictionary.
 #[pyclass(module = "torch2rust.utils.hooks", frozen)]
 pub struct RemovableHandle {
-    #[pyo3(get)]
+    #[pyo3(get, name = "id")]
     id: u64,
     hooks_dict_ref: Py<PyWeakrefReference>,
     /// Others that have an entry with the same number.
     extra_dict_ref: Vec<Py<PyWeakrefReference>>,
+}
+
+impl RemovableHandle {
+    /// A handle for a hook in a dictionary, about which others can note something.
+    pub fn for_dicts(
+        hooks_dict: &Bound<'_, PyAny>,
+        extra: &[Bound<'_, PyAny>],
+    ) -> PyResult<RemovableHandle> {
+        let weak = |object: &Bound<'_, PyAny>| PyWeakrefReference::new(object).map(Bound::unbind);
+        Ok(RemovableHandle {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            hooks_dict_ref: weak(hooks_dict)?,
+            extra_dict_ref: extra.iter().map(weak).collect::<PyResult<_>>()?,
+        })
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 #[pymethods]
@@ -173,12 +192,7 @@ impl RemovableHandle {
             Some(extra) if extra.is_instance_of::<PyDict>() => vec![extra.clone()],
             Some(extra) => extra.try_iter()?.collect::<PyResult<Vec<_>>>()?,
         };
-        let weak = |object: &Bound<'_, PyAny>| PyWeakrefReference::new(object).map(Bound::unbind);
-        Ok(RemovableHandle {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            hooks_dict_ref: weak(hooks_dict)?,
-            extra_dict_ref: extra.iter().map(weak).collect::<PyResult<_>>()?,
-        })
+        RemovableHandle::for_dicts(hooks_dict, &extra)
     }
 
     fn remove(&self, py: Python<'_>) -> PyResult<()> {

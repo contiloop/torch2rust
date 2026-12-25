@@ -4204,6 +4204,7 @@ dependencies = [
  "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-codegen",
+ "torch2rust-optim",
 ]
 
 [[package]]

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""The functions behind the layers, for models that keep no layer for them."""
+
+from .. import _C
+from .._C._nn import avg_pool2d, gelu, leaky_relu_, linear, one_hot, scaled_dot_product_attention
+from .._C._nn_functional import (
+    adaptive_avg_pool2d,
+    batch_norm,
+    binary_cross_entropy_with_logits,
+    cross_entropy,
+    dropout,
+    embedding,
+    group_norm,
+    l1_loss,
+    layer_norm,
+    leaky_relu,
+    log_softmax,
+    max_pool2d,
+    mse_loss,
+    multi_head_attention_forward,
+    nll_loss,
+    relu,
+    sigmoid,
+    silu,
+    softmax,
+    tanh,
+)
+from .._C._VariableFunctions import conv1d, conv2d, relu_
+
+
+def __getattr__(name):
+    raise _C._missing_attribute(__name__, name)

@@ -107,13 +107,21 @@ impl LayerNorm {
         normalized_shape: impl Into<ExpandingArray<'a, 1>>,
         opts: LayerNormOpts,
     ) -> Result<LayerNorm> {
+        let norm = LayerNorm::try_uninit_opts(normalized_shape, opts)?;
+        norm.try_reset_parameters()?;
+        Ok(norm)
+    }
+
+    /// A layer whose parameters have no values yet. [`LayerNorm::try_reset_parameters`] sets them.
+    pub fn try_uninit_opts<'a>(
+        normalized_shape: impl Into<ExpandingArray<'a, 1>>,
+        opts: LayerNormOpts,
+    ) -> Result<LayerNorm> {
         let normalized_shape = normalized_shape.into().to_vec();
         let LayerNormOpts { eps, elementwise_affine, bias, device, dtype } = opts;
         let (weight, bias) =
             parameters(&normalized_shape, elementwise_affine, bias, dtype, device)?;
-        let norm = LayerNorm { normalized_shape, eps, elementwise_affine, weight, bias };
-        norm.try_reset_parameters()?;
-        Ok(norm)
+        Ok(LayerNorm { normalized_shape, eps, elementwise_affine, weight, bias })
     }
 
     /// Sets the weight to 1 and the bias to 0.
@@ -229,6 +237,17 @@ impl GroupNorm {
         num_channels: i64,
         opts: GroupNormOpts,
     ) -> Result<GroupNorm> {
+        let norm = GroupNorm::try_uninit_opts(num_groups, num_channels, opts)?;
+        norm.try_reset_parameters()?;
+        Ok(norm)
+    }
+
+    /// A layer whose parameters have no values yet. [`GroupNorm::try_reset_parameters`] sets them.
+    pub fn try_uninit_opts(
+        num_groups: i64,
+        num_channels: i64,
+        opts: GroupNormOpts,
+    ) -> Result<GroupNorm> {
         // In Python, the division below fails with a `ZeroDivisionError`.
         torch_check!(num_groups != 0, "Expected num groups to be greater than 0, got {num_groups}");
         torch_check_value!(
@@ -237,9 +256,7 @@ impl GroupNorm {
         );
         let GroupNormOpts { eps, affine, bias, device, dtype } = opts;
         let (weight, bias) = parameters(&[num_channels], affine, bias, dtype, device)?;
-        let norm = GroupNorm { num_groups, num_channels, eps, affine, weight, bias };
-        norm.try_reset_parameters()?;
-        Ok(norm)
+        Ok(GroupNorm { num_groups, num_channels, eps, affine, weight, bias })
     }
 
     /// Sets the weight to 1 and the bias to 0.

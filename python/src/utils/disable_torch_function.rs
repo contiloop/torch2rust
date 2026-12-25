@@ -199,6 +199,27 @@ pub fn class_method<'py>(
     Ok(Bound::new(py, ClassMethod(function.unbind()))?.into_any())
 }
 
+/// Makes a function of the library a method, which the methods of Python can be without help.
+pub fn method<'py>(py: Python<'py>, function: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    Ok(Bound::new(py, Method(function.unbind()))?.into_any())
+}
+
+#[pyclass(frozen)]
+struct Method(Py<PyAny>);
+
+#[pymethods]
+impl Method {
+    fn __get__<'py>(
+        &self,
+        object: Option<&Bound<'py, PyAny>>,
+        _class: Option<&Bound<'py, PyAny>>,
+        py: Python<'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let Some(object) = object else { return Ok(self.0.bind(py).clone()) };
+        py.import("types")?.getattr("MethodType")?.call1((self.0.bind(py), object))
+    }
+}
+
 /// `classmethod` of Python does not bind the functions of a library.
 #[pyclass(frozen)]
 struct ClassMethod(Py<PyAny>);

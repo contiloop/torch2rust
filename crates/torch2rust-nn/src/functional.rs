@@ -649,7 +649,7 @@ fn check_dimensions(
 
 /// `_canonical_mask`: a `bool` mask, which is true at the hidden places, becomes one that is added to the
 /// scores. The original warns if two masks have different types.
-pub(crate) fn canonical_mask(
+pub fn canonical_mask(
     mask: Option<&Tensor>,
     name: &str,
     target_type: ScalarType,

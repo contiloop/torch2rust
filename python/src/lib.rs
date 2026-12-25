@@ -62,6 +62,7 @@
 
 mod autograd;
 mod binding;
+mod class;
 mod cuda;
 #[path = "Device.rs"]
 mod device;
@@ -79,6 +80,8 @@ mod layout;
 mod memory_format;
 mod missing;
 mod mps;
+mod nn;
+mod optim;
 mod parameter;
 mod random;
 mod serialization;
@@ -205,6 +208,8 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
     utils::tensor_numpy::init(&functions)?;
+    nn::init(module)?;
+    optim::init(module)?;
     let types = add_module(module, "_return_types")?;
     for ty in &generated::RETURN_TYPES {
         types.add(ty.name(), ty.class(py)?)?;

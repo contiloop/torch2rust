@@ -267,24 +267,28 @@ impl<M: Module> Module for Vec<M> {
 
     /// Neighbours that look the same are shown once.
     fn repr(&self) -> String {
-        let mut blocks: Vec<(usize, usize, String)> = Vec::new();
-        for (index, module) in self.iter().enumerate() {
-            let text = module.repr();
-            match blocks.last_mut() {
-                Some((_, end, last)) if *last == text => *end = index,
-                _ => blocks.push((index, index, text)),
-            }
-        }
-        let lines = blocks.into_iter().map(|(start, end, text)| {
-            let line = if start == end {
-                format!("({start}): {text}")
-            } else {
-                format!("({start}-{end}): {} x {text}", end - start + 1)
-            };
-            add_indent(&line, 2)
-        });
-        repr_of_lines(self.module_name(), &lines.collect::<Vec<_>>())
+        repr_of_list(self.module_name(), self.iter().map(|module| module.repr()))
     }
+}
+
+/// The representation of a list of modules, which joins those that look the same.
+pub fn repr_of_list(name: &str, modules: impl IntoIterator<Item = String>) -> String {
+    let mut blocks: Vec<(usize, usize, String)> = Vec::new();
+    for (index, text) in modules.into_iter().enumerate() {
+        match blocks.last_mut() {
+            Some((_, end, last)) if *last == text => *end = index,
+            _ => blocks.push((index, index, text)),
+        }
+    }
+    let lines = blocks.into_iter().map(|(start, end, text)| {
+        let line = if start == end {
+            format!("({start}): {text}")
+        } else {
+            format!("({start}-{end}): {} x {text}", end - start + 1)
+        };
+        add_indent(&line, 2)
+    });
+    repr_of_lines(name, &lines.collect::<Vec<_>>())
 }
 
 /// A list of parameters, which is the `ParameterList` of PyTorch. Their names are their positions.
@@ -304,18 +308,20 @@ impl Module for Vec<Parameter> {
     }
 
     fn extra_repr(&self) -> String {
-        let lines = self.iter().enumerate().map(|(index, parameter)| {
-            let sizes: Vec<String> = parameter.sizes().iter().map(i64::to_string).collect();
-            let device = parameter.device();
-            let device = if device.is_cpu() { String::new() } else { format!(" ({device})") };
-            format!(
-                "  ({index}): Parameter containing: [torch.{} of size {}{device}]",
-                parameter.dtype().name(),
-                sizes.join("x")
-            )
-        });
+        let lines = self.iter().enumerate();
+        let lines = lines.map(|(index, parameter)| repr_of_entry(index, "Parameter", parameter));
         lines.collect::<Vec<_>>().join("\n")
     }
+}
+
+/// The line for a tensor in a `ParameterList`, whose class in Python is `Parameter` or `Tensor`.
+pub fn repr_of_entry(index: usize, class: &str, tensor: &Tensor) -> String {
+    let sizes: Vec<String> = tensor.sizes().iter().map(i64::to_string).collect();
+    // The original names no other device.
+    let device = tensor.device();
+    let device = if device.is_cuda() { format!(" ({device})") } else { String::new() };
+    let (dtype, sizes) = (tensor.dtype().name(), sizes.join("x"));
+    format!("  ({index}): {class} containing: [torch.{dtype} of size {sizes}{device}]")
 }
 
 /// Modules with names, in the order in which they were inserted.

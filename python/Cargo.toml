@@ -29,6 +29,7 @@ torch2rust.workspace = true
 torch2rust-aten.workspace = true
 torch2rust-autograd.workspace = true
 torch2rust-c10.workspace = true
+torch2rust-optim.workspace = true
 
 [build-dependencies]
 pyo3-build-config = "0.30"

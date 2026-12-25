@@ -1,0 +1,944 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   merged  torch/nn/modules/linear.py
+//   merged  torch/nn/modules/conv.py
+//   merged  torch/nn/modules/pooling.py
+//   merged  torch/nn/modules/batchnorm.py
+//   merged  torch/nn/modules/normalization.py
+//   merged  torch/nn/modules/sparse.py
+//   merged  torch/nn/modules/dropout.py
+//   merged  torch/nn/modules/flatten.py
+//   merged  torch/nn/modules/activation.py
+//   merged  torch/nn/modules/loss.py
+
+//! The layers and losses of `torch.nn` as classes.
+//!
+//! `__init__` makes the layer of `torch2rust_nn`, moves its fields into the attributes of the object and
+//! lets it go. `forward`, `extra_repr` and `reset_parameters` make it again from the attributes and call
+//! what it has. So a program can change, share and replace everything, and nothing is computed here.
+//!
+//! # Adding a layer
+//!
+//! Name its options in `options!` and its fields in `fields!`, write how `__init__` makes it, and add the
+//! class to [`init`], and its name to the Python file.
+
+use crate::binding::{Binding, Object, binding};
+use crate::class::NewClass;
+use crate::exceptions::{OrRaise, without_gil};
+use crate::missing::NotInTorch2rust;
+use crate::nn::functional::{Legacy, warn_about_implicit_dim, warn_about_sizes};
+use crate::nn::module::{MODULE, init_state, load_from_state_dict};
+use crate::nn::settings::{
+    Attribute, Fields, Optional, Options, Setting, default_of, fields, options, read_factory,
+    signature_with,
+};
+use crate::python_variable::as_tensor;
+use crate::utils::python_arg_parser::PythonArgs;
+use pyo3::IntoPyObjectExt;
+use pyo3::prelude::*;
+use pyo3::types::{PyString, PyType};
+use torch2rust::nn::modules::activation::NonDynamicallyQuantizableLinear;
+use torch2rust::nn::{self, Buffer, Forward, Module, Reduction, Size};
+use torch2rust::{Dict, IValue, Tensor};
+
+options! {
+    nn::LinearOpts { bias } + device, dtype
+    nn::Conv1dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
+    nn::Conv2dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
+    nn::BatchNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
+    nn::LayerNormOpts { eps, elementwise_affine, bias } + device, dtype
+    nn::GroupNormOpts { eps, affine } + device, dtype
+    nn::DropoutOpts { p, inplace }
+    nn::FlattenOpts { start_dim, end_dim }
+    nn::ReLUOpts { inplace }
+    nn::SiLUOpts { inplace }
+    nn::LeakyReLUOpts { negative_slope, inplace }
+    nn::MultiheadAttentionOpts {
+        dropout, bias, add_bias_kv, add_zero_attn, kdim, vdim, batch_first
+    } + device, dtype
+}
+
+fields! {
+    Linear { in_features, out_features, weight, bias }
+    Conv1d {
+        in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
+        bias
+    }
+    Conv2d {
+        in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
+        bias
+    }
+    MaxPool2d { kernel_size, stride, padding, dilation, ceil_mode }
+    AvgPool2d { kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override }
+    AdaptiveAvgPool2d { output_size }
+    BatchNorm1d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
+    BatchNorm2d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
+    LayerNorm { normalized_shape, eps, elementwise_affine, weight, bias }
+    GroupNorm { num_groups, num_channels, eps, affine, weight, bias }
+    Embedding {
+        num_embeddings, embedding_dim, padding_idx, max_norm, norm_type, scale_grad_by_freq, weight
+    }
+    Dropout { p, inplace, training }
+    Flatten { start_dim, end_dim }
+    ReLU { inplace }
+    SiLU { inplace }
+    GELU { approximate }
+    LeakyReLU { negative_slope, inplace }
+    Softmax { dim }
+    LogSoftmax { dim }
+    L1Loss { reduction }
+    MSELoss { reduction }
+    NLLLoss { weight, ignore_index, reduction }
+    CrossEntropyLoss { weight, ignore_index, reduction, label_smoothing }
+    BCEWithLogitsLoss { weight, pos_weight, reduction }
+    MultiheadAttention {
+        embed_dim, kdim, vdim, num_heads, dropout, batch_first, head_dim, in_proj_weight, q_proj_weight,
+        k_proj_weight, v_proj_weight, in_proj_bias, out_proj, bias_k, bias_v, add_zero_attn, training
+    }
+}
+
+/// Layers without settings.
+macro_rules! no_fields {
+    ($($ty:ident)*) => { $(
+        impl Fields for nn::$ty {
+            fn store(self, _: &Bound<'_, PyAny>) -> PyResult<()> {
+                Ok(())
+            }
+
+            fn load(_: &Bound<'_, PyAny>) -> PyResult<Self> {
+                Ok(nn::$ty::new())
+            }
+        }
+    )* };
+}
+
+no_fields! { Identity Sigmoid Tanh }
+
+/// The last projection of attention is a module of its own.
+impl Attribute for NonDynamicallyQuantizableLinear {
+    fn store(self, module: &Bound<'_, PyAny>, name: &Bound<'_, PyString>) -> PyResult<()> {
+        let py = module.py();
+        let class = py.import("torch2rust._C._modules")?.getattr("NonDynamicallyQuantizableLinear")?;
+        let object = class.call_method1("__new__", (&class,))?;
+        init_state(&object)?;
+        nn::Linear::from(self).store(&object)?;
+        module.setattr(name, object)
+    }
+
+    fn load(module: &Bound<'_, PyAny>, name: &Bound<'_, PyString>) -> PyResult<Self> {
+        nn::Linear::load(&module.getattr(name)?).map(Self::from)
+    }
+}
+
+/// A layer that can draw its first parameters again.
+pub trait Reset {
+    fn reset(&self) -> torch2rust::Result<()>;
+}
+
+macro_rules! reset {
+    ($($ty:ident)*) => { $(
+        impl Reset for nn::$ty {
+            fn reset(&self) -> torch2rust::Result<()> {
+                self.try_reset_parameters()
+            }
+        }
+    )* };
+}
+
+reset! { Linear Conv1d Conv2d BatchNorm1d BatchNorm2d LayerNorm GroupNorm Embedding MultiheadAttention }
+
+fn none(py: Python<'_>) -> PyResult<Object<'_>> {
+    Ok(py.None().into_bound(py))
+}
+
+/// The end of `__init__`: gives the new object the fields of the layer.
+fn finish<'py, L: Fields>(
+    r: &PythonArgs<'_, 'py>,
+    make: impl FnOnce() -> torch2rust::Result<L> + Send,
+) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    init_state(slf)?;
+    without_gil(r.py(), make)?.store(slf)?;
+    none(r.py())
+}
+
+/// The same for a layer whose parameters have no values yet. A subclass can have its own way to set them.
+fn finish_and_reset<'py, L: Fields>(
+    r: &PythonArgs<'_, 'py>,
+    make: impl FnOnce() -> torch2rust::Result<L> + Send,
+) -> PyResult<Object<'py>> {
+    finish(r, make)?;
+    r.self_object().call_method0("reset_parameters")
+}
+
+fn forward<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: Fields + for<'a> Forward<&'a Tensor, Output = Tensor>,
+{
+    let (layer, input) = (L::load(r.self_object())?, r.tensor(0)?);
+    r.call(|| layer.try_forward(&input))
+}
+
+/// `forward` of layers that can take an input without a dimension to work on.
+fn forward_along<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: Fields + for<'a> Forward<&'a Tensor, Output = Tensor>,
+{
+    if r.self_object().getattr("dim")?.is_none() {
+        warn_about_implicit_dim(r.py(), "softmax")?;
+    }
+    forward::<L>(r)
+}
+
+fn extra_repr<'py, L: Fields + Module>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    Module::extra_repr(&L::load(r.self_object())?).into_bound_py_any(r.py())
+}
+
+fn reset_parameters<'py, L: Fields + Reset>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = L::load(r.self_object())?;
+    r.call(|| layer.reset())
+}
+
+/// The methods that every layer has.
+macro_rules! layer {
+    ($layer:ty) => {
+        layer!($layer, forward::<$layer>)
+    };
+    ($layer:ty, $forward:path) => {
+        vec![
+            binding!(Class, c"forward", ["forward(Tensor input)"], $forward),
+            binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<$layer>),
+        ]
+    };
+}
+
+macro_rules! with_reset {
+    ($layer:ty, $methods:expr) => {{
+        let mut methods: Vec<&'static Binding> = $methods;
+        methods.push(binding!(
+            Class, c"reset_parameters", ["reset_parameters()"], reset_parameters::<$layer>,
+            "Sets the first values of the parameters again."
+        ));
+        methods
+    }};
+}
+
+/// `__init__` with a signature whose options come from a structure.
+macro_rules! init {
+    ($start:literal, $opts:ty, $code:path) => {
+        binding!(Class, c"__init__", || signature_with::<$opts>(concat!("__init__(", $start)), $code, "")
+    };
+}
+
+// Linear layers.
+
+/// `Identity` takes any arguments and ignores them.
+fn init_identity<'py>(
+    slf: &Bound<'py, PyAny>,
+    _: crate::utils::python_arg_parser::CallArguments<'_, 'py>,
+) -> PyResult<Object<'py>> {
+    init_state(slf)?;
+    none(slf.py())
+}
+
+fn forward_identity<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.object(0).map_or_else(|| none(r.py()), |input| Ok(input.to_owned()))
+}
+
+fn init_linear<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (inputs, outputs, opts) = (r.get(0)?, r.get(1)?, Options::read(r, 2)?);
+    finish_and_reset(r, move || nn::Linear::try_uninit_opts(inputs, outputs, opts))
+}
+
+// Convolutions.
+
+macro_rules! convolutions {
+    ($($function:ident: $layer:ident, $opts:ident, $dims:literal;)*) => { $(
+        fn $function<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let (inputs, outputs) = (r.get(0)?, r.get(1)?);
+            let size: Size<$dims> = required(r, 2)?;
+            let opts: nn::$opts = Options::read(r, 3)?;
+            finish_and_reset(r, move || nn::$layer::try_uninit_opts(inputs, outputs, size, opts))?;
+            // Those of the transposed convolutions, which programs that look at any convolution ask for.
+            r.self_object().setattr("transposed", false)?;
+            r.self_object().setattr("output_padding", [0i64; $dims].to_object(r.py())?)?;
+            none(r.py())
+        }
+    )* };
+}
+
+convolutions! {
+    init_conv1d: Conv1d, Conv1dOpts, 1;
+    init_conv2d: Conv2d, Conv2dOpts, 2;
+}
+
+/// A setting without a default.
+fn required<T: Setting>(r: &PythonArgs, i: usize) -> PyResult<T> {
+    T::from_object(&r.required(i)?).map_err(|error| r.explain(i, error))
+}
+
+// Poolings.
+
+fn max_pool_signature() -> String {
+    let opts = nn::MaxPool2dOpts::default();
+    format!(
+        "__init__(PyObject* kernel_size, PyObject* stride=None, PyObject* padding={}, PyObject* \
+         dilation={}, PyObject* return_indices=False, PyObject* ceil_mode={})",
+        default_of(opts.padding),
+        default_of(opts.dilation),
+        default_of(opts.ceil_mode)
+    )
+}
+
+fn init_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = nn::MaxPool2dOpts::default();
+    if Optional::read(r, 4, false)? {
+        return Err(NotInTorch2rust::error("MaxPool2d with return_indices=True"));
+    }
+    let opts = nn::MaxPool2dOpts {
+        stride: Optional::read(r, 1, opts.stride)?,
+        padding: Optional::read(r, 2, opts.padding)?,
+        dilation: Optional::read(r, 3, opts.dilation)?,
+        ceil_mode: Optional::read(r, 5, opts.ceil_mode)?,
+    };
+    let size: Size<2> = required(r, 0)?;
+    finish(r, move || Ok(nn::MaxPool2d::new_opts(size, opts)))?;
+    r.self_object().setattr("return_indices", false)?;
+    none(r.py())
+}
+
+options! {
+    nn::AvgPool2dOpts { stride, padding, ceil_mode, count_include_pad, divisor_override }
+}
+
+fn init_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (size, opts): (Size<2>, _) = (required(r, 0)?, Options::read(r, 1)?);
+    finish(r, move || Ok(nn::AvgPool2d::new_opts(size, opts)))
+}
+
+fn init_adaptive_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveAvgPool2d::new(size)))
+}
+
+// Normalizations.
+
+macro_rules! batch_norms {
+    ($($function:ident $load:ident $reset_stats:ident: $layer:ident;)*) => { $(
+        fn $function<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let (num_features, mut opts): (_, nn::BatchNormOpts) = (r.get(0)?, Options::read(r, 1)?);
+            opts.bias = Optional::read(r, 7, opts.bias)?;
+            finish_and_reset(r, move || nn::$layer::try_new_opts(num_features, opts))
+        }
+
+        /// Upgrades the entries from an old version before `Module` loads them.
+        fn $load<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            upgrade::<nn::$layer>(r)?;
+            load_from_state_dict(r)
+        }
+
+        fn $reset_stats<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let layer = nn::$layer::load(r.self_object())?;
+            r.call(|| layer.try_reset_running_stats())
+        }
+    )* };
+}
+
+batch_norms! {
+    init_batch_norm1d load_batch_norm1d reset_stats1d: BatchNorm1d;
+    init_batch_norm2d load_batch_norm2d reset_stats2d: BatchNorm2d;
+}
+
+/// The keyword `bias` comes after a star.
+fn batch_norm_signature() -> String {
+    let start = signature_with::<nn::BatchNormOpts>("__init__(int64_t num_features");
+    let bias = default_of(nn::BatchNormOpts::default().bias);
+    format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
+}
+
+fn group_norm_signature() -> String {
+    let start = signature_with::<nn::GroupNormOpts>("__init__(int64_t num_groups, int64_t num_channels");
+    let bias = default_of(nn::GroupNormOpts::default().bias);
+    format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
+}
+
+/// Lets a layer change the entries of an older version ([`Module::upgrade_state`]).
+fn upgrade<L: Fields + Module>(r: &PythonArgs) -> PyResult<()> {
+    let (state_dict, prefix) = (r.required(0)?, r.text(1)?);
+    let version = r.required(2)?.call_method1("get", ("version",))?.extract::<Option<i64>>()?;
+    let layer = L::load(r.self_object())?;
+    let mut own = Dict::new();
+    for key in state_dict.try_iter()? {
+        let key = key?;
+        let name: String = key.extract()?;
+        if let Some(name) = name.strip_prefix(&prefix)
+            && let Some(tensor) = as_tensor(&state_dict.get_item(&key)?)
+        {
+            own.insert(name, tensor.shallow_clone());
+        }
+    }
+    let known: Vec<String> = own.keys().map(|key| key.to_str().to_owned()).collect();
+    layer.upgrade_state(&mut own, version).or_raise()?;
+    for (name, value) in own.iter() {
+        let name = name.to_str();
+        if let IValue::Tensor(tensor) = value
+            && !known.iter().any(|known| known == name)
+        {
+            let tensor = crate::python_variable::wrap(r.py(), tensor.shallow_clone())?;
+            state_dict.set_item(format!("{prefix}{name}"), tensor)?;
+        }
+    }
+    Ok(())
+}
+
+fn init_layer_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (shape, opts): (Vec<i64>, _) = (required(r, 0)?, Options::read(r, 1)?);
+    finish_and_reset(r, move || nn::LayerNorm::try_uninit_opts(&shape[..], opts))
+}
+
+fn init_group_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (groups, channels) = (r.get(0)?, r.get(1)?);
+    let mut opts: nn::GroupNormOpts = Options::read(r, 2)?;
+    opts.bias = Optional::read(r, 6, opts.bias)?;
+    finish_and_reset(r, move || nn::GroupNorm::try_uninit_opts(groups, channels, opts))
+}
+
+// Embedding.
+
+fn embedding_signature() -> String {
+    let opts = nn::EmbeddingOpts::default();
+    format!(
+        "__init__(int64_t num_embeddings, int64_t embedding_dim, PyObject* padding_idx=None, PyObject* \
+         max_norm=None, PyObject* norm_type={}, PyObject* scale_grad_by_freq={}, PyObject* sparse={}, \
+         Tensor? _weight=None, PyObject* _freeze=False, Device? device=None, ScalarType? dtype=None)",
+        default_of(opts.norm_type),
+        default_of(opts.scale_grad_by_freq),
+        default_of(opts.sparse)
+    )
+}
+
+fn init_embedding<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (num_embeddings, embedding_dim) = (r.get(0)?, r.get(1)?);
+    let defaults = nn::EmbeddingOpts::default();
+    let (device, dtype) = read_factory(r, 9)?;
+    let opts = nn::EmbeddingOpts {
+        padding_idx: Optional::read(r, 2, defaults.padding_idx)?,
+        max_norm: Optional::read(r, 3, defaults.max_norm)?,
+        norm_type: Optional::read(r, 4, defaults.norm_type)?,
+        scale_grad_by_freq: Optional::read(r, 5, defaults.scale_grad_by_freq)?,
+        sparse: Optional::read(r, 6, defaults.sparse)?,
+        device,
+        dtype,
+    };
+    let freeze = Optional::read(r, 8, false)?;
+    let Some(weight) = r.optional_tensor(7)? else {
+        finish_and_reset(r, move || {
+            nn::Embedding::try_uninit_opts(num_embeddings, embedding_dim, opts)
+        })?;
+        if freeze {
+            r.self_object().getattr("weight")?.call_method1("requires_grad_", (false,))?;
+        }
+        return finish_embedding(r);
+    };
+    if weight.sizes()[..] != [num_embeddings, embedding_dim] {
+        return Err(pyo3::exceptions::PyAssertionError::new_err(
+            "Shape of weight does not match num_embeddings and embedding_dim",
+        ));
+    }
+    let opts = nn::EmbeddingFromPretrainedOpts {
+        freeze,
+        padding_idx: opts.padding_idx,
+        max_norm: opts.max_norm,
+        norm_type: opts.norm_type,
+        scale_grad_by_freq: opts.scale_grad_by_freq,
+        sparse: opts.sparse,
+    };
+    finish(r, || nn::Embedding::try_from_pretrained_opts(&*weight, opts))?;
+    finish_embedding(r)
+}
+
+fn finish_embedding<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    r.self_object().setattr("sparse", false)?;
+    none(r.py())
+}
+
+options! {
+    nn::EmbeddingFromPretrainedOpts {
+        freeze, padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse
+    }
+}
+
+/// `Embedding.from_pretrained`.
+fn from_pretrained<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (class, weight) = (r.required(0)?, r.tensor(1)?);
+    let opts: nn::EmbeddingFromPretrainedOpts = Options::read(r, 2)?;
+    if weight.dim() != 2 {
+        return Err(pyo3::exceptions::PyAssertionError::new_err(
+            "Embeddings parameter is expected to be 2-dimensional",
+        ));
+    }
+    let options = pyo3::types::PyDict::new(r.py());
+    options.set_item("num_embeddings", weight.sizes()[0])?;
+    options.set_item("embedding_dim", weight.sizes()[1])?;
+    options.set_item("_weight", r.required(1)?)?;
+    options.set_item("_freeze", opts.freeze)?;
+    options.set_item("padding_idx", opts.padding_idx)?;
+    options.set_item("max_norm", opts.max_norm)?;
+    options.set_item("norm_type", opts.norm_type)?;
+    options.set_item("scale_grad_by_freq", opts.scale_grad_by_freq)?;
+    options.set_item("sparse", opts.sparse)?;
+    class.call((), Some(&options))
+}
+
+// Dropout, Flatten and activation functions.
+
+fn init_dropout<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || nn::Dropout::try_new_opts(opts))
+}
+
+fn init_flatten<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || Ok(nn::Flatten::new_opts(opts)))
+}
+
+fn init_relu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || Ok(nn::ReLU::new_opts(opts)))
+}
+
+fn init_silu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || Ok(nn::SiLU::new_opts(opts)))
+}
+
+fn init_leaky_relu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || Ok(nn::LeakyReLU::new_opts(opts)))
+}
+
+fn gelu_signature() -> String {
+    format!("__init__(PyObject* approximate='{}')", nn::GELUOpts::default().approximate)
+}
+
+fn init_gelu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let approximate = nn::GELUOpts::default().approximate.to_owned();
+    let approximate: String = Optional::read(r, 0, approximate)?;
+    finish(r, || Ok(nn::GELU::new_opts(nn::GELUOpts { approximate: &approximate })))
+}
+
+fn init_softmax<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let dim: Option<i64> = Optional::read(r, 0, None)?;
+    finish(r, move || Ok(nn::Softmax::new(dim)))
+}
+
+fn init_log_softmax<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let dim: Option<i64> = Optional::read(r, 0, None)?;
+    finish(r, move || Ok(nn::LogSoftmax::new(dim)))
+}
+
+// Attention.
+
+fn init_attention<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (embed_dim, num_heads, opts) = (r.get(0)?, r.get(1)?, Options::read(r, 2)?);
+    finish(r, move || nn::MultiheadAttention::try_uninit_opts(embed_dim, num_heads, opts))?;
+    let slf = r.self_object();
+    let is_packed = !slf.getattr("in_proj_weight")?.is_none();
+    slf.setattr("_qkv_same_embed_dim", is_packed)?;
+    slf.call_method0("_reset_parameters")
+}
+
+fn attention_signature() -> String {
+    let opts = nn::MultiheadAttentionForwardOpts::default();
+    format!(
+        "forward(Tensor query, Tensor key, Tensor value, Tensor? key_padding_mask=None, PyObject* \
+         need_weights={}, Tensor? attn_mask=None, PyObject* average_attn_weights={}, PyObject* \
+         is_causal={})",
+        default_of(opts.need_weights),
+        default_of(opts.average_attn_weights),
+        default_of(opts.is_causal)
+    )
+}
+
+fn forward_attention<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::MultiheadAttention::load(r.self_object())?;
+    let (query, key, value) = (r.tensor(0)?, r.tensor(1)?, r.tensor(2)?);
+    let (key_padding_mask, attn_mask) = (r.optional_tensor(3)?, r.optional_tensor(5)?);
+    let defaults = nn::MultiheadAttentionForwardOpts::default();
+    let (need_weights, average_attn_weights, is_causal) = (
+        Optional::read(r, 4, defaults.need_weights)?,
+        Optional::read(r, 6, defaults.average_attn_weights)?,
+        Optional::read(r, 7, defaults.is_causal)?,
+    );
+    r.call(|| {
+        let opts = nn::MultiheadAttentionForwardOpts {
+            key_padding_mask: key_padding_mask.as_deref(),
+            need_weights,
+            attn_mask: attn_mask.as_deref(),
+            average_attn_weights,
+            is_causal,
+        };
+        layer.try_forward_opts(&query, &key, &value, opts)
+    })
+}
+
+// Losses.
+
+fn read_weight(r: &PythonArgs, i: usize) -> PyResult<Option<Buffer>> {
+    Ok(r.optional_tensor(i)?.map(|weight| Buffer::new(&*weight)))
+}
+
+const SIMPLE_LOSS: Legacy = Legacy { size_average: 0, reduce: 1, reduction: 2 };
+
+fn simple_loss_signature() -> String {
+    let reduction = default_of(Reduction::default());
+    format!(
+        "__init__(PyObject* size_average=None, PyObject* reduce=None, PyObject* reduction={reduction})"
+    )
+}
+
+fn init_l1_loss<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let reduction = SIMPLE_LOSS.read(r)?;
+    finish(r, move || Ok(nn::L1Loss { reduction }))
+}
+
+fn init_mse_loss<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let reduction = SIMPLE_LOSS.read(r)?;
+    finish(r, move || Ok(nn::MSELoss { reduction }))
+}
+
+fn nll_loss_signature() -> String {
+    let opts = nn::NLLLossOpts::default();
+    format!(
+        "__init__(Tensor? weight=None, PyObject* size_average=None, int64_t ignore_index={}, PyObject* \
+         reduce=None, PyObject* reduction={})",
+        opts.ignore_index,
+        default_of(opts.reduction)
+    )
+}
+
+const CLASS_LOSS: Legacy = Legacy { size_average: 1, reduce: 3, reduction: 4 };
+
+fn init_nll_loss<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (weight, ignore_index) = (read_weight(r, 0)?, r.get(2)?);
+    let reduction = CLASS_LOSS.read(r)?;
+    finish(r, move || Ok(nn::NLLLoss { weight, ignore_index, reduction }))
+}
+
+fn cross_entropy_signature() -> String {
+    let opts = nn::CrossEntropyLossOpts::default();
+    let smoothing = default_of(opts.label_smoothing);
+    let start = format!(
+        "__init__(Tensor? weight=None, PyObject* size_average=None, int64_t ignore_index={}, PyObject* \
+         reduce=None, PyObject* reduction={}",
+        opts.ignore_index,
+        default_of(opts.reduction)
+    );
+    format!("{start}, double label_smoothing={smoothing})")
+}
+
+fn init_cross_entropy<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (weight, ignore_index, label_smoothing) = (read_weight(r, 0)?, r.get(2)?, r.get(5)?);
+    let reduction = CLASS_LOSS.read(r)?;
+    finish(r, move || {
+        Ok(nn::CrossEntropyLoss { weight, ignore_index, reduction, label_smoothing })
+    })
+}
+
+fn bce_signature() -> String {
+    let reduction = default_of(nn::BCEWithLogitsLossOpts::default().reduction);
+    format!(
+        "__init__(Tensor? weight=None, PyObject* size_average=None, PyObject* reduce=None, PyObject* \
+         reduction={reduction}, Tensor? pos_weight=None)"
+    )
+}
+
+fn init_bce<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (weight, pos_weight) = (read_weight(r, 0)?, read_weight(r, 4)?);
+    let reduction = Legacy { size_average: 1, reduce: 2, reduction: 3 }.read(r)?;
+    finish(r, move || Ok(nn::BCEWithLogitsLoss { weight, pos_weight, reduction }))
+}
+
+fn forward_loss<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: Fields + for<'a> Forward<(&'a Tensor, &'a Tensor), Output = Tensor>,
+{
+    let (loss, input, target) = (L::load(r.self_object())?, r.tensor(0)?, r.tensor(1)?);
+    r.call(|| loss.try_forward((&input, &target)))
+}
+
+/// The losses that broadcast warn if the sizes differ, because that is mostly a mistake.
+fn forward_loss_of_elements<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: Fields + for<'a> Forward<(&'a Tensor, &'a Tensor), Output = Tensor>,
+{
+    let (input, target) = (r.tensor(0)?, r.tensor(1)?);
+    warn_about_sizes(r.py(), &input, &target)?;
+    forward_loss::<L>(r)
+}
+
+macro_rules! loss {
+    ($init:expr, $forward:path) => {
+        vec![$init, binding!(Class, c"forward", ["forward(Tensor input, Tensor target)"], $forward)]
+    };
+}
+
+/// Makes the classes of one Python file.
+struct File<'a, 'py> {
+    place: &'a Bound<'py, PyModule>,
+    name: &'a str,
+}
+
+impl<'py> File<'_, 'py> {
+    fn add(
+        &self,
+        name: &str,
+        base: &Bound<'py, PyType>,
+        doc: &str,
+        methods: Vec<&'static Binding>,
+    ) -> PyResult<Bound<'py, PyType>> {
+        let module = format!("torch2rust.nn.modules.{}", self.name);
+        let class = NewClass { name, module: &module, doc, base: Some(base), methods };
+        let class = class.make(self.place.py())?;
+        self.place.add(name, &class)?;
+        Ok(class)
+    }
+}
+
+pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = place.py();
+    let module = MODULE.get(py);
+    let file = |name| File { place, name };
+
+    let linear = file("linear");
+    let methods = vec![
+        binding!(
+            Class, c"__init__", ["__init__(PyObject* *args, PyObject* **kwargs)"], any init_identity
+        ),
+        binding!(Class, c"forward", ["forward(PyObject* input)"], forward_identity),
+    ];
+    linear.add("Identity", module, "Returns its input. It can take the place of any layer.", methods)?;
+    let mut methods = with_reset!(nn::Linear, layer!(nn::Linear));
+    methods.push(init!("int64_t in_features, int64_t out_features", nn::LinearOpts, init_linear));
+    let doc = "Computes `x @ weight.T + bias`.\n\n`weight` has the shape `(out_features, in_features)`. Both \
+               parameters are drawn from a uniform distribution between `-1 / sqrt(in_features)` and `1 / \
+               sqrt(in_features)`.\n";
+    let linear_class = linear.add("Linear", module, doc, methods)?;
+    let doc = "The last projection of `MultiheadAttention`: a `Linear`.\n";
+    linear.add("NonDynamicallyQuantizableLinear", &linear_class, doc, Vec::new())?;
+
+    let conv = file("conv");
+    let base = conv.add("_ConvNd", module, "What all convolutions are.\n", Vec::new())?;
+    let mut methods = with_reset!(nn::Conv1d, layer!(nn::Conv1d));
+    methods.push(init!(
+        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size", nn::Conv1dOpts, init_conv1d
+    ));
+    let doc = "Computes each element of the output from a window of a signal of the shape `(N, in_channels, \
+               L)`.\n\n`padding` can be a number, `'same'` or `'valid'`, and `padding_mode` `'zeros'`, \
+               `'reflect'`, `'replicate'` or `'circular'`.\n";
+    conv.add("Conv1d", &base, doc, methods)?;
+    let mut methods = with_reset!(nn::Conv2d, layer!(nn::Conv2d));
+    methods.push(init!(
+        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size", nn::Conv2dOpts, init_conv2d
+    ));
+    let doc = "Computes each element of the output from a window of an image of the shape `(N, in_channels, \
+               H, W)`.\n\n`kernel_size`, `stride`, `padding` and `dilation` are a number, or a tuple with one \
+               for the height and one for the width. `padding` can also be `'same'` or `'valid'`, and \
+               `padding_mode` is `'zeros'`, `'reflect'`, `'replicate'` or `'circular'`.\n";
+    conv.add("Conv2d", &base, doc, methods)?;
+
+    let pooling = file("pooling");
+    let base = pooling.add("_MaxPoolNd", module, "What all max poolings are.\n", Vec::new())?;
+    let mut methods = layer!(nn::MaxPool2d);
+    methods.push(binding!(Class, c"__init__", max_pool_signature, init_max_pool2d, ""));
+    let doc = "The largest element of each window. `stride` is `kernel_size` if it is not given.\n";
+    pooling.add("MaxPool2d", &base, doc, methods)?;
+    let base = pooling.add("_AvgPoolNd", module, "What all average poolings are.\n", Vec::new())?;
+    let mut methods = layer!(nn::AvgPool2d);
+    methods.push(init!("PyObject* kernel_size", nn::AvgPool2dOpts, init_avg_pool2d));
+    let doc = "The mean of each window. `stride` is `kernel_size` if it is not given.\n";
+    pooling.add("AvgPool2d", &base, doc, methods)?;
+    let base = pooling.add("_AdaptiveAvgPoolNd", module, "What they have in common.\n", Vec::new())?;
+    let mut methods = layer!(nn::AdaptiveAvgPool2d);
+    methods.push(binding!(
+        Class, c"__init__", ["__init__(PyObject* output_size)"], init_adaptive_avg_pool2d
+    ));
+    let doc = "The means of as many windows as the output shall have elements. `None` in `output_size` \
+               keeps the size of the input.\n";
+    pooling.add("AdaptiveAvgPool2d", &base, doc, methods)?;
+
+    batch_norms(&file("batchnorm"), module)?;
+
+    let norm = file("normalization");
+    let mut methods = with_reset!(nn::LayerNorm, layer!(nn::LayerNorm));
+    methods.push(init!("PyObject* normalized_shape", nn::LayerNormOpts, init_layer_norm));
+    let doc = "Shifts and scales the elements of the last dimensions, whose sizes are `normalized_shape`, to a \
+               mean of 0 and a variance of 1, and then multiplies them by `weight` and adds `bias`.\n";
+    norm.add("LayerNorm", module, doc, methods)?;
+    let mut methods = with_reset!(nn::GroupNorm, layer!(nn::GroupNorm));
+    methods.push(binding!(Class, c"__init__", group_norm_signature, init_group_norm, ""));
+    let doc = "Like `LayerNorm`, but over groups of channels. `num_groups` must divide `num_channels`.\n";
+    norm.add("GroupNorm", module, doc, methods)?;
+
+    let mut methods = with_reset!(nn::Embedding, layer!(nn::Embedding));
+    methods.push(binding!(Class, c"__init__", embedding_signature, init_embedding, ""));
+    let doc = "A table of vectors. The input has the numbers of rows, and the output has the rows.\n\nThe row \
+               `padding_idx` gets no gradient. `max_norm` shortens the rows that are longer when they are \
+               used.\n";
+    let embedding = file("sparse").add("Embedding", module, doc, methods)?;
+    let function: &'static Binding = binding!(
+        Torch, c"from_pretrained",
+        || signature_with::<nn::EmbeddingFromPretrainedOpts>(
+            "from_pretrained(PyObject* cls, Tensor embeddings"
+        ),
+        from_pretrained, "Makes an `Embedding` from a table that exists."
+    );
+    let function = function.function(py, "torch2rust.nn.modules.sparse")?;
+    let method = crate::utils::disable_torch_function::class_method(py, function)?;
+    embedding.setattr("from_pretrained", method)?;
+
+    let dropout = file("dropout");
+    let base = dropout.add("_DropoutNd", module, "What all dropouts are.\n", Vec::new())?;
+    let mut methods = layer!(nn::Dropout);
+    methods.push(init!("", nn::DropoutOpts, init_dropout));
+    let doc = "Sets elements to zero with the probability `p` during training, and divides the others by `1 - \
+               p`.\n";
+    dropout.add("Dropout", &base, doc, methods)?;
+
+    let mut methods = layer!(nn::Flatten);
+    methods.push(init!("", nn::FlattenOpts, init_flatten));
+    let doc = "Joins the dimensions from `start_dim` to `end_dim`. The first one is that of the batch, which \
+               stays by default.\n";
+    file("flatten").add("Flatten", module, doc, methods)?;
+
+    activations(&file("activation"), module)?;
+    losses(&file("loss"), module)
+}
+
+fn batch_norms(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    let base = file.add("_NormBase", module, "What all batch norms are.\n", Vec::new())?;
+    base.setattr("_version", 2)?;
+    let base = file.add("_BatchNorm", &base, "What all batch norms are.\n", Vec::new())?;
+    macro_rules! methods {
+        ($layer:ty, $init:path, $load:path, $reset:path) => {{
+            let mut methods = with_reset!($layer, layer!($layer));
+            methods.push(binding!(Class, c"__init__", batch_norm_signature, $init, ""));
+            methods.push(binding!(
+                Class, c"_load_from_state_dict",
+                ["_load_from_state_dict(PyObject* state_dict, PyObject* prefix, PyObject* \
+                  local_metadata, PyObject* strict, PyObject* missing_keys, PyObject* unexpected_keys, \
+                  PyObject* error_msgs)"],
+                $load
+            ));
+            methods.push(binding!(
+                Class, c"reset_running_stats", ["reset_running_stats()"], $reset,
+                "Forgets the running statistics."
+            ));
+            methods
+        }};
+    }
+    let methods =
+        methods!(nn::BatchNorm1d, init_batch_norm1d, load_batch_norm1d, reset_stats1d);
+    let doc = "Normalizes each channel over the batch, for inputs of the shape `(N, C)` or `(N, C, \
+               L)`.\n\nDuring training it uses the statistics of the batch and notes a running mean of them, \
+               which it uses in evaluation mode.\n";
+    file.add("BatchNorm1d", &base, doc, methods)?;
+    let methods =
+        methods!(nn::BatchNorm2d, init_batch_norm2d, load_batch_norm2d, reset_stats2d);
+    let doc = "Normalizes each channel over the batch, for images of the shape `(N, C, H, W)`.\n\nDuring \
+               training it uses the statistics of the batch and notes a running mean of them, which it uses \
+               in evaluation mode. With `momentum=None`, that is the mean of all batches.\n";
+    file.add("BatchNorm2d", &base, doc, methods)?;
+    Ok(())
+}
+
+fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    let mut methods = layer!(nn::ReLU);
+    methods.push(init!("", nn::ReLUOpts, init_relu));
+    file.add("ReLU", module, "`max(0, x)`\n", methods)?;
+    let mut methods = layer!(nn::SiLU);
+    methods.push(init!("", nn::SiLUOpts, init_silu));
+    file.add("SiLU", module, "`x * sigmoid(x)`\n", methods)?;
+    let mut methods = layer!(nn::GELU);
+    methods.push(binding!(Class, c"__init__", gelu_signature, init_gelu, ""));
+    let doc = "`x * P(X <= x)` for a normal distribution. `approximate='tanh'` is faster and a little \
+               different.\n";
+    file.add("GELU", module, doc, methods)?;
+    let mut methods = layer!(nn::LeakyReLU);
+    methods.push(init!("", nn::LeakyReLUOpts, init_leaky_relu));
+    file.add("LeakyReLU", module, "`x` where it is positive, and `negative_slope * x` elsewhere.\n", methods)?;
+    let methods = vec![binding!(
+        Class, c"forward", ["forward(Tensor input)"], forward::<nn::Sigmoid>
+    )];
+    file.add("Sigmoid", module, "`1 / (1 + exp(-x))`\n", methods)?;
+    let methods =
+        vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Tanh>)];
+    file.add("Tanh", module, "The hyperbolic tangent.\n", methods)?;
+    let mut methods = layer!(nn::Softmax, forward_along::<nn::Softmax>);
+    methods.push(binding!(Class, c"__init__", ["__init__(PyObject* dim=None)"], init_softmax));
+    file.add("Softmax", module, "`exp(x) / sum(exp(x))` along the dimension `dim`.\n", methods)?;
+    let mut methods = layer!(nn::LogSoftmax, forward_along::<nn::LogSoftmax>);
+    methods.push(binding!(Class, c"__init__", ["__init__(PyObject* dim=None)"], init_log_softmax));
+    file.add("LogSoftmax", module, "The logarithm of `Softmax`.\n", methods)?;
+    let methods = vec![
+        init!("int64_t embed_dim, int64_t num_heads", nn::MultiheadAttentionOpts, init_attention),
+        binding!(Class, c"forward", attention_signature, forward_attention, ""),
+        binding!(
+            Class, c"_reset_parameters", ["_reset_parameters()"],
+            reset_parameters::<nn::MultiheadAttention>
+        ),
+    ];
+    let doc = "Attention with several heads (Vaswani et al., 2017).\n\n`forward(query, key, value)` returns \
+               the output and the weights, which are `None` with `need_weights=False`. That is also faster. \
+               The inputs have the shape `(places, batch, embed_dim)`, or `(batch, places, embed_dim)` with \
+               `batch_first=True`. A mask of the type `bool` is true at the places to leave out.\n";
+    file.add("MultiheadAttention", module, doc, methods)?;
+    Ok(())
+}
+
+fn losses(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    let base = file.add("_Loss", module, "What all losses are.\n", Vec::new())?;
+    let weighted = file.add("_WeightedLoss", &base, "Losses with weights.\n", Vec::new())?;
+    let methods = loss!(
+        binding!(Class, c"__init__", simple_loss_signature, init_l1_loss, ""),
+        forward_loss_of_elements::<nn::L1Loss>
+    );
+    let doc = "The mean of `abs(input - target)`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";
+    file.add("L1Loss", &base, doc, methods)?;
+    let methods = loss!(
+        binding!(Class, c"__init__", simple_loss_signature, init_mse_loss, ""),
+        forward_loss_of_elements::<nn::MSELoss>
+    );
+    let doc = "The mean of `(input - target) ** 2`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";
+    file.add("MSELoss", &base, doc, methods)?;
+    let methods = loss!(
+        binding!(Class, c"__init__", nll_loss_signature, init_nll_loss, ""),
+        forward_loss::<nn::NLLLoss>
+    );
+    let doc = "The negative logarithm of the probability of the right class. The input has the logarithms of \
+               the probabilities, such as `LogSoftmax` computes them.\n";
+    file.add("NLLLoss", &weighted, doc, methods)?;
+    let methods = loss!(
+        binding!(Class, c"__init__", cross_entropy_signature, init_cross_entropy, ""),
+        forward_loss::<nn::CrossEntropyLoss>
+    );
+    let doc = "The cross entropy between the classes that the input predicts and the target.\n\nThe input has \
+               a score for each class, without `Softmax`. The target has the numbers of the right classes, or \
+               a probability for each class. `weight` says how much each class counts, and targets with the \
+               number `ignore_index` do not count.\n";
+    file.add("CrossEntropyLoss", &weighted, doc, methods)?;
+    let methods = loss!(
+        binding!(Class, c"__init__", bce_signature, init_bce, ""),
+        forward_loss::<nn::BCEWithLogitsLoss>
+    );
+    let doc = "The cross entropy of a decision between two classes. The sigmoid of the input is the \
+               probability of the first one, and the target the probability that is right.\n";
+    file.add("BCEWithLogitsLoss", &base, doc, methods)?;
+    Ok(())
+}

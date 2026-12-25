@@ -10,7 +10,7 @@
 
 use crate::exceptions::{from_panic, without_gil};
 use crate::utils::disable_torch_function::handle_torch_function;
-use crate::utils::python_arg_parser::{CallArguments, LazyParser, PythonArgs, RawObject};
+use crate::utils::python_arg_parser::{CallArguments, LazyParser, PythonArgs, RawObject, Texts};
 use crate::utils::wrap_outputs::{IntoObject, ReturnType};
 use pyo3::exceptions::PyTypeError;
 use pyo3::ffi;
@@ -27,6 +27,16 @@ pub type Object<'py> = Bound<'py, PyAny>;
 /// The code of a function: it takes the parsed arguments.
 pub type Run = for<'a, 'py> fn(&PythonArgs<'a, 'py>) -> PyResult<Object<'py>>;
 
+/// The code of a method that takes any arguments, such as `Module.__call__`.
+pub type RunAny =
+    for<'a, 'py> fn(&Bound<'py, PyAny>, CallArguments<'a, 'py>) -> PyResult<Object<'py>>;
+
+/// The two kinds of code.
+pub enum Code {
+    Parsed(Run),
+    Any(RunAny),
+}
+
 /// How Python calls a function with an array of arguments (`METH_FASTCALL | METH_KEYWORDS`).
 pub type Entry =
     unsafe extern "C" fn(RawObject, *const RawObject, ffi::Py_ssize_t, RawObject) -> RawObject;
@@ -42,23 +52,47 @@ pub enum Place {
     Nn,
     /// `torch._C._linalg`.
     Linalg,
+    /// A method of another class, such as `Module`.
+    Class,
 }
 
 pub struct Binding {
     pub place: Place,
     pub name: &'static CStr,
     parser: LazyParser,
-    run: Run,
+    code: Code,
     entry: Entry,
+    /// What `help` says, for those that are not generated.
+    text: &'static str,
     /// The function or the method of the class, for `__torch_function__`.
     object: PyOnceLock<Py<PyAny>>,
 }
 
-/// Makes a `&'static Binding` from the place, the name, the signatures and the code.
+/// Makes a `&'static Binding` from the place, the name, the signatures and the code. A function can stand
+/// for the signature, if its defaults come from elsewhere. `any` before the code says that it takes all
+/// arguments as they are. A text for `help` can follow.
 macro_rules! binding {
-    ($place:ident, $name:literal, [$($signature:literal),+ $(,)?], $run:path) => {{
+    ($place:ident, $name:literal, [$($signature:literal),+ $(,)?], any $run:path $(, $text:literal)?) => {
+        $crate::binding::binding!(
+            @new $place, $name, $crate::utils::python_arg_parser::Texts::Constant(&[$($signature),+]),
+            $crate::binding::Code::Any($run), concat!($($text)?)
+        )
+    };
+    ($place:ident, $name:literal, [$($signature:literal),+ $(,)?], $run:path $(, $text:literal)?) => {
+        $crate::binding::binding!(
+            @new $place, $name, $crate::utils::python_arg_parser::Texts::Constant(&[$($signature),+]),
+            $crate::binding::Code::Parsed($run), concat!($($text)?)
+        )
+    };
+    ($place:ident, $name:literal, $signature:expr, $run:expr, $text:expr) => {
+        $crate::binding::binding!(
+            @new $place, $name, $crate::utils::python_arg_parser::Texts::Made($signature),
+            $crate::binding::Code::Parsed($run), $text
+        )
+    };
+    (@new $place:ident, $name:literal, $texts:expr, $code:expr, $text:expr) => {{
         static BINDING: $crate::binding::Binding = $crate::binding::Binding::new(
-            $crate::binding::Place::$place, $name, &[$($signature),+], $run, entry,
+            $crate::binding::Place::$place, $name, $texts, $code, entry, $text,
         );
         unsafe extern "C" fn entry(
             slf: $crate::utils::python_arg_parser::RawObject,
@@ -109,12 +143,14 @@ impl Binding {
     pub const fn new(
         place: Place,
         name: &'static CStr,
-        signatures: &'static [&'static str],
-        run: Run,
+        signatures: Texts,
+        code: Code,
         entry: Entry,
+        text: &'static str,
     ) -> Binding {
+        let parser = LazyParser::from_texts(signatures);
         let object = PyOnceLock::new();
-        Binding { place, name, parser: LazyParser::new(signatures), run, entry, object }
+        Binding { place, name, parser, code, entry, text, object }
     }
 
     /// The name without the bytes of C.
@@ -124,8 +160,8 @@ impl Binding {
 
     /// # Safety
     ///
-    /// The arguments are those that Python passes to a function with the flags of [`Entry`], and `slf` is
-    /// a tensor if this is a method.
+    /// The arguments are those that Python passes to a function with the flags of [`Entry`]. For a method,
+    /// `slf` is an object of its class.
     pub unsafe fn call(
         &self,
         slf: RawObject,
@@ -143,7 +179,8 @@ impl Binding {
                 let positional = slice(args, nargs);
                 let keywords = if count == 0 { &[] } else { slice(args.add(nargs), count) };
                 let call = CallArguments::new(py, positional, keywords, names.as_ref());
-                let self_ = (self.place == Place::Tensor).then(|| Borrowed::from_ptr(py, slf));
+                let is_method = matches!(self.place, Place::Tensor | Place::Class);
+                let self_ = is_method.then(|| Borrowed::from_ptr(py, slf));
                 self.invoke(self_.as_deref(), call).map(Bound::into_ptr)
             })
         }
@@ -156,11 +193,18 @@ impl Binding {
         call: CallArguments<'_, 'py>,
     ) -> PyResult<Object<'py>> {
         let py = call.py();
-        let r = self.parser.get(py).parse(self_, call)?;
+        let run = match (&self.code, self_) {
+            (Code::Parsed(run), _) => run,
+            (Code::Any(run), Some(self_)) => return run(self_, call),
+            (Code::Any(_), None) => return Err(PyTypeError::new_err("a method needs its object")),
+        };
+        let tensor = self_.filter(|_| self.place == Place::Tensor);
+        let mut r = self.parser.get(py).parse(tensor, call)?;
+        r.self_ = self_;
         if !r.overloaded.is_empty() {
             return handle_torch_function(self.object(py)?, self_, &call, &r.overloaded);
         }
-        (self.run)(&r)
+        run(&r)
     }
 
     /// Calls a method or a function from Rust with arguments that have no names.
@@ -178,7 +222,12 @@ impl Binding {
 
     /// The definition for Python, which needs it as long as the program runs.
     fn definition(&self) -> *mut ffi::PyMethodDef {
-        let documentation = CString::new(self.parser.documentation()).unwrap_or_default();
+        let documentation = match self.place {
+            Place::Class => self.parser.text_signature() + "\n--\n\n" + self.text,
+            _ if self.text.is_empty() => self.parser.documentation(),
+            _ => format!("{}\n\n{}", self.parser.documentation(), self.text),
+        };
+        let documentation = CString::new(documentation).unwrap_or_default();
         Box::into_raw(Box::new(ffi::PyMethodDef {
             ml_name: self.name.as_ptr(),
             ml_meth: ffi::PyMethodDefPointer { PyCFunctionFastWithKeywords: self.entry },

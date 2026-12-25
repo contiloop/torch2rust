@@ -67,6 +67,12 @@ impl Parameter {
         ops::requires_grad_::call(&data, opts.requires_grad).map(Parameter)
     }
 
+    /// The tensor itself as a parameter, for a binding that keeps parameters as tensors. A tensor that is
+    /// no parameter yet needs [`Parameter::new`].
+    pub fn from_tensor(tensor: Tensor) -> Parameter {
+        Parameter(tensor)
+    }
+
     /// The same parameter under another handle.
     #[must_use]
     pub fn shallow_clone(&self) -> Parameter {
