@@ -31,6 +31,7 @@ use torch2rust_aten::Generator;
 use torch2rust_c10::{Error, Result, torch_check_value, torch_error};
 
 /// How many batches per worker are prepared before anybody asks for them.
+#[doc(hidden)]
 pub const PREFETCH_FACTOR: usize = 2;
 
 /// The options of [`DataLoader::new`].
@@ -153,6 +154,7 @@ pub struct DataLoader<D, C = DefaultCollate> {
 
 /// Refuses options about the order of the items that exclude each other. `given` says whether there is a
 /// sampler, and whether there is one for batches.
+#[doc(hidden)]
 pub fn check_sampling(
     batch_size: Option<usize>,
     shuffle: bool,

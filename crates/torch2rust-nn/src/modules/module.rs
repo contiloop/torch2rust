@@ -484,6 +484,7 @@ pub trait Forward<Input> {
 }
 
 /// What [`Module::to`] does with each tensor.
+#[doc(hidden)]
 pub struct Conversion {
     target: ToOptions,
     opts: ToOpts,
@@ -973,6 +974,7 @@ fn load_tensor(key: &str, tensor: &Tensor, value: &IValue) -> std::result::Resul
 }
 
 /// What is wrong with an entry that is no tensor, but of the Python type.
+#[doc(hidden)]
 pub fn no_tensor(key: &str, python_type: &str) -> String {
     format!(
         "While copying the parameter named \"{key}\", expected torch.Tensor or Tensor-like object from \
@@ -986,6 +988,7 @@ fn size(tensor: &Tensor) -> String {
 }
 
 /// The tensor of a `state_dict` for a parameter or buffer, or what is wrong with its size.
+#[doc(hidden)]
 pub fn fit_entry(
     key: &str,
     tensor: &Tensor,
@@ -1008,6 +1011,7 @@ pub fn fit_entry(
 }
 
 /// Copies the tensor from [`fit_entry`], or returns why that is not possible.
+#[doc(hidden)]
 pub fn copy_entry(key: &str, tensor: &Tensor, input: &Tensor) -> std::result::Result<(), String> {
     let _guard = no_grad();
     ops::copy_::call(tensor, input, false).map(|_| ()).map_err(|error: Error| {
@@ -1040,6 +1044,7 @@ fn python_type(value: &IValue) -> &'static str {
 }
 
 /// Moves all lines but the first to the right.
+#[doc(hidden)]
 pub fn add_indent(text: &str, spaces: usize) -> String {
     let mut lines = text.split('\n');
     let mut result = lines.next().unwrap_or_default().to_owned();
@@ -1060,6 +1065,7 @@ fn repr(module: &dyn Module) -> String {
 
 /// The representation of a module with these settings and with modules in it, whose names and
 /// representations are given.
+#[doc(hidden)]
 pub fn repr_of_parts(
     name: &str,
     extra: &str,
@@ -1079,6 +1085,7 @@ pub fn repr_of_parts(
 }
 
 /// The representation of something with one member per line.
+#[doc(hidden)]
 pub fn repr_of_lines(name: &str, lines: &[String]) -> String {
     if lines.is_empty() {
         return format!("{name}()");

@@ -468,6 +468,7 @@ impl TransformerEncoder {
 }
 
 /// What decides whether the original uses nested tensors for the layers of an encoder.
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy)]
 pub struct NestedTensorConditions {
     pub norm_first: bool,
@@ -504,6 +505,7 @@ impl NestedTensorConditions {
 }
 
 /// What an encoder needs to know about its first layer.
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderLayerState {
     pub batch_first: bool,
@@ -513,6 +515,7 @@ pub struct EncoderLayerState {
 
 /// What [`TransformerEncoder`] computes before and after its layers. It is a part of its own so that a
 /// binding whose layers are objects of another language can use it.
+#[doc(hidden)]
 pub struct EncoderPass {
     src_mask: Option<Tensor>,
     src_key_padding_mask: Option<Tensor>,

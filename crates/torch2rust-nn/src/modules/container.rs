@@ -272,6 +272,7 @@ impl<M: Module> Module for Vec<M> {
 }
 
 /// The representation of a list of modules, which joins those that look the same.
+#[doc(hidden)]
 pub fn repr_of_list(name: &str, modules: impl IntoIterator<Item = String>) -> String {
     let mut blocks: Vec<(usize, usize, String)> = Vec::new();
     for (index, text) in modules.into_iter().enumerate() {
@@ -315,6 +316,7 @@ impl Module for Vec<Parameter> {
 }
 
 /// The line for a tensor in a `ParameterList`, whose class in Python is `Parameter` or `Tensor`.
+#[doc(hidden)]
 pub fn repr_of_entry(index: usize, class: &str, tensor: &Tensor) -> String {
     let sizes: Vec<String> = tensor.sizes().iter().map(i64::to_string).collect();
     // The original names no other device.
