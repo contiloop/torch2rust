@@ -9,7 +9,7 @@ The license is BSD-3-Clause, the same as PyTorch. torch2rust is not affiliated w
 
 ## Python
 
-The package `torch2rust` has the names of PyTorch, so a program that trains with PyTorch needs other imports and nothing else:
+The package `torch2rust` has the names of PyTorch. A program that uses only the parts listed below trains with it after a change of its imports:
 
 ```python
 import torch2rust as torch
@@ -29,8 +29,8 @@ python -c "import torch2rust as torch; print(torch.ones(2, 3))"
 
 This installs nothing. The package is the folder `target/python/torch2rust`, and `PYTHONPATH` lets Python find it.
 
-- It has what programs need to train on `cpu` and `mps`: tensors and autograd, `nn`, `optim` with `SGD`, `Adam` and `AdamW`, and `utils.data` with worker processes. The three programs in [`examples/python`](examples/python) run with it.
-- A name of PyTorch that is missing, such as `torch.compile` or `optim.lr_scheduler`, is an error that says so.
+- It computes on `cpu` and `mps`, and has tensors, autograd, the usual layers and losses of `nn`, `optim` with `SGD`, `Adam` and `AdamW`, and `utils.data` with worker processes. The three programs in [`examples/python`](examples/python) run with it.
+- Much of PyTorch is still missing, such as `torch.compile`, `optim.lr_scheduler`, `nn.LSTM` and mixed precision. Using such a name is an error that says so.
 - Files that `torch.save` wrote can be read, and the other way round.
 - NumPy is optional. PyTorch does not have to be installed.
 
