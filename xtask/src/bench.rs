@@ -4,7 +4,7 @@
 //!
 //! `cargo xtask bench` runs every benchmark, `cargo xtask bench mnist f64_512` those whose name
 //! contains one of the words. With `--save` the table replaces the last one of the suite in
-//! `benches/RESULTS.md`.
+//! `benches/RESULTS.md`, which has tables for a Mac and for x86-64 Linux.
 //!
 //! A suite is a pair of programs with the same benchmarks: `benches/reference/<suite>.py` for
 //! PyTorch and `benches/<suite>.rs` in one of the crates. Both stay open and are asked for one
@@ -72,7 +72,8 @@ impl Suite {
         let mut suites = Vec::new();
         for reference in python {
             let name = stem(&reference);
-            if name == HARNESS {
+            // The suites of the GPU compare with `mps`.
+            if name == HARNESS || (name.starts_with("gpu_") && !cfg!(target_os = "macos")) {
                 continue;
             }
             let ours = build(&name, &crate_with_bench(&root, &name)?)?;
@@ -305,17 +306,19 @@ fn render(rows: &[Row]) -> String {
 /// Replaces the part of the results file that belongs to the suite.
 fn save(suite: &str, table: &str) -> Result<(), String> {
     let path = root().join(RESULTS);
+    let section =
+        if cfg!(target_os = "macos") { suite.to_owned() } else { format!("{suite} x86-64") };
     let text =
-        replace_section(&read(&path)?, suite, &format!("{}\n\n{table}", describe_machine()?))?;
+        replace_section(&read(&path)?, &section, &format!("{}\n\n{table}", describe_machine()?))?;
     write(&path, &text)?;
     println!("saved to {RESULTS}");
     Ok(())
 }
 
-/// Puts `content` between the two comments that mark the suite. What stands around them is written
+/// Puts `content` between the two comments that mark the section. What stands around them is written
 /// by hand.
-fn replace_section(text: &str, suite: &str, content: &str) -> Result<String, String> {
-    let (begin, end) = (format!("<!-- begin {suite} -->"), format!("<!-- end {suite} -->"));
+fn replace_section(text: &str, section: &str, content: &str) -> Result<String, String> {
+    let (begin, end) = (format!("<!-- begin {section} -->"), format!("<!-- end {section} -->"));
     let (before, rest) =
         text.split_once(&begin).ok_or_else(|| format!("{RESULTS} has no line `{begin}`"))?;
     let (_, after) =
@@ -339,16 +342,21 @@ fn describe_machine() -> Result<String, String> {
             format!("Linux {}", capture("uname", &["-r"])?.trim()),
         )
     };
-    let version = "import torch; print(torch.__version__, torch.get_num_threads())";
+    let version = "import torch; print(torch.__version__, torch.get_num_threads(), \
+                   torch.backends.cpu.get_cpu_capability())";
     let torch = capture(".venv/bin/python", &["-c", version])?;
-    let (torch, threads) = torch.trim().split_once(' ').unwrap_or((torch.trim(), "?"));
+    let mut torch = torch.trim().splitn(3, ' ');
+    let [torch, threads, capability] = [0; 3].map(|_| torch.next().unwrap_or("?"));
+    // PyTorch names no instructions of ARM.
+    let capability =
+        if cfg!(target_arch = "x86_64") { format!(" with {capability}") } else { String::new() };
     let rustc = capture("rustc", &["--version"])?;
     let rustc = rustc.split_whitespace().nth(1).unwrap_or("?");
     let load = capture("uptime", &[])?;
     let load = load.rsplit(": ").next().unwrap_or("?").trim();
     let date = capture("date", &["+%Y-%m-%d"])?;
     Ok(format!(
-        "{}, {system}, {threads} threads, Rust {rustc}, PyTorch {torch}, {}. Median of {ROUNDS} \
+        "{}, {system}, {threads} threads, Rust {rustc}, PyTorch {torch}{capability}, {}. Median of {ROUNDS} \
          rounds. Load averages afterwards: {load}.",
         processor.trim(),
         date.trim()
@@ -419,9 +427,11 @@ mod tests {
         assert!(suites.contains(&HARNESS.to_owned()) && suites.len() > 1);
         for suite in suites.iter().filter(|suite| *suite != HARNESS) {
             crate_with_bench(&root, suite).unwrap();
-            assert!(
-                read(&root.join(RESULTS)).unwrap().contains(&format!("<!-- begin {suite} -->"))
-            );
+            let results = read(&root.join(RESULTS)).unwrap();
+            assert!(results.contains(&format!("<!-- begin {suite} -->")));
+            // The suites of the GPU run only on a Mac.
+            let is_on_linux = results.contains(&format!("<!-- begin {suite} x86-64 -->"));
+            assert_eq!(is_on_linux, !suite.starts_with("gpu_"));
         }
     }
 }

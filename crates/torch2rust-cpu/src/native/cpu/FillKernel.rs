@@ -5,6 +5,7 @@
 //! Sets every element to one number.
 
 use super::loops::{for_each, grain};
+use super::vec::{Isa, Kernel, with_isa};
 use std::mem::MaybeUninit;
 use torch2rust_aten::{LoopNest, TensorIterator, at_dispatch_stored_types};
 use torch2rust_c10::type_cast::Cast;
@@ -21,6 +22,19 @@ pub fn fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     })
 }
 
+struct FillRow<'a, T>(&'a mut [MaybeUninit<T>], T);
+
+impl<T: Copy> Kernel for FillRow<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        for place in self.0 {
+            *place = MaybeUninit::new(self.1);
+        }
+    }
+}
+
 /// Sets every place of the first operand.
 pub fn fill_nest<T: Element>(nest: &LoopNest, value: T) {
     for_each(nest, grain::SIMPLE, &|ptrs, strides, size0, size1| {
@@ -31,7 +45,7 @@ pub fn fill_nest<T: Element>(nest: &LoopNest, value: T) {
                 let row = row.cast::<MaybeUninit<T>>();
                 // SAFETY: the operand is locked for writing, and the row lies inside it.
                 let row = unsafe { std::slice::from_raw_parts_mut(row, size0 as usize) };
-                row.fill(MaybeUninit::new(value));
+                with_isa(FillRow(row, value));
                 continue;
             }
             for i in 0..size0 {

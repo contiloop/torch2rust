@@ -13,6 +13,8 @@ pub struct Portable;
 impl Isa for Portable {
     type F32 = Array<f32, 4>;
     type F64 = Array<f64, 2>;
+    type LongF32 = Self::F32;
+    type LongF64 = Self::F64;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -205,6 +207,12 @@ macro_rules! arrays {
             #[inline(always)]
             fn from_bits(bits: Self::Bits) -> Self {
                 Array(bits.0.map($T::from_bits))
+            }
+
+            #[inline(always)]
+            fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+                let lane = |i: usize| if i < $N { a.0[i] } else { b.0[i - $N] };
+                from_fn(|odd| Array(from_fn(|i| lane(2 * i + odd))))
             }
 
             #[inline(always)]

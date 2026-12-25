@@ -20,6 +20,8 @@
 use super::once::OnceNumber;
 use super::pool::{MAX_TASKS, Pool};
 use std::cell::Cell;
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -207,9 +209,12 @@ fn get_env_num_threads(name: &str) -> Option<usize> {
     parsed
 }
 
-/// `MKL_NUM_THREADS`, `OMP_NUM_THREADS`, or the number of performance cores. PyTorch leaves the
-/// efficiency cores of Apple's processors out, because the parts of a loop have equal lengths and
-/// the slowest core would hold up all others.
+/// `MKL_NUM_THREADS`, `OMP_NUM_THREADS`, or the number of performance cores, as in PyTorch.
+///
+/// It leaves the efficiency cores of Apple's processors out, because the parts of a loop have equal
+/// lengths and the slowest core would hold up all others. Where a core runs two threads, they share its
+/// arithmetic units, and one keeps them busy. On an EPYC 9V45 and a Xeon 6975P with two cores, products of
+/// matrices were no faster with four threads than with two.
 pub fn intraop_default_num_threads() -> usize {
     get_env_num_threads("MKL_NUM_THREADS")
         .or_else(|| get_env_num_threads("OMP_NUM_THREADS"))
@@ -224,7 +229,31 @@ fn num_performance_cores() -> Option<usize> {
     usize::try_from(cores).ok().filter(|cores| *cores > 1)
 }
 
-#[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
+/// The cores on which this process may run, as far as its share of the time allows.
+#[cfg(target_os = "linux")]
+fn num_performance_cores() -> Option<usize> {
+    let mut allowed = std::mem::MaybeUninit::<libc::cpu_set_t>::zeroed();
+    // SAFETY: the system writes at most as many bytes as the set has, for which zeros are valid.
+    let allowed = unsafe {
+        if libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), allowed.as_mut_ptr()) != 0 {
+            return None;
+        }
+        allowed.assume_init()
+    };
+    // SAFETY: the number is below that of the bits in the set.
+    let is_allowed = |cpu: &usize| unsafe { libc::CPU_ISSET(*cpu, &allowed) };
+    // Threads of one core have the same list.
+    let siblings = |cpu: usize| {
+        let folder = format!("/sys/devices/system/cpu/cpu{cpu}/topology");
+        std::fs::read_to_string(format!("{folder}/thread_siblings_list")).ok()
+    };
+    let cores: Option<HashSet<String>> =
+        (0..libc::CPU_SETSIZE as usize).filter(is_allowed).map(siblings).collect();
+    let share = std::thread::available_parallelism().map_or(usize::MAX, usize::from);
+    cores.map(|cores| cores.len().min(share)).filter(|cores| *cores > 0)
+}
+
+#[cfg(not(any(all(target_arch = "aarch64", target_os = "macos"), target_os = "linux")))]
 fn num_performance_cores() -> Option<usize> {
     None
 }

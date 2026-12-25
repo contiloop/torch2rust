@@ -7,7 +7,7 @@
 use super::once::OnceNumber;
 
 /// Selects a lower level than the processor offers, as `ATEN_CPU_CAPABILITY` does in PyTorch:
-/// `default`, `neon`, `sme2` or `avx2`.
+/// `default`, `neon`, `sme2`, `avx2` or `avx512`.
 pub const CAPABILITY_VARIABLE: &str = "TORCH2RUST_CPU_CAPABILITY";
 
 /// A set of instructions for which there are kernels. The levels of one processor family are
@@ -22,11 +22,18 @@ pub enum CpuCapability {
     Sme2,
     /// 256-bit vectors with fused multiply-add on x86.
     Avx2,
+    /// 512-bit vectors on x86. Only products of matrices use them, and the others those of `Avx2`.
+    Avx512,
 }
 
 impl CpuCapability {
-    pub const ALL: [CpuCapability; 4] =
-        [CpuCapability::Default, CpuCapability::Neon, CpuCapability::Sme2, CpuCapability::Avx2];
+    pub const ALL: [CpuCapability; 5] = [
+        CpuCapability::Default,
+        CpuCapability::Neon,
+        CpuCapability::Sme2,
+        CpuCapability::Avx2,
+        CpuCapability::Avx512,
+    ];
 
     /// The name that [`CAPABILITY_VARIABLE`] takes.
     pub const fn name(self) -> &'static str {
@@ -35,6 +42,7 @@ impl CpuCapability {
             CpuCapability::Neon => "neon",
             CpuCapability::Sme2 => "sme2",
             CpuCapability::Avx2 => "avx2",
+            CpuCapability::Avx512 => "avx512",
         }
     }
 
@@ -58,6 +66,7 @@ fn detect(capability: CpuCapability) -> bool {
         CpuCapability::Neon => cfg!(target_arch = "aarch64"),
         CpuCapability::Sme2 => has_sme2(),
         CpuCapability::Avx2 => has_avx2(),
+        CpuCapability::Avx512 => has_avx512(),
     }
 }
 
@@ -96,6 +105,22 @@ fn has_avx2() -> bool {
     false
 }
 
+/// The kernels use only the first of these parts of AVX-512. PyTorch asks for all of them, and the
+/// processors without the others are coprocessors with slow cores.
+#[cfg(target_arch = "x86_64")]
+fn has_avx512() -> bool {
+    has_avx2()
+        && is_x86_feature_detected!("avx512f")
+        && is_x86_feature_detected!("avx512vl")
+        && is_x86_feature_detected!("avx512bw")
+        && is_x86_feature_detected!("avx512dq")
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn has_avx512() -> bool {
+    false
+}
+
 /// Whether this thread runs on one of Apple's efficiency cores at the moment. The scheduler may move
 /// it at any time, so use the answer only to decide who should work.
 #[cfg(target_os = "macos")]
@@ -125,10 +150,11 @@ pub fn get_cpu_capability() -> CpuCapability {
 }
 
 fn compute_cpu_capability() -> CpuCapability {
-    let best = [CpuCapability::Sme2, CpuCapability::Avx2, CpuCapability::Neon]
-        .into_iter()
-        .find(|capability| capability.is_available())
-        .unwrap_or(CpuCapability::Default);
+    let best =
+        [CpuCapability::Sme2, CpuCapability::Avx512, CpuCapability::Avx2, CpuCapability::Neon]
+            .into_iter()
+            .find(|capability| capability.is_available())
+            .unwrap_or(CpuCapability::Default);
     let Some(value) = std::env::var_os(CAPABILITY_VARIABLE) else { return best };
     let named = CpuCapability::ALL.into_iter().find(|c| value == c.name());
     match named.filter(|capability| capability.is_available()) {

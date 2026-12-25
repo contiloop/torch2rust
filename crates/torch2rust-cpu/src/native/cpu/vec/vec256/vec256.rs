@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/cpu/vec/vec256/vec256.h (missing: casts between types, gather, interleave2, deinterleave2, flip)
+//   partial aten/src/ATen/cpu/vec/vec256/vec256.h (missing: casts between types, gather, interleave2, flip)
 //   merged  aten/src/ATen/cpu/vec/vec256/vec256_float.h
 //   merged  aten/src/ATen/cpu/vec/vec256/vec256_double.h
 
@@ -8,6 +8,7 @@
 //!
 //! The original calls SLEEF for elementary functions. Those of [`super::elementary`] replace it.
 
+use super::twice::Twice;
 use super::vec_base::{Bits, Isa, Vectorized};
 use std::arch::x86_64::*;
 use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Sub};
@@ -20,6 +21,8 @@ pub struct Avx2;
 impl Isa for Avx2 {
     type F32 = F32x8;
     type F64 = F64x4;
+    type LongF32 = Twice<F32x8>;
+    type LongF64 = Twice<F64x4>;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -152,12 +155,45 @@ unsafe fn store_first_pd(mut to: *mut f64, count: usize, x: __m256d) {
     }
 }
 
+/// The numbers at even places of both vectors, and those at odd places. The first instruction handles the
+/// halves by themselves, and the second one puts the parts of `a` before those of `b`.
+///
+/// # Safety
+/// The processor has AVX2.
+#[inline(always)]
+unsafe fn deinterleave2_ps(a: __m256, b: __m256) -> [__m256; 2] {
+    // SAFETY: passed on.
+    unsafe {
+        let even = _mm256_castps_pd(_mm256_shuffle_ps::<0b10_00_10_00>(a, b));
+        let odd = _mm256_castps_pd(_mm256_shuffle_ps::<0b11_01_11_01>(a, b));
+        [
+            _mm256_castpd_ps(_mm256_permute4x64_pd::<0b11_01_10_00>(even)),
+            _mm256_castpd_ps(_mm256_permute4x64_pd::<0b11_01_10_00>(odd)),
+        ]
+    }
+}
+
+/// Like [`deinterleave2_ps`].
+///
+/// # Safety
+/// The processor has AVX2.
+#[inline(always)]
+unsafe fn deinterleave2_pd(a: __m256d, b: __m256d) -> [__m256d; 2] {
+    // SAFETY: passed on.
+    unsafe {
+        [
+            _mm256_permute4x64_pd::<0b11_01_10_00>(_mm256_unpacklo_pd(a, b)),
+            _mm256_permute4x64_pd::<0b11_01_10_00>(_mm256_unpackhi_pd(a, b)),
+        ]
+    }
+}
+
 macro_rules! vectors {
     ($($V:ident, $T:ident, $U:ident, $size:literal, $masks:ident, $set1:ident,
        [$load:ident, $store:ident, $maskload:ident, $store_first:ident],
        [$fmadd:ident, $fnmadd:ident, $sqrt:ident, $max:ident, $min:ident, $round:ident],
        [$cmp:ident, $blendv:ident, $movemask:ident, $or:ident], [$to_bits:ident, $from_bits:ident],
-       widen $widen:expr, narrow $narrow:expr;)*) => { $(
+       $deinterleave:ident, widen $widen:expr, narrow $narrow:expr;)*) => { $(
         impl Neg for $V {
             type Output = $V;
 
@@ -305,6 +341,13 @@ macro_rules! vectors {
             }
 
             #[inline(always)]
+            fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
+                // SAFETY: as above.
+                let [even, odd] = unsafe { $deinterleave(a.0, b.0) };
+                [$V(even), $V(odd)]
+            }
+
+            #[inline(always)]
             fn widen(self) -> [F64x4; 2] {
                 $widen(self)
             }
@@ -323,6 +366,7 @@ vectors! {
          _mm256_round_ps],
         [_mm256_cmp_ps, _mm256_blendv_ps, _mm256_movemask_ps, _mm256_or_ps],
         [_mm256_castps_si256, _mm256_castsi256_ps],
+        deinterleave2_ps,
         widen |x: F32x8| {
             // SAFETY: the processor has AVX2.
             unsafe {
@@ -340,6 +384,7 @@ vectors! {
          _mm256_round_pd],
         [_mm256_cmp_pd, _mm256_blendv_pd, _mm256_movemask_pd, _mm256_or_pd],
         [_mm256_castpd_si256, _mm256_castsi256_pd],
+        deinterleave2_pd,
         widen |x: F64x4| [x; 2],
         narrow |[all, _]: [F64x4; 2]| all;
 }

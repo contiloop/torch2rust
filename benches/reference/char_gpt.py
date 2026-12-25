@@ -65,11 +65,8 @@ def step(name, device, count):
 
 if __name__ == "__main__":
     torch.manual_seed(0)
-    serve(
-        {
-            "forward": forward("cpu", 1),
-            "step": step("step", "cpu", 1),
-            f"mps_forward_x{GPU_STEPS}": forward("mps", GPU_STEPS),
-            f"mps_step_x{GPU_STEPS}": step("mps_step", "mps", GPU_STEPS),
-        }
-    )
+    benchmarks = {"forward": forward("cpu", 1), "step": step("step", "cpu", 1)}
+    if torch.backends.mps.is_available():
+        benchmarks[f"mps_forward_x{GPU_STEPS}"] = forward("mps", GPU_STEPS)
+        benchmarks[f"mps_step_x{GPU_STEPS}"] = step("mps_step", "mps", GPU_STEPS)
+    serve(benchmarks)

@@ -50,6 +50,17 @@ impl<T: Float> PanelKernel<T> {
         self.0.tuning.k_block
     }
 
+    /// How many elements of an operand should be packed at a time, so that they stay in a cache that is
+    /// close to the thread.
+    pub fn packed_elements(&self) -> usize {
+        self.0.tuning.packed_elements
+    }
+
+    /// The threads for so many multiplications.
+    pub fn threads(&self, work: usize) -> usize {
+        threads_for(&self.0.tuning, work)
+    }
+
     /// The panels of a matrix that is `lanes` wide, in a buffer where each has room for `k` values.
     pub fn packed(data: *const T, width: usize, k: usize) -> Panels<T> {
         Panels { data, k: width as isize, panel: (width * padded_k(k)) as isize }
@@ -75,6 +86,29 @@ impl<T: Float> PanelKernel<T> {
         };
         // SAFETY: a `MatRef` can be read, and the caller vouches for the buffer.
         unsafe { (self.0.pack_a)(&pack) };
+    }
+
+    /// Writes the columns of `B` into panels.
+    ///
+    /// # Safety
+    /// As for [`PanelKernel::pack_a`].
+    pub unsafe fn pack_b(&self, b: MatRef<'_, T>, to: *mut T) {
+        let pack = super::kernel::Pack {
+            src: b.as_ptr(),
+            src_lane: b.column_stride(),
+            src_k: b.row_stride(),
+            lanes: b.columns(),
+            k: b.rows(),
+            dst: to,
+        };
+        // SAFETY: as there.
+        unsafe { (self.0.pack_b)(&pack) };
+    }
+
+    /// Whether an operand whose values for successive `k` are `stride` elements apart is faster to read
+    /// when it is packed.
+    pub fn is_far(&self, stride: usize, k: usize) -> bool {
+        self.0.tuning.is_far(stride * size_of::<T>(), k, false)
     }
 
     /// `C = A * B`, or `C += A * B`, with `m` rows, `n` columns and `k` products, none of them 0. The
@@ -123,17 +157,20 @@ impl<T: Float> PanelKernel<T> {
         count: usize,
         f: impl Fn(usize) -> Result<()> + Sync,
     ) -> Result<()> {
-        let threads = threads_for(&self.0.tuning, work).min(count);
+        let threads = self.threads(work).min(count);
         if threads <= 1 {
             return (0..count).try_for_each(f);
         }
         let next = AtomicUsize::new(0);
         let failure = Mutex::new(None);
         run_tasks(threads, |index| {
-            if index > 0 && self.0.tuning.needs_performance_core && is_on_efficiency_core() {
-                return;
-            }
+            let needs_other_core =
+                || index > 0 && self.0.tuning.needs_performance_core && is_on_efficiency_core();
             loop {
+                // A thread that left would fall asleep and wake up on the same kind of core again.
+                while needs_other_core() && next.load(Ordering::Relaxed) < count {
+                    std::hint::spin_loop();
+                }
                 let task = next.fetch_add(1, Ordering::Relaxed);
                 if task >= count {
                     break;

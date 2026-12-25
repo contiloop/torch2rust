@@ -10,6 +10,7 @@
 //! computed from them afterwards may run on several threads.
 
 use super::loops::{Stored, grain};
+use super::vec::{self, Isa, Kernel, Vectorized, with_isa};
 use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
 use torch2rust_aten::distributions_helper::{
@@ -132,8 +133,47 @@ pub fn uniform_kernel(
     })
 }
 
+/// [`Real::normal_fill_16`] for many blocks. The original has vectors for this on x86 as well, and its
+/// numbers there differ from those on other processors in the last digits.
+struct NormalBlocks<'a, T> {
+    blocks: &'a mut [[T; 16]],
+    mean: T,
+    std: T,
+}
+
+impl<T: vec::Real> Kernel for NormalBlocks<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let one = T::Vec::<I>::one();
+        let (mean, std) = (T::Vec::<I>::splat(self.mean), T::Vec::<I>::splat(self.std));
+        for block in self.blocks {
+            let (radii, angles) = block.split_at_mut(8);
+            for i in (0..8).step_by(T::Vec::<I>::SIZE) {
+                let (radii, angles) = (radii[i..].as_mut_ptr(), angles[i..].as_mut_ptr());
+                // SAFETY: the number of lanes divides 8.
+                unsafe {
+                    // The logarithm needs numbers above 0.
+                    let u = one - T::Vec::<I>::loadu(radii);
+                    let radius = (u.log() * T::Vec::<I>::constant(-2.0)).sqrt();
+                    let turn = T::Vec::<I>::constant(2.0 * std::f64::consts::PI);
+                    let angle = T::Vec::<I>::loadu(angles) * turn;
+                    (radius * angle.cos()).mul_add(std, mean).storeu(radii);
+                    (radius * angle.sin()).mul_add(std, mean).storeu(angles);
+                }
+            }
+        }
+    }
+}
+
 /// Fills a contiguous tensor with at least 16 elements with normal numbers.
-fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGeneratorImpl) {
+fn normal_fill<T: Real + vec::Real>(
+    data: &mut [T],
+    mean: T,
+    std: T,
+    generator: &mut CPUGeneratorImpl,
+) {
     T::fill_units(generator, data);
     let (blocks, rest) = data.as_chunks_mut::<16>();
     let has_rest = !rest.is_empty();
@@ -144,6 +184,9 @@ fn normal_fill<T: Real>(data: &mut [T], mean: T, std: T, generator: &mut CPUGene
             let start = place.get().cast::<[T; 16]>().add(range.start);
             std::slice::from_raw_parts_mut(start, range.len())
         };
+        if cfg!(target_arch = "x86_64") {
+            return with_isa(NormalBlocks { blocks, mean, std });
+        }
         blocks.iter_mut().for_each(|block| T::normal_fill_16(block, mean, std));
     });
     if has_rest && let Some(last) = data.last_chunk_mut::<16>() {
