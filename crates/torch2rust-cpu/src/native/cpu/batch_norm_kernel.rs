@@ -239,7 +239,9 @@ impl<T: Real> Kernel for Row<T> {
 }
 
 /// Whether a thread computes the rows of a channel while its elements are still in the cache, instead of
-/// going through memory in order. The cores of an M4 Pro share their second cache, and it was slower there.
+/// going through memory in order. On a Xeon 6975P this made the gradient 1.3 times as fast and the other
+/// direction 1.2 times. On an EPYC 9V74, the gradient took up to a fifth longer and the other direction as
+/// long as before. On an M4 Pro, whose cores share their second cache, the gradient was slower.
 const KEEPS_CHANNELS: bool = cfg!(target_arch = "x86_64");
 
 /// Finds the function of each channel and computes the rows with it. `find` gets a channel, and `compute`
