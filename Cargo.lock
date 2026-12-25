@@ -4196,6 +4196,7 @@ dependencies = [
 name = "torch2rust-python"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "pyo3",
  "pyo3-build-config",
  "smallvec",
@@ -4204,6 +4205,8 @@ dependencies = [
  "torch2rust-autograd",
  "torch2rust-c10",
  "torch2rust-codegen",
+ "torch2rust-cpu",
+ "torch2rust-data",
  "torch2rust-optim",
 ]
 

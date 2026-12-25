@@ -6,7 +6,7 @@
 //! Functions of a program that run before and after a module, forward and backward.
 
 use crate::binding::Object;
-use crate::exceptions::{from_python, without_gil};
+use crate::exceptions::{call_python, from_python, without_gil};
 use crate::nn::module::{entries, is_exception, place};
 use crate::autograd::python_hook::RemovableHandle;
 use crate::python_variable::{as_tensor, is_tensor, wrap};
@@ -279,7 +279,7 @@ impl Node for BackwardHookFunctionBackward {
                 *grad = Some(output.zeros_like()?);
             }
         }
-        let result = Python::try_attach(|py| (self.on_gradients)(py, grads).map_err(from_python));
+        let result = call_python(|py| (self.on_gradients)(py, grads).map_err(from_python));
         result.unwrap_or_else(|| Ok(vec![None; self.base.num_outputs()]))
     }
 }

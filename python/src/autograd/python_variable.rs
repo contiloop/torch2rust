@@ -269,7 +269,7 @@ unsafe extern "C" fn dealloc(slf: RawObject) {
             if !is_only_owner(&tensor) {
                 drop(tensor);
             } else if is_slow_to_drop(&tensor) {
-                py.detach(|| drop(tensor));
+                crate::exceptions::detached(py, || drop(tensor));
             } else if may_own_objects(&tensor) {
                 drop(tensor);
                 // PyO3 collects objects that go where it does not know about the lock. This lets them go

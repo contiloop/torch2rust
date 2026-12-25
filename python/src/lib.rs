@@ -175,6 +175,8 @@ fn add_functions(
 #[pymodule]
 fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    // Before the first tensor, so that a process that is copied later knows what it is.
+    torch2rust_cpu::engine::fork::register();
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add("OutOfMemoryError", py.get_type::<exceptions::OutOfMemoryError>())?;
     missing::init(module)?;
@@ -210,6 +212,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     utils::tensor_numpy::init(&functions)?;
     nn::init(module)?;
     optim::init(module)?;
+    utils::data::init(module)?;
     let types = add_module(module, "_return_types")?;
     for ty in &generated::RETURN_TYPES {
         types.add(ty.name(), ty.class(py)?)?;

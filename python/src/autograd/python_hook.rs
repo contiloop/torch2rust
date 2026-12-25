@@ -9,7 +9,7 @@
 //! calls all of them.
 
 use crate::binding::Object;
-use crate::exceptions::{from_python, without_gil};
+use crate::exceptions::{call_python, from_python, without_gil};
 use crate::python_variable::{as_tensor, existing_hooks, set_hooks, wrap};
 use crate::utils::python_arg_parser::{RawObject, type_name};
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
@@ -85,7 +85,7 @@ fn register(py: Python<'_>, hooks: &Arc<PythonHooks>, tensor: &Tensor) -> PyResu
     let owner = hooks.clone();
     let hook: TensorHook = Arc::new(move |grad| {
         // When the program ends, there is no Python left to call.
-        let result = Python::try_attach(|py| owner.call(py, grad).map_err(from_python));
+        let result = call_python(|py| owner.call(py, grad).map_err(from_python));
         result.unwrap_or(Ok(None))
     });
     let _ = hooks.registered.set(Arc::downgrade(&hook));

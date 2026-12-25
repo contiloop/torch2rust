@@ -28,6 +28,7 @@ pub mod dim_vector;
 #[path = "Exception.rs"]
 pub mod exception;
 pub mod first_use;
+pub mod fork;
 pub mod sin_cos;
 pub mod strides;
 #[path = "TypeCast.rs"]

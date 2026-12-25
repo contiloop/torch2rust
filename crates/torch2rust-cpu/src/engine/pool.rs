@@ -278,14 +278,8 @@ impl Pool {
 
     #[cold]
     fn create() -> &'static Pool {
-        // Before the pool is visible, so that no process forked later sees it. Two threads may
-        // both get here; registering the handler twice does no harm.
-        #[cfg(unix)]
-        if !IS_FORK_HANDLED.load(Ordering::Acquire) {
-            // SAFETY: the handler only stores to an atomic, which is allowed after a fork.
-            unsafe { libc::pthread_atfork(None, None, Some(forget_pool)) };
-            IS_FORK_HANDLED.store(true, Ordering::Release);
-        }
+        // Before the pool is visible, so that no process forked later sees it.
+        super::fork::register();
         let created = Box::into_raw(Box::new(Pool::new()));
         let winner = POOL.compare_exchange(
             std::ptr::null_mut(),
@@ -458,13 +452,9 @@ impl Pool {
 
 static POOL: AtomicPtr<Pool> = AtomicPtr::new(std::ptr::null_mut());
 
-#[cfg(unix)]
-static IS_FORK_HANDLED: AtomicBool = AtomicBool::new(false);
-
 /// A forked process has the memory of the pool but none of its threads, and other threads may have
 /// held its locks. So it starts with a new one.
-#[cfg(unix)]
-extern "C" fn forget_pool() {
+pub(super) fn forget_pool() {
     POOL.store(std::ptr::null_mut(), Ordering::Release);
 }
 

@@ -38,7 +38,9 @@ mod stream;
 
 use std::sync::{Once, OnceLock};
 use torch2rust_aten::{Backend, Generator, TensorIterator, register_backend};
-use torch2rust_c10::{Device, DeviceType, DispatchKey, Result, torch_check_not_implemented};
+use torch2rust_c10::{
+    Device, DeviceType, DispatchKey, Result, torch_check, torch_check_not_implemented,
+};
 
 /// How operators become commands of the GPU, for tests and measurements.
 pub mod commands {
@@ -132,7 +134,21 @@ impl Backend for GpuBackend {
     }
 }
 
+/// Fails in a process that is a copy of another one. The driver belongs to the process that has started it.
+fn refuse_copies(device: DeviceType) -> Result<()> {
+    let name = device.to_string().to_uppercase();
+    torch_check!(
+        !torch2rust_c10::fork::is_copy(),
+        "Cannot re-initialize {name} in forked subprocess. To use {name} with multiprocessing, you must use \
+         the 'spawn' start method"
+    );
+    Ok(())
+}
+
 fn check_mps() -> Result<()> {
+    if cfg!(target_os = "macos") {
+        refuse_copies(DeviceType::MPS)?;
+    }
     torch_check_not_implemented!(mps::is_available(), "this machine has no device 'mps'");
     Ok(())
 }

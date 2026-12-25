@@ -88,6 +88,7 @@ fn inside<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
         keep_places_of_panics();
     });
     let was_inside = IS_INSIDE.replace(true);
+    let _inside = torch2rust_c10::fork::enter();
     let result = catch_unwind(AssertUnwindSafe(body));
     IS_INSIDE.set(was_inside);
     result.unwrap_or_else(|panic| Err(error_of(&*panic)))

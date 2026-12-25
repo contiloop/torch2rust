@@ -464,6 +464,7 @@ impl Drop for Together<'_> {
 
 /// The device of a kind, which is set up when it is needed for the first time.
 pub(crate) fn gpu(device_type: DeviceType) -> Result<&'static Gpu> {
+    crate::refuse_copies(device_type)?;
     let gpu = match device_type {
         DeviceType::MPS => crate::mps::gpu(),
         DeviceType::CUDA => return crate::cuda::gpu(),

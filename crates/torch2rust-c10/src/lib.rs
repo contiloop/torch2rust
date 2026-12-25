@@ -29,7 +29,9 @@ pub use crate::core::{
     inference_mode, layout, memory_format, scalar, scalar_type, storage, storage_impl,
     storage_lock, tensor_impl, tensor_options, wrap_dim_minimal,
 };
-pub use crate::util::{complex, dim_vector, exception, first_use, sin_cos, strides, type_cast};
+pub use crate::util::{
+    complex, dim_vector, exception, first_use, fork, sin_cos, strides, type_cast,
+};
 
 pub use alloc_cpu::{RawAllocator, SystemAllocator};
 pub use allocator::{Allocator, DataPtr, Deallocator, get_allocator, set_allocator};
