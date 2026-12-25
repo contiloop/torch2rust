@@ -45,6 +45,14 @@ already. The table in `crates/torch2rust-aten/src/ATen/native/registration.rs` n
         silu_out: unary_op_shape,
 ```
 
+The tests of this crate use a backend with plain loops, `crates/torch2rust-parity/src/reference.rs`, so add the operator
+there as well:
+
+<!-- from crates/torch2rust-parity/src/reference.rs -->
+```rust
+        silu_out: |iter, _, _| elementwise(iter, real(|x| x * sigmoid(x))),
+```
+
 An operator that consists of others needs no kernel. Its function is in the file with the name of the original, under
 `crates/torch2rust-aten/src/ATen/native`.
 
