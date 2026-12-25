@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# Programs in C get the library as an archive, and programs in Rust use `torch2rust`.
+publish = false
 
 [lib]
 name = "torch2rust_c"

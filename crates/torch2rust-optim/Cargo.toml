@@ -6,6 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/torch2rust-optim"
+readme = "../README.md"
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -18,11 +27,11 @@ torch2rust-autograd.workspace = true
 [dev-dependencies]
 parking_lot.workspace = true
 serde_json.workspace = true
-torch2rust-cpu.workspace = true
-torch2rust-gpu.workspace = true
-torch2rust-nn.workspace = true
+torch2rust-cpu = { path = "../torch2rust-cpu" }
+torch2rust-gpu = { path = "../torch2rust-gpu" }
+torch2rust-nn = { path = "../torch2rust-nn" }
 torch2rust-parity = { workspace = true, features = ["operators"] }
-torch2rust-serialize.workspace = true
+torch2rust-serialize = { path = "../torch2rust-serialize" }
 
 # Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.
 [[bench]]

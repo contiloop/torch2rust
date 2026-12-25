@@ -6,6 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/torch2rust-serialize"
+readme = "../README.md"
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -18,7 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-torch2rust-autograd.workspace = true
-torch2rust-cpu.workspace = true
-torch2rust-gpu.workspace = true
+torch2rust-autograd = { path = "../torch2rust-autograd" }
+torch2rust-cpu = { path = "../torch2rust-cpu" }
+torch2rust-gpu = { path = "../torch2rust-gpu" }
 torch2rust-parity.workspace = true

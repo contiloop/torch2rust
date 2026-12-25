@@ -29,6 +29,11 @@ rust-version = "1.99"
 license = "BSD-3-Clause"
 repository = "https://github.com/contiloop/torch2rust"
 readme = "README.md"
+authors = ["The torch2rust contributors"]
+keywords = ["pytorch", "tensor", "autograd", "neural-network", "machine-learning"]
+categories = ["science", "mathematics"]
+# What a package on crates.io has. Tests and benchmarks need the repository.
+include = ["/src", "/build.rs", "/upstream", "/LICENSE", "/NOTICE"]
 
 [workspace.dependencies]
 torch2rust = { path = "crates/torch2rust", version = "0.1.0" }
