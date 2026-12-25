@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
-# mypy: disable-error-code="misc,overload-cannot-match,overload-overlap,override,type-arg,no-untyped-def"
+# mypy: disable-error-code="assignment,misc,overload-cannot-match,overload-overlap,override,type-arg,no-untyped-def"
 import os
 from builtins import (
     bool as _bool, bytes as _bytes, complex as _complex, float as _float, int as _int, object as _object, str as _str
 )
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from types import EllipsisType
-from typing import Any, Final, Literal, NoReturn, Protocol, SupportsIndex, TypeAlias, TypeVar, overload
+from typing import Any, Final, Literal, NamedTuple, NoReturn, Protocol, SupportsIndex, TypeAlias, TypeVar, overload
 
 import numpy
 from typing_extensions import Self, TypeGuard, TypeIs, disjoint_base, final
@@ -23,6 +23,11 @@ from . import _return_types as _return_types
 from . import _mps as _mps
 from . import _cuda as _cuda
 from . import _safetensors as _safetensors
+from . import _modules as _modules
+from . import _nn_functional as _nn_functional
+from . import _nn_init as _nn_init
+from . import _optim as _optim
+from . import _data as _data
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
 _device: TypeAlias = device
@@ -60,9 +65,9 @@ class dtype:
     is_floating_point: _bool
     is_signed: _bool
     itemsize: _int
-    def to_complex(self, /) -> dtype:
+    def to_complex(self, /) -> _dtype:
         ...
-    def to_real(self, /) -> dtype:
+    def to_real(self, /) -> _dtype:
         ...
 uint8: dtype
 int8: dtype
@@ -1202,6 +1207,11 @@ class Parameter(Tensor):
     @classmethod
     def __torch_function__(cls, func: Any, types: Any, args: Any=None, kwargs: Any=None) -> Any:
         ...
+class Buffer(Tensor):
+    persistent: _bool
+
+    def __new__(cls, data: Tensor | None=None, *, persistent: _bool=True) -> Self:
+        ...
 @disjoint_base
 class Generator:
     def __new__(cls, device: DeviceLikeType | None=None) -> Self:
@@ -1292,7 +1302,13 @@ class RemovableHandle:
         ...
     def __exit__(self, type: Any, value: Any, tb: Any) -> None:
         ...
+    def __getstate__(self) -> tuple[Any, ...]:
+        ...
     def __new__(cls, hooks_dict: Any, *, extra_dict: Any=None) -> Self:
+        ...
+    def __reduce__(self) -> tuple[Any, ...]:
+        ...
+    def __setstate__(self, state: tuple[Any, ...], /) -> None:
         ...
     hooks_dict_ref: Callable[[], Any]
     id: _int

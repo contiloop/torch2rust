@@ -12,3 +12,19 @@ torch2rust\._C\._return_types\.\w+\.__replace__
 
 # These get the class as their first argument, but `classmethod` of Python does not bind native functions.
 torch2rust\._C\.(Tensor|Parameter)\.__torch_function__
+torch2rust\._C\._modules\.Embedding\.from_pretrained
+
+# Shows the arguments of `__init__` when a program asks for the signature of the class.
+torch2rust\._C\._(modules|optim|data)\.\w+\.__signature__
+
+# For `Dataset[int]`, which the stubs say with `Generic`.
+torch2rust\._C\._data\.(Dataset|Sampler|DataLoader)\.__class_getitem__
+
+# The metaclass only decides what `isinstance(x, Buffer)` is, as in PyTorch.
+torch2rust\._C\.Buffer
+
+# These have several signatures, and the function shows one of them.
+torch2rust\._C\._modules\.Module\.(to|state_dict)
+
+# A named tuple without a text, as in PyTorch.
+torch2rust\._C\._modules\._IncompatibleKeys\.__doc__

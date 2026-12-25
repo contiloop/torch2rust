@@ -56,7 +56,7 @@ fn layer_signature() -> String {
     let opts = TransformerEncoderLayerOpts::default();
     format!(
         "__init__(int64_t d_model, int64_t nhead, int64_t dim_feedforward={}, PyObject* dropout={}, \
-         PyObject* activation=relu, PyObject* layer_norm_eps={}, PyObject* batch_first={}, PyObject* \
+         PyObject* activation='relu', PyObject* layer_norm_eps={}, PyObject* batch_first={}, PyObject* \
          norm_first={}, PyObject* bias={}, Device? device=None, ScalarType? dtype=None)",
         opts.dim_feedforward,
         default_of(opts.dropout),

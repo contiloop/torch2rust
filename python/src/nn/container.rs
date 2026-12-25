@@ -518,9 +518,6 @@ fn list_methods() -> Vec<&'static Binding> {
             Class, c"insert", ["insert(PyObject* index, PyObject* module)"], insert,
             "Puts a module before the one with this number."
         ),
-        binding!(
-            Class, c"extend", ["extend(PyObject* modules)"], extend, "Adds modules at the end."
-        ),
     ]
 }
 
@@ -534,6 +531,9 @@ fn sequential_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__mul__", ["__mul__(PyObject* other)"], multiply),
         binding!(Class, c"__rmul__", ["__rmul__(PyObject* other)"], multiply),
         binding!(Class, c"__imul__", ["__imul__(PyObject* other)"], multiply_in_place),
+        binding!(
+            Class, c"extend", ["extend(PyObject* sequential)"], extend, "Adds modules at the end."
+        ),
     ]);
     methods
 }
@@ -544,6 +544,9 @@ fn module_list_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__init__", ["__init__(PyObject* modules=None)"], init_list),
         binding!(Class, c"__add__", ["__add__(PyObject* other)"], add_list),
         binding!(Class, c"__iadd__", ["__iadd__(PyObject* modules)"], extend),
+        binding!(
+            Class, c"extend", ["extend(PyObject* modules)"], extend, "Adds modules at the end."
+        ),
         binding!(Class, c"__repr__", ["__repr__()"], repr_list),
     ]);
     methods
