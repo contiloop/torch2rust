@@ -70,7 +70,7 @@ def test_like_pytorch(name):
     assert dict(zip(METHODS, results)) == dict.fromkeys(METHODS, expected)
 
 
-@pytest.mark.parametrize("name", ["killed", "killed_between_batches", "timeout", "leaving", "many_batches", "not_picklable", "threads_in_copy"])
+@pytest.mark.parametrize("name", ["killed", "killed_between_batches", "timeout", "leaving", "many_batches", "not_picklable", "threads_in_copy", "arrays_with_the_memory_of_a_tensor"])
 def test_programs(name):
     with ThreadPoolExecutor() as pool:
         for method, result in zip(METHODS, pool.map(lambda method: run(method, name), METHODS)):
@@ -84,6 +84,7 @@ def check_program(method, name, result):
         "timeout": "RuntimeError",
         "leaving": True,
         "many_batches": [150, True],
+        "arrays_with_the_memory_of_a_tensor": [True, True],
         "threads_in_copy": [[600.0**3]] * 4,
     }
     if name == "not_picklable":

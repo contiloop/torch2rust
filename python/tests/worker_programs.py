@@ -120,7 +120,10 @@ class Shared(Numbers):
             "integers": x.to(torch.int64),
             "half": x.to(torch.bfloat16),
             "parameter": torch.nn.Parameter(x[:1]),
-            "array": x[:2].numpy(),
+            # A copy, because an array with the memory of `x` ends a worker of PyTorch on Linux: sending `x`
+            # moves its elements to shared memory, and the array still points to where they were.
+            # `arrays_with_the_memory_of_a_tensor` has that case for torch2rust.
+            "array": x[:2].numpy().copy(),
             "number": torch.tensor(3),
             "text": "batch",
         }
@@ -339,6 +342,8 @@ def contents():
     for name, value in batch.items():
         if isinstance(value, torch.Tensor):
             results.append([name, list(value.shape), str(value.dtype), type(value).__name__, value.requires_grad, value.double().sum().item()])
+        elif isinstance(value, np.ndarray):
+            results.append([name, list(value.shape), str(value.dtype), float(value.sum(dtype=np.float64))])
         else:
             results.append([name, type(value).__name__])
     # The memory belongs to the main process now.
@@ -346,6 +351,16 @@ def contents():
     batch["whole"] += 1
     assert batch["whole"].sum().item() == 400_000 and other["whole"][0, 0].item() == 2.0
     return results
+
+
+def array_and_tensor(items):
+    x = torch.stack(items)
+    return x, x[:2].numpy(), x[:, 5:].numpy()
+
+
+def arrays_with_the_memory_of_a_tensor():
+    chosen = loader(Shared(4), batch_size=2, collate_fn=array_and_tensor)
+    return [bool((x.numpy() == a).all() and (x[:, 5:].numpy() == b).all() and a[1, 7] == 8 + 2 * i) for i, (x, a, b) in enumerate(chosen)]
 
 
 def large_orders():
