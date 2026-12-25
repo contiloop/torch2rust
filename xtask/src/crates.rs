@@ -20,12 +20,15 @@ pub fn run() -> Result<(), String> {
         std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
     let packages = published()?;
+    forget_old_copies(&packages)?;
     let mut package = vec!["package", "--locked"];
     for (name, _) in &packages {
         package.extend(["--package", name]);
     }
     // This compiles each package as well.
-    sh("cargo", &package)?;
+    let result = sh("cargo", &package);
+    forget_old_copies(&packages)?;
+    result?;
     for package in &packages {
         check(&folder, package)?;
     }
@@ -51,6 +54,30 @@ fn published() -> Result<Vec<(String, String)>, String> {
     let packages = packages.filter(|package| package["publish"].is_null());
     let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
     Ok(packages.map(|package| (text(&package["name"]), text(&package["version"]))).collect())
+}
+
+/// While cargo compiles a package, it takes the others from a registry in `target/package`. It keeps what it has
+/// unpacked from there next to the crates of crates.io, and would take that again after a change, because the
+/// version is the same.
+fn forget_old_copies(packages: &[(String, String)]) -> Result<(), String> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home =
+        home.or_else(|| Some(std::env::home_dir()?.join(".cargo"))).ok_or("no home folder")?;
+    let Ok(registries) = std::fs::read_dir(home.join("registry/src")) else { return Ok(()) };
+    for registry in registries.flatten().filter(|entry| {
+        // A registry in a folder has no address, and so its name begins with the hash.
+        entry.file_name().to_string_lossy().starts_with('-')
+    }) {
+        for (name, version) in packages {
+            let copy = registry.path().join(format!("{name}-{version}"));
+            if copy.exists() {
+                std::fs::remove_dir_all(&copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+            }
+        }
+        // Fails if something else is there, which stays.
+        let _ = std::fs::remove_dir(registry.path());
+    }
+    Ok(())
 }
 
 fn check(folder: &Path, (name, version): &(String, String)) -> Result<(), String> {
