@@ -113,19 +113,19 @@ machine. Above 1, torch2rust is faster.
 | | processor | torch2rust | PyTorch | PyTorch / torch2rust |
 | --- | --- | ---: | ---: | ---: |
 | A training step of `mnist_mlp` | Mac, CPU | 61.7 µs | 379 µs | 6.14 |
-|  | Mac, GPU | 149 µs | 578 µs | 3.89 |
-|  | Linux, CPU | 152 µs | 290 µs | 1.91 |
+| | Mac, GPU | 149 µs | 578 µs | 3.89 |
+| | Linux, CPU | 152 µs | 290 µs | 1.91 |
 | A training step of `mnist_cnn` | Mac, CPU | 4.00 ms | 28.6 ms | 7.15 |
-|  | Mac, GPU, 4 steps | 5.47 ms | 8.71 ms | 1.59 |
-|  | Linux, CPU | 19.1 ms | 31.8 ms | 1.66 |
+| | Mac, GPU, 4 steps | 5.47 ms | 8.71 ms | 1.59 |
+| | Linux, CPU | 19.1 ms | 31.8 ms | 1.66 |
 | A training step of `char_gpt` | Mac, CPU | 4.75 ms | 17.3 ms | 3.64 |
-|  | Mac, GPU, 8 steps | 16.8 ms | 31.6 ms | 1.88 |
-|  | Linux, CPU | 28.4 ms | 28.0 ms | 0.98 |
+| | Mac, GPU, 8 steps | 16.8 ms | 31.6 ms | 1.88 |
+| | Linux, CPU | 28.4 ms | 28.0 ms | 0.98 |
 | A product of two 2048x2048 matrices | Mac, CPU | 5.45 ms | 5.56 ms | 1.02 |
-|  | Mac, GPU | 3.32 ms | 3.32 ms | 1.00 |
-|  | Linux, CPU | 46.1 ms | 39.7 ms | 0.86 |
+| | Mac, GPU | 3.32 ms | 3.32 ms | 1.00 |
+| | Linux, CPU | 46.1 ms | 39.7 ms | 0.86 |
 | `gelu` of a million numbers | Mac, CPU | 113 µs | 172 µs | 1.52 |
-|  | Linux, CPU | 423 µs | 168 µs | 0.40 |
+| | Linux, CPU | 423 µs | 168 µs | 0.40 |
 
 Mac: Apple M4 Pro, macOS 15.7.9, 8 threads, Rust 1.99.1, PyTorch 2.12.1, 2026-12-25.
 Linux: Intel(R) Xeon(R) 6975P-C, Linux 7.0.0-1018-aws, 2 threads, Rust 1.99.1, PyTorch 2.12.1+cpu with AVX512, 2026-12-24.

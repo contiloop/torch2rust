@@ -69,7 +69,9 @@ fn table(results: &str) -> Result<String, String> {
     for (what, processor, suite, name) in rows {
         let cells = cells(section(results, suite)?, name)
             .ok_or_else(|| format!("{RESULTS} has no row {name} for {suite}"))?;
-        let _ = writeln!(table, "| {what} | {processor} | {cells} |");
+        // A row without its own name belongs to the one above.
+        let what = if what.is_empty() { String::new() } else { format!(" {what}") };
+        let _ = writeln!(table, "|{what} | {processor} | {cells} |");
     }
     let machine = |suite: &str| -> Result<String, String> {
         let text = section(results, suite)?.trim_start();
