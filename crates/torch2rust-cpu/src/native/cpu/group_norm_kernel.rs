@@ -10,10 +10,9 @@
 //! weight of its own. In group norm, a row consists of channels, whose elements share one.
 
 use super::loops::grain;
-use super::vec::functional::map;
+use super::vec::functional::{from_fn, inlined, load, load_first, map, sum_of_four};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{parallel_for, parallel_for_balanced};
-use std::array::from_fn;
 use std::ops::Range;
 use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
 use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
@@ -43,28 +42,25 @@ unsafe fn sums<V: Vectorized, const N: usize>(
         let mut i = start;
         // SAFETY: the loops stay below `len`, for which the caller vouches.
         unsafe {
-            let step = |i: usize, sum: &mut (V, V)| {
-                let (a, b) = f(from_fn(|arg| V::loadu(from[arg].add(i))));
-                *sum = (sum.0 + a, sum.1 + b);
-            };
             while i + 4 * V::SIZE <= end {
-                sums.iter_mut().enumerate().for_each(|(k, sum)| step(i + k * V::SIZE, sum));
+                for (k, sum) in sums.iter_mut().enumerate() {
+                    let (a, b) = f(load(from, i + k * V::SIZE));
+                    *sum = (sum.0 + a, sum.1 + b);
+                }
                 i += 4 * V::SIZE;
             }
             while i + V::SIZE <= end {
-                step(i, &mut sums[0]);
+                let (a, b) = f(load(from, i));
+                sums[0] = (sums[0].0 + a, sums[0].1 + b);
                 i += V::SIZE;
             }
             if i < end {
-                let (a, b) = f(from_fn(|arg| V::loadu_first(from[arg].add(i), end - i)));
+                let (a, b) = f(load_first(from, i, end - i));
                 sums[1] = (sums[1].0 + a, sums[1].1 + b);
             }
         }
-        let sum = |which: fn(&(V, V)) -> V| {
-            let [a, b, c, d] = sums.each_ref().map(which);
-            ((a + b) + (c + d)).reduce(|a, b| a + b).to_f64()
-        };
-        total = (total.0 + sum(|x| x.0), total.1 + sum(|x| x.1));
+        total.0 += sum_of_four(from_fn(inlined!(|k| sums[k].0))).to_f64();
+        total.1 += sum_of_four(from_fn(inlined!(|k| sums[k].1))).to_f64();
     }
     total
 }
@@ -77,15 +73,15 @@ unsafe fn sums<V: Vectorized, const N: usize>(
 unsafe fn moments<V: Vectorized>(x: *const V::Element, len: usize) -> (f64, f64) {
     // SAFETY: passed on.
     unsafe {
-        let mean = sums::<V, 1>([x], len, |[x]| (x, V::zero())).0 / len as f64;
+        let mean = sums::<V, 1>([x], len, inlined!(|[x]| (x, V::zero()))).0 / len as f64;
         // The distances from a number near the mean are small, so their sums are exact enough to correct
         // the mean itself.
         let mean = V::Element::from_f64(mean);
         let near = V::splat(mean);
         // The rest of the last vector is filled with zeros, whose distance from the mean must not count.
         let whole = len / V::SIZE * V::SIZE;
-        let distance = |[x]: [V; 1]| (x - near, (x - near) * (x - near));
-        let (mut sum, mut squares) = sums::<V, 1>([x], whole, distance);
+        let (mut sum, mut squares) =
+            sums::<V, 1>([x], whole, inlined!(|[x]| (x - near, (x - near) * (x - near))));
         for i in whole..len {
             let distance = (*x.add(i)).to_f64() - mean.to_f64();
             sum += distance;
@@ -188,11 +184,20 @@ impl<T: Real> Kernel for Forward<T> {
                     let own = |place: Place<T>| place.at(first).cast_const();
                     match (weight.map(own), bias.map(own)) {
                         (Some(w), Some(b)) => {
-                            map(y, [x, w, b], rows.len, |[x, w, b]| normal(x).mul_add(w, b));
+                            map(
+                                y,
+                                [x, w, b],
+                                rows.len,
+                                inlined!(|[x, w, b]| normal(x).mul_add(w, b)),
+                            );
                         }
-                        (Some(w), None) => map(y, [x, w], rows.len, |[x, w]| normal(x) * w),
-                        (None, Some(b)) => map(y, [x, b], rows.len, |[x, b]| normal(x) + b),
-                        (None, None) => map(y, [x], rows.len, |[x]| normal(x)),
+                        (Some(w), None) => {
+                            map(y, [x, w], rows.len, inlined!(|[x, w]| normal(x) * w))
+                        }
+                        (None, Some(b)) => {
+                            map(y, [x, b], rows.len, inlined!(|[x, b]| normal(x) + b))
+                        }
+                        (None, None) => map(y, [x], rows.len, inlined!(|[x]| normal(x))),
                     }
                     continue;
                 }
@@ -205,7 +210,7 @@ impl<T: Real> Kernel for Forward<T> {
                     let (w, b) = (own(weight, T::ONE), own(bias, T::ZERO));
                     let from = x.add(channel * rows.hxw);
                     let to = y.add(channel * rows.hxw);
-                    map(to, [from], rows.hxw, |[x]| normal(x).mul_add(w, b));
+                    map(to, [from], rows.hxw, inlined!(|[x]| normal(x).mul_add(w, b)));
                 }
             }
         }
@@ -244,7 +249,7 @@ pub fn norm_kernel(
     let rows = Rows::new(groups);
     at_dispatch_floating_types!(input.dtype(), name, T => {
         let locked = operands.lock()?;
-        let [y, mean, rstd, x] = from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
+        let [y, mean, rstd, x] = std::array::from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
         let parameters = places::<T>(&locked, [weight.is_some(), bias.is_some()], 4);
         let (weight, bias) = (parameters[0], parameters[1]);
         parallel_for_balanced(0..rows.count, rows.grain(), |range| {
@@ -314,35 +319,55 @@ impl<T: Real> Backward<T> {
             let (dy, x) = (dy.at(start).cast_const(), x.at(start).cast_const());
             if self.sums.is_some() {
                 let [dweight, dbias] = partial.map(|sum| sum.at(first));
-                map(dweight, [dweight.cast_const(), dy, x], len, |[sum, dy, x]: [V; 3]| {
-                    dy.mul_add((x - mean) * scale, sum)
-                });
-                map(dbias, [dbias.cast_const(), dy], len, |[sum, dy]: [V; 2]| sum + dy);
+                map(
+                    dweight,
+                    [dweight.cast_const(), dy, x],
+                    len,
+                    inlined!(|[sum, dy, x]: [V; 3]| dy.mul_add((x - mean) * scale, sum)),
+                );
+                map(dbias, [dbias.cast_const(), dy], len, inlined!(|[sum, dy]: [V; 2]| sum + dy));
             }
             let Some(dx) = dx else { return };
             let dx = dx.at(start);
             match weight.map(|weight| weight.at(first).cast_const()) {
                 Some(w) => {
-                    let (sum, along) = sums::<V, 3>([dy, x, w], len, |[dy, x, w]| {
-                        let slope = dy * w;
-                        (slope, slope * ((x - mean) * scale))
-                    });
+                    let (sum, along) = sums::<V, 3>(
+                        [dy, x, w],
+                        len,
+                        inlined!(|[dy, x, w]| {
+                            let slope = dy * w;
+                            (slope, slope * ((x - mean) * scale))
+                        }),
+                    );
                     let (average, along) = (sum / len as f64, along / len as f64);
                     let (average, along) = (V::constant(average), V::constant(along));
-                    map(dx, [dy, x, w], len, |[dy, x, w]| {
-                        let normal = (x - mean) * scale;
-                        along.neg_mul_add(normal, dy * w - average) * scale
-                    });
+                    map(
+                        dx,
+                        [dy, x, w],
+                        len,
+                        inlined!(|[dy, x, w]| {
+                            let normal = (x - mean) * scale;
+                            along.neg_mul_add(normal, dy * w - average) * scale
+                        }),
+                    );
                 }
                 None => {
-                    let (sum, along) =
-                        sums::<V, 2>([dy, x], len, |[dy, x]| (dy, dy * ((x - mean) * scale)));
+                    let (sum, along) = sums::<V, 2>(
+                        [dy, x],
+                        len,
+                        inlined!(|[dy, x]| (dy, dy * ((x - mean) * scale))),
+                    );
                     let (average, along) = (sum / len as f64, along / len as f64);
                     let (average, along) = (V::constant(average), V::constant(along));
-                    map(dx, [dy, x], len, |[dy, x]| {
-                        let normal = (x - mean) * scale;
-                        along.neg_mul_add(normal, dy - average) * scale
-                    });
+                    map(
+                        dx,
+                        [dy, x],
+                        len,
+                        inlined!(|[dy, x]| {
+                            let normal = (x - mean) * scale;
+                            along.neg_mul_add(normal, dy - average) * scale
+                        }),
+                    );
                 }
             }
         }
@@ -364,8 +389,11 @@ impl<T: Real> Backward<T> {
             for channel in 0..rows.channels {
                 let place = start + channel * rows.hxw;
                 let from = [dy.at(place).cast_const(), x.at(place).cast_const()];
-                let (sum, own_along) =
-                    sums::<V, 2>(from, rows.hxw, |[dy, x]| (dy, dy * ((x - mean) * scale)));
+                let (sum, own_along) = sums::<V, 2>(
+                    from,
+                    rows.hxw,
+                    inlined!(|[dy, x]| (dy, dy * ((x - mean) * scale))),
+                );
                 for (own, sum) in parameters.into_iter().flatten().zip([own_along, sum]) {
                     *own.at(first + channel) += sum;
                 }
@@ -379,10 +407,15 @@ impl<T: Real> Backward<T> {
                 let place = start + channel * rows.hxw;
                 let w = V::splat(own_weight(channel));
                 let from = [dy.at(place).cast_const(), x.at(place).cast_const()];
-                map(dx.at(place), from, rows.hxw, |[dy, x]| {
-                    let normal = (x - mean) * scale;
-                    along.neg_mul_add(normal, dy * w - average) * scale
-                });
+                map(
+                    dx.at(place),
+                    from,
+                    rows.hxw,
+                    inlined!(|[dy, x]| {
+                        let normal = (x - mean) * scale;
+                        along.neg_mul_add(normal, dy * w - average) * scale
+                    }),
+                );
             }
         }
     }
@@ -413,7 +446,7 @@ pub fn norm_backward_kernel(
     let (rows, channels) = (Rows::new(groups), groups.c as usize);
     at_dispatch_floating_types!(input.dtype(), name, T => {
         let locked = operands.lock()?;
-        let [dy, x, mean, rstd] = from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
+        let [dy, x, mean, rstd] = std::array::from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
         let present = [weight.is_some()].into_iter().chain(results.map(|grad| grad.is_some()));
         let more = places::<T>(&locked, present, 4);
         let (weight, dx) = (more[0], more[1]);

@@ -15,10 +15,10 @@
 //! shape, so the result does not depend on the number of threads. In the original it does.
 
 use super::loops::{Stored, VecOp, grain};
+use super::vec::functional::{from_fn, inlined};
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
 use crate::engine::parallel_for_balanced;
-use std::array::from_fn;
 use torch2rust_aten::{LoopNest, TensorIterator};
 use torch2rust_c10::{DimVector, Element, Result, SharedPtr};
 
@@ -128,6 +128,7 @@ unsafe fn block<T: Stored, F: Fold<T>, I: Isa>(
 ///
 /// # Safety
 /// The elements can be read.
+#[inline(always)]
 unsafe fn spread_row<T: Stored, F: Fold<T>, I: Isa>(
     fold: F,
     mut result: T,
@@ -308,8 +309,8 @@ impl<T: Real + Stored<Memory = T>, Op: VecOp<T, 2>> Fold<T> for FoldVec<T, Op> {
             type Output = T;
             #[inline(always)]
             fn run<I: Isa>(self) -> T {
-                let pair = [self.1, self.2].map(T::Vec::<I>::splat);
-                self.0.call(pair).reduce(|a, _| a)
+                let pair = [T::Vec::<I>::splat(self.1), T::Vec::<I>::splat(self.2)];
+                self.0.call(pair).first()
             }
         }
         with_isa(Pair(self.op, a, b))
@@ -320,35 +321,33 @@ impl<T: Real + Stored<Memory = T>, Op: VecOp<T, 2>> Fold<T> for FoldVec<T, Op> {
         const VECTORS: usize = 8;
         let size = T::Vec::<I>::SIZE;
         let identity = T::Vec::<I>::splat(self.identity);
-        let combine = |a, b| self.op.call([a, b]);
         let mut sums = [identity; VECTORS];
         let mut i = 0;
         // SAFETY: the loops stay below `len`, for which the caller vouches.
         unsafe {
             while i + VECTORS * size <= len {
-                sums = from_fn(|k| combine(sums[k], T::Vec::<I>::loadu(from.add(i + k * size))));
+                for (k, sum) in sums.iter_mut().enumerate() {
+                    *sum = self.op.call([*sum, T::Vec::<I>::loadu(from.add(i + k * size))]);
+                }
                 i += VECTORS * size;
             }
             while i + size <= len {
-                sums[0] = combine(sums[0], T::Vec::<I>::loadu(from.add(i)));
+                sums[0] = self.op.call([sums[0], T::Vec::<I>::loadu(from.add(i))]);
                 i += size;
             }
             if i < len {
                 // The empty lanes get the identity.
                 let mut rest = [self.identity; MAX_SIZE];
                 std::ptr::copy_nonoverlapping(from.add(i), rest.as_mut_ptr(), len - i);
-                sums[0] = combine(sums[0], T::Vec::<I>::loadu(rest.as_ptr()));
+                sums[0] = self.op.call([sums[0], T::Vec::<I>::loadu(rest.as_ptr())]);
             }
         }
         for distance in [4, 2, 1] {
             for k in 0..distance {
-                sums[k] = combine(sums[k], sums[k + distance]);
+                sums[k] = self.op.call([sums[k], sums[k + distance]]);
             }
         }
-        sums[0].reduce(|a, b| {
-            let pair = [a, b].map(T::Vec::<I>::splat);
-            self.op.call(pair).reduce(|a, _| a)
-        })
+        sums[0].combine(inlined!(|a, b| self.op.call([a, b])))
     }
 
     #[inline(always)]

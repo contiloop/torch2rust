@@ -501,8 +501,11 @@ fn rest_unless(_value: &AtomicU64, is_done: impl Fn() -> bool) -> bool {
     if is_done() {
         return true;
     }
-    // Reading less often keeps the cache line with the thread that will write to it.
-    for _ in 0..16 {
+    // Reading less often keeps the cache line with the thread that will write to it, but a region begins
+    // and ends later. With 5 µs of work for each of two threads, a region took 0.40 µs longer than that on
+    // an EPYC 9V74 with one of these pauses, 0.44 with two, 0.86 with 16 and 1.38 with 32. On a Xeon 6975P it
+    // was 0.57, 0.57, 0.68 and 0.79.
+    for _ in 0..2 {
         std::hint::spin_loop();
     }
     false

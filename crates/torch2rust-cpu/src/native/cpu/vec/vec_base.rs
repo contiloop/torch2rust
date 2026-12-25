@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/cpu/vec/vec_base.h (missing: integers and complex numbers and half precision, functions of unselected operators, convert_to_int_of_same_size, interleave2, deinterleave2, flip, gather)
+//   partial aten/src/ATen/cpu/vec/vec_base.h (missing: integers and complex numbers and half precision, functions of unselected operators, convert_to_int_of_same_size, interleave2, flip, gather)
 
 //! What a vector of floating point numbers can do, whatever the processor.
 
+use super::functional::inlined;
 use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Sub};
 use torch2rust_c10::Element;
 
@@ -91,9 +92,17 @@ pub unsafe trait Vectorized:
     fn select(mask: Self::Bits, if_true: Self, if_false: Self) -> Self;
     /// Whether the mask is set in any lane.
     fn any(mask: Self::Bits) -> bool;
+    /// Whether the mask is set in every lane.
+    #[inline(always)]
+    fn all(mask: Self::Bits) -> bool {
+        !Self::any(!mask)
+    }
 
     fn to_bits(self) -> Self::Bits;
     fn from_bits(bits: Self::Bits) -> Self;
+
+    /// The lanes of `a` and `b` with even numbers, and those with odd numbers.
+    fn deinterleave2(a: Self, b: Self) -> [Self; 2];
 
     /// The lower and the upper half in `f64`. A vector of `f64` is returned twice.
     fn widen(self) -> [Self::Double; 2];
@@ -150,7 +159,9 @@ pub unsafe trait Vectorized:
         // SAFETY: a vector has at most `MAX_SIZE` lanes.
         unsafe {
             self.storeu(lanes.as_mut_ptr());
-            lanes[..Self::SIZE].iter_mut().for_each(|lane| *lane = f(*lane));
+            for lane in &mut lanes[..Self::SIZE] {
+                *lane = f(*lane);
+            }
             Self::loadu(lanes.as_ptr())
         }
     }
@@ -164,18 +175,45 @@ pub unsafe trait Vectorized:
         unsafe {
             self.storeu(lanes.as_mut_ptr());
             other.storeu(others.as_mut_ptr());
-            lanes[..Self::SIZE].iter_mut().zip(others).for_each(|(a, b)| *a = f(*a, b));
+            for (lane, other) in lanes[..Self::SIZE].iter_mut().zip(&others) {
+                *lane = f(*lane, *other);
+            }
             Self::loadu(lanes.as_ptr())
         }
     }
 
-    /// Combines the lanes, the first with the second, the result with the third and so on.
+    /// The first lane.
     #[inline(always)]
-    fn reduce(self, f: impl Fn(Self::Element, Self::Element) -> Self::Element) -> Self::Element {
+    fn first(self) -> Self::Element {
         let mut lanes = [Self::Element::ZERO; MAX_SIZE];
         // SAFETY: as in `map`.
         unsafe { self.storeu(lanes.as_mut_ptr()) };
-        lanes[1..Self::SIZE].iter().fold(lanes[0], |a, b| f(a, *b))
+        lanes[0]
+    }
+
+    /// Combines each lane with its neighbour, then the results with theirs and so on. Going from lane to
+    /// lane instead would take several times as many steps, each of which waits for the one before.
+    #[inline(always)]
+    fn combine(self, f: impl Fn(Self, Self) -> Self) -> Self::Element {
+        let (mut results, mut count) = (self, Self::SIZE);
+        while count > 1 {
+            let [even, odd] = Self::deinterleave2(results, results);
+            results = f(even, odd);
+            count /= 2;
+        }
+        results.first()
+    }
+
+    /// The sum of the lanes.
+    #[inline(always)]
+    fn sum(self) -> Self::Element {
+        self.combine(inlined!(|a, b| a + b))
+    }
+
+    /// The largest lane, or NaN if there is one.
+    #[inline(always)]
+    fn largest(self) -> Self::Element {
+        self.combine(inlined!(|a: Self, b| a.maximum(b)))
     }
 
     /// The elementary functions, whose errors [`super::elementary`] lists.
@@ -214,7 +252,7 @@ pub unsafe trait Vectorized:
 }
 
 /// The most lanes that any vector has.
-pub const MAX_SIZE: usize = 8;
+pub const MAX_SIZE: usize = 16;
 
 /// `f32` or `f64`: the types that vectors hold.
 pub trait Real:
@@ -230,6 +268,8 @@ pub trait Real:
     type Lane: Copy;
     /// The vectors of a processor for this type.
     type Vec<I: Isa>: Vectorized<Element = Self>;
+    /// Those for functions of many instructions, see [`Isa::LongF32`].
+    type LongVec<I: Isa>: Vectorized<Element = Self>;
 
     const ZERO: Self;
     const ONE: Self;
@@ -238,6 +278,10 @@ pub trait Real:
 
     fn from_f64(value: f64) -> Self;
     fn to_f64(self) -> f64;
+    /// The number with these bits, which a vector can carry through a selection.
+    fn from_index(index: u32) -> Self;
+    /// The opposite of [`Real::from_index`].
+    fn to_index(self) -> u32;
     fn is_nan(self) -> bool;
     fn sqrt(self) -> Self;
     fn powf(self, exponent: Self) -> Self;
@@ -264,4 +308,8 @@ pub trait Real:
 pub trait Isa: Copy + Send + Sync + 'static {
     type F32: Vectorized<Element = f32>;
     type F64: Vectorized<Element = f64>;
+    /// What the elementary functions and others with many instructions are computed with. They can have
+    /// more lanes than those above, if the processor has too little to do otherwise.
+    type LongF32: Vectorized<Element = f32>;
+    type LongF64: Vectorized<Element = f64>;
 }

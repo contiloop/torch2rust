@@ -72,7 +72,7 @@ pub mod sorting_kernel;
 pub mod sum_kernel;
 #[path = "TensorCompareKernel.rs"]
 pub mod tensor_compare_kernel;
-mod transpose;
+pub(crate) mod transpose;
 #[path = "UnaryOpsKernel.rs"]
 pub mod unary_ops_kernel;
 pub mod vec;

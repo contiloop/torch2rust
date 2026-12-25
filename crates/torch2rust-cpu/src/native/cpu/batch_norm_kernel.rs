@@ -7,11 +7,9 @@
 //! The statistics of a channel are added up in `f64`, as in the original.
 
 use super::loops::grain;
-use super::vec::functional::map;
+use super::vec::functional::{from_fn, inlined, lanes_below, map};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
-use crate::engine::parallel_for;
-use std::array::from_fn;
-use std::ops::Range;
+use crate::engine::{get_num_threads, parallel_for};
 use torch2rust_aten::native::normalization::{BatchNorm, BatchNormBackward};
 use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_floating_types};
 use torch2rust_c10::{Access, Result, SharedPtr};
@@ -100,7 +98,7 @@ impl<T: Real, F> Sums<T, F, 0> {
             #[inline(always)]
             fn run<I: Isa>(self) -> [f64; S] {
                 // SAFETY: `Sums::total` is only called for channels of operands that are locked.
-                unsafe { self.0.run::<T::Vec<I>, S>() }
+                unsafe { self.0.run::<T::LongVec<I>, S>() }
             }
         }
 
@@ -123,18 +121,15 @@ impl<T: Real, F, const N: usize> Sums<T, F, N> {
             for i in (0..shape.len).step_by(V::SIZE) {
                 let count = V::SIZE.min(shape.len - i);
                 // SAFETY: the loops stay inside the channel.
-                let x = from.map(|from| unsafe {
-                    if count == V::SIZE {
-                        V::loadu(from.add(start + i))
-                    } else {
-                        V::loadu_first(from.add(start + i), count)
-                    }
-                });
+                let x = from_fn(inlined!(|arg| unsafe {
+                    let from = from[arg].add(start + i);
+                    if count == V::SIZE { V::loadu(from) } else { V::loadu_first(from, count) }
+                }));
                 // The other lanes of the last vector are zeros and must not count.
                 let mut terms = f.of(x);
                 if count < V::SIZE {
-                    let mask = super::vec::functional::lanes_below::<V>(count);
-                    terms = terms.map(|term| V::select(mask, term, V::zero()));
+                    let mask = lanes_below::<V>(count);
+                    terms = from_fn(inlined!(|k| V::select(mask, terms[k], V::zero())));
                 }
                 for (sum, term) in sums.iter_mut().zip(terms) {
                     let halves = term.widen();
@@ -144,10 +139,11 @@ impl<T: Real, F, const N: usize> Sums<T, F, N> {
         }
         // The halves of a vector of `f64` are both the whole vector.
         let is_double = V::Double::SIZE == V::SIZE;
-        sums.map(|[low, high]| {
+        from_fn(inlined!(|k| {
+            let [low, high] = sums[k];
             let total = if is_double { low } else { low + high };
-            total.reduce(|a, b| a + b)
-        })
+            total.sum()
+        }))
     }
 }
 
@@ -218,27 +214,65 @@ impl<T: Real> Kernel for Row<T> {
             match function {
                 Function::Linear { mean, factor, bias } => {
                     let [mean, factor, bias] = [mean, factor, bias].map(splat);
-                    map(out, [from[0]], len, |[x]: [T::Vec<I>; 1]| {
-                        (x - mean).mul_add(factor, bias)
-                    });
+                    map(
+                        out,
+                        [from[0]],
+                        len,
+                        inlined!(|[x]: [T::Vec<I>; 1]| (x - mean).mul_add(factor, bias)),
+                    );
                 }
                 Function::Centered { grad_mean, mean, slope, factor } => {
                     let [grad_mean, mean, slope, factor] =
                         [grad_mean, mean, slope, factor].map(splat);
-                    map(out, from, len, |[grad, x]: [T::Vec<I>; 2]| {
-                        (x - mean).neg_mul_add(slope, grad - grad_mean) * factor
-                    });
+                    map(
+                        out,
+                        from,
+                        len,
+                        inlined!(|[grad, x]: [T::Vec<I>; 2]| {
+                            (x - mean).neg_mul_add(slope, grad - grad_mean) * factor
+                        }),
+                    );
                 }
             }
         }
     }
 }
 
-/// Runs `f` for the channels of an image, or of all images.
-fn for_each_row(shape: Shape, f: impl Fn(usize, usize) + Sync) {
+/// Whether a thread computes the rows of a channel while its elements are still in the cache, instead of
+/// going through memory in order. On a Xeon 6975P this made the gradient 1.3 times as fast and the other
+/// direction 1.2 times. On an EPYC 9V74, the gradient took up to a fifth longer and the other direction as
+/// long as before. On an M4 Pro, whose cores share their second cache, the gradient was slower.
+const KEEPS_CHANNELS: bool = cfg!(target_arch = "x86_64");
+
+/// Finds the function of each channel and computes the rows with it. `find` gets a channel, and `compute`
+/// a row, which is a channel of an image.
+fn for_each_channel(
+    shape: Shape,
+    find: impl Fn(usize) -> Function + Sync,
+    compute: impl Fn(usize, Function) + Sync,
+) {
+    let grain = Shape::grain(shape.batch * shape.len);
+    if KEEPS_CHANNELS && shape.channels >= 2 * get_num_threads() {
+        return parallel_for(0..shape.channels, grain, |channels| {
+            for channel in channels {
+                let function = find(channel);
+                for image in 0..shape.batch {
+                    compute(image * shape.channels + channel, function);
+                }
+            }
+        });
+    }
+    let mut functions = vec![NOTHING; shape.channels];
+    let results = SharedPtr::new(functions.as_mut_ptr().cast());
+    parallel_for(0..shape.channels, grain, |channels| {
+        for channel in channels {
+            // SAFETY: the vector has a place for each channel, which belongs to this thread.
+            unsafe { results.get().cast::<Function>().add(channel).write(find(channel)) };
+        }
+    });
     parallel_for(0..shape.batch * shape.channels, Shape::grain(shape.len), |rows| {
         for row in rows {
-            f(row, row % shape.channels);
+            compute(row, functions[row % shape.channels]);
         }
     });
 }
@@ -270,11 +304,8 @@ pub fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
         places.map(|place| place.map(|arg| Channels::new(&locked, arg)));
     let (out, input) = (locked.ptr(0), locked.ptr(1));
     at_dispatch_floating_types!(operands.meta(0).dtype(), "batch_norm", T => {
-        let mut functions =
-            vec![NOTHING; shape.channels];
-        let results = SharedPtr::new(functions.as_mut_ptr().cast());
-        let channels = |range: Range<usize>| for channel in range {
-            // SAFETY: the operands are locked and have these channels, which belong to this thread.
+        let find = |channel: usize| {
+            // SAFETY: the operands are locked and have this channel, which belongs to this thread.
             unsafe {
                 let read = |tensor: Option<Channels>, default: f64| {
                     tensor.map_or(default, |tensor| tensor.read::<T>(channel))
@@ -305,16 +336,14 @@ pub fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
                     (read(running_mean, 0.0), 1.0 / var.sqrt())
                 };
                 let (factor, bias) = (invstd * read(weight, 1.0), read(bias, 0.0));
-                let function = Function::Linear { mean, factor, bias };
-                *results.get().cast::<Function>().add(channel) = function;
+                Function::Linear { mean, factor, bias }
             }
         };
-        parallel_for(0..shape.channels, Shape::grain(shape.batch * shape.len), channels);
-        for_each_row(shape, |row, channel| {
+        for_each_channel(shape, find, |row, function| {
             let start = row * shape.len;
             let from = input.get().cast::<T>().wrapping_add(start).cast_const();
             let out = out.get().cast::<T>().wrapping_add(start);
-            with_isa(Row { function: functions[channel], out, from: [from; 2], len: shape.len });
+            with_isa(Row { function, out, from: [from; 2], len: shape.len });
         });
         Ok(())
     })
@@ -350,11 +379,8 @@ pub fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()> {
         from_fn(|i| places[i].map(|arg| Channels::new(&locked, arg)));
     let grad_input = places[3].map(|arg| locked.ptr(arg));
     at_dispatch_floating_types!(operands.meta(0).dtype(), "batch_norm_backward", T => {
-        let mut functions =
-            vec![NOTHING; shape.channels];
-        let results = SharedPtr::new(functions.as_mut_ptr().cast());
-        let channels = |range: Range<usize>| for channel in range {
-            // SAFETY: the operands are locked and have these channels, which belong to this thread.
+        let find = |channel: usize| {
+            // SAFETY: the operands are locked and have this channel, which belongs to this thread.
             unsafe {
                 let (mean, mut invstd) = (mean.read::<T>(channel), spread.read::<T>(channel));
                 if !args.training {
@@ -381,17 +407,16 @@ pub fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()> {
                         function = Function::Centered { grad_mean, mean, slope, factor };
                     }
                 }
-                *results.get().cast::<Function>().add(channel) = function;
+                function
             }
         };
-        parallel_for(0..shape.channels, Shape::grain(shape.batch * shape.len), channels);
-        let Some(out) = grad_input else { return Ok(()) };
-        for_each_row(shape, |row, channel| {
+        for_each_channel(shape, find, |row, function| {
+            let Some(out) = grad_input else { return };
             let start = row * shape.len;
             let from = [grad, input]
                 .map(|from| from.get().cast::<T>().wrapping_add(start).cast_const());
             let out = out.get().cast::<T>().wrapping_add(start);
-            with_isa(Row { function: functions[channel], out, from, len: shape.len });
+            with_isa(Row { function, out, from, len: shape.len });
         });
         Ok(())
     })

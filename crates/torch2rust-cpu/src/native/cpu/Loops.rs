@@ -19,10 +19,11 @@
 //! through the same instructions, whatever the layout and the number of threads, and the result does
 //! not depend on them.
 
+use super::transpose::transpose_2d;
+use super::vec::functional::{from_fn, inlined};
 use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
 use crate::engine::parallel_for_balanced;
-use std::array::from_fn;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{LoopNest, TensorIterator};
 use torch2rust_c10::{Element, Result, TensorMeta, bf16, f16};
@@ -218,8 +219,9 @@ const UNROLL: usize = 4;
 /// Elements that pass through a buffer at a time.
 const CHUNK: usize = 128;
 
-/// The length of a repeated number, for the loop that reads the most of it at once.
-const REPEATED: usize = UNROLL * MAX_SIZE;
+/// The length of a repeated number, for the loop that reads the most of it at once: four vectors with
+/// eight lanes, or one with [`MAX_SIZE`].
+const REPEATED: usize = 32;
 
 type Buffer<T, const LEN: usize> = [MaybeUninit<T>; LEN];
 
@@ -256,40 +258,75 @@ unsafe fn scatter<T: Copy>(from: *const T, len: usize, to: *mut T, stride: i64) 
 /// All `len` elements of the inputs can be read, and nobody else uses those of `out`. An input either
 /// is `out` or does not overlap it.
 #[inline(always)]
-unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, Op: VecOp<T, N>>(
-    op: Op,
-    out: *mut T,
+unsafe fn vectorized_loop<T: Real, const N: usize, I: Isa>(
+    op: impl VecOp<T, N>,
+    mut out: *mut T,
     mut from: [*const T; N],
     steps: [usize; N],
     len: usize,
 ) {
-    let end = out.wrapping_add(len);
-    let mut out = out;
+    /// Whether the function is long, as a constant that the compiler knows.
+    #[inline(always)]
+    const fn is_long<T: Real, const N: usize, Op: VecOp<T, N>>(_: &Op) -> bool {
+        Op::IS_LONG
+    }
+    let size = T::Vec::<I>::SIZE;
+    const { assert!(UNROLL * T::Vec::<I>::SIZE <= REPEATED && MAX_SIZE <= REPEATED) };
     let mut left = len;
     // SAFETY: the loops stay below `len`, for which the caller vouches. A repeated number is at
     // least as long as what is read of it at once.
     unsafe {
-        while !Op::IS_LONG && left >= UNROLL * V::SIZE {
-            let results: [V; UNROLL] =
-                from_fn(|i| op.call(from.map(|from| V::loadu(from.add(i * V::SIZE)))));
-            for (i, result) in results.into_iter().enumerate() {
-                result.storeu(out.add(i * V::SIZE));
+        if is_long(&op) {
+            let size = T::LongVec::<I>::SIZE;
+            while left >= size {
+                let x = from_fn(inlined!(|arg| T::LongVec::<I>::loadu(from[arg])));
+                op.call(x).storeu(out);
+                out = out.add(size);
+                from = from_fn(|arg| from[arg].add(steps[arg] * size));
+                left -= size;
             }
-            out = out.add(UNROLL * V::SIZE);
-            from = from_fn(|arg| from[arg].add(steps[arg] * UNROLL * V::SIZE));
-            left -= UNROLL * V::SIZE;
+        } else if left >= UNROLL * size {
+            // A number as the last input stays in a register.
+            let is_last_repeated = steps == from_fn(|arg| usize::from(arg + 1 < N));
+            let number = T::Vec::<I>::splat(if is_last_repeated { *from[N - 1] } else { T::ZERO });
+            while left >= UNROLL * size {
+                let results: [T::Vec<I>; UNROLL] = if is_last_repeated {
+                    from_fn(inlined!(|i| {
+                        op.call(from_fn(inlined!(|arg| {
+                            if arg + 1 == N {
+                                number
+                            } else {
+                                T::Vec::<I>::loadu(from[arg].add(i * size))
+                            }
+                        })))
+                    }))
+                } else {
+                    from_fn(inlined!(|i| {
+                        op.call(from_fn(inlined!(|arg| T::Vec::<I>::loadu(
+                            from[arg].add(i * size)
+                        ))))
+                    }))
+                };
+                for (i, result) in results.iter().enumerate() {
+                    result.storeu(out.add(i * size));
+                }
+                out = out.add(UNROLL * size);
+                from = from_fn(|arg| from[arg].add(steps[arg] * UNROLL * size));
+                left -= UNROLL * size;
+            }
         }
-        while left >= V::SIZE {
-            op.call(from.map(|from| V::loadu(from))).storeu(out);
-            out = out.add(V::SIZE);
-            from = from_fn(|arg| from[arg].add(steps[arg] * V::SIZE));
-            left -= V::SIZE;
+        while left >= size {
+            let x = from_fn(inlined!(|arg| T::Vec::<I>::loadu(from[arg])));
+            op.call(x).storeu(out);
+            out = out.add(size);
+            from = from_fn(|arg| from[arg].add(steps[arg] * size));
+            left -= size;
         }
         if left > 0 {
-            op.call(from.map(|from| V::loadu_first(from, left))).storeu_first(out, left);
+            let x = from_fn(inlined!(|arg| T::Vec::<I>::loadu_first(from[arg], left)));
+            op.call(x).storeu_first(out, left);
         }
     }
-    debug_assert!(out.wrapping_add(left) == end);
 }
 
 /// Runs a function on operands with any strides, which are in bytes.
@@ -298,7 +335,7 @@ unsafe fn vectorized_loop<T: Real, const N: usize, V: Vectorized<Element = T>, O
 /// All `len` elements of the inputs can be read, and nobody else uses those of `out`. An input either
 /// has the same places as `out` or none of them.
 #[inline(always)]
-unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
+unsafe fn vectorized_row<T: Real, const N: usize, I: Isa>(
     op: impl VecOp<T, N>,
     out: *mut T,
     out_stride: i64,
@@ -321,7 +358,7 @@ unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
     let has_no_gaps = strides.iter().all(|stride| *stride == size || *stride == 0);
     if (has_no_gaps && out_stride == size) || len == 1 {
         // SAFETY: passed on.
-        return unsafe { vectorized_loop::<T, N, V, _>(op, out, places, steps, len) };
+        return unsafe { vectorized_loop::<T, N, I>(op, out, places, steps, len) };
     }
     let mut buffers: [Buffer<T, CHUNK>; N] = [const { buffer() }; N];
     let mut results: Buffer<T, CHUNK> = buffer();
@@ -344,7 +381,7 @@ unsafe fn vectorized_row<T: Real, const N: usize, V: Vectorized<Element = T>>(
             }
             let place = out.byte_offset(offset(out_stride));
             let to = if out_stride == size { place } else { results.as_mut_ptr().cast() };
-            vectorized_loop::<T, N, V, _>(op, to, places, steps, len);
+            vectorized_loop::<T, N, I>(op, to, places, steps, len);
             if out_stride != size {
                 scatter(to, len, place, out_stride);
             }
@@ -367,12 +404,17 @@ impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for VectorizedLoop2d<'_, T
     #[inline(always)]
     fn run<I: Isa>(self) {
         let (inner, outer) = self.strides.split_at(N + 1);
+        let size = size_of::<T>() as i64;
+        let is_turned = |arg: usize| ![0, size].contains(&inner[arg]) && outer[arg] == size;
+        if inner[0] == size && self.size1 > 1 && (1..=N).any(is_turned) {
+            return self.run_turned::<I>(from_fn(|arg| is_turned(arg + 1)));
+        }
         for j in 0..self.size1 {
             let place = |arg: usize| self.ptrs[arg].wrapping_offset((j * outer[arg]) as isize);
             // SAFETY: `cpu_kernel_vec` holds the locks of the operands, whose elements are of this
             // type, and the iterator has checked how they overlap.
             unsafe {
-                vectorized_row::<T, N, T::Vec<I>>(
+                vectorized_row::<T, N, I>(
                     self.op,
                     place(0).cast(),
                     inner[0],
@@ -380,6 +422,51 @@ impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for VectorizedLoop2d<'_, T
                     from_fn(|arg| inner[arg + 1]),
                     self.size0 as usize,
                 );
+            }
+        }
+    }
+}
+
+impl<T: Real, Op: VecOp<T, N>, const N: usize> VectorizedLoop2d<'_, T, Op, N> {
+    /// For inputs like a transposed matrix, whose neighbours in the outer loop are neighbours in memory.
+    /// They are turned around in blocks, so that a cache line is not loaded for each of its elements.
+    #[inline(always)]
+    fn run_turned<I: Isa>(self, is_turned: [bool; N]) {
+        const ROWS: usize = 16;
+        let (inner, outer) = self.strides.split_at(N + 1);
+        let size = size_of::<T>();
+        let mut buffers: [Buffer<T, { ROWS * CHUNK }>; N] = [const { buffer() }; N];
+        let (num_rows, num_columns) = (self.size1 as usize, self.size0 as usize);
+        for row in (0..num_rows).step_by(ROWS) {
+            let rows = ROWS.min(num_rows - row);
+            for column in (0..num_columns).step_by(CHUNK) {
+                let columns = CHUNK.min(num_columns - column);
+                let place = |arg: usize, row: usize| {
+                    let offset = row as i64 * outer[arg] + column as i64 * inner[arg];
+                    self.ptrs[arg].wrapping_offset(offset as isize).cast::<T>()
+                };
+                // SAFETY: as in `run`. The block is a part of the operands, and the buffers have room for
+                // it.
+                unsafe {
+                    for arg in (0..N).filter(|arg| is_turned[*arg]) {
+                        let from = place(arg + 1, row).cast_const();
+                        let to = buffers[arg].as_mut_ptr().cast::<T>();
+                        let step = inner[arg + 1] as isize;
+                        transpose_2d(from, step, to, (CHUNK * size) as isize, rows, columns);
+                    }
+                    for j in 0..rows {
+                        let from = from_fn(|arg| match is_turned[arg] {
+                            true => buffers[arg].as_ptr().cast::<T>().add(j * CHUNK),
+                            false => place(arg + 1, row + j).cast_const(),
+                        });
+                        let strides =
+                            from_fn(
+                                |arg| if is_turned[arg] { size as i64 } else { inner[arg + 1] },
+                            );
+                        let out = place(0, row + j);
+                        vectorized_row::<T, N, I>(self.op, out, inner[0], from, strides, columns);
+                    }
+                }
             }
         }
     }

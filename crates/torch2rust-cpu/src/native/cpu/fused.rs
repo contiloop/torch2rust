@@ -3,10 +3,9 @@
 //! The loop of the kernels that update a parameter together with the state of its optimizer. The
 //! original writes it out in every kernel.
 
-use super::vec::functional::map;
+use super::vec::functional::{from_fn, inlined, map};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::parallel_for_balanced;
-use std::array::from_fn;
 use torch2rust_aten::KernelOperands;
 use torch2rust_c10::Result;
 
@@ -39,11 +38,14 @@ impl<U: Update<T, N>, T: Real, const N: usize> Kernel for Part<U, T, N> {
         unsafe {
             if let Some(scale) = grad_scale {
                 let grad = lines[GRAD];
-                map(grad, [grad.cast_const()], len, |[x]: [T::Vec<I>; 1]| {
-                    x / T::Vec::<I>::splat(scale)
-                });
+                map(
+                    grad,
+                    [grad.cast_const()],
+                    len,
+                    inlined!(|[x]: [T::Vec<I>; 1]| x / T::Vec::<I>::splat(scale)),
+                );
             }
-            update_lines::<T::Vec<I>, N>(lines, len, |x| update.call(x));
+            update_lines::<T::Vec<I>, N>(lines, len, inlined!(|x| update.call(x)));
         }
     }
 }
@@ -62,7 +64,8 @@ unsafe fn update_lines<V: Vectorized, const N: usize>(
     // SAFETY: the loops stay below `len`, for which the caller vouches.
     unsafe {
         while i + V::SIZE <= len {
-            let new = f(from_fn(|arg| V::loadu(lines[arg].add(i))));
+            let old = from_fn(inlined!(|arg| V::loadu(lines[arg].add(i))));
+            let new = f(old);
             for arg in (0..N).filter(is_written) {
                 new[arg].storeu(lines[arg].add(i));
             }
@@ -70,7 +73,8 @@ unsafe fn update_lines<V: Vectorized, const N: usize>(
         }
         if i < len {
             let left = len - i;
-            let new = f(from_fn(|arg| V::loadu_first(lines[arg].add(i), left)));
+            let old = from_fn(inlined!(|arg| V::loadu_first(lines[arg].add(i), left)));
+            let new = f(old);
             for arg in (0..N).filter(is_written) {
                 new[arg].storeu_first(lines[arg].add(i), left);
             }

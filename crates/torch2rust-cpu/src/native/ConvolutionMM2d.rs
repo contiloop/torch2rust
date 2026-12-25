@@ -27,6 +27,9 @@
 //! for each group have their own kernels in [`super::cpu::depthwise_conv_kernel`].
 
 use super::cpu::depthwise_conv_kernel as depthwise;
+use super::cpu::transpose::transpose_rows;
+use super::cpu::vec::functional::{inlined, map};
+use super::cpu::vec::{Isa, Kernel, with_isa};
 use crate::engine::{divup, parallel_for};
 use crate::gemm::driver::Buffer;
 use crate::gemm::panels::{PanelKernel, Panels};
@@ -36,10 +39,6 @@ use std::ops::Range;
 use torch2rust_aten::native::convolution::{Conv2dParams, ConvolutionGrads};
 use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
 use torch2rust_c10::{Access, Result, SharedPtr};
-
-/// Elements of packed patches that a thread works on at a time. They should stay in the cache that is
-/// close to it.
-const PATCH_ELEMENTS: usize = 128 << 10;
 
 /// The sizes of a convolution, all of which are at least 1.
 #[derive(Debug, Clone)]
@@ -55,15 +54,6 @@ pub(crate) struct Shape {
     pub stride: [usize; 2],
     pub padding: [usize; 2],
     pub dilation: [usize; 2],
-}
-
-/// The positions along a row of the output at which a column of the kernel lies on the image.
-#[derive(Debug, Clone, Copy)]
-struct Span {
-    start: usize,
-    end: usize,
-    /// The column of the image at `start`.
-    column: usize,
 }
 
 impl Shape {
@@ -115,35 +105,19 @@ impl Shape {
         self.images() * self.outputs * self.positions() * self.places()
     }
 
-    /// The row of the image under row `row` of the kernel at row `y` of the output, if there is one.
-    fn image_row(&self, y: usize, row: usize) -> Option<usize> {
-        let place = y * self.stride[0] + row * self.dilation[0];
-        place.checked_sub(self.padding[0]).filter(|place| *place < self.image[0])
+    fn is_padded(&self) -> bool {
+        self.padding != [0, 0]
     }
 
-    /// The [`Span`] of each column of the kernel.
-    fn spans(&self) -> Vec<Span> {
-        let (stride, width, positions) = (self.stride[1], self.image[1], self.output[1]);
-        let span = |column: usize| {
-            let (shift, padding) = (column * self.dilation[1], self.padding[1]);
-            let start = divup(padding.saturating_sub(shift), stride).min(positions);
-            // The positions whose column `x * stride + shift - padding` is below `width`.
-            let end =
-                divup((width + padding).saturating_sub(shift), stride).clamp(start, positions);
-            Span { start, end, column: (start * stride + shift).saturating_sub(padding) }
-        };
-        (0..self.kernel[1]).map(span).collect()
+    /// The rows of the padded image under some rows of the output, which are at least one.
+    fn rows_under(&self, rows: &Range<usize>) -> Range<usize> {
+        let last = (rows.end - 1) * self.stride[0] + (self.kernel[0] - 1) * self.dilation[0];
+        rows.start * self.stride[0]..last + 1
     }
 
     /// Whether a patch is a single pixel, so that the patches are the image itself.
     fn is_pointwise(&self) -> bool {
         self.kernel == [1, 1] && self.stride == [1, 1] && self.padding == [0, 0]
-    }
-
-    /// The channel, the row and the column of the kernel for a place in the patch.
-    fn place(&self, index: usize) -> (usize, usize, usize) {
-        let (rest, column) = (index / self.kernel[1], index % self.kernel[1]);
-        (rest / self.kernel[0], rest % self.kernel[0], column)
     }
 }
 
@@ -167,7 +141,9 @@ unsafe fn copy_short<T: Copy>(from: *const T, to: *mut T, len: usize) {
             to.add(i).cast::<[T; BLOCK]>().write_unaligned(block);
         };
         (0..len - BLOCK + 1).step_by(BLOCK).for_each(copy);
-        copy(len - BLOCK);
+        if !len.is_multiple_of(BLOCK) {
+            copy(len - BLOCK);
+        }
     }
 }
 
@@ -196,158 +172,215 @@ fn runs(positions: Range<usize>, width: usize) -> impl Iterator<Item = Run> {
     })
 }
 
-/// Reads patches from the channels of a group of an image, and adds to them.
+/// Where the pixels of the patches lie in the channels of a group of an image.
+///
+/// With padding, these are not the channels themselves but a copy of some of their rows with the zeros
+/// around them, so that every patch lies inside.
 struct Patches<'a> {
     shape: &'a Shape,
-    spans: Vec<Span>,
+    /// The elements from the first pixel of a patch to that of each place.
+    offsets: Vec<usize>,
+    /// The elements from a row to the next, and from a channel to the next.
+    row: usize,
+    channel: usize,
 }
 
-impl Patches<'_> {
-    /// Writes what lies under a place of the kernel at some positions of a row of the output: pixels,
-    /// and zeros outside of the image.
-    ///
-    /// # Safety
-    /// `image` is the first channel of a group of an image, and `to` has room for the run.
-    #[inline(always)]
-    unsafe fn read<T: Float>(&self, image: *const T, place: usize, run: Run, to: *mut T) {
-        let (channel, row, column) = self.shape.place(place);
-        let (area, width) = (self.shape.area(), self.shape.image[1]);
-        // SAFETY: the spans stop at the borders of the image, and the caller vouches for `to`.
-        unsafe {
-            let zeros = |range: Range<usize>| range.for_each(|x| *to.add(x) = T::ZERO);
-            let Some(row) = self.shape.image_row(run.y, row) else { return zeros(0..run.len) };
-            let span = self.spans[column];
-            let start = span.start.clamp(run.x, run.x + run.len);
-            let end = span.end.clamp(start, run.x + run.len);
-            zeros(0..start - run.x);
-            zeros(end - run.x..run.len);
-            if start == end {
-                return;
-            }
-            let stride = self.shape.stride[1];
-            let first = span.column + (start - span.start) * stride;
-            let from = image.add(channel * area + row * width + first);
-            let to = to.add(start - run.x);
-            if stride == 1 {
-                copy_short(from, to, end - start);
-            } else {
-                (0..end - start).for_each(|i| *to.add(i) = *from.add(i * stride));
-            }
-        }
+impl<'a> Patches<'a> {
+    /// For patches at up to `rows` rows of the output at a time.
+    fn new(shape: &'a Shape, rows: usize) -> Patches<'a> {
+        let row = shape.image[1] + 2 * shape.padding[1];
+        let channel =
+            if shape.is_padded() { shape.rows_under(&(0..rows)).len() * row } else { shape.area() };
+        let [height, width] = shape.kernel;
+        let offset = |place: usize| {
+            let (rest, x) = (place / width, place % width);
+            let (c, y) = (rest / height, rest % height);
+            c * channel + y * shape.dilation[0] * row + x * shape.dilation[1]
+        };
+        Patches { shape, offsets: (0..shape.places()).map(offset).collect(), row, channel }
     }
 
-    /// The opposite of [`Patches::read`]: adds the values to the pixels.
-    ///
-    /// # Safety
-    /// As there. Nobody else uses the channel.
-    #[inline(always)]
-    unsafe fn add<T: Float>(&self, image: *mut T, place: usize, run: Run, from: *const T) {
-        let (channel, row, column) = self.shape.place(place);
-        let (area, width) = (self.shape.area(), self.shape.image[1]);
-        let Some(row) = self.shape.image_row(run.y, row) else { return };
-        let span = self.spans[column];
-        let start = span.start.clamp(run.x, run.x + run.len);
-        let end = span.end.clamp(start, run.x + run.len);
-        if start == end {
-            return;
-        }
-        let stride = self.shape.stride[1];
-        let first = span.column + (start - span.start) * stride;
-        // SAFETY: the spans stop at the borders of the image, and the caller vouches for `from`.
-        unsafe {
-            let to = image.add(channel * area + row * width + first);
-            let from = from.add(start - run.x);
-            if stride == 1 {
-                (0..end - start).for_each(|i| *to.add(i) += *from.add(i));
-            } else {
-                (0..end - start).for_each(|i| *to.add(i * stride) += *from.add(i));
-            }
-        }
+    /// The elements of the copy.
+    fn copy_len(&self) -> usize {
+        if self.shape.is_padded() { self.shape.inputs * self.channel } else { 0 }
     }
 
-    /// Writes the patches at `positions` as panels with a lane for each position. `places` are the
-    /// values of `k`.
+    /// The elements from the first pixel of a patch to that of the patch at another position. `y` and `x`
+    /// say how far apart these are.
+    fn distance(&self, y: usize, x: usize) -> usize {
+        y * self.shape.stride[0] * self.row + x * self.shape.stride[1]
+    }
+
+    /// The first pixel of the first patch at some rows of the output.
     ///
     /// # Safety
-    /// As for [`Patches::read`]. `to` has room for the panels.
-    unsafe fn pack_positions<T: Float>(
+    /// `image` is the first channel of a group of an image, and `copy` has room for
+    /// [`Patches::copy_len`] elements, which nobody else uses.
+    unsafe fn load<T: Float>(
         &self,
         image: *const T,
-        positions: Range<usize>,
-        places: Range<usize>,
-        width: usize,
-        mut to: *mut T,
-    ) {
-        for first in positions.clone().step_by(width) {
-            let lanes = first..positions.end.min(first + width);
-            for (k, place) in places.clone().enumerate() {
-                for run in runs(lanes.clone(), self.shape.output[1]) {
-                    // SAFETY: the run ends inside the lanes, of which each value of `k` has `width`.
-                    unsafe { self.read(image, place, run, to.add(k * width + run.offset)) };
+        rows: &Range<usize>,
+        copy: *mut T,
+    ) -> *const T {
+        let shape = self.shape;
+        if !shape.is_padded() {
+            return image.wrapping_add(self.distance(rows.start, 0));
+        }
+        let ([above, left], width) = (shape.padding, shape.image[1]);
+        for channel in 0..shape.inputs {
+            let from = image.wrapping_add(channel * shape.area());
+            for (i, row) in shape.rows_under(rows).enumerate() {
+                // SAFETY: the row lies in the copy, and its middle in the image unless it is padding.
+                unsafe {
+                    let to = copy.add(channel * self.channel + i * self.row);
+                    if (above..above + shape.image[0]).contains(&row) {
+                        to.write_bytes(0, left);
+                        let from = from.add((row - above) * width);
+                        std::ptr::copy_nonoverlapping(from, to.add(left), width);
+                        to.add(left + width).write_bytes(0, left);
+                    } else {
+                        to.write_bytes(0, self.row);
+                    }
                 }
             }
-            to = to.wrapping_add(PanelKernel::<T>::packed_len(width, width, places.len()));
         }
+        copy
     }
-}
 
-/// Writes lanes that are rows in memory into a panel.
-///
-/// # Safety
-/// Every row has `len` elements. `to` has room for `len` values of `k`, each `width` elements after the
-/// last.
-#[inline(always)]
-unsafe fn transpose_rows<T: Copy>(rows: &[*const T], len: usize, to: *mut T, width: usize) {
-    // SAFETY: passed on.
-    unsafe {
-        #[cfg(target_arch = "aarch64")]
-        if size_of::<T>() == 4 {
-            let mut lane = 0;
-            while lane + 4 <= rows.len() {
-                let four = [0, 1, 2, 3].map(|i| rows[lane + i].cast::<u32>());
-                transpose_four(four, len, to.add(lane).cast(), width);
-                lane += 4;
-            }
-            for (lane, row) in rows.iter().enumerate().skip(lane) {
-                (0..len).for_each(|k| *to.add(k * width + lane) = *row.add(k));
-            }
-            return;
-        }
-        for k in 0..len {
-            for (lane, row) in rows.iter().enumerate() {
-                *to.add(k * width + lane) = *row.add(k);
+    /// Writes some channels of a copy, which begins with the first row, to the image. The last rows of
+    /// the image may be in no patch and then get zeros.
+    ///
+    /// # Safety
+    /// As for [`Patches::load`]. Nobody else uses these channels of the image.
+    unsafe fn store<T: Float>(&self, copy: *const T, channels: Range<usize>, image: *mut T) {
+        let ([above, left], [height, width]) = (self.shape.padding, self.shape.image);
+        for channel in channels {
+            let from = copy.wrapping_add(channel * self.channel + above * self.row + left);
+            let to = image.wrapping_add(channel * self.shape.area());
+            for y in 0..height {
+                let to = to.wrapping_add(y * width);
+                // SAFETY: the row lies in the image, and in the copy if that has so many rows.
+                unsafe {
+                    if (above + y + 1) * self.row <= self.channel {
+                        std::ptr::copy_nonoverlapping(from.add(y * self.row), to, width);
+                    } else {
+                        to.write_bytes(0, width);
+                    }
+                }
             }
         }
     }
 }
 
-/// # Safety
-/// As for [`transpose_rows`].
-#[cfg(target_arch = "aarch64")]
-#[inline(always)]
-unsafe fn transpose_four(rows: [*const u32; 4], len: usize, to: *mut u32, width: usize) {
-    use std::arch::aarch64::*;
-    // SAFETY: passed on. Every processor of this target has NEON.
-    unsafe {
-        let mut k = 0;
-        while k + 4 <= len {
-            let [a, b, c, d] = rows.map(|row| vld1q_u32(row.add(k)));
-            let as_u64 = |x: uint32x4_t| vreinterpretq_u64_u32(x);
-            let (ab0, ab1) = (as_u64(vtrn1q_u32(a, b)), as_u64(vtrn2q_u32(a, b)));
-            let (cd0, cd1) = (as_u64(vtrn1q_u32(c, d)), as_u64(vtrn2q_u32(c, d)));
-            let lines = [
-                vtrn1q_u64(ab0, cd0),
-                vtrn1q_u64(ab1, cd1),
-                vtrn2q_u64(ab0, cd0),
-                vtrn2q_u64(ab1, cd1),
-            ];
-            for (i, line) in lines.into_iter().enumerate() {
-                vst1q_u32(to.add((k + i) * width), vreinterpretq_u32_u64(line));
+/// Whether [`PackPositions`] writes a whole value of `k` before the next one. Otherwise it writes all values
+/// of `k` for the positions in a row of the output, and then goes to the next row. The first way made a
+/// convolution 4 to 9 % faster on an M4 Pro, whose matrix unit reads what the core has just written, and 5 to
+/// 10 % slower on a Xeon 6973P.
+const IS_BY_PLACE: bool = cfg!(target_arch = "aarch64");
+
+/// Writes patches as panels with a lane for each position.
+struct PackPositions<'a, T> {
+    patches: &'a Patches<'a>,
+    /// The patch at the position 0.
+    first: *const T,
+    positions: Range<usize>,
+    /// The values of `k`.
+    places: Range<usize>,
+    /// The lanes of a panel.
+    width: usize,
+    to: *mut T,
+}
+
+impl<T: Float> Kernel for PackPositions<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let PackPositions { patches, first, positions, places, width, mut to } = self;
+        let stride = patches.shape.stride[1];
+        let offsets = &patches.offsets[places];
+        let mut starts = Vec::new();
+        for start in positions.clone().step_by(width) {
+            let lanes = start..positions.end.min(start + width);
+            if IS_BY_PLACE && stride == 1 {
+                starts.clear();
+                starts.extend(
+                    runs(lanes, patches.shape.output[1])
+                        .map(|run| (first.wrapping_add(patches.distance(run.y, run.x)), run)),
+                );
+                for (k, offset) in offsets.iter().enumerate() {
+                    for (from, run) in &starts {
+                        // SAFETY: as below.
+                        unsafe {
+                            copy_short(from.add(*offset), to.add(k * width + run.offset), run.len);
+                        }
+                    }
+                }
+                to = to.wrapping_add(PanelKernel::<T>::packed_len(width, width, offsets.len()));
+                continue;
             }
-            k += 4;
+            for run in runs(lanes, patches.shape.output[1]) {
+                let from = first.wrapping_add(patches.distance(run.y, run.x));
+                let to = to.wrapping_add(run.offset);
+                // SAFETY: `forward` vouches for the patches and for the room of the panels, of which each
+                // value of `k` has `width` elements.
+                unsafe {
+                    if stride == 1 && run.len == 16 {
+                        // The usual length with AVX2.
+                        for (k, offset) in offsets.iter().enumerate() {
+                            copy_short(from.add(*offset), to.add(k * width), 16);
+                        }
+                    } else if stride == 1 {
+                        for (k, offset) in offsets.iter().enumerate() {
+                            copy_short(from.add(*offset), to.add(k * width), run.len);
+                        }
+                    } else {
+                        for (k, offset) in offsets.iter().enumerate() {
+                            let (from, to) = (from.add(*offset), to.add(k * width));
+                            (0..run.len).for_each(|i| *to.add(i) = *from.add(i * stride));
+                        }
+                    }
+                }
+            }
+            to = to.wrapping_add(PanelKernel::<T>::packed_len(width, width, offsets.len()));
         }
-        for k in k..len {
-            (0..4).for_each(|i| *to.add(k * width + i) = *rows[i].add(k));
+    }
+}
+
+/// Adds rows of numbers, one for each place, to the pixels of the patches.
+struct AddPatches<'a, T> {
+    patches: &'a Patches<'a>,
+    /// The patch at the position 0.
+    first: *mut T,
+    positions: Range<usize>,
+    places: Range<usize>,
+    /// The rows have a number for each of the positions and follow each other.
+    from: *const T,
+}
+
+impl<T: Float + Real> Kernel for AddPatches<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let AddPatches { patches, first, positions, places, from } = self;
+        let stride = patches.shape.stride[1];
+        let runs: Vec<Run> = runs(positions.clone(), patches.shape.output[1]).collect();
+        for (i, offset) in patches.offsets[places].iter().enumerate() {
+            let from = from.wrapping_add(i * positions.len());
+            for run in &runs {
+                let to = first.wrapping_add(patches.distance(run.y, run.x) + offset);
+                let from = from.wrapping_add(run.offset);
+                // SAFETY: `backward_input` vouches for the patches and the rows.
+                unsafe {
+                    if stride == 1 {
+                        let both = [to.cast_const(), from];
+                        map(to, both, run.len, inlined!(|[a, b]: [T::Vec<I>; 2]| a + b));
+                    } else {
+                        (0..run.len).for_each(|i| *to.add(i * stride) += *from.add(i));
+                    }
+                }
+            }
         }
     }
 }
@@ -363,6 +396,9 @@ impl Memory {
     }
 }
 
+/// Elements of the weight that are worth a thread when it is packed.
+const WEIGHT_ELEMENTS: usize = 128 << 10;
+
 /// `output = weight * patches + bias`
 fn forward<T: Float>(
     shape: &Shape,
@@ -373,16 +409,16 @@ fn forward<T: Float>(
 ) -> Result<()> {
     let (places, positions) = (shape.places(), shape.positions());
     let kernel = PanelKernel::<T>::new(shape.outputs, positions, places);
-    let k_block = kernel.k_block().min(places);
+    let k_block = places.div_ceil(places.div_ceil(kernel.k_block()));
     // The weight of each group, packed for each block of `k`.
-    let rows = kernel.rows();
-    let packed_len = PanelKernel::<T>::packed_len(shape.outputs, rows, k_block);
+    let rows_of_panel = kernel.rows();
+    let packed_len = PanelKernel::<T>::packed_len(shape.outputs, rows_of_panel, k_block);
     let blocks = places.div_ceil(k_block);
     let mut packed = Buffer::<T>::new(shape.groups * blocks * packed_len)?;
     let packed = Memory(SharedPtr::new(packed.as_mut_ptr().cast()));
     let block_of = |group: usize, block: usize| (group * blocks + block) * packed_len;
     let elements = shape.groups * shape.outputs * places;
-    parallel_for(0..shape.groups, divup(PATCH_ELEMENTS, elements / shape.groups), |groups| {
+    parallel_for(0..shape.groups, divup(WEIGHT_ELEMENTS, elements / shape.groups), |groups| {
         for (group, block) in groups.flat_map(|group| (0..blocks).map(move |b| (group, b))) {
             let first = block * k_block;
             let start = weight.at::<T>(group * shape.outputs * places + first);
@@ -396,45 +432,70 @@ fn forward<T: Float>(
         }
     });
 
-    let patches = Patches { shape, spans: shape.spans() };
     let width = kernel.columns();
-    let chunk = (PATCH_ELEMENTS / k_block / width).max(1) * width;
-    let chunks = positions.div_ceil(chunk);
+    let chunk = (kernel.packed_elements() / k_block / width).max(1) * width;
     let work = shape.work() + shape.images() * positions * places;
-    kernel.for_each_task(work, shape.images() * chunks, |task| {
-        let (image, first) = (task / chunks, task % chunks * chunk);
+    // A task is some rows of an output. If there are few images, each has several.
+    let [height, row] = shape.output;
+    let bands = divup(4 * kernel.threads(work), shape.images());
+    let band = height.div_ceil(bands).max(divup(4 * width, row)).min(height);
+    let bands = height.div_ceil(band);
+    let patches = Patches::new(shape, band);
+    let is_direct = shape.is_pointwise() && !kernel.is_far(shape.area(), k_block);
+    kernel.for_each_task(work, shape.images() * bands, |task| {
+        let (image, first_row) = (task / bands, task % bands * band);
         let group = image % shape.groups;
-        let part = first..positions.min(first + chunk);
+        let rows = first_row..height.min(first_row + band);
         let from = input.at::<T>(image * shape.inputs * shape.area());
-        let to = out.at::<T>(image * shape.outputs * positions + first);
-        if let Some(bias) = bias {
-            for channel in 0..shape.outputs {
-                // SAFETY: the operands are locked, and the part of the output belongs to this task.
-                unsafe {
-                    let value = *bias.at::<T>(group * shape.outputs + channel);
-                    let row = to.add(channel * positions);
-                    (0..part.len()).for_each(|i| *row.add(i) = value);
+        let to = out.at::<T>(image * shape.outputs * positions + first_row * row);
+        let lanes = if is_direct { 0 } else { chunk.min(band * row) };
+        let packed_len = PanelKernel::<T>::packed_len(lanes, width, k_block);
+        let mut buffer = Buffer::<T>::new(packed_len + patches.copy_len())?;
+        let buffer = buffer.as_mut_ptr();
+        // SAFETY: the operands are locked, and the buffer has room for the copy.
+        let patch = unsafe { patches.load(from, &rows, buffer.add(packed_len)) };
+        for first in (0..rows.len() * row).step_by(chunk) {
+            let part = first..(rows.len() * row).min(first + chunk);
+            let to = to.wrapping_add(first);
+            if let Some(bias) = bias {
+                for channel in 0..shape.outputs {
+                    // SAFETY: the operands are locked, and the part of the output belongs to this task.
+                    unsafe {
+                        let value = *bias.at::<T>(group * shape.outputs + channel);
+                        std::slice::from_raw_parts_mut(to.add(channel * positions), part.len())
+                            .fill(value);
+                    }
                 }
             }
-        }
-        let mut buffer =
-            Buffer::<T>::new(PanelKernel::<T>::packed_len(part.len(), width, k_block))?;
-        let buffer = buffer.as_mut_ptr();
-        for block in 0..blocks {
-            let first = block * k_block;
-            let k = k_block.min(places - first);
-            // SAFETY: the operands are locked, the buffer has room for the panels, and the part of the
-            // output belongs to this task.
-            unsafe {
-                patches.pack_positions(from, part.clone(), first..first + k, width, buffer);
-                kernel.multiply(
-                    [shape.outputs, part.len(), k],
-                    PanelKernel::packed(packed.at(block_of(group, block)), rows, k),
-                    PanelKernel::packed(buffer, width, k),
-                    block > 0 || bias.is_some(),
-                    to,
-                    positions,
-                );
+            for block in 0..blocks {
+                let start = block * k_block;
+                let k = k_block.min(places - start);
+                let b = if is_direct {
+                    // The patches are the channels, whose pixels are neighbours.
+                    let data = patch.wrapping_add(start * shape.area() + first);
+                    Panels { data, k: shape.area() as isize, panel: width as isize }
+                } else {
+                    with_isa(PackPositions {
+                        patches: &patches,
+                        first: patch,
+                        positions: part.clone(),
+                        places: start..start + k,
+                        width,
+                        to: buffer,
+                    });
+                    PanelKernel::packed(buffer, width, k)
+                };
+                // SAFETY: the panels are written, and the part of the output belongs to this task.
+                unsafe {
+                    kernel.multiply(
+                        [shape.outputs, part.len(), k],
+                        PanelKernel::packed(packed.at(block_of(group, block)), rows_of_panel, k),
+                        b,
+                        block > 0 || bias.is_some(),
+                        to,
+                        positions,
+                    );
+                }
             }
         }
         Ok(())
@@ -442,7 +503,7 @@ fn forward<T: Float>(
 }
 
 /// Adds `weightᵀ * grad_output` to the pixels.
-fn backward_input<T: Float>(
+fn backward_input<T: Float + Real>(
     shape: &Shape,
     grad: Memory,
     weight: Memory,
@@ -456,57 +517,78 @@ fn backward_input<T: Float>(
     let rows_per_part = channels_per_part * shape.kernel_area();
     let kernel = PanelKernel::<T>::new(rows_per_part, positions, shape.outputs);
     let (rows, columns, k_block) = (kernel.rows(), kernel.columns(), kernel.k_block());
+    let k_block = shape.outputs.div_ceil(shape.outputs.div_ceil(k_block));
     let is_direct = shape.is_pointwise();
-    let chunk = (PATCH_ELEMENTS / rows_per_part / columns).max(1) * columns;
-    let patches = Patches { shape, spans: shape.spans() };
+    let is_grad_far = kernel.is_far(positions, k_block);
+    let chunk = (kernel.packed_elements() / rows_per_part / columns).max(1) * columns;
+    let patches = Patches::new(shape, shape.output[0]);
     let work = shape.work() + shape.images() * positions * places;
     kernel.for_each_task(work, shape.images() * parts, |task| {
         let (image, first_channel) = (task / parts, task % parts * channels_per_part);
-        let channels = channels_per_part.min(shape.inputs - first_channel);
+        let channels = first_channel..shape.inputs.min(first_channel + channels_per_part);
         let first_place = first_channel * shape.kernel_area();
-        let m = channels * shape.kernel_area();
+        let m = channels.len() * shape.kernel_area();
         let from = grad.at::<T>(image * shape.outputs * positions);
         let weight = weight.at::<T>(image % shape.groups * shape.outputs * places + first_place);
         let to = out.at::<T>(image * shape.inputs * area);
+        let product_len = if is_direct { 0 } else { m * chunk.min(positions) };
+        // The sums with the padding around them. They have all channels, so that the places of the
+        // patches are those that `forward` uses.
+        let lanes = if is_grad_far { chunk.min(positions) } else { 0 };
+        let grad_len = PanelKernel::<T>::packed_len(lanes, columns, k_block);
+        let mut buffer = Buffer::<T>::new(product_len + patches.copy_len() + grad_len)?;
+        let buffer = buffer.as_mut_ptr();
+        let packed_grad = buffer.wrapping_add(product_len + patches.copy_len());
+        let sums = if shape.is_padded() { buffer.wrapping_add(product_len) } else { to };
         // SAFETY: the operands are locked, and these channels belong to this task.
-        unsafe { to.add(first_channel * area).write_bytes(0, channels * area) };
-        let mut buffer = Buffer::<T>::new(if is_direct { 0 } else { m * chunk })?;
+        unsafe {
+            let own = sums.add(first_channel * patches.channel);
+            own.write_bytes(0, channels.len() * patches.channel);
+        }
         for first in (0..positions).step_by(chunk) {
             let n = chunk.min(positions - first);
             let (product, row) = if is_direct {
                 (to.wrapping_add(first_channel * area + first), area)
             } else {
-                (buffer.as_mut_ptr(), n)
+                (buffer, n)
             };
             for first_k in (0..shape.outputs).step_by(k_block) {
                 // The rows of the transposed weight are neighbours, and so are the columns of the
-                // gradient. So both are read in place.
+                // gradient. So both can be read in place.
                 let a = Panels {
                     data: weight.wrapping_add(first_k * places).cast_const(),
                     k: places as isize,
                     panel: rows as isize,
                 };
-                let b = Panels {
-                    data: from.wrapping_add(first_k * positions + first).cast_const(),
-                    k: positions as isize,
-                    panel: columns as isize,
-                };
                 let k = k_block.min(shape.outputs - first_k);
+                let own = from.wrapping_add(first_k * positions + first).cast_const();
+                let b = if is_grad_far {
+                    // SAFETY: the gradient is locked, and the buffer has room for the panels.
+                    unsafe {
+                        let own = MatRef::from_raw(own, k, n, positions as isize, 1);
+                        kernel.pack_b(own, packed_grad);
+                    }
+                    PanelKernel::packed(packed_grad, columns, k)
+                } else {
+                    Panels { data: own, k: positions as isize, panel: columns as isize }
+                };
                 // SAFETY: the operands are locked, and the product is either in the buffer or in the
                 // channels of this task.
                 unsafe { kernel.multiply([m, n, k], a, b, first_k > 0, product, row) };
             }
-            if is_direct {
-                continue;
+            if !is_direct {
+                with_isa(AddPatches {
+                    patches: &patches,
+                    first: sums,
+                    positions: first..first + n,
+                    places: first_place..first_place + m,
+                    from: product,
+                });
             }
-            for i in 0..m {
-                for run in runs(first..first + n, shape.output[1]) {
-                    // SAFETY: as above. The place is one of the channels of this task.
-                    unsafe {
-                        patches.add(to, first_place + i, run, product.add(i * n + run.offset))
-                    };
-                }
-            }
+        }
+        if shape.is_padded() {
+            // SAFETY: as above.
+            unsafe { patches.store(sums, channels, to) };
         }
         Ok(())
     })
@@ -531,12 +613,20 @@ struct WeightGradient<'a, T: 'static> {
     input: Memory,
     /// How many segments a row of the output has.
     pieces: usize,
+    /// How many segments are added up at a time.
+    per_block: usize,
 }
 
 impl<T: Float> WeightGradient<'_, T> {
     /// The most positions of a segment.
     fn piece(&self) -> usize {
         self.shape.output[1].div_ceil(self.pieces)
+    }
+
+    /// The most images to which the segments of a block belong.
+    fn images_per_block(&self) -> usize {
+        let rows = (self.per_block - 1).div_ceil(self.pieces) + 1;
+        (rows - 1).div_ceil(self.shape.output[0]) + 1
     }
 
     /// The segments of a group in all images.
@@ -564,26 +654,46 @@ impl<T: Float> WeightGradient<'_, T> {
         outputs: Range<usize>,
         to: *mut T,
     ) -> Result<()> {
-        let WeightGradient { shape, kernel, .. } = self;
+        let WeightGradient { shape, kernel, patches, .. } = self;
         let (places, piece) = (shape.places(), self.piece());
-        let per_block = (kernel.k_block() / piece).clamp(1, segments.len());
+        let per_block = self.per_block.min(segments.len());
         let k = per_block * piece;
         let (a_width, b_width) = (kernel.rows(), kernel.columns());
         let a_len = PanelKernel::<T>::packed_len(outputs.len(), a_width, k);
         let b_len = PanelKernel::<T>::packed_len(b_width, b_width, k);
-        // The last part is for pixels that are no neighbours in memory.
-        let mut buffer = Buffer::<T>::new(a_len + b_len + b_width * piece)?;
+        // The third part is for pixels that are no neighbours in memory, and the last one for the rows
+        // of the images of a block with their padding.
+        let lines_len = b_width * piece;
+        let copies_len = self.images_per_block() * patches.copy_len();
+        let mut buffer = Buffer::<T>::new(a_len + b_len + lines_len + copies_len)?;
         let a = buffer.as_mut_ptr();
-        let (b, copies) = (a.wrapping_add(a_len), a.wrapping_add(a_len + b_len));
+        let (b, gathered) = (a.wrapping_add(a_len), a.wrapping_add(a_len + b_len));
+        let copies = gathered.wrapping_add(lines_len);
         let mut lines = [std::ptr::null(); MAX_LANES];
+        let mut block = Vec::with_capacity(per_block);
+        let mut patch = Vec::with_capacity(per_block);
         for first in segments.clone().step_by(per_block) {
-            let block = first..segments.end.min(first + per_block);
-            let segments = || block.clone().map(|index| self.segment(group, index));
-            let k = segments().map(|segment| segment.len).sum();
+            let indices = first..segments.end.min(first + per_block);
+            block.clear();
+            block.extend(indices.map(|index| self.segment(group, index)));
+            let k = block.iter().map(|segment| segment.len).sum();
+            // The first pixel of the first patch of each segment.
+            patch.clear();
+            for (i, own) in block.chunk_by(|a, b| a.image == b.image).enumerate() {
+                let image = self.input.at::<T>(own[0].image * shape.inputs * shape.area());
+                let rows = own[0].y..own[own.len() - 1].y + 1;
+                let copy = copies.wrapping_add(i * patches.copy_len());
+                // SAFETY: the input is locked, and the buffer has room for a copy of each image.
+                let start = unsafe { patches.load(image, &rows, copy) };
+                let of = |segment: &Segment| {
+                    start.wrapping_add(patches.distance(segment.y - rows.start, segment.x))
+                };
+                patch.extend(own.iter().map(of));
+            }
             for panel in (0..outputs.len()).step_by(a_width) {
                 let lanes = a_width.min(outputs.len() - panel);
                 let mut to = a.wrapping_add(PanelKernel::<T>::packed_len(panel, a_width, k));
-                for Segment { image, y, x, len } in segments() {
+                for &Segment { image, y, x, len } in &block {
                     let start = image * shape.outputs + outputs.start + panel;
                     for (lane, line) in lines[..lanes].iter_mut().enumerate() {
                         let row = (start + lane) * shape.output[0] + y;
@@ -597,15 +707,21 @@ impl<T: Float> WeightGradient<'_, T> {
             for panel in (0..places).step_by(b_width) {
                 let lanes = b_width.min(places - panel);
                 let mut target = b;
-                for segment in segments() {
-                    for (lane, line) in lines[..lanes].iter_mut().enumerate() {
-                        let copy = copies.wrapping_add(lane * piece);
-                        // SAFETY: the input is locked, and the buffer has room for the copy.
-                        *line = unsafe { self.line(segment, panel + lane, copy) };
+                let offsets = &patches.offsets[panel..panel + lanes];
+                for (Segment { len, .. }, patch) in block.iter().zip(&patch) {
+                    for (lane, (line, offset)) in lines.iter_mut().zip(offsets).enumerate() {
+                        *line = patch.wrapping_add(*offset);
+                        let stride = shape.stride[1];
+                        if stride != 1 {
+                            let own = gathered.wrapping_add(lane * piece);
+                            // SAFETY: the pixels belong to the patches, and the buffer has room for them.
+                            (0..*len).for_each(|x| unsafe { *own.add(x) = *line.add(x * stride) });
+                            *line = own;
+                        }
                     }
                     // SAFETY: as above.
-                    unsafe { transpose_rows(&lines[..lanes], segment.len, target, b_width) };
-                    target = target.wrapping_add(segment.len * b_width);
+                    unsafe { transpose_rows(&lines[..lanes], *len, target, b_width) };
+                    target = target.wrapping_add(len * b_width);
                 }
                 // SAFETY: the panels are written, and the caller vouches for `to`.
                 unsafe {
@@ -621,27 +737,6 @@ impl<T: Float> WeightGradient<'_, T> {
             }
         }
         Ok(())
-    }
-
-    /// The pixels under a place of the kernel along a segment. They are copied if they are no neighbours,
-    /// or if some lie outside of the image.
-    ///
-    /// # Safety
-    /// The input is locked, and `copy` has room for the segment.
-    #[inline(always)]
-    unsafe fn line(&self, segment: Segment, place: usize, copy: *mut T) -> *const T {
-        let (shape, Segment { image, y, x, len }) = (self.shape, segment);
-        let image = self.input.at::<T>(image * shape.inputs * shape.area()).cast_const();
-        let (channel, row, column) = shape.place(place);
-        let span = self.patches.spans[column];
-        let is_inside = span.start <= x && x + len <= span.end;
-        if let (1, true, Some(row)) = (shape.stride[1], is_inside, shape.image_row(y, row)) {
-            let place = (channel * shape.image[0] + row) * shape.image[1] + span.column;
-            return image.wrapping_add(place + x - span.start);
-        }
-        // SAFETY: passed on.
-        unsafe { self.patches.read(image, place, Run { y, x, len, offset: 0 }, copy) };
-        copy
     }
 }
 
@@ -664,9 +759,12 @@ fn backward_weight<T: Float>(
     let len = shape.groups * shape.outputs * places;
     let of_group = shape.outputs * places;
     let work = shape.work() + shape.images() * shape.positions() * places;
-    let patches = Patches { shape, spans: shape.spans() };
     let pieces = shape.output[1].div_ceil(kernel.k_block());
-    let gradient = WeightGradient { shape, kernel, patches, grad, input, pieces };
+    let per_block = (kernel.k_block() / shape.output[1].div_ceil(pieces)).max(1);
+    // So many rows can belong to a block of segments that follow each other.
+    let rows = ((per_block - 1).div_ceil(pieces) + 1).min(shape.output[0]);
+    let patches = Patches::new(shape, rows);
+    let gradient = WeightGradient { shape, kernel, patches, grad, input, pieces, per_block };
     let segments = gradient.num_segments();
 
     // Either every part has its segments and a sum of its own, or its channels of the output.
@@ -732,7 +830,7 @@ fn backward_bias<T: Float + Real>(shape: &Shape, grad: Memory, out: Memory) {
                 let start = grad.at::<T>((image * channels + channel) * positions);
                 // SAFETY: the gradient is locked and has these elements.
                 let row = unsafe { std::slice::from_raw_parts(start, positions) };
-                sum += sum_f64(row);
+                sum += with_isa(WideSum(row));
             }
             // SAFETY: the output is locked, and this element belongs to this thread.
             unsafe { *out.at::<T>(channel) = T::from_f64(sum) };
@@ -740,15 +838,24 @@ fn backward_bias<T: Float + Real>(shape: &Shape, grad: Memory, out: Memory) {
     });
 }
 
-/// Several sums at the same time are as fast as one.
-fn sum_f64<T: Real>(values: &[T]) -> f64 {
-    const LANES: usize = 16;
-    let (chunks, rest) = values.as_chunks::<LANES>();
-    let mut sums = [0f64; LANES];
-    for chunk in chunks {
-        sums.iter_mut().zip(chunk).for_each(|(sum, value)| *sum += value.to_f64());
+/// The sum of all numbers. Several sums at the same time are as fast as one.
+struct WideSum<'a, T>(&'a [T]);
+
+impl<T: Real> Kernel for WideSum<'_, T> {
+    type Output = f64;
+
+    #[inline(always)]
+    fn run<I: Isa>(self) -> f64 {
+        const LANES: usize = 16;
+        let (chunks, rest) = self.0.as_chunks::<LANES>();
+        let mut sums = [0f64; LANES];
+        for chunk in chunks {
+            for (sum, value) in sums.iter_mut().zip(chunk) {
+                *sum += value.to_f64();
+            }
+        }
+        sums.iter().sum::<f64>() + rest.iter().map(|value| value.to_f64()).sum::<f64>()
     }
-    sums.iter().sum::<f64>() + rest.iter().map(|value| value.to_f64()).sum::<f64>()
 }
 
 pub fn convolution_kernel(

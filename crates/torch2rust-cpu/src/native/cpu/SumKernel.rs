@@ -15,18 +15,13 @@ use super::reduce::{Fold, FoldSingle, reduce};
 use super::vec::functional::lanes_below;
 use super::vec::{Isa, Real, Vectorized};
 use crate::vec_op;
-use std::array::from_fn;
-use std::mem::MaybeUninit;
 use torch2rust_aten::{TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types};
 use torch2rust_c10::{Result, ScalarType};
 
 const LEVELS: usize = 4;
 
-/// Vectors of a level in a sum along a row.
+/// Vectors of a level.
 const VECTORS: usize = 8;
-
-/// Columns that are added at a time. Four levels of them fit into the first cache.
-const COLUMNS: usize = 256;
 
 /// How many bits of the number of rows belong to a level.
 fn level_power(size: usize) -> u32 {
@@ -62,20 +57,122 @@ impl<T: Real + Stored<Memory = T>, M: VecOp<T, 1>> Fold<T> for CascadeSum<M> {
         rows: usize,
         columns: usize,
     ) {
-        for start in (0..columns).step_by(COLUMNS) {
-            // SAFETY: the block is a part of the columns.
+        // Goes down all rows with as many columns as the registers hold.
+        let mut column = 0;
+        while column < columns {
+            let left = columns - column;
+            // SAFETY: the columns are some of those that the caller vouches for.
             unsafe {
-                outer_sum::<T, T::Vec<I>, M>(
-                    self.0,
-                    out.add(start),
-                    from.add(start),
-                    stride,
-                    rows,
-                    COLUMNS.min(columns - start),
-                );
+                let (out, from) = (out.add(column), from.add(column));
+                column += if left >= VECTORS * T::Vec::<I>::SIZE {
+                    add_columns::<T, T::Vec<I>, M, VECTORS>(self.0, out, from, stride, rows)
+                } else if left >= T::Vec::<I>::SIZE {
+                    add_columns::<T, T::Vec<I>, M, 1>(self.0, out, from, stride, rows)
+                } else {
+                    let [sum] = cascade::<T, T::Vec<I>, M, 1>(self.0, from, stride, rows, left);
+                    (T::Vec::<I>::loadu_first(out, left) + sum).storeu_first(out, left);
+                    left
+                };
             }
         }
     }
+}
+
+/// Adds the sums of the first `N` vectors of all rows to `out`. Returns how many columns these are.
+///
+/// # Safety
+/// The elements can be read, and nobody else uses those of `out`.
+#[inline(always)]
+unsafe fn add_columns<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const N: usize>(
+    map: M,
+    out: *mut T,
+    from: *const T,
+    stride: isize,
+    rows: usize,
+) -> usize {
+    // SAFETY: passed on.
+    unsafe {
+        let sums = cascade::<T, V, M, N>(map, from, stride, rows, V::SIZE);
+        for (k, sum) in sums.into_iter().enumerate() {
+            let out = out.add(k * V::SIZE);
+            (V::loadu(out) + sum).storeu(out);
+        }
+    }
+    N * V::SIZE
+}
+
+/// Adds the first `N` vectors of some rows, which are `stride` bytes apart, to the sums. Only `count` lanes of
+/// a vector are read, and the others are zero.
+///
+/// # Safety
+/// The elements can be read.
+#[inline(always)]
+unsafe fn add_rows<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const N: usize>(
+    map: M,
+    sums: &mut [V; N],
+    from: *const T,
+    stride: isize,
+    rows: usize,
+    count: usize,
+) {
+    // In registers during the loop.
+    let mut own = *sums;
+    for row in 0..rows {
+        let from = from.wrapping_byte_offset(row as isize * stride);
+        for (k, sum) in own.iter_mut().enumerate() {
+            let from = from.wrapping_add(k * V::SIZE);
+            // SAFETY: passed on.
+            let x = unsafe {
+                if count == V::SIZE { V::loadu(from) } else { V::loadu_first(from, count) }
+            };
+            *sum = *sum + map.call([x]);
+        }
+    }
+    *sums = own;
+}
+
+/// The sums of the first `N` vectors of all rows, level by level.
+///
+/// # Safety
+/// As for [`add_rows`].
+#[inline(always)]
+unsafe fn cascade<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const N: usize>(
+    map: M,
+    from: *const T,
+    stride: isize,
+    rows: usize,
+    count: usize,
+) -> [V; N] {
+    let mut levels = [[V::zero(); N]; LEVELS];
+    let power = level_power(rows);
+    let step = 1 << power;
+    let at = |row: usize| from.wrapping_byte_offset(row as isize * stride);
+    let mut row = 0;
+    while row + step <= rows {
+        // SAFETY: passed on.
+        unsafe { add_rows::<T, V, M, N>(map, &mut levels[0], at(row), stride, step, count) };
+        row += step;
+        for level in 1..LEVELS {
+            let lower = std::mem::replace(&mut levels[level - 1], [V::zero(); N]);
+            for (sum, own) in levels[level].iter_mut().zip(&lower) {
+                *sum = *sum + *own;
+            }
+            if row & ((step - 1) << (level as u32 * power)) != 0 {
+                break;
+            }
+        }
+    }
+    let [mut sums, higher @ ..] = levels;
+    // SAFETY: passed on.
+    unsafe { add_rows::<T, V, M, N>(map, &mut sums, at(row), stride, rows - row, count) };
+    if row > 0 {
+        for level in &higher {
+            for (sum, own) in sums.iter_mut().zip(level) {
+                *sum = *sum + *own;
+            }
+        }
+    }
+    sums
 }
 
 /// # Safety
@@ -88,40 +185,15 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
 ) -> T {
     let width = VECTORS * V::SIZE;
     let rows = len / width;
-    // SAFETY: the places below are all below `len`.
-    let load = |place: usize| map.call([unsafe { V::loadu(from.add(place)) }]);
-    let add_rows = |sums: [V; VECTORS], first: usize, count: usize| {
-        (first..first + count)
-            .fold(sums, |sums, row| from_fn(|k| sums[k] + load(row * width + k * V::SIZE)))
+    // SAFETY: the vectors lie below `len`.
+    let mut sums: [V; VECTORS] = unsafe {
+        cascade::<T, V, M, VECTORS>(map, from, (width * size_of::<T>()) as isize, rows, V::SIZE)
     };
-    let mut sums = [V::zero(); VECTORS];
-    let power = level_power(rows);
-    if rows >> power == 0 {
-        sums = add_rows(sums, 0, rows);
-    } else {
-        let mut levels = [[V::zero(); VECTORS]; LEVELS];
-        let step = 1 << power;
-        let mut row = 0;
-        while row + step <= rows {
-            levels[0] = add_rows(levels[0], row, step);
-            row += step;
-            for level in 1..LEVELS {
-                levels[level] = from_fn(|k| levels[level][k] + levels[level - 1][k]);
-                levels[level - 1] = [V::zero(); VECTORS];
-                if row & ((step - 1) << (level as u32 * power)) != 0 {
-                    break;
-                }
-            }
-        }
-        levels[0] = add_rows(levels[0], row, rows - row);
-        for level in levels {
-            sums = from_fn(|k| sums[k] + level[k]);
-        }
-    }
     let mut place = rows * width;
     let mut k = 0;
     while place + V::SIZE <= len {
-        sums[k] = sums[k] + load(place);
+        // SAFETY: the vector ends at `len` at the latest.
+        sums[k] = sums[k] + map.call([unsafe { V::loadu(from.add(place)) }]);
         place += V::SIZE;
         k += 1;
     }
@@ -137,98 +209,7 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
             sums[k] = sums[k] + sums[k + distance];
         }
     }
-    sums[0].reduce(|a, b| a + b)
-}
-
-/// Adds rows to the `columns` numbers from `sums` on.
-///
-/// # Safety
-/// The elements can be read, and nobody else uses the sums.
-#[inline(always)]
-unsafe fn add_rows<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
-    map: M,
-    sums: *mut T,
-    from: *const T,
-    stride: isize,
-    rows: usize,
-    columns: usize,
-) {
-    /// Rows that are added before a sum is stored.
-    const GROUP: usize = 4;
-    let mut row = 0;
-    while row < rows {
-        let count = if row + GROUP <= rows { GROUP } else { 1 };
-        let from: [*const T; GROUP] =
-            from_fn(|i| from.wrapping_byte_offset((row + i.min(count - 1)) as isize * stride));
-        let mut column = 0;
-        // SAFETY: the loops stay inside the rows, for which the caller vouches.
-        unsafe {
-            while column + V::SIZE <= columns {
-                let mut sum = V::loadu(sums.add(column));
-                for from in &from[..count] {
-                    sum = sum + map.call([V::loadu(from.add(column))]);
-                }
-                sum.storeu(sums.add(column));
-                column += V::SIZE;
-            }
-            if column < columns {
-                let left = columns - column;
-                let mut sum = V::loadu_first(sums.add(column), left);
-                for from in &from[..count] {
-                    sum = sum + map.call([V::loadu_first(from.add(column), left)]);
-                }
-                sum.storeu_first(sums.add(column), left);
-            }
-        }
-        row += count;
-    }
-}
-
-/// Adds the rows to the `columns` numbers from `out` on, of which there are at most [`COLUMNS`].
-///
-/// # Safety
-/// The elements can be read, and nobody else uses those of `out`.
-#[inline(always)]
-unsafe fn outer_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
-    map: M,
-    out: *mut T,
-    from: *const T,
-    stride: isize,
-    rows: usize,
-    columns: usize,
-) {
-    let power = level_power(rows);
-    if rows >> power == 0 {
-        // SAFETY: passed on.
-        return unsafe { add_rows::<T, V, M>(map, out, from, stride, rows, columns) };
-    }
-    let mut levels = [const { [const { MaybeUninit::<T>::uninit() }; COLUMNS] }; LEVELS];
-    levels.iter_mut().for_each(|level| level[..columns].fill(MaybeUninit::new(T::ZERO)));
-    let place: [*mut T; LEVELS] = levels.each_mut().map(|level| level.as_mut_ptr().cast());
-    let size = size_of::<T>() as isize;
-    let step = 1 << power;
-    let at = |row: usize| from.wrapping_byte_offset(row as isize * stride);
-    let mut row = 0;
-    // SAFETY: the rows are those that the caller vouches for. The first `columns` numbers of each
-    // level are initialized.
-    unsafe {
-        while row + step <= rows {
-            add_rows::<T, V, M>(map, place[0], at(row), stride, step, columns);
-            row += step;
-            for level in 1..LEVELS {
-                let lower = place[level - 1];
-                add_rows::<T, V, Identity>(Identity, place[level], lower, size, 1, columns);
-                std::slice::from_raw_parts_mut(lower, columns).fill(T::ZERO);
-                if row & ((step - 1) << (level as u32 * power)) != 0 {
-                    break;
-                }
-            }
-        }
-        add_rows::<T, V, M>(map, place[0], at(row), stride, rows - row, columns);
-        for level in place {
-            add_rows::<T, V, Identity>(Identity, out, level, size, 1, columns);
-        }
-    }
+    sums[0].sum()
 }
 
 pub fn sum_kernel_impl(iter: &mut TensorIterator) -> Result<()> {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Every size at which the matrix product changes its method, measured on an M4 Pro.
+//! Every size at which the matrix product changes its method. Those for ARM were measured on an M4 Pro, and
+//! those for x86 on the machines that [`AVX2_F32`] names.
 
 use super::MatRef;
 
@@ -14,13 +15,23 @@ pub struct Tuning {
     /// have to stay in the cache that the kernel reads from.
     pub m_block: usize,
     pub n_block: usize,
+    /// The elements that a convolution packs at a time.
+    pub packed_elements: usize,
     /// An operand that a kernel can read in place is packed when the values for the first and the
     /// last `k` of a block are farther apart than this.
     pub max_in_place_bytes: usize,
-    /// The same for operands whose rows are a multiple of [`CONFLICTING_STRIDE`] apart, on one
-    /// thread and on several. Several threads gain less from packing, because each of them uses
-    /// the copy for a part of the product only.
+    /// The same for operands whose rows are a multiple of `conflicting_stride` bytes apart, on one
+    /// thread and on several. Such rows fall into a few sets of the cache and evict each other.
+    /// Several threads gain less from packing, because each of them uses the copy for a part of the
+    /// product only.
+    pub conflicting_stride: usize,
     pub max_conflicting_bytes: [usize; 2],
+    /// Rows of `A` that are a multiple of this many bytes apart are packed, because the rows of a block
+    /// evict each other from the second cache. Only if there are at least [`MIN_CONFLICTING_COLUMNS`] of
+    /// `B`, for which they would be read again and again.
+    pub conflicting_rows: usize,
+    /// An operand is packed only if at least so many panels of the other one use the copy.
+    pub min_uses: usize,
     /// A result that is larger is fetched ahead of its use, if the blocks have at least
     /// `min_prefetch_k` values of `k`. With fewer, a tile is finished before the next one arrives.
     pub max_cached_bytes: usize,
@@ -40,22 +51,40 @@ pub struct Tuning {
     pub needs_performance_core: bool,
 }
 
-/// Rows that are a multiple of this many bytes apart fall into a few sets of the cache and evict each
-/// other. A 512x512 product of `f32`, whose rows are 2 KiB apart, ran a sixth slower in place than
-/// one of 448x448.
-pub const CONFLICTING_STRIDE: usize = 2048;
+/// See [`Tuning::conflicting_rows`].
+pub const MIN_CONFLICTING_COLUMNS: usize = 512;
+
+impl Tuning {
+    /// Whether an operand should be packed, because its values for successive `k` are so many bytes
+    /// apart that the caches and the address translation suffer. `k` is the length of a block.
+    pub fn is_far(&self, stride: usize, k: usize, is_parallel: bool) -> bool {
+        let limit = if stride.is_multiple_of(self.conflicting_stride) {
+            self.max_conflicting_bytes[usize::from(is_parallel)]
+        } else {
+            self.max_in_place_bytes
+        };
+        stride.saturating_mul(k.min(self.k_block)) > limit
+    }
+}
 
 /// The matrix unit is so fast that one thread finishes a 192x192 product in 8 µs. Up to there a
 /// second thread gains less than it costs, because it uses the unit of the other cluster, which
 /// first has to fetch the operands from the caches of this one. The four cores of a cluster share
 /// one unit. More than two threads still help large products: while one updates `C` or packs, the
 /// other computes.
+///
+/// A 512x512 product of `f32`, whose rows are 2 KiB apart, ran a sixth slower in place than one of
+/// 448x448.
 pub const SME2_F32: Tuning = Tuning {
     k_block: 1024,
     m_block: 2048,
     n_block: 2048,
+    packed_elements: 128 << 10,
     max_in_place_bytes: 6 << 20,
+    conflicting_stride: 2048,
     max_conflicting_bytes: [256 << 10, 4 << 20],
+    conflicting_rows: usize::MAX,
+    min_uses: 4,
     max_cached_bytes: 4 << 20,
     min_prefetch_k: 128,
     element_work: 16,
@@ -82,8 +111,12 @@ pub const NEON_F32: Tuning = Tuning {
     k_block: 256,
     m_block: 1024,
     n_block: 3072,
+    packed_elements: 128 << 10,
     max_in_place_bytes: 6 << 20,
+    conflicting_stride: 2048,
     max_conflicting_bytes: [256 << 10, 4 << 20],
+    conflicting_rows: usize::MAX,
+    min_uses: 4,
     max_cached_bytes: 4 << 20,
     min_prefetch_k: 128,
     element_work: 2,
@@ -96,19 +129,54 @@ pub const NEON_F32: Tuning = Tuning {
 
 pub const NEON_F64: Tuning = Tuning { n_block: 1536, ..NEON_F32 };
 
-/// These follow from the sizes of caches, and were not measured: a block of `A` fills half of the
-/// 512 KiB of the smallest second-level caches, and a strip of `B` takes 16 KiB of the first level.
+/// Measured with two threads on shared virtual machines with two cores: EPYC 7763, 9V74 and 9V45, and
+/// Xeon 8573C, 6973P and 6975P. The tiles have 6 rows and 16 columns.
+///
+/// - `k_block`: 512 was faster than 256 in most products, by up to 15 %, and slower in a few, by up to
+///   8 %. The strip of `B` that a row of tiles reads then fills the 32 KiB of the first cache of the older
+///   EPYCs.
+/// - `m_block`: 288 was up to 7 % faster than 144 on the Xeon 6975P and up to 3 % on the EPYC 9V45. With 960
+///   and AVX-512, a 1000x1000 product was up to 9 % slower on the Xeon.
+/// - `max_in_place_bytes`: on one thread of the Xeon 6975P, a 1000x1000 product was 7 % slower with 1 MiB,
+///   because the rows of a block then lie on more pages than the processor keeps addresses for.
+/// - `conflicting_stride`: a 256x256 product, whose rows are 1 KiB apart, was a sixth slower in place on the
+///   EPYC 7763.
+/// - `parallel_work`: a second thread made products with little more work than this up to 1.5 times as fast
+///   on the EPYCs. On the Xeons it made one of them half as fast, because their cores take longer to
+///   exchange data, but these have AVX-512 and so the sizes below.
 #[cfg(target_arch = "x86_64")]
 pub const AVX2_F32: Tuning = Tuning {
-    m_block: 240,
-    max_in_place_bytes: 1 << 20,
-    max_conflicting_bytes: [128 << 10, 512 << 10],
+    k_block: 512,
+    m_block: 288,
+    packed_elements: 32 << 10,
+    max_in_place_bytes: 256 << 10,
+    conflicting_stride: 512,
+    max_conflicting_bytes: [128 << 10; 2],
+    conflicting_rows: 8192,
+    min_uses: 2,
     max_cached_bytes: 1 << 20,
+    parallel_work: 1 << 17,
+    max_task_work: 1 << 20,
     ..NEON_F32
 };
 
+/// The sizes that count numbers are halved. They were not measured by themselves.
 #[cfg(target_arch = "x86_64")]
-pub const AVX2_F64: Tuning = Tuning { m_block: 120, n_block: 1536, ..AVX2_F32 };
+pub const AVX2_F64: Tuning = Tuning { m_block: 144, n_block: 1536, ..AVX2_F32 };
+
+/// Measured as [`AVX2_F32`], on the EPYC 9V45 and the Xeons. The tiles have 8 rows and 48 columns. Tiles of
+/// 12 rows and 32 columns were slower in most products, by up to 13 %.
+///
+/// - `min_uses`: a gradient of the GPT example, 512x2048 by 2048x128 numbers, was 1.35 times as fast on the
+///   Xeon 6975P when `A` was packed for the three panels of `B`.
+/// - `parallel_work`: a second thread made a 64x64 product 1.4 times as fast on the EPYC 9V45 and 1.1 times
+///   on the Xeon 6975P. With half of the work, two threads were slower than one on the Xeon.
+#[cfg(target_arch = "x86_64")]
+pub const AVX512_F32: Tuning = Tuning { parallel_work: 1 << 18, ..AVX2_F32 };
+
+/// As for [`AVX2_F64`].
+#[cfg(target_arch = "x86_64")]
+pub const AVX512_F64: Tuning = Tuning { parallel_work: 1 << 17, ..AVX2_F64 };
 
 pub const PORTABLE: Tuning = NEON_F32;
 

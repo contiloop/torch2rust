@@ -10,7 +10,7 @@
 //! value with one `ld1r`. That instruction occupies an arithmetic unit, which cost a quarter of the
 //! speed. Multiplying with a lane of a register does not.
 
-use super::kernel::{Block, Kernel, Pack, pack_any};
+use super::kernel::{self, Block, Kernel, Pack};
 use super::simd::{self, Simd};
 use super::tuning::{NEON_F32, NEON_F64};
 use super::vector::{self, GROUP, VectorKernel};
@@ -253,20 +253,21 @@ macro_rules! neon_kernel {
             /// The requirements of [`Pack`] hold.
             pub unsafe fn pack_a(pack: &Pack<$ty>) {
                 // SAFETY: passed on.
-                unsafe { pack_any(pack, ROWS) }
+                unsafe { kernel::pack(pack, ROWS) }
             }
 
             /// # Safety
             /// The requirements of [`Pack`] hold.
             pub unsafe fn pack_b(pack: &Pack<$ty>) {
                 // SAFETY: passed on.
-                unsafe { pack_any(pack, VECTORS * <$vector>::LANES) }
+                unsafe { kernel::pack(pack, VECTORS * <$vector>::LANES) }
             }
         }
 
         pub static $name: Kernel<$ty> = Kernel {
             rows: ROWS,
             columns: VECTORS * <$vector>::LANES,
+            vector: <$vector>::LANES,
             reads_any_rows: true,
             block: $module::block,
             pack_a: $module::pack_a,

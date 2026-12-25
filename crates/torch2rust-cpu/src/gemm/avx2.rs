@@ -6,7 +6,7 @@
 //! the 16 registers, and 12 sums are enough for two products per cycle that take five or six each.
 
 use super::Float;
-use super::kernel::{Block, Kernel, Pack, pack_any};
+use super::kernel::{self, Block, Kernel, Pack};
 use super::simd::{self, Simd};
 use super::tuning::{AVX2_F32, AVX2_F64};
 use super::vector::{self, GROUP, VectorKernel};
@@ -78,7 +78,7 @@ unsafe impl<T: Float + Real, V: Vectorized<Element = T>> Simd for Wide<V> {
 
     #[inline(always)]
     fn sum(self) -> T {
-        self.0.reduce(|a, b| a + b)
+        self.0.sum()
     }
 }
 
@@ -91,17 +91,19 @@ unsafe extern "C" fn block<T: Float + Real>(block: &Block<T>) {
 }
 
 /// # Safety
-/// The requirements of [`Pack`] hold.
+/// The processor has AVX2, and the requirements of [`Pack`] hold.
+#[target_feature(enable = "avx2,fma")]
 unsafe fn pack_a<T: Float>(pack: &Pack<T>) {
     // SAFETY: passed on.
-    unsafe { pack_any(pack, ROWS) }
+    unsafe { kernel::pack(pack, ROWS) }
 }
 
 /// # Safety
-/// The requirements of [`Pack`] hold.
+/// The processor has AVX2, and the requirements of [`Pack`] hold.
+#[target_feature(enable = "avx2,fma")]
 unsafe fn pack_b<T: Float + Real>(pack: &Pack<T>) {
     // SAFETY: passed on.
-    unsafe { pack_any(pack, VECTORS * Vector::<T>::LANES) }
+    unsafe { kernel::pack(pack, VECTORS * Vector::<T>::LANES) }
 }
 
 /// # Safety
@@ -136,6 +138,7 @@ const fn kernel<T: Float + Real>(tuning: super::tuning::Tuning) -> Kernel<T> {
     Kernel {
         rows: ROWS,
         columns: VECTORS * Vector::<T>::LANES,
+        vector: Vector::<T>::LANES,
         reads_any_rows: true,
         block: block::<T>,
         pack_a: pack_a::<T>,

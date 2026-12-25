@@ -10,7 +10,7 @@
 //! slow core takes fewer tasks.
 
 use super::kernel::{Block, Kernel, Pack, padded_k};
-use super::tuning::{CONFLICTING_STRIDE, ELEMENTS_PER_THREAD, MAX_VECTORS, Shape, Tuning};
+use super::tuning::{ELEMENTS_PER_THREAD, MAX_VECTORS, MIN_CONFLICTING_COLUMNS, Shape, Tuning};
 use super::vector::{Vector, VectorMut, multiply_vector};
 use super::{BatchMut, BatchRef, Float, MatMut, MatRef, Numeric};
 use crate::engine::capability::{CpuCapability, is_on_efficiency_core};
@@ -83,7 +83,7 @@ struct Operand<'a, T: 'static> {
     k: usize,
     /// Lanes of a panel.
     width: usize,
-    /// Lanes of a chunk, a multiple of `width`.
+    /// Lanes of a chunk, a multiple of `width` unless the operand is packed.
     chunk: usize,
     /// Null when the operand is read in place.
     packed: *mut T,
@@ -118,7 +118,9 @@ impl<T: Float> Operand<'_, T> {
             };
         }
         // SAFETY: the buffer has room for all panels.
-        let dst = unsafe { self.packed.add(first * padded_k(self.k)) };
+        let dst = unsafe {
+            self.packed.add(index * self.chunk.next_multiple_of(self.width) * padded_k(self.k))
+        };
         let state = &self.states[index];
         if state.load(Ordering::Acquire) != READY {
             if state.compare_exchange(EMPTY, BUSY, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
@@ -262,24 +264,23 @@ pub fn multiply<T: Float>(
     let tuning = &kernel.tuning;
     let threads = threads_for(tuning, total_work(tuning, &Shape::of(a, b)));
 
-    // Packing pays off when the lanes of an operand lie so far apart that the caches and the
-    // address translation suffer, and when several panels of the other operand use the copy.
-    let is_far = |k_stride: isize| {
-        let stride = k_stride.unsigned_abs() * size_of::<T>();
-        let limit = if stride.is_multiple_of(CONFLICTING_STRIDE) {
-            tuning.max_conflicting_bytes[usize::from(threads > 1)]
-        } else {
-            tuning.max_in_place_bytes
-        };
-        stride.saturating_mul(k.min(tuning.k_block)) > limit
-    };
+    // Packing pays off when the lanes of an operand lie far apart, and when several panels of the other
+    // operand use the copy.
+    let is_far =
+        |k_stride: isize| tuning.is_far(k_stride.unsigned_abs() * size_of::<T>(), k, threads > 1);
+    let is_in_conflict = (a.row_stride().unsigned_abs() * size_of::<T>())
+        .is_multiple_of(tuning.conflicting_rows)
+        && a.row_stride() != 0
+        && m > kernel.rows
+        && n >= MIN_CONFLICTING_COLUMNS;
     let is_a_direct = (kernel.reads_any_rows || a.row_stride() == 1 || m == 1)
-        && (n < 4 * kernel.columns || !is_far(a.column_stride()));
-    let is_b_direct =
-        (b.column_stride() == 1 || n == 1) && (m < 4 * kernel.rows || !is_far(b.row_stride()));
+        && (n < tuning.min_uses * kernel.columns || !(is_in_conflict || is_far(a.column_stride())));
+    let is_b_direct = (b.column_stride() == 1 || n == 1)
+        && (m < tuning.min_uses * kernel.rows || !is_far(b.row_stride()));
 
     let (m_block, n_block) = (tuning.m_block.min(m), tuning.n_block.min(n));
-    let k_block = tuning.k_block.min(k);
+    // Equal blocks, because a short one at the end would update `C` for a few products.
+    let k_block = k.div_ceil(k.div_ceil(tuning.k_block));
     if threads == 1 && is_a_direct && is_b_direct && (m_block, n_block, k_block) == (m, n, k) {
         // A small product is a single block. Dividing it would take longer than some of them last.
         let block = Block {
@@ -306,12 +307,19 @@ pub fn multiply<T: Float>(
         unsafe { (kernel.block)(&block) };
         return Ok(());
     }
-    // One buffer holds the panels of `A` and behind them those of `B`.
-    let packed_len = |is_direct, lanes: usize, width| {
-        if is_direct { 0 } else { lanes.next_multiple_of(width) * padded_k(k_block) }
+    // Each thread has some rows or some columns of its own. If the columns are what has to be packed, or are
+    // more, it has columns: a packed chunk that another core needs takes longer to get there than to be
+    // packed.
+    let is_by_columns = !is_b_direct && (is_a_direct || n_block > m_block);
+    // One buffer holds the panels of `A` and behind them those of `B`, where the last panel of each
+    // chunk may be smaller.
+    let packed_len = |is_direct, lanes: usize, width, small_panels: usize| {
+        let lanes = lanes.next_multiple_of(width) + small_panels * width;
+        if is_direct { 0 } else { lanes * padded_k(k_block) }
     };
-    let a_len = packed_len(is_a_direct, m_block, kernel.rows);
-    let b_len = packed_len(is_b_direct, n_block, kernel.columns);
+    let a_len = packed_len(is_a_direct, m_block, kernel.rows, 0);
+    let small_panels = if is_by_columns { threads } else { 0 };
+    let b_len = packed_len(is_b_direct, n_block, kernel.columns, small_panels);
     let mut buffer = None;
     let (mut a_packed, mut b_packed) = (std::ptr::null_mut(), std::ptr::null_mut());
     if a_len + b_len > 0 {
@@ -329,7 +337,7 @@ pub fn multiply<T: Float>(
         let columns = n_block.min(n - first_column);
         for first_k in (0..k).step_by(k_block) {
             let depth = k_block.min(k - first_k);
-            let grid = Grid::new(kernel, (m_block, columns, depth), threads);
+            let grid = Grid::new(kernel, (m_block, columns, depth), threads, is_by_columns);
             let b_part = Operand {
                 // SAFETY: the part begins inside the matrix.
                 src: unsafe {
@@ -380,6 +388,7 @@ pub fn multiply<T: Float>(
                         c.as_mut_ptr().offset(first_row as isize * c.row_stride()).add(first_column)
                     },
                     c_row: c.row_stride(),
+                    is_by_columns,
                     is_added: is_added || first_k > 0,
                     is_prefetched: depth >= tuning.min_prefetch_k
                         && m * n * size_of::<T>() > tuning.max_cached_bytes,
@@ -522,11 +531,17 @@ struct Grid {
 }
 
 impl Grid {
-    fn new<T>(kernel: &Kernel<T>, (m, n, k): (usize, usize, usize), threads: usize) -> Grid {
+    fn new<T>(
+        kernel: &Kernel<T>,
+        (m, n, k): (usize, usize, usize),
+        threads: usize,
+        is_by_columns: bool,
+    ) -> Grid {
+        let (rows, columns) = (kernel.rows, kernel.columns);
         if threads == 1 {
             return Grid {
-                m_chunk: m.next_multiple_of(kernel.rows),
-                n_chunk: n.next_multiple_of(kernel.columns),
+                m_chunk: m.next_multiple_of(rows),
+                n_chunk: n.next_multiple_of(columns),
             };
         }
         let tuning = &kernel.tuning;
@@ -536,12 +551,24 @@ impl Grid {
         let work = (m * n * k / (4 * threads)).clamp(tuning.min_task_work, tuning.max_task_work);
         // As close to a square as whole panels allow.
         let side = (work / k).isqrt().max(1);
-        let n_chunk = side.next_multiple_of(kernel.columns).min(n.next_multiple_of(kernel.columns));
-        let m_chunk = (work / k / n_chunk.min(n)).max(1).next_multiple_of(kernel.rows);
-        Grid {
-            m_chunk: m_chunk.max(m.div_ceil(MAX_CHUNKS).next_multiple_of(kernel.rows)),
-            n_chunk: n_chunk.max(n.div_ceil(MAX_CHUNKS).next_multiple_of(kernel.columns)),
+        let chunk = |size: usize, ideal: usize, panel: usize| {
+            let least = size.div_ceil(MAX_CHUNKS);
+            ideal.max(least).next_multiple_of(panel).min(size.next_multiple_of(panel))
+        };
+        let other = |own: usize| (work / k / own).max(1);
+        if is_by_columns {
+            let mut n_chunk = chunk(n, side, columns);
+            if n.div_ceil(n_chunk) < 2 * threads {
+                // With so few chunks, some threads would have more to do than others.
+                n_chunk = chunk(n, n.div_ceil(threads), kernel.vector);
+            }
+            return Grid { m_chunk: chunk(m, other(n_chunk.min(n)), rows), n_chunk };
         }
+        let mut m_chunk = chunk(m, side, rows);
+        if m.div_ceil(m_chunk) < 2 * threads {
+            m_chunk = chunk(m, m.div_ceil(threads), rows);
+        }
+        Grid { m_chunk, n_chunk: chunk(n, other(m_chunk.min(m)), columns) }
     }
 }
 
@@ -553,6 +580,7 @@ struct Part<'a, T: 'static> {
     b: &'a Operand<'a, T>,
     c: *mut T,
     c_row: isize,
+    is_by_columns: bool,
     is_added: bool,
     is_prefetched: bool,
 }
@@ -573,24 +601,31 @@ impl<T: Float> Part<'_, T> {
             }
             return;
         }
-        // Each thread begins with a chunk of rows of its own and computes all tasks that need it, so
-        // the chunk stays in the cache that is close to the thread. Then it helps with the others.
+        // Each thread begins with a chunk of its own and computes all tasks that need it, so the chunk
+        // stays in the cache that is close to the thread. Then it helps with the others.
+        let (own_chunks, other_chunks) =
+            if self.is_by_columns { (n_chunks, m_chunks) } else { (m_chunks, n_chunks) };
         let next = [const { AtomicUsize::new(0) }; MAX_CHUNKS];
         let threads = threads.min(num_tasks);
         run_tasks(threads, |index| {
             if index > 0 && self.kernel.tuning.needs_performance_core && is_on_efficiency_core() {
                 return;
             }
-            let first = index * m_chunks / threads;
-            for i in (first..m_chunks).chain(0..first) {
+            let first = index * own_chunks / threads;
+            for own in (first..own_chunks).chain(0..first) {
                 loop {
-                    let j = next[i].fetch_add(1, Ordering::Relaxed);
-                    if j >= n_chunks {
+                    let other = next[own].fetch_add(1, Ordering::Relaxed);
+                    if other >= other_chunks {
                         break;
                     }
-                    // A different start for each chunk of rows, so that the threads do not wait for
-                    // each other to pack the same columns.
-                    self.compute_task(i, (j + i * n_chunks / m_chunks) % n_chunks);
+                    // A different start for each chunk, so that the threads do not wait for each other
+                    // to pack the same part of the other operand.
+                    let other = (other + own * other_chunks / own_chunks) % other_chunks;
+                    if self.is_by_columns {
+                        self.compute_task(other, own);
+                    } else {
+                        self.compute_task(own, other);
+                    }
                 }
             }
         });

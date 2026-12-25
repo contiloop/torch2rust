@@ -41,21 +41,42 @@ impl Operands {
     fn for_each<T, I: Copy + Into<i64>>(&self, f: impl Fn(*mut T, *mut T) + Sync) -> Result<()> {
         let failure = Failure::default();
         let grain_size = if self.is_apart { grain::INDEX / self.len } else { usize::MAX };
+        let fail = |place: i64| {
+            failure.set(torch_error!(
+                Runtime,
+                "index {place} is out of bounds for dimension {} with size {}",
+                self.dim,
+                self.bound
+            ));
+        };
+        let is_inside = |place: i64| (0..self.bound).contains(&place);
         self.lines.parallel_for_each(grain_size, |run| {
             let indexed = self.ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
             let index = self.ptrs[1].get().cast::<I>().wrapping_offset(run.offsets[1]);
             let other = self.ptrs[2].get().cast::<T>().wrapping_offset(run.offsets[2]);
+            if self.steps == [1; 3] {
+                // Lines of neighbours, the most frequent case.
+                for line in 0..run.count as isize {
+                    let [indexed, other] = [(indexed, 0), (other, 2)]
+                        .map(|(ptr, arg)| ptr.wrapping_offset(line * run.strides[arg]));
+                    let index = index.wrapping_offset(line * run.strides[1]);
+                    for i in 0..self.len {
+                        // SAFETY: the operands are locked, and the loops stay inside the index.
+                        let place: i64 = unsafe { *index.add(i) }.into();
+                        if !is_inside(place) {
+                            return fail(place);
+                        }
+                        f(indexed.wrapping_offset(place as isize), other.wrapping_add(i));
+                    }
+                }
+                return;
+            }
             let element = |line: isize, i: isize| {
                 let place = index.wrapping_offset(line * run.strides[1] + i * self.steps[1]);
-                // SAFETY: the operands are locked, and the loops stay inside the index.
+                // SAFETY: as above.
                 let place: i64 = unsafe { *place }.into();
-                if place < 0 || place >= self.bound {
-                    failure.set(torch_error!(
-                        Runtime,
-                        "index {place} is out of bounds for dimension {} with size {}",
-                        self.dim,
-                        self.bound
-                    ));
+                if !is_inside(place) {
+                    fail(place);
                     return false;
                 }
                 f(

@@ -190,6 +190,36 @@ fn large_products_on_several_threads() {
     }
 }
 
+/// Columns that are packed and divided among threads, down to a part of a panel for each.
+#[test]
+fn few_columns_on_several_threads() {
+    for threads in [2, 3, 5] {
+        let _threads = Threads::set(threads);
+        for capability in capabilities() {
+            for n in [33, 48, 64, 97, 128, 130] {
+                for m in [33, 64] {
+                    let layouts = [Layout::Rows, Layout::Columns, Layout::Rows];
+                    check_both(capability, (m, n, 600), layouts, (1.0, 1.0));
+                }
+            }
+        }
+    }
+}
+
+/// Rows of 4 KiB, which evict each other from a cache.
+#[test]
+fn rows_that_are_a_power_of_two_apart() {
+    for threads in [1, 3] {
+        let _threads = Threads::set(threads);
+        for capability in capabilities() {
+            for layouts in [ROWS, [Layout::Rows, Layout::Columns, Layout::Rows]] {
+                check_both(capability, (150, 100, 1024), layouts, (1.0, 0.0));
+                check_both(capability, (150, 1024, 100), layouts, (1.0, 0.0));
+            }
+        }
+    }
+}
+
 #[test]
 fn packs_operands_that_lie_far_apart() {
     let _threads = Threads::set(4);

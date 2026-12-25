@@ -4,7 +4,7 @@
 //! loops over the lanes into the vector instructions that every processor of the target has.
 
 use super::Float;
-use super::kernel::{Block, Kernel, Pack, pack_any};
+use super::kernel::{self, Block, Kernel, Pack};
 use super::simd::{self, Simd};
 use super::tuning::PORTABLE;
 use super::vector::{self, GROUP, VectorKernel};
@@ -94,20 +94,21 @@ unsafe extern "C" fn block<T: Float>(block: &Block<T>) {
 /// The requirements of [`Pack`] hold.
 unsafe fn pack_a<T: Float>(pack: &Pack<T>) {
     // SAFETY: passed on.
-    unsafe { pack_any(pack, ROWS) }
+    unsafe { kernel::pack(pack, ROWS) }
 }
 
 /// # Safety
 /// The requirements of [`Pack`] hold.
 unsafe fn pack_b<T: Float>(pack: &Pack<T>) {
     // SAFETY: passed on.
-    unsafe { pack_any(pack, VECTORS * LANES) }
+    unsafe { kernel::pack(pack, VECTORS * LANES) }
 }
 
 pub const fn kernel<T: Float>() -> Kernel<T> {
     Kernel {
         rows: ROWS,
         columns: VECTORS * LANES,
+        vector: LANES,
         reads_any_rows: true,
         block: block::<T>,
         pack_a: pack_a::<T>,
