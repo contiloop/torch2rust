@@ -4,9 +4,11 @@
 
 mod bench;
 mod capi;
+mod crates;
 mod data;
 mod deps;
 mod header;
+mod licences;
 mod linking;
 mod portmap;
 mod python;
@@ -16,6 +18,7 @@ mod training;
 mod upstream;
 mod util;
 mod verify;
+mod version;
 
 use std::process::ExitCode;
 
@@ -29,7 +32,10 @@ cargo xtask <command>
                      build the Python package into target/python, for PYTHONPATH
   deps               check that the core crates depend on no outside tool
   header [--check]   write the header of the C interface, or check that it is current
+  licences [--check] write the licences of the dependencies in the binaries, or check that they are current
   capi [--cuda]      build the libraries for programs in C, with their header, into target/capi
+  crates             make the packages for crates.io and train an example with them, without an upload
+  version [new]      print the version of the project, or change it in every place
   verify             run every check but the next two
   linking            check that programs with fat LTO and shared libraries register the backends
   training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
@@ -45,7 +51,10 @@ fn main() -> ExitCode {
         Some("python") => python::run(&rest),
         Some("deps") => deps::run(),
         Some("header") => header::run(rest.contains(&"--check")),
+        Some("licences") => licences::run(rest.contains(&"--check")),
         Some("capi") => capi::run(&rest),
+        Some("crates") => crates::run(),
+        Some("version") => version::run(&rest),
         Some("verify") => verify::run(),
         Some("linking") => linking::run(),
         Some("training") => training::run(),
