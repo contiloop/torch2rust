@@ -26,8 +26,8 @@ settings of the repository. Delete both tokens after the release.
 
 ## 1. Prepare
 
-1. Measure the speed on a Mac on which nothing else runs: `cargo xtask bench --save`. It writes `benches/RESULTS.md` and
-   the table of the README. Read what the texts say about the numbers, such as "preliminary".
+1. Decide whether to measure the speed again: `cargo xtask bench --save`, on a Mac on which nothing else runs. It writes
+   `benches/RESULTS.md` and the table of the README. Otherwise the texts keep the word "preliminary", as for 0.1.0.
 2. For a new version, run `cargo xtask version 0.2.0` and describe it in `CHANGELOG.md`. For 0.1.0, both are done.
 3. For 0.1.0, delete the note "Not released yet" at the top of `README.md`. crates.io and PyPI show the README of a version
    for ever. This prints nothing when the note is gone:

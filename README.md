@@ -109,8 +109,8 @@ not supported.
 
 ## Speed
 
-**These numbers are preliminary.** Other programs were running on the Mac. Both sides took turns on the same
-machine. Above 1, torch2rust is faster.
+**These numbers are preliminary.** Other programs were running on the Mac, and the kernels have changed a little since.
+Both sides took turns on the same machine. Above 1, torch2rust is faster.
 
 <!-- begin speed -->
 | | processor | torch2rust | PyTorch | PyTorch / torch2rust |

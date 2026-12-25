@@ -27,14 +27,16 @@ Stage 1 of the port, version 0.1.0, is built and not published. 819 of the 7,685
 - **M1 to M3:** neither correctness nor speed was looked at on one. Large matrix products are probably slower than in
   PyTorch, because these processors have no SME2.
 - **AVX-512 on Intel processors:** only the benchmarks ran there, not the tests.
+- **Speed on an idle Mac.** The tables of the Mac are from before the last changes of the CPU kernels, and the table of the
+  Python package is empty.
 - **Uploads, docs.rs and the installation from crates.io and PyPI:** only dry runs.
 
 ## Before 0.1.0 is published
 
-1. Measure all tables of `benches/RESULTS.md` on an idle Mac. Those of the Mac are from before the last changes of the CPU
-   kernels, and those from Python are empty.
-2. Remove "Not released yet" and "preliminary" from the README.
-3. The maintainer publishes with `RELEASING.md`.
+1. Remove "Not released yet" from the README.
+2. The maintainer publishes with `RELEASING.md`.
+
+The speed is published as preliminary. The maintainer has decided not to measure again for this version.
 
 ## Remaining, in this order
 

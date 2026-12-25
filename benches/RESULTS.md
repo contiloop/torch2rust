@@ -8,8 +8,8 @@ the last column means that torch2rust is faster. All tables are from a Mac, exce
 **The numbers are preliminary.** Other programs were running during the measurements, as the load
 averages show. Taking turns makes that affect both sides, but not equally. In seven runs at load
 averages from 4 to 22, `f32_1024` lay between 0.87 and 1.28 and `f64_512` between 0.96 and 1.05, so
-both should be read as equal to PyTorch. The tables have to be measured again when the machine is
-idle.
+both should be read as equal to PyTorch. The tables from the Mac are older than the last changes of the
+CPU kernels, and nobody has repeated them on an idle machine.
 
 ## Products of matrices and vectors
 
