@@ -102,7 +102,8 @@ python3 -c "import torch2rust as torch; print(torch.ones(2, 3))"
 | Linux on x86-64, glibc 2.28 or later | AVX2 with FMA, and AVX-512 for products of matrices | `cuda`, an [experiment][cuda] |
 
 The program looks for these instructions when it runs. Without them it computes with plain code, which is much
-slower. Windows is not supported.
+slower. The packages were tried on macOS 15 and on Linux with glibc 2.28 and newer ones, but not on macOS 14. Windows is
+not supported.
 
 ## Speed
 
