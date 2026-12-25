@@ -1,22 +1,37 @@
 # The wheel of the Python package: `maturin build --release` in this folder. For work on the repository,
 # `cargo xtask python` is enough, which installs nothing.
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.9.4,<2"]
 build-backend = "maturin"
 
 [project]
 name = "torch2rust"
-description = "PyTorch 2.12.1 in pure Rust"
+description = "PyTorch 2.12.1 ported to pure Rust: tensors, autograd, nn and optim, on the CPU and the GPU of a Mac"
+readme = "../README.md"
 license = "BSD-3-Clause"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES"]
+authors = [{ name = "The torch2rust contributors" }]
 requires-python = ">=3.10"
+# From `Cargo.toml` of the workspace.
 dynamic = ["version"]
+keywords = ["pytorch", "tensor", "autograd", "neural-network", "machine-learning"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Rust",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Typing :: Typed",
 ]
+
+[project.urls]
+Repository = "https://github.com/contiloop/torch2rust"
+Documentation = "https://github.com/contiloop/torch2rust/blob/main/docs-site/SUMMARY.md"
+Changelog = "https://github.com/contiloop/torch2rust/blob/main/CHANGELOG.md"
+Issues = "https://github.com/contiloop/torch2rust/issues"
 
 [project.optional-dependencies]
 numpy = ["numpy"]
@@ -25,3 +40,8 @@ numpy = ["numpy"]
 module-name = "torch2rust._C"
 python-source = "."
 exclude = ["tests/**", "tools/**"]
+strip = true
+
+# It would have the paths of the machine that builds the wheel. THIRD_PARTY_LICENSES names the same crates.
+[tool.maturin.sbom]
+rust = false

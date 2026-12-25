@@ -33,7 +33,8 @@ cargo xtask <command>
   deps               check that the core crates depend on no outside tool
   header [--check]   write the header of the C interface, or check that it is current
   licences [--check] write the licences of the dependencies in the binaries, or check that they are current
-  capi [--cuda]      build the libraries for programs in C, with their header, into target/capi
+  capi [--cuda] [--archive]
+                     build the libraries for programs in C into target/capi, and pack them for a release
   crates             make the packages for crates.io and train an example with them, without an upload
   version [new]      print the version of the project, or change it in every place
   verify             run every check but the next two

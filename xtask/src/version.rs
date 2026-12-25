@@ -44,7 +44,8 @@ pub fn check() -> Result<(), String> {
     Ok(())
 }
 
-fn defined(manifest: &str) -> Result<&str, String> {
+/// The version in the text of `Cargo.toml`.
+pub fn defined(manifest: &str) -> Result<&str, String> {
     let package = manifest.split_once("[workspace.package]").map(|(_, rest)| rest);
     let line =
         package.and_then(|rest| rest.lines().find_map(|line| line.strip_prefix("version = ")));
