@@ -47,11 +47,16 @@ gh run list --workflow release.yml --limit 1      # shows the number of the run
 gh run watch <number> --exit-status
 files=target/release-files
 gh run download <number> --name release --dir $files
-python3 tests/release/check.py $files             # looks into all files, prints their SHA-256
+.venv/bin/python tests/release/check.py $files    # looks into all files, prints their SHA-256
 ```
 
-All jobs have to pass. Compare the table with the one on the page of the run. Publish these files, and none that you
-have built yourself. `git status` has to be clean, and `git rev-parse HEAD` the commit of the run.
+- **All jobs have to pass.** GitHub sometimes has no Mac free and then cancels a job with "not acquired by Runner".
+  `gh run rerun <number> --failed` starts it again.
+- **The machines of GitHub do not offer `mps`.** On a Mac with macOS 15, this trains there as well:
+  `tests/release/wheel.sh .venv/bin/python $files/*macosx*.whl data`
+- **Publish these files,** and none that you have built yourself. The table has to be the one on the page of the run.
+- **The packages for crates.io are made again** when you publish them, so `git status` has to be clean, and
+  `git rev-parse HEAD` the commit of the run.
 
 ## 3. Draft on GitHub
 

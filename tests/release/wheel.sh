@@ -15,8 +15,8 @@ version=$(basename "$wheel" | cut -d- -f2)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+"$python" -m venv "$work/new"
 cd "$work"
-"$python" -m venv new
 new/bin/python --version
 
 echo "== without NumPy"
