@@ -36,7 +36,7 @@ pub fn arange_kernel(iter: &mut TensorIterator, start: Scalar, step: Scalar) -> 
     let (start, step): (f64, f64) = (start.to()?, step.to()?);
     at_dispatch!(
         dtype, "arange_cpu", [Float: f32, Double: f64, Half: f16, BFloat16: bf16],
-        T => fill_with(iter, move |i| T::cast(Scalar::Double(start + step * i as f64)))
+        T => fill_with(iter, move |i| T::from_scalar(Scalar::Double(start + step * i as f64)))
     )
 }
 
@@ -64,10 +64,10 @@ pub fn linspace_kernel(
     }
     // The step is a fraction, and the results are cut off.
     at_dispatch_stored_types!(dtype, "linspace_cpu", T => {
-        let [start, end] = [start.to::<T>()?, end.to::<T>()?].map(|x| f64::cast(x.into()));
+        let [start, end] = [start.to::<T>()?, end.to::<T>()?].map(|x| f64::from_scalar(x.into()));
         let step = (end - start) / (steps - 1) as f64;
         fill_with(iter, move |i| {
-            T::cast(Scalar::Double(if i < steps / 2 {
+            T::from_scalar(Scalar::Double(if i < steps / 2 {
                 start + step * i as f64
             } else {
                 end - step * (steps - i - 1) as f64

@@ -33,14 +33,14 @@ impl UniformIntFromToDistribution {
         } else {
             u64::from(generator.random())
         };
-        T::cast(Scalar::Long(((random % self.range) as i64).wrapping_add(self.base)))
+        T::from_scalar(Scalar::Long(((random % self.range) as i64).wrapping_add(self.base)))
     }
 }
 
 /// Every integer of 64 bits.
 #[inline]
 pub fn uniform_int_full_range<T: Element>(generator: &mut CPUGeneratorImpl) -> T {
-    T::cast(Scalar::Long(generator.random64() as i64))
+    T::from_scalar(Scalar::Long(generator.random64() as i64))
 }
 
 /// Every integer from 0 to the largest that the type holds exactly, for `random_` without bounds.
@@ -60,7 +60,7 @@ pub fn uniform_int<T: Element>(generator: &mut CPUGeneratorImpl) -> T {
         Float => u64::from(generator.random()) % limit(24),
         _ => generator.random64() % limit(53),
     };
-    T::cast(Scalar::Long(value as i64))
+    T::from_scalar(Scalar::Long(value as i64))
 }
 
 /// Numbers from `from` to `to`, that included not.

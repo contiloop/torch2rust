@@ -243,7 +243,7 @@ macro_rules! comparisons {
                 if is_bool {
                     return binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| $holds);
                 }
-                binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| T::cast(Scalar::Bool($holds)))
+                binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| T::from_scalar(Scalar::Bool($holds)))
             })
         }
     )* };
@@ -263,7 +263,7 @@ comparisons! {
 /// Whether a number is not zero.
 #[inline(always)]
 pub fn truth<T: Element>(x: T) -> bool {
-    x != T::cast(Scalar::Bool(false))
+    x != T::from_scalar(Scalar::Bool(false))
 }
 
 macro_rules! extremes {

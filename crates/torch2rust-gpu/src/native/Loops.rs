@@ -621,8 +621,8 @@ fn layout_of(shape: &[i64], strides: &[i64], element_size: i64) -> Layout {
 /// A number for a kernel that computes in the type. Integers beyond its range wrap around there.
 fn add_number(command: Command<'_>, compute: Elem, value: Scalar) -> Command<'_> {
     match compute {
-        Elem::Bool => command.i64(bool::cast(value).into()),
-        compute if compute.is_float() => command.f32(f32::cast(value)),
-        _ => command.i64(i64::cast(value)),
+        Elem::Bool => command.i64(bool::from_scalar(value).into()),
+        compute if compute.is_float() => command.f32(f32::from_scalar(value)),
+        _ => command.i64(i64::from_scalar(value)),
     }
 }

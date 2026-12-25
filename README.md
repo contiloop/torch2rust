@@ -61,7 +61,7 @@ pip install torch2rust
 NumPy is optional. In a program for PyTorch, change the lines that import it, such as
 `import torch2rust as torch`. [More about Python][python]
 
-**Rust** 1.99 or later:
+**Rust** 1.95 or later:
 
 ```sh
 cargo add torch2rust

@@ -154,7 +154,7 @@ impl Scalar {
             (Scalar::Bool(a), Scalar::Bool(b)) => a == b,
             (Scalar::Bool(_), _) | (_, Scalar::Bool(_)) => false,
             (Scalar::Long(_) | Scalar::UInt64(_), _) => {
-                !overflows::<T>(self, true) && T::cast(self) == other
+                !overflows::<T>(self, true) && T::from_scalar(self) == other
             }
             (_, other) => self.as_complex() == other.as_complex(),
         }

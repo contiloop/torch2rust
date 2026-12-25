@@ -38,7 +38,7 @@ jobs:
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
-          cargo "+$version" check --locked --package torch2rust
+          cargo "+$version" run --locked --release --package mnist_mlp -- --epochs 1
       - name: The documentation as docs.rs builds it
         run: .github/scripts/docs-rs.sh
       - run: python3 tests/release/check.py target/package --some
@@ -110,6 +110,11 @@ jobs:
         working-directory: python
       - run: cargo xtask capi --archive
       - run: python3 tests/release/check.py target/dist --some
+      - name: The oldest Rust that Cargo.toml promises
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --locked --package torch2rust
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files-macos

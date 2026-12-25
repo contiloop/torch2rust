@@ -71,7 +71,7 @@
 //! // The operands are the output and the two inputs, all of the common type.
 //! fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
 //!     at_dispatch_floating_types!(iter.common_dtype(), "add_kernel", T => {
-//!         let alpha = T::cast(alpha);
+//!         let alpha = T::from_scalar(alpha);
 //!         let locked = iter.lock()?;
 //!         locked.serial_for_each(0..locked.numel(), |ptrs, strides, size0, size1| {
 //!             for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
@@ -90,7 +90,7 @@
 //!     at_dispatch_floating_types!(iter.dtype(1), "sum_kernel", T => {
 //!         let locked = iter.lock()?;
 //!         locked.foreach_reduced_elt(|nest| {
-//!             let mut sum = T::cast(Scalar::Long(0));
+//!             let mut sum = T::from_scalar(Scalar::Long(0));
 //!             nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
 //!                 for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
 //!                     let offset = (i * strides[1] + j * strides[3]) as isize;

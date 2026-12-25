@@ -132,7 +132,7 @@ pub fn logical_not_kernel(iter: &mut TensorIterator) -> Result<()> {
             return unary_kernel(iter, grain::SIMPLE, |x: T| !truth(x));
         }
         at_dispatch_stored_types!(out, "logical_not_cpu", Out => {
-            unary_kernel(iter, grain::SIMPLE, |x: T| Out::cast(Scalar::Bool(!truth(x))))
+            unary_kernel(iter, grain::SIMPLE, |x: T| Out::from_scalar(Scalar::Bool(!truth(x))))
         })
     })
 }

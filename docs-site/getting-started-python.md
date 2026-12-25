@@ -7,7 +7,7 @@ pip install torch2rust
 ```
 
 There are wheels for macOS 14 or later on Apple processors and for Linux on x86-64 with glibc 2.28 or later. On other
-systems, `pip` compiles the source, for which it needs [Rust](https://rustup.rs) 1.99 or later. NumPy is optional.
+systems, `pip` compiles the source, for which it needs [Rust](https://rustup.rs) 1.95 or later. NumPy is optional.
 `pip install "torch2rust[numpy]"` installs it as well.
 
 ## A first training

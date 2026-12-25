@@ -421,7 +421,7 @@ pub unsafe fn best_of_lines<T: Stored + PartialOrd, const N: usize>(
 ) {
     let from = from.get().cast_const().cast::<T::Memory>().wrapping_offset(run.offsets[N - 1]);
     if run.strides[N - 1] == 1 && stride != 1 && run.count > 1 && len <= u32::MAX as usize {
-        let (mut best, mut places) = ([T::cast(Scalar::Long(0)); COLUMNS], [0; COLUMNS]);
+        let (mut best, mut places) = ([T::from_scalar(Scalar::Long(0)); COLUMNS], [0; COLUMNS]);
         for start in (0..run.count).step_by(COLUMNS) {
             let count = COLUMNS.min(run.count - start);
             let (best, places) = (&mut best[..count], &mut places[..count]);
@@ -438,7 +438,7 @@ pub unsafe fn best_of_lines<T: Stored + PartialOrd, const N: usize>(
         // searched at once without a branch.
         let mut turned = [const { MaybeUninit::<T::Memory>::uninit() }; SHORT * SHORT];
         let turned = turned.as_mut_ptr().cast::<T::Memory>();
-        let (mut best, mut places) = ([T::cast(Scalar::Long(0)); SHORT], [0; SHORT]);
+        let (mut best, mut places) = ([T::from_scalar(Scalar::Long(0)); SHORT], [0; SHORT]);
         let row = (SHORT * size_of::<T>()) as isize;
         for start in (0..run.count).step_by(SHORT) {
             let count = SHORT.min(run.count - start);

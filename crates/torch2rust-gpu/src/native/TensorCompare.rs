@@ -77,7 +77,7 @@ pub(crate) fn where_kernel(iter: &TensorIterator) -> Result<()> {
 
 /// What the original does with a limit before it compares: numbers wrap around into the type.
 pub(crate) fn in_type(value: Scalar, iter: &TensorIterator) -> Result<Scalar> {
-    at_dispatch_stored_types!(iter.dtype(0), "clamp", E => Ok(E::cast(value).into()))
+    at_dispatch_stored_types!(iter.dtype(0), "clamp", E => Ok(E::from_scalar(value).into()))
 }
 
 // === The largest or smallest element along a dimension, and its place ===

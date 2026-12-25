@@ -75,6 +75,13 @@ def test_links(page):
             assert (page.parent / path).exists(), link
 
 
+def test_the_oldest_rust():
+    """The pages name the version that ``Cargo.toml`` defines."""
+    defined = re.search(r'^rust-version = "(.*)"$', (ROOT / "Cargo.toml").read_text(), flags=re.M)[1]
+    named = [version for page in PAGES for version in re.findall(r"\b(1\.\d+) or later", page.read_text())]
+    assert named and set(named) == {defined}
+
+
 def test_every_page_is_in_the_summary():
     pages = {page.name for page in (ROOT / "docs-site").glob("*.md")} - {"SUMMARY.md"}
     assert set(re.findall(r"\]\((\S+)\)", (ROOT / "docs-site/SUMMARY.md").read_text())) == pages

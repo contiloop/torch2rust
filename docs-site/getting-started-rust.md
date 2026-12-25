@@ -1,6 +1,6 @@
 # Getting started in Rust
 
-torch2rust needs Rust 1.99 or later. A program depends on one crate:
+torch2rust needs Rust 1.95 or later. A program depends on one crate:
 
 ```sh
 cargo add torch2rust

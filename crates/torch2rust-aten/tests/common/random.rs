@@ -54,7 +54,7 @@ pub fn scattered<T: Element>(sizes: &[i64], choices: &mut Choices) -> Tensor {
         extent *= sizes[dim].max(1);
     }
     let offset = if choices.chance(30) { 3 } else { 0 };
-    let data: Vec<T> = (0..extent + offset).map(|i| T::cast(Scalar::Long(i))).collect();
+    let data: Vec<T> = (0..extent + offset).map(|i| T::from_scalar(Scalar::Long(i))).collect();
     let storage = Tensor::from_slice(&data, [extent + offset]);
     ops::as_strided::call(&storage, sizes, &strides, Some(offset)).unwrap()
 }

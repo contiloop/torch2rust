@@ -26,5 +26,6 @@ while read -r package target; do
         cargo +nightly rustdoc --offline --lib --package "$package" --target "$target" \
         --target-dir "$RUNNER_TEMP/docs-rs"
     echo "$((SECONDS - start)) s"
-    test -s "$RUNNER_TEMP/docs-rs/$target/doc/${package//-/_}/index.html"
+    # Macros run in the compiler, so cargo puts their documentation where that of the machine is.
+    ls "$RUNNER_TEMP"/docs-rs/{"$target/",}doc/"${package//-/_}/index.html" 2>/dev/null | grep .
 done < "$RUNNER_TEMP/documentation"

@@ -25,7 +25,9 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+# The oldest Rust that compiles the packages. The workflow `release` checks it. Work on this repository uses the one
+# in `rust-toolchain.toml`.
+rust-version = "1.95"
 license = "BSD-3-Clause"
 repository = "https://github.com/contiloop/torch2rust"
 readme = "README.md"

@@ -18,7 +18,7 @@ use crate::{Element, Result, Scalar, bf16, f16, torch_check};
 /// The conversion from a [`Scalar`], which every [`Element`] has.
 pub trait Cast: Sized + Into<Scalar> {
     /// Converts like a cast in C++: integers wrap and fractions are cut off.
-    fn cast(value: Scalar) -> Self;
+    fn from_scalar(value: Scalar) -> Self;
 
     /// Whether `value` is outside the range of the type. A negative number for an unsigned type is
     /// inside when its negation is, so that `a - b` can be computed as `a + 255 * b`, unless
@@ -28,7 +28,7 @@ pub trait Cast: Sized + Into<Scalar> {
 
 /// Converts a number like the kernels do. An imaginary part is dropped.
 pub fn convert<To: Element, From: Element>(from: From) -> To {
-    To::cast(from.into())
+    To::from_scalar(from.into())
 }
 
 /// Like [`convert`], but a number outside the range of the target type is an error.
@@ -38,7 +38,7 @@ pub fn checked_convert<To: Element>(from: Scalar) -> Result<To> {
         "value cannot be converted to type {} without overflow",
         To::SCALAR_TYPE.name()
     );
-    Ok(To::cast(from))
+    Ok(To::from_scalar(from))
 }
 
 /// Whether `from` is outside the range of `To` (see [`Cast::overflows`]).
@@ -54,7 +54,7 @@ macro_rules! cast_to_integer {
     ($($to:ty, via $via:ty;)*) => { $(
         impl Cast for $to {
             #[inline]
-            fn cast(value: Scalar) -> $to {
+            fn from_scalar(value: Scalar) -> $to {
                 match value {
                     Scalar::Bool(value) => value.into(),
                     Scalar::Long(value) => value as $to,
@@ -100,7 +100,7 @@ cast_to_integer! {
 
 impl Cast for bool {
     #[inline]
-    fn cast(value: Scalar) -> bool {
+    fn from_scalar(value: Scalar) -> bool {
         match value {
             Scalar::Bool(value) => value,
             Scalar::Long(value) => value != 0,
@@ -128,7 +128,7 @@ macro_rules! cast_to_float {
     ($($to:ty, max $max:expr, $from_float:expr, $from_signed:expr, $from_unsigned:expr;)*) => { $(
         impl Cast for $to {
             #[inline]
-            fn cast(value: Scalar) -> $to {
+            fn from_scalar(value: Scalar) -> $to {
                 match value {
                     Scalar::Bool(value) => $from_signed(value.into()),
                     Scalar::Long(value) => $from_signed(value),
@@ -155,12 +155,12 @@ macro_rules! cast_to_float {
 
         impl Cast for Complex<$to> {
             #[inline]
-            fn cast(value: Scalar) -> Complex<$to> {
+            fn from_scalar(value: Scalar) -> Complex<$to> {
                 match value {
                     Scalar::ComplexDouble(value) => {
                         Complex::new($from_float(value.re), $from_float(value.im))
                     }
-                    real => Complex::new(<$to>::cast(real), <$to>::cast(Scalar::Bool(false))),
+                    real => Complex::new(<$to>::from_scalar(real), <$to>::from_scalar(Scalar::Bool(false))),
                 }
             }
 
@@ -187,8 +187,8 @@ cast_to_float! {
 
 impl Cast for bf16 {
     #[inline]
-    fn cast(value: Scalar) -> bf16 {
-        bf16::from_f32(f32::cast(value))
+    fn from_scalar(value: Scalar) -> bf16 {
+        bf16::from_f32(f32::from_scalar(value))
     }
 
     #[inline]

@@ -15,7 +15,7 @@ pub fn fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
     at_dispatch_stored_types!(dtype, "fill_cpu", T => {
         // Half precision becomes infinite instead of failing, as in the original.
-        let value = if dtype.is_reduced_floating_type() { T::cast(value) } else { value.to()? };
+        let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
         let locked = iter.lock()?;
         fill_nest::<T>(&locked, value);
         Ok(())

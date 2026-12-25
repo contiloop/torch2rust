@@ -11,7 +11,7 @@ use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, torch_check};
 
 fn numbers(tensor: &Tensor) -> Result<Vec<f64>> {
-    Ok(read(tensor)?.into_iter().map(f64::cast).collect())
+    Ok(read(tensor)?.into_iter().map(f64::from_scalar).collect())
 }
 
 fn write_numbers(tensor: &Tensor, values: &[f64]) -> Result<()> {
@@ -138,8 +138,10 @@ pub fn max_pool(
                 if (0..in_height).contains(&row) && (0..in_width).contains(&column) {
                     let place = row * in_width + column;
                     let value = x[place as usize];
-                    let number = f64::cast(value);
-                    if best.is_none_or(|(best, _)| number > f64::cast(best) || number.is_nan()) {
+                    let number = f64::from_scalar(value);
+                    if best
+                        .is_none_or(|(best, _)| number > f64::from_scalar(best) || number.is_nan())
+                    {
                         best = Some((value, place));
                     }
                 }
@@ -157,7 +159,7 @@ pub fn max_pool_backward(grad: &Tensor, indices: &Tensor, out: &Tensor) -> Resul
     let (area, in_area) = (image(grad).2, image(out).2);
     let mut result = vec![0.0; out.numel() as usize];
     for (i, (value, place)) in numbers(grad)?.into_iter().zip(read(indices)?).enumerate() {
-        let place = i64::cast(place);
+        let place = i64::from_scalar(place);
         torch_check!((0..in_area as i64).contains(&place), "invalid max index {place}");
         result[i / area * in_area + place as usize] += value;
     }
