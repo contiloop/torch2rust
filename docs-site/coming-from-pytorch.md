@@ -21,12 +21,12 @@ A missing name is a `NotImplementedError` that says so. The parts that programs 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** computing with half precision, and complex, quantized and sparse tensors
-- **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but `norm` and
+- **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
 - **Functions of `nn.functional`:** `pad`, `interpolate`, `normalize` and the losses for which there is no layer
-- **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and gradients of sparse embeddings
+- **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
 
 Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
 `torch2rust.from_numpy(tensor.numpy())`.
