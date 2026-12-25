@@ -33,8 +33,8 @@ Stage 1 of the port, version 0.1.0, is built and not published. 819 of the 7,685
 
 ## Before 0.1.0 is published
 
-1. Remove "Not released yet" from the README.
-2. The maintainer publishes with `RELEASING.md`.
+The maintainer publishes with `RELEASING.md`. The files are built from the branch `check/release-0.1.0`, whose README no
+longer says "Not released yet". `main` gets this commit right before the first upload.
 
 The speed is published as preliminary. The maintainer has decided not to measure again for this version.
 

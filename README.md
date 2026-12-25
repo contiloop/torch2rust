@@ -1,8 +1,5 @@
 # torch2rust
 
-> **Not released yet.** The commands under [Install](#install) work once version 0.1.0 is published. Until then,
-> [build it from the repository](#build-it-from-the-repository).
-
 torch2rust is PyTorch 2.12.1 ported to pure Rust, with packages for Python, Rust and C. It computes with its own
 kernels on the CPU and on the GPU of a Mac, and needs neither PyTorch nor a BLAS library.
 

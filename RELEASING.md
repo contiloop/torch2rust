@@ -29,20 +29,17 @@ settings of the repository. Delete both tokens after the release.
 1. Decide whether to measure the speed again: `cargo xtask bench --save`, on a Mac on which nothing else runs. It writes
    `benches/RESULTS.md` and the table of the README. Otherwise the texts keep the word "preliminary", as for 0.1.0.
 2. For a new version, run `cargo xtask version 0.2.0` and describe it in `CHANGELOG.md`. For 0.1.0, both are done.
-3. For 0.1.0, delete the note "Not released yet" at the top of `README.md`. crates.io and PyPI show the README of a version
-   for ever. This prints nothing when the note is gone:
-
-   ```sh
-   grep -n "Not released yet" README.md
-   ```
-
-4. `cargo xtask verify`, commit, push `main`, and wait until the workflow `verify` passes.
+3. Read `README.md` once more. crates.io and PyPI show the README of a version for ever.
+4. `cargo xtask verify`, commit on a branch `check/release-<version>` and push it. The README there can describe the new
+   version, while the one on `main` still describes what users can install.
+5. `gh workflow run verify.yml --ref check/release-<version>`, and wait until it passes.
 
 ## 2. Build
 
+Pushing the branch has started the workflow `release`:
+
 ```sh
 version=$(cargo xtask version)
-gh workflow run release.yml --ref main
 gh run list --workflow release.yml --commit "$(git rev-parse HEAD)" --limit 1
 gh run watch <number> --exit-status
 files=target/release-files
@@ -50,7 +47,7 @@ gh run download <number> --name release --dir $files
 .venv/bin/python tests/release/check.py $files
 ```
 
-- **The third command shows the number of the run.** It prints nothing until the run exists; repeat it then. It has to be the
+- **The second command shows the number of the run.** It prints nothing until the run exists; repeat it then. It has to be the
   run of this commit, because the packages contain the README.
 - **The last command** looks into all files, also whether they have this README, and prints their SHA-256.
 - **All jobs have to pass.** GitHub sometimes has no Mac free and then cancels a job with "not acquired by Runner".
@@ -69,6 +66,13 @@ Nobody but you sees a draft, so this is a good moment to stop and look:
 (cd $files && shasum -a 256 torch2rust-c-*.tar.gz > SHA256SUMS)
 gh release create "v$version" $files/torch2rust-c-*.tar.gz $files/SHA256SUMS --draft \
     --target "$(git rev-parse HEAD)" --title "torch2rust $version" --notes "See CHANGELOG.md."
+```
+
+Then bring `main` to the same commit, because nothing that follows can be undone, and the published README links to `main`.
+If `main` has moved on since, git refuses this. Begin again with step 1 then, from the new `main`:
+
+```sh
+git push origin HEAD:main
 ```
 
 ## 4. crates.io
@@ -134,7 +138,7 @@ After the first release, make a token for the project `torch2rust` alone for the
 gh release edit "v$version" --draft=false
 ```
 
-This also makes the tag.
+This also makes the tag, so the branch is no longer needed: `git push origin --delete "check/release-$version"`.
 
 ## 7. Check
 
