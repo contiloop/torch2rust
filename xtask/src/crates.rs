@@ -19,11 +19,15 @@ pub fn run() -> Result<(), String> {
     if folder.exists() {
         std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    // This compiles each package as well.
-    sh("cargo", &["package", "--workspace", "--locked"])?;
     let packages = published()?;
+    let mut package = vec!["package", "--locked"];
+    for (name, _) in &packages {
+        package.extend(["--package", name]);
+    }
+    // This compiles each package as well.
+    sh("cargo", &package)?;
     for package in &packages {
-        check(&folder.join(format!("{package}.crate")))?;
+        check(&folder, package)?;
     }
     let trial = std::env::temp_dir().join(format!("torch2rust-crates-{}", std::process::id()));
     let result = train(&trial, &folder, &packages);
@@ -31,8 +35,8 @@ pub fn run() -> Result<(), String> {
     result
 }
 
-/// The crates for crates.io, as `name-version`.
-fn published() -> Result<Vec<String>, String> {
+/// The crates for crates.io, with their versions.
+fn published() -> Result<Vec<(String, String)>, String> {
     let metadata = capture("cargo", &["metadata", "--format-version", "1", "--no-deps"])?;
     let metadata: serde_json::Value =
         serde_json::from_str(&metadata).map_err(|e| format!("cargo metadata: {e}"))?;
@@ -40,14 +44,15 @@ fn published() -> Result<Vec<String>, String> {
     // `publish = false` is an empty list there.
     let packages = packages.filter(|package| package["publish"].is_null());
     let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
-    Ok(packages.map(|p| format!("{}-{}", text(&p["name"]), text(&p["version"]))).collect())
+    Ok(packages.map(|package| (text(&package["name"]), text(&package["version"]))).collect())
 }
 
-fn check(package: &Path) -> Result<(), String> {
+fn check(folder: &Path, (name, version): &(String, String)) -> Result<(), String> {
+    let name = format!("{name}-{version}");
+    let package = folder.join(format!("{name}.crate"));
     let path = package.to_string_lossy();
-    let size = std::fs::metadata(package).map_err(|e| format!("{path}: {e}"))?.len();
+    let size = std::fs::metadata(&package).map_err(|e| format!("{path}: {e}"))?.len();
     let files = capture("tar", &["-tzf", &path])?;
-    let name = package.file_stem().unwrap_or_default().to_string_lossy();
     let files: Vec<&str> =
         files.lines().filter_map(|file| file.strip_prefix(&format!("{name}/"))).collect();
     println!("{name}: {} files, {:.0} kB", files.len(), size as f64 / 1e3);
@@ -66,7 +71,7 @@ fn check(package: &Path) -> Result<(), String> {
 }
 
 /// Compiles and runs the example in the folder, which does not exist yet.
-fn train(trial: &Path, packages: &Path, names: &[String]) -> Result<(), String> {
+fn train(trial: &Path, folder: &Path, packages: &[(String, String)]) -> Result<(), String> {
     let error = |e: std::io::Error| format!("{}: {e}", trial.display());
     std::fs::create_dir_all(trial.join("src")).map_err(error)?;
     let example = root().join("examples/rust/mnist_mlp/src");
@@ -76,10 +81,9 @@ fn train(trial: &Path, packages: &Path, names: &[String]) -> Result<(), String> 
     let mut manifest =
         "[package]\nname = \"trial\"\nedition = \"2024\"\n\n[dependencies]\n".to_owned();
     let mut patches = "\n[patch.crates-io]\n".to_owned();
-    for name in names {
-        let package = packages.join(format!("{name}.crate"));
+    for (name, version) in packages {
+        let package = folder.join(format!("{name}-{version}.crate"));
         sh("tar", &["-xzf", &package.to_string_lossy(), "-C", &trial.to_string_lossy()])?;
-        let (name, version) = name.rsplit_once('-').ok_or("a package has no version")?;
         if name == "torch2rust" {
             manifest += &format!("torch2rust = \"{version}\"\n");
         }
