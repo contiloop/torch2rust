@@ -2,7 +2,7 @@
 .cache
 .venv
 target
-data
+/data
 __pycache__
 *.so
 *.dylib
