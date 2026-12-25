@@ -165,7 +165,7 @@ jobs:
       - name: A machine without Rust
         run: |
           ! command -v cargo
-          ldd --version | head -1
+          ldd --version | sed -n 1p
       - if: matrix.what == 'wheel'
         run: tests/release/wheel.sh ${{ matrix.python }} files/*.whl data
       - name: A C compiler
