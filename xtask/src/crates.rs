@@ -11,7 +11,7 @@ use std::process::Command;
 /// What crates.io accepts, in bytes.
 const LARGEST: u64 = 10 * 1024 * 1024;
 
-/// An epoch of the example reaches 95 %, and guessing 10 %.
+/// An epoch of the example reaches about 92 %, and guessing 10 %.
 const ACCURACY: f64 = 90.0;
 
 pub fn run() -> Result<(), String> {
