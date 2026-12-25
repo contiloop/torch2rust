@@ -28,7 +28,7 @@
 
 use crate::storage_impl::check_size;
 use crate::{
-    DataPtr, Element, Result, ScalarType, Storage, StorageImpl, torch_check, torch_error,
+    DataPtr, Element, Error, Result, ScalarType, Storage, StorageImpl, torch_check, torch_error,
     torch_internal_assert,
 };
 use parking_lot::{Mutex, RwLockReadGuard, RwLockWriteGuard};
@@ -155,7 +155,8 @@ pub fn lock_storages<'a>(
         });
     }
 
-    let highest_held = HELD.with_borrow(|held| {
+    let highest_held = HELD.try_with(|held| {
+        let held = held.borrow();
         for (storage, _) in &uses {
             torch_check!(
                 held.is_empty() || !held.contains(&address(storage)),
@@ -164,7 +165,8 @@ pub fn lock_storages<'a>(
             );
         }
         Ok(held.iter().copied().max())
-    })?;
+    });
+    let highest_held = highest_held.map_err(|_| thread_ends())??;
 
     let mut entries: SmallVec<[Entry; 4]> = SmallVec::new();
     for (storage, access) in uses {
@@ -198,6 +200,14 @@ pub fn lock_storages<'a>(
 
     HELD.with_borrow_mut(|held| held.extend(entries.iter().map(|entry| address(entry.storage))));
     Ok(StorageGuard { entries, not_send: PhantomData })
+}
+
+/// For an operator in the destructor of a value that belongs to a thread.
+pub(crate) fn thread_ends() -> Error {
+    torch_error!(
+        Runtime,
+        "a thread cannot compute any more while it ends and its values are dropped"
+    )
 }
 
 /// Waits for a lock that somebody else has.
@@ -300,6 +310,11 @@ impl StorageGuard<'_> {
             "the storage is locked for reading only"
         );
         Ok(i)
+    }
+
+    /// Whether the storage was locked for writing.
+    pub fn is_writable(&self, storage: &StorageImpl) -> bool {
+        self.find(storage).is_ok_and(|i| self.entries[i].access == Access::Write)
     }
 
     fn pointer(&self, i: usize) -> &DataPtr {

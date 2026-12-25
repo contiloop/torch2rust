@@ -7,7 +7,8 @@
 //!
 //! - [`TensorImpl`] is a tensor: a [`Storage`] and the sizes, strides and type with which to look
 //!   at it.
-//! - [`lock_storages`] is the only way to the memory of storages.
+//! - [`lock_storages`] is the only way to the memory of storages, and [`with_arguments`] keeps the shapes that
+//!   an operator has checked until its kernel has finished.
 //! - [`Allocator`] is what a backend implements to provide memory, and [`DataPtr`] is that memory.
 //! - [`ScalarType`], [`Scalar`] and [`promote_types`] describe numbers.
 //! - [`DispatchKey`] and [`DispatchKeySet`] say which kernel an operator calls.
@@ -24,10 +25,10 @@ pub use crate::core::impl_::{
     alloc_cpu, local_dispatch_key_set, py_object_slot, sizes_and_strides,
 };
 pub use crate::core::{
-    alignment, allocator, autograd_state, contiguity, cpu_allocator, cpu_caching_allocator,
-    default_dtype, device, device_type, dispatch_key, dispatch_key_set, generator_impl, grad_mode,
-    inference_mode, layout, memory_format, scalar, scalar_type, storage, storage_impl,
-    storage_lock, tensor_impl, tensor_options, wrap_dim_minimal,
+    alignment, allocator, arguments, autograd_state, contiguity, cpu_allocator,
+    cpu_caching_allocator, default_dtype, device, device_type, dispatch_key, dispatch_key_set,
+    generator_impl, grad_mode, inference_mode, layout, memory_format, scalar, scalar_type, storage,
+    storage_impl, storage_lock, tensor_impl, tensor_options, wrap_dim_minimal,
 };
 pub use crate::util::{
     complex, dim_vector, exception, first_use, fork, sin_cos, strides, type_cast,
@@ -35,6 +36,7 @@ pub use crate::util::{
 
 pub use alloc_cpu::{RawAllocator, SystemAllocator};
 pub use allocator::{Allocator, DataPtr, Deallocator, get_allocator, set_allocator};
+pub use arguments::{Arguments, HeldArguments, hold_arguments, with_arguments};
 pub use autograd_state::AutogradState;
 pub use complex::Complex;
 pub use cpu_allocator::{get_cpu_allocator, get_default_cpu_allocator, set_cpu_allocator};

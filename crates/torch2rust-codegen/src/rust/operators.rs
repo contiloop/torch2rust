@@ -108,8 +108,22 @@ fn write_operator(w: &mut Writer, operator: &Operator) -> Result<()> {
     w.call("pub fn call", &declarations, &format!(" -> Result<{result}> {{"));
     let mut all = vec!["keys".to_owned()];
     all.extend(arguments.iter().cloned());
+    let tensors = operator.tensors();
+    if !tensors.is_empty() {
+        w.line("with_arguments(");
+        w.line("|noted| {");
+        for tensor in tensors {
+            w.line(format!("noted.{tensor};"));
+        }
+        w.line("},");
+        w.line("|| {");
+    }
     w.line(format!("let keys = OP.key_set({});", operator.key_set()));
     w.call("redispatch", &all, "");
+    if !operator.tensors().is_empty() {
+        w.line("},");
+        w.line(")");
+    }
     w.line("}");
 
     w.line("");

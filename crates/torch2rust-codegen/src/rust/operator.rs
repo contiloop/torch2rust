@@ -139,6 +139,18 @@ impl<'a> Operator<'a> {
         let keys: Vec<String> = keys.collect();
         if keys.is_empty() { "DispatchKeySet::EMPTY".to_owned() } else { keys.join(" | ") }
     }
+
+    /// The calls that give the tensors among the arguments to `with_arguments`.
+    pub fn tensors(&self) -> Vec<String> {
+        let tensors = self.parameters.iter().filter(|p| p.ty.is_tensor_like());
+        let calls = tensors.map(|Parameter { name, ty, .. }| match ty {
+            Ty::Tensor => format!("add({name})"),
+            Ty::Optional(_) => format!("extend({name})"),
+            Ty::List(elem) if **elem == Ty::Tensor => format!("extend({name})"),
+            _ => format!("extend({name}.iter().flatten())"),
+        });
+        calls.collect()
+    }
 }
 
 /// What the shape function of a structured operator hands to its kernel.

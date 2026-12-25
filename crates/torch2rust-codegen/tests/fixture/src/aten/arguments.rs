@@ -2,6 +2,7 @@
 
 //! The forms in which a user can give a list of integers.
 
+use super::tensor::Tensor;
 use std::ops::Deref;
 use torch2rust_c10::DimVector;
 
@@ -135,4 +136,18 @@ impl<'a, T: Into<ExpandingArray<'a, N>>, const N: usize> From<Option<T>>
     fn from(value: Option<T>) -> Self {
         OptionalExpandingArray(value.map(Into::into))
     }
+}
+
+/// The tensors among the arguments of a call. Here they cannot change meanwhile.
+pub struct CallTensors<'t>(std::marker::PhantomData<&'t Tensor>);
+
+impl<'t> CallTensors<'t> {
+    pub fn add(&mut self, _tensor: &'t Tensor) {}
+
+    pub fn extend(&mut self, _tensors: impl IntoIterator<Item = &'t Tensor>) {}
+}
+
+pub fn with_arguments<'t, R>(note: impl Fn(&mut CallTensors<'t>), operator: impl Fn() -> R) -> R {
+    note(&mut CallTensors(std::marker::PhantomData));
+    operator()
 }

@@ -917,7 +917,7 @@ impl TensorIterator {
     pub fn lock(&self) -> Result<LockedIterator<'_>> {
         let access = |op: &OperandInfo| if op.is_const { Access::Read } else { Access::Write };
         let metas = (0..self.ntensors()).map(|arg| (self.meta(arg), access(&self.operands[arg])));
-        let operands = lock_metas(metas)?;
+        let operands = lock_metas(metas)?.hold_arguments()?;
         let mut nest = self.nest.clone();
         for (arg, op) in nest.operands.iter_mut().enumerate() {
             let meta = self.meta(arg);

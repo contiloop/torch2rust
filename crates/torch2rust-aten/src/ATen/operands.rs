@@ -14,9 +14,10 @@
 //! ```
 //!
 //! [`KernelOperands::new`] copies the metadata of every tensor, and [`KernelOperands::lock`] locks
-//! all storages at once and checks that the elements lie inside them. Another thread may have changed
-//! the tensors in between; the kernel then still works on the memory that it looked at first. The
-//! same tensor may appear several times, as in `a.add_(&a)`.
+//! all storages at once and checks that the elements lie inside them. It fails if another thread has given an
+//! argument of the operator another shape, type or device since the call began, and keeps all of them as they
+//! are until the result is dropped ([`torch2rust_c10::arguments`]). So whatever the operator has checked still
+//! holds. After the failure, the operator starts again by itself. The same tensor may appear several times, as in `a.add_(&a)`.
 //!
 //! Hold the result only while the kernel touches memory, and call no operator meanwhile. An operator
 //! that uses one of the storages would fail, because this thread has them locked.
@@ -25,9 +26,33 @@ use crate::Tensor;
 use crate::memory_overlap::assert_no_internal_overlap;
 use smallvec::SmallVec;
 use torch2rust_c10::{
-    Access, Element, MemoryFormat, Result, Scalar, ScalarType, SharedPtr, StorageGuard, TensorMeta,
-    lock_storages, torch_check, torch_check_type,
+    Access, Arguments, Element, HeldArguments, MemoryFormat, Result, Scalar, ScalarType, SharedPtr,
+    StorageGuard, TensorMeta, hold_arguments, lock_storages, torch_check, torch_check_type,
 };
+
+/// The tensors among the arguments of a call.
+pub(crate) struct CallTensors<'t, 'c, 'a>(&'a mut Arguments<'t, 'c>);
+
+impl<'t> CallTensors<'t, '_, '_> {
+    #[inline]
+    pub(crate) fn add(&mut self, tensor: &'t Tensor) {
+        self.0.add(tensor.as_impl());
+    }
+
+    #[inline]
+    pub(crate) fn extend(&mut self, tensors: impl IntoIterator<Item = &'t Tensor>) {
+        tensors.into_iter().for_each(|tensor| self.add(tensor));
+    }
+}
+
+/// Surrounds each call of an operator, from the choice of the kernel on ([`torch2rust_c10::arguments`]).
+#[inline]
+pub(crate) fn with_arguments<'t, R>(
+    note: impl Fn(&mut CallTensors<'t, '_, '_>),
+    operator: impl Fn() -> Result<R>,
+) -> Result<R> {
+    torch2rust_c10::with_arguments(|arguments| note(&mut CallTensors(arguments)), operator)
+}
 
 /// Copies of the metadata of the tensors that a kernel uses, and how it uses them.
 #[derive(Debug, Clone)]
@@ -65,6 +90,13 @@ impl KernelOperands {
                 assert_no_internal_overlap(meta)?;
             }
         }
+        let operands = lock_metas(self.entries.iter().map(|(meta, access)| (meta, *access)))?;
+        operands.hold_arguments()
+    }
+
+    /// Like [`KernelOperands::lock`], for a closure of the user. It may change the shape of tensors, and the
+    /// operands are all that it gets.
+    pub(crate) fn lock_for_user(&self) -> Result<LockedOperands<'_>> {
         lock_metas(self.entries.iter().map(|(meta, access)| (meta, *access)))
     }
 }
@@ -89,17 +121,40 @@ pub(crate) fn lock_metas<'a>(
         let offset = meta.storage_offset() * meta.itemsize() as i64;
         entries.push((meta, SharedPtr::new(start).byte_offset(offset)));
     }
-    Ok(LockedOperands { guard, entries })
+    Ok(LockedOperands { held: None, guard, entries })
 }
 
 /// The operands of a kernel while their memory is locked.
 #[derive(Debug)]
 pub struct LockedOperands<'a> {
+    held: Option<HeldArguments>,
     guard: StorageGuard<'a>,
     entries: SmallVec<[(&'a TensorMeta, SharedPtr); 4]>,
 }
 
 impl<'a> LockedOperands<'a> {
+    /// Keeps the arguments of the operator as they are. This comes after the locks of the storages, for which
+    /// it could wait otherwise while others wait for it.
+    pub(crate) fn hold_arguments(mut self) -> Result<LockedOperands<'a>> {
+        let storages = self.entries.iter().filter_map(|(meta, _)| meta.storage().ok());
+        let held = hold_arguments(storages.filter(|storage| self.guard.is_writable(storage)))?;
+        // The operator has looked whether its tensors share memory. A new storage may do so in another way.
+        if held.has_other_storage() && self.shares_written_memory() {
+            return Err(held.reject());
+        }
+        self.held = Some(held);
+        Ok(self)
+    }
+
+    fn shares_written_memory(&self) -> bool {
+        let storages =
+            || self.entries.iter().filter_map(|(meta, _)| meta.storage().ok()).enumerate();
+        storages().any(|(i, storage)| {
+            self.guard.is_writable(storage)
+                && storages().any(|(j, other)| i != j && storage.is_alias_of(other))
+        })
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

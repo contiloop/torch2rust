@@ -68,8 +68,8 @@ The inner crates do not register anything: their own tests and benchmarks call `
 2. **Autograd key.** If an input needs a gradient, the generated function makes a node, saves what its formula in
    `derivatives.yaml` reads, and calls the operator again below the autograd key.
 3. **Shape.** The function in aten checks the arguments, promotes the types, and makes the output.
-4. **Kernel.** The backend locks all storages of the call at once and computes. It calls no other operator, so no lock is
-   held across operators.
+4. **Kernel.** The backend locks all storages of the call at once, checks that no other thread has changed the shape of an
+   argument since step 1, and computes. It calls no other operator, so no lock is held across operators.
 5. **Backward.** The engine goes from the loss to the leaves, checks that saved values still have their version, sums a
    gradient to the shape of its input where broadcasting has widened it, and adds it to `grad`.
 6. **Step.** An optimizer runs one fused operator such as `_fused_sgd_` for its parameters.

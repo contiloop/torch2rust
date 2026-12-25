@@ -10,7 +10,7 @@ pub mod tensor;
 /// The generated code finds everything that it does not define itself by the names here.
 mod generated {
     use super::arguments::{
-        ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef,
+        ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef, with_arguments,
     };
     use super::dispatch::{KernelFunction, OperatorHandle, StructuredHandle};
     use super::tensor::{Generator, StructuredOutputs, Tensor, TensorIterator};

@@ -7,6 +7,8 @@
 
 **Must hold**
 - `lock_storages` is the only safe way to the bytes of a storage. It takes all locks of a call at once, by address.
+- Whatever changes sizes, strides, type, device or storage of a tensor goes through `update_meta` or `shallow_copy_from`,
+  which count it for the calls that use the tensor (`src/core/arguments.rs`).
 - Nothing is locked inside of `with_meta` or `update_meta`.
 - No function panics because of what a user passed. It returns `Err`.
 - The dispatch keys keep the numbers and the order of the original, also those that nothing uses yet.

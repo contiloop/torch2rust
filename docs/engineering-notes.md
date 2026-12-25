@@ -52,8 +52,13 @@ Each item: what you see, why, what to do.
 
 ## Locks and threads
 
-- **A kernel reads a wrong size.** Another thread resized the storage between `meta()` and the lock. → Copy the metadata,
-  lock, then call `check_storage_bounds` or use `slice`. Lock all storages of a call with one `lock_storages`.
+- **A kernel crashes when another thread calls `x.set_data` or `module.to`.** The shape part looked at one state of the
+  tensor and the kernel at another. Locks of storages do not help, because the tensor has another storage afterwards. →
+  `KernelOperands::lock` and `TensorIterator::lock` compare the arguments with those at the beginning of the call, which
+  starts again if they differ. So an operator can run twice until its first kernel has written to an argument: before
+  that, it must not have an effect that lasts. Do not read a tensor of a kernel in another way. `replaced_data.rs` in the tests of `torch2rust-cpu` makes the race.
+- **"a kernel changes the shape of an argument while it holds the memory".** A kernel resizes or restrides an argument
+  under its own lock, which would wait forever. → Change the shape before `lock`.
 - **Two threads wait for each other although addresses are sorted.** Both are inside `with_data` and use the tensor of the
   other. `lock_storages` finds that circle and returns `Runtime` after about 30 ms. It cannot see a closure that joins a
   thread.

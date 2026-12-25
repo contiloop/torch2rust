@@ -10,6 +10,7 @@
 //! `torch2rust-aten` wraps an `Arc<TensorImpl>` into the `Tensor` that users see. A tensor that the
 //! original calls undefined is `None` here.
 
+use crate::arguments::{Change, ChangeCounter, assert_not_held};
 use crate::contiguity::{compute_contiguous, compute_non_overlapping_and_dense};
 use crate::dispatch_key_set::{
     AUTOGRAD_DISPATCH_KEYSET_WITH_AD_INPLACE_OR_VIEW, MKLDNN_KS, PYTHON_KS, SPARSE_CSR_KS,
@@ -28,7 +29,7 @@ use crate::{
     MemoryFormat, PyObjectSlot, Result, ScalarType, Storage, ensure_registered, maybe_wrap_dim,
     torch_check, torch_error, torch_internal_assert,
 };
-use parking_lot::{RecursiveRwLock, RwLock};
+use parking_lot::{RecursiveRwLock, RecursiveRwLockReadGuard, RwLock};
 use std::any::Any;
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -232,6 +233,18 @@ pub struct TensorMeta {
 }
 
 impl TensorMeta {
+    /// Whether an operator that has checked the other one could go on with this one.
+    fn looks_like(&self, other: &TensorMeta) -> bool {
+        self.sizes() == other.sizes()
+            && self.strides() == other.strides()
+            && self.storage_offset == other.storage_offset
+            && self.dtype == other.dtype
+            && self.device == other.device
+            && self.key_set == other.key_set
+            && self.is_wrapped_number == other.is_wrapped_number
+            && self.storage.is_some() == other.storage.is_some()
+    }
+
     fn new(
         storage: Option<Storage>,
         key_set: DispatchKeySet,
@@ -548,13 +561,15 @@ pub struct TensorImpl {
     // `RecursiveRwLock`, because the closure of `with_meta` may read the same tensor again.
     meta: RecursiveRwLock<TensorMeta>,
     version: RwLock<VersionSlot>,
+    changes: ChangeCounter,
     /// Set at most once, which makes reading it as cheap as reading a pointer.
     autograd_meta: OnceLock<Arc<dyn AutogradMetaInterface>>,
     pyobj_slot: PyObjectSlot,
 }
 
-// The original keeps a tensor within 26 words; see Note [TensorImpl size constraints] there.
-const _: () = assert!(size_of::<TensorImpl>() <= 26 * size_of::<u64>());
+// The original keeps a tensor within 26 words; see Note [TensorImpl size constraints] there. Here, one more counts
+// the changes.
+const _: () = assert!(size_of::<TensorImpl>() <= 27 * size_of::<u64>());
 
 impl TensorImpl {
     fn from_meta(meta: TensorMeta) -> TensorImpl {
@@ -566,6 +581,7 @@ impl TensorImpl {
         TensorImpl {
             meta: RecursiveRwLock::new(meta),
             version: RwLock::new(version),
+            changes: ChangeCounter::default(),
             autograd_meta: OnceLock::new(),
             pyobj_slot: PyObjectSlot::default(),
         }
@@ -626,8 +642,23 @@ impl TensorImpl {
     /// Changes the metadata. Other threads see either all of the change or nothing. The closure
     /// must not use this tensor in another way or lock anything, because it runs under the lock of
     /// the metadata.
+    ///
+    /// It waits for the kernels that use the tensor as an argument at this moment.
     pub fn update_meta<R>(&self, change: impl FnOnce(&mut TensorMeta) -> R) -> R {
-        change(&mut self.meta.write())
+        assert_not_held(self);
+        let mut meta = self.meta.write();
+        // Before the change, in case that it panics halfway.
+        self.changes.count(self, Change::Shape);
+        change(&mut meta)
+    }
+
+    pub(crate) fn changes(&self) -> &ChangeCounter {
+        &self.changes
+    }
+
+    /// Keeps the metadata as it is.
+    pub(crate) fn lock_meta(&self) -> RecursiveRwLockReadGuard<'_, TensorMeta> {
+        self.meta.read()
     }
 
     /// The metadata of a tensor that nobody else has yet.
@@ -750,11 +781,14 @@ impl TensorImpl {
             "Attempted to call `variable.set_data(tensor)`, but `variable` and `tensor` have \
              incompatible tensor type."
         );
-        let old = self.update_meta(|own| {
-            meta.key_set = meta.key_set | (own.key_set & PYTHON_KS);
-            std::mem::replace(own, meta)
-        });
+        assert_not_held(self);
+        let mut own = self.meta.write();
+        meta.key_set = meta.key_set | (own.key_set & PYTHON_KS);
+        let is_like_before = meta.looks_like(&own);
+        self.changes.count(self, if is_like_before { Change::OnlyStorage } else { Change::Shape });
+        let old = std::mem::replace(&mut *own, meta);
         // Releases the old storage only after the lock is gone.
+        drop(own);
         drop(old);
         Ok(())
     }

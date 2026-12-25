@@ -9,6 +9,8 @@ distributions of the CPU, `IValue` and `Dict`, the interfaces `Backend` and `Var
 **Must hold**
 - The shape part has checked sizes, types and overlap before a kernel runs, and made the output. A kernel does not check
   again.
+- Kernels get their memory only from `KernelOperands::lock` and `TensorIterator::lock`, which make sure that the shapes are
+  still those that were checked. `lock_for_user` is only for closures of the user.
 - Operators that consist of others call `ops::*::call` and hold no lock meanwhile.
 - Kernels that change a tensor do not raise its version. The kernel for the key `ADInplaceOrView` does, and
   `with_data_mut`.

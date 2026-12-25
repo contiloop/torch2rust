@@ -10,6 +10,7 @@ lists them.
 - The files in `upstream/` are unchanged copies of PyTorch 2.12.1.
 - The same input gives the same text. Two operators never get one name; that is an error while compiling.
 - The whole yaml is read, not only what is selected, so that a new selection has no surprise.
+- Each generated `call` is inside `with_arguments` with all of its tensors, before it reads their keys.
 - Formulas are translated from C++ by `src/rust`. An expression that it does not know is an error with the name of the
   operator, never a guess.
 

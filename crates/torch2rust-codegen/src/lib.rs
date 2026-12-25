@@ -63,6 +63,9 @@
 //!   outputs look like, in the way that the crate chooses.
 //! - `TensorIterator`, which the shape functions of elementwise operators return and their kernels
 //!   get as `&mut`. After the kernel, the code calls `cast_outputs(&mut self) -> Result<()>`.
+//! - `with_arguments(note, operator)`, which runs the operator. `note` gives the tensors among the
+//!   arguments to an object with `add(&Tensor)` and `extend(impl IntoIterator<Item = &Tensor>)`. It lets
+//!   the crate notice when another thread changes one of them during the call, and start the operator again.
 //! - `IntArrayRef<'a>` and `ExpandingArray<'a, N>`, lists of integers that dereference to `[i64]`,
 //!   have an empty default and convert from slices, arrays and vectors. An `ExpandingArray` also
 //!   converts from one integer, which stands for `N` equal ones.

@@ -32,6 +32,7 @@ mod generated {
     use crate::arguments::{
         ExpandingArray, IntArrayRef, OptionalExpandingArray, OptionalIntArrayRef,
     };
+    use crate::operands::with_arguments;
     use crate::operator_entry::{KernelFunction, OperatorHandle, StructuredHandle};
     use crate::{Generator, StructuredOutputs, Tensor, TensorIterator};
 

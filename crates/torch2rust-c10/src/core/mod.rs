@@ -5,6 +5,7 @@
 pub mod alignment;
 #[path = "Allocator.rs"]
 pub mod allocator;
+pub mod arguments;
 #[path = "AutogradState.rs"]
 pub mod autograd_state;
 #[path = "Contiguity.rs"]

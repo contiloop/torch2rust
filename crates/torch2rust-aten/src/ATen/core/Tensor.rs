@@ -171,7 +171,7 @@ impl Tensor {
         let meta = self.0.meta();
         check_direct_access::<T>(&meta)?;
         let operands = KernelOperands::from_metas([(meta, Access::Read)]);
-        let locked = operands.lock()?;
+        let locked = operands.lock_for_user()?;
         Ok(read(locked.slice(0)?))
     }
 
@@ -194,7 +194,7 @@ impl Tensor {
 
     fn write_data<T: Element, R>(&self, write: impl FnOnce(&mut [T]) -> R) -> Result<R> {
         let operands = KernelOperands::new([(self, Access::Write)]);
-        let mut locked = operands.lock()?;
+        let mut locked = operands.lock_for_user()?;
         Ok(write(locked.slice_mut(0)?))
     }
 

@@ -27,7 +27,9 @@ print(torch.get_num_threads())  # 2
 ```
 
 Several threads of a program can compute at the same time and share tensors. An operator locks the memory that it uses.
-The one exception is memory that a program changes without torch2rust, such as an array of NumPy that shares it.
+The one exception is memory that a program changes without torch2rust, such as an array of NumPy that shares it. If a
+thread gives a tensor other data while an operator of another thread uses it, as `module.to(device)` does, the operator uses
+the old data or the new.
 
 ## The GPU of a Mac
 

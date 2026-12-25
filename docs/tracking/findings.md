@@ -52,6 +52,13 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **Suffers:** programs that depend on exactly these. **Why not solved:** each would cost speed or a kernel of its own, and
   nobody has asked for it.
 
+## No signatures for functions in Python
+
+- **When:** `inspect.signature` or an editor asks for a function of `nn.functional`, `nn.init` or `clip_grad_norm_`.
+- **Suffers:** help in editors without the type hints. The classes have signatures, and the `.pyi` files have all.
+- **Why not solved:** several of these functions have more than one form, which a signature cannot say. Those with one could
+  get theirs in `Binding::definition` (`python/src/binding.rs`).
+
 ## No warnings in Rust and C
 
 - **When:** a call for which PyTorch prints a warning, such as different shapes in `mse_loss` or `softmax` without `dim`. The

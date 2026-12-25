@@ -35,6 +35,10 @@ refused.
 - A kernel takes its memory from the locked storages and must not read or write outside of its tensors, whatever arguments
   the user passes. Kernels on the GPU run without bounds checks, so each compares indices that come from a tensor with the
   size.
+- What the shape part of an operator has checked must still hold when the kernel runs. Every generated call is inside
+  `with_arguments`, and `KernelOperands::lock` and `TensorIterator::lock` fail if another thread has changed an argument
+  since, and keep it as it is meanwhile (`crates/torch2rust-c10/src/core/arguments.rs`). The call then starts again. A kernel that gets its memory in
+  another way has no such protection.
 - `StorageGuard::slice::<bool>` fails on a byte other than 0 and 1, because such a `bool` would be undefined behaviour.
 - C can pass wrong pointers and lengths. The library checks NULL and negative lengths. It cannot notice a pointer that was
   freed, and the header says so.
