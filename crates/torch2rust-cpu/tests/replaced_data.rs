@@ -13,11 +13,19 @@ const ROWS: i64 = 1024;
 const COLUMNS: i64 = 256;
 const TIME: Duration = Duration::from_millis(700);
 
-/// `check` gets each result with the shape that it must have.
-fn race(operator: impl Fn(&Tensor) -> Result<Tensor>, expected: f32) {
+/// Each test begins with this, whichever of them is the first.
+fn ones(sizes: impl AsRef<[i64]>) -> Tensor {
     torch2rust_cpu::register();
-    let (large, small) = (functions::ones([ROWS, COLUMNS]), functions::ones([1, 1]));
-    let x = functions::ones([ROWS, COLUMNS]);
+    functions::ones(sizes.as_ref())
+}
+
+fn zeros(sizes: &[i64]) -> Tensor {
+    ones(sizes).mul_scalar(0.0).to(torch2rust_c10::ScalarType::Long)
+}
+
+/// Every element of a result has to be `expected`.
+fn race(operator: impl Fn(&Tensor) -> Result<Tensor>, expected: f32) {
+    let (large, small, x) = (ones([ROWS, COLUMNS]), ones([1, 1]), ones([ROWS, COLUMNS]));
     let is_over = AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -47,10 +55,6 @@ fn race(operator: impl Fn(&Tensor) -> Result<Tensor>, expected: f32) {
     assert!(operator(&x).is_ok());
 }
 
-fn zeros(sizes: &[i64]) -> Tensor {
-    functions::zeros(sizes).to(torch2rust_c10::ScalarType::Long)
-}
-
 #[test]
 fn gather() {
     let index = zeros(&[ROWS, 1]);
@@ -70,13 +74,13 @@ fn layer_norm() {
 
 #[test]
 fn matrix_product() {
-    let other = functions::ones([COLUMNS, 2]);
+    let other = ones([COLUMNS, 2]);
     race(|x| x.try_mm(&other), COLUMNS as f32);
 }
 
 #[test]
 fn elementwise() {
-    let other = functions::ones([ROWS, COLUMNS]);
+    let other = ones([ROWS, COLUMNS]);
     race(|x| x.try_mul(&other), 1.0);
 }
 
