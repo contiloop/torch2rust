@@ -151,7 +151,10 @@ impl<'a> LockedOperands<'a> {
         check_type::<T>(self.meta(index))?;
         if T::SCALAR_TYPE == ScalarType::Bool {
             let bytes = self.gather::<u8>(index)?;
-            return Ok(bytes.into_iter().map(|byte| T::cast(Scalar::Bool(byte != 0))).collect());
+            return Ok(bytes
+                .into_iter()
+                .map(|byte| T::from_scalar(Scalar::Bool(byte != 0)))
+                .collect());
         }
         self.gather(index)
     }

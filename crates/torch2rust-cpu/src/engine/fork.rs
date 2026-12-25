@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! Registers what happens when the process makes a copy of itself. This is the only place that does, for
-//! all crates. See [`torch2rust_c10::fork`] for the locks and [`super::pool`] for the threads.
+//! all crates. See [`torch2rust_c10::fork`] for the locks and `super::pool` for the threads.
 
 use super::pool::forget_pool;
 use std::sync::Once;

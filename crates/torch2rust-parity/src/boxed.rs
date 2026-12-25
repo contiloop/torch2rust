@@ -206,7 +206,7 @@ pub fn pattern(i: usize, dtype: ScalarType, period: usize) -> Scalar {
 impl FromJson for Tensor {
     fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
         fn storage<T: Element>(values: &[Scalar]) -> Tensor {
-            let values: Vec<T> = values.iter().map(|value| T::cast(*value)).collect();
+            let values: Vec<T> = values.iter().map(|value| T::from_scalar(*value)).collect();
             Tensor::from_slice(&values, [values.len() as i64])
         }
         if let Some(variable) = value.as_str() {

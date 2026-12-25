@@ -1,0 +1,263 @@
+# Builds every file of a release, and tries each one as its users get it, on machines that have neither this
+# repository's build output nor Rust. It publishes nothing and has no token that could: RELEASING.md says how the
+# maintainer publishes the files by hand.
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['check/release-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MATURIN: maturin==1.17.0
+
+jobs:
+  # The packages for crates.io, and the data for the trials.
+  crates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo xtask data
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: data
+          path: data
+          retention-days: 1
+      # Compiles each package, and trains with them in a project outside of the repository.
+      - run: cargo xtask crates
+      # Asks crates.io whether it would take them.
+      - run: cargo publish --workspace --dry-run --no-verify --locked
+      - name: The oldest Rust that Cargo.toml promises
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" run --locked --release --package mnist_mlp -- --epochs 1
+      - run: python3 tests/release/check.py target/dist --some
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-crates
+          path: target/dist
+          if-no-files-found: error
+
+  # A job of its own, because the nightly Rust of docs.rs can have mistakes that say nothing about the files.
+  documentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/docs-rs.sh
+
+  # In the container of the wheels, whose glibc is the oldest one that we promise.
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container: quay.io/pypa/manylinux_2_28_x86_64@sha256:bebc4d849e2a03ded5255f6ab2bc20accf34e892eb2f2e5d9d8341acf8836058
+    env:
+      CARGO_HOME: /opt/cargo
+      RUSTUP_HOME: /opt/rustup
+      TRACEL_LLVM_PATH: /opt/llvm
+      # For LLVM and what is compiled with it (llvm.sh). Rust links with the newer one of the container.
+      CC: /usr/bin/gcc
+      CXX: /usr/bin/g++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          dnf install --quiet --assumeyes gcc-c++
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          /opt/python/cp314-cp314/bin/python -m venv /opt/tools
+          /opt/tools/bin/pip install --quiet "$MATURIN" cmake==4.* ninja==1.*
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          echo "/opt/tools/bin" >> "$GITHUB_PATH"
+          # Panics name the file in which they happen. These are shorter and the same on every machine.
+          echo "RUSTFLAGS=--remap-path-prefix=$CARGO_HOME/registry/src=/cargo --remap-path-prefix=$PWD=/torch2rust" >> "$GITHUB_ENV"
+      # It takes half an hour and changes only with the version of CubeCL.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm
+        with:
+          path: /opt/llvm
+          key: llvm-${{ hashFiles('.github/scripts/llvm.sh') }}
+      - if: steps.llvm.outputs.cache-hit != 'true'
+        run: .github/scripts/llvm.sh "$TRACEL_LLVM_PATH"
+      - run: maturin build --release --features cuda --compatibility manylinux_2_28 --out ../target/dist
+        working-directory: python
+      - run: maturin sdist --out ../target/dist
+        working-directory: python
+      - run: cargo xtask capi --cuda --archive
+      - run: python3.14 tests/release/check.py target/dist --some
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-linux
+          path: target/dist
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          python3 -m venv ~/tools
+          ~/tools/bin/pip install --quiet "$MATURIN"
+          echo "$HOME/tools/bin" >> "$GITHUB_PATH"
+          echo "RUSTFLAGS=--remap-path-prefix=$HOME/.cargo/registry/src=/cargo --remap-path-prefix=$PWD=/torch2rust" >> "$GITHUB_ENV"
+      - run: maturin build --release --out ../target/dist
+        working-directory: python
+      - run: cargo xtask capi --archive
+      - run: python3 tests/release/check.py target/dist --some
+      - name: The oldest Rust that Cargo.toml promises
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --locked --package torch2rust
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-macos
+          path: target/dist
+          if-no-files-found: error
+
+  try-linux:
+    needs: [crates, linux]
+    # From `crates` this needs only the data, which is there early.
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # glibc 2.28, the oldest one.
+          - what: wheel
+            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:bebc4d849e2a03ded5255f6ab2bc20accf34e892eb2f2e5d9d8341acf8836058
+            python: /opt/python/cp310-cp310/bin/python
+          - what: c
+            container: almalinux:8
+          # New ones.
+          - what: wheel
+            container: python:3.14-slim
+            python: python3
+          - what: c
+            container: ubuntu:26.04
+    name: try-linux (${{ matrix.what }}, ${{ matrix.python || matrix.container }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-linux
+          path: files
+      - if: matrix.what == 'wheel'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: data
+          path: data
+      - name: A machine without Rust
+        run: |
+          ! command -v cargo
+          ldd --version | sed -n 1p
+      - if: matrix.what == 'wheel'
+        run: tests/release/wheel.sh ${{ matrix.python }} files/*.whl data
+      - name: A C compiler
+        if: matrix.what == 'c'
+        run: |
+          if command -v dnf; then
+              dnf install --quiet --assumeyes gcc gcc-c++
+          else
+              apt-get update --quiet
+              apt-get install --quiet --yes --no-install-recommends gcc g++ libc6-dev curl ca-certificates
+          fi
+      - if: matrix.what == 'c'
+        run: tests/release/c.sh files/torch2rust-c-*.tar.gz
+
+  try-macos:
+    needs: [crates, macos]
+    if: ${{ !cancelled() && needs.macos.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.14']
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-macos
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: data
+          path: data
+      - name: A machine without Rust
+        run: |
+          rm -rf ~/.cargo ~/.rustup
+          hash -r
+          ! command -v cargo
+          sw_vers
+      - run: tests/release/wheel.sh python files/*.whl data
+      - run: tests/release/c.sh files/torch2rust-c-*.tar.gz
+
+  # Compiles the source distribution, as pip does on a system without a wheel. That needs Rust.
+  try-source:
+    needs: [crates, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-linux
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: data
+          path: data
+      # Outside of the repository, whose settings for cargo would hold otherwise.
+      - run: pip wheel --verbose --no-deps --wheel-dir "$RUNNER_TEMP/built" "$GITHUB_WORKSPACE"/files/torch2rust-[0-9]*.tar.gz
+        working-directory: ${{ runner.temp }}
+      - run: tests/release/wheel.sh python "$RUNNER_TEMP"/built/*.whl data
+
+  # All files in one place, with a table of them.
+  files:
+    needs: [crates, linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          path: release
+          merge-multiple: true
+      - run: python3 tests/release/check.py release | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: What PyPI says about its files
+        run: |
+          python3 -m venv ~/tools
+          ~/tools/bin/pip install --quiet twine==7.0.0
+          ~/tools/bin/twine check --strict release/*.whl release/torch2rust-[0-9]*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release

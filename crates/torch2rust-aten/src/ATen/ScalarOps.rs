@@ -27,7 +27,7 @@ pub fn scalar_fill(tensor: &Tensor, value: Scalar) -> Result<()> {
     at_dispatch_stored_types!(operands.meta(0).dtype(), "fill_out", T => {
         // The types with half precision become infinite instead of failing, as in `torch.tensor`.
         let is_half = T::SCALAR_TYPE.is_reduced_floating_type();
-        locked.slice_mut::<T>(0)?.fill(if is_half { T::cast(value) } else { value.to()? });
+        locked.slice_mut::<T>(0)?.fill(if is_half { T::from_scalar(value) } else { value.to()? });
         Ok(())
     })
 }
@@ -42,7 +42,7 @@ fn number_of_type(value: Scalar, dtype: ScalarType) -> Result<Tensor> {
     let result = empty_cpu(&[], Some(dtype), None)?;
     let operands = KernelOperands::new([(&result, Access::Write)]);
     at_dispatch_stored_types!(dtype, "copy_", T => {
-        operands.lock()?.slice_mut::<T>(0)?.fill(T::cast(value));
+        operands.lock()?.slice_mut::<T>(0)?.fill(T::from_scalar(value));
         Ok(())
     })?;
     Ok(result)

@@ -6,6 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/torch2rust-autograd"
+readme = "../README.md"
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -21,9 +30,9 @@ torch2rust-codegen.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-torch2rust-codegen.workspace = true
-torch2rust-cpu.workspace = true
-torch2rust-gpu.workspace = true
+torch2rust-codegen = { path = "../torch2rust-codegen" }
+torch2rust-cpu = { path = "../torch2rust-cpu" }
+torch2rust-gpu = { path = "../torch2rust-gpu" }
 torch2rust-parity = { workspace = true, features = ["operators"] }
 
 # Run by `cargo xtask bench`, next to `benches/reference/autograd.py`.

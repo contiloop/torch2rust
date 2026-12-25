@@ -6,6 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/torch2rust-gpu"
+readme = "../README.md"
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
 
 [lints]
 workspace = true
@@ -49,7 +58,7 @@ objc2-metal = "0.3"
 
 [dev-dependencies]
 serde_json.workspace = true
-torch2rust-autograd.workspace = true
+torch2rust-autograd = { path = "../torch2rust-autograd" }
 torch2rust-parity = { workspace = true, features = ["operators"] }
 
 # Run by `cargo xtask bench`, next to `benches/reference/<name>.py`.

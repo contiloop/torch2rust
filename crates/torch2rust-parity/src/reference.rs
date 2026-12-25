@@ -92,7 +92,7 @@ fn load(place: *const u8, dtype: ScalarType) -> Scalar {
 fn store(place: *mut u8, dtype: ScalarType, value: Scalar) {
     at_dispatch_stored_types!(dtype, "store", T => {
         // SAFETY: as in `load`, and the storage is locked for writing.
-        unsafe { place.cast::<T>().write(T::cast(value)) };
+        unsafe { place.cast::<T>().write(T::from_scalar(value)) };
         Ok(())
     })
     .unwrap();
@@ -164,7 +164,7 @@ fn best(elements: &[Scalar], is_better: impl Fn(f64, f64) -> bool) -> (usize, Sc
     let mut places = 0..elements.len();
     let first = places.next().expect("there are elements");
     let place = places.fold(first, |best, place| {
-        let [a, b] = [place, best].map(|place| f64::cast(elements[place]));
+        let [a, b] = [place, best].map(|place| f64::from_scalar(elements[place]));
         if is_better(a, b) { place } else { best }
     });
     (place, elements[place])
@@ -178,9 +178,9 @@ fn arithmetic(
     integer: impl Fn(i64, i64) -> i64,
 ) -> Scalar {
     if a.is_floating_point() || b.is_floating_point() {
-        Scalar::Double(real(f64::cast(a), f64::cast(b)))
+        Scalar::Double(real(f64::from_scalar(a), f64::from_scalar(b)))
     } else {
-        Scalar::Long(integer(i64::cast(a), i64::cast(b)))
+        Scalar::Long(integer(i64::from_scalar(a), i64::from_scalar(b)))
     }
 }
 
@@ -193,23 +193,23 @@ fn mul(a: Scalar, b: Scalar) -> Scalar {
 }
 
 fn real(f: impl Fn(f64) -> f64) -> impl Fn(&[Scalar]) -> Scalar {
-    move |x| Scalar::Double(f(f64::cast(x[0])))
+    move |x| Scalar::Double(f(f64::from_scalar(x[0])))
 }
 
 /// The same for a kernel whose inputs come from [`elementwise`].
 fn reals<const N: usize>(f: impl Fn([f64; N]) -> f64) -> impl Fn(&[Scalar]) -> Scalar {
-    move |x| Scalar::Double(f(std::array::from_fn(|i| f64::cast(x[i]))))
+    move |x| Scalar::Double(f(std::array::from_fn(|i| f64::from_scalar(x[i]))))
 }
 
 fn clamp(x: Scalar, min: Option<Scalar>, max: Option<Scalar>) -> Scalar {
-    let is_less = |a: Scalar, b: Scalar| f64::cast(a) < f64::cast(b);
+    let is_less = |a: Scalar, b: Scalar| f64::from_scalar(a) < f64::from_scalar(b);
     let x = min.map_or(x, |min| if is_less(x, min) { min } else { x });
     max.map_or(x, |max| if is_less(max, x) { max } else { x })
 }
 
 /// The number in the type of the elements, which can wrap around.
 fn in_type(value: Scalar, dtype: ScalarType) -> Scalar {
-    at_dispatch_stored_types!(dtype, "in_type", T => Ok(T::cast(value).into())).unwrap()
+    at_dispatch_stored_types!(dtype, "in_type", T => Ok(T::from_scalar(value).into())).unwrap()
 }
 
 fn clamp_kernel(iter: &mut TensorIterator, min: Option<Scalar>, max: Option<Scalar>) -> Result<()> {
@@ -247,11 +247,11 @@ fn gelu_inner(x: f64) -> (f64, f64) {
 }
 
 fn compare(f: impl Fn(f64, f64) -> bool) -> impl Fn(&[Scalar]) -> Scalar {
-    move |x| Scalar::Bool(f(f64::cast(x[0]), f64::cast(x[1])))
+    move |x| Scalar::Bool(f(f64::from_scalar(x[0]), f64::from_scalar(x[1])))
 }
 
 fn truth(x: Scalar) -> bool {
-    bool::cast(x)
+    bool::from_scalar(x)
 }
 
 /// The places of the elements of a tensor in row-major order, in bytes from the first.
@@ -307,7 +307,7 @@ fn places_by_index(target: &[i64], index: &Tensor, dim: i64) -> Result<Vec<usize
     let mut own = strides.clone();
     own[dim as usize] = 0;
     let bases = offsets(&sizes, &own, 1);
-    let values = read(index)?.into_iter().map(i64::cast);
+    let values = read(index)?.into_iter().map(i64::from_scalar);
     let place = |(base, value): (i64, i64)| {
         torch_check!(
             (0..target[dim as usize]).contains(&value),
@@ -384,7 +384,7 @@ fn along(input: &Tensor, dim: i64, out: &Tensor, f: impl Fn(&[f64]) -> Vec<f64>)
     for start in offsets(&starts, &strides, 1) {
         let places: Vec<usize> =
             (0..sizes[dim]).map(|i| (start + i * strides[dim]) as usize).collect();
-        let line: Vec<f64> = places.iter().map(|place| f64::cast(values[*place])).collect();
+        let line: Vec<f64> = places.iter().map(|place| f64::from_scalar(values[*place])).collect();
         for (place, value) in places.into_iter().zip(f(&line)) {
             result[place] = Scalar::Double(value);
         }
@@ -427,7 +427,7 @@ fn select_along(
 fn sorted_places(line: &[Scalar], descending: bool) -> Vec<usize> {
     let mut places: Vec<usize> = (0..line.len()).collect();
     places.sort_by(|a, b| {
-        let order = f64::cast(line[*a]).total_cmp(&f64::cast(line[*b]));
+        let order = f64::from_scalar(line[*a]).total_cmp(&f64::from_scalar(line[*b]));
         if descending { order.reverse() } else { order }
     });
     places
@@ -464,7 +464,7 @@ fn triangle(self_: &Tensor, out: &Tensor, is_kept: impl Fn(i64) -> bool) -> Resu
 /// The variance of the elements, or its square root.
 fn variance(iter: &mut TensorIterator, correction: f64, is_std: bool) -> Result<()> {
     reduce_list(iter, |x| {
-        let x: Vec<f64> = x.iter().map(|x| f64::cast(*x)).collect();
+        let x: Vec<f64> = x.iter().map(|x| f64::from_scalar(*x)).collect();
         let mean = x.iter().sum::<f64>() / x.len() as f64;
         let sum: f64 = x.iter().map(|x| (x - mean).powi(2)).sum();
         let result = sum / (x.len() as f64 - correction).max(0.0);
@@ -474,7 +474,7 @@ fn variance(iter: &mut TensorIterator, correction: f64, is_std: bool) -> Result<
 
 fn vector_norm(iter: &mut TensorIterator, order: f64) -> Result<()> {
     reduce_list(iter, |x| {
-        let x = x.iter().map(|x| f64::cast(*x).abs());
+        let x = x.iter().map(|x| f64::from_scalar(*x).abs());
         Scalar::Double(match order {
             0.0 => x.filter(|x| *x != 0.0).count() as f64,
             f64::INFINITY => x.fold(0.0, f64::max),
@@ -494,9 +494,9 @@ fn nll_backward(
     let (grads, sizes) = (read(grad_output)?, input.sizes());
     let (batches, classes) = if sizes.len() == 1 { (1, sizes[0]) } else { (sizes[0], sizes[1]) };
     let places: i64 = sizes.iter().skip(2).product();
-    let targets: Vec<i64> = read(target)?.into_iter().map(i64::cast).collect();
+    let targets: Vec<i64> = read(target)?.into_iter().map(i64::from_scalar).collect();
     let weights = weight.as_ref().map(read).transpose()?;
-    let total = f64::cast(read(total_weight)?[0]);
+    let total = f64::from_scalar(read(total_weight)?[0]);
     let mut result = vec![Scalar::Long(0); input.numel() as usize];
     // An input without batches uses only the first target.
     for (i, class) in targets.into_iter().take((batches * places) as usize).enumerate() {
@@ -504,8 +504,9 @@ fn nll_backward(
             continue;
         }
         torch_check_index!((0..classes).contains(&class), "Target {class} is out of bounds.");
-        let weight = weights.as_ref().map_or(1.0, |weights| f64::cast(weights[class as usize]));
-        let grad = f64::cast(grads[if *reduction == Reduction::None { i } else { 0 }]);
+        let weight =
+            weights.as_ref().map_or(1.0, |weights| f64::from_scalar(weights[class as usize]));
+        let grad = f64::from_scalar(grads[if *reduction == Reduction::None { i } else { 0 }]);
         let scale = if *reduction == Reduction::Mean { total } else { 1.0 };
         let (batch, place) = (i as i64 / places, i as i64 % places);
         result[((batch * classes + class) * places + place) as usize] =
@@ -533,7 +534,7 @@ fn running(f: fn(f64, f64) -> f64) -> impl Fn(&[f64]) -> Vec<f64> {
 /// The first value for which `f` prefers it to all others, or NaN.
 fn select_all(input: &Tensor, out: &Tensor, f: fn(f64, f64) -> bool) -> Result<()> {
     let best = |a: Scalar, b: Scalar| {
-        let (x, y) = (f64::cast(a), f64::cast(b));
+        let (x, y) = (f64::from_scalar(a), f64::from_scalar(b));
         if x.is_nan() || f(x, y) { a } else { b }
     };
     write(out, &[read(input)?.into_iter().reduce(best).unwrap()])
@@ -545,7 +546,7 @@ fn nll(inputs: &NllLossInputs, out: &Tensor, total_weight: &Tensor) -> Result<()
     let (values, sizes) = (read(input)?, input.sizes());
     let (batches, classes) = if sizes.len() == 1 { (1, sizes[0]) } else { (sizes[0], sizes[1]) };
     let places: i64 = sizes.iter().skip(2).product();
-    let targets: Vec<i64> = read(target)?.into_iter().map(i64::cast).collect();
+    let targets: Vec<i64> = read(target)?.into_iter().map(i64::from_scalar).collect();
     let weights = weight.as_ref().map(read).transpose()?;
     let (mut losses, mut total) = (Vec::new(), 0.0);
     for batch in 0..batches {
@@ -556,9 +557,10 @@ fn nll(inputs: &NllLossInputs, out: &Tensor, total_weight: &Tensor) -> Result<()
                 continue;
             }
             torch_check_index!((0..classes).contains(&class), "Target {class} is out of bounds.");
-            let weight = weights.as_ref().map_or(1.0, |weights| f64::cast(weights[class as usize]));
+            let weight =
+                weights.as_ref().map_or(1.0, |weights| f64::from_scalar(weights[class as usize]));
             let value = values[((batch * classes + class) * places + place) as usize];
-            losses.push(-weight * f64::cast(value));
+            losses.push(-weight * f64::from_scalar(value));
             total += weight;
         }
     }
@@ -603,14 +605,14 @@ fn random(
 
 fn normal(self_: &Tensor, mean: f64, std: f64, generator: Option<&Generator>) -> Result<()> {
     at_dispatch_floating_types!(self_.dtype(), "normal_", T => {
-        let mut values: Vec<T> = vec![T::cast(Scalar::Long(0)); self_.numel() as usize];
+        let mut values: Vec<T> = vec![T::from_scalar(Scalar::Long(0)); self_.numel() as usize];
         with_cpu_generator(generator, |generator| {
             if values.len() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
-                let [mean, std] = [mean, std].map(|x| T::cast(Scalar::Double(x)));
+                let [mean, std] = [mean, std].map(|x| T::from_scalar(Scalar::Double(x)));
                 normal_fill(&mut values, mean, std, generator);
             } else {
                 let normal = NormalDistribution::<f64>::new(mean, std);
-                values.fill_with(|| T::cast(Scalar::Double(normal.sample(generator))));
+                values.fill_with(|| T::from_scalar(Scalar::Double(normal.sample(generator))));
             }
         })?;
         write(self_, &values.into_iter().map(Into::into).collect::<Vec<_>>())
@@ -624,7 +626,7 @@ fn uniform(
     generator: Option<&Generator>,
 ) -> Result<()> {
     at_dispatch_floating_types!(iter.dtype(0), "uniform_", T => {
-        let [from, to] = [from, to].map(|x| T::cast(Scalar::Double(x)));
+        let [from, to] = [from, to].map(|x| T::from_scalar(Scalar::Double(x)));
         let distribution = UniformRealDistribution::new(from, to)?;
         draw(iter, generator, |g| distribution.sample_below(g).into())
     })
@@ -639,7 +641,7 @@ fn bernoulli_tensor(iter: &mut TensorIterator, generator: Option<&Generator>) ->
         let locked = iter.lock()?;
         with_cpu_generator(generator, |generator| {
             each(&locked, |places| {
-                let p = BernoulliDistribution::new(T::cast(load(places[1], input)));
+                let p = BernoulliDistribution::new(T::from_scalar(load(places[1], input)));
                 store(places[0], out, Scalar::Bool(p.sample(generator)));
             });
         })
@@ -660,7 +662,7 @@ fn indexed(
     each(&locked, |places| {
         let mut offset = 0;
         for (dim, place) in places[first_index..].iter().enumerate() {
-            let index = i64::cast(load(*place, ScalarType::Long));
+            let index = i64::from_scalar(load(*place, ScalarType::Long));
             if !(-sizes[dim]..sizes[dim]).contains(&index) {
                 error = Err(torch2rust_c10::torch_error!(
                     Index,
@@ -682,7 +684,7 @@ fn power(base: Scalar, exponent: Scalar) -> Scalar {
 
 /// The elements as real numbers.
 fn numbers(tensor: &Tensor) -> Result<Vec<f64>> {
-    Ok(read(tensor)?.into_iter().map(f64::cast).collect())
+    Ok(read(tensor)?.into_iter().map(f64::from_scalar).collect())
 }
 
 fn write_numbers(tensor: &Tensor, values: &[f64]) -> Result<()> {
@@ -819,7 +821,7 @@ fn attention_backward_kernel(
 fn embedding_backward(inputs: &EmbeddingGrads, out: &Tensor) -> Result<()> {
     let EmbeddingGrads { grad, indices, padding_idx, scale_grad_by_freq } = *inputs;
     let (grad, width) = (numbers(grad)?, out.try_size(1)? as usize);
-    let places: Vec<i64> = read(indices)?.into_iter().map(i64::cast).collect();
+    let places: Vec<i64> = read(indices)?.into_iter().map(i64::from_scalar).collect();
     let mut sums = numbers(out)?;
     for (row, place) in places.iter().enumerate() {
         if *place == padding_idx || !(0..out.try_size(0)?).contains(place) {
@@ -865,7 +867,7 @@ fn cpu_kernels() -> CpuKernels {
             })
         },
         addcdiv_out: |iter, _, _, _, value, _| {
-            let value = f64::cast(value);
+            let value = f64::from_scalar(value);
             elementwise(iter, reals(|[x, a, b]| x + value * a / b))
         },
         addcmul_out: |iter, _, _, _, value, _| {
@@ -934,15 +936,15 @@ fn cpu_kernels() -> CpuKernels {
         gt_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a > b)),
         le_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a <= b)),
         leaky_relu_backward_grad_input: |iter, _, _, slope, _, _| {
-            let slope = f64::cast(slope);
+            let slope = f64::from_scalar(slope);
             elementwise(iter, reals(|[x, grad]| if x > 0.0 { grad } else { grad * slope }))
         },
         leaky_relu_out: |iter, _, slope, _| {
-            let slope = f64::cast(slope);
+            let slope = f64::from_scalar(slope);
             elementwise(iter, real(|x| if x > 0.0 { x } else { x * slope }))
         },
         lerp_scalar_out: |iter, _, _, weight, _| {
-            let weight = f64::cast(weight);
+            let weight = f64::from_scalar(weight);
             elementwise(iter, reals(|[a, b]| a + weight * (b - a)))
         },
         lerp_tensor_out: |iter, _, _, _, _| elementwise(iter, reals(|[a, b, w]| a + w * (b - a))),
@@ -1104,7 +1106,7 @@ fn cpu_kernels() -> CpuKernels {
         },
         tanh_out: |iter, _, _| elementwise(iter, real(f64::tanh)),
         threshold_backward_grad_input: |iter, _, _, threshold, _| {
-            let threshold = f64::cast(threshold);
+            let threshold = f64::from_scalar(threshold);
             elementwise(iter, reals(|[x, grad]| if x <= threshold { 0.0 } else { grad }))
         },
         topk_values: |self_, k, dim, largest, sorted, values, indices| {
@@ -1252,12 +1254,12 @@ fn cpu_kernels() -> CpuKernels {
             })
         },
         div_out: |iter, _, _, _| {
-            elementwise(iter, |x| Scalar::Double(f64::cast(x[0]) / f64::cast(x[1])))
+            elementwise(iter, |x| Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(x[1])))
         },
         div_out_mode: |iter, _, _, mode, _| {
             let mode = RoundingMode::parse(mode)?;
             elementwise(iter, |x| {
-                let quotient = f64::cast(x[0]) / f64::cast(x[1]);
+                let quotient = f64::from_scalar(x[0]) / f64::from_scalar(x[1]);
                 Scalar::Double(match mode {
                     RoundingMode::True => quotient,
                     RoundingMode::Trunc => quotient.trunc(),
@@ -1292,7 +1294,8 @@ fn cpu_kernels() -> CpuKernels {
                 let locked = iter.lock()?;
                 let mut is_equal = true;
                 each(&locked, |places| {
-                    let [a, b] = [places[0], places[1]].map(|place| f64::cast(load(place, dtype)));
+                    let [a, b] =
+                        [places[0], places[1]].map(|place| f64::from_scalar(load(place, dtype)));
                     is_equal &= a == b;
                 });
                 Ok(is_equal)
@@ -1325,7 +1328,7 @@ fn cpu_kernels() -> CpuKernels {
                 let index = ops::view::call(&ops::reshape::call(index, &[-1])?, &shape)?;
                 let index = ops::expand::call(&index, &sizes, false)?;
                 let length = nonempty(out)[dim as usize];
-                let mut indices = read(&index)?.into_iter().map(i64::cast);
+                let mut indices = read(&index)?.into_iter().map(i64::from_scalar);
                 torch_check_index!(
                     indices.all(|i| (0..length).contains(&i)),
                     "index out of range in self"
@@ -1341,7 +1344,7 @@ fn cpu_kernels() -> CpuKernels {
                 let mut target = sizes.clone();
                 target[dim as usize] = 1;
                 let strides = row_major(&sizes);
-                let index: Vec<i64> = read(index)?.into_iter().map(i64::cast).collect();
+                let index: Vec<i64> = read(index)?.into_iter().map(i64::from_scalar).collect();
                 for i in &index {
                     torch_check_index!(
                         (0..sizes[dim as usize]).contains(i),
@@ -1374,7 +1377,7 @@ fn cpu_kernels() -> CpuKernels {
         linspace_out: |start, end, steps, out| {
             range_factories::linspace_out(start, end, steps, out, |iter| {
                 let i = std::cell::Cell::new(0);
-                let [from, to] = [start, end].map(f64::cast);
+                let [from, to] = [start, end].map(f64::from_scalar);
                 let step = (to - from) / (steps - 1) as f64;
                 elementwise(iter, |_| Scalar::Double(from + i.replace(i.get() + 1) as f64 * step))
             })
@@ -1385,7 +1388,7 @@ fn cpu_kernels() -> CpuKernels {
                 let dtype = iter.dtype(0);
                 let locked = iter.lock()?;
                 each(&locked, |places| {
-                    let x = f64::cast(load(places[2], dtype));
+                    let x = f64::from_scalar(load(places[2], dtype));
                     let rest = (-x.abs()).exp();
                     store(places[0], dtype, Scalar::Double(x.min(0.0) - rest.ln_1p()));
                     store(places[1], dtype, Scalar::Double(rest));
@@ -1443,7 +1446,7 @@ fn cpu_kernels() -> CpuKernels {
                 grad_input,
                 |iter, norm| {
                     elementwise(iter, |x| {
-                        let [a, b, grad] = [x[0], x[1], x[2]].map(f64::cast);
+                        let [a, b, grad] = [x[0], x[1], x[2]].map(f64::from_scalar);
                         Scalar::Double(norm * (a - b) * grad)
                     })
                 },
@@ -1451,7 +1454,9 @@ fn cpu_kernels() -> CpuKernels {
         },
         mse_loss_out: |iter, self_, target, reduction, out| {
             loss::mse_loss_out(iter, self_, target, reduction, out, |iter| {
-                elementwise(iter, |x| Scalar::Double((f64::cast(x[0]) - f64::cast(x[1])).powi(2)))
+                elementwise(iter, |x| {
+                    Scalar::Double((f64::from_scalar(x[0]) - f64::from_scalar(x[1])).powi(2))
+                })
             })
         },
         mul_out: |iter, _, _, _| elementwise(iter, |x| mul(x[0], x[1])),

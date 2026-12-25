@@ -71,7 +71,7 @@ fn is_entangled(nest: &LoopNest) -> bool {
     })
 }
 
-/// [`is_entangled`] for two operands of a kernel without an iterator.
+/// `is_entangled` for two operands of a kernel without an iterator.
 pub fn may_overlap(a: &TensorMeta, b: &TensorMeta) -> bool {
     let range = |meta: &TensorMeta| {
         let steps = meta.sizes().iter().zip(meta.strides());

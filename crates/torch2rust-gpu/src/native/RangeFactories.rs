@@ -78,8 +78,8 @@ fn push(iter: &TensorIterator, numbers: [Scalar; 3], is_symmetric: bool) -> Resu
         .u32(count);
     for value in numbers {
         command = match number {
-            Elem::F32 => command.f32(f32::cast(value)),
-            _ => command.i64(i64::cast(value)),
+            Elem::F32 => command.f32(f32::from_scalar(value)),
+            _ => command.i64(i64::from_scalar(value)),
         };
     }
     queue(iter.common_device())?.push(command)
@@ -95,7 +95,7 @@ pub(crate) fn linspace_kernel(
     end: Scalar,
     steps: i64,
 ) -> Result<()> {
-    let [from, to] = [start, end].map(f64::cast);
+    let [from, to] = [start, end].map(f64::from_scalar);
     let step = (to - from) / (steps - 1) as f64;
     push(iter, [start, end, Scalar::Double(step)], true)
 }

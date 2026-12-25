@@ -370,7 +370,7 @@ mod sealed {
 /// #     fn from(_: Reference) -> Scalar { Scalar::Long(0) }
 /// # }
 /// # impl Cast for Reference {
-/// #     fn cast(_: Scalar) -> Reference { Reference(&0) }
+/// #     fn from_scalar(_: Scalar) -> Reference { Reference(&0) }
 /// #     fn overflows(_: Scalar, _: bool) -> bool { false }
 /// # }
 /// impl Element for Reference {

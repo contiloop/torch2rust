@@ -250,7 +250,7 @@ pub fn scatter_reduce_cpu_kernel(
 }
 
 fn number<T: Element>(value: Scalar) -> Result<T> {
-    if T::SCALAR_TYPE.is_reduced_floating_type() { Ok(T::cast(value)) } else { value.to() }
+    if T::SCALAR_TYPE.is_reduced_floating_type() { Ok(T::from_scalar(value)) } else { value.to() }
 }
 
 pub fn scatter_fill_cpu_kernel(

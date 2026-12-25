@@ -327,7 +327,7 @@ pub(crate) fn pow_scalar_kernel(iter: &TensorIterator, exponent: Scalar) -> Resu
         return elementwise(iter, compute, IntBinary::Pow, &[exponent]);
     }
     let fixed = |op| elementwise(iter, compute, op, &[]);
-    match f64::cast(exponent) {
+    match f64::from_scalar(exponent) {
         2.0 => fixed(FixedPower::Square),
         3.0 => fixed(FixedPower::Cube),
         -2.0 => fixed(FixedPower::InverseSquare),

@@ -3,7 +3,7 @@
 //! Runs every check and reports each result. A check that cannot run here is reported as skipped.
 
 use crate::util::{root, run as sh};
-use crate::{deps, header, portmap, python, test};
+use crate::{deps, header, licences, portmap, python, speed, test, version};
 
 type Check = Box<dyn FnOnce() -> Result<(), String>>;
 
@@ -24,7 +24,10 @@ pub fn run() -> Result<(), String> {
         ("port map", Box::new(|| portmap::run(true))),
         ("header for C", Box::new(|| header::run(true))),
         ("dependency direction", Box::new(deps::run)),
+        ("version", Box::new(version::check)),
+        ("speed in the README", Box::new(|| speed::run(true))),
         ("licence files", Box::new(licence_files)),
+        ("licences of the dependencies", Box::new(|| licences::run(true))),
         (
             "dependency licences and advisories",
             Box::new(|| sh(".cache/tools/bin/cargo-deny", &["check"])),
@@ -46,15 +49,18 @@ pub fn run() -> Result<(), String> {
     }
 }
 
-/// Every published crate and the wheel carry the licence, because each is packaged on its own.
+/// Every crate and the wheel carry the licence and the notices of PyTorch, because each is packaged on its
+/// own. They are links to the files at the top, which a system without links would turn into something else.
 fn licence_files() -> Result<(), String> {
-    let licence = std::fs::read(root().join("LICENSE")).map_err(|e| format!("LICENSE: {e}"))?;
     let crates = std::fs::read_dir(root().join("crates")).map_err(|e| e.to_string())?;
     let dirs = crates.flatten().map(|entry| entry.path()).filter(|path| path.is_dir());
-    for dir in dirs.chain([root().join("python")]) {
-        let copy = dir.join("LICENSE");
-        if std::fs::read(&copy).ok().as_deref() != Some(&licence) {
-            return Err(format!("{} differs from LICENSE", copy.display()));
+    let dirs: Vec<_> = dirs.chain([root().join("python")]).collect();
+    for name in ["LICENSE", "NOTICE"] {
+        let original = std::fs::read(root().join(name)).map_err(|e| format!("{name}: {e}"))?;
+        for copy in dirs.iter().map(|dir| dir.join(name)) {
+            if std::fs::read(&copy).ok().as_deref() != Some(&original) {
+                return Err(format!("{} differs from {name}", copy.display()));
+            }
         }
     }
     Ok(())

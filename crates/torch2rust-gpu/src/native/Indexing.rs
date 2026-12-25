@@ -531,9 +531,9 @@ impl<'a> Places<'a> {
             let command = self.add_numbers(command, 1, 0);
             let value = value.unwrap_or(Scalar::Long(1));
             queue.push(match kernel.passing {
-                Elem::F32 => command.f32(f32::cast(value)),
-                Elem::Bool => command.i64(bool::cast(value).into()),
-                _ => command.i64(i64::cast(value)),
+                Elem::F32 => command.f32(f32::from_scalar(value)),
+                Elem::Bool => command.i64(bool::from_scalar(value).into()),
+                _ => command.i64(i64::from_scalar(value)),
             })?;
         }
         Ok(())

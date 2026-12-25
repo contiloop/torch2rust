@@ -1,0 +1,88 @@
+# Coming from PyTorch
+
+torch2rust follows PyTorch 2.12.1. This page lists where it does not.
+
+## What is the same
+
+- Names, arguments, defaults and the shapes, types and strides of results
+- Errors: the kind and the message
+- Which results share memory with their input, and what an in-place change does to a gradient
+- The names in a `state_dict`, and the files of `torch.save` and safetensors
+- Random numbers on the CPU: `torch.manual_seed(0)` gives the same first weights and the same order of batches
+- What `print(tensor)` and `print(model)` show
+
+Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
+result if that is above 1.
+
+## What is missing
+
+A missing name is a `NotImplementedError` that says so. The parts that programs use most:
+
+- **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
+  `torch.profiler`, `torch.amp` and `torch.autograd.Function`
+- **Numbers:** computing with half precision, and complex, quantized and sparse tensors
+- **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
+  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
+- **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, the transformer decoder,
+  `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
+- **Functions of `nn.functional`:** `pad`, `interpolate`, `normalize` and the losses for which there is no layer
+- **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
+
+Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
+`torch2rust.from_numpy(tensor.numpy())`.
+
+In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`, `prefetch_factor` or
+`persistent_workers`. The Python package has them.
+
+## What differs on purpose
+
+**Nothing moves to the CPU without telling you.** An operator that `mps` lacks is an error. PyTorch can compute it on
+the CPU instead, if `PYTORCH_ENABLE_MPS_FALLBACK=1` is set.
+
+**Half precision is only stored.** `float16` and `bfloat16` tensors can be made, loaded, moved and converted. Computing
+with them is a `NotImplementedError`.
+
+**Files cannot run code.** There is no `weights_only=False`, and files from before PyTorch 1.6 are refused.
+[Saving and loading](saving-and-loading.md) says why.
+
+**Workers of a `DataLoader`** are processes in Python, as in PyTorch, and threads in Rust.
+
+**An optimizer has one implementation**, which updates a parameter in one pass. It accepts `foreach` and `fused` and
+computes the same with either.
+
+**Random numbers on a GPU** have the distributions of PyTorch but other values.
+
+**An index that is out of range on a GPU** is reported when the program next waits for the GPU. An index into a tensor
+without elements is not looked at there.
+
+**`scaled_dot_product_attention` on a GPU** takes either `attn_mask` or `is_causal=True`. Both together are an error, and
+in PyTorch they end the process on `mps`.
+
+## Where PyTorch contradicts itself
+
+In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
+of the operator or the other path says:
+
+- **Negative numbers to `uint8`.** C++ does not define this conversion. On some processors, PyTorch gives 255 for -1.0 in a
+  short tensor and 0 in a long one. Here the number always wraps around, on every device:
+
+  ```python
+  import torch2rust as torch
+
+  print(torch.full((40,), -1.0).to(torch.uint8)[0].item())  # 255
+  ```
+
+- **`scaled_dot_product_attention` with `is_causal=True` and a `scale` of 0 or below.** One path of PyTorch multiplies the
+  minus infinity of the mask by the scale and returns NaN.
+- **Normalizing with a bias but without a weight**, which no layer does. PyTorch fails in the gradient of `group_norm`, and
+  in some gradients of `batch_norm` and `layer_norm`.
+- **`clamp` with two tensors as limits**, of which only the second is broadcast. PyTorch fails in the gradient.
+- **`out` tensors.** PyTorch fails for `matmul` with an `out` that cannot be viewed as a matrix. Its internal
+  `native_batch_norm` returns a wrong mean there if the elements of the input are not neighbours in memory.
+- **`addmv` with a matrix without elements.** PyTorch gives the result the wrong shape, and its gradient fails.
+- **Convolutions with tensors of different types.** PyTorch accepts them on some paths. Here it is always an error.
+- **`all` and `any` with an `out` tensor of the type `uint8`** on a GPU. The CPU of PyTorch turns 0.5 into 0 first.
+
+The tests name every such case with its reason: `is_known_difference` in `crates/torch2rust-parity/src/calls.rs`,
+`known_difference` in `crates/torch2rust-autograd/tests/common/gradients.rs`, and
+`crates/torch2rust-gpu/tests/common/calls.rs`.

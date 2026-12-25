@@ -181,7 +181,7 @@ impl<M: Copy> Kernel for FillWhere<'_, M> {
 pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
     at_dispatch_stored_types!(dtype, "masked_fill", T => {
-        let value = if dtype.is_reduced_floating_type() { T::cast(value) } else { value.to()? };
+        let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
         let locked = iter.lock()?;
         for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {
             let is_contiguous =

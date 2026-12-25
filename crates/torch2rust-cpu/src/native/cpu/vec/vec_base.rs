@@ -216,7 +216,7 @@ pub unsafe trait Vectorized:
         self.combine(inlined!(|a: Self, b| a.maximum(b)))
     }
 
-    /// The elementary functions, whose errors [`super::elementary`] lists.
+    /// The elementary functions, whose errors `super::elementary` lists.
     #[inline(always)]
     fn exp(self) -> Self {
         Self::Element::exp(self)

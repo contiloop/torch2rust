@@ -278,7 +278,7 @@ fn copy_to_cpu(iter: &TensorIterator) -> Result<()> {
 unsafe fn load<F: Element>(place: *const u8) -> F {
     if F::SCALAR_TYPE == ScalarType::Bool {
         // SAFETY: as the caller promises.
-        return F::cast(Scalar::Bool(unsafe { place.read() } != 0));
+        return F::from_scalar(Scalar::Bool(unsafe { place.read() } != 0));
     }
     // SAFETY: as the caller promises, and every pattern of bits is a number.
     unsafe { place.cast::<F>().read_unaligned() }

@@ -224,7 +224,7 @@ pub fn bernoulli_scalar_kernel(
 ) -> Result<()> {
     let distribution = BernoulliDistribution::new(p);
     at_dispatch_stored_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
-        let [no, yes] = [false, true].map(|value| T::cast(Scalar::Bool(value)));
+        let [no, yes] = [false, true].map(|value| T::from_scalar(Scalar::Bool(value)));
         fill_from_units::<T, f64>(iter, generator, 0.0, |unit| {
             if distribution.holds(unit) { yes } else { no }
         })
@@ -248,7 +248,7 @@ pub fn bernoulli_tensor_kernel(
                     unsafe {
                         let p = P::read(*place(1).cast::<P::Memory>());
                         let value = BernoulliDistribution::new(p).sample(generator);
-                        place(0).cast::<T>().write(T::cast(Scalar::Bool(value)));
+                        place(0).cast::<T>().write(T::from_scalar(Scalar::Bool(value)));
                     }
                 });
             })
@@ -272,7 +272,7 @@ pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()
         for (i, value) in order.into_iter().enumerate() {
             let place = locked.ptr(0).get().cast::<T>().wrapping_offset(i as isize * stride);
             // SAFETY: the output is locked and has `n` elements.
-            unsafe { place.write(T::cast(Scalar::Long(value))) };
+            unsafe { place.write(T::from_scalar(Scalar::Long(value))) };
         }
         Ok(())
     })
