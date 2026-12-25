@@ -51,7 +51,7 @@ fn entry<'py>(
     index: &Bound<'py, PyAny>,
 ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
     let index = unpack_index(index)?;
-    let mut entries = entries(&modules(slf)?);
+    let mut entries = entries(&modules(slf)?)?;
     let len = entries.len() as i64;
     let position = usize::try_from(if index < 0 { index + len } else { index }).ok();
     match position.filter(|position| *position < entries.len()) {
@@ -65,7 +65,7 @@ fn sliced<'py>(
     slf: &Bound<'py, PyAny>,
     slice: &Bound<'py, PySlice>,
 ) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
-    let entries = entries(&modules(slf)?);
+    let entries = entries(&modules(slf)?)?;
     let indices = slice.indices(entries.len() as isize)?;
     let places = (0..indices.slicelength).map(|i| indices.start + i as isize * indices.step);
     Ok(places.map(|place| entries[place as usize].clone()).collect())
@@ -103,7 +103,7 @@ fn delete_item<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         slf.delattr(name.cast::<PyString>()?)?;
     }
     let left = PyDict::new(py);
-    for (i, (_, module)) in entries(&modules(slf)?).into_iter().enumerate() {
+    for (i, (_, module)) in entries(&modules(slf)?)?.into_iter().enumerate() {
         left.set_item(i.to_string(), module)?;
     }
     dict_of(slf)?.set_item(intern!(py, "_modules"), left)?;
@@ -188,7 +188,7 @@ fn init_sequential<'py>(
     if let [layer] = &layers[..]
         && layer.is_instance(&py.import("collections")?.getattr("OrderedDict")?)?
     {
-        for (name, module) in entries(&Bound::clone(layer).cast_into::<PyDict>()?) {
+        for (name, module) in entries(&Bound::clone(layer).cast_into::<PyDict>()?)? {
             slf.call_method1("add_module", (name, module))?;
         }
         return none(py);

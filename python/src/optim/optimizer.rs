@@ -215,7 +215,6 @@ fn add_param_group<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 /// The `step` of a class outside of this library, with the hooks around it.
 #[pyclass(module = "torch2rust.optim.optimizer", frozen, dict)]
 struct HookedStep {
-    #[pyo3(get, name = "__wrapped__")]
     step: Py<PyAny>,
 }
 

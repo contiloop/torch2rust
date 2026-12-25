@@ -18,7 +18,9 @@ use std::collections::HashSet;
 use std::ffi::CString;
 use std::sync::{Arc, Mutex, PoisonError};
 use torch2rust::Tensor;
-use torch2rust_autograd::{Edge, Node, NodeBase, VariableList, gradient_edge, set_history};
+use torch2rust_autograd::{
+    Edge, InputMetadata, Node, NodeBase, VariableList, gradient_edge, set_history,
+};
 
 /// A handle for a new hook in a dictionary, and the key for the hook.
 pub fn new_handle<'py>(
@@ -131,7 +133,7 @@ struct HookedCall<'a, 'py> {
 
 impl<'py> HookedCall<'_, 'py> {
     fn hooks(&self, name: &str) -> PyResult<Vec<(u64, Bound<'py, PyAny>)>> {
-        let hooks = entries(&place(self.module, name)?);
+        let hooks = entries(&place(self.module, name)?)?;
         hooks.into_iter().map(|(id, hook)| Ok((id.extract()?, hook))).collect()
     }
 
@@ -254,6 +256,11 @@ type OnGradients = Box<dyn Fn(Python<'_>, Vec<Option<Tensor>>) -> PyResult<Vec<O
 /// The node of `BackwardHookFunction`: it hands the gradients on, and lets the hooks see them.
 struct BackwardHookFunctionBackward {
     base: NodeBase,
+    /// What the node handed on, also the tensors without a gradient.
+    outputs: Vec<InputMetadata>,
+    /// Whether the hooks see zeros for a gradient that is missing. The original has them for the
+    /// arguments of a module, but not for its results.
+    fills_with_zeros: bool,
     on_gradients: OnGradients,
 }
 
@@ -267,8 +274,8 @@ impl Node for BackwardHookFunctionBackward {
     }
 
     fn apply(self: Arc<Self>, mut grads: VariableList) -> torch2rust::Result<VariableList> {
-        for (grad, output) in grads.iter_mut().zip(self.base.input_metadata()) {
-            if let (None, Some(output)) = (&grad, output) {
+        for (grad, output) in grads.iter_mut().zip(&self.outputs) {
+            if self.fills_with_zeros && grad.is_none() {
                 *grad = Some(output.zeros_like()?);
             }
         }
@@ -368,7 +375,7 @@ impl BackwardHook {
         args: &Bound<'py, PyTuple>,
     ) -> PyResult<Bound<'py, PyTuple>> {
         let hook = self.clone();
-        let (args, places) = apply_on_tensors(args, |places| {
+        let (args, places) = apply_on_tensors(args, true, |places| {
             Box::new(move |py, grads| hook.on_grad_inputs(py, &places, grads))
         })?;
         *self.input_places() = places;
@@ -385,10 +392,10 @@ impl BackwardHook {
             Box::new(move |py, grads| hook.on_grad_outputs(py, &places, grads))
         };
         match result.cast_into::<PyTuple>() {
-            Ok(results) => Ok(apply_on_tensors(&results, make)?.0.into_any()),
+            Ok(results) => Ok(apply_on_tensors(&results, false, make)?.0.into_any()),
             Err(other) => {
                 let results = PyTuple::new(py, [other.into_inner()])?;
-                apply_on_tensors(&results, make)?.0.get_item(0)
+                apply_on_tensors(&results, false, make)?.0.get_item(0)
             }
         }
     }
@@ -459,6 +466,7 @@ impl BackwardHook {
 /// (`_apply_on_tensors`).
 fn apply_on_tensors<'py>(
     objects: &Bound<'py, PyTuple>,
+    fills_with_zeros: bool,
     make: impl FnOnce(Places) -> OnGradients,
 ) -> PyResult<(Bound<'py, PyTuple>, Places)> {
     let py = objects.py();
@@ -477,12 +485,19 @@ fn apply_on_tensors<'py>(
             if tensor.requires_grad() { gradient_edge(tensor) } else { Ok(None::<Edge>) }
         });
         let base = NodeBase::new(edges.collect::<torch2rust::Result<_>>()?);
-        let node: Arc<dyn Node> = Arc::new(BackwardHookFunctionBackward { base, on_gradients });
         let alias = |tensor: &Tensor| {
             let own = tensor.as_impl();
             Tensor::from_impl(Arc::new(own.shallow_copy_and_detach(own.version_counter())))
         };
         let outputs: Vec<Tensor> = tensors.iter().map(alias).collect();
+        let metadata = outputs.iter().map(InputMetadata::new).collect();
+        let node = BackwardHookFunctionBackward {
+            base,
+            outputs: metadata,
+            fills_with_zeros,
+            on_gradients,
+        };
+        let node: Arc<dyn Node> = Arc::new(node);
         let with_grad = tensors.iter().zip(&outputs);
         let with_grad = with_grad.map(|(input, output)| input.requires_grad().then_some(output));
         set_history(with_grad, &node)?;

@@ -24,7 +24,10 @@ def m(request):
 
 @pytest.fixture(autouse=True)
 def same_settings():
-    """A test must not leave a setting behind that another one sees."""
+    """A test must not leave a setting behind that another one sees. Both modules begin with the same random
+    numbers."""
+    for module in (torch, torch2rust):
+        module.default_generator.manual_seed(0)
     yield
     for module in (torch, torch2rust):
         assert module.is_grad_enabled() and not module.is_inference_mode_enabled()

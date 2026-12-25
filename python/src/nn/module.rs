@@ -92,13 +92,19 @@ pub fn place<'py>(slf: &Bound<'py, PyAny>, name: &str) -> PyResult<Bound<'py, Py
 }
 
 /// The entries of a dictionary as they are now, because what follows can change it.
-pub fn entries<'py>(dict: &Bound<'py, PyDict>) -> Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
-    dict.iter().collect()
+pub fn entries<'py>(
+    dict: &Bound<'py, PyDict>,
+) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
+    if dict.is_exact_instance_of::<PyDict>() {
+        return Ok(dict.iter().collect());
+    }
+    // An `OrderedDict` has an order of its own, which only its methods know.
+    dict.call_method0(intern!(dict.py(), "items"))?.try_iter()?.map(|item| item?.extract()).collect()
 }
 
 /// The modules directly in this one, without those that are `None`.
 pub fn submodules<'py>(slf: &Bound<'py, PyAny>) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
-    let modules = entries(&place(slf, "_modules")?);
+    let modules = entries(&place(slf, "_modules")?)?;
     let modules = modules.into_iter().filter(|(_, module)| !module.is_none());
     modules.map(|(name, module)| Ok((name.extract()?, module))).collect()
 }
@@ -584,7 +590,7 @@ fn named_members<'py>(r: &PythonArgs<'_, 'py>, dict: &str) -> PyResult<Object<'p
     let mut seen = std::collections::HashSet::new();
     let mut members = Vec::new();
     for (prefix, module) in modules {
-        for (name, value) in entries(&place(&module, dict)?) {
+        for (name, value) in entries(&place(&module, dict)?)? {
             if value.is_none() || (remove_duplicate && !seen.insert(value.as_ptr() as usize)) {
                 continue;
             }
@@ -699,7 +705,7 @@ fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         let _guard = no_grad();
         function.call1((tensor,))
     };
-    for (_, parameter) in entries(&place(slf, "_parameters")?) {
+    for (_, parameter) in entries(&place(slf, "_parameters")?)? {
         if parameter.is_none() {
             continue;
         }
@@ -712,7 +718,7 @@ fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         }
     }
     let buffers = place(slf, "_buffers")?;
-    for (name, buffer) in entries(&buffers) {
+    for (name, buffer) in entries(&buffers)? {
         if !buffer.is_none() {
             buffers.set_item(name, function.call1((buffer,))?)?;
         }
@@ -990,8 +996,8 @@ fn local_state<'py>(
     slf: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
     let hidden = slf.getattr(intern!(slf.py(), "_non_persistent_buffers_set"))?;
-    let mut state = entries(&place(slf, "_parameters")?);
-    for (name, buffer) in entries(&place(slf, "_buffers")?) {
+    let mut state = entries(&place(slf, "_parameters")?)?;
+    for (name, buffer) in entries(&place(slf, "_buffers")?)? {
         if !hidden.contains(&name)? {
             state.push((name, buffer));
         }
@@ -1060,7 +1066,7 @@ fn state_dict<'py>(
     if let Some(all) = destination.getattr_opt("_metadata")? {
         all.set_item(prefix.strip_suffix('.').unwrap_or(&prefix), &metadata)?;
     }
-    for (_, hook) in entries(&place(slf, "_state_dict_pre_hooks")?) {
+    for (_, hook) in entries(&place(slf, "_state_dict_pre_hooks")?)? {
         hook.call1((slf, &prefix, keep_vars))?;
     }
     slf.call_method1("_save_to_state_dict", (&destination, &prefix, keep_vars))?;
@@ -1071,7 +1077,7 @@ fn state_dict<'py>(
         options.set_item("keep_vars", keep_vars)?;
         module.call_method("state_dict", (), Some(&options))?;
     }
-    for (_, hook) in entries(&place(slf, "_state_dict_hooks")?) {
+    for (_, hook) in entries(&place(slf, "_state_dict_hooks")?)? {
         let result = hook.call1((slf, &destination, &prefix, &metadata))?;
         if result.is_none() {
             continue;
@@ -1096,7 +1102,7 @@ pub fn load_from_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py
     let append = |list: &Bound<'py, PyAny>, text: String| -> Unit {
         list.call_method1(intern!(py, "append"), (text,)).map(drop)
     };
-    for (_, hook) in entries(&place(slf, "_load_state_dict_pre_hooks")?) {
+    for (_, hook) in entries(&place(slf, "_load_state_dict_pre_hooks")?)? {
         hook.call1((
             &state_dict,
             &prefix,
@@ -1258,7 +1264,7 @@ impl<'py> Loading<'py> {
             }
             self.load(&child, own.as_any(), &prefix)?;
         }
-        let hooks = entries(&place(module, "_load_state_dict_post_hooks")?);
+        let hooks = entries(&place(module, "_load_state_dict_post_hooks")?)?;
         if hooks.is_empty() {
             return Ok(());
         }
@@ -1314,7 +1320,7 @@ fn extra_repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let extra: String = slf.call_method0("extra_repr")?.extract()?;
-    let children = entries(&place(slf, "_modules")?);
+    let children = entries(&place(slf, "_modules")?)?;
     let children = children.into_iter().map(|(name, child)| Ok((name.extract()?, child.repr()?.extract()?)));
     let children: Vec<(String, String)> = children.collect::<PyResult<_>>()?;
     let name: String = slf.call_method0("_get_name")?.extract()?;
