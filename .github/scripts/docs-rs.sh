@@ -27,5 +27,6 @@ while read -r package target; do
         --target-dir "$RUNNER_TEMP/docs-rs"
     echo "$((SECONDS - start)) s"
     # Macros run in the compiler, so cargo puts their documentation where that of the machine is.
-    ls "$RUNNER_TEMP"/docs-rs/{"$target/",}doc/"${package//-/_}/index.html" 2>/dev/null | grep .
+    page=doc/${package//-/_}/index.html
+    test -s "$RUNNER_TEMP/docs-rs/$target/$page" || test -s "$RUNNER_TEMP/docs-rs/$page"
 done < "$RUNNER_TEMP/documentation"

@@ -99,7 +99,7 @@ python3 -c "import torch2rust as torch; print(torch.ones(2, 3))"
 | system | CPU | GPU |
 | --- | --- | --- |
 | macOS 14 or later, Apple processor | NEON, and SME2 from the M4 on | `mps`, from macOS 15 on |
-| Linux on x86-64, glibc 2.28 or later | AVX2 with FMA, and AVX-512 for products of matrices | `cuda`, an [experiment](#nvidia-gpus) |
+| Linux on x86-64, glibc 2.28 or later | AVX2 with FMA, and AVX-512 for products of matrices | `cuda`, an [experiment][cuda] |
 
 The program looks for these instructions when it runs. Without them it computes with plain code, which is much
 slower. Windows is not supported.

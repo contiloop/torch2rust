@@ -39,8 +39,6 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" run --locked --release --package mnist_mlp -- --epochs 1
-      - name: The documentation as docs.rs builds it
-        run: .github/scripts/docs-rs.sh
       - run: python3 tests/release/check.py target/package --some
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -52,6 +50,14 @@ jobs:
           name: data
           path: data
           retention-days: 1
+
+  # A job of its own, because the nightly Rust of docs.rs can have mistakes that say nothing about the files.
+  documentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/docs-rs.sh
 
   # In the container of the wheels, whose glibc is the oldest one that we promise.
   linux:
