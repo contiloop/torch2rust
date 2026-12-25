@@ -1,0 +1,72 @@
+# Known problems
+
+Each entry: when it happens and what you see, what suffers, why it is not solved, what could solve it.
+
+## `cuda` was never tried on hardware
+
+- **When:** always. No machine with an NVIDIA GPU belongs to the project.
+- **Suffers:** results may be wrong, kernels may be refused by NVIDIA's assembler, speed and memory use are unknown.
+- **Why not solved:** it needs the hardware, or a user who runs the command in `docs-site/cuda.md`.
+- **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
+  above 4 million. Outputs that share a part of an input's memory were not looked at.
+
+## Large matrix products on M1 to M3
+
+- **When:** `float32` products above about 256x256 on a processor without SME2.
+- **Suffers:** probably slower than PyTorch, which uses a unit that Apple does not document. In a trial on the M4 Pro, NEON
+  alone reached 944 GFLOPS where PyTorch had 2,570.
+- **Why not solved:** no such Mac, and the project does not call Accelerate.
+
+## Kernels with 512-bit vectors on x86-64
+
+- **When:** `gelu`, `tanh`, `log`, `sin` on a processor with AVX-512.
+- **Suffers:** 0.4 to 0.5 times the speed of PyTorch. The step of `char_gpt` on an Intel Xeon is level with PyTorch (0.98).
+- **Why not solved:** only the matrix products have 512-bit code. The vector layer in `crates/torch2rust-cpu/src/native/cpu/vec` would need a level
+  for AVX-512, and a machine to measure it on.
+
+## Sums over columns on x86-64
+
+- **When:** `sum(0)` of 1000x1000 `float32`, and the gradient of batch norm.
+- **Suffers:** 0.6 to 0.7 times the speed of PyTorch.
+- **Why not solved:** the cause was not found. Vector width does not explain it, because the ratio is the same with AVX2.
+
+## Attributes of modules in Python
+
+- **When:** programs that read or set attributes of modules in a hot loop, or call empty modules (484 against 170 ns).
+- **Suffers:** very small models. The examples are still faster than in PyTorch.
+- **Why not solved:** `Module` is a Python class with methods in Rust. It was not looked into.
+
+## Speed on virtual machines depends on the processor
+
+- **When:** batch norm's gradient and layer norm on AMD EPYC became up to 1.4 times slower with the last change, which made
+  them faster on Intel.
+- **Why not solved:** the order of the loops helps one and costs the other. It would need a choice for each processor.
+
+## Differences from PyTorch in rare calls
+
+- `all.out` and `any.out` into `uint8` treat 0.5 as true; PyTorch makes 0 of it on the CPU.
+- `tril_` and `triu_` on a tensor that overlaps itself are refused.
+- `addmv` with a 0-d `self` and an empty matrix returns the shape `[0]`, PyTorch `[]`.
+- An infinite pixel reaches all pixels of its tile in a 3x3 convolution on `mps`, not only its nine neighbours.
+- `2 - x` has the node `SubBackward0` in place of `RsubBackward1`.
+- **Suffers:** programs that depend on exactly these. **Why not solved:** each would cost speed or a kernel of its own, and
+  nobody has asked for it.
+
+## No warnings
+
+- **When:** PyTorch prints a warning, such as for different shapes in `mse_loss` or `softmax` without `dim`.
+- **Suffers:** a mistake that PyTorch points out stays unnoticed.
+- **Why not solved:** c10 has no mechanism for warnings yet. It needs one that Rust, Python and C can redirect.
+
+## A killed process leaves a temporary file
+
+- **When:** the process is killed while it saves. A file `.torch2rust-*.tmp` stays next to the target.
+- **Suffers:** disk space only. The old file is intact.
+- **Why not solved:** the rename needs a file with a name. Linux has files without one that can get a name later; for macOS
+  no such way was found.
+
+## macOS on GitHub
+
+- **When:** at busy times. A job ends with "not acquired by Runner", or waits for more than an hour.
+- **Suffers:** a commit can be on `main` with its macOS result missing.
+- **Why not solved:** outside of the project. Repeat the jobs, and rely on `verify` on a Mac.

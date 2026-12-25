@@ -1,0 +1,52 @@
+# Status
+
+Stage 1 of the port, version 0.1.0, is built and not published. 819 of the 7,685 files are started: 107 `ported`, 126
+`merged`, 247 `replaced`, 339 `partial`.
+
+## Works and is verified
+
+"Verified" means that tests compare it with PyTorch 2.12.1 on this kind of machine.
+
+| part | macOS 15, M4 Pro | Linux x86-64 on GitHub |
+| --- | --- | --- |
+| 228 operators in 547 forms, with gradients, on the CPU | verified | verified, with AVX2 and AVX-512 on AMD |
+| the same on `mps`, without `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial`, `unfold` | verified | – |
+| layers: linear, convolution over 1 and 2 dimensions, pooling, batch, layer and group norm, embedding, dropout, attention, transformer encoder, 6 activations, softmax, 5 losses | verified | verified on the CPU |
+| SGD, Adam, AdamW | verified | verified on the CPU |
+| `.pt` and safetensors in both directions, damaged and hostile files | verified | verified |
+| datasets, samplers, `DataLoader` with threads (Rust) and processes (Python) | verified | verified |
+| Python package, abi3 for 3.10 and later | verified with 3.14; wheel tried with 3.10 and 3.14 | same |
+| C interface with 696 functions | verified, also with AddressSanitizer and `leaks` | verified, also with AddressSanitizer and LeakSanitizer |
+| three epochs of `mnist_mlp` and `mnist_cnn` within 0.5 points of PyTorch | verified in all languages that have the example | verified on the CPU |
+| packages for crates.io and PyPI, archives for C | built and tried by `release.yml` | same |
+
+## Built, not verified
+
+- **`cuda`:** compiled on Linux, all kernels translated to PTX. Nothing has run on an NVIDIA GPU.
+- **macOS 14**, for which the files are built. Only macOS 15 was available.
+- **M1 to M3:** neither correctness nor speed was looked at on one. Large matrix products are probably slower than in
+  PyTorch, because these processors have no SME2.
+- **AVX-512 on Intel processors:** only the benchmarks ran there, not the tests.
+- **Uploads, docs.rs and the installation from crates.io and PyPI:** only dry runs.
+
+## Before 0.1.0 is published
+
+1. Measure all tables of `benches/RESULTS.md` on an idle Mac. Those of the Mac are from before the last changes of the CPU
+   kernels, and those from Python are empty.
+2. Remove "Not released yet" and "preliminary" from the README.
+3. The maintainer publishes with `RELEASING.md`.
+
+## Remaining, in this order
+
+1. **What new users miss first:** `//` and `%`, `optim.lr_scheduler`, `F.pad`, `F.interpolate`, `F.normalize`, mixed
+   precision.
+2. **The rest of the operators** (1,331 names), all `nn` modules and optimizers, computing in `float16` and `bfloat16`,
+   complex numbers, linear algebra, FFT, sparse tensors, `autograd.Function`, hooks for all modules, Windows.
+3. **The compiler:** `torch.fx`, `torch.export`, functorch, `torch.compile`. How to port the part that reads Python bytecode
+   is a decision for the maintainer when this stage begins.
+4. **Distributed training.**
+5. **Quantization.**
+6. **Profiler, ONNX, nativert, TorchScript, Vulkan.**
+
+The dispatcher already has all dispatch keys of PyTorch with their numbers and order, for stages 2 to 5. Inserting one later
+would change every registration.

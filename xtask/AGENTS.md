@@ -1,0 +1,16 @@
+# xtask
+
+**Owns:** the commands of `cargo xtask`: setup, data, checks, measurements, generated files, release files.
+
+**Does not own:** steps that only GitHub does. A check in a workflow calls a command from here, so that everybody can run it.
+
+**Must hold**
+- `verify` runs all checks, also after one has failed, and names those that failed. It writes no file that git knows.
+- A command that generates a file has `--check`, which `verify` uses.
+- No command installs anything outside of the project folder, publishes, or needs a token.
+- The pinned PyTorch and the rule for files to port are only in `upstream.rs`.
+- `deps` lists what the inner crates may use. A longer list needs a reason that holds for all systems.
+- `bench` lets both sides take turns, and compares medians.
+
+**Tests:** `cargo test -p xtask`. The checks themselves need a test that breaks them: a file with a wrong header, a forbidden
+dependency.

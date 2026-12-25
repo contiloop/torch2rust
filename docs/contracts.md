@@ -1,0 +1,83 @@
+# What users can rely on
+
+The version begins with 0, so a new second number may change any interface below. A new third number only corrects mistakes.
+All packages have the same version.
+
+## All languages
+
+- **Reference:** names, arguments, defaults, shapes, strides, types and kinds of errors are those of PyTorch 2.12.1.
+- **Result:** for `float32` within 1e-5 on the CPU and 1e-4 on a GPU, times the size of the number if that is above 1. Not
+  equal bit by bit.
+- **Devices:** `cpu`, `mps` (Apple processor and macOS 15), `cuda` (off, never tested on hardware). A lacking operator is an
+  error.
+- **Missing parts:** an operator without a kernel is a `NotImplementedError` with its name.
+- **Threads:** every object can be used by several threads. The order of two writes is open.
+- **Systems:** macOS 14 on Apple processors, Linux on x86-64 with glibc 2.28, both and later. Elsewhere it may compile from
+  source and then uses plain kernels.
+
+## Errors
+
+| kind in Rust | status in C | exception in Python | when |
+| --- | ---: | --- | --- |
+| `Runtime` | 1 | `RuntimeError` | shapes that do not fit, devices that differ, a graph that was used, a broken `.pt` archive |
+| `Index` | 2 | `IndexError` | a dimension or an index out of range |
+| `Value` | 3 | `ValueError` | a wrong setting, a broken safetensors file |
+| `Type` | 4 | `TypeError` | a wrong type of argument, `float64` on `mps`, NULL in C where something is needed |
+| `NotImplemented` | 5 | `NotImplementedError` | something that PyTorch has and torch2rust does not |
+| `OutOfMemory` | 6 | `torch2rust.OutOfMemoryError`, a `RuntimeError` | after the cache was emptied and a second try failed |
+| `Assertion` | 7 | `AssertionError` | `cuda` before it is switched on |
+| `Key` | 8 | `KeyError` | an unknown name in a container |
+| `Attribute` | 9 | `AttributeError` | |
+| `Io` | 10 | `OSError`, `FileNotFoundError` | the system could not read or write |
+| `Unpickling` | 11 | `pickle.UnpicklingError` | a name in a `.pt` file that is not allowed, an old format |
+| `Internal` | 12 | `RuntimeError` | a panic, which is a bug of torch2rust |
+
+0 is success in C. A number never gets another meaning.
+
+## Rust: crate `torch2rust`
+
+- **Call:** `use torch2rust as torch;`, and every path of Python follows. No function has to be called first.
+- **Input:** `f` takes what Python requires, `f_opts` also a structure `FOpts` with the defaults of PyTorch.
+- **Output and errors:** `f` returns the result and panics with PyTorch's message. `try_f` returns `Result<_, Error>` with
+  `kind()` and `message()`.
+- **Overloads:** one form has the plain name. The others add the name of the overload in `native_functions.yaml`:
+  `sum`, `sum_dim_intlist`. A number in place of a second tensor adds `_scalar`.
+- **Handles:** `shallow_clone()` is the same tensor again, `clone()` copies the numbers.
+- **Memory:** `with_data` and `with_data_mut` give a slice of a contiguous CPU tensor of the matching type. Another type is
+  a `Type` error, and a tensor on a GPU or with gaps a `Runtime` error.
+- **Models:** a structure with `#[derive(Module)]` and an implementation of `Forward<Input>`.
+- **Oldest Rust:** `rust-version` in `Cargo.toml`, 1.95.
+- The crates `torch2rust-*` are parts without a promise. Programs use only `torch2rust`.
+
+## Python: package `torch2rust`
+
+- **Call:** `import torch2rust as torch`. A program for PyTorch changes only the lines that import it.
+- **Missing names** raise an error that is a `NotImplementedError` and an `AttributeError`, so `hasattr` is `False`.
+- **One wheel** for each system works on Python 3.10 and later. NumPy is optional.
+- `from_numpy` and `.numpy()` share memory, and changes from outside are not locked.
+- Long computations give up the lock of the interpreter.
+- Tensors of torch2rust and PyTorch cannot be mixed. Packages that import PyTorch, such as torchvision, still use PyTorch;
+  NumPy arrays go between them.
+
+## C: `torch2rust.h`
+
+- **Call:** each function returns a `t2r_status`. Results go to the last arguments. After an error they
+  are NULL or 0, so they can be freed in any case.
+- **Errors:** `t2r_last_error()` has the text of the last error of this thread, valid until its next call. No panic and no
+  exception reaches the program.
+- **Ownership:** the program frees each pointer that a function has written, once, with the function that the header names.
+  NULL can be freed. No function takes over an argument.
+- **Names:** `t2r_` and the name of the operator in Rust. All arguments are given; NULL stands for one that Python would
+  leave out, where the header allows it.
+- **Versions:** a program needs the library with the `T2R_ABI_VERSION` of its header. `t2r_abi_version()` tells the one of
+  the library. The number rises whenever a declaration changes or disappears. New functions do not raise it.
+- Not in C: `.pt` files, the state of optimizers, `nn.init`, clipping of gradients, hooks, the `DataLoader`.
+
+## Files
+
+| | reads | writes | refuses |
+| --- | --- | --- | --- |
+| `.pt` | what `torch.save` of 1.6 or later wrote from tensors, numbers, texts, lists, tuples, dictionaries | what `torch.load(weights_only=True)` opens | code, own classes, sets, bytes, complex numbers, compressed archives, older formats |
+| safetensors | the format of the package `safetensors` | the same bytes as the package | sizes that do not fit the file |
+
+`map_location` takes a name, a device or pairs of them. A function is not supported.

@@ -1,0 +1,89 @@
+# Operations
+
+## Set up a machine
+
+Needed first: Rust 1.99.1 with rustfmt and clippy, [uv](https://docs.astral.sh/uv/), git, a C compiler (the Command Line
+Tools on a Mac), about 25 GB of free disk. A Mac with macOS 15 and an Apple processor for `mps`; Linux on x86-64 works
+without it.
+
+```sh
+git clone https://github.com/contiloop/torch2rust && cd torch2rust
+cargo xtask setup     # Python 3.14 with PyTorch 2.12.1 in .venv, the source of PyTorch in .cache, cargo-deny
+cargo xtask data      # MNIST and Tiny Shakespeare in data/, with SHA-256; tests and examples need them
+cargo xtask verify    # every check; has to print "every check passed"
+```
+
+`setup` comes first, because the other two use `.venv`. It installs nothing outside of the folder. If `rustc` has another
+version, it stops and says how to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to a fresh
+clone.
+
+## Commands
+
+| command | what it does | when |
+| --- | --- | --- |
+| `cargo xtask verify` | format, clippy, all tests in Rust, Python and C, generated files, licences, advisories | before each commit on `main`; 4 to 10 minutes on an M4 Pro |
+| `cargo test -p torch2rust-cpu` | the tests of one crate | while working |
+| `cargo xtask linking` | registration with fat LTO and shared libraries | after a change of the registration or the profiles |
+| `cargo xtask training` | three epochs of the examples in Rust, C and Python next to PyTorch; at most 0.5 points apart | after a change of kernels, gradients or optimizers |
+| `cargo xtask portmap` | writes `port/map.csv` | after a change of the first lines of a file; commit the map |
+| `cargo xtask header` | writes the header for C and `abi.txt` | after a change of the C interface; refuses a break without a new `T2R_ABI_VERSION` |
+| `cargo xtask licences` | writes `THIRD_PARTY_LICENSES` | after a change of dependencies |
+| `cargo xtask python [--debug]` | the Python package in `target/python` or `target/python-debug` | then set `PYTHONPATH` to it |
+| `cargo xtask capi [--archive]` | libraries for C in `target/capi` | |
+| `cargo xtask bench [name…] [--save]` | measures next to PyTorch | see below |
+| `cargo xtask version [new]` | prints or changes the version everywhere | |
+| `cargo xtask crates` | makes the packages for crates.io and trains with them outside of the repository | before a release |
+
+`target` grows to 15 GB and more during `verify`. Delete it when disk gets short; expected values in `target/parity` are
+made again.
+
+## Environment variables
+
+| variable | values | effect |
+| --- | --- | --- |
+| `TORCH2RUST_CPU_CAPABILITY` | `default`, `neon`, `sme2`, `avx2`, `avx512` | uses at most these instructions, to test other kernels; one that the processor lacks is not used |
+| `OMP_NUM_THREADS`, `MKL_NUM_THREADS` | a number above 0 | threads; the second wins. Without them, one for each performance core |
+| `TORCH2RUST_EXPERIMENTAL_CUDA` | `1` | switches `cuda` on. `0` or nothing means off, and another value prints a warning |
+| `CUDA_PATH` | a folder | the CUDA Toolkit, if it is not in a usual place |
+
+## Checks on GitHub
+
+`verify.yml` runs for each push to `main`, for pull requests, and for a branch by hand:
+
+```sh
+gh workflow run verify.yml --ref <branch>
+```
+
+| job | shows |
+| --- | --- |
+| `verify` on macOS and Linux | the same as `cargo xtask verify` |
+| `instructions` | the kernels without vector instructions, with AVX2, and on one thread |
+| `linking`, `training` on both | the two commands |
+| `cuda` | compiles the feature and translates all kernels to PTX. Nothing runs on a GPU |
+
+- The macOS jobs take up to 40 minutes, and sometimes GitHub has no machine ("not acquired by Runner"). Then
+  `gh run rerun <id> --failed`.
+- A new push to `main` cancels the run of the push before. That is no failure, but its macOS result is lost.
+- GitHub's Macs offer no `mps` and no SME2. The tests skip these there, so run `verify` on a Mac as well.
+- Regenerate and commit `port/map.csv` before pushing a branch, or `verify` fails for that alone.
+
+## Measuring
+
+1. Close other programs and look at `uptime`: the load average should be below 2. Two busy cores change results by a tenth.
+2. `cargo xtask bench` compiles everything, then both programs take turns for nine rounds, and the table has the medians.
+   Names choose the rows: `cargo xtask bench matmul/f32`.
+3. `--save` replaces the table in `benches/RESULTS.md` and the rows of the README. Linux has tables of its own.
+4. Compare an old and a new program in turns when the difference is below 10 %. A run after the other says little.
+5. Write down what was tried without success in `benches/RESULTS.md`, or somebody will try it again.
+
+Do not measure in GitHub's jobs: several virtual machines share a processor, and which processor it is depends on chance.
+
+## Release
+
+`release.yml` builds every file, tries each one on a machine without Rust, and prints sizes and SHA-256. It can be started
+by hand and runs for branches `check/release-*`. It cannot publish. `RELEASING.md` has the commands with which the
+maintainer publishes, in this order: draft on GitHub, crates.io, PyPI, then the draft becomes public.
+
+- The first release adds 12 crates. crates.io accepts five new ones at once and then one every ten minutes.
+- The Linux job compiles LLVM for about 30 minutes when its version has changed, and takes it from a cache otherwise.
+- Files for macOS are built with `MACOSX_DEPLOYMENT_TARGET=14.0`, those for Linux in the container `manylinux_2_28`.
