@@ -84,6 +84,6 @@ Do not measure in GitHub's jobs: several virtual machines share a processor, and
 by hand and runs for branches `check/release-*`. It cannot publish. `RELEASING.md` has the commands with which the
 maintainer publishes, in this order: draft on GitHub, crates.io, PyPI, then the draft becomes public.
 
-- The first release adds 12 crates. crates.io accepts five new ones at once and then one every ten minutes.
+- crates.io accepts five crates with a new name at once and then one every ten minutes. A stage that adds more needs that time.
 - The Linux job compiles LLVM for about 30 minutes when its version has changed, and takes it from a cache otherwise.
 - Files for macOS are built with `MACOSX_DEPLOYMENT_TARGET=14.0`, those for Linux in the container `manylinux_2_28`.

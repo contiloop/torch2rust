@@ -1,6 +1,6 @@
 # Status
 
-Stage 1 of the port, version 0.1.0, is built and not published. 819 of the 7,685 files are started: 107 `ported`, 126
+Stage 1 of the port, version 0.1.0, was published on 25 December 2026. 819 of the 7,685 files are started: 107 `ported`, 126
 `merged`, 247 `replaced`, 339 `partial`.
 
 ## Works and is verified
@@ -29,14 +29,20 @@ Stage 1 of the port, version 0.1.0, is built and not published. 819 of the 7,685
 - **AVX-512 on Intel processors:** only the benchmarks ran there, not the tests.
 - **Speed on an idle Mac.** The tables of the Mac are from before the last changes of the CPU kernels, and the table of the
   Python package is empty.
-- **Uploads, docs.rs and the installation from crates.io and PyPI:** only dry runs.
 
-## Before 0.1.0 is published
+## Release 0.1.0
 
-The maintainer publishes with `RELEASING.md`. The files are built from the branch `check/release-0.1.0`, whose README no
-longer says "Not released yet". `main` gets this commit right before the first upload.
+All files come from commit `4e82815`, which has the tag `v0.1.0`.
 
-The speed is published as preliminary. The maintainer has decided not to measure again for this version.
+| where | what | tried after publishing |
+| --- | --- | --- |
+| [PyPI](https://pypi.org/project/torch2rust/) | wheels for macOS and Linux, and the source | the wheel for macOS |
+| [crates.io](https://crates.io/crates/torch2rust) | 12 crates | `cargo add torch2rust` on macOS |
+| [GitHub](https://github.com/contiloop/torch2rust/releases/tag/v0.1.0) | archives for C on macOS and Linux | the archive for macOS |
+
+- The wheel for macOS was built on the maintainer's Mac, because GitHub had no Mac free. All other files are from the
+  workflow `release`, which tried those for Linux before.
+- The speed was published as preliminary. The maintainer decided not to measure again for this version.
 
 ## Remaining, in this order
 

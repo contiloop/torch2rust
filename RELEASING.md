@@ -21,14 +21,14 @@ settings of the repository. Delete both tokens after the release.
 - **crates.io:** log in with GitHub and confirm your email address in the
   [settings](https://crates.io/settings/profile). Make a [token](https://crates.io/settings/tokens) with the scopes
   `publish-new` and `publish-update`, for crates that match `torch2rust*`, which expires after a few days.
-- **PyPI:** the account needs two-factor authentication. Make a [token](https://pypi.org/manage/account/token/). For the
-  first release it has to be for the whole account, because the project does not exist yet.
+- **PyPI:** the account needs two-factor authentication. Make a [token](https://pypi.org/manage/account/token/) for the
+  project `torch2rust` alone.
 
 ## 1. Prepare
 
 1. Decide whether to measure the speed again: `cargo xtask bench --save`, on a Mac on which nothing else runs. It writes
    `benches/RESULTS.md` and the table of the README. Otherwise the texts keep the word "preliminary", as for 0.1.0.
-2. For a new version, run `cargo xtask version 0.2.0` and describe it in `CHANGELOG.md`. For 0.1.0, both are done.
+2. Run `cargo xtask version <version>`, and describe the version in `CHANGELOG.md`.
 3. Read `README.md` once more. crates.io and PyPI show the README of a version for ever.
 4. `cargo xtask verify`, commit on a branch `check/release-<version>` and push it. The README there can describe the new
    version, while the one on `main` still describes what users can install.
@@ -54,9 +54,27 @@ gh run download <number> --name release --dir $files
   `gh run rerun <number> --failed` starts it again.
 - **The machines of GitHub do not offer `mps`.** On a Mac with macOS 15, this trains there as well:
   `tests/release/wheel.sh .venv/bin/python $files/*macosx*.whl data`
-- **Publish these files,** and none that you have built yourself. The table has to be the one on the page of the run.
+- **Without a Mac from GitHub,** the job `macos` is cancelled each time, and the artifact `release` does not exist. Then
+  download `files-crates` and `files-linux`, and build the two files for the Mac here, as described below.
+- **Publish these files,** and no others. The table has to be the one on the page of the run.
 - **The packages for crates.io are made again** when you publish them, so `git status` has to be clean, and
   `git rev-parse HEAD` the commit of the run.
+
+**The files for the Mac, built here.** 0.1.0 was published with such a wheel. Work in a new clone of the release commit, so
+that nothing from the checkout gets in, and set what the job `macos` sets:
+
+```sh
+git clone --branch "check/release-$version" . target/mac && cd target/mac
+export MACOSX_DEPLOYMENT_TARGET=14.0
+export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo/registry/src=/cargo --remap-path-prefix=$PWD=/torch2rust"
+(cd python && uvx maturin==1.17.0 build --release --out ../target/dist)
+cargo xtask capi --archive
+```
+
+Copy both files from `target/mac/target/dist` to `$files`, run `check.py` on all files, and try them with
+`tests/release/wheel.sh` and `tests/release/c.sh`. Rust from Homebrew has a standard library that was built for macOS 15. The
+wheel needs the same functions of macOS as one from GitHub, but a program for macOS 14 that links the static library for C
+gets warnings from the linker.
 
 ## 3. Draft on GitHub
 
@@ -85,26 +103,18 @@ export CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS=cargo:macos-keychain
 cargo login
 ```
 
-**The first release** has 12 new crates, and crates.io allows five at once and then one every ten minutes. Before that day,
-you can ask help@crates.io for a higher limit, which they give only in exceptional cases. So plan 70 minutes. Each crate
-comes after those that it needs:
-
-```sh
-for name in torch2rust-c10 torch2rust-codegen torch2rust-macros torch2rust-aten torch2rust-autograd; do
-    cargo publish --locked --package "$name" || break
-done
-for name in torch2rust-cpu torch2rust-data torch2rust-gpu torch2rust-serialize torch2rust-nn torch2rust-optim \
-    torch2rust; do
-    sleep 610
-    cargo publish --locked --package "$name" || break
-done
-```
-
-**Later releases** have new versions of known crates, for which the limit is 30 at once. Cargo knows the order:
+Cargo knows the order:
 
 ```sh
 cargo publish --workspace --locked
 ```
+
+Of new versions, crates.io allows 30 at once. Of crates with a new name, it allows five and then one every ten minutes, so
+0.1.0 took 75 minutes. Publish such crates one by one, each after those that it needs, with
+`cargo publish --locked --package <name>`.
+
+**Compare each crate with the tested file** when it is there. `https://index.crates.io/to/rc/<name>` has its SHA-256 as
+`cksum`. The page and the interface of crates.io can lag behind.
 
 **If it stops in the middle,** nothing is broken: nobody uses the parts before `torch2rust` is there, which comes last. Read
 the message.
@@ -113,7 +123,7 @@ the message.
 - *A timeout while waiting for the index:* look at `https://crates.io/crates/<name>` whether the crate has arrived.
 - *Anything else:* solve it without changing the files of a crate that is published already.
 
-Then run the loop again with the crates that are missing, from the same commit. If a file of a published crate has to change,
+Then publish the crates that are missing, one by one and from the same commit. If a file of a published crate has to change,
 choose a new version, begin again with step 1, and yank the old one: `cargo yank --version <old> <name>`.
 
 At the end, `cargo logout`.
@@ -129,8 +139,6 @@ target/twine/bin/twine upload --username __token__ $files/*.whl "$files/torch2ru
 
 If it stops in the middle, repeat it with `--skip-existing`. To rehearse, use `--repository testpypi`, for which you need an
 account and a token of <https://test.pypi.org>.
-
-After the first release, make a token for the project `torch2rust` alone for the next one.
 
 ## 6. Publish the draft
 
