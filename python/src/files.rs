@@ -183,6 +183,7 @@ pub fn to_object<'py>(py: Python<'py>, value: &IValue) -> PyResult<Object<'py>> 
         }
         IValue::Size(sizes) => size_object(py, sizes)?.into_any(),
         IValue::Dict(dict) => dict_object(py, dict)?,
+        other => return Err(NotInTorch2rust::error(&format!("a file with {other:?}"))),
     })
 }
 

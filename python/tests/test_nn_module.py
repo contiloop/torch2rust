@@ -1062,3 +1062,15 @@ def test_copies_with_a_handle():
 
 def double(module, args, result):
     return result * 2
+
+
+def test_max_pool_with_the_places():
+    def run(m):
+        pool = m.nn.MaxPool2d((2, 3), stride=2, padding=1, return_indices=True)
+        x = m.arange(48.0).reshape(1, 2, 4, 6).requires_grad_()
+        values, places = pool(x)
+        values.sum().backward()
+        pool.return_indices = False
+        return values, places, x.grad, pool(x), repr(pool)
+
+    same(run, works=True)

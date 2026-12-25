@@ -14,7 +14,6 @@
 use crate::binding::{Binding, Object, binding};
 use crate::class::NewClass;
 use crate::exceptions::{OrRaise, without_gil};
-use crate::missing::NotInTorch2rust;
 use crate::nn::functional::{Legacy, warn_about_implicit_dim, warn_about_sizes};
 use crate::nn::module::{MODULE, init_state, load_from_state_dict};
 use crate::nn::settings::{
@@ -25,7 +24,7 @@ use crate::python_variable::as_tensor;
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
-use pyo3::types::{PyString, PyType};
+use pyo3::types::{PyDict, PyString, PyType};
 use torch2rust::nn::modules::activation::NonDynamicallyQuantizableLinear;
 use torch2rust::nn::{self, Buffer, Forward, Module, Reduction, Size};
 use torch2rust::{Dict, IValue, Tensor};
@@ -297,9 +296,7 @@ fn max_pool_signature() -> String {
 
 fn init_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opts = nn::MaxPool2dOpts::default();
-    if Optional::read(r, 4, false)? {
-        return Err(NotInTorch2rust::error("MaxPool2d with return_indices=True"));
-    }
+    let return_indices = Optional::read(r, 4, false)?;
     let opts = nn::MaxPool2dOpts {
         stride: Optional::read(r, 1, opts.stride)?,
         padding: Optional::read(r, 2, opts.padding)?,
@@ -308,8 +305,22 @@ fn init_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     };
     let size: Size<2> = required(r, 0)?;
     finish(r, move || Ok(nn::MaxPool2d::new_opts(size, opts)))?;
-    r.self_object().setattr("return_indices", false)?;
+    r.self_object().setattr("return_indices", return_indices)?;
     none(r.py())
+}
+
+/// The layer in Rust has only the first of the two results.
+fn forward_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    if !layer.getattr("return_indices")?.is_truthy()? {
+        return forward::<nn::MaxPool2d>(r);
+    }
+    let settings = PyDict::new(r.py());
+    for name in ["stride", "padding", "dilation", "ceil_mode", "return_indices"] {
+        settings.set_item(name, layer.getattr(name)?)?;
+    }
+    let function = r.py().import("torch2rust.nn.functional")?.getattr("max_pool2d")?;
+    function.call((r.required(0)?, layer.getattr("kernel_size")?), Some(&settings))
 }
 
 options! {
@@ -762,7 +773,7 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
 
     let pooling = file("pooling");
     let base = pooling.add("_MaxPoolNd", module, "What all max poolings are.\n", Vec::new())?;
-    let mut methods = layer!(nn::MaxPool2d);
+    let mut methods = layer!(nn::MaxPool2d, forward_max_pool2d);
     methods.push(binding!(Class, c"__init__", max_pool_signature, init_max_pool2d, ""));
     let doc = "The largest element of each window. `stride` is `kernel_size` if it is not given.\n";
     pooling.add("MaxPool2d", &base, doc, methods)?;

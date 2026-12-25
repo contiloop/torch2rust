@@ -4,6 +4,7 @@
 import copy
 import math
 import operator
+import pickle
 
 import numpy as np
 import pytest
@@ -440,13 +441,41 @@ def test_copies(m):
     assert values["x"].extra == [1, 2] and values["x"].extra is not x.extra
     values["x"][2] = 100
     assert values["view"][0] == 100 and x[2] == 2
-    assert copy.copy(x).tolist() == x.tolist()
+    twin = copy.copy(x)
+    assert twin is not x and twin.extra is x.extra
+    twin += 1
+    # They have the same memory, but count their changes apart.
+    assert x.tolist() == [1, 2, 3, 4, 5, 6] and x._version == 0
+    x -= 1
+    small = copy.copy(view)
+    small[0] = 7
+    assert x[2] == 7
+    x[2] = 2
+    parameter = m.nn.Parameter(m.ones(2))
+    twin = copy.copy(parameter)
+    assert type(twin) is m.nn.Parameter and twin.requires_grad and twin.is_leaf
+    with m.no_grad():
+        twin += 1
+    assert parameter.tolist() == [2, 2]
+    twin = copy.copy(parameter * 2)
+    assert twin.requires_grad and twin.is_leaf
     leaf = m.ones(2, requires_grad=True)
     (leaf * 3).sum().backward()
     twin = copy.deepcopy(leaf)
     assert twin.requires_grad and twin.grad.tolist() == [3.0, 3.0] and twin.grad is not leaf.grad
     with pytest.raises(RuntimeError):
         copy.deepcopy(leaf * 2)
+
+
+def test_copies_on_a_gpu(m):
+    if not torch2rust.backends.mps.is_available():
+        pytest.skip("no GPU of Apple")
+    x = m.arange(6.0, device="mps")
+    twin = copy.copy(x[2:])
+    twin += 1
+    assert twin.device.type == "mps" and x.tolist() == [0, 1, 3, 4, 5, 6]
+    back = pickle.loads(pickle.dumps(x[2:]))
+    assert back.device.type == "mps" and back.tolist() == [3, 4, 5, 6] and back.storage_offset() == 2
 
 
 @pytest.mark.parametrize("name", ["float32", "int64", "bool", "bfloat16"])

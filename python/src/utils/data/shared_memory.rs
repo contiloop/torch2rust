@@ -19,7 +19,7 @@ use std::ptr::null_mut;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use torch2rust::{DeviceType, MemoryFormat, ScalarType, Tensor};
 use torch2rust_aten::ops;
-use torch2rust_c10::{DataPtr, DimVector, Storage, TensorImpl, compute_dispatch_key};
+use torch2rust_c10::{DataPtr, Storage, TensorImpl, compute_dispatch_key};
 
 /// Smaller tensors go through the socket with the rest of a batch. A segment takes some calls of the
 /// system and at least a page.
@@ -135,12 +135,8 @@ fn tensor_on(
     let storage = Storage::new(nbytes, data, None, false)?;
     let keys = compute_dispatch_key(Some(dtype), None, None)?;
     let mut tensor = TensorImpl::new(storage, keys.into(), dtype);
-    let mut strides = DimVector::from_elem(1, size.len());
-    for i in (1..size.len()).rev() {
-        strides[i - 1] = strides[i] * size[i].max(1);
-    }
     let meta = tensor.get_mut();
-    meta.set_sizes_and_strides(size, &strides, Some(0))?;
+    meta.set_sizes_contiguous(size)?;
     // The numbers come from another process.
     meta.check_storage_bounds(nbytes)?;
     Ok(Tensor::from_impl(tensor.into()))

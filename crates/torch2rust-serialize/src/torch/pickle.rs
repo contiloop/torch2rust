@@ -178,6 +178,7 @@ impl Pickler {
             IValue::Size(sizes) => self.save_size(sizes)?,
             IValue::List(items) => self.save_list(items, depth)?,
             IValue::Dict(dict) => self.save_dict(dict, depth)?,
+            other => return Err(torch_error!(NotImplemented, "cannot save {other:?} yet")),
         }
         Ok(())
     }

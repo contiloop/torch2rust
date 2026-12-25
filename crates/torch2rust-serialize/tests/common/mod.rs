@@ -92,6 +92,7 @@ impl Description {
                 }
                 result
             }
+            other => panic!("the tests do not know {other:?}"),
         }
     }
 

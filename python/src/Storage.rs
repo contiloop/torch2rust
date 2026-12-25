@@ -58,6 +58,10 @@ impl PyUntypedStorage {
         self.0.resizable()
     }
 
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::serialization::reduce_storage(py, &self.0)
+    }
+
     /// Two objects for the same memory are equal.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
         other.cast::<PyUntypedStorage>().is_ok_and(|other| self.0.is_alias_of(&other.get().0))

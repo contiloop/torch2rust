@@ -201,12 +201,17 @@ def test_pickles_between_processes():
 
 
 def test_a_hostile_pickle_is_an_error():
-    rebuild, (cls, data, *rest) = torch2rust.ones(4).__reduce_ex__(2)
+    rebuild, (cls, storage, *rest) = torch2rust.ones(4).__reduce_ex__(2)
+    rebuild_storage, (data, device) = storage.__reduce__()
+    assert len(data) == 16 and device == "cpu"
     for size, stride, offset in ([(5,), (1,), 0], [(4,), (2,), 0], [(4,), (1,), 1], [(4,), (1,), -1], [(2**62,), (4,), 0]):
         with pytest.raises((RuntimeError, OverflowError)):
-            rebuild(cls, data, "float32", offset, size, stride, False, "cpu", None)
-    with pytest.raises(TypeError):
-        rebuild(int, data, *rest)
+            rebuild(cls, rebuild_storage(data, device), "float32", offset, size, stride, False, None)
+    for wrong in [(int, storage, *rest), (cls, data, *rest), (cls, None, *rest)]:
+        with pytest.raises(TypeError):
+            rebuild(*wrong)
+    with pytest.raises(RuntimeError):
+        rebuild_storage(data, "nowhere")
 
 
 def test_plain_pickles_do_not_share(m):

@@ -126,6 +126,7 @@ impl Default for LoadOpts {
 /// let some = MapLocation::from([("cuda:0", "mps"), ("cuda:1", "cpu")]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MapLocation {
     All(String),
     /// From the name in the file to another one. Names that are missing stay as they are.

@@ -51,7 +51,9 @@ with them is a `NotImplementedError`.
 **Workers of a `DataLoader`** are processes in Python, as in PyTorch, and threads in Rust.
 
 **An optimizer has one implementation**, which updates a parameter in one pass. It accepts `foreach` and `fused` and
-computes the same with either.
+computes the same with either. The learning rate is a number, not a tensor.
+
+**A list that a file contains in several places** becomes several lists in `torch.load`. Tensors stay one.
 
 **Random numbers on a GPU** have the distributions of PyTorch but other values.
 
@@ -83,6 +85,10 @@ of the operator or the other path says:
   fails in the gradient.
 - **`out` tensors.** PyTorch fails for `matmul` with an `out` that cannot be viewed as a matrix. Its internal
   `native_batch_norm` returns a wrong mean there if the elements of the input are not neighbours in memory.
+- **The gradient of `batch_norm` on the CPU** for a `weight` whose elements are not neighbours in memory. PyTorch ignores the
+  gaps.
+- **The gradient of a `TransformerEncoder` with `norm_first=True`** on `mps`, which is wrong in PyTorch for the first
+  normalization.
 - **`addmv` with a matrix without elements.** PyTorch gives the result the wrong shape, and its gradient fails.
 - **Convolutions with tensors of different types.** PyTorch accepts them on some paths. Here it is always an error.
 - **`all` and `any` with an `out` tensor of the type `uint8`.** The CPU of PyTorch turns 0.5 into 0 first, so it is false

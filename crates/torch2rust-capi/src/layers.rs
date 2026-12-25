@@ -1120,9 +1120,7 @@ pub unsafe extern "C" fn t2r_transformer_encoder_layer_options_init(
             let activation: &CStr = match opts.activation {
                 TransformerActivation::ReLU => c"relu",
                 TransformerActivation::GELU => c"gelu",
-                TransformerActivation::Layer(_) => {
-                    unreachable!("PyTorch has a name as the default")
-                }
+                _ => unreachable!("PyTorch has one of these names as the default"),
             };
             t2r_transformer_encoder_layer_options {
                 dim_feedforward: opts.dim_feedforward,

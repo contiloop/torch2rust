@@ -2,7 +2,7 @@
 // Ported from PyTorch v2.12.1:
 //   merged  torch/csrc/serialization.h
 
-//! `pickle` and `copy.deepcopy` of tensors.
+//! `pickle` and `copy` of tensors.
 
 use crate::binding::Object;
 use crate::exceptions::{OrRaise, without_gil};
@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyTuple, PyType};
 use torch2rust::{Device, ScalarType, Tensor};
 use torch2rust_aten::ops;
-use torch2rust_c10::{DimVector, Storage, TensorImpl, compute_dispatch_key};
+use torch2rust_c10::{DeviceType, DimVector, Storage, TensorImpl, compute_dispatch_key};
 
 /// A tensor that looks at a storage.
 fn view_of_storage(
@@ -40,56 +40,81 @@ fn attributes<'py>(object: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyD
     Ok((!dict.is_empty()).then_some(dict))
 }
 
-/// `Tensor.__reduce_ex__`: the whole storage and the view of it, as in the original. So a small view of a
-/// large tensor makes a large pickle.
+/// `Tensor.__reduce_ex__`: the whole storage and the view of it, as in the original. `pickle` writes the bytes of
+/// the storage, so a small view of a large tensor makes a large pickle, and `copy.copy` takes the storage itself.
 pub fn reduce_ex<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, object, tensor) = (r.py(), r.self_object(), r.self_tensor());
-    let device = tensor.device();
-    let source = if device.is_cpu() {
-        tensor.shallow_clone()
-    } else {
-        without_gil(py, || ops::detach::call(tensor)?.try_cpu())?
-    };
-    let bytes = to_bytes(py, &source.try_storage().or_raise()?)?;
+    let meta = tensor.meta();
     let arguments = (
         object.get_type(),
-        PyBytes::new(py, &bytes),
-        source.dtype().name(),
-        source.storage_offset(),
-        PyTuple::new(py, source.sizes())?,
-        PyTuple::new(py, source.strides())?,
+        PyUntypedStorage(meta.storage().or_raise()?.clone()),
+        meta.dtype().name(),
+        meta.storage_offset(),
+        PyTuple::new(py, meta.sizes())?,
+        PyTuple::new(py, meta.strides())?,
         tensor.requires_grad(),
-        device.to_string(),
         attributes(object)?,
     );
     let rebuild = py.import("torch2rust._C")?.getattr("_rebuild_tensor")?;
     Ok((rebuild, arguments).into_pyobject(py)?.into_any())
 }
 
-/// Makes the tensor of a pickle.
+/// `UntypedStorage.__reduce__`: the bytes and the name of the device.
+pub fn reduce_storage<'py>(py: Python<'py>, storage: &Storage) -> PyResult<Object<'py>> {
+    let device = storage.device();
+    let on_cpu = if device.is_cpu() {
+        storage.clone()
+    } else {
+        move_storage(py, storage, Device::from(DeviceType::CPU))?
+    };
+    let bytes = PyBytes::new(py, &to_bytes(py, &on_cpu)?);
+    let rebuild = py.import("torch2rust._C")?.getattr("_rebuild_storage")?;
+    Ok((rebuild, (bytes, device.to_string())).into_pyobject(py)?.into_any())
+}
+
+/// A copy of all bytes on another device.
+fn move_storage(py: Python<'_>, storage: &Storage, device: Device) -> PyResult<Storage> {
+    without_gil(py, || {
+        let nbytes = storage.nbytes() as i64;
+        let bytes = view_of_storage(storage.clone(), ScalarType::Byte, 0, &[nbytes], &[1])?;
+        bytes.try_to(device)?.try_storage()
+    })
+}
+
+/// Makes the storage of a pickle.
 #[pyfunction]
-#[pyo3(signature = (cls, storage, dtype, storage_offset, size, stride, requires_grad, device, state))]
+fn _rebuild_storage(bytes: &Bound<'_, PyBytes>, device: &str) -> PyResult<PyUntypedStorage> {
+    let py = bytes.py();
+    let device: Device = device.parse::<Device>().or_raise()?;
+    let storage = from_bytes(py, bytes.as_bytes())?;
+    Ok(PyUntypedStorage(if device.is_cpu() {
+        storage
+    } else {
+        move_storage(py, &storage, device)?
+    }))
+}
+
+/// Makes the tensor of a pickle or of a copy.
+#[pyfunction]
+#[pyo3(signature = (cls, storage, dtype, storage_offset, size, stride, requires_grad, state))]
 #[expect(clippy::too_many_arguments, reason = "a pickle has them in one tuple")]
 fn _rebuild_tensor<'py>(
     cls: &Bound<'py, PyType>,
-    storage: &Bound<'py, PyBytes>,
+    storage: &Bound<'py, PyUntypedStorage>,
     dtype: &str,
     storage_offset: i64,
     size: Vec<i64>,
     stride: Vec<i64>,
     requires_grad: bool,
-    device: &str,
     state: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Object<'py>> {
     let py = cls.py();
     crate::autograd::python_variable_methods::check_subtype(cls)?;
     let dtype = ScalarType::from_name(dtype)
         .ok_or_else(|| PyTypeError::new_err(format!("unknown data type {dtype}")))?;
-    let device: Device = device.parse::<Device>().or_raise()?;
-    let storage = from_bytes(py, storage.as_bytes())?;
+    let storage = storage.get().0.clone();
     let tensor = without_gil(py, || {
-        let tensor =
-            view_of_storage(storage, dtype, storage_offset, &size, &stride)?.try_to(device)?;
+        let tensor = view_of_storage(storage, dtype, storage_offset, &size, &stride)?;
         tensor.as_impl().set_requires_grad(requires_grad)?;
         Ok(tensor)
     })?;
@@ -172,5 +197,6 @@ pub fn deepcopy<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_rebuild_storage, module)?)?;
     module.add_function(wrap_pyfunction!(_rebuild_tensor, module)?)
 }

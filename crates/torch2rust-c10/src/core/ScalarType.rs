@@ -26,6 +26,7 @@ macro_rules! scalar_types {
         #[allow(non_camel_case_types)]
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(i8)]
+        #[non_exhaustive]
         pub enum ScalarType {
             $($name,)*
             /// The absence of a type, for example the promotion of types without a common one.

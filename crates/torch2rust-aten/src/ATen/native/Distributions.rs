@@ -398,6 +398,10 @@ pub fn multinomial_out(
         "cannot sample n_sample > prob_dist.size(-1) samples without replacement"
     );
     torch_check!(categories <= 1 << 24, "number of categories cannot exceed 2^24");
+    torch_check!(
+        categories > 0 || sizes[0] == 0 && sizes.len() == 2,
+        "invalid multinomial distribution (there are no categories)"
+    );
     let shape = [sizes[0], num_samples];
     ops::resize_::call(out, if sizes.len() == 1 { &shape[1..] } else { &shape }, None)?;
     if out.numel() != 0 {

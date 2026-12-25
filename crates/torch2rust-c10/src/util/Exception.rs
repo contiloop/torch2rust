@@ -20,6 +20,7 @@ macro_rules! error_kinds {
         /// means success there and is no kind.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(i32)]
+        #[non_exhaustive]
         pub enum ErrorKind {
             $($(#[$doc])* $name = $code,)*
         }

@@ -37,6 +37,7 @@ use torch2rust_c10::{
 /// assert!(matches!("gelu".parse(), Ok(TransformerActivation::GELU)));
 /// ```
 #[derive(Clone, Default)]
+#[non_exhaustive]
 pub enum TransformerActivation {
     #[default]
     ReLU,

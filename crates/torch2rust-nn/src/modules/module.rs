@@ -1040,6 +1040,7 @@ fn python_type(value: &IValue) -> &'static str {
         IValue::Tuple(_) => "<class 'tuple'>",
         IValue::Size(_) => "<class 'torch.Size'>",
         IValue::Dict(_) => "<class 'dict'>",
+        _ => "another type",
     }
 }
 

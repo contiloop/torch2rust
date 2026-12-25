@@ -39,6 +39,7 @@ use torch2rust_c10::{Device, DeviceType, Result, ScalarType, torch_error};
 /// Unlike in the original, lists, tuples and dictionaries are values and not references: a clone has
 /// entries of its own, and nothing can contain itself. A tensor in a clone is still the same tensor.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub enum IValue {
     #[default]
     None,
@@ -285,6 +286,7 @@ from_tuples! {
 ///
 /// Numbers are the same key when Python takes them for the same: `true`, `1` and `1.0`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum DictKey {
     Int(i64),
     Double(f64),

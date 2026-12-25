@@ -14,6 +14,7 @@ macro_rules! device_types {
         #[allow(clippy::upper_case_acronyms)]
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(i8)]
+        #[non_exhaustive]
         pub enum DeviceType {
             $($name,)*
         }
