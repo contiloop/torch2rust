@@ -6,8 +6,12 @@
 # Compiles the libraries of LLVM that the experiment `cuda` links, into a folder for TRACEL_LLVM_PATH. The crate
 # `tracel-llvm-bundler` would download them, but its build needs glibc 2.34, and our wheels promise 2.28. So this
 # runs in the container of the wheels. It leaves out what our kernels do not use: every target but NVPTX.
+#
+# The compiler in CC and CXX has to be the one of the system, GCC 8. The library for C contains LLVM, and who links
+# it on such a system has the C++ library of that compiler. The newer one in the container wants more of it.
 set -eu
 prefix=$1
+"$CXX" --version | sed -n 1p
 
 # The version belongs to the crate, and the checksum to the version.
 version=$(sed -n '/^name = "tracel-llvm-bundler"$/{n;s/^version = "\([0-9.]*\)-.*/\1/p;}' Cargo.lock)

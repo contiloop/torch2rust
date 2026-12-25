@@ -68,10 +68,14 @@ jobs:
       CARGO_HOME: /opt/cargo
       RUSTUP_HOME: /opt/rustup
       TRACEL_LLVM_PATH: /opt/llvm
+      # For LLVM and what is compiled with it (llvm.sh). Rust links with the newer one of the container.
+      CC: /usr/bin/gcc
+      CXX: /usr/bin/g++
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
         run: |
+          dnf install --quiet --assumeyes gcc-c++
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           /opt/python/cp314-cp314/bin/python -m venv /opt/tools
           /opt/tools/bin/pip install --quiet "$MATURIN" cmake==4.* ninja==1.*
