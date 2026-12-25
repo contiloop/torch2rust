@@ -13,14 +13,16 @@ IMPORTS = [
     (r"^(\s*)import torch\.([\w.]+) as (\w+)$", r"\1import torch2rust.\2 as \3"),
     (r"^(\s*)from torch(\.[\w.]+)? import ", r"\1from torch2rust\2 import "),
 ]
-# Files next to a program that import PyTorch as well.
-NEIGHBOURS = ["generate", "parity", "mnist_mlp"]
+# Files next to a program that import PyTorch as well, and the lines that import them.
+NEIGHBOURS = r"^from (generate|parity|mnist_mlp) import "
+SUITES = r"^from suites import (\w+)$"
 
 
 def rewrite(source):
     for pattern, replacement in IMPORTS:
         source = re.sub(pattern, replacement, source, flags=re.MULTILINE)
-    return re.sub(rf"^from ({'|'.join(NEIGHBOURS)}) import ", r"from torch2rust_\1 import ", source, flags=re.MULTILINE)
+    source = re.sub(NEIGHBOURS, r"from torch2rust_\1 import ", source, flags=re.MULTILINE)
+    return re.sub(SUITES, r"import torch2rust_\1 as \1", source, flags=re.MULTILINE)
 
 
 def load(path, module):
@@ -32,10 +34,9 @@ def load(path, module):
         return sys.modules[name]
     source = path.read_text()
     if is_ours:
-        for neighbour in NEIGHBOURS:
-            if f"from {neighbour} import" in source:
-                folder = path.parent if (path.parent / f"{neighbour}.py").exists() else ROOT / "tests/parity"
-                load(folder / f"{neighbour}.py", module)
+        for neighbour in re.findall(NEIGHBOURS, source, re.MULTILINE) + re.findall(SUITES, source, re.MULTILINE):
+            folder = path.parent if (path.parent / f"{neighbour}.py").exists() else ROOT / "tests/parity"
+            load(folder / f"{neighbour}.py", module)
         source = rewrite(source)
     program = types.ModuleType(name)
     program.__file__ = str(path)
