@@ -21,6 +21,7 @@
 
 use crate::binding::{Binding, Object, binding};
 use crate::exceptions::{OrRaise, warn, without_gil};
+use crate::missing::NotInTorch2rust;
 use crate::nn::module::dict_of;
 use crate::nn::settings::default_of;
 use crate::utils::data::batch::{pack, unpack};
@@ -359,6 +360,9 @@ impl Base {
     fn new(loader: &Bound<'_, PyAny>) -> PyResult<Base> {
         let py = loader.py();
         if flag(loader, "pin_memory")? {
+            if torch2rust::cuda::is_available() {
+                return Err(NotInTorch2rust::error("pinned memory for the device cuda"));
+            }
             let message = if torch2rust::backends::mps::is_available() {
                 "'pin_memory' argument is set as true but not supported on MPS now, device pinned memory \
                  won't be used."
