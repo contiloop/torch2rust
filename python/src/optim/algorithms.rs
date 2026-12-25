@@ -17,7 +17,9 @@ use crate::optim::optimizer::{
 };
 use crate::python_variable::{as_tensor, is_tensor, wrap};
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs, type_name};
-use crate::utils::python_numbers::{check_double, check_long, is_bool, unpack_double, unpack_index};
+use crate::utils::python_numbers::{
+    check_double, check_long, is_bool, unpack_double, unpack_index,
+};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyTypeError;
 use pyo3::intern;
@@ -148,7 +150,8 @@ fn init<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py
     for (i, (name, value)) in A::default().to_dict().iter().enumerate() {
         let is_hidden = A::NAME == "AdamW" && name.to_str() == DECOUPLED;
         let given = if is_hidden { None } else { r.object(i + 1) };
-        let value = given.map_or_else(|| default_object(py, value), |given| Ok(given.to_owned()))?;
+        let value =
+            given.map_or_else(|| default_object(py, value), |given| Ok(given.to_owned()))?;
         defaults.set_item(name.to_str(), value)?;
     }
     read_options::<A>(&defaults)?.check().or_raise()?;
@@ -214,7 +217,9 @@ fn update_group<A: PythonAlgorithm>(
     let known = state.cast::<PyDict>()?;
     let (mut params, mut states, mut dicts) = (Vec::new(), Vec::new(), Vec::new());
     for object in objects {
-        let Some(param) = as_tensor(&object).filter(|param| param.grad().is_some()) else { continue };
+        let Some(param) = as_tensor(&object).filter(|param| param.grad().is_some()) else {
+            continue;
+        };
         params.push(param.shallow_clone());
         let own = known.get_item(&object)?.map(|own| own.cast_into::<PyDict>()).transpose()?;
         let own = own.filter(|own| !own.is_empty());
@@ -277,9 +282,7 @@ fn write_state(values: &Bound<'_, PyDict>, state: &impl ParamState) -> PyResult<
 }
 
 /// `__setstate__`: a group from an old file gets the options that it lacks.
-fn set_algorithm_state<'py, A: PythonAlgorithm>(
-    r: &PythonArgs<'_, 'py>,
-) -> PyResult<Object<'py>> {
+fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, slf) = (r.py(), r.self_object());
     set_state(slf, &r.required(0)?)?;
     for group in param_groups(slf)? {

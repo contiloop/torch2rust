@@ -11,9 +11,7 @@ use crate::nn::module::{MODULE, dict_of, entries, init_state, is_module, is_para
 use crate::python_variable::{as_tensor, is_tensor, parameter_class};
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs, type_name};
 use crate::utils::python_numbers::{check_long, unpack_index};
-use pyo3::exceptions::{
-    PyAssertionError, PyIndexError, PyRuntimeError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyAssertionError, PyIndexError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyMapping, PySlice, PyString, PyType};
 use pyo3::{IntoPyObjectExt, intern};
@@ -470,10 +468,7 @@ fn repr_parameters<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     lines.join("\n").into_bound_py_any(r.py())
 }
 
-fn call_parameters<'py>(
-    _: &Bound<'py, PyAny>,
-    _: CallArguments<'_, 'py>,
-) -> PyResult<Object<'py>> {
+fn call_parameters<'py>(_: &Bound<'py, PyAny>, _: CallArguments<'_, 'py>) -> PyResult<Object<'py>> {
     Err(PyRuntimeError::new_err("ParameterList should not be called."))
 }
 
@@ -485,17 +480,26 @@ fn parameter_list_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__iter__", ["__iter__()"], iterate_parameters),
         binding!(Class, c"__getitem__", ["__getitem__(PyObject* idx)"], get_parameter),
         binding!(
-            Class, c"__setitem__", ["__setitem__(PyObject* idx, PyObject* param)"], set_parameter
+            Class,
+            c"__setitem__",
+            ["__setitem__(PyObject* idx, PyObject* param)"],
+            set_parameter
         ),
         binding!(Class, c"__iadd__", ["__iadd__(PyObject* parameters)"], extend_parameters),
         binding!(Class, c"__dir__", ["__dir__()"], dir),
         binding!(Class, c"extra_repr", ["extra_repr()"], repr_parameters),
         binding!(
-            Class, c"append", ["append(PyObject* value)"], append_parameter,
+            Class,
+            c"append",
+            ["append(PyObject* value)"],
+            append_parameter,
             "Adds a value at the end. A tensor becomes a `Parameter`."
         ),
         binding!(
-            Class, c"extend", ["extend(PyObject* values)"], extend_parameters,
+            Class,
+            c"extend",
+            ["extend(PyObject* values)"],
+            extend_parameters,
             "Adds values at the end."
         ),
     ]
@@ -512,10 +516,17 @@ fn list_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__dir__", ["__dir__()"], dir),
         binding!(Class, c"pop", ["pop(PyObject* key)"], pop, "Takes a module away and returns it."),
         binding!(
-            Class, c"append", ["append(PyObject* module)"], append, "Adds a module at the end."
+            Class,
+            c"append",
+            ["append(PyObject* module)"],
+            append,
+            "Adds a module at the end."
         ),
         binding!(
-            Class, c"insert", ["insert(PyObject* index, PyObject* module)"], insert,
+            Class,
+            c"insert",
+            ["insert(PyObject* index, PyObject* module)"],
+            insert,
             "Puts a module before the one with this number."
         ),
     ]
@@ -532,7 +543,11 @@ fn sequential_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__rmul__", ["__rmul__(PyObject* other)"], multiply),
         binding!(Class, c"__imul__", ["__imul__(PyObject* other)"], multiply_in_place),
         binding!(
-            Class, c"extend", ["extend(PyObject* sequential)"], extend, "Adds modules at the end."
+            Class,
+            c"extend",
+            ["extend(PyObject* sequential)"],
+            extend,
+            "Adds modules at the end."
         ),
     ]);
     methods
@@ -545,7 +560,11 @@ fn module_list_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__add__", ["__add__(PyObject* other)"], add_list),
         binding!(Class, c"__iadd__", ["__iadd__(PyObject* modules)"], extend),
         binding!(
-            Class, c"extend", ["extend(PyObject* modules)"], extend, "Adds modules at the end."
+            Class,
+            c"extend",
+            ["extend(PyObject* modules)"],
+            extend,
+            "Adds modules at the end."
         ),
         binding!(Class, c"__repr__", ["__repr__()"], repr_list),
     ]);
@@ -559,7 +578,12 @@ fn module_dict_methods() -> Vec<&'static Binding> {
         binding!(Class, c"__iter__", ["__iter__()"], iterate_names),
         binding!(Class, c"__contains__", ["__contains__(PyObject* key)"], contains),
         binding!(Class, c"__getitem__", ["__getitem__(PyObject* key)"], get_named),
-        binding!(Class, c"__setitem__", ["__setitem__(PyObject* key, PyObject* module)"], set_named),
+        binding!(
+            Class,
+            c"__setitem__",
+            ["__setitem__(PyObject* key, PyObject* module)"],
+            set_named
+        ),
         binding!(Class, c"__delitem__", ["__delitem__(PyObject* key)"], delete_named),
         binding!(Class, c"keys", ["keys()"], keys, "The names of the modules."),
         binding!(Class, c"items", ["items()"], items, "The modules with their names."),
@@ -567,7 +591,10 @@ fn module_dict_methods() -> Vec<&'static Binding> {
         binding!(Class, c"clear", ["clear()"], clear, "Takes all modules away."),
         binding!(Class, c"pop", ["pop(PyObject* key)"], pop, "Takes a module away and returns it."),
         binding!(
-            Class, c"update", ["update(PyObject* modules)"], update,
+            Class,
+            c"update",
+            ["update(PyObject* modules)"],
+            update,
             "Adds modules from a dictionary or from pairs of a name and a module."
         ),
     ]
@@ -587,7 +614,8 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
                nn.Sequential(nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 10))\n\nAn `OrderedDict` as the \
                only argument gives them names.\n";
     add("Sequential", doc, sequential_methods(), &SEQUENTIAL)?;
-    let doc = "A list of modules, which registers them. A plain list would hide their parameters.\n";
+    let doc =
+        "A list of modules, which registers them. A plain list would hide their parameters.\n";
     add("ModuleList", doc, module_list_methods(), &MODULE_LIST)?;
     let doc = "A dictionary of modules, which registers them.\n";
     add("ModuleDict", doc, module_dict_methods(), &MODULE_DICT)?;

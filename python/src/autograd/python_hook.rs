@@ -230,8 +230,7 @@ impl RemovableHandle {
         let ordered_dict = py.import("collections")?.getattr("OrderedDict")?;
         let hooks_dict = state.get_item(0)?;
         // Nobody else has the new one, so the handle then has nothing to remove.
-        let hooks_dict =
-            if hooks_dict.is_none() { ordered_dict.call0()? } else { hooks_dict };
+        let hooks_dict = if hooks_dict.is_none() { ordered_dict.call0()? } else { hooks_dict };
         self.hooks_dict_ref = PyWeakrefReference::new(&hooks_dict)?.unbind();
         self.id = state.get_item(1)?.extract()?;
         NEXT_ID.fetch_max(self.id + 1, Ordering::Relaxed);

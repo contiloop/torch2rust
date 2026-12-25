@@ -172,50 +172,82 @@ fn clip_grad_norm_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
-            Torch, c"uniform_", uniform_signature, uniform_,
+            Torch,
+            c"uniform_",
+            uniform_signature,
+            uniform_,
             "Fills the tensor from a uniform distribution between `a` and `b`."
         ),
         binding!(
-            Torch, c"normal_", normal_signature, normal_,
+            Torch,
+            c"normal_",
+            normal_signature,
+            normal_,
             "Fills the tensor from a normal distribution."
         ),
         binding!(
-            Torch, c"xavier_uniform_", || xavier_signature("xavier_uniform_"), xavier_uniform_,
+            Torch,
+            c"xavier_uniform_",
+            || xavier_signature("xavier_uniform_"),
+            xavier_uniform_,
             "Fills the tensor from a uniform distribution whose width fits the number of inputs and outputs \
              (Glorot and Bengio, 2010)."
         ),
         binding!(
-            Torch, c"xavier_normal_", || xavier_signature("xavier_normal_"), xavier_normal_,
+            Torch,
+            c"xavier_normal_",
+            || xavier_signature("xavier_normal_"),
+            xavier_normal_,
             "Fills the tensor from a normal distribution whose width fits the number of inputs and outputs \
              (Glorot and Bengio, 2010)."
         ),
         binding!(
-            Torch, c"kaiming_uniform_", || kaiming_signature("kaiming_uniform_"), kaiming_uniform_,
+            Torch,
+            c"kaiming_uniform_",
+            || kaiming_signature("kaiming_uniform_"),
+            kaiming_uniform_,
             "Fills the tensor from a uniform distribution whose width fits the number of inputs, for layers \
              before a `relu` (He et al., 2015)."
         ),
         binding!(
-            Torch, c"kaiming_normal_", || kaiming_signature("kaiming_normal_"), kaiming_normal_,
+            Torch,
+            c"kaiming_normal_",
+            || kaiming_signature("kaiming_normal_"),
+            kaiming_normal_,
             "Fills the tensor from a normal distribution whose width fits the number of inputs, for layers \
              before a `relu` (He et al., 2015)."
         ),
         binding!(
-            Torch, c"constant_", ["constant_(Tensor tensor, double val)"], constant_,
+            Torch,
+            c"constant_",
+            ["constant_(Tensor tensor, double val)"],
+            constant_,
             "Fills the tensor with a number."
         ),
         binding!(Torch, c"ones_", ["ones_(Tensor tensor)"], ones_, "Fills the tensor with ones."),
-        binding!(Torch, c"zeros_", ["zeros_(Tensor tensor)"], zeros_, "Fills the tensor with zeros."),
         binding!(
-            Torch, c"calculate_gain",
-            ["calculate_gain(PyObject* nonlinearity, PyObject* param=None)"], calculate_gain,
+            Torch,
+            c"zeros_",
+            ["zeros_(Tensor tensor)"],
+            zeros_,
+            "Fills the tensor with zeros."
+        ),
+        binding!(
+            Torch,
+            c"calculate_gain",
+            ["calculate_gain(PyObject* nonlinearity, PyObject* param=None)"],
+            calculate_gain,
             "The factor for the first weights of a layer before this function."
         ),
         binding!(
-            Torch, c"_calculate_fan_in_and_fan_out",
-            ["_calculate_fan_in_and_fan_out(Tensor tensor)"], calculate_fan_in_and_fan_out
+            Torch,
+            c"_calculate_fan_in_and_fan_out",
+            ["_calculate_fan_in_and_fan_out(Tensor tensor)"],
+            calculate_fan_in_and_fan_out
         ),
         binding!(
-            Torch, c"clip_grad_norm_",
+            Torch,
+            c"clip_grad_norm_",
             || signature_with::<ClipGradNormOpts>(
                 "clip_grad_norm_(PyObject* parameters, double max_norm"
             ),

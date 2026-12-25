@@ -313,11 +313,7 @@ fn zero_grad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 /// Registers a hook in the dictionary with this name.
-fn register<'py>(
-    r: &PythonArgs<'_, 'py>,
-    name: &str,
-    has_prepend: bool,
-) -> PyResult<Object<'py>> {
+fn register<'py>(r: &PythonArgs<'_, 'py>, name: &str, has_prepend: bool) -> PyResult<Object<'py>> {
     let hooks = r.self_object().getattr(name)?;
     let (handle, id) = new_handle(&hooks, &[])?;
     hooks.set_item(id, r.required(0)?)?;
@@ -535,7 +531,10 @@ fn bindings() -> Vec<&'static Binding> {
         binding!(Class, c"__getstate__", ["__getstate__()"], get_state),
         binding!(Class, c"__setstate__", ["__setstate__(PyObject* state)"], set_state_method),
         binding!(
-            Class, c"add_param_group", ["add_param_group(PyObject* param_group)"], add_param_group,
+            Class,
+            c"add_param_group",
+            ["add_param_group(PyObject* param_group)"],
+            add_param_group,
             "Adds a dictionary with the entry `params` and the options for them. Options that it lacks get \
              the defaults. It helps to train layers that were frozen before."
         ),
@@ -545,46 +544,68 @@ fn bindings() -> Vec<&'static Binding> {
              gradients again and returns the loss, which is then the result."
         ),
         binding!(
-            Class, c"zero_grad", ["zero_grad(PyObject* set_to_none=True)"], zero_grad,
+            Class,
+            c"zero_grad",
+            ["zero_grad(PyObject* set_to_none=True)"],
+            zero_grad,
             "Removes the gradients of all parameters, or sets them to zero."
         ),
         binding!(
-            Class, c"state_dict", ["state_dict()"], state_dict,
+            Class,
+            c"state_dict",
+            ["state_dict()"],
+            state_dict,
             "The state and the options, with numbers in the place of the parameters."
         ),
         binding!(
-            Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], load_state_dict,
+            Class,
+            c"load_state_dict",
+            ["load_state_dict(PyObject* state_dict)"],
+            load_state_dict,
             "Continues with the state and the options of a `state_dict`. Load the parameters of the model \
              as well."
         ),
         binding!(
-            Class, c"register_step_pre_hook", ["register_step_pre_hook(PyObject* hook)"],
-            register_step_pre_hook, "Calls `hook(optimizer, args, kwargs)` before each step."
+            Class,
+            c"register_step_pre_hook",
+            ["register_step_pre_hook(PyObject* hook)"],
+            register_step_pre_hook,
+            "Calls `hook(optimizer, args, kwargs)` before each step."
         ),
         binding!(
-            Class, c"register_step_post_hook", ["register_step_post_hook(PyObject* hook)"],
-            register_step_post_hook, "Calls `hook(optimizer, args, kwargs)` after each step."
+            Class,
+            c"register_step_post_hook",
+            ["register_step_post_hook(PyObject* hook)"],
+            register_step_post_hook,
+            "Calls `hook(optimizer, args, kwargs)` after each step."
         ),
         binding!(
-            Class, c"register_state_dict_pre_hook",
+            Class,
+            c"register_state_dict_pre_hook",
             ["register_state_dict_pre_hook(PyObject* hook, PyObject* prepend=False)"],
-            register_state_dict_pre_hook, "Calls `hook(optimizer)` before `state_dict`."
+            register_state_dict_pre_hook,
+            "Calls `hook(optimizer)` before `state_dict`."
         ),
         binding!(
-            Class, c"register_state_dict_post_hook",
+            Class,
+            c"register_state_dict_post_hook",
             ["register_state_dict_post_hook(PyObject* hook, PyObject* prepend=False)"],
-            register_state_dict_post_hook, "Calls `hook(optimizer, state_dict)` after `state_dict`."
+            register_state_dict_post_hook,
+            "Calls `hook(optimizer, state_dict)` after `state_dict`."
         ),
         binding!(
-            Class, c"register_load_state_dict_pre_hook",
+            Class,
+            c"register_load_state_dict_pre_hook",
             ["register_load_state_dict_pre_hook(PyObject* hook, PyObject* prepend=False)"],
             register_load_state_dict_pre_hook,
             "Calls `hook(optimizer, state_dict)` before `load_state_dict`."
         ),
         binding!(
-            Class, c"register_load_state_dict_post_hook",
+            Class,
+            c"register_load_state_dict_post_hook",
             ["register_load_state_dict_post_hook(PyObject* hook, PyObject* prepend=False)"],
-            register_load_state_dict_post_hook, "Calls `hook(optimizer)` after `load_state_dict`."
+            register_load_state_dict_post_hook,
+            "Calls `hook(optimizer)` after `load_state_dict`."
         ),
     ]
 }

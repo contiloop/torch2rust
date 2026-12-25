@@ -74,7 +74,10 @@ impl FromStr for PaddingMode {
         ];
         MODES.into_iter().find(|mode| mode.name() == name).ok_or_else(|| {
             let names = MODES.map(PaddingMode::name);
-            torch_error!(Value, "padding_mode must be one of {names:?}, but got padding_mode='{name}'")
+            torch_error!(
+                Value,
+                "padding_mode must be one of {names:?}, but got padding_mode='{name}'"
+            )
         })
     }
 }

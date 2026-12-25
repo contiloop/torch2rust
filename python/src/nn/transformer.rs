@@ -84,7 +84,8 @@ fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let factory = [("bias", &bias), ("device", &device), ("dtype", &dtype)];
 
     init_state(slf)?;
-    let attention = [&[("dropout", &dropout), ("batch_first", &batch_first)], &factory[..]].concat();
+    let attention =
+        [&[("dropout", &dropout), ("batch_first", &batch_first)], &factory[..]].concat();
     let attention = class_of(py, "MultiheadAttention")?
         .call((d_model, nhead), Some(&options(py, &attention)?))?;
     slf.setattr("self_attn", attention)?;
@@ -133,12 +134,7 @@ fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 /// The mask of an argument in the form that is added to the scores.
-fn mask<'py>(
-    r: &PythonArgs<'_, 'py>,
-    i: usize,
-    name: &str,
-    src: &Tensor,
-) -> PyResult<Object<'py>> {
+fn mask<'py>(r: &PythonArgs<'_, 'py>, i: usize, name: &str, src: &Tensor) -> PyResult<Object<'py>> {
     let Some(mask) = r.optional_tensor(i)? else { return none(r.py()) };
     let mask = without_gil(r.py(), || canonical_mask(Some(&mask), name, src.dtype()))?;
     mask.map_or_else(|| none(r.py()), |mask| wrap(r.py(), mask))
@@ -307,13 +303,17 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let methods: Vec<&'static Binding> = vec![
         binding!(Class, c"__init__", layer_signature, init_layer, ""),
         binding!(
-            Class, c"forward",
-            ["forward(Tensor src, Tensor? src_mask=None, Tensor? src_key_padding_mask=None, PyObject* \
-              is_causal=False)"],
+            Class,
+            c"forward",
+            [
+                "forward(Tensor src, Tensor? src_mask=None, Tensor? src_key_padding_mask=None, PyObject* \
+              is_causal=False)"
+            ],
             forward_layer
         ),
         binding!(
-            Class, c"_sa_block",
+            Class,
+            c"_sa_block",
             ["_sa_block(PyObject* x, PyObject* attn_mask, PyObject* key_padding_mask, PyObject* \
               is_causal=False)"],
             attention_block
@@ -330,9 +330,12 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let methods: Vec<&'static Binding> = vec![
         binding!(Class, c"__init__", encoder_signature, init_encoder, ""),
         binding!(
-            Class, c"forward",
-            ["forward(Tensor src, Tensor? mask=None, Tensor? src_key_padding_mask=None, PyObject* \
-              is_causal=None)"],
+            Class,
+            c"forward",
+            [
+                "forward(Tensor src, Tensor? mask=None, Tensor? src_key_padding_mask=None, PyObject* \
+              is_causal=None)"
+            ],
             forward_encoder
         ),
     ];

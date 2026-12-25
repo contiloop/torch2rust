@@ -68,7 +68,8 @@ impl ConstructorSignature {
         };
         let signature = py.import("inspect")?.call_method1("signature", (init,))?;
         let parameters = signature.getattr("parameters")?.call_method0("values")?;
-        let without_self = PyList::new(py, parameters.try_iter()?.skip(1).collect::<PyResult<Vec<_>>>()?)?;
+        let without_self =
+            PyList::new(py, parameters.try_iter()?.skip(1).collect::<PyResult<Vec<_>>>()?)?;
         let options = PyDict::new(py);
         options.set_item("parameters", without_self)?;
         signature.call_method("replace", (), Some(&options))

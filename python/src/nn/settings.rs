@@ -15,12 +15,16 @@ use crate::binding::Object;
 use crate::exceptions::OrRaise;
 use crate::python_variable::{as_tensor, is_tensor, parameter_class, wrap, wrap_with_class};
 use crate::utils::python_arg_parser::{PythonArgs, type_name};
-use crate::utils::python_numbers::{check_double, check_index, check_long, unpack_double, unpack_index};
+use crate::utils::python_numbers::{
+    check_double, check_index, check_long, unpack_double, unpack_index,
+};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTuple};
-use torch2rust::nn::{Buffer, OutputSize, Padding, PaddingMode, Parameter, Reduction, Size, Training};
+use torch2rust::nn::{
+    Buffer, OutputSize, Padding, PaddingMode, Parameter, Reduction, Size, Training,
+};
 use torch2rust::{Device, ScalarType, Tensor};
 
 /// A value of a type that Python has too.
@@ -65,7 +69,11 @@ impl Setting for i64 {
 impl Setting for f64 {
     fn from_object(object: &Bound<'_, PyAny>) -> PyResult<f64> {
         if check_double(object)? || is_tensor(object) {
-            return if is_tensor(object) { object.call_method0("item")?.extract() } else { unpack_double(object) };
+            return if is_tensor(object) {
+                object.call_method0("item")?.extract()
+            } else {
+                unpack_double(object)
+            };
         }
         Err(wrong_type("a float", object))
     }
@@ -108,7 +116,9 @@ fn integers(object: &Bound<'_, PyAny>) -> PyResult<Vec<i64>> {
 fn each<const N: usize, T: std::fmt::Debug>(values: Vec<T>) -> PyResult<[T; N]> {
     let count = values.len();
     values.try_into().map_err(|_| {
-        PyValueError::new_err(format!("expected a number or a tuple of {N}, but got {count} values"))
+        PyValueError::new_err(format!(
+            "expected a number or a tuple of {N}, but got {count} values"
+        ))
     })
 }
 
@@ -135,7 +145,11 @@ impl Setting for Vec<i64> {
 
 impl<const N: usize> Setting for [i64; N] {
     fn from_object(object: &Bound<'_, PyAny>) -> PyResult<[i64; N]> {
-        if is_number(object)? { Ok([i64::from_object(object)?; N]) } else { each(integers(object)?) }
+        if is_number(object)? {
+            Ok([i64::from_object(object)?; N])
+        } else {
+            each(integers(object)?)
+        }
     }
 
     fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
@@ -282,7 +296,10 @@ pub fn default_of<T: Setting>(value: T) -> String {
 }
 
 /// The device and the type of the parameters that a layer makes.
-pub fn read_factory(r: &PythonArgs, first: usize) -> PyResult<(Option<Device>, Option<ScalarType>)> {
+pub fn read_factory(
+    r: &PythonArgs,
+    first: usize,
+) -> PyResult<(Option<Device>, Option<ScalarType>)> {
     Ok((r.get(first)?, r.get(first + 1)?))
 }
 
@@ -341,10 +358,7 @@ impl<T: Setting> Attribute for T {
     }
 }
 
-fn load_tensor(
-    module: &Bound<'_, PyAny>,
-    name: &Bound<'_, PyString>,
-) -> PyResult<Option<Tensor>> {
+fn load_tensor(module: &Bound<'_, PyAny>, name: &Bound<'_, PyString>) -> PyResult<Option<Tensor>> {
     let object = module.getattr(name)?;
     if let Some(tensor) = as_tensor(&object) {
         return Ok(Some(tensor.shallow_clone()));

@@ -489,15 +489,9 @@ impl NestedTensorConditions {
                 "encoder_layer.self_attn.batch_first was not True(use batch_first for better \
                  inference performance)",
             ),
-            (
-                !self.qkv_same_embed_dim,
-                "encoder_layer.self_attn._qkv_same_embed_dim was not True",
-            ),
+            (!self.qkv_same_embed_dim, "encoder_layer.self_attn._qkv_same_embed_dim was not True"),
             (!self.has_in_proj_bias, "encoder_layer.self_attn was passed bias=False"),
-            (
-                !self.activation_relu_or_gelu,
-                "encoder_layer.activation_relu_or_gelu was not True",
-            ),
+            (!self.activation_relu_or_gelu, "encoder_layer.activation_relu_or_gelu was not True"),
             (
                 self.eps[0] != self.eps[1],
                 "encoder_layer.norm1.eps was not equal to encoder_layer.norm2.eps",

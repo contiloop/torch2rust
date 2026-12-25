@@ -5,10 +5,10 @@
 
 //! Functions of a program that run before and after a module, forward and backward.
 
+use crate::autograd::python_hook::RemovableHandle;
 use crate::binding::Object;
 use crate::exceptions::{call_python, from_python, without_gil};
 use crate::nn::module::{entries, is_exception, place};
-use crate::autograd::python_hook::RemovableHandle;
 use crate::python_variable::{as_tensor, is_tensor, wrap};
 use pyo3::exceptions::{PyRuntimeError, PyUserWarning};
 use pyo3::prelude::*;
@@ -52,7 +52,9 @@ impl WrappedHook {
         let Some(module) = &self.module else { return Ok(None) };
         let module = module.bind(py).call0()?;
         if module.is_none() {
-            return Err(PyRuntimeError::new_err("You are trying to call the hook of a dead Module!"));
+            return Err(PyRuntimeError::new_err(
+                "You are trying to call the hook of a dead Module!",
+            ));
         }
         Ok(Some(module))
     }
@@ -97,11 +99,13 @@ pub fn incompatible_keys_class(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
             .into_bound_py_any(py)
     }
     let fields = ["missing_keys", "unexpected_keys"];
-    let base = py.import("collections")?.call_method1("namedtuple", ("IncompatibleKeys", fields))?;
+    let base =
+        py.import("collections")?.call_method1("namedtuple", ("IncompatibleKeys", fields))?;
     let namespace = PyDict::new(py);
     namespace.set_item("__module__", "torch2rust.nn.modules.module")?;
     namespace.set_item("__slots__", PyTuple::empty(py))?;
-    let repr = crate::utils::disable_torch_function::method(py, wrap_pyfunction!(repr, py)?.into_any())?;
+    let repr =
+        crate::utils::disable_torch_function::method(py, wrap_pyfunction!(repr, py)?.into_any())?;
     namespace.set_item("__repr__", &repr)?;
     namespace.set_item("__str__", &repr)?;
     py.get_type::<PyType>().call1(("_IncompatibleKeys", (base,), namespace))
@@ -154,14 +158,18 @@ impl<'py> HookedCall<'_, 'py> {
                 if changed.is_none() {
                     continue;
                 }
-                let Ok((args, kwargs)) = changed.extract::<(Bound<'py, PyAny>, Bound<'py, PyDict>)>()
+                let Ok((args, kwargs)) =
+                    changed.extract::<(Bound<'py, PyAny>, Bound<'py, PyDict>)>()
                 else {
                     return Err(PyRuntimeError::new_err(format!(
                         "forward pre-hook must return None or a tuple of (new_args, new_kwargs), but got \
                          {changed}."
                     )));
                 };
-                self.args = args.try_iter()?.collect::<PyResult<Vec<_>>>().and_then(|args| PyTuple::new(py, args))?;
+                self.args = args
+                    .try_iter()?
+                    .collect::<PyResult<Vec<_>>>()
+                    .and_then(|args| PyTuple::new(py, args))?;
                 self.kwargs = kwargs;
             } else {
                 let changed = hook.call1((self.module, &self.args))?;
@@ -174,8 +182,10 @@ impl<'py> HookedCall<'_, 'py> {
                 };
             }
         }
-        let backward_hooks: Vec<_> = self.hooks("_backward_hooks")?.into_iter().map(|h| h.1).collect();
-        let pre_hooks: Vec<_> = self.hooks("_backward_pre_hooks")?.into_iter().map(|h| h.1).collect();
+        let backward_hooks: Vec<_> =
+            self.hooks("_backward_hooks")?.into_iter().map(|h| h.1).collect();
+        let pre_hooks: Vec<_> =
+            self.hooks("_backward_pre_hooks")?.into_iter().map(|h| h.1).collect();
         let mut backward = None;
         if !backward_hooks.is_empty() || !pre_hooks.is_empty() {
             let hook = BackwardHook::new(self.module, backward_hooks, pre_hooks);
@@ -251,7 +261,8 @@ fn warn(py: Python<'_>, message: &str) -> PyResult<()> {
 }
 
 /// What a node with hooks does with the gradients that go through it.
-type OnGradients = Box<dyn Fn(Python<'_>, Vec<Option<Tensor>>) -> PyResult<Vec<Option<Tensor>>> + Send + Sync>;
+type OnGradients =
+    Box<dyn Fn(Python<'_>, Vec<Option<Tensor>>) -> PyResult<Vec<Option<Tensor>>> + Send + Sync>;
 
 /// The node of `BackwardHookFunction`: it hands the gradients on, and lets the hooks see them.
 struct BackwardHookFunctionBackward {
@@ -323,7 +334,9 @@ fn pack_with_none<'py>(
 
 fn unpack_none(places: &Places, objects: &Bound<'_, PyTuple>) -> PyResult<Vec<Option<Tensor>>> {
     let places = places.tensors.iter().flatten();
-    places.map(|place| Ok(as_tensor(&objects.get_item(*place)?).map(Tensor::shallow_clone))).collect()
+    places
+        .map(|place| Ok(as_tensor(&objects.get_item(*place)?).map(Tensor::shallow_clone)))
+        .collect()
 }
 
 /// The gradients that a hook has returned, as a tuple of the right length.

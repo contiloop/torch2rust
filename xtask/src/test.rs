@@ -16,19 +16,26 @@ use std::time::Instant;
 /// These take longest, so they start first.
 const LONGEST: &[&str] = &["torch2rust-gpu", "torch2rust-cpu"];
 
-/// The tests of the Python package, in parts that take about as long as each other.
+/// The tests of the Python package, in parts that take about as long as each other. A part with no name of a
+/// file has all files that the others leave.
 const PYTHON: &[(&str, &[&str])] = &[
-    ("python operators", &["python/tests/test_operators.py"]),
-    ("python gradients", &["python/tests/test_gradients.py"]),
-    (
-        "python others",
-        &[
-            "python/tests",
-            "--ignore=python/tests/test_operators.py",
-            "--ignore=python/tests/test_gradients.py",
-        ],
-    ),
+    ("python operators", &["test_operators"]),
+    ("python gradients", &["test_gradients"]),
+    ("python workers", &["test_workers"]),
+    ("python training", &["test_examples", "test_nn", "test_nn_module", "test_optim", "test_data"]),
+    ("python others", &[]),
 ];
+
+/// The arguments of pytest for the files of a part.
+fn python_files(names: &[&str]) -> Vec<String> {
+    let path = |name: &&str| format!("python/tests/{name}.py");
+    if !names.is_empty() {
+        return names.iter().map(path).collect();
+    }
+    let others = PYTHON.iter().flat_map(|(_, names)| *names);
+    let ignored = others.map(|name| format!("--ignore={}", path(name)));
+    std::iter::once("python/tests".to_owned()).chain(ignored).collect()
+}
 
 /// How many cores a program needs to be worth running next to others.
 const CORES_PER_PROGRAM: usize = 4;
@@ -49,9 +56,11 @@ pub fn run() -> Result<(), String> {
     examples.args(["test", "--no-fail-fast", "--workspace", "--doc"]).current_dir(root());
     programs.insert(0, Program { name: "documentation".to_owned(), command: examples });
     python::run(&["--debug"])?;
-    for (name, arguments) in PYTHON {
+    for (name, files) in PYTHON {
         let pytest = ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"];
-        let command = python::command(true, &[&pytest[..], *arguments].concat());
+        let files = python_files(files);
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let command = python::command(true, &[&pytest[..], &files].concat());
         programs.insert(0, Program { name: (*name).to_owned(), command });
     }
 

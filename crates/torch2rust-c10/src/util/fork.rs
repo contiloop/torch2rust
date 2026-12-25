@@ -160,9 +160,9 @@ mod tests {
         let _alone = ALONE.lock().unwrap();
         let (inside, wait_inside) = channel();
         let (leave, wait_leave) = channel::<()>();
-        let is_done = AtomicBool::new(false);
+        let is_done = &AtomicBool::new(false);
         std::thread::scope(|scope| {
-            scope.spawn(|| {
+            scope.spawn(move || {
                 let _outer = enter();
                 let _inner = enter();
                 inside.send(()).unwrap();

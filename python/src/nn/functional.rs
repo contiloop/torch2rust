@@ -134,7 +134,8 @@ softmaxes! {
 fn max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let input = r.tensor(0)?;
     let size = |i: usize, default: Size<2>| Optional::read(r, i, default).map(Size::each);
-    let kernel_size = Size::<2>::from_object(&r.required(1)?).map_err(|error| r.explain(1, error))?;
+    let kernel_size =
+        Size::<2>::from_object(&r.required(1)?).map_err(|error| r.explain(1, error))?;
     let stride = size(2, kernel_size)?;
     let (padding, dilation) = (size(3, Size::All(0))?, size(4, Size::All(1))?);
     let ceil_mode = Optional::read(r, 5, false)?;
@@ -192,7 +193,12 @@ fn batch_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         eps: Optional::read(r, 7, defaults.eps)?,
     };
     r.call(|| {
-        functional::try_batch_norm_opts(&input, running_mean.as_deref(), running_var.as_deref(), opts)
+        functional::try_batch_norm_opts(
+            &input,
+            running_mean.as_deref(),
+            running_var.as_deref(),
+            opts,
+        )
     })
 }
 
@@ -370,90 +376,143 @@ element_losses! {
 fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
-            Torch, c"relu", || signature_with::<InplaceOpts>("relu(Tensor input"), relu, "`max(0, x)`"
+            Torch,
+            c"relu",
+            || signature_with::<InplaceOpts>("relu(Tensor input"),
+            relu,
+            "`max(0, x)`"
         ),
         binding!(
-            Torch, c"silu", || signature_with::<InplaceOpts>("silu(Tensor input"), silu,
+            Torch,
+            c"silu",
+            || signature_with::<InplaceOpts>("silu(Tensor input"),
+            silu,
             "`x * sigmoid(x)`"
         ),
         binding!(
-            Torch, c"leaky_relu", || signature_with::<LeakyReluOpts>("leaky_relu(Tensor input"),
-            leaky_relu, "`x` where it is positive, and `negative_slope * x` elsewhere."
+            Torch,
+            c"leaky_relu",
+            || signature_with::<LeakyReluOpts>("leaky_relu(Tensor input"),
+            leaky_relu,
+            "`x` where it is positive, and `negative_slope * x` elsewhere."
         ),
         binding!(Torch, c"sigmoid", ["sigmoid(Tensor input)"], sigmoid, "`1 / (1 + exp(-x))`"),
         binding!(Torch, c"tanh", ["tanh(Tensor input)"], tanh, "The hyperbolic tangent."),
         binding!(
-            Torch, c"softmax",
-            ["softmax(Tensor input, int64_t? dim=None, int64_t _stacklevel=3, ScalarType? dtype=None)"],
-            softmax, "`exp(x) / sum(exp(x))` along the dimension `dim`."
+            Torch,
+            c"softmax",
+            [
+                "softmax(Tensor input, int64_t? dim=None, int64_t _stacklevel=3, ScalarType? dtype=None)"
+            ],
+            softmax,
+            "`exp(x) / sum(exp(x))` along the dimension `dim`."
         ),
         binding!(
-            Torch, c"log_softmax",
-            ["log_softmax(Tensor input, int64_t? dim=None, int64_t _stacklevel=3, ScalarType? dtype=None)"],
-            log_softmax, "The logarithm of `softmax`, which is more accurate than two calls."
+            Torch,
+            c"log_softmax",
+            [
+                "log_softmax(Tensor input, int64_t? dim=None, int64_t _stacklevel=3, ScalarType? dtype=None)"
+            ],
+            log_softmax,
+            "The logarithm of `softmax`, which is more accurate than two calls."
         ),
         binding!(
-            Torch, c"dropout", || signature_with::<DropoutOpts>("dropout(Tensor input"), dropout,
+            Torch,
+            c"dropout",
+            || signature_with::<DropoutOpts>("dropout(Tensor input"),
+            dropout,
             "Sets elements to zero with the probability `p`, and divides the others by `1 - p`. Without \
              `training`, nothing changes."
         ),
         binding!(
-            Torch, c"max_pool2d",
-            ["max_pool2d(Tensor input, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, \
-              PyObject* dilation=1, PyObject* ceil_mode=False, PyObject* return_indices=False)"],
+            Torch,
+            c"max_pool2d",
+            [
+                "max_pool2d(Tensor input, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, \
+              PyObject* dilation=1, PyObject* ceil_mode=False, PyObject* return_indices=False)"
+            ],
             max_pool2d,
             "The largest element of each window. With `return_indices`, the result is a pair with their \
              places."
         ),
         binding!(
-            Torch, c"adaptive_avg_pool2d",
-            ["adaptive_avg_pool2d(Tensor input, PyObject* output_size)"], adaptive_avg_pool2d,
+            Torch,
+            c"adaptive_avg_pool2d",
+            ["adaptive_avg_pool2d(Tensor input, PyObject* output_size)"],
+            adaptive_avg_pool2d,
             "The means of as many windows as the output shall have elements."
         ),
         binding!(
-            Torch, c"embedding",
-            || signature_with::<EmbeddingOpts>("embedding(Tensor input, Tensor weight"), embedding,
+            Torch,
+            c"embedding",
+            || signature_with::<EmbeddingOpts>("embedding(Tensor input, Tensor weight"),
+            embedding,
             "The rows of `weight` that `input` selects."
         ),
         binding!(
-            Torch, c"batch_norm", batch_norm_signature, batch_norm,
+            Torch,
+            c"batch_norm",
+            batch_norm_signature,
+            batch_norm,
             "Normalizes each channel over the batch. See `torch.nn.BatchNorm2d`."
         ),
         binding!(
-            Torch, c"layer_norm",
-            || norm_signature("layer_norm(Tensor input, IntArrayRef normalized_shape"), layer_norm,
+            Torch,
+            c"layer_norm",
+            || norm_signature("layer_norm(Tensor input, IntArrayRef normalized_shape"),
+            layer_norm,
             "Normalizes over the last dimensions, whose sizes are `normalized_shape`."
         ),
         binding!(
-            Torch, c"group_norm", || norm_signature("group_norm(Tensor input, int64_t num_groups"),
-            group_norm, "Normalizes over groups of channels."
+            Torch,
+            c"group_norm",
+            || norm_signature("group_norm(Tensor input, int64_t num_groups"),
+            group_norm,
+            "Normalizes over groups of channels."
         ),
         binding!(
-            Torch, c"multi_head_attention_forward", attention_signature, multi_head_attention_forward,
+            Torch,
+            c"multi_head_attention_forward",
+            attention_signature,
+            multi_head_attention_forward,
             "What `torch.nn.MultiheadAttention` computes, with the parameters as arguments."
         ),
         binding!(
-            Torch, c"nll_loss", nll_loss_signature, nll_loss,
+            Torch,
+            c"nll_loss",
+            nll_loss_signature,
+            nll_loss,
             "The negative logarithm of the probability of the right class. `input` has the logarithms of \
              the probabilities."
         ),
         binding!(
-            Torch, c"cross_entropy", cross_entropy_signature, cross_entropy,
+            Torch,
+            c"cross_entropy",
+            cross_entropy_signature,
+            cross_entropy,
             "The cross entropy between the classes that `input` predicts and the target. `input` has a \
              score for each class, without `softmax`. See `torch.nn.CrossEntropyLoss`."
         ),
         binding!(
-            Torch, c"binary_cross_entropy_with_logits", bce_signature,
+            Torch,
+            c"binary_cross_entropy_with_logits",
+            bce_signature,
             binary_cross_entropy_with_logits,
             "The cross entropy of a decision between two classes. The sigmoid of `input` is the probability \
              of the first one."
         ),
         binding!(
-            Torch, c"l1_loss", || element_loss_signature("l1_loss"), l1_loss,
+            Torch,
+            c"l1_loss",
+            || element_loss_signature("l1_loss"),
+            l1_loss,
             "The mean of `abs(input - target)`."
         ),
         binding!(
-            Torch, c"mse_loss", || element_loss_signature("mse_loss"), mse_loss,
+            Torch,
+            c"mse_loss",
+            || element_loss_signature("mse_loss"),
+            mse_loss,
             "The mean of `(input - target) ** 2`."
         ),
     ]

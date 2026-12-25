@@ -99,7 +99,10 @@ pub fn entries<'py>(
         return Ok(dict.iter().collect());
     }
     // An `OrderedDict` has an order of its own, which only its methods know.
-    dict.call_method0(intern!(dict.py(), "items"))?.try_iter()?.map(|item| item?.extract()).collect()
+    dict.call_method0(intern!(dict.py(), "items"))?
+        .try_iter()?
+        .map(|item| item?.extract())
+        .collect()
 }
 
 /// The modules directly in this one, without those that are `None`.
@@ -159,7 +162,11 @@ fn call_super<'py>(
 }
 
 /// Sets an attribute without the rules of modules.
-fn set_plain<'py>(slf: &Bound<'py, PyAny>, name: &Bound<'py, PyAny>, value: &Bound<'py, PyAny>) -> Unit {
+fn set_plain<'py>(
+    slf: &Bound<'py, PyAny>,
+    name: &Bound<'py, PyAny>,
+    value: &Bound<'py, PyAny>,
+) -> Unit {
     call_super(slf, "__setattr__", (name, value), || {
         // SAFETY: all three pointers are those of living objects.
         let failed = unsafe {
@@ -413,7 +420,8 @@ fn set_attribute<'py>(
         return none(py);
     }
     // An `nn.Buffer`, which becomes one by being assigned.
-    let new_buffer = if is_tensor(value) { value.getattr_opt(intern!(py, "_is_buffer"))? } else { None };
+    let new_buffer =
+        if is_tensor(value) { value.getattr_opt(intern!(py, "_is_buffer"))? } else { None };
     let new_buffer = new_buffer.map_or(Ok(false), |mark| mark.is_truthy())?;
     if let Some(buffers) = find_place(&dict, intern!(py, "_buffers"))?
         && (new_buffer || buffers.contains(name)?)
@@ -471,7 +479,8 @@ fn delete_attribute<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 pub fn dir<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let class_names = slf.get_type().dir()?;
-    let mut names: Vec<String> = class_names.iter().map(|name| name.extract()).collect::<PyResult<_>>()?;
+    let mut names: Vec<String> =
+        class_names.iter().map(|name| name.extract()).collect::<PyResult<_>>()?;
     let mut add = |place: &Bound<'py, PyDict>| -> Unit {
         for name in place.keys() {
             names.push(name.extract()?);
@@ -735,7 +744,10 @@ impl Converter {
     fn __call__<'py>(&self, tensor: &Bound<'py, PyAny>) -> PyResult<Object<'py>> {
         let py = tensor.py();
         let Some(source) = as_tensor(tensor) else {
-            return Err(PyTypeError::new_err(format!("expected a tensor, not {}", typename(tensor)?)));
+            return Err(PyTypeError::new_err(format!(
+                "expected a tensor, not {}",
+                typename(tensor)?
+            )));
         };
         let converted = without_gil(py, || self.0.apply(source))?;
         // `Tensor.to` returns the tensor itself if there is nothing to do.
@@ -890,7 +902,8 @@ fn register_hook<'py>(
 ) -> PyResult<Object<'py>> {
     let (py, slf) = (r.py(), r.self_object());
     let hooks = slf.getattr(dict)?;
-    let extra: Vec<_> = marks.iter().map(|(name, _)| slf.getattr(*name)).collect::<PyResult<_>>()?;
+    let extra: Vec<_> =
+        marks.iter().map(|(name, _)| slf.getattr(*name)).collect::<PyResult<_>>()?;
     let (handle, id) = new_handle(&hooks, &extra)?;
     hooks.set_item(id, r.required(0)?)?;
     for ((_, argument), dict) in marks.iter().zip(&extra) {
@@ -971,9 +984,7 @@ fn register_load_state_dict_pre_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<O
 }
 
 /// `Module._register_load_state_dict_pre_hook`.
-fn register_own_load_state_dict_pre_hook<'py>(
-    r: &PythonArgs<'_, 'py>,
-) -> PyResult<Object<'py>> {
+fn register_own_load_state_dict_pre_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     add_load_hook(r, r.truth(1)?)
 }
 
@@ -984,11 +995,10 @@ fn has_extra_state(slf: &Bound<'_, PyAny>, method: &str) -> PyResult<bool> {
     is_own_method(slf, method).map(|is_own| !is_own)
 }
 
-fn no_extra_state<'py>(
-    _: &Bound<'py, PyAny>,
-    _: CallArguments<'_, 'py>,
-) -> PyResult<Object<'py>> {
-    Err(PyRuntimeError::new_err("this module has no extra state; a class that has some overrides this method"))
+fn no_extra_state<'py>(_: &Bound<'py, PyAny>, _: CallArguments<'_, 'py>) -> PyResult<Object<'py>> {
+    Err(PyRuntimeError::new_err(
+        "this module has no extra state; a class that has some overrides this method",
+    ))
 }
 
 /// The parameters and persistent buffers of a module itself.
@@ -1023,10 +1033,7 @@ fn save_to_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 /// `Module.state_dict(*args, destination=None, prefix='', keep_vars=False)`.
-fn state_dict<'py>(
-    slf: &Bound<'py, PyAny>,
-    call: CallArguments<'_, 'py>,
-) -> PyResult<Object<'py>> {
+fn state_dict<'py>(slf: &Bound<'py, PyAny>, call: CallArguments<'_, 'py>) -> PyResult<Object<'py>> {
     let py = slf.py();
     let mut options: [Option<Object<'py>>; 3] = [None, None, None];
     const NAMES: [&str; 3] = ["destination", "prefix", "keep_vars"];
@@ -1151,7 +1158,9 @@ pub fn load_from_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py
             state.iter().map(|(name, _)| name.extract()).collect::<PyResult<_>>()?;
         for key in state_dict.try_iter()? {
             let key: String = key?.extract()?;
-            let Some(rest) = key.strip_prefix(&prefix).filter(|_| key != extra_key) else { continue };
+            let Some(rest) = key.strip_prefix(&prefix).filter(|_| key != extra_key) else {
+                continue;
+            };
             let is_known = match rest.split_once('.') {
                 Some((module, _)) => modules.contains(module)?,
                 None => known.iter().any(|name| name == rest),
@@ -1321,7 +1330,8 @@ fn repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let extra: String = slf.call_method0("extra_repr")?.extract()?;
     let children = entries(&place(slf, "_modules")?)?;
-    let children = children.into_iter().map(|(name, child)| Ok((name.extract()?, child.repr()?.extract()?)));
+    let children =
+        children.into_iter().map(|(name, child)| Ok((name.extract()?, child.repr()?.extract()?)));
     let children: Vec<(String, String)> = children.collect::<PyResult<_>>()?;
     let name: String = slf.call_method0("_get_name")?.extract()?;
     repr_of_parts(&name, &extra, children).into_bound_py_any(r.py())
@@ -1351,40 +1361,60 @@ fn bindings() -> Vec<&'static Binding> {
         binding!(Class, c"__getstate__", ["__getstate__()"], get_state),
         binding!(Class, c"__setstate__", ["__setstate__(PyObject* state)"], set_state),
         binding!(
-            Class, c"register_buffer",
+            Class,
+            c"register_buffer",
             ["register_buffer(PyObject* name, PyObject* tensor, PyObject* persistent=True)"],
             register_buffer,
             "Adds a tensor that belongs to the state of the module but is not learned, such as a running \
              mean. It moves with the module, and unless `persistent` is false, `state_dict` has it."
         ),
         binding!(
-            Class, c"register_parameter",
-            ["register_parameter(PyObject* name, PyObject* param)"], register_parameter,
+            Class,
+            c"register_parameter",
+            ["register_parameter(PyObject* name, PyObject* param)"],
+            register_parameter,
             "Adds a parameter, as assigning it to an attribute does. `None` notes that there is none."
         ),
         binding!(
-            Class, c"add_module", ["add_module(PyObject* name, PyObject* module)"], add_module,
+            Class,
+            c"add_module",
+            ["add_module(PyObject* name, PyObject* module)"],
+            add_module,
             "Adds a module inside of this one, as assigning it to an attribute does."
         ),
         binding!(
-            Class, c"register_module", ["register_module(PyObject* name, PyObject* module)"],
-            register_module, "Another name for `add_module`."
+            Class,
+            c"register_module",
+            ["register_module(PyObject* name, PyObject* module)"],
+            register_module,
+            "Another name for `add_module`."
         ),
         binding!(
-            Class, c"get_submodule", ["get_submodule(PyObject* target)"], get_submodule,
+            Class,
+            c"get_submodule",
+            ["get_submodule(PyObject* target)"],
+            get_submodule,
             "The module with a name such as `encoder.layers.0`."
         ),
         binding!(
-            Class, c"set_submodule",
-            ["set_submodule(PyObject* target, PyObject* module, PyObject* strict=False)"], set_submodule,
+            Class,
+            c"set_submodule",
+            ["set_submodule(PyObject* target, PyObject* module, PyObject* strict=False)"],
+            set_submodule,
             "Replaces the module with a name such as `encoder.layers.0`. With `strict`, it must exist."
         ),
         binding!(
-            Class, c"get_parameter", ["get_parameter(PyObject* target)"], get_parameter,
+            Class,
+            c"get_parameter",
+            ["get_parameter(PyObject* target)"],
+            get_parameter,
             "The parameter with a name such as `encoder.weight`."
         ),
         binding!(
-            Class, c"get_buffer", ["get_buffer(PyObject* target)"], get_buffer,
+            Class,
+            c"get_buffer",
+            ["get_buffer(PyObject* target)"],
+            get_buffer,
             "The buffer with a name such as `norm.running_mean`."
         ),
         binding!(Class, c"get_extra_state", ["get_extra_state()"], any no_extra_state,
@@ -1394,15 +1424,22 @@ fn bindings() -> Vec<&'static Binding> {
             "Takes what `get_extra_state` has returned. `load_state_dict` calls it."
         ),
         binding!(
-            Class, c"_apply", ["_apply(PyObject* fn, PyObject* recurse=True)"], apply_to_tensors
+            Class,
+            c"_apply",
+            ["_apply(PyObject* fn, PyObject* recurse=True)"],
+            apply_to_tensors
         ),
         binding!(
-            Class, c"apply", ["apply(PyObject* fn)"], apply,
+            Class,
+            c"apply",
+            ["apply(PyObject* fn)"],
+            apply,
             "Calls the function with every module in this one and then with this one, for example to set \
              the first weights. Returns the module."
         ),
         binding!(
-            Class, c"to",
+            Class,
+            c"to",
             [
                 "to(Device device=None, ScalarType dtype=None, bool non_blocking=False, bool copy=False, \
                  *, MemoryFormat? memory_format=None)",
@@ -1418,66 +1455,130 @@ fn bindings() -> Vec<&'static Binding> {
         ),
         binding!(Class, c"cpu", ["cpu()"], cpu, "Moves the parameters and buffers to the CPU."),
         binding!(
-            Class, c"cuda", ["cuda(Device? device=None)"], cuda,
+            Class,
+            c"cuda",
+            ["cuda(Device? device=None)"],
+            cuda,
             "Moves the parameters and buffers to a GPU of NVIDIA."
         ),
-        binding!(Class, c"bfloat16", ["bfloat16()"], bfloat16, "Converts the floating point numbers to `bfloat16`."),
-        binding!(Class, c"double", ["double()"], double, "Converts the floating point numbers to `float64`."),
-        binding!(Class, c"float", ["float()"], float, "Converts the floating point numbers to `float32`."),
-        binding!(Class, c"half", ["half()"], half, "Converts the floating point numbers to `float16`."),
         binding!(
-            Class, c"train", ["train(PyObject* mode=True)"], train,
+            Class,
+            c"bfloat16",
+            ["bfloat16()"],
+            bfloat16,
+            "Converts the floating point numbers to `bfloat16`."
+        ),
+        binding!(
+            Class,
+            c"double",
+            ["double()"],
+            double,
+            "Converts the floating point numbers to `float64`."
+        ),
+        binding!(
+            Class,
+            c"float",
+            ["float()"],
+            float,
+            "Converts the floating point numbers to `float32`."
+        ),
+        binding!(
+            Class,
+            c"half",
+            ["half()"],
+            half,
+            "Converts the floating point numbers to `float16`."
+        ),
+        binding!(
+            Class,
+            c"train",
+            ["train(PyObject* mode=True)"],
+            train,
             "Turns training on or off for this module and all in it. It matters for modules such as \
              `Dropout` and `BatchNorm2d`. Returns the module."
         ),
         binding!(
-            Class, c"eval", ["eval()"], eval,
+            Class,
+            c"eval",
+            ["eval()"],
+            eval,
             "The same as `train(False)`. It does not stop the recording of gradients, which \
              `torch.no_grad()` does."
         ),
         binding!(
-            Class, c"requires_grad_", ["requires_grad_(PyObject* requires_grad=True)"], requires_grad_,
+            Class,
+            c"requires_grad_",
+            ["requires_grad_(PyObject* requires_grad=True)"],
+            requires_grad_,
             "Says whether gradients are computed for the parameters. `False` freezes the module."
         ),
         binding!(
-            Class, c"zero_grad", ["zero_grad(PyObject* set_to_none=True)"], zero_grad,
+            Class,
+            c"zero_grad",
+            ["zero_grad(PyObject* set_to_none=True)"],
+            zero_grad,
             "Removes the gradients of all parameters, or sets them to zero."
         ),
         binding!(
-            Class, c"parameters", ["parameters(PyObject* recurse=True)"], parameters,
+            Class,
+            c"parameters",
+            ["parameters(PyObject* recurse=True)"],
+            parameters,
             "The parameters of this module and all in it, for an optimizer. One that occurs twice comes \
              once."
         ),
         binding!(
-            Class, c"named_parameters",
-            ["named_parameters(PyObject* prefix='', PyObject* recurse=True, PyObject* remove_duplicate=True)"],
-            named_parameters, "The parameters with their names, such as `encoder.0.weight`."
+            Class,
+            c"named_parameters",
+            [
+                "named_parameters(PyObject* prefix='', PyObject* recurse=True, PyObject* remove_duplicate=True)"
+            ],
+            named_parameters,
+            "The parameters with their names, such as `encoder.0.weight`."
         ),
         binding!(
-            Class, c"buffers", ["buffers(PyObject* recurse=True)"], buffers,
+            Class,
+            c"buffers",
+            ["buffers(PyObject* recurse=True)"],
+            buffers,
             "The buffers of this module and all in it."
         ),
         binding!(
-            Class, c"named_buffers",
-            ["named_buffers(PyObject* prefix='', PyObject* recurse=True, PyObject* remove_duplicate=True)"],
-            named_buffers, "The buffers with their names."
+            Class,
+            c"named_buffers",
+            [
+                "named_buffers(PyObject* prefix='', PyObject* recurse=True, PyObject* remove_duplicate=True)"
+            ],
+            named_buffers,
+            "The buffers with their names."
         ),
         binding!(Class, c"children", ["children()"], children, "The modules directly in this one."),
         binding!(
-            Class, c"named_children", ["named_children()"], named_children,
+            Class,
+            c"named_children",
+            ["named_children()"],
+            named_children,
             "The modules directly in this one with their names."
         ),
         binding!(
-            Class, c"modules", ["modules(PyObject* remove_duplicate=True)"], modules,
+            Class,
+            c"modules",
+            ["modules(PyObject* remove_duplicate=True)"],
+            modules,
             "This module and all modules in it."
         ),
         binding!(
-            Class, c"named_modules",
-            ["named_modules(PyObject* memo=None, PyObject* prefix='', PyObject* remove_duplicate=True)"],
-            named_modules, "This module, whose name is empty, and all modules in it with their names."
+            Class,
+            c"named_modules",
+            [
+                "named_modules(PyObject* memo=None, PyObject* prefix='', PyObject* remove_duplicate=True)"
+            ],
+            named_modules,
+            "This module, whose name is empty, and all modules in it with their names."
         ),
         binding!(
-            Class, c"register_forward_pre_hook",
+            Class,
+            c"register_forward_pre_hook",
             ["register_forward_pre_hook(PyObject* hook, *, PyObject* prepend=False, PyObject* \
               with_kwargs=False)"],
             register_forward_pre_hook,
@@ -1485,7 +1586,8 @@ fn bindings() -> Vec<&'static Binding> {
              arguments, unless it is `None`. Returns a handle whose `remove()` takes the hook away."
         ),
         binding!(
-            Class, c"register_forward_hook",
+            Class,
+            c"register_forward_hook",
             ["register_forward_hook(PyObject* hook, *, PyObject* prepend=False, PyObject* \
               with_kwargs=False, PyObject* always_call=False)"],
             register_forward_hook,
@@ -1493,49 +1595,63 @@ fn bindings() -> Vec<&'static Binding> {
              the output, unless it is `None`. Returns a handle whose `remove()` takes the hook away."
         ),
         binding!(
-            Class, c"register_full_backward_pre_hook",
+            Class,
+            c"register_full_backward_pre_hook",
             ["register_full_backward_pre_hook(PyObject* hook, PyObject* prepend=False)"],
             register_full_backward_pre_hook,
             "Calls `hook(module, grad_output)` before the backward pass goes through the module."
         ),
         binding!(
-            Class, c"register_full_backward_hook",
+            Class,
+            c"register_full_backward_hook",
             ["register_full_backward_hook(PyObject* hook, PyObject* prepend=False)"],
             register_full_backward_hook,
             "Calls `hook(module, grad_input, grad_output)` when the gradients of the inputs of the module \
              are known. What it returns takes the place of `grad_input`, unless it is `None`."
         ),
         binding!(
-            Class, c"_register_state_dict_hook", ["_register_state_dict_hook(PyObject* hook)"],
+            Class,
+            c"_register_state_dict_hook",
+            ["_register_state_dict_hook(PyObject* hook)"],
             register_state_dict_hook
         ),
         binding!(
-            Class, c"register_state_dict_post_hook",
-            ["register_state_dict_post_hook(PyObject* hook)"], register_state_dict_post_hook,
+            Class,
+            c"register_state_dict_post_hook",
+            ["register_state_dict_post_hook(PyObject* hook)"],
+            register_state_dict_post_hook,
             "Calls `hook(module, state_dict, prefix, local_metadata)` after `state_dict`."
         ),
         binding!(
-            Class, c"register_state_dict_pre_hook",
-            ["register_state_dict_pre_hook(PyObject* hook)"], register_state_dict_pre_hook,
+            Class,
+            c"register_state_dict_pre_hook",
+            ["register_state_dict_pre_hook(PyObject* hook)"],
+            register_state_dict_pre_hook,
             "Calls `hook(module, prefix, keep_vars)` before `state_dict`."
         ),
         binding!(
-            Class, c"_register_load_state_dict_pre_hook",
+            Class,
+            c"_register_load_state_dict_pre_hook",
             ["_register_load_state_dict_pre_hook(PyObject* hook, PyObject* with_module=False)"],
             register_own_load_state_dict_pre_hook
         ),
         binding!(
-            Class, c"register_load_state_dict_pre_hook",
-            ["register_load_state_dict_pre_hook(PyObject* hook)"], register_load_state_dict_pre_hook,
+            Class,
+            c"register_load_state_dict_pre_hook",
+            ["register_load_state_dict_pre_hook(PyObject* hook)"],
+            register_load_state_dict_pre_hook,
             "Calls the hook before the entries of this module are loaded, for example to rename keys."
         ),
         binding!(
-            Class, c"register_load_state_dict_post_hook",
-            ["register_load_state_dict_post_hook(PyObject* hook)"], register_load_state_dict_post_hook,
+            Class,
+            c"register_load_state_dict_post_hook",
+            ["register_load_state_dict_post_hook(PyObject* hook)"],
+            register_load_state_dict_post_hook,
             "Calls `hook(module, incompatible_keys)` after `load_state_dict`."
         ),
         binding!(
-            Class, c"_save_to_state_dict",
+            Class,
+            c"_save_to_state_dict",
             ["_save_to_state_dict(PyObject* destination, PyObject* prefix, PyObject* keep_vars)"],
             save_to_state_dict
         ),
@@ -1548,14 +1664,20 @@ fn bindings() -> Vec<&'static Binding> {
              their memory with the module."
         ),
         binding!(
-            Class, c"_load_from_state_dict",
-            ["_load_from_state_dict(PyObject* state_dict, PyObject* prefix, PyObject* local_metadata, \
-              PyObject* strict, PyObject* missing_keys, PyObject* unexpected_keys, PyObject* error_msgs)"],
+            Class,
+            c"_load_from_state_dict",
+            [
+                "_load_from_state_dict(PyObject* state_dict, PyObject* prefix, PyObject* local_metadata, \
+              PyObject* strict, PyObject* missing_keys, PyObject* unexpected_keys, PyObject* error_msgs)"
+            ],
             load_from_state_dict
         ),
         binding!(
-            Class, c"load_state_dict",
-            ["load_state_dict(PyObject* state_dict, PyObject* strict=True, PyObject* assign=False)"],
+            Class,
+            c"load_state_dict",
+            [
+                "load_state_dict(PyObject* state_dict, PyObject* strict=True, PyObject* assign=False)"
+            ],
             load_state_dict,
             "Copies the tensors of a `state_dict` into the parameters and buffers.\n\nWith `strict`, the \
              keys must be exactly those of the module. With `assign`, the module takes the tensors \
@@ -1563,7 +1685,10 @@ fn bindings() -> Vec<&'static Binding> {
         ),
         binding!(Class, c"_get_name", ["_get_name()"], get_name),
         binding!(
-            Class, c"extra_repr", ["extra_repr()"], extra_repr,
+            Class,
+            c"extra_repr",
+            ["extra_repr()"],
+            extra_repr,
             "The settings that `print(module)` shows. A subclass can have its own."
         ),
     ]

@@ -124,7 +124,8 @@ no_fields! { Identity Sigmoid Tanh }
 impl Attribute for NonDynamicallyQuantizableLinear {
     fn store(self, module: &Bound<'_, PyAny>, name: &Bound<'_, PyString>) -> PyResult<()> {
         let py = module.py();
-        let class = py.import("torch2rust._C._modules")?.getattr("NonDynamicallyQuantizableLinear")?;
+        let class =
+            py.import("torch2rust._C._modules")?.getattr("NonDynamicallyQuantizableLinear")?;
         let object = class.call_method1("__new__", (&class,))?;
         init_state(&object)?;
         nn::Linear::from(self).store(&object)?;
@@ -222,7 +223,10 @@ macro_rules! with_reset {
     ($layer:ty, $methods:expr) => {{
         let mut methods: Vec<&'static Binding> = $methods;
         methods.push(binding!(
-            Class, c"reset_parameters", ["reset_parameters()"], reset_parameters::<$layer>,
+            Class,
+            c"reset_parameters",
+            ["reset_parameters()"],
+            reset_parameters::<$layer>,
             "Sets the first values of the parameters again."
         ));
         methods
@@ -232,7 +236,13 @@ macro_rules! with_reset {
 /// `__init__` with a signature whose options come from a structure.
 macro_rules! init {
     ($start:literal, $opts:ty, $code:path) => {
-        binding!(Class, c"__init__", || signature_with::<$opts>(concat!("__init__(", $start)), $code, "")
+        binding!(
+            Class,
+            c"__init__",
+            || signature_with::<$opts>(concat!("__init__(", $start)),
+            $code,
+            ""
+        )
     };
 }
 
@@ -363,7 +373,8 @@ fn batch_norm_signature() -> String {
 }
 
 fn group_norm_signature() -> String {
-    let start = signature_with::<nn::GroupNormOpts>("__init__(int64_t num_groups, int64_t num_channels");
+    let start =
+        signature_with::<nn::GroupNormOpts>("__init__(int64_t num_groups, int64_t num_channels");
     let bias = default_of(nn::GroupNormOpts::default().bias);
     format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
 }
@@ -646,9 +657,7 @@ fn cross_entropy_signature() -> String {
 fn init_cross_entropy<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (weight, ignore_index, label_smoothing) = (read_weight(r, 0)?, r.get(2)?, r.get(5)?);
     let reduction = CLASS_LOSS.read(r)?;
-    finish(r, move || {
-        Ok(nn::CrossEntropyLoss { weight, ignore_index, reduction, label_smoothing })
-    })
+    finish(r, move || Ok(nn::CrossEntropyLoss { weight, ignore_index, reduction, label_smoothing }))
 }
 
 fn bce_signature() -> String {
@@ -723,7 +732,12 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
         ),
         binding!(Class, c"forward", ["forward(PyObject* input)"], forward_identity),
     ];
-    linear.add("Identity", module, "Returns its input. It can take the place of any layer.", methods)?;
+    linear.add(
+        "Identity",
+        module,
+        "Returns its input. It can take the place of any layer.",
+        methods,
+    )?;
     let mut methods = with_reset!(nn::Linear, layer!(nn::Linear));
     methods.push(init!("int64_t in_features, int64_t out_features", nn::LinearOpts, init_linear));
     let doc = "Computes `x @ weight.T + bias`.\n\n`weight` has the shape `(out_features, in_features)`. Both \
@@ -737,7 +751,9 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let base = conv.add("_ConvNd", module, "What all convolutions are.\n", Vec::new())?;
     let mut methods = with_reset!(nn::Conv1d, layer!(nn::Conv1d));
     methods.push(init!(
-        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size", nn::Conv1dOpts, init_conv1d
+        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size",
+        nn::Conv1dOpts,
+        init_conv1d
     ));
     let doc = "Computes each element of the output from a window of a signal of the shape `(N, in_channels, \
                L)`.\n\n`padding` can be a number, `'same'` or `'valid'`, and `padding_mode` `'zeros'`, \
@@ -745,7 +761,9 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     conv.add("Conv1d", &base, doc, methods)?;
     let mut methods = with_reset!(nn::Conv2d, layer!(nn::Conv2d));
     methods.push(init!(
-        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size", nn::Conv2dOpts, init_conv2d
+        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size",
+        nn::Conv2dOpts,
+        init_conv2d
     ));
     let doc = "Computes each element of the output from a window of an image of the shape `(N, in_channels, \
                H, W)`.\n\n`kernel_size`, `stride`, `padding` and `dilation` are a number, or a tuple with one \
@@ -764,10 +782,14 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     methods.push(init!("PyObject* kernel_size", nn::AvgPool2dOpts, init_avg_pool2d));
     let doc = "The mean of each window. `stride` is `kernel_size` if it is not given.\n";
     pooling.add("AvgPool2d", &base, doc, methods)?;
-    let base = pooling.add("_AdaptiveAvgPoolNd", module, "What they have in common.\n", Vec::new())?;
+    let base =
+        pooling.add("_AdaptiveAvgPoolNd", module, "What they have in common.\n", Vec::new())?;
     let mut methods = layer!(nn::AdaptiveAvgPool2d);
     methods.push(binding!(
-        Class, c"__init__", ["__init__(PyObject* output_size)"], init_adaptive_avg_pool2d
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size)"],
+        init_adaptive_avg_pool2d
     ));
     let doc = "The means of as many windows as the output shall have elements. `None` in `output_size` \
                keeps the size of the input.\n";
@@ -783,7 +805,8 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     norm.add("LayerNorm", module, doc, methods)?;
     let mut methods = with_reset!(nn::GroupNorm, layer!(nn::GroupNorm));
     methods.push(binding!(Class, c"__init__", group_norm_signature, init_group_norm, ""));
-    let doc = "Like `LayerNorm`, but over groups of channels. `num_groups` must divide `num_channels`.\n";
+    let doc =
+        "Like `LayerNorm`, but over groups of channels. `num_groups` must divide `num_channels`.\n";
     norm.add("GroupNorm", module, doc, methods)?;
 
     let mut methods = with_reset!(nn::Embedding, layer!(nn::Embedding));
@@ -793,11 +816,13 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
                used.\n";
     let embedding = file("sparse").add("Embedding", module, doc, methods)?;
     let function: &'static Binding = binding!(
-        Torch, c"from_pretrained",
+        Torch,
+        c"from_pretrained",
         || signature_with::<nn::EmbeddingFromPretrainedOpts>(
             "from_pretrained(PyObject* cls, Tensor embeddings"
         ),
-        from_pretrained, "Makes an `Embedding` from a table that exists."
+        from_pretrained,
+        "Makes an `Embedding` from a table that exists."
     );
     let function = function.function(py, "torch2rust.nn.modules.sparse")?;
     let method = crate::utils::disable_torch_function::class_method(py, function)?;
@@ -843,14 +868,12 @@ fn batch_norms(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
             methods
         }};
     }
-    let methods =
-        methods!(nn::BatchNorm1d, init_batch_norm1d, load_batch_norm1d, reset_stats1d);
+    let methods = methods!(nn::BatchNorm1d, init_batch_norm1d, load_batch_norm1d, reset_stats1d);
     let doc = "Normalizes each channel over the batch, for inputs of the shape `(N, C)` or `(N, C, \
                L)`.\n\nDuring training it uses the statistics of the batch and notes a running mean of them, \
                which it uses in evaluation mode.\n";
     file.add("BatchNorm1d", &base, doc, methods)?;
-    let methods =
-        methods!(nn::BatchNorm2d, init_batch_norm2d, load_batch_norm2d, reset_stats2d);
+    let methods = methods!(nn::BatchNorm2d, init_batch_norm2d, load_batch_norm2d, reset_stats2d);
     let doc = "Normalizes each channel over the batch, for images of the shape `(N, C, H, W)`.\n\nDuring \
                training it uses the statistics of the batch and notes a running mean of them, which it uses \
                in evaluation mode. With `momentum=None`, that is the mean of all batches.\n";
@@ -872,13 +895,16 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
     file.add("GELU", module, doc, methods)?;
     let mut methods = layer!(nn::LeakyReLU);
     methods.push(init!("", nn::LeakyReLUOpts, init_leaky_relu));
-    file.add("LeakyReLU", module, "`x` where it is positive, and `negative_slope * x` elsewhere.\n", methods)?;
-    let methods = vec![binding!(
-        Class, c"forward", ["forward(Tensor input)"], forward::<nn::Sigmoid>
-    )];
-    file.add("Sigmoid", module, "`1 / (1 + exp(-x))`\n", methods)?;
+    file.add(
+        "LeakyReLU",
+        module,
+        "`x` where it is positive, and `negative_slope * x` elsewhere.\n",
+        methods,
+    )?;
     let methods =
-        vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Tanh>)];
+        vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Sigmoid>)];
+    file.add("Sigmoid", module, "`1 / (1 + exp(-x))`\n", methods)?;
+    let methods = vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Tanh>)];
     file.add("Tanh", module, "The hyperbolic tangent.\n", methods)?;
     let mut methods = layer!(nn::Softmax, forward_along::<nn::Softmax>);
     methods.push(binding!(Class, c"__init__", ["__init__(PyObject* dim=None)"], init_softmax));
@@ -890,7 +916,9 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
         init!("int64_t embed_dim, int64_t num_heads", nn::MultiheadAttentionOpts, init_attention),
         binding!(Class, c"forward", attention_signature, forward_attention, ""),
         binding!(
-            Class, c"_reset_parameters", ["_reset_parameters()"],
+            Class,
+            c"_reset_parameters",
+            ["_reset_parameters()"],
             reset_parameters::<nn::MultiheadAttention>
         ),
     ];
@@ -915,7 +943,8 @@ fn losses(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
         binding!(Class, c"__init__", simple_loss_signature, init_mse_loss, ""),
         forward_loss_of_elements::<nn::MSELoss>
     );
-    let doc = "The mean of `(input - target) ** 2`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";
+    let doc =
+        "The mean of `(input - target) ** 2`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";
     file.add("MSELoss", &base, doc, methods)?;
     let methods = loss!(
         binding!(Class, c"__init__", nll_loss_signature, init_nll_loss, ""),
