@@ -13,6 +13,7 @@ mod linking;
 mod portmap;
 mod python;
 mod setup;
+mod speed;
 mod test;
 mod training;
 mod upstream;
@@ -40,7 +41,8 @@ cargo xtask <command>
   verify             run every check but the next two
   linking            check that programs with fat LTO and shared libraries register the backends
   training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
-  bench [name...]    measure speed next to the reference PyTorch";
+  bench [name...]    measure speed next to the reference PyTorch
+  speed [--check]    write the table of the README from the measurements, or check that it is current";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -60,6 +62,7 @@ fn main() -> ExitCode {
         Some("linking") => linking::run(),
         Some("training") => training::run(),
         Some("bench") => bench::run(&rest),
+        Some("speed") => speed::run(rest.contains(&"--check")),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

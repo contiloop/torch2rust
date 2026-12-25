@@ -52,6 +52,13 @@ fn the_beginning_of_the_header_works() {
     let end = code.iter().position(|line| *line == "}").unwrap();
     let (program, commands) = code.split_at(end + 1);
 
+    // The documentation begins with the same program and the same command. `code` has no empty lines.
+    let page = std::fs::read_to_string(format!("{CRATE}/../../docs-site/getting-started-c.md"));
+    let page = page.unwrap().replace("\n\n", "\n");
+    assert!(page.contains(&format!("```c\n{}\n```\n", program.join("\n"))));
+    let command = commands.iter().find(|line| line.starts_with("cc ")).unwrap();
+    assert!(page.contains(&format!("```sh\n{command}\n```\n")));
+
     let folder = Folder::new("beginning");
     std::fs::write(folder.path("program.c"), program.join("\n") + "\n").unwrap();
     // The folder that `cargo xtask capi` makes, with the libraries of this test.

@@ -182,6 +182,17 @@
 //! ```
 #![deny(unsafe_code)]
 
+// The examples in the pages of the repository, which the package on crates.io does not have.
+#[cfg(doctest)]
+mod documentation {
+    #[doc = include_str!("../../../README.md")]
+    struct Readme;
+    #[doc = include_str!("../../../docs-site/getting-started-rust.md")]
+    struct GettingStarted;
+    #[doc = include_str!("../../../docs-site/saving-and-loading.md")]
+    struct SavingAndLoading;
+}
+
 mod constants;
 mod device;
 mod registration;

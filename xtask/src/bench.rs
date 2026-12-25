@@ -4,7 +4,8 @@
 //!
 //! `cargo xtask bench` runs every benchmark, `cargo xtask bench mnist f64_512` those whose name
 //! contains one of the words. With `--save` the table replaces the last one of the suite in
-//! `benches/RESULTS.md`, which has tables for a Mac and for x86-64 Linux.
+//! `benches/RESULTS.md`, which has tables for a Mac and for x86-64 Linux, and the rows that the README shows
+//! change there as well.
 //!
 //! A suite is a pair of programs with the same benchmarks: `benches/reference/<suite>.py` for
 //! PyTorch and `benches/<suite>.rs` in one of the crates. The suite `python` measures the Python package, so
@@ -13,10 +14,11 @@
 //! the sides take turns in going first, so slow changes of the machine affect both. The first round
 //! warms up and is thrown away. The table compares medians.
 
-use crate::python;
 use crate::util::{capture, read, root, write};
+use crate::{python, speed};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
@@ -28,7 +30,7 @@ const ROUNDS: usize = 9;
 /// their last work, which would slow our side down.
 const PAUSE: Duration = Duration::from_millis(300);
 
-const RESULTS: &str = "benches/RESULTS.md";
+pub const RESULTS: &str = "benches/RESULTS.md";
 const REFERENCE: &str = "benches/reference";
 /// The module that the reference programs share.
 const HARNESS: &str = "harness";
@@ -54,6 +56,9 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         if !options.is_empty() {
             save(&suite.name, &table)?;
         }
+    }
+    if !options.is_empty() {
+        speed::run(false)?;
     }
     if num_measured == 0 {
         return Err(format!("no benchmark matches {words:?}"));
@@ -332,13 +337,24 @@ fn save(suite: &str, table: &str) -> Result<(), String> {
 
 /// Puts `content` between the two comments that mark the section. What stands around them is written
 /// by hand.
-fn replace_section(text: &str, section: &str, content: &str) -> Result<String, String> {
-    let (begin, end) = (format!("<!-- begin {section} -->"), format!("<!-- end {section} -->"));
-    let (before, rest) =
-        text.split_once(&begin).ok_or_else(|| format!("{RESULTS} has no line `{begin}`"))?;
-    let (_, after) =
-        rest.split_once(&end).ok_or_else(|| format!("{RESULTS} has no line `{end}`"))?;
-    Ok(format!("{before}{begin}\n{}\n{end}{after}", content.trim_end()))
+fn replace_section(text: &str, name: &str, content: &str) -> Result<String, String> {
+    let place = place_of_section(text, name)?;
+    let (before, after) = (&text[..place.start], &text[place.end..]);
+    Ok(format!("{before}\n{}\n{after}", content.trim_end()))
+}
+
+/// What stands between the two comments that mark a section of the results.
+pub fn section<'a>(text: &'a str, name: &str) -> Result<&'a str, String> {
+    place_of_section(text, name).map(|place| &text[place])
+}
+
+fn place_of_section(text: &str, name: &str) -> Result<Range<usize>, String> {
+    let find = |line: String| text.find(&line).map(|at| at..at + line.len()).ok_or(line);
+    match (find(format!("<!-- begin {name} -->")), find(format!("<!-- end {name} -->"))) {
+        (Ok(begin), Ok(end)) if begin.end <= end.start => Ok(begin.end..end.start),
+        (Err(line), _) | (_, Err(line)) => Err(format!("{RESULTS} has no line `{line}`")),
+        _ => Err(format!("in {RESULTS}, the section {name} ends before it begins")),
+    }
 }
 
 /// The machine, the versions and the date of a measurement.
