@@ -52,6 +52,38 @@ def g(a: int) -> int:
     return a
 
 assert_type(g(1), int)
+
+class Net(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.layers = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.ReLU())
+        self.output = torch.nn.Conv2d(1, 2, kernel_size=(3, 3), padding="same")
+
+    def forward(self, x: Tensor) -> Tensor:
+        return torch.nn.functional.softmax(self.layers(x), dim=-1)
+
+class Items(torch.utils.data.Dataset[tuple[Tensor, int]]):
+    def __len__(self) -> int:
+        return 4
+
+    def __getitem__(self, index: int) -> tuple[Tensor, int]:
+        return torch.ones(3), index
+
+model = Net().to("cpu").train()
+assert_type(model, Net)
+assert_type(model.output.out_channels, int)
+assert_type(model.output.weight, Tensor)
+assert_type(dict(model.named_parameters()), dict[str, Parameter])
+optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3, betas=(0.9, 0.99))
+optimizer.param_groups[0]["lr"] = 0.1
+loader = torch.utils.data.DataLoader(Items(), batch_size=2, shuffle=True, num_workers=0)
+for images, labels in loader:
+    loss = torch.nn.functional.cross_entropy(model(images), labels)
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+assert_type(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0), Tensor)
+model.load_state_dict(model.state_dict(), strict=True)
 """
 
 MISTAKES = """
@@ -65,6 +97,10 @@ x.no_such_thing
 torch.compile
 torch.save({"a": x})
 torch.cat(x)
+torch.nn.Linear("a", 2)
+torch.nn.LSTM(2, 2)
+torch.optim.SGD(3)
+torch.utils.data.DataLoader(torch.utils.data.TensorDataset(x), batch="a")
 """
 
 
@@ -86,4 +122,4 @@ def test_a_right_program(tmp_path):
 
 def test_mistakes(tmp_path):
     lines, output = errors(MISTAKES, tmp_path)
-    assert lines == [5, 6, 7, 8, 9, 10, 11], output
+    assert lines == [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], output

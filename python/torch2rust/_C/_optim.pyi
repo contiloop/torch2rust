@@ -31,6 +31,9 @@ class Optimizer:
     _optimizer_state_dict_post_hooks: OrderedDict[_int, Callable[[Optimizer, _StateDict], _StateDict | None]]
     _optimizer_load_state_dict_pre_hooks: OrderedDict[_int, Callable[[Optimizer, _StateDict], _StateDict | None]]
     _optimizer_load_state_dict_post_hooks: OrderedDict[_int, Callable[[Optimizer], None]]
+    defaults: dict[_str, Any]
+    state: dict[Tensor, Any]
+    param_groups: list[dict[_str, Any]]
     def __init__(self, params: _params_t, defaults: dict[_str, Any]) -> None:
         ...
     def __repr__(self) -> _str:
@@ -65,23 +68,41 @@ class Optimizer:
         ...
 required: Any
 class SGD(Optimizer):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
     def __init__(self, params: _params_t, lr: _float | Tensor=0.001, momentum: _float=0, dampening: _float=0, weight_decay: _float | Tensor=0, nesterov: _bool=False, *, maximize: _bool=False, foreach: _bool | None=None, differentiable: _bool=False, fused: _bool | None=None) -> None:
         ...
     def __setstate__(self, state):
         ...
-    def step(self, closure=None):
-        ...
 class Adam(Optimizer):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
     def __init__(self, params: _params_t, lr: _float | Tensor=0.001, betas: tuple[_float | Tensor, _float | Tensor]=(0.9, 0.999), eps: _float=1e-08, weight_decay: _float=0, amsgrad: _bool=False, *, foreach: _bool | None=None, maximize: _bool=False, capturable: _bool=False, differentiable: _bool=False, fused: _bool | None=None, decoupled_weight_decay: _bool=False) -> None:
         ...
     def __setstate__(self, state):
         ...
-    def step(self, closure=None):
-        ...
 class AdamW(Adam):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
     def __init__(self, params: _params_t, lr: _float | Tensor=0.001, betas: tuple[_float | Tensor, _float | Tensor]=(0.9, 0.999), eps: _float=1e-08, weight_decay: _float=0.01, amsgrad: _bool=False, *, maximize: _bool=False, foreach: _bool | None=None, capturable: _bool=False, differentiable: _bool=False, fused: _bool | None=None) -> None:
         ...
     def __setstate__(self, state):
-        ...
-    def step(self, closure=None):
         ...

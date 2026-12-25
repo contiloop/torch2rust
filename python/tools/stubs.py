@@ -519,6 +519,14 @@ def __new__(cls, orig_func: _F) -> _F: ...
 def __new__(cls, orig_func: None = None) -> Self: ...
 """
 
+# `Optimizer` has these types, and its subclasses have none.
+STEP = """
+@overload
+def step(self, closure: None = None) -> None: ...
+@overload
+def step(self, closure: Callable[[], _float]) -> _float: ...
+"""
+
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
     "TensorBase": """
@@ -564,6 +572,11 @@ def __getstate__(self) -> tuple[Any, ...]: ...
 def __setstate__(self, state: tuple[Any, ...], /) -> None: ...
 def __reduce__(self) -> tuple[Any, ...]: ...
 """,
+    # PyTorch says these where it sets them.
+    "Optimizer": "defaults: dict[_str, Any]\nstate: dict[Tensor, Any]\nparam_groups: list[dict[_str, Any]]",
+    "SGD": STEP,
+    "Adam": STEP,
+    "AdamW": STEP,
     # `ConcatDataset`, the result in PyTorch, does not exist here.
     "Dataset": "def __add__(self, other: Dataset[_T_co]) -> NoReturn: ...",
     "no_grad": DECORATOR,
