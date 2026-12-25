@@ -4,12 +4,11 @@
 //! `include`, the dynamic and the static library in `lib`, an example, the licences and a README. An archive
 //! of it is what programs in C get from a release.
 
-use crate::util::{read, root, run as sh};
+use crate::util::{DIST, read, root, run as sh};
 use crate::version;
 use std::path::Path;
 
 const FOLDER: &str = "target/capi";
-const DIST: &str = "target/dist";
 
 /// Everything but the libraries, and where it goes.
 const FILES: [(&str, &str); 6] = [

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Makes the packages for crates.io in `target/package` and tries them as somebody else would use them: the
+//! Makes the packages for crates.io, puts them into `target/dist` and tries them as somebody else would use them: the
 //! example `mnist_mlp` is compiled and trained in a folder outside of the repository, with the packages
 //! instead of the crates here. Nothing is uploaded.
 
-use crate::util::{capture, root, run as sh, write};
+use crate::util::{DIST, capture, root, run as sh, write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -28,6 +28,12 @@ pub fn run() -> Result<(), String> {
     sh("cargo", &package)?;
     for package in &packages {
         check(&folder, package)?;
+    }
+    let dist = root().join(DIST);
+    std::fs::create_dir_all(&dist).map_err(|e| format!("{DIST}: {e}"))?;
+    for (name, version) in &packages {
+        let file = format!("{name}-{version}.crate");
+        std::fs::copy(folder.join(&file), dist.join(&file)).map_err(|e| format!("{file}: {e}"))?;
     }
     let trial = std::env::temp_dir().join(format!("torch2rust-crates-{}", std::process::id()));
     let result = train(&trial, &folder, &packages);
