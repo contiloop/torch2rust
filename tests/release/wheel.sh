@@ -33,6 +33,10 @@ assert "numpy" not in sys.modules
 # The experiment is in the published wheel for Linux and switched off. pip compiles the source without it.
 assert torch.backends.cuda.is_built() == ("manylinux" in sys.argv[2])
 assert not torch.cuda.is_available()
+if torch.backends.cuda.is_built():
+    # Without a driver, it stays unavailable after the switch as well.
+    torch.cuda.enable_experimental()
+    assert not torch.cuda.is_available()
 # This device needs macOS 15.
 if torch.backends.mps.is_available():
     assert (torch.ones(3, device="mps") * 2).tolist() == [2.0] * 3
