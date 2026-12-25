@@ -50,7 +50,7 @@ pub struct LoopNest {
     pub(crate) accumulate: bool,
 }
 
-/// Written out for the same reason as that of [`LoopOperand`].
+/// Written out for the same reason as that of `LoopOperand`.
 impl Clone for LoopNest {
     fn clone(&self) -> LoopNest {
         let mut operands = SmallVec::with_capacity(self.operands.len());

@@ -6,7 +6,7 @@
 
 //! `softmax`, its logarithm, and their gradients.
 //!
-//! A line whose elements are neighbours is computed by itself. Otherwise up to [`COLUMNS`] lines next
+//! A line whose elements are neighbours is computed by itself. Otherwise up to `COLUMNS` lines next
 //! to each other are computed together, one row after the other.
 
 use super::lines::{Lines, Run, nonempty};

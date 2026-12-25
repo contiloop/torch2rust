@@ -4,8 +4,8 @@
 
 //! Attention without the matrix of all scores.
 //!
-//! A thread computes a block of the scores at a time, for [`QUERY_BLOCK`] places of the query and
-//! [`KEY_BLOCK`] of the key. Of each row it keeps the largest score and the sum of the exponentials so
+//! A thread computes a block of the scores at a time, for `QUERY_BLOCK` places of the query and
+//! `KEY_BLOCK` of the key. Of each row it keeps the largest score and the sum of the exponentials so
 //! far, relative to that score. When a later block has a larger one, the sum and the output are scaled.
 
 use super::vec::functional::{inlined, map, map_reduce, reduce_all};

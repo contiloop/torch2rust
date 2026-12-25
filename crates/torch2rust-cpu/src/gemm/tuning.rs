@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! Every size at which the matrix product changes its method. Those for ARM were measured on an M4 Pro, and
-//! those for x86 on the machines that [`AVX2_F32`] names.
+//! those for x86 on the machines that `AVX2_F32` names.
 
 use super::MatRef;
 
