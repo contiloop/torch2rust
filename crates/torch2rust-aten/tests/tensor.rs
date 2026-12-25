@@ -49,6 +49,7 @@ fn data_goes_in_and_comes_out() {
 /// As an integer the step is 0. The original divides by it, which ends the process on x86.
 #[test]
 fn an_integer_range_needs_a_step_of_at_least_one() {
+    common::reference::register();
     let range = |step: f64, dtype| {
         ops::arange_start_step::call(0.into(), 1.into(), step.into(), Some(dtype), None, None, None)
     };
@@ -406,6 +407,7 @@ fn operators_take_tensors_and_numbers() {
 /// As in PyTorch, where the number is first converted to the type of the tensor.
 #[test]
 fn numbers_wrap_around_in_small_integer_types() {
+    common::reference::register();
     let x = Tensor::from_slice(&[1u8, 2], [2]);
     assert_eq!((&x + 300).to_vec::<u8>(), [45, 46]);
     assert_eq!((&x + Tensor::from_slice(&[-1i64], [])).to_vec::<u8>(), [0, 1]);
