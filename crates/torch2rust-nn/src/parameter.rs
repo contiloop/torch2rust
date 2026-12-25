@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/parameter.py (missing: UninitializedParameter, UninitializedBuffer, is_lazy, __deepcopy__, __repr__)
+//   partial torch/nn/parameter.py (missing: UninitializedParameter, UninitializedBuffer, is_lazy, and in Rust __deepcopy__ and __repr__)
 //   merged  torch/nn/parameter.pyi
 
 //! The tensors that belong to a module.
@@ -65,6 +65,12 @@ impl Parameter {
     pub fn try_new_opts(data: impl Borrow<Tensor>, opts: ParameterOpts) -> Result<Parameter> {
         let data = ops::detach::call(data.borrow())?;
         ops::requires_grad_::call(&data, opts.requires_grad).map(Parameter)
+    }
+
+    /// The tensor itself as a parameter, for a binding that keeps parameters as tensors. A tensor that is
+    /// no parameter yet needs [`Parameter::new`].
+    pub fn from_tensor(tensor: Tensor) -> Parameter {
+        Parameter(tensor)
     }
 
     /// The same parameter under another handle.

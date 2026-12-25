@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/_utils/worker.py (missing: worker processes, worker_init_fn, WorkerInfo::dataset, WorkerInfo::rng, the seed of NumPy, IterableDataset, persistent workers)
+//   partial torch/utils/data/_utils/worker.py (missing: datapipes, and in Rust what only the Python package has: worker processes, worker_init_fn, WorkerInfo::dataset, IterableDataset, persistent workers)
 //   merged  torch/csrc/api/include/torch/data/worker_exception.h
 
 //! What a worker of the loader does. Here it is a thread.
@@ -92,4 +92,52 @@ fn caught_panic(panic: Box<dyn Any + Send>, id: usize) -> Error {
         Internal,
         "Caught panic in DataLoader worker thread {id}.\nOriginal panic: {message}"
     )
+}
+
+/// The seed of NumPy in a worker (`_generate_state`), which has four numbers so that workers whose seeds
+/// follow each other get numbers that have nothing to do with each other. It is the mixing of the
+/// `SeedSequence` of NumPy.
+pub fn numpy_seed(base_seed: u64, worker_id: u64) -> [u32; 4] {
+    fn hash(value: u32, constant: &mut u32, factor: u32) -> u32 {
+        let value = value ^ *constant;
+        *constant = constant.wrapping_mul(factor);
+        let value = value.wrapping_mul(*constant);
+        value ^ (value >> 16)
+    }
+    fn mix(x: u32, y: u32) -> u32 {
+        let result = 0xca01_f9dd_u32.wrapping_mul(x).wrapping_sub(0x4973_f715_u32.wrapping_mul(y));
+        result ^ (result >> 16)
+    }
+
+    let mut constant = 0x43b0_d7e5;
+    let mut hash_input = |value| hash(value, &mut constant, 0x931e_8875);
+    let mut pool =
+        [worker_id as u32, base_seed as u32, (base_seed >> 32) as u32, 0].map(&mut hash_input);
+    for source in 0..pool.len() {
+        for target in 0..pool.len() {
+            if source != target {
+                pool[target] = mix(pool[target], hash_input(pool[source]));
+            }
+        }
+    }
+    let mut constant = 0x8b51_f9dd;
+    pool.map(|value| hash(value, &mut constant, 0x58f3_8ded))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::numpy_seed;
+
+    #[test]
+    fn seeds_of_numpy_are_those_of_pytorch() {
+        // `torch.utils.data._utils.worker._generate_state(base_seed, worker_id)`
+        for (base_seed, worker_id, expected) in [
+            (0, 0, [2968811710, 3677149159, 745650761, 2884920346]),
+            (0, 1, [1835504127, 1731038949, 1320224556, 2330041505]),
+            (1234567890123456789, 3, [3714970031, 1666893669, 960429497, 3195686626]),
+            (9223372036854775807, 17, [3800880543, 317924268, 1915668647, 1232968305]),
+        ] {
+            assert_eq!(numpy_seed(base_seed, worker_id), expected, "{base_seed} {worker_id}");
+        }
+    }
 }

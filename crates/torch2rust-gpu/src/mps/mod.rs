@@ -47,6 +47,7 @@ mod own {
     }
 
     pub(in crate::mps) fn device() -> Result<&'static Device> {
+        crate::refuse_copies(super::MPS.device_type())?;
         find().ok_or_else(|| torch_error!(NotImplemented, "this machine has no device 'mps'"))
     }
 

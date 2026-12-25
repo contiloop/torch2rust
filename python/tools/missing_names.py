@@ -10,6 +10,7 @@ With ``--check``, it only says whether the list is right.
 """
 
 import importlib
+import operator
 import pkgutil
 import sys
 import types
@@ -20,7 +21,7 @@ import torch
 import torch2rust
 
 LIST = Path(__file__).resolve().parent.parent / "src/missing_names.txt"
-CLASSES = ["Tensor", "UntypedStorage", "Generator", "Size", "device", "dtype"]
+CLASSES = ["Tensor", "UntypedStorage", "Generator", "Size", "device", "dtype", "nn.Module", "optim.Optimizer"]
 
 
 def modules_of(package):
@@ -79,7 +80,7 @@ def main():
         own = importlib.import_module(f"torch2rust.{name}")
         lines.append(f"torch.{name}: {missing(f'torch.{name}', original, own)}")
     for name in CLASSES:
-        original, own = getattr(torch, name), getattr(torch2rust, name)
+        original, own = (operator.attrgetter(name)(module) for module in (torch, torch2rust))
         lines.append(f"torch.{name}: {missing(f'torch.{name}', original, own)}")
     text = "".join(f"{line.rstrip()}\n" for line in lines)
     if "--check" not in sys.argv:

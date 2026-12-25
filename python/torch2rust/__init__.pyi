@@ -9,6 +9,7 @@ from . import functional as functional
 from . import linalg as linalg
 from . import mps as mps
 from . import nn as nn
+from . import optim as optim
 from . import random as random
 from . import return_types as return_types
 from . import safetensors as safetensors

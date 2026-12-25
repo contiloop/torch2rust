@@ -7,11 +7,13 @@
 //! `benches/RESULTS.md`, which has tables for a Mac and for x86-64 Linux.
 //!
 //! A suite is a pair of programs with the same benchmarks: `benches/reference/<suite>.py` for
-//! PyTorch and `benches/<suite>.rs` in one of the crates. Both stay open and are asked for one
+//! PyTorch and `benches/<suite>.rs` in one of the crates. The suite `python` measures the Python package, so
+//! there the same program runs with either module. Both stay open and are asked for one
 //! measurement at a time. A round measures every benchmark on one side and then on the other, and
 //! the sides take turns in going first, so slow changes of the machine affect both. The first round
 //! warms up and is thrown away. The table compares medians.
 
+use crate::python;
 use crate::util::{capture, read, root, write};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
@@ -30,6 +32,8 @@ const RESULTS: &str = "benches/RESULTS.md";
 const REFERENCE: &str = "benches/reference";
 /// The module that the reference programs share.
 const HARNESS: &str = "harness";
+/// The suite whose program is in Python on both sides.
+const PYTHON: &str = "python";
 
 pub fn run(arguments: &[&str]) -> Result<(), String> {
     let (options, words): (Vec<&str>, Vec<&str>) =
@@ -60,7 +64,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
 /// Two programs with the same benchmarks.
 struct Suite {
     name: String,
-    ours: PathBuf,
+    /// `None` when our side is the program of the other one with the Python package.
+    ours: Option<PathBuf>,
     reference: PathBuf,
 }
 
@@ -76,7 +81,12 @@ impl Suite {
             if name == HARNESS || (name.starts_with("gpu_") && !cfg!(target_os = "macos")) {
                 continue;
             }
-            let ours = build(&name, &crate_with_bench(&root, &name)?)?;
+            let ours = if name == PYTHON {
+                python::run(&[])?;
+                None
+            } else {
+                Some(build(&name, &crate_with_bench(&root, &name)?)?)
+            };
             suites.push(Suite { name, ours, reference });
         }
         Ok(suites)
@@ -84,9 +94,14 @@ impl Suite {
 
     fn command(&self, side: Side, mode: &str) -> Command {
         let root = root();
-        let mut command = match side {
-            Side::Ours => Command::new(&self.ours),
-            Side::Reference => {
+        let mut command = match (side, &self.ours) {
+            (Side::Ours, Some(ours)) => Command::new(ours),
+            (Side::Ours, None) => {
+                let mut command = python::command(false, &[]);
+                command.arg(&self.reference).env("BENCH_MODULE", "torch2rust");
+                command
+            }
+            (Side::Reference, _) => {
                 let mut command = Command::new(root.join(".venv/bin/python"));
                 command.arg(&self.reference).env("PYTHONDONTWRITEBYTECODE", "1");
                 command
@@ -426,7 +441,7 @@ mod tests {
             crate::util::files_under(&root.join(REFERENCE), "py").iter().map(|p| stem(p)).collect();
         assert!(suites.contains(&HARNESS.to_owned()) && suites.len() > 1);
         for suite in suites.iter().filter(|suite| *suite != HARNESS) {
-            crate_with_bench(&root, suite).unwrap();
+            assert!(suite == PYTHON || crate_with_bench(&root, suite).is_ok(), "{suite}");
             let results = read(&root.join(RESULTS)).unwrap();
             assert!(results.contains(&format!("<!-- begin {suite} -->")));
             // The suites of the GPU run only on a Mac.

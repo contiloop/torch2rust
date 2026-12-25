@@ -97,10 +97,27 @@ impl<T> OrRaise<T> for Result<T> {
 /// has that of the interpreter, because the owner of our lock may need the interpreter to go on.
 #[inline]
 pub fn without_gil<T: Send>(py: Python<'_>, run: impl FnOnce() -> Result<T> + Send) -> PyResult<T> {
-    match py.detach(|| catch_unwind(AssertUnwindSafe(run))) {
+    match detached(py, || catch_unwind(AssertUnwindSafe(run))) {
         Ok(result) => result.map_err(to_python),
         Err(panic) => Err(from_panic(panic)),
     }
+}
+
+/// Gives up the lock of the interpreter for something that may take a lock of torch2rust. A copy of the
+/// process, such as a worker of a `DataLoader`, is only made while no thread is in here, because it would
+/// have the locks but not the thread that releases them.
+#[inline]
+pub fn detached<T: Send>(py: Python<'_>, run: impl FnOnce() -> T + Send) -> T {
+    py.detach(|| {
+        let _inside = torch2rust_c10::fork::enter();
+        run()
+    })
+}
+
+/// Calls Python from inside of [`detached`]. `None` means that the program ends, and there is no Python
+/// left to call.
+pub fn call_python<T>(run: impl FnOnce(Python<'_>) -> T) -> Option<T> {
+    torch2rust_c10::fork::outside(|| Python::try_attach(run))
 }
 
 /// `TORCH_WARN`: a `UserWarning` at the place in the user's program.

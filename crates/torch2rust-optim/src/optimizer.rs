@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/optimizer.py (missing: hooks, __repr__, capturable, differentiable, tensors as options, state that belongs to no parameter)
+//   partial torch/optim/optimizer.py (missing: capturable, differentiable, tensors as options, and in Rust what only the Python package has: hooks, __repr__, state that belongs to no parameter)
 //   merged  torch/csrc/api/include/torch/optim/optimizer.h
 //   merged  torch/csrc/api/include/torch/optim/serialize.h
 //   merged  torch/csrc/api/src/optim/optimizer.cpp
@@ -49,6 +49,10 @@ pub trait ParamState: Send + Sync + Sized + 'static {
     /// The state for a parameter from the values. The tensors must be on its device and have its type,
     /// for which there is [`cast`].
     fn from_dict(values: &Dict, param: &Tensor) -> Result<Self>;
+
+    /// The state with the tensors of [`ParamState::to_dict`] themselves, for a binding that keeps the
+    /// values.
+    fn from_own_dict(values: &Dict) -> Result<Self>;
 }
 
 /// A parameter that has a gradient, for [`Algorithm::update`].
@@ -334,22 +338,8 @@ impl<A: Algorithm> Optimizer<A> {
 
     /// Like [`Optimizer::step`], but returns the error.
     pub fn try_step(&mut self) -> Result<()> {
-        let _guard = no_grad();
         for ParamGroup { params, opts, states, .. } in &mut self.param_groups {
-            let entry = |(param, state)| {
-                let param: &Tensor = param;
-                param.grad().map(|grad| Entry { param, grad, state })
-            };
-            let entries: Vec<Entry<A::State>> =
-                params.iter().zip(states).filter_map(entry).collect();
-            for mut entries in by_device_and_type(entries) {
-                opts.update(&mut entries)?;
-                for entry in &entries {
-                    // The fused operators do not count this as a change. The default of PyTorch uses
-                    // others, which do, so that `backward` notices when a graph needs the old values.
-                    entry.param.as_impl().bump_version()?;
-                }
-            }
+            update_params(opts, params, states)?;
         }
         Ok(())
     }
@@ -489,6 +479,30 @@ impl<A: Algorithm> fmt::Debug for Optimizer<A> {
         f.write_str(A::NAME)?;
         f.debug_list().entries(self.param_groups.iter().map(|group| &group.opts)).finish()
     }
+}
+
+/// Updates the parameters that have a gradient. There is a state for each parameter, which is `None` before
+/// its first update.
+pub fn update_params<A: Algorithm>(
+    opts: &A,
+    params: &[Tensor],
+    states: &mut [Option<A::State>],
+) -> Result<()> {
+    let _guard = no_grad();
+    let entry = |(param, state)| {
+        let param: &Tensor = param;
+        param.grad().map(|grad| Entry { param, grad, state })
+    };
+    let entries: Vec<Entry<A::State>> = params.iter().zip(states).filter_map(entry).collect();
+    for mut entries in by_device_and_type(entries) {
+        opts.update(&mut entries)?;
+        for entry in &entries {
+            // The fused operators do not count this as a change. The default of PyTorch uses others, which
+            // do, so that `backward` notices when a graph needs the old values.
+            entry.param.as_impl().bump_version()?;
+        }
+    }
+    Ok(())
 }
 
 /// Divides the parameters of a group (`_group_tensors_by_device_and_dtype`). Mostly there is one part.

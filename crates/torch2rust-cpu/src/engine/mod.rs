@@ -4,6 +4,7 @@
 //! share the work.
 
 pub mod capability;
+pub mod fork;
 mod once;
 #[path = "Parallel.rs"]
 pub mod parallel;

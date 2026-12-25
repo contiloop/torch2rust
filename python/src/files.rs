@@ -160,7 +160,7 @@ fn dict_key(key: &Bound<'_, PyAny>) -> PyResult<DictKey> {
     }
 }
 
-fn to_object<'py>(py: Python<'py>, value: &IValue) -> PyResult<Object<'py>> {
+pub fn to_object<'py>(py: Python<'py>, value: &IValue) -> PyResult<Object<'py>> {
     Ok(match value {
         IValue::None => py.None().into_bound(py),
         IValue::Tensor(tensor) => wrap(py, tensor.shallow_clone())?,

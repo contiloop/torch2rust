@@ -102,7 +102,7 @@ fn is_complex(input: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (obj, /))]
-fn typename(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+pub fn typename(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if is_tensor(obj) {
         return Ok(tensor_type_name(tensor_of(obj)));
     }

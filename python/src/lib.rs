@@ -33,35 +33,35 @@
 //!
 //! # Modules and optimizers
 //!
-//! `nn.Module` and `optim.Optimizer` are not here yet. This is how they fit in.
+//! **The state belongs to Python.** Programs write `self.weight = Parameter(...)`, tie weights with
+//! `a.weight = b.weight`, replace a layer, look into `_parameters` and change `group["lr"]`. So a module is an
+//! object with the dictionaries `_parameters`, `_buffers` and `_modules`, and an optimizer one with
+//! `param_groups` and `state`. They hold the objects themselves, and nothing in Rust keeps a copy.
 //!
-//! **The state of a module belongs to Python.** Programs write `self.weight = Parameter(...)`, tie weights
-//! with `a.weight = b.weight`, replace a layer and look into `_parameters`. So a module is a Python object
-//! with the dictionaries `_parameters`, `_buffers` and `_modules`, which its `__setattr__` fills with the
-//! objects themselves. A structure of `torch2rust_nn` next to it would be a second truth. `Module` is a
-//! class of this library that programs inherit from, and `Linear` and the like are classes that inherit
-//! from it: `__init__` makes the structure of Rust, puts its parameters into the dictionaries with
-//! `wrap_with_class(tensor, parameter_class(py))` and lets the structure go. `forward` calls the function
-//! of `nn.functional` with what the dictionaries have.
+//! **Python makes the classes that programs inherit from**, by a call of `type()` ([`class`]) with methods from
+//! this library. A class of PyO3 has its own layout in memory, so two of them cannot be the bases of one class,
+//! and `pickle` and `copy` need extra code for each. The classes here are like those of a Python file.
 //!
-//! **Rust sees a module through an adapter.** `state_dict`, `load_state_dict`, `named_parameters` and
-//! `clip_grad_norm_` exist for `dyn torch2rust_nn::Module`, which only needs `visit_members`. The adapter
-//! copies the tree of dictionaries once, as handles, while it has the interpreter, and implements the trait
-//! with the copy. Handles are the same tensors, so what `load_state_dict` copies arrives in the objects, and
-//! `wrap` gives the results back as the objects that the program knows. `torch2rust_nn::Parameter::new`
-//! makes another tensor, so the adapter needs a constructor for a leaf that is a parameter already. Methods
-//! that a program overrides, such as `forward` or `extra_repr`, are called through Python and never through
-//! the trait.
+//! **A layer lends its attributes to Rust for one call.** `Linear.__init__` lets `torch2rust_nn` make the
+//! layer and stores its fields as attributes. `forward`, `extra_repr` and `reset_parameters` put the attributes
+//! of that moment back into the structure of Rust and call it ([`nn::layers`]). So defaults, checks and
+//! formulas exist only there, and an attribute that a program has changed counts. What modules do with each
+//! other, such as `state_dict` and hooks, follows the rules of Python and is in [`nn::module`].
 //!
-//! **An optimizer keeps the objects.** `param_groups` is a list of dictionaries that programs change
-//! (`group["lr"] *= 0.1`), and `state` has the parameters as keys. Both hold the objects, so their `id`
-//! stays. `step` reads the options from the dictionaries, hands the tensors over as handles, and lets
-//! `torch2rust_optim` compute without the interpreter. `python/tests/test_modules.py` does all this with a
-//! small `Module` in Python.
+//! **An optimizer does the same**: `step` reads the options and the states from the dictionaries, lets
+//! `torch2rust_optim` compute without the interpreter, and stores the tensors that are new
+//! ([`optim::optimizer`]).
+//!
+//! # Worker processes
+//!
+//! [`utils::data::dataloader`] says how batches come from other processes, and [`torch2rust_c10::fork`] what
+//! makes a copy of this process safe. For that, `without_gil` and [`exceptions::detached`] tell when a thread
+//! may have a lock of ours.
 #![allow(non_snake_case, reason = "Python wants the name of the library in the names here")]
 
 mod autograd;
 mod binding;
+mod class;
 mod cuda;
 #[path = "Device.rs"]
 mod device;
@@ -79,6 +79,8 @@ mod layout;
 mod memory_format;
 mod missing;
 mod mps;
+mod nn;
+mod optim;
 mod parameter;
 mod random;
 mod serialization;
@@ -172,6 +174,8 @@ fn add_functions(
 #[pymodule]
 fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    // Before the first tensor, so that a process that is copied later knows what it is.
+    torch2rust_cpu::engine::fork::register();
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add("OutOfMemoryError", py.get_type::<exceptions::OutOfMemoryError>())?;
     missing::init(module)?;
@@ -205,6 +209,9 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
     utils::tensor_numpy::init(&functions)?;
+    nn::init(module)?;
+    optim::init(module)?;
+    utils::data::init(module)?;
     let types = add_module(module, "_return_types")?;
     for ty in &generated::RETURN_TYPES {
         types.add(ty.name(), ty.class(py)?)?;

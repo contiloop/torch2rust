@@ -273,7 +273,7 @@ def losses():
 
         for size in [(5, 3), (3,), (4, 3, 2)]:
             logits = normal(*size, dtype=dtype)
-            classes = torch.arange(max(logits.numel() // 3, 1)) * 2 % 3
+            classes = torch.tensor([i * 2 % 3 for i in range(max(logits.numel() // 3, 1))])
             target = classes.reshape(size[:1] + size[2:] if len(size) > 1 else ())
             probabilities = normal(*size, dtype=dtype, seed=3).softmax(min(1, len(size) - 1))
             weight = torch.tensor([0.5, 2.0, 1.5], dtype=dtype)

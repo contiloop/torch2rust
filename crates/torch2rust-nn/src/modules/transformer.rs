@@ -424,14 +424,16 @@ impl TransformerEncoder {
         let layers = (0..num_layers).map(|_| encoder_layer.deep_copy()).collect::<Result<_>>()?;
         // The original warns if the layer does not allow it.
         let attention = &encoder_layer.self_attn;
-        let use_nested_tensor = enable_nested_tensor
-            && !encoder_layer.norm_first
-            && attention.batch_first
-            && attention.in_proj_weight.is_some()
-            && attention.in_proj_bias.is_some()
-            && encoder_layer.activation.is_relu_or_gelu()
-            && encoder_layer.norm1.eps == encoder_layer.norm2.eps
-            && attention.num_heads % 2 == 0;
+        let layer = NestedTensorConditions {
+            norm_first: encoder_layer.norm_first,
+            batch_first: attention.batch_first,
+            qkv_same_embed_dim: attention.in_proj_weight.is_some(),
+            has_in_proj_bias: attention.in_proj_bias.is_some(),
+            activation_relu_or_gelu: encoder_layer.activation.is_relu_or_gelu(),
+            eps: [encoder_layer.norm1.eps, encoder_layer.norm2.eps],
+            num_heads: attention.num_heads,
+        };
+        let use_nested_tensor = enable_nested_tensor && layer.why_not().is_none();
         Ok(TransformerEncoder { layers, norm, enable_nested_tensor, use_nested_tensor, mask_check })
     }
 
@@ -447,77 +449,155 @@ impl TransformerEncoder {
         src: &Tensor,
         opts: TransformerEncoderForwardOpts,
     ) -> Result<Tensor> {
+        let first = self.layers.first();
+        let first = first.ok_or_else(|| torch_error!(Index, "index 0 is out of range"))?;
+        let layer = EncoderLayerState {
+            batch_first: first.self_attn.batch_first,
+            training: first.training.get(),
+            requires_grad: first.parameters().iter().any(|parameter| parameter.requires_grad()),
+        };
+        let mask_check = self.use_nested_tensor.then_some(self.mask_check);
+        let pass = EncoderPass::try_new(src, opts, layer, mask_check)?;
+        let mut output = src.shallow_clone();
+        for layer in &self.layers {
+            output = layer.try_forward_opts(&output, pass.layer_opts())?;
+        }
+        output = pass.try_finish(output)?;
+        self.norm.as_ref().map_or(Ok(output.shallow_clone()), |norm| norm.try_forward(&output))
+    }
+}
+
+/// What decides whether the original uses nested tensors for the layers of an encoder.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct NestedTensorConditions {
+    pub norm_first: bool,
+    pub batch_first: bool,
+    pub qkv_same_embed_dim: bool,
+    pub has_in_proj_bias: bool,
+    pub activation_relu_or_gelu: bool,
+    pub eps: [f64; 2],
+    pub num_heads: i64,
+}
+
+impl NestedTensorConditions {
+    /// Why it does not use them, in the words of its warning.
+    pub fn why_not(&self) -> Option<&'static str> {
+        [
+            (self.norm_first, "encoder_layer.norm_first was True"),
+            (
+                !self.batch_first,
+                "encoder_layer.self_attn.batch_first was not True(use batch_first for better \
+                 inference performance)",
+            ),
+            (!self.qkv_same_embed_dim, "encoder_layer.self_attn._qkv_same_embed_dim was not True"),
+            (!self.has_in_proj_bias, "encoder_layer.self_attn was passed bias=False"),
+            (!self.activation_relu_or_gelu, "encoder_layer.activation_relu_or_gelu was not True"),
+            (
+                self.eps[0] != self.eps[1],
+                "encoder_layer.norm1.eps was not equal to encoder_layer.norm2.eps",
+            ),
+            (self.num_heads % 2 != 0, "encoder_layer.self_attn.num_heads is odd"),
+        ]
+        .into_iter()
+        .find_map(|(is_reason, reason)| is_reason.then_some(reason))
+    }
+}
+
+/// What an encoder needs to know about its first layer.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct EncoderLayerState {
+    pub batch_first: bool,
+    pub training: bool,
+    pub requires_grad: bool,
+}
+
+/// What [`TransformerEncoder`] computes before and after its layers. It is a part of its own so that a
+/// binding whose layers are objects of another language can use it.
+#[doc(hidden)]
+pub struct EncoderPass {
+    src_mask: Option<Tensor>,
+    src_key_padding_mask: Option<Tensor>,
+    is_causal: bool,
+    /// The places whose output becomes zero.
+    hidden: Option<Tensor>,
+}
+
+impl EncoderPass {
+    /// `mask_check` is the setting of the encoder, or `None` if it uses no nested tensors.
+    pub fn try_new(
+        src: &Tensor,
+        opts: TransformerEncoderForwardOpts,
+        first: EncoderLayerState,
+        mask_check: Option<bool>,
+    ) -> Result<EncoderPass> {
         let mask = |mask, name| functional::canonical_mask(mask, name, src.dtype());
         let padding = mask(opts.src_key_padding_mask, "src_key_padding_mask")?;
         let src_mask = mask(opts.mask, "mask")?;
-        let first = self.layers.first();
-        let first = first.ok_or_else(|| torch_error!(Index, "index 0 is out of range"))?;
-        let len_dim = i64::from(src.dim() != 2 && first.self_attn.batch_first);
+        let len_dim = i64::from(src.dim() != 2 && first.batch_first);
         let len = src.try_size(len_dim)?;
-        let mut is_causal = detect_is_causal_mask(src_mask.as_ref(), opts.is_causal, len)?;
-
-        let mut hidden = None;
-        if let Some(mask) = &padding
-            && src_mask.is_none()
-            && self.leaves_out_hidden_places(first, src, mask)?
+        let is_causal = detect_is_causal_mask(src_mask.as_ref(), opts.is_causal, len)?;
+        let mut pass =
+            EncoderPass { src_mask, src_key_padding_mask: padding, is_causal, hidden: None };
+        if let (Some(mask), None, Some(mask_check)) =
+            (&pass.src_key_padding_mask, &pass.src_mask, mask_check)
+            && leaves_out_hidden_places(first, src, mask, mask_check)?
         {
-            hidden = Some(ops::ne_scalar::call(mask, 0.into())?);
-            is_causal = false;
+            pass.hidden = Some(ops::ne_scalar::call(mask, 0.into())?);
+            pass.is_causal = false;
         }
-        let opts = TransformerEncoderLayerForwardOpts {
-            src_mask: src_mask.as_ref(),
-            src_key_padding_mask: padding.as_ref(),
-            is_causal,
-        };
-        let mut output = src.shallow_clone();
-        for layer in &self.layers {
-            output = layer.try_forward_opts(&output, opts)?;
-        }
-        if let Some(hidden) = hidden {
-            let hidden = ops::unsqueeze::call(&hidden, -1)?;
-            output = ops::masked_fill_scalar::call(&output, &hidden, 0.into())?;
-        }
-        self.norm.as_ref().map_or(Ok(output.shallow_clone()), |norm| norm.try_forward(&output))
+        Ok(pass)
     }
 
-    /// Whether the original converts the input to a nested tensor, which has no hidden places.
-    fn leaves_out_hidden_places(
-        &self,
-        first: &TransformerEncoderLayer,
-        src: &Tensor,
-        padding: &Tensor,
-    ) -> Result<bool> {
-        let is_possible = self.use_nested_tensor
-            && !first.training.get()
-            && src.dim() == 3
-            && padding.sizes()[..] == src.sizes()[..2]
-            && matches!(src.device().device_type(), DeviceType::CPU | DeviceType::CUDA);
-        if !is_possible {
-            return Ok(false);
+    /// The arguments for every layer.
+    pub fn layer_opts(&self) -> TransformerEncoderLayerForwardOpts<'_> {
+        TransformerEncoderLayerForwardOpts {
+            src_mask: self.src_mask.as_ref(),
+            src_key_padding_mask: self.src_key_padding_mask.as_ref(),
+            is_causal: self.is_causal,
         }
-        let has_grad = || {
-            src.requires_grad()
-                || first.parameters().iter().any(|parameter| parameter.requires_grad())
-        };
-        if is_grad_enabled() && has_grad() {
-            return Ok(false);
-        }
-        // The original takes every number but 0 for hidden here, although it adds the numbers of a mask
-        // elsewhere. So this only does the same if both mean the same.
-        let is_hidden = ops::ne_scalar::call(padding, 0.into())?;
-        let hides = ops::eq_scalar::call(padding, f64::NEG_INFINITY.into())?;
-        if is_true(&ops::any::call(&ops::ne::call(&is_hidden, &hides)?)?)? {
-            return Ok(false);
-        }
-        let len = padding.try_size(1)?;
-        if !self.mask_check || len < 2 {
-            return Ok(true);
-        }
-        // A hidden place must not have a visible one after it.
-        let part = |start| ops::narrow::call(&is_hidden, 1, start, len - 1);
-        let is_wrong = ops::gt::call(&part(0)?, &part(1)?)?;
-        Ok(!is_true(&ops::any::call(&is_wrong)?)?)
     }
+
+    /// Changes the output of the last layer, before the last norm.
+    pub fn try_finish(&self, output: Tensor) -> Result<Tensor> {
+        let Some(hidden) = &self.hidden else { return Ok(output) };
+        ops::masked_fill_scalar::call(&output, &ops::unsqueeze::call(hidden, -1)?, 0.into())
+    }
+}
+
+/// Whether the original converts the input to a nested tensor, which has no hidden places.
+fn leaves_out_hidden_places(
+    first: EncoderLayerState,
+    src: &Tensor,
+    padding: &Tensor,
+    mask_check: bool,
+) -> Result<bool> {
+    let is_possible = !first.training
+        && src.dim() == 3
+        && padding.sizes()[..] == src.sizes()[..2]
+        && matches!(src.device().device_type(), DeviceType::CPU | DeviceType::CUDA);
+    if !is_possible {
+        return Ok(false);
+    }
+    if is_grad_enabled() && (src.requires_grad() || first.requires_grad) {
+        return Ok(false);
+    }
+    // The original takes every number but 0 for hidden here, although it adds the numbers of a mask
+    // elsewhere. So this only does the same if both mean the same.
+    let is_hidden = ops::ne_scalar::call(padding, 0.into())?;
+    let hides = ops::eq_scalar::call(padding, f64::NEG_INFINITY.into())?;
+    if is_true(&ops::any::call(&ops::ne::call(&is_hidden, &hides)?)?)? {
+        return Ok(false);
+    }
+    let len = padding.try_size(1)?;
+    if !mask_check || len < 2 {
+        return Ok(true);
+    }
+    // A hidden place must not have a visible one after it.
+    let part = |start| ops::narrow::call(&is_hidden, 1, start, len - 1);
+    let is_wrong = ops::gt::call(&part(0)?, &part(1)?)?;
+    Ok(!is_true(&ops::any::call(&is_wrong)?)?)
 }
 
 impl Forward<&Tensor> for TransformerEncoder {

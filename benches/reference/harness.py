@@ -33,7 +33,8 @@ def fastest(name, calls, repeats):
             times[label] = min(times[label], (perf_counter() - start) / repeats)
     best = min(times, key=times.get)
     others = ", ".join(f"{label} {time * 1e6:.0f} µs" for label, time in times.items())
-    print(f"PyTorch uses {best} for {name}: {others}", file=sys.stderr)
+    if len(calls) > 1:
+        print(f"PyTorch uses {best} for {name}: {others}", file=sys.stderr)
     return calls[best]
 
 

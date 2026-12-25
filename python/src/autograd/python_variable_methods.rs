@@ -252,6 +252,13 @@ fn copy_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 
 /// `x.to` with a device, a type, both, or another tensor (`parse_to_conversion`).
 fn to<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (target, opts) = parse_to(r)?;
+    let tensor = r.self_tensor();
+    r.call(|| tensor.try_to_opts(target, opts))
+}
+
+/// The arguments of `Tensor.to` and `Module.to`, which have the same three forms.
+pub fn parse_to(r: &PythonArgs) -> PyResult<(ToOptions, ToOpts)> {
     let mut target = ToOptions { device: None, dtype: None };
     let first = match r.idx() {
         0 => {
@@ -274,8 +281,7 @@ fn to<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         copy: r.get(first + 1)?,
         memory_format: r.get(first + 2)?,
     };
-    let tensor = r.self_tensor();
-    r.call(|| tensor.try_to_opts(target, opts))
+    Ok((target, opts))
 }
 
 fn to_device<'py>(

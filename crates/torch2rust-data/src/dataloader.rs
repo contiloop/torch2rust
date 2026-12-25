@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/dataloader.py (missing: IterableDataset, pin_memory, timeout, worker_init_fn, multiprocessing_context, prefetch_factor, persistent_workers, in_order, worker processes, datapipes, check_worker_number_rationality)
+//   partial torch/utils/data/dataloader.py (missing: pinned memory, datapipes, and in Rust what only the Python package has: IterableDataset, timeout, worker_init_fn, multiprocessing_context, prefetch_factor, persistent_workers, in_order, worker processes, check_worker_number_rationality)
 //   merged  torch/csrc/api/include/torch/data/dataloader.h
 //   merged  torch/csrc/api/include/torch/data/dataloader/base.h
 //   merged  torch/csrc/api/include/torch/data/dataloader/stateless.h
@@ -31,7 +31,8 @@ use torch2rust_aten::Generator;
 use torch2rust_c10::{Error, Result, torch_check_value, torch_error};
 
 /// How many batches per worker are prepared before anybody asks for them.
-const PREFETCH_FACTOR: usize = 2;
+#[doc(hidden)]
+pub const PREFETCH_FACTOR: usize = 2;
 
 /// The options of [`DataLoader::new`].
 ///
@@ -151,6 +152,35 @@ pub struct DataLoader<D, C = DefaultCollate> {
     generator: Option<Generator>,
 }
 
+/// Refuses options about the order of the items that exclude each other. `given` says whether there is a
+/// sampler, and whether there is one for batches.
+#[doc(hidden)]
+pub fn check_sampling(
+    batch_size: Option<usize>,
+    shuffle: bool,
+    given: (bool, bool),
+    drop_last: bool,
+) -> Result<()> {
+    let (has_sampler, has_batch_sampler) = given;
+    torch_check_value!(
+        !(has_sampler && shuffle),
+        "sampler option is mutually exclusive with shuffle"
+    );
+    if has_batch_sampler {
+        torch_check_value!(
+            batch_size == Some(1) && !shuffle && !has_sampler && !drop_last,
+            "batch_sampler option is mutually exclusive with batch_size, shuffle, sampler, and \
+             drop_last"
+        );
+    } else {
+        torch_check_value!(
+            batch_size.is_some() || !drop_last,
+            "batch_size=None option disables auto-batching and is mutually exclusive with drop_last"
+        );
+    }
+    Ok(())
+}
+
 /// The sampler whose steps are those of the loader.
 #[derive(Clone)]
 enum IndexSampler {
@@ -206,23 +236,10 @@ impl<D: Dataset, C: CollateFn<D::Item>> DataLoader<D, C> {
     pub fn try_new(dataset: D, opts: DataLoaderOpts<C>) -> Result<DataLoader<D, C>> {
         let DataLoaderOpts { mut batch_size, shuffle, sampler, batch_sampler, .. } = opts;
         let DataLoaderOpts { num_workers, collate_fn, drop_last, generator, .. } = opts;
-        torch_check_value!(
-            !(sampler.is_some() && shuffle),
-            "sampler option is mutually exclusive with shuffle"
-        );
+        let given = (sampler.is_some(), batch_sampler.is_some());
+        check_sampling(batch_size, shuffle, given, drop_last)?;
         if batch_sampler.is_some() {
-            torch_check_value!(
-                batch_size == Some(1) && !shuffle && sampler.is_none() && !drop_last,
-                "batch_sampler option is mutually exclusive with batch_size, shuffle, sampler, and \
-                 drop_last"
-            );
             batch_size = None;
-        } else if batch_size.is_none() {
-            torch_check_value!(
-                !drop_last,
-                "batch_size=None option disables auto-batching and is mutually exclusive with \
-                 drop_last"
-            );
         }
         let num_items = dataset.len();
         let sampler: Arc<dyn Sampler> = match sampler {

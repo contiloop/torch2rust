@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from . import optimizer as optimizer
+from torch2rust._C._optim import Adam as Adam
+from torch2rust._C._optim import AdamW as AdamW
+from torch2rust._C._optim import Optimizer as Optimizer
+from torch2rust._C._optim import SGD as SGD

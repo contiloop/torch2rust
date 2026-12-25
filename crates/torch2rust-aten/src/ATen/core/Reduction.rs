@@ -4,7 +4,8 @@
 
 //! What a loss does with the losses of the elements. Operators take it as an integer.
 
-use torch2rust_c10::{Result, torch_error};
+use std::str::FromStr;
+use torch2rust_c10::{Error, Result, torch_error};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i64)]
@@ -31,5 +32,26 @@ impl TryFrom<i64> for Reduction {
 impl From<Reduction> for i64 {
     fn from(reduction: Reduction) -> i64 {
         reduction as i64
+    }
+}
+
+impl Reduction {
+    /// The name in Python.
+    pub fn name(self) -> &'static str {
+        match self {
+            Reduction::None => "none",
+            Reduction::Mean => "mean",
+            Reduction::Sum => "sum",
+        }
+    }
+}
+
+impl FromStr for Reduction {
+    type Err = Error;
+
+    fn from_str(name: &str) -> Result<Reduction> {
+        const ALL: [Reduction; 3] = [Reduction::None, Reduction::Mean, Reduction::Sum];
+        let known = ALL.into_iter().find(|reduction| reduction.name() == name);
+        known.ok_or_else(|| torch_error!(Value, "{name} is not a valid value for reduction"))
     }
 }

@@ -23,12 +23,16 @@ doctest = false
 cuda = ["torch2rust/cuda"]
 
 [dependencies]
+libc.workspace = true
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 smallvec.workspace = true
 torch2rust.workspace = true
 torch2rust-aten.workspace = true
 torch2rust-autograd.workspace = true
 torch2rust-c10.workspace = true
+torch2rust-cpu.workspace = true
+torch2rust-data.workspace = true
+torch2rust-optim.workspace = true
 
 [build-dependencies]
 pyo3-build-config = "0.30"

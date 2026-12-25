@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from torch2rust._C._modules import AdaptiveAvgPool2d as AdaptiveAvgPool2d
+from torch2rust._C._modules import AvgPool2d as AvgPool2d
+from torch2rust._C._modules import MaxPool2d as MaxPool2d
+from torch2rust._C._modules import _AdaptiveAvgPoolNd as _AdaptiveAvgPoolNd
+from torch2rust._C._modules import _AvgPoolNd as _AvgPoolNd
+from torch2rust._C._modules import _MaxPoolNd as _MaxPoolNd

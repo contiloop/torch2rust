@@ -94,14 +94,23 @@ impl Linear {
 
     /// Like [`Linear::new_opts`], but returns the error.
     pub fn try_new_opts(in_features: i64, out_features: i64, opts: LinearOpts) -> Result<Linear> {
+        let linear = Linear::try_uninit_opts(in_features, out_features, opts)?;
+        linear.try_reset_parameters()?;
+        Ok(linear)
+    }
+
+    /// A layer whose parameters have no values yet. [`Linear::try_reset_parameters`] draws them.
+    pub fn try_uninit_opts(
+        in_features: i64,
+        out_features: i64,
+        opts: LinearOpts,
+    ) -> Result<Linear> {
         let parameter = |size: &[i64]| {
             Parameter::try_new(ops::empty::call(size, opts.dtype, None, opts.device, None, None)?)
         };
         let weight = parameter(&[out_features, in_features])?;
         let bias = if opts.bias { Some(parameter(&[out_features])?) } else { None };
-        let linear = Linear { in_features, out_features, weight, bias };
-        linear.try_reset_parameters()?;
-        Ok(linear)
+        Ok(Linear { in_features, out_features, weight, bias })
     }
 
     /// Draws new weights.

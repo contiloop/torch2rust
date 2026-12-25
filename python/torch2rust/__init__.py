@@ -77,6 +77,7 @@ from . import (  # noqa: E402
     linalg,
     mps,
     nn,
+    optim,
     random,
     return_types,
     safetensors,

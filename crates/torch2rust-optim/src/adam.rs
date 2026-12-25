@@ -121,6 +121,16 @@ impl ParamState for AdamState {
             max_exp_avg_sq: max_exp_avg_sq.map(|value| cast(value, param)).transpose()?,
         })
     }
+
+    fn from_own_dict(values: &Dict) -> Result<AdamState> {
+        let own = |value: &IValue| value.try_to_tensor().map(|tensor| tensor.shallow_clone());
+        Ok(AdamState {
+            step: step_from(values.try_at("step")?)?,
+            exp_avg: own(values.try_at("exp_avg")?)?,
+            exp_avg_sq: own(values.try_at("exp_avg_sq")?)?,
+            max_exp_avg_sq: values.get("max_exp_avg_sq").map(own).transpose()?,
+        })
+    }
 }
 
 impl Algorithm for AdamOpts {

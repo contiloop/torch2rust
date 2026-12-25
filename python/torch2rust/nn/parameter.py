@@ -2,7 +2,7 @@
 """The tensors that a module learns."""
 
 from .. import _C
-from .._C import Parameter
+from .._C import Buffer, Parameter
 
 
 def __getattr__(name):

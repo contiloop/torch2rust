@@ -159,6 +159,7 @@ pub(crate) fn check() -> Result<()> {
          switched off. To try it, set the environment variable {SWITCH}=1, or call enable_experimental() of \
          the module cuda."
     );
+    crate::refuse_copies(DeviceType::CUDA)?;
     DRIVER.get_or_init(device::check_driver).clone()
 }
 

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Modules that hold others."""
+
+from ... import _C
+from ..._C._modules import ModuleDict, ModuleList, ParameterList, Sequential
+
+
+def __getattr__(name):
+    raise _C._missing_attribute(__name__, name)

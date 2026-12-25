@@ -18,6 +18,10 @@ const MIN_MACOS: isize = 15;
 /// without a GPU.
 pub fn is_available() -> bool {
     static IS_AVAILABLE: OnceLock<bool> = OnceLock::new();
+    // Asking the system in a copy of a process that did not ask can end it.
+    if torch2rust_c10::fork::is_copy() && IS_AVAILABLE.get().is_none() {
+        return false;
+    }
     *IS_AVAILABLE.get_or_init(|| {
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
         is_available_on(version.majorVersion, || find_device().is_some())

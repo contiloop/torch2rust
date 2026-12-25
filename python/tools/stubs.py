@@ -37,6 +37,9 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
+NN_FILES = "module linear conv pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
+NN_FILES = NN_FILES.split()
+
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
 SOURCES = {
     "": {
@@ -60,6 +63,61 @@ SOURCES = {
     "_mps": {TORCH / "mps/__init__.py": "*"},
     "_cuda": {TORCH / "cuda/__init__.py": "*", TORCH / "cuda/memory.py": "*", TORCH / "cuda/random.py": "*"},
     "_safetensors": {SAFETENSORS / "torch.py": "*"},
+    "_modules": {
+        path: "*"
+        for path in (
+            TORCH / "nn/common_types.py",
+            *(TORCH / "nn/modules" / f"{name}.py" for name in NN_FILES),
+        )
+    },
+    "_nn_functional": {TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
+    "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw")},
+    "_data": {
+        TORCH / "utils/data" / f"{name}.py": "*"
+        for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
+    },
+}
+
+# What the types in these files refer to.
+ALIASES = {
+    "_modules": """
+from collections.abc import Mapping, ItemsView, KeysView, ValuesView
+from collections import OrderedDict
+from torch2rust._C import Parameter, RemovableHandle
+_grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
+_size_1_t: TypeAlias = _int | tuple[_int]
+_size_2_t: TypeAlias = _int | tuple[_int, _int]
+_size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
+_size_any_t: TypeAlias = _int | tuple[_int, ...]
+_size_any_opt_t: TypeAlias = _int | None | tuple[_int | None, ...]
+_shape_t: TypeAlias = _int | list[_int] | Size
+_M = TypeVar("_M", bound=Module)
+_Destination = TypeVar("_Destination", bound=dict[_str, Any])
+""",
+    "_optim": """
+from collections import OrderedDict
+from torch2rust._C import Parameter, RemovableHandle
+_params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
+_StateDict: TypeAlias = dict[_str, Any]
+_PreHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], tuple[tuple[Any, ...], dict[_str, Any]] | None]
+_PostHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], None]
+""",
+    "_nn_functional": "",
+    "_nn_init": """
+_NonlinearityType: TypeAlias = Literal["linear", "conv1d", "conv2d", "conv3d", "conv_transpose1d", "conv_transpose2d",
+    "conv_transpose3d", "sigmoid", "tanh", "relu", "leaky_relu", "selu"]
+_FanMode: TypeAlias = Literal["fan_in", "fan_out"]
+_tensor_or_tensors: TypeAlias = Tensor | Iterable[Tensor]
+""",
+    "_data": """
+from collections.abc import Sized
+from typing import Generic
+_T = TypeVar("_T")
+_T_co = TypeVar("_T_co", covariant=True)
+_worker_init_fn_t: TypeAlias = Callable[[_int], None]
+_collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
+""",
 }
 
 # What PyTorch has no type for, or what has another type here.
@@ -76,6 +134,9 @@ class Parameter(Tensor):
     def __new__(cls, data: Tensor | None = None, requires_grad: _bool = True) -> Self: ...
     @classmethod
     def __torch_function__(cls, func: Any, types: Any, args: Any = None, kwargs: Any = None) -> Any: ...
+class Buffer(Tensor):
+    persistent: _bool
+    def __new__(cls, data: Tensor | None = None, *, persistent: _bool = True) -> Self: ...
 @final
 class UntypedStorage:
     @property
@@ -114,6 +175,39 @@ def load_metadata(filename: _str | os.PathLike[_str]) -> dict[_str, _str]: ...
 def save_file(tensors: dict[_str, Tensor], filename: _str | os.PathLike[_str], metadata: dict[_str, _str] | None = None) -> None: ...
 def load_file(filename: _str | os.PathLike[_str], device: _str | _int = "cpu") -> dict[_str, Tensor]: ...
 """,
+    "_modules": """
+class _IncompatibleKeys(NamedTuple):
+    missing_keys: list[_str]
+    unexpected_keys: list[_str]
+""",
+    "_optim": "required: Any",
+    "_data": """
+default_collate_fn_map: dict[Any, Callable[..., Any]]
+def _rebuild_shared(*args: Any) -> Any: ...
+@final
+class _InfiniteConstantSampler:
+    def __new__(cls) -> Self: ...
+    def __iter__(self) -> Iterator[None]: ...
+@final
+class _SingleProcessDataLoaderIter:
+    def __iter__(self) -> Self: ...
+    def __next__(self) -> Any: ...
+    def __len__(self) -> _int: ...
+@final
+class _MultiProcessingDataLoaderIter:
+    _workers: list[Any]
+    def __iter__(self) -> Self: ...
+    def __next__(self) -> Any: ...
+    def __len__(self) -> _int: ...
+@final
+class WorkerInfo:
+    id: _int
+    num_workers: _int
+    seed: _int
+    dataset: Any
+    rng: Any
+    worker_method: _str | None
+""",
 }
 
 HEADER = '''\
@@ -122,15 +216,15 @@ HEADER = '''\
 '''
 
 IMPORTS = """\
-# mypy: disable-error-code="misc,overload-cannot-match,overload-overlap,override,type-arg,no-untyped-def"
+# mypy: disable-error-code="assignment,misc,overload-cannot-match,overload-overlap,override,type-arg,no-untyped-def"
 import os
 from builtins import (
     bool as _bool, bytes as _bytes, complex as _complex, float as _float, int as _int, object as _object, str as _str
 )
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from types import EllipsisType
-from typing import Any, Final, Literal, NoReturn, Protocol, SupportsIndex, TypeAlias, TypeVar, overload
+from typing import Any, Final, Literal, NamedTuple, NoReturn, Protocol, SupportsIndex, TypeAlias, TypeVar, overload
 
 import numpy
 from typing_extensions import Self, TypeGuard, TypeIs, disjoint_base, final
@@ -194,6 +288,20 @@ RENAMED = {
     "F": "_F",
     "S": "_S",
     "_NoParamDecoratorContextManager": "_ContextDecorator",
+    "device": "_device",
+    "dtype": "_dtype",
+    "container_abcs.KeysView": "KeysView",
+    "container_abcs.ItemsView": "ItemsView",
+    "container_abcs.ValuesView": "ValuesView",
+    "ParamsT": "_params_t",
+    "StateDict": "_StateDict",
+    "T": "_M",
+    "T_destination": "_Destination",
+    "OptimizerPreHook": "_PreHook",
+    "OptimizerPostHook": "_PostHook",
+    "_BaseDataLoaderIter": "_SingleProcessDataLoaderIter | _MultiProcessingDataLoaderIter",
+    "DType": "_dtype",
+    "BroadcastingList2[int]": "_int | _size",
 }
 # These do not exist here, so no argument can have one.
 DROPPED = {"SymInt", "SymFloat", "SymBool", "torch.SymInt", "torch.SymFloat", "TypedStorage"}
@@ -411,6 +519,14 @@ def __new__(cls, orig_func: _F) -> _F: ...
 def __new__(cls, orig_func: None = None) -> Self: ...
 """
 
+# `Optimizer` has these types, and its subclasses have none.
+STEP = """
+@overload
+def step(self, closure: None = None) -> None: ...
+@overload
+def step(self, closure: Callable[[], _float]) -> _float: ...
+"""
+
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
     "TensorBase": """
@@ -450,7 +566,19 @@ def variable(self) -> Tensor: ...
 @property
 def requires_grad(self) -> _bool: ...
 """,
-    "RemovableHandle": "hooks_dict_ref: Callable[[], Any]",
+    "RemovableHandle": """
+hooks_dict_ref: Callable[[], Any]
+def __getstate__(self) -> tuple[Any, ...]: ...
+def __setstate__(self, state: tuple[Any, ...], /) -> None: ...
+def __reduce__(self) -> tuple[Any, ...]: ...
+""",
+    # PyTorch says these where it sets them.
+    "Optimizer": "defaults: dict[_str, Any]\nstate: dict[Tensor, Any]\nparam_groups: list[dict[_str, Any]]",
+    "SGD": STEP,
+    "Adam": STEP,
+    "AdamW": STEP,
+    # `ConcatDataset`, the result in PyTorch, does not exist here.
+    "Dataset": "def __add__(self, other: Dataset[_T_co]) -> NoReturn: ...",
     "no_grad": DECORATOR,
     "enable_grad": DECORATOR,
     "set_grad_enabled": "prev: _bool\nmode: _bool",
@@ -482,7 +610,54 @@ def decorators(cls):
     return ["disjoint_base"] if is_native and _is_disjoint_base(cls) else []
 
 
-def class_lines(name, node, cls):
+def is_for_programs(cls):
+    """Whether Python has made the class, so that it is one like those of PyTorch."""
+    return bool(cls.__flags__ & (1 << 9)) and not cls.__flags__ & (1 << 8) and cls.__init__ is not object.__init__
+
+
+def with_inherited(node, sources):
+    """The members of a class and of its bases in the same files. Here they can be in the class itself."""
+    found = {}
+    for base in reversed(node.bases):
+        for definition in sources.get(ast.unparse(base), [])[:1]:
+            if isinstance(definition, ast.ClassDef) and definition is not node:
+                found |= with_inherited(definition, sources)
+    return found | members(node.body)
+
+
+def program_class_lines(name, node, cls, sources):
+    """A class whose attributes programs know from the annotations of PyTorch."""
+    theirs, written = with_inherited(node, sources), members(ast.parse(MEMBERS.get(name, "")).body)
+    attributes = [n for n in node.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)]
+    lines = []
+    for attribute in attributes:
+        place = attribute.target.id
+        is_name_of_type = ast.unparse(attribute.annotation) == "TypeAlias"
+        if place not in written and place not in vars(cls) and not is_name_of_type:
+            lines.append(ast.unparse(cleaned(attribute)))
+    for member, nodes in written.items():
+        lines += [ast.unparse(n) for n in nodes]
+    for member in sorted(vars(cls)):
+        if member in written or member in IGNORED - {"__init__"} or not is_there(cls, member):
+            continue
+        if member in theirs:
+            lines += [ast.unparse(cleaned(n)) for n in theirs[member]]
+        elif not member.startswith("_"):
+            raise SystemExit(f"nothing says what type {name}.{member} has")
+    # An overload needs its decorator, which `cleaned` leaves out.
+    names = [re.search(r"^def (\w+)", line, re.MULTILINE) for line in lines]
+    names = [match[1] if match and "@property" not in line and ".setter" not in line else None for match, line in zip(names, lines)]
+    lines = [f"@overload\n{line}" if n and names.count(n) > 1 else line for n, line in zip(names, lines)]
+    bases = [type_text(base) for base in node.bases]
+    head = f"class {name}({', '.join(bases)}):" if bases else f"class {name}:"
+    if not lines:
+        return [head + " ..."]
+    return [head + "\n" + "\n".join("    " + part for line in lines for part in line.splitlines())]
+
+
+def class_lines(name, node, cls, sources):
+    if is_for_programs(cls):
+        return program_class_lines(name, node, cls, sources)
     theirs = members(node.body)
     written = members(ast.parse(MEMBERS.get(name, "")).body)
     if name == "TensorBase":
@@ -564,13 +739,16 @@ def native_stub(place):
         elif isinstance(value, type):
             # A function that writes its results into `out` has a type of its own, with the same fields.
             node = sources[name.removesuffix("_out")][0]
-            if isinstance(node, ast.ClassDef):
-                lines += class_lines(name, node, value) if place == "" else [ast.unparse(return_type(node, name))]
+            if place == "_return_types":
+                lines.append(ast.unparse(return_type(node, name)))
+            elif isinstance(node, ast.ClassDef):
+                lines += class_lines(name, node, value, sources)
             else:
                 head = "".join(f"@{decorator}\n" for decorator in decorators(value))
                 lines.append(f"{head}class {name}(AbstractContextManager[None]): ...")
         else:
-            lines += function_lines(name, sources.get(name, []), value)
+            # PyTorch has written these in Python, so they have one signature, with types.
+            lines += function_lines(name, sources.get(name, []), None if place in ALIASES else value)
     needs = ["Device", "DeviceLikeType", "FileLike", "Number", "_TensorOrOptionalTensors", "_TensorOrTensors", "_size"]
     names = ", ".join(needs)
     aliases = "_device: TypeAlias = device\n_dtype: TypeAlias = dtype\n_layout: TypeAlias = layout\n"
@@ -580,8 +758,8 @@ def native_stub(place):
         imports = "".join(f"from . import {child} as {child}\n" for child in children) + imports
         head = IMPORTS + f"\nfrom torch2rust import return_types\n{imports}\n{aliases}{INDEX}"
     else:
-        own = "Generator, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format"
-        head = IMPORTS + f"\nfrom torch2rust import return_types\nfrom torch2rust._C import {own}\n{imports}"
+        own = "Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format"
+        head = IMPORTS + f"\nfrom torch2rust import return_types\nfrom torch2rust._C import {own}\n{imports}" + ALIASES.get(place, "")
     return HEADER + head + "\n" + "\n".join(lines) + "\n"
 
 
@@ -659,9 +837,15 @@ def types_stub():
 
 def stubtest():
     """Compares the stubs with the package. A name that is missing on purpose exists only to say so."""
+    classes = {
+        "": (_C.TensorBase, _C.UntypedStorage),
+        "_modules.": (torch2rust.nn.Module,),
+        "_optim.": (torch2rust.optim.Optimizer,),
+    }
     missing = [
-        f"torch2rust._C.{cls.__name__}.{name}"
-        for cls in (_C.TensorBase, _C.UntypedStorage)
+        f"torch2rust._C.{place}{cls.__name__}.{name}"
+        for place, group in classes.items()
+        for cls in group
         for name in vars(cls)
         if not name.startswith("_") and not is_there(cls, name)
     ]

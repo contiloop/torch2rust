@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/module.py (missing: hooks, extra state, get_submodule, set_submodule, get_parameter, get_buffer, to_empty, share_memory, assign of load_state_dict, compile, type and the shortcuts of to)
+//   partial torch/nn/modules/module.py (missing: hooks for all modules, backward hooks that are not full, to_empty, share_memory, compile, type, and in Rust what only the Python package has: hooks, extra state, get_submodule, set_submodule, get_parameter, get_buffer, assign of load_state_dict, the shortcuts of to)
 //   merged  torch/csrc/api/include/torch/nn/module.h
 //   merged  torch/csrc/api/include/torch/nn/cloneable.h
 //   merged  torch/csrc/api/include/torch/nn/pimpl.h
@@ -365,18 +365,8 @@ pub trait Module: Any + Send + Sync {
     where
         Self: Sized,
     {
-        let ToOptions { device, dtype } = target.into();
-        torch_check_type!(
-            dtype.is_none_or(|dtype| dtype.is_floating_type() || dtype.is_complex_type()),
-            "nn.Module.to only accepts floating point or complex dtypes, but got desired dtype={}",
-            dtype.map_or("", ScalarType::name)
-        );
-        self.try_apply_to_tensors(&mut |tensor| {
-            let is_real = tensor.is_floating_point() || tensor.is_complex();
-            let target = ToOptions { device, dtype: dtype.filter(|_| is_real) };
-            let memory_format = opts.memory_format.filter(|_| matches!(tensor.dim(), 4 | 5));
-            tensor.try_to_opts(target, ToOpts { memory_format, ..opts })
-        })
+        let conversion = Conversion::try_new(target, opts)?;
+        self.try_apply_to_tensors(&mut |tensor| conversion.apply(tensor))
     }
 
     /// The parameters and persistent buffers of this module and all modules in it, by name.
@@ -490,6 +480,34 @@ pub trait Forward<Input> {
     #[track_caller]
     fn forward(&self, input: Input) -> Self::Output {
         self.try_forward(input).unwrap_or_else(|error| panic!("{error}"))
+    }
+}
+
+/// What [`Module::to`] does with each tensor.
+#[doc(hidden)]
+pub struct Conversion {
+    target: ToOptions,
+    opts: ToOpts,
+}
+
+impl Conversion {
+    /// Fails for a type that is no floating point one.
+    pub fn try_new(target: impl Into<ToOptions>, opts: ToOpts) -> Result<Conversion> {
+        let target = target.into();
+        torch_check_type!(
+            target.dtype.is_none_or(|dtype| dtype.is_floating_type() || dtype.is_complex_type()),
+            "nn.Module.to only accepts floating point or complex dtypes, but got desired dtype={}",
+            target.dtype.map_or("", ScalarType::name)
+        );
+        Ok(Conversion { target, opts })
+    }
+
+    pub fn apply(&self, tensor: &Tensor) -> Result<Tensor> {
+        let ToOptions { device, dtype } = self.target;
+        let is_real = tensor.is_floating_point() || tensor.is_complex();
+        let target = ToOptions { device, dtype: dtype.filter(|_| is_real) };
+        let memory_format = self.opts.memory_format.filter(|_| matches!(tensor.dim(), 4 | 5));
+        tensor.try_to_opts(target, ToOpts { memory_format, ..self.opts })
     }
 }
 
@@ -868,10 +886,22 @@ struct Report {
 
 impl Report {
     fn finish(self, module_name: &str, strict: bool) -> Result<IncompatibleKeys> {
-        let Report { keys, errors } = self;
+        self.keys.check(self.errors, module_name, strict)
+    }
+}
+
+impl IncompatibleKeys {
+    /// Fails if something is wrong with the entries, or if `strict` asks for exactly the right keys. The
+    /// message names everything.
+    pub fn check(
+        self,
+        errors: Vec<String>,
+        module_name: &str,
+        strict: bool,
+    ) -> Result<IncompatibleKeys> {
         let mut lines = Vec::new();
         for (what, names) in
-            [("Missing", &keys.missing_keys), ("Unexpected", &keys.unexpected_keys)]
+            [("Missing", &self.missing_keys), ("Unexpected", &self.unexpected_keys)]
         {
             if strict && !names.is_empty() {
                 let names: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
@@ -880,7 +910,7 @@ impl Report {
         }
         lines.extend(errors);
         if lines.is_empty() {
-            return Ok(keys);
+            return Ok(self);
         }
         let lines = lines.join("\n\t");
         Err(torch_error!(Runtime, "Error(s) in loading state_dict for {module_name}:\n\t{lines}"))
@@ -939,14 +969,31 @@ fn load_from_state_dict(
 
 /// Copies an entry into a parameter or buffer, or returns what is wrong with it.
 fn load_tensor(key: &str, tensor: &Tensor, value: &IValue) -> std::result::Result<(), String> {
-    let size = |tensor: &Tensor| format!("torch.Size({:?})", tensor.sizes());
-    let IValue::Tensor(input) = value else {
-        return Err(format!(
-            "While copying the parameter named \"{key}\", expected torch.Tensor or Tensor-like \
-             object from checkpoint but received {}",
-            python_type(value)
-        ));
-    };
+    let IValue::Tensor(input) = value else { return Err(no_tensor(key, python_type(value))) };
+    copy_entry(key, tensor, &fit_entry(key, tensor, input)?)
+}
+
+/// What is wrong with an entry that is no tensor, but of the Python type.
+#[doc(hidden)]
+pub fn no_tensor(key: &str, python_type: &str) -> String {
+    format!(
+        "While copying the parameter named \"{key}\", expected torch.Tensor or Tensor-like object from \
+         checkpoint but received {python_type}"
+    )
+}
+
+/// How Python prints the size.
+fn size(tensor: &Tensor) -> String {
+    format!("torch.Size({:?})", tensor.sizes())
+}
+
+/// The tensor of a `state_dict` for a parameter or buffer, or what is wrong with its size.
+#[doc(hidden)]
+pub fn fit_entry(
+    key: &str,
+    tensor: &Tensor,
+    input: &Tensor,
+) -> std::result::Result<Tensor, String> {
     // Before version 0.4, PyTorch had no tensors without dimensions.
     let is_old_number = tensor.dim() == 0 && input.sizes()[..] == [1];
     if !is_old_number && input.sizes() != tensor.sizes() {
@@ -957,13 +1004,17 @@ fn load_tensor(key: &str, tensor: &Tensor, value: &IValue) -> std::result::Resul
             size(tensor)
         ));
     }
-    let copy = || {
-        let _guard = no_grad();
-        let input =
-            if is_old_number { ops::select::call(input, 0, 0)? } else { input.shallow_clone() };
-        ops::copy_::call(tensor, &input, false)
-    };
-    copy().map(|_| ()).map_err(|error: Error| {
+    if is_old_number {
+        return ops::select::call(input, 0, 0).map_err(|error| error.message().to_owned());
+    }
+    Ok(input.shallow_clone())
+}
+
+/// Copies the tensor from [`fit_entry`], or returns why that is not possible.
+#[doc(hidden)]
+pub fn copy_entry(key: &str, tensor: &Tensor, input: &Tensor) -> std::result::Result<(), String> {
+    let _guard = no_grad();
+    ops::copy_::call(tensor, input, false).map(|_| ()).map_err(|error: Error| {
         format!(
             "While copying the parameter named \"{key}\", whose dimensions in the model are {} and \
              whose dimensions in the checkpoint are {}, an exception occurred : ('{error}',).",
@@ -993,7 +1044,8 @@ fn python_type(value: &IValue) -> &'static str {
 }
 
 /// Moves all lines but the first to the right.
-pub(crate) fn add_indent(text: &str, spaces: usize) -> String {
+#[doc(hidden)]
+pub fn add_indent(text: &str, spaces: usize) -> String {
     let mut lines = text.split('\n');
     let mut result = lines.next().unwrap_or_default().to_owned();
     for line in lines {
@@ -1007,24 +1059,34 @@ pub(crate) fn add_indent(text: &str, spaces: usize) -> String {
 }
 
 fn repr(module: &dyn Module) -> String {
-    let extra = module.extra_repr();
-    let mut lines: Vec<String> = match extra.as_str() {
+    let children = submodules(module).into_iter().map(|(name, child)| (name, child.repr()));
+    repr_of_parts(module.module_name(), &module.extra_repr(), children)
+}
+
+/// The representation of a module with these settings and with modules in it, whose names and
+/// representations are given.
+#[doc(hidden)]
+pub fn repr_of_parts(
+    name: &str,
+    extra: &str,
+    children: impl IntoIterator<Item = (String, String)>,
+) -> String {
+    let mut lines: Vec<String> = match extra {
         "" => Vec::new(),
         extra => extra.split('\n').map(str::to_owned).collect(),
     };
     let num_extra = lines.len();
-    let children = submodules(module);
-    lines.extend(
-        children.iter().map(|(name, child)| add_indent(&format!("({name}): {}", child.repr()), 2)),
-    );
-    if num_extra == 1 && children.is_empty() {
-        return format!("{}({extra})", module.module_name());
+    let children = children.into_iter();
+    lines.extend(children.map(|(name, text)| format!("({name}): {}", add_indent(&text, 2))));
+    if num_extra == 1 && lines.len() == 1 {
+        return format!("{name}({extra})");
     }
-    repr_of_lines(module.module_name(), &lines)
+    repr_of_lines(name, &lines)
 }
 
 /// The representation of something with one member per line.
-pub(crate) fn repr_of_lines(name: &str, lines: &[String]) -> String {
+#[doc(hidden)]
+pub fn repr_of_lines(name: &str, lines: &[String]) -> String {
     if lines.is_empty() {
         return format!("{name}()");
     }

@@ -9,6 +9,7 @@ from another seed. The outputs are the values afterwards, and ``args["message"]`
 
 import itertools
 import warnings
+from collections import OrderedDict
 
 import torch
 from parity import Case
@@ -64,7 +65,7 @@ def images():
 
 def named():
     layers = {"first": nn.Linear(2, 3), "act": nn.GELU(approximate="tanh"), "rest": nn.Sequential(nn.Linear(3, 1), nn.Tanh())}
-    return nn.Sequential(nn.modules.container.OrderedDict(layers))
+    return nn.Sequential(OrderedDict(layers))
 
 
 def language():

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Optimizers, which update the parameters of a model with their gradients."""
+
+from .. import _C
+from . import optimizer
+from .._C._optim import SGD, Adam, AdamW, Optimizer
+
+
+def __getattr__(name):
+    raise _C._missing_attribute(__name__, name)

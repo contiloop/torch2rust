@@ -7,6 +7,33 @@ AVX-512. It looks for these instructions when a program starts, and computes wit
 
 The license is BSD-3-Clause, the same as PyTorch. torch2rust is not affiliated with the PyTorch project.
 
+## Python
+
+The package `torch2rust` has the names of PyTorch. A program that uses only the parts listed below trains with it after a change of its imports:
+
+```python
+import torch2rust as torch
+import torch2rust.nn as nn
+import torch2rust.nn.functional as F
+from torch2rust.utils.data import DataLoader
+```
+
+It is not on PyPI yet. To build it from this repository, you need [Rust](https://rustup.rs) and Python 3.10 or later, on macOS with an Apple processor or on Linux:
+
+```sh
+git clone https://github.com/contiloop/torch2rust && cd torch2rust
+cargo xtask python
+export PYTHONPATH="$PWD/target/python"
+python -c "import torch2rust as torch; print(torch.ones(2, 3))"
+```
+
+This installs nothing. The package is the folder `target/python/torch2rust`, and `PYTHONPATH` lets Python find it.
+
+- It computes on `cpu` and `mps`, and has tensors, autograd, the usual layers and losses of `nn`, `optim` with `SGD`, `Adam` and `AdamW`, and `utils.data` with worker processes. The three programs in [`examples/python`](examples/python) run with it.
+- Much of PyTorch is still missing, such as `torch.compile`, `optim.lr_scheduler`, `nn.LSTM` and mixed precision. Using such a name is an error that says so.
+- Files that `torch.save` wrote can be read, and the other way round.
+- NumPy is optional. PyTorch does not have to be installed.
+
 ## NVIDIA GPUs (experimental)
 
 The kernels for the GPU of a Mac are also compiled for CUDA. **Nobody has run them on an NVIDIA GPU yet, so results can be wrong.** They were checked on a Mac, and a test translates all of them to PTX, the assembly language of NVIDIA, which says nothing about their results there. So the device `cuda` is off until you switch it on in two steps:

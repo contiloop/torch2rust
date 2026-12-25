@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/functional.py (missing: the functions of modules that do not exist yet, size_average, reduce)
+//   partial torch/nn/functional.py (missing: the functions of modules that do not exist yet, and in Rust size_average and reduce)
 //   merged  torch/nn/_reduction.py
 //   merged  torch/nn/functional.pyi.in
 //   merged  torch/csrc/api/include/torch/nn/functional/activation.h
@@ -649,7 +649,8 @@ fn check_dimensions(
 
 /// `_canonical_mask`: a `bool` mask, which is true at the hidden places, becomes one that is added to the
 /// scores. The original warns if two masks have different types.
-pub(crate) fn canonical_mask(
+#[doc(hidden)]
+pub fn canonical_mask(
     mask: Option<&Tensor>,
     name: &str,
     target_type: ScalarType,

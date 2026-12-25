@@ -108,7 +108,10 @@ impl FusedKernels for Fused {
 /// Makes operators on the CPU work. Call it before the first operator runs. Further calls do nothing.
 pub fn register() {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| register_backend(&Cpu, || cpu_kernels().register()));
+    ONCE.call_once(|| {
+        crate::engine::fork::register();
+        register_backend(&Cpu, || cpu_kernels().register());
+    });
 }
 
 /// Every kernel of the CPU.
