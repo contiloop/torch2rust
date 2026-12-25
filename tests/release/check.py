@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 WORKSPACE = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
 VERSION = WORKSPACE["package"]["version"]
+# PyPI and crates.io show it for ever, so the files must not come from an older commit.
+README = ROOT / "README.md"
 
 MB = 1_000_000
 # What PyPI and crates.io accept in a file. GitHub takes 2 GB.
@@ -75,10 +77,16 @@ def problems(path, kind):
 
     if kind in ("wheel", "source"):
         metadata = f"torch2rust-{VERSION}.dist-info/METADATA" if kind == "wheel" else f"{name}/PKG-INFO"
-        if f"\nVersion: {VERSION}\n".encode() not in files.get(metadata, b""):
+        text = files.get(metadata, b"").decode()
+        if f"\nVersion: {VERSION}\n" not in text:
             yield "the version is missing or another one"
+        if README.read_text().strip() not in text:
+            yield "the README is not that of this commit"
     if kind == "crate" and f'\nversion = "{VERSION}"\n'.encode() not in files[f"{name}/Cargo.toml"]:
         yield "the version is missing or another one"
+    # The other crates have a README of their own.
+    if name == f"torch2rust-{VERSION}" and kind == "crate" and files[f"{name}/README.md"] != README.read_bytes():
+        yield "the README is not that of this commit"
     if kind == "C":
         libraries = [file for file in files if file.startswith(f"{name}/lib/")]
         if len(libraries) != 2 or f"{name}/include/torch2rust.h" not in files:

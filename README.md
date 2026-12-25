@@ -83,7 +83,8 @@ and a static library, and an example with the commands to compile it. [More abou
 
 ### Build it from the repository
 
-You need [Rust](https://rustup.rs) and Python 3.10 or later. This installs nothing:
+You need [Rust](https://rustup.rs) and Python 3.10 or later. This installs nothing, but rustup fetches the version of Rust
+that the repository names:
 
 ```sh
 git clone https://github.com/contiloop/torch2rust && cd torch2rust

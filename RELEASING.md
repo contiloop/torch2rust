@@ -51,8 +51,8 @@ gh run download <number> --name release --dir $files
 ```
 
 - **The third command shows the number of the run.** It prints nothing until the run exists; repeat it then. It has to be the
-  run of this commit: the files of an older one contain an older README.
-- **The last command** looks into all files and prints their SHA-256.
+  run of this commit, because the packages contain the README.
+- **The last command** looks into all files, also whether they have this README, and prints their SHA-256.
 - **All jobs have to pass.** GitHub sometimes has no Mac free and then cancels a job with "not acquired by Runner".
   `gh run rerun <number> --failed` starts it again.
 - **The machines of GitHub do not offer `mps`.** On a Mac with macOS 15, this trains there as well:
