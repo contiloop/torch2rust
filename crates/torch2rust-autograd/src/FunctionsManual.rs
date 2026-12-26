@@ -14,12 +14,13 @@
 use crate::function::{IndexRange, VariableList};
 use crate::functions::tensor::to_options;
 use torch2rust_aten::expand_utils::is_expandable_to;
+use torch2rust_aten::native::type_properties::result_type;
 use torch2rust_aten::reduction::Reduction;
 use torch2rust_aten::wrap_dim_utils::dim_list_to_bitset;
 use torch2rust_aten::{Tensor, TensorGeometry, ops};
 use torch2rust_c10::{
     DimVector, GradMode, Layout, MemoryFormat, Result, Scalar, ScalarType, TensorOptions,
-    maybe_wrap_dim, promote_types, torch_check, torch_error,
+    maybe_wrap_dim, torch_check, torch_error,
 };
 
 // ---------------------------------------------------------------------------------------------------

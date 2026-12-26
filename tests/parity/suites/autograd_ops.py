@@ -186,6 +186,42 @@ def choose(calls):
                 break
 
 
+def scalar_tensor_calls(calls):
+    """Exercise promotion between a zero-dimensional tensor and an array for each applicable overload."""
+    seen = set()
+    for call in calls:
+        op = call["op"]
+        if op in seen or op.split(".")[0].endswith("_"):
+            continue
+        args = call["args"]
+        names = [name for name in call["requires_grad"] if name in args and is_float(args[name])]
+        base, _, overload = op.partition(".")
+        function = getattr(getattr(torch.ops.aten, base), overload or "default")
+        for name in names:
+            # Preserve required ranks in structured kernels. PyTorch's _convolution_double_backward
+            # can segfault on an invalid scalar input before checking the dimensions.
+            if args[name]["size"] and torch.Tag.pointwise not in function.tags:
+                continue
+            others = [key for key in names if key != name and args[key]["size"] and args[key]["dtype"] == "float32"]
+            if not others:
+                continue
+            trial = call | {"args": args | {name: aten_ops.V(1.0004, "float64")}}
+            record = gradients(trial, lambda grad: grad is not None)
+            if record and any(record.get("first", {}).get(key) is True for key in others):
+                seen.add(op)
+                yield trial
+                break
+
+    # A scalar base rounds to one before log in reduced precision. In float32 it can round to zero.
+    if any(call["op"] == "pow.Tensor_Tensor" for call in calls):
+        for dtype, base in (("float16", 1.0004), ("bfloat16", 1.003), ("float32", 1e-46)):
+            yield {
+                "op": "pow.Tensor_Tensor",
+                "args": {"self": aten_ops.V(base, "float64"), "exponent": aten_ops.V([1, 2, 3], dtype)},
+                "requires_grad": ["exponent"],
+            }
+
+
 def reduced_calls(calls):
     """One small CPU gradient graph per overload and reduced type."""
     import copy
@@ -214,7 +250,9 @@ def family(name, calls, *, reduced=False):
         warnings.simplefilter("ignore")
         calls = list(choose(calls))
         if reduced:
+            mixed = list(scalar_tensor_calls(calls))
             calls.extend(list(reduced_calls(calls)))
+            calls.extend(mixed)
 
     def run():
         outputs = []

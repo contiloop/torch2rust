@@ -92,7 +92,7 @@ pub fn pow_backward_exponent(
     result: &Tensor,
 ) -> Result<Tensor> {
     let is_zero = self_.try_eq_scalar(0)?.try_logical_and(&nonnegative_real(exponent)?)?;
-    let base = self_.try_to(promote_types(self_.dtype(), exponent.dtype())?)?;
+    let base = self_.try_to(result_type([self_, exponent])?)?;
     let slope = conj(&result.try_mul(&base.try_log()?)?)?;
     let slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
     handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
