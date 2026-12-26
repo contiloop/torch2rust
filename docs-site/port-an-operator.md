@@ -96,6 +96,10 @@ inputs as conjugate, negative and combined views.
 <!-- from crates/torch2rust-cpu/src/native/cpu/Activation.rs -->
 ```rust
 pub fn silu_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1).is_complex_type() {
+        use super::complex_kernel::{ONE, exp, unary};
+        return unary(iter, "silu_cpu", |x| x / (ONE + exp(-x)));
+    }
     at_dispatch_opmath!(iter.dtype(0), "silu_cpu", T => {
         cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, Silu)
     })
