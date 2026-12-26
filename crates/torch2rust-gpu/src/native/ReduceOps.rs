@@ -865,6 +865,7 @@ fn reduce_pair(
 }
 
 pub(crate) fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
+    super::elem::Dispatch::Product("dot").check(a.device(), a.dtype())?;
     if a.numel() == 0 {
         ops::zero_::call(out)?;
         return Ok(());

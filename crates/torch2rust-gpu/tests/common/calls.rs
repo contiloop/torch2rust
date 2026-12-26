@@ -79,6 +79,19 @@ impl Setting for Gpu {
         if NOT_ON_GPU.contains(&name.trim_end_matches('_')) || gives_nan_for_a_causal_mask(call) {
             return true;
         }
+        if self.0.is_cuda()
+            && matches!(
+                name,
+                "group_norm"
+                    | "native_group_norm"
+                    | "native_group_norm_backward"
+                    | "native_batch_norm"
+            )
+            && expected["message"] == "CUDA error: invalid configuration argument"
+            && call["args"]["input"]["size"].as_array().is_some_and(|s| s.contains(&json!(0)))
+        {
+            return true;
+        }
         match name.trim_end_matches('_') {
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {

@@ -57,6 +57,14 @@ impl Setting for Gpu {
     fn known_difference(&self, call: &Value, expected: &Value) -> Option<&'static str> {
         let message = expected["first"]["message"].as_str().unwrap_or("");
         match call["op"].as_str().unwrap().split('.').next().unwrap() {
+            "group_norm" | "native_group_norm" | "native_group_norm_backward"
+                if expected["message"] == "CUDA error: invalid configuration argument"
+                    && call["args"]["input"]["size"]
+                        .as_array()
+                        .is_some_and(|s| s.iter().any(|n| n == 0)) =>
+            {
+                Some("PyTorch CUDA launches an empty normalization grid")
+            }
             _ if is_random(call) => Some("`a_random_mask_applies_to_the_gradient` has these"),
             "scaled_dot_product_attention"
                 if call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0 && p < 1.0) =>

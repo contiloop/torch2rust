@@ -22,6 +22,47 @@ def prepared(suite):
     return case(family, json.loads(path.read_text())["calls"], suite == "gpu_autograd_ops")
 
 
+def logical_values(call, result):
+    """Check layout-sensitive CUDA kernels against their contiguous CUDA path.
+
+    Keep all output metadata and the original call's errors. Only the numerical
+    oracle changes, and only for the documented PyTorch 2.12.1 layout bugs.
+    """
+    if "results" not in result:
+        return result
+    op, args = call["op"], call["args"]
+    if op == "native_group_norm_backward":
+        # Internal channel sums use raw pointers, while dX uses strided views.
+        names = ("input", "grad_out")
+    elif op == "avg_pool2d_backward" and any(args["padding"]):
+        # The NHWC kernel selects output windows without adding the padding.
+        names = ("self", "grad_output")
+    elif op == "adaptive_avg_pool2d.out":
+        # The 3D kernel writes consecutive addresses regardless of out.stride().
+        names = ("out",)
+    else:
+        return result
+    spec = args[names[0]]
+    if len(spec["size"]) != (3 if op == "adaptive_avg_pool2d.out" else 4):
+        return result
+    if spec["stride"] == aten_ops.strides_of(spec["size"]) or 0 in spec["size"]:
+        return result
+    if op != "adaptive_avg_pool2d.out" and spec["stride"][1] != 1:
+        return result
+    arguments = {key: aten_ops.convert(value, "cuda") for key, value in args.items()}
+    for name in names:
+        arguments[name] = arguments[name].contiguous()
+    name, _, overload = op.partition(".")
+    outputs = getattr(getattr(torch.ops.aten, name), overload or "default")(**arguments)
+    if isinstance(outputs, torch.Tensor):
+        outputs = (outputs,)
+    for original, output in zip(result["results"], outputs, strict=True):
+        if "values" in original:
+            assert original["size"] == list(output.size())
+            original["values"] = aten_ops.describe(output, [], True)["values"]
+    return result
+
+
 def worker(pipe, gradients):
     # A device assertion (e.g. an invalid gather index) poisons this CUDA context. Synchronize
     # before answering and let the next call use a new process if the context is lost.
@@ -44,6 +85,7 @@ def worker(pipe, gradients):
             else:
                 # This flag asks describe() for elements. The execution device is the second argument.
                 result = aten_ops.run_on(dict(call, device="cpu"), "cuda")
+                result = logical_values(call, result)
         except (RuntimeError, TypeError, IndexError, ValueError) as error:
             result = autograd_ops.failure(error)
         try:

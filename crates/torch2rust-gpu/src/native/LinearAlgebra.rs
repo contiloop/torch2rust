@@ -39,7 +39,7 @@ use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::linear_algebra::expand_addend;
-use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
+use torch2rust_aten::scalar_ops::{scalar_tensor_static, wrapped_scalar_tensor};
 use torch2rust_aten::{KernelOperands, Tensor, ops};
 use torch2rust_c10::{
     Access, DataPtr, Error, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check,
@@ -899,7 +899,8 @@ pub(crate) fn multiply(
 ) -> Result<()> {
     let elem = Elem::computed(out.dtype(), "addmm")?;
     torch_check!(
-        a.dtype() == out.dtype() && b.dtype() == out.dtype(),
+        (a.dtype() == out.dtype() && b.dtype() == out.dtype())
+            || (out.device().is_cuda() && a.dim() == 3 && a.numel() == 0),
         "expected matrices of the type {}, but got {} and {}",
         out.dtype(),
         a.dtype(),
@@ -923,6 +924,19 @@ pub(crate) fn multiply(
         "matrices of the sizes {a_sizes:?} and {b_sizes:?} have no product of the size {:?}",
         out.sizes()
     );
+    // CUDA addmv multiplies the original addend for an empty matrix.
+    // addmm expands it first. Both cast beta to the addend type.
+    if out.device().is_cuda() && rank == 2 && a.numel() == 0 {
+        match old {
+            Some((addend, beta)) if !beta.equal(0.0) && (b.dim() == 1 || out.numel() != 0) => {
+                let factor = scalar_tensor_static(beta, addend.dtype())?;
+                let value = if b.dim() == 1 { addend.shallow_clone() } else { expand_addend(addend, out)? };
+                ops::mul_out::call(&value, &factor, out)?;
+            }
+            _ => { ops::zero_::call(out)?; }
+        }
+        return Ok(());
+    }
     let old = match old {
         Some((old, beta)) if !beta.equal(0.0) => Some((expand_addend(old, out)?, beta)),
         _ => None,
@@ -938,6 +952,14 @@ pub(crate) fn multiply(
         };
         return Ok(());
     }
+    let name = match (rank, b.dim(), old.is_some()) {
+        (3, _, true) => "baddbmm",
+        (3, _, false) => "bmm",
+        (_, 1, _) => "addmv",
+        (_, _, true) => "addmm",
+        _ => "mm",
+    };
+    super::elem::Dispatch::Product(name).check(out.device(), out.dtype())?;
     if !has_lines(a) {
         let a = ops::contiguous::call(a, MemoryFormat::Contiguous)?;
         return multiply(old.as_ref().map(|(old, beta)| (old, *beta)), &a, b, alpha, out);

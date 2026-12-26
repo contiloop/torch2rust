@@ -71,6 +71,9 @@ def convolutions():
         if (n, c, o) == (3, 70, 72):
             # PyTorch's gradient of this weight in `float32` is 7.2e-4 away from the exact one on the CPU, but
             # exact on `mps`. As they differ by more than the tolerance, the record would have that of the CPU.
+            # On the RTX 3090, 69 weights exceed tolerance. Products are integers divided
+            # by 65536, so their exact sum fits in float64. At [40,14,0,1] the numerator
+            # is 2735 (also GradEach), while the CUDA float32 reference gives 2708.
             backward["in_float64"] = True
         yield backward
 

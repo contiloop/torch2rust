@@ -6,7 +6,28 @@ use cubecl::ir::{ElemType, FloatKind, IntKind, UIntKind};
 use cubecl::prelude::*;
 use std::fmt::Display;
 use torch2rust_aten::at_dispatch_stored_types;
-use torch2rust_c10::{Error, Result, Scalar, ScalarType, torch_error};
+use torch2rust_c10::{Device, Error, Result, Scalar, ScalarType, torch_error};
+
+/// Device dispatch precedes arithmetic type selection. Empty matrix products
+/// that only scale the addend do not enter a matrix kernel.
+#[derive(Clone, Copy)]
+pub(super) enum Dispatch {
+    Product(&'static str),
+    Abs,
+    ClampScalar,
+}
+
+impl Dispatch {
+    pub(super) fn check(self, device: Device, dtype: ScalarType) -> Result<()> {
+        let name = match self {
+            Self::Product(name) if device.is_cuda() && !dtype.is_floating_type() => name,
+            Self::Abs if device.is_mps() && dtype == ScalarType::Bool => "abs",
+            Self::ClampScalar if device.is_cuda() && dtype == ScalarType::Bool => "clamp",
+            _ => return Ok(()),
+        };
+        Err(torch_error!(NotImplemented, "\"{name}\" not implemented for '{dtype}' on {device}"))
+    }
+}
 
 /// A type that tensors on the GPU store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

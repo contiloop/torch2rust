@@ -182,7 +182,7 @@ def run_call(call):
 
 def run_on(call, device):
     result = run_as_it_is(call, device)
-    if call.get("in_float64") and "results" in result and device == "cpu":
+    if call.get("in_float64") and "results" in result and (device == "cpu" or (device == "cuda" and call["op"] == "convolution_backward")):
         # The elements are those of a computation in `float64`, as far as `float32` holds them.
         arguments = {n: in_float64(value) for n, value in call["args"].items()}
         exact = run_as_it_is(dict(call, args=arguments), device)

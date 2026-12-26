@@ -69,6 +69,13 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Normalization and pooling on experimental CUDA.** PyTorch 2.12.1 computes the internal channel sums of
+  `native_group_norm_backward` in storage order even for channels-last inputs. Its channels-last
+  `avg_pool2d_backward` selects windows without adding padding, and `adaptive_avg_pool2d.out` writes
+  consecutive elements into a strided three-dimensional output. We follow the contiguous CUDA result
+  for the same logical elements. Some empty group and batch normalization calls fail in PyTorch with
+  `CUDA error: invalid configuration argument`. We keep the empty-input behavior and report those
+  comparisons as skipped. CUDA remains off by default.
 - **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
   in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
 - **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,

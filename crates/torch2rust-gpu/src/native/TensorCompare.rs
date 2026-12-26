@@ -61,6 +61,9 @@ pub(crate) fn clamp_kernel(
     has_min: bool,
     has_max: bool,
 ) -> Result<()> {
+    if !limits.is_empty() {
+        super::elem::Dispatch::ClampScalar.check(iter.device(0), iter.common_dtype())?;
+    }
     let compute = Elem::computed(iter.common_dtype(), "clamp")?;
     let op = match (has_min, has_max) {
         (true, true) => Compare::Clamp,

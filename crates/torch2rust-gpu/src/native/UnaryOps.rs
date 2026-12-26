@@ -18,7 +18,7 @@ use super::elem::Elem;
 use super::loops::{elementwise, operations};
 use cubecl::prelude::*;
 use torch2rust_aten::TensorIterator;
-use torch2rust_c10::{Result, Scalar, ScalarType, torch_check_not_implemented};
+use torch2rust_c10::{Result, Scalar};
 
 operations! {
     /// Functions of real numbers.
@@ -168,10 +168,7 @@ pub(crate) fn unary_kernel(iter: &TensorIterator, op: Unary) -> Result<()> {
 }
 
 pub(crate) fn abs_kernel(iter: &TensorIterator) -> Result<()> {
-    torch_check_not_implemented!(
-        iter.input_dtype(0) != ScalarType::Bool,
-        "\"abs\" not implemented for 'bool'"
-    );
+    super::elem::Dispatch::Abs.check(iter.device(0), iter.input_dtype(0))?;
     unary_kernel(iter, Unary::Abs)
 }
 

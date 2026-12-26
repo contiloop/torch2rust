@@ -237,7 +237,11 @@ pub fn native_batch_norm(
     kernel: impl FnOnce(&BatchNorm) -> Result<()>,
 ) -> Result<(Tensor, Tensor, Tensor)> {
     input.try_size(1)?;
-    let output = new_like(input, format_like(input))?;
+    let output = if input.device().is_cuda() {
+        ops::empty_like::call(input, None, None, None, None, None)?
+    } else {
+        new_like(input, format_like(input))?
+    };
     let save_mean = new_per_channel(input, input.dtype(), 0)?;
     let save_invstd = new_per_channel(input, input.dtype(), 0)?;
     native_batch_norm_out(
@@ -275,11 +279,23 @@ pub fn native_batch_norm_out(
     let per_channel = PerChannel { weight, bias, running_mean, running_var };
     per_channel.check(input, training)?;
     let channels = input.try_size(1)?;
+    let cuda = input.device().is_cuda();
+    let resized = out.sizes() != input.sizes();
     ops::resize_::call(out, &input.sizes(), None)?;
     check_dtype(input, out)?;
-    if training {
+    if cuda && input.numel() != 0 {
+        // Normalization.cu chooses the channels-last path even for a contiguous
+        // tensor with channel stride one. Its row kernel views the spatial axes as one.
+        let rows = input.is_contiguous(MemoryFormat::Contiguous);
+        if rows && input.strides()[1] != 1 {
+            ops::view::call(out, &[input.try_size(0)?, channels, -1])?;
+        } else if resized && (rows || input.is_contiguous(MemoryFormat::ChannelsLast)) {
+            crate::native::resize::as_strided_(out, &input.sizes(), &input.strides(), None)?;
+        }
+    }
+    if training || cuda {
         torch_check!(
-            input.numel() != 0,
+            !training || input.numel() != 0,
             "input tensor must have at least one element, but got input_sizes = {:?}",
             input.sizes()
         );
@@ -287,6 +303,14 @@ pub fn native_batch_norm_out(
             ops::resize_::call(save, &[channels], None)?;
             check_per_channel(input, save)?;
         }
+    }
+    if cuda && !training {
+        // Evaluation returns the statistics used by the forward pass as well.
+        let mean = running_mean.ok_or_else(|| torch_error!(Runtime, "missing running_mean"))?;
+        let var = running_var.ok_or_else(|| torch_error!(Runtime, "missing running_var"))?;
+        let invstd = ops::rsqrt::call(&ops::add_scalar::call(var, eps.into(), 1.into())?)?;
+        ops::copy_::call(save_mean, mean, false)?;
+        ops::copy_::call(save_invstd, &invstd, false)?;
     }
     let results = || (out.shallow_clone(), save_mean.shallow_clone(), save_invstd.shallow_clone());
     if input.numel() == 0 {
