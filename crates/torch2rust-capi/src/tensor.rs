@@ -102,7 +102,8 @@ pub type t2r_release = Option<unsafe extern "C" fn(context: *mut c_void)>;
 /// The memory has to be aligned for its type and to stay until torch2rust calls `release`, which can be NULL.
 /// That happens once, on any thread, when the last tensor with this memory is gone. What
 /// t2r_tensor_backward() needs of it counts as well. If this function fails, it does not call `release`.
-/// torch2rust cannot protect the memory: the program must not write to it while a function uses it.
+/// Calls through this storage share a lock. The program must coordinate direct accesses and separate
+/// calls to t2r_tensor_from_blob over the same bytes whenever any access writes.
 ///
 /// Free `result` with t2r_tensor_free().
 #[unsafe(no_mangle)]

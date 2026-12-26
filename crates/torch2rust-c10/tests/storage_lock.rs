@@ -104,25 +104,26 @@ fn readers_run_at_the_same_time() {
 
 #[test]
 fn a_writer_waits_for_readers_and_readers_for_a_writer() {
-    within(LIMIT, || {
-        for (first, second) in [(Read, Write), (Write, Read), (Write, Write)] {
-            let a = storage(8);
-            let (held, acquired) = (Barrier::new(2), AtomicBool::new(false));
-            std::thread::scope(|scope| {
-                let guard = lock_storages([(&a, first)]).unwrap();
-                scope.spawn(|| {
-                    held.wait();
-                    let _guard = lock_storages([(&a, second)]).unwrap();
-                    acquired.store(true, Ordering::SeqCst);
-                });
+    within(LIMIT, || check_exclusive_writes(&storage(8)));
+}
+
+fn check_exclusive_writes(a: &Storage) {
+    for (first, second) in [(Read, Write), (Write, Read), (Write, Write)] {
+        let (held, acquired) = (Barrier::new(2), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            let guard = lock_storages([(a, first)]).unwrap();
+            scope.spawn(|| {
                 held.wait();
-                std::thread::sleep(Duration::from_millis(30));
-                assert!(!acquired.load(Ordering::SeqCst), "{first:?} then {second:?}");
-                drop(guard);
+                let _guard = lock_storages([(a, second)]).unwrap();
+                acquired.store(true, Ordering::SeqCst);
             });
-            assert!(acquired.load(Ordering::SeqCst));
-        }
-    });
+            held.wait();
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(!acquired.load(Ordering::SeqCst), "{first:?} then {second:?}");
+            drop(guard);
+        });
+        assert!(acquired.load(Ordering::SeqCst));
+    }
 }
 
 #[test]
@@ -293,7 +294,7 @@ fn replacing_the_data_needs_the_write_lock_and_enough_memory() {
 }
 
 #[test]
-fn outside_memory_is_not_protected_and_is_released_once() {
+fn borrowed_memory_has_exclusive_writes_and_is_released_once() {
     within(LIMIT, || {
         static RELEASED: AtomicUsize = AtomicUsize::new(0);
         let mut memory = vec![1.0f64, 2.0, 3.0];
@@ -309,16 +310,13 @@ fn outside_memory_is_not_protected_and_is_released_once() {
         let borrowed = Storage::new(24, data_ptr, None, false).unwrap();
         let mut guard = lock_storages([(&borrowed, Write)]).unwrap();
         guard.slice_mut::<f64>(&borrowed, 0, 3).unwrap()[1] = 5.0;
-        std::thread::scope(|scope| {
-            // Another thread gets the storage for writing although this one has it.
-            scope.spawn(|| assert!(lock_storages([(&borrowed, Write)]).is_ok()));
-        });
         // Within one thread it would give two mutable slices of the same memory.
         assert!(lock_storages([(&borrowed, Write)]).is_err());
         assert_eq!(guard.slice::<f64>(&borrowed, 0, 3).unwrap(), [1.0, 5.0, 3.0]);
         // The owner of the memory did not allow replacing it.
         assert!(guard.set_data_ptr(&borrowed, DataPtr::null(DeviceType::CPU.into()), 0).is_err());
         drop(guard);
+        check_exclusive_writes(&borrowed);
         assert_eq!(RELEASED.load(Ordering::SeqCst), 0);
         drop(borrowed);
         assert_eq!(RELEASED.load(Ordering::SeqCst), 1);

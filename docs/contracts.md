@@ -13,7 +13,9 @@ All packages have the same version.
 - **Devices:** `cpu`, `mps` (Apple processor and macOS 15), `cuda` (off, never tested on hardware). A lacking operator is an
   error.
 - **Missing parts:** an operator without a kernel is a `NotImplementedError` with its name.
-- **Threads:** every object can be used by several threads. The order of two writes is open.
+- **Threads:** every object can be used by several threads. Writes through one storage are exclusive, including
+  writes to borrowed memory. If any access writes, the caller must coordinate direct NumPy or C access and calls
+  through separate storages over the same bytes.
 - **Systems:** macOS 14 on Apple processors, Linux on x86-64 with glibc 2.28, both and later. Elsewhere it may compile from
   source and then uses plain kernels.
 
@@ -64,7 +66,7 @@ the interpreter's warning filters, including conversion to exceptions.
 - **Missing names** raise an error that is a `NotImplementedError` and an `AttributeError`, so `hasattr` is `False`.
   Python makes an `ImportError` of it in `from torch2rust.nn import LSTM`.
 - **One wheel** for each system works on Python 3.10 and later. NumPy is optional.
-- `from_numpy` and `.numpy()` share memory, and changes from outside are not locked.
+- `from_numpy` and `.numpy()` share memory. The thread rules above apply.
 - Long computations give up the lock of the interpreter.
 - A tensor of PyTorch in a function of torch2rust is a `TypeError`, and the other way round as well. Packages that import PyTorch, such as torchvision, still use PyTorch;
   NumPy arrays go between them.

@@ -88,3 +88,21 @@ fn elementwise() {
 fn sum() {
     race(|x| x.try_softmax(1)?.try_sum_dim_intlist(1)?.try_round(), 1.0);
 }
+
+#[test]
+fn foreign_release_can_read_another_tensor() {
+    use torch2rust_c10::{DataPtr, DeviceType, Storage};
+
+    let other = ones([1]);
+    let (sent, received) = std::sync::mpsc::channel();
+    // SAFETY: the storage is empty. Its release function only reads a separate tensor.
+    let data = unsafe {
+        DataPtr::external(std::ptr::null_mut(), 0, DeviceType::CPU.into(), move || {
+            other.with_data(|values: &[f32]| sent.send(values.len()).unwrap());
+        })
+    };
+    let borrowed = Storage::new(0, data, None, false).unwrap();
+    let worker = std::thread::spawn(move || drop(borrowed));
+    assert_eq!(received.recv_timeout(Duration::from_secs(10)).unwrap(), 1);
+    worker.join().unwrap();
+}

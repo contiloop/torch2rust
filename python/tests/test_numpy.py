@@ -6,6 +6,7 @@ import subprocess
 import sys
 import warnings
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -42,6 +43,19 @@ def test_memory_is_shared(m):
     assert m.empty(0, 3).numpy().shape == (0, 3) and m.tensor(2.5).numpy().shape == ()
     assert m.from_numpy(np.empty((0, 2))).shape == (0, 2)
     assert m.from_numpy(np.array(3.5)).item() == 3.5
+
+
+def test_threads_write_through_one_borrowed_storage():
+    array = np.zeros(32768, dtype=np.float32)
+    tensor = torch2rust.from_numpy(array)
+
+    def increment(view):
+        for _ in range(32):
+            view.add_(1)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(increment, [tensor.view(-1) for _ in range(4)]))
+    assert np.all(array == 4 * 32)
 
 
 def test_views_of_arrays():

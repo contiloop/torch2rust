@@ -52,6 +52,10 @@ Each item: what you see, why, what to do.
 
 ## Locks and threads
 
+- **Two tensors made with `from_numpy(a)` race.** Each call wraps the same bytes in a separate storage with its own
+  lock. → Import the array once and make views of that tensor. Coordinate direct array access with tensor operations
+  whenever either side writes. The same rule applies to `t2r_tensor_from_blob`.
+
 - **A kernel crashes when another thread calls `x.set_data` or `module.to`.** The shape part looked at one state of the
   tensor and the kernel at another. Locks of storages do not help, because the tensor has another storage afterwards. →
   `KernelOperands::lock` and `TensorIterator::lock` compare the arguments with those at the beginning of the call, which

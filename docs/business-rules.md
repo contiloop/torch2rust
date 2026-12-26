@@ -51,7 +51,8 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
 - Commands on a GPU may be joined only if no program can see the difference: a middle result must have no owner left, and
   a tensor with a hook or `retain_grad` is never joined. Results, errors and version numbers stay the same.
 - Several threads may use one tensor. Reads run together, a write runs alone. Which of two writes comes first is open, but
-  a half-written element is never seen. Memory shared with NumPy or C has no such protection when the other side writes.
+  a half-written element is never seen. This holds for all views of one storage, including memory borrowed from NumPy or C.
+  The caller must coordinate direct access and access through separate storages over the same bytes.
 - Another thread may give a tensor other data (`x.data = y`, `module.to(..)`, `resize_`) while an operator uses it. The
   operator uses the tensor from before the change or from after it, never a mixture. It is a `RuntimeError` only if the
   operator has already written to an argument, or if the changes go on for a second.
