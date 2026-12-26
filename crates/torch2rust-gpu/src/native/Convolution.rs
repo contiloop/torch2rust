@@ -966,6 +966,29 @@ fn weight_gradient_each(
                 lost = next.1;
             }
         }
+        if parts == 1u32 {
+            out[index as usize] = winograd::round_sum((sum, lost));
+        } else {
+            out[index as usize] = sum;
+            out[(index + parts * weights) as usize] = lost;
+        }
+    }
+}
+
+/// Parts of opposite signs can cancel. Round only after combining their residuals.
+#[cube(launch_unchecked)]
+fn finish_gradient(sums: &[f32], out: &mut [f32], parts: u32, weights: u32) {
+    let index = ABSOLUTE_POS_X;
+    if index < weights {
+        let mut sum = 0.0f32;
+        let mut lost = 0.0f32;
+        for part in 0..parts {
+            let i = index + part * weights;
+            let pair = (sums[i as usize], sums[(i + parts * weights) as usize]);
+            let next = winograd::add_exactly((sum, lost), pair);
+            sum = next.0;
+            lost = next.1;
+        }
         out[index as usize] = winograd::round_sum((sum, lost));
     }
 }
@@ -1116,6 +1139,18 @@ impl Kernel for GradEach {
             (),
             (),
             numbers(COUNT),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct FinishGrad;
+
+impl Kernel for FinishGrad {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        Box::new(finish_gradient::FinishGradient::new(
+            target.settings([UNITS, 1, 1]), device, properties, buffer(), buffer(), (), (),
         ))
     }
 }
@@ -1493,11 +1528,15 @@ fn weight_gradient(shape: &Shape, grad: &Tensor, input: &Tensor, out: &Tensor) -
     let weights = shape.weights();
     let steps = shape.images / shape.groups * shape.output[0];
     let parts = count_parts(shape, weights, BUSY_THREADS, steps);
-    let sums = if parts == 1 { out.shallow_clone() } else { empty_like(out, &[parts, weights])? };
+    let sums = if parts == 1 { out.shallow_clone() } else { empty_like(out, &[2, parts, weights])? };
     let groups = [count_of(parts * weights, UNITS.into()), 1, 1];
     let numbers = [shape.images, parts, weights];
     push(&GradEach, groups, [grad, input, &sums], &[&numbers, &shape.numbers()])?;
-    if parts > 1 { add_parts(&sums, out) } else { Ok(()) }
+    if parts > 1 {
+        let groups = [count_of(weights, UNITS.into()), 1, 1];
+        push(&FinishGrad, groups, [&sums, out], &[&[parts, weights]])?;
+    }
+    Ok(())
 }
 
 /// The groups of 32 threads, and the single threads, that keep a GPU busy.

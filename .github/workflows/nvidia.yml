@@ -84,7 +84,7 @@ jobs:
         shell: bash
         run: |
           sha256sum -c SHA256SUMS
-          docker run --rm -i -v "$PWD:/artifact:ro" --entrypoint bash pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime -seu <<'TRIAL'
+          docker run --rm --network none -i -v "$PWD:/artifact:ro" --entrypoint bash pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime@sha256:79c5599719e0b1afdb56ac2d14588b530283752d7ae6ec3c36e18ec9deb8b229 -seu <<'TRIAL'
           mkdir /trial
           cd /trial
           tar -xzf /artifact/nvidia.tar.gz

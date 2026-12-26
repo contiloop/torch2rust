@@ -202,16 +202,32 @@ fn weight_gradient_keeps_rounding_error() {
         )
         .unwrap();
     }
+    // A strided sum of 32 values uses the compensated Each reduction (Kahan).
+    torch2rust_aten::ops::sum_intlist_out::call(
+        &super::numbers(&[32, 128]),
+        Some(&[0]),
+        false,
+        None,
+        &super::numbers(&[128]),
+    )
+    .unwrap();
     let records = super::RECORDS.lock();
-    let record = records.iter().find(|r| r.value == "GradEach").unwrap();
-    for capability in [86, 89] {
-        let model = Model { name: "RTX", capability, driver: 12_080 };
-        let code = compile(record, &model).unwrap();
-        let arithmetic: Vec<_> = code.ptx.lines().filter(|line| line.contains(".f32")).collect();
-        println!("sm_{capability} {arithmetic:#?}");
-        assert!(
-            arithmetic.iter().filter(|line| line.trim_start().starts_with("sub.")).count() >= 4
-        );
+    for (name, minimum) in [("GradEach", 4), ("FinishGrad", 4), ("is_compensated: true", 3)] {
+        let record = records
+            .iter()
+            .find(|r| r.value.contains(name))
+            .unwrap_or_else(|| panic!("missing {name}"));
+        for capability in [86, 89] {
+            let model = Model { name: "RTX", capability, driver: 12_080 };
+            let code = compile(record, &model).unwrap();
+            let arithmetic: Vec<_> =
+                code.ptx.lines().filter(|line| line.contains(".f32")).collect();
+            println!("sm_{capability} {name} {arithmetic:#?}");
+            assert!(
+                arithmetic.iter().filter(|line| line.trim_start().starts_with("sub.")).count()
+                    >= minimum
+            );
+        }
     }
 }
 
