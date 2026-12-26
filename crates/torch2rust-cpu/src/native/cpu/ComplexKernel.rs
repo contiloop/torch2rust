@@ -97,6 +97,9 @@ pub fn function(iter: &TensorIterator, op: &str) -> Result<()> {
             "Cos" if a == 0. => Z::new(b.cosh(), -a),
             "Cos" if b.is_infinite() && !a.is_finite() => Z::new(f64::INFINITY, f64::NAN),
             "Cos" => Z::new(a.cos() * b.cosh(), -a.sin() * b.sinh()),
+            // On Linux std::tanh uses glibc ctanh. A purely imaginary
+            // nonfinite argument keeps its signed zero real part.
+            "Tanh" if cfg!(target_env = "gnu") && a == 0. && !b.is_finite() => Z::new(a, f64::NAN),
             "Tanh" if b == 0. || a.is_infinite() => Z::new(a.tanh(), 0.0f64.copysign(b)),
             "Tanh" => {
                 let t = (-2. * a.abs()).exp();
@@ -136,13 +139,43 @@ pub fn magnitude(iter: &TensorIterator, angle: bool) -> Result<()> {
     }
 }
 
+/// PyTorch's x86 vectors divide components by the real magnitude. The scalar
+/// remainder uses complex division, which also multiplies the other component
+/// by zero. For (0, inf) this changes the real result from zero to NaN.
 pub fn sgn(iter: &TensorIterator) -> Result<()> {
-    at_dispatch!(iter.dtype(1),"sgn_cpu",[ComplexHalf: Complex<f16>,ComplexFloat: Complex<f32>,ComplexDouble: Complex<f64>],T => {
-        unary_kernel(iter,grain::FUNCTION,|v:T| {
-            let z:Z=convert(v);
-            let r=z.re.hypot(z.im);
-            if r==0. {T::default()} else {convert::<T,_>(z / Z::new(r,0.))}
-        })
+    use crate::engine::{CpuCapability, get_cpu_capability};
+    let dtype = iter.dtype(1);
+    let bytes = match get_cpu_capability() {
+        CpuCapability::Avx512 => 64,
+        CpuCapability::Avx2 => 32,
+        _ => 0,
+    };
+    let block = 2 * bytes / dtype.element_size();
+    let locked = iter.lock()?;
+    let vectorized =
+        block > 0 && dtype != ScalarType::ComplexHalf && locked.has_contiguous_first_dim();
+    at_dispatch!(dtype, "sgn_cpu", [ComplexHalf: Complex<f16>, ComplexFloat: Complex<f32>, ComplexDouble: Complex<f64>], T => {
+        super::loops::for_each(&locked, grain::FUNCTION, &|ptrs, strides, len, rows| {
+            let end = if vectorized { len as usize / block * block } else { 0 };
+            for row in 0..rows {
+                for i in 0..len {
+                    let at = |k:usize| ptrs[k].wrapping_offset((i*strides[k]+row*strides[k+2]) as isize).cast::<T>();
+                    // SAFETY: the locked unary iterator bounds both operands and the result has the input type.
+                    let z:Z = convert(unsafe {at(1).read()});
+                    let r = z.re.hypot(z.im);
+                    let result = if r == 0. {
+                        Z::default()
+                    } else if (i as usize) < end {
+                        Z::new(z.re / r, z.im / r)
+                    } else {
+                        z / Z::new(r, 0.)
+                    };
+                    // SAFETY: the element belongs to this iteration and all inputs have been read.
+                    unsafe {at(0).write(convert(result))};
+                }
+            }
+        });
+        Ok(())
     })
 }
 

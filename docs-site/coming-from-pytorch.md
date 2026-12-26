@@ -82,6 +82,9 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Complex sign with infinities.** On x86 the vector loop divides each component by the magnitude.
+  The scalar loop uses complex division, where multiplying infinity by zero produces an extra NaN.
+  As in PyTorch, a vector block and its scalar remainder can differ for the same input.
 - **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
   in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
 - **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,
