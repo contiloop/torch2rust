@@ -125,9 +125,41 @@ fn broadcast_shapes<'py>(shapes: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> 
 }
 
 fn add_shape_functions(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(meshgrid, module)?)?;
+    module.add_function(wrap_pyfunction!(cartesian_prod, module)?)?;
+    module.add_function(wrap_pyfunction!(block_diag, module)?)?;
     module.add_function(wrap_pyfunction!(atleast_1d, module)?)?;
     module.add_function(wrap_pyfunction!(atleast_2d, module)?)?;
     module.add_function(wrap_pyfunction!(atleast_3d, module)?)?;
     module.add_function(wrap_pyfunction!(broadcast_shapes, module)?)?;
     module.add_function(wrap_pyfunction!(broadcast_tensors, module)?)
+}
+
+#[pyfunction]
+#[pyo3(signature = (*tensors, indexing=None))]
+fn meshgrid<'py>(tensors: &Bound<'py, PyTuple>, indexing: Option<String>) -> PyResult<Object<'py>> {
+    use crate::utils::wrap_outputs::IntoObject;
+    let py = tensors.py();
+    let xs = tensor_args(tensors, true)?;
+    crate::exceptions::without_gil(py, || match indexing {
+        Some(mode) => ops::meshgrid_indexing::call(&xs, &mode),
+        None => ops::meshgrid::call(&xs),
+    })?
+    .into_object(py)
+}
+
+#[pyfunction]
+#[pyo3(signature = (*tensors))]
+fn cartesian_prod<'py>(tensors: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
+    let xs = tensor_args(tensors, false)?;
+    let result = crate::exceptions::without_gil(tensors.py(), || ops::cartesian_prod::call(&xs))?;
+    crate::python_variable::wrap(tensors.py(), result)
+}
+
+#[pyfunction]
+#[pyo3(signature = (*tensors))]
+fn block_diag<'py>(tensors: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
+    let xs = tensor_args(tensors, false)?;
+    let result = crate::exceptions::without_gil(tensors.py(), || ops::block_diag::call(&xs))?;
+    crate::python_variable::wrap(tensors.py(), result)
 }

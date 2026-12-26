@@ -659,7 +659,7 @@ aten/src/ATen/native/Dropout.cpp,partial,crates/torch2rust-aten/src/ATen/native/
 aten/src/ATen/native/Embedding.cpp,partial,crates/torch2rust-aten/src/ATen/native/Embedding.rs,embedding_sparse_backward embedding_renorm_
 aten/src/ATen/native/EmbeddingBag.cpp,todo,,
 aten/src/ATen/native/EmbeddingBag.h,todo,,
-aten/src/ATen/native/Fill.cpp,partial,crates/torch2rust-aten/src/ATen/native/Fill.rs,fill_diagonal_
+aten/src/ATen/native/Fill.cpp,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
 aten/src/ATen/native/Fill.h,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
 aten/src/ATen/native/ForeachOpsKernels.cpp,todo,,
 aten/src/ATen/native/ForeachUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ForeachUtils.rs,check_foreach_api_restrictions can_use_fast_route convert_tensor_to_scalar_list _group_tensors_by_first_tensors_device_and_dtype
@@ -687,7 +687,7 @@ aten/src/ATen/native/IndexKernel.h,todo,,
 aten/src/ATen/native/IndexingUtils.cpp,todo,,
 aten/src/ATen/native/IndexingUtils.h,partial,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,transposeToFrontAndInvPerm toListOfOptionalTensors
 aten/src/ATen/native/Integration.cpp,todo,,
-aten/src/ATen/native/Itertools.cpp,todo,,
+aten/src/ATen/native/Itertools.cpp,ported,crates/torch2rust-aten/src/ATen/native/Itertools.rs,
 aten/src/ATen/native/LegacyBatching.cpp,todo,,
 aten/src/ATen/native/Lerp.cpp,ported,crates/torch2rust-aten/src/ATen/native/Lerp.rs,
 aten/src/ATen/native/Lerp.h,ported,crates/torch2rust-aten/src/ATen/native/Lerp.rs,
@@ -6676,7 +6676,7 @@ torch/extension.h,todo,,
 torch/fft/__init__.py,todo,,
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,align_tensors cartesian_prod block_diag cdist chain_matmul istft lu meshgrid pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
+torch/functional.py,partial,python/src/functional.rs,align_tensors cdist chain_matmul istft lu pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,

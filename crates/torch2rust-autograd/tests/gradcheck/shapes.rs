@@ -3,6 +3,7 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "block_diag" [M, &[3], &[]], |x| ops::block_diag::call(x);
     "view_copy" [M], |x| ops::view_copy::call(&x[0], &[3, 2]);
     "_reshape_copy" [M], |x| ops::_reshape_copy::call(&x[0], &[3, 2]);
     "as_strided_copy" [M], |x| ops::as_strided_copy::call(&x[0], &[2], &[2], Some(1));

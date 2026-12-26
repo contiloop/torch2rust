@@ -289,3 +289,38 @@ pub fn take_backward(grad: &Tensor, input: &Tensor, indices: &Tensor) -> Result<
     let result = ops::zeros_like::call(input, None, None, None, None, None)?;
     ops::put_::call(&result, indices, grad, true)
 }
+
+pub fn block_diag_backward(
+    grad: &Tensor,
+    sizes: &[DimVector],
+    dtypes: &[ScalarType],
+) -> Result<Vec<Tensor>> {
+    let mut start = [0; 2];
+    sizes
+        .iter()
+        .zip(dtypes)
+        .map(|(s, dtype)| {
+            let mut part = if grad.is_complex() && !dtype.is_complex_type() {
+                grad.try_real()?
+            } else {
+                grad.shallow_clone()
+            };
+            let dims = match s.as_slice() {
+                [] => [1, 1],
+                [n] => [1, *n],
+                [a, b] => [*a, *b],
+                _ => return Err(torch_error!(Runtime, "expected at most two dimensions")),
+            };
+            for (i, len) in dims.into_iter().enumerate() {
+                part = ops::narrow::call(&part, i as i64, start[i], len)?;
+                start[i] += len;
+            }
+            ops::reshape::call(&part, s)
+        })
+        .collect()
+}
+
+pub fn block_diag_jvp(xs: &[Tensor]) -> Result<Tensor> {
+    let ts = xs.iter().map(crate::forward_ad::tangent_or_zero).collect::<Result<Vec<_>>>()?;
+    ops::block_diag::call(&ts)
+}

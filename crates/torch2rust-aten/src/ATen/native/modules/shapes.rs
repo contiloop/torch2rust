@@ -26,3 +26,5 @@ pub mod unfold_backward;
 pub mod complex_helper;
 #[path = "../PadNd.rs"]
 pub mod pad_nd;
+#[path = "../Itertools.rs"]
+pub mod itertools;

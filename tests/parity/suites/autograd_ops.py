@@ -377,7 +377,7 @@ def cases(change=None):
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), forward_ad=cpu)
+        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), on_mps=on_mps, forward_ad=cpu)
     for make in operators.makers("late"):
         name = make.__name__
         yield family(name, [change(call) for call in make()], reduced=True, on_mps=on_mps, forward_ad=cpu)

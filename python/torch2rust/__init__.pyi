@@ -141,6 +141,7 @@ from torch2rust._C._VariableFunctions import _conj as _conj
 from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
+from torch2rust._C._VariableFunctions import _dim_arange as _dim_arange
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
 from torch2rust._C._VariableFunctions import _fused_adamw_ as _fused_adamw_
 from torch2rust._C._VariableFunctions import _fused_sgd_ as _fused_sgd_
@@ -150,10 +151,12 @@ from torch2rust._C._VariableFunctions import _log_softmax_backward_data as _log_
 from torch2rust._C._VariableFunctions import _neg_view as _neg_view
 from torch2rust._C._VariableFunctions import _neg_view_copy as _neg_view_copy
 from torch2rust._C._VariableFunctions import _reshape_alias_copy as _reshape_alias_copy
+from torch2rust._C._VariableFunctions import _reshape_from_tensor as _reshape_from_tensor
 from torch2rust._C._VariableFunctions import _safe_softmax as _safe_softmax
 from torch2rust._C._VariableFunctions import _scaled_dot_product_attention_math as _scaled_dot_product_attention_math
 from torch2rust._C._VariableFunctions import _scaled_dot_product_efficient_attention as _scaled_dot_product_efficient_attention
 from torch2rust._C._VariableFunctions import _scaled_dot_product_flash_attention_for_cpu as _scaled_dot_product_flash_attention_for_cpu
+from torch2rust._C._VariableFunctions import _shape_as_tensor as _shape_as_tensor
 from torch2rust._C._VariableFunctions import _softmax as _softmax
 from torch2rust._C._VariableFunctions import _softmax_backward_data as _softmax_backward_data
 from torch2rust._C._VariableFunctions import abs as abs
@@ -164,6 +167,7 @@ from torch2rust._C._VariableFunctions import addcmul as addcmul
 from torch2rust._C._VariableFunctions import addmm as addmm
 from torch2rust._C._VariableFunctions import addmv as addmv
 from torch2rust._C._VariableFunctions import addmv_ as addmv_
+from torch2rust._C._VariableFunctions import adjoint as adjoint
 from torch2rust._C._VariableFunctions import all as all
 from torch2rust._C._VariableFunctions import allclose as allclose
 from torch2rust._C._VariableFunctions import amax as amax
@@ -197,6 +201,7 @@ from torch2rust._C._VariableFunctions import clamp_min as clamp_min
 from torch2rust._C._VariableFunctions import clamp_min_ as clamp_min_
 from torch2rust._C._VariableFunctions import clone as clone
 from torch2rust._C._VariableFunctions import column_stack as column_stack
+from torch2rust._C._VariableFunctions import combinations as combinations
 from torch2rust._C._VariableFunctions import complex as complex
 from torch2rust._C._VariableFunctions import concat as concat
 from torch2rust._C._VariableFunctions import concatenate as concatenate
@@ -219,6 +224,7 @@ from torch2rust._C._VariableFunctions import diagflat as diagflat
 from torch2rust._C._VariableFunctions import diagonal as diagonal
 from torch2rust._C._VariableFunctions import diagonal_copy as diagonal_copy
 from torch2rust._C._VariableFunctions import diagonal_scatter as diagonal_scatter
+from torch2rust._C._VariableFunctions import diff as diff
 from torch2rust._C._VariableFunctions import div as div
 from torch2rust._C._VariableFunctions import dot as dot
 from torch2rust._C._VariableFunctions import dropout as dropout
@@ -407,9 +413,12 @@ from torch2rust._C._VariableFunctions import zeros_like as zeros_like
 from torch2rust._C._functional import atleast_1d as atleast_1d
 from torch2rust._C._functional import atleast_2d as atleast_2d
 from torch2rust._C._functional import atleast_3d as atleast_3d
+from torch2rust._C._functional import block_diag as block_diag
 from torch2rust._C._functional import broadcast_shapes as broadcast_shapes
 from torch2rust._C._functional import broadcast_tensors as broadcast_tensors
+from torch2rust._C._functional import cartesian_prod as cartesian_prod
 from torch2rust._C._functional import einsum as einsum
+from torch2rust._C._functional import meshgrid as meshgrid
 from torch2rust._C._functional import norm as norm
 from torch2rust._C._functional import split as split
 from math import e as e

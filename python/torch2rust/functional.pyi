@@ -3,8 +3,11 @@
 from torch2rust._C._functional import atleast_1d as atleast_1d
 from torch2rust._C._functional import atleast_2d as atleast_2d
 from torch2rust._C._functional import atleast_3d as atleast_3d
+from torch2rust._C._functional import block_diag as block_diag
 from torch2rust._C._functional import broadcast_shapes as broadcast_shapes
 from torch2rust._C._functional import broadcast_tensors as broadcast_tensors
+from torch2rust._C._functional import cartesian_prod as cartesian_prod
 from torch2rust._C._functional import einsum as einsum
+from torch2rust._C._functional import meshgrid as meshgrid
 from torch2rust._C._functional import norm as norm
 from torch2rust._C._functional import split as split

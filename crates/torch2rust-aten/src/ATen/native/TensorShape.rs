@@ -989,3 +989,207 @@ pub fn diag_out(input: &Tensor, diagonal: i64, out: &Tensor) -> Result<Tensor> {
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)
 }
+
+pub fn meshgrid_indexing(tensors: &[Tensor], indexing: &str) -> Result<Vec<Tensor>> {
+    torch_check!(!tensors.is_empty(), "meshgrid expects a non-empty TensorList");
+    torch_check!(
+        matches!(indexing, "xy" | "ij"),
+        "torch.meshgrid: indexing must be one of \"xy\" or \"ij\", but received: {indexing}"
+    );
+    let swap = indexing == "xy" && tensors.len() > 1;
+    let axis = |i: usize| if swap && i < 2 { 1 - i } else { i };
+    let mut shape = vec![1; tensors.len()];
+    for (i, x) in tensors.iter().enumerate() {
+        torch_check!(
+            x.dtype() == tensors[0].dtype(),
+            "meshgrid expects all tensors to have the same dtype"
+        );
+        torch_check!(
+            x.device() == tensors[0].device(),
+            "meshgrid expects all tensors to have the same device"
+        );
+        torch_check!(x.dim() <= 1, "torch.meshgrid: Expected 0D or 1D tensor in the tensor list");
+        shape[axis(i)] = x.numel();
+    }
+    tensors
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut view = vec![1; tensors.len()];
+            view[axis(i)] = -1;
+            ops::expand::call(&ops::view::call(x, &view)?, &shape, false)
+        })
+        .collect()
+}
+
+pub fn meshgrid(tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    torch2rust_c10::torch_warn_once!(
+        "torch.meshgrid: in an upcoming release, it will be required to pass the indexing argument."
+    );
+    meshgrid_indexing(tensors, "ij")
+}
+
+pub fn block_diag(tensors: &[Tensor]) -> Result<Tensor> {
+    let Some(first) = tensors.first() else {
+        return ops::empty::call(&[1, 0], None, None, None, None, None);
+    };
+    let mut shape = [0i64; 2];
+    let mut blocks = Vec::new();
+    for x in tensors {
+        torch_check!(
+            x.device() == first.device(),
+            "torch.block_diag: input tensors must all be on the same device."
+        );
+        torch_check!(
+            x.dim() <= 2,
+            "torch.block_diag: Input tensors must have 2 or fewer dimensions."
+        );
+        let block = super::tensor_transformations::atleast::<2>(x)?;
+        for (len, n) in shape.iter_mut().zip(block.sizes()) {
+            *len = len.checked_add(n).ok_or_else(|| {
+                torch2rust_c10::torch_error!(Runtime, "block_diag: size overflow")
+            })?;
+        }
+        blocks.push(block);
+    }
+    let result =
+        ops::zeros::call(&shape, Some(result_type(tensors)?), None, Some(first.device()), None)?;
+    let mut start = [0; 2];
+    for x in blocks {
+        let mut part = result.shallow_clone();
+        for (i, n) in x.sizes().into_iter().enumerate() {
+            part = ops::narrow::call(&part, i as i64, start[i], n)?;
+            start[i] += n;
+        }
+        ops::copy_::call(&part, &x, false)?;
+    }
+    Ok(result)
+}
+
+pub fn flatten_dense_tensors(tensors: &[Tensor]) -> Result<Tensor> {
+    let mut flat = tensors.iter().map(ops::ravel::call).collect::<Result<Vec<_>>>()?;
+    if flat.len() == 1 { Ok(flat.remove(0)) } else { ops::cat::call(&flat, 0) }
+}
+
+pub fn unflatten_dense_tensors(flat: &Tensor, tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    let mut start = 0;
+    tensors
+        .iter()
+        .map(|x| {
+            if x.numel() == 0 {
+                return ops::new_empty::call(flat, &x.sizes(), None, None, None, None);
+            }
+            let part = ops::narrow::call(flat, 0, start, x.numel())?;
+            start += x.numel();
+            ops::view::call(&part, &x.sizes())
+        })
+        .collect()
+}
+
+pub fn numpy_t(x: &Tensor) -> Result<Tensor> {
+    if x.dim() == 0 {
+        torch2rust_c10::torch_warn_once!(
+            "Tensor.T is deprecated on 0-D tensors. This function is the identity in these cases."
+        );
+    } else if x.dim() != 2 {
+        torch2rust_c10::torch_warn_once!(
+            "The use of `x.T` on tensors of dimension other than 2 to reverse their shape is deprecated and it will throw an error in a future release. Consider `x.mT` to transpose batches of matrices or `x.permute(*torch.arange(x.ndim - 1, -1, -1))` to reverse the dimensions of a tensor."
+        );
+    }
+    ops::permute::call(x, &(0..x.dim()).rev().collect::<Vec<_>>())
+}
+
+pub fn adjoint(x: &Tensor, name: &str) -> Result<Tensor> {
+    torch_check!(
+        x.dim() != 1,
+        "tensor.{name} is only supported on matrices or batches of matrices. Got 1-D tensor."
+    );
+    let transposed = if x.dim() == 0 {
+        match name {
+            "mT" => torch2rust_c10::torch_warn_once!(
+                "Tensor.mT is deprecated on 0-D tensors. This function is the identity in these cases."
+            ),
+            "mH" => torch2rust_c10::torch_warn_once!(
+                "Tensor.mH is deprecated on 0-D tensors. Consider using x.conj()."
+            ),
+            _ => torch2rust_c10::torch_warn_once!(
+                "adjoint() is deprecated on 0-D tensors. Consider using x.conj()."
+            ),
+        }
+        x.shallow_clone()
+    } else {
+        ops::transpose::call(x, -2, -1)?
+    };
+    if name == "mT" { Ok(transposed) } else { transposed.try_conj() }
+}
+
+pub fn reshape_from_tensor(x: &Tensor, shape: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        shape.dim() == 1 && shape.is_cpu() && shape.dtype() == ScalarType::Long,
+        "shape must be a one-dimensional CPU long tensor"
+    );
+    ops::reshape::call(x, &shape.try_to_vec::<i64>()?)
+}
+
+pub fn diff(
+    input: &Tensor,
+    n: i64,
+    dim: i64,
+    prepend: Option<&Tensor>,
+    append: Option<&Tensor>,
+) -> Result<Tensor> {
+    torch_check!(input.dim() >= 1, "diff expects input to be at least one-dimensional");
+    torch_check!(n >= 0, "order must be non-negative but got {n}");
+    for other in [prepend, append].into_iter().flatten() {
+        let d = maybe_wrap_dim(dim, input.dim(), false)? as usize;
+        torch_check!(
+            input.dim() == other.dim()
+                && input
+                    .sizes()
+                    .iter()
+                    .zip(other.sizes())
+                    .enumerate()
+                    .all(|(i, (&a, b))| i == d || a == b),
+            "diff expects prepend or append to match the input shape except along the differencing dimension"
+        );
+    }
+    if n == 0 {
+        let result = ops::zeros_like::call(input, None, None, None, None, None)?;
+        return ops::copy_::call(&result, input, false);
+    }
+    let mut result = if prepend.is_some() || append.is_some() {
+        let inputs = [prepend, Some(input), append]
+            .into_iter()
+            .flatten()
+            .map(Tensor::shallow_clone)
+            .collect::<Vec<_>>();
+        ops::cat::call(&inputs, dim)?
+    } else {
+        input.shallow_clone()
+    };
+    let size = result.try_size(dim)?;
+    for i in 0..n.min(size) {
+        let a = ops::narrow::call(&result, dim, 1, size - i - 1)?;
+        let b = ops::narrow::call(&result, dim, 0, size - i - 1)?;
+        result = if input.dtype() == ScalarType::Bool {
+            ops::ne::call(&a, &b)?
+        } else {
+            ops::sub::call(&a, &b, 1.into())?
+        };
+    }
+    Ok(result)
+}
+
+pub fn diff_out(
+    input: &Tensor,
+    n: i64,
+    dim: i64,
+    prepend: Option<&Tensor>,
+    append: Option<&Tensor>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let result = diff(input, n, dim, prepend, append)?;
+    torch_check!(can_cast(result.dtype(), out.dtype()), "incompatible output dtype");
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}

@@ -34,3 +34,32 @@ def test_broadcast_shapes(shapes):
         actual = torch2rust.broadcast_shapes(*shapes)
         assert isinstance(actual, torch2rust.Size)
         assert tuple(actual) == tuple(expected)
+
+
+@pytest.mark.parametrize("layout", ["ij", "xy"])
+def test_grid_and_products(layout):
+    def run(m):
+        x, y = m.arange(4, dtype=m.float32), m.arange(2, dtype=m.float32)
+        grids = m.meshgrid(x, y, indexing=layout)
+        result = [(v.tolist(), v.stride(), v.data_ptr() == base.data_ptr())
+                  for v, base in zip(grids, (x, y))]
+        result.append(m.cartesian_prod(x, y).tolist())
+        result.append(m.combinations(x, 2, with_replacement=True).tolist())
+        result.append(m.block_diag(x, y, m.tensor(2.)).tolist())
+        return result
+
+    assert run(torch2rust) == run(torch)
+
+
+@pytest.mark.parametrize("name", ["moveaxis", "swapaxes", "swapdims"])
+def test_axis_view_change(name):
+    def run(m):
+        source = m.arange(12, dtype=m.float32).requires_grad_()
+        base = (source * 2).reshape(3, 4)
+        view = getattr(base[:, 1:], name)(0, 1)
+        view.mul_(3)
+        base.sum().backward()
+        return (view.storage_offset(), view.stride(), base.tolist(), source.grad.tolist(),
+                view.untyped_storage().data_ptr() == base.untyped_storage().data_ptr())
+
+    assert run(torch2rust) == run(torch)

@@ -130,7 +130,6 @@ member torch.Tensor.addbmm
 member torch.Tensor.addbmm_
 member torch.Tensor.addr
 member torch.Tensor.addr_
-member torch.Tensor.adjoint
 member torch.Tensor.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.aminmax
@@ -201,7 +200,6 @@ member torch.Tensor.deg2rad_
 member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.det
-member torch.Tensor.diff
 member torch.Tensor.digamma
 member torch.Tensor.digamma_
 member torch.Tensor.dim_order
@@ -220,7 +218,6 @@ member torch.Tensor.exp2_
 member torch.Tensor.expm1
 member torch.Tensor.expm1_
 member torch.Tensor.exponential_
-member torch.Tensor.fill_diagonal_
 member torch.Tensor.fix
 member torch.Tensor.fix_
 member torch.Tensor.float_power
@@ -492,7 +489,6 @@ name torch.adaptive_avg_pool1d
 name torch.adaptive_max_pool1d
 name torch.addbmm
 name torch.addr
-name torch.adjoint
 name torch.affine_grid_generator
 name torch.alias_copy
 name torch.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -624,9 +620,7 @@ name torch.bitwise_or
 name torch.bitwise_right_shift
 name torch.bitwise_xor
 name torch.blackman_window
-name torch.block_diag
 name torch.bucketize
-name torch.cartesian_prod
 name torch.ccol_indices_copy
 name torch.cdist
 name torch.celu
@@ -643,7 +637,6 @@ name torch.clear_autocast_cache
 name torch.clip
 name torch.clip_
 name torch.col_indices_copy
-name torch.combinations
 name torch.compile Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.compiled_with_cxx11_abi
 module torch.compiler Compilation, TorchScript and program transformations come after 0.2.0.
@@ -781,7 +774,6 @@ name torch.deg2rad_
 name torch.dequantize
 name torch.det
 name torch.detach_copy
-name torch.diff
 name torch.digamma
 name torch.dist
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
@@ -832,9 +824,7 @@ name torch.from_file
 module torch.func Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.functional.Tensor
 name torch.functional.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.functional.block_diag
 name torch.functional.boolean_dispatch
-name torch.functional.cartesian_prod
 name torch.functional.cdist
 name torch.functional.chain_matmul
 name torch.functional.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
@@ -843,7 +833,6 @@ name torch.functional.has_torch_function_unary Operator interception by tensor s
 name torch.functional.has_torch_function_variadic Operator interception by tensor subclasses comes after 0.2.0.
 name torch.functional.istft
 name torch.functional.lu
-name torch.functional.meshgrid
 name torch.functional.overload
 name torch.functional.pca_lowrank
 name torch.functional.stft
@@ -1007,7 +996,6 @@ name torch.max_pool1d_with_indices
 name torch.max_pool3d
 name torch.median
 name torch.merge_type_from_type_comment Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.meshgrid
 name torch.miopen_batch_norm Support for this hardware backend comes after 0.2.0.
 name torch.miopen_convolution Support for this hardware backend comes after 0.2.0.
 name torch.miopen_convolution_add_relu Support for this hardware backend comes after 0.2.0.

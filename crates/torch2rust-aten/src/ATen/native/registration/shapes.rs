@@ -23,6 +23,22 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        adjoint: |x| tensor_shape::adjoint(x, "adjoint()"),
+        mT: |x| tensor_shape::adjoint(x, "mT"),
+        mH: |x| tensor_shape::adjoint(x, "mH"),
+        numpy_T: tensor_shape::numpy_t,
+        _reshape_from_tensor: tensor_shape::reshape_from_tensor,
+        _shape_as_tensor: |x| crate::Tensor::try_from_slice(&x.sizes(), [x.dim()]),
+        _dim_arange: |x, dim| crate::ops::arange::call(x.try_size(dim)?.into(), Some(torch2rust_c10::ScalarType::Long), None, Some(x.device()), None),
+        flatten_dense_tensors: tensor_shape::flatten_dense_tensors,
+        unflatten_dense_tensors: tensor_shape::unflatten_dense_tensors,
+        fill_diagonal_: fill::fill_diagonal_,
+        meshgrid: tensor_shape::meshgrid,
+        meshgrid_indexing: tensor_shape::meshgrid_indexing,
+        cartesian_prod: itertools::cartesian_prod,
+        combinations: itertools::combinations,
+        diff: tensor_shape::diff,
+        diff_out: tensor_shape::diff_out,
         dim: |x| Ok(x.dim()),
         numel: |x| Ok(x.numel()),
         storage_offset: |x| Ok(x.storage_offset()),
@@ -97,6 +113,7 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        block_diag: tensor_shape::block_diag,
         empty_permuted: tensor_factories::empty_permuted,
         new_empty_strided: tensor_factories::new_empty_strided,
         new_full: tensor_factories::new_full,

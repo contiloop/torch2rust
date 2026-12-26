@@ -538,3 +538,30 @@ def shape_factories():
         for name in ("size.int", "stride.int"):
             for dim in (-1, 0, 2):
                 yield call(name, "cpu", self=x, dim=dim)
+
+
+def matrix_views():
+    for shape in ([], [3], [2, 3], [2, 2, 2]):
+        x = T(shape)
+        for op in ("adjoint", "mT", "mH", "numpy_T", "_shape_as_tensor"):
+            yield call(op, "cpu", self=x)
+        yield call("_dim_arange", "cpu", like=x, dim=-1)
+        for wrap in (True, False):
+            yield call("fill_diagonal_", "cpu", self=x, fill_value=3, wrap=wrap)
+        for n in (0, 1, 2):
+            yield call("diff", "cpu", self=x, n=n, dim=-1, prepend=None, append=None)
+    yield call("fill_diagonal_", "cpu", self=T([7, 2]), fill_value=2, wrap=True)
+    yield call("_reshape_from_tensor", "cpu", self=T([2, 3]), shape=V([3, 2]))
+    yield call("diff", "cpu", self=T([2, 3], "bool"), n=1, dim=1, prepend=None, append=None)
+    yield call("diff.out", "cpu", self=T([2, 3]), n=1, dim=1, prepend=T([2, 1]), append=None, out=T([2, 3]))
+    yield call("flatten_dense_tensors", "cpu", tensors=[T([2, 3]), T([2])])
+    yield call("unflatten_dense_tensors", "cpu", flat=T([8]), tensors=[T([2, 3]), T([0]), T([2])])
+    for xs in ([T([3]), T([2])], [T([2]), T([])], [T([0]), T([2])]):
+        for indexing in ("ij", "xy", "bad"):
+            yield call("meshgrid.indexing", "cpu", tensors=xs, indexing=indexing)
+        yield call("meshgrid", "cpu", tensors=xs)
+        yield call("cartesian_prod", "cpu", tensors=xs)
+    for r in (0, 1, 2, 3):
+        for replacement in (False, True):
+            yield call("combinations", "cpu", self=T([3]), r=r, with_replacement=replacement)
+    yield call("block_diag", "cpu", tensors=[T([2, 2]), T([3]), T([])])

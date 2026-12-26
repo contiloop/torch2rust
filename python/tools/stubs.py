@@ -57,7 +57,7 @@ SOURCES = {
     "_VariableFunctions": {FUNCTIONS_STUB: "*"},
     "_nn": {TORCH / "_C/_nn.pyi": "*"},
     "_linalg": {},
-    "_functional": {TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors"},
+    "_functional": {TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors block_diag cartesian_prod"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
     "_cpu": {TORCH / "cpu/__init__.py": "*"},
@@ -276,6 +276,10 @@ def init() -> None: ...
 def is_initialized() -> _bool: ...
 """,
     "_functional": """
+@overload
+def meshgrid(*tensors: Tensor, indexing: _str | None = None) -> tuple[Tensor, ...]: ...
+@overload
+def meshgrid(tensors: Sequence[Tensor], *, indexing: _str | None = None) -> tuple[Tensor, ...]: ...
 def norm(input: Tensor, p: _float | _str | None = "fro", dim: _int | _size | None = None, keepdim: _bool = False,
     out: Tensor | None = None, dtype: _dtype | None = None) -> Tensor: ...
 """,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/Fill.h
-//   partial aten/src/ATen/native/Fill.cpp (missing: fill_diagonal_)
+//   ported  aten/src/ATen/native/Fill.cpp
 
 //! Sets every element to one number.
 
@@ -58,4 +58,32 @@ pub fn fill_scalar(self_: &Tensor, value: Scalar) -> Result<Tensor> {
 
 pub fn fill(self_: &Tensor, value: &Tensor) -> Result<Tensor> {
     ops::fill_::call(&empty_like(self_)?, value)
+}
+
+pub fn fill_diagonal_(x: &Tensor, value: Scalar, wrap: bool) -> Result<Tensor> {
+    let sizes = x.sizes();
+    torch_check!(sizes.len() >= 2, "dimensions must larger than 1");
+    let (height, width) = (sizes[0], sizes[1]);
+    torch_check!(
+        sizes.len() == 2 || sizes.iter().all(|&n| n == height),
+        "all dimensions of input must be of equal length"
+    );
+    let stride = x
+        .strides()
+        .into_iter()
+        .try_fold(0i64, i64::checked_add)
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "diagonal stride overflow"))?;
+    let n = height.min(width);
+    let fill = |offset, len| -> Result<()> {
+        let view = ops::as_strided::call(x, &[len], &[stride], Some(offset))?;
+        ops::fill__scalar::call(&view, value)?;
+        Ok(())
+    };
+    fill(x.storage_offset(), n)?;
+    if wrap && sizes.len() == 2 && width > 0 && height > width.saturating_add(1) {
+        let step = width + 1;
+        let len = 1 + (x.numel() - 1) / step - n;
+        fill(x.storage_offset() + x.try_stride(0)? * step, len)?;
+    }
+    Ok(x.shallow_clone())
 }
