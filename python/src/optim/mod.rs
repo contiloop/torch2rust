@@ -6,7 +6,9 @@
 //! package has.
 
 mod algorithms;
+pub mod lr_scheduler;
 mod optimizer;
+mod swa_utils;
 
 use pyo3::prelude::*;
 
@@ -14,5 +16,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let optim = crate::add_module(module, "_optim")?;
     crate::nn::global_hooks::optimizers(&optim)?;
     optimizer::init_class(&optim)?;
-    algorithms::init_classes(&optim)
+    algorithms::init_classes(&optim)?;
+    lr_scheduler::init_classes(&optim)?;
+    swa_utils::init_classes(&optim)
 }

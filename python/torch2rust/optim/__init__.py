@@ -2,7 +2,7 @@
 """Optimizers, which update the parameters of a model with their gradients."""
 
 from .. import _C
-from . import optimizer
+from . import lr_scheduler, optimizer, swa_utils
 from .._C._optim import SGD, Adam, AdamW, Optimizer
 
 

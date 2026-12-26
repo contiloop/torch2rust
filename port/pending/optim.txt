@@ -104,7 +104,6 @@ torch.optim.adamw.Tensor
 torch.optim.adamw.adamw
 torch.optim.asgd
 torch.optim.lbfgs
-torch.optim.lr_scheduler
 torch.optim.nadam
 torch.optim.optimizer.Args
 torch.optim.optimizer.Indices
