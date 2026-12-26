@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: gamma, multinomial)
+//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: gamma)
 //   partial aten/src/ATen/native/mps/kernels/Distributions.metal (missing: gamma)
 //   replaced aten/src/ATen/native/cuda/DistributionBernoulli.cu
 //   replaced aten/src/ATen/native/cuda/DistributionNormal.cu
@@ -8,6 +8,7 @@
 //   replaced aten/src/ATen/native/cuda/DistributionTemplates.h
 //   replaced aten/src/ATen/native/cuda/DistributionUniform.cu
 //   replaced aten/src/ATen/native/cuda/PhiloxDistribution.cu
+//   replaced aten/src/ATen/native/cuda/MultinomialKernel.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cuh
 
@@ -505,5 +506,81 @@ pub(crate) fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Re
         .u32s(keys)
         .dims(&[count, meta.strides()[0]])
         .u32(bits.div_ceil(2));
+    queue(device)?.push(command)
+}
+
+/// The weights are a private contiguous copy. Without replacement each thread owns
+/// one row and marks selected categories negative. With replacement each output
+/// has its own thread and the weights are read-only.
+#[cube(launch_unchecked)]
+fn multinomial_draw<F: Float>(
+    weights: &mut [F], out: &mut [i64], words: Sequence<u32>,
+    threads:u32, categories:u32, samples:u32,
+    #[comptime] replacement:bool, #[comptime] wide:bool,
+    #[define(F)] _f:ElemType,
+) {
+    let id=ABSOLUTE_POS_X;
+    if id<threads {
+        let row=if replacement {id/samples} else {id};
+        let base=row*categories;
+        let count=if replacement {1u32.runtime()} else {samples};
+        for i in 0..count {
+            let pos=if replacement {id} else {id*samples+i};
+            let (a,b,_,_)=random_words(&words,pos);
+            let u=if wide { double_fraction::<F>(a,b) } else { F::cast_from(fraction(a)) };
+            let mut largest=F::from_int(0);
+            for j in 0..categories {
+                let w=weights[(base+j) as usize];
+                largest=select(w>largest,w,largest);
+            }
+            // Scaling by the largest remaining weight keeps the sum finite.
+            let divisor=select(largest>F::from_int(0),largest,F::from_int(1));
+            let mut total=F::from_int(0);
+            for j in 0..categories {
+                let w=weights[(base+j) as usize];
+                if w>F::from_int(0) { total+=w/divisor; }
+            }
+            let target=u*total;
+            let mut sum=F::from_int(0);
+            let mut chosen=0u32;
+            for j in 0..categories {
+                let w=weights[(base+j) as usize];
+                if w>F::from_int(0) || (total==F::from_int(0) && w==F::from_int(0)) {
+                    chosen=j;
+                    sum+=w/divisor;
+                    if sum>target { break; }
+                }
+            }
+            out[pos as usize]=i64::cast_from(chosen);
+            if !replacement { weights[(base+chosen) as usize]=F::from_int(-1); }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Multinomial(Elem,bool);
+
+impl Kernel for Multinomial {
+    fn build(&self,target:&Target)->Box<dyn CubeKernel>{
+        let settings=target.settings([UNITS,1,1]);
+        let (device,properties)=target.properties();
+        Box::new(multinomial_draw::MultinomialDraw::new(settings,device,properties,buffer(),buffer(),numbers(4),(),(),(),self.1,self.0==Elem::F64,self.0.ty()))
+    }
+}
+
+pub(crate) fn multinomial_kernel(weights:&Tensor,samples:i64,replacement:bool,generator:Option<&Generator>,out:&Tensor)->Result<()>{
+    let elem=Elem::real(weights.dtype(),"multinomial")?;
+    let categories=weights.size(-1);
+    let threads=if replacement {out.numel()} else {out.numel()/samples};
+    torch_check!(weights.numel() <= i64::from(u32::MAX) && out.numel() <= i64::from(u32::MAX), "multinomial tensor too large for GPU");
+    let operands=KernelOperands::new([(weights,Access::Write),(out,Access::Write)]);
+    let locked=operands.lock()?;
+    let device=weights.device();
+    let counters=Counters::take(generator,device,out.numel() as u64)?;
+    let ptr=|n| locked.guard().data_ptr(operands.meta(n).storage()?);
+    let kernel=Multinomial(elem,replacement);
+    let command=Command::new(&kernel,[(threads as u32).div_ceil(UNITS),1,1])
+        .write(ptr(0)?,0,u32::MAX).write(ptr(1)?,0,u32::MAX)
+        .u32s(counters.words()).u32(threads as u32).u32(categories as u32).u32(samples as u32);
     queue(device)?.push(command)
 }

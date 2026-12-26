@@ -18,7 +18,6 @@ const NOT_ON_GPU: &[&str] = &[
     "cumprod",
     "cumprod_backward",
     "cumsum",
-    "multinomial",
     "sort",
     "topk",
     "unfold",

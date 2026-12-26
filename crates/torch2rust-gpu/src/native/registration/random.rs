@@ -5,6 +5,12 @@ mod distribution_kernels;
 
 kernel_family! { random
     GpuKernels {
+        multinomial: distributions::multinomial,
+        multinomial_out: |x,n,replace,g,out| {
+            distributions::multinomial_out(x,n,replace,g,out,|x,n,replace,g,out| {
+                distributions::multinomial_gpu(x,n,replace,g,out,distribution_kernels::multinomial_kernel)
+            })
+        },
         native_dropout: torch2rust_aten::native::dropout::native_dropout,
         native_dropout_backward: torch2rust_aten::native::dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, distribution_kernels::sample_kernel),

@@ -20,7 +20,6 @@ use torch2rust_parity::{Suite, Tolerance};
 const NOT_ON_GPU: &[&str] = &[
     "cumprod",
     "cumsum",
-    "multinomial",
     "prod",
     "sort",
     "topk",

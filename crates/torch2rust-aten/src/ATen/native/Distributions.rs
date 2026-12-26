@@ -483,3 +483,23 @@ pub fn sample_(
         kernel(iter, law, generator)
     })
 }
+
+/// Snapshot the weights on the device so validation and sampling see the same
+/// values. The kernel may reuse this copy as scratch space between draws.
+pub fn multinomial_gpu(
+    input:&Tensor,samples:i64,replacement:bool,generator:Option<&Generator>,out:&Tensor,
+    kernel:impl FnOnce(&Tensor,i64,bool,Option<&Generator>,&Tensor)->Result<()>,
+)->Result<()>{
+    assert_no_internal_overlap(&out.meta())?;
+    let x=ops::clone::call(input,Some(MemoryFormat::Contiguous))?;
+    let x=if x.dtype().is_reduced_floating_type() { x.try_to(ScalarType::Float)? } else {x};
+    let minimum=|t:&Tensor| ops::item::call(&ops::min::call(t)?)?.to::<f64>();
+    let max=ops::item::call(&ops::max::call(&x)?)?.to::<f64>()?;
+    torch_check!(minimum(&x)? >= 0. && max.is_finite(),"probability tensor contains either infinity, NaN or element < 0");
+    let totals=ops::sum_dim_intlist::call(&x,Some(&[-1]),false,None)?;
+    torch_check!(minimum(&totals)?>0.,"invalid multinomial distribution (sum of probabilities <= 0)");
+    let result=ops::empty::call(&out.sizes(),Some(ScalarType::Long),None,Some(out.device()),None,None)?;
+    kernel(&x,samples,replacement,generator,&result)?;
+    ops::copy_::call(out,&result,false)?;
+    Ok(())
+}

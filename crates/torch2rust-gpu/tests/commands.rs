@@ -570,3 +570,31 @@ fn transformed_draws_repeat_and_match_their_cdfs() {
         }
     }
 }
+
+#[test]
+fn multinomial_draws_with_and_without_replacement() {
+    let Some(_turn) = turn() else { return };
+    const ROWS: i64 = 32768;
+    let weights = Tensor::from_slice(&[0f32,1.,2.,3.],[1,4]).to(GPU);
+    let weights = ops::expand::call(&weights,&[ROWS,4],false).unwrap();
+    // Hoeffding for 32 joint frequencies with a family error probability of 1e-12.
+    let limit = (64e12_f64.ln()/(2.*ROWS as f64)).sqrt();
+    for replacement in [true,false] {
+        let draw = || ops::multinomial::call(&weights,2,replacement,Some(&generator(73))).unwrap().to_vec::<i64>();
+        let values = draw();
+        assert!(values==draw());
+        let mut counts=[[0usize;4];4];
+        for &[a,b] in values.as_chunks::<2>().0 {
+            assert!(a!=0 && b!=0 && (replacement || a!=b));
+            counts[a as usize][b as usize]+=1;
+        }
+        for (a,row) in counts.iter().enumerate() {
+            for (b,count) in row.iter().enumerate() {
+                let expected = if !replacement && a==b {0.} else {
+                    a as f64/6.*b as f64/if replacement {6.} else {6.-a as f64}
+                };
+                assert!((*count as f64/ROWS as f64-expected).abs() < limit);
+            }
+        }
+    }
+}

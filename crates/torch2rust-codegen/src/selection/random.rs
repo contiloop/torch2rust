@@ -8,7 +8,7 @@ native_dropout native_dropout_backward feature_dropout feature_dropout_ alpha_dr
 pub const INTERNAL_OPERATORS: &str = "
 random_
 ";
-pub const WITHOUT_GPU_KERNEL: &[&str] = &["multinomial"];
+pub const WITHOUT_GPU_KERNEL: &[&str] = &[];
 pub const FROM_EVERY_BACKEND: &[&str] = &[];
 pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
