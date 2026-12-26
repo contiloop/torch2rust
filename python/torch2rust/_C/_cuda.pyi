@@ -17,6 +17,23 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+@disjoint_base
+class device:
+    def __enter__(self, /):
+        ...
+    def __exit__(self, type: Any, value: Any, traceback: Any):
+        ...
+    def __new__(cls, device: Any) -> Self:
+        ...
+    idx: _int
+@final
+class device_of(device):
+    def __new__(cls, obj) -> Self:
+        ...
+def get_rng_state_all() -> list[Tensor]:
+    ...
+def set_rng_state_all(new_states: Iterable[Tensor]) -> None:
+    ...
 def enable_experimental() -> None:
     ...
 def is_available() -> _bool:

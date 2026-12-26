@@ -43,7 +43,7 @@ use smallvec::SmallVec;
 use torch2rust_aten::native::reduce_ops;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, ops};
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta, get_allocator, torch_check,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta,  torch_check,
     torch_check_not_implemented,
 };
 
@@ -588,7 +588,7 @@ impl<'a> Reduction<'a> {
         while let Some(chunk) = way.chunk().filter(|chunk| length > *chunk) {
             length = (length as u64).div_ceil(chunk as u64) as i64;
             let nbytes = (length * count) as usize * self.state.nbytes();
-            temporaries.push(get_allocator(device.device_type())?.allocate(nbytes)?);
+            temporaries.push(crate::allocator_for(device)?.allocate(nbytes)?);
             // The results for an output are neighbours.
             way = Way::for_rows(length, count);
         }
@@ -801,7 +801,7 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
     let count: i64 =
         (0..dims.rank()).filter(|dim| !is_reduced(*dim)).map(|dim| dims.sizes[dim]).product();
     let elem = elem.opmath();
-    let mean = get_allocator(device.device_type())?.allocate(count as usize * elem.nbytes())?;
+    let mean = crate::allocator_for(device)?.allocate(count as usize * elem.nbytes())?;
     let mean = Operand { memory: &mean, elem };
     let mut step = 1;
     let strides = (0..dims.rank()).map(|dim| {
@@ -891,7 +891,7 @@ pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
     let [a, b] = elems;
     let (a, b) = (a?, b?);
     let device = iter.common_device();
-    let result = get_allocator(device.device_type())?.allocate(1)?;
+    let result = crate::allocator_for(device)?.allocate(1)?;
     {
         let locked = iter.lock()?;
         let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);

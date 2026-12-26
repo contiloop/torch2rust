@@ -90,9 +90,7 @@ torch.cuda.cudart
 torch.cuda.current_stream
 torch.cuda.default_generators
 torch.cuda.default_stream
-torch.cuda.device
 torch.cuda.device_memory_used
-torch.cuda.device_of
 torch.cuda.get_arch_list
 torch.cuda.get_device_capability
 torch.cuda.get_device_properties
@@ -107,7 +105,6 @@ torch.cuda.is_tf32_supported
 torch.cuda.memory
 torch.cuda.memory_usage
 torch.cuda.power_draw
-torch.cuda.random
 torch.cuda.set_stream
 torch.cuda.set_sync_debug_mode
 torch.cuda.sparse

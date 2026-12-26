@@ -310,7 +310,13 @@ fn memory_is_kept_until_the_cache_is_emptied() {
     let x = empty();
     assert!(used_bytes() >= used + nbytes as usize);
     let with_x = reserved_bytes();
-    assert!(with_x >= reserved + nbytes as usize);
+    // CubeCL can reuse a free region of a page retained by another allocation
+    // even after memory_cleanup. Its reservation must cover all live tensors.
+    if cfg!(any(feature = "metal-native", feature = "cuda")) {
+        assert!(with_x >= used_bytes());
+    } else {
+        assert!(with_x >= reserved + nbytes as usize);
+    }
     ops::fill__scalar::call(&x, 1.into()).unwrap();
     drop(x);
     assert_eq!(used_bytes(), used);

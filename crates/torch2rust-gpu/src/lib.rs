@@ -57,17 +57,25 @@ pub mod commands {
     }
 }
 
-/// A kind of GPU, of which the first one is used.
+fn allocator_for(device: Device) -> Result<&'static dyn torch2rust_c10::Allocator> {
+    if device.is_cuda() {
+        cuda::allocator(device)
+    } else {
+        torch2rust_c10::get_allocator(device.device_type())
+    }
+}
+
+/// One registration for each kind of GPU.
 struct GpuBackend {
     device: Device,
     /// Fails if there is no GPU, and says why.
     check: fn() -> Result<()>,
-    generator: OnceLock<Generator>,
+    generators: [OnceLock<Generator>; cuda::MAX_DEVICES],
 }
 
 impl GpuBackend {
     const fn new(device: Device, check: fn() -> Result<()>) -> GpuBackend {
-        GpuBackend { device, check, generator: OnceLock::new() }
+        GpuBackend { device, check, generators: [const { OnceLock::new() }; cuda::MAX_DEVICES] }
     }
 }
 
@@ -77,7 +85,11 @@ impl Backend for GpuBackend {
     }
 
     fn device_count(&self) -> usize {
-        usize::from((self.check)().is_ok())
+        if self.device.is_cuda() {
+            cuda::device_count()
+        } else {
+            usize::from((self.check)().is_ok())
+        }
     }
 
     fn check_device(&self) -> Result<()> {
@@ -85,7 +97,11 @@ impl Backend for GpuBackend {
     }
 
     fn current_device(&self) -> Device {
-        self.device
+        if self.device.is_cuda() { cuda::current() } else { self.device }
+    }
+
+    fn allocator(&self, device: Device) -> Result<&'static dyn torch2rust_c10::Allocator> {
+        allocator_for(device)
     }
 
     fn copy(&self, iterator: &mut TensorIterator, non_blocking: bool) -> Result<()> {
@@ -96,16 +112,17 @@ impl Backend for GpuBackend {
         stream::queue(device)?.synchronize()
     }
 
-    fn default_generator(&self, _device: Device) -> Result<Generator> {
+    fn default_generator(&self, device: Device) -> Result<Generator> {
+        let device = if device.has_index() { device } else { self.current_device() };
         let create = || {
-            let generator = generator::create(self.device);
+            let generator = generator::create(device);
             if self.device.is_cuda() {
                 // The program may have called `manual_seed` before it switched the device on.
                 generator.manual_seed(torch2rust_aten::initial_seed());
             }
             generator
         };
-        Ok(self.generator.get_or_init(create).clone())
+        Ok(self.generators[device.index() as usize].get_or_init(create).clone())
     }
 
     fn new_generator(&self, device: Device) -> Result<Generator> {
@@ -117,19 +134,19 @@ impl Backend for GpuBackend {
     }
 
     fn begin_composite(&self) -> Result<()> {
-        stream::queue(self.device)?.begin_composite();
+        stream::queue(self.current_device())?.begin_composite();
         Ok(())
     }
 
     fn end_composite(&self) {
-        if let Ok(mut queue) = stream::queue(self.device) {
+        if let Ok(mut queue) = stream::queue(self.current_device()) {
             queue.end_composite();
         }
     }
 
     /// The tensor exists at this moment, so its command is not joined with those that read it.
     fn observe(&self) -> Result<()> {
-        stream::queue(self.device)?.encode_waiting();
+        stream::queue(self.current_device())?.encode_waiting();
         Ok(())
     }
 }

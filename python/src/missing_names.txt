@@ -792,9 +792,7 @@ name torch.cuda.current_blas_handle Vendor-specific formats and library state ar
 name torch.cuda.current_stream
 name torch.cuda.default_generators
 name torch.cuda.default_stream
-class torch.cuda.device
 name torch.cuda.device_memory_used
-class torch.cuda.device_of
 module torch.cuda.gds Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.get_allocator_backend
 name torch.cuda.get_arch_list
@@ -802,7 +800,6 @@ name torch.cuda.get_device_capability
 name torch.cuda.get_device_properties
 name torch.cuda.get_gencode_flags
 name torch.cuda.get_per_process_memory_fraction
-name torch.cuda.get_rng_state_all
 name torch.cuda.get_stream_from_external
 name torch.cuda.get_sync_debug_mode
 class torch.cuda.graph Specialized GPU programming interfaces come after 0.2.0.
@@ -834,14 +831,12 @@ module torch.cuda.nccl Distributed training, multiprocessing and multi-GPU opera
 module torch.cuda.nvtx Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.power_draw
 module torch.cuda.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
-module torch.cuda.random
 name torch.cuda.reset_accumulated_host_memory_stats
 name torch.cuda.reset_accumulated_memory_stats
 name torch.cuda.reset_max_memory_allocated
 name torch.cuda.reset_max_memory_cached
 name torch.cuda.reset_peak_host_memory_stats
 name torch.cuda.set_per_process_memory_fraction
-name torch.cuda.set_rng_state_all
 name torch.cuda.set_stream
 name torch.cuda.set_sync_debug_mode
 module torch.cuda.sparse

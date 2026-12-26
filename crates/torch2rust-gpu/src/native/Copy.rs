@@ -21,8 +21,7 @@ use smallvec::{SmallVec, smallvec};
 use std::ptr::null_mut;
 use torch2rust_aten::{KernelOperands, LoopNest, Tensor, TensorIterator, at_dispatch_stored_types};
 use torch2rust_c10::{
-    Access, DataPtr, Element, Result, Scalar, ScalarType, SharedPtr, convert, get_allocator,
-    torch_check,
+    Access, DataPtr, Element, Result, Scalar, ScalarType, SharedPtr, convert, torch_check,
 };
 
 /// Every element stays as it is, apart from its type.
@@ -149,6 +148,9 @@ pub(crate) fn copy_bytes(from: &DataPtr, to: &DataPtr, count: usize) -> Result<(
 pub(crate) fn copy(iter: &mut TensorIterator, _non_blocking: bool) -> Result<()> {
     let devices = (iter.device(0), iter.device(1));
     match (devices.0.is_cpu(), devices.1.is_cpu()) {
+        (false, false) if devices.0.is_cuda() && devices.1.is_cuda() && devices.0 != devices.1 => {
+            copy_between_devices(iter)
+        }
         (false, false) => {
             torch_check!(devices.0 == devices.1, "cannot copy from {} to {}", devices.1, devices.0);
             copy_kernel(iter)
@@ -198,17 +200,38 @@ fn copy_through(
     run(queue, &nest, &elems, &sources, passing_type(elems[1]), &Identity, &[])
 }
 
+/// CubeCL handles belong to one client. Gather and convert on the source GPU,
+/// transfer only bytes through the host, then scatter on the destination GPU.
+/// Never hold two queues, even for simultaneous copies in opposite directions.
+fn copy_between_devices(iter: &TensorIterator) -> Result<()> {
+    let (to, from) = (iter.device(0), iter.device(1));
+    let dtype = iter.dtype(0);
+    let nbytes = iter.numel() as usize * dtype.element_size();
+    let packed = crate::allocator_for(from)?.allocate(nbytes)?;
+    let received = crate::allocator_for(to)?.allocate(nbytes)?;
+    let locked = iter.lock()?;
+    let source = locked.guard().data_ptr(iter.meta(1).storage()?)?;
+    let target = locked.guard().data_ptr(iter.meta(0).storage()?)?;
+    let mut bytes = vec![0; nbytes];
+    {
+        let mut sender = queue(from)?;
+        copy_through(&mut sender, &locked, [&packed, source], 0, [dtype, iter.dtype(1)])?;
+        sender.read(&packed, 0, &mut bytes)?;
+    }
+    let mut receiver = queue(to)?;
+    receiver
+        .write(&received, 0, &bytes, |q, stage| push_copy_bytes(q, stage, &received, 0, nbytes))?;
+    copy_through(&mut receiver, &locked, [target, &received], 1, [dtype, dtype])
+}
+
 fn copy_from_cpu(iter: &TensorIterator) -> Result<()> {
     let (to, from) = (iter.dtype(0), iter.dtype(1));
     let crossing = crossing_type(from, to);
     let nbytes = iter.numel() as usize * crossing.element_size();
     let device = iter.device(0);
     let needs_kernel = to != crossing || !is_dense(iter, 0);
-    let temporary = if needs_kernel {
-        Some(get_allocator(device.device_type())?.allocate(nbytes)?)
-    } else {
-        None
-    };
+    let temporary =
+        if needs_kernel { Some(crate::allocator_for(device)?.allocate(nbytes)?) } else { None };
     let locked = iter.lock()?;
     let target = locked.guard().data_ptr(iter.meta(0).storage()?)?;
     let gathered;
@@ -243,11 +266,8 @@ fn copy_to_cpu(iter: &TensorIterator) -> Result<()> {
     let nbytes = iter.numel() as usize * crossing.element_size();
     let device = iter.device(1);
     let needs_kernel = from != crossing || !is_dense(iter, 1);
-    let temporary = if needs_kernel {
-        Some(get_allocator(device.device_type())?.allocate(nbytes)?)
-    } else {
-        None
-    };
+    let temporary =
+        if needs_kernel { Some(crate::allocator_for(device)?.allocate(nbytes)?) } else { None };
     let locked = iter.lock()?;
     let source = locked.guard().data_ptr(iter.meta(1).storage()?)?;
     let mut queue = queue(device)?;

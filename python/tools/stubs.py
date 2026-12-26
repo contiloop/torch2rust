@@ -532,6 +532,7 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    "device": "idx: _int",
     # TypeInfo.cpp calls the keyword type. The upstream stub spells it dtype.
     "finfo": "def __new__(cls, type: _dtype = ...) -> Self: ...",
     "iinfo": "def __new__(cls, type: _dtype) -> Self: ...",
@@ -689,6 +690,8 @@ def class_lines(name, node, cls, sources):
         elif not member.startswith("_"):
             raise SystemExit(f"nothing says what type {name}.{member} has")
     bases = [type_text(base) for base in node.bases]
+    if name == "device_of":
+        bases = ["device"]  # The CUDA context manager is distinct from torch.device.
     bases = [base for base in bases if base not in ("abc.ABC", "_DecoratorContextManager")]
     if cls.__base__.__name__ == "_ContextDecorator" and not bases:
         bases = ["_ContextDecorator"]

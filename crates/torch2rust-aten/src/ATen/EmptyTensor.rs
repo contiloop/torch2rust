@@ -41,11 +41,7 @@ fn allocator_for(device: Device) -> Result<&'static dyn Allocator> {
     }
     if !device.is_cpu() {
         // Says clearly that the backend is missing, which an unset allocator would not.
-        let current = get_backend(device.device_type())?.current_device();
-        torch_check_not_implemented!(
-            current == device,
-            "torch2rust creates tensors only on the current device {current}, not on {device}"
-        );
+        return get_backend(device.device_type())?.allocator(device);
     }
     get_allocator(device.device_type())
 }

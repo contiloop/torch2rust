@@ -20,7 +20,7 @@ use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, at_dispatch_stored_types};
 use torch2rust_c10::type_cast::Cast as _;
-use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar, get_allocator, torch_check};
+use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar,  torch_check};
 
 // === Clamp and where ===
 
@@ -335,7 +335,7 @@ fn run(
     let is_divided = use_groups(length, count) && length > CHUNK.into();
     let chunks = if is_divided { (length as u64).div_ceil(CHUNK.into()) as i64 } else { 1 };
     let temporary = if is_divided {
-        let (allocator, len) = (get_allocator(device.device_type())?, (count * chunks) as usize);
+        let (allocator, len) = (crate::allocator_for(device)?, (count * chunks) as usize);
         Some((allocator.allocate(len * elem.nbytes())?, allocator.allocate(len * 4)?))
     } else {
         None

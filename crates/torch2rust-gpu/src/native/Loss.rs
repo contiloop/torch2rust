@@ -26,7 +26,7 @@ use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::loss_nll::NllLossInputs;
 use torch2rust_aten::{KernelOperands, Reduction, Tensor, ops};
 use torch2rust_c10::{
-    Access, DataPtr, MemoryFormat, Result, TensorMeta, get_allocator, torch_check,
+    Access, DataPtr, MemoryFormat, Result, TensorMeta,  torch_check,
     torch_internal_assert,
 };
 
@@ -550,7 +550,7 @@ pub(crate) fn nll_kernel(
     let groups = (rows as u32).div_ceil(CHUNK).max(1);
     let is_divided = is_reduced && groups > 1;
     let between = if is_divided {
-        let allocator = get_allocator(device.device_type())?;
+        let allocator = crate::allocator_for(device)?;
         let nbytes = groups as usize * 4;
         Some((allocator.allocate(nbytes)?, allocator.allocate(nbytes)?))
     } else {

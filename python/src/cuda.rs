@@ -10,6 +10,7 @@ use crate::python_variable::wrap;
 use crate::random::unpack_state;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use torch2rust::cuda;
 use torch2rust_c10::Result;
 
@@ -28,16 +29,82 @@ fn index(device: &Bound<'_, PyAny>) -> PyResult<i64> {
         let message = format!("Expected a cuda device, but got: {device}");
         return Err(PyValueError::new_err(message));
     }
-    Ok(i64::from(device.index()).max(0))
+    Ok(i64::from(device.index()))
 }
 
-/// Checks the argument `device` of a function that asks about a GPU. Only the first one is supported, so
-/// for another one there is no answer.
-fn check(device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    let Some(device) = device.filter(|device| !device.is_none()) else { return Ok(()) };
-    match usize::try_from(index(device)?) {
-        Ok(0) | Err(_) => Ok(()),
-        Ok(other) => without_gil(device.py(), || cuda::try_set_device(other)),
+/// Restore the calling thread's device on both normal and exceptional exits.
+struct Restore(Option<usize>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        if let Some(previous) = self.0 {
+            let _ = cuda::try_set_device(previous);
+        }
+    }
+}
+
+fn select(device: Option<&Bound<'_, PyAny>>) -> PyResult<Restore> {
+    let Some(device) = device.filter(|d| !d.is_none()) else { return Ok(Restore(None)) };
+    let Ok(next) = usize::try_from(index(device)?) else { return Ok(Restore(None)) };
+    if next == 0 && !run(device.py(), cuda::is_available)? {
+        return Ok(Restore(None));
+    }
+    without_gil(device.py(), || {
+        let previous = cuda::try_current_device()?;
+        cuda::try_set_device(next)?;
+        Ok(Restore(Some(previous)))
+    })
+}
+
+#[pyclass(name = "device", module = "torch2rust.cuda", subclass)]
+struct DeviceContext {
+    #[pyo3(get)]
+    idx: i64,
+    previous: Vec<usize>,
+}
+
+#[pymethods]
+impl DeviceContext {
+    #[new]
+    fn new(device: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let idx = if device.is_none() { -1 } else { index(device)? };
+        Ok(Self { idx, previous: Vec::new() })
+    }
+
+    fn __enter__(&mut self, py: Python<'_>) -> PyResult<()> {
+        if let Ok(next) = usize::try_from(self.idx) {
+            let previous = without_gil(py, || {
+                let previous = cuda::try_current_device()?;
+                cuda::try_set_device(next)?;
+                Ok(previous)
+            })?;
+            self.previous.push(previous);
+        }
+        Ok(())
+    }
+
+    #[pyo3(signature = (*_args))]
+    fn __exit__(&mut self, py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<bool> {
+        if let Some(previous) = self.previous.pop() {
+            without_gil(py, || cuda::try_set_device(previous))?;
+        }
+        Ok(false)
+    }
+}
+
+#[pyclass(name = "device_of", module = "torch2rust.cuda", extends = DeviceContext)]
+struct DeviceOf;
+
+#[pymethods]
+impl DeviceOf {
+    #[new]
+    fn new(obj: &Bound<'_, PyAny>) -> PyResult<PyClassInitializer<Self>> {
+        let idx = if obj.getattr("is_cuda")?.is_truthy()? {
+            obj.call_method0("get_device")?.extract()?
+        } else {
+            -1
+        };
+        Ok(PyClassInitializer::from(DeviceContext { idx, previous: Vec::new() }).add_subclass(Self))
     }
 }
 
@@ -84,14 +151,14 @@ fn set_device(py: Python<'_>, device: &Bound<'_, PyAny>) -> PyResult<()> {
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn get_device_name(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
-    check(device)?;
+    let _restore = select(device)?;
     without_gil(py, cuda::try_get_device_name)
 }
 
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn synchronize(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    check(device)?;
+    let _restore = select(device)?;
     without_gil(py, cuda::try_synchronize)
 }
 
@@ -103,28 +170,28 @@ fn empty_cache(py: Python<'_>) -> PyResult<()> {
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn memory_allocated(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
-    check(device)?;
+    let _restore = select(device)?;
     run(py, cuda::memory_allocated)
 }
 
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn max_memory_allocated(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
-    check(device)?;
+    let _restore = select(device)?;
     run(py, cuda::max_memory_allocated)
 }
 
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn reset_peak_memory_stats(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    check(device)?;
+    let _restore = select(device)?;
     run(py, cuda::reset_peak_memory_stats)
 }
 
 #[pyfunction]
 #[pyo3(signature = (device=None))]
 fn memory_reserved(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
-    check(device)?;
+    let _restore = select(device)?;
     run(py, cuda::memory_reserved)
 }
 
@@ -161,7 +228,7 @@ fn get_rng_state<'py>(
     py: Python<'py>,
     device: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Object<'py>> {
-    check(device)?;
+    let _restore = select(device)?;
     wrap(py, without_gil(py, cuda::try_get_rng_state)?)
 }
 
@@ -172,13 +239,31 @@ fn set_rng_state(
     new_state: &Bound<'_, PyAny>,
     device: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
-    check(device)?;
+    let _restore = select(device)?;
     let state = unpack_state(new_state)?;
     without_gil(py, || cuda::try_set_rng_state(state))
 }
 
+#[pyfunction]
+fn get_rng_state_all(py: Python<'_>) -> PyResult<Vec<Object<'_>>> {
+    without_gil(py, cuda::try_get_rng_state_all)?.into_iter().map(|x| wrap(py, x)).collect()
+}
+
+#[pyfunction]
+fn set_rng_state_all(py: Python<'_>, new_states: &Bound<'_, PyAny>) -> PyResult<()> {
+    let states = new_states
+        .try_iter()?
+        .map(|state| Ok(unpack_state(&state?)?.shallow_clone()))
+        .collect::<PyResult<Vec<_>>>()?;
+    without_gil(py, || cuda::try_set_rng_state_all(&states))
+}
+
 pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::add_module(parent, "_cuda")?;
+    module.add_class::<DeviceContext>()?;
+    module.add_class::<DeviceOf>()?;
+    module.add_function(wrap_pyfunction!(get_rng_state_all, &module)?)?;
+    module.add_function(wrap_pyfunction!(set_rng_state_all, &module)?)?;
     module.add_function(wrap_pyfunction!(enable_experimental, &module)?)?;
     module.add_function(wrap_pyfunction!(is_available, &module)?)?;
     module.add_function(wrap_pyfunction!(device_count, &module)?)?;

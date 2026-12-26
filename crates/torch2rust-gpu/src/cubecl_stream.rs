@@ -199,11 +199,11 @@ fn allocate(
 }
 
 /// The allocator for a device that is set up at its first use.
-pub(crate) struct CubeAllocator(pub fn() -> Result<&'static CubeDevice>);
+pub(crate) struct CubeAllocator(pub fn(usize) -> Result<&'static CubeDevice>, pub usize);
 
 impl Allocator for CubeAllocator {
     fn allocate(&'static self, nbytes: usize) -> Result<DataPtr> {
-        let found = (self.0)()?;
+        let found = (self.0)(self.1)?;
         if nbytes == 0 {
             return Ok(DataPtr::null(found.device));
         }
@@ -243,7 +243,7 @@ impl Allocator for CubeAllocator {
     }
 
     fn empty_cache(&self) {
-        if let Ok(found) = (self.0)() {
+        if let Ok(found) = (self.0)(self.1) {
             found.empty_cache();
         }
     }

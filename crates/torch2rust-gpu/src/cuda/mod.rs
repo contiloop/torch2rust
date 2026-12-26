@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/cuda/__init__.py (missing: streams and events, several GPUs, device properties, ipc_collect, the queries of nvidia-smi)
-//   partial torch/cuda/random.py (missing: the states of several GPUs)
+//   partial torch/cuda/__init__.py (missing: streams and events, device properties, ipc_collect, the queries of nvidia-smi)
+//   ported  torch/cuda/random.py
 //   partial torch/cuda/memory.py (missing: memory_stats, max_memory_reserved, limits, snapshots, the pinned memory of the host)
 
 //! GPUs of NVIDIA (`torch.cuda`), an experiment.
@@ -39,10 +39,9 @@
 //!
 //! # What differs from PyTorch
 //!
-//! - Only the first GPU is used. The environment variable `CUDA_VISIBLE_DEVICES` can make another one the
-//!   first.
+//! - Device indices follow the order the driver exposes through `CUDA_VISIBLE_DEVICES`.
 //! - `float64` does not exist on the device. An operator that would create or read it is an error of the kind
-//!   `NotImplemented`. Half precision can be stored and converted, but not computed with, as on `mps`.
+//!   `NotImplemented`. Half precision reductions accumulate in float32.
 //! - Random numbers have the distributions of PyTorch but not its values.
 //! - One tensor can have a quarter of the memory of the GPU at most.
 //! - Nothing here uses the special units for matrices of these GPUs, and commands are not joined as they are
@@ -86,9 +85,32 @@ const SWITCH: &str = "TORCH2RUST_EXPERIMENTAL_CUDA";
 /// Whether the program has switched the device on. It never becomes false again.
 static IS_ENABLED: AtomicBool = AtomicBool::new(false);
 /// Whether the driver has a GPU. It is asked once, after the device was switched on.
-static DRIVER: OnceLock<Result<()>> = OnceLock::new();
-/// The GPU, from its first use on.
-static DEVICE: OnceLock<Result<CudaDevice>> = OnceLock::new();
+static DRIVER: OnceLock<Result<usize>> = OnceLock::new();
+pub(crate) const MAX_DEVICES: usize = i8::MAX as usize + 1;
+static DEVICES: [OnceLock<Result<CudaDevice>>; MAX_DEVICES] =
+    [const { OnceLock::new() }; MAX_DEVICES];
+
+thread_local! {
+    static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn indexed(index: usize) -> Device {
+    Device::new(DeviceType::CUDA, index as i8)
+}
+
+pub(crate) fn current() -> Device {
+    indexed(CURRENT.get())
+}
+
+pub(crate) fn allocator(device: Device) -> Result<&'static dyn torch2rust_c10::Allocator> {
+    #[cfg(feature = "cuda")]
+    if device.index() > 0 {
+        let index = device.index() as usize;
+        check_index(index)?;
+        return Ok(device::allocator(index));
+    }
+    torch2rust_c10::get_allocator(device.device_type())
+}
 
 /// Switches the device on, like the environment variable `TORCH2RUST_EXPERIMENTAL_CUDA=1`. See the
 /// [module](self) for what that means. Further calls do nothing.
@@ -161,14 +183,14 @@ pub(crate) fn check() -> Result<()> {
          the module cuda."
     );
     crate::refuse_copies(DeviceType::CUDA)?;
-    DRIVER.get_or_init(device::check_driver).clone()
+    DRIVER.get_or_init(device::check_driver).clone().map(drop)
 }
 
 /// The GPU, for everything that uses it. The first call starts it and prints the warning.
-fn device() -> Result<&'static CudaDevice> {
-    check()?;
+fn device_at(index: usize) -> Result<&'static CudaDevice> {
+    check_index(index)?;
     let start = || {
-        let device = device::start()?;
+        let device = device::start(index)?;
         eprintln!(
             "warning: The device 'cuda' of torch2rust is an experiment. It was never tested on a real NVIDIA \
              GPU, so results can be wrong. Please report what you find: {}/issues",
@@ -176,20 +198,21 @@ fn device() -> Result<&'static CudaDevice> {
         );
         Ok(device)
     };
-    DEVICE.get_or_init(start).as_ref().map_err(Clone::clone)
+    DEVICES[index].get_or_init(start).as_ref().map_err(Clone::clone)
 }
 
 /// The GPU if something has used it.
 fn started_device() -> Option<&'static CudaDevice> {
-    DEVICE.get()?.as_ref().ok()
+    DEVICES[CURRENT.get()].get()?.as_ref().ok()
 }
 
-pub(crate) fn gpu() -> Result<&'static Gpu> {
+pub(crate) fn gpu(device: Device) -> Result<&'static Gpu> {
     #[cfg(test)]
     if let Some(gpu) = crate::recorder::gpu() {
         return Ok(gpu);
     }
-    Ok(device()?.gpu())
+    let index = if device.has_index() { device.index() as usize } else { CURRENT.get() };
+    Ok(device_at(index)?.gpu())
 }
 
 /// Whether the device can be used (`torch.cuda.is_available`): it is compiled in and switched on, and there
@@ -198,9 +221,16 @@ pub fn is_available() -> bool {
     check().is_ok()
 }
 
-/// The number of GPUs that can be used, which is 0 or 1 (`torch.cuda.device_count`).
+/// The number of GPUs visible to the driver (`torch.cuda.device_count`).
 pub fn device_count() -> usize {
-    usize::from(is_available())
+    if !is_available() {
+        return 0;
+    }
+    #[cfg(test)]
+    if crate::recorder::gpu().is_some() {
+        return 1;
+    }
+    DRIVER.get().and_then(|r| r.as_ref().ok()).copied().unwrap_or_default().min(MAX_DEVICES)
 }
 
 /// Starts the GPU, which otherwise happens at its first use (`torch.cuda.init`).
@@ -211,15 +241,15 @@ pub fn init() {
 
 /// Like [`init`], but returns the error.
 pub fn try_init() -> Result<()> {
-    device().map(|_| ())
+    device_at(CURRENT.get()).map(|_| ())
 }
 
 /// Whether the program has used the GPU (`torch.cuda.is_initialized`).
 pub fn is_initialized() -> bool {
-    started_device().is_some()
+    DEVICES.iter().any(|slot| matches!(slot.get(), Some(Ok(_))))
 }
 
-/// The number of the GPU that `cuda` stands for, which is always 0 (`torch.cuda.current_device`).
+/// The number of the GPU that `cuda` stands for (`torch.cuda.current_device`).
 #[track_caller]
 pub fn current_device() -> usize {
     try_current_device().unwrap_or_else(|error| panic!("{error}"))
@@ -227,23 +257,25 @@ pub fn current_device() -> usize {
 
 /// Like [`current_device`], but returns the error if there is no GPU.
 pub fn try_current_device() -> Result<usize> {
-    check().map(|()| 0)
+    check().map(|()| CURRENT.get())
 }
 
-/// Chooses the GPU that `cuda` stands for (`torch.cuda.set_device`). Only number 0 is supported.
+/// Chooses the GPU that `cuda` stands for (`torch.cuda.set_device`).
 #[track_caller]
 pub fn set_device(device: usize) {
     try_set_device(device).unwrap_or_else(|error| panic!("{error}"));
 }
 
-/// Like [`set_device`], but returns the error: `Runtime` for any number but 0.
-pub fn try_set_device(device: usize) -> Result<()> {
+fn check_index(index: usize) -> Result<()> {
     check()?;
-    torch_check!(
-        device == 0,
-        "CUDA error: invalid device ordinal. torch2rust only uses the first GPU, so the number must be 0, \
-         but got {device}. CUDA_VISIBLE_DEVICES can make another one the first."
-    );
+    torch_check!(index < device_count(), "CUDA error: invalid device ordinal {index}");
+    Ok(())
+}
+
+/// Like [`set_device`], with an error for an ordinal outside the visible devices.
+pub fn try_set_device(device: usize) -> Result<()> {
+    check_index(device)?;
+    CURRENT.set(device);
     Ok(())
 }
 
@@ -256,7 +288,7 @@ pub fn get_device_name() -> String {
 /// Like [`get_device_name`], but returns the error.
 pub fn try_get_device_name() -> Result<String> {
     check()?;
-    device::name()
+    device::name(CURRENT.get())
 }
 
 /// Waits until the GPU has finished all commands (`torch.cuda.synchronize`). It reports an index outside a
@@ -268,7 +300,7 @@ pub fn synchronize() {
 
 /// Like [`synchronize`], but returns the error.
 pub fn try_synchronize() -> Result<()> {
-    gpu()?.lock().synchronize()
+    gpu(current())?.lock().synchronize()
 }
 
 /// Gives memory that no tensor uses back to the system (`torch.cuda.empty_cache`). CubeCL may keep some
@@ -304,7 +336,7 @@ pub fn memory_reserved() -> usize {
 
 /// The generator of the device. It is there without a GPU too, so that a seed holds for later.
 fn generator() -> Result<Generator> {
-    crate::CUDA.default_generator(CUDA)
+    crate::CUDA.default_generator(current())
 }
 
 /// Sets the seed for the random numbers of the GPU (`torch.cuda.manual_seed`). Without a GPU, this does
@@ -315,9 +347,13 @@ pub fn manual_seed(seed: u64) {
     }
 }
 
-/// [`manual_seed`] for all GPUs, of which there is one at most (`torch.cuda.manual_seed_all`).
+/// [`manual_seed`] for all visible GPUs (`torch.cuda.manual_seed_all`).
 pub fn manual_seed_all(seed: u64) {
-    manual_seed(seed);
+    for index in 0..device_count().max(1) {
+        if let Ok(generator) = crate::CUDA.default_generator(indexed(index)) {
+            generator.manual_seed(seed);
+        }
+    }
 }
 
 /// Sets the seed to a random number (`torch.cuda.seed`).
@@ -329,7 +365,9 @@ pub fn seed() {
 
 /// [`seed`] for all GPUs (`torch.cuda.seed_all`).
 pub fn seed_all() {
-    seed();
+    if let Ok(generator) = generator() {
+        manual_seed_all(generator.seed());
+    }
 }
 
 /// The seed with which the random numbers of the GPU started (`torch.cuda.initial_seed`).
@@ -365,4 +403,28 @@ pub fn set_rng_state(new_state: &Tensor) {
 /// Like [`set_rng_state`], but returns the error for a tensor that is no state.
 pub fn try_set_rng_state(new_state: &Tensor) -> Result<()> {
     generator()?.try_set_state(new_state)
+}
+
+/// The generator states in visible device order.
+pub fn get_rng_state_all() -> Vec<Tensor> {
+    try_get_rng_state_all().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_rng_state_all() -> Result<Vec<Tensor>> {
+    (0..device_count())
+        .map(|index| crate::CUDA.default_generator(indexed(index))?.try_get_state())
+        .collect()
+}
+
+/// Restores states in visible device order without changing the current device.
+pub fn set_rng_state_all(states: &[Tensor]) {
+    try_set_rng_state_all(states).unwrap_or_else(|error| panic!("{error}"));
+}
+
+pub fn try_set_rng_state_all(states: &[Tensor]) -> Result<()> {
+    for (index, state) in states.iter().enumerate() {
+        check_index(index)?;
+        crate::CUDA.default_generator(indexed(index))?.try_set_state(state)?;
+    }
+    Ok(())
 }

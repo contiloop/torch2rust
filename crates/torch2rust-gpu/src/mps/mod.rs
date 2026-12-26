@@ -97,7 +97,7 @@ mod with_cubecl {
 
     pub use super::mps_device::is_available;
 
-    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(try_device);
+    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(|_| try_device(), 0);
 
     fn device() -> Option<&'static CubeDevice> {
         static DEVICE: OnceLock<Option<CubeDevice>> = OnceLock::new();
@@ -190,7 +190,7 @@ pub fn try_synchronize() -> Result<()> {
 
 fn default_generator() -> Result<Generator> {
     // Fails on a machine without a GPU.
-    crate::stream::gpu(DeviceType::MPS)?;
+    crate::stream::gpu(MPS)?;
     torch2rust_aten::Backend::default_generator(&crate::MPS, MPS)
 }
 

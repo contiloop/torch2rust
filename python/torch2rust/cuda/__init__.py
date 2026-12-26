@@ -9,11 +9,14 @@ from .. import _C
 from .._C import OutOfMemoryError
 from .._C._cuda import (
     current_device,
+    device,
     device_count,
+    device_of,
     empty_cache,
     enable_experimental,
     get_device_name,
     get_rng_state,
+    get_rng_state_all,
     init,
     initial_seed,
     is_available,
@@ -28,8 +31,11 @@ from .._C._cuda import (
     seed_all,
     set_device,
     set_rng_state,
+    set_rng_state_all,
     synchronize,
 )
+
+from . import random
 
 
 def __getattr__(name):

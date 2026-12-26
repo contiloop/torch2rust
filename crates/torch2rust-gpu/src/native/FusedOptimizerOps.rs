@@ -230,7 +230,7 @@ fn run_line(
 /// Sends the commands for all parameters together.
 fn together(operands: &[KernelOperands]) -> Result<Option<Together<'static>>> {
     let Some(first) = operands.first() else { return Ok(None) };
-    gpu(first.meta(0).device().device_type()).map(|gpu| Some(gpu.together()))
+    gpu(first.meta(0).device()).map(|gpu| Some(gpu.together()))
 }
 
 pub(crate) fn fused_sgd_kernel(operands: &[KernelOperands], step: &SgdStep) -> Result<()> {

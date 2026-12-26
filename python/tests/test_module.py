@@ -239,6 +239,14 @@ def test_mps():
         torch2rust.ones(2, device="mps").sort()
 
 
+def test_cuda_device_context_without_a_gpu():
+    with torch2rust.cuda.device(-1), torch2rust.cuda.device_of(torch2rust.ones(1)):
+        assert not torch2rust.cuda.is_initialized() or torch2rust.cuda.is_available()
+    if not torch2rust.cuda.is_available():
+        assert torch2rust.cuda.get_rng_state_all() == []
+        torch2rust.cuda.set_rng_state_all([])
+
+
 def test_cuda_is_switched_off():
     # The one check on GitHub that compiles the experiment says so.
     assert torch2rust.backends.cuda.is_built() == ("HAS_CUDA" in os.environ)

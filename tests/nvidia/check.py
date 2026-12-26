@@ -16,7 +16,29 @@ elif "special" in sys.argv:
     torch.testing.assert_close(actual, expected, equal_nan=True, atol=1e-4, rtol=1e-4)
     assert torch.equal(actual[expected == 0].signbit(), expected[expected == 0].signbit())
 else:
-    for dtype in ("bool", "uint8", "int32", "int64", "float16", "bfloat16", "float32"):
+    assert torch.cuda.device_count() == torch2rust.cuda.device_count()
+    if torch.cuda.device_count() > 1:
+        for module in (torch, torch2rust):
+            original = module.cuda.current_device()
+            try:
+                module.cuda.set_device(1)
+                x = module.arange(12, device="cuda").reshape(3, 4)
+                assert x.device.index == 1
+                y = x.t().to("cuda:0")
+                assert y.cpu().tolist() == x.t().cpu().tolist()
+                assert module.cuda.current_device() == 1
+                try:
+                    x + y.t()
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("mixed device addition succeeded")
+            finally:
+                module.cuda.set_device(original)
+    else:
+        print("Multi-GPU copies skipped, only one CUDA device visible")
+    for dtype in ("bool", "uint8", "int8", "int16", "int32", "int64", "uint16", "uint32", "uint64",
+                  "float16", "bfloat16", "float32"):
         def copy(module):
             x = module.arange(12).reshape(3, 4).to(getattr(module, dtype))
             return x.t().to("cuda").cpu().tolist()

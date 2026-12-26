@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial c10/cuda/CUDAFunctions.cpp (missing: several GPUs, streams, the version of a driver that is too old)
+//   partial c10/cuda/CUDAFunctions.cpp (missing: streams, the version of a driver that is too old)
 
 //! Asks the driver of NVIDIA for the GPU. All unsafe calls into the driver are in this file.
 //!
 //! CubeCL panics if a call to the driver fails while it starts, and a panic is printed even if somebody
 //! catches it. So the same calls are made here before, where a failure is an error.
 
-use super::CUDA;
+use super::indexed;
 use crate::cubecl_stream::{CubeAllocator, CubeDevice};
 use cudarc::driver::result::{self, DriverError};
 use cudarc::driver::sys;
@@ -16,7 +16,14 @@ use torch2rust_c10::{Error, Result, torch_check, torch_error};
 
 pub(super) type CudaDevice = CubeDevice;
 
-pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(super::device);
+pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(super::device_at, 0);
+
+pub(super) fn allocator(index: usize) -> &'static CubeAllocator {
+    static ALLOCATORS: std::sync::LazyLock<Vec<CubeAllocator>> = std::sync::LazyLock::new(|| {
+        (0..super::device_count()).map(|i| CubeAllocator(super::device_at, i)).collect()
+    });
+    &ALLOCATORS[index]
+}
 
 /// The functions of the driver that are called here and while CubeCL starts. The crate `cudarc` panics for one
 /// that is missing.
@@ -43,7 +50,7 @@ fn failed(error: DriverError) -> Error {
 }
 
 /// Whether there is a driver with a GPU (`device_count_ensure_non_zero`).
-pub(super) fn check_driver() -> Result<()> {
+pub(super) fn check_driver() -> Result<usize> {
     // SAFETY: this only loads the library, which the driver of NVIDIA makes for programs like this one.
     let is_there = unsafe { sys::is_culib_present() };
     torch_check!(
@@ -65,12 +72,12 @@ pub(super) fn check_driver() -> Result<()> {
     if let Err(DriverError(sys::CUresult::CUDA_ERROR_NO_DEVICE)) | Ok(0) = count {
         return Err(torch_error!(Runtime, "No CUDA GPUs are available"));
     }
-    count.and_then(|_| result::device::get(0)).map(|_| ()).map_err(failed)
+    count.map(|n| n as usize).map_err(failed)
 }
 
 /// Whether a program can work with the GPU at the moment. It may have no memory left, for example.
-fn check_context() -> Result<(), DriverError> {
-    let device = result::device::get(0)?;
+fn check_context(index: usize) -> Result<(), DriverError> {
+    let device = result::device::get(index as i32)?;
     let before = result::ctx::get_current()?;
     // SAFETY: the device comes from the driver. The context is released once below, and the thread gets back
     // the one that it had. The stream is destroyed while its context is there, and nothing uses it.
@@ -85,15 +92,16 @@ fn check_context() -> Result<(), DriverError> {
 }
 
 /// Starts CubeCL's runtime on the GPU. Call it after [`check_driver`].
-pub(super) fn start() -> Result<CudaDevice> {
-    check_context().map_err(failed)?;
-    let start = || cubecl::Device::cuda(0).ok().map(|device| CubeDevice::new(CUDA, &device));
+pub(super) fn start(index: usize) -> Result<CudaDevice> {
+    check_context(index).map_err(failed)?;
+    let start =
+        || cubecl::Device::cuda(index).ok().map(|device| CubeDevice::new(indexed(index), &device));
     std::panic::catch_unwind(start)
         .ok()
         .flatten()
         .ok_or_else(|| torch_error!(Runtime, "CubeCL cannot use the NVIDIA GPU of this machine"))
 }
 
-pub(super) fn name() -> Result<String> {
-    result::device::get(0).and_then(result::device::get_name).map_err(failed)
+pub(super) fn name(index: usize) -> Result<String> {
+    result::device::get(index as i32).and_then(result::device::get_name).map_err(failed)
 }

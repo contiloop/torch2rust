@@ -35,14 +35,14 @@ impl CudaDevice {
     }
 }
 
-pub(super) fn check_driver() -> Result<()> {
-    super::check_is_compiled()
+pub(super) fn check_driver() -> Result<usize> {
+    super::check_is_compiled().map(|()| 0)
 }
 
-pub(super) fn start() -> Result<CudaDevice> {
+pub(super) fn start(_: usize) -> Result<CudaDevice> {
     unreachable!("there is no driver")
 }
 
-pub(super) fn name() -> Result<String> {
+pub(super) fn name(_: usize) -> Result<String> {
     unreachable!("there is no driver")
 }

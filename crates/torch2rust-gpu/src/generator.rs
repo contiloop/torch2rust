@@ -51,7 +51,7 @@ impl Counters {
     /// Takes counters from a generator, or from that of the device if the call names none.
     pub fn take(generator: Option<&Generator>, device: Device, count: u64) -> Result<Counters> {
         // Makes sure that the device exists.
-        gpu(device.device_type())?;
+        gpu(device)?;
         let default;
         let generator = match generator {
             Some(generator) => generator,
@@ -62,6 +62,10 @@ impl Counters {
         };
         let mut generator = generator.lock();
         let own = generator.device();
+        torch2rust_c10::torch_check!(
+            own == device,
+            "Expected a generator on {device}, but found {own}"
+        );
         let any: &mut dyn Any = &mut *generator;
         let generator = any.downcast_mut::<GpuGeneratorImpl>().ok_or_else(|| {
             torch_error!(

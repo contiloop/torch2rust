@@ -160,7 +160,7 @@ mod tests {
         let (w1, w2) = (weights([784, 128]), weights([128, 10]));
         // Otherwise joined kernels follow after some steps (`tests/joining.rs`).
         crate::commands::set_joining(crate::commands::Joining::AtOnce);
-        let programs = || crate::stream::gpu(DeviceType::MPS).unwrap().lock().num_programs();
+        let programs = || crate::stream::gpu(crate::mps::MPS).unwrap().lock().num_programs();
         let first = step(64, &w1, &w2).unwrap();
         let compiled = programs();
         let mut last = first;
