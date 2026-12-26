@@ -8,6 +8,7 @@ pub mod invalid_arguments;
 pub mod out_types;
 pub mod python_arg_parser;
 pub mod python_numbers;
+pub mod tensor_apply;
 pub mod tensor_new;
 pub mod tensor_numpy;
 pub mod tuple_call;

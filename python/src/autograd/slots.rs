@@ -9,7 +9,6 @@
 use crate::autograd::python_variable_indexing::{getitem, setitem};
 use crate::autograd::python_variable_methods as methods;
 use crate::binding::{Binding, FAILED, Object, Place, guarded, not_implemented_for_type_error};
-use crate::exceptions::without_gil;
 use crate::generated;
 use crate::missing::NotInTorch2rust;
 use crate::python_variable::{is_tensor, tensor_of};
@@ -21,7 +20,6 @@ use pyo3::types::PyType;
 use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
-use torch2rust::ScalarType;
 
 /// Finds the binding of an operator, once for each place that asks.
 macro_rules! bound {
@@ -52,31 +50,6 @@ fn function<'py>(binding: &Binding, (x, y): Pair<'_, 'py>) -> PyResult<Object<'p
 fn reciprocal_times<'py>((x, y): Pair<'_, 'py>) -> PyResult<Object<'py>> {
     let reciprocal = alone(bound!(Tensor, "reciprocal"), y)?;
     method(bound!(Tensor, "mul"), (&reciprocal, x))
-}
-
-/// Both sides are of type bool, so that the operators for bits and those for logic do the same.
-fn are_bool((x, y): Pair) -> bool {
-    let is_bool = |object: &Bound<'_, PyAny>| match is_tensor(object) {
-        true => tensor_of(object).dtype() == ScalarType::Bool,
-        false => crate::utils::python_numbers::is_bool(object),
-    };
-    is_bool(x) && is_bool(y)
-}
-
-/// An operator for bits. Only the tables of truth are there; integers are missing.
-fn bitwise<'py>(binding: &Binding, (x, y): Pair<'_, 'py>, name: &str) -> PyResult<Object<'py>> {
-    if !are_bool((x, y)) {
-        return Err(NotInTorch2rust::error(&format!("torch.{name} for integers")));
-    }
-    let py = x.py();
-    if is_tensor(y) {
-        return method(binding, (x, y));
-    }
-    let y = without_gil(py, {
-        let (like, value) = (tensor_of(x), y.extract::<bool>()?);
-        move || torch2rust::try_full_like(like, value)
-    })?;
-    method(binding, (x, &crate::python_variable::wrap(py, y)?))
 }
 
 fn missing<'py>(name: &str) -> PyResult<Object<'py>> {
@@ -128,12 +101,10 @@ binary_slot!(add, |pair| method(bound!(Tensor, "add"), pair), |(x, y)| method(
     bound!(Tensor, "add"),
     (y, x)
 ));
-binary_slot!(
-    subtract,
-    |pair| method(bound!(Tensor, "sub"), pair),
-    // The original calls `rsub(y, x)`, which subtracts `y` from `x` as well.
-    |pair| function(bound!(Torch, "sub"), pair)
-);
+binary_slot!(subtract, |pair| method(bound!(Tensor, "sub"), pair), |(x, y)| function(
+    bound!(Torch, "rsub"),
+    (y, x)
+));
 binary_slot!(multiply, |pair| method(bound!(Tensor, "mul"), pair), |(x, y)| method(
     bound!(Tensor, "mul"),
     (y, x)
@@ -143,41 +114,59 @@ binary_slot!(matrix_multiply, |pair| method(bound!(Tensor, "matmul"), pair), |pa
     bound!(Torch, "matmul"),
     pair
 ));
-binary_slot!(and, |pair| bitwise(bound!(Tensor, "logical_and"), pair, "bitwise_and"), |(x, y)| {
-    bitwise(bound!(Tensor, "logical_and"), (y, x), "bitwise_and")
-});
-binary_slot!(or, |pair| bitwise(bound!(Tensor, "logical_or"), pair, "bitwise_or"), |(x, y)| {
-    bitwise(bound!(Tensor, "logical_or"), (y, x), "bitwise_or")
-});
-binary_slot!(xor, |pair| bitwise(bound!(Tensor, "ne"), pair, "bitwise_xor"), |(x, y)| bitwise(
-    bound!(Tensor, "ne"),
-    (y, x),
-    "bitwise_xor"
+binary_slot!(and, |pair| method(bound!(Tensor, "bitwise_and"), pair), |pair| function(
+    bound!(Torch, "bitwise_and"),
+    pair
 ));
-binary_slot!(floor_divide, |_| missing("floor_divide"), |_| missing("floor_divide"));
-binary_slot!(remainder, |_| missing("remainder"), |_| missing("remainder"));
-binary_slot!(lshift, |_| missing("bitwise_left_shift"), |_| missing("bitwise_left_shift"));
-binary_slot!(rshift, |_| missing("bitwise_right_shift"), |_| missing("bitwise_right_shift"));
+binary_slot!(inplace_and, |pair| method(bound!(Tensor, "bitwise_and_"), pair), |_| missing(
+    "bitwise_and_"
+));
+binary_slot!(or, |pair| method(bound!(Tensor, "bitwise_or"), pair), |pair| function(
+    bound!(Torch, "bitwise_or"),
+    pair
+));
+binary_slot!(inplace_or, |pair| method(bound!(Tensor, "bitwise_or_"), pair), |_| missing(
+    "bitwise_or_"
+));
+binary_slot!(xor, |pair| method(bound!(Tensor, "bitwise_xor"), pair), |pair| function(
+    bound!(Torch, "bitwise_xor"),
+    pair
+));
+binary_slot!(inplace_xor, |pair| method(bound!(Tensor, "bitwise_xor_"), pair), |_| missing(
+    "bitwise_xor_"
+));
+binary_slot!(lshift, |pair| method(bound!(Tensor, "bitwise_left_shift"), pair), |pair| function(
+    bound!(Torch, "bitwise_left_shift"),
+    pair
+));
+binary_slot!(inplace_lshift, |pair| method(bound!(Tensor, "bitwise_left_shift_"), pair), |_| {
+    missing("bitwise_left_shift_")
+});
+binary_slot!(rshift, |pair| method(bound!(Tensor, "bitwise_right_shift"), pair), |pair| function(
+    bound!(Torch, "bitwise_right_shift"),
+    pair
+));
+binary_slot!(inplace_rshift, |pair| method(bound!(Tensor, "bitwise_right_shift_"), pair), |_| {
+    missing("bitwise_right_shift_")
+});
+binary_slot!(floor_divide, |pair| method(bound!(Tensor, "floor_divide"), pair), |pair| function(
+    bound!(Torch, "floor_divide"),
+    pair
+));
+binary_slot!(inplace_floor_divide, |pair| method(bound!(Tensor, "floor_divide_"), pair), |_| {
+    missing("floor_divide_")
+});
+binary_slot!(remainder, |pair| method(bound!(Tensor, "remainder"), pair), |pair| function(
+    bound!(Torch, "remainder"),
+    pair
+));
+binary_slot!(inplace_remainder, |pair| method(bound!(Tensor, "remainder_"), pair), |_| missing(
+    "remainder_"
+));
 binary_slot!(inplace_add, |pair| method(bound!(Tensor, "add_"), pair), |_| missing("add_"));
 binary_slot!(inplace_subtract, |pair| method(bound!(Tensor, "sub_"), pair), |_| missing("sub_"));
 binary_slot!(inplace_multiply, |pair| method(bound!(Tensor, "mul_"), pair), |_| missing("mul_"));
 binary_slot!(inplace_divide, |pair| method(bound!(Tensor, "div_"), pair), |_| missing("div_"));
-binary_slot!(
-    inplace_and,
-    |pair| bitwise(bound!(Tensor, "logical_and_"), pair, "bitwise_and_"),
-    |_| missing("bitwise_and_")
-);
-binary_slot!(
-    inplace_or,
-    |pair| bitwise(bound!(Tensor, "logical_or_"), pair, "bitwise_or_"),
-    |_| missing("bitwise_or_")
-);
-binary_slot!(
-    inplace_xor,
-    |pair| bitwise(bound!(Tensor, "ne_"), pair, "bitwise_xor_"),
-    |_| missing("bitwise_xor_")
-);
-
 unsafe extern "C" fn power(left: RawObject, right: RawObject, _modulus: RawObject) -> RawObject {
     // SAFETY: Python calls this as the slot of a number.
     unsafe {
@@ -233,8 +222,7 @@ unary_slot!(positive, |object| methods::positive(object));
 unary_slot!(invert, |object| {
     let dtype = tensor_of(object).dtype();
     match dtype {
-        ScalarType::Bool => alone(bound!(Tensor, "logical_not"), object),
-        dtype if dtype.is_integral_type(true) => missing("bitwise_not for integers"),
+        dtype if dtype.is_integral_type(true) => alone(bound!(Tensor, "bitwise_not"), object),
         _ => Err(PyTypeError::new_err(
             "~ (operator.invert) is only implemented on integer and Boolean-type tensors",
         )),
@@ -343,9 +331,13 @@ pub fn slots() -> Vec<ffi::PyType_Slot> {
         slot(ffi::Py_nb_and, and as *mut c_void),
         slot(ffi::Py_nb_or, or as *mut c_void),
         slot(ffi::Py_nb_xor, xor as *mut c_void),
+        slot(ffi::Py_nb_inplace_floor_divide, inplace_floor_divide as *mut c_void),
         slot(ffi::Py_nb_floor_divide, floor_divide as *mut c_void),
+        slot(ffi::Py_nb_inplace_remainder, inplace_remainder as *mut c_void),
         slot(ffi::Py_nb_remainder, remainder as *mut c_void),
+        slot(ffi::Py_nb_inplace_lshift, inplace_lshift as *mut c_void),
         slot(ffi::Py_nb_lshift, lshift as *mut c_void),
+        slot(ffi::Py_nb_inplace_rshift, inplace_rshift as *mut c_void),
         slot(ffi::Py_nb_rshift, rshift as *mut c_void),
         slot(ffi::Py_nb_inplace_subtract, inplace_subtract as *mut c_void),
         slot(ffi::Py_nb_inplace_multiply, inplace_multiply as *mut c_void),

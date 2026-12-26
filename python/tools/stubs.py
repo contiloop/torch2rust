@@ -57,6 +57,7 @@ SOURCES = {
     "_VariableFunctions": {FUNCTIONS_STUB: "*"},
     "_nn": {TORCH / "_C/_nn.pyi": "*"},
     "_linalg": {},
+    "_special": {},
     "_functional": {TORCH / "functional.py": "norm split einsum"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
@@ -863,7 +864,7 @@ def native_stub(place):
         is_private |= name in HIDDEN.get(place, ())
         if isinstance(value, (_C.dtype, _C.layout, _C.memory_format)):
             lines.append(f"{name}: {type(value).__name__}")
-        elif (name.startswith("__") and name not in written) or isinstance(value, types.ModuleType) or is_private:
+        elif (name.startswith("__") and name not in written and not (place == "_VariableFunctions" and callable(value))) or isinstance(value, types.ModuleType) or is_private:
             continue
         elif name in written:
             lines += [ast.unparse(node) for node in written[name]]
@@ -932,6 +933,8 @@ def python_stub(module, places):
             lines += [f"from . import {name} as {name}"] if is_child else []
         elif name == "MappingProxyType" and value is types.MappingProxyType:
             lines.append("from types import MappingProxyType as MappingProxyType")
+        elif name == "multi_dim_common" and isinstance(value, dict):
+            lines.append("multi_dim_common: dict[str, str]")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

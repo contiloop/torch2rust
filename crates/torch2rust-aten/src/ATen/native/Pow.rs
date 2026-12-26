@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/Pow.h
-//   partial aten/src/ATen/native/Pow.cpp (missing: float_power)
+//   ported  aten/src/ATen/native/Pow.cpp
 
 //! Powers. Their kernels, and `powi`, are in `torch2rust-cpu`.
 
@@ -69,4 +69,65 @@ pub fn pow_scalar_out(self_: Scalar, exponent: &Tensor, out: &Tensor) -> Result<
         ops::pow_tensor_tensor_out::call(&base, exponent, out)?;
     }
     Ok(())
+}
+
+fn power_dtype(complex: bool, out: Option<&Tensor>) -> Result<torch2rust_c10::ScalarType> {
+    use torch2rust_c10::ScalarType::{ComplexDouble, Double};
+    let dtype = if complex { ComplexDouble } else { Double };
+    if let Some(out) = out {
+        torch_check!(
+            out.dtype() == dtype,
+            "the output given to float_power has dtype {} but the operation's result requires dtype {dtype}",
+            out.dtype()
+        );
+    }
+    Ok(dtype)
+}
+
+fn cast_number(value: Scalar, complex: bool) -> Result<Scalar> {
+    if complex {
+        Ok(value.to::<torch2rust_c10::Complex<f64>>()?.into())
+    } else {
+        Ok(value.to_double().into())
+    }
+}
+
+pub fn float_power_tt(a: &Tensor, b: &Tensor, out: Option<&Tensor>) -> Result<Tensor> {
+    let dtype = power_dtype(a.is_complex() || b.is_complex(), out)?;
+    let a = ops::to_dtype::call(a, dtype, false, false, None)?;
+    let b = ops::to_dtype::call(b, dtype, false, false, None)?;
+    match out {
+        Some(o) => ops::pow_tensor_tensor_out::call(&a, &b, o),
+        None => ops::pow_tensor_tensor::call(&a, &b),
+    }
+}
+
+pub fn float_power_ts(a: &Tensor, b: Scalar, out: Option<&Tensor>) -> Result<Tensor> {
+    let dtype = power_dtype(a.is_complex() || b.is_complex(), out)?;
+    let a = ops::to_dtype::call(a, dtype, false, false, None)?;
+    let b = cast_number(b, dtype.is_complex_type())?;
+    match out {
+        Some(o) => ops::pow_tensor_scalar_out::call(&a, b, o),
+        None => ops::pow::call(&a, b),
+    }
+}
+
+pub fn float_power_st(a: Scalar, b: &Tensor, out: Option<&Tensor>) -> Result<Tensor> {
+    let dtype = power_dtype(a.is_complex() || b.is_complex(), out)?;
+    let a = cast_number(a, dtype.is_complex_type())?;
+    let b = ops::to_dtype::call(b, dtype, false, false, None)?;
+    match out {
+        Some(o) => ops::pow_scalar_out::call(a, &b, o),
+        None => ops::pow_scalar::call(a, &b),
+    }
+}
+
+pub fn float_power_inplace(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    let dtype = power_dtype(a.is_complex() || b.is_complex(), Some(a))?;
+    ops::pow_::call(a, &ops::to_dtype::call(b, dtype, false, false, None)?)
+}
+
+pub fn float_power_inplace_scalar(a: &Tensor, b: Scalar) -> Result<Tensor> {
+    let dtype = power_dtype(a.is_complex() || b.is_complex(), Some(a))?;
+    ops::pow__scalar::call(a, cast_number(b, dtype.is_complex_type())?)
 }

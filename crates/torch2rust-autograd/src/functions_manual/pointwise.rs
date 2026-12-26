@@ -287,3 +287,92 @@ pub fn clamp_jvp(
         (None, None) => Ok(dx.shallow_clone()),
     }
 }
+
+pub fn deg2rad_backward(grad: &Tensor) -> Result<Tensor> {
+    grad.try_mul_scalar(1.0f64.to_radians())
+}
+pub fn rad2deg_backward(grad: &Tensor) -> Result<Tensor> {
+    grad.try_mul_scalar(1.0f64.to_degrees())
+}
+
+pub fn sinc_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    let pi = std::f64::consts::PI;
+    let t = x.try_mul_scalar(pi)?;
+    let denom = x.try_mul(x)?.try_mul_scalar(pi)?;
+    // GCC evaluates the right operand of the subtraction first. Matching
+    // that node order keeps the three half-precision contributions to t's
+    // gradient in the same order as PyTorch's second backward pass.
+    let numerator = if cfg!(target_env = "gnu") {
+        let sin = t.try_sin()?;
+        t.try_mul(&t.try_cos()?)?.try_sub(&sin)?
+    } else {
+        t.try_mul(&t.try_cos()?)?.try_sub(&t.try_sin()?)?
+    };
+    let value = grad.try_mul(&conj(&numerator.try_div(&denom)?)?)?;
+    ops::where_scalarself::call(&denom.try_eq_scalar(0.0)?, 0.0.into(), &value)
+}
+
+pub fn atan2_backward(
+    grad: &Tensor,
+    a: &Tensor,
+    b: &Tensor,
+    mask: [bool; 2],
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let d = a.try_mul(a)?.try_add(&b.try_mul(b)?)?;
+    let inv =
+        ops::masked_fill_scalar::call(&d.try_reciprocal()?, &d.try_eq_scalar(0.0)?, 0.0.into())?;
+    let first = mask[0].then(|| grad.try_mul(b)?.try_mul(&inv)).transpose()?;
+    let second = mask[1].then(|| grad.try_mul(&a.try_neg()?)?.try_mul(&inv)).transpose()?;
+    Ok((first, second))
+}
+
+pub fn copysign_tensor_self_backward(grad: &Tensor, a: &Tensor, result: &Tensor) -> Result<Tensor> {
+    let ratio = result.try_div(a)?;
+    grad.try_mul(&ops::masked_fill_scalar::call(&ratio, &a.try_eq_scalar(0.)?, 0.0.into())?)
+}
+
+pub fn infinitely_differentiable_logit_backward(
+    grad: &Tensor,
+    a: &Tensor,
+    eps: Option<f64>,
+) -> Result<Tensor> {
+    let low = eps.unwrap_or(0.);
+    let mask = ops::logical_and::call(&a.try_ge_scalar(low)?, &a.try_le_scalar(1. - low)?)?;
+    let denom = a.try_mul(&a.try_neg()?.try_add_scalar(1.)?)?;
+    let outside = if eps.is_some() { 0. } else { f64::NAN };
+    ops::where_scalarother::call(&mask, &grad.try_div(&denom)?, outside.into())
+}
+
+pub fn mvlgamma_backward(grad: &Tensor, x: &Tensor, p: i64) -> Result<Tensor> {
+    let args = torch2rust_aten::native::unary_ops::mvlgamma_args(x, p)?;
+    grad.try_mul(&sum_dims(&args.try_digamma()?, &[-1], false)?)
+}
+fn bessel_i1_backward(grad: &Tensor, x: &Tensor, result: &Tensor, scaled: bool) -> Result<Tensor> {
+    let eps = match x.dtype() {
+        ScalarType::Float => f64::from(f32::EPSILON),
+        ScalarType::Double => f64::EPSILON,
+        _ => {
+            return Err(torch2rust_c10::torch_error!(
+                NotImplemented,
+                "i1 backward for {}",
+                x.dtype()
+            ));
+        }
+    };
+    let mask = x.try_abs()?.try_gt_scalar(eps)?;
+    let safe = ops::where_scalarother::call(&mask, x, eps.into())?;
+    let inv = safe.try_reciprocal()?;
+    let (base, factor) = if scaled {
+        (ops::special_i0e::call(&safe)?, inv.try_add(&safe.try_sgn()?)?)
+    } else {
+        (safe.try_i0()?, inv)
+    };
+    let slope = base.try_sub(&result.try_mul(&factor)?)?;
+    grad.try_mul(&ops::where_scalarother::call(&mask, &slope, 0.5.into())?)
+}
+pub fn i1_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor> {
+    bessel_i1_backward(grad, x, result, false)
+}
+pub fn i1e_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor> {
+    bessel_i1_backward(grad, x, result, true)
+}

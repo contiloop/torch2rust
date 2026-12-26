@@ -69,7 +69,9 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
                     let (out, from) = first(line as isize);
                     let columns = COLUMNS.min(run.count - line);
                     let steps = (steps[0], std::array::from_fn(|i| steps[i + 1]));
-                    columns_together::<T::LongVec<I>, N>(function, out, from, steps, len, columns);
+                    columns_together::<T::LongVec<I>, N>(
+                        function, dtype, out, from, steps, len, columns,
+                    );
                 }
             } else {
                 // An output with gaps, which only a user can give.
@@ -205,6 +207,7 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
 #[inline(always)]
 unsafe fn columns_together<V: Vectorized, const N: usize>(
     function: Function,
+    dtype: ScalarType,
     out: *mut V::Element,
     from: [*const V::Element; N],
     (out_step, from_steps): (isize, [isize; N]),
@@ -259,7 +262,21 @@ unsafe fn columns_together<V: Vectorized, const N: usize>(
                 for row in 0..len {
                     if let Softmax = function {
                         let from = [out(row).cast_const(), total];
-                        map(out(row), from, columns, inlined!(|[y, scale]: [V; 2]| y * scale));
+                        // The scalar tail of _vec_softmax stores each exponential in
+                        // the input dtype, but keeps the denominator in float32.
+                        let width = if cfg!(target_arch = "aarch64") { 8 } else { 16 };
+                        if dtype.is_reduced_floating_type() && columns < width {
+                            map(
+                                out(row),
+                                from,
+                                columns,
+                                inlined!(|[y, scale]: [V; 2]| y
+                                    .map(|v| super::opmath::round(v, dtype))
+                                    * scale),
+                            );
+                        } else {
+                            map(out(row), from, columns, inlined!(|[y, scale]: [V; 2]| y * scale));
+                        }
                     } else {
                         let from = [input(first, row), max, total];
                         map(

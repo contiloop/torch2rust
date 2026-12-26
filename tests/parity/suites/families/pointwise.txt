@@ -9,3 +9,13 @@ cpu 30 ternary
 gpu 10 elementwise
 cpu 190 reduced_pointwise
 gpu 220 complex_device
+aten 999 division
+aten 1000 pointwise_aliases
+aten 1010 bits
+aten 1020 pointwise_extrema
+aten 1030 transcendental
+aten 1040 special_functions
+aten 1050 pointwise_logs
+aten 1060 gamma_functions
+aten 1070 pointwise_misc
+aten 1080 bessel

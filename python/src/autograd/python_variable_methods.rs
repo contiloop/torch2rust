@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, apply_, map_, map2_, new, type, set_, mtia, xpu, ipu, module_load, __div__)
+//   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, new, type, set_, mtia, xpu, ipu, module_load, __div__)
 //   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, unique, names, sparse tensors, dim_order, __dlpack__, register_post_accumulate_grad_hook)
 
 //! The methods of tensors that the original writes by hand.
@@ -583,6 +583,9 @@ pub fn static_bindings() -> Vec<&'static Binding> {
 /// The methods that the parser of arguments serves.
 pub fn bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(Tensor, c"apply_", ["apply_(PyObject* callable)"], apply),
+        binding!(Tensor, c"map_", ["map_(Tensor other, PyObject* callable)"], map),
+        binding!(Tensor, c"map2_", ["map2_(Tensor x, Tensor y, PyObject* callable)"], map2),
         binding!(Tensor, c"_is_view", ["_is_view()"], is_view),
         binding!(
             Tensor,
@@ -729,4 +732,14 @@ pub fn bindings() -> Vec<&'static Binding> {
         binding!(Tensor, c"tolist", ["tolist()"], tolist),
         binding!(Tensor, c"untyped_storage", ["untyped_storage()"], untyped_storage),
     ]
+}
+
+fn apply<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    crate::utils::tensor_apply::apply(r, 0)
+}
+fn map<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    crate::utils::tensor_apply::apply(r, 1)
+}
+fn map2<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    crate::utils::tensor_apply::apply(r, 2)
 }

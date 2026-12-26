@@ -254,3 +254,188 @@ pub fn conj_physical_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
     crate::native::resize::resize_output(out, &x.sizes())?;
     ops::copy_::call(out, &conj(x)?, false)
 }
+
+pub fn positive(input: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        input.dtype() != ScalarType::Bool,
+        "The `+` operator, on a bool tensor is not supported."
+    );
+    Ok(input.shallow_clone())
+}
+
+pub fn angle_units(a: &Tensor, out: Option<&Tensor>, factor: f64) -> Result<Tensor> {
+    torch_check!(!a.is_complex(), "angle conversion is not supported for complex tensors.");
+    let b = crate::scalar_ops::wrapped_scalar_tensor_for(factor.into(), a)?;
+    match out {
+        Some(out) => ops::mul_out::call(a, &b, out),
+        None => ops::mul::call(a, &b),
+    }
+}
+
+pub fn special_ndtr(a: &Tensor) -> Result<Tensor> {
+    a.try_mul_scalar(std::f64::consts::FRAC_1_SQRT_2)?
+        .try_erf()?
+        .try_add_scalar(1.0)?
+        .try_mul_scalar(0.5)
+}
+pub fn special_ndtr_out(a: &Tensor, out: &Tensor) -> Result<Tensor> {
+    torch_check!(a.device() == out.device(), "Expected all tensors to be on the same device");
+    let value = special_ndtr(a)?;
+    torch_check!(
+        torch2rust_c10::can_cast(value.dtype(), out.dtype()),
+        "result type {} can't be cast to the desired output type {}",
+        value.dtype(),
+        out.dtype()
+    );
+    super::resize::resize_output(out, &value.sizes())?;
+    ops::copy_::call(out, &value, false)
+}
+
+pub fn nan_to_num(
+    a: &Tensor,
+    nan: Option<f64>,
+    pos: Option<f64>,
+    neg: Option<f64>,
+) -> Result<Tensor> {
+    let out = ops::empty_like::call(a, None, None, None, None, None)?;
+    ops::nan_to_num_out::call(a, nan, pos, neg, &out)
+}
+
+pub fn nan_to_num_out(
+    a: &Tensor,
+    nan: Option<f64>,
+    pos: Option<f64>,
+    neg: Option<f64>,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator, [f64; 3]) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(a.dtype() == out.dtype(), "nan_to_num: dtype of out should be same as input");
+    if a.dtype().is_integral_type(true) {
+        super::resize::resize_output(out, &a.sizes())?;
+        return ops::copy_::call(out, a, false);
+    }
+    if a.is_complex() {
+        torch_check_not_implemented!(!a.device().is_mps(), "nan_to_num for complex on mps");
+        super::resize::resize_output(out, &a.sizes())?;
+        // Replace each component independently, including through conjugate views.
+        ops::nan_to_num_out::call(&a.try_real()?, nan, pos, neg, &out.try_real()?)?;
+        ops::nan_to_num_out::call(&a.try_imag()?, nan, pos, neg, &out.try_imag()?)?;
+    } else {
+        let (_, limit) = a.dtype().float_limits().ok_or_else(|| {
+            torch2rust_c10::torch_error!(NotImplemented, "nan_to_num for {}", a.dtype())
+        })?;
+        let values = [nan.unwrap_or(0.), pos.unwrap_or(limit), neg.unwrap_or(-limit)];
+        TensorIteratorConfig::unary_op(Some(out), a).build()?.run(|it| kernel(it, values))?;
+    }
+    Ok(out.shallow_clone())
+}
+
+pub fn logit(a: &Tensor, eps: Option<f64>) -> Result<Tensor> {
+    let mut options = a.options();
+    if a.dtype().is_integral_type(true) {
+        options.dtype_opt = Some(torch2rust_c10::get_default_dtype());
+    }
+    ops::logit_out::call(a, eps, &empty_out(options)?)
+}
+pub fn logit_out(
+    a: &Tensor,
+    eps: Option<f64>,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator, Option<f64>) -> Result<()>,
+) -> Result<Tensor> {
+    TensorIteratorConfig::unary_float_op(Some(out), a).build()?.run(|it| kernel(it, eps))?;
+    Ok(out.shallow_clone())
+}
+
+pub fn polygamma_shape(o: &mut StructuredOutputs, n: i64, a: &Tensor) -> Result<TensorIterator> {
+    torch_check!(n >= 0, "polygamma(n, x) does not support negative n.");
+    unary_float_op_shape(o, a)
+}
+pub fn mvlgamma_args(a: &Tensor, p: i64) -> Result<Tensor> {
+    torch_check!(p >= 1, "p has to be greater than or equal to 1");
+    torch_check!(a.dtype() != ScalarType::Bool, "The input tensor may not be a boolean tensor.");
+    let dtype = if a.dtype().is_integral_type(true) {
+        torch2rust_c10::get_default_dtype()
+    } else {
+        a.dtype()
+    };
+    let shifts = ops::arange_start_step::call(
+        (0.5 - 0.5 * p as f64).into(),
+        0.5.into(),
+        0.5.into(),
+        Some(dtype),
+        None,
+        Some(a.device()),
+        None,
+    )?;
+    shifts.try_add(&a.try_unsqueeze(-1)?)
+}
+pub fn mvlgamma(a: &Tensor, p: i64) -> Result<Tensor> {
+    let terms = ops::lgamma::call(&mvlgamma_args(a, p)?)?;
+    let sum = ops::sum_dim_intlist::call(&terms, Some(&[-1]), false, None)?;
+    sum.try_add_scalar((p as f64) * (p - 1) as f64 * std::f64::consts::PI.ln() * 0.25)
+}
+pub fn mvlgamma_out(a: &Tensor, p: i64, out: &Tensor) -> Result<Tensor> {
+    torch_check!(a.device() == out.device(), "Expected tensors to be on the same device");
+    let value = mvlgamma(a, p)?;
+    torch_check!(
+        torch2rust_c10::can_cast(value.dtype(), out.dtype()),
+        "mvlgamma result cannot be cast to {}",
+        out.dtype()
+    );
+    super::resize::resize_output(out, &value.sizes())?;
+    ops::copy_::call(out, &value, false)
+}
+
+pub fn frexp(x: &Tensor) -> Result<(Tensor, Tensor)> {
+    let m = ops::empty_like::call(x, None, None, None, None, None)?;
+    let e = ops::empty_like::call(x, Some(ScalarType::Int), None, None, None, None)?;
+    ops::frexp_tensor_out::call(x, &m, &e)
+}
+
+pub fn frexp_out(x: &Tensor, m: &Tensor, e: &Tensor) -> Result<(Tensor, Tensor)> {
+    torch_check!(x.is_floating_point(), "torch.frexp() only supports floating-point dtypes");
+    torch_check!(
+        m.dtype() == x.dtype(),
+        "torch.frexp() expects mantissa to have dtype {}",
+        x.dtype()
+    );
+    torch_check!(e.dtype() == ScalarType::Int, "torch.frexp() expects exponent to have int dtype");
+    let shape = x.sizes();
+    super::resize::resize_output(m, &shape)?;
+    super::resize::resize_output(e, &shape)?;
+    if !x.is_meta() {
+        // Normalize subnormals before extracting the binary exponent. Half
+        // and bfloat16 inputs widen exactly to float32 on both GPU targets.
+        let (real, integer, shift, mask, bias, scale, min) = if x.dtype() == ScalarType::Double {
+            (
+                ScalarType::Double,
+                ScalarType::Long,
+                52i64,
+                2047i64,
+                1022i64,
+                54i32,
+                f64::MIN_POSITIVE,
+            )
+        } else {
+            (ScalarType::Float, ScalarType::Int, 23, 255, 126, 24, f64::from(f32::MIN_POSITIVE))
+        };
+        let x = ops::to_dtype::call(&x.try_resolve_neg()?, real, false, false, None)?;
+        let sub = x.try_abs()?.try_lt_scalar(min)?;
+        let normalized = ops::where_self::call(&sub, &x.try_mul_scalar(2f64.powi(scale))?, &x)?;
+        let bits = normalized.try_view_dtype(integer)?;
+        let field =
+            bits.try_bitwise_right_shift_tensor_scalar(shift)?.try_bitwise_and_scalar(mask)?;
+        let finite = field.try_ne_scalar(mask)?.try_logical_and(&field.try_ne_scalar(0)?)?;
+        let exp = field.try_sub_scalar(bias)?.try_sub(&sub.try_mul_scalar(scale)?)?;
+        let exp = ops::where_scalarother::call(&finite, &exp, 0.into())?;
+        let fraction = bits
+            .try_bitwise_and_scalar(!(mask << shift))?
+            .try_bitwise_or_scalar(bias << shift)?
+            .try_view_dtype(real)?;
+        let fraction = ops::where_self::call(&finite, &fraction, &x)?;
+        ops::copy_::call(m, &fraction, false)?;
+        ops::copy_::call(e, &exp, false)?;
+    }
+    Ok((m.shallow_clone(), e.shallow_clone()))
+}

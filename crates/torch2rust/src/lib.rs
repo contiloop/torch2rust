@@ -276,6 +276,89 @@ pub mod autograd {
     };
 }
 
+/// Special functions (`torch.special`).
+pub mod special {
+    pub use torch2rust_aten::functions::{
+        special_airy_ai as airy_ai, special_bessel_j0 as bessel_j0, special_bessel_j1 as bessel_j1,
+        special_bessel_y0 as bessel_y0, special_bessel_y1 as bessel_y1,
+        special_modified_bessel_i0 as modified_bessel_i0,
+        special_modified_bessel_i1 as modified_bessel_i1,
+        special_modified_bessel_k0 as modified_bessel_k0,
+        special_modified_bessel_k1 as modified_bessel_k1,
+        special_scaled_modified_bessel_k0 as scaled_modified_bessel_k0,
+        special_scaled_modified_bessel_k1 as scaled_modified_bessel_k1,
+        special_spherical_bessel_j0 as spherical_bessel_j0, try_special_airy_ai as try_airy_ai,
+        try_special_bessel_j0 as try_bessel_j0, try_special_bessel_j1 as try_bessel_j1,
+        try_special_bessel_y0 as try_bessel_y0, try_special_bessel_y1 as try_bessel_y1,
+        try_special_modified_bessel_i0 as try_modified_bessel_i0,
+        try_special_modified_bessel_i1 as try_modified_bessel_i1,
+        try_special_modified_bessel_k0 as try_modified_bessel_k0,
+        try_special_modified_bessel_k1 as try_modified_bessel_k1,
+        try_special_scaled_modified_bessel_k0 as try_scaled_modified_bessel_k0,
+        try_special_scaled_modified_bessel_k1 as try_scaled_modified_bessel_k1,
+        try_special_spherical_bessel_j0 as try_spherical_bessel_j0,
+    };
+    #[doc(inline)]
+    pub use torch2rust_aten::functions::{
+        special_chebyshev_polynomial_t as chebyshev_polynomial_t,
+        special_chebyshev_polynomial_u as chebyshev_polynomial_u,
+        special_chebyshev_polynomial_v as chebyshev_polynomial_v,
+        special_chebyshev_polynomial_w as chebyshev_polynomial_w, special_entr as entr,
+        special_erf as erf, special_erfc as erfc, special_erfcx as erfcx, special_erfinv as erfinv,
+        special_exp2 as exp2, special_expit as expit, special_expm1 as expm1,
+        special_hermite_polynomial_h as hermite_polynomial_h,
+        special_hermite_polynomial_he as hermite_polynomial_he,
+        special_laguerre_polynomial_l as laguerre_polynomial_l,
+        special_legendre_polynomial_p as legendre_polynomial_p, special_log_ndtr as log_ndtr,
+        special_log1p as log1p, special_ndtr as ndtr, special_ndtri as ndtri,
+        special_round as round,
+        special_shifted_chebyshev_polynomial_t as shifted_chebyshev_polynomial_t,
+        special_shifted_chebyshev_polynomial_u as shifted_chebyshev_polynomial_u,
+        special_shifted_chebyshev_polynomial_v as shifted_chebyshev_polynomial_v,
+        special_shifted_chebyshev_polynomial_w as shifted_chebyshev_polynomial_w,
+        special_sinc as sinc, try_special_chebyshev_polynomial_t as try_chebyshev_polynomial_t,
+        try_special_chebyshev_polynomial_u as try_chebyshev_polynomial_u,
+        try_special_chebyshev_polynomial_v as try_chebyshev_polynomial_v,
+        try_special_chebyshev_polynomial_w as try_chebyshev_polynomial_w,
+        try_special_entr as try_entr, try_special_erf as try_erf, try_special_erfc as try_erfc,
+        try_special_erfcx as try_erfcx, try_special_erfinv as try_erfinv,
+        try_special_exp2 as try_exp2, try_special_expit as try_expit,
+        try_special_expm1 as try_expm1,
+        try_special_hermite_polynomial_h as try_hermite_polynomial_h,
+        try_special_hermite_polynomial_he as try_hermite_polynomial_he,
+        try_special_laguerre_polynomial_l as try_laguerre_polynomial_l,
+        try_special_legendre_polynomial_p as try_legendre_polynomial_p,
+        try_special_log_ndtr as try_log_ndtr, try_special_log1p as try_log1p,
+        try_special_ndtr as try_ndtr, try_special_ndtri as try_ndtri,
+        try_special_round as try_round,
+        try_special_shifted_chebyshev_polynomial_t as try_shifted_chebyshev_polynomial_t,
+        try_special_shifted_chebyshev_polynomial_u as try_shifted_chebyshev_polynomial_u,
+        try_special_shifted_chebyshev_polynomial_v as try_shifted_chebyshev_polynomial_v,
+        try_special_shifted_chebyshev_polynomial_w as try_shifted_chebyshev_polynomial_w,
+        try_special_sinc as try_sinc,
+    };
+    pub use torch2rust_aten::functions::{
+        special_digamma as digamma, special_gammainc as gammainc, special_gammaincc as gammaincc,
+        special_gammaln as gammaln, special_i0 as i0, special_i0e as i0e, special_i1 as i1,
+        special_i1e as i1e, special_multigammaln as multigammaln, special_polygamma as polygamma,
+        special_psi as psi, special_zeta as zeta, try_special_digamma as try_digamma,
+        try_special_gammainc as try_gammainc, try_special_gammaincc as try_gammaincc,
+        try_special_gammaln as try_gammaln, try_special_i0 as try_i0, try_special_i0e as try_i0e,
+        try_special_i1 as try_i1, try_special_i1e as try_i1e,
+        try_special_multigammaln as try_multigammaln, try_special_polygamma as try_polygamma,
+        try_special_psi as try_psi, try_special_zeta as try_zeta,
+    };
+    pub use torch2rust_aten::functions::{
+        special_logit as logit, special_logit_opts as logit_opts, special_round_opts as round_opts,
+        special_xlog1py as xlog1py, special_xlogy as xlogy, try_special_logit as try_logit,
+        try_special_logit_opts as try_logit_opts, try_special_round_opts as try_round_opts,
+        try_special_xlog1py as try_xlog1py, try_special_xlogy as try_xlogy,
+    };
+    pub use torch2rust_aten::options::{
+        SpecialLogitOpts as LogitOpts, SpecialRoundOpts as RoundOpts,
+    };
+}
+
 /// Linear algebra (`torch.linalg`).
 pub mod linalg {
     #[doc(inline)]

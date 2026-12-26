@@ -14,6 +14,16 @@ torch2rust follows PyTorch 2.12.1. This page lists where it does not.
 Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
 result if that is above 1.
 
+## Division and remainder
+
+Python's `//` rounds down. A nonzero `%` result has the divisor's sign, while `fmod` follows the dividend.
+In Rust use `a.floor_divide(&b)` and `&a % &b`. On the CPU an integer divisor of zero raises
+`RuntimeError` for these operations. As in PyTorch, use `div(..., rounding_mode="floor")` when a backward
+pass needs a zero gradient for the quotient.
+
+`torch.special` includes error functions, gamma functions, Bessel functions and orthogonal polynomials.
+On MPS, `airy_ai` runs on the GPU even when PyTorch lacks a Metal kernel. The comparison uses PyTorch on the CPU.
+
 ## Complex tensors
 
 A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
@@ -34,7 +44,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
-- **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
+- **Operators:** `median`, `unique`, `meshgrid`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
@@ -77,6 +87,15 @@ without elements is not looked at there.
 in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
+
+- For an integer input of 1, the vectorized CPU `atan` in PyTorch can return the float32 below π/4.
+  torch2rust returns the nearest float32, which is just above π/4. The C test also checks the value
+  after copying it to a float64 output.
+
+- On MPS, PyTorch 2.12.1 returns π for complex `acos(1)` and a value whose sine is 2 for complex
+  `asin(-2)`. torch2rust follows the principal branch used on the CPU. The inverse identities are
+  checked in `python/tests/test_pointwise_division.py`. For complex `sinc(0)`, torch2rust uses the
+  limit of one, as on the CPU. PyTorch on MPS returns zero.
 
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.

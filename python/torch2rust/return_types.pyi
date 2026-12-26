@@ -2,6 +2,8 @@
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C._return_types import _scaled_dot_product_efficient_attention as _scaled_dot_product_efficient_attention
 from torch2rust._C._return_types import _scaled_dot_product_flash_attention_for_cpu as _scaled_dot_product_flash_attention_for_cpu
+from torch2rust._C._return_types import frexp as frexp
+from torch2rust._C._return_types import frexp_out as frexp_out
 from torch2rust._C._return_types import max as max
 from torch2rust._C._return_types import max_out as max_out
 from torch2rust._C._return_types import min as min

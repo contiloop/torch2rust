@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
-from suites.aten_ops import COMPUTED, FLOATS, R, SCALARS, STORED, T, any_layout, broadcast, call, out_for, pairs
+from suites.aten_ops import with_own_numbers, COMPUTED, FLOATS, R, SCALARS, STORED, T, any_layout, broadcast, call, out_for, pairs
 
 
 def binary():
@@ -129,7 +129,187 @@ def where(size):
     yield call("where", "cpu", condition=T(size, "bool"))
 
 
-ON_CPU = """addcdiv addcmul ceil clamp clamp_max clamp_max.Tensor clamp_min clamp_min.Tensor clamp.Tensor cos floor
+ON_CPU = """remainder.Tensor fmod.Tensor trunc frac floor_divide divide.Tensor_mode rsub.Tensor
+addcdiv addcmul ceil clamp clamp_max clamp_max.Tensor clamp_min clamp_min.Tensor clamp.Tensor cos floor
 ge.Scalar gelu gelu_backward gt.Tensor le.Scalar leaky_relu leaky_relu_backward lerp.Scalar lerp.Tensor log
 log1p log_sigmoid_backward lt.Scalar lt.Tensor maximum minimum reciprocal round round.decimals rsqrt sgn
 sigmoid_backward sign silu silu_backward sin sqrt tanh tanh_backward threshold_backward""".split()
+
+
+@with_own_numbers(391)
+def division():
+    for a, b in pairs(12, FLOATS):
+        for name in ("fmod", "remainder", "divide", "true_divide", "floor_divide"):
+            yield call(name if name == "floor_divide" else name + ".Tensor", self=a, other=b)
+            yield call(name + "_.Tensor", "cpu" if name == "floor_divide" else "meta", self=a, other=b)
+            yield call(name + ".Scalar", self=a, other=-2)
+            yield call(name + "_.Scalar", self=a, other=-2)
+            suffix = ".Tensor_out" if name in ("fmod", "remainder") else ".out"
+            yield call(name + suffix, self=a, other=b, out=out_for(broadcast(a, b), FLOATS))
+            if suffix == ".Tensor_out":
+                yield call(name + ".Scalar_out", self=a, other=2, out=out_for(a["size"], FLOATS))
+        yield call("remainder.Scalar_Tensor", self=-3, other=a)
+        yield call("rsub.Tensor", self=a, other=b, alpha=2)
+        yield call("rsub.Scalar", self=a, other=3, alpha=-2)
+        for name in ("trunc", "fix", "frac"):
+            yield call(name, self=a)
+            yield call(name + "_", self=a)
+            yield call(name + ".out", self=a, out=out_for(a["size"], FLOATS))
+        for mode in (None, "floor", "trunc", "invalid"):
+            for tail in ("", "_"):
+                yield call("divide" + tail + ".Tensor_mode", self=a, other=b, rounding_mode=mode)
+                yield call("divide" + tail + ".Scalar_mode", self=a, other=2, rounding_mode=mode)
+            yield call("divide.out_mode", self=a, other=b, rounding_mode=mode, out=out_for(broadcast(a, b), FLOATS))
+
+
+@with_own_numbers(392)
+def pointwise_aliases():
+    for a, b in pairs(10, STORED):
+        for name in ("absolute", "negative", "positive"):
+            yield call(name, self=a)
+        for name in ("multiply", "subtract", "greater", "greater_equal", "less", "less_equal", "not_equal"):
+            yield call(name + ".Tensor", self=a, other=b)
+            yield call(name + ".Scalar", self=a, other=-2)
+        yield call("clip", self=a, min=-2, max=1)
+        yield call("clip.Tensor", self=a, min=b, max=None)
+
+
+@with_own_numbers(393)
+def bits():
+    for dtype in ("bool", "uint8", "int32", "int64"):
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype, value=[0, 1, 2])
+        yield call("bitwise_not", self=a)
+        yield call("logical_xor", "cpu", self=a, other=b)
+        yield call("logical_xor_", "cpu", self=a, other=b)
+        for name in ("and", "or", "xor", "left_shift", "right_shift"):
+            base = "bitwise_" + name
+            scalar = "Tensor_Scalar" if "shift" in name else "Scalar"
+            yield call(base + ".Tensor", self=a, other=b)
+            yield call(base + "." + scalar, self=a, other=1)
+            yield call(base + ".Scalar_Tensor", self=1, other=b)
+            alias = {"left_shift": "lshift", "right_shift": "rshift"}.get(name, name)
+            for prefix in ("", "i"):
+                yield call("__" + prefix + alias + "__.Tensor", self=a, other=b)
+                yield call("__" + prefix + alias + "__.Scalar", "cpu" if prefix and "shift" in name else "meta", self=a, other=1)
+
+
+@with_own_numbers(394)
+def pointwise_extrema():
+    for dtype in COMPUTED:
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype)
+        for name in ("fmin", "fmax", "hypot", "gcd", "lcm"):
+            yield call(name, self=a, other=b)
+        yield call("heaviside", self=a, values=b)
+        for name in ("signbit", "isinf", "isposinf", "isneginf"):
+            yield call(name, self=a)
+
+
+@with_own_numbers(395)
+def transcendental():
+    names = """acos asin atan acosh asinh atanh sinh cosh tan exp2 expm1 log2 log10 deg2rad rad2deg sinc
+               arccos arcsin arctan arccosh arcsinh arctanh""".split()
+    for dtype in STORED:
+        a = T([2, 3], dtype, "stepped")
+        for name in names:
+            yield call(name, self=a)
+        for name in ("atan2", "arctan2"):
+            yield call(name, self=a, other=T([3], dtype))
+
+
+POLYNOMIALS = [
+    *(prefix + "chebyshev_polynomial_" + kind for prefix in ("", "shifted_") for kind in "tuvw"),
+    "hermite_polynomial_h", "hermite_polynomial_he", "legendre_polynomial_p", "laguerre_polynomial_l",
+]
+
+
+@with_own_numbers(396)
+def special_functions():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.1, 0.2, 0.3, 0.51, 0.62, 0.81])
+        for name in ("erf", "erfc", "erfinv"):
+            yield call(name, self=a)
+        for name in ("erf", "erfc", "erfinv", "erfcx", "expit", "expm1", "exp2", "sinc", "log1p",
+                     "ndtr", "ndtri", "log_ndtr", "entr", "round"):
+            yield call("special_" + name, self=a)
+        for name in POLYNOMIALS:
+            n = T([3], dtype, value=[0, 1, 5])
+            yield call("special_" + name, x=a, n=n)
+            yield call("special_" + name + ".x_scalar", x=0.25, n=n)
+            yield call("special_" + name + ".n_scalar", x=a, n=3)
+
+
+@with_own_numbers(397)
+def pointwise_logs():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.1, 0.2, 0.3, 0.51, 0.62, 0.81])
+        b = T([3], dtype, value=[0.5, 1.5, 3.0])
+        for name in ("copysign.Tensor", "logaddexp", "logaddexp2", "xlogy.Tensor", "special_xlogy", "special_xlog1py", "ldexp.Tensor"):
+            yield call(name, self=a, other=b)
+        for name in ("special_xlogy", "special_xlog1py"):
+            yield call(name + ".self_scalar", self=0.2, other=b)
+            yield call(name + ".other_scalar", self=a, other=0.4)
+        yield call("xlogy.Scalar_Self", self=0.2, other=b)
+        yield call("xlogy.Scalar_Other", self=a, other=0.4)
+        yield call("copysign.Scalar", self=a, other=-1.5)
+        yield call("float_power.Tensor_Tensor", self=a, exponent=b)
+        yield call("float_power.Scalar", self=2, exponent=a)
+        yield call("float_power.Tensor_Scalar", self=a, exponent=0.5)
+        yield call("nan_to_num", self=a, nan=-1., posinf=2., neginf=-3.)
+        yield call("nextafter", self=a, other=b)
+        for eps in (None, 0.2):
+            yield call("logit", self=a, eps=eps)
+            yield call("special_logit", self=a, eps=eps)
+            yield call("logit_backward", grad_output=a, self=a, eps=eps)
+
+
+@with_own_numbers(398)
+def gamma_functions():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.75, 1.25, 1.75, 2.25, 3.25, 6.5])
+        b = T([3], dtype, value=[1.5, 2.5, 3.5])
+        for name in ("lgamma", "digamma", "special_gammaln", "special_psi", "special_digamma", "i0", "special_i0",
+                     "special_i0e", "special_i1", "special_i1e"):
+            yield call(name, self=a)
+        for name in ("polygamma", "special_polygamma"):
+            for n in (-1, 0, 1, 2, 3):
+                yield call(name, n=n, self=a)
+        yield call("polygamma_", self=a, n=1)
+        for name in ("mvlgamma", "special_multigammaln"):
+            yield call(name, self=a, p=2)
+        for name in ("igamma", "igammac", "special_gammainc", "special_gammaincc", "special_zeta"):
+            yield call(name, self=b, other=a)
+        for name in ("igamma", "igammac", "special_gammainc", "special_gammaincc", "special_zeta"):
+            yield call(name, self=a, other=b)
+        for name in ("igamma_", "igammac_"):
+            yield call(name, self=a, other=b)
+            yield call(name, self=a, other=a)
+        yield call("special_zeta.self_scalar", self=2., other=a)
+        yield call("special_zeta.other_scalar", self=b, other=1.5)
+
+
+@with_own_numbers(399)
+def pointwise_misc():
+    for dtype in COMPUTED:
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype, value=[0, 1, 2])
+        for inv in (False, True):
+            yield call("isin.Tensor_Tensor", elements=a, test_elements=b, invert=inv)
+            yield call("isin.Tensor_Scalar", elements=a, test_element=1, invert=inv)
+            yield call("isin.Scalar_Tensor", element=1, test_elements=b, invert=inv)
+        yield call("frexp.Tensor", self=a)
+        yield call("hash_tensor", self=a, dim=[1], keepdim=True)
+        yield call("hash_tensor", self=a, mode=1)
+    yield call("_rowwise_prune", "cpu", weight=T([3, 2]), mask=T([3], "bool", value=[1, 0, 1]), compressed_indices_dtype={"dtype": "int64"})
+
+
+@with_own_numbers(400)
+def bessel():
+    for dtype in FLOATS:
+        x = T([2, 3], dtype, value=[0.1, 0.5, 1.0, 1.5, 2.0, 3.0])
+        yield call("special_airy_ai", x=x)
+        for op in ("bessel_j0", "bessel_j1", "bessel_y0", "bessel_y1", "modified_bessel_i0", "modified_bessel_i1",
+                   "modified_bessel_k0", "modified_bessel_k1", "scaled_modified_bessel_k0", "scaled_modified_bessel_k1",
+                   "spherical_bessel_j0"):
+            yield call("special_" + op, **{"x" if op.startswith(("scaled_", "spherical_")) else "self": x})

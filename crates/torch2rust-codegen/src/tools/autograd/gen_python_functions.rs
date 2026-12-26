@@ -180,6 +180,7 @@ pub enum Module {
     Nn,
     /// `torch._C._linalg`, which `torch.linalg` uses.
     Linalg,
+    Special,
 }
 
 impl Module {
@@ -188,6 +189,7 @@ impl Module {
             Module::Tensor => f.python_module.is_none() && f.variants.contains(&Variant::Method),
             Module::Torch => f.python_module.is_none() && f.variants.contains(&Variant::Function),
             Module::Nn => f.python_module.as_deref() == Some("nn"),
+            Module::Special => f.python_module.as_deref() == Some("special"),
             Module::Linalg => f.python_module.as_deref() == Some("linalg"),
         }
     }

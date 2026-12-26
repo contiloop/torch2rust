@@ -52,6 +52,7 @@ pub enum Place {
     Nn,
     /// `torch._C._linalg`.
     Linalg,
+    Special,
     /// A method of another class, such as `Module`.
     Class,
 }
