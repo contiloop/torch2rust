@@ -16,17 +16,17 @@ SUITES = {"gpu_aten_ops": "ops", "gpu_ops": "ops", "gpu_autograd_ops": "gpu"}
 
 
 def jobs():
+    yield "special", "gpu_convolutions", ["bin/gpu_convolutions"], 240, {}
+    yield "smoke", "commands", ["bin/commands"], 180, {}
     yield "smoke", "cuda", ["bin/cuda"], 30, {"TORCH2RUST_EXPERIMENTAL_CUDA": "0"}
     yield "smoke", "switch", ["bin/cuda_switch", "--skip", "with_the_feature::"], 30, {}
     yield "smoke", "first_use", ["bin/first_use"], 60, {}
     yield "smoke", "copies", [PYTHON, "tests/nvidia/check.py"], 60, {}
-    yield "smoke", "commands", ["bin/commands"], 180, {}
     for suite, binary in SUITES.items():
         part = "gradients" if binary == "gpu" else "operators"
         if part == "gradients":
             yield "special", "pytorch_special", [PYTHON, "tests/nvidia/check.py", "special"], 60, {}
             yield "special", "special_values", ["bin/special_values"], 180, {}
-            yield "special", "gpu_convolutions", ["bin/gpu_convolutions"], 240, {}
         for file in sorted(Path("calls", suite).glob("*.json")):
             family = file.stem
             test = family if binary == "gpu" else f"{suite}::{family}"

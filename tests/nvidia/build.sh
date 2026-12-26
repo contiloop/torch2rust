@@ -6,13 +6,13 @@ bundle=target/nvidia
 mkdir -p "$bundle"/{bin,tools}
 git -c safe.directory="$PWD" archive HEAD | tar -x -C "$bundle"
 git -c safe.directory="$PWD" rev-parse HEAD > "$bundle/commit"
-cp "$(command -v uv)" "$bundle/tools/"
-# The base image has no Python. The deletion guard must work before any downloads.
-runtime=cpython-3.14.11-linux-x86_64-gnu
-uv python install --no-bin --install-dir target/runtime "$runtime"
-mv "target/runtime/$runtime" "$bundle/tools/python"
-python="$PWD/$bundle/tools/python/bin/python3"
-uv pip install --python "$python" --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
+uv python install 3.12 3.14.11
+python=$(uv python find 3.12)
+uv pip install --python "$python" --target "$bundle/tools/cli" --compile-bytecode --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
+"$python" -m compileall -q --invalidation-mode unchecked-hash -f "$bundle/tools/cli"
+uv export --project tests/nvidia --locked --no-emit-project -o "$bundle/requirements.txt" >/dev/null
+uv run --no-project --python "$python" --with pip==25.3 python -m pip download --only-binary :all: \
+    --require-hashes -r "$bundle/requirements.txt" -d "$bundle/wheels"
 PYTHONPATH="$bundle/tools/cli" "$python" "$bundle/tools/cli/bin/vastai" destroy instance --help | grep -- '--yes'
 cargo xtask data
 cp -r data "$bundle/"
@@ -42,14 +42,15 @@ done
 cargo xtask python --cuda
 cp -r target/python "$bundle/target-python"
 # Fix the calls on the CPU once. Only the rented GPU can supply their answers.
-uv sync --locked --python "$python" --no-python-downloads
+uv sync --locked --python 3.14.11 --no-python-downloads
+cargo test --locked --release -p torch2rust-gpu --features cuda --lib weight_gradient_keeps_rounding_error -- --nocapture
 for suite in gpu_aten_ops gpu_ops gpu_autograd_ops; do
     .venv/bin/python tests/nvidia/prepare.py "$suite" "$bundle/calls"
 done
 # Compress the similar LLVM copies together. A gzip wrapper keeps the bootstrap usable on plain Ubuntu.
-(cd "$bundle" && tar -cf - bin target-python | zstd --long=29 -5 -o programs.tar.zst)
+(cd "$bundle" && tar -cf - bin target-python | zstd --long=29 -12 -o programs.tar.zst)
 cp /usr/bin/zstd "$bundle/tools/"
-(cd "$bundle" && sha256sum bin/* target-python/torch2rust/*.so tools/{uv,zstd,python/bin/python3} programs.tar.zst | tee files.sha256)
+(cd "$bundle" && sha256sum bin/* target-python/torch2rust/*.so tools/zstd wheels/* programs.tar.zst | tee files.sha256)
 tar -C "$bundle" --exclude=./bin --exclude=./target-python -czf nvidia.tar.gz .
 stat -c '%n %s bytes' nvidia.tar.gz
 sha256sum nvidia.tar.gz | tee SHA256SUMS

@@ -71,9 +71,12 @@ jobs:
     needs: bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # The same base image as the rental, without a driver, a checkout or any build tools.
-    container: nvidia/cuda:12.6.3-base-ubuntu22.04@sha256:a10f328daee4e6797838a34d5eab69618b907f6313f5e6370dc6ea0105ae9628
     steps:
+      - name: Make room for the uncompressed PyTorch image
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h /
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: nvidia
@@ -81,10 +84,11 @@ jobs:
         shell: bash
         run: |
           sha256sum -c SHA256SUMS
+          docker run --rm -i -v "$PWD:/artifact:ro" --entrypoint bash pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime -seu <<'TRIAL'
           mkdir /trial
           cd /trial
-          tar -xzf "$GITHUB_WORKSPACE/nvidia.tar.gz"
-          grep -Fx "$GITHUB_SHA" commit
+          tar -xzf /artifact/nvidia.tar.gz
+          grep -Fx "${{ github.sha }}" commit
           result=0
           bash tests/nvidia/run.sh 15 --dry || result=$?
           test "$result" = 77
@@ -92,3 +96,4 @@ jobs:
           tar -tzf results.tar.gz
           du -sh . bin tests/nvidia/.venv
           df -h .
+          TRIAL

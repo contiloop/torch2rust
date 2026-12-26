@@ -353,7 +353,15 @@ fn a_seed_gives_the_same_numbers_again() {
     assert_eq!(draw(), first);
     backend::manual_seed(6);
     assert_ne!(draw(), first);
+    #[cfg(not(feature = "cuda"))]
     assert_ne!(backend::seed(), backend::seed());
+    #[cfg(feature = "cuda")]
+    {
+        backend::seed();
+        let seed = backend::initial_seed();
+        backend::seed();
+        assert_ne!(seed, backend::initial_seed());
+    }
 
     let too_short = Tensor::from_slice(&[0u8; 5], [5]);
     assert!(backend::try_set_rng_state(&too_short).is_err());
