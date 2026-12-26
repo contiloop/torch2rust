@@ -292,7 +292,20 @@ unsafe extern "C" fn traverse(slf: RawObject, visit: ffi::visitproc, arg: *mut c
     // count of references or runs code of Python.
     unsafe {
         let class = ffi::Py_TYPE(slf).cast::<ffi::PyObject>();
-        let mut objects = [class, null_mut(), null_mut()];
+        let mut objects = [class, null_mut(), null_mut(), null_mut(), null_mut()];
+        // Keep the Rust owner alive while visiting both references.
+        let function = (*object)
+            .tensor
+            .as_ref()
+            .filter(|t| is_only_owner(t))
+            .and_then(torch2rust_autograd::custom_function::exclusive_function);
+        if let Some(owner) = function.as_deref()
+            && let Some(f) = (owner as &dyn std::any::Any)
+                .downcast_ref::<super::python_function::PythonFunction>()
+        {
+            objects[3] = f.context_ptr();
+            objects[4] = f.class.as_ptr();
+        }
         // Otherwise Rust can give the tensor to Python again, with its attributes.
         if (*object).tensor.as_ref().is_none_or(is_only_owner) {
             objects[1] = (*object).dict;

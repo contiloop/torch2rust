@@ -23,6 +23,7 @@
 
 pub mod autograd;
 mod cpp_hook;
+pub mod custom_function;
 mod decompositions_for_jvp;
 mod edge;
 mod engine;

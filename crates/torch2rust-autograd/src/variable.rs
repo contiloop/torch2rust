@@ -250,6 +250,13 @@ pub fn view_info(tensor: &Tensor) -> Option<&ViewInfo> {
     autograd_meta(tensor)?.view()
 }
 
+/// Obtain a temporary reference for a binding's garbage collector. If the
+/// graph has another owner, the callback is reachable outside the cycle.
+pub(crate) fn exclusive_node(tensor: &Tensor) -> Option<Arc<dyn Node>> {
+    let state = autograd_meta(tensor)?.state.try_lock()?;
+    state.grad_fn.as_ref().filter(|n| Arc::strong_count(n) == 1).cloned()
+}
+
 /// Whether the node that computed the tensor, and with it the hooks of the tensor, belongs to nothing
 /// else. The garbage collector of a binding asks this about a tensor that nobody else has.
 pub fn owns_history(tensor: &Tensor) -> bool {

@@ -7,6 +7,7 @@ mod forward_ad;
 mod init;
 pub mod properties;
 pub mod python_cpp_function;
+mod python_function;
 pub mod python_hook;
 pub mod python_variable;
 pub mod python_variable_indexing;
@@ -22,6 +23,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let functions = crate::add_module(module, "_autograd")?;
     forward_ad::init(&functions)?;
+    python_function::init(&functions)?;
     for binding in init::autograd_bindings() {
         functions.add(binding.name(), binding.function(py, "torch2rust.autograd")?)?;
     }

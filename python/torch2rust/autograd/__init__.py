@@ -3,7 +3,8 @@
 
 from .. import _C
 from .._C._autograd import backward, grad
-from . import forward_ad, grad_mode, graph
+from . import forward_ad, function, grad_mode, graph
+from .function import Function
 from .grad_mode import enable_grad, inference_mode, no_grad, set_grad_enabled
 
 

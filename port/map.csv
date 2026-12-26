@@ -4324,7 +4324,7 @@ torch/autograd/_functions/tensor.py,todo,,
 torch/autograd/_functions/utils.py,todo,,
 torch/autograd/anomaly_mode.py,todo,,
 torch/autograd/forward_ad.py,partial,python/src/autograd/forward_ad.rs,decompositions for JIT private helpers
-torch/autograd/function.py,todo,,
+torch/autograd/function.py,partial,python/src/autograd/python_function.rs,NestedIOFunction InplaceFunction vmap FunctionMeta
 torch/autograd/functional.py,todo,,
 torch/autograd/grad_mode.py,partial,crates/torch2rust-autograd/src/grad_mode.rs,set_multithreading_enabled _force_original_view_tracking _unsafe_preserve_version_counter
 torch/autograd/gradcheck.py,todo,,
@@ -4651,8 +4651,8 @@ torch/csrc/autograd/autograd_not_implemented_fallback.cpp,todo,,
 torch/csrc/autograd/autograd_not_implemented_fallback.h,todo,,
 torch/csrc/autograd/cpp_hook.cpp,partial,crates/torch2rust-autograd/src/cpp_hook.rs,compiled_args
 torch/csrc/autograd/cpp_hook.h,partial,crates/torch2rust-autograd/src/cpp_hook.rs,compiled_args
-torch/csrc/autograd/custom_function.cpp,todo,,
-torch/csrc/autograd/custom_function.h,todo,,
+torch/csrc/autograd/custom_function.cpp,partial,crates/torch2rust-autograd/src/custom_function.rs,compiled autograd vmap
+torch/csrc/autograd/custom_function.h,partial,crates/torch2rust-autograd/src/custom_function.rs,compiled autograd vmap
 torch/csrc/autograd/edge.h,ported,crates/torch2rust-autograd/src/edge.rs,
 torch/csrc/autograd/engine.cpp,partial,crates/torch2rust-autograd/src/engine.rs,device threads streams queue_callback anomaly mode compiled autograd checkpoints
 torch/csrc/autograd/engine.h,partial,crates/torch2rust-autograd/src/engine.rs,device threads streams queue_callback anomaly mode compiled autograd checkpoints
@@ -4698,8 +4698,8 @@ torch/csrc/autograd/python_engine.cpp,partial,python/src/autograd/init.rs,queue_
 torch/csrc/autograd/python_engine.h,merged,python/src/autograd/init.rs,
 torch/csrc/autograd/python_enum_tag.h,todo,,
 torch/csrc/autograd/python_fft_functions.h,todo,,
-torch/csrc/autograd/python_function.cpp,todo,,
-torch/csrc/autograd/python_function.h,todo,,
+torch/csrc/autograd/python_function.cpp,partial,python/src/autograd/python_function.rs,compiled autograd vmap tracing
+torch/csrc/autograd/python_function.h,partial,python/src/autograd/python_function.rs,compiled autograd tracing
 torch/csrc/autograd/python_hook.cpp,partial,python/src/autograd/python_hook.rs,hooks of nodes hooks after accumulating compiled autograd
 torch/csrc/autograd/python_hook.h,partial,python/src/autograd/python_hook.rs,hooks of nodes hooks after accumulating compiled autograd
 torch/csrc/autograd/python_legacy_variable.cpp,todo,,
