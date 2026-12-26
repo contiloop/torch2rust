@@ -32,6 +32,9 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        histogramdd: histogram::histogramdd,
+        histogramdd_int_bins: histogram::histogramdd_int,
+        histogramdd_tensorlist_bins: histogram::histogramdd_tensors,
         quantile: |x,q,d,k,m| sorting::quantile(x,q,d,k,m,false,None),
         quantile_out: |x,q,d,k,m,o| sorting::quantile(x,q,d,k,m,false,Some(o)),
         quantile_scalar: |x,q,d,k,m| sorting::quantile(x,&sorting::scalar_q(x,q)?,d,k,m,false,None),
@@ -112,6 +115,15 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        histc: histogram::histc,
+        histc_out: histogram::histc_out,
+        histogram: histogram::histogram,
+        histogram_bin_ct: histogram::histogram_bin_ct,
+        histogram_bins_tensor_out: |x,b,w,d,h,e| histogram::outputs(histogram::histogram(x,b,w,d)?,h,e),
+        histogram_bin_ct_out: |x,b,r,w,d,h,e| histogram::outputs(histogram::histogram_bin_ct(x,b,r,w,d)?,h,e),
+        _histogramdd_bin_edges: histogram::edges,
+        _histogramdd_from_bin_cts: histogram::from_counts,
+        _histogramdd_from_bin_tensors: histogram::from_edges,
         bincount: |_,_,_| Err(no_data("bincount")),
         _logcumsumexp: reduce_ops::logcumsumexp,
         _logcumsumexp_out: reduce_ops::logcumsumexp_out,

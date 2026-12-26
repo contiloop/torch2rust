@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/SummaryOps.cpp
-//   partial aten/src/ATen/native/cuda/SummaryOps.cu (missing: histc)
+//   replaced aten/src/ATen/native/cuda/SummaryOps.cu
 //   replaced aten/src/ATen/native/mps/operations/SummaryOps.mm
 
 use crate::{Tensor, ops};
@@ -33,7 +33,12 @@ pub fn bincount(x: &Tensor, weights: Option<&Tensor>, minlength: i64) -> Result<
             "weights should be 1-d and have the same length as input"
         );
         torch_check!(w.device() == x.device(), "weights must have the same device as input");
-        w.try_to(if w.dtype() == ScalarType::Float || x.device().is_mps() {
+        w.try_to(if x.device().is_mps() {
+            match w.dtype() {
+                ScalarType::Float | ScalarType::Half => w.dtype(),
+                _ => ScalarType::Int,
+            }
+        } else if w.dtype() == ScalarType::Float {
             ScalarType::Float
         } else {
             ScalarType::Double

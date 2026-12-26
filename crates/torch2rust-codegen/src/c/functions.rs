@@ -156,6 +156,7 @@ fn argument(operator: &Operator, p: &Parameter) -> Result<Argument> {
             Ty::Generator => one("*mut t2r_generator", get("optional_generator")),
             Ty::Str => one("*const c_char", get("optional_text")),
             Ty::List(elem) if **elem == Ty::Int => list("*const i64", "optional_list", ["", ""]),
+            Ty::List(elem) if **elem == Ty::Float => list("*const f64", "optional_list", ["", ""]),
             Ty::List(elem) if **elem == Ty::Dimname => {
                 list(texts, "optional_texts", ["", ".as_deref()"])
             }
@@ -197,7 +198,12 @@ fn write_function(w: &mut Writer, operator: &Operator) -> Result<()> {
     let mut outputs = Vec::new();
     for (name, _, ty) in &results {
         let output = output(name, ty)?;
-        outputs.extend(output.iter().map(|(name, _)| name.clone()));
+        // A list uses two C pointers but occupies one slot in a tuple of results.
+        let names: Vec<_> = output.iter().map(|(name, _)| name.as_str()).collect();
+        outputs.push(match names.as_slice() {
+            [only] => (*only).to_owned(),
+            _ => format!("({})", names.join(", ")),
+        });
         declarations.extend(output);
     }
     for (i, (name, _)) in declarations.iter().enumerate() {

@@ -258,7 +258,8 @@ def bin_counts():
         yield call("bincount", "cpu", self=x, minlength=5)
     x = T([5], "int32", value=[3, 2, 3, 0, 3])
     for w in (T([5], "int32"), T([5], "float64"), T([5], "float16"), T([4])):
-        yield call("bincount", "cpu", self=x, weights=w)
+        # CPU promotes half and integer weights to double. MPS preserves half and int32.
+        yield call("bincount", "cpu", self=x, weights=w) | {"device_reference": True}
     yield call("bincount", "cpu", self=x, minlength=-1)
     yield call("bincount", "cpu", self=T([2, 3], "int64"))
 
@@ -271,3 +272,24 @@ def renorm_cases():
         yield call("renorm", "cpu", **args)
         yield call("renorm_", "cpu", **args)
         yield call("renorm.out", "cpu", **args, out=T([0]))
+
+
+def histograms():
+    for x in (T([0]), T([2, 3], value=[-1, 0, 1, 2, 3, 4]), T([3], value=[1, 1, 1])):
+        for lo, hi in ((0, 0), (0, 3), (2, 1)):
+            yield call("histc", "cpu", self=x, bins=3, min=lo, max=hi)
+            yield call("histc.out", "cpu", self=x, bins=3, min=lo, max=hi, out=T([0]))
+        for mode, bins in (("bin_ct", 3), ("bins_tensor", T([4], value=[0, 1, 2, 4]))):
+            for density in (False, True):
+                args = dict(self=x, bins=bins, density=density, weight=T(x["size"]) if density else None)
+                yield call("histogram." + mode, "cpu", **args)
+                yield call("histogram." + mode + "_out", "cpu", **args, hist=T([0]), bin_edges=T([0]))
+    x = T([4, 2], value=[0, 0, 1, 1, 2, 3, 0, 2])
+    for density in (False, True):
+        args = dict(self=x, weight=T([4], value=[1, 2, 3, 4]), density=density)
+        for name in ("_histogramdd_bin_edges", "_histogramdd_from_bin_cts", "histogramdd"):
+            yield call(name, "cpu", bins=[2, 3], range=[0.0, 2.0, 0.0, 3.0], **args)
+        yield call("histogramdd.int_bins", "cpu", bins=3, **args)
+        edges = [T([3], value=[0, 1, 2]), T([3], value=[0, 1, 3])]
+        for name in ("histogramdd.TensorList_bins", "_histogramdd_from_bin_tensors"):
+            yield call(name, "cpu", bins=edges, **args)

@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+use torch2rust_aten::native::histogram;
 kernel_family! { reductions
     CpuKernels {
+        histc: histogram::histc,
+        histc_out: histogram::histc_out,
+        histogram: histogram::histogram,
+        histogram_bin_ct: histogram::histogram_bin_ct,
+        histogram_bins_tensor_out: |x,b,w,d,h,e| histogram::outputs(histogram::histogram(x,b,w,d)?,h,e),
+        histogram_bin_ct_out: |x,b,r,w,d,h,e| histogram::outputs(histogram::histogram_bin_ct(x,b,r,w,d)?,h,e),
+        _histogramdd_bin_edges: histogram::edges,
+        _histogramdd_from_bin_cts: histogram::from_counts,
+        _histogramdd_from_bin_tensors: histogram::from_edges,
         bincount: torch2rust_aten::native::summary_ops::bincount,
         _logcumsumexp: torch2rust_aten::native::reduce_ops::logcumsumexp,
         _logcumsumexp_out: torch2rust_aten::native::reduce_ops::logcumsumexp_out,

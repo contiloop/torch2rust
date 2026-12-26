@@ -145,6 +145,15 @@ def convert(value, device):
     return value
 
 
+def flat_results(results):
+    """Match boxed.rs, including tensor lists inside tuples such as histogramdd."""
+    if isinstance(results, (list, tuple)):
+        for result in results:
+            yield from flat_results(result)
+    else:
+        yield results
+
+
 def describe(result, arguments, with_values):
     if isinstance(result, torch.Tensor):
         record = {
@@ -218,7 +227,7 @@ def run_as_it_is(call, device):
         results = function(**arguments)
     except Exception as error:  # noqa: BLE001
         return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
-    results = results if isinstance(results, (list, tuple)) else [results]
+    results = flat_results(results)
     results = [*results, *(arguments[name] for name in call.get("changes", []))]
     tensors = list(flat_tensors(arguments))
     with_values = call["device"] == "cpu" and not call.get("without_values")

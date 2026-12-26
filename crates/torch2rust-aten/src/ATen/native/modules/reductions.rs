@@ -20,3 +20,5 @@ pub mod bucketization;
 pub mod correlation;
 #[path = "../SummaryOps.rs"]
 pub mod summary_ops;
+#[path = "../Histogram.rs"]
+pub mod histogram;
