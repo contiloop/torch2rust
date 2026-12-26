@@ -523,7 +523,7 @@ impl Real for f64 {
 /// The error function for one number, as `s_erf.c` of fdlibm computes it (Copyright (C) 1993 by Sun
 /// Microsystems, Inc.; permission to use, copy, modify, and distribute this software is freely
 /// granted, provided that this notice is preserved).
-fn erf(x: f64) -> f64 {
+pub(crate) fn erf(x: f64) -> f64 {
     fn ratio(x: f64, p: &[f64], q: &[f64]) -> f64 {
         let sum = |c: &[f64]| c.iter().rev().fold(0.0, |sum, c| sum * x + c);
         sum(p) / sum(q)

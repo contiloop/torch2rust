@@ -2,6 +2,26 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        erf_out: |it,_,_| erf_kernel(it),
+        erfc_out: |it,_,_| erfc_kernel(it),
+        erfinv_out: |it,_,_| erfinv_kernel(it),
+        special_entr_out: |it,_,_| special_entr_kernel(it),
+        special_ndtri_out: |it,_,_| special_ndtri_kernel(it),
+        special_log_ndtr_out: |it,_,_| special_log_ndtr_kernel(it),
+        special_erfcx_out: |it,_,_| special_erfcx_kernel(it),
+        special_chebyshev_polynomial_t_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ChebyshevT),
+        special_chebyshev_polynomial_u_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ChebyshevU),
+        special_chebyshev_polynomial_v_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ChebyshevV),
+        special_chebyshev_polynomial_w_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ChebyshevW),
+        special_hermite_polynomial_h_out: |it,_,_,_| polynomial_kernel(it,Polynomial::HermiteH),
+        special_hermite_polynomial_he_out: |it,_,_,_| polynomial_kernel(it,Polynomial::HermiteHe),
+        special_laguerre_polynomial_l_out: |it,_,_,_| polynomial_kernel(it,Polynomial::LaguerreL),
+        special_legendre_polynomial_p_out: |it,_,_,_| polynomial_kernel(it,Polynomial::LegendreP),
+        special_shifted_chebyshev_polynomial_t_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ShiftedChebyshevT),
+        special_shifted_chebyshev_polynomial_u_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ShiftedChebyshevU),
+        special_shifted_chebyshev_polynomial_v_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ShiftedChebyshevV),
+        special_shifted_chebyshev_polynomial_w_out: |it,_,_,_| polynomial_kernel(it,Polynomial::ShiftedChebyshevW),
+
         __lshift__: torch2rust_aten::ops::bitwise_left_shift::call,
         __lshift___scalar: torch2rust_aten::ops::bitwise_left_shift_tensor_scalar::call,
         __ilshift__: torch2rust_aten::ops::bitwise_left_shift_::call,

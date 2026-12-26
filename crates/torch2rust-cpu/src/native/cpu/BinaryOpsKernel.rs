@@ -448,6 +448,21 @@ floating_kernels! {
     tanh_backward_kernel, "tanh_backward_cpu", TanhBackward;
 }
 
+#[derive(Clone, Copy)]
+pub enum Polynomial {
+    ChebyshevT,
+    ChebyshevU,
+    ChebyshevV,
+    ChebyshevW,
+    HermiteH,
+    HermiteHe,
+    LaguerreL,
+    LegendreP,
+    ShiftedChebyshevT,
+    ShiftedChebyshevU,
+    ShiftedChebyshevV,
+    ShiftedChebyshevW,
+}
 macro_rules! bitwise {
     ($($kernel:ident $op:tt;)*) => {$(
         pub fn $kernel(iter:&mut TensorIterator)->Result<()> {
@@ -515,5 +530,55 @@ fn hypot<T: Real>(a: T, b: T) -> T {
 pub fn hypot_kernel(iter: &mut TensorIterator) -> Result<()> {
     at_dispatch_opmath!(iter.common_dtype(),"hypot_cpu",T=>{
         cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Hypot)
+    })
+}
+
+fn polynomial(mut x: f64, order: f64, kind: Polynomial, double: bool) -> f64 {
+    use Polynomial::*;
+    if !order.is_finite() || order.trunc() < 0. {
+        return 0.;
+    }
+    let n = order as i64;
+    if n == 0 {
+        return 1.;
+    }
+    if matches!(kind, HermiteH | HermiteHe) && n > if double { 512 } else { 128 } {
+        return f64::NAN;
+    }
+    if matches!(kind, ShiftedChebyshevT | ShiftedChebyshevU | ShiftedChebyshevV | ShiftedChebyshevW)
+    {
+        x = 2. * x - 1.;
+    }
+    let mut prev = 1.;
+    let mut val = match kind {
+        HermiteH | ChebyshevU | ShiftedChebyshevU => 2. * x,
+        ChebyshevV | ShiftedChebyshevV => 2. * x - 1.,
+        ChebyshevW | ShiftedChebyshevW => 2. * x + 1.,
+        LaguerreL => 1. - x,
+        _ => x,
+    };
+    if matches!(kind, ChebyshevT | ShiftedChebyshevT) && x.abs() <= 1. && n > 6 {
+        return (n as f64 * x.acos()).cos();
+    }
+    for i in 1..n {
+        let k = i as f64;
+        let next = match kind {
+            HermiteH => 2. * (x * val - k * prev),
+            HermiteHe => x * val - k * prev,
+            LaguerreL => ((2. * k + 1. - x) * val - k * prev) / (k + 1.),
+            LegendreP => ((2. * k + 1.) * x * val - k * prev) / (k + 1.),
+            _ => 2. * x * val - prev,
+        };
+        (prev, val) = (val, next);
+        if val.is_nan() {
+            break;
+        }
+    }
+    val
+}
+
+pub fn polynomial_kernel(it: &mut TensorIterator, kind: Polynomial) -> Result<()> {
+    torch2rust_aten::at_dispatch_floating_types!(it.common_dtype(),"polynomial_cpu",T=>{
+        binary_kernel(it,grain::FUNCTION,|x:T,n:T|polynomial(x as f64,n as f64,kind,size_of::<T>()==8) as T)
     })
 }

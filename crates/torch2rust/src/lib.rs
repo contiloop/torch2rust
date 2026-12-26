@@ -276,6 +276,49 @@ pub mod autograd {
     };
 }
 
+/// Special functions (`torch.special`).
+pub mod special {
+    #[doc(inline)]
+    pub use torch2rust_aten::functions::{
+        special_chebyshev_polynomial_t as chebyshev_polynomial_t,
+        special_chebyshev_polynomial_u as chebyshev_polynomial_u,
+        special_chebyshev_polynomial_v as chebyshev_polynomial_v,
+        special_chebyshev_polynomial_w as chebyshev_polynomial_w, special_entr as entr,
+        special_erf as erf, special_erfc as erfc, special_erfcx as erfcx, special_erfinv as erfinv,
+        special_exp2 as exp2, special_expit as expit, special_expm1 as expm1,
+        special_hermite_polynomial_h as hermite_polynomial_h,
+        special_hermite_polynomial_he as hermite_polynomial_he,
+        special_laguerre_polynomial_l as laguerre_polynomial_l,
+        special_legendre_polynomial_p as legendre_polynomial_p, special_log_ndtr as log_ndtr,
+        special_log1p as log1p, special_ndtr as ndtr, special_ndtri as ndtri,
+        special_round as round,
+        special_shifted_chebyshev_polynomial_t as shifted_chebyshev_polynomial_t,
+        special_shifted_chebyshev_polynomial_u as shifted_chebyshev_polynomial_u,
+        special_shifted_chebyshev_polynomial_v as shifted_chebyshev_polynomial_v,
+        special_shifted_chebyshev_polynomial_w as shifted_chebyshev_polynomial_w,
+        special_sinc as sinc, try_special_chebyshev_polynomial_t as try_chebyshev_polynomial_t,
+        try_special_chebyshev_polynomial_u as try_chebyshev_polynomial_u,
+        try_special_chebyshev_polynomial_v as try_chebyshev_polynomial_v,
+        try_special_chebyshev_polynomial_w as try_chebyshev_polynomial_w,
+        try_special_entr as try_entr, try_special_erf as try_erf, try_special_erfc as try_erfc,
+        try_special_erfcx as try_erfcx, try_special_erfinv as try_erfinv,
+        try_special_exp2 as try_exp2, try_special_expit as try_expit,
+        try_special_expm1 as try_expm1,
+        try_special_hermite_polynomial_h as try_hermite_polynomial_h,
+        try_special_hermite_polynomial_he as try_hermite_polynomial_he,
+        try_special_laguerre_polynomial_l as try_laguerre_polynomial_l,
+        try_special_legendre_polynomial_p as try_legendre_polynomial_p,
+        try_special_log_ndtr as try_log_ndtr, try_special_log1p as try_log1p,
+        try_special_ndtr as try_ndtr, try_special_ndtri as try_ndtri,
+        try_special_round as try_round,
+        try_special_shifted_chebyshev_polynomial_t as try_shifted_chebyshev_polynomial_t,
+        try_special_shifted_chebyshev_polynomial_u as try_shifted_chebyshev_polynomial_u,
+        try_special_shifted_chebyshev_polynomial_v as try_shifted_chebyshev_polynomial_v,
+        try_special_shifted_chebyshev_polynomial_w as try_shifted_chebyshev_polynomial_w,
+        try_special_sinc as try_sinc,
+    };
+}
+
 /// Linear algebra (`torch.linalg`).
 pub mod linalg {
     #[doc(inline)]

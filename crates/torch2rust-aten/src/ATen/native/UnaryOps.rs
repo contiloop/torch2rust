@@ -271,3 +271,22 @@ pub fn angle_units(a: &Tensor, out: Option<&Tensor>, factor: f64) -> Result<Tens
         None => ops::mul::call(a, &b),
     }
 }
+
+pub fn special_ndtr(a: &Tensor) -> Result<Tensor> {
+    a.try_mul_scalar(std::f64::consts::FRAC_1_SQRT_2)?
+        .try_erf()?
+        .try_add_scalar(1.0)?
+        .try_mul_scalar(0.5)
+}
+pub fn special_ndtr_out(a: &Tensor, out: &Tensor) -> Result<Tensor> {
+    torch_check!(a.device() == out.device(), "Expected all tensors to be on the same device");
+    let value = special_ndtr(a)?;
+    torch_check!(
+        torch2rust_c10::can_cast(value.dtype(), out.dtype()),
+        "result type {} can't be cast to the desired output type {}",
+        value.dtype(),
+        out.dtype()
+    );
+    super::resize::resize_output(out, &value.sizes())?;
+    ops::copy_::call(out, &value, false)
+}

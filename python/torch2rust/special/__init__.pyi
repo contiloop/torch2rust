@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from torch2rust._C import Tensor as Tensor
+from torch2rust._C._special import special_chebyshev_polynomial_t as chebyshev_polynomial_t
+from torch2rust._C._special import special_chebyshev_polynomial_u as chebyshev_polynomial_u
+from torch2rust._C._special import special_chebyshev_polynomial_v as chebyshev_polynomial_v
+from torch2rust._C._special import special_chebyshev_polynomial_w as chebyshev_polynomial_w
+from torch2rust._C._special import special_entr as entr
+from torch2rust._C._special import special_erf as erf
+from torch2rust._C._special import special_erfc as erfc
+from torch2rust._C._special import special_erfcx as erfcx
+from torch2rust._C._special import special_erfinv as erfinv
+from torch2rust._C._special import special_exp2 as exp2
+from torch2rust._C._special import special_expit as expit
+from torch2rust._C._special import special_expm1 as expm1
+from torch2rust._C._special import special_hermite_polynomial_h as hermite_polynomial_h
+from torch2rust._C._special import special_hermite_polynomial_he as hermite_polynomial_he
+from torch2rust._C._special import special_laguerre_polynomial_l as laguerre_polynomial_l
+from torch2rust._C._special import special_legendre_polynomial_p as legendre_polynomial_p
+from torch2rust._C._special import special_log1p as log1p
+from torch2rust._C._special import special_log_ndtr as log_ndtr
+from torch2rust._C._special import special_ndtr as ndtr
+from torch2rust._C._special import special_ndtri as ndtri
+from torch2rust._C._special import special_round as round
+from torch2rust._C._special import special_shifted_chebyshev_polynomial_t as shifted_chebyshev_polynomial_t
+from torch2rust._C._special import special_shifted_chebyshev_polynomial_u as shifted_chebyshev_polynomial_u
+from torch2rust._C._special import special_shifted_chebyshev_polynomial_v as shifted_chebyshev_polynomial_v
+from torch2rust._C._special import special_shifted_chebyshev_polynomial_w as shifted_chebyshev_polynomial_w
+from torch2rust._C._special import special_sinc as sinc

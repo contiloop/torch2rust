@@ -244,3 +244,92 @@ pub fn rsqrt_kernel(iter: &mut TensorIterator) -> Result<()> {
     }
     rsqrt_opmath_kernel(iter)
 }
+
+// Laplace's continued fraction gives erfc(x)*exp(x*x) directly, without
+// subtracting two nearly equal numbers or overflowing the exponential.
+fn erfcx_value(x: f64) -> f64 {
+    if x < 1.5 {
+        return (1. - super::vec::elementary::erf(x)) * (x * x).exp();
+    }
+    let mut r = 0.;
+    for n in (1..=100).rev() {
+        r = (0.5 * f64::from(n)) / (x + r);
+    }
+    0.5 * std::f64::consts::FRAC_2_SQRT_PI / (x + r)
+}
+fn erfc_value(x: f64) -> f64 {
+    if x < 1.5 { 1. - super::vec::elementary::erf(x) } else { erfcx_value(x) * (-x * x).exp() }
+}
+fn log_ndtr_value(x: f64) -> f64 {
+    let t = x * std::f64::consts::FRAC_1_SQRT_2;
+    if t < 0. { (0.5 * erfcx_value(-t)).ln() - t * t } else { (-0.5 * erfc_value(t)).ln_1p() }
+}
+
+// Invert the log of the smaller tail. Newton steps use the ratio of the
+// Gaussian density and the tail, so even subnormal probabilities work.
+fn inverse_tail(log_p: f64) -> f64 {
+    if log_p == f64::NEG_INFINITY {
+        return f64::INFINITY;
+    }
+    let mut x = (-2. * log_p).sqrt();
+    for _ in 0..8 {
+        let scaled = erfcx_value(x * std::f64::consts::FRAC_1_SQRT_2);
+        let residual = (0.5 * scaled).ln() - 0.5 * x * x - log_p;
+        x += residual * scaled * (std::f64::consts::PI / 2.).sqrt();
+    }
+    x
+}
+fn ndtri_value(p: f64) -> f64 {
+    if p == 0.5 {
+        return 0.;
+    }
+    if p < 0.5 { -inverse_tail(p.ln()) } else { inverse_tail((-p).ln_1p()) }
+}
+fn erfinv_value(x: f64) -> f64 {
+    if x.abs() < 1e-8 {
+        return x * std::f64::consts::PI.sqrt() * 0.5;
+    }
+    (inverse_tail((-x.abs()).ln_1p() - std::f64::consts::LN_2) * std::f64::consts::FRAC_1_SQRT_2)
+        .copysign(x)
+}
+fn entr_value(x: f64) -> f64 {
+    if x == 0. {
+        0.
+    } else if x < 0. {
+        f64::NEG_INFINITY
+    } else {
+        -x * x.ln()
+    }
+}
+fn evaluate<T: Real>(x: T, f: fn(f64) -> f64) -> T {
+    T::from_f64(f(x.to_f64()))
+}
+
+vec_op! {
+    Erf: long |[x]| x.erf();
+    Erfc: long |[x]| x.map(|a|evaluate(a,erfc_value));
+    Erfinv: long |[x]| x.map(|a|evaluate(a,erfinv_value));
+    Erfcx: long |[x]| x.map(|a|evaluate(a,erfcx_value));
+    Entr: long |[x]| x.map(|a|evaluate(a,entr_value));
+    Ndtri: long |[x]| x.map(|a|evaluate(a,ndtri_value));
+    LogNdtr: long |[x]| x.map(|a|evaluate(a,log_ndtr_value));
+}
+
+macro_rules! special_kernels {
+    ($($kernel:ident,$op:ident,$dispatch:ident;)*)=>{$(
+        pub fn $kernel(it:&mut TensorIterator)->Result<()>{
+            torch2rust_aten::$dispatch!(it.dtype(0),stringify!($kernel),T=>{
+                cpu_kernel_vec::<T,1>(it,grain::FUNCTION,$op)
+            })
+        }
+    )*};
+}
+special_kernels! {
+    erf_kernel,Erf,at_dispatch_opmath;
+    erfc_kernel,Erfc,at_dispatch_opmath;
+    erfinv_kernel,Erfinv,at_dispatch_opmath;
+    special_erfcx_kernel,Erfcx,at_dispatch_floating_types;
+    special_entr_kernel,Entr,at_dispatch_opmath;
+    special_ndtri_kernel,Ndtri,at_dispatch_floating_types;
+    special_log_ndtr_kernel,LogNdtr,at_dispatch_floating_types;
+}

@@ -3411,6 +3411,69 @@ t2r_status t2r_eq(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** 
 t2r_status t2r_equal(const t2r_tensor* self, const t2r_tensor* other, t2r_bool* result);
 
 /**
+ * erf(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_erf(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * erf_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_erf_(t2r_tensor* self);
+
+/**
+ * erf.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_erf_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * erfc(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_erfc(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * erfc_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_erfc_(t2r_tensor* self);
+
+/**
+ * erfc.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_erfc_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * erfinv(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_erfinv(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * erfinv_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_erfinv_(t2r_tensor* self);
+
+/**
+ * erfinv.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_erfinv_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * exp(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -6801,6 +6864,786 @@ t2r_status t2r_sort(
 t2r_status t2r_sort_stable(
     const t2r_tensor* self, const t2r_bool* stable, int64_t dim, t2r_bool descending,
     t2r_tensor** values, t2r_tensor** indices);
+
+/**
+ * special_chebyshev_polynomial_t(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_t(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_t.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_t_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_t.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_t_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_t.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_t_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_t.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_t_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_t.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_t_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_u(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_u(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_u.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_u_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_u.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_u_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_u.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_u_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_u.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_u_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_u.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_u_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_v(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_v(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_v.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_v_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_v.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_v_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_v.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_v_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_v.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_v_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_v.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_v_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_w(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_w(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_w.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_w_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_w.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_chebyshev_polynomial_w_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_chebyshev_polynomial_w.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_w_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_w.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_w_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_chebyshev_polynomial_w.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_chebyshev_polynomial_w_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_entr(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_entr(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_entr.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_entr_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_erf(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_erf(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_erf.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_erf_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_erfc(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_erfc(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_erfc.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_erfc_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_erfcx(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_erfcx(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_erfcx.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_erfcx_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_erfinv(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_erfinv(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_erfinv.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_erfinv_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_exp2(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_exp2(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_exp2.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_exp2_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_expit(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_expit(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_expit.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_expit_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_expm1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_expm1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_expm1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_expm1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_h(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_h(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_h.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_h_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_h.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_h_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_h.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_h_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_h.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_h_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_h.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_h_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_he(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_he(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_he.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_he_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_he.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_hermite_polynomial_he_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_hermite_polynomial_he.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_he_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_he.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_he_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_hermite_polynomial_he.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_hermite_polynomial_he_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_laguerre_polynomial_l(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_laguerre_polynomial_l(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_laguerre_polynomial_l.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_laguerre_polynomial_l_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_laguerre_polynomial_l.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_laguerre_polynomial_l_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_laguerre_polynomial_l.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_laguerre_polynomial_l_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_laguerre_polynomial_l.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_laguerre_polynomial_l_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_laguerre_polynomial_l.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_laguerre_polynomial_l_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_legendre_polynomial_p(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_legendre_polynomial_p(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_legendre_polynomial_p.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_legendre_polynomial_p_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_legendre_polynomial_p.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_legendre_polynomial_p_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_legendre_polynomial_p.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_legendre_polynomial_p_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_legendre_polynomial_p.x_scalar_out(Scalar x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_legendre_polynomial_p_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_legendre_polynomial_p.n_scalar_out(Tensor x, Scalar n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_legendre_polynomial_p_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_log1p(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_log1p(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_log1p.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_log1p_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_log_ndtr(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_log_ndtr(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_log_ndtr.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_log_ndtr_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_ndtr(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_ndtr(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_ndtr.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_ndtr_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_ndtri(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_ndtri(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_ndtri.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_ndtri_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_round(Tensor self, *, int decimals=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_round(const t2r_tensor* self, int64_t decimals, t2r_tensor** result);
+
+/**
+ * special_round.out(Tensor self, *, int decimals=0, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_round_out(const t2r_tensor* self, int64_t decimals, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_t(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_t.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_t.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_t.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_t.x_scalar_out(Scalar x, Tensor n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_t.n_scalar_out(Tensor x, Scalar n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_t_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_u(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_u.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_u.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_u.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_u.x_scalar_out(Scalar x, Tensor n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_u.n_scalar_out(Tensor x, Scalar n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_u_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_v(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_v.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_v.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_v.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_v.x_scalar_out(Scalar x, Tensor n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_v.n_scalar_out(Tensor x, Scalar n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_v_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_w(Tensor x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_w.x_scalar(Scalar x, Tensor n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w_x_scalar(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_w.n_scalar(Tensor x, Scalar n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w_n_scalar(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor** result);
+
+/**
+ * special_shifted_chebyshev_polynomial_w.out(Tensor x, Tensor n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w_out(
+    const t2r_tensor* x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_w.x_scalar_out(Scalar x, Tensor n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w_x_scalar_out(
+    t2r_scalar x, const t2r_tensor* n, t2r_tensor* out);
+
+/**
+ * special_shifted_chebyshev_polynomial_w.n_scalar_out(Tensor x, Scalar n, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_shifted_chebyshev_polynomial_w_n_scalar_out(
+    const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_sinc(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_sinc(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_sinc.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_sinc_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * split.Tensor(Tensor(a -> *) self, SymInt split_size, int dim=0) -> Tensor(a)[]

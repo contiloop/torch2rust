@@ -1438,7 +1438,7 @@ aten/src/ATen/native/mps/kernels/Activation.h,replaced,crates/torch2rust-gpu/src
 aten/src/ATen/native/mps/kernels/ActivationKernel.metal,partial,crates/torch2rust-gpu/src/native/Activation.rs,elu hardshrink hardsigmoid hardswish softshrink
 aten/src/ATen/native/mps/kernels/Amp.metal,todo,,
 aten/src/ATen/native/mps/kernels/Attention.metal,replaced,crates/torch2rust-gpu/src/native/Attention.rs,
-aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,copysign igamma logaddexp nextafter polar polynomials xlogy zeta
+aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,copysign igamma logaddexp nextafter polar xlogy zeta
 aten/src/ATen/native/mps/kernels/Bucketization.metal,todo,,
 aten/src/ATen/native/mps/kernels/Col2Im.metal,todo,,
 aten/src/ATen/native/mps/kernels/ConstantKernel.metal,replaced,crates/torch2rust-gpu/src/native/PointwiseOpsKernel.rs,
@@ -1473,7 +1473,7 @@ aten/src/ATen/native/mps/kernels/SpecialOps.metal,todo,,
 aten/src/ATen/native/mps/kernels/TensorCompare.h,replaced,crates/torch2rust-gpu/src/native/TensorCompare.rs,
 aten/src/ATen/native/mps/kernels/TensorCompare.metal,replaced,crates/torch2rust-gpu/src/native/TensorCompare.rs,
 aten/src/ATen/native/mps/kernels/TriangularOps.metal,replaced,crates/torch2rust-gpu/src/native/Shape.rs,
-aten/src/ATen/native/mps/kernels/UnaryKernel.metal,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma erf erfc erfinv lgamma polygamma
+aten/src/ATen/native/mps/kernels/UnaryKernel.metal,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma lgamma polygamma
 aten/src/ATen/native/mps/kernels/UnfoldBackward.metal,todo,,
 aten/src/ATen/native/mps/kernels/UpSample.h,todo,,
 aten/src/ATen/native/mps/kernels/UpSample.metal,todo,,
@@ -1483,7 +1483,7 @@ aten/src/ATen/native/mps/operations/AdaptivePooling.mm,partial,crates/torch2rust
 aten/src/ATen/native/mps/operations/Amp.mm,todo,,
 aten/src/ATen/native/mps/operations/Attention.mm,partial,crates/torch2rust-gpu/src/native/Attention.rs,_scaled_dot_product_attention_math_for_mps which other operators stand for
 aten/src/ATen/native/mps/operations/BinaryKernel.h,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
-aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,complex copysign igamma logaddexp nextafter polar polynomials xlogy zeta
+aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,complex copysign igamma logaddexp nextafter polar xlogy zeta
 aten/src/ATen/native/mps/operations/BinaryOps.mm,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/mps/operations/BitwiseOps.mm,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/mps/operations/Blas.mm,partial,crates/torch2rust-gpu/src/native/LinearAlgebra.rs,vdot
@@ -1541,7 +1541,7 @@ aten/src/ATen/native/mps/operations/SpecialOps.mm,todo,,
 aten/src/ATen/native/mps/operations/SummaryOps.mm,todo,,
 aten/src/ATen/native/mps/operations/TensorCompare.mm,partial,crates/torch2rust-gpu/src/native/TensorCompare.rs,isin nan_to_num
 aten/src/ATen/native/mps/operations/TriangularOps.mm,partial,crates/torch2rust-gpu/src/native/Shape.rs,tril_indices triu_indices
-aten/src/ATen/native/mps/operations/UnaryKernel.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma erf erfc erfinv lgamma polygamma
+aten/src/ATen/native/mps/operations/UnaryKernel.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma lgamma polygamma
 aten/src/ATen/native/mps/operations/UnaryOps.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,conj_physical logit
 aten/src/ATen/native/mps/operations/UnfoldBackward.mm,todo,,
 aten/src/ATen/native/mps/operations/Unique.mm,todo,,

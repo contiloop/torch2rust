@@ -216,3 +216,25 @@ def transcendental():
             yield call(name, self=a)
         for name in ("atan2", "arctan2"):
             yield call(name, self=a, other=T([3], dtype))
+
+
+POLYNOMIALS = [
+    *(prefix + "chebyshev_polynomial_" + kind for prefix in ("", "shifted_") for kind in "tuvw"),
+    "hermite_polynomial_h", "hermite_polynomial_he", "legendre_polynomial_p", "laguerre_polynomial_l",
+]
+
+
+@with_own_numbers(396)
+def special_functions():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.1, 0.2, 0.3, 0.51, 0.62, 0.81])
+        for name in ("erf", "erfc", "erfinv"):
+            yield call(name, self=a)
+        for name in ("erf", "erfc", "erfinv", "erfcx", "expit", "expm1", "exp2", "sinc", "log1p",
+                     "ndtr", "ndtri", "log_ndtr", "entr", "round"):
+            yield call("special_" + name, self=a)
+        for name in POLYNOMIALS:
+            n = T([3], dtype, value=[0, 1, 5])
+            yield call("special_" + name, x=a, n=n)
+            yield call("special_" + name + ".x_scalar", x=0.25, n=n)
+            yield call("special_" + name + ".n_scalar", x=a, n=3)

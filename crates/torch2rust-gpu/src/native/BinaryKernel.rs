@@ -2,8 +2,8 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
 //   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
-//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: complex, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
-//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: complex, copysign, igamma, logaddexp, nextafter, polar, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: copysign, igamma, logaddexp, nextafter, polar, xlogy, zeta)
 //   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
@@ -24,6 +24,19 @@
 //   replaced aten/src/ATen/native/cuda/BinaryGeometricKernels.cu
 //   replaced aten/src/ATen/native/cuda/Pow.cuh
 //   replaced aten/src/ATen/native/cuda/PowKernel.cu
+
+//   replaced aten/src/ATen/native/cuda/chebyshev_polynomial_t.cu
+//   replaced aten/src/ATen/native/cuda/chebyshev_polynomial_u.cu
+//   replaced aten/src/ATen/native/cuda/chebyshev_polynomial_v.cu
+//   replaced aten/src/ATen/native/cuda/chebyshev_polynomial_w.cu
+//   replaced aten/src/ATen/native/cuda/hermite_polynomial_h.cu
+//   replaced aten/src/ATen/native/cuda/hermite_polynomial_he.cu
+//   replaced aten/src/ATen/native/cuda/laguerre_polynomial_l.cu
+//   replaced aten/src/ATen/native/cuda/legendre_polynomial_p.cu
+//   replaced aten/src/ATen/native/cuda/shifted_chebyshev_polynomial_t.cu
+//   replaced aten/src/ATen/native/cuda/shifted_chebyshev_polynomial_u.cu
+//   replaced aten/src/ATen/native/cuda/shifted_chebyshev_polynomial_v.cu
+//   replaced aten/src/ATen/native/cuda/shifted_chebyshev_polynomial_w.cu
 
 //! Functions of two elements: arithmetic, comparisons, powers and some derivatives.
 
@@ -718,6 +731,71 @@ fn hypot<F: Float>(a: F, b: F) -> F {
     )
 }
 
+operations! {
+    Polynomial {
+        ChebyshevT => special_chebyshev_polynomial_t(x,n,limit),
+        ChebyshevU => special_chebyshev_polynomial_u(x,n,limit),
+        ChebyshevV => special_chebyshev_polynomial_v(x,n,limit),
+        ChebyshevW => special_chebyshev_polynomial_w(x,n,limit),
+        HermiteH => special_hermite_polynomial_h(x,n,limit),
+        HermiteHe => special_hermite_polynomial_he(x,n,limit),
+        LaguerreL => special_laguerre_polynomial_l(x,n,limit),
+        LegendreP => special_legendre_polynomial_p(x,n,limit),
+        ShiftedChebyshevT => special_shifted_chebyshev_polynomial_t(x,n,limit),
+        ShiftedChebyshevU => special_shifted_chebyshev_polynomial_u(x,n,limit),
+        ShiftedChebyshevV => special_shifted_chebyshev_polynomial_v(x,n,limit),
+        ShiftedChebyshevW => special_shifted_chebyshev_polynomial_w(x,n,limit),
+    }
+}
+
+#[cube]
+fn special_chebyshev_polynomial_t<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ChebyshevT)
+}
+#[cube]
+fn special_chebyshev_polynomial_u<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ChebyshevU)
+}
+#[cube]
+fn special_chebyshev_polynomial_v<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ChebyshevV)
+}
+#[cube]
+fn special_chebyshev_polynomial_w<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ChebyshevW)
+}
+#[cube]
+fn special_hermite_polynomial_h<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::HermiteH)
+}
+#[cube]
+fn special_hermite_polynomial_he<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::HermiteHe)
+}
+#[cube]
+fn special_laguerre_polynomial_l<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::LaguerreL)
+}
+#[cube]
+fn special_legendre_polynomial_p<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::LegendreP)
+}
+#[cube]
+fn special_shifted_chebyshev_polynomial_t<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ShiftedChebyshevT)
+}
+#[cube]
+fn special_shifted_chebyshev_polynomial_u<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ShiftedChebyshevU)
+}
+#[cube]
+fn special_shifted_chebyshev_polynomial_v<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ShiftedChebyshevV)
+}
+#[cube]
+fn special_shifted_chebyshev_polynomial_w<F: Float>(x: F, n: F, limit: F) -> F {
+    polynomial::<F>(x, n, limit, Polynomial::ShiftedChebyshevW)
+}
 #[cube]
 fn gcd<I: Int>(a: I, b: I) -> I {
     let z = I::from_int(0);
@@ -749,4 +827,77 @@ pub(crate) fn gcd_kernel(it: &TensorIterator, lcm: bool) -> Result<()> {
         ));
     }
     elementwise(it, division_type(it, "gcd")?, op, &[])
+}
+
+#[cube]
+fn polynomial<F: Float>(x: F, order: F, limit: F, #[comptime] op: Polynomial) -> F {
+    let zero = F::from_int(0);
+    let one = F::from_int(1);
+    let two = F::from_int(2);
+    let x = if comptime!(matches!(
+        op,
+        Polynomial::ShiftedChebyshevT
+            | Polynomial::ShiftedChebyshevU
+            | Polynomial::ShiftedChebyshevV
+            | Polynomial::ShiftedChebyshevW
+    )) {
+        two * x - one
+    } else {
+        x
+    };
+    let n = order.trunc();
+    let hermite = comptime!(op == Polynomial::HermiteH || op == Polynomial::HermiteHe);
+    let invalid = order.abs() >= F::new(f32::INFINITY) || is_nan::<F>(order) || n < zero;
+    let overflow = if comptime!(hermite) { n > limit } else { is_nan::<F>(n) };
+    let end = i64::cast_from(select(invalid || overflow, zero, n));
+    let mut prev = one;
+    let mut val = if comptime!(matches!(
+        op,
+        Polynomial::HermiteH | Polynomial::ChebyshevU | Polynomial::ShiftedChebyshevU
+    )) {
+        two * x
+    } else if comptime!(op == Polynomial::ChebyshevV || op == Polynomial::ShiftedChebyshevV) {
+        two * x - one
+    } else if comptime!(op == Polynomial::ChebyshevW || op == Polynomial::ShiftedChebyshevW) {
+        two * x + one
+    } else if comptime!(op == Polynomial::LaguerreL) {
+        one - x
+    } else {
+        x
+    };
+    let mut i = 1i64;
+    while i < end {
+        let k = F::cast_from(i);
+        let next = if comptime!(op == Polynomial::HermiteH) {
+            two * (x * val - k * prev)
+        } else if comptime!(op == Polynomial::HermiteHe) {
+            x * val - k * prev
+        } else if comptime!(op == Polynomial::LaguerreL) {
+            ((two * k + one - x) * val - k * prev) / (k + one)
+        } else if comptime!(op == Polynomial::LegendreP) {
+            ((two * k + one) * x * val - k * prev) / (k + one)
+        } else {
+            two * x * val - prev
+        };
+        prev = val;
+        val = next;
+        i += 1i64;
+    }
+    select(invalid, zero, select(overflow, F::new(f32::NAN), select(n == zero, one, val)))
+}
+
+pub(crate) fn polynomial_kernel(it: &TensorIterator, op: Polynomial) -> Result<()> {
+    let mps = it.device(0).is_mps();
+    let dtype = it.common_dtype();
+    if (mps && matches!(op, Polynomial::LaguerreL | Polynomial::LegendreP))
+        || (!mps && dtype.is_reduced_floating_type())
+    {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{op:?} for {dtype} on {}",
+            it.device(0)
+        ));
+    }
+    let elem = Elem::real(dtype, "polynomial")?;
+    elementwise(it, elem, op, &[Scalar::Long(if elem == Elem::F64 { 512 } else { 128 })])
 }

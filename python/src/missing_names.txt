@@ -165,12 +165,6 @@ member torch.Tensor.dim_order
 member torch.Tensor.dist
 member torch.Tensor.dsplit
 member torch.Tensor.eig
-member torch.Tensor.erf
-member torch.Tensor.erf_
-member torch.Tensor.erfc
-member torch.Tensor.erfc_
-member torch.Tensor.erfinv
-member torch.Tensor.erfinv_
 member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
 member torch.Tensor.fliplr
@@ -692,11 +686,6 @@ name torch.embedding_bag
 name torch.embedding_renorm_
 name torch.empty_permuted
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.erf
-name torch.erf_
-name torch.erfc
-name torch.erfc_
-name torch.erfinv
 name torch.expand_copy
 module torch.export Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.fake_quantize_per_channel_affine Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -1801,7 +1790,38 @@ name torch.sparse_compressed_tensor
 name torch.sparse_coo_tensor
 name torch.sparse_csc_tensor
 name torch.sparse_csr_tensor
-module torch.special
+name torch.special.airy_ai
+name torch.special.bessel_j0
+name torch.special.bessel_j1
+name torch.special.bessel_y0
+name torch.special.bessel_y1
+name torch.special.common_args
+name torch.special.digamma
+name torch.special.gammainc
+name torch.special.gammaincc
+name torch.special.gammaln
+name torch.special.i0
+name torch.special.i0e
+name torch.special.i1
+name torch.special.i1e
+name torch.special.log_softmax
+name torch.special.logit
+name torch.special.logsumexp
+name torch.special.modified_bessel_i0
+name torch.special.modified_bessel_i1
+name torch.special.modified_bessel_k0
+name torch.special.modified_bessel_k1
+name torch.special.multi_dim_common
+name torch.special.multigammaln
+name torch.special.polygamma
+name torch.special.psi
+name torch.special.scaled_modified_bessel_k0
+name torch.special.scaled_modified_bessel_k1
+name torch.special.softmax
+name torch.special.spherical_bessel_j0
+name torch.special.xlog1py
+name torch.special.xlogy
+name torch.special.zeta
 name torch.split_copy
 name torch.split_with_sizes_copy
 name torch.spmm

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, logit)
-//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: angle, digamma, erf, erfc, erfinv, lgamma, polygamma)
-//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: angle, digamma, erf, erfc, erfinv, lgamma, polygamma)
+//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: angle, digamma, lgamma, polygamma)
+//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: angle, digamma, lgamma, polygamma)
 //   replaced aten/src/ATen/native/cuda/AbsKernel.cu
 //   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: round with decimals)
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricAcosKernel.cu
@@ -46,6 +46,13 @@ operations! {
         Log2 => log2(x),
         Log10 => log10(x),
         Sinc => sinc(x),
+        Erf => erf(x),
+        Erfc => erfc(x),
+        Erfinv => erfinv(x),
+        Entr => special_entr(x),
+        Ndtri => special_ndtri(x),
+        LogNdtr => special_log_ndtr(x),
+        Erfcx => special_erfcx(x),
         Cos => cos(x),
         Ceil => ceil(x),
         Exp => exp(x),
@@ -129,7 +136,7 @@ fn exp2<F: Float>(x: F) -> F {
 
 #[cube]
 fn expm1<F: Float>(x: F) -> F {
-    select(x==F::from_int(0),x,x.exp_m1())
+    select(x == F::from_int(0), x, x.exp_m1())
 }
 
 #[cube]
@@ -389,4 +396,104 @@ pub(crate) fn classify(it: &TensorIterator, inf: Option<bool>) -> Result<()> {
         None => Classify::Signed,
     };
     elementwise(it, elem.opmath(), op, &[])
+}
+
+#[cube]
+fn erf<F: Float>(x: F) -> F {
+    x.erf()
+}
+
+#[cube]
+fn special_erfcx<F: Float>(x: F) -> F {
+    let one = F::from_int(1);
+    let mut r = F::from_int(0);
+    let mut n = 64i32;
+    while n > 0 {
+        r = (F::new(0.5_f32) * F::cast_from(n)) / (x + r);
+        n -= 1;
+    }
+    select(
+        x < F::new(1.25_f32),
+        (one - x.erf()) * (x * x).exp(),
+        F::cast_from(0.5641895835477563_f64) / (x + r),
+    )
+}
+#[cube]
+fn erfc<F: Float>(x: F) -> F {
+    select(x < F::new(1.25_f32), F::from_int(1) - x.erf(), special_erfcx::<F>(x) * (-x * x).exp())
+}
+
+#[cube]
+fn inverse_tail<F: Float>(log_p: F) -> F {
+    let mut x = (-F::from_int(2) * log_p).sqrt();
+    let half = F::new(0.5_f32);
+    let mut n = 0i32;
+    while n < 8 {
+        let scaled = special_erfcx::<F>(x * F::cast_from(core::f64::consts::FRAC_1_SQRT_2));
+        x += ((half * scaled).ln() - half * x * x - log_p)
+            * scaled
+            * F::cast_from(1.2533141373155001_f64);
+        n += 1;
+    }
+    select(log_p == F::new(f32::NEG_INFINITY), F::new(f32::INFINITY), x)
+}
+
+#[cube]
+fn erfinv<F: Float>(x: F) -> F {
+    let a = x.abs();
+    let magnitude = inverse_tail::<F>((F::new(0.5_f32) * (F::from_int(1) - a)).ln())
+        * F::cast_from(core::f64::consts::FRAC_1_SQRT_2);
+    select(
+        a < F::new(0.001_f32),
+        x * F::cast_from(0.886226925452758_f64),
+        select(x < F::from_int(0), -magnitude, magnitude),
+    )
+}
+
+#[cube]
+fn special_ndtri<F: Float>(x: F) -> F {
+    let half = F::new(0.5_f32);
+    let p = select(x < half, x, F::from_int(1) - x);
+    let y = inverse_tail::<F>(p.ln());
+    select(x == half, F::from_int(0), select(x < half, -y, y))
+}
+
+#[cube]
+fn special_log_ndtr<F: Float>(x: F) -> F {
+    let t = x * F::cast_from(core::f64::consts::FRAC_1_SQRT_2);
+    let half = F::new(0.5_f32);
+    select(
+        t < F::from_int(0),
+        (half * special_erfcx::<F>(-t)).ln() - t * t,
+        (-half * erfc::<F>(t)).log1p(),
+    )
+}
+
+#[cube]
+fn special_entr<F: Float>(x: F) -> F {
+    let z = F::from_int(0);
+    select(x == z, z, select(x < z, F::new(f32::NEG_INFINITY), -x * x.ln()))
+}
+
+pub(crate) fn special(it: &TensorIterator, op: Real) -> Result<()> {
+    let mps = it.device(0).is_mps();
+    let dtype = it.dtype(0);
+    if (mps && matches!(op, Real::Ndtri | Real::LogNdtr))
+        || (!mps
+            && dtype.is_reduced_floating_type()
+            && matches!(op, Real::Ndtri | Real::LogNdtr | Real::Erfcx))
+    {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{op:?} for {dtype} on {}",
+            it.device(0)
+        ));
+    }
+    if mps && dtype.is_complex_type() {
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "{op:?} is not supported for {dtype} on mps"
+        ));
+    }
+    real_kernel(it, op)
 }

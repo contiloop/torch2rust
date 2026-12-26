@@ -16,6 +16,7 @@ from . import random as random
 from . import return_types as return_types
 from . import safetensors as safetensors
 from . import serialization as serialization
+from . import special as special
 from . import types as types
 from . import utils as utils
 from torch2rust._C import Generator as Generator
@@ -254,6 +255,11 @@ from torch2rust._C._VariableFunctions import empty_like as empty_like
 from torch2rust._C._VariableFunctions import empty_strided as empty_strided
 from torch2rust._C._VariableFunctions import eq as eq
 from torch2rust._C._VariableFunctions import equal as equal
+from torch2rust._C._VariableFunctions import erf as erf
+from torch2rust._C._VariableFunctions import erf_ as erf_
+from torch2rust._C._VariableFunctions import erfc as erfc
+from torch2rust._C._VariableFunctions import erfc_ as erfc_
+from torch2rust._C._VariableFunctions import erfinv as erfinv
 from torch2rust._C._VariableFunctions import exp as exp
 from torch2rust._C._VariableFunctions import exp2 as exp2
 from torch2rust._C._VariableFunctions import exp2_ as exp2_

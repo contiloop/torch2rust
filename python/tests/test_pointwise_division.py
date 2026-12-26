@@ -183,3 +183,20 @@ def test_inplace_inverse_hyperbolic(name):
         return a.grad
 
     compare(run)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS + ["int32"])
+def test_special(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects double precision")
+
+    def x(m):
+        return m.tensor([-2, -1, -0.5, 0.0, 0.2, 0.75, 1, 2], dtype=getattr(m, dtype), device=device)
+
+    for name in "erf erfc erfinv erfcx expit expm1 exp2 sinc log1p ndtr ndtri log_ndtr entr round".split():
+        compare(lambda m: getattr(m.special, name)(x(m)))
+    for name in [*(p + "chebyshev_polynomial_" + k for p in ("", "shifted_") for k in "tuvw"),
+                 "hermite_polynomial_h", "hermite_polynomial_he", "legendre_polynomial_p", "laguerre_polynomial_l"]:
+        compare(lambda m: getattr(m.special, name)(x(m), 3))
+        compare(lambda m: getattr(m.special, name)(0.25, x(m)))

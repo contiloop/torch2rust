@@ -229,6 +229,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     functions.extend(functional::bindings());
     add_functions(module, "_VariableFunctions", Place::Torch, functions)?;
     add_functions(module, "_nn", Place::Nn, Vec::new())?;
+    add_functions(module, "_special", Place::Special, Vec::new())?;
     add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;

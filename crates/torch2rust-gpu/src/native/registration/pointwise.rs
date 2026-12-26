@@ -13,6 +13,26 @@ mod unary_ops;
 
 kernel_family! { pointwise
     GpuKernels {
+        erf_out: |it,_,_| unary_ops::special(it,Real::Erf),
+        erfc_out: |it,_,_| unary_ops::special(it,Real::Erfc),
+        erfinv_out: |it,_,_| unary_ops::special(it,Real::Erfinv),
+        special_entr_out: |it,_,_| unary_ops::special(it,Real::Entr),
+        special_ndtri_out: |it,_,_| unary_ops::special(it,Real::Ndtri),
+        special_log_ndtr_out: |it,_,_| unary_ops::special(it,Real::LogNdtr),
+        special_erfcx_out: |it,_,_| unary_ops::special(it,Real::Erfcx),
+        special_chebyshev_polynomial_t_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevT),
+        special_chebyshev_polynomial_u_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevU),
+        special_chebyshev_polynomial_v_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevV),
+        special_chebyshev_polynomial_w_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevW),
+        special_hermite_polynomial_h_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::HermiteH),
+        special_hermite_polynomial_he_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::HermiteHe),
+        special_laguerre_polynomial_l_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::LaguerreL),
+        special_legendre_polynomial_p_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::LegendreP),
+        special_shifted_chebyshev_polynomial_t_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevT),
+        special_shifted_chebyshev_polynomial_u_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevU),
+        special_shifted_chebyshev_polynomial_v_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevV),
+        special_shifted_chebyshev_polynomial_w_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevW),
+
         acos_out: |it,_,_| real_kernel(it,Real::Acos),
         asin_out: |it,_,_| real_kernel(it,Real::Asin),
         atan_out: |it,_,_| real_kernel(it,Real::Atan),
@@ -194,7 +214,13 @@ kernel_family! { pointwise
         reciprocal_out: |iter, _, _| real_kernel(iter, Real::Reciprocal),
         relu: aten::activation::relu,
         relu_: aten::activation::relu_,
-        round_decimals_out: |iter, _, decimals, _| unary_ops::round_decimals_kernel(iter, decimals),
+        round_decimals_out: |iter, a, decimals, out| {
+            if decimals == 0 {
+                aten::unary_ops::integer_no_op_out(iter, a, out, |it| real_kernel(it, Real::Round))
+            } else {
+                unary_ops::round_decimals_kernel(iter, decimals)
+            }
+        },
         round_out: |iter, self_, out| {
             aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
                 real_kernel(iter, Real::Round)

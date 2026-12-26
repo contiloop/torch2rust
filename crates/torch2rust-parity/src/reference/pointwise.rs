@@ -39,6 +39,26 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        erf_out: |it,_,_| elementwise(it,real(|x|special_value("erf",x))),
+        erfc_out: |it,_,_| elementwise(it,real(|x|special_value("erfc",x))),
+        erfinv_out: |it,_,_| elementwise(it,real(|x|special_value("erfinv",x))),
+        special_entr_out: |it,_,_| elementwise(it,real(|x|special_value("special_entr",x))),
+        special_ndtri_out: |it,_,_| elementwise(it,real(|x|special_value("special_ndtri",x))),
+        special_log_ndtr_out: |it,_,_| elementwise(it,real(|x|special_value("special_log_ndtr",x))),
+        special_erfcx_out: |it,_,_| elementwise(it,real(|x|special_value("special_erfcx",x))),
+        special_chebyshev_polynomial_t_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ChebyshevT",x,n))),
+        special_chebyshev_polynomial_u_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ChebyshevU",x,n))),
+        special_chebyshev_polynomial_v_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ChebyshevV",x,n))),
+        special_chebyshev_polynomial_w_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ChebyshevW",x,n))),
+        special_hermite_polynomial_h_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("HermiteH",x,n))),
+        special_hermite_polynomial_he_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("HermiteHe",x,n))),
+        special_laguerre_polynomial_l_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("LaguerreL",x,n))),
+        special_legendre_polynomial_p_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("LegendreP",x,n))),
+        special_shifted_chebyshev_polynomial_t_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ShiftedChebyshevT",x,n))),
+        special_shifted_chebyshev_polynomial_u_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ShiftedChebyshevU",x,n))),
+        special_shifted_chebyshev_polynomial_v_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ShiftedChebyshevV",x,n))),
+        special_shifted_chebyshev_polynomial_w_out: |it,_,_,_| elementwise(it,reals(|[x,n]|reference_polynomial("ShiftedChebyshevW",x,n))),
+
         __lshift__: torch2rust_aten::ops::bitwise_left_shift::call,
         __lshift___scalar: torch2rust_aten::ops::bitwise_left_shift_tensor_scalar::call,
         __ilshift__: torch2rust_aten::ops::bitwise_left_shift_::call,
@@ -360,4 +380,67 @@ kernel_family! { pointwise
             })
         },
     }
+}
+
+fn special_value(name: &str, x: f64) -> f64 {
+    let cdf = |v: f64| normal_cdf(v);
+    match name {
+        "erf" => 2. * cdf(x * std::f64::consts::SQRT_2) - 1.,
+        "erfc" => 2. * cdf(-x * std::f64::consts::SQRT_2),
+        "special_erfcx" => 2. * cdf(-x * std::f64::consts::SQRT_2) * (x * x).exp(),
+        "special_log_ndtr" => cdf(x).ln(),
+        "special_entr" => {
+            if x == 0. {
+                0.
+            } else if x < 0. {
+                f64::NEG_INFINITY
+            } else {
+                -x * x.ln()
+            }
+        }
+        "erfinv" | "special_ndtri" => {
+            let p = if name == "erfinv" { 0.5 * (x + 1.) } else { x };
+            if !(0.0..=1.).contains(&p) {
+                return f64::NAN;
+            }
+            if p == 0.0 || p == 1.0 {
+                return f64::INFINITY.copysign(p - 0.5);
+            }
+            let (mut a, mut b) = (-5., 5.);
+            for _ in 0..60 {
+                let m = (a + b) * 0.5;
+                if cdf(m) < p {
+                    a = m;
+                } else {
+                    b = m;
+                }
+            }
+            if name == "erfinv" { a * std::f64::consts::FRAC_1_SQRT_2 } else { a }
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn reference_polynomial(kind: &str, x: f64, n: f64) -> f64 {
+    if !n.is_finite() || n.trunc() < 0. {
+        return 0.;
+    }
+    let x = if kind.starts_with("Shifted") { 2. * x - 1. } else { x };
+    let mut prev = 0.;
+    let mut y = 1.;
+    for k in 0..n as i64 {
+        let d = k as f64;
+        let (a, b) = match kind {
+            "HermiteH" => (2. * x, 2. * d),
+            "HermiteHe" => (x, d),
+            "LaguerreL" => ((2. * d + 1. - x) / (d + 1.), d / (d + 1.)),
+            "LegendreP" => ((2. * d + 1.) * x / (d + 1.), d / (d + 1.)),
+            k if d == 0. && k.ends_with('T') => (x, 0.),
+            k if d == 0. && k.ends_with('V') => (2. * x - 1., 0.),
+            k if d == 0. && k.ends_with('W') => (2. * x + 1., 0.),
+            _ => (2. * x, 1.),
+        };
+        (prev, y) = (y, a * y - b * prev);
+    }
+    y
 }

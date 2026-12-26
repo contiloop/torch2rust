@@ -82,6 +82,13 @@ const ELEMENTWISE: &[Case] = cases! {
     "rad2deg" [M], |x| ops::rad2deg::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
     "deg2rad" [M], |x| ops::deg2rad::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
     "atan2" [M,M], |x|ops::atan2::call(&x[0],&x[1]);
+    "erf" [M], |x|ops::erf::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "erfc" [M], |x|ops::erfc::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "erfinv" [M], |x|ops::erfinv::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "special_entr" [M], |x|ops::special_entr::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "special_ndtri" [M], |x|ops::special_ndtri::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "special_log_ndtr" [M], |x|ops::special_log_ndtr::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "special_erfcx" [M], |x|ops::special_erfcx::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);
@@ -135,4 +142,4 @@ tests! { elementwise ELEMENTWISE }
 
 // These nodes only raise the in-place derivative error in derivatives.yaml.
 // test_inplace_inverse_hyperbolic checks the errors against PyTorch.
-pub(super) const NOT_CHECKED: &[&str] = &["AcoshBackward1","AsinhBackward1","AtanhBackward1"];
+pub(super) const NOT_CHECKED: &[&str] = &["AcoshBackward1", "AsinhBackward1", "AtanhBackward1"];
