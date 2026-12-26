@@ -576,7 +576,7 @@ impl<'a> Translator<'a> {
                 Condition::Defined { name, value }
                     if is_single && !crate::torchgen::utils::has_ident(&then.code, name) =>
                 {
-                    format!("{}.is_some()", value.borrow())
+                    format!("{}.is_some()", value.operand())
                 }
                 Condition::Defined { name, value } => {
                     format!("let Some({name}) = {}", value.borrow())
@@ -1196,8 +1196,7 @@ mod tests {
                  Clone::clone(grad) }"
             }),
             ("weight.defined() ? x : weight", "Tensor?", {
-                "if let Some(weight) = weight.as_ref() { Some(Clone::clone(x)) } else { \
-                 Clone::clone(&weight) }"
+                "if weight.is_some() { Some(Clone::clone(x)) } else { Clone::clone(&weight) }"
             }),
             ("weight.neg()", "Tensor", "ops::neg::call(defined(weight.as_ref())?)?"),
             (
@@ -1206,6 +1205,7 @@ mod tests {
                 { "weight.as_ref().map(|weight| weight.sizes())" },
             ),
             ("mode.has_value() ? std::optional<T>(mode.value()) : std::nullopt", "Str?", "mode"),
+            ("mode.has_value() ? 1 : 0", "Int", "if mode.is_some() { 1 } else { 0 }"),
             ("!dtype || isDifferentiableType(*dtype)", "Bool", {
                 "dtype.is_none_or(|dtype| dtype.is_floating_type() || dtype.is_complex_type())"
             }),
