@@ -461,6 +461,10 @@ const NOT_ON_CUDA: &[&str] = &[
     "Nll::CrossEntropy",
     "Pack",
     "Prepare",
+    // Only Metal uses the input dtype for these intermediate roundings.
+    "ReducedGelu",
+    "ReducedLerp",
+    "Scaled",
     "SmallTiles",
     "Tile",
     "TransformTiles",

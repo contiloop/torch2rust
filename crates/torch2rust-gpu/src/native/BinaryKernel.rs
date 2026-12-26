@@ -21,7 +21,7 @@
 //! Functions of two elements: arithmetic, comparisons, powers and some derivatives.
 
 use super::elem::{Elem, checked, is_nan};
-use super::loops::{elementwise, operations};
+use super::loops::{Operation, elementwise, operations};
 use cubecl::prelude::*;
 use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
@@ -283,7 +283,7 @@ pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Scaled(Elem);
 
-impl super::loops::Operation for Scaled {
+impl Operation for Scaled {
     fn expand(&self, scope: &cubecl::ir::Scope, x: &[super::loops::V]) -> smallvec::SmallVec<[super::loops::V; 2]> {
         use super::loops::{T, round_to_storage};
         let product = mul::expand::<T>(scope, x[1], x[2]);
