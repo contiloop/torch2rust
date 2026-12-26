@@ -732,3 +732,70 @@ fn differentiable_cumprod_backward(grad: &Tensor, input: &Tensor, dim: i64) -> R
         .collect::<Result<_>>()?;
     ops::cat::call(&slices, dim)
 }
+
+/// Grid spacing in each requested direction of `gradient`.
+pub enum Spacing {
+    Uniform(f64),
+    Coordinates(Tensor),
+}
+
+pub fn gradient(x: &Tensor, dims: &[i64], steps: &[Spacing], order: i64) -> Result<Vec<Tensor>> {
+    torch_check!(x.dtype() != ScalarType::Byte, "torch.gradient does not support uint8 input.");
+    torch_check!(
+        steps.len() == dims.len(),
+        "torch.gradient expected spacing and dim arguments to have the same length"
+    );
+    torch_check!(
+        order == 1 || order == 2,
+        "torch.gradient only supports edge_order=1 and edge_order=2."
+    );
+    crate::wrap_dim_utils::dim_list_to_bitset(dims, x.dim())?;
+    dims.iter().zip(steps).map(|(&axis,spacing)|{
+        let d=maybe_wrap_dim(axis,x.dim(),false)?;
+        let n=x.try_size(d)?;
+        torch_check!(n>order,"torch.gradient expected each dimension size to be at least edge_order+1");
+        let slice=|i,l|x.try_narrow(d,i,l);
+        let point=|i|slice(i,1);
+        let (start,center,end)=match spacing{
+            Spacing::Uniform(h)=>{
+                let center=slice(2,n-2)?.try_sub(&slice(0,n-2)?)?.try_div_scalar(*h)?.try_div_scalar(2)?;
+                let edge=|i,dir:i64|->Result<Tensor>{
+                    let a=point(i)?;
+                    let b=point(i+dir)?;
+                    let delta=if order==1{b.try_sub(&a)?}else{
+                        a.try_mul_scalar(-1.5)?.try_add(&b.try_mul_scalar(2)?)?.try_sub(&point(i+2*dir)?.try_mul_scalar(0.5)?)?
+                    };
+                    delta.try_div_scalar(*h*dir as f64)
+                };
+                (edge(0,1)?,center,edge(n-1,-1)?)
+            }
+            Spacing::Coordinates(grid)=>{
+                torch_check!(grid.dim()==1 && grid.device()==x.device() && grid.numel()==n,"torch.gradient expected one coordinate for every element on the same device");
+                let dx=grid.try_narrow(0,1,n-1)?.try_sub(&grid.try_narrow(0,0,n-1)?)?;
+                let mut shape=vec![1;x.dim() as usize];
+                shape[d as usize]=n-2;
+                let a=dx.try_narrow(0,0,n-2)?.try_reshape(&shape[..])?;
+                let b=dx.try_narrow(0,1,n-2)?.try_reshape(&shape[..])?;
+                let total=a.try_add(&b)?;
+                let left=b.try_neg()?.try_div(&a.try_mul(&total)?)?;
+                let middle=b.try_sub(&a)?.try_div(&a.try_mul(&b)?)?;
+                let right=a.try_div(&b.try_mul(&total)?)?;
+                let center=left.try_mul(&slice(0,n-2)?)?.try_add(&middle.try_mul(&slice(1,n-2)?)?)?.try_add(&right.try_mul(&slice(2,n-2)?)?)?;
+                let edge=|i,dir:i64,j|->Result<Tensor>{
+                    let h=dx.try_select(0,j)?.try_mul_scalar(dir)?;
+                    let u=point(i)?;
+                    let v=point(i+dir)?;
+                    if order==1{return v.try_sub(&u)?.try_div(&h)}
+                    let k=dx.try_select(0,j+dir)?.try_mul_scalar(dir)?;
+                    let sum=h.try_add(&k)?;
+                    let a=h.try_mul_scalar(2)?.try_add(&k)?.try_neg()?.try_div(&h.try_mul(&sum)?)?;
+                    let b=sum.try_div(&h.try_mul(&k)?)?;
+                    let c=h.try_neg()?.try_div(&k.try_mul(&sum)?)?;
+                    a.try_mul(&u)?.try_add(&b.try_mul(&v)?)?.try_add(&c.try_mul(&point(i+2*dir)?)?)
+                };
+                (edge(0,1,0)?,center,edge(n-1,-1,n-2)?)
+            }
+        };
+        ops::cat::call(&[start,center,end],d)
+    }).collect()
+}

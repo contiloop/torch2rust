@@ -97,6 +97,13 @@ impl<T> OrRaise<T> for Result<T> {
 /// has that of the interpreter, because the owner of our lock may need the interpreter to go on.
 #[inline]
 pub fn without_gil<T: Send>(py: Python<'_>, run: impl FnOnce() -> Result<T> + Send) -> PyResult<T> {
+    let _trace = if torch2rust_autograd::anomaly_mode::is_anomaly_enabled() {
+        let stack =
+            py.import("traceback")?.call_method0("format_stack")?.extract::<Vec<String>>()?;
+        Some(torch2rust_autograd::anomaly_mode::forward_trace(stack.concat()))
+    } else {
+        None
+    };
     let (result, pending) =
         detached(py, || torch2rust_c10::warnings::collect(|| catch_unwind(AssertUnwindSafe(run))));
     for warning in pending.into_iter().filter_map(torch2rust_c10::warnings::Pending::commit) {

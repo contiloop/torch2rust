@@ -259,3 +259,23 @@ pub fn as_strided_backward(
     let (sizes, strides) = (input_geometry.sizes(), input_geometry.strides());
     ops::as_strided::call(&storage, sizes, strides, Some(input_offset))
 }
+
+pub fn cat_jvp(xs: &[Tensor], dim: i64) -> Result<Tensor> {
+    let ts = xs.iter().map(crate::forward_ad::tangent_or_zero).collect::<Result<Vec<_>>>()?;
+    ops::cat::call(&ts, dim)
+}
+pub fn stack_jvp(xs: &[Tensor], dim: i64) -> Result<Tensor> {
+    let ts = xs.iter().map(crate::forward_ad::tangent_or_zero).collect::<Result<Vec<_>>>()?;
+    ops::stack::call(&ts, dim)
+}
+pub fn gather_with_keepdimed_indices(
+    t: &Tensor,
+    dim: i64,
+    indices: &Tensor,
+    keepdim: bool,
+) -> Result<Tensor> {
+    if keepdim || t.dim() == 0 {
+        return t.try_gather(dim, indices);
+    }
+    t.try_gather(dim, &indices.try_unsqueeze(dim)?)?.try_squeeze_dim(dim)
+}

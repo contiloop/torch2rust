@@ -189,6 +189,8 @@ mod documentation {
     struct Readme;
     #[doc = include_str!("../../../docs-site/getting-started-rust.md")]
     struct GettingStarted;
+    #[doc = include_str!("../../../docs-site/custom-gradients.md")]
+    struct CustomGradients;
     #[doc = include_str!("../../../docs-site/saving-and-loading.md")]
     struct SavingAndLoading;
 }
@@ -263,6 +265,9 @@ pub use torch2rust_serialize::{
 /// assert_eq!(x.grad().unwrap().to_vec::<f32>(), [3.0; 3]);
 /// ```
 pub mod autograd {
+    pub use torch2rust_autograd::anomaly_mode::detect_anomaly;
+    pub use torch2rust_autograd::custom_function::{Function, FunctionCtx, apply, try_apply};
+    pub use torch2rust_autograd::forward_ad;
     #[doc(inline)]
     pub use torch2rust_autograd::{
         BackwardOpts, GradOpts, backward, backward_opts, enable_grad, grad, grad_opts,

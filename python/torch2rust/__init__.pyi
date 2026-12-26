@@ -66,6 +66,7 @@ from torch2rust._C import get_device as get_device
 from torch2rust._C import get_device_module as get_device_module
 from torch2rust._C import get_num_threads as get_num_threads
 from torch2rust._C import get_rng_state as get_rng_state
+from torch2rust._C import gradient as gradient
 from torch2rust._C import iinfo as iinfo
 from torch2rust._C import inference_mode as inference_mode
 from torch2rust._C import initial_seed as initial_seed
@@ -83,8 +84,11 @@ from torch2rust._C import int64 as int64
 from torch2rust._C import int64 as long
 from torch2rust._C import int7 as int7
 from torch2rust._C import int8 as int8
+from torch2rust._C import is_anomaly_check_nan_enabled as is_anomaly_check_nan_enabled
+from torch2rust._C import is_anomaly_enabled as is_anomaly_enabled
 from torch2rust._C import is_floating_point as is_floating_point
 from torch2rust._C import is_grad_enabled as is_grad_enabled
+from torch2rust._C import is_inference as is_inference
 from torch2rust._C import is_inference_mode_enabled as is_inference_mode_enabled
 from torch2rust._C import is_storage as is_storage
 from torch2rust._C import is_tensor as is_tensor
@@ -104,6 +108,7 @@ from torch2rust._C import quint4x2 as quint4x2
 from torch2rust._C import quint8 as quint8
 from torch2rust._C import save as save
 from torch2rust._C import seed as seed
+from torch2rust._C import set_anomaly_enabled as set_anomaly_enabled
 from torch2rust._C import set_default_device as set_default_device
 from torch2rust._C import set_default_dtype as set_default_dtype
 from torch2rust._C import set_grad_enabled as set_grad_enabled

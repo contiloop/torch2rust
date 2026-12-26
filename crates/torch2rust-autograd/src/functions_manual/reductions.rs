@@ -263,3 +263,72 @@ pub fn linalg_vector_norm_backward(
 ) -> Result<Option<Tensor>> {
     norm_backward_dim(grad, self_, Some(ord), norm, opt_dim.unwrap_or(&[]), keepdim)
 }
+
+pub fn evenly_read_jvp(t: &Tensor, x: &Tensor, value: &Tensor) -> Result<Tensor> {
+    let mask = x.try_eq(value)?;
+    mask.try_mul(&t.try_div(&mask.try_sum()?)?)?.try_sum()
+}
+pub fn amaxamin_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    value: &Tensor,
+    dims: &[i64],
+    keep: bool,
+) -> Result<Tensor> {
+    let mask = x.try_eq(&restore_reduced_dims(value, dims, keep)?)?;
+    sum_dims(&grad_where(&mask, t)?, dims, keep)?.try_div(&sum_dims(&mask, dims, keep)?)
+}
+pub fn logsumexp_jvp(x: &Tensor, t: &Tensor, dims: &[i64], keep: bool) -> Result<Tensor> {
+    let exp = if x.numel() == 0 {
+        x.try_exp()?
+    } else {
+        x.try_sub(&ops::amax::call(&ops::real::call(x)?, dims, true)?)?.try_exp()?
+    };
+    sum_dims(&exp.try_mul(t)?, dims, keep)?.try_div(&sum_dims(&exp, dims, keep)?)
+}
+pub fn safe_logsumexp_jvp(x: &Tensor, t: &Tensor, dims: &[i64], keep: bool) -> Result<Tensor> {
+    let result = logsumexp_jvp(x, t, dims, keep)?;
+    let count = sum_dims(&x.try_ne_scalar(f64::NEG_INFINITY)?, dims, keep)?;
+    grad_where(&count.try_ne_scalar(0)?, &result)
+}
+pub fn cumprod_jvp(t: &Tensor, x: &Tensor, y: &Tensor, dim: i64) -> Result<Tensor> {
+    let dx = ops::cumsum::call(&t.try_div(x)?, dim, None)?.try_mul(y)?;
+    let zeros = x.try_eq_scalar(0)?;
+    if x.dim() == 0 {
+        return ops::where_self::call(&zeros, t, &dx);
+    }
+    let count = ops::cumsum::call(&zeros, dim, None)?;
+    let first = zeros.try_logical_and(&count.try_eq_scalar(1)?)?;
+    let replaced = ops::where_self::call(&first, t, x)?;
+    ops::where_self::call(&count.try_ne_scalar(0)?, &ops::cumprod::call(&replaced, dim, None)?, &dx)
+}
+pub fn norm_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    p: Option<Scalar>,
+    y: &Tensor,
+    dims: &[i64],
+    keep: bool,
+) -> Result<Tensor> {
+    let order: f64 = p.unwrap_or(Scalar::Double(2.)).to()?;
+    if order == 2.0 {
+        let dot = sum_dims(&ops::real::call(&x.try_mul(&conj(t)?)?)?, dims, keep)?;
+        return zero_where_zero(&dot.try_div(y)?.try_to(dot.dtype())?, y);
+    }
+    let ones = ops::ones_like::call(y, None, None, None, None, None)?;
+    let Some(slope) = norm_backward_dim(&ones, x, p, y, dims, keep)? else { return zeros_like(y) };
+    sum_dims(&ops::real::call(&conj(&slope)?.try_mul(t)?)?, dims, keep)
+}
+pub fn norm_jvp_dim(x: &Tensor, t: &Tensor, p: Option<Scalar>, y: &Tensor) -> Result<Tensor> {
+    norm_jvp(x, t, p, y, &[], true)
+}
+pub fn linalg_vector_norm_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    p: Scalar,
+    y: &Tensor,
+    dims: Option<&[i64]>,
+    keep: bool,
+) -> Result<Tensor> {
+    norm_jvp(x, t, Some(p), y, dims.unwrap_or_default(), keep)
+}

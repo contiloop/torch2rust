@@ -8,6 +8,7 @@
 
 pub mod container;
 pub mod functional;
+pub mod global_hooks;
 pub mod hooks;
 pub mod init;
 pub mod layers;
@@ -21,6 +22,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     functional::init(module)?;
     init::init(module)?;
     let modules = crate::add_module(module, "_modules")?;
+    global_hooks::init(&modules)?;
     self::module::init_class(&modules)?;
     layers::init(&modules)?;
     container::init(&modules)?;

@@ -445,11 +445,30 @@ torch.utils.viz
 
 [gpu] Specialized GPU programming interfaces come after 0.2.0.
 torch.accelerator.graphs
+torch.backends.cuda.cuBLASModule
+torch.backends.cuda.cuFFTPlanCache
+torch.backends.cuda.cuFFTPlanCacheAttrContextProp
+torch.backends.cuda.cuFFTPlanCacheManager
+torch.backends.cuda.cufft_plan_cache
+torch.backends.cuda.matmul
 torch.cuda.gds
+torch.cuda.get_stream_from_external
 torch.cuda.graphs
 torch.cuda.green_contexts
+torch.cuda.ipc_collect
 torch.cuda.jiterator
+torch.cuda.memory.CUDAPluggableAllocator
+torch.cuda.memory.MemPool
+torch.cuda.memory.caching_allocator_alloc
+torch.cuda.memory.caching_allocator_delete
+torch.cuda.memory.caching_allocator_disabled
+torch.cuda.memory.caching_allocator_enable
+torch.cuda.memory.change_current_allocator
+torch.cuda.memory.use_mem_pool
 torch.cuda.nvtx
+torch.cuda.streams.Event.from_ipc_handle
+torch.cuda.streams.Event.ipc_handle
+torch.cuda.streams.ExternalStream
 torch.cuda.tunable
 torch.mps.compile_shader
 

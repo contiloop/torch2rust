@@ -4,6 +4,7 @@
 
 - [Getting started in Python](getting-started-python.md)
 - [Getting started in Rust](getting-started-rust.md)
+- [Define a gradient](custom-gradients.md)
 - [Getting started in C](getting-started-c.md)
 - [Coming from PyTorch](coming-from-pytorch.md)
 - [Devices and threads](devices-and-threads.md)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls, forward mode)
-//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode)
+//   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls)
+//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls)
 
 //! The formulas that are too long for `derivatives.yaml`.
 //!
@@ -14,12 +14,13 @@
 use crate::function::{IndexRange, VariableList};
 use crate::functions::tensor::to_options;
 use torch2rust_aten::expand_utils::is_expandable_to;
+use torch2rust_aten::native::type_properties::result_type;
 use torch2rust_aten::reduction::Reduction;
 use torch2rust_aten::wrap_dim_utils::dim_list_to_bitset;
 use torch2rust_aten::{Tensor, TensorGeometry, ops};
 use torch2rust_c10::{
     DimVector, GradMode, Layout, MemoryFormat, Result, Scalar, ScalarType, TensorOptions,
-    maybe_wrap_dim, promote_types, torch_check, torch_error,
+    maybe_wrap_dim, torch_check, torch_error,
 };
 
 // ---------------------------------------------------------------------------------------------------

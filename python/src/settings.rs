@@ -111,6 +111,12 @@ fn is_floating_point(input: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
+fn is_inference(input: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let tensor = tensor_argument("is_inference", input)?;
+    without_gil(input.py(), || Ok(tensor.as_impl().is_inference()))
+}
+
+#[pyfunction]
 fn is_complex(input: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(tensor_argument("is_complex", input)?.is_complex())
 }
@@ -265,6 +271,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(is_storage, module)?)?;
     module.add_function(wrap_pyfunction!(is_floating_point, module)?)?;
     module.add_function(wrap_pyfunction!(is_complex, module)?)?;
+    module.add_function(wrap_pyfunction!(is_inference, module)?)?;
     module.add_function(wrap_pyfunction!(typename, module)?)?;
     module.add_function(wrap_pyfunction!(get_default_dtype, module)?)?;
     module.add_function(wrap_pyfunction!(set_default_dtype, module)?)?;

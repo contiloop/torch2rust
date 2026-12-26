@@ -25,12 +25,24 @@ fn tensors(object: &Bound<'_, PyAny>) -> PyResult<Vec<Tensor>> {
     if is_tensor(object) {
         return Ok(vec![tensor_of(object).shallow_clone()]);
     }
+    let edge_class = object.py().import("torch2rust.autograd.graph")?.getattr("GradientEdge")?;
     let unpack = |item: PyResult<Bound<'_, PyAny>>| {
         let item = item?;
+        if item.is_instance(&edge_class)? {
+            let node = item.getattr("node")?.cast_into::<super::python_cpp_function::PyNode>()?;
+            let edge = torch2rust_autograd::Edge::new(
+                node.get().node.clone(),
+                item.getattr("output_nr")?.extract()?,
+            );
+            return without_gil(item.py(), || edge.try_as_variable());
+        }
         as_tensor(&item).map(Tensor::shallow_clone).ok_or_else(|| {
             PyTypeError::new_err(format!("expected Tensor, but got {}", type_name(&item)))
         })
     };
+    if object.is_instance(&edge_class)? {
+        return Ok(vec![unpack(Ok(object.clone()))?]);
+    }
     object.try_iter()?.map(unpack).collect()
 }
 

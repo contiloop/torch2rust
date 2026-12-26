@@ -68,6 +68,8 @@ impl ExecInfo {
 
 /// The part that nodes ask for while they are applied.
 pub(crate) struct CurrentTask {
+    pub multi: RefCell<MultiState>,
+    pub recomputed: RefCell<HashMap<usize, Vec<torch2rust_aten::Tensor>>>,
     /// The nodes on the way to the wanted inputs, or `None` when every node runs.
     pub exec_info: Option<RefCell<NodeMap<ExecInfo>>>,
 }
@@ -90,11 +92,6 @@ impl Drop for GraphTaskGuard {
     fn drop(&mut self) {
         CURRENT.set(self.0.take());
     }
-}
-
-/// Whether this thread is inside a backward pass.
-pub(crate) fn is_running() -> bool {
-    CURRENT.with_borrow(Option::is_some)
 }
 
 pub(crate) fn is_needed_by_current_task(node: &Arc<dyn Node>) -> bool {
@@ -224,4 +221,106 @@ pub(crate) fn init_to_execute(
         }
     }
     exec_info
+}
+
+/// Buffers for multi-tensor hooks live for exactly one backward pass, including
+/// error paths and nested calls. No callback runs while the buffers are borrowed.
+#[derive(Default)]
+pub(crate) struct MultiState {
+    reachable: NodeMap<()>,
+    buffers: HashMap<usize, (usize, VariableList)>,
+}
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+static WATCHERS: AtomicUsize = AtomicUsize::new(0);
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+impl MultiState {
+    pub(crate) fn new(root: &Arc<dyn Node>, waiting: &NodeMap<Waiting>) -> Self {
+        let mut state = Self::default();
+        if WATCHERS.load(Ordering::Acquire) > 0 {
+            state.reachable.extend(waiting.keys().map(|id| (*id, ())));
+            state.reachable.insert(NodeId::of(root), ());
+        }
+        state
+    }
+}
+pub struct MultiHook {
+    id: usize,
+    tensors: Vec<std::sync::Weak<torch2rust_c10::TensorImpl>>,
+    any: bool,
+}
+impl Drop for MultiHook {
+    fn drop(&mut self) {
+        WATCHERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+impl MultiHook {
+    pub fn new(tensors: &[torch2rust_aten::Tensor], any: bool) -> Self {
+        WATCHERS.fetch_add(1, Ordering::AcqRel);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            tensors: tensors.iter().map(|t| Arc::downgrade(t.as_impl())).collect(),
+            any,
+        }
+    }
+    pub fn receive(
+        &self,
+        i: usize,
+        g: &torch2rust_aten::Tensor,
+    ) -> torch2rust_c10::Result<Option<VariableList>> {
+        use torch2rust_aten::Tensor;
+        let Some(task) = CURRENT.with_borrow(Clone::clone) else { return Ok(None) };
+        if !task.multi.borrow().buffers.contains_key(&self.id) {
+            let mut count = 0;
+            for weak in &self.tensors {
+                if let Some(t) = weak.upgrade()
+                    && let Some(edge) = crate::gradient_edge(&Tensor::from_impl(t))?
+                    && task.multi.borrow().reachable.contains_key(&NodeId::of(&edge.function))
+                    && is_needed_by_current_task(&edge.function)
+                {
+                    count += 1;
+                }
+            }
+            task.multi.borrow_mut().buffers.insert(
+                self.id,
+                (if self.any { 1 } else { count }, vec![None; self.tensors.len()]),
+            );
+        }
+        let mut state = task.multi.borrow_mut();
+        let (left, slots) = state.buffers.get_mut(&self.id).expect("initialized above");
+        if *left == 0 {
+            return Ok(None);
+        }
+        slots[i] = Some(g.shallow_clone());
+        *left -= 1;
+        Ok((*left == 0).then(|| std::mem::take(slots)))
+    }
+}
+
+/// Recomputed tensors belong to one invocation of the engine. Nested and
+/// concurrent backward passes receive independent caches.
+pub fn recomputed(
+    key: usize,
+    index: usize,
+    run: impl FnOnce() -> torch2rust_c10::Result<Vec<torch2rust_aten::Tensor>>,
+) -> torch2rust_c10::Result<torch2rust_aten::Tensor> {
+    let task = CURRENT.with_borrow(Clone::clone);
+    let read = |values: &Vec<torch2rust_aten::Tensor>| {
+        values.get(index).map(torch2rust_aten::Tensor::shallow_clone).ok_or_else(||torch2rust_c10::torch_error!(Runtime,"fewer tensors were saved during recomputation than during the original forward pass"))
+    };
+    if let Some(task) = &task
+        && let Some(values) = task.recomputed.borrow().get(&key)
+    {
+        return read(values);
+    }
+    let values = run()?;
+    let value = read(&values)?;
+    if let Some(task) = task {
+        task.recomputed.borrow_mut().insert(key, values);
+    }
+    Ok(value)
+}
+pub fn checkpoint_valid() -> bool {
+    CURRENT.with_borrow(|task| task.as_ref().is_none_or(|t| t.exec_info.is_none()))
 }

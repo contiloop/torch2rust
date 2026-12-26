@@ -29,7 +29,7 @@ struct NodeCarrier(Mutex<Option<Arc<dyn Node>>>);
 
 #[pyclass(name = "Node", module = "torch2rust.autograd.graph", subclass, frozen, weakref, dict)]
 pub struct PyNode {
-    node: Arc<dyn Node>,
+    pub(super) node: Arc<dyn Node>,
     /// The address of this object, which the slot of the node has too.
     address: AtomicPtr<c_void>,
 }
@@ -110,6 +110,16 @@ impl PyNode {
         PyTuple::new(py, edges)
     }
 
+    #[getter]
+    fn metadata<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        Ok(super::graph::Callbacks::of(py, &self.node)?.metadata(py))
+    }
+    fn register_hook<'py>(&self, fn_: &Bound<'py, PyAny>) -> PyResult<Object<'py>> {
+        super::graph::Callbacks::of(fn_.py(), &self.node)?.register(fn_, false)
+    }
+    fn register_prehook<'py>(&self, fn_: &Bound<'py, PyAny>) -> PyResult<Object<'py>> {
+        super::graph::Callbacks::of(fn_.py(), &self.node)?.register(fn_, true)
+    }
     fn _sequence_nr(&self) -> u64 {
         self.node.base().sequence_nr()
     }

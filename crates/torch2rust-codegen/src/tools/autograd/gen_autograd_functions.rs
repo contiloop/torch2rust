@@ -101,7 +101,7 @@ pub fn write_node(
 
     if !variables.is_empty() {
         w.line("");
-        w.line("#[derive(Default)]");
+        w.line("#[derive(Clone, Default)]");
         w.line(format!("pub struct {op}Saved {{"));
         for (attribute, _) in &variables {
             let ty = match &attribute.ty {
@@ -128,9 +128,12 @@ pub fn write_node(
         w.line("");
         w.line("fn release_variables(&self) {");
         w.line("let mut saved = self.saved.lock();");
+        w.line("let old = saved.clone();");
         for (attribute, _) in &variables {
             w.line(format!("saved.{}.reset_data();", variable(&attribute.name)));
         }
+        w.line("drop(saved);");
+        w.line("drop(old);");
         w.line("}");
     }
     if info.uses_retain_variables() {
@@ -165,7 +168,7 @@ fn write_apply(
             // An output gets this node back as the function that computed it.
             w.line("let node: Arc<dyn Node> = self.clone();");
         }
-        w.line("let saved = self.saved.lock();");
+        w.line("let saved = self.saved.lock().clone();");
         for (attribute, is_output) in variables {
             let name = variable(&attribute.name);
             let node = if *is_output { "Some(&node)" } else { "None" };

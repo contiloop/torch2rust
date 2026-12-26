@@ -17,6 +17,21 @@ pub struct Edge {
 }
 
 impl Edge {
+    /// A tensor representing this edge for the engine. Only shape, dtype and device
+    /// are used when constructing the roots and captures of a backward pass.
+    pub fn try_as_variable(&self) -> torch2rust_c10::Result<torch2rust_aten::Tensor> {
+        let metadata = self
+            .function
+            .base()
+            .input_metadata()
+            .get(self.input_nr as usize)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "invalid gradient edge"))?;
+        let value = metadata.zeros_like()?;
+        crate::variable::set_gradient_edge(&value, self.clone())?;
+        Ok(value)
+    }
+
     pub fn new(function: Arc<dyn Node>, input_nr: u32) -> Edge {
         Edge { function, input_nr }
     }

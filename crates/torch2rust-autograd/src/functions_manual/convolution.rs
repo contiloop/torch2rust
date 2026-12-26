@@ -17,3 +17,76 @@ pub fn max_pool_double_backward(grad: &Tensor, indices: &Tensor, dim: i64) -> Re
     let picked = ops::gather::call(&flat, -1, &ops::view::call(indices, &size)?, false)?;
     ops::view::call(&picked, &shape)
 }
+
+#[allow(clippy::too_many_arguments)]
+pub fn convolution_jvp(
+    x: &Tensor,
+    dx: &Tensor,
+    w: &Tensor,
+    dw: &Tensor,
+    _b: Option<&Tensor>,
+    db: Option<&Tensor>,
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    transposed: bool,
+    output_padding: &[i64],
+    groups: i64,
+) -> Result<Tensor> {
+    let conv = |a, b, c| {
+        ops::convolution::call(
+            a,
+            b,
+            c,
+            stride,
+            padding,
+            dilation,
+            transposed,
+            output_padding,
+            groups,
+        )
+    };
+    conv(dx, w, None)?.try_add(&conv(x, dw, db)?)
+}
+#[allow(clippy::too_many_arguments)]
+pub fn _convolution_jvp(
+    x: &Tensor,
+    dx: &Tensor,
+    w: &Tensor,
+    dw: &Tensor,
+    _b: Option<&Tensor>,
+    db: Option<&Tensor>,
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    transposed: bool,
+    output_padding: &[i64],
+    groups: i64,
+    benchmark: bool,
+    deterministic: bool,
+    cudnn: bool,
+    tf32: bool,
+) -> Result<Tensor> {
+    let conv = |a, b, c| {
+        ops::_convolution::call(
+            a,
+            b,
+            c,
+            stride,
+            padding,
+            dilation,
+            transposed,
+            output_padding,
+            groups,
+            benchmark,
+            deterministic,
+            cudnn,
+            tf32,
+        )
+    };
+    conv(dx, w, None)?.try_add(&conv(x, dw, db)?)
+}
+pub fn convolution_backward_jvp_grad_bias(t: &Tensor, _bias: &Tensor) -> Result<Tensor> {
+    let dims: Vec<_> = (0..t.dim()).filter(|d| *d != 1).collect();
+    sum_dims(t, &dims, false)
+}

@@ -212,6 +212,11 @@ fn is_floating_point<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_floating_point().into_object(r.py())
 }
 
+fn is_inference<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let t = r.self_tensor();
+    without_gil(r.py(), || Ok(t.as_impl().is_inference()))?.into_object(r.py())
+}
+
 fn is_complex<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_complex().into_object(r.py())
 }
@@ -476,6 +481,9 @@ fn split<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     crate::functional::split(r, tensor, 0)
 }
 
+fn register_post_accumulate_grad_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    super::graph::post_accumulate(r.py(), r.self_tensor(), &r.required(0)?)
+}
 fn register_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     python_hook::register_hook(r.self_object(), r.self_tensor(), &r.required(0)?)
 }
@@ -599,6 +607,12 @@ pub fn bindings() -> Vec<&'static Binding> {
             ["__reduce_ex__(PyObject* proto)"],
             crate::serialization::reduce_ex
         ),
+        binding!(
+            Tensor,
+            c"register_post_accumulate_grad_hook",
+            ["register_post_accumulate_grad_hook(PyObject* hook)"],
+            register_post_accumulate_grad_hook
+        ),
         binding!(Tensor, c"register_hook", ["register_hook(PyObject* hook)"], register_hook),
         binding!(Tensor, c"__array__", ["__array__(PyObject* dtype=None)"], array),
         binding!(
@@ -659,6 +673,7 @@ pub fn bindings() -> Vec<&'static Binding> {
             ["is_contiguous(*, MemoryFormat memory_format=contiguous_format)"],
             is_contiguous
         ),
+        binding!(Tensor, c"is_inference", ["is_inference()"], is_inference),
         binding!(Tensor, c"is_complex", ["is_complex()"], is_complex),
         binding!(Tensor, c"is_floating_point", ["is_floating_point()"], is_floating_point),
         binding!(Tensor, c"is_same_size", ["is_same_size(Tensor other)"], is_same_size),

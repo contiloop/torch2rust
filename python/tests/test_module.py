@@ -94,7 +94,7 @@ def test_missing_names():
         (lambda: torch2rust.jit, "torch.jit"),
         (lambda: x.sparse_resize_, "torch.Tensor.sparse_resize_"),
         (lambda: torch2rust.Tensor.sparse_resize_, "torch.Tensor.sparse_resize_"),
-        (lambda: torch2rust.autograd.Function, "torch.autograd.Function"),
+        (lambda: torch2rust.autograd.NestedIOFunction, "torch.autograd.NestedIOFunction"),
         (lambda: torch2rust.linalg.svd, "torch.linalg.svd"),
     ]:
         with pytest.raises(NotImplementedError, match=re.escape(name)) as info:
@@ -475,8 +475,10 @@ def test_missing_names_explain_the_release():
         torch2rust.nn.LSTM
     with pytest.raises(torch2rust.NotInTorch2rust, match="TorchScript"):
         torch2rust.compile
-    with pytest.raises(torch2rust.NotInTorch2rust, match=r"Node.register_hook yet"):
-        torch2rust.autograd.graph.Node.register_hook
+    assert torch2rust.autograd.Function is torch2rust.autograd.function.Function
+    assert callable(torch2rust.autograd.graph.Node.register_hook)
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"autograd.SavedTensor yet"):
+        torch2rust.autograd.SavedTensor
     with pytest.raises(torch2rust.NotInTorch2rust, match=r"merge_masks yet"):
         torch2rust.nn.MultiheadAttention(4, 2).merge_masks
     assert not hasattr(torch2rust.nn, "LSTM")

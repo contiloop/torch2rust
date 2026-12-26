@@ -71,3 +71,15 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **When:** at busy times. A job ends with "not acquired by Runner", or waits for more than an hour.
 - **Suffers:** a commit can be on `main` with its macOS result missing.
 - **Why not solved:** outside of the project. Repeat the jobs, and rely on `verify` on a Mac.
+
+## GPU kernels are compiled again in each program
+
+- **When:** at the first use of each kernel after a start. The first of a few small calls took 81 ms on an M4 Pro, and 0.9 ms
+  when the kernels were there. A group of tests with hundreds of kernels takes minutes on an NVIDIA GPU.
+- **Suffers:** short programs and the first steps of a training.
+- **Why not solved:** kernels on disk are code. Whoever can change them runs code in the program, so the maintainer left it for
+  after 0.2.0.
+- **What could solve it:** a cache that the program switches on with a private folder of its own: no links, no folder that
+  others can write to, whole files put in place by renaming, a key of the kernel, the versions of torch2rust and CubeCL, the
+  GPU and its driver, and a limit for the size. Metal has binary archives. For `cuda`, CubeCL 0.11.4 cannot load compiled
+  kernels yet.

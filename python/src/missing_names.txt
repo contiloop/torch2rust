@@ -282,7 +282,6 @@ member torch.Tensor.inverse
 member torch.Tensor.ipu Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.is_coalesced
 member torch.Tensor.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.Tensor.is_inference
 member torch.Tensor.is_nonzero
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
@@ -379,7 +378,6 @@ member torch.Tensor.rad2deg_
 member torch.Tensor.ravel
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.register_post_accumulate_grad_hook
 member torch.Tensor.reinforce
 member torch.Tensor.remainder
 member torch.Tensor.remainder_
@@ -573,7 +571,6 @@ class torch.autocast
 name torch.autocast_decrement_nesting
 name torch.autocast_increment_nesting
 class torch.autograd.DeviceType
-class torch.autograd.Function
 class torch.autograd.NestedIOFunction
 class torch.autograd.ProfilerActivity Profiling, deployment and auxiliary development tools come after 0.2.0.
 class torch.autograd.ProfilerConfig Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -581,40 +578,31 @@ class torch.autograd.ProfilerEvent Profiling, deployment and auxiliary developme
 class torch.autograd.ProfilerState Profiling, deployment and auxiliary development tools come after 0.2.0.
 class torch.autograd.SavedTensor
 class torch.autograd.Variable
-module torch.autograd.anomaly_mode
-class torch.autograd.detect_anomaly
-module torch.autograd.forward_ad
-module torch.autograd.function
-module torch.autograd.functional
-class torch.autograd.grad_mode.set_multithreading_enabled
-module torch.autograd.gradcheck
-name torch.autograd.gradgradcheck
-class torch.autograd.graph.GradientEdge
-member torch.autograd.graph.Node.metadata
-member torch.autograd.graph.Node.register_hook
-member torch.autograd.graph.Node.register_prehook
-class torch.autograd.graph.RemovableHandle
+class torch.autograd.function.BackwardCFunction
+class torch.autograd.function.FunctionMeta
+class torch.autograd.function.InplaceFunction
+class torch.autograd.function.NestedIOFunction
+name torch.autograd.function.custom_function_call
+name torch.autograd.gradcheck.FAILED_BATCHED_GRAD_MSG
+name torch.autograd.gradcheck.FAILED_BATCHED_GRAD_MSG_FWD_AD
+name torch.autograd.gradcheck.FAILED_NONDET_MSG
+name torch.autograd.gradcheck.FAST_FAIL_SLOW_OK_MSG
+name torch.autograd.gradcheck.get_analytical_jacobian
+name torch.autograd.gradcheck.get_numerical_jacobian
+name torch.autograd.gradcheck.get_numerical_jacobian_wrt_specific_input
+name torch.autograd.gradcheck.is_tensor_like Operator interception by tensor subclasses comes after 0.2.0.
+name torch.autograd.gradcheck.vmap
 class torch.autograd.graph.TorchDispatchMode Operator interception by tensor subclasses comes after 0.2.0.
 class torch.autograd.graph.Variable
-name torch.autograd.graph.allow_mutation_on_saved_tensors
-name torch.autograd.graph.disable_saved_tensors_hooks
-name torch.autograd.graph.get_gradient_edge
-name torch.autograd.graph.increment_version
-name torch.autograd.graph.register_multi_grad_hook
-class torch.autograd.graph.save_on_cpu
-class torch.autograd.graph.saved_tensors_hooks
 name torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch
 name torch.autograd.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.autograd.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
-name torch.autograd.is_multithreading_enabled
 name torch.autograd.is_tensor_like
 name torch.autograd.is_view_replay_enabled
 name torch.autograd.kineto_available Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_legacy Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_util Profiling, deployment and auxiliary development tools come after 0.2.0.
-class torch.autograd.set_detect_anomaly
-class torch.autograd.set_multithreading_enabled
 module torch.autograd.variable
 name torch.avg_pool1d
 module torch.backends.cpu
@@ -624,12 +612,12 @@ name torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp
 name torch.backends.cuda.can_use_cudnn_attention
 name torch.backends.cuda.can_use_efficient_attention
 name torch.backends.cuda.can_use_flash_attention
-class torch.backends.cuda.cuBLASModule
-class torch.backends.cuda.cuFFTPlanCache
-class torch.backends.cuda.cuFFTPlanCacheAttrContextProp
-class torch.backends.cuda.cuFFTPlanCacheManager
+class torch.backends.cuda.cuBLASModule Specialized GPU programming interfaces come after 0.2.0.
+class torch.backends.cuda.cuFFTPlanCache Specialized GPU programming interfaces come after 0.2.0.
+class torch.backends.cuda.cuFFTPlanCacheAttrContextProp Specialized GPU programming interfaces come after 0.2.0.
+class torch.backends.cuda.cuFFTPlanCacheManager Specialized GPU programming interfaces come after 0.2.0.
 name torch.backends.cuda.cudnn_sdp_enabled
-name torch.backends.cuda.cufft_plan_cache
+name torch.backends.cuda.cufft_plan_cache Specialized GPU programming interfaces come after 0.2.0.
 name torch.backends.cuda.enable_cudnn_sdp
 name torch.backends.cuda.enable_flash_sdp
 name torch.backends.cuda.enable_math_sdp
@@ -639,7 +627,7 @@ name torch.backends.cuda.fp16_bf16_reduction_math_sdp_allowed
 name torch.backends.cuda.is_ck_sdpa_available
 name torch.backends.cuda.is_flash_attention_available
 name torch.backends.cuda.math_sdp_enabled
-name torch.backends.cuda.matmul
+name torch.backends.cuda.matmul Specialized GPU programming interfaces come after 0.2.0.
 name torch.backends.cuda.mem_efficient_sdp_enabled
 name torch.backends.cuda.preferred_blas_library
 name torch.backends.cuda.preferred_linalg_library
@@ -734,7 +722,7 @@ class torch.cuda.BoolTensor
 class torch.cuda.ByteStorage
 class torch.cuda.ByteTensor
 class torch.cuda.CUDAGraph Specialized GPU programming interfaces come after 0.2.0.
-class torch.cuda.CUDAPluggableAllocator
+class torch.cuda.CUDAPluggableAllocator Specialized GPU programming interfaces come after 0.2.0.
 class torch.cuda.CharStorage
 class torch.cuda.CharTensor
 class torch.cuda.ComplexDoubleStorage
@@ -744,7 +732,7 @@ name torch.cuda.DEVICE_REQUIREMENT
 class torch.cuda.DeferredCudaCallError
 class torch.cuda.DoubleStorage
 class torch.cuda.DoubleTensor
-class torch.cuda.ExternalStream
+class torch.cuda.ExternalStream Specialized GPU programming interfaces come after 0.2.0.
 class torch.cuda.FloatStorage
 class torch.cuda.FloatTensor
 class torch.cuda.GreenContext Specialized GPU programming interfaces come after 0.2.0.
@@ -754,17 +742,17 @@ class torch.cuda.IntStorage
 class torch.cuda.IntTensor
 class torch.cuda.LongStorage
 class torch.cuda.LongTensor
-class torch.cuda.MemPool
+class torch.cuda.MemPool Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.PYTORCH_RELEASES_CODE_CC
 class torch.cuda.ShortStorage
 class torch.cuda.ShortTensor
 module torch.cuda.amp
-name torch.cuda.caching_allocator_alloc
-name torch.cuda.caching_allocator_delete
-name torch.cuda.caching_allocator_disabled
-name torch.cuda.caching_allocator_enable
+name torch.cuda.caching_allocator_alloc Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.caching_allocator_delete Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.caching_allocator_disabled Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.caching_allocator_enable Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.can_device_access_peer Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.cuda.change_current_allocator
+name torch.cuda.change_current_allocator Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.check_error
 name torch.cuda.classproperty
 name torch.cuda.clock_rate
@@ -777,7 +765,7 @@ name torch.cuda.device_memory_used
 module torch.cuda.gds Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.get_arch_list
 name torch.cuda.get_gencode_flags
-name torch.cuda.get_stream_from_external
+name torch.cuda.get_stream_from_external Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.get_sync_debug_mode
 class torch.cuda.graph Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.graph_pool_handle Specialized GPU programming interfaces come after 0.2.0.
@@ -787,20 +775,20 @@ name torch.cuda.has_half
 name torch.cuda.has_magma
 name torch.cuda.host_memory_stats
 name torch.cuda.host_memory_stats_as_nested_dict
-name torch.cuda.ipc_collect
+name torch.cuda.ipc_collect Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.is_current_stream_capturing Specialized GPU programming interfaces come after 0.2.0.
 module torch.cuda.jiterator Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.list_gpu_processes
 name torch.cuda.make_graphed_callables Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.max_memory_cached
 name torch.cuda.max_memory_reserved
-class torch.cuda.memory.CUDAPluggableAllocator
-class torch.cuda.memory.MemPool
-name torch.cuda.memory.caching_allocator_alloc
-name torch.cuda.memory.caching_allocator_delete
-name torch.cuda.memory.caching_allocator_disabled
-name torch.cuda.memory.caching_allocator_enable
-name torch.cuda.memory.change_current_allocator
+class torch.cuda.memory.CUDAPluggableAllocator Specialized GPU programming interfaces come after 0.2.0.
+class torch.cuda.memory.MemPool Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.memory.caching_allocator_alloc Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.memory.caching_allocator_delete Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.memory.caching_allocator_disabled Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.memory.caching_allocator_enable Specialized GPU programming interfaces come after 0.2.0.
+name torch.cuda.memory.change_current_allocator Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.memory.host_memory_stats
 name torch.cuda.memory.host_memory_stats_as_nested_dict
 name torch.cuda.memory.list_gpu_processes
@@ -809,7 +797,7 @@ name torch.cuda.memory.max_memory_reserved
 name torch.cuda.memory.memory_snapshot
 name torch.cuda.memory.reset_accumulated_host_memory_stats
 name torch.cuda.memory.reset_peak_host_memory_stats
-name torch.cuda.memory.use_mem_pool
+name torch.cuda.memory.use_mem_pool Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.memory_snapshot
 name torch.cuda.memory_usage
 module torch.cuda.nccl Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
@@ -820,10 +808,10 @@ name torch.cuda.reset_accumulated_host_memory_stats
 name torch.cuda.reset_peak_host_memory_stats
 name torch.cuda.set_sync_debug_mode
 module torch.cuda.sparse
-class torch.cuda.streams.ExternalStream
+class torch.cuda.streams.ExternalStream Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.temperature
 module torch.cuda.tunable Specialized GPU programming interfaces come after 0.2.0.
-name torch.cuda.use_mem_pool
+name torch.cuda.use_mem_pool Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.utilization
 name torch.cudnn_affine_grid_generator
 name torch.cudnn_batch_norm
@@ -860,7 +848,6 @@ name torch.embedding_bag
 name torch.embedding_renorm_
 name torch.empty_permuted
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.enable_grad.clone
 name torch.erf
 name torch.erf_
 name torch.erfc
@@ -946,7 +933,6 @@ name torch.get_deterministic_debug_mode
 name torch.get_file_path
 name torch.get_float32_matmul_precision
 name torch.get_num_interop_threads
-name torch.gradient
 name torch.greater
 name torch.greater_equal
 name torch.grid_sampler
@@ -983,14 +969,11 @@ name torch.index_copy
 name torch.index_fill
 name torch.index_reduce
 name torch.indices_copy
-member torch.inference_mode.clone
 name torch.init_num_threads
 name torch.inner
 name torch.instance_norm
 name torch.int_repr
 name torch.inverse
-name torch.is_anomaly_check_nan_enabled
-name torch.is_anomaly_enabled
 name torch.is_autocast_cache_enabled
 name torch.is_autocast_cpu_enabled
 name torch.is_autocast_enabled
@@ -998,7 +981,6 @@ name torch.is_autocast_ipu_enabled Support for this hardware backend comes after
 name torch.is_autocast_xla_enabled Support for this hardware backend comes after 0.2.0.
 name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.is_inference
 name torch.is_nonzero
 name torch.is_same_size
 name torch.is_signed
@@ -1220,7 +1202,6 @@ member torch.nn.Module.T_destination
 member torch.nn.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
 member torch.nn.Module.ipu Support for this hardware backend comes after 0.2.0.
 member torch.nn.Module.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Module.register_backward_hook
 member torch.nn.Module.share_memory
 member torch.nn.Module.to_empty
 member torch.nn.Module.type
@@ -1233,7 +1214,6 @@ member torch.nn.MultiheadAttention.compile Compilation, TorchScript and program 
 member torch.nn.MultiheadAttention.ipu Support for this hardware backend comes after 0.2.0.
 member torch.nn.MultiheadAttention.merge_masks
 member torch.nn.MultiheadAttention.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.MultiheadAttention.register_backward_hook
 member torch.nn.MultiheadAttention.share_memory
 member torch.nn.MultiheadAttention.to_empty
 member torch.nn.MultiheadAttention.type
@@ -1665,14 +1645,6 @@ class torch.nn.modules.module.Tensor
 class torch.nn.modules.module.device
 class torch.nn.modules.module.dtype
 name torch.nn.modules.module.is_traceable_wrapper_subclass
-name torch.nn.modules.module.register_module_backward_hook
-name torch.nn.modules.module.register_module_buffer_registration_hook
-name torch.nn.modules.module.register_module_forward_hook
-name torch.nn.modules.module.register_module_forward_pre_hook
-name torch.nn.modules.module.register_module_full_backward_hook
-name torch.nn.modules.module.register_module_full_backward_pre_hook
-name torch.nn.modules.module.register_module_module_registration_hook
-name torch.nn.modules.module.register_module_parameter_registration_hook
 class torch.nn.modules.normalization.CrossMapLRN2d
 class torch.nn.modules.normalization.LocalResponseNorm
 class torch.nn.modules.normalization.Module
@@ -1756,7 +1728,6 @@ module torch.nn.utils.spectral_norm
 module torch.nn.utils.stateless
 name torch.nn.utils.vector_to_parameters
 module torch.nn.utils.weight_norm
-member torch.no_grad.clone
 name torch.nonzero_static
 name torch.norm_except_dim
 name torch.not_equal
@@ -1803,8 +1774,6 @@ name torch.optim.optimizer.Kwargs
 class torch.optim.optimizer.RemovableHandle
 name torch.optim.optimizer.StateDict
 name torch.optim.optimizer.TensorListList
-name torch.optim.optimizer.register_optimizer_step_post_hook
-name torch.optim.optimizer.register_optimizer_step_pre_hook
 module torch.optim.radam
 module torch.optim.rmsprop
 module torch.optim.rprop
@@ -1998,7 +1967,6 @@ class torch.serialization.skip_data
 name torch.serialization.storage_to_tensor_type
 name torch.serialization.validate_cuda_device
 name torch.serialization.validate_hpu_device Support for this hardware backend comes after 0.2.0.
-name torch.set_anomaly_enabled
 name torch.set_autocast_cache_enabled
 name torch.set_autocast_cpu_dtype
 name torch.set_autocast_cpu_enabled
@@ -2013,7 +1981,6 @@ name torch.set_default_tensor_type
 name torch.set_deterministic_debug_mode
 name torch.set_float32_matmul_precision
 name torch.set_flush_denormal
-member torch.set_grad_enabled.clone
 name torch.set_num_interop_threads
 module torch.signal
 name torch.signbit
@@ -2107,7 +2074,28 @@ module torch.utils.backcompat
 module torch.utils.backend_registration Support for this hardware backend comes after 0.2.0.
 module torch.utils.benchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.bundled_inputs Profiling, deployment and auxiliary development tools come after 0.2.0.
-module torch.utils.checkpoint
+class torch.utils.checkpoint.CheckpointError
+class torch.utils.checkpoint.CheckpointFunction
+class torch.utils.checkpoint.CheckpointPolicy
+class torch.utils.checkpoint.DefaultDeviceType
+class torch.utils.checkpoint.GraphExecGroup
+class torch.utils.checkpoint.LoggingTensorMode
+name torch.utils.checkpoint.NoDefault
+name torch.utils.checkpoint.SAC_IGNORED_OPS
+class torch.utils.checkpoint.SavedTensor
+class torch.utils.checkpoint.SelectiveCheckpointContext
+class torch.utils.checkpoint.Text
+class torch.utils.checkpoint.TorchDispatchMode Operator interception by tensor subclasses comes after 0.2.0.
+name torch.utils.checkpoint.capture_logs
+name torch.utils.checkpoint.check_backward_validity
+name torch.utils.checkpoint.create_selective_checkpoint_contexts
+name torch.utils.checkpoint.detach_variable
+name torch.utils.checkpoint.get_device_states
+name torch.utils.checkpoint.noop_context_fn
+name torch.utils.checkpoint.set_checkpoint_debug_enabled
+name torch.utils.checkpoint.set_checkpoint_early_stop
+name torch.utils.checkpoint.set_device_states
+name torch.utils.checkpoint.tree_map
 name torch.utils.cmake_prefix_path
 module torch.utils.collect_env Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.cpp_backtrace Profiling, deployment and auxiliary development tools come after 0.2.0.

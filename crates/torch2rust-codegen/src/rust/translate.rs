@@ -573,6 +573,11 @@ impl<'a> Translator<'a> {
         let conditions: Vec<String> = conditions
             .iter()
             .map(|condition| match condition {
+                Condition::Defined { name, value }
+                    if is_single && !crate::torchgen::utils::has_ident(&then.code, name) =>
+                {
+                    format!("{}.is_some()", value.operand())
+                }
                 Condition::Defined { name, value } => {
                     format!("let Some({name}) = {}", value.borrow())
                 }
@@ -709,6 +714,9 @@ impl<'a> Translator<'a> {
                 let tensor = self.tensor(tensor)?;
                 return simple(format!("TensorGeometry::new({tensor})"), Ty::TensorGeometry);
             }
+            ("IntArrayRef", None, [Expr::List(items)]) if items.is_empty() => {
+                return Ok(Value::new("&[]", Ty::Int.list(), Form::Borrowed));
+            }
             ("at::sum_to", None, [tensor, sizes]) => {
                 let tensor = self.tensor(tensor)?;
                 let sizes = self.expr(sizes)?;
@@ -765,6 +773,19 @@ impl<'a> Translator<'a> {
         let this = object.operand();
         let simple = |code: String, ty: Ty| Ok(Value::new(code, ty, Form::Owned));
         match (&object.ty, name, args.as_slice()) {
+            (Ty::Tensor, "view_as", [other]) if other.ty == Ty::Tensor => {
+                let sizes =
+                    Value::new(format!("{}.sizes()", other.operand()), Ty::Int.list(), Form::Owned);
+                return self.operator("view", Some(Variant::Method), &[object, sizes]);
+            }
+            (Ty::Optional(elem), "value_or", [fallback]) if **elem == Ty::Int.list() => {
+                let fallback = self.parameter(fallback, elem)?;
+                return Ok(Value::new(
+                    format!("{this}.unwrap_or({fallback})"),
+                    *elem.clone(),
+                    Form::Borrowed,
+                ));
+            }
             (Ty::Optional(_), "defined" | "has_value", []) => {
                 return simple(format!("{this}.is_some()"), Ty::Bool);
             }
@@ -871,8 +892,20 @@ impl<'a> Translator<'a> {
         let overloads = overloads
             .iter()
             .filter(|f| variant.is_none_or(|variant| f.variants.contains(&variant)));
-        let candidates: Vec<(&NativeFunction, Vec<Slot>)> =
-            overloads.map(|f| (*f, slots(f))).collect();
+        let candidates: Vec<(&NativeFunction, Vec<Slot>)> = overloads
+            .map(|f| {
+                let mut parameters = slots(f);
+                if f.func.arguments.tensor_options.is_some() && args.len() == parameters.len() + 3 {
+                    parameters = f
+                        .func
+                        .arguments
+                        .flat_non_out()
+                        .map(|a| Slot::Argument(a, Ty::from_schema(&a.type_)))
+                        .collect();
+                }
+                (*f, parameters)
+            })
+            .collect();
         if candidates.is_empty() {
             bail!("`{name}` is no operator and no function in FunctionsManual.h");
         }
@@ -1008,6 +1041,7 @@ fn flatten_and<'e>(expr: &'e Expr, result: &mut Vec<&'e Expr>) {
 
 fn constant(name: &str) -> Result<Value> {
     Ok(match name {
+        "at::Reduction::None" => Value::new("0", Ty::Int, Form::Owned),
         "std::nullopt" => Value::new("None", nothing(), Form::Owned),
         "M_PI" => Value::new("std::f64::consts::PI", Ty::Float, Form::Owned),
         "M_LN2" => Value::new("std::f64::consts::LN_2", Ty::Float, Form::Owned),
@@ -1162,8 +1196,7 @@ mod tests {
                  Clone::clone(grad) }"
             }),
             ("weight.defined() ? x : weight", "Tensor?", {
-                "if let Some(weight) = weight.as_ref() { Some(Clone::clone(x)) } else { \
-                 Clone::clone(&weight) }"
+                "if weight.is_some() { Some(Clone::clone(x)) } else { Clone::clone(&weight) }"
             }),
             ("weight.neg()", "Tensor", "ops::neg::call(defined(weight.as_ref())?)?"),
             (
@@ -1172,6 +1205,7 @@ mod tests {
                 { "weight.as_ref().map(|weight| weight.sizes())" },
             ),
             ("mode.has_value() ? std::optional<T>(mode.value()) : std::nullopt", "Str?", "mode"),
+            ("mode.has_value() ? 1 : 0", "Int", "if mode.is_some() { 1 } else { 0 }"),
             ("!dtype || isDifferentiableType(*dtype)", "Bool", {
                 "dtype.is_none_or(|dtype| dtype.is_floating_type() || dtype.is_complex_type())"
             }),

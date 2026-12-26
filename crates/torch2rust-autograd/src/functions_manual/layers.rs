@@ -4,6 +4,10 @@
 // Losses
 
 pub fn mse_loss_double_backward(grad: &Tensor, input: &Tensor, reduction: i64) -> Result<Tensor> {
+    torch_check!(
+        !crate::forward_ad::is_zero(grad) || Reduction::try_from(reduction)? != Reduction::Mean,
+        "ZeroTensors are immutable. Please use the materialized zero tensor obtained using .clone() if you want a mutable tensor."
+    );
     let grad_input = grad.try_mul_scalar(2)?;
     if Reduction::try_from(reduction)? == Reduction::Mean {
         return grad_input.try_div_scalar(input.numel());
@@ -19,6 +23,12 @@ pub fn binary_cross_entropy_with_logits_backward(
     pos_weight: Option<&Tensor>,
     reduction: i64,
 ) -> Result<Tensor> {
+    if !torch2rust_c10::AutogradState::get_tls_state().fw_grad_mode {
+        torch_check!(
+            !crate::forward_ad::any_defined([weight, pos_weight]),
+            "Setting a forward grad that itself has a forward gradient at the same level is not supported."
+        );
+    }
     // -w * [pos * y * (1 - sigmoid(x)) - (1 - y) * sigmoid(x)] * grad
     let sigmoid = input.try_sigmoid()?;
     let mut grad_input = match pos_weight {
@@ -145,12 +155,13 @@ pub fn batchnorm_double_backward(
         // first in the next backward pass. Half additions are not associative.
         let slope = || input_sub_mu.try_mul(&invvar);
         let projection = || sum(&g_o.try_mul(&input_sub_mu)?);
-        let (slope, projection) = if cfg!(target_os = "linux") && input.dtype().is_reduced_floating_type() {
-            let p = projection()?;
-            (slope()?, p)
-        } else {
-            (slope()?, projection()?)
-        };
+        let (slope, projection) =
+            if cfg!(target_os = "linux") && input.dtype().is_reduced_floating_type() {
+                let p = projection()?;
+                (slope()?, p)
+            } else {
+                (slope()?, projection()?)
+            };
         let slope = slope.try_mul(&projection)?;
         scale.try_mul(&centered.try_sub(&slope)?)
     };
@@ -171,12 +182,10 @@ pub fn batchnorm_double_backward(
             .try_mul(&g_o_sum)?
             .try_div_scalar(m)?
             .try_sub(&sum(&g_o.try_mul(gg_i)?)?)?
-            .try_add(
-                &ops::mul__scalar::call(
-                    &invvar.try_mul(&g_o_inmu_sum)?.try_mul(&gg_i_inmu_sum)?,
-                    (3.0 / m).into(),
-                )?,
-            )?;
+            .try_add(&ops::mul__scalar::call(
+                &invvar.try_mul(&g_o_inmu_sum)?.try_mul(&gg_i_inmu_sum)?,
+                (3.0 / m).into(),
+            )?)?;
         // What an element adds because the mean and the variance depend on it.
         let term = |weight: &Tensor, tensor: &Tensor, sum: &Tensor| {
             let factor = weight.try_mul(&cube)?.try_div_scalar(m)?;
@@ -459,4 +468,159 @@ pub fn embedding_dense_double_backward(
     let mut size = indices.sizes();
     size.push(-1);
     ops::view::call(&gg_weight, &size)
+}
+
+pub fn apply_loss_reduction(t: &Tensor, reduction: i64) -> Result<Tensor> {
+    match Reduction::try_from(reduction)? {
+        Reduction::None => Ok(t.shallow_clone()),
+        Reduction::Mean => t.try_mean(),
+        Reduction::Sum => t.try_sum(),
+    }
+}
+
+fn centered(t: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    t.try_sub(&ops::mean_dim::call(t, Some(dims), true, None)?)
+}
+
+fn invstd_jvp(x: &Tensor, t: &Tensor, mean: &Tensor, r: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    let product =
+        centered(t, dims)?.try_mul(&x.try_sub(mean)?)?.try_mul(&r.try_pow(3)?.try_neg()?)?;
+    ops::mean_dim::call(&product, Some(dims), true, None)
+}
+
+fn normalized_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    mean: &Tensor,
+    r: &Tensor,
+    dims: &[i64],
+) -> Result<Tensor> {
+    centered(t, dims)?
+        .try_mul(r)?
+        .try_add(&x.try_sub(mean)?.try_mul(&invstd_jvp(x, t, mean, r, dims)?)?)
+}
+
+fn affine_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    w: Option<&Tensor>,
+    dw: Option<&Tensor>,
+    db: Option<&Tensor>,
+    shape: &[i64],
+) -> Result<Tensor> {
+    let t = if let Some((w, dw)) = w.zip(dw) {
+        t.try_mul(&w.try_view(shape)?)?.try_add(&x.try_mul(&dw.try_view(shape)?)?)?
+    } else {
+        t.shallow_clone()
+    };
+    match db {
+        Some(db) => t.try_add(&db.try_view(shape)?),
+        None => Ok(t),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn layer_norm_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    w: Option<&Tensor>,
+    dw: Option<&Tensor>,
+    _b: Option<&Tensor>,
+    db: Option<&Tensor>,
+    mean: &Tensor,
+    r: &Tensor,
+    shape: &[i64],
+) -> Result<Tensor> {
+    let dims: Vec<_> = (x.dim() - shape.len() as i64..x.dim()).collect();
+    let dt = normalized_jvp(x, t, mean, r, &dims)?;
+    affine_jvp(&x.try_sub(mean)?.try_mul(r)?, &dt, w, dw, db, shape)
+}
+
+fn channel_shape(x: &Tensor) -> Result<DimVector> {
+    let mut shape = DimVector::from_elem(1, x.dim() as usize);
+    shape[1] = x.try_size(1)?;
+    Ok(shape)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn batch_norm_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    w: Option<&Tensor>,
+    dw: Option<&Tensor>,
+    _b: Option<&Tensor>,
+    db: Option<&Tensor>,
+    running_mean: Option<&Tensor>,
+    running_var: Option<&Tensor>,
+    saved_mean: &Tensor,
+    saved_r: &Tensor,
+    training: bool,
+    eps: f64,
+) -> Result<Tensor> {
+    let shape = channel_shape(x)?;
+    let (mean, r, dt) = if training {
+        let dims: Vec<_> = (0..x.dim()).filter(|d| *d != 1).collect();
+        let mean = saved_mean.try_view(&shape[..])?;
+        let r = saved_r.try_view(&shape[..])?;
+        let dt = normalized_jvp(x, t, &mean, &r, &dims)?;
+        (mean, r, dt)
+    } else {
+        let (Some(m), Some(v)) = (running_mean, running_var) else {
+            return Err(torch_error!(Runtime, "expected running statistics in evaluation mode"));
+        };
+        torch_check!(
+            crate::forward_ad::tangent(m).is_none() && crate::forward_ad::tangent(v).is_none(),
+            "batch_norm is not differentiable wrt running_mean and running_var, they cannot have forward grad defined"
+        );
+        let r = v.try_add_scalar(eps)?.try_rsqrt()?.try_view(&shape[..])?;
+        let dt = t.try_mul(&r)?;
+        (m.try_view(&shape[..])?, r, dt)
+    };
+    affine_jvp(&x.try_sub(&mean)?.try_mul(&r)?, &dt, w, dw, db, &shape)
+}
+
+fn grouped(x: &Tensor, groups: i64) -> Result<Tensor> {
+    let n = x.try_size(0)?;
+    x.try_view([1, n * groups, if n == 0 { 1 } else { -1 }])
+}
+
+pub fn group_norm_mean_jvp(t: &Tensor, mean: &Tensor, groups: i64) -> Result<Tensor> {
+    ops::mean_dim::call(&grouped(t, groups)?, Some(&[2]), false, None)?.try_view(&mean.sizes()[..])
+}
+
+pub fn group_norm_invstd_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    mean: &Tensor,
+    r: &Tensor,
+    groups: i64,
+) -> Result<Tensor> {
+    invstd_jvp(
+        &grouped(t, groups)?,
+        &grouped(x, groups)?,
+        &mean.try_view([1, -1, 1])?,
+        &r.try_view([1, -1, 1])?,
+        &[2],
+    )?
+    .try_view(&r.sizes()[..])
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn group_norm_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    w: Option<&Tensor>,
+    dw: Option<&Tensor>,
+    _b: Option<&Tensor>,
+    db: Option<&Tensor>,
+    mean: &Tensor,
+    r: &Tensor,
+    groups: i64,
+) -> Result<Tensor> {
+    let (m, r) = (mean.try_view([1, -1, 1])?, r.try_view([1, -1, 1])?);
+    let xg = grouped(x, groups)?;
+    let dt =
+        normalized_jvp(&xg, &grouped(t, groups)?, &m, &r, &[2])?.try_reshape(&x.sizes()[..])?;
+    let value = xg.try_sub(&m)?.try_mul(&r)?.try_reshape(&x.sizes()[..])?;
+    affine_jvp(&value, &dt, w, dw, db, &channel_shape(x)?)
 }

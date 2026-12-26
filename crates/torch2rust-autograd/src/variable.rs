@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/variable.h (missing: names, forward gradients, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, make_variable)
-//   partial torch/csrc/autograd/variable.cpp (missing: names, forward gradients, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, basic_autograd_not_implemented_fallback)
+//   partial torch/csrc/autograd/variable.h (missing: names, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, make_variable)
+//   partial torch/csrc/autograd/variable.cpp (missing: names, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, basic_autograd_not_implemented_fallback)
 //   merged  torch/csrc/autograd/utils/error_messages.h
 
 //! What autograd attaches to a tensor, and views that are changed in place.
@@ -105,12 +105,21 @@ impl ViewInfo {
     }
 }
 
+/// Receives the leaf after its gradient has been accumulated.
+pub trait PostAccumulateHook: Any + Send + Sync {
+    fn call(&self, leaf: &Tensor) -> Result<()>;
+}
+
 /// The history and the gradient of a tensor.
 ///
 /// What operators ask of every argument is atomic; the rest is behind a lock, which is held only
 /// inside the functions of this file. While the lock of a view is held, that of its base may be
 /// taken, but never the other way round.
 pub struct AutogradMeta {
+    pub post_accumulate: std::sync::OnceLock<Arc<dyn PostAccumulateHook>>,
+    pub(crate) forward: std::sync::OnceLock<crate::forward_ad::Slot>,
+    pub(crate) zero_tangent: AtomicBool,
+    pub(crate) forward_boundary: AtomicBool,
     /// Whether a leaf wants a gradient.
     requires_grad: AtomicBool,
     has_grad_fn: AtomicBool,
@@ -142,6 +151,10 @@ impl AutogradMeta {
             (state.grad_fn, state.output_nr) = (Some(function), input_nr);
         }
         AutogradMeta {
+            post_accumulate: Default::default(),
+            forward: Default::default(),
+            zero_tangent: AtomicBool::new(false),
+            forward_boundary: AtomicBool::new(false),
             requires_grad: AtomicBool::new(false),
             has_grad_fn,
             state: Mutex::new(state),
@@ -235,13 +248,20 @@ pub fn autograd_meta(tensor: &Tensor) -> Option<&AutogradMeta> {
 }
 
 /// The metadata of a tensor, made if there is none.
-pub(crate) fn materialize_autograd_meta(tensor: &Tensor) -> &AutogradMeta {
+pub fn materialize_autograd_meta(tensor: &Tensor) -> &AutogradMeta {
     downcast(tensor.as_impl().autograd_meta_or_init(|| ConcreteAutogradMetaFactory.make()))
 }
 
 /// The base of a view and how it was made, or `None` for a tensor that is no view.
 pub fn view_info(tensor: &Tensor) -> Option<&ViewInfo> {
     autograd_meta(tensor)?.view()
+}
+
+/// Obtain a temporary reference for a binding's garbage collector. If the
+/// graph has another owner, the callback is reachable outside the cycle.
+pub(crate) fn exclusive_node(tensor: &Tensor) -> Option<Arc<dyn Node>> {
+    let state = autograd_meta(tensor)?.state.try_lock()?;
+    state.grad_fn.as_ref().filter(|n| Arc::strong_count(n) == 1).cloned()
 }
 
 /// Whether the node that computed the tensor, and with it the hooks of the tensor, belongs to nothing

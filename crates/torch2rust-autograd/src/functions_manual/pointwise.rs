@@ -92,7 +92,7 @@ pub fn pow_backward_exponent(
     result: &Tensor,
 ) -> Result<Tensor> {
     let is_zero = self_.try_eq_scalar(0)?.try_logical_and(&nonnegative_real(exponent)?)?;
-    let base = self_.try_to(promote_types(self_.dtype(), exponent.dtype())?)?;
+    let base = self_.try_to(result_type([self_, exponent])?)?;
     let slope = conj(&result.try_mul(&base.try_log()?)?)?;
     let slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
     handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
@@ -266,4 +266,24 @@ pub fn gelu_double_backward(
 pub fn log_sigmoid_double_backward(grad: &Tensor, input: &Tensor) -> Result<Tensor> {
     let z = input.try_sigmoid()?;
     grad.try_mul(&z.try_sub_scalar(1)?)?.try_mul(&z)
+}
+
+pub fn clamp_jvp(
+    x: &Tensor,
+    dx: &Tensor,
+    lo: Option<&Tensor>,
+    dlo: Option<&Tensor>,
+    hi: Option<&Tensor>,
+    dhi: Option<&Tensor>,
+) -> Result<Tensor> {
+    use ops::where_self::call as choose;
+    match (lo.zip(dlo), hi.zip(dhi)) {
+        (Some((a, da)), Some((b, db))) => {
+            let inside = choose(&x.try_gt(b)?, db, dx)?;
+            choose(&a.try_gt(b)?, db, &choose(&x.try_lt(a)?, da, &inside)?)
+        }
+        (Some((a, da)), None) => choose(&x.try_gt(a)?, dx, da),
+        (None, Some((b, db))) => choose(&x.try_lt(b)?, dx, db),
+        (None, None) => Ok(dx.shallow_clone()),
+    }
 }

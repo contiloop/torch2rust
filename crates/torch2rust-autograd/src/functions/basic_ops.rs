@@ -7,7 +7,6 @@
 
 use crate::edge::EdgeList;
 use crate::function::{Node, NodeBase, VariableList};
-use crate::graph_task;
 use std::sync::Arc;
 use torch2rust_aten::Tensor;
 use torch2rust_c10::{Error, ErrorKind, Result};
@@ -16,16 +15,11 @@ use torch2rust_c10::{Error, ErrorKind, Result};
 pub struct NotImplemented {
     base: NodeBase,
     operator: &'static str,
-    kind: ErrorKind,
 }
 
 impl NotImplemented {
     pub fn new(base: NodeBase, operator: &'static str) -> NotImplemented {
-        // A node made by a backward pass belongs to `create_graph`, which not every formula supports.
-        // Outside of one, the original reports a general error.
-        let is_double = graph_task::is_running();
-        let kind = if is_double { ErrorKind::NotImplemented } else { ErrorKind::Runtime };
-        NotImplemented { base, operator, kind }
+        NotImplemented { base, operator }
     }
 }
 
@@ -40,7 +34,7 @@ impl Node for NotImplemented {
 
     fn apply(self: Arc<Self>, _grads: VariableList) -> Result<VariableList> {
         let message = format!("derivative for aten::{} is not implemented", self.operator);
-        Err(Error::new(self.kind, message))
+        Err(Error::new(ErrorKind::Runtime, message))
     }
 }
 

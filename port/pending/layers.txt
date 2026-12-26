@@ -310,7 +310,6 @@ torch.nn.modules.loss.TripletMarginLoss
 torch.nn.modules.loss.TripletMarginWithDistanceLoss
 torch.nn.modules.module.Buffer
 torch.nn.modules.module.Module.T_destination
-torch.nn.modules.module.Module.register_backward_hook
 torch.nn.modules.module.Module.share_memory
 torch.nn.modules.module.Module.to_empty
 torch.nn.modules.module.Module.type
@@ -320,14 +319,6 @@ torch.nn.modules.module.Tensor
 torch.nn.modules.module.device
 torch.nn.modules.module.dtype
 torch.nn.modules.module.is_traceable_wrapper_subclass
-torch.nn.modules.module.register_module_backward_hook
-torch.nn.modules.module.register_module_buffer_registration_hook
-torch.nn.modules.module.register_module_forward_hook
-torch.nn.modules.module.register_module_forward_pre_hook
-torch.nn.modules.module.register_module_full_backward_hook
-torch.nn.modules.module.register_module_full_backward_pre_hook
-torch.nn.modules.module.register_module_module_registration_hook
-torch.nn.modules.module.register_module_parameter_registration_hook
 torch.nn.modules.normalization.CrossMapLRN2d
 torch.nn.modules.normalization.LocalResponseNorm
 torch.nn.modules.normalization.Module

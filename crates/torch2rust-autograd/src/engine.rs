@@ -123,12 +123,14 @@ fn run(
     let exec_info = (!outputs.is_empty()).then(|| {
         RefCell::new(init_to_execute(&graph_root, outputs, accumulate_grad, min_topological_nr))
     });
+    let waiting = compute_dependencies(&graph_root, min_topological_nr);
+    let multi = RefCell::new(crate::graph_task::MultiState::new(&graph_root, &waiting));
     let mut task = GraphTask {
         keep_graph,
-        waiting: compute_dependencies(&graph_root, min_topological_nr),
+        waiting,
         ready: ReadyQueue::default(),
         captured: vec![None; if accumulate_grad { 0 } else { outputs.len() }],
-        current: Rc::new(CurrentTask { exec_info }),
+        current: Rc::new(CurrentTask { exec_info, multi, recomputed: Default::default() }),
     };
     let _task = GraphTaskGuard::new(task.current.clone());
     let _grad_mode = AutoGradMode::new(create_graph);
@@ -211,10 +213,18 @@ impl GraphTask {
         mut inputs: VariableList,
     ) -> Result<VariableList> {
         call_tensor_pre_hooks(&**node, &mut inputs)?;
+        let callbacks = node.base().callbacks.get();
+        if let Some(hooks) = callbacks {
+            hooks.pre(&mut inputs)?;
+        }
+        let original = callbacks.filter(|h| h.has_post()).map(|_| inputs.clone());
         if !self.keep_graph {
             node.will_release_variables();
         }
         let mut outputs = node.clone().apply(inputs)?;
+        if let (Some(hooks), Some(original)) = (callbacks, original) {
+            hooks.post(&mut outputs, &original)?;
+        }
         let edges = node.base().next_edges();
         validate_outputs(edges.iter().map(Option::as_ref), &mut outputs, &|message| {
             torch_error!(Runtime, "Function {} returned an {message}", node.name())
@@ -238,7 +248,22 @@ impl GraphTask {
             }
         }
 
-        let outputs = self.call_function(&node, inputs)?;
+        let outputs = self.call_function(&node, inputs).and_then(|outputs|{
+            if crate::anomaly_mode::is_anomaly_enabled() && crate::anomaly_mode::is_anomaly_check_nan_enabled(){
+                let _guard=crate::no_grad();
+                for (i,value) in outputs.iter().enumerate(){
+                    if let Some(t)=value && t.try_isnan()?.try_any()?.try_item()?.to::<bool>()?{
+                        return Err(torch_error!(Runtime,"Function '{}' returned nan values in its {i}th output.",node.name()));
+                    }
+                }
+            }
+            Ok(outputs)
+        }).inspect_err(|_|{
+            if crate::anomaly_mode::is_anomaly_enabled(){
+                let trace=node.base().trace.as_deref().unwrap_or("No forward pass information available.");
+                torch2rust_c10::torch_warn!("Error detected in {}. Traceback of forward call that caused the error:\n{trace}",node.name());
+            }
+        })?;
         if !self.keep_graph {
             node.release_variables();
         }

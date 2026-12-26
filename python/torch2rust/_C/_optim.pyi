@@ -24,6 +24,10 @@ _StateDict: TypeAlias = dict[_str, Any]
 _PreHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], tuple[tuple[Any, ...], dict[_str, Any]] | None]
 _PostHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], None]
 
+def register_optimizer_step_pre_hook(hook: _PreHook) -> RemovableHandle:
+    ...
+def register_optimizer_step_post_hook(hook: _PostHook) -> RemovableHandle:
+    ...
 class Optimizer:
     _optimizer_step_pre_hooks: dict[_int, _PreHook]
     _optimizer_step_post_hooks: dict[_int, _PostHook]

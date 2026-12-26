@@ -21,19 +21,26 @@
 //! PyTorch, so calls of the operator there test its formula too.
 #![forbid(unsafe_code)]
 
+pub mod anomaly_mode;
 pub mod autograd;
 mod cpp_hook;
+pub mod custom_function;
+mod decompositions_for_jvp;
 mod edge;
 mod engine;
+#[path = "forward_grad.rs"]
+pub mod forward_ad;
 mod function;
 pub mod functions;
 #[path = "FunctionsManual.rs"]
 pub mod functions_manual;
 pub mod grad_mode;
 mod graph_task;
+pub use graph_task::{MultiHook, checkpoint_valid, recomputed};
 mod input_buffer;
 mod input_metadata;
 mod saved_variable;
+pub mod saved_variable_hooks;
 mod utils;
 mod variable;
 #[path = "VariableTypeManual.rs"]
@@ -47,6 +54,7 @@ mod zero_grad;
 ///
 /// The generated code finds everything that it does not define itself by the names here.
 pub mod generated {
+    use crate::forward_ad;
     use crate::function::{Node, NodeBase, VariableList};
     use crate::functions::basic_ops::{NotImplemented, TypeAndSize};
     use crate::functions_manual;
@@ -64,7 +72,7 @@ pub use autograd::{
 };
 pub use cpp_hook::TensorPreHook;
 pub use edge::{Edge, EdgeList};
-pub use function::{IndexRange, Node, NodeBase, VariableList};
+pub use function::{IndexRange, Node, NodeBase, NodeHooksInterface, VariableList};
 pub use functions::utils::{compute_requires_grad, set_history};
 pub use grad_mode::{
     enable_grad, inference_mode, is_grad_enabled, is_inference_mode_enabled, no_grad,
@@ -73,8 +81,8 @@ pub use grad_mode::{
 pub use input_metadata::InputMetadata;
 pub use saved_variable::{SavedVariable, SavedVariableList};
 pub use variable::{
-    AutogradMeta, CreationMeta, NodeHandle, ViewInfo, clear_hooks, grad_fn, gradient_edge,
-    has_hook, owns_history, view_info,
+    AutogradMeta, CreationMeta, NodeHandle, PostAccumulateHook, ViewInfo, clear_hooks, grad_fn,
+    gradient_edge, has_hook, materialize_autograd_meta, owns_history, view_info,
 };
 pub use zero_grad::ZeroGradOpts;
 

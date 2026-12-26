@@ -12,6 +12,7 @@ use pyo3::prelude::*;
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let optim = crate::add_module(module, "_optim")?;
+    crate::nn::global_hooks::optimizers(&optim)?;
     optimizer::init_class(&optim)?;
     algorithms::init_classes(&optim)
 }

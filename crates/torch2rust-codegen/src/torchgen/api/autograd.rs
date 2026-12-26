@@ -33,7 +33,7 @@ pub struct Derivative {
     pub named_gradients: BTreeSet<String>,
 }
 
-/// A formula for forward mode. torch2rust reads these, but emits no code for them yet.
+/// A formula for the forward gradient of one or more results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardDerivative {
     pub formula: String,
