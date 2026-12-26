@@ -24,7 +24,6 @@ const NOT_ON_GPU: &[&str] = &[
     "prod",
     "sort",
     "topk",
-    "unfold",
     "_scaled_dot_product_flash_attention_for_cpu",
 ];
 

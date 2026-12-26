@@ -35,7 +35,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
-  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
+  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, and `multinomial`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`

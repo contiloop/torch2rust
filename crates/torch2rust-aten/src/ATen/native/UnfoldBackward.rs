@@ -25,7 +25,7 @@ pub fn unfold_backward(
     let dim = maybe_wrap_dim(dim, input_sizes.len() as i64, true)?;
     let length = input_sizes[dim as usize];
     let places = ops::arange::call(length.into(), Some(ScalarType::Long), None, device, None)?;
-    // The places of one window after the other. GPUs have no `unfold`, but they have this.
+    // The places of one window after the other.
     let windows = [grad_in.try_size(dim)?, size];
     torch_check!(
         size >= 0 && step > 0 && (windows[0] - 1) * step + size <= length,

@@ -21,7 +21,6 @@ const NOT_ON_GPU: &[&str] = &[
     "multinomial",
     "sort",
     "topk",
-    "unfold",
     "_scaled_dot_product_flash_attention_for_cpu",
     "_scaled_dot_product_flash_attention_for_cpu_backward",
 ];
