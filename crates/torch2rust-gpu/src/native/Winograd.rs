@@ -541,7 +541,7 @@ fn multiply_points(
                             if kind.has_bias {
                                 value += shift;
                             }
-                            out[place as usize] = finish(value, old, place, limit, kind.last);
+                            out[place as usize] = finish::<f32>(value, old, place, limit, kind.last);
                         }
                     }
                 }
@@ -702,7 +702,7 @@ fn convolve_small_tiles(
                             if kind.has_bias {
                                 value += shift;
                             }
-                            out[place as usize] = finish(value, old, place, limit, kind.last);
+                            out[place as usize] = finish::<f32>(value, old, place, limit, kind.last);
                         }
                     }
                 }
@@ -715,7 +715,7 @@ fn convolve_small_tiles(
 type Exact = (f32, f32);
 
 #[cube]
-pub(super) fn add_exactly(a: Exact, b: Exact) -> Exact {
+pub(super) fn add_exactly<F: Float>(a: (F,F), b: (F,F)) -> (F,F) {
     let sum = a.0 + b.0;
     let added = sum - a.0;
     let error = (a.0 - (sum - added)) + (b.0 - added);
@@ -725,28 +725,28 @@ pub(super) fn add_exactly(a: Exact, b: Exact) -> Exact {
 /// Adds a number to one of several sums.
 #[cube]
 fn add_to_sum(sums: &mut Array<f32>, lost: &mut Array<f32>, i: usize, x: f32) {
-    let sum = add_exactly((sums[i], lost[i]), (x, 0.0f32));
+    let sum = add_exactly::<f32>((sums[i], lost[i]), (x, 0.0f32));
     sums[i] = sum.0;
     lost[i] = sum.1;
 }
 
 /// The sum in one number. If it is not finite, it lost nothing.
 #[cube]
-pub(super) fn round_sum(x: Exact) -> f32 {
-    x.0 + select(x.1.abs() <= f32::MAX, x.1, 0.0f32)
+pub(super) fn round_sum<F: Float>(x: (F,F)) -> F {
+    x.0 + select(x.1.abs() <= F::max_value(), x.1, F::from_int(0))
 }
 
 /// The transposed way of [`Transform::Weight`] for tiles of 2 positions: from the points in a line to 3
 /// elements. The halves are exact.
 #[cube]
 fn to_weight_line(x: &Sequence<Exact>) -> Sequence<Exact> {
-    let sum = add_exactly(x[1], x[2]);
-    let difference = add_exactly(x[1], (-x[2].0, -x[2].1));
+    let sum = add_exactly::<f32>(x[1], x[2]);
+    let difference = add_exactly::<f32>(x[1], (-x[2].0, -x[2].1));
     let half_sum = (0.5f32 * sum.0, 0.5f32 * sum.1);
     let mut y = Sequence::<Exact>::new();
-    y.push(add_exactly(x[0], half_sum));
+    y.push(add_exactly::<f32>(x[0], half_sum));
     y.push((0.5f32 * difference.0, 0.5f32 * difference.1));
-    y.push(add_exactly(half_sum, x[3]));
+    y.push(add_exactly::<f32>(half_sum, x[3]));
     y
 }
 
@@ -779,7 +779,7 @@ fn to_weight(sums: &Array<f32>, lost: &Array<f32>) -> Sequence<f32> {
         let line = to_weight_line(&line);
         #[unroll]
         for column in 0..3usize {
-            elements.push(round_sum(line[column]));
+            elements.push(round_sum::<f32>(line[column]));
         }
     }
     elements
@@ -923,7 +923,7 @@ fn correlate_points(
                         out[place as usize] = sums[own];
                         out[(lost_start + place) as usize] = lost[own];
                     } else {
-                        out[place as usize] = round_sum((sums[own], lost[own]));
+                        out[place as usize] = round_sum::<f32>((sums[own], lost[own]));
                     }
                 }
             }
@@ -1163,7 +1163,7 @@ fn correlate_small_tiles(
     }
     if has_total && first_row + own_channels >= own_row {
         out[(start + outputs * inputs * 9 + output) as usize] =
-            round_sum((total[0], total_lost[0]));
+            round_sum::<f32>((total[0], total_lost[0]));
     }
 }
 

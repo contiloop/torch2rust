@@ -41,6 +41,10 @@ fn backward_shape(
 ) -> Result<()> {
     maybe_wrap_dim(dim, grad.dim(), true)?;
     let was_half = grad.dtype() == ScalarType::Float && input_dtype == ScalarType::Half;
+    torch_check!(
+        !grad.device().is_cuda() || grad.dtype() == input_dtype || was_half,
+        "expected input and grad types to match, or input to be at::Half and grad to be at::Float"
+    );
     set_contiguous_output(outputs, grad, if was_half { ScalarType::Half } else { grad.dtype() })
 }
 

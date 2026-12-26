@@ -17,7 +17,7 @@ use cubecl::prelude::*;
 use std::cell::RefCell;
 use torch2rust_aten::native::tensor_advanced_indexing;
 use torch2rust_aten::{KernelOperands, Tensor};
-use torch2rust_c10::{Access, DataPtr, Result, get_allocator, torch_check, torch_internal_assert};
+use torch2rust_c10::{Access, DataPtr, Result,  torch_check, torch_internal_assert};
 
 /// A group adds its flags up in two steps of this width.
 const FAN: u32 = 32;
@@ -187,7 +187,7 @@ fn count(self_: &Tensor) -> Result<(i64, DataPtr)> {
     let (dims, count) = loops(operands.meta(0))?;
     let groups = count.div_ceil(UNITS);
     let device = self_.device();
-    let starts = get_allocator(device.device_type())?.allocate((groups as usize + 1) * 4)?;
+    let starts = crate::allocator_for(device)?.allocate((groups as usize + 1) * 4)?;
     let elem = Elem::stored(self_.dtype(), "nonzero")?;
     let kernel = Nonzero::Count { elem, rank: dims.rank() as u8 };
     let mut total = [0; 4];

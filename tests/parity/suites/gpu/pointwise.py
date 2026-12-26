@@ -5,6 +5,29 @@ from suites.gpu_ops import LAYOUTS, SIZES, T, call
 
 
 def elementwise():
+    for dtype in ("float16", "bfloat16", "int8", "int16"):
+        x = T([3, 33], dtype, "stepped")
+        yield call("add.Tensor", self=x, other=T([33], dtype))
+        yield call("mul.Tensor", self=x, other=T([33], dtype))
+        yield call("abs", self=x)
+        if "float" in dtype:
+            yield call("exp", self=x)
+            yield call("sigmoid", self=x)
+            yield call("sum", self=x)
+            for n in (3, 17):
+                yield call("mm", self=T([17, 33], dtype), mat2=T([33, n], dtype))
+    for dtype in ("uint16", "uint32", "uint64"):
+        yield call("clone", self=T([3, 33], dtype, "stepped"))
+        x = T([2, 2], dtype) | {"value": [1, 2, 4, 3]}
+        y = T([2, 2], dtype) | {"value": [2, 1, 4, 3]}
+        for op in ("eq.Tensor", "ne.Tensor", "lt.Tensor", "ge.Tensor", "equal"):
+            yield call(op, self=x, other=y) | {"device_reference": True}
+        for op in ("max", "min", "sum"):
+            yield call(op, self=x) | {"device_reference": True}
+        for op in ("argmin", "argmax", "min.dim", "max.dim"):
+            yield call(op, self=x, dim=1) | {"device_reference": True}
+        pair = T([2], dtype) | {"value": [2, 3]}
+        yield call("dot", self=pair, tensor=pair) | {"device_reference": True}
     for n in SIZES:
         for layout in LAYOUTS:
             yield call("add.Tensor", self=T([n], layout=layout), other=T([n]), alpha=3)

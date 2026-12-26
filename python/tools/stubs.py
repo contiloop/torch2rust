@@ -60,8 +60,8 @@ SOURCES = {
     "_functional": {TORCH / "functional.py": "norm split einsum"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
-    "_mps": {TORCH / "mps/__init__.py": "*"},
-    "_cuda": {TORCH / "cuda/__init__.py": "*", TORCH / "cuda/memory.py": "*", TORCH / "cuda/random.py": "*"},
+    "_mps": {TORCH / "mps/__init__.py": "*", TORCH / "mps/event.py": "*"},
+    "_cuda": {TORCH / "cuda/__init__.py": "*", TORCH / "cuda/memory.py": "*", TORCH / "cuda/random.py": "*", TORCH / "cuda/streams.py": "*"},
     "_safetensors": {SAFETENSORS / "torch.py": "*"},
     "_modules": {
         path: "*"
@@ -81,6 +81,15 @@ SOURCES = {
 
 # What the types in these files refer to.
 ALIASES = {
+    "_cuda": """
+class _CudaDeviceProperties(Protocol):
+    name: _str
+    major: _int
+    minor: _int
+    total_memory: _int
+    multi_processor_count: _int
+
+""",
     "_modules": """
 from collections.abc import Mapping, ItemsView, KeysView, ValuesView
 from collections import OrderedDict
@@ -267,6 +276,9 @@ def definitions(path):
 # Names of PyTorch that have another name here, or that stand for less.
 RENAMED = {
     "torch.Tensor": "Tensor",
+    "torch.cuda.Stream": "Stream",
+    "torch.Stream": "Stream",
+    "torch.Event": "Event",
     "torch.device": "_device",
     "torch.dtype": "_dtype",
     "torch.memory_format": "memory_format",
@@ -532,6 +544,12 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    "device": "idx: _int",
+    "Stream": """
+def __new__(cls, device: Device = None, priority: _int = 0) -> Self: ...
+device: _device
+stream_id: _int
+""",
     # TypeInfo.cpp calls the keyword type. The upstream stub spells it dtype.
     "finfo": "def __new__(cls, type: _dtype = ...) -> Self: ...",
     "iinfo": "def __new__(cls, type: _dtype) -> Self: ...",
@@ -689,6 +707,10 @@ def class_lines(name, node, cls, sources):
         elif not member.startswith("_"):
             raise SystemExit(f"nothing says what type {name}.{member} has")
     bases = [type_text(base) for base in node.bases]
+    if name in ("Event", "Stream"):
+        bases = []
+    if name == "device_of":
+        bases = ["device"]  # The CUDA context manager is distinct from torch.device.
     bases = [base for base in bases if base not in ("abc.ABC", "_DecoratorContextManager")]
     if cls.__base__.__name__ == "_ContextDecorator" and not bases:
         bases = ["_ContextDecorator"]

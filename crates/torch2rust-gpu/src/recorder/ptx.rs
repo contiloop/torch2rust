@@ -22,6 +22,7 @@ use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 use torch2rust_c10::ErrorKind;
 
 /// A kind of GPU: its compute capability, and the newest version of CUDA that its driver knows.
@@ -54,6 +55,8 @@ impl Model {
 
 /// The result for one kernel.
 struct Code {
+    definition_time: Duration,
+    compilation_time: Duration,
     ptx: String,
     entry: String,
     io: Vec<BufferIOAttr>,
@@ -61,16 +64,22 @@ struct Code {
 }
 
 fn compile(record: &Recorded, model: &Model) -> Result<Code, String> {
+    let start = Instant::now();
     let definition = cubecl::define_kernel(&*record.kernel).map_err(|error| error.to_string())?;
+    let definition_time = start.elapsed();
+    let start = Instant::now();
     let code = CudaCompiler::default()
         .compile(definition, &model.options())
         .map_err(|error| error.to_string())?;
+    let compilation_time = start.elapsed();
     let CudaRepresentation::Llvm(module) = code else {
         return Err("CubeCL does not use LLVM".to_owned());
     };
     // SAFETY: CubeCL ends the text with a zero, as the driver wants it.
     let ptx = unsafe { CStr::from_ptr(module.ptx.as_ptr()) }.to_string_lossy().into_owned();
     Ok(Code {
+        definition_time,
+        compilation_time,
         ptx,
         entry: module.entrypoint,
         io: module.io,
@@ -98,7 +107,7 @@ fn missing_functions(ptx: &str) -> BTreeSet<String> {
 const IN_PLACE: &[&str] = &["Elementwise", "Element"];
 
 fn check(record: &Recorded, code: &Code, model: &Model) -> Result<(), String> {
-    let Code { ptx, entry, io, shared_nbytes } = code;
+    let Code { ptx, entry, io, shared_nbytes, .. } = code;
     if !ptx.contains(&format!(".entry {entry}(")) {
         return Err(format!("the code has no entry point {entry}"));
     }
@@ -177,7 +186,7 @@ fn write_empty_library(path: &Path) {
     assert_eq!(result, 0);
 }
 
-/// Both channel counts use the scalar kernel on NVIDIA. TwoSum needs four subtractions
+/// All three channel counts use the scalar kernel on NVIDIA. TwoSum needs four subtractions
 /// on floating point registers. Reassociation would erase the residual entirely.
 #[test]
 fn weight_gradient_keeps_rounding_error() {
@@ -185,12 +194,12 @@ fn weight_gradient_keeps_rounding_error() {
         return;
     }
     super::start();
-    for channels in [40, 48] {
+    for (images, inputs, channels) in [(16, 40, 40), (16, 40, 48), (3, 70, 72)] {
         let ones = &[1, 1];
         torch2rust_aten::ops::convolution_backward::call(
-            &super::numbers(&[16, channels, 18, 19]),
-            &super::numbers(&[16, 40, 18, 19]),
-            &super::numbers(&[channels, 40, 3, 3]),
+            &super::numbers(&[images, channels, 18, 19]),
+            &super::numbers(&[images, inputs, 18, 19]),
+            &super::numbers(&[channels, inputs, 3, 3]),
             None,
             ones,
             ones,
@@ -246,11 +255,17 @@ fn every_kernel_becomes_gpu_code() {
     // For a look at the code.
     let dump = std::env::var_os("TORCH2RUST_PTX_DIR").map(PathBuf::from);
     for model in &MODELS {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
+        let totals = parking_lot::Mutex::new((Duration::ZERO, Duration::ZERO));
         let failures = parking_lot::Mutex::new(BTreeMap::new());
         let functions = parking_lot::Mutex::new(BTreeMap::<String, BTreeSet<String>>::new());
         for_all(&records, |record| {
             let result = compile(record, model).and_then(|code| {
+                {
+                    let mut times = totals.lock();
+                    times.0 += code.definition_time;
+                    times.1 += code.compilation_time;
+                }
                 check(record, &code, model)?;
                 if let Some(dump) = &dump {
                     let text =
@@ -270,12 +285,18 @@ fn every_kernel_becomes_gpu_code() {
                 failures.lock().insert(format!("{}: {}", record.type_name, record.value), error);
             }
         });
-        println!("{} kernels for {} in {:?}", records.len(), model.name, start.elapsed());
+        let (definition, compilation) = totals.into_inner();
+        println!(
+            "{} kernels for {} in {:?}, summed worker time {definition:?} defining kernels and {compilation:?} compiling to PTX (no driver)",
+            records.len(),
+            model.name,
+            start.elapsed()
+        );
         for (kernel, names) in functions.into_inner() {
             println!("  {kernel} needs {names:?}");
         }
         let failures = failures.into_inner();
-        let examples: Vec<_> = failures.iter().take(5).collect();
+        let examples: Vec<_> = failures.iter().take(50).collect();
         assert!(failures.is_empty(), "{} kernels failed: {examples:#?}", failures.len());
     }
 }

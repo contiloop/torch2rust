@@ -159,7 +159,7 @@ pub fn _safe_softmax(self_: &Tensor, dim: i64, dtype: Option<ScalarType>) -> Res
 
 /// Whether the mask can be expanded to the scores, and no gradient is wanted for it.
 fn check_attn_mask_shape(query: &Tensor, key: &Tensor, mask: &Tensor) -> Result<bool> {
-    if mask.requires_grad() {
+    if mask.requires_grad() || (query.device().is_cuda() && mask.dim() < 2) {
         return Ok(false);
     }
     let fits = |dim: i64, size: i64| mask.try_size(dim).map(|own| own == size || own == 1);
@@ -184,10 +184,19 @@ fn use_fused_kernel(
     enable_gqa: bool,
 ) -> Result<bool> {
     let device = query.device();
+    // Keep the widened scores and probabilities on the graph. Saving only a
+    // rounded half output loses information needed for the key gradient.
+    if device.is_mps() && query.dtype().is_reduced_floating_type() {
+        return Ok(false);
+    }
     if device.is_meta() || dropout_p > 0.0 || [query, key, value].iter().any(|x| x.dim() != 4) {
         return Ok(false);
     }
     let [q, k, v] = [query.sizes(), key.sizes(), value.sizes()];
+    // CUDA efficient attention requires 128-bit aligned head widths.
+    if device.is_cuda() && q[3] % (16 / query.dtype().element_size() as i64) != 0 {
+        return Ok(false);
+    }
     let heads_fit = if enable_gqa && device.is_cpu() {
         k[1] == v[1] && q[1] % k[1] == 0
     } else {
@@ -206,7 +215,7 @@ fn use_fused_kernel(
     let lengths_fit = q[3] == k[3] && q[3] == v[3] && k[2] == v[2];
     let has_lines = [query, key, value].iter().all(|x| x.strides()[3] == 1);
     // For both, the original computes the parts on `mps`, which reject them.
-    let is_contradictory = !device.is_cpu() && is_causal && attn_mask.is_some();
+    let is_contradictory = device.is_mps() && is_causal && attn_mask.is_some();
     Ok(lengths_fit && has_lines && query.dtype().is_floating_type() && !is_contradictory)
 }
 
@@ -238,10 +247,21 @@ pub fn scaled_dot_product_attention(
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
     let mask = mask.as_ref();
     if !is_fused {
-        return Ok(ops::_scaled_dot_product_attention_math::call(
+        let result = ops::_scaled_dot_product_attention_math::call(
             query, key, value, mask, dropout_p, is_causal, None, scale, enable_gqa,
         )?
-        .0);
+        .0;
+        // The CUDA efficient kernel also accepts broadcast masks and dropout.
+        // Preserve its layout when the arithmetic is decomposed.
+        if query.device().is_cuda()
+            && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?
+        {
+            let transposed = ops::transpose::call(&result, 1, 2)?;
+            let dense =
+                ops::contiguous::call(&transposed, torch2rust_c10::MemoryFormat::Contiguous)?;
+            return ops::transpose::call(&dense, 1, 2);
+        }
+        return Ok(result);
     }
     if query.is_cpu() {
         return Ok(ops::_scaled_dot_product_flash_attention_for_cpu::call(
@@ -515,7 +535,11 @@ pub fn efficient_attention(
     let mask = expand_mask(attn_bias, query, key, EFFICIENT)?;
     let scale = calculate_scale(query, scale)?;
     let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
-    let output = ops::empty_like::call(query, None, None, None, None, None)?;
+    let output = if query.device().is_cuda() {
+        empty_transposed(&query.sizes(), query)?
+    } else {
+        ops::empty_like::call(query, None, None, None, None, None)?
+    };
     let logsumexp = if compute_log_sumexp {
         empty_transposed(&query.sizes()[..3], query)?
     } else {

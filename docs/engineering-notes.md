@@ -124,6 +124,18 @@ Each item: what you see, why, what to do.
 
 ## `cuda`
 
+- **First calls take minutes on NVIDIA.** A runtime launch checks each new program before returning.
+  CubeCL 0.11.4 defines it, its LLVM backend emits PTX, then the driver loads it. The PTX test reports summed
+  worker times for the first two stages without a driver or the real device library. The runtime uses
+  in-process caching. CubeCL's persistent store needs both the Cargo feature `persistence` and the configuration
+  `compilation.cache`, both off here. The runner leaves the driver's own cache alone. Reusing PTX across
+  processes would also require a stable kernel key and compatible build, GPU and driver. The LLVM backend
+  rejects precompiled text. For comparisons, run families in parallel and keep runtime sizes out of kernel keys.
+- **A 3×3 weight gradient differs on NVIDIA for 70 inputs and 72 outputs.** The convolution suite uses
+  multiples of 1/256. The scalar kernel returned the exact sums of products in all 45,360 positions.
+  The float32 CUDA reference was outside the tolerance in 69. Use the suite's marked float64 calculation
+  on the reference GPU as well as the CPU. Keep the original float32 metadata.
+
 - **Building it downloads LLVM** (32 MB, 219 MB unpacked, into `~/.cache/tracel` and
   `~/Library/Application Support/tracel`), also with `--offline`. On macOS the build failed when it was tried. → Leave it to GitHub.
 - **NVIDIA differs from Apple in ways that no Mac shows:** at most 65,535 groups in the second and third direction, threads

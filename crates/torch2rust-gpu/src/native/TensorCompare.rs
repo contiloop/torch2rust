@@ -20,7 +20,7 @@ use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, at_dispatch_stored_types};
 use torch2rust_c10::type_cast::Cast as _;
-use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar, get_allocator, torch_check};
+use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar,  torch_check};
 
 // === Clamp and where ===
 
@@ -61,6 +61,9 @@ pub(crate) fn clamp_kernel(
     has_min: bool,
     has_max: bool,
 ) -> Result<()> {
+    if !limits.is_empty() {
+        super::elem::Dispatch::ClampScalar.check(iter.device(0), iter.common_dtype())?;
+    }
     let compute = Elem::computed(iter.common_dtype(), "clamp")?;
     let op = match (has_min, has_max) {
         (true, true) => Compare::Clamp,
@@ -216,7 +219,7 @@ impl Kernel for ArgReduce {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);
         let u32_type = ElemType::UInt(cubecl::ir::UIntKind::U32);
-        let worst = number(if self.elem.is_float() { Elem::F32 } else { Elem::I64 }.ty());
+        let worst = number(self.elem.scalar().ty());
         Box::new(arg_reduce::ArgReduce::new(
             target.settings([UNITS, 1, 1]),
             device,
@@ -297,7 +300,16 @@ impl Round<'_> {
             .dims(&self.input.1.strides)
             .dims(&values.1.strides)
             .dims(&self.places.1.strides);
-        queue.push(match (self.elem, self.is_max) {
+        queue.push(match (self.elem.opmath(), self.is_max) {
+            (Elem::U16, false) => command.i64(u16::MAX.into()),
+            (Elem::U32, false) => command.i64(u32::MAX.into()),
+            (Elem::U64, false) => command.i64(-1),
+            (Elem::I8, true) => command.i64(i8::MIN.into()),
+            (Elem::I8, false) => command.i64(i8::MAX.into()),
+            (Elem::I16, true) => command.i64(i16::MIN.into()),
+            (Elem::I16, false) => command.i64(i16::MAX.into()),
+            (Elem::F64, true) => command.f64(f64::NEG_INFINITY),
+            (Elem::F64, false) => command.f64(f64::INFINITY),
             (Elem::F32, true) => command.f32(f32::NEG_INFINITY),
             (Elem::F32, false) => command.f32(f32::INFINITY),
             (Elem::I64, true) => command.i64(i64::MIN),
@@ -328,7 +340,7 @@ fn run(
     let is_divided = use_groups(length, count) && length > CHUNK.into();
     let chunks = if is_divided { (length as u64).div_ceil(CHUNK.into()) as i64 } else { 1 };
     let temporary = if is_divided {
-        let (allocator, len) = (get_allocator(device.device_type())?, (count * chunks) as usize);
+        let (allocator, len) = (crate::allocator_for(device)?, (count * chunks) as usize);
         Some((allocator.allocate(len * elem.nbytes())?, allocator.allocate(len * 4)?))
     } else {
         None
@@ -376,7 +388,7 @@ fn run(
 
 /// `argmax` and `argmin`. The iterator has one reduced dimension.
 pub(crate) fn arg_kernel(iter: &TensorIterator, is_max: bool) -> Result<()> {
-    let elem = Elem::computed(iter.dtype(1), if is_max { "argmax" } else { "argmin" })?;
+    let elem = Elem::reduction(iter.common_device(), iter.dtype(1), if is_max { "argmax" } else { "argmin" })?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let memory = [memory(1)?, memory(0)?];
@@ -398,7 +410,7 @@ pub(crate) fn extremum_dim_kernel(
     indices: &Tensor,
     is_max: bool,
 ) -> Result<()> {
-    let elem = Elem::computed(self_.dtype(), if is_max { "max" } else { "min" })?;
+    let elem = Elem::reduction(self_.device(), self_.dtype(), if is_max { "max" } else { "min" })?;
     let operands = KernelOperands::new([
         (self_, Access::Read),
         (indices, Access::Write),

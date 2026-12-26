@@ -230,8 +230,8 @@ impl Algorithm for AdamOpts {
             step.try_with_data_mut(|step: &mut [f32]| step[0] += 1.0)?;
         }
         // Each in-place operator rounds its output before the next one
-        // reads it in the unfused CPU algorithm.
-        if params.first().is_some_and(|x| x.is_cpu() && x.dtype().is_reduced_floating_type()) {
+        // reads it in the unfused algorithm.
+        if params.first().is_some_and(|x| x.dtype().is_reduced_floating_type()) {
             for i in 0..count {
                 let param = &params[i];
                 let mut grad = if self.maximize {

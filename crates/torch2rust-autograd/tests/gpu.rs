@@ -57,6 +57,14 @@ impl Setting for Gpu {
     fn known_difference(&self, call: &Value, expected: &Value) -> Option<&'static str> {
         let message = expected["first"]["message"].as_str().unwrap_or("");
         match call["op"].as_str().unwrap().split('.').next().unwrap() {
+            "group_norm" | "native_group_norm" | "native_group_norm_backward"
+                if expected["message"] == "CUDA error: invalid configuration argument"
+                    && call["args"]["input"]["size"]
+                        .as_array()
+                        .is_some_and(|s| s.iter().any(|n| n == 0)) =>
+            {
+                Some("PyTorch CUDA launches an empty normalization grid")
+            }
             _ if is_random(call) => Some("`a_random_mask_applies_to_the_gradient` has these"),
             "scaled_dot_product_attention"
                 if call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0 && p < 1.0) =>
@@ -89,8 +97,8 @@ impl Setting for Gpu {
 
     fn accepts(&self, call: &Value, error: &Error) -> bool {
         let is_missing = error.kind() == ErrorKind::NotImplemented && is_left_to_cpu(call);
-        let is_float64 = error.kind()
-            == (if self.device().is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type })
+        let is_float64 = self.device().is_mps()
+            && error.kind() == ErrorKind::Type
             && error.message().contains("float64");
         is_missing || (is_float64 && call["args"].to_string().contains("float64"))
     }
@@ -127,7 +135,8 @@ fn every_gradient_is_compared() {
                 continue;
             }
             let arguments = compared_arguments(call, expected);
-            let is_compared = !call["args"].to_string().contains("float64")
+            let is_compared = (Gpu.device().is_cuda()
+                || !call["args"].to_string().contains("float64"))
                 && Gpu.known_difference(call, expected).is_none()
                 && known_difference(call, expected).is_none();
             if is_compared {

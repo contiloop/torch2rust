@@ -165,7 +165,7 @@ kernel_family! { layers
                 hxw,
                 group,
                 mask,
-                normalization::norm_backward_kernel,
+                |inputs, grads| normalization::norm_backward_kernel(inputs, grads, false),
             )
         },
         native_layer_norm: |input, shape, weight, bias, eps| {
@@ -182,7 +182,7 @@ kernel_family! { layers
                 weight,
                 bias,
                 mask,
-                normalization::norm_backward_kernel,
+                |inputs, grads| normalization::norm_backward_kernel(inputs, grads, true),
             )
         },
     }

@@ -209,6 +209,11 @@ pub trait Backend: Send + Sync {
     /// CPU.
     fn current_device(&self) -> Device;
 
+    /// A storage keeps the allocator for its own device even when the current device changes.
+    fn allocator(&self, device: Device) -> Result<&'static dyn torch2rust_c10::Allocator> {
+        torch2rust_c10::get_allocator(device.device_type())
+    }
+
     /// Copies the elements of the input of the iterator to its output and converts their type. One of
     /// the two is on this kind of device; the other may be on the CPU. The shapes are equal, and both
     /// have at least one element.

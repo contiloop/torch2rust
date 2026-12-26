@@ -39,7 +39,7 @@ use cubecl::cmma::{self, MatrixIdent, MatrixLayout};
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::linear_algebra::expand_addend;
-use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
+use torch2rust_aten::scalar_ops::{scalar_tensor_static, wrapped_scalar_tensor};
 use torch2rust_aten::{KernelOperands, Tensor, ops};
 use torch2rust_c10::{
     Access, DataPtr, Error, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check,
@@ -321,7 +321,7 @@ fn multiply_tile(
                     value += beta * old[old_place as usize];
                 }
                 let place = start + y * out_row + x * out_column;
-                out[place as usize] = finish(value, old, old_place, limit, kind.last);
+                out[place as usize] = finish::<f32>(value, old, old_place, limit, kind.last);
             }
         }
     }
@@ -422,7 +422,7 @@ const SIDE: u32 = 32;
 
 /// Every tensor has three strides, to the next row, column and matrix.
 #[cube(launch_unchecked)]
-fn multiply_element<E: Numeric>(
+fn multiply_element<E: Numeric, S: Numeric>(
     a: &[E],
     b: &[E],
     old: &[E],
@@ -446,6 +446,7 @@ fn multiply_element<E: Numeric>(
     beta: InputScalar,
     #[comptime] kind: ElementKind,
     #[define(E)] _e: ElemType,
+    #[define(S)] _s: ElemType,
 ) {
     let (y, x) = (UNIT_POS / SIDE, UNIT_POS % SIDE);
     let (row, column) = (CUBE_POS_Y * SIDE + y, CUBE_POS_X * SIDE + x);
@@ -454,7 +455,7 @@ fn multiply_element<E: Numeric>(
     let mut a_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
     let mut b_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
 
-    let mut sum = E::from_int(0);
+    let mut sum = S::from_int(0);
     let mut start = 0u32;
     while start < k {
         sync_cube();
@@ -470,26 +471,26 @@ fn multiply_element<E: Numeric>(
         if row < m && column < n {
             for step in 0..clamp_max(k - start, SIDE) {
                 let (a, b) = (y * SIDE + step, step * SIDE + x);
-                sum = add_product::<E>(a_block[a as usize], b_block[b as usize], sum, kind);
+                sum = add_product::<S>(S::cast_from(a_block[a as usize]), S::cast_from(b_block[b as usize]), sum, kind);
             }
         }
         start += SIDE;
     }
     if row < m && column < n {
-        let mut value = alpha.get::<E>() * sum;
+        let mut value = alpha.get::<S>() * sum;
         if kind.has_old {
             let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
-            value += beta.get::<E>() * old[place as usize];
+            value += beta.get::<S>() * S::cast_from(old[place as usize]);
         }
         let place = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
-        out[place as usize] = value;
+        out[place as usize] = E::cast_from(value);
     }
 }
 
 /// For outputs with few rows or columns. A group computes 32 elements, each with 32 threads, which
 /// take turns along the inner dimension.
 #[cube(launch_unchecked)]
-fn multiply_narrow<E: Numeric>(
+fn multiply_narrow<E: Numeric, S: Numeric>(
     a: &[E],
     b: &[E],
     old: &[E],
@@ -513,6 +514,7 @@ fn multiply_narrow<E: Numeric>(
     beta: InputScalar,
     #[comptime] kind: ElementKind,
     #[define(E)] _e: ElemType,
+    #[define(S)] _s: ElemType,
 ) {
     let mut own = UNIT_POS % SIDE;
     let mut lane = UNIT_POS / SIDE;
@@ -525,14 +527,14 @@ fn multiply_narrow<E: Numeric>(
     let column = element - row * n;
     let is_inside = row < m;
 
-    let mut sums = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
-    let mut sum = E::from_int(0);
+    let mut sums = Shared::<[S]>::new_slice((SIDE * SIDE) as usize);
+    let mut sum = S::from_int(0);
     if is_inside {
         let mut a_place = CUBE_POS_Z * a_matrix + row * a_row + lane * a_step;
         let mut b_place = CUBE_POS_Z * b_matrix + column * b_column + lane * b_step;
         let mut step = lane;
         while step < k {
-            sum = add_product::<E>(a[a_place as usize], b[b_place as usize], sum, kind);
+            sum = add_product::<S>(S::cast_from(a[a_place as usize]), S::cast_from(b[b_place as usize]), sum, kind);
             a_place += SIDE * a_step;
             b_place += SIDE * b_step;
             step += SIDE;
@@ -544,13 +546,13 @@ fn multiply_narrow<E: Numeric>(
         for other in 1..SIDE {
             sum += sums[(own * SIDE + other) as usize];
         }
-        let mut value = alpha.get::<E>() * sum;
+        let mut value = alpha.get::<S>() * sum;
         if kind.has_old {
             let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
-            value += beta.get::<E>() * old[place as usize];
+            value += beta.get::<S>() * S::cast_from(old[place as usize]);
         }
         let place = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
-        out[place as usize] = value;
+        out[place as usize] = E::cast_from(value);
     }
 }
 
@@ -572,7 +574,7 @@ struct Element {
 impl Kernel for Element {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
-        let scalar = || number(if self.kind.is_float { Elem::F32 } else { Elem::I64 }.ty());
+        let scalar = || number(self.elem.scalar().ty());
         let settings = target.settings([SIDE * SIDE, 1, 1]);
         /// Both kernels have the same arguments.
         macro_rules! build {
@@ -604,6 +606,7 @@ impl Kernel for Element {
                     scalar(),
                     self.kind,
                     self.elem.ty(),
+                    self.elem.opmath().ty(),
                 ))
             };
         }
@@ -843,7 +846,7 @@ impl<'a> Product<'a> {
             _ => Division::Blocks,
         };
         let kind =
-            ElementKind { division, is_float: self.elem.is_float(), has_old: self.old.is_some() };
+            ElementKind { division, is_float: self.elem.opmath() == Elem::F32, has_old: self.old.is_some() };
         let kernel = Element { kind, elem: self.elem };
         let count = |size: i64| (size as u32).div_ceil(SIDE);
         let groups = match division {
@@ -857,7 +860,9 @@ impl<'a> Product<'a> {
             .dims(&[self.b.row, self.b.column, self.b.matrix])
             .dims(&[old.row, old.column, old.matrix])
             .dims(&[self.out.row, self.out.column, self.out.matrix]);
-        queue.push(if self.elem.is_float() {
+        queue.push(if self.elem == Elem::F64 {
+            command.f64(self.alpha.to()?).f64(beta.to()?)
+        } else if self.elem.is_float() {
             command.f32(self.alpha.to::<f64>()? as f32).f32(beta.to::<f64>()? as f32)
         } else {
             command.i64(self.alpha.to()?).i64(beta.to()?)
@@ -899,7 +904,8 @@ pub(crate) fn multiply(
 ) -> Result<()> {
     let elem = Elem::computed(out.dtype(), "addmm")?;
     torch_check!(
-        a.dtype() == out.dtype() && b.dtype() == out.dtype(),
+        (a.dtype() == out.dtype() && b.dtype() == out.dtype())
+            || (out.device().is_cuda() && a.dim() == 3 && a.numel() == 0),
         "expected matrices of the type {}, but got {} and {}",
         out.dtype(),
         a.dtype(),
@@ -923,6 +929,19 @@ pub(crate) fn multiply(
         "matrices of the sizes {a_sizes:?} and {b_sizes:?} have no product of the size {:?}",
         out.sizes()
     );
+    // CUDA addmv multiplies the original addend for an empty matrix.
+    // addmm expands it first. Both cast beta to the addend type.
+    if out.device().is_cuda() && rank == 2 && a.numel() == 0 {
+        match old {
+            Some((addend, beta)) if !beta.equal(0.0) && (b.dim() == 1 || out.numel() != 0) => {
+                let factor = scalar_tensor_static(beta, addend.dtype())?;
+                let value = if b.dim() == 1 { addend.shallow_clone() } else { expand_addend(addend, out)? };
+                ops::mul_out::call(&value, &factor, out)?;
+            }
+            _ => { ops::zero_::call(out)?; }
+        }
+        return Ok(());
+    }
     let old = match old {
         Some((old, beta)) if !beta.equal(0.0) => Some((expand_addend(old, out)?, beta)),
         _ => None,
@@ -938,6 +957,14 @@ pub(crate) fn multiply(
         };
         return Ok(());
     }
+    let name = match (rank, b.dim(), old.is_some()) {
+        (3, _, true) => "baddbmm",
+        (3, _, false) => "bmm",
+        (_, 1, _) => "addmv",
+        (_, _, true) => "addmm",
+        _ => "mm",
+    };
+    super::elem::Dispatch::Product(name).check(out.device(), out.dtype())?;
     if !has_lines(a) {
         let a = ops::contiguous::call(a, MemoryFormat::Contiguous)?;
         return multiply(old.as_ref().map(|(old, beta)| (old, *beta)), &a, b, alpha, out);
@@ -971,8 +998,7 @@ pub(crate) fn multiply(
 }
 
 /// The variants of the operators above for which the caller names the type of the result. Only those
-/// for `float16` and `bfloat16` can have another one than their inputs, and those are not computed on
-/// GPUs here.
+/// for `float16` and `bfloat16` can have another one than their inputs.
 pub(crate) fn multiply_as(
     old: Option<(&Tensor, Scalar)>,
     a: &Tensor,
@@ -1018,7 +1044,13 @@ pub(crate) fn multiply_as(
             &new
         }
     };
-    multiply(old, a, b, alpha, out)?;
+    if is_half && (out_dtype != a.dtype() || old.is_some_and(|(x, _)| x.dtype() != a.dtype())) {
+        let addend = old.map(|(x, beta)| x.try_to(ScalarType::Float).map(|v| (v, beta))).transpose()?;
+        let old = addend.as_ref().map(|(x, beta)| (x, *beta));
+        multiply(old, &a.try_to(ScalarType::Float)?, &b.try_to(ScalarType::Float)?, alpha, out)?;
+    } else {
+        multiply(old, a, b, alpha, out)?;
+    }
     Ok(out.shallow_clone())
 }
 

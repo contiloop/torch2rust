@@ -56,6 +56,13 @@ CONVOLUTIONS = [
 
 
 def convolutions():
+    for dtype in ("float16", "bfloat16"):
+        x, w = T([2, 3, 8, 9], dtype), T([4, 3, 3, 3], dtype)
+        yield call("conv2d", input=x, weight=w, padding=[1, 1])
+        yield call("convolution_backward", grad_output=T([2, 4, 8, 9], dtype), input=x, weight=w, bias_sizes=[4],
+                   stride=[1, 1], padding=[1, 1], dilation=[1, 1], transposed=False, output_padding=[0, 0],
+                   groups=1, output_mask=[True, True, True])
+        yield call("avg_pool2d", self=x, kernel_size=[2, 2], stride=[2, 2])
     for n, c, o, groups, kernel, image, more in CONVOLUTIONS:
         settings = {"stride": 1, "padding": 0, "dilation": 1} | more
         options = {name: [value, value] if isinstance(value, int) else list(value) for name, value in settings.items()}
@@ -71,6 +78,9 @@ def convolutions():
         if (n, c, o) == (3, 70, 72):
             # PyTorch's gradient of this weight in `float32` is 7.2e-4 away from the exact one on the CPU, but
             # exact on `mps`. As they differ by more than the tolerance, the record would have that of the CPU.
+            # On the RTX 3090, 69 weights exceed tolerance. Products are integers divided
+            # by 65536, so their exact sum fits in float64. At [40,14,0,1] the numerator
+            # is 2735 (also GradEach), while the CUDA float32 reference gives 2708.
             backward["in_float64"] = True
         yield backward
 

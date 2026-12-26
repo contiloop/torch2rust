@@ -237,7 +237,11 @@ pub fn native_batch_norm(
     kernel: impl FnOnce(&BatchNorm) -> Result<()>,
 ) -> Result<(Tensor, Tensor, Tensor)> {
     input.try_size(1)?;
-    let output = new_like(input, format_like(input))?;
+    let output = if input.device().is_cuda() {
+        ops::empty_like::call(input, None, None, None, None, None)?
+    } else {
+        new_like(input, format_like(input))?
+    };
     let save_mean = new_per_channel(input, input.dtype(), 0)?;
     let save_invstd = new_per_channel(input, input.dtype(), 0)?;
     native_batch_norm_out(
@@ -275,11 +279,23 @@ pub fn native_batch_norm_out(
     let per_channel = PerChannel { weight, bias, running_mean, running_var };
     per_channel.check(input, training)?;
     let channels = input.try_size(1)?;
+    let cuda = input.device().is_cuda();
+    let resized = out.sizes() != input.sizes();
     ops::resize_::call(out, &input.sizes(), None)?;
     check_dtype(input, out)?;
-    if training {
+    if cuda && input.numel() != 0 {
+        // Normalization.cu chooses the channels-last path even for a contiguous
+        // tensor with channel stride one. Its row kernel views the spatial axes as one.
+        let rows = input.is_contiguous(MemoryFormat::Contiguous);
+        if rows && input.strides()[1] != 1 {
+            ops::view::call(out, &[input.try_size(0)?, channels, -1])?;
+        } else if resized && (rows || input.is_contiguous(MemoryFormat::ChannelsLast)) {
+            crate::native::resize::as_strided_(out, &input.sizes(), &input.strides(), None)?;
+        }
+    }
+    if training || cuda {
         torch_check!(
-            input.numel() != 0,
+            !training || input.numel() != 0,
             "input tensor must have at least one element, but got input_sizes = {:?}",
             input.sizes()
         );
@@ -287,6 +303,14 @@ pub fn native_batch_norm_out(
             ops::resize_::call(save, &[channels], None)?;
             check_per_channel(input, save)?;
         }
+    }
+    if cuda && !training {
+        // Evaluation returns the statistics used by the forward pass as well.
+        let mean = running_mean.ok_or_else(|| torch_error!(Runtime, "missing running_mean"))?;
+        let var = running_var.ok_or_else(|| torch_error!(Runtime, "missing running_var"))?;
+        let invstd = ops::rsqrt::call(&ops::add_scalar::call(var, eps.into(), 1.into())?)?;
+        ops::copy_::call(save_mean, mean, false)?;
+        ops::copy_::call(save_invstd, &invstd, false)?;
     }
     let results = || (out.shallow_clone(), save_mean.shallow_clone(), save_invstd.shallow_clone());
     if input.numel() == 0 {
@@ -353,6 +377,23 @@ pub fn native_batch_norm_backward(
         check_per_channel(input, tensor)?;
     }
     let [needs_input, needs_weight, needs_bias] = output_mask;
+    // CUDA has a separate channels-last reduction that always returns both
+    // parameter gradients. Without affine parameters those tensors are empty.
+    let channels_last = |t: &Tensor| {
+        t.is_contiguous(MemoryFormat::ChannelsLast)
+            || t.is_contiguous(MemoryFormat::ChannelsLast3d)
+            || (t.is_contiguous(MemoryFormat::Contiguous) && t.strides()[1] == 1)
+    };
+    let cuda = input.device().is_cuda();
+    let paired = cuda && (train || needs_weight || needs_bias)
+        && channels_last(input) && channels_last(grad_out)
+        && [Some(mean), Some(spread), weight].into_iter().flatten().all(|x| x.is_contiguous(MemoryFormat::Contiguous));
+    if cuda && !paired && (needs_weight || needs_bias) {
+        torch_check!(weight.is_some(), "tensor does not have a device");
+    }
+    let empty_params = paired && weight.is_none();
+    let needs_weight = !empty_params && (needs_weight || paired);
+    let needs_bias = !empty_params && (needs_bias || paired);
     let is_dense = |tensor: &Tensor| {
         [MemoryFormat::Contiguous, MemoryFormat::ChannelsLast, MemoryFormat::ChannelsLast3d]
             .into_iter()
@@ -361,7 +402,13 @@ pub fn native_batch_norm_backward(
     let suggested = input.suggest_memory_format();
     let is_alike =
         is_dense(input) && is_dense(grad_out) && suggested == grad_out.suggest_memory_format();
-    let format = if is_alike { format_like(input) } else { suggested };
+    let format = if cuda && !train {
+        MemoryFormat::Contiguous
+    } else if is_alike {
+        format_like(input)
+    } else {
+        suggested
+    };
     let grad_input = needs_input.then(|| new_like(input, MemoryFormat::Contiguous)).transpose()?;
     let per_channel = |is_needed: bool| {
         is_needed.then(|| new_per_channel(input, input.dtype(), channels)).transpose()
@@ -371,7 +418,7 @@ pub fn native_batch_norm_backward(
         for grad in [&grad_weight, &grad_bias].into_iter().flatten() {
             ops::zero_::call(grad)?;
         }
-    } else if output_mask.contains(&true) {
+    } else if needs_input || needs_weight || needs_bias {
         let grad_images = grad_input.as_ref().map(as_images).transpose()?;
         kernel(&BatchNormBackward {
             grad_output: &as_images(grad_out)?,
@@ -386,5 +433,9 @@ pub fn native_batch_norm_backward(
         })?;
     }
     let grad_input = grad_input.map(|grad| in_memory_format(grad, format)).transpose()?;
+    if empty_params {
+        let empty = || new_per_channel(input, input.dtype(), 0).map(Some);
+        return Ok((grad_input, empty()?, empty()?));
+    }
     Ok((grad_input, grad_weight, grad_bias))
 }

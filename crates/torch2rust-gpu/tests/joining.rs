@@ -776,10 +776,11 @@ fn errors_come_from_the_same_operator() {
         let y = ops::mul_scalar::call(&x, 2.into()).unwrap();
         let errors = [
             ops::add::call(&y, &numbers(&[3]), ONE).unwrap_err(),
-            ops::exp::call(&y.to(ScalarType::Half)).unwrap_err(),
+            ops::abs::call(&y.to(ScalarType::Bool)).unwrap_err(),
             ops::to_dtype::call(&y, ScalarType::Double, false, false, None).unwrap_err(),
         ];
         let z = ops::add_scalar::call(&y, ONE, ONE).unwrap();
+        let y_for_exp = y.to(ScalarType::Half);
         drop(y);
         let index = Tensor::from_slice(&[2i64, 9], [2]).to(MPS);
         let picked = ops::index_select::call(&ops::neg::call(&z).unwrap(), 0, &index);
@@ -788,7 +789,8 @@ fn errors_come_from_the_same_operator() {
         mps::synchronize();
         let texts: Vec<_> =
             errors.iter().chain([&late]).map(|e| (e.kind(), e.to_string())).collect();
-        (texts, bits(&z))
+        let half = ops::exp::call(&y_for_exp).unwrap();
+        (texts, bits(&z), bits(&half.to(ScalarType::Float)))
     };
     assert_eq!(program(Joining::Off), program(Joining::AtOnce));
 }

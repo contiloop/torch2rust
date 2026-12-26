@@ -10,6 +10,9 @@ use torch2rust_c10::Result;
 pub(super) enum CudaDevice {}
 
 impl CudaDevice {
+    pub fn set_limit(&self, _: usize) {
+        match *self {}
+    }
     pub fn gpu(&self) -> &Gpu {
         match *self {}
     }
@@ -35,14 +38,22 @@ impl CudaDevice {
     }
 }
 
-pub(super) fn check_driver() -> Result<()> {
-    super::check_is_compiled()
+pub(super) fn check_driver() -> Result<usize> {
+    super::check_is_compiled().map(|()| 0)
 }
 
-pub(super) fn start() -> Result<CudaDevice> {
+pub(super) fn start(_: usize) -> Result<CudaDevice> {
     unreachable!("there is no driver")
 }
 
-pub(super) fn name() -> Result<String> {
+pub(super) fn name(_: usize) -> Result<String> {
+    unreachable!("there is no driver")
+}
+
+pub(super) fn properties(_: usize) -> Result<super::DeviceProperties> {
+    unreachable!("there is no driver")
+}
+
+pub(super) fn memory_info(_: usize) -> Result<(usize, usize)> {
     unreachable!("there is no driver")
 }

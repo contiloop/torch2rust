@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/mps/__init__.py (missing: compile_shader, set_per_process_memory_fraction, events, the profiler, load_metallib)
+//   partial torch/mps/__init__.py (missing: compile_shader, the profiler, load_metallib)
 
 //! `torch.mps`: the GPU of a Mac.
 
@@ -10,6 +10,7 @@ use crate::generator::unpack_seed;
 use crate::python_variable::wrap;
 use crate::random::unpack_state;
 use pyo3::prelude::*;
+use pyo3::types::PyFloat;
 use torch2rust::mps;
 
 #[pyfunction]
@@ -86,6 +87,8 @@ fn recommended_max_memory(py: Python<'_>) -> PyResult<usize> {
 
 pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::add_module(parent, "_mps")?;
+    module.add_class::<Event>()?;
+    module.add_function(wrap_pyfunction!(set_per_process_memory_fraction, &module)?)?;
     module.add_function(wrap_pyfunction!(is_available, &module)?)?;
     module.add_function(wrap_pyfunction!(device_count, &module)?)?;
     module.add_function(wrap_pyfunction!(synchronize, &module)?)?;
@@ -98,4 +101,41 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(driver_allocated_memory, &module)?)?;
     module.add_function(wrap_pyfunction!(recommended_max_memory, &module)?)?;
     Ok(())
+}
+
+#[pyfunction]
+fn set_per_process_memory_fraction(py: Python<'_>, fraction: &Bound<'_, PyAny>) -> PyResult<()> {
+    let fraction = fraction.cast::<PyFloat>()?.extract::<f64>()?;
+    without_gil(py, || mps::try_set_per_process_memory_fraction(fraction))
+}
+
+/// A completion marker. Timing includes host time between synchronous recordings.
+#[pyclass(name = "Event", module = "torch2rust.mps.event")]
+struct Event(mps::Event);
+
+#[pymethods]
+impl Event {
+    #[new]
+    #[pyo3(signature = (enable_timing=false))]
+    fn new(enable_timing: bool) -> Self {
+        Self(mps::Event::new(enable_timing))
+    }
+
+    fn record(&mut self, py: Python<'_>) -> PyResult<()> {
+        without_gil(py, || self.0.try_record(mps::MPS))
+    }
+
+    fn query(&self) -> bool {
+        self.0.query()
+    }
+    fn synchronize(&self) {
+        self.0.synchronize()
+    }
+    fn wait(&self) {
+        self.0.wait()
+    }
+
+    fn elapsed_time(&self, py: Python<'_>, end_event: &Self) -> PyResult<f64> {
+        without_gil(py, || self.0.try_elapsed_time(&end_event.0))
+    }
 }

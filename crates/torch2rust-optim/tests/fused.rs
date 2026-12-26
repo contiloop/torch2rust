@@ -94,12 +94,7 @@ fn the_operators_are_those_of_pytorch() {
     let suite = Suite::load("optim_fused");
     for device in devices() {
         for case in &suite.cases {
-            if !device.is_cpu()
-                && case
-                    .inputs
-                    .values()
-                    .any(|input| matches!(input.dtype.as_str(), "float64" | "float16" | "bfloat16"))
-            {
+            if !device.is_cpu() && case.inputs.values().any(|input| input.dtype == "float64") {
                 continue;
             }
             let results = run(case, device);

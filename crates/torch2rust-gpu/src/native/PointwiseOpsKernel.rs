@@ -71,12 +71,39 @@ pub(crate) fn addcmul_kernel(iter: &TensorIterator, value: Scalar) -> Result<()>
 }
 
 pub(crate) fn addcdiv_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), "addcdiv")?;
+    let compute = Elem::real(iter.common_dtype(), "addcdiv")?;
+    let value = if iter.common_device().is_mps() && compute != compute.opmath() {
+        checked(value, iter.common_dtype())?
+    } else { value };
     elementwise(iter, compute, RealTernary::Addcdiv, &[value])
 }
 
+// The Metal scalar lerp kernel rounds both the difference and the product.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ReducedLerp(Elem);
+
+impl Operation for ReducedLerp {
+    fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
+        smallvec![reduced_lerp::expand::<T>(scope, x[0], x[1], x[2], self.0)]
+    }
+}
+
+#[cube]
+fn reduced_lerp<F: Float>(a: F, b: F, w: F, #[comptime] elem: Elem) -> F {
+    if comptime!(elem == Elem::F16) {
+        let d = torch2rust_c10::f16::cast_from(b - a);
+        a + F::cast_from(torch2rust_c10::f16::cast_from(w * F::cast_from(d)))
+    } else {
+        let d = torch2rust_c10::bf16::cast_from(b - a);
+        a + F::cast_from(torch2rust_c10::bf16::cast_from(w * F::cast_from(d)))
+    }
+}
+
 pub(crate) fn lerp_kernel(iter: &TensorIterator, weight: Option<Scalar>) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), "lerp")?;
+    let compute = Elem::real(iter.common_dtype(), "lerp")?;
+    if iter.common_device().is_mps() && compute != compute.opmath() && let Some(w) = weight {
+        return elementwise(iter, compute, ReducedLerp(compute), &[checked(w, iter.common_dtype())?]);
+    }
     elementwise(iter, compute, RealTernary::Lerp, weight.as_slice())
 }
 

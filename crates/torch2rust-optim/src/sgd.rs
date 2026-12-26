@@ -180,7 +180,7 @@ impl SGDOpts {
         is_first_step: bool,
     ) -> Result<()> {
         if entries.first().is_some_and(|e| {
-            e.param.is_cpu() && (e.param.dtype().is_reduced_floating_type() || e.param.is_complex())
+            e.param.dtype().is_reduced_floating_type() || e.param.is_complex()
         }) {
             for (i, entry) in entries.iter().enumerate() {
                 let param = entry.param;

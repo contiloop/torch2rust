@@ -3,6 +3,8 @@
 
 from .. import _C
 from .._C._mps import (
+    Event,
+    set_per_process_memory_fraction,
     current_allocated_memory,
     device_count,
     driver_allocated_memory,
@@ -15,6 +17,8 @@ from .._C._mps import (
     set_rng_state,
     synchronize,
 )
+
+from . import event
 
 
 def __getattr__(name):

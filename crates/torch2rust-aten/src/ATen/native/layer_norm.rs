@@ -127,7 +127,8 @@ pub fn native_layer_norm_backward(
         weight: like(weight, needs_weight)?,
         bias: like(bias, needs_bias)?,
     };
-    if !grads.is_empty() {
+    // CUDA skips dispatch when the normalized dimension is empty.
+    if !grads.is_empty() && !(input.device().is_cuda() && sizes.1 == 0) {
         compute_grads([grad_out, input, mean, rstd], weight, groups(sizes), &grads, kernel)?;
     }
     Ok(grads.into_tuple())
