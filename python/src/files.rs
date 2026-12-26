@@ -30,6 +30,7 @@ use torch2rust::{Dict, DictKey, IValue, LoadOpts, MapLocation, Tensor};
 /// Turns objects into values.
 struct Writer<'py> {
     ordered_dict: Bound<'py, PyAny>,
+    counter: Bound<'py, PyAny>,
     size: Bound<'py, PyAny>,
     /// The addresses of the containers around the present value.
     open: Vec<usize>,
@@ -37,8 +38,10 @@ struct Writer<'py> {
 
 impl<'py> Writer<'py> {
     fn new(py: Python<'py>) -> PyResult<Writer<'py>> {
+        let collections = py.import("collections")?;
         Ok(Writer {
-            ordered_dict: py.import("collections")?.getattr("OrderedDict")?,
+            ordered_dict: collections.getattr("OrderedDict")?,
+            counter: collections.getattr("Counter")?,
             size: py.import("torch2rust._C")?.getattr("Size")?,
             open: Vec::new(),
         })
@@ -80,7 +83,8 @@ impl<'py> Writer<'py> {
         let is_container = object.is_exact_instance_of::<PyList>()
             || object.is_exact_instance_of::<PyTuple>()
             || object.is_exact_instance_of::<PyDict>()
-            || class.is(&self.ordered_dict);
+            || class.is(&self.ordered_dict)
+            || class.is(&self.counter);
         if !is_container {
             let name = class.fully_qualified_name()?;
             return Err(NotInTorch2rust::error(&format!("saving objects of the class {name}")));
@@ -105,7 +109,9 @@ impl<'py> Writer<'py> {
                 let (key, value) = item?.extract::<(Bound<'_, PyAny>, Bound<'_, PyAny>)>()?;
                 result.insert(dict_key(&key)?, self.value(&value)?);
             }
-            if object.is_instance(&self.ordered_dict)? {
+            if object.is_instance(&self.counter)? {
+                result.set_counter(true);
+            } else if object.is_instance(&self.ordered_dict)? {
                 result.set_ordered(true);
                 if let Some(metadata) = object.getattr_opt("_metadata")? {
                     let IValue::Dict(metadata) = self.value(&metadata)? else {
@@ -196,7 +202,9 @@ fn parameter_object<'py>(py: Python<'py>, tensor: &Tensor) -> PyResult<Object<'p
 }
 
 fn dict_object<'py>(py: Python<'py>, dict: &Dict) -> PyResult<Object<'py>> {
-    let result = if dict.is_ordered() {
+    let result = if dict.is_counter() {
+        py.import("collections")?.getattr("Counter")?.call0()?
+    } else if dict.is_ordered() {
         py.import("collections")?.getattr("OrderedDict")?.call0()?
     } else {
         PyDict::new(py).into_any()

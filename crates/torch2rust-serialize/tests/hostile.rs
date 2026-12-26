@@ -392,6 +392,7 @@ fn random_pickles_do_no_harm() {
         b"j\x01\0\0\0",
         b"r\xff\xff\xff\xff",
         b"ccollections\nOrderedDict\n",
+        b"ccollections\nCounter\n",
         b"ctorch\nSize\n",
         b"ctorch\ndevice\n",
         b"ctorch._utils\n_rebuild_tensor_v2\n",
@@ -406,6 +407,7 @@ fn random_pickles_do_no_harm() {
     parts.extend(["storage", "0", "1", "cpu", "_metadata"].map(text));
     parts.push([&b"ccollections\nOrderedDict\n)R}"[..], &text("_metadata")].concat());
     parts.push([&b"ccollections\nOrderedDict\n)R}"[..], &text("_metadata"), b"}sb"].concat());
+    parts.push(b"ccollections\nCounter\n}K\x1eK\x01s\x85R".to_vec());
     let storage = [
         &b"("[..],
         &text("storage"),
@@ -682,4 +684,47 @@ fn a_safetensors_header_cannot_name_too_much() {
         .collect();
     let tensors = load_tensors(&file(&format!("{{{}}}", many.join(",")), b"")).unwrap();
     assert_eq!((tensors.len(), tensors["7"].to_tensor().dtype()), (20000, ScalarType::Bool));
+}
+
+#[test]
+fn counter_rejects_damaged_and_non_numeric_pickles() {
+    // Valid Counter({30: 1, 80: 2})
+    let valid = b"ccollections\nCounter\n}(K\x1eK\x01KPK\x02u\x85R";
+    let loaded = load_pickle(valid).unwrap();
+    assert!(loaded.to_dict().is_counter());
+    assert_eq!(loaded.to_dict()[30i64].to_int(), 1);
+    assert_eq!(loaded.to_dict()[80i64].to_int(), 2);
+
+    // Every truncation of a saved .pt file containing a Counter fails cleanly without panicking.
+    let mut counter_file = Vec::new();
+    torch2rust_serialize::save_to(&loaded, &mut counter_file);
+    for len in 0..counter_file.len() {
+        assert!(torch2rust_serialize::try_load_from(Cursor::new(&counter_file[..len])).is_err());
+    }
+
+    // Non-numeric value in Counter is rejected.
+    let non_numeric = b"ccollections\nCounter\n}K\x01X\x03\0\0\0abcs\x85R";
+    assert_eq!(kind(load_pickle(non_numeric)), ErrorKind::Unpickling);
+
+    // Wrong argument types/counts to Counter are rejected.
+    let bad_arg = b"ccollections\nCounter\nK\x01\x85R";
+    assert_eq!(kind(load_pickle(bad_arg)), ErrorKind::Unpickling);
+    let two_args = b"ccollections\nCounter\n}}\x86R";
+    assert_eq!(kind(load_pickle(two_args)), ErrorKind::Unpickling);
+
+    // Repeated Counter(d) over a memoized dict cannot blow past the memory limit.
+    let mut entries = b"}(K\x01K\x01".to_vec();
+    for i in 2u8..=200 {
+        entries.extend([b'K', i, b'K', 1]);
+    }
+    entries.extend(b"uq\0");
+    let bomb = [
+        &b"ccollections\nCounter\nq\x01"[..],
+        &entries,
+        b"K\x00](".as_slice(),
+        &b"h\x01h\0\x85R".repeat(500),
+        b"e",
+    ]
+    .concat();
+    assert_eq!(kind(load_pickle(&bomb)), ErrorKind::Unpickling);
 }

@@ -396,6 +396,7 @@ struct Rest {
     places: Option<HashMap<DictKey, usize>>,
     metadata: Option<Dict>,
     is_ordered: bool,
+    is_counter: bool,
 }
 
 // A value is as large as its largest kind, which are the string, the lists and the dictionary.
@@ -453,6 +454,17 @@ impl Dict {
     pub fn set_ordered(&mut self, is_ordered: bool) {
         if is_ordered || self.rest.is_some() {
             self.rest.get_or_insert_default().is_ordered = is_ordered;
+        }
+    }
+
+    /// Whether the dictionary is a `collections.Counter` in Python.
+    pub fn is_counter(&self) -> bool {
+        self.rest.as_ref().is_some_and(|rest| rest.is_counter)
+    }
+
+    pub fn set_counter(&mut self, is_counter: bool) {
+        if is_counter || self.rest.is_some() {
+            self.rest.get_or_insert_default().is_counter = is_counter;
         }
     }
 

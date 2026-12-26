@@ -152,3 +152,37 @@ def test_callable_object_state_dict():
 )
 def test_errors(make):
     same(lambda m: type(make(m)).__name__)
+
+
+def test_multisteplr_counter_save_load_both_directions():
+    import collections
+    import io
+
+    p_pt = torch.nn.Parameter(torch.zeros(2))
+    opt_pt = torch.optim.SGD([p_pt], lr=0.1)
+    sched_pt = torch.optim.lr_scheduler.MultiStepLR(opt_pt, milestones=[2, 5, 5], gamma=0.5)
+    for _ in range(3):
+        opt_pt.step()
+        sched_pt.step()
+
+    # PyTorch -> torch2rust
+    buf = io.BytesIO()
+    torch.save(sched_pt.state_dict(), buf)
+    loaded_t2r = torch2rust.load(io.BytesIO(buf.getvalue()), weights_only=True)
+    assert isinstance(loaded_t2r["milestones"], collections.Counter)
+    assert dict(loaded_t2r["milestones"]) == {2: 1, 5: 2}
+
+    p_t2r = torch2rust.nn.Parameter(torch2rust.zeros(2))
+    opt_t2r = torch2rust.optim.SGD([p_t2r], lr=0.1)
+    sched_t2r = torch2rust.optim.lr_scheduler.MultiStepLR(opt_t2r, milestones=[1], gamma=0.1)
+    sched_t2r.load_state_dict(loaded_t2r)
+    opt_t2r.load_state_dict(torch2rust.load(io.BytesIO(io.BytesIO().getvalue()), weights_only=True)) if False else None
+
+    # torch2rust -> PyTorch
+    buf2 = io.BytesIO()
+    torch2rust.save(sched_t2r.state_dict(), buf2)
+    loaded_pt = torch.load(io.BytesIO(buf2.getvalue()), weights_only=True)
+    assert isinstance(loaded_pt["milestones"], collections.Counter)
+    assert dict(loaded_pt["milestones"]) == {2: 1, 5: 2}
+    assert loaded_pt["last_epoch"] == sched_pt.last_epoch
+

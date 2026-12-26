@@ -119,9 +119,12 @@ fn pytorch_loads_what_rust_builds() {
     model.set_metadata(Some(Dict::from([("", version(1)), ("norm", version(2))])));
     let mut empty = Dict::new();
     empty.set_metadata(Some(Dict::new()));
+    let mut counter = Dict::from([(30i64, 1i64), (80i64, 2i64)]);
+    counter.set_counter(true);
     let value = Dict::from([
         ("model", IValue::from(model)),
         ("empty model", empty.into()),
+        ("counter", counter.into()),
         ("half", Tensor::from_slice(&[f16::from_f32(1.5), f16::NAN], [2]).into()),
         ("bfloat", Tensor::from_slice(&[bf16::from_f32(-2.5)], []).into()),
         ("bool", Tensor::from_slice(&[true, false], [2, 1]).into()),

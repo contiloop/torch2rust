@@ -33,6 +33,7 @@ use torch2rust_c10::{Device, Error, Result, ScalarType, torch_error};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Global {
     OrderedDict,
+    Counter,
     Size,
     Device,
     RebuildTensorV2,
@@ -49,6 +50,7 @@ fn get_allowed_globals() -> &'static HashMap<String, Global> {
         use ScalarType::*;
         let names = [
             ("collections.OrderedDict", Global::OrderedDict),
+            ("collections.Counter", Global::Counter),
             ("torch.Size", Global::Size),
             ("torch.device", Global::Device),
             ("torch._utils._rebuild_tensor_v2", Global::RebuildTensorV2),
@@ -138,6 +140,8 @@ enum Object {
     Size(usize),
     List(usize),
     Dict(usize),
+    /// A dictionary of numbers that is a `collections.Counter`.
+    Counter(usize),
 }
 
 impl Object {
@@ -158,6 +162,7 @@ impl Object {
             Object::Size(_) => "a size",
             Object::List(_) => "a list",
             Object::Dict(_) => "a dictionary",
+            Object::Counter(_) => "a Counter",
         }
     }
 }
@@ -350,7 +355,8 @@ impl<'a> Machine<'a> {
                 NEWOBJ => {
                     use Global::*;
                     let (arguments, class) = (self.pop()?, self.pop()?);
-                    let is_class = matches!(class, Object::Global(OrderedDict | Size | Device));
+                    let is_class =
+                        matches!(class, Object::Global(OrderedDict | Counter | Size | Device));
                     check!(is_class, "The pickle creates an object of {}.", class.kind());
                     let result = self.call(&class, &arguments)?;
                     self.stack.push(result);
@@ -447,7 +453,7 @@ impl<'a> Machine<'a> {
 
     fn top_dict(&self) -> Result<usize> {
         match self.top()? {
-            Object::Dict(dict) => Ok(*dict),
+            Object::Dict(dict) | Object::Counter(dict) => Ok(*dict),
             other => Err(failed(format_args!(
                 "Can only set an item of a dictionary, but got {}.",
                 other.kind()
@@ -487,6 +493,11 @@ impl<'a> Machine<'a> {
         let arguments = &self.sequences[*arguments][..];
         match (function, arguments) {
             (Global::OrderedDict, []) => Ok(self.new_dict(true)),
+            (Global::Counter, []) => {
+                let Object::Dict(dict) = self.new_dict(false) else { unreachable!() };
+                Ok(Object::Counter(dict))
+            }
+            (Global::Counter, [Object::Dict(dict)]) => Ok(Object::Counter(*dict)),
             (Global::Size, [Object::Tuple(sizes)]) => {
                 self.ints(&Object::Tuple(*sizes))?;
                 Ok(Object::Size(*sizes))
@@ -647,6 +658,22 @@ impl<'a> Machine<'a> {
                     result.set_metadata(Some(metadata.try_into_dict()?));
                 }
                 result.set_ordered(self.dicts[*dict].is_ordered_dict);
+                IValue::Dict(result)
+            }
+            Object::Counter(dict) => {
+                let entries = &self.dicts[*dict].entries;
+                let mut result = Dict::with_capacity(entries.len().min(*copies));
+                for (key, value) in entries {
+                    count(copies)?;
+                    let val = self.value(value, depth + 1, copies)?;
+                    check!(
+                        matches!(val, IValue::Int(_) | IValue::Double(_) | IValue::Bool(_)),
+                        "A Counter value must be a number, but the pickle has {}.",
+                        value.kind()
+                    );
+                    result.insert(key_of(key)?, val);
+                }
+                result.set_counter(true);
                 IValue::Dict(result)
             }
             Object::Global(_) | Object::Storage(_) => {

@@ -325,9 +325,16 @@ impl Pickler {
     }
 
     fn save_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
+        if dict.is_counter() {
+            return self.save_counter(dict, depth);
+        }
         if dict.is_ordered() {
             return self.save_ordered_dict(dict, depth);
         }
+        self.save_plain_dict(dict, depth)
+    }
+
+    fn save_plain_dict(&mut self, dict: &Dict, depth: usize) -> Result<()> {
         self.data.push(EMPTY_DICT);
         self.memorize()?;
         self.save_entries(dict, false, depth)?;
@@ -335,6 +342,17 @@ impl Pickler {
         if !dict.is_empty() && dict.len().is_multiple_of(BATCH) {
             self.data.extend([MARK, SETITEMS]);
         }
+        Ok(())
+    }
+
+    /// A `collections.Counter`, written as `Counter(dict)` like Python's pickle protocol 2.
+    fn save_counter(&mut self, dict: &Dict, depth: usize) -> Result<()> {
+        check_depth(depth)?;
+        self.save_global("collections", "Counter")?;
+        self.save_plain_dict(dict, depth + 1)?;
+        self.end_tuple(1)?;
+        self.data.push(REDUCE);
+        self.memorize()?;
         Ok(())
     }
 

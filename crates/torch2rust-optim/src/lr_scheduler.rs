@@ -1026,6 +1026,7 @@ impl LRScheduler for MultiStepLR {
         for (&k, &v) in &self.milestones {
             m.insert(k, IValue::Int(v));
         }
+        m.set_counter(true);
         d.insert("milestones", IValue::from(m));
         d.insert("gamma", IValue::Double(self.gamma));
         d
