@@ -130,6 +130,11 @@ def gradients(call, store, device="cpu"):
         first = torch.autograd.grad(
             roots, list(leaves.values()), [weight(r, 19) for r in roots], create_graph=True, allow_unused=True
         )
+        # SiLU in bfloat16 gives -0.00140380859375 without the graph and
+        # -0.0013580322265625 with it (shape [2,1,4], element 3). The
+        # differentiable formula stores sigmoid and each product separately.
+        if device == "cpu" and any(x.dtype in (torch.half, torch.bfloat16) for x in leaves.values()):
+            record["graph_first"] = {name: store(grad) for name, grad in zip(leaves, first)}
         roots = [grad for grad in first if grad is not None and grad.requires_grad]
         second = [None] * len(leaves)
         if roots:
@@ -181,10 +186,35 @@ def choose(calls):
                 break
 
 
-def family(name, calls):
+def reduced_calls(calls):
+    """One small CPU gradient graph per overload and reduced type."""
+    import copy
+
+    seen = set()
+    for call in calls:
+        if call["op"] in seen:
+            continue
+        inputs = list(tensors(call["args"]))
+        if not any(is_float(value) for _, value in inputs):
+            continue
+        if any(0 in v["size"] or any(d > 128 for d in v["size"]) for _, v in inputs):
+            continue
+        seen.add(call["op"])
+        for dtype in ("float16", "bfloat16"):
+            reduced = copy.deepcopy(call)
+            for _, value in tensors(reduced["args"]):
+                if is_float(value):
+                    value["dtype"] = dtype
+            if gradients(reduced, lambda grad: None) is not None:
+                yield reduced
+
+
+def family(name, calls, *, reduced=False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calls = list(choose(calls))
+        if reduced:
+            calls.extend(list(reduced_calls(calls)))
 
     def run():
         outputs = []
@@ -214,19 +244,22 @@ def more():
         yield from make()
 
 
-def cases(change=lambda call: call):
-    """``change`` can replace the tensors of a call."""
+def cases(change=None):
+    # The GPU generators supply a device conversion and keep their existing types.
+    cpu = change is None
+    if cpu:
+        change = lambda call: call
     everything = []
     for make in operators.makers("aten"):
         name = make.__name__
         calls = [change(call) for call in make()]
         everything += calls
-        yield family(name, calls)
-    yield family("more", map(change, more()))
+        yield family(name, calls, reduced=cpu)
+    yield family("more", map(change, more()), reduced=cpu)
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]))
     for make in operators.makers("late"):
         name = make.__name__
-        yield family(name, [change(call) for call in make()])
+        yield family(name, [change(call) for call in make()], reduced=cpu)

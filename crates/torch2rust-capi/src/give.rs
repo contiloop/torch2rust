@@ -156,7 +156,8 @@ impl Give<t2r_scalar> for Scalar {
             Scalar::Bool(value) => (value.into(), f64::from(u8::from(value))),
             Scalar::Long(value) => (value, value as f64),
             Scalar::Double(value) => (value as i64, value),
-            Scalar::UInt64(_) | Scalar::ComplexDouble(_) => {
+            Scalar::UInt64(value) => (value as i64, value as f64),
+            Scalar::ComplexDouble(_) => {
                 return Err(torch_error!(
                     NotImplemented,
                     "t2r_scalar cannot hold a number of the type {}",

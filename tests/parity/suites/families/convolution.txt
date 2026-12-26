@@ -5,3 +5,4 @@ cpu 140 convolutions
 cpu 150 poolings
 gpu 120 convolutions
 gpu 130 poolings
+cpu 220 integer_pooling

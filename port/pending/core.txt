@@ -62,11 +62,9 @@ torch.alias_copy
 torch.asarray
 torch.classproperty
 torch.complex
-torch.finfo
 torch.functional.Tensor
 torch.functional.boolean_dispatch
 torch.functional.overload
-torch.iinfo
 torch.is_signed
 torch.legacy_contiguous_format
 torch.result_type

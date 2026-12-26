@@ -232,6 +232,21 @@ impl Tolerance {
     }
 }
 
+/// The tolerance of the CPU for a result of the type: that of the requirements ([`Tolerance::cpu`]), and at
+/// most this part of the number, or of 1 if it is smaller.
+pub fn cpu_tolerance(dtype: &str, expected: f64) -> f64 {
+    let part = match dtype {
+        "float16" => 1e-3,
+        "bfloat16" => 1e-2,
+        "float32" => 1e-5,
+        _ => 1e-9,
+    };
+    let Tolerance { rtol, atol } = Tolerance::cpu(dtype);
+    let size = expected.abs();
+    let most = part * size.max(1.0);
+    if dtype.contains("float") { most.min(atol + rtol * size) } else { 0.0 }
+}
+
 impl TensorData {
     /// The elements as `f64`. Integers beyond 2^53 lose precision; compare their bytes instead.
     pub fn to_f64(&self) -> Vec<f64> {
@@ -245,6 +260,11 @@ impl TensorData {
                 read(&self.bytes, |b| f32::from_bits(u32::from(u16::from_le_bytes(b)) << 16).into())
             }
             "float16" => read(&self.bytes, |b| half_to_f64(u16::from_le_bytes(b))),
+            "int8" => read(&self.bytes, |b| i8::from_le_bytes(b).into()),
+            "int16" => read(&self.bytes, |b| i16::from_le_bytes(b).into()),
+            "uint16" => read(&self.bytes, |b| u16::from_le_bytes(b).into()),
+            "uint32" => read(&self.bytes, |b| u32::from_le_bytes(b).into()),
+            "uint64" => read(&self.bytes, |b| u64::from_le_bytes(b) as f64),
             "int64" => read(&self.bytes, |b| i64::from_le_bytes(b) as f64),
             "int32" => read(&self.bytes, |b| i32::from_le_bytes(b).into()),
             "uint8" | "bool" => self.bytes.iter().map(|b| f64::from(*b)).collect(),

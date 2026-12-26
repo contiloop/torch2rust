@@ -310,7 +310,8 @@ fn check(
         return check_error("second", grads, expected_second);
     }
     let [first, second] = succeed("second", grads)?;
-    check_grads("first with create_graph", case, call, &first, expected_first, setting)?;
+    let graph_first = expected.get("graph_first").unwrap_or(expected_first);
+    check_grads("first with create_graph", case, call, &first, graph_first, setting)?;
     check_grads("second", case, call, &second, expected_second, setting)
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/batch_norm_kernel.cpp (missing: half precision, loops for channels last)
+//   partial aten/src/ATen/native/cpu/batch_norm_kernel.cpp (missing: loops for channels last)
 
 //! Batch normalization.
 //!
@@ -11,7 +11,7 @@ use super::vec::functional::{from_fn, inlined, lanes_below, map};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{get_num_threads, parallel_for};
 use torch2rust_aten::native::normalization::{BatchNorm, BatchNormBackward};
-use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result, SharedPtr};
 
 /// The sizes `[batch, channels, everything else]`.
@@ -47,7 +47,7 @@ struct Channels {
 }
 
 impl Channels {
-    fn new(locked: &LockedOperands, arg: usize) -> Channels {
+    fn new(locked: &crate::native::cpu::opmath::MathOperands, arg: usize) -> Channels {
         Channels { data: locked.ptr(arg), stride: locked.meta(arg).strides()[0] as usize }
     }
 
@@ -299,11 +299,11 @@ pub fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
         }
     }
     let operands = KernelOperands::new(operands);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let [weight, bias, running_mean, running_var, mean, invstd] =
         places.map(|place| place.map(|arg| Channels::new(&locked, arg)));
     let (out, input) = (locked.ptr(0), locked.ptr(1));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), "batch_norm", T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), "batch_norm", T => {
         let find = |channel: usize| {
             // SAFETY: the operands are locked and have this channel, which belongs to this thread.
             unsafe {
@@ -320,7 +320,13 @@ pub fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
                     let new_mean = mean.read::<T>(channel);
                     let [squares]: [f64; 1] =
                         Sums::total(shape, from, SquaredDistance(new_mean));
-                    let var = squares / count + args.eps;
+                    let saved = operands.meta(places[4].expect("training saves the mean")).dtype();
+                    // Normalization.cpp stores _var_sum in bfloat16 for an
+                    // unmixed bfloat16 input, and in float for float16.
+                    let bf = saved == torch2rust_c10::ScalarType::BFloat16;
+                    let stored = |x| if bf { super::opmath::round(x, saved) } else { x };
+                    let squares = stored(squares);
+                    let var = stored(squares / count) + args.eps;
                     invstd.write::<T>(channel, if var == 0.0 { 0.0 } else { 1.0 / var.sqrt() });
                     for (running, new) in
                         [(running_mean, new_mean), (running_var, squares / (count - 1.0))]
@@ -330,7 +336,7 @@ pub fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
                             running.write::<T>(channel, momentum * new + (1.0 - momentum) * old);
                         }
                     }
-                    (new_mean, invstd.read::<T>(channel))
+                    (super::opmath::round(new_mean, saved), super::opmath::round(invstd.read::<T>(channel), saved))
                 } else {
                     let var = read(running_var, 1.0) + args.eps;
                     (read(running_mean, 0.0), 1.0 / var.sqrt())
@@ -372,13 +378,13 @@ pub fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()> {
         }
     }
     let operands = KernelOperands::new(operands);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let (grad, input) = (locked.ptr(0), locked.ptr(1));
     let [mean, spread] = [2, 3].map(|arg| Channels::new(&locked, arg));
     let [weight, grad_weight, grad_bias] =
         from_fn(|i| places[i].map(|arg| Channels::new(&locked, arg)));
     let grad_input = places[3].map(|arg| locked.ptr(arg));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), "batch_norm_backward", T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), "batch_norm_backward", T => {
         let find = |channel: usize| {
             // SAFETY: the operands are locked and have this channel, which belongs to this thread.
             unsafe {

@@ -7,3 +7,4 @@ cpu 10 unary
 cpu 20 binary
 cpu 30 ternary
 gpu 10 elementwise
+cpu 190 reduced_pointwise

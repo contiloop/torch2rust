@@ -41,6 +41,23 @@ static void tensors(void) {
     t2r_tensor_free(same);
     t2r_tensor_free(columns);
 
+    /* Keep the bits of wide integers and of the two 16-bit floating types. */
+    const t2r_dtype types[] = {T2R_INT8, T2R_INT16, T2R_UINT16, T2R_UINT32, T2R_UINT64, T2R_FLOAT16, T2R_BFLOAT16};
+    const size_t widths[] = {1, 2, 2, 4, 8, 2, 2};
+    for (size_t i = 0; i < sizeof(types) / sizeof(*types); ++i) {
+        t2r_tensor* scalar = NULL;
+        uint64_t bits = UINT64_MAX, data = 0;
+        OK(t2r_tensor_from_data(&bits, widths[i], NULL, 0, types[i], &scalar));
+        OK(t2r_tensor_to_data(scalar, types[i], &data, widths[i]));
+        EXPECT(memcmp(&bits, &data, widths[i]) == 0);
+        if (types[i] == T2R_UINT64) {
+            t2r_scalar value;
+            OK(t2r_item(scalar, &value));
+            EXPECT(value.dtype == T2R_UINT64 && (uint64_t)value.as_int == bits);
+        }
+        t2r_tensor_free(scalar);
+    }
+
     /* Other types. */
     t2r_tensor *integers = NULL, *truth = NULL, *half = NULL, *back = NULL;
     OK(t2r_to(copy, NULL, &(t2r_dtype){T2R_INT64}, 0, 0, NULL, &integers));

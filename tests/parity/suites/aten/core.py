@@ -52,3 +52,16 @@ def others():
             yield from shapes.outputs(device, shape, out)
             yield from random.outputs(device, shape, out)
         yield from random.randperm()
+
+
+def numeric_conversions():
+    # Keep the original randomized choices unchanged. Use nonnegative values
+    # so scalar and vector conversions agree even for unsigned destinations.
+    types = STORED + ["int8", "int16", "uint16", "uint32", "uint64"]
+    for source in types:
+        yield call("item", "cpu", self=T([], source, value=[1]))
+        for target in types:
+            for step in (1, 2):
+                a = T([67], source, value=[i % 17 for i in range(66 * step + 1)])
+                a["stride"] = [step]
+                yield call("to.dtype", "cpu", self=a, dtype=dtype(target), copy=True)

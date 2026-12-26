@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/FusedSGDKernel.cpp (missing: half precision)
+//   ported   aten/src/ATen/native/cpu/FusedSGDKernel.cpp
 
 //! The update of gradient descent.
 
@@ -8,7 +8,7 @@ use super::fused::{Update, update_parameter};
 use super::loops::grain;
 use super::vec::{Real, Vectorized};
 use torch2rust_aten::native::fused_sgd::SgdStep;
-use torch2rust_aten::{KernelOperands, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, at_dispatch_opmath};
 use torch2rust_c10::Result;
 
 /// [`SgdStep`] in the type of the parameters.
@@ -72,7 +72,7 @@ impl<T: Real> Update<T, 3> for Sgd<T> {
 
 pub fn fused_sgd_kernel(operands: &[KernelOperands], step: &SgdStep) -> Result<()> {
     for operands in operands {
-        at_dispatch_floating_types!(operands.meta(0).dtype(), "fused_sgd_kernel", T => {
+        at_dispatch_opmath!(operands.meta(0).dtype(), "fused_sgd_kernel", T => {
             let update = Sgd::<T>::new(step);
             if step.momentum == 0.0 {
                 update_parameter::<T, 2>(operands, step.grad_scale, grain::SIMPLE, update)

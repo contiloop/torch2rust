@@ -262,3 +262,11 @@ fn gradients_of_softmax_keep_the_digits_of_their_sum() {
 fn the_other_tests_pass_on_every_level() {
     levels::run_on_every_level();
 }
+
+#[test]
+fn overlapping_outputs_match_pytorch_at_each_thread_count() {
+    for count in [1, 2, 3, 8] {
+        let _threads = Threads::set(count);
+        compare("overlapping_outputs");
+    }
+}

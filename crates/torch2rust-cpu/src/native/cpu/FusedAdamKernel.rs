@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/FusedAdamKernel.cpp (missing: half precision)
+//   ported   aten/src/ATen/native/cpu/FusedAdamKernel.cpp
 
 //! The update of Adam and AdamW.
 
@@ -8,7 +8,7 @@ use super::fused::{Update, update_parameter};
 use super::loops::grain;
 use super::vec::{Real, Vectorized};
 use torch2rust_aten::native::fused_adam::{AdamMode, AdamStep, BiasCorrection};
-use torch2rust_aten::{KernelOperands, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, at_dispatch_opmath};
 use torch2rust_c10::Result;
 
 /// What weight decay does.
@@ -113,7 +113,7 @@ pub fn fused_adam_kernel(
     step: &AdamStep,
 ) -> Result<()> {
     for (operands, correction) in operands.iter().zip(corrections) {
-        at_dispatch_floating_types!(operands.meta(0).dtype(), "fused_adam_kernel", T => {
+        at_dispatch_opmath!(operands.meta(0).dtype(), "fused_adam_kernel", T => {
             let update = Adam::<T>::new(step, correction);
             if step.amsgrad {
                 update_parameter::<T, 5>(operands, step.grad_scale, grain::DIVISION, update)

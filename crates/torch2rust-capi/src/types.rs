@@ -45,10 +45,10 @@ pub struct t2r_device {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct t2r_scalar {
-    /// T2R_INT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function reads. In a result, both
+    /// T2R_INT64, T2R_UINT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function reads. In a result, both
     /// have the number.
     pub dtype: t2r_dtype,
-    /// The number, without its fraction.
+    /// The number, without its fraction. For T2R_UINT64 cast this field to uint64_t.
     pub as_int: i64,
     /// The number.
     pub as_float: f64,

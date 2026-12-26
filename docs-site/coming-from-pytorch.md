@@ -21,7 +21,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
-- **Numbers:** computing with half precision, and complex, quantized and sparse tensors
+- **Numbers:** complex, quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
@@ -42,8 +42,9 @@ In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`,
 **Nothing moves to the CPU without telling you.** An operator that `mps` lacks is an error. PyTorch can compute it on
 the CPU instead, if `PYTORCH_ENABLE_MPS_FALLBACK=1` is set.
 
-**Half precision is only stored.** `float16` and `bfloat16` tensors can be made, loaded, moved and converted. Computing
-with them is a `NotImplementedError`.
+**CPU number types.** CPU kernels compute with `float16` and `bfloat16`. Support for `uint16`, `uint32` and
+`uint64` depends on the operator, as in PyTorch. These additions do not extend the kernels on `mps`.
+NumPy shares the memory of the supported real types except `bfloat16`, which it lacks.
 
 **Files cannot run code.** There is no `weights_only=False`, and files from before PyTorch 1.6 are refused.
 [Saving and loading](saving-and-loading.md) says why.
@@ -68,8 +69,15 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
-- **Negative numbers to `uint8`.** C++ does not define this conversion. On some processors, PyTorch gives 255 for -1.0 in a
-  short tensor and 0 in a long one. Here the number always wraps around, on every device:
+- **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
+  in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
+- **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,
+  but Python's `pickle.loads` looks for a dtype on untyped storage. Here both round trips preserve the dtype.
+- **Fused SGD on the CPU in float16 and bfloat16.** PyTorch 2.12.1 leaves full vectors of parameters
+  unchanged and can read past the momentum buffer. Here every element gets the update specified by SGD.
+- **Negative numbers to `uint8` and `uint16`.** On some processors, PyTorch converts -1.0 to 255 or 65535
+  in a short tensor and to 0 in a long one. Here both conversions follow the scalar path and keep the low
+  bits of the truncated integer. Only the CPU supports `uint16` here.
 
   ```python
   import torch2rust as torch
@@ -85,6 +93,12 @@ of the operator or the other path says:
   fails in the gradient.
 - **`out` tensors.** PyTorch fails for `matmul` with an `out` that cannot be viewed as a matrix. Its internal
   `native_batch_norm` returns a wrong mean there if the elements of the input are not neighbours in memory.
+- **Convolution gradients in float16 and bfloat16.** We follow the native PyTorch CPU kernel, which
+  rounds patches before summing them into the input gradient. On x86 the optional oneDNN kernel can
+  keep more precision and give a different result.
+- **Batch normalization of constant channels.** The result equals the bias. For a channel of threes
+  with weight and bias 1 and epsilon 1e-5, the x86 float32 kernel gives 1.000030517578125. Centering
+  before scaling gives 1, as in PyTorch with float64.
 - **The gradient of `batch_norm` on the CPU** for a `weight` whose elements are not neighbours in memory. PyTorch ignores the
   gaps.
 - **The gradient of a `TransformerEncoder` with `norm_first=True`** on `mps`, which is wrong in PyTorch for the first

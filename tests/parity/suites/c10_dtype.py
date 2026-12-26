@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tables of c10/core/ScalarType: numbers, sizes, properties, promotion and casting."""
 
+import math
+
 import torch
 from parity import Case
 
@@ -48,6 +50,16 @@ def cases():
     yield Case("to_real", "to_real", table(lambda a: a.to_real()), args=args)
     yield Case("promote_types", "promote_types", pairs(torch.promote_types), args=args)
     yield Case("can_cast", "can_cast", pairs(torch.can_cast), args=args)
+    limits = {}
+    for dtype in DTYPES:
+        if dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+            info = torch.finfo(dtype)
+            limits[str(dtype)[6:]] = [round(1 - math.log2(info.eps)), repr(info.max)]
+        elif dtype in (torch.uint8, torch.int8, torch.int16, torch.int32, torch.int64,
+                       torch.uint16, torch.uint32, torch.uint64):
+            info = torch.iinfo(dtype)
+            limits[str(dtype)[6:]] = [info.min, info.max]
+    yield Case("limits", "limits", lambda: torch.tensor(len(limits)), args=limits)
     legacy = {
         name: NAMES[DTYPES.index(value)]
         for name, value in vars(torch).items()

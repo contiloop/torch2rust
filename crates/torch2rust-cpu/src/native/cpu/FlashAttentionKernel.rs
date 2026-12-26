@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/FlashAttentionKernel.cpp (missing: half precision with its packing)
+//   partial aten/src/ATen/native/cpu/FlashAttentionKernel.cpp (missing: packing for reduced matrix products)
 
 //! Attention without the matrix of all scores.
 //!
@@ -16,7 +16,7 @@ use std::ops::Range;
 use torch2rust_aten::native::transformers::attention::{
     AttentionBackwardInputs, AttentionGrads, AttentionInputs,
 };
-use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result};
 
 /// The most places of the query and of the key in a block of scores.
@@ -36,7 +36,7 @@ unsafe impl<T> Send for View<T> {}
 unsafe impl<T> Sync for View<T> {}
 
 impl<T: Copy> View<T> {
-    fn new(locked: &LockedOperands, arg: usize) -> View<T> {
+    fn new(locked: &crate::native::cpu::opmath::MathOperands, arg: usize) -> View<T> {
         let mut strides = [1; 4];
         for (to, from) in strides.iter_mut().zip(locked.meta(arg).strides()) {
             *to = *from as isize;
@@ -114,6 +114,7 @@ fn multiply<T: Numeric>(alpha: T, a: MatRef<T>, b: MatRef<T>, beta: T, c: MatMut
 
 /// What both kernels know.
 struct Attention<T> {
+    dtype: torch2rust_c10::ScalarType,
     query: View<T>,
     key: View<T>,
     value: View<T>,
@@ -139,11 +140,16 @@ struct Block {
 
 impl<T: Real + Numeric> Attention<T> {
     /// The operands from `first` on are the query, the key, the value and the mask.
-    fn new(inputs: &AttentionInputs, locked: &LockedOperands, first: usize) -> Attention<T> {
+    fn new(
+        inputs: &AttentionInputs,
+        locked: &crate::native::cpu::opmath::MathOperands,
+        first: usize,
+    ) -> Attention<T> {
         let [query, key] = [0, 1].map(|i| locked.meta(first + i).sizes());
         let size = |sizes: &[i64], dim: usize| sizes[dim] as usize;
         let [query_view, key_view, value_view] = [0, 1, 2].map(|i| View::new(locked, first + i));
         Attention {
+            dtype: locked.meta(first).dtype(),
             query: query_view,
             key: key_view,
             value: value_view,
@@ -282,20 +288,41 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                     scores.write_bytes(0, len);
                     continue;
                 }
-                let shift = T::LongVec::<I>::splat(new);
-                let zero = T::LongVec::<I>::zero();
-                let own = map_reduce(
-                    scores,
-                    [scores.cast_const()],
-                    len,
-                    zero,
-                    inlined!(|[x], sum| {
-                        let y = (x - shift).exp();
-                        (y, sum + y)
-                    }),
-                    add,
-                );
-                let own = own.sum();
+                let own = if attention.dtype.is_reduced_floating_type()
+                {
+                    let lanes = exp_lanes();
+                    let mut sums = [0.0f32; 16];
+                    let mut rest = 0.0;
+                    for i in 0..len {
+                        let x = (*scores.add(i) - new).to_f64() as f32;
+                        let y = if i < len / lanes * lanes {
+                            let y = fast_exp(x);
+                            sums[i % lanes] += y;
+                            y
+                        } else {
+                            let y = x.exp();
+                            rest += y;
+                            y
+                        };
+                        *scores.add(i) = T::from_f64(f64::from(y));
+                    }
+                    T::from_f64(f64::from(sums.into_iter().sum::<f32>() + rest))
+                } else {
+                    let shift = T::LongVec::<I>::splat(new);
+                    let zero = T::LongVec::<I>::zero();
+                    let own = map_reduce(
+                        scores,
+                        [scores.cast_const()],
+                        len,
+                        zero,
+                        inlined!(|[x], sum| {
+                            let y = (x - shift).exp();
+                            (y, sum + y)
+                        }),
+                        add,
+                    );
+                    own.sum()
+                };
                 if is_first {
                     sum[row] = own;
                 } else {
@@ -374,8 +401,8 @@ pub fn flash_attention_kernel(
 ) -> Result<()> {
     let operands = operands(inputs, [(out, Access::Write), (logsumexp, Access::Write)]);
     let next = 3 + usize::from(inputs.mask.is_some());
-    at_dispatch_floating_types!(inputs.query.dtype(), "flash_attention", T => {
-        let locked = operands.lock()?;
+    at_dispatch_opmath!(inputs.query.dtype(), "flash_attention", T => {
+        let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let attention = Attention::<T>::new(inputs, &locked, 0);
         let [out, logsumexp] = [0, 1].map(|i| View::<T>::new(&locked, next + i));
         let forward = Forward { attention: &attention, out, logsumexp };
@@ -425,6 +452,13 @@ impl<T: Real + Numeric> Forward<'_, T> {
                         sum: &mut sum,
                         out: sums.as_mut_ptr(),
                     });
+                    // The exponential sum stays wide, but the right product reads
+                    // its left operand from the reduced block in FlashAttentionKernel.
+                    if attention.dtype.is_reduced_floating_type() {
+                        for x in &mut scores[..block.rows.len() * block.keys.len()] {
+                            *x = super::opmath::round(*x, attention.dtype);
+                        }
+                    }
                     let scores = dense(scores.as_ptr(), block.rows.len(), block.keys.len());
                     let head = (batch, head / attention.repeats);
                     let value = attention.value.matrix(head, &block.keys, width);
@@ -554,8 +588,8 @@ pub fn flash_attention_backward_kernel(
     let results = [&grads.query, &grads.key, &grads.value].map(|grad| (grad, Access::Write));
     let operands = operands(inputs, more.into_iter().chain(results));
     let next = 3 + usize::from(inputs.mask.is_some());
-    at_dispatch_floating_types!(inputs.query.dtype(), "flash_attention_backward", T => {
-        let locked = operands.lock()?;
+    at_dispatch_opmath!(inputs.query.dtype(), "flash_attention_backward", T => {
+        let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let attention = Attention::<T>::new(inputs, &locked, 0);
         let [grad_out, out, logsumexp] = [0, 1, 2].map(|i| View::<T>::new(&locked, next + i));
         let grads = [3, 4, 5].map(|i| View::<T>::new(&locked, next + i));
@@ -629,7 +663,16 @@ impl<T: Real + Numeric> Backward<'_, T> {
                         });
                         let (n, m) = (rows.len(), keys.len());
                         let grad = grad_out.matrix((batch, head), &rows, width);
-                        let probabilities = dense(scores.as_ptr(), n, m);
+                        // The gradient of V uses reduced probabilities. The
+                        // derivative of softmax still needs the float values.
+                        let probabilities = if attention.dtype.is_reduced_floating_type() {
+                            for (dst, &src) in slopes[..n * m].iter_mut().zip(&scores) {
+                                *dst = super::opmath::round(src, attention.dtype);
+                            }
+                            dense(slopes.as_ptr(), n, m)
+                        } else {
+                            dense(scores.as_ptr(), n, m)
+                        };
                         let to = grads[2].matrix_mut(from_key, &keys, width);
                         multiply(one(), probabilities.t(), grad, one(), to);
                         let value = attention.value.matrix(from_key, &keys, width);
@@ -642,7 +685,12 @@ impl<T: Real + Numeric> Backward<'_, T> {
                             means: &*means,
                             len: m,
                         });
-                        let own = dense(slopes_ptr.cast_const(), n, m);
+                        if attention.dtype.is_reduced_floating_type() {
+                            for x in &mut slopes[..n * m] {
+                                *x = super::opmath::round(*x, attention.dtype);
+                            }
+                        }
+                        let own = dense(slopes.as_ptr(), n, m);
                         let key = attention.key.matrix(from_key, &keys, width);
                         let to = grads[0].matrix_mut((batch, head), &rows, width);
                         multiply(attention.scale, own, key, one(), to);
@@ -683,4 +731,44 @@ unsafe fn clear<T: Real>(
             }
         }
     }
+}
+
+// The reference selects the approximation by hardware even when the port
+// runs with a lower instruction limit. A scalar tail uses the ordinary exp.
+fn exp_lanes() -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_x86_feature_detected!("avx512f") { return 16; }
+        if is_x86_feature_detected!("avx2") { return 8; }
+        usize::MAX
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    { 4 }
+}
+
+/// vec256_float.h and vec512_float.h form the exponent bits directly
+/// after correcting the fraction of x * log2(e) by a cubic polynomial.
+#[cfg(target_arch = "x86_64")]
+fn fast_exp(x: f32) -> f32 {
+    if x < f32::from_bits(0xc2aeac50) { return 0.0; }
+    if x > f32::from_bits(0x42b17218) { return f32::INFINITY; }
+    let y = x * std::f32::consts::LOG2_E;
+    let f = y - y.floor();
+    let q = f.mul_add(-0.07920424, -0.22433837);
+    let p = f.mul_add(f.mul_add(q, 0.3035426), 0.00010703435);
+    f32::from_bits((y - p).mul_add(8388608.0, 1065353216.0) as u32)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+/// The cubic used by vec128_float_neon.h::fexp_u20 for complete groups
+/// of four scores. Its approximation affects the reduced matrix product.
+fn fast_exp(x: f32) -> f32 {
+    if x < f32::from_bits(0xc2af5dc1) {
+        return 0.0;
+    }
+    let n = (x * std::f32::consts::LOG2_E).round();
+    let r = (-n).mul_add(std::f32::consts::LN_2, x);
+    let q = r.mul_add(f32::from_bits(0x3e2ac976), f32::from_bits(0x3f00be9a));
+    let p = q.mul_add(r * r, 1.0 + r);
+    f32::from_bits(p.to_bits().wrapping_add((n as i32 as u32) << 23))
 }

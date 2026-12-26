@@ -10,6 +10,7 @@ use crate::optimizer::{
     Algorithm, Entry, Optimizer, ParamState, cast, check_implementation, check_supported, option,
     optional_flag,
 };
+use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{Result, torch_check_value};
 
@@ -178,6 +179,37 @@ impl SGDOpts {
         buffers: &[Tensor],
         is_first_step: bool,
     ) -> Result<()> {
+        if entries
+            .first()
+            .is_some_and(|e| e.param.is_cpu() && e.param.dtype().is_reduced_floating_type())
+        {
+            for (i, entry) in entries.iter().enumerate() {
+                let param = entry.param;
+                let mut grad = if self.maximize {
+                    ops::neg::call(&entry.grad)?
+                } else {
+                    entry.grad.shallow_clone()
+                };
+                if self.weight_decay != 0.0 {
+                    grad = ops::add::call(&grad, param, self.weight_decay.into())?;
+                }
+                if let Some(buffer) = buffers.get(i) {
+                    if is_first_step {
+                        ops::copy_::call(buffer, &grad, false)?;
+                    } else {
+                        ops::mul_::call(buffer, &wrapped_scalar_tensor(self.momentum.into())?)?;
+                        ops::add_::call(buffer, &grad, (1.0 - self.dampening).into())?;
+                    }
+                    grad = if self.nesterov {
+                        ops::add::call(&grad, buffer, self.momentum.into())?
+                    } else {
+                        buffer.shallow_clone()
+                    };
+                }
+                ops::add_::call(param, &grad, (-self.lr).into())?;
+            }
+            return Ok(());
+        }
         let params: Vec<Tensor> = entries.iter().map(|entry| entry.param.shallow_clone()).collect();
         let grads: Vec<Tensor> = entries.iter().map(|entry| entry.grad.shallow_clone()).collect();
         ops::_fused_sgd_::call(

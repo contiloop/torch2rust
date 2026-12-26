@@ -89,7 +89,9 @@ def main():
     torch.manual_seed(0)
     blob = Blob()
     records = []
-    for case in importlib.import_module(f"suites.{suite}").cases():
+    module = importlib.import_module(f"suites.{suite}")
+    cases = module.cases(cpu=True) if suite == "aten_ops" else module.cases()
+    for case in cases:
         assert isinstance(case, Case)
         records.append(run(case, blob))
     names = [record["name"] for record in records]

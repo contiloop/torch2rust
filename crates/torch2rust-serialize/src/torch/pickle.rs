@@ -403,7 +403,12 @@ impl Pickler {
         // Such a file could not be loaded.
         meta.check_storage_bounds(nbytes)?;
 
-        self.save_global("torch._utils", "_rebuild_tensor_v2")?;
+        // PyTorch has no typed storage classes for the wide unsigned types.
+        let untyped = meta.dtype().is_barebones_unsigned_type();
+        self.save_global(
+            "torch._utils",
+            if untyped { "_rebuild_tensor_v3" } else { "_rebuild_tensor_v2" },
+        )?;
         self.data.push(MARK);
         self.save_storage(storage, nbytes, meta.dtype())?;
         self.save_int(meta.storage_offset());
@@ -412,6 +417,9 @@ impl Pickler {
         self.save_bool(requires_grad);
         // The hooks of the tensor. PyTorch never saves any.
         self.save_empty_ordered_dict()?;
+        if untyped {
+            self.save_global("torch", meta.dtype().name())?;
+        }
         self.data.push(TUPLE);
         self.memorize()?;
         self.data.push(REDUCE);
@@ -464,10 +472,15 @@ impl Pickler {
 
         self.data.push(MARK);
         self.save_constant("storage")?;
-        self.save_global("torch", format!("{dtype}Storage"))?;
+        let bytes = dtype.is_barebones_unsigned_type();
+        if bytes {
+            self.save_global("torch.storage", "UntypedStorage")?;
+        } else {
+            self.save_global("torch", format!("{dtype}Storage"))?;
+        }
         self.save_constant(&key.to_string())?;
         self.save_constant(&location_tag(storage))?;
-        self.save_int((nbytes / dtype.element_size()) as i64);
+        self.save_int(if bytes { nbytes } else { nbytes / dtype.element_size() } as i64);
         self.data.push(TUPLE);
         self.memorize()?;
         self.data.push(BINPERSID);

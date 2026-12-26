@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/BinaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/BinaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers)
 
 //! Arithmetic, comparison and logic with two operands.
 
@@ -10,8 +10,8 @@ use crate::vec_op;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::native::binary_ops::RoundingMode;
 use torch2rust_aten::{
-    TensorIterator, at_dispatch_all_types_and_bool, at_dispatch_floating_types,
-    at_dispatch_integral_types,
+    TensorIterator, at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
+    at_dispatch_stored_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar, ScalarType, torch_error};
@@ -68,15 +68,19 @@ macro_rules! integers {
 
 integers! {
     u8 |_| false;
+    i8 |x| x < 0;
+    i16 |x| x < 0;
     i32 |x| x < 0;
     i64 |x| x < 0;
 }
 
 vec_op! {
     Add: |[a, b]| a + b;
-    AddScaled { alpha }: |self, [a, b]| V::splat(self.alpha).mul_add(b, a);
+
     Sub: |[a, b]| a - b;
     Mul: |[a, b]| a * b;
+    Scale { value }: |self, [a]| a * V::splat(self.value);
+    DivideBy { value }: |self, [a]| a / V::splat(self.value);
     Div: |[a, b]| a / b;
     DivTrunc: |[a, b]| (a / b).trunc();
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
@@ -125,6 +129,33 @@ fn div_floor_floating_vec<V: Vectorized>(a: V, b: V) -> V {
     result
 }
 
+#[derive(Clone, Copy)]
+struct AddScaled<T> {
+    alpha: T,
+}
+
+impl<T: Real> super::loops::VecOp<T, 2> for AddScaled<T> {
+    #[inline(always)]
+    fn call<V: Vectorized<Element = T>>(self, [a, b]: [V; 2]) -> V {
+        V::splat(self.alpha).mul_add(b, a)
+    }
+
+    fn reduced_tail(self, [a, b]: &[[T; 128]; 2], out: &mut [T], bfloat: bool, contiguous: bool) {
+        // ufunc/add.h uses fmadd for pairs of vectors. NEON BFloat16 and the
+        // scalar loop round the product before adding the first operand.
+        let block = if cfg!(target_arch = "aarch64") { 16 } else { 32 };
+        let start = if contiguous && !(bfloat && cfg!(target_arch = "aarch64")) {
+            out.len() / block * block
+        } else {
+            0
+        };
+        let dtype = if bfloat { ScalarType::BFloat16 } else { ScalarType::Half };
+        for i in start..out.len() {
+            out[i] = a[i] + super::opmath::round(self.alpha * b[i], dtype);
+        }
+    }
+}
+
 /// `a + alpha * b`. The original generates it from `ufunc/add.h`.
 pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
@@ -133,8 +164,8 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
         return binary_kernel(iter, grain::SIMPLE, move |a: bool, b: bool| a | (alpha & b));
     }
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "add_cpu", T => {
-            let alpha: T = alpha.to()?;
+        return at_dispatch_opmath!(dtype, "add_cpu", T => {
+            let alpha: T = super::opmath::round(alpha.to()?, dtype);
             if alpha == T::ONE {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Add)
             } else if alpha == -T::ONE {
@@ -155,16 +186,31 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
 }
 
 pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_reduced_floating_type()
+        && let Some(original) = iter.original_cpu_scalar(2)?
+    {
+        let value: f32 = original.to()?;
+        let locked = iter.lock()?;
+        let mut row = locked.clone();
+        row.remove_operand(2);
+        super::loops::reduced_for_each::<f32, 1>(
+            &row,
+            grain::SIMPLE,
+            Scale { value },
+            iter.common_dtype() == ScalarType::BFloat16,
+        );
+        return Ok(());
+    }
     let dtype = iter.common_dtype();
     if dtype == ScalarType::Bool {
         return binary_kernel(iter, grain::SIMPLE, |a: bool, b: bool| a & b);
     }
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "mul_cpu", T => {
+        return at_dispatch_opmath!(dtype, "mul_cpu", T => {
             cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Mul)
         });
     }
-    at_dispatch_integral_types!(dtype, "mul_cpu", T => {
+    at_dispatch_integral_types!(dtype, "mul_cpu", [UInt16: u16, UInt32: u32, UInt64: u64], T => {
         binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.wrapping_mul(b))
     })
 }
@@ -178,7 +224,22 @@ pub fn div_kernel(iter: &mut TensorIterator, mode: RoundingMode) -> Result<()> {
 }
 
 pub fn div_true_kernel(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_floating_types!(iter.common_dtype(), "div_cpu", T => {
+    if iter.common_dtype().is_reduced_floating_type()
+        && let Some(original) = iter.original_cpu_scalar(2)?
+    {
+        let value: f32 = original.to()?;
+        let locked = iter.lock()?;
+        let mut row = locked.clone();
+        row.remove_operand(2);
+        super::loops::reduced_for_each::<f32, 1>(
+            &row,
+            grain::SIMPLE,
+            DivideBy { value },
+            iter.common_dtype() == ScalarType::BFloat16,
+        );
+        return Ok(());
+    }
+    at_dispatch_opmath!(iter.common_dtype(), "div_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, Div)
     })
 }
@@ -206,7 +267,7 @@ fn div_trunc_kernel(iter: &mut TensorIterator) -> Result<()> {
             divide(iter, <T as Integer>::wrapping_div)
         });
     }
-    at_dispatch_floating_types!(dtype, "div_trunc_cpu", T => {
+    at_dispatch_opmath!(dtype, "div_trunc_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, DivTrunc)
     })
 }
@@ -227,7 +288,7 @@ fn div_floor_kernel(iter: &mut TensorIterator) -> Result<()> {
             divide(iter, div_floor_integer::<T>)
         });
     }
-    at_dispatch_floating_types!(dtype, "div_floor_cpu", T => {
+    at_dispatch_opmath!(dtype, "div_floor_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, DivFloor)
     })
 }
@@ -235,11 +296,11 @@ fn div_floor_kernel(iter: &mut TensorIterator) -> Result<()> {
 /// Comparisons and logic. The output is `bool`, or of the type of the inputs if the caller gave one
 /// of another type.
 macro_rules! comparisons {
-    ($($kernel:ident, $name:literal: |$a:ident, $b:ident| $holds:expr;)*) => { $(
+    ($($kernel:ident, $dispatch:ident, $name:literal: |$a:ident, $b:ident| $holds:expr;)*) => { $(
         #[allow(clippy::bool_comparison, reason = "`bool` is one of several types")]
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
             let is_bool = iter.dtype(0) == ScalarType::Bool;
-            at_dispatch_all_types_and_bool!(iter.common_dtype(), $name, T => {
+            $dispatch!(iter.common_dtype(), $name, T => {
                 if is_bool {
                     return binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| $holds);
                 }
@@ -250,14 +311,14 @@ macro_rules! comparisons {
 }
 
 comparisons! {
-    eq_kernel, "eq_cpu": |a, b| a == b;
-    ne_kernel, "ne_cpu": |a, b| a != b;
-    lt_kernel, "lt_cpu": |a, b| a < b;
-    le_kernel, "le_cpu": |a, b| a <= b;
-    gt_kernel, "gt_cpu": |a, b| a > b;
-    ge_kernel, "ge_cpu": |a, b| a >= b;
-    logical_and_kernel, "logical_and_cpu": |a, b| truth(a) & truth(b);
-    logical_or_kernel, "logical_or_cpu": |a, b| truth(a) | truth(b);
+    eq_kernel, at_dispatch_stored_types, "eq_cpu": |a, b| a == b;
+    ne_kernel, at_dispatch_stored_types, "ne_cpu": |a, b| a != b;
+    lt_kernel, at_dispatch_ordinary_types, "lt_cpu": |a, b| a < b;
+    le_kernel, at_dispatch_ordinary_types, "le_cpu": |a, b| a <= b;
+    gt_kernel, at_dispatch_ordinary_types, "gt_cpu": |a, b| a > b;
+    ge_kernel, at_dispatch_ordinary_types, "ge_cpu": |a, b| a >= b;
+    logical_and_kernel, at_dispatch_ordinary_types, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_or_kernel, at_dispatch_ordinary_types, "logical_or_cpu": |a, b| truth(a) | truth(b);
 }
 
 /// Whether a number is not zero.
@@ -278,7 +339,7 @@ macro_rules! extremes {
                     binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.$of_integers(b))
                 });
             }
-            at_dispatch_floating_types!(dtype, $name, T => {
+            at_dispatch_opmath!(dtype, $name, T => {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
             })
         }
@@ -293,7 +354,7 @@ extremes! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
-            at_dispatch_floating_types!(iter.dtype(0), $name, T => {
+            at_dispatch_opmath!(iter.dtype(0), $name, T => {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
             })
         }

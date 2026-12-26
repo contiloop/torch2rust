@@ -6,6 +6,7 @@ and method passes the right arguments on, and that the results know where they c
 """
 
 import collections
+import contextlib
 import json
 import warnings
 
@@ -94,7 +95,16 @@ def test_gradients(case):
     counts, failures = collections.Counter(), []
     for call in json.loads(json.dumps(case.args["calls"])):
         for name, way in ways(call):
-            (expected, wrong), (actual, error) = (outcome(run(way, call), m) for m in (torch, torch2rust))
+            # Match generate.py for the new reduced convolution cases. Native
+            # col2im adds already rounded patches, which differs from oneDNN
+            # even for exactly representable inputs: in bfloat16 adding two
+            # 1/256 terms to 1 separately gives 1, together it gives 1 + 1/128.
+            native = "conv" in call["op"] and any(
+                spec["dtype"] in ("float16", "bfloat16") for _, spec in autograd_ops.tensors(call["args"])
+            )
+            with torch.backends.mkldnn.flags(enabled=False) if native else contextlib.nullcontext():
+                expected, wrong = outcome(run(way, call), torch)
+            actual, error = outcome(run(way, call), torch2rust)
             is_too_small = "doesn't match the broadcast shape" in str(wrong)
             if call["op"] == "binary_cross_entropy_with_logits" and is_too_small and error is None:
                 # The formula of PyTorch writes the gradient into the memory of a smaller tensor, and so

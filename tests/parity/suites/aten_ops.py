@@ -391,11 +391,17 @@ def computed(calls):
     assert sorted(seen) == sorted(on_cpu), set(on_cpu) - set(seen)
 
 
-def cases():
+def cases(*, cpu=False):
     python_shape_functions._meta_lib_dont_use_me_use_register_meta._destroy()
     everything = []
     for make_calls in operators.makers("aten", "metadata", "late"):
         calls = list(make_calls())
+        # gpu_aten_ops reuses these families. Keep its dtype set until the
+        # GPU has kernels for the extra integer types.
+        if cpu and make_calls.__name__ == "conversions":
+            from suites.aten.core import numeric_conversions
+
+            calls.extend(numeric_conversions())
         everything += calls
         yield family(make_calls.__name__, calls)
     with warnings.catch_warnings():

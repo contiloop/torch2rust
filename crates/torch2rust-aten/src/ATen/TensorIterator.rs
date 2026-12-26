@@ -563,7 +563,11 @@ impl Builder {
             } else if self.config.promote_inputs_to_common_dtype && needs_temporaries {
                 let converted = if tensor.dim() == 0 && tensor.is_cpu() {
                     // One number, such as the 1 in `x + 1`, needs no loop.
-                    convert_number(tensor, common)?
+                    let converted = convert_number(tensor, common)?;
+                    if common.is_reduced_floating_type() {
+                        op.original = op.tensor.take();
+                    }
+                    converted
                 } else {
                     ops::to_dtype::call(tensor, common, false, false, None)?
                 };
@@ -901,6 +905,11 @@ impl TensorIterator {
 
     pub fn is_cpu_scalar(&self, arg: usize) -> bool {
         self.is_scalar(arg) && self.device(arg).is_cpu()
+    }
+
+    /// A scalar multiplier or divisor before promotion rounded it to the tensor type.
+    pub fn original_cpu_scalar(&self, arg: usize) -> Result<Option<Scalar>> {
+        self.operands[arg].original.as_ref().map(local_scalar_dense_cpu).transpose()
     }
 
     /// The value of an operand that is one number on the CPU, for the kernel of another device.

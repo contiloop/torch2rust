@@ -672,7 +672,40 @@ pub fn _convolution_double_backward(
     let (mut g_i, mut g_w) = (None, None);
     if let Some(gg_i) = gg_i.filter(|_| has_elements) {
         gg_o = Some(convolution(gg_i, weight)?);
-        g_w = backward(gg_i, weight, [false, true, false])?.1;
+        g_w = if gg_i.dtype().is_reduced_floating_type() && !transposed {
+            // Like the original, sum over the batch inside the convolution.
+            // A weight backward would store a reduced result after each image.
+            let image = ops::transpose::call(gg_i, 0, 1)?;
+            let kernel = ops::transpose::call(g_o, 0, 1)?;
+            let group = |x: &Tensor, index| {
+                let count = x.try_size(0)? / groups;
+                ops::narrow::call(x, 0, index * count, count)
+            };
+            let mut parts = Vec::new();
+            for index in 0..groups {
+                parts.push(ops::convolution::call(
+                    &group(&image, index)?,
+                    &group(&kernel, index)?,
+                    None,
+                    dilation,
+                    padding,
+                    stride,
+                    false,
+                    output_padding,
+                    1,
+                )?);
+            }
+            let mut result = ops::transpose::call(&ops::cat::call(&parts, 1)?, 0, 1)?;
+            for dim in 2..weight.dim() {
+                let size = weight.try_size(dim)?;
+                if result.try_size(dim)? > size {
+                    result = ops::narrow::call(&result, dim, 0, size)?;
+                }
+            }
+            Some(result)
+        } else {
+            backward(gg_i, weight, [false, true, false])?.1
+        };
     }
     if let Some(gg_w) = gg_w.filter(|_| has_elements) {
         gg_o = Some(add(gg_o, convolution(self_, gg_w)?)?);

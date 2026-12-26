@@ -8,7 +8,7 @@
 
 use crate::gemm::{BatchMut, BatchRef, MatMut, MatRef, Numeric, bmm, gemm};
 use torch2rust_aten::native::linear_algebra::expand_addend;
-use torch2rust_aten::{KernelOperands, LockedOperands, Tensor, at_dispatch_all_types, ops};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_all_types, ops};
 use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, TensorMeta, torch_check};
 
 /// The operand itself, or a copy if it shares its memory with the output.
@@ -53,7 +53,7 @@ fn copy_row(row: &Tensor, beta: Scalar, out: &Tensor) -> Result<bool> {
 ///
 /// # Safety
 /// The matrix is used only while the operands are locked.
-unsafe fn matrix<'a, T>(locked: &LockedOperands<'_>, arg: usize, is_vector: bool) -> MatRef<'a, T> {
+unsafe fn matrix<'a, T>(locked: &crate::native::cpu::opmath::MathOperands<'_>, arg: usize, is_vector: bool) -> MatRef<'a, T> {
     let meta = locked.meta(arg);
     let (sizes, strides) = (meta.sizes(), meta.strides());
     let rank = sizes.len();
@@ -101,10 +101,17 @@ fn product(
     if a.numel() == 0 {
         return scale(beta, out);
     }
+    // MatMut requires distinct addresses even for a non-dense output.
+    // A stride-zero view is rejected by copy_, as by the original.
+    if !super::cpu::loops::separate_elements(&out.meta()) {
+        let temporary = ops::clone::call(out, Some(MemoryFormat::Contiguous))?;
+        product(a, b, beta, alpha, &temporary, name)?;
+        return ops::copy_::call(out, &temporary, false).map(|_| ());
+    }
     let (a, b) = (apart_from(out, a)?, apart_from(out, b)?);
     let operands = [(out, Access::Write), (&a, Access::Read), (&b, Access::Read)];
     let operands = KernelOperands::new(operands);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     // The kernels read all operands as elements of one type.
     let dtype = operands.meta(0).dtype();
     for arg in [1, 2] {
@@ -113,10 +120,10 @@ fn product(
     }
     let is_vector = operands.meta(2).dim() == 1;
     let is_batch = operands.meta(0).dim() == 3;
-    at_dispatch_all_types!(operands.meta(0).dtype(), name, T => {
+    at_dispatch_all_types!(crate::native::cpu::opmath::dtype(operands.meta(0).dtype()), name, T => {
         let (alpha, beta): (T, T) = (alpha.to()?, beta.to()?);
         // SAFETY: `locked` lives until the end of this block. The output shares no memory with the
-        // others, and locking has checked that its elements lie apart.
+        // others, and the layout check above proves its elements lie apart.
         unsafe {
             let [c, a, b] = [
                 matrix::<T>(&locked, 0, is_vector),
@@ -204,8 +211,8 @@ pub fn addmv_out_cpu(
 pub fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
     let operands = [(out, Access::Write), (a, Access::Read), (b, Access::Read)];
     let operands = KernelOperands::new(operands);
-    let locked = operands.lock()?;
-    at_dispatch_all_types!(operands.meta(0).dtype(), "dot", T => {
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
+    at_dispatch_all_types!(crate::native::cpu::opmath::dtype(operands.meta(0).dtype()), "dot", T => {
         // SAFETY: as in `product`. The output is a new tensor with one element.
         unsafe {
             let (a, b) = (matrix::<T>(&locked, 1, true), matrix::<T>(&locked, 2, true));

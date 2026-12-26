@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu, complex numbers)
 
 //! `clamp`, `where`, and the largest or smallest element along a dimension.
 
@@ -9,8 +9,8 @@ use super::loops::{binary_kernel, cpu_kernel_vec, grain, ternary_kernel, unary_k
 use super::reduce_ops_kernel::best_of_lines;
 use crate::vec_op;
 use torch2rust_aten::{
-    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types_and_bool,
-    at_dispatch_floating_types, at_dispatch_integral_types, at_dispatch_stored_types,
+    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types,
+    at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{Access, Result, Scalar};
 
@@ -34,7 +34,7 @@ pub fn clamp_scalar_kernel_impl(
 ) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "clamp_scalar_cpu", T => {
+        return at_dispatch_opmath!(dtype, "clamp_scalar_cpu", T => {
             let limit = |limit: Option<Scalar>| limit.map(|limit| limit.to::<T>()).transpose();
             match (limit(min)?, limit(max)?) {
                 (Some(min), Some(max)) => {
@@ -58,17 +58,23 @@ pub fn clamp_scalar_kernel_impl(
 }
 
 /// `clamp` with tensors. The inputs of the iterator are the tensor and then the limits that are there.
-#[allow(clippy::bool_comparison, reason = "`bool` is one of several types")]
 pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "clamp_cpu", T => match (has_min, has_max) {
+        return at_dispatch_opmath!(dtype, "clamp_cpu", T => match (has_min, has_max) {
             (true, true) => cpu_kernel_vec::<T, 3>(iter, grain::SIMPLE, Clamp),
             (true, false) => cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ClampMin),
             _ => cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ClampMax),
         });
     }
-    at_dispatch_all_types_and_bool!(dtype, "clamp_cpu", T => match (has_min, has_max) {
+    // With one tensor bound the original dispatches to maximum/minimum,
+    // which also accept boolean inputs.
+    if dtype == torch2rust_c10::ScalarType::Bool && has_min != has_max {
+        return binary_kernel(iter, grain::SIMPLE, move |x: bool, bound: bool| {
+            if has_min { x | bound } else { x & bound }
+        });
+    }
+    at_dispatch_all_types!(dtype, "clamp_cpu", T => match (has_min, has_max) {
         (true, true) => ternary_kernel(iter, grain::SIMPLE, |x: T, min: T, max: T| {
             let x = if x < min { min } else { x };
             if max < x { max } else { x }
@@ -82,7 +88,7 @@ pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool
 
 /// Elements of the second input where the first one, a `bool`, is true, and of the third elsewhere.
 pub fn where_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_stored_types!(iter.dtype(0), "where_cpu", T => {
+    at_dispatch_ordinary_types!(iter.dtype(0), "where_cpu", T => {
         ternary_kernel(iter, grain::SIMPLE, |condition: bool, a: T, b: T| {
             if condition { a } else { b }
         })
@@ -115,8 +121,9 @@ fn best_kernel(
     let lines = Lines::new(&sizes, dim, [&value_strides, &index_strides, &strides]);
     let line = (strides[dim] as isize, sizes[dim] as usize);
     let [values, indices, from] = [0, 1, 2].map(|arg| locked.ptr(arg));
-    at_dispatch_all_types_and_bool!(operands.meta(2).dtype(), name, T => {
-        lines.parallel_for_each(grain::SIMPLE / line.1, |run| {
+    at_dispatch_ordinary_types!(operands.meta(2).dtype(), name, T => {
+        let grain_size = if super::loops::independent(&operands, 2) { grain::SIMPLE / line.1 } else { usize::MAX };
+        lines.parallel_for_each(grain_size, |run| {
             let values = values.get().cast::<T>().wrapping_offset(run.offsets[0]);
             let indices = indices.get().cast::<i64>().wrapping_offset(run.offsets[1]);
             // SAFETY: the operands are locked, the lines lie inside them, and each line has its own

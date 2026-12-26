@@ -157,9 +157,23 @@ macro_rules! with_scalar {
 with_scalar! {
     add_scalar(alpha: Scalar) => add, add__scalar => add_;
     sub_scalar(alpha: Scalar) => sub, sub__scalar => sub_;
-    mul_scalar() => mul, mul__scalar => mul_;
     div_scalar() => div, div__scalar => div_;
     div_scalar_mode(rounding_mode: Option<&str>) => div_tensor_mode, div__scalar_mode => div__tensor_mode;
+}
+
+pub fn mul_scalar(self_: &Tensor, other: Scalar) -> Result<Tensor> {
+    ops::mul::call(self_, &wrapped_scalar_tensor_for(other, self_)?)
+}
+
+pub fn mul__scalar(self_: &Tensor, other: Scalar) -> Result<Tensor> {
+    let scalar = wrapped_scalar_tensor_for(other, self_)?;
+    // BinaryOps.cpp passes the wrapped number first in mul_.Scalar. Only
+    // the second operand can use the unrounded scalar in the CPU kernel.
+    if self_.is_cpu() && self_.dtype().is_reduced_floating_type() {
+        ops::mul_out::call(&scalar, self_, self_)
+    } else {
+        ops::mul_::call(self_, &scalar)
+    }
 }
 
 /// `logical_and.out` or `logical_or.out` with the kernel of a backend. It writes `bool`, or the
