@@ -59,9 +59,11 @@
 //! may have a lock of ours.
 #![allow(non_snake_case, reason = "Python wants the name of the library in the names here")]
 
+mod accelerator;
 mod autograd;
 mod binding;
 mod class;
+mod cpu;
 mod cuda;
 #[path = "Device.rs"]
 mod device;
@@ -221,6 +223,8 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     mps::init(module)?;
     cuda::init(module)?;
+    cpu::init(module)?;
+    accelerator::init(module)?;
     let mut functions = utils::tensor_new::bindings();
     functions.extend(functional::bindings());
     add_functions(module, "_VariableFunctions", Place::Torch, functions)?;

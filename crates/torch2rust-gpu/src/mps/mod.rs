@@ -99,7 +99,7 @@ mod with_cubecl {
 
     pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(|_| try_device(), 0);
 
-    fn device() -> Option<&'static CubeDevice> {
+    pub(super) fn device() -> Option<&'static CubeDevice> {
         static DEVICE: OnceLock<Option<CubeDevice>> = OnceLock::new();
         let metal = cubecl::Device::Metal(Default::default());
         DEVICE.get_or_init(|| is_available().then(|| CubeDevice::new(super::MPS, &metal))).as_ref()
@@ -275,3 +275,77 @@ pub fn try_set_per_process_memory_fraction(fraction: f64) -> Result<()> {
 
 /// A marker on the single MPS queue. Recording waits for completion and uses a host timestamp.
 pub type Event = crate::event::Event;
+
+/// Allocator counters. CubeCL does not expose a high-water mark for reserved bytes.
+pub fn allocator_stats() -> std::collections::BTreeMap<&'static str, usize> {
+    #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
+    {
+        let [allocated, peak, reserved, peak_reserved] = ALLOCATOR.stats();
+        std::collections::BTreeMap::from([
+            ("allocated_bytes.all.current", allocated),
+            ("allocated_bytes.all.peak", peak),
+            ("reserved_bytes.all.current", reserved),
+            ("reserved_bytes.all.peak", peak_reserved),
+        ])
+    }
+    #[cfg(all(target_os = "macos", feature = "metal-native"))]
+    {
+        let Some(device) = driver::device() else { return Default::default() };
+        std::collections::BTreeMap::from([
+            ("allocated_bytes.all.current", device.allocated_memory()),
+            ("allocated_bytes.all.peak", device.max_allocated_memory()),
+            ("reserved_bytes.all.current", device.reserved_memory()),
+        ])
+    }
+    #[cfg(not(target_os = "macos"))]
+    Default::default()
+}
+
+/// Start measuring high-water marks from the current allocation.
+pub fn reset_peak_memory_stats() {
+    #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
+    ALLOCATOR.reset_peaks();
+    #[cfg(all(target_os = "macos", feature = "metal-native"))]
+    if let Some(device) = driver::device() {
+        device.reset_max_allocated_memory();
+    }
+}
+
+/// The device name reported by Metal.
+pub fn try_get_name() -> Result<String> {
+    #[cfg(target_os = "macos")]
+    if is_available() && !torch2rust_c10::fork::is_copy() {
+        use objc2_metal::MTLDevice;
+        if let Some(device) = mps_device::find_device() {
+            return Ok(device.name().to_string());
+        }
+    }
+    Err(torch2rust_c10::torch_error!(NotImplemented, "MPS device name is unavailable"))
+}
+pub fn get_name() -> String {
+    try_get_name().unwrap()
+}
+
+/// The Apple GPU core count, when reported by the I/O Registry.
+pub fn try_get_core_count() -> Result<usize> {
+    #[cfg(target_os = "macos")]
+    if is_available()
+        && !torch2rust_c10::fork::is_copy()
+        && let Some(count) = mps_device::core_count()
+    {
+        return Ok(count);
+    }
+    Err(torch2rust_c10::torch_error!(NotImplemented, "MPS GPU core count is unavailable"))
+}
+pub fn get_core_count() -> usize {
+    try_get_core_count().unwrap()
+}
+
+pub fn is_macos_or_newer(major: isize, minor: isize) -> bool {
+    #[cfg(target_os = "macos")]
+    if !torch2rust_c10::fork::is_copy() {
+        return mps_device::macos_version() >= (major, minor);
+    }
+    let _ = (major, minor);
+    false
+}

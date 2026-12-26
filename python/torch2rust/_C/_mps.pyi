@@ -17,6 +17,14 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+def get_name() -> _str:
+    ...
+def get_core_count() -> _int:
+    ...
+def is_macos_or_newer(major: _int, minor: _int) -> _bool:
+    ...
+def is_macos13_or_newer(minor: _int=0) -> _bool:
+    ...
 @final
 class Event:
     def __new__(cls, enable_timing: _bool=False) -> Self:

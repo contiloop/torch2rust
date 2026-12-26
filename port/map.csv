@@ -4135,10 +4135,10 @@ torch/_vendor/packaging/_structures.py,todo,,
 torch/_vendor/packaging/version.py,todo,,
 torch/_vmap_internals.py,todo,,
 torch/_weights_only_unpickler.py,partial,crates/torch2rust-serialize/src/torch/_weights_only_unpickler.rs,names that the user adds get_globals_in_pkl sets bytes complex numbers Counter layouts sparse and quantized and nested and meta tensors subclasses and attributes of tensors
-torch/accelerator/__init__.py,todo,,
+torch/accelerator/__init__.py,partial,python/src/accelerator.rs,graphs
 torch/accelerator/_utils.py,todo,,
 torch/accelerator/graphs.py,todo,,
-torch/accelerator/memory.py,todo,,
+torch/accelerator/memory.py,partial,python/src/accelerator.rs,host allocator and driver telemetry
 torch/amp/__init__.py,todo,,
 torch/amp/autocast_mode.py,todo,,
 torch/amp/grad_scaler.py,todo,,
@@ -4363,7 +4363,7 @@ torch/compiler/_cache.py,todo,,
 torch/compiler/config.py,todo,,
 torch/contrib/__init__.py,todo,,
 torch/contrib/_tensorboard_vis.py,todo,,
-torch/cpu/__init__.py,todo,,
+torch/cpu/__init__.py,partial,python/src/cpu.rs,amp and optional CPU feature probes
 torch/cpu/amp/__init__.py,todo,,
 torch/cpu/amp/autocast_mode.py,todo,,
 torch/cpu/amp/grad_scaler.py,todo,,

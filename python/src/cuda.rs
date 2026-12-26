@@ -266,6 +266,8 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(is_tf32_supported, &module)?)?;
     module.add_function(wrap_pyfunction!(mem_get_info, &module)?)?;
     module.add_function(wrap_pyfunction!(memory_stats, &module)?)?;
+    module.add_function(wrap_pyfunction!(memory_stats_as_nested_dict, &module)?)?;
+    module.add_function(wrap_pyfunction!(get_allocator_backend, &module)?)?;
     module.add_function(wrap_pyfunction!(memory_summary, &module)?)?;
     module.add_function(wrap_pyfunction!(set_per_process_memory_fraction, &module)?)?;
     module.add_function(wrap_pyfunction!(get_per_process_memory_fraction, &module)?)?;
@@ -571,4 +573,30 @@ impl StreamContext {
 #[pyfunction]
 fn stream(stream: Option<&Stream>) -> StreamContext {
     StreamContext::new(stream)
+}
+
+#[pyfunction(signature=(device=None))]
+fn memory_stats_as_nested_dict<'py>(
+    py: Python<'py>,
+    device: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+    let result = pyo3::types::PyDict::new(py);
+    for (path, value) in memory_stats(py, device)? {
+        let mut keys = path.split('.');
+        let mut parent = result.clone();
+        while let Some(key) = keys.next() {
+            if keys.clone().next().is_none() {
+                parent.set_item(key, value)?;
+                break;
+            }
+            let child = parent.call_method1("setdefault", (key, pyo3::types::PyDict::new(py)))?;
+            parent = child.cast_into()?;
+        }
+    }
+    Ok(result)
+}
+
+#[pyfunction]
+fn get_allocator_backend() -> &'static str {
+    "cubecl"
 }

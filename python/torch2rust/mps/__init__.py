@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The GPU of a Mac."""
 
-from .. import _C
+from .. import _C, Tensor
 from .._C._mps import (
     Event,
     set_per_process_memory_fraction,

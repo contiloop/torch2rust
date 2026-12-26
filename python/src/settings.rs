@@ -189,7 +189,44 @@ fn _mps_is_built() -> bool {
     torch2rust::backends::mps::is_built()
 }
 
+#[pyfunction]
+fn get_device(input: &Bound<'_, PyAny>) -> PyResult<i64> {
+    let device = tensor_argument("get_device", input)?.device();
+    Ok(if device.is_cpu() { -1 } else { i64::from(device.index()).max(0) })
+}
+#[pyfunction]
+fn get_default_device(py: Python<'_>) -> PyResult<Bound<'_, crate::device::PyDevice>> {
+    crate::device::wrap_device(py, torch2rust::DeviceType::CPU.into())
+}
+#[pyfunction(signature=(device=None))]
+fn get_device_module<'py>(
+    py: Python<'py>,
+    device: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyModule>> {
+    let name = if let Some(device) = device {
+        if device.extract::<i64>().is_ok() {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err("Expected device, str, or None"));
+        }
+        crate::device::unpack_device(device)?.device_type().to_string()
+    } else if cfg!(target_os = "macos") {
+        "mps".into()
+    } else if crate::exceptions::without_gil(py, || Ok(torch2rust::cuda::is_available()))? {
+        "cuda".into()
+    } else {
+        "cpu".into()
+    };
+    if !matches!(name.as_str(), "cpu" | "mps" | "cuda") {
+        return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "Device '{name}' has no registered module"
+        )));
+    }
+    py.import(format!("torch2rust.{name}"))
+}
+
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(get_device, module)?)?;
+    module.add_function(wrap_pyfunction!(get_default_device, module)?)?;
+    module.add_function(wrap_pyfunction!(get_device_module, module)?)?;
     let is_tensor: Object<'_> = wrap_pyfunction!(is_tensor_, module)?.into_any();
     module.add("is_tensor", is_tensor)?;
     module.add_function(wrap_pyfunction!(is_storage, module)?)?;

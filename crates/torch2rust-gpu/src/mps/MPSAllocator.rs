@@ -114,6 +114,8 @@ struct Pool {
     reserved: usize,
     /// The sizes of all blocks that belong to tensors.
     allocated: usize,
+    peak_allocated: usize,
+    peak_reserved: usize,
 }
 
 pub(crate) struct MPSAllocator {
@@ -143,6 +145,8 @@ impl MPSAllocator {
             });
             let block = block.or_else(|| pool.new_block(device, class))?;
             pool.allocated += class;
+            pool.peak_allocated = pool.peak_allocated.max(pool.allocated);
+            pool.peak_reserved = pool.peak_reserved.max(pool.reserved);
             block.slab.used_blocks.fetch_add(1, Ordering::Relaxed);
             Some(block)
         })?;
@@ -198,6 +202,17 @@ impl MPSAllocator {
     }
 
     /// The bytes that tensors use, rounded up to the sizes of their blocks.
+    pub fn stats(&self) -> [usize; 4] {
+        self.with_pool(|p| [p.allocated, p.peak_allocated, p.reserved, p.peak_reserved])
+    }
+
+    pub fn reset_peaks(&self) {
+        self.with_pool(|p| {
+            p.peak_allocated = p.allocated;
+            p.peak_reserved = p.reserved;
+        });
+    }
+
     pub fn current_allocated_memory(&self) -> usize {
         self.with_pool(|pool| pool.allocated)
     }

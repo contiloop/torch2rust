@@ -20,6 +20,8 @@ from . import _linalg as _linalg
 from . import _functional as _functional
 from . import _autograd as _autograd
 from . import _return_types as _return_types
+from . import _cpu as _cpu
+from . import _accelerator as _accelerator
 from . import _mps as _mps
 from . import _cuda as _cuda
 from . import _safetensors as _safetensors
@@ -1342,6 +1344,12 @@ def initial_seed() -> _int:
 def get_rng_state() -> Tensor:
     ...
 def set_rng_state(new_state: Tensor) -> None:
+    ...
+def get_device(input: Tensor) -> _int:
+    ...
+def get_default_device() -> _device:
+    ...
+def get_device_module(device: _device | _str | None=None):
     ...
 def is_tensor(obj: Any, /) -> TypeIs[Tensor]:
     ...

@@ -46,7 +46,7 @@ SOURCES = {
         C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
         FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
-        TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype set_warn_always is_warn_always_enabled",
+        TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_dtype set_warn_always is_warn_always_enabled",
         TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
         TORCH / "_tensor_str.py": "get_printoptions set_printoptions",
         TORCH / "serialization.py": "load",
@@ -60,7 +60,9 @@ SOURCES = {
     "_functional": {TORCH / "functional.py": "norm split einsum"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
-    "_mps": {TORCH / "mps/__init__.py": "*", TORCH / "mps/event.py": "*"},
+    "_cpu": {TORCH / "cpu/__init__.py": "*"},
+    "_accelerator": {TORCH / "accelerator/__init__.py": "*", TORCH / "accelerator/memory.py": "*"},
+    "_mps": {TORCH / "mps/__init__.py": "*", TORCH / "mps/event.py": "*", TORCH / "backends/mps/__init__.py": "get_name get_core_count is_macos13_or_newer is_macos_or_newer"},
     "_cuda": {TORCH / "cuda/__init__.py": "*", TORCH / "cuda/memory.py": "*", TORCH / "cuda/random.py": "*", TORCH / "cuda/streams.py": "*"},
     "_safetensors": {SAFETENSORS / "torch.py": "*"},
     "_modules": {
@@ -81,6 +83,16 @@ SOURCES = {
 
 # What the types in these files refer to.
 ALIASES = {
+    "_cpu": "from collections.abc import Mapping\n",
+    "_accelerator": """
+from collections import OrderedDict
+_device_t: TypeAlias = Device
+class Stream(Protocol):
+    @property
+    def device(self) -> _device: ...
+    def synchronize(self) -> None: ...
+    def query(self) -> _bool: ...
+""",
     "_cuda": """
 class _CudaDeviceProperties(Protocol):
     name: _str
@@ -160,6 +172,7 @@ def set_num_threads(num: _int, /) -> None: ...
 def set_printoptions(precision: _int | None = None, threshold: _int | None = None, edgeitems: _int | None = None,
     linewidth: _int | None = None, profile: Literal["default", "short", "full"] | None = None,
     sci_mode: _bool | None = None) -> None: ...
+def get_device(input: Tensor) -> _int: ...
 def _mps_is_built() -> _bool: ...
 def _cuda_is_built() -> _bool: ...
 def save(obj: _object, f: FileLike, pickle_module: Any = ..., pickle_protocol: _int = 2,
@@ -285,6 +298,7 @@ RENAMED = {
     "torch._C.Generator": "Generator",
     "torch.Generator": "Generator",
     "types.Device": "Device",
+    "torch.types.Device": "Device",
     "_Any": "Any",
     "_TypeIs": "TypeIs",
     "_TypeGuard": "TypeGuard",
@@ -621,7 +635,7 @@ def is_there(cls, name):
 
 def as_new(node):
     node = copy.deepcopy(node)
-    node.args.args[0].arg = "cls"
+    (node.args.posonlyargs or node.args.args)[0].arg = "cls"
     node.returns = ast.Name("Self")
     return node
 
@@ -683,7 +697,9 @@ def class_lines(name, node, cls, sources):
     if is_for_programs(cls):
         return program_class_lines(name, node, cls, sources)
     theirs = members(node.body)
-    written = members(ast.parse(MEMBERS.get(name, "")).body)
+    # CUDA uses a device argument. The synchronous CPU stream takes only a priority.
+    overrides = "" if cls.__module__ == "torch2rust.cpu" else MEMBERS.get(name, "")
+    written = members(ast.parse(overrides).body)
     if name == "TensorBase":
         theirs = members(definitions(TORCH / "_tensor.py")["Tensor"][0].body) | theirs
     if "__init__" in theirs:
@@ -825,6 +841,8 @@ def python_stub(module, places):
         if isinstance(value, types.ModuleType):
             is_child = value.__name__ == f"{module.__name__}.{name}"
             lines += [f"from . import {name} as {name}"] if is_child else []
+        elif name == "MappingProxyType" and value is types.MappingProxyType:
+            lines.append("from types import MappingProxyType as MappingProxyType")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):
