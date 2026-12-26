@@ -903,3 +903,89 @@ pub fn stack_axes<const N: usize>(tensors: &[Tensor], out: Option<&Tensor>) -> R
         None => ops::cat::call(&tensors, dim),
     }
 }
+
+/// The generated view-copy operators materialize each result in logical order.
+pub fn view_copy_of(view: Tensor) -> Result<Tensor> {
+    ops::clone::call(&view, Some(MemoryFormat::Contiguous))
+}
+
+pub fn copies(views: Vec<Tensor>) -> Result<Vec<Tensor>> {
+    views.into_iter().map(view_copy_of).collect()
+}
+
+pub fn copies_out(views: Vec<Tensor>, outputs: &[Tensor]) -> Result<()> {
+    torch_check!(
+        views.len() == outputs.len(),
+        "Expected {} outputs, got {}",
+        views.len(),
+        outputs.len()
+    );
+    for (view, out) in views.iter().zip(outputs) {
+        torch_check!(
+            view.dtype() == out.dtype() && view.device() == out.device(),
+            "output must have the same dtype and device as input"
+        );
+        resize_output(out, &view.sizes())?;
+        ops::copy_::call(out, view, false)?;
+    }
+    Ok(())
+}
+
+pub fn narrow_copy(x: &Tensor, dim: i64, start: i64, length: i64) -> Result<Tensor> {
+    view_copy_of(ops::narrow::call(x, dim, start, length)?)
+}
+
+pub fn narrow_copy_out(
+    x: &Tensor,
+    dim: i64,
+    start: i64,
+    length: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let view = ops::narrow::call(x, dim, start, length)?;
+    torch_check!(view.dtype() == out.dtype(), "expected output dtype {}", view.dtype());
+    resize_output(out, &view.sizes())?;
+    ops::copy_::call(out, &view, false)
+}
+
+pub fn diag_embed(input: &Tensor, offset: i64, dim1: i64, dim2: i64) -> Result<Tensor> {
+    let rank = input.dim() + 1;
+    let a = maybe_wrap_dim(dim1, rank, true)?;
+    let b = maybe_wrap_dim(dim2, rank, true)?;
+    torch_check!(a != b, "diagonal dimensions cannot be identical {dim1}, {dim2}");
+    let n = input.try_size(-1)?;
+    let side = offset
+        .checked_abs()
+        .and_then(|v| v.checked_add(n))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "diagonal size overflow"))?;
+    let mut shape = input.sizes();
+    shape.pop();
+    shape.insert(a.min(b) as usize, side);
+    shape.insert(a.max(b) as usize, side);
+    let result = ops::zeros::call(&shape, Some(input.dtype()), None, Some(input.device()), None)?;
+    ops::copy_::call(&ops::diagonal::call(&result, offset, a, b)?, input, false)?;
+    Ok(result)
+}
+
+pub fn diag(input: &Tensor, diagonal: i64) -> Result<Tensor> {
+    match input.dim() {
+        1 => ops::diag_embed::call(input, diagonal, -2, -1),
+        2 => ops::diagonal_copy::call(input, diagonal, 0, 1),
+        n => Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "diag(): Supports 1D or 2D tensors. Got {n}D"
+        )),
+    }
+}
+
+pub fn diag_out(input: &Tensor, diagonal: i64, out: &Tensor) -> Result<Tensor> {
+    let result = diag(input, diagonal)?;
+    torch_check!(
+        can_cast(input.dtype(), out.dtype()),
+        "diag: result type {} can't be cast to the desired out= type {}",
+        input.dtype(),
+        out.dtype()
+    );
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}

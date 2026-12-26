@@ -83,6 +83,10 @@ pub fn write_node(
 
     w.line("");
     w.doc(format!("Computes the gradients of `{}`.", info.func.func));
+    if op.ends_with("_copy") {
+        // PyTorch exposes the _copy suffix in grad_fn names.
+        w.line("#[allow(non_camel_case_types)]");
+    }
     w.line(format!("pub struct {op} {{"));
     w.line("pub base: NodeBase,");
     if !variables.is_empty() {
@@ -102,6 +106,10 @@ pub fn write_node(
     if !variables.is_empty() {
         w.line("");
         w.line("#[derive(Clone, Default)]");
+        if op.ends_with("_copy") {
+            // PyTorch exposes the _copy suffix in grad_fn names.
+            w.line("#[allow(non_camel_case_types)]");
+        }
         w.line(format!("pub struct {op}Saved {{"));
         for (attribute, _) in &variables {
             let ty = match &attribute.ty {

@@ -201,9 +201,6 @@ member torch.Tensor.deg2rad_
 member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.det
-member torch.Tensor.diag
-member torch.Tensor.diag_embed
-member torch.Tensor.diagflat
 member torch.Tensor.diff
 member torch.Tensor.digamma
 member torch.Tensor.digamma_
@@ -332,7 +329,6 @@ member torch.Tensor.nanmean
 member torch.Tensor.nanmedian
 member torch.Tensor.nanquantile
 member torch.Tensor.nansum
-member torch.Tensor.narrow_copy
 member torch.Tensor.negative
 member torch.Tensor.negative_
 member torch.Tensor.new
@@ -523,7 +519,6 @@ name torch.arctanh
 name torch.arctanh_
 name torch.are_deterministic_algorithms_enabled
 name torch.argsort
-name torch.as_strided_copy
 name torch.as_strided_scatter
 name torch.asarray
 name torch.asin
@@ -790,10 +785,6 @@ name torch.deg2rad_
 name torch.dequantize
 name torch.det
 name torch.detach_copy
-name torch.diag
-name torch.diag_embed
-name torch.diagflat
-name torch.diagonal_copy
 name torch.diff
 name torch.digamma
 name torch.dist
@@ -813,7 +804,6 @@ name torch.erfc_
 name torch.erfinv
 name torch.exp2
 name torch.exp2_
-name torch.expand_copy
 name torch.expm1
 name torch.expm1_
 module torch.export Compilation, TorchScript and program transformations come after 0.2.0.
@@ -1055,7 +1045,6 @@ name torch.nanmean
 name torch.nanmedian
 name torch.nanquantile
 name torch.nansum
-name torch.narrow_copy
 name torch.native_channel_shuffle
 name torch.native_dropout
 name torch.native_norm
@@ -1711,7 +1700,6 @@ name torch.per_channel_affine_float_qparams Computation with quantized, nested o
 name torch.per_channel_symmetric Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.per_tensor_affine Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.per_tensor_symmetric Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.permute_copy
 name torch.pinverse
 name torch.pixel_shuffle
 name torch.pixel_unshuffle
@@ -1835,7 +1823,6 @@ name torch.saddmm
 name torch.scatter_reduce
 name torch.searchsorted
 name torch.segment_reduce
-name torch.select_copy
 name torch.selu
 name torch.selu_
 name torch.serialization.DEFAULT_PROTOCOL
@@ -1896,7 +1883,6 @@ name torch.sinc
 name torch.sinc_
 name torch.sinh
 name torch.sinh_
-name torch.slice_copy
 name torch.slice_inverse
 name torch.slogdet
 name torch.smm
@@ -1909,10 +1895,7 @@ name torch.sparse_coo_tensor
 name torch.sparse_csc_tensor
 name torch.sparse_csr_tensor
 module torch.special
-name torch.split_copy
-name torch.split_with_sizes_copy
 name torch.spmm
-name torch.squeeze_copy
 name torch.sspaddmm
 name torch.std_mean
 name torch.stft
@@ -1932,7 +1915,6 @@ name torch.sym_not Compilation, TorchScript and program transformations come aft
 name torch.sym_sqrt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.sym_sum Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.symeig
-name torch.t_copy
 name torch.take_along_dim
 name torch.tan
 name torch.tan_
@@ -1944,7 +1926,6 @@ name torch.threshold_
 name torch.to_dlpack
 module torch.torch_version
 name torch.trace
-name torch.transpose_copy
 name torch.trapezoid
 name torch.trapz
 name torch.triangular_solve
@@ -1960,8 +1941,6 @@ class torch.types.SymBool Compilation, TorchScript and program transformations c
 class torch.types.SymFloat Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.types.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.types.py_sym_types
-name torch.unbind_copy
-name torch.unfold_copy
 name torch.unify_type_list Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.unique
 name torch.unique_consecutive
@@ -1969,7 +1948,6 @@ name torch.unravel_index
 name torch.unsafe_chunk
 name torch.unsafe_split
 name torch.unsafe_split_with_sizes
-name torch.unsqueeze_copy
 name torch.use_deterministic_algorithms
 class torch.utils.ThroughputBenchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.backcompat
@@ -2068,9 +2046,6 @@ name torch.vander
 name torch.var_mean
 name torch.vdot
 module torch.version
-name torch.view_as_complex_copy
-name torch.view_as_real_copy
-name torch.view_copy
 name torch.vmap Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.wait Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.while_loop Compilation, TorchScript and program transformations come after 0.2.0.

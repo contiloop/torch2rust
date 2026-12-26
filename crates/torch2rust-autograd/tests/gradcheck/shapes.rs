@@ -3,6 +3,30 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "view_copy" [M], |x| ops::view_copy::call(&x[0], &[3, 2]);
+    "_reshape_copy" [M], |x| ops::_reshape_copy::call(&x[0], &[3, 2]);
+    "as_strided_copy" [M], |x| ops::as_strided_copy::call(&x[0], &[2], &[2], Some(1));
+    "_neg_view_copy" [M], |x| ops::_neg_view_copy::call(&x[0]);
+    "_reshape_alias_copy" [M], |x| ops::_reshape_alias_copy::call(&x[0], &[3, 2], &[2, 1]);
+    "diagonal_copy" [M], |x| ops::diagonal_copy::call(&x[0], 0, 0, 1);
+    "expand_copy" [M], |x| ops::expand_copy::call(&x[0], &[2, 2, 3], false);
+    "permute_copy" [M], |x| ops::permute_copy::call(&x[0], &[1, 0]);
+    "select_copy" [M], |x| ops::select_copy::call(&x[0], 1, 1);
+    "slice_copy" [M], |x| ops::slice_copy::call(&x[0], 1, None, None, 2);
+    "squeeze_copy" [M], |x| ops::squeeze_copy::call(&x[0]);
+    "squeeze_copy_dim" [M], |x| ops::squeeze_copy_dim::call(&x[0], 0);
+    "squeeze_copy_dims" [M], |x| ops::squeeze_copy_dims::call(&x[0], &[1]);
+    "unsqueeze_copy" [M], |x| ops::unsqueeze_copy::call(&x[0], 0);
+    "t_copy" [M], |x| ops::t_copy::call(&x[0]);
+    "transpose_copy" [M], |x| ops::transpose_copy::call(&x[0], 0, 1);
+    "unfold_copy" [M], |x| ops::unfold_copy::call(&x[0], 1, 2, 1);
+    "narrow_copy" [M], |x| ops::narrow_copy::call(&x[0], 1, 0, 2);
+    "diag_embed" [M], |x| ops::diag_embed::call(&x[0], 1, -2, -1);
+    "split_copy" [M], |x| ops::split_copy::call(&x[0], 1, 1)?[0].try_clone();
+    "split_with_sizes_copy" [M], |x| ops::split_with_sizes_copy::call(&x[0], &[1,2], 1)?[1].try_clone();
+    "unbind_copy" [M], |x| ops::unbind_copy::call(&x[0], 0)?[1].try_clone();
+    "complex copies" [&[3, 2]], |x| ops::view_as_real_copy::call(&ops::view_as_complex::call(&x[0])?);
+
     "rot90" [M], |x| ops::rot90::call(&x[0], 1, &[0, 1]);
     "select_scatter" [M, &[3]], |x| ops::select_scatter::call(&x[0], &x[1], 0, 1);
     "slice_scatter" [M, &[2, 2]], |x| ops::slice_scatter::call(&x[0], &x[1], 1, None, None, 2);
@@ -116,6 +140,8 @@ const PLACES: &[Case] = cases! {
 tests! { views VIEWS, places PLACES }
 
 pub(super) const NOT_CHECKED: &[&str] = &[
+    // PyTorch rejects reverse mode on complex outputs of this operator. See coverage.rs.
+    "ViewAsComplexBackward0_copy",
     // Only the formula of another operator calls these, and `index_put` covers them.
     "IndexPutImplBackward0",
 ];

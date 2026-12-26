@@ -13,6 +13,7 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        split_with_sizes_copy_out: |x, sizes, dim, out| tensor_shape::copies_out(torch2rust_aten::ops::split_with_sizes::call(x, sizes, dim)?, out),
         masked_scatter_: indexing::masked_scatter_,
         masked_select: indexing::masked_select,
         masked_select_out: indexing::masked_select_out,

@@ -13,6 +13,11 @@ broadcast_tensors hstack vstack dstack column_stack row_stack concat concatenate
 hsplit vsplit dsplit
 select_scatter slice_scatter diagonal_scatter
 masked_select masked_scatter masked_scatter_ take put put_ reshape_as argwhere nonzero_static
+view_copy _reshape_copy as_strided_copy _neg_view_copy _reshape_alias_copy
+diagonal_copy expand_copy permute_copy select_copy slice_copy
+squeeze_copy unsqueeze_copy t_copy transpose_copy unfold_copy
+narrow_copy unbind_copy split_copy split_with_sizes_copy diag
+diag_embed diagflat view_as_real_copy view_as_complex_copy
 constant_pad_nd pad _pad_circular _pad_enum
 reflection_pad1d reflection_pad1d_backward
 reflection_pad2d reflection_pad2d_backward
@@ -31,4 +36,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (119, 222, 26);
+pub const COUNTS: (usize, usize, usize) = (143, 254, 26);
