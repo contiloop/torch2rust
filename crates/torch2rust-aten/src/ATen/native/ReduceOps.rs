@@ -1026,3 +1026,64 @@ pub fn cummaxmin_backward(
         ops::zeros::call(&input.sizes(), Some(input.dtype()), None, Some(input.device()), None)?;
     ops::scatter_add_::call(&out, dim, indices, grad)
 }
+
+pub fn paired_stats(
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+    std: bool,
+) -> Result<(Tensor, Tensor)> {
+    let dispersion = if std { ops::std_correction::call } else { ops::var_correction::call };
+    Ok((dispersion(x, dims, correction, keep)?, ops::mean_dim::call(x, dims, keep, None)?))
+}
+
+pub fn aminmax_shape(
+    outputs: &mut StructuredOutputs,
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+) -> Result<()> {
+    if let Some(d) = dim {
+        zero_numel_check_dims(x, d, "aminmax")?;
+    } else {
+        torch_check!(
+            x.numel() > 0,
+            "aminmax(): cannot compute aminmax over an empty dimension as the operation has no identity."
+        );
+    }
+    let shape = super::reduce_ops_utils::get_reduction_shape(x, dim.as_slice(), keep, false)?;
+    for i in 0..2 {
+        outputs.set_output_raw_strided(i, &shape, None, x.options())?;
+    }
+    Ok(())
+}
+
+pub fn aminmax_out(
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+    min: &Tensor,
+    max: &Tensor,
+) -> Result<()> {
+    // Compute both before writing either output, in case one aliases x.
+    let lo = ops::amin::call(x, dim.as_slice(), keep)?;
+    let hi = ops::amax::call(x, dim.as_slice(), keep)?;
+    ops::copy_::call(min, &lo, false)?;
+    ops::copy_::call(max, &hi, false)?;
+    Ok(())
+}
+
+macro_rules! warn_aminmax {
+    () => { torch2rust_c10::torch_warn_once!("_aminmax is deprecated as of PyTorch 1.11 and will be removed in a future release. Use aminmax instead. This warning will only appear once per process.") };
+}
+
+pub fn deprecated_aminmax(x: &Tensor) -> Result<(Tensor, Tensor)> {
+    warn_aminmax!();
+    ops::aminmax::call(x, None, false)
+}
+
+pub fn deprecated_aminmax_dim(x: &Tensor, dim: i64, keep: bool) -> Result<(Tensor, Tensor)> {
+    warn_aminmax!();
+    ops::aminmax::call(x, Some(dim), keep)
+}

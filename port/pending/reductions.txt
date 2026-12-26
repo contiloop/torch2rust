@@ -3,9 +3,6 @@
 =median
 =mode
 =nanmedian
-=std_mean
-=var_mean
-_aminmax
 _histogramdd_bin_edges
 _histogramdd_from_bin_cts
 _histogramdd_from_bin_tensors
@@ -13,7 +10,6 @@ _logcumsumexp
 _segment_reduce_backward
 _unique
 _unique2
-aminmax
 bincount
 bucketize
 corrcoef
@@ -43,9 +39,6 @@ scatter_reduce
 scatter_reduce_
 searchsorted
 segment_reduce
-std_mean.correction
-std_mean.dim
-torch.Tensor.aminmax
 torch.Tensor.bincount
 torch.Tensor.corrcoef
 torch.Tensor.cov
@@ -67,7 +60,6 @@ torch.Tensor.scatter_reduce
 torch.Tensor.scatter_reduce_
 torch.Tensor.unique
 torch.Tensor.unique_consecutive
-torch.aminmax
 torch.bincount
 torch.bucketize
 torch.corrcoef
@@ -89,8 +81,6 @@ torch.norm_except_dim
 torch.nuclear_norm
 torch.quantile
 torch.renorm
-torch.return_types.aminmax
-torch.return_types.aminmax_out
 torch.return_types.histogram
 torch.return_types.histogram_out
 torch.return_types.histogramdd
@@ -106,16 +96,12 @@ torch.scatter_reduce
 torch.searchsorted
 torch.segment_reduce
 torch.special.logsumexp
-torch.std_mean
 torch.trapezoid
 torch.trapz
 torch.unique
 torch.unique_consecutive
-torch.var_mean
 trapezoid
 trapz
 unique_consecutive
 unique_dim
 unique_dim_consecutive
-var_mean.correction
-var_mean.dim

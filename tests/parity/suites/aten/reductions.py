@@ -134,3 +134,22 @@ def running_extrema():
             yield call(name + ".out", "cpu", self=x, dim=-1, values=T([0]), indices=T([0], "int64"))
         yield call(name, "cpu", self=T([2, 3]), dim=2)
     yield call("cummaxmin_backward", "cpu", grad=T([3]), input=T([3]), indices=T([3], "int64", value=[0, 0, 2]), dim=0)
+
+
+def paired_statistics():
+    for name in ("std_mean", "var_mean"):
+        for shape, dims in (([3, 4], [1]), ([2, 3, 4], [0, -1]), ([0], [0]), ([], [0])):
+            x = T(shape)
+            yield call(name, "cpu", self=x, unbiased=False)
+            yield call(name + ".dim", "cpu", self=x, dim=dims, unbiased=True, keepdim=True)
+            yield call(name + ".correction", "cpu", self=x, dim=dims, correction=0)
+
+
+def paired_extrema():
+    for shape, dim in (([], 0), ([0], 0), ([0, 3], 1), ([3, 4], -1), ([2, 3, 4], 1)):
+        x = T(shape)
+        yield call("aminmax", "cpu", self=x)
+        yield call("aminmax", "cpu", self=x, dim=dim, keepdim=True)
+        yield call("aminmax.out", "cpu", self=x, dim=dim, min=T([0]), max=T([0]))
+        yield call("_aminmax", "cpu", self=x)
+        yield call("_aminmax.dim", "cpu", self=x, dim=dim)

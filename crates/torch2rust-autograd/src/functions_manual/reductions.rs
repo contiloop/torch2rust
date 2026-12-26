@@ -353,3 +353,84 @@ pub fn nansum_backward(
     sum_backward(grad, &x.sizes(), dims, keep)?
         .try_mul(&ops::logical_not::call(&ops::isnan::call(x)?)?)
 }
+
+fn with_mean_gradient(
+    dispersion: Option<Tensor>,
+    mean: Option<&Tensor>,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    keep: bool,
+) -> Result<Tensor> {
+    let Some(grad) = mean else {
+        return dispersion.map_or_else(|| zeros_like(x), Ok);
+    };
+    let term = mean_backward(grad, &x.sizes(), dims, x.numel(), keep)?;
+    match dispersion {
+        Some(other) => other.try_add(&term),
+        None => Ok(term),
+    }
+}
+
+pub fn std_mean_backward(
+    gstd: Option<&Tensor>,
+    gmean: Option<&Tensor>,
+    x: &Tensor,
+    std: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+) -> Result<Tensor> {
+    let term = gstd.map(|g| std_backward(std, g, x, dims, correction, keep)).transpose()?;
+    with_mean_gradient(term, gmean, x, dims, keep)
+}
+
+pub fn var_mean_backward(
+    gvar: Option<&Tensor>,
+    gmean: Option<&Tensor>,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+) -> Result<Tensor> {
+    let term = gvar.map(|g| var_backward(g, x, dims, correction, keep)).transpose()?;
+    with_mean_gradient(term, gmean, x, dims, keep)
+}
+
+fn aminmax_dims(x: &Tensor, dim: Option<i64>) -> Result<DimVector> {
+    match dim {
+        Some(d) if x.dim() > 0 => Ok(DimVector::from_slice(&[maybe_wrap_dim(d, x.dim(), true)?])),
+        _ => Ok((0..x.dim()).collect()),
+    }
+}
+
+pub fn aminmax_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    value: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+) -> Result<Tensor> {
+    amaxamin_jvp(x, t, value, &aminmax_dims(x, dim)?, keep)
+}
+
+pub fn aminmax_backward(
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+    gmin: Option<&Tensor>,
+    gmax: Option<&Tensor>,
+    min: &Tensor,
+    max: &Tensor,
+) -> Result<Tensor> {
+    let dims = aminmax_dims(x, dim)?;
+    let part = |g: &Tensor, value: &Tensor| {
+        let mask = x.try_eq(&restore_reduced_dims(value, &dims, keep)?)?;
+        scale_grad_by_count(&restore_reduced_dims(g, &dims, keep)?, &mask, &dims)
+    };
+    match (gmin, gmax) {
+        (Some(a), Some(b)) => part(a, min)?.try_add(&part(b, max)?),
+        (Some(a), None) => part(a, min),
+        (None, Some(b)) => part(b, max),
+        (None, None) => zeros_like(x),
+    }
+}

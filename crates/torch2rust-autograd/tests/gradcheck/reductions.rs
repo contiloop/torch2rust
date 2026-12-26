@@ -3,6 +3,9 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "aminmax" [M], |x| ops::aminmax::call(&x[0],Some(1),false).map(|pair| pair.0);
+    "std_mean" [M], |x| ops::std_mean::call(&x[0],true).map(|pair| pair.0);
+    "var_mean" [M], |x| ops::var_mean::call(&x[0],true).map(|pair| pair.0);
     "cummax" [M], |x| ops::cummax::call(&x[0],1).map(|pair| pair.0);
     "cummin" [M], |x| ops::cummin::call(&x[0],0).map(|pair| pair.0);
     "logsumexp" [M], |x| ops::logsumexp::call(&x[0], &[1], false);

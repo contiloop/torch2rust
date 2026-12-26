@@ -2,6 +2,7 @@
 
 kernel_family! { reductions
     ShapeFunctions {
+        aminmax_out: reduce_ops::aminmax_shape,
         _log_softmax_backward_data_out: soft_max::log_softmax_backward_data_shape,
         _log_softmax_out: soft_max::softmax_shape,
         _softmax_backward_data_out: soft_max::softmax_backward_data_shape,
@@ -30,6 +31,10 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        std_mean: |x,unbiased| crate::ops::std_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
+        var_mean: |x,unbiased| crate::ops::var_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
+        std_mean_dim: |x,d,unbiased,k| crate::ops::std_mean_correction::call(x,d,Some(i64::from(unbiased).into()),k),
+        var_mean_dim: |x,d,unbiased,k| crate::ops::var_mean_correction::call(x,d,Some(i64::from(unbiased).into()),k),
         cummaxmin_backward: reduce_ops::cummaxmin_backward,
         special_logsumexp: crate::ops::logsumexp::call,
         special_logsumexp_out: crate::ops::logsumexp_out::call,
@@ -83,6 +88,10 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        _aminmax: reduce_ops::deprecated_aminmax,
+        _aminmax_dim: reduce_ops::deprecated_aminmax_dim,
+        std_mean_correction: |x,d,c,k| reduce_ops::paired_stats(x,d,c,k,true),
+        var_mean_correction: |x,d,c,k| reduce_ops::paired_stats(x,d,c,k,false),
         _cummax_helper: |_,_,_,_| Ok(()),
         _cummin_helper: |_,_,_,_| Ok(()),
         count_nonzero_dim_intlist: reduce_ops::count_nonzero,

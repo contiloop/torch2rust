@@ -16,3 +16,5 @@ aten 995 order_aliases
 aten 996 reduction_helpers
 aten 997 sums_with_dims
 aten 998 running_extrema
+aten 999 paired_statistics
+aten 1000 paired_extrema

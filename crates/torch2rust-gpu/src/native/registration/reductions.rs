@@ -7,6 +7,11 @@ mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        aminmax_out: torch2rust_aten::native::reduce_ops::aminmax_out,
+        _aminmax: torch2rust_aten::native::reduce_ops::deprecated_aminmax,
+        _aminmax_dim: torch2rust_aten::native::reduce_ops::deprecated_aminmax_dim,
+        std_mean_correction: |x,d,c,k| torch2rust_aten::native::reduce_ops::paired_stats(x,d,c,k,true),
+        var_mean_correction: |x,d,c,k| torch2rust_aten::native::reduce_ops::paired_stats(x,d,c,k,false),
         _cummax_helper: |x,v,i,d| torch2rust_aten::native::reduce_ops::cumextreme_helper(x,v,i,d,true),
         _cummin_helper: |x,v,i,d| torch2rust_aten::native::reduce_ops::cumextreme_helper(x,v,i,d,false),
         count_nonzero_dim_intlist: torch2rust_aten::native::reduce_ops::count_nonzero,
