@@ -517,7 +517,6 @@ name torch.arctanh_
 name torch.are_deterministic_algorithms_enabled
 name torch.argsort
 name torch.as_strided_scatter
-name torch.asarray
 name torch.asin
 name torch.asin_
 name torch.asinh
@@ -830,7 +829,6 @@ name torch.frac_
 name torch.frexp
 name torch.frobenius_norm
 name torch.from_file
-name torch.frombuffer
 module torch.func Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.functional.Tensor
 name torch.functional.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.

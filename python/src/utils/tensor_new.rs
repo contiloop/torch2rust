@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/utils/tensor_new.h (missing: sparse tensors, storages, asarray, frombuffer, functorch, DLPack)
-//   partial torch/csrc/utils/tensor_new.cpp (missing: sparse tensors, storages, asarray, frombuffer, functorch, DLPack)
+//   partial torch/csrc/utils/tensor_new.h (missing: sparse tensors, storages, functorch)
+//   partial torch/csrc/utils/tensor_new.cpp (missing: sparse tensors, storages, functorch)
 
 //! Tensors from numbers and lists of Python: `torch.tensor`, `torch.as_tensor` and `torch.Tensor`.
 
@@ -440,6 +440,22 @@ pub fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
             Torch,
+            c"frombuffer",
+            [
+                "frombuffer(PyObject* buffer, *, ScalarType dtype, int64_t count=-1, int64_t offset=0, bool requires_grad=False)"
+            ],
+            frombuffer
+        ),
+        binding!(
+            Torch,
+            c"asarray",
+            [
+                "asarray(PyObject* obj, *, ScalarType? dtype=None, Device? device=None, bool? copy=None, bool? requires_grad=None)"
+            ],
+            asarray
+        ),
+        binding!(
+            Torch,
             c"tensor",
             ["tensor(PyObject* data, *, ScalarType? dtype=None, Device? device=None, bool \
               pin_memory=False, bool requires_grad=False, DimnameList? names=None)"],
@@ -452,4 +468,156 @@ pub fn bindings() -> Vec<&'static Binding> {
             as_tensor_
         ),
     ]
+}
+
+// Py_buffer itself did not enter the limited ABI until Python 3.11. These
+// stable-ABI entry points work on 3.10 too. A private memoryview holds the
+// export for as long as any tensor can still reach the bytes.
+unsafe extern "C" {
+    fn PyObject_AsWriteBuffer(
+        object: *mut ffi::PyObject,
+        data: *mut *mut std::ffi::c_void,
+        len: *mut isize,
+    ) -> i32;
+}
+
+fn tensor_frombuffer(
+    object: &Bound<'_, PyAny>,
+    dtype: ScalarType,
+    count: i64,
+    offset: i64,
+    alias: bool,
+) -> PyResult<Tensor> {
+    use pyo3::types::PyMemoryView;
+    use torch2rust_c10::{Storage, TensorImpl, allocator::DataPtr};
+    dtype.check_storage_supported().or_raise()?;
+    let py = object.py();
+    let mut view = PyMemoryView::from(object)?;
+    if view.getattr("readonly")?.extract::<bool>()? {
+        if alias {
+            return Err(PyValueError::new_err("cannot alias a read-only buffer"));
+        }
+        without_gil(py, || {
+            torch2rust_c10::torch_warn_once!(
+                "The given buffer is not writable. torch2rust copies read-only buffers to protect their contents."
+            );
+            Ok(())
+        })?;
+        let owned = py.import("builtins")?.getattr("bytearray")?.call1((&view,))?;
+        view = PyMemoryView::from(&owned)?;
+    }
+    let mut data = null_mut();
+    let mut len = 0;
+    // SAFETY: this memoryview is live under the GIL. Both outputs point to
+    // locals of the required type. The view pins the underlying export.
+    if unsafe { PyObject_AsWriteBuffer(view.as_ptr(), &mut data, &mut len) } != 0 {
+        let _ = PyErr::fetch(py);
+        return Err(PyRuntimeError::new_err("could not retrieve buffer from object"));
+    }
+    if len <= 0 || count == 0 || offset < 0 || offset >= len as i64 {
+        return Err(PyValueError::new_err(
+            "buffer length and count must be nonzero and offset must be inside the buffer",
+        ));
+    }
+    let available = len as usize - offset as usize;
+    let item = dtype.element_size();
+    if count < 0 && !available.is_multiple_of(item) {
+        return Err(PyValueError::new_err(
+            "buffer length after offset must be a multiple of element size",
+        ));
+    }
+    let n = if count < 0 { available / item } else { count as usize };
+    if n > available / item {
+        return Err(PyValueError::new_err("requested buffer length exceeds available bytes"));
+    }
+    let ptr = data.cast::<u8>().wrapping_add(offset as usize);
+    if data.is_null() || !ptr.addr().is_multiple_of(dtype.to_real_value_type().element_size()) {
+        return Err(PyValueError::new_err("buffer is not aligned for the requested dtype"));
+    }
+    let owner = view.unbind();
+    let bytes = n * item;
+    // SAFETY: the writable export is contiguous, aligned and covers this
+    // checked byte range. PyO3 releases the private view after the last alias.
+    let memory =
+        unsafe { DataPtr::external(ptr, bytes, DeviceType::CPU.into(), move || drop(owner)) };
+    without_gil(py, || {
+        let keys = torch2rust_c10::compute_dispatch_key(Some(dtype), None, None)?;
+        let storage = Storage::new(bytes, memory, None, false)?;
+        let mut tensor = TensorImpl::new(storage, keys.into(), dtype);
+        tensor.get_mut().set_sizes_and_strides(&[n as i64], &[1], Some(0))?;
+        Ok(Tensor::from_impl(tensor.into()))
+    })
+}
+
+fn frombuffer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let tensor = tensor_frombuffer(&r.required(0)?, r.get(1)?, r.get(2)?, r.get(3)?, false)?;
+    let grad = r.get(4)?;
+    without_gil(r.py(), || tensor.as_impl().set_requires_grad(grad))?;
+    wrap(r.py(), tensor)
+}
+
+fn asarray<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let obj = r.required(0)?;
+    let dtype: Option<ScalarType> = r.get(1)?;
+    let device: Option<Device> = r.get(2)?;
+    let copy: Option<bool> = r.get(3)?;
+    let requested: Option<bool> = r.get(4)?;
+    let py = r.py();
+    let original = as_tensor(&obj);
+    let requires_grad = requested.unwrap_or_else(|| original.is_some_and(Tensor::requires_grad));
+    if requires_grad && requested.is_none() {
+        without_gil(py, || {
+            torch2rust_c10::torch_warn_once!(
+                "torch.asarray: unspecified requires_grad now defaults to obj.requires_grad instead of False. Pass requires_grad=False explicitly to get the old behavior and silence this warning."
+            );
+            Ok(())
+        })?;
+    }
+    let array = is_array(&obj)?;
+    let source = if let Some(x) = original {
+        Some(x.shallow_clone())
+    } else if array {
+        Some(tensor_from_numpy(&obj)?)
+    } else if obj.is_instance_of::<pyo3::types::PyCapsule>() {
+        Some(super::dlpack::consume(&obj)?)
+    } else if pyo3::types::PyMemoryView::from(&obj).is_ok() {
+        Some(tensor_frombuffer(
+            &obj,
+            dtype.unwrap_or_else(torch2rust_c10::get_default_dtype),
+            -1,
+            0,
+            copy == Some(false),
+        )?)
+    } else {
+        None
+    };
+    let tensor = if let Some(x) = source {
+        let convert =
+            dtype.is_some_and(|d| d != x.dtype()) || device.is_some_and(|d| d != x.device());
+        if convert && copy == Some(false) {
+            return Err(PyValueError::new_err("can't alias tensor across dtype or device changes"));
+        }
+        if array && !convert && copy != Some(true) {
+            warn_if_not_writeable(&obj)?;
+        }
+        without_gil(py, || {
+            x.try_to_opts(
+                ToOptions { device, dtype },
+                ToOpts { copy: copy == Some(true), ..Default::default() },
+            )
+        })?
+    } else {
+        if copy == Some(false) {
+            return Err(PyValueError::new_err("can't alias arbitrary sequence into a tensor."));
+        }
+        from_data(&obj, New { dtype, device, copy: false })?
+    };
+    let tensor = without_gil(py, || {
+        if !requires_grad && !tensor.is_leaf() {
+            return ops::detach::call(&tensor);
+        }
+        tensor.as_impl().set_requires_grad(requires_grad)?;
+        Ok(tensor)
+    })?;
+    wrap(py, tensor)
 }

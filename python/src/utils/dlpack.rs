@@ -255,7 +255,7 @@ impl Drop for Release {
     }
 }
 
-fn consume(capsule: &Bound<'_, PyAny>) -> PyResult<Tensor> {
+pub(super) fn consume(capsule: &Bound<'_, PyAny>) -> PyResult<Tensor> {
     let py = capsule.py();
     let object = capsule.as_ptr();
     // SAFETY: the DLPack protocol requires a valid C header, shape and optional

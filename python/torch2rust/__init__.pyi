@@ -178,6 +178,7 @@ from torch2rust._C._VariableFunctions import as_strided as as_strided
 from torch2rust._C._VariableFunctions import as_strided_ as as_strided_
 from torch2rust._C._VariableFunctions import as_strided_copy as as_strided_copy
 from torch2rust._C._VariableFunctions import as_tensor as as_tensor
+from torch2rust._C._VariableFunctions import asarray as asarray
 from torch2rust._C._VariableFunctions import baddbmm as baddbmm
 from torch2rust._C._VariableFunctions import batch_norm as batch_norm
 from torch2rust._C._VariableFunctions import bernoulli as bernoulli
@@ -245,6 +246,7 @@ from torch2rust._C._VariableFunctions import floor as floor
 from torch2rust._C._VariableFunctions import floor_ as floor_
 from torch2rust._C._VariableFunctions import from_dlpack as from_dlpack
 from torch2rust._C._VariableFunctions import from_numpy as from_numpy
+from torch2rust._C._VariableFunctions import frombuffer as frombuffer
 from torch2rust._C._VariableFunctions import full as full
 from torch2rust._C._VariableFunctions import full_like as full_like
 from torch2rust._C._VariableFunctions import gather as gather

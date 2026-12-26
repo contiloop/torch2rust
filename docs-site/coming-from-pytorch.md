@@ -40,7 +40,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
 - **Losses:** `BCELoss`, `SmoothL1Loss`, `HuberLoss`, `KLDivLoss` and others. `BCEWithLogitsLoss` is there.
-- **Functions of `nn.functional`:** `pad`, `interpolate`, `normalize` and the losses for which there is no layer
+- **Functions of `nn.functional`:** `interpolate`, `normalize` and the losses for which there is no layer
 - **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
 
 Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
@@ -54,6 +54,10 @@ In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`,
 `persistent_workers`. The Python package has them.
 
 ## What differs on purpose
+
+- `frombuffer` pins a writable, contiguous Python buffer until the last tensor view is gone. The address
+  must be aligned for the requested type. A read-only buffer is copied with a warning because the tensor
+  API allows writes. `asarray(..., copy=False)` rejects a read-only buffer when sharing would be unsafe.
 
 **Nothing moves to the CPU without telling you.** An operator that `mps` lacks is an error. PyTorch can compute it on
 the CPU instead, if `PYTORCH_ENABLE_MPS_FALLBACK=1` is set.

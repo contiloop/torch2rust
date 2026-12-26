@@ -52,7 +52,6 @@ torch.cuda.LongStorage
 torch.cuda.ShortStorage
 torch.dequantize
 torch.from_file
-torch.frombuffer
 torch.get_file_path
 torch.int_repr
 torch.q_per_channel_axis

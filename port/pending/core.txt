@@ -53,7 +53,6 @@ torch.Tensor.set_
 torch.Tensor.type
 torch.Tensor.type_as
 torch.alias_copy
-torch.asarray
 torch.classproperty
 torch.functional.Tensor
 torch.functional.boolean_dispatch
