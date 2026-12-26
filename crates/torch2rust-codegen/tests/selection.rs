@@ -75,13 +75,13 @@ fn no_two_operators_share_a_name() {
     let mut collisions = Vec::new();
     for f in model().functions() {
         let name = &model().names[&f.func.name];
-        if let Some(other) = seen.insert(name, &f.func.name) {
+        if let Some(other) = seen.insert(name.as_str(), &f.func.name) {
             collisions.push(format!("{name}: {other} and {}", f.func.name));
         }
     }
-    // `scatter_reduce` is not selected. Whoever adds it has to give one of the two another name,
-    // and the generator says so.
-    assert_eq!(collisions, ["scatter_reduce: scatter.reduce and scatter_reduce.two"]);
+    assert!(collisions.is_empty(), "{collisions:?}");
+    assert_eq!(seen["scatter_with_reduce"].to_string(), "scatter.reduce");
+    assert_eq!(seen["scatter_reduce"].to_string(), "scatter_reduce.two");
 
     // With all four forms of the functions, for everything that is generated.
     let mut seen = BTreeSet::new();
@@ -97,9 +97,15 @@ fn no_two_operators_share_a_name() {
 }
 
 #[test]
-fn only_the_method_to_is_written_by_hand() {
+fn metadata_and_to_methods_are_written_by_hand() {
     let code = stage1().aten().unwrap();
-    assert_eq!(HAND_WRITTEN_METHODS, ["to"]);
+    assert_eq!(
+        HAND_WRITTEN_METHODS,
+        ["dim", "numel", "storage_offset", "size", "stride", "is_same_size", "to"]
+    );
+    for name in HAND_WRITTEN_METHODS {
+        assert!(!code.contains(&format!("pub fn {name}(&self")), "{name}");
+    }
     for name in ["to", "try_to", "to_device", "to_dtype"] {
         assert!(!code.contains(&format!("pub fn {name}(&self")), "{name}");
     }
@@ -177,7 +183,8 @@ fn variables_never_have_the_name_of_a_keyword() {
 #[test]
 fn operators_without_a_formula_get_a_node_that_fails() {
     let code = stage1().autograd().unwrap();
-    for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_reduce", "scatter")] {
+    for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_with_reduce", "scatter")]
+    {
         assert!(code.contains(&format!("ops::{operator}::OP.register(DispatchKey::Autograd,")));
         assert!(code.contains(&format!("NotImplemented::new(base, \"{name}\")")));
     }

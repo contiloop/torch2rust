@@ -10,7 +10,7 @@ use super::unary_ops_kernel::{reciprocal_kernel, rsqrt_kernel, sqrt_kernel};
 use super::vec::Real;
 use crate::vec_op;
 use torch2rust_aten::{TensorIterator, at_dispatch_integral_types, at_dispatch_opmath};
-use torch2rust_c10::{Result, Scalar};
+use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16};
 
 vec_op! {
     Pow: long |[base, exponent]| base.pow(exponent);
@@ -72,7 +72,13 @@ pub fn pow_tensor_scalar_kernel(iter: &mut TensorIterator, exponent: Scalar) -> 
         });
     }
     at_dispatch_opmath!(dtype, "pow", T => {
-        let exponent: f64 = exponent.to()?;
+        // PyTorch casts the scalar to the storage type before widening for
+        // arithmetic. Rounding can even change the parity of an integer power.
+        let exponent = match dtype {
+            ScalarType::BFloat16 => exponent.to::<bf16>()?.to_f64(),
+            ScalarType::Half => exponent.to::<f16>()?.to_f64(),
+            _ => exponent.to::<f64>()?,
+        };
         if exponent == 0.5 {
             sqrt_kernel(iter)
         } else if exponent == -0.5 {

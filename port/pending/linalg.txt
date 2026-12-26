@@ -243,10 +243,8 @@ torch.svd_lowrank
 torch.symeig
 torch.trace
 torch.triangular_solve
-torch.vander
 torch.vdot
 trace
 trace_backward
 triangular_solve
-vander
 vdot

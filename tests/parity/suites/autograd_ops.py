@@ -89,10 +89,28 @@ def forward(call, wants_grad, device="cpu", *, dual=False):
             arguments[n] = [make(f"{n}.{i}", item) if item else None for i, item in enumerate(value)]
         else:
             arguments[n] = aten_ops.convert(value, device)
+    if name == "binary_cross_entropy_with_logits":
+        arguments = with_full_size(arguments)
     torch.manual_seed(1)
     results = function(**arguments)
     results = results if isinstance(results, (list, tuple)) else [results]
     return leaves, [result for result in results if isinstance(result, torch.Tensor)]
+
+
+def with_full_size(arguments):
+    """The arguments of `binary_cross_entropy_with_logits` with `self` and `target` expanded.
+
+    For the mean, its formula divides by the size of `self` or `target` and not by that of the result, and
+    fails for a smaller `self`. With the full size in both, PyTorch gives the derivative of the loss."""
+    try:
+        with torch.no_grad():
+            shape = torch.binary_cross_entropy_with_logits(
+                *(arguments.get(n) for n in ("self", "target", "weight", "pos_weight")), reduction=0
+            ).shape
+    except RuntimeError:
+        return arguments  # The operator itself refuses these shapes.
+    small = [n for n in ("self", "target") if arguments[n].shape != shape]
+    return arguments | {n: arguments[n].expand(shape) for n in small}
 
 
 def node(tensor):
@@ -102,6 +120,22 @@ def node(tensor):
 
 def failure(error):
     return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
+
+
+def scatter_gradient_reference(call, leaves, results):
+    """Differentiate the actual slice replacement. PyTorch 2.12.1 reverses
+    the base mask in as_strided_scatter_backward. The exact finite difference
+    is tested in python/tests/test_rearrangements.py."""
+    if call["op"] != "as_strided_scatter" or "self" not in leaves:
+        return results
+    args = call["args"]
+    result = leaves["self"].clone()
+    source = leaves.get("src")
+    if source is None:
+        source = aten_ops.make(args["src"], result.device)
+    result.as_strided(args["size"], args["stride"], args["storage_offset"]).copy_(source)
+    assert torch.equal(result, results[0])
+    return [result]
 
 
 def gradients(call, store, device="cpu"):
@@ -117,6 +151,7 @@ def gradients(call, store, device="cpu"):
             return None
         return failure(error)
     record = {"outputs": [node(result) for result in results]}
+    results = scatter_gradient_reference(call, leaves, results)
     roots = [result for result in results if result.requires_grad]
     if not roots:
         return record
@@ -127,6 +162,7 @@ def gradients(call, store, device="cpu"):
         return record
     record["first"] = {name: store(leaf.grad) for name, leaf in leaves.items()}
     leaves, results = forward(call, True, device)
+    results = scatter_gradient_reference(call, leaves, results)
     roots = [result for result in results if result.requires_grad]
     try:
         first = torch.autograd.grad(
@@ -320,6 +356,10 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
                 # exception must be measured on the device even for float32 inputs.
                 if on_mps and call["op"].split(".")[0] in ("float_power", "float_power_"):
                     return gradients(call, store, device="mps")
+                if on_mps:
+                    from suites.gpu_aten_ops import device_dispatch
+                    if device_dispatch(call):
+                        return gradients(call, store, device="mps")
                 if on_mps and any(t["dtype"] in ("float16", "bfloat16") for _, t in tensors(call["args"])):
                     from suites.gpu_aten_ops import aborts_on_mps
 
@@ -377,7 +417,7 @@ def cases(change=None):
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), forward_ad=cpu)
+        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), on_mps=on_mps, forward_ad=cpu)
     for make in operators.makers("late"):
         name = make.__name__
         yield family(name, [change(call) for call in make()], reduced=True, on_mps=on_mps, forward_ad=cpu)

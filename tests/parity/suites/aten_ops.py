@@ -121,7 +121,7 @@ def make(spec, device):
             storage = torch.tensor([float(v) if v in ("inf", "-inf") else v for v in spec["value"]], dtype=dtype)
     else:
         storage = pattern(count, dtype, spec.get("period", 17))
-    tensor = storage.to(device).as_strided(size, stride, offset if count else 0)
+    tensor = storage.to("cpu" if spec.get("host") else device).as_strided(size, stride, offset if count else 0)
     # A view of a tensor that nobody else has; `detach` makes it a tensor of its own.
     return tensor.detach()
 
@@ -229,8 +229,12 @@ def run_as_it_is(call, device):
         results = function(**arguments)
     except Exception as error:  # noqa: BLE001
         return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
-    results = results if isinstance(results, (list, tuple)) else [results]
-    results = [*results, *(arguments[name] for name in call.get("changes", []))]
+    results = list(results) if isinstance(results, (list, tuple)) else [results]
+    if not function._schema.returns:
+        results = []
+    for name in call.get("changes", []):
+        arg, _, index = name.partition(".")
+        results.append(arguments[arg][int(index)] if index else arguments[arg])
     tensors = list(flat_tensors(arguments))
     with_values = call["device"] == "cpu" and not call.get("without_values")
     return {"results": [describe(r, tensors, with_values) for r in results]}

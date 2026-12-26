@@ -13,7 +13,7 @@
 
 use crate::function::{IndexRange, VariableList};
 use crate::functions::tensor::to_options;
-use torch2rust_aten::expand_utils::is_expandable_to;
+use torch2rust_aten::expand_utils::{infer_size, is_expandable_to};
 use torch2rust_aten::native::type_properties::result_type;
 use torch2rust_aten::reduction::Reduction;
 use torch2rust_aten::wrap_dim_utils::dim_list_to_bitset;

@@ -279,3 +279,193 @@ pub fn gather_with_keepdimed_indices(
     }
     t.try_gather(dim, &indices.try_unsqueeze(dim)?)?.try_squeeze_dim(dim)
 }
+
+pub fn constant_pad_nd_backward(grad: &Tensor, pad: &[i64]) -> Result<Tensor> {
+    let inverse: Vec<_> = pad.iter().map(|p| -p).collect();
+    ops::constant_pad_nd::call(grad, &inverse, Scalar::Long(0))
+}
+
+pub fn take_backward(grad: &Tensor, input: &Tensor, indices: &Tensor) -> Result<Tensor> {
+    let result = ops::zeros_like::call(input, None, None, None, None, None)?;
+    ops::put_::call(&result, indices, grad, true)
+}
+
+pub fn block_diag_backward(
+    grad: &Tensor,
+    sizes: &[DimVector],
+    dtypes: &[ScalarType],
+) -> Result<Vec<Tensor>> {
+    let mut start = [0; 2];
+    sizes
+        .iter()
+        .zip(dtypes)
+        .map(|(s, dtype)| {
+            let mut part = if grad.is_complex() && !dtype.is_complex_type() {
+                grad.try_real()?
+            } else {
+                grad.shallow_clone()
+            };
+            let dims = match s.as_slice() {
+                [] => [1, 1],
+                [n] => [1, *n],
+                [a, b] => [*a, *b],
+                _ => return Err(torch_error!(Runtime, "expected at most two dimensions")),
+            };
+            for (i, len) in dims.into_iter().enumerate() {
+                part = ops::narrow::call(&part, i as i64, start[i], len)?;
+                start[i] += len;
+            }
+            // Preserve PyTorch's intermediate row for a vector. The
+            // engine sums the leading singleton dimension into the leaf.
+            for _ in s.len()..2 {
+                part = ops::squeeze_dim::call(&part, -1)?;
+            }
+            Ok(part)
+        })
+        .collect()
+}
+
+pub fn block_diag_jvp(xs: &[Tensor]) -> Result<Tensor> {
+    let ts = xs.iter().map(crate::forward_ad::tangent_or_zero).collect::<Result<Vec<_>>>()?;
+    ops::block_diag::call(&ts)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn scatter_reduce_jvp(
+    input: &Tensor,
+    tangent: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    src_t: &Tensor,
+    reduce: &str,
+    include: bool,
+    result: &Tensor,
+) -> Result<Option<Tensor>> {
+    let apply = |a: &Tensor, b: &Tensor, kind: &str| {
+        ops::scatter_reduce::call(a, dim, index, b, kind, include)
+    };
+    match reduce {
+        "sum" | "mean" => Ok(Some(apply(tangent, src_t, reduce)?)),
+        "amin" | "amax" => {
+            let a = input.try_eq(result)?;
+            let b = src.try_eq(&result.try_gather(dim, index)?)?;
+            let count = apply(&a.try_to(tangent.dtype())?, &b.try_to(tangent.dtype())?, "sum")?;
+            let masked =
+                |mask: &Tensor, x: &Tensor| ops::where_self::call(mask, x, &zeros_like(x)?);
+            let sum = apply(&masked(&a, tangent)?, &masked(&b, src_t)?, "sum")?;
+            Ok(Some(sum.try_div(&count)?))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn scatter_reduce_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    include: bool,
+    result: &Tensor,
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let gather = |x: &Tensor| ops::gather::call(x, dim, index, false);
+    let add = |x: &Tensor, y: &Tensor| ops::scatter_add::call(x, dim, index, y);
+    let ones = |x: &Tensor| ops::ones_like::call(x, None, None, None, None, None);
+    let (own, other) = match reduce {
+        "sum" => (grad.shallow_clone(), gather(grad)?),
+        "mean" => {
+            let initial = if include { ones(grad)? } else { zeros_like(grad)? };
+            let count = add(&initial, &ones(src)?)?;
+            let count = ops::masked_fill_scalar::call(&count, &count.try_eq_scalar(0)?, 1.into())?;
+            (grad.try_div(&count)?, gather(grad)?.try_div(&gather(&count)?)?)
+        }
+        "amin" | "amax" => {
+            let a = input.try_eq(result)?.try_to(input.dtype())?;
+            let b = src.try_eq(&gather(result)?)?.try_to(input.dtype())?;
+            let shared = grad.try_div(&add(&a, &b)?)?;
+            (a.try_mul(&shared)?, b.try_mul(&gather(&shared)?)?)
+        }
+        "prod" => {
+            let product = |a: &Tensor, b: &Tensor| {
+                ops::scatter_reduce::call(a, dim, index, b, "prod", include)
+            };
+            let replace =
+                |x: &Tensor, mask: &Tensor| ops::masked_fill_scalar::call(x, mask, 1.into());
+            let safe = replace(input, &input.try_eq_scalar(0)?)?;
+            let own = grad.try_mul(&product(&safe, src)?)?.try_div(&safe)?;
+            let zero = src.try_eq_scalar(0)?;
+            let counts = gather(&add(&zeros_like(input)?, &zero.try_to(input.dtype())?)?)?;
+            let single = zero.try_logical_and(&counts.try_eq_scalar(1)?)?;
+            let nonzero = product(input, &replace(src, &single)?)?;
+            let at_zero = gather(&grad.try_mul(&nonzero)?)?;
+            let normal = gather(&grad.try_mul(result)?)?.try_div(&replace(src, &zero)?)?;
+            let mut other = ops::where_self::call(&single, &at_zero, &normal)?;
+            if GradMode::is_enabled()
+                && ops::item::call(&counts.try_gt_scalar(1)?.try_any()?)?.to::<bool>()?
+            {
+                use crate::function::{Node, NodeBase};
+                use std::sync::Arc;
+                struct ProductError(NodeBase);
+                impl Node for ProductError {
+                    fn base(&self) -> &NodeBase {
+                        &self.0
+                    }
+                    fn name(&self) -> &'static str {
+                        "Error"
+                    }
+                    fn apply(self: Arc<Self>, _: VariableList) -> Result<VariableList> {
+                        Err(torch_error!(
+                            Runtime,
+                            "Double backward is unsupported for src when >1 zeros in src are scattered to the same position in self"
+                        ))
+                    }
+                }
+                other = other.try_detach()?;
+                let node: Arc<dyn Node> = Arc::new(ProductError(NodeBase::new(Default::default())));
+                crate::set_history([Some(&other)], &node)?;
+            }
+            (own, other)
+        }
+        _ => return Err(torch_error!(Runtime, "invalid reduction {reduce}")),
+    };
+    let own = if include { own } else { ops::scatter_value::call(&own, dim, index, 0.into())? };
+    Ok((Some(own), Some(other)))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn index_reduce_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    include: bool,
+    result: &Tensor,
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let expanded =
+        torch2rust_aten::native::tensor_advanced_indexing::expanded_indices(index, dim, src)?;
+    scatter_reduce_backward(grad, input, dim, &expanded, src, reduce, include, result)
+}
+
+// Only elements outside the overwritten slice still depend on the base.
+// See test_as_strided_scatter_derivative for the exact difference from PyTorch.
+pub fn as_strided_scatter_backward(
+    grad: &Tensor,
+    input: &TensorGeometry,
+    src: &TensorGeometry,
+    size: &[i64],
+    stride: &[i64],
+    offset: Option<i64>,
+) -> Result<Tensor> {
+    let zeros = zeros(src.sizes(), grad.options())?;
+    let base = ops::contiguous::call(grad, MemoryFormat::Contiguous)?;
+    let start = offset
+        .unwrap_or(input.storage_offset())
+        .checked_sub(input.storage_offset())
+        .ok_or_else(|| torch_error!(Runtime, "invalid storage offset"))?;
+    ops::as_strided_scatter::call(&base, &zeros, size, stride, Some(start))
+}

@@ -12,6 +12,12 @@ from torch2rust._C._modules import AvgPool2d as AvgPool2d
 from torch2rust._C._modules import BCEWithLogitsLoss as BCEWithLogitsLoss
 from torch2rust._C._modules import BatchNorm1d as BatchNorm1d
 from torch2rust._C._modules import BatchNorm2d as BatchNorm2d
+from torch2rust._C._modules import CircularPad1d as CircularPad1d
+from torch2rust._C._modules import CircularPad2d as CircularPad2d
+from torch2rust._C._modules import CircularPad3d as CircularPad3d
+from torch2rust._C._modules import ConstantPad1d as ConstantPad1d
+from torch2rust._C._modules import ConstantPad2d as ConstantPad2d
+from torch2rust._C._modules import ConstantPad3d as ConstantPad3d
 from torch2rust._C._modules import Conv1d as Conv1d
 from torch2rust._C._modules import Conv2d as Conv2d
 from torch2rust._C._modules import CrossEntropyLoss as CrossEntropyLoss
@@ -35,6 +41,12 @@ from torch2rust._C._modules import MultiheadAttention as MultiheadAttention
 from torch2rust._C._modules import NLLLoss as NLLLoss
 from torch2rust._C._modules import ParameterList as ParameterList
 from torch2rust._C._modules import ReLU as ReLU
+from torch2rust._C._modules import ReflectionPad1d as ReflectionPad1d
+from torch2rust._C._modules import ReflectionPad2d as ReflectionPad2d
+from torch2rust._C._modules import ReflectionPad3d as ReflectionPad3d
+from torch2rust._C._modules import ReplicationPad1d as ReplicationPad1d
+from torch2rust._C._modules import ReplicationPad2d as ReplicationPad2d
+from torch2rust._C._modules import ReplicationPad3d as ReplicationPad3d
 from torch2rust._C._modules import Sequential as Sequential
 from torch2rust._C._modules import SiLU as SiLU
 from torch2rust._C._modules import Sigmoid as Sigmoid
@@ -42,3 +54,6 @@ from torch2rust._C._modules import Softmax as Softmax
 from torch2rust._C._modules import Tanh as Tanh
 from torch2rust._C._modules import TransformerEncoder as TransformerEncoder
 from torch2rust._C._modules import TransformerEncoderLayer as TransformerEncoderLayer
+from torch2rust._C._modules import ZeroPad1d as ZeroPad1d
+from torch2rust._C._modules import ZeroPad2d as ZeroPad2d
+from torch2rust._C._modules import ZeroPad3d as ZeroPad3d

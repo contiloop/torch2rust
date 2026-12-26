@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, new, type, set_, mtia, xpu, ipu, module_load, __div__)
-//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, unique, names, sparse tensors, dim_order, __dlpack__, register_post_accumulate_grad_hook)
+//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, stft, istft, lu, unique, names, sparse tensors, register_post_accumulate_grad_hook)
 
 //! The methods of tensors that the original writes by hand.
 
@@ -617,6 +617,20 @@ pub fn bindings() -> Vec<&'static Binding> {
             register_post_accumulate_grad_hook
         ),
         binding!(Tensor, c"register_hook", ["register_hook(PyObject* hook)"], register_hook),
+        binding!(
+            Tensor,
+            c"__dlpack__",
+            [
+                "__dlpack__(PyObject* stream=None, *, PyObject* max_version=None, PyObject* dl_device=None, bool? copy=None)"
+            ],
+            crate::utils::dlpack::dlpack
+        ),
+        binding!(
+            Tensor,
+            c"__dlpack_device__",
+            ["__dlpack_device__()"],
+            crate::utils::dlpack::dlpack_device
+        ),
         binding!(Tensor, c"__array__", ["__array__(PyObject* dtype=None)"], array),
         binding!(
             Tensor,
@@ -664,6 +678,9 @@ pub fn bindings() -> Vec<&'static Binding> {
         ),
         binding!(Tensor, c"data_ptr", ["data_ptr()"], data_ptr),
         binding!(Tensor, c"dim", ["dim()"], dim),
+        binding!(Tensor, c"dim_order", ["dim_order(*, PyObject* ambiguity_check=None)"], dim_order),
+        binding!(Tensor, c"resize", ["resize(IntArrayRef sizes)"], resize),
+        binding!(Tensor, c"resize_as", ["resize_as(Tensor tensor)"], resize_as),
         binding!(Tensor, c"double", ["double(*, MemoryFormat? memory_format=None)"], double),
         binding!(Tensor, c"element_size", ["element_size()"], element_size),
         binding!(Tensor, c"float", ["float(*, MemoryFormat? memory_format=None)"], float),
@@ -742,4 +759,73 @@ fn map<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 fn map2<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     crate::utils::tensor_apply::apply(r, 2)
+}
+
+fn dim_order<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let x = r.self_tensor();
+    let (mut strict, mut formats) = (false, Vec::new());
+    if let Some(value) = r.object(0) {
+        if let Ok(list) = value.cast::<PyList>() {
+            strict = true;
+            for item in list.iter() {
+                formats.push(item.cast::<crate::memory_format::PyMemoryFormat>()?.get().0);
+            }
+        } else {
+            strict = value.extract::<bool>()?;
+        }
+    }
+    let (strides, sizes) = (x.strides(), x.sizes());
+    let multiple = strides.windows(2).any(|s| s[0] == s[1]) || sizes.contains(&1);
+    if strict && multiple && formats.iter().filter(|&&m| x.is_contiguous(m)).count() != 1 {
+        return Err(PyRuntimeError::new_err(
+            "The tensor does not have unique dim order, or cannot map to exact one of the given memory formats.",
+        ));
+    }
+    let mut dims: Vec<_> = (0..sizes.len()).collect();
+    let contiguous = x.is_contiguous(MemoryFormat::Contiguous);
+    let channels = x.is_contiguous(MemoryFormat::ChannelsLast);
+    if channels && !contiguous {
+        dims[1..].rotate_left(1);
+    } else if contiguous == channels {
+        dims.reverse();
+        for i in 1..dims.len() {
+            let mut current = i;
+            for j in (0..i).rev() {
+                let (a, b) = (dims[j], dims[current]);
+                if strides[a] == 0 || strides[b] == 0 {
+                    continue;
+                }
+                if strides[a] < strides[b] {
+                    break;
+                }
+                if strides[a] > strides[b] || sizes[a] > sizes[b] {
+                    dims.swap(j, current);
+                    current = j;
+                }
+            }
+        }
+        if strict && dims.windows(2).any(|p| strides[p[0]] == 0 || strides[p[0]] >= strides[p[1]]) {
+            return Err(PyRuntimeError::new_err("The tensor does not have unique dim order."));
+        }
+        dims.reverse();
+    }
+    Ok(PyTuple::new(r.py(), dims)?.into_any())
+}
+
+fn legacy_resize<'py>(r: &PythonArgs<'_, 'py>, sizes: &[i64], name: &str) -> PyResult<Object<'py>> {
+    let input = r.self_tensor();
+    r.call(||{
+        torch2rust_c10::torch_warn!("non-inplace {name} is deprecated");
+        let count=sizes.iter().try_fold(1i64,|n,&d|n.checked_mul(d));
+        torch2rust_c10::torch_check!(count==Some(input.numel()) && sizes.iter().all(|&n|n>=0),"autograd's resize can only change the shape of a given tensor, while preserving the number of elements.");
+        ops::view::call(&ops::contiguous::call(input,MemoryFormat::Contiguous)?,sizes)
+    })
+}
+
+fn resize<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    legacy_resize(r, &r.get::<torch2rust_c10::DimVector>(0)?, "resize")
+}
+
+fn resize_as<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    legacy_resize(r, &r.tensor(0)?.sizes(), "resize_as")
 }

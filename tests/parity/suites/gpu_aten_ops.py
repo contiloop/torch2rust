@@ -62,9 +62,15 @@ def same_values(a, b):
     return len(a) == len(b) and all(map(is_close, a, b))
 
 
+def device_dispatch(call):
+    # These schemas have CPU and CUDA implementations, but no MPS kernel.
+    # Dispatch fails before argument checks, even for an invalid index or dtype.
+    return call["op"].partition(".")[0] in ("take", "put", "put_") or call["op"] == "narrow_copy.out"
+
+
 def run_call(call):
     # The CPU lacks several unsigned kernels that PyTorch provides on Metal.
-    if call.get("device_reference") and HAS_MPS:
+    if HAS_MPS and (call.get("device_reference") or device_dispatch(call)):
         return aten_ops.run_on(dict(call, device="cpu"), "mps")
     arguments = {name: on_cpu(value) for name, value in call["args"].items()}
     cpu = aten_ops.run_on(dict(call, args=arguments, device="cpu"), "cpu")

@@ -12,3 +12,17 @@ gpu 70 shapes
 gpu 80 copies
 cpu 170 overlapping_outputs
 cpu 180 integer_types
+aten 165 padding
+aten 166 view_scatter
+aten 167 linear_indexing
+aten 168 rearrangements
+aten 169 view_copies
+aten 170 shape_factories
+aten 171 matrix_views
+aten 172 indexed_updates
+aten 173 indexed_reductions
+aten 174 split_updates
+aten 175 intervals
+aten 176 repeat_positions
+aten 177 scatter_geometry
+aten 178 windows

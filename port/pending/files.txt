@@ -52,7 +52,6 @@ torch.cuda.LongStorage
 torch.cuda.ShortStorage
 torch.dequantize
 torch.from_file
-torch.frombuffer
 torch.get_file_path
 torch.int_repr
 torch.q_per_channel_axis
@@ -97,5 +96,4 @@ torch.serialization.skip_data
 torch.serialization.storage_to_tensor_type
 torch.serialization.validate_cuda_device
 torch.storage
-torch.to_dlpack
 torch.types.Storage

@@ -2,7 +2,7 @@
 """Functions of ``torch`` that do more than one operator."""
 
 from . import _C
-from ._C._functional import einsum, norm, split
+from ._C._functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, meshgrid, einsum, norm, split, unravel_index
 
 
 def __getattr__(name):

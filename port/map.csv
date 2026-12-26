@@ -20,8 +20,8 @@ aten/src/ATen/Config.h.in,todo,,
 aten/src/ATen/ConjugateFallback.cpp,merged,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,
 aten/src/ATen/Context.cpp,merged,crates/torch2rust-aten/src/ATen/Context.rs,
 aten/src/ATen/Context.h,partial,crates/torch2rust-aten/src/ATen/Context.rs,deterministic algorithms settings of outside libraries float precision versions of outside libraries
-aten/src/ATen/DLConvertor.cpp,todo,,
-aten/src/ATen/DLConvertor.h,todo,,
+aten/src/ATen/DLConvertor.cpp,partial,python/src/utils/dlpack.rs,GPU exchange
+aten/src/ATen/DLConvertor.h,partial,python/src/utils/dlpack.rs,GPU exchange
 aten/src/ATen/DTensorState.cpp,todo,,
 aten/src/ATen/DTensorState.h,todo,,
 aten/src/ATen/Device.h,todo,,
@@ -78,7 +78,7 @@ aten/src/ATen/NumericUtils.h,todo,,
 aten/src/ATen/OpMathType.h,todo,,
 aten/src/ATen/OpaqueTensorImpl.h,todo,,
 aten/src/ATen/PTThreadPool.h,todo,,
-aten/src/ATen/PadNd.h,todo,,
+aten/src/ATen/PadNd.h,ported,crates/torch2rust-aten/src/ATen/native/PadNd.rs,
 aten/src/ATen/Parallel-inl.h,ported,crates/torch2rust-cpu/src/engine/Parallel.rs,
 aten/src/ATen/Parallel.h,partial,crates/torch2rust-cpu/src/engine/Parallel.rs,init_num_threads get_parallel_info set_num_interop_threads get_num_interop_threads launch intraop_launch
 aten/src/ATen/ParallelCommon.cpp,partial,crates/torch2rust-cpu/src/engine/Parallel.rs,get_parallel_info
@@ -507,7 +507,7 @@ aten/src/ATen/detail/XLAHooksInterface.h,todo,,
 aten/src/ATen/detail/XPUHooksInterface.cpp,todo,,
 aten/src/ATen/detail/XPUHooksInterface.h,todo,,
 aten/src/ATen/div_rtn.h,todo,,
-aten/src/ATen/dlpack.h,todo,,
+aten/src/ATen/dlpack.h,partial,python/src/utils/dlpack.rs,exchange API sub-byte types
 aten/src/ATen/functorch/ADInterpreters.cpp,todo,,
 aten/src/ATen/functorch/ADInterpreters.h,todo,,
 aten/src/ATen/functorch/BatchRulesActivation.cpp,todo,,
@@ -659,7 +659,7 @@ aten/src/ATen/native/Dropout.cpp,partial,crates/torch2rust-aten/src/ATen/native/
 aten/src/ATen/native/Embedding.cpp,partial,crates/torch2rust-aten/src/ATen/native/Embedding.rs,embedding_sparse_backward embedding_renorm_
 aten/src/ATen/native/EmbeddingBag.cpp,todo,,
 aten/src/ATen/native/EmbeddingBag.h,todo,,
-aten/src/ATen/native/Fill.cpp,partial,crates/torch2rust-aten/src/ATen/native/Fill.rs,fill_diagonal_
+aten/src/ATen/native/Fill.cpp,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
 aten/src/ATen/native/Fill.h,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
 aten/src/ATen/native/ForeachOpsKernels.cpp,todo,,
 aten/src/ATen/native/ForeachUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ForeachUtils.rs,check_foreach_api_restrictions can_use_fast_route convert_tensor_to_scalar_list _group_tensors_by_first_tensors_device_and_dtype
@@ -687,7 +687,7 @@ aten/src/ATen/native/IndexKernel.h,todo,,
 aten/src/ATen/native/IndexingUtils.cpp,todo,,
 aten/src/ATen/native/IndexingUtils.h,partial,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,transposeToFrontAndInvPerm toListOfOptionalTensors
 aten/src/ATen/native/Integration.cpp,todo,,
-aten/src/ATen/native/Itertools.cpp,todo,,
+aten/src/ATen/native/Itertools.cpp,ported,crates/torch2rust-aten/src/ATen/native/Itertools.rs,
 aten/src/ATen/native/LegacyBatching.cpp,todo,,
 aten/src/ATen/native/Lerp.cpp,ported,crates/torch2rust-aten/src/ATen/native/Lerp.rs,
 aten/src/ATen/native/Lerp.h,ported,crates/torch2rust-aten/src/ATen/native/Lerp.rs,
@@ -722,7 +722,7 @@ aten/src/ATen/native/Normalization.cpp,partial,crates/torch2rust-aten/src/ATen/n
 aten/src/ATen/native/Normalization.h,todo,,
 aten/src/ATen/native/Onehot.cpp,ported,crates/torch2rust-aten/src/ATen/native/Onehot.rs,
 aten/src/ATen/native/PackedSequence.cpp,todo,,
-aten/src/ATen/native/PadNd.cpp,todo,,
+aten/src/ATen/native/PadNd.cpp,partial,crates/torch2rust-aten/src/ATen/native/PadNd.rs,quantized tensors
 aten/src/ATen/native/Padding.h,todo,,
 aten/src/ATen/native/PixelShuffle.cpp,todo,,
 aten/src/ATen/native/PixelShuffle.h,todo,,
@@ -735,7 +735,7 @@ aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
 aten/src/ATen/native/RNN.cpp,todo,,
 aten/src/ATen/native/RNN.h,todo,,
-aten/src/ATen/native/RangeFactories.cpp,partial,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,logspace range
+aten/src/ATen/native/RangeFactories.cpp,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/RangeFactories.h,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/RangeUtils.h,merged,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/ReduceAllOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,_aminmax_all
@@ -745,8 +745,8 @@ aten/src/ATen/native/ReduceOps.h,ported,crates/torch2rust-aten/src/ATen/native/R
 aten/src/ATen/native/ReduceOpsUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ReduceOpsUtils.rs,upper_bound lower_bound restride_dim _dimreduce_setup _dimreduce_return_trivial integer_upcast zero_numel_tensor_resize
 aten/src/ATen/native/ReductionType.h,merged,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,
 aten/src/ATen/native/ReflectionPad.cpp,todo,,
-aten/src/ATen/native/Repeat.cpp,todo,,
-aten/src/ATen/native/Repeat.h,todo,,
+aten/src/ATen/native/Repeat.cpp,ported,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
+aten/src/ATen/native/Repeat.h,replaced,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
 aten/src/ATen/native/ReplicationPadding.cpp,todo,,
 aten/src/ATen/native/Resize.cpp,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes resize_as_sparse_
 aten/src/ATen/native/Resize.h,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes checkSetStorage
@@ -789,8 +789,8 @@ aten/src/ATen/native/TensorIteratorReduce.cpp,replaced,crates/torch2rust-cpu/src
 aten/src/ATen/native/TensorProperties.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorProperties.rs,operators outside selection.rs
 aten/src/ATen/native/TensorProperties.h,ported,crates/torch2rust-aten/src/ATen/native/TensorProperties.rs,
 aten/src/ATen/native/TensorShape.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,operators outside selection.rs sparse and quantized paths names
-aten/src/ATen/native/TensorShape.h,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,checks for _chunk_cat clone_preserve_strides
-aten/src/ATen/native/TensorTransformations.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,rot90 fliplr flipud atleast_1d and its kin chalf
+aten/src/ATen/native/TensorShape.h,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,checks for _chunk_cat
+aten/src/ATen/native/TensorTransformations.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,chalf
 aten/src/ATen/native/TensorTransformations.h,ported,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,
 aten/src/ATen/native/TestOps.cpp,todo,,
 aten/src/ATen/native/TopKImpl.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
@@ -1103,7 +1103,7 @@ aten/src/ATen/native/cuda/ReduceOps.h,replaced,crates/torch2rust-gpu/src/native/
 aten/src/ATen/native/cuda/ReduceSumProdKernel.cu,partial,crates/torch2rust-gpu/src/native/ReduceOps.rs,nansum xor_sum prod
 aten/src/ATen/native/cuda/ReflectionPad.cu,todo,,
 aten/src/ATen/native/cuda/RenormKernel.cu,todo,,
-aten/src/ATen/native/cuda/Repeat.cu,todo,,
+aten/src/ATen/native/cuda/Repeat.cu,replaced,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
 aten/src/ATen/native/cuda/ReplicationPadding.cu,todo,,
 aten/src/ATen/native/cuda/Resize.cpp,todo,,
 aten/src/ATen/native/cuda/Resize.h,todo,,
@@ -2840,7 +2840,7 @@ c10/util/DynamicCounter.cpp,todo,,
 c10/util/DynamicCounter.h,todo,,
 c10/util/Enumerate.h,todo,,
 c10/util/Exception.cpp,partial,crates/torch2rust-c10/src/util/Exception.rs,Error::what GetExceptionString
-c10/util/Exception.h,partial,crates/torch2rust-c10/src/util/Exception.rs,Backtrace Error::add_context BufferError LinAlgError SyntaxError AcceleratorError DistError
+c10/util/Exception.h,partial,crates/torch2rust-c10/src/util/Exception.rs,Backtrace Error::add_context BufferError LinAlgError SyntaxError DistError
 c10/util/ExclusivelyOwned.h,todo,,
 c10/util/ExclusivelyOwnedTensorTraits.h,todo,,
 c10/util/FbcodeMaps.h,todo,,
@@ -4122,7 +4122,7 @@ torch/_subclasses/fake_utils.py,todo,,
 torch/_subclasses/functional_tensor.py,todo,,
 torch/_subclasses/meta_utils.py,todo,,
 torch/_subclasses/schema_check_mode.py,todo,,
-torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load resize stft istft lu unique names sparse tensors dim_order __dlpack__ register_post_accumulate_grad_hook
+torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load stft istft lu unique names sparse tensors register_post_accumulate_grad_hook
 torch/_tensor_docs.py,todo,,
 torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,sparse quantized nested named and functorch tensors forward gradients
 torch/_thread_safe_fork.py,todo,,
@@ -4381,8 +4381,8 @@ torch/csrc/DynamicTypes.cpp,todo,,
 torch/csrc/DynamicTypes.h,todo,,
 torch/csrc/Event.cpp,todo,,
 torch/csrc/Event.h,todo,,
-torch/csrc/Exceptions.cpp,partial,python/src/Exceptions.rs,LinAlgError AcceleratorError the errors of torch.distributed
-torch/csrc/Exceptions.h,partial,python/src/Exceptions.rs,LinAlgError AcceleratorError the errors of torch.distributed
+torch/csrc/Exceptions.cpp,partial,python/src/Exceptions.rs,LinAlgError the errors of torch.distributed
+torch/csrc/Exceptions.h,partial,python/src/Exceptions.rs,LinAlgError the errors of torch.distributed
 torch/csrc/Export.h,todo,,
 torch/csrc/Generator.cpp,ported,python/src/Generator.rs,
 torch/csrc/Generator.h,ported,python/src/Generator.rs,
@@ -4640,7 +4640,7 @@ torch/csrc/autograd/FunctionsManual.cpp,partial,crates/torch2rust-autograd/src/F
 torch/csrc/autograd/FunctionsManual.h,partial,crates/torch2rust-autograd/src/FunctionsManual.rs,every function that no operator of stage 1 calls
 torch/csrc/autograd/InferenceMode.h,merged,crates/torch2rust-autograd/src/grad_mode.rs,
 torch/csrc/autograd/TraceTypeManual.cpp,todo,,
-torch/csrc/autograd/VariableTypeManual.cpp,partial,crates/torch2rust-autograd/src/VariableTypeManual.rs,_fw_primal _make_dual resize_as_ allCPUTypes allCUDATypes
+torch/csrc/autograd/VariableTypeManual.cpp,partial,crates/torch2rust-autograd/src/VariableTypeManual.rs,_fw_primal _make_dual allCPUTypes allCUDATypes
 torch/csrc/autograd/VariableTypeUtils.h,partial,crates/torch2rust-autograd/src/VariableTypeUtils.rs,forward gradients reverse view functions isFwGradDefined run_jit_decomposition_with_args_for_jvp
 torch/csrc/autograd/anomaly_mode.cpp,partial,crates/torch2rust-autograd/src/anomaly_mode.rs,parent metadata
 torch/csrc/autograd/anomaly_mode.h,partial,crates/torch2rust-autograd/src/anomaly_mode.rs,parent metadata
@@ -6174,8 +6174,8 @@ torch/csrc/utils/tensor_list.cpp,todo,,
 torch/csrc/utils/tensor_list.h,todo,,
 torch/csrc/utils/tensor_memoryformats.cpp,merged,python/src/MemoryFormat.rs,
 torch/csrc/utils/tensor_memoryformats.h,merged,python/src/MemoryFormat.rs,
-torch/csrc/utils/tensor_new.cpp,partial,python/src/utils/tensor_new.rs,sparse tensors storages asarray frombuffer functorch DLPack
-torch/csrc/utils/tensor_new.h,partial,python/src/utils/tensor_new.rs,sparse tensors storages asarray frombuffer functorch DLPack
+torch/csrc/utils/tensor_new.cpp,partial,python/src/utils/tensor_new.rs,sparse tensors storages functorch
+torch/csrc/utils/tensor_new.h,partial,python/src/utils/tensor_new.rs,sparse tensors storages functorch
 torch/csrc/utils/tensor_numpy.cpp,partial,python/src/utils/tensor_numpy.rs,__cuda_array_interface__ DLPack
 torch/csrc/utils/tensor_numpy.h,ported,python/src/utils/tensor_numpy.rs,
 torch/csrc/utils/tensor_qschemes.cpp,todo,,
@@ -6676,7 +6676,7 @@ torch/extension.h,todo,,
 torch/fft/__init__.py,todo,,
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,atleast_1d atleast_2d atleast_3d align_tensors broadcast_shapes broadcast_tensors cartesian_prod block_diag cdist chain_matmul istft lu meshgrid pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
+torch/functional.py,partial,python/src/functional.rs,align_tensors cdist chain_matmul istft lu pca_lowrank stft svd_lowrank tensordot unique unique_consecutive
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,
@@ -7056,7 +7056,7 @@ torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bi
 torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d PoissonNLLLoss GaussianNLLLoss KLDivLoss BCELoss HingeEmbeddingLoss MultiLabelMarginLoss SmoothL1Loss HuberLoss SoftMarginLoss MultiLabelSoftMarginLoss CosineEmbeddingLoss MarginRankingLoss MultiMarginLoss TripletMarginLoss TripletMarginWithDistanceLoss CTCLoss
 torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
-torch/nn/modules/padding.py,todo,,
+torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
 torch/nn/modules/pixelshuffle.py,todo,,
 torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,poolings over one and three dimensions MaxUnpool FractionalMaxPool LPPool AdaptiveMaxPool return_indices
 torch/nn/modules/rnn.py,todo,,
@@ -7313,9 +7313,9 @@ torch/random.py,partial,crates/torch2rust-aten/src/random.rs,fork_rng thread_saf
 torch/return_types.py,todo,,
 torch/script.h,todo,,
 torch/serialization.py,partial,crates/torch2rust-serialize/src/torch/serialization.rs,files before the zip format weights_only=False pickle_module mmap skip_data functions as map_location register_package safe_globals the settings of torch.utils.serialization.config other devices than cpu and mps and cuda
-torch/signal/__init__.py,todo,,
-torch/signal/windows/__init__.py,todo,,
-torch/signal/windows/windows.py,todo,,
+torch/signal/__init__.py,ported,python/src/windows.rs,
+torch/signal/windows/__init__.py,ported,python/src/windows.rs,
+torch/signal/windows/windows.py,partial,python/src/windows.rs,documentation helpers
 torch/sparse/__init__.py,todo,,
 torch/sparse/_semi_structured_conversions.py,todo,,
 torch/sparse/_semi_structured_ops.py,todo,,
@@ -7571,7 +7571,7 @@ torch/utils/data/graph.py,todo,,
 torch/utils/data/graph_settings.py,todo,,
 torch/utils/data/sampler.py,ported,crates/torch2rust-data/src/sampler.rs,
 torch/utils/deterministic.py,todo,,
-torch/utils/dlpack.py,todo,,
+torch/utils/dlpack.py,partial,python/src/utils/dlpack.rs,GPU streams
 torch/utils/file_baton.py,todo,,
 torch/utils/flop_counter.py,todo,,
 torch/utils/hipify/__init__.py,todo,,

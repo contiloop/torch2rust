@@ -24,3 +24,9 @@ pub mod triangular_ops;
 pub mod unfold_backward;
 #[path = "../ComplexHelper.rs"]
 pub mod complex_helper;
+#[path = "../PadNd.rs"]
+pub mod pad_nd;
+#[path = "../Itertools.rs"]
+pub mod itertools;
+#[path = "../Repeat.rs"]
+pub mod repeat;

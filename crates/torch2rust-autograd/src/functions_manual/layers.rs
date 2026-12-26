@@ -43,7 +43,8 @@ pub fn binary_cross_entropy_with_logits_backward(
         grad_input = mul_reusing(&grad_input, weight)?;
     }
     if Reduction::try_from(reduction)? == Reduction::Mean {
-        return ops::div__scalar::call(&grad_input, Scalar::Long(input.numel()));
+        // The mean is over the broadcast shape, which `input.numel()` of the original ignores.
+        return ops::div__scalar::call(&grad_input, Scalar::Long(grad_input.numel()));
     }
     Ok(grad_input)
 }
@@ -65,10 +66,15 @@ pub fn binary_cross_entropy_with_logits_target_backward(
         None => negative.try_mul(grad_output)?,
     };
     if let Some(weight) = weight {
-        grad_target = grad_target.try_mul(weight)?;
+        grad_target = mul_reusing(&grad_target, weight)?;
+    }
+    // The mean is over the broadcast shape, which `target.numel()` of the original ignores.
+    let sizes = infer_size(&grad_target.sizes(), &target.sizes())?;
+    if grad_target.sizes() != sizes {
+        grad_target = grad_target.try_expand(&sizes)?;
     }
     if Reduction::try_from(reduction)? == Reduction::Mean {
-        return ops::div__scalar::call(&grad_target, Scalar::Long(target.numel()));
+        return grad_target.try_div_scalar(grad_target.numel());
     }
     Ok(grad_target)
 }

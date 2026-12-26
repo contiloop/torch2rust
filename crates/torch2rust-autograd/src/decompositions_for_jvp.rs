@@ -6,6 +6,8 @@
 //! Dispatch the component operators with dual tensors, as the JIT decompositions do.
 
 use crate::{forward_ad, generated::variable_type};
+use torch2rust_aten::expand_utils::infer_size;
+use torch2rust_aten::native::type_properties::result_type;
 use torch2rust_aten::{KernelFunction, Tensor, ops};
 use torch2rust_c10::{DispatchKey, Result, Scalar, ScalarType, torch_error};
 
@@ -30,11 +32,43 @@ pub(crate) fn register() {
             variable_type::div(keys, a, b)
         }),
     );
+    // PyTorch finds the type of these on the meta device, where the number is an ordinary tensor of
+    // its own type. A tangent without dimensions gets the type of the number that way.
+    ops::mul_scalar::OP.register(
+        DispatchKey::Autograd,
+        KernelFunction::Keyed(|keys, a, b| {
+            if forward_ad::is_zero(a) {
+                return zero_with_number(a, b);
+            }
+            variable_type::mul_scalar(keys, a, b)
+        }),
+    );
+    ops::div_scalar::OP.register(
+        DispatchKey::Autograd,
+        KernelFunction::Keyed(|keys, a, b| {
+            if forward_ad::is_zero(a) {
+                return zero_with_number(a, b);
+            }
+            variable_type::div_scalar(keys, a, b)
+        }),
+    );
+    ops::add::OP.register(
+        DispatchKey::Autograd,
+        KernelFunction::Keyed(|keys, a, b, alpha| {
+            if forward_ad::is_zero(a) || forward_ad::is_zero(b) {
+                return add_absent(a, b, alpha);
+            }
+            variable_type::add(keys, a, b, alpha)
+        }),
+    );
     ops::sub::OP.register(
         DispatchKey::Autograd,
         KernelFunction::Keyed(|keys, a, b, alpha| {
             if a.dtype() == ScalarType::Bool && forward_ad::is_zero(a) {
                 return variable_type::sub(keys, &a.try_to(b.dtype())?, b, alpha);
+            }
+            if forward_ad::is_zero(a) || forward_ad::is_zero(b) {
+                return add_absent(a, b, alpha.negate()?);
             }
             variable_type::sub(keys, a, b, alpha)
         }),
@@ -52,6 +86,27 @@ pub(crate) fn register() {
     decompose!(nll_loss2d_backward(g,x,target,w,reduction,ignore,total) if [Some(g),Some(x),w,Some(total)]=>nll(g,x,target,w,reduction,ignore,total));
     decompose!(native_layer_norm_backward(g,x,shape,mean,rstd,w,b,mask) if [Some(g),Some(x),Some(mean),Some(rstd),w,b]=>layer(g,x,shape,rstd,w,b,mask));
     decompose!(native_batch_norm_backward(g,x,w,rm,rv,m,r,training,eps,mask) if [Some(g),Some(x),w,rm,rv,m,r]=>batch(g,x,w,rm,rv,r,training,eps,mask));
+}
+
+/// `a + alpha * b`, where at least one is an absent tangent: the other one in the common type, with its own
+/// strides (`maybe_add_maybe_sub`).
+fn add_absent(a: &Tensor, b: &Tensor, alpha: Scalar) -> Result<Tensor> {
+    let like = |x: &Tensor| -> Result<Tensor> {
+        let x = x.try_expand(&infer_size(&a.sizes(), &b.sizes())?)?;
+        ops::to_dtype::call(&x, result_type([a, b])?, false, true, None)
+    };
+    match (forward_ad::is_zero(a), forward_ad::is_zero(b)) {
+        (true, true) => forward_ad::zero_like(&like(a)?),
+        (true, false) if !alpha.equal(1i64) => like(b)?.try_mul_scalar(alpha),
+        (true, false) => like(b),
+        _ => like(a),
+    }
+}
+
+/// The absent tangent `a` times or divided by the number `b`.
+fn zero_with_number(a: &Tensor, b: Scalar) -> Result<Tensor> {
+    let number = ops::scalar_tensor::call(b, Some(b.scalar_type()), None, Some(a.device()), None)?;
+    forward_ad::zero_like(&ops::mul::call(a, &number)?)
 }
 
 fn sum(x: &Tensor, dims: &[i64], keep: bool) -> Result<Tensor> {

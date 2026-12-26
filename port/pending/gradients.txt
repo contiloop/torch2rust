@@ -12,8 +12,6 @@ detach_copy
 gradient
 is_inference
 is_leaf
-masked_scatter_backward
-masked_select_backward
 output_nr
 retain_grad
 retains_grad

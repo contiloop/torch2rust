@@ -473,6 +473,12 @@ impl Pass for Option<MemoryFormat> {
     }
 }
 
+impl Pass for Device {
+    fn pass(self, call: &mut Call) {
+        call.optional(Some(device(self)));
+    }
+}
+
 impl Pass for Option<Device> {
     fn pass(self, call: &mut Call) {
         call.optional(self.map(device));

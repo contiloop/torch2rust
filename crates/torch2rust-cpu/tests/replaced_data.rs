@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! Operators on a tensor whose data another thread replaces by data of another shape. Each call sees either of
-//! them, and an error is one that the call has with one of them. It never reaches memory outside of its tensors,
+//! them, and an error is one that the call has with one of them, or says that another thread replaced the data
+//! while the call was running (`c10/core/arguments.rs`). It never reaches memory outside of its tensors,
 //! which would end this program or give numbers that are in neither.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +12,7 @@ use torch2rust_c10::Result;
 
 const ROWS: i64 = 1024;
 const COLUMNS: i64 = 256;
+const REPLACED: &str = "another thread has given a tensor of this operation another shape";
 const TIME: Duration = Duration::from_millis(700);
 
 /// Each test begins with this, whichever of them is the first.
@@ -21,6 +23,15 @@ fn ones(sizes: impl AsRef<[i64]>) -> Tensor {
 
 fn zeros(sizes: &[i64]) -> Tensor {
     ones(sizes).mul_scalar(0.0).to(torch2rust_c10::ScalarType::Long)
+}
+
+/// Ends the thread that replaces the data, also if the test fails. The test would wait for it forever otherwise.
+struct Ends<'a>(&'a AtomicBool);
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Every element of a result has to be `expected`.
@@ -36,12 +47,14 @@ fn race(operator: impl Fn(&Tensor) -> Result<Tensor>, expected: f32) {
                 std::thread::yield_now();
             }
         });
+        let _ends = Ends(&is_over);
         let start = Instant::now();
         while start.elapsed() < TIME {
             match operator(&x) {
                 Ok(result) => {
                     assert!(result.to_vec::<f32>().iter().all(|value| *value == expected))
                 }
+                Err(error) if error.message().starts_with(REPLACED) => {}
                 // The operator has this one with the small matrix as well.
                 Err(error) => {
                     let expected = operator(&small).unwrap_err();
@@ -49,7 +62,6 @@ fn race(operator: impl Fn(&Tensor) -> Result<Tensor>, expected: f32) {
                 }
             }
         }
-        is_over.store(true, Ordering::Relaxed);
     });
     x.set_data(&large);
     assert!(operator(&x).is_ok());

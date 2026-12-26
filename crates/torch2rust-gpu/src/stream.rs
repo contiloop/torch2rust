@@ -354,6 +354,13 @@ impl Queue {
         }
         let Some(check) = IndexCheck::from_code(u32::from_le_bytes(code)) else { return Ok(()) };
         self.stream.write(&memory, 0, &[0; 4])?;
+        if memory.device().is_cuda() {
+            return Err(torch_error!(
+                Accelerator,
+                "CUDA error: aten::{} got an out-of-range index on the device",
+                check.name()
+            ));
+        }
         Err(torch_error!(
             Index,
             "aten::{} on the GPU got an index that is out of range. It left out the elements at such \

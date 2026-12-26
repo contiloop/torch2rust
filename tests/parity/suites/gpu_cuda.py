@@ -89,7 +89,13 @@ def worker(pipe, gradients):
                 result = autograd_ops.gradients(call, store, device="cuda")
             else:
                 # This flag asks describe() for elements. The execution device is the second argument.
-                result = aten_ops.run_on(dict(call, device="cpu"), "cuda")
+                # range.out_ invokes the CPU implementation on device memory
+                # and crashes PyTorch 2.12.1. The CUDA overload with an explicit
+                # unit step computes the same inclusive range safely.
+                reference = call
+                if call["op"] == "range.out_":
+                    reference = dict(call, op="range.out", args=dict(call["args"], step=1))
+                result = aten_ops.run_on(dict(reference, device="cpu"), "cuda")
                 result = logical_values(call, result)
         except (RuntimeError, TypeError, IndexError, ValueError) as error:
             result = autograd_ops.failure(error)

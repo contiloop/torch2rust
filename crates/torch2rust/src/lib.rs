@@ -210,6 +210,11 @@ pub use device::{device, try_device};
 pub use registration::register;
 
 // Tensors and the operators of `torch`.
+pub use torch2rust_aten::functions::{
+    range, range_opts, range_step, range_step_opts, try_range, try_range_opts, try_range_step,
+    try_range_step_opts,
+};
+pub use torch2rust_aten::options::{RangeOpts, RangeStepOpts};
 #[doc(inline)]
 pub use torch2rust_aten::torch::*;
 #[doc(inline)]
@@ -444,3 +449,23 @@ pub use torch2rust_c10::warnings::{
     set_warn_always, set_warning_handler,
 };
 pub use torch2rust_c10::{torch_warn, torch_warn_once};
+
+/// Counts all elements of the tensor, including repeated elements of a view.
+pub fn numel(input: &Tensor) -> i64 {
+    input.numel()
+}
+
+/// Fallible form of [`numel`].
+pub fn try_numel(input: &Tensor) -> Result<i64> {
+    torch2rust_aten::ops::numel::call(input)
+}
+
+/// Whether both tensors have the same shape.
+pub fn is_same_size(input: &Tensor, other: &Tensor) -> bool {
+    input.is_same_size(other)
+}
+
+/// Fallible form of [`is_same_size`].
+pub fn try_is_same_size(input: &Tensor, other: &Tensor) -> Result<bool> {
+    torch2rust_aten::ops::is_same_size::call(input, other)
+}

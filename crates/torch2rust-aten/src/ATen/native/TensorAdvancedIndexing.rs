@@ -325,7 +325,9 @@ pub fn _index_put_impl_(
     kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
 ) -> Result<Tensor> {
     check_index_count(self_, indices)?;
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of index_put_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[indices] = \
@@ -422,7 +424,16 @@ pub fn index_select_out(
         }
         let index =
             if index.dim() == 0 { ops::view::call(index, &[1])? } else { index.shallow_clone() };
-        kernel(self_, dim, &index, out)?;
+        // PyTorch's contiguous CPU fast path for dim 1 checks bounds with
+        // TORCH_CHECK, while the general kernel uses TORCH_CHECK_INDEX.
+        let fast = self_.is_cpu() && dim == 1 && out.is_contiguous(MemoryFormat::Contiguous);
+        kernel(self_, dim, &index, out).map_err(|error| {
+            if fast && error.kind() == torch2rust_c10::ErrorKind::Index {
+                torch2rust_c10::torch_error!(Runtime, "INDICES element is out of DATA bounds")
+            } else {
+                error
+            }
+        })?;
     } else if self_.dim() > 1 && self_.is_cpu() && index.numel() != 0 {
         // There is nothing to copy, but a wrong index is still an error. A GPU would have to wait for it.
         let number = |x: Tensor| ops::item::call(&x)?.to::<i64>();
@@ -480,7 +491,9 @@ pub fn masked_fill__scalar(
         "masked_fill_ only supports boolean masks, but got mask with dtype {}",
         mask.dtype()
     );
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of masked_fill_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[mask] = \
@@ -550,7 +563,8 @@ pub fn nonzero_out(
     let total = if self_.numel() == 0 { 0 } else { count(self_)? };
     let shape = [total, self_.dim()];
     if resize_output(out, &shape)? {
-        ops::as_strided_::call(out, &shape, &[1, total], None)?;
+        let column_stride = if self_.device().is_cuda() { total.max(1) } else { total };
+        ops::as_strided_::call(out, &shape, &[1, column_stride], None)?;
     }
     if out.numel() != 0 {
         write(self_, out)?;
@@ -571,4 +585,554 @@ pub fn nonzero_numpy(self_: &Tensor) -> Result<Vec<Tensor>> {
         ops::nonzero::call(self_)?
     };
     ops::unbind::call(&places, 1)
+}
+
+fn check_mask(input: &Tensor, mask: &Tensor) -> Result<()> {
+    torch_check!(mask.dtype() == ScalarType::Bool, "masked_select: expected BoolTensor for mask");
+    torch_check!(input.device() == mask.device(), "input and mask must be on the same device");
+    Ok(())
+}
+
+pub fn masked_select(input: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    check_mask(input, mask)?;
+    let (x, m) = expand_outplace(input, mask)?;
+    let mask = ops::reshape::call(&m, &[-1])?;
+    let places = ops::reshape::call(&ops::nonzero::call(&mask)?, &[-1])?;
+    ops::index_select::call(&ops::reshape::call(&x, &[-1])?, 0, &places)
+}
+
+fn index_result(result: Tensor, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.dtype() == result.dtype() && out.device() == result.device(),
+        "result and out must have the same dtype and device"
+    );
+    assert_no_internal_overlap(&out.meta())?;
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}
+
+pub fn masked_select_out(input: &Tensor, mask: &Tensor, out: &Tensor) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    assert_no_overlap(out, mask)?;
+    index_result(masked_select(input, mask)?, out)
+}
+
+pub fn masked_scatter_(input: &Tensor, mask: &Tensor, source: &Tensor) -> Result<Tensor> {
+    check_mask(input, mask)?;
+    torch_check!(
+        input.dtype() == source.dtype() && input.device() == source.device(),
+        "masked_scatter: expected self and source to have same dtypes and devices"
+    );
+    assert_no_internal_overlap(&input.meta())?;
+    let mask = ops::expand::call(mask, &input.sizes(), false)?;
+    if input.is_meta() {
+        return Ok(input.shallow_clone());
+    }
+    let places = nonzero_numpy(&mask)?;
+    let count = places[0].numel();
+    torch_check!(source.numel() >= count, "Number of elements of source < number of ones in mask");
+    let indices: Vec<_> = places.into_iter().map(Some).collect();
+    let values = ops::narrow::call(&ops::reshape::call(source, &[-1])?, 0, 0, count)?;
+    let target =
+        if input.dim() == 0 { ops::view::call(input, &[1])? } else { input.shallow_clone() };
+    ops::index_put_::call(&target, &indices, &values, false)?;
+    Ok(input.shallow_clone())
+}
+
+pub fn masked_scatter(input: &Tensor, mask: &Tensor, source: &Tensor) -> Result<Tensor> {
+    ops::masked_scatter_::call(&expanded_copy(input, mask)?, mask, source)
+}
+
+pub fn masked_select_backward(grad: &Tensor, input: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    let (x, _) = expand_outplace(input, mask)?;
+    let result = ops::zeros_like::call(&x, None, None, None, None, Some(MemoryFormat::Preserve))?;
+    ops::masked_scatter_::call(&result, mask, grad)
+}
+
+pub fn masked_scatter_backward(grad: &Tensor, mask: &Tensor, sizes: &[i64]) -> Result<Tensor> {
+    let values = ops::masked_select::call(grad, mask)?;
+    let count = sizes
+        .iter()
+        .try_fold(1i64, |a, &b| a.checked_mul(b))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "size overflow"))?;
+    let result = if count > values.numel() {
+        ops::constant_pad_nd::call(&values, &[0, count - values.numel()], Scalar::Long(0))?
+    } else {
+        values
+    };
+    ops::view::call(&result, sizes)
+}
+
+fn check_flat_index(input: &Tensor, index: &Tensor, op: &str) -> Result<()> {
+    torch2rust_c10::torch_check_not_implemented!(
+        !input.device().is_mps(),
+        "The operator 'aten::{op}' is not currently implemented for the MPS device"
+    );
+    torch_check!(
+        index.dtype() == ScalarType::Long,
+        "{op}(): Expected a long tensor for index, but got {}",
+        index.dtype()
+    );
+    torch_check!(
+        input.device() == index.device(),
+        "{op}(): self and index must be on the same device"
+    );
+    torch_check_index!(
+        input.numel() != 0 || index.numel() == 0,
+        "{op}(): tried to access a tensor with no elements"
+    );
+    Ok(())
+}
+
+pub fn take(input: &Tensor, index: &Tensor) -> Result<Tensor> {
+    check_flat_index(input, index, "take")?;
+    ops::index::call(&ops::reshape::call(input, &[-1])?, &[Some(index.shallow_clone())])
+}
+
+pub fn take_out(input: &Tensor, index: &Tensor, out: &Tensor) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    assert_no_overlap(out, index)?;
+    index_result(take(input, index)?, out)
+}
+
+pub fn put_(input: &Tensor, index: &Tensor, source: &Tensor, accumulate: bool) -> Result<Tensor> {
+    check_flat_index(input, index, "put_")?;
+    torch_check!(
+        source.dtype() == input.dtype() && source.device() == input.device(),
+        "put_(): self and source must have the same dtype and device"
+    );
+    torch_check!(
+        source.numel() == index.numel(),
+        "put_(): Expected source and index to have the same number of elements"
+    );
+    assert_no_internal_overlap(&input.meta())?;
+    assert_no_overlap(input, index)?;
+    assert_no_overlap(input, source)?;
+    let flat = ops::reshape::call(input, &[-1])?;
+    let values = ops::reshape::call(source, &index.sizes())?;
+    ops::index_put_::call(&flat, &[Some(index.shallow_clone())], &values, accumulate)?;
+    if !flat.try_storage()?.is_alias_of(&input.try_storage()?) {
+        ops::copy_::call(input, &ops::reshape::call(&flat, &input.sizes())?, false)?;
+    }
+    Ok(input.shallow_clone())
+}
+
+pub fn put(input: &Tensor, index: &Tensor, source: &Tensor, accumulate: bool) -> Result<Tensor> {
+    ops::put_::call(&ops::clone::call(input, None)?, index, source, accumulate)
+}
+
+pub fn nonzero_static(input: &Tensor, size: i64, fill_value: i64) -> Result<Tensor> {
+    torch_check!(size >= 0, "nonzero_static: 'size' must be an non-negative integer");
+    let out = ops::empty::call(
+        &[size, input.dim()],
+        Some(ScalarType::Long),
+        None,
+        Some(input.device()),
+        None,
+        None,
+    )?;
+    if input.device().is_cuda() {
+        ops::as_strided_::call(&out, &[size, input.dim()], &[1, size.max(1)], None)?;
+    }
+    if out.numel() != 0 && !input.is_meta() {
+        let indices = ops::nonzero::call(input)?;
+        let n = size.min(indices.try_size(0)?);
+        ops::copy_::call(
+            &ops::narrow::call(&out, 0, 0, n)?,
+            &ops::narrow::call(&indices, 0, 0, n)?,
+            false,
+        )?;
+        if size > n {
+            ops::fill__scalar::call(
+                &ops::narrow::call(&out, 0, n, size - n)?,
+                Scalar::Long(fill_value),
+            )?;
+        }
+    }
+    Ok(out)
+}
+
+pub fn nonzero_static_out(
+    input: &Tensor,
+    size: i64,
+    fill_value: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    index_result(nonzero_static(input, size, fill_value)?, out)
+}
+
+pub fn index_copy_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+) -> Result<ops::index_copy_out::Precomputed> {
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    torch_check_index!(
+        index.dim() <= 1,
+        "index_copy_(): Index should have dimension 1 or 0 (got {})",
+        index.dim()
+    );
+    torch_check_index!(
+        source.dim() != 0 || index.numel() == 1,
+        "index_copy_(): When source is scalar, index should have one element"
+    );
+    torch_check_index!(
+        source.dim() == 0 || input.dim() == 0 || source.dim() == input.dim(),
+        "index_copy_(): When source and destination are not scalars, their dimensionality must match"
+    );
+    torch_check!(
+        index.dtype() == ScalarType::Long,
+        "index_copy_(): Expected a long tensor for index, but got {}",
+        index.dtype()
+    );
+    torch_check!(
+        input.dtype() == source.dtype(),
+        "index_copy_(): self and source expected to have the same dtype"
+    );
+    torch_check!(
+        input.device() == index.device() && input.device() == source.device(),
+        "index_copy_(): self, index and source expected to be in the same device"
+    );
+    let slice = |x: &Tensor| {
+        let mut sizes = x.sizes();
+        if !sizes.is_empty() {
+            sizes.remove(dim as usize);
+        }
+        sizes
+    };
+    torch_check!(
+        slice(input) == slice(source),
+        "index_copy_(): Source/destination tensor must have same slice shapes."
+    );
+    torch_check_index!(
+        source.dim() == 0 || source.try_size(dim)? == index.numel(),
+        "index_copy_(): Number of indices should be equal to source.size(dim)"
+    );
+    if let Some(out) = outputs.maybe_get_output(0) {
+        assert_no_internal_overlap(&out.meta())?;
+        assert_no_overlap(out, index)?;
+        assert_no_overlap(out, source)?;
+    }
+    outputs.set_output_raw_strided(0, &input.sizes(), None, input.options())?;
+    Ok(ops::index_copy_out::Precomputed { dim })
+}
+
+fn update_slices(input: &Tensor, dim: i64, index: &Tensor, source: &Tensor) -> Result<()> {
+    let target =
+        if input.dim() == 0 { ops::view::call(input, &[1])? } else { input.shallow_clone() };
+    let mut indices: Vec<Option<Tensor>> = (0..dim).map(|_| None).collect();
+    indices.push(Some(ops::reshape::call(index, &[-1])?));
+    ops::index_put_::call(&target, &indices, source, false)?;
+    Ok(())
+}
+
+pub fn index_copy_out(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    out: &Tensor,
+) -> Result<()> {
+    // Unlike advanced indexing, index_copy rejects negative positions. Use an
+    // out-of-range sentinel so the device checks the bounds without a host read.
+    let bound = if input.dim() == 0 { 1 } else { input.try_size(dim)? };
+    let negative = ops::lt_scalar::call(index, Scalar::Long(0))?;
+    let checked = ops::masked_fill_scalar::call(index, &negative, Scalar::Long(bound))?;
+    if !input.is_same(out) {
+        ops::copy_::call(out, input, false)?;
+    }
+    update_slices(out, dim, &checked, source)
+}
+
+pub fn index_fill_(input: &Tensor, dim: i64, index: &Tensor, value: Scalar) -> Result<Tensor> {
+    torch_check_index!(
+        index.dtype() == ScalarType::Long,
+        "index_fill_(): Expected dtype int64 for index."
+    );
+    assert_no_overlap(input, index)?;
+    torch_check!(
+        input.is_complex() || !value.is_complex(),
+        "index_fill_(): Converting complex Scalar to non-complex type is not supported"
+    );
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    torch_check!(index.dim() <= 1, "Index has to be a vector/scalar");
+    let source =
+        ops::scalar_tensor::call(value, Some(input.dtype()), None, Some(input.device()), None)?;
+    update_slices(input, dim, index, &source)?;
+    Ok(input.shallow_clone())
+}
+
+pub fn index_fill_tensor_(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    value: &Tensor,
+) -> Result<Tensor> {
+    torch_check!(
+        value.dim() == 0,
+        "index_fill_ only supports a 0-dimensional value tensor, but got tensor with {} dimension(s).",
+        value.dim()
+    );
+    let number = if value.is_meta() { Scalar::Long(0) } else { ops::item::call(value)? };
+    index_fill_(input, dim, index, number)
+}
+
+pub fn scatter_reduce_two_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    _include: bool,
+) -> Result<()> {
+    torch_check!(
+        matches!(reduce, "sum" | "prod" | "mean" | "amax" | "amin"),
+        "reduce argument must be either sum, prod, mean, amax or amin, got {reduce}"
+    );
+    scatter_shape_with(outputs, input, dim, index, Some(src), None)
+}
+
+pub fn index_reduce_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    reduce: &str,
+    _include: bool,
+) -> Result<ops::index_reduce_out::Precomputed> {
+    torch_check!(
+        matches!(reduce, "prod" | "mean" | "amax" | "amin"),
+        "reduce argument must be either prod, mean, amax or amin, got {reduce}"
+    );
+    let shape = index_add_shape(outputs, input, dim, index, source, Scalar::Long(1))?;
+    Ok(ops::index_reduce_out::Precomputed { dim: shape.dim })
+}
+
+pub fn expanded_indices(index: &Tensor, dim: i64, source: &Tensor) -> Result<Tensor> {
+    let index = index.try_to(ScalarType::Long)?;
+    if source.dim() == 0 {
+        return ops::reshape::call(&index, &[]);
+    }
+    let dim = maybe_wrap_dim(dim, source.dim(), true)?;
+    let mut shape = vec![1; source.dim() as usize];
+    shape[dim as usize] = index.numel();
+    ops::expand::call(&ops::reshape::call(&index, &shape)?, &source.sizes(), false)
+}
+
+pub fn index_reduce_out(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    reduce: &str,
+    include: bool,
+    out: &Tensor,
+) -> Result<()> {
+    torch2rust_c10::torch_warn_once!(
+        "index_reduce() is in beta and the API may change at any time."
+    );
+    torch2rust_c10::torch_check_not_implemented!(
+        !input.is_complex() && input.dtype() != ScalarType::Bool,
+        "index_reduce not implemented for {}",
+        input.dtype()
+    );
+    let indices = expanded_indices(index, dim, source)?;
+    scatter_reduce_two(input, dim, &indices, source, reduce, include, out)
+}
+
+// Every slice perpendicular to dim has at most one update for each destination.
+// Process slices in index order, so repeated indices have one writer even on
+// devices which cannot atomically multiply a whole element.
+pub fn scatter_reduce_two(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    include: bool,
+    out: &Tensor,
+) -> Result<()> {
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    let dtype = input.dtype();
+    if !input.is_same(out) {
+        ops::copy_::call(out, input, false)?;
+    }
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    torch2rust_c10::torch_check_not_implemented!(
+        !(input.is_complex() && matches!(reduce, "amax" | "amin")),
+        "scatter_reduce {reduce} not implemented for {dtype}"
+    );
+    if !include {
+        let initial = match reduce {
+            "prod" => Scalar::Long(1),
+            "amax" | "amin" => {
+                let high = reduce == "amin";
+                if dtype == ScalarType::Bool {
+                    Scalar::Bool(high)
+                } else if let Some((a, b)) = dtype.integer_limits() {
+                    if high { Scalar::from(b) } else { Scalar::Long(a) }
+                } else {
+                    Scalar::Double(if high { f64::INFINITY } else { f64::NEG_INFINITY })
+                }
+            }
+            _ => Scalar::Long(0),
+        };
+        ops::scatter__value::call(out, dim, index, initial)?;
+    }
+    if matches!(reduce, "sum" | "mean") {
+        ops::scatter_add_::call(out, dim, index, src)?;
+        if reduce == "mean" {
+            let count = if include {
+                ops::ones_like::call(out, None, None, None, None, None)?
+            } else {
+                ops::zeros_like::call(out, None, None, None, None, None)?
+            };
+            let ones = ops::ones_like::call(src, None, None, None, None, None)?;
+            ops::scatter_add_::call(&count, dim, index, &ones)?;
+            ops::masked_fill__scalar::call(&count, &count.try_eq_scalar(0)?, 1.into())?;
+            if dtype.is_floating_type() || dtype.is_complex_type() {
+                ops::div_::call(out, &count)?;
+            } else {
+                ops::div__tensor_mode::call(out, &count, Some("floor"))?;
+            }
+        }
+        return Ok(());
+    }
+    let vector =
+        |t: &Tensor| if t.dim() == 0 { ops::view::call(t, &[1]) } else { Ok(t.shallow_clone()) };
+    let (index, out, mut src) = (vector(index)?, vector(out)?, vector(src)?);
+    for (i, n) in index.sizes().into_iter().enumerate() {
+        if src.try_size(i as i64)? != n {
+            src = ops::narrow::call(&src, i as i64, 0, n)?;
+        }
+    }
+    for i in 0..index.try_size(dim)? {
+        let positions = ops::narrow::call(&index, dim, i, 1)?;
+        let part = ops::narrow::call(&src, dim, i, 1)?;
+        let current = ops::gather::call(&out, dim, &positions, false)?;
+        let next = match reduce {
+            "prod" => ops::mul::call(&current, &part)?,
+            "amax" => ops::maximum::call(&current, &part)?,
+            "amin" => ops::minimum::call(&current, &part)?,
+            _ => unreachable!(),
+        };
+        ops::scatter_::call(&out, dim, &positions, &next)?;
+    }
+    Ok(())
+}
+
+pub fn unsafe_index(input: &Tensor, indices: &[Option<Tensor>]) -> Result<Tensor> {
+    for index in indices.iter().flatten() {
+        torch_check!(
+            matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+            "_unsafe_index found unexpected index type {}",
+            index.dtype()
+        );
+    }
+    ops::index::call(input, indices)
+}
+
+fn clamped_indices(input: &Tensor, indices: &[Option<Tensor>]) -> Result<Vec<Option<Tensor>>> {
+    check_index_count(input, indices)?;
+    indices
+        .iter()
+        .enumerate()
+        .map(|(d, index)| {
+            let Some(index) = index else { return Ok(None) };
+            torch_check!(
+                matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+                "_unsafe_masked_index found unexpected index type {}",
+                index.dtype()
+            );
+            let n = input.try_size(d as i64)?;
+            Ok(Some(ops::clamp::call(index, Some((-n).into()), Some((n - 1).into()))?))
+        })
+        .collect()
+}
+
+pub fn unsafe_masked_index(
+    input: &Tensor,
+    mask: &Tensor,
+    indices: &[Option<Tensor>],
+    fill: Scalar,
+) -> Result<Tensor> {
+    let clamped = clamped_indices(input, indices)?;
+    if input.numel() == 0 {
+        let mut shape = input.sizes();
+        for (n, i) in shape.iter_mut().zip(indices) {
+            if i.is_some() && *n == 0 {
+                *n = 1;
+            }
+        }
+        let filled = ops::new_full::call(input, &shape, fill, None, None, None, None)?;
+        return ops::_unsafe_index::call(&filled, &clamped);
+    }
+    let values = ops::_unsafe_index::call(input, &clamped)?;
+    ops::masked_fill_scalar::call(&values, &mask.try_logical_not()?, fill)
+}
+
+pub fn unsafe_masked_index_put_accumulate(
+    input: &Tensor,
+    mask: &Tensor,
+    indices: &[Option<Tensor>],
+    values: &Tensor,
+) -> Result<Tensor> {
+    if input.numel() == 0 {
+        return ops::clone::call(input, None);
+    }
+    let clamped = clamped_indices(input, indices)?;
+    let selected = ops::masked_fill_scalar::call(values, &mask.try_logical_not()?, 0.into())?;
+    ops::_unsafe_index_put::call(input, &clamped, &selected, true)
+}
+
+fn take_along_args(
+    input: &Tensor,
+    index: &Tensor,
+    dim: Option<i64>,
+) -> Result<(Tensor, i64, Tensor)> {
+    torch_check!(input.device() == index.device(), "input and indices must be on the same device");
+    let Some(dim) = dim else {
+        return Ok((ops::view::call(input, &[-1])?, 0, ops::view::call(index, &[-1])?));
+    };
+    torch_check!(
+        input.dim() == index.dim(),
+        "torch.take_along_dim(): input and indices should have the same number of dimensions"
+    );
+    torch_check!(
+        index.dtype() == ScalarType::Long,
+        "torch.take_along_dim(): dtype of indices should be Long"
+    );
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    let n = input.try_size(dim)?;
+    let mut shape = input.sizes();
+    shape[dim as usize] = index.try_size(dim)?;
+    let mut shape = crate::expand_utils::infer_size(&shape, &index.sizes())?;
+    let idx = ops::expand::call(index, &shape, false)?;
+    shape[dim as usize] = n;
+    let x = ops::expand::call(input, &shape, false)?;
+    let quotient = ops::div_scalar_mode::call(&idx, n.into(), Some("floor"))?;
+    let wrapped = idx.try_sub(&quotient.try_mul_scalar(n)?)?;
+    Ok((x, dim, wrapped))
+}
+
+pub fn take_along_dim(input: &Tensor, index: &Tensor, dim: Option<i64>) -> Result<Tensor> {
+    let (x, dim, idx) = take_along_args(input, index, dim)?;
+    ops::gather::call(&x, dim, &idx, false)
+}
+
+pub fn take_along_dim_out(
+    input: &Tensor,
+    index: &Tensor,
+    dim: Option<i64>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let (x, dim, idx) = take_along_args(input, index, dim)?;
+    ops::gather_out::call(&x, dim, &idx, false, out)
 }

@@ -14,7 +14,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_c10::{AutoFwGradMode, AutogradState, Result, torch_check, torch_check_value};
+use torch2rust_c10::{
+    AutoFwGradMode, AutogradState, MemoryFormat, Result, torch_check, torch_check_value,
+};
 
 pub(crate) type Slot = Arc<Mutex<Option<Tensor>>>;
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -107,7 +109,7 @@ pub(crate) fn tangent_or_zero(t: &Tensor) -> Result<Tensor> {
 /// PyTorch uses ZeroTensor for an absent tangent. In particular its product
 /// with an infinite derivative is still zero.
 pub(crate) fn zero_like(t: &Tensor) -> Result<Tensor> {
-    let v = ops::zeros_like::call(t, None, None, None, None, None)?;
+    let v = ops::zeros_like::call(t, None, None, None, None, Some(MemoryFormat::Contiguous))?;
     materialize_autograd_meta(&v).zero_tangent.store(true, Ordering::Release);
     Ok(v)
 }
@@ -153,7 +155,7 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         t.sizes() == v.sizes(),
         "Trying to set a forward gradient that has a different size than that of the original Tensor"
     );
-    let v = if inplace && v.dtype() != t.dtype() { v.try_to(t.dtype())? } else { v };
+    let v = with_layout_of(t, v)?;
     let slot = materialize_autograd_meta(t).forward.get_or_init(Slot::default);
     let mut current = LEVEL.lock();
     if let Some(slots) = current.as_mut() {
@@ -163,6 +165,23 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         *value = Some(v);
     }
     Ok(())
+}
+
+/// The tangent with the strides, the offset and the size of the storage of the primal, so that a view of the
+/// one fits the other. A tangent that has them keeps its own type, and a copy gets that of the primal
+/// (`_new_zeros_with_same_feature_meta`).
+fn with_layout_of(t: &Tensor, v: Tensor) -> Result<Tensor> {
+    let elements = |x: &Tensor| -> Result<usize> { Ok(x.try_storage()?.nbytes() / x.itemsize()) };
+    let n = elements(t)?;
+    let sizes = t.sizes();
+    let same_strides = (0..sizes.len()).all(|i| sizes[i] == 1 || t.strides()[i] == v.strides()[i]);
+    if n == elements(&v)?
+        && (t.numel() == 0 || same_strides && t.storage_offset() == v.storage_offset())
+    {
+        return Ok(v);
+    }
+    let flat = ops::zeros::call(&[n as i64], Some(t.dtype()), None, Some(t.device()), None)?;
+    ops::as_strided::call(&flat, &sizes, &t.strides(), Some(t.storage_offset()))?.try_copy_(&v)
 }
 
 /// Returns a view of the primal that carries the supplied tangent.
@@ -191,25 +210,8 @@ pub fn try_make_dual(primal: &Tensor, v: &Tensor) -> Result<Tensor> {
         primal.sizes() == v.sizes(),
         "Trying to set a forward gradient that has a different size than that of the original Tensor"
     );
-    let v = if primal.strides() == v.strides()
-        && primal.storage_offset() == v.storage_offset()
-        && primal.try_storage()?.nbytes() / primal.itemsize()
-            == v.try_storage()?.nbytes() / v.itemsize()
-    {
-        v.shallow_clone()
-    } else {
-        let n = (primal.try_storage()?.nbytes() / primal.itemsize()) as i64;
-        let flat = ops::zeros::call(&[n], Some(v.dtype()), None, Some(v.device()), None)?;
-        ops::as_strided::call(
-            &flat,
-            &primal.sizes(),
-            &primal.strides(),
-            Some(primal.storage_offset()),
-        )?
-        .try_copy_(v)?
-    };
     materialize_autograd_meta(&dual).forward_boundary.store(true, Ordering::Release);
-    set(&dual, v, false)?;
+    set(&dual, v.shallow_clone(), false)?;
     Ok(dual)
 }
 

@@ -54,7 +54,7 @@ def weight(module, root):
     return numbers.reshape(root.shape)
 
 
-def run(way, call, expands_self=False):
+def run(way, call):
     def with_module(module):
         leaves = {}
 
@@ -74,14 +74,16 @@ def run(way, call, expands_self=False):
                 arguments[name] = [argument(f"{name}.{i}", item) if item else None for i, item in enumerate(value)]
             else:
                 arguments[name] = convert(module, value, "cpu")
-        if expands_self:
-            arguments["self"] = arguments["self"].expand(arguments["target"].shape)
+        if module is torch and call["op"] == "binary_cross_entropy_with_logits":
+            arguments = autograd_ops.with_full_size(arguments)
         # `torch.manual_seed` also notes a stack trace for every device, which takes longer than the operator.
         module.default_generator.manual_seed(1)
         results = way(module, arguments)
         results = results if isinstance(results, (list, tuple)) else [results]
         results = [result for result in results if is_tensor(result)]
         nodes = [(r.requires_grad, type(r.grad_fn).__name__, r.output_nr) for r in results]
+        if module is torch:
+            results = autograd_ops.scatter_gradient_reference(call, leaves, results)
         roots = [result for result in results if result.requires_grad]
         if roots:
             module.autograd.backward(roots, [weight(module, root) for root in roots])
@@ -105,11 +107,6 @@ def test_gradients(case):
             with torch.backends.mkldnn.flags(enabled=False) if native else contextlib.nullcontext():
                 expected, wrong = outcome(run(way, call), torch)
             actual, error = outcome(run(way, call), torch2rust)
-            is_too_small = "doesn't match the broadcast shape" in str(wrong)
-            if call["op"] == "binary_cross_entropy_with_logits" and is_too_small and error is None:
-                # The formula of PyTorch writes the gradient into the memory of a smaller tensor, and so
-                # fails if only the target has the full size. This makes the size of both the same before.
-                expected, wrong = outcome(run(way, call, expands_self=True), torch)
             why = None
             if kind(wrong) != kind(error):
                 why = f"{wrong!r} in PyTorch, {error!r} here"

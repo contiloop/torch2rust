@@ -122,6 +122,8 @@ fn every_formula_is_compared_with_pytorch() {
         "acosh_: self",
         "asinh_: self",
         "atanh_: self",
+        // PyTorch refuses reverse mode here. complex_gradients checks the error and tangent.
+        "view_as_complex_copy: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",
@@ -183,6 +185,8 @@ fn complex_gradients() -> BTreeSet<String> {
                 "angle" => z.angle(),
                 "view_as_real" => ops::view_as_real::call(&z).unwrap(),
                 "view_as_complex" => z,
+                "view_as_real_copy" => ops::view_as_real_copy::call(&z).unwrap(),
+                "view_as_complex_copy" => ops::view_as_complex_copy::call(x).unwrap(),
                 "complex" => ops::complex::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
                 "polar" => ops::polar::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
                 other => panic!("{other}"),
@@ -193,6 +197,15 @@ fn complex_gradients() -> BTreeSet<String> {
                 result
             }
         };
+        if case.op == "view_as_complex_copy" {
+            let error = ops::view_as_complex_copy::call(&x).unwrap_err();
+            assert!(error.message().contains("does not support automatic differentiation"));
+            let _level = forward_ad::dual_level();
+            let dual = forward_ad::make_dual(&x.detach(), &direction);
+            let tangent = forward_ad::unpack_dual(&apply(&dual)).1.unwrap();
+            assert_close(&case.name, &tangent, &case.outputs[0], Tolerance::cpu("float64"));
+            continue;
+        }
         let result = apply(&x);
         let n = result.numel();
         let weights: Vec<_> = (0..n).map(|i| i as f64 / n as f64 + 0.5).collect();

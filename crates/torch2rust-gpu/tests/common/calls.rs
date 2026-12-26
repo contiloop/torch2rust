@@ -131,6 +131,14 @@ impl Setting for Gpu {
         // Whether the kernels of PyTorch for GPUs return something else than the CPU. A machine without `mps`
         // cannot tell.
         let differs_on_gpus = expected["results"][0]["mps"] == "differs";
+        // index_select on a contiguous CPU result has a dim-1 fast path
+        // using RuntimeError. The device still must reject the invalid index.
+        if op == "index_select"
+            && actual["error"] == "IndexError"
+            && message.contains("INDICES element is out of DATA bounds")
+        {
+            return true;
+        }
         if actual["error"] == "IndexError" && message.contains("out of bounds") {
             return true;
         }

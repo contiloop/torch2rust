@@ -37,13 +37,13 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
 SOURCES = {
     "": {
-        C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
+        C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError AcceleratorError",
         FUNCTIONS_STUB: "is_floating_point is_complex is_inference get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
         TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_device set_default_dtype set_warn_always is_warn_always_enabled",
@@ -58,7 +58,8 @@ SOURCES = {
     "_nn": {TORCH / "_C/_nn.pyi": "*"},
     "_linalg": {},
     "_special": {},
-    "_functional": {TORCH / "functional.py": "norm split einsum"},
+    "_windows": {TORCH / "signal/windows/windows.py": "*"},
+    "_functional": {TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors block_diag cartesian_prod unravel_index"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
     "_cpu": {TORCH / "cpu/__init__.py": "*"},
@@ -110,6 +111,8 @@ from torch2rust._C import Parameter, RemovableHandle
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
+_size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
+_size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
 _size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
 _size_any_t: TypeAlias = _int | tuple[_int, ...]
 _size_any_opt_t: TypeAlias = _int | None | tuple[_int | None, ...]
@@ -144,6 +147,10 @@ _collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
 
 # What PyTorch has no type for, or what has another type here.
 WRITTEN = {
+    "_VariableFunctions": """
+def to_dlpack(data: Tensor, *, dl_device: tuple[_int, _int] | None = None, copy: _bool | None = None) -> Any: ...
+def from_dlpack(ext_tensor: Any, *, device: DeviceLikeType | None = None, copy: _bool | None = None) -> Tensor: ...
+""",
     "_autograd": """
 @final
 class detect_anomaly(AbstractContextManager[None]):
@@ -271,6 +278,10 @@ def init() -> None: ...
 def is_initialized() -> _bool: ...
 """,
     "_functional": """
+@overload
+def meshgrid(*tensors: Tensor, indexing: _str | None = None) -> tuple[Tensor, ...]: ...
+@overload
+def meshgrid(tensors: Sequence[Tensor], *, indexing: _str | None = None) -> tuple[Tensor, ...]: ...
 def norm(input: Tensor, p: _float | _str | None = "fro", dim: _int | _size | None = None, keepdim: _bool = False,
     out: Tensor | None = None, dtype: _dtype | None = None) -> Tensor: ...
 """,
@@ -399,6 +410,8 @@ RENAMED = {
     "_NoParamDecoratorContextManager": "_ContextDecorator",
     "device": "_device",
     "dtype": "_dtype",
+    "torch.layout": "_layout",
+    "torch.Size": "Size",
     "container_abcs.KeysView": "KeysView",
     "container_abcs.ItemsView": "ItemsView",
     "container_abcs.ValuesView": "ValuesView",
@@ -658,6 +671,8 @@ def cdouble(self, memory_format: memory_format = ...) -> Tensor: ...
 def cfloat(self, memory_format: memory_format = ...) -> Tensor: ...
 def __deepcopy__(self, memo: dict[_int, Any], /) -> Self: ...
 def __array__(self, dtype: Any = None, /) -> Any: ...
+def __dlpack__(self, stream: _int | None = None, *, max_version: tuple[_int, _int] | None = None, dl_device: tuple[_int, _int] | None = None, copy: _bool | None = None) -> Any: ...
+def __dlpack_device__(self) -> tuple[_int, _int]: ...
 def __iter__(self) -> Iterator[Tensor]: ...
 def __format__(self, format_spec: _str, /) -> _str: ...
 def __len__(self) -> _int: ...
@@ -935,6 +950,9 @@ def python_stub(module, places):
             lines.append("from types import MappingProxyType as MappingProxyType")
         elif name == "multi_dim_common" and isinstance(value, dict):
             lines.append("multi_dim_common: dict[str, str]")
+        elif name == "DLDeviceType" and module.__name__ == "torch2rust.utils.dlpack":
+            members = "".join(f"\n    {m.name} = {m.value}" for m in value)
+            lines.append("from enum import IntEnum as _IntEnum\n\nclass DLDeviceType(_IntEnum):" + members)
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

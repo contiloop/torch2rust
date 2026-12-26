@@ -20,6 +20,9 @@ use torch2rust_c10::{Result, ScalarType};
 
 const LEVELS: usize = 4;
 
+/// The lanes of the widest vector.
+const MAX_LANES: usize = 64;
+
 /// Vectors of a level.
 const VECTORS: usize = 8;
 
@@ -175,6 +178,44 @@ unsafe fn cascade<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>, const N: 
     sums
 }
 
+/// The sum of fewer than four vectors in the order of the original: one sum of the vectors, then the
+/// elements that are left, and to them the lanes one after another. So numbers that nearly cancel leave
+/// the same rest.
+///
+/// # Safety
+/// `len` elements can be read.
+#[inline(always)]
+unsafe fn short_row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
+    map: M,
+    from: *const T,
+    len: usize,
+) -> T {
+    let add_lanes = |mut sum: T, vector: V, count: usize| {
+        let mut lanes = [T::ZERO; MAX_LANES];
+        // SAFETY: no vector has more lanes.
+        unsafe { vector.storeu(lanes.as_mut_ptr()) };
+        for lane in &lanes[..count] {
+            sum = sum + *lane;
+        }
+        sum
+    };
+    const { assert!(V::SIZE <= MAX_LANES) };
+    let mut sums = V::zero();
+    let mut place = 0;
+    while place + V::SIZE <= len {
+        // SAFETY: the vector ends at `len` at the latest.
+        sums = sums + map.call([unsafe { V::loadu(from.add(place)) }]);
+        place += V::SIZE;
+    }
+    let mut sum = T::ZERO;
+    if place < len {
+        // SAFETY: as many elements are left.
+        let rest = unsafe { V::loadu_first(from.add(place), len - place) };
+        sum = add_lanes(sum, map.call([rest]), len - place);
+    }
+    if place > 0 { add_lanes(sum, sums, V::SIZE) } else { sum }
+}
+
 /// # Safety
 /// `len` elements can be read.
 #[inline(always)]
@@ -183,6 +224,10 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
     from: *const T,
     len: usize,
 ) -> T {
+    if len < 4 * V::SIZE {
+        // SAFETY: passed on.
+        return unsafe { short_row_sum::<T, V, M>(map, from, len) };
+    }
     let width = VECTORS * V::SIZE;
     let rows = len / width;
     // SAFETY: the vectors lie below `len`.

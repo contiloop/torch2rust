@@ -101,6 +101,11 @@ impl Options<'_> {
         .into()
     }
 
+    fn sides<const N: usize>(&self) -> [i64; N] {
+        let padding = self.get("padding").unwrap();
+        std::array::from_fn(|i| padding.as_i64().unwrap_or_else(|| padding[i].as_i64().unwrap()))
+    }
+
     fn padding(&self) -> ([i64; 2], t2r_bool) {
         match self.get("padding") {
             Some(Value::String(name)) => ([0; 2], (name == "same").into()),
@@ -172,6 +177,27 @@ unsafe fn new_module(name: &str, o: &Options, to: *mut *mut t2r_module) -> i32 {
                 let (inputs, outputs) = (o.integer("in_features"), o.integer("out_features"));
                 t2r_linear_new(inputs, outputs, o.flag("bias", true), null(), null(), to)
             }
+            "ConstantPad1d" => {
+                t2r_constant_pad1d_new(&o.sides(), number(o.get("value").unwrap()), to)
+            }
+            "ReflectionPad1d" => t2r_reflection_pad1d_new(&o.sides(), to),
+            "ReplicationPad1d" => t2r_replication_pad1d_new(&o.sides(), to),
+            "CircularPad1d" => t2r_circular_pad1d_new(&o.sides(), to),
+            "ZeroPad1d" => t2r_zero_pad1d_new(&o.sides(), to),
+            "ConstantPad2d" => {
+                t2r_constant_pad2d_new(&o.sides(), number(o.get("value").unwrap()), to)
+            }
+            "ReflectionPad2d" => t2r_reflection_pad2d_new(&o.sides(), to),
+            "ReplicationPad2d" => t2r_replication_pad2d_new(&o.sides(), to),
+            "CircularPad2d" => t2r_circular_pad2d_new(&o.sides(), to),
+            "ZeroPad2d" => t2r_zero_pad2d_new(&o.sides(), to),
+            "ConstantPad3d" => {
+                t2r_constant_pad3d_new(&o.sides(), number(o.get("value").unwrap()), to)
+            }
+            "ReflectionPad3d" => t2r_reflection_pad3d_new(&o.sides(), to),
+            "ReplicationPad3d" => t2r_replication_pad3d_new(&o.sides(), to),
+            "CircularPad3d" => t2r_circular_pad3d_new(&o.sides(), to),
+            "ZeroPad3d" => t2r_zero_pad3d_new(&o.sides(), to),
             "Flatten" => {
                 let (mut start, mut end) = (1, -1);
                 o.set_integer("start_dim", &mut start);
@@ -541,7 +567,7 @@ fn modules_have_the_settings_of_pytorch() {
         *compared.entry(name).or_default() += 1;
     }
     println!("{compared:?}");
-    assert_eq!(compared.len(), 30, "{compared:?}");
+    assert_eq!(compared.len(), 45, "{compared:?}");
 }
 
 /// The options that the suite leaves out.

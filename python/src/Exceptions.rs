@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/Exceptions.h (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
-//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.h (missing: LinAlgError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, the errors of torch.distributed)
 
 //! Errors on their way from Rust to Python and back. This is the only place where a kind of error
 //! becomes an exception.
@@ -16,6 +16,8 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
 use torch2rust_c10::{Error, ErrorKind, Result, torch_error};
+
+create_exception!(torch2rust, AcceleratorError, PyRuntimeError, "A device operation failed");
 
 create_exception!(
     torch2rust,
@@ -62,6 +64,9 @@ pub fn to_python(error: Error) -> PyErr {
 }
 
 fn exception_class(py: Python<'_>, kind: ErrorKind) -> PyResult<Bound<'_, PyType>> {
+    if kind == ErrorKind::Accelerator {
+        return Ok(py.get_type::<AcceleratorError>());
+    }
     let name = kind.python_name();
     let (module, name) = name.rsplit_once('.').unwrap_or(("builtins", name));
     Ok(py.import(module)?.getattr(name)?.cast_into()?)

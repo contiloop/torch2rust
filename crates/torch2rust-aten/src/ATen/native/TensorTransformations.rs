@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/TensorTransformations.h
-//   partial aten/src/ATen/native/TensorTransformations.cpp (missing: rot90, fliplr, flipud, atleast_1d and its kin, chalf)
+//   partial aten/src/ATen/native/TensorTransformations.cpp (missing: chalf)
 
 //! Elements in another order.
 
@@ -83,4 +83,49 @@ pub fn roll(self_: &Tensor, shifts: &[i64], dims: &[i64]) -> Result<Tensor> {
         result = ops::cat::call(&parts, *dim)?;
     }
     Ok(result)
+}
+
+pub fn rot90(input: &Tensor, k: i64, dims: &[i64]) -> Result<Tensor> {
+    torch_check!(
+        dims.len() == 2,
+        "expected total rotation dims == 2, but got dims = {}",
+        dims.len()
+    );
+    let rank = input.dim();
+    torch_check!(rank >= 2, "expected total dims >= 2, but got total dims = {rank}");
+    let (a, b) = (dims[0], dims[1]);
+    torch_check!(
+        (-rank..rank).contains(&a) && (-rank..rank).contains(&b),
+        "Rotation dim out of range"
+    );
+    torch_check!(
+        a.rem_euclid(rank) != b.rem_euclid(rank),
+        "expected rotation dims to be different, but got dim0 = {a} and dim1 = {b}"
+    );
+    match k.rem_euclid(4) {
+        0 => ops::clone::call(input, Some(MemoryFormat::Contiguous)),
+        2 => ops::flip::call(input, dims),
+        turns => {
+            ops::transpose_::call(&ops::flip::call(input, &[if turns == 1 { b } else { a }])?, a, b)
+        }
+    }
+}
+
+pub fn flip_axis<const D: i64>(input: &Tensor) -> Result<Tensor> {
+    torch_check!(input.dim() > D, "Input must be >= {}-d.", D + 1);
+    ops::flip::call(input, &[D])
+}
+
+pub fn atleast<const N: usize>(input: &Tensor) -> Result<Tensor> {
+    match (input.dim(), N) {
+        (0, _) => ops::reshape::call(input, &[1; N]),
+        (1, 2) => ops::unsqueeze::call(input, 0),
+        (1, 3) => ops::unsqueeze::call(&ops::unsqueeze::call(input, 0)?, -1),
+        (2, 3) => ops::unsqueeze::call(input, -1),
+        _ => Ok(input.shallow_clone()),
+    }
+}
+
+pub fn atleast_sequence<const N: usize>(tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    tensors.iter().map(atleast::<N>).collect()
 }

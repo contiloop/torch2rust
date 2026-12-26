@@ -4,6 +4,7 @@
 
 pub mod data;
 pub mod disable_torch_function;
+pub mod dlpack;
 pub mod invalid_arguments;
 pub mod out_types;
 pub mod python_arg_parser;

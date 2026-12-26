@@ -77,7 +77,6 @@ torch.utils.data.dataset.Tensor
 torch.utils.data.dataset.default_generator
 torch.utils.data.dataset.randperm
 torch.utils.deterministic
-torch.utils.dlpack
 torch.utils.hooks.BackwardHook
 torch.utils.hooks.RemovableHandle.next_id
 torch.utils.hooks.unserializable_hook

@@ -8,6 +8,7 @@ from torch2rust._C._nn import gelu as gelu
 from torch2rust._C._nn import leaky_relu_ as leaky_relu_
 from torch2rust._C._nn import linear as linear
 from torch2rust._C._nn import one_hot as one_hot
+from torch2rust._C._nn import pad as pad
 from torch2rust._C._nn import scaled_dot_product_attention as scaled_dot_product_attention
 from torch2rust._C._nn_functional import adaptive_avg_pool2d as adaptive_avg_pool2d
 from torch2rust._C._nn_functional import batch_norm as batch_norm

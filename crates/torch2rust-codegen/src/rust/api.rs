@@ -250,7 +250,13 @@ fn write_pair(
     options: Option<&str>,
 ) -> Result<()> {
     let is_method = variant == Variant::Method;
-    let rust_name = operator.rust_name;
+    // The plain function takes only the vector of repeat counts. A method
+    // already has an input, so its plain form takes the scalar count.
+    let rust_name = if is_method && operator.rust_name == "repeat_interleave_self_int" {
+        "repeat_interleave"
+    } else {
+        operator.rust_name
+    };
     let suffix = if options.is_some() { "_opts" } else { "" };
     let mut declarations = Vec::new();
     let mut forwarded = Vec::new();
@@ -308,7 +314,7 @@ fn write_pair(
     for conversion in conversions {
         w.line(conversion);
     }
-    w.call(&format!("ops::{rust_name}::call"), &arguments, "");
+    w.call(&format!("ops::{}::call", operator.rust_name), &arguments, "");
     w.line("}");
     Ok(())
 }

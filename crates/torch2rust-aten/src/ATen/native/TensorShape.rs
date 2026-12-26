@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/TensorShape.h (missing: checks for _chunk_cat, clone_preserve_strides)
+//   partial aten/src/ATen/native/TensorShape.h (missing: checks for _chunk_cat)
 //   partial aten/src/ATen/native/TensorShape.cpp (missing: operators outside selection.rs, sparse and quantized paths, names)
 //   partial aten/src/ATen/native/AutogradComposite.cpp (missing: _fw_primal, _make_dual, _unpack_dual, _new_zeros_with_same_feature_meta, _has_same_storage_numel)
 
@@ -772,4 +772,509 @@ pub fn stack_out(tensors: &[Tensor], dim: i64, out: &Tensor) -> Result<Tensor> {
         }
     }
     ops::cat_out::call(&unsqueeze_all(tensors, dim)?, dim, out)
+}
+
+/// Preserve even gaps and the offset. Expanded destinations must instead be
+/// materialized so different logical elements can receive different values.
+fn clone_preserve_strides(input: &Tensor) -> Result<Tensor> {
+    use crate::memory_overlap::{MemOverlap, has_internal_overlap};
+    let meta = input.meta();
+    if has_internal_overlap(&meta) == MemOverlap::Yes {
+        return ops::clone::call(input, None);
+    }
+    let len = meta.storage()?.nbytes() / meta.itemsize();
+    let flat = ops::as_strided::call(input, &[len as i64], &[1], Some(0))?;
+    let copy = ops::clone::call(&flat, None)?;
+    ops::as_strided::call(&copy, meta.sizes(), meta.strides(), Some(meta.storage_offset()))
+}
+
+fn scatter_into(
+    input: &Tensor,
+    src: &Tensor,
+    view: impl FnOnce(&Tensor) -> Result<Tensor>,
+) -> Result<Tensor> {
+    let result = clone_preserve_strides(input)?;
+    let target = view(&result)?;
+    torch_check!(
+        target.sizes() == src.sizes(),
+        "expected src to have a size equal to the slice of self. src size = {:?}, slice size = {:?}",
+        src.sizes(),
+        target.sizes()
+    );
+    ops::copy_::call(&target, src, false)?;
+    Ok(result)
+}
+
+pub fn select_scatter(input: &Tensor, src: &Tensor, dim: i64, index: i64) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::select::call(x, dim, index))
+}
+
+pub fn slice_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    dim: i64,
+    start: Option<i64>,
+    end: Option<i64>,
+    step: i64,
+) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::slice::call(x, dim, start, end, step))
+}
+
+pub fn diagonal_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    offset: i64,
+    dim1: i64,
+    dim2: i64,
+) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::diagonal::call(x, offset, dim1, dim2))
+}
+
+pub fn unflatten(input: &Tensor, dim: i64, sizes: &[i64]) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    torch_check!(!sizes.is_empty(), "unflatten: sizes must be non-empty");
+    torch_check!(input.dim() > 0, "unflatten got an unexpected error:");
+    let inferred = infer_size(sizes, input.try_size(dim)?)?;
+    let mut shape = input.sizes().to_vec();
+    shape.splice(dim as usize..=dim as usize, inferred);
+    ops::view::call(input, &shape)
+}
+
+pub fn tile(input: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    let mut repeats = vec![1; (input.dim() as usize).saturating_sub(dims.len())];
+    repeats.extend_from_slice(dims);
+    ops::repeat::call(input, &repeats)
+}
+
+pub fn broadcast_tensors(tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    let shape = tensors.iter().try_fold(DimVector::new(), |shape, t| {
+        crate::expand_utils::infer_size(&shape, &t.sizes())
+    })?;
+    tensors.iter().map(|t| crate::expand_utils::expand_size(t, &shape)).collect()
+}
+
+pub fn split_axis<const N: i64>(
+    input: &Tensor,
+    sections: Option<i64>,
+    indices: &[i64],
+) -> Result<Vec<Tensor>> {
+    torch_check!(input.dim() >= N, "expected at least {N} dimensions, got {}", input.dim());
+    let dim = match N {
+        1 if input.dim() > 1 => 1,
+        3 => 2,
+        _ => 0,
+    };
+    if let Some(n) = sections {
+        torch_check!(
+            n > 0 && input.try_size(dim)? % n == 0,
+            "dimension {dim} is not divisible by the split_size {n}"
+        );
+        ops::tensor_split::call(input, n, dim)
+    } else {
+        ops::tensor_split_indices::call(input, indices, dim)
+    }
+}
+
+pub fn stack_axes<const N: usize>(tensors: &[Tensor], out: Option<&Tensor>) -> Result<Tensor> {
+    use super::tensor_transformations::atleast_sequence;
+    torch_check!(!tensors.is_empty(), "expected a non-empty TensorList");
+    let tensors = if N == 0 {
+        tensors
+            .iter()
+            .map(|x| {
+                if x.dim() <= 1 {
+                    ops::reshape::call(x, &[x.numel(), 1])
+                } else {
+                    Ok(x.shallow_clone())
+                }
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        atleast_sequence::<N>(tensors)?
+    };
+    let dim = match N {
+        0 => 1,
+        1 if tensors[0].dim() > 1 => 1,
+        3 => 2,
+        _ => 0,
+    };
+    match out {
+        Some(out) => ops::cat_out::call(&tensors, dim, out),
+        None => ops::cat::call(&tensors, dim),
+    }
+}
+
+/// The generated view-copy operators materialize each result in logical order.
+pub fn view_copy_of(view: Tensor) -> Result<Tensor> {
+    ops::clone::call(&view, Some(MemoryFormat::Contiguous))
+}
+
+pub fn copies(views: Vec<Tensor>) -> Result<Vec<Tensor>> {
+    views.into_iter().map(view_copy_of).collect()
+}
+
+pub fn copies_out(views: Vec<Tensor>, outputs: &[Tensor]) -> Result<()> {
+    torch_check!(
+        views.len() == outputs.len(),
+        "Expected {} outputs, got {}",
+        views.len(),
+        outputs.len()
+    );
+    for (view, out) in views.iter().zip(outputs) {
+        torch_check!(
+            view.dtype() == out.dtype() && view.device() == out.device(),
+            "output must have the same dtype and device as input"
+        );
+        resize_output(out, &view.sizes())?;
+        ops::copy_::call(out, view, false)?;
+    }
+    Ok(())
+}
+
+pub fn narrow_copy(x: &Tensor, dim: i64, start: i64, length: i64) -> Result<Tensor> {
+    view_copy_of(ops::narrow::call(x, dim, start, length)?)
+}
+
+pub fn narrow_copy_out(
+    x: &Tensor,
+    dim: i64,
+    start: i64,
+    length: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let view = ops::narrow::call(x, dim, start, length)?;
+    torch_check!(view.dtype() == out.dtype(), "expected output dtype {}", view.dtype());
+    resize_output(out, &view.sizes())?;
+    ops::copy_::call(out, &view, false)
+}
+
+pub fn diag_embed(input: &Tensor, offset: i64, dim1: i64, dim2: i64) -> Result<Tensor> {
+    let rank = input.dim() + 1;
+    let a = maybe_wrap_dim(dim1, rank, true)?;
+    let b = maybe_wrap_dim(dim2, rank, true)?;
+    torch_check!(a != b, "diagonal dimensions cannot be identical {dim1}, {dim2}");
+    let n = input.try_size(-1)?;
+    let side = offset
+        .checked_abs()
+        .and_then(|v| v.checked_add(n))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "diagonal size overflow"))?;
+    let mut shape = input.sizes();
+    shape.pop();
+    shape.insert(a.min(b) as usize, side);
+    shape.insert(a.max(b) as usize, side);
+    let result = ops::zeros::call(&shape, Some(input.dtype()), None, Some(input.device()), None)?;
+    ops::copy_::call(&ops::diagonal::call(&result, offset, a, b)?, input, false)?;
+    Ok(result)
+}
+
+pub fn diag(input: &Tensor, diagonal: i64) -> Result<Tensor> {
+    match input.dim() {
+        1 => ops::diag_embed::call(input, diagonal, -2, -1),
+        2 => ops::diagonal_copy::call(input, diagonal, 0, 1),
+        n => Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "diag(): Supports 1D or 2D tensors. Got {n}D"
+        )),
+    }
+}
+
+pub fn diag_out(input: &Tensor, diagonal: i64, out: &Tensor) -> Result<Tensor> {
+    let result = diag(input, diagonal)?;
+    torch_check!(
+        can_cast(input.dtype(), out.dtype()),
+        "diag: result type {} can't be cast to the desired out= type {}",
+        input.dtype(),
+        out.dtype()
+    );
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}
+
+pub fn meshgrid_indexing(tensors: &[Tensor], indexing: &str) -> Result<Vec<Tensor>> {
+    torch_check!(!tensors.is_empty(), "meshgrid expects a non-empty TensorList");
+    torch_check!(
+        matches!(indexing, "xy" | "ij"),
+        "torch.meshgrid: indexing must be one of \"xy\" or \"ij\", but received: {indexing}"
+    );
+    let swap = indexing == "xy" && tensors.len() > 1;
+    let axis = |i: usize| if swap && i < 2 { 1 - i } else { i };
+    let mut shape = vec![1; tensors.len()];
+    for (i, x) in tensors.iter().enumerate() {
+        torch_check!(
+            x.dtype() == tensors[0].dtype(),
+            "meshgrid expects all tensors to have the same dtype"
+        );
+        torch_check!(
+            x.device() == tensors[0].device(),
+            "meshgrid expects all tensors to have the same device"
+        );
+        torch_check!(x.dim() <= 1, "torch.meshgrid: Expected 0D or 1D tensor in the tensor list");
+        shape[axis(i)] = x.numel();
+    }
+    tensors
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut view = vec![1; tensors.len()];
+            view[axis(i)] = -1;
+            ops::expand::call(&ops::view::call(x, &view)?, &shape, false)
+        })
+        .collect()
+}
+
+pub fn meshgrid(tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    torch2rust_c10::torch_warn_once!(
+        "torch.meshgrid: in an upcoming release, it will be required to pass the indexing argument."
+    );
+    meshgrid_indexing(tensors, "ij")
+}
+
+pub fn block_diag(tensors: &[Tensor]) -> Result<Tensor> {
+    let Some(first) = tensors.first() else {
+        return ops::empty::call(&[1, 0], None, None, None, None, None);
+    };
+    let mut shape = [0i64; 2];
+    let mut blocks = Vec::new();
+    for x in tensors {
+        torch_check!(
+            x.device() == first.device(),
+            "torch.block_diag: input tensors must all be on the same device."
+        );
+        torch_check!(
+            x.dim() <= 2,
+            "torch.block_diag: Input tensors must have 2 or fewer dimensions."
+        );
+        let block = super::tensor_transformations::atleast::<2>(x)?;
+        for (len, n) in shape.iter_mut().zip(block.sizes()) {
+            *len = len.checked_add(n).ok_or_else(|| {
+                torch2rust_c10::torch_error!(Runtime, "block_diag: size overflow")
+            })?;
+        }
+        blocks.push(block);
+    }
+    let result =
+        ops::zeros::call(&shape, Some(result_type(tensors)?), None, Some(first.device()), None)?;
+    let mut start = [0; 2];
+    for x in blocks {
+        let mut part = result.shallow_clone();
+        for (i, n) in x.sizes().into_iter().enumerate() {
+            part = ops::narrow::call(&part, i as i64, start[i], n)?;
+            start[i] += n;
+        }
+        ops::copy_::call(&part, &x, false)?;
+    }
+    Ok(result)
+}
+
+pub fn flatten_dense_tensors(tensors: &[Tensor]) -> Result<Tensor> {
+    let mut flat = tensors.iter().map(ops::ravel::call).collect::<Result<Vec<_>>>()?;
+    if flat.len() == 1 { Ok(flat.remove(0)) } else { ops::cat::call(&flat, 0) }
+}
+
+pub fn unflatten_dense_tensors(flat: &Tensor, tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    let mut start = 0;
+    tensors
+        .iter()
+        .map(|x| {
+            if x.numel() == 0 {
+                return ops::new_empty::call(flat, &x.sizes(), None, None, None, None);
+            }
+            let part = ops::narrow::call(flat, 0, start, x.numel())?;
+            start += x.numel();
+            ops::view::call(&part, &x.sizes())
+        })
+        .collect()
+}
+
+pub fn numpy_t(x: &Tensor) -> Result<Tensor> {
+    if x.dim() == 0 {
+        torch2rust_c10::torch_warn_once!(
+            "Tensor.T is deprecated on 0-D tensors. This function is the identity in these cases."
+        );
+    } else if x.dim() != 2 {
+        torch2rust_c10::torch_warn_once!(
+            "The use of `x.T` on tensors of dimension other than 2 to reverse their shape is deprecated and it will throw an error in a future release. Consider `x.mT` to transpose batches of matrices or `x.permute(*torch.arange(x.ndim - 1, -1, -1))` to reverse the dimensions of a tensor."
+        );
+    }
+    ops::permute::call(x, &(0..x.dim()).rev().collect::<Vec<_>>())
+}
+
+pub fn adjoint(x: &Tensor, name: &str) -> Result<Tensor> {
+    torch_check!(
+        x.dim() != 1,
+        "tensor.{name} is only supported on matrices or batches of matrices. Got 1-D tensor."
+    );
+    let transposed = if x.dim() == 0 {
+        match name {
+            "mT" => torch2rust_c10::torch_warn_once!(
+                "Tensor.mT is deprecated on 0-D tensors. This function is the identity in these cases."
+            ),
+            "mH" => torch2rust_c10::torch_warn_once!(
+                "Tensor.mH is deprecated on 0-D tensors. Consider using x.conj()."
+            ),
+            _ => torch2rust_c10::torch_warn_once!(
+                "adjoint() is deprecated on 0-D tensors. Consider using x.conj()."
+            ),
+        }
+        x.shallow_clone()
+    } else {
+        ops::transpose::call(x, -2, -1)?
+    };
+    if name == "mT" { Ok(transposed) } else { transposed.try_conj() }
+}
+
+pub fn reshape_from_tensor(x: &Tensor, shape: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        shape.dim() == 1 && shape.is_cpu() && shape.dtype() == ScalarType::Long,
+        "shape must be a one-dimensional CPU long tensor"
+    );
+    ops::reshape::call(x, &shape.try_to_vec::<i64>()?)
+}
+
+pub fn diff(
+    input: &Tensor,
+    n: i64,
+    dim: i64,
+    prepend: Option<&Tensor>,
+    append: Option<&Tensor>,
+) -> Result<Tensor> {
+    torch_check!(input.dim() >= 1, "diff expects input to be at least one-dimensional");
+    torch_check!(n >= 0, "order must be non-negative but got {n}");
+    for other in [prepend, append].into_iter().flatten() {
+        let d = maybe_wrap_dim(dim, input.dim(), false)? as usize;
+        torch_check!(
+            input.dim() == other.dim()
+                && input
+                    .sizes()
+                    .iter()
+                    .zip(other.sizes())
+                    .enumerate()
+                    .all(|(i, (&a, b))| i == d || a == b),
+            "diff expects prepend or append to match the input shape except along the differencing dimension"
+        );
+    }
+    if n == 0 {
+        let result = ops::zeros_like::call(input, None, None, None, None, None)?;
+        return ops::copy_::call(&result, input, false);
+    }
+    let mut result = if prepend.is_some() || append.is_some() {
+        let inputs = [prepend, Some(input), append]
+            .into_iter()
+            .flatten()
+            .map(Tensor::shallow_clone)
+            .collect::<Vec<_>>();
+        ops::cat::call(&inputs, dim)?
+    } else {
+        input.shallow_clone()
+    };
+    let size = result.try_size(dim)?;
+    for i in 0..n.min(size) {
+        let a = ops::narrow::call(&result, dim, 1, size - i - 1)?;
+        let b = ops::narrow::call(&result, dim, 0, size - i - 1)?;
+        result = if input.dtype() == ScalarType::Bool {
+            ops::ne::call(&a, &b)?
+        } else {
+            ops::sub::call(&a, &b, 1.into())?
+        };
+    }
+    Ok(result)
+}
+
+pub fn diff_out(
+    input: &Tensor,
+    n: i64,
+    dim: i64,
+    prepend: Option<&Tensor>,
+    append: Option<&Tensor>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let result = diff(input, n, dim, prepend, append)?;
+    torch_check!(can_cast(result.dtype(), out.dtype()), "incompatible output dtype");
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}
+
+// unsafe_split deliberately does not share the version counter of its base.
+pub fn independent_versions(parts: Vec<Tensor>) -> Result<Vec<Tensor>> {
+    for part in &parts {
+        if !part.as_impl().is_inference() {
+            part.as_impl().set_version_counter(torch2rust_c10::VariableVersion::new(0))?;
+        }
+    }
+    Ok(parts)
+}
+
+pub fn unsafe_chunk(x: &Tensor, chunks: i64, dim: i64) -> Result<Vec<Tensor>> {
+    torch_check!(x.dim() > 0, "chunk expects at least a 1-dimensional tensor");
+    torch_check!(chunks > 0, "chunk expects chunks to be greater than 0");
+    let size = x.try_size(dim)?;
+    if size == 0 {
+        return ops::unsafe_split_with_sizes::call(x, &vec![0; chunks as usize], dim);
+    }
+    ops::unsafe_split::call(x, (size as u64).div_ceil(chunks as u64) as i64, dim)
+}
+
+pub fn as_strided_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    size: &[i64],
+    stride: &[i64],
+    storage_offset: Option<i64>,
+) -> Result<Tensor> {
+    torch_check!(
+        !input.requires_grad() || input.is_contiguous(MemoryFormat::Contiguous),
+        "as_strided_scatter is currently only supported for contiguous inputs"
+    );
+    scatter_into(input, src, |base| ops::as_strided::call(base, size, stride, storage_offset))
+}
+
+pub fn chunk_cat(
+    tensors: &[Tensor],
+    dim: i64,
+    chunks: i64,
+    out: Option<&Tensor>,
+) -> Result<Tensor> {
+    torch_check!(chunks > 0, "_chunk_cat expects positive num_chunks");
+    let first = tensors.first().ok_or_else(|| {
+        torch2rust_c10::torch_error!(Runtime, "_chunk_cat expects a non-empty input tensor list")
+    })?;
+    let same = tensors.iter().all(|x| x.dim() == first.dim());
+    let dim = if same { maybe_wrap_dim(dim, first.dim(), false)? } else { dim };
+    let mut parts = Vec::with_capacity(tensors.len());
+    for x in tensors {
+        torch_check!(x.numel() > 0, "_chunk_cat expects non-empty tensor");
+        torch_check!(
+            x.dtype() == first.dtype() && x.device() == first.device(),
+            "_chunk_cat expects all inputs to have the same dtype and device"
+        );
+        torch_check!(
+            (0..x.dim()).contains(&dim),
+            "_chunk_cat expects dim < ndim for all input tensors"
+        );
+        let mut shape = x.sizes();
+        let axis = dim as usize;
+        torch_check!(
+            shape[..axis] == first.sizes()[..axis],
+            "_chunk_cat expects matching leading dimensions"
+        );
+        let len = shape[axis];
+        let extra = (chunks - len % chunks) % chunks;
+        let padded = if extra == 0 {
+            x.shallow_clone()
+        } else {
+            shape[axis] = len
+                .checked_add(extra)
+                .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "chunk size overflow"))?;
+            let y = ops::new_zeros::call(x, &shape, None, None, None, None)?;
+            ops::copy_::call(&ops::narrow::call(&y, dim, 0, len)?, x, false)?;
+            y
+        };
+        shape.truncate(axis);
+        shape.extend([chunks, -1]);
+        parts.push(ops::reshape::call(&padded, &shape)?);
+    }
+    match out {
+        None => ops::cat::call(&parts, dim + 1),
+        Some(y) => ops::cat_out::call(&parts, dim + 1, y),
+    }
 }

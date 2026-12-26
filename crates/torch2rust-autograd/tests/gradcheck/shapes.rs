@@ -3,6 +3,57 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "as_strided_scatter" [M, &[2]], |x| ops::as_strided_scatter::call(&x[0], &x[1], &[2], &[2], Some(1));
+    "unsafe_split" [M], |x| ops::unsafe_split::call(&x[0], 1, 1)?[0].try_clone();
+    "unsafe_split_with_sizes" [M], |x| ops::unsafe_split_with_sizes::call(&x[0], &[1, 2], 1)?[1].try_clone();
+    "slice_inverse" [M, M], |x| ops::slice_inverse::call(&x[0], &x[1], 0, None, None, 1);
+    "_unsafe_index" [M], |x| ops::_unsafe_index::call(&x[0], &[Some(index(&[0,1], &[2]))]);
+    "_unsafe_index_put" [M, M], |x| ops::_unsafe_index_put::call(&x[0], &[Some(index(&[0,1], &[2]))], &x[1], true);
+    "_unsafe_masked_index" [M], |x| ops::_unsafe_masked_index::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &[Some(index(&[0,1], &[2]))], 1.into());
+    "_unsafe_masked_index_put_accumulate" [M, M], |x| ops::_unsafe_masked_index_put_accumulate::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &[Some(index(&[0,1], &[2]))], &x[1]);
+
+    "block_diag" [M, &[3], &[]], |x| ops::block_diag::call(x);
+    "view_copy" [M], |x| ops::view_copy::call(&x[0], &[3, 2]);
+    "_reshape_copy" [M], |x| ops::_reshape_copy::call(&x[0], &[3, 2]);
+    "as_strided_copy" [M], |x| ops::as_strided_copy::call(&x[0], &[2], &[2], Some(1));
+    "_neg_view_copy" [M], |x| ops::_neg_view_copy::call(&x[0]);
+    "_reshape_alias_copy" [M], |x| ops::_reshape_alias_copy::call(&x[0], &[3, 2], &[2, 1]);
+    "diagonal_copy" [M], |x| ops::diagonal_copy::call(&x[0], 0, 0, 1);
+    "expand_copy" [M], |x| ops::expand_copy::call(&x[0], &[2, 2, 3], false);
+    "permute_copy" [M], |x| ops::permute_copy::call(&x[0], &[1, 0]);
+    "select_copy" [M], |x| ops::select_copy::call(&x[0], 1, 1);
+    "slice_copy" [M], |x| ops::slice_copy::call(&x[0], 1, None, None, 2);
+    "squeeze_copy" [M], |x| ops::squeeze_copy::call(&x[0]);
+    "squeeze_copy_dim" [M], |x| ops::squeeze_copy_dim::call(&x[0], 0);
+    "squeeze_copy_dims" [M], |x| ops::squeeze_copy_dims::call(&x[0], &[1]);
+    "unsqueeze_copy" [M], |x| ops::unsqueeze_copy::call(&x[0], 0);
+    "t_copy" [M], |x| ops::t_copy::call(&x[0]);
+    "transpose_copy" [M], |x| ops::transpose_copy::call(&x[0], 0, 1);
+    "unfold_copy" [M], |x| ops::unfold_copy::call(&x[0], 1, 2, 1);
+    "narrow_copy" [M], |x| ops::narrow_copy::call(&x[0], 1, 0, 2);
+    "diag_embed" [M], |x| ops::diag_embed::call(&x[0], 1, -2, -1);
+    "split_copy" [M], |x| ops::split_copy::call(&x[0], 1, 1)?[0].try_clone();
+    "split_with_sizes_copy" [M], |x| ops::split_with_sizes_copy::call(&x[0], &[1,2], 1)?[1].try_clone();
+    "unbind_copy" [M], |x| ops::unbind_copy::call(&x[0], 0)?[1].try_clone();
+    "complex copies" [&[3, 2]], |x| ops::view_as_real_copy::call(&ops::view_as_complex::call(&x[0])?);
+
+    "rot90" [M], |x| ops::rot90::call(&x[0], 1, &[0, 1]);
+    "select_scatter" [M, &[3]], |x| ops::select_scatter::call(&x[0], &x[1], 0, 1);
+    "slice_scatter" [M, &[2, 2]], |x| ops::slice_scatter::call(&x[0], &x[1], 1, None, None, 2);
+    "diagonal_scatter" [M, &[2]], |x| ops::diagonal_scatter::call(&x[0], &x[1], 0, 0, 1);
+    "reflection_pad1d" [&[2, 3]], |x| ops::reflection_pad1d::call(&x[0], &[1; 2]);
+    "reflection_pad1d_backward" [&[2, 5], &[2, 3]], |x| ops::reflection_pad1d_backward::call(&x[0], &x[1], &[1; 2]);
+    "reflection_pad2d" [&[2, 3, 3]], |x| ops::reflection_pad2d::call(&x[0], &[1; 4]);
+    "reflection_pad2d_backward" [&[2, 5, 5], &[2, 3, 3]], |x| ops::reflection_pad2d_backward::call(&x[0], &x[1], &[1; 4]);
+    "reflection_pad3d" [&[2, 3, 3, 3]], |x| ops::reflection_pad3d::call(&x[0], &[1; 6]);
+    "reflection_pad3d_backward" [&[2, 5, 5, 5], &[2, 3, 3, 3]], |x| ops::reflection_pad3d_backward::call(&x[0], &x[1], &[1; 6]);
+    "replication_pad1d" [&[2, 3]], |x| ops::replication_pad1d::call(&x[0], &[1; 2]);
+    "replication_pad1d_backward" [&[2, 5], &[2, 3]], |x| ops::replication_pad1d_backward::call(&x[0], &x[1], &[1; 2]);
+    "replication_pad2d" [&[2, 3, 3]], |x| ops::replication_pad2d::call(&x[0], &[1; 4]);
+    "replication_pad2d_backward" [&[2, 5, 5], &[2, 3, 3]], |x| ops::replication_pad2d_backward::call(&x[0], &x[1], &[1; 4]);
+    "replication_pad3d" [&[2, 3, 3, 3]], |x| ops::replication_pad3d::call(&x[0], &[1; 6]);
+    "replication_pad3d_backward" [&[2, 5, 5, 5], &[2, 3, 3, 3]], |x| ops::replication_pad3d_backward::call(&x[0], &x[1], &[1; 6]);
+    "constant_pad_nd" [M], |x| ops::constant_pad_nd::call(&x[0], &[1,-1], scalar(2.0));
     "clone" [M], |x| ops::clone::call(&x[0], None);
     "fill_" [M, &[]], |x| on_copy(&x[0], |y| ops::fill_::call(y, &x[1]));
     "fill__scalar" [M], |x| on_copy(&x[0], |y| ops::fill__scalar::call(y, scalar(2.0)));
@@ -61,6 +112,16 @@ const VIEWS: &[Case] = cases! {
 };
 
 const PLACES: &[Case] = cases! {
+    "scatter_reduce" [M, &[2, 2]], |x| ops::scatter_reduce::call(&x[0], 1, &index(&[1,1,0,1],&[2,2]), &x[1], "mean", true);
+    "index_reduce" [M, &[2, 2]], |x| ops::index_reduce::call(&x[0], 1, &index(&[1,1],&[2]), &x[1], "prod", true);
+    "index_copy" [M, &[2, 2]], |x| ops::index_copy::call(&x[0], 1, &index(&[2, 0], &[2]), &x[1]);
+    "index_fill" [M], |x| ops::index_fill::call(&x[0], 1, &index(&[1, 2], &[2]), scalar(1.0));
+    "index_fill tensor" [M, &[]], |x| ops::index_fill_int_tensor::call(&x[0], 1, &index(&[1, 1], &[2]), &x[1]);
+    "masked_scatter_backward" [M], |x| ops::masked_scatter_backward::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), M);
+    "take" [M], |x| ops::take::call(&x[0], &index(&[0, -1, 0], &[3]));
+    "put" [M, &[2]], |x| ops::put::call(&x[0], &index(&[0, -1], &[2]), &x[1], false);
+    "masked_select" [M], |x| ops::masked_select::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]));
+    "masked_scatter" [M, &[5]], |x| ops::masked_scatter::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &x[1]);
     "cat" [M, &[2, 1]], |x| ops::cat::call(x, 1);
     "stack" [M, M], |x| ops::stack::call(x, 1);
     "repeat" [M], |x| ops::repeat::call(&x[0], &[2, 1, 2]);
@@ -94,6 +155,8 @@ const PLACES: &[Case] = cases! {
 tests! { views VIEWS, places PLACES }
 
 pub(super) const NOT_CHECKED: &[&str] = &[
+    // PyTorch rejects reverse mode on complex outputs of this operator. See coverage.rs.
+    "ViewAsComplexBackward0_copy",
     // Only the formula of another operator calls these, and `index_put` covers them.
     "IndexPutImplBackward0",
 ];

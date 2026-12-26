@@ -40,7 +40,10 @@ pub fn rust_names<'a>(
             .or_else(|| overloads.iter().find(|f| !takes_dimname(f) && !f.is_out_fn()));
         for func in overloads {
             let overload = &func.name.overload_name;
-            let name = if plain.is_some_and(|plain| plain.name == func.name) {
+            // Keep the plain name for Python's Tensor.scatter_reduce (scatter_reduce.two).
+            let name = if base == "scatter" && overload == "reduce" {
+                "scatter_with_reduce".to_owned()
+            } else if plain.is_some_and(|plain| plain.name == func.name) {
                 let renamed = RENAMED.iter().find(|(name, _)| name == base);
                 renamed.map_or(base.as_str(), |(_, name)| name).to_owned()
             } else if overload.is_empty() {

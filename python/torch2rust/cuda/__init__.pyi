@@ -3,6 +3,7 @@
 from . import memory as memory
 from . import random as random
 from . import streams as streams
+from torch2rust._C import AcceleratorError as AcceleratorError
 from torch2rust._C import OutOfMemoryError as OutOfMemoryError
 from torch2rust._C._cuda import Event as Event
 from torch2rust._C._cuda import Stream as Stream

@@ -50,16 +50,24 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
 - **Losses:** `BCELoss`, `SmoothL1Loss`, `HuberLoss`, `KLDivLoss` and others. `BCEWithLogitsLoss` is there.
-- **Functions of `nn.functional`:** `pad`, `interpolate`, `normalize` and the losses for which there is no layer
+- **Functions of `nn.functional`:** `interpolate`, `normalize` and the losses for which there is no layer
 - **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
 
 Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
-`torch2rust.from_numpy(tensor.numpy())`. Using a tensor of one package in a function of the other is a `TypeError`.
+`torch2rust.from_numpy(tensor.numpy())`. You can also use `torch2rust.from_dlpack(tensor.detach())` or
+`torch.from_dlpack(rust_tensor.detach())` on the CPU. Both packages see writes to the shared memory.
+Pass `copy=True` to get independent memory. Use a capsule from `to_dlpack` only once, and only from a trusted
+producer. GPU exchange is unavailable because the two runtimes cannot coordinate the lifetime and ordering
+of work on the same buffer. Passing tensors directly between ordinary operators raises `TypeError`.
 
 In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`, `prefetch_factor` or
 `persistent_workers`. The Python package has them.
 
 ## What differs on purpose
+
+- `frombuffer` pins a writable, contiguous Python buffer until the last tensor view is gone. The address
+  must be aligned for the requested type. A read-only buffer is copied with a warning because the tensor
+  API allows writes. `asarray(..., copy=False)` rejects a read-only buffer when sharing would be unsafe.
 
 **Nothing moves to the CPU without telling you.** An operator that `mps` lacks is an error. PyTorch can compute it on
 the CPU instead, if `PYTORCH_ENABLE_MPS_FALLBACK=1` is set.
@@ -96,6 +104,16 @@ in PyTorch they end the process on `mps`.
   `asin(-2)`. torch2rust follows the principal branch used on the CPU. The inverse identities are
   checked in `python/tests/test_pointwise_division.py`. For complex `sinc(0)`, torch2rust uses the
   limit of one, as on the CPU. PyTorch on MPS returns zero.
+
+- For the mean of `binary_cross_entropy_with_logits`, the gradient of PyTorch divides by the size of `input`
+  or `target` and not by the number of elements in the mean. That is too large by a factor of 24 if an input
+  of shape `[1, 1]` meets a target of shape `[2, 3, 4]` and gradients of gradients are recorded. torch2rust
+  divides by the number of elements, which agrees with finite differences and with PyTorch for expanded inputs.
+
+- For `as_strided_scatter`, PyTorch 2.12.1 sends the base gradient to the overwritten elements.
+  torch2rust sends it to the elements that survived. Replacing positions 1 and 3 of a six-element vector
+  makes its sum independent of the original values at 1 and 3. The test changes one element at a time
+  and measures the exact change in the sum.
 
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.

@@ -94,6 +94,7 @@ mod storage;
 #[path = "TypeInfo.rs"]
 mod type_info;
 mod utils;
+mod windows;
 
 use autograd::python_variable;
 use binding::{Binding, Place};
@@ -181,6 +182,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // Before the first tensor, so that a process that is copied later knows what it is.
     torch2rust_cpu::engine::fork::register();
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("AcceleratorError", py.get_type::<exceptions::AcceleratorError>())?;
     module.add("OutOfMemoryError", py.get_type::<exceptions::OutOfMemoryError>())?;
     missing::init(module)?;
     dtype::init(module)?;
@@ -233,7 +235,9 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
+    windows::init(module)?;
     utils::tensor_numpy::init(&functions)?;
+    utils::dlpack::init(&functions)?;
     nn::init(module)?;
     let attention = module.getattr("_modules")?.getattr("MultiheadAttention")?;
     missing::add_missing_members(&attention.cast_into::<PyType>()?, "torch.nn.MultiheadAttention")?;

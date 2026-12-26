@@ -213,7 +213,9 @@ fn write_call<'a>(
         let Some(i) = index(signature, given) else {
             return Err(Error::new(format!("{} has no argument {given}", signature.name)));
         };
-        let value = write_argument(w, p, &p.name, i)?;
+        // `r` is the argument parser. combinations also has a parameter named r.
+        let variable = if p.name == "r" { "r_arg" } else { &p.name };
+        let value = write_argument(w, p, variable, i)?;
         // The signature of Python hides a default such as `dtype=long`.
         let is_option = signature.tensor_options_args.iter().any(|a| a.name == given);
         let default = p.argument.default.as_deref().filter(|default| *default != "None");
