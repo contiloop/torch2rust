@@ -277,6 +277,12 @@ impl TransformerEncoderLayer {
         opts: TransformerEncoderLayerForwardOpts,
     ) -> Result<Tensor> {
         let mask = |mask, name| functional::canonical_mask(mask, name, src.dtype());
+        functional::check_mask_types(
+            opts.src_key_padding_mask,
+            "src_key_padding_mask",
+            opts.src_mask,
+            "src_mask",
+        );
         let padding = mask(opts.src_key_padding_mask, "src_key_padding_mask")?;
         let src_mask = mask(opts.src_mask, "src_mask")?;
         let attention = MultiheadAttentionForwardOpts {
@@ -434,7 +440,8 @@ impl TransformerEncoder {
             eps: [encoder_layer.norm1.eps, encoder_layer.norm2.eps],
             num_heads: attention.num_heads,
         };
-        let use_nested_tensor = enable_nested_tensor && layer.why_not().is_none();
+        let use_nested_tensor =
+            NestedTensorConditions::use_nested_tensor(enable_nested_tensor, layer.why_not());
         Ok(TransformerEncoder { layers, norm, enable_nested_tensor, use_nested_tensor, mask_check })
     }
 
@@ -482,6 +489,16 @@ pub struct NestedTensorConditions {
 }
 
 impl NestedTensorConditions {
+    #[doc(hidden)]
+    pub fn use_nested_tensor(enabled: bool, reason: Option<&str>) -> bool {
+        if let Some(reason) = reason.filter(|_| enabled) {
+            torch2rust_c10::torch_warn!(
+                "enable_nested_tensor is True, but self.use_nested_tensor is False because {reason}"
+            );
+        }
+        enabled && reason.is_none()
+    }
+
     /// Why it does not use them, in the words of its warning.
     pub fn why_not(&self) -> Option<&'static str> {
         [
@@ -534,6 +551,12 @@ impl EncoderPass {
         mask_check: Option<bool>,
     ) -> Result<EncoderPass> {
         let mask = |mask, name| functional::canonical_mask(mask, name, src.dtype());
+        functional::check_mask_types(
+            opts.src_key_padding_mask,
+            "src_key_padding_mask",
+            opts.mask,
+            "mask",
+        );
         let padding = mask(opts.src_key_padding_mask, "src_key_padding_mask")?;
         let src_mask = mask(opts.mask, "mask")?;
         let len_dim = i64::from(src.dim() != 2 && first.batch_first);

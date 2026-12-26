@@ -113,6 +113,10 @@ pub fn scatter_reduce_shape(
     src: &Tensor,
     reduce: &str,
 ) -> Result<()> {
+    torch2rust_c10::torch_warn_once!(
+        "The reduce argument of torch.scatter with Tensor src is deprecated and will be removed in a \
+         future PyTorch release. Use torch.scatter_reduce instead for more reduction options."
+    );
     scatter_shape_with(outputs, self_, dim, index, Some(src), Some(reduce))
 }
 
@@ -321,6 +325,13 @@ pub fn _index_put_impl_(
     kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
 ) -> Result<Tensor> {
     check_index_count(self_, indices)?;
+    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+        torch2rust_c10::torch_warn!(
+            "Use of index_put_ on expanded tensors is deprecated. Please clone() the tensor before \
+             performing this operation. This also applies to advanced indexing e.g. tensor[indices] = \
+             tensor"
+        );
+    }
     if !accumulate && let Some(mask) = can_dispatch_to_masked_fill(self_, indices, values)? {
         return ops::masked_fill__scalar::call(self_, &mask, ops::item::call(values)?);
     }
@@ -469,6 +480,13 @@ pub fn masked_fill__scalar(
         "masked_fill_ only supports boolean masks, but got mask with dtype {}",
         mask.dtype()
     );
+    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+        torch2rust_c10::torch_warn!(
+            "Use of masked_fill_ on expanded tensors is deprecated. Please clone() the tensor before \
+             performing this operation. This also applies to advanced indexing e.g. tensor[mask] = \
+             scalar"
+        );
+    }
     if !mask.is_same(self_) {
         assert_no_partial_overlap(&self_.meta(), &mask.meta())?;
     }

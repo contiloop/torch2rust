@@ -14,7 +14,7 @@
 use crate::binding::{Binding, Object, binding};
 use crate::class::NewClass;
 use crate::exceptions::{OrRaise, without_gil};
-use crate::nn::functional::{Legacy, warn_about_implicit_dim, warn_about_sizes};
+use crate::nn::functional::Legacy;
 use crate::nn::module::{MODULE, init_state, load_from_state_dict};
 use crate::nn::settings::{
     Attribute, Fields, Optional, Options, Setting, default_of, fields, options, read_factory,
@@ -172,17 +172,6 @@ where
 {
     let (layer, input) = (L::load(r.self_object())?, r.tensor(0)?);
     r.call(|| layer.try_forward(&input))
-}
-
-/// `forward` of layers that can take an input without a dimension to work on.
-fn forward_along<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
-where
-    L: Fields + for<'a> Forward<&'a Tensor, Output = Tensor>,
-{
-    if r.self_object().getattr("dim")?.is_none() {
-        warn_about_implicit_dim(r.py(), "softmax")?;
-    }
-    forward::<L>(r)
 }
 
 fn extra_repr<'py, L: Fields + Module>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -682,16 +671,6 @@ where
     r.call(|| loss.try_forward((&input, &target)))
 }
 
-/// The losses that broadcast warn if the sizes differ, because that is mostly a mistake.
-fn forward_loss_of_elements<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
-where
-    L: Fields + for<'a> Forward<(&'a Tensor, &'a Tensor), Output = Tensor>,
-{
-    let (input, target) = (r.tensor(0)?, r.tensor(1)?);
-    warn_about_sizes(r.py(), &input, &target)?;
-    forward_loss::<L>(r)
-}
-
 macro_rules! loss {
     ($init:expr, $forward:path) => {
         vec![$init, binding!(Class, c"forward", ["forward(Tensor input, Tensor target)"], $forward)]
@@ -906,10 +885,10 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
     file.add("Sigmoid", module, "`1 / (1 + exp(-x))`\n", methods)?;
     let methods = vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Tanh>)];
     file.add("Tanh", module, "The hyperbolic tangent.\n", methods)?;
-    let mut methods = layer!(nn::Softmax, forward_along::<nn::Softmax>);
+    let mut methods = layer!(nn::Softmax, forward::<nn::Softmax>);
     methods.push(binding!(Class, c"__init__", ["__init__(PyObject* dim=None)"], init_softmax));
     file.add("Softmax", module, "`exp(x) / sum(exp(x))` along the dimension `dim`.\n", methods)?;
-    let mut methods = layer!(nn::LogSoftmax, forward_along::<nn::LogSoftmax>);
+    let mut methods = layer!(nn::LogSoftmax, forward::<nn::LogSoftmax>);
     methods.push(binding!(Class, c"__init__", ["__init__(PyObject* dim=None)"], init_log_softmax));
     file.add("LogSoftmax", module, "The logarithm of `Softmax`.\n", methods)?;
     let methods = vec![
@@ -935,13 +914,13 @@ fn losses(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
     let weighted = file.add("_WeightedLoss", &base, "Losses with weights.\n", Vec::new())?;
     let methods = loss!(
         binding!(Class, c"__init__", simple_loss_signature, init_l1_loss, ""),
-        forward_loss_of_elements::<nn::L1Loss>
+        forward_loss::<nn::L1Loss>
     );
     let doc = "The mean of `abs(input - target)`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";
     file.add("L1Loss", &base, doc, methods)?;
     let methods = loss!(
         binding!(Class, c"__init__", simple_loss_signature, init_mse_loss, ""),
-        forward_loss_of_elements::<nn::MSELoss>
+        forward_loss::<nn::MSELoss>
     );
     let doc =
         "The mean of `(input - target) ** 2`. `reduction` is `'mean'`, `'sum'` or `'none'`.\n";

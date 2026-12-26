@@ -390,6 +390,18 @@ fn check_dimensions(
     Ok(is_batched)
 }
 
+#[doc(hidden)]
+pub fn check_mask_types(mask: Option<&Tensor>, name: &str, other: Option<&Tensor>, other_name: &str) {
+    if let (Some(mask), Some(other)) = (mask, other)
+        && (mask.is_floating_point() || mask.dtype() == ScalarType::Bool)
+        && mask.dtype() != other.dtype() {
+        torch2rust_c10::torch_warn!(
+            "Support for mismatched {name} and {other_name} is deprecated. Use same type for both \
+             instead."
+        );
+    }
+}
+
 /// `_canonical_mask`: a `bool` mask, which is true at the hidden places, becomes one that is added to the
 /// scores. The original warns if two masks have different types.
 #[doc(hidden)]
@@ -512,6 +524,7 @@ pub(crate) fn multi_head_attention(
     let [[tgt_len, bsz, embed_dim], [src_len, ..], _] = sizes;
 
     let key_padding_mask = opts.key_padding_mask;
+    check_mask_types(key_padding_mask, "key_padding_mask", opts.attn_mask, "attn_mask");
     let mut key_padding_mask = canonical_mask(key_padding_mask, "key_padding_mask", dtype)?;
     if !is_batched && let Some(mask) = &key_padding_mask {
         key_padding_mask = Some(ops::unsqueeze::call(mask, 0)?);
@@ -785,6 +798,15 @@ fn weighted(losses: &Tensor, weight: &Tensor, reduction: Reduction) -> Result<Te
 /// Expands both tensors to their common shape. The original warns if the sizes differ, because that is
 /// mostly a mistake.
 fn broadcast(input: &Tensor, target: &Tensor) -> Result<(Tensor, Tensor)> {
+    if !input.is_same_size(target) {
+        torch2rust_c10::torch_warn!(
+            "Using a target size (torch.Size({:?})) that is different to the input size \
+             (torch.Size({:?})). This will likely lead to incorrect results due to broadcasting. \
+             Please ensure they have the same size.",
+            target.sizes(),
+            input.sizes()
+        );
+    }
     let size = torch2rust_aten::expand_utils::infer_size(&input.sizes(), &target.sizes())?;
     Ok((ops::expand::call(input, &size, false)?, ops::expand::call(target, &size, false)?))
 }

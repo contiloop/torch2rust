@@ -59,13 +59,6 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **Why not solved:** several of these functions have more than one form, which a signature cannot say. Those with one could
   get theirs in `Binding::definition` (`python/src/binding.rs`).
 
-## No warnings in Rust and C
-
-- **When:** a call for which PyTorch prints a warning, such as different shapes in `mse_loss` or `softmax` without `dim`. The
-  Python package prints them itself (`warn` in `python/src/Exceptions.rs`).
-- **Suffers:** a mistake that PyTorch points out stays unnoticed.
-- **Why not solved:** c10 has no mechanism for warnings yet. It needs one that each language can redirect.
-
 ## A killed process leaves a temporary file
 
 - **When:** the process is killed while it saves. A file `.torch2rust-*.tmp` stays next to the target.

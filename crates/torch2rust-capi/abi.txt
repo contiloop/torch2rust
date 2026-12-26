@@ -16,6 +16,8 @@ T2R_ERROR_IO = 10
 T2R_ERROR_UNPICKLING = 11
 T2R_ERROR_INTERNAL = 12
 const char* t2r_last_error()
+typedef void (*t2r_warning_handler)(const char* category, const char* message, void* context)
+t2r_status t2r_set_warning_handler(t2r_warning_handler handler, void* context)
 typedef int32_t t2r_bool
 typedef int32_t t2r_dtype
 T2R_UINT8 = 0

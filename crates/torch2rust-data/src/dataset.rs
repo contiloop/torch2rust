@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/utils/data/dataset.py (missing: StackDataset, ConcatDataset, ChainDataset, and in Rust IterableDataset and the warning of random_split about empty parts)
+//   partial torch/utils/data/dataset.py (missing: StackDataset, ConcatDataset, ChainDataset, and in Rust IterableDataset)
 //   partial torch/csrc/api/include/torch/data/datasets/base.h (missing: BatchDataset, StreamDataset, map)
 //   merged  torch/csrc/api/include/torch/data/datasets/tensor.h
 //   merged  torch/csrc/api/include/torch/data/example.h
@@ -390,6 +390,13 @@ fn distribute(len: usize, fractions: &[f64]) -> Result<Vec<usize>> {
     let num_parts = lengths.len();
     for i in 0..remainder {
         lengths[i % num_parts] += 1;
+    }
+    for (i, &length) in lengths.iter().enumerate() {
+        if length == 0 {
+            torch2rust_c10::torch_warn!(
+                "Length of split at index {i} is 0. This might result in an empty dataset."
+            );
+        }
     }
     Ok(lengths)
 }

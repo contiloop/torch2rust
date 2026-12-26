@@ -35,23 +35,6 @@ impl Legacy {
     }
 }
 
-/// Says that a loss broadcasts, because that is mostly a mistake.
-pub fn warn_about_sizes(py: Python<'_>, input: &Tensor, target: &Tensor) -> PyResult<()> {
-    if input.is_same_size(target) {
-        return Ok(());
-    }
-    warn(
-        py,
-        &format!(
-            "Using a target size (torch.Size({:?})) that is different to the input size (torch.Size({:?})). \
-             This will likely lead to incorrect results due to broadcasting. Please ensure they have the \
-             same size.",
-            target.sizes(),
-            input.sizes()
-        ),
-    )
-}
-
 fn embedding<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (input, weight, opts) = (r.tensor(0)?, r.tensor(1)?, Options::read(r, 2)?);
     r.call(|| functional::try_embedding_opts(&input, &weight, opts))
@@ -248,7 +231,6 @@ macro_rules! element_losses {
     ($($name:ident: $function:ident;)*) => { $(
         fn $name<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
             let (input, target, weight) = (r.tensor(0)?, r.tensor(1)?, r.optional_tensor(5)?);
-            warn_about_sizes(r.py(), &input, &target)?;
             let reduction = Legacy { size_average: 2, reduce: 3, reduction: 4 }.read(r)?;
             let opts = LossOpts { reduction, weight: weight.as_deref() };
             r.call(|| functional::$function(&input, &target, opts))

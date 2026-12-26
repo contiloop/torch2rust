@@ -13,6 +13,11 @@ use support::program::{check, compile};
 use support::{CRATE, Folder, WARNINGS, dynamic_library, include, libraries, run, source};
 
 #[test]
+fn warnings() {
+    check("warnings", &[]);
+}
+
+#[test]
 fn a_session() {
     assert!(check("session", &["FOLDER"]).ends_with("the session is over\n"));
 }

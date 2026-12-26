@@ -127,6 +127,19 @@ impl Node for AccumulateGrad {
         if let Some(grad) = AccumulateGrad::accumulate_grad(&variable, new_grad)? {
             meta.replace_grad(Some(grad.into_impl()));
         }
+        if let Some(grad) = variable.grad()
+            && !obeys_layout_contract(&grad, &variable)
+        {
+            torch2rust_c10::torch_warn_once!(
+                "grad and param do not obey the gradient layout contract. This is not an error, but \
+                 may impair performance.\ngrad.sizes() = {:?}, strides() = {:?}\nparam.sizes() = \
+                 {:?}, strides() = {:?}",
+                grad.sizes(),
+                grad.strides(),
+                variable.sizes(),
+                variable.strides()
+            );
+        }
         Ok(Vec::new())
     }
 

@@ -203,6 +203,7 @@ impl Default for KaimingOpts<'_> {
 /// which there is nothing to do.
 fn kaiming_std(tensor: &Tensor, opts: &KaimingOpts) -> Result<Option<f64>> {
     if tensor.sizes().contains(&0) {
+        torch2rust_c10::torch_warn!("Initializing zero-element tensors is a no-op");
         return Ok(None);
     }
     let (fan_in, fan_out) = calculate_fan_in_and_fan_out(tensor)?;

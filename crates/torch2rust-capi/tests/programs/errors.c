@@ -234,6 +234,12 @@ static void modules(void) {
     t2r_module_free(linear);
 }
 
+static void duplicate_warning(const char* category, const char* message, void* context) {
+    EXPECT(strcmp(category, "UserWarning") == 0);
+    EXPECT(strstr(message, "duplicate parameters") != NULL);
+    ++*(int*)context;
+}
+
 static void optimizers(void) {
     t2r_optimizer *adam = NULL, *result = GARBAGE;
     t2r_tensor *x = floats((const float[]){1, 2}, 1, 2), *y = NULL;
@@ -242,7 +248,11 @@ static void optimizers(void) {
     FAILS(T2R_ERROR_VALUE, "empty parameter list", t2r_sgd_new(NULL, 0, NULL, &result));
     EXPECT(result == NULL);
     FAILS(T2R_ERROR_VALUE, "non-leaf", t2r_sgd_new(&y, 1, NULL, &result));
+    int warnings = 0;
+    OK(t2r_set_warning_handler(duplicate_warning, &warnings));
     FAILS(T2R_ERROR_VALUE, "duplicate", t2r_sgd_new((t2r_tensor*[]){x, x}, 2, NULL, &result));
+    EXPECT(warnings == 1);
+    OK(t2r_set_warning_handler(NULL, NULL));
     t2r_adam_options options;
     OK(t2r_adam_options_init(&options));
     options.betas[1] = 1.0;

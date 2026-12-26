@@ -64,16 +64,16 @@ kernel_family! { reductions
         min_unary_out: |self_, out| reduce_ops::min_unary_out(self_, out, |_, _| Ok(())),
         prod: |self_, dtype| reduce_ops::prod(self_, dtype, |_| Ok(())),
         std_correction: |self_, dim, correction, keepdim| {
-            reduce_ops::std_var(self_, dim, correction, keepdim, |_, _| Ok(()))
+            reduce_ops::std_var("std", self_, dim, correction, keepdim, |_, _| Ok(()))
         },
         std_correction_out: |self_, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |_, _| Ok(()))
+            reduce_ops::std_var_out("std", self_, dim, correction, keepdim, out, |_, _| Ok(()))
         },
         var_correction: |self_, dim, correction, keepdim| {
-            reduce_ops::std_var(self_, dim, correction, keepdim, |_, _| Ok(()))
+            reduce_ops::std_var("var", self_, dim, correction, keepdim, |_, _| Ok(()))
         },
         var_correction_out: |self_, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |_, _| Ok(()))
+            reduce_ops::std_var_out("var", self_, dim, correction, keepdim, out, |_, _| Ok(()))
         },
     }
 }

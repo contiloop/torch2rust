@@ -13,14 +13,13 @@
 //! another thread computes with the tensor gets undefined numbers, as with PyTorch.
 
 use crate::binding::Object;
-use crate::exceptions::{OrRaise, warn, without_gil};
+use crate::exceptions::{OrRaise, without_gil};
 use crate::storage::address;
 use crate::utils::python_arg_parser::type_name;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyTuple, PyType};
-use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust::{DeviceType, Layout, ScalarType, Tensor};
 use torch2rust_aten::ops;
 use torch2rust_c10::allocator::DataPtr;
@@ -208,18 +207,19 @@ pub fn tensor_from_numpy(object: &Bound<'_, PyAny>) -> PyResult<Tensor> {
 
 /// Whether NumPy lets a program write to the array. If not, this warns once.
 pub fn warn_if_not_writeable(object: &Bound<'_, PyAny>) -> PyResult<()> {
-    static WARNED: AtomicBool = AtomicBool::new(false);
     let is_writeable = object.getattr("flags")?.getattr("writeable")?.extract::<bool>()?;
-    if is_writeable || WARNED.swap(true, Ordering::Relaxed) {
+    if is_writeable {
         return Ok(());
     }
-    warn(
-        object.py(),
-        "The given NumPy array is not writable, and PyTorch does not support non-writable tensors. \
+    without_gil(object.py(), || {
+        torch2rust_c10::torch_warn_once!(
+            "The given NumPy array is not writable, and PyTorch does not support non-writable tensors. \
          This means writing to this tensor will result in undefined behavior. You may want to copy \
          the array to protect its data or make it writable before converting it to a tensor. This \
-         type of warning will be suppressed for the rest of this program.",
-    )
+         type of warning will be suppressed for the rest of this program."
+        );
+        Ok(())
+    })
 }
 
 #[pyfunction]

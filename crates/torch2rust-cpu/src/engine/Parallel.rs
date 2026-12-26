@@ -101,14 +101,22 @@ pub(crate) fn available_threads() -> usize {
 /// Calls `f` with every number below `num_tasks`, each on a thread of its own as far as threads
 /// are free. `num_tasks` is at most [`available_threads`].
 pub(crate) fn run_tasks(num_tasks: usize, f: impl Fn(usize) + Sync) {
+    let warnings = std::sync::Mutex::new(Vec::new());
     let task = |index: usize| {
         let _region = RegionGuard::new(index);
-        f(index);
+        let (_, pending) = torch2rust_c10::warnings::collect(|| f(index));
+        if !pending.is_empty() {
+            warnings.lock().unwrap().extend(pending);
+        }
     };
     if num_tasks <= 1 {
-        return (0..num_tasks).for_each(task);
+        (0..num_tasks).for_each(task);
+    } else {
+        Pool::get().run(num_tasks, &task);
     }
-    Pool::get().run(num_tasks, &task);
+    for warning in warnings.into_inner().unwrap() {
+        warning.submit();
+    }
 }
 
 /// Into how many ranges `len` elements are divided, and the length of all but the last.

@@ -238,7 +238,8 @@ impl Setting for PaddingMode {
 
 impl Setting for Reduction {
     fn from_object(object: &Bound<'_, PyAny>) -> PyResult<Reduction> {
-        object.extract::<String>()?.parse().or_raise()
+        let name = object.extract::<String>()?;
+        crate::exceptions::without_gil(object.py(), || name.parse())
     }
 
     fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {

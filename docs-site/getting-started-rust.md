@@ -98,3 +98,26 @@ and `mnist_cnn` read digits, and `char_gpt` learns to write like Shakespeare. In
 cargo xtask data
 cargo run --release -p mnist_mlp
 ```
+
+## Warnings
+
+The default handler writes `UserWarning: message` or `DeprecationWarning: message` to standard error.
+To collect warnings on one thread, install a callback and restore the previous one when done.
+
+```rust
+use std::sync::{Arc, Mutex};
+use torch2rust as torch;
+
+let messages = Arc::new(Mutex::new(Vec::new()));
+let collected = messages.clone();
+let previous = torch::set_thread_warning_handler(Some(Arc::new(move |warning| {
+    collected.lock().unwrap().push(warning.message.clone());
+})));
+let _ = torch::nn::functional::softmax(&torch::ones([2]), None);
+torch::set_thread_warning_handler(previous);
+assert_eq!(messages.lock().unwrap().len(), 1);
+```
+
+Use `set_warning_handler` for the whole process. A thread override takes precedence. Callbacks must be
+`Send + Sync` and can call operators. A warning marked once appears once per process unless you call
+`set_warn_always(true)`. Use `is_warn_always_enabled()` to read the current setting.

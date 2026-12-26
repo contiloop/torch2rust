@@ -52,6 +52,12 @@ pub fn expand_masks(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<Indice
             result.push(index.as_ref().map(Tensor::shallow_clone));
             continue;
         };
+        if mask.dtype() == ScalarType::Byte {
+            torch2rust_c10::torch_warn!(
+                "indexing with dtype torch.uint8 is now deprecated, please use a dtype torch.bool \
+                 instead."
+            );
+        }
         check_mask(self_, mask, result.len())?;
         let places = ops::nonzero::call(mask)?;
         for dim in 0..mask.dim() {

@@ -287,19 +287,10 @@ fn index_sampler<'py>(slf: &Bound<'py, PyAny>) -> PyResult<Object<'py>> {
 /// `check_worker_number_rationality`: warns about more workers than the machine has cores.
 fn check_workers<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let num_workers: usize = r.self_object().getattr("num_workers")?.extract()?;
-    let cores = std::thread::available_parallelism().map_or(0, usize::from);
-    if num_workers > cores.max(1) {
-        warn(
-            r.py(),
-            &format!(
-                "This DataLoader will create {num_workers} worker processes in total. Our suggested max \
-                 number of worker in current system is {cores}, which is smaller than what this DataLoader \
-                 is going to create. Please be aware that excessive worker creation might get DataLoader \
-                 running slow or even freeze, lower the worker number to avoid potential slowness/freeze if \
-                 necessary."
-            ),
-        )?;
-    }
+    without_gil(r.py(), || {
+        torch2rust_data::dataloader::check_worker_number_rationality(num_workers);
+        Ok(())
+    })?;
     none(r.py())
 }
 
@@ -308,6 +299,7 @@ fn get_iterator<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     if slf.getattr("num_workers")?.eq(0)? {
         Ok(Bound::new(py, _SingleProcessDataLoaderIter::new(slf)?)?.into_any())
     } else {
+        slf.call_method0("check_worker_number_rationality")?;
         Ok(Bound::new(py, _MultiProcessingDataLoaderIter::new(slf)?)?.into_any())
     }
 }
@@ -360,6 +352,16 @@ impl Base {
     fn new(loader: &Bound<'_, PyAny>) -> PyResult<Base> {
         let py = loader.py();
         if flag(loader, "pin_memory")? {
+            let device: String = loader.getattr("pin_memory_device")?.extract()?;
+            if !device.is_empty() {
+                warn(
+                    py,
+                    &format!(
+                        "pin_memory_device is deprecated, the current accelerator will be used as the \
+                         device,ignore pin_memory_device='{device}'."
+                    ),
+                )?;
+            }
             if torch2rust::cuda::is_available() {
                 return Err(NotInTorch2rust::error("pinned memory for the device cuda"));
             }

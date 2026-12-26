@@ -89,6 +89,8 @@ impl SharedPtr {
 pub struct StorageGuard<'a> {
     /// In the order of the addresses.
     entries: SmallVec<[Entry<'a>; 4]>,
+    // Fields drop in order. Release every lock before invoking a handler.
+    _warnings: crate::warnings::Scope,
     /// Counts this thread as the holder, which another thread could not undo.
     not_send: PhantomData<*const ()>,
 }
@@ -199,7 +201,7 @@ pub fn lock_storages<'a>(
     }
 
     HELD.with_borrow_mut(|held| held.extend(entries.iter().map(|entry| address(entry.storage))));
-    Ok(StorageGuard { entries, not_send: PhantomData })
+    Ok(StorageGuard { entries, _warnings: crate::warnings::defer(), not_send: PhantomData })
 }
 
 /// For an operator in the destructor of a value that belongs to a thread.

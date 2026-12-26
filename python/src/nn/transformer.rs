@@ -7,7 +7,7 @@
 
 use crate::binding::{Binding, Object, binding};
 use crate::class::{KnownClass, NewClass};
-use crate::exceptions::{OrRaise, warn, without_gil};
+use crate::exceptions::{OrRaise, without_gil};
 use crate::nn::module::{MODULE, init_state};
 use crate::nn::settings::{Optional, default_of, read_factory};
 use crate::python_variable::{as_tensor, tensor_of, wrap};
@@ -141,6 +141,16 @@ fn mask<'py>(r: &PythonArgs<'_, 'py>, i: usize, name: &str, src: &Tensor) -> PyR
 fn forward_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, slf, src) = (r.py(), r.self_object(), r.required(0)?);
     let tensor = r.tensor(0)?;
+    let (padding, attention) = (r.optional_tensor(2)?, r.optional_tensor(1)?);
+    without_gil(py, || {
+        torch2rust::nn::functional::check_mask_types(
+            padding.as_deref(),
+            "src_key_padding_mask",
+            attention.as_deref(),
+            "src_mask",
+        );
+        Ok(())
+    })?;
     let padding = mask(r, 2, "src_key_padding_mask", &tensor)?;
     let src_mask = mask(r, 1, "src_mask", &tensor)?;
     let is_causal = r.truth(3)?.into_bound_py_any(py)?;
@@ -228,15 +238,10 @@ fn init_encoder<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     slf.setattr("enable_nested_tensor", enable_nested_tensor)?;
     slf.setattr("mask_check", mask_check)?;
     let why_not = why_no_nested_tensor(&layer)?;
-    if let Some(reason) = why_not.filter(|_| enable_nested_tensor) {
-        warn(
-            py,
-            &format!(
-                "enable_nested_tensor is True, but self.use_nested_tensor is False because {reason}"
-            ),
-        )?;
-    }
-    slf.setattr("use_nested_tensor", enable_nested_tensor && why_not.is_none())?;
+    let enabled = without_gil(py, || {
+        Ok(NestedTensorConditions::use_nested_tensor(enable_nested_tensor, why_not))
+    })?;
+    slf.setattr("use_nested_tensor", enabled)?;
     none(py)
 }
 

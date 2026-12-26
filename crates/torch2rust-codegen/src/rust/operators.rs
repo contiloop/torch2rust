@@ -117,6 +117,9 @@ fn write_operator(w: &mut Writer, operator: &Operator) -> Result<()> {
         }
         w.line("},");
         w.line("|| {");
+    } else {
+        // Factories have no tensor arguments to retry, but their kernels can warn.
+        w.line("let _warnings = torch2rust_c10::warnings::defer();");
     }
     w.line(format!("let keys = OP.key_set({});", operator.key_set()));
     w.call("redispatch", &all, "");

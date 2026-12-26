@@ -23,6 +23,21 @@ fn dtype_argument(object: &Bound<'_, PyAny>) -> PyResult<ScalarType> {
 }
 
 #[pyfunction]
+#[pyo3(signature = (b, /))]
+fn set_warn_always(b: &Bound<'_, PyAny>) -> PyResult<()> {
+    let enabled = b.extract::<bool>().map_err(|_| {
+        PyRuntimeError::new_err(format!("setWarnOnlyOnce expects a bool, but got {}", type_name(b)))
+    })?;
+    torch2rust::set_warn_always(enabled);
+    Ok(())
+}
+
+#[pyfunction]
+fn is_warn_always_enabled() -> bool {
+    torch2rust::is_warn_always_enabled()
+}
+
+#[pyfunction]
 fn get_default_dtype(py: Python<'_>) -> PyResult<Bound<'_, PyDtype>> {
     wrap_dtype(py, torch2rust::get_default_dtype())
 }
@@ -183,6 +198,8 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(typename, module)?)?;
     module.add_function(wrap_pyfunction!(get_default_dtype, module)?)?;
     module.add_function(wrap_pyfunction!(set_default_dtype, module)?)?;
+    module.add_function(wrap_pyfunction!(set_warn_always, module)?)?;
+    module.add_function(wrap_pyfunction!(is_warn_always_enabled, module)?)?;
     module.add_function(wrap_pyfunction!(promote_types, module)?)?;
     module.add_function(wrap_pyfunction!(can_cast, module)?)?;
     module.add_function(wrap_pyfunction!(get_num_threads, module)?)?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial c10/util/Exception.h (missing: Backtrace, Error::add_context, Warning, WarningHandler, BufferError, LinAlgError, SyntaxError, AcceleratorError, DistError)
-//   partial c10/util/Exception.cpp (missing: Error::what, Warning, WarningHandler, warn, GetExceptionString)
+//   partial c10/util/Exception.h (missing: Backtrace, Error::add_context, BufferError, LinAlgError, SyntaxError, AcceleratorError, DistError)
+//   partial c10/util/Exception.cpp (missing: Error::what, GetExceptionString)
 //   merged  torch/headeronly/util/Exception.h
 
 //! The kinds of errors, the error type and the checks that return it.

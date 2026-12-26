@@ -91,9 +91,12 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
         check_leaks(&search_leaks(&|| command(&["leaks", "--atExit", "--"]), &report));
     }
     let output = printed.remove(0);
-    // The library prints nothing, not even for an error. The sanitizer warns of the memory that is not there.
+    // Only the default handler writes to stderr.
     let text = String::from_utf8_lossy(&output.stderr);
     let mut lines = text.lines().filter(|line| !line.contains("Sanitizer failed to allocate"));
+    if name == "warnings" {
+        assert!(lines.next().unwrap().starts_with("UserWarning: std(): degrees of freedom"));
+    }
     assert_eq!(lines.next(), None, "{name}");
     let text = String::from_utf8(output.stdout).unwrap();
     println!("{name}: {text}");

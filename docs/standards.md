@@ -51,6 +51,11 @@ Each rule has a check, or says what breaks.
   meaning, because C programs contain them.
 - Messages follow PyTorch's text. Tests compare the kind, and the text only where a program depends on it.
 
+- Use `torch2rust_c10::torch_warn!("…")` or `torch_warn_once!("…")` at the original condition. For a c10
+  deprecation use `torch_warn!(DeprecationWarning, "…")`. Copy the message without internal paths. Operators
+  already defer delivery in generated `call` functions. Outside dispatch, bind `let _warnings = torch2rust_c10::warnings::defer();`
+  before taking any lock that could span a warning. A new worker must collect warnings and submit them on its caller.
+
 ## One place for each value
 
 | value | defined in |

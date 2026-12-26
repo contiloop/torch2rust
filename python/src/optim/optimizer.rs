@@ -14,15 +14,12 @@ use crate::nn::module::{dict_of, zero_gradients};
 use crate::python_variable::{as_tensor, is_tensor, tensor_of};
 use crate::settings::typename;
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs};
-use pyo3::exceptions::{
-    PyNotImplementedError, PyRuntimeError, PyTypeError, PyUserWarning, PyValueError,
-};
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyMapping, PySet, PyString, PyTuple, PyType};
 use pyo3::{IntoPyObjectExt, intern};
 use std::collections::HashSet;
-use std::ffi::CString;
 
 pub static OPTIMIZER: KnownClass = KnownClass::new();
 
@@ -186,9 +183,10 @@ fn add_param_group<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     }
     let own: HashSet<usize> = params.iter().map(|param| param.as_ptr() as usize).collect();
     if own.len() != params.len() {
-        let message = "optimizer contains a parameter group with duplicate parameters; in future, this will \
-                       cause an error; see github.com/pytorch/pytorch/issues/40967 for more information";
-        PyErr::warn(py, &py.get_type::<PyUserWarning>(), &CString::new(message)?, 1)?;
+        without_gil(py, || {
+            torch2rust_optim::optimizer::warn_duplicate();
+            Ok(())
+        })?;
     }
     let has_names = group.contains("param_names")?;
     for other in param_groups(slf)? {

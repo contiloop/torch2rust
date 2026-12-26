@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/Resize.h (missing: symbolic sizes, checkSetStorage)
-//   partial aten/src/ATen/native/Resize.cpp (missing: symbolic sizes, resize_as_sparse_, warnings about outputs with elements)
+//   partial aten/src/ATen/native/Resize.cpp (missing: symbolic sizes, resize_as_sparse_)
 
 //! Tensors that get another shape in place, with more memory if they need it.
 
@@ -21,6 +21,16 @@ use torch2rust_c10::{
 pub fn resize_output(output: &Tensor, shape: &[i64]) -> Result<bool> {
     if output.as_impl().with_meta(|meta| meta.sizes() == shape) {
         return Ok(false);
+    }
+    if output.numel() != 0 {
+        torch2rust_c10::torch_warn!(
+            "An output with one or more elements was resized since it had shape {:?}, which does not \
+             match the required output shape {shape:?}. This behavior is deprecated, and in a future \
+             PyTorch release outputs will not be resized unless they have zero elements. You can \
+             explicitly reuse an out tensor t by resizing it, inplace, to zero elements with \
+             t.resize_(0).",
+            output.sizes()
+        );
     }
     resize_(output, shape, None)?;
     Ok(true)

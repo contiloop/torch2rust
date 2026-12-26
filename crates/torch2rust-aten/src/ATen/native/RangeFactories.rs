@@ -67,6 +67,15 @@ pub fn arange_start_out(
 ) -> Result<Tensor> {
     let size = compute_arange_size(start, end, step, out.dtype())?;
     if out.numel() != size {
+        if out.numel() != 0 {
+            torch2rust_c10::torch_warn!(
+                "The number of elements in the out tensor of shape {:?} is {} which does not match \
+                 the computed number of elements {size}. Note that this may occur as a result of \
+                 rounding error. The out tensor will be resized to a tensor of shape ({size},).",
+                out.sizes(),
+                out.numel()
+            );
+        }
         ops::resize_::call(out, &[size], None)?;
     }
     run_contiguous(out, kernel)

@@ -361,3 +361,24 @@ fn a_storage_is_released_with_its_last_owner() {
     drop(other);
     assert_eq!(Arc::strong_count(&released), 1);
 }
+
+#[test]
+fn warnings_wait_for_the_last_lock_in_any_order() {
+    use torch2rust_c10::warnings::set_thread_warning_handler;
+    let (a, b) = ordered_pair();
+    let seen = Arc::new(AtomicBool::new(false));
+    let notified = seen.clone();
+    let (left, right) = (a.clone(), b.clone());
+    set_thread_warning_handler(Some(Arc::new(move |_| {
+        let _guard = lock_storages([(&left, Write), (&right, Write)]).unwrap();
+        notified.store(true, Ordering::Relaxed);
+    })));
+    let first = lock_storages([(&a, Write)]).unwrap();
+    let second = lock_storages([(&b, Read)]).unwrap();
+    torch2rust_c10::torch_warn!("under two locks");
+    drop(first);
+    assert!(!seen.load(Ordering::Relaxed));
+    drop(second);
+    assert!(seen.load(Ordering::Relaxed));
+    set_thread_warning_handler(None);
+}

@@ -18,7 +18,6 @@ torch.are_deterministic_algorithms_enabled
 torch.compiled_with_cxx11_abi
 torch.get_deterministic_debug_mode
 torch.is_deterministic_algorithms_warn_only_enabled
-torch.is_warn_always_enabled
 torch.nn.modules.utils
 torch.nn.utils.clip_grad.Tensor
 torch.nn.utils.clip_grad.clip_grad_norm
@@ -37,7 +36,6 @@ torch.nn.utils.spectral_norm
 torch.nn.utils.stateless
 torch.nn.utils.weight_norm
 torch.set_deterministic_debug_mode
-torch.set_warn_always
 torch.testing
 torch.torch_version
 torch.use_deterministic_algorithms
