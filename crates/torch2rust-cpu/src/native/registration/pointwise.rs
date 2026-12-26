@@ -2,6 +2,11 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        angle: unary_ops::angle,
+        angle_out: |x,out| unary_ops::angle_out(x,out,crate::native::cpu::complex_kernel::angle),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,crate::native::cpu::complex_kernel::complex),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,crate::native::cpu::complex_kernel::polar),
+        conj_physical_out: unary_ops::conj_physical_out,
         // Elementwise arithmetic, comparison and logic.
         add_out: |iter, _, _, alpha, _| add_kernel(iter, alpha),
         sub_out: |iter, _, _, alpha, _| add_kernel(iter, alpha.negate()?),
@@ -60,7 +65,7 @@ kernel_family! { pointwise
         abs_out: |a, out| unary_ops::abs_out(a, out, abs_kernel),
         neg_out: |iter, _, _| neg_kernel(iter),
         sign_out: |iter, _, _| sign_kernel(iter),
-        sgn_out: |iter, _, _| sign_kernel(iter),
+        sgn_out: |iter, _, _| if iter.dtype(1).is_complex_type() { crate::native::cpu::complex_kernel::sgn(iter) } else { sign_kernel(iter) },
         ceil_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, ceil_kernel),
         floor_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, floor_kernel),
         round_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, round_kernel),

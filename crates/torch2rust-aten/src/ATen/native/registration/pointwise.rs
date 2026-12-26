@@ -62,6 +62,7 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        conj_physical: unary_ops::conj_physical,
         conj: unary_ops::conj,
         real: unary_ops::real,
         imag: unary_ops::imag,
@@ -89,6 +90,10 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        complex: tensor_factories::complex,
+        polar: tensor_factories::polar,
+        _conj_physical: unary_ops::_conj_physical,
+        conj_physical_: |x| unary_ops::conj_physical_out(x,x),
         _conj: unary_ops::_conj,
         abs: unary_ops::abs,
         abs_: unary_ops::abs_,
@@ -113,6 +118,11 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        angle: unary_ops::angle,
+        angle_out: |x,out| unary_ops::angle_out(x,out,|_|Ok(())),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|_|Ok(())),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,|_|Ok(())),
+        conj_physical_out: unary_ops::conj_physical_out,
         abs_out: |self_, out| unary_ops::abs_out(self_, out, |_| Ok(())),
         equal: |_, _| Err(no_data("equal")),
         isnan: tensor_compare::isnan,

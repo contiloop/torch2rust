@@ -175,7 +175,9 @@ impl ScalarType {
     }
 
     const fn supported(self) -> bool {
-        self.is_integral_type(true) || self.is_complex_type() || matches!(self, Float | Double | Half | BFloat16)
+        self.is_integral_type(true)
+            || self.is_complex_type()
+            || matches!(self, Float | Double | Half | BFloat16)
     }
 
     pub const fn is_integral_type(self, include_bool: bool) -> bool {

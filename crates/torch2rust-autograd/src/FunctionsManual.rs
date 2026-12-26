@@ -72,7 +72,9 @@ fn conj(tensor: &Tensor) -> Result<Tensor> {
 
 /// No operator computes with complex numbers yet, so a real input never gets a complex gradient.
 pub fn handle_r_to_c(self_st: ScalarType, gradient_result: &Tensor) -> Result<Tensor> {
-    if !self_st.is_complex_type() && gradient_result.is_complex() { return ops::real::call(gradient_result); }
+    if !self_st.is_complex_type() && gradient_result.is_complex() {
+        return ops::real::call(gradient_result);
+    }
     Ok(gradient_result.shallow_clone())
 }
 

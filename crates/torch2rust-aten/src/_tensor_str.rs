@@ -9,7 +9,8 @@ use crate::{Tensor, ops};
 use parking_lot::RwLock;
 use std::fmt;
 use torch2rust_c10::{
-    AutoGradMode, DeviceType, Result, Scalar, ScalarType, get_default_dtype, get_default_complex_dtype,
+    AutoGradMode, DeviceType, Result, Scalar, ScalarType, get_default_complex_dtype,
+    get_default_dtype,
 };
 
 /// How tensors are printed. The defaults are those of PyTorch.
@@ -240,8 +241,7 @@ impl Contents {
         let width = self.opts.linewidth.saturating_sub(indent);
         let extra = self.imag.as_ref().map_or(0, |(_, fmt)| fmt.max_width + 1);
         let per_line = (width / (self.formatter.max_width + 2 + extra)).max(1);
-        let mut data: Vec<String> =
-            (start..start + size).map(|i| self.element(i)).collect();
+        let mut data: Vec<String> = (start..start + size).map(|i| self.element(i)).collect();
         if is_cut {
             let dots = if self.opts.edgeitems == 0 { "..." } else { " ..." };
             data.insert(size / 2, dots.to_owned());

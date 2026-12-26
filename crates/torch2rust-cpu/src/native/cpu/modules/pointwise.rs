@@ -14,3 +14,5 @@ pub mod pow_kernel;
 pub mod tensor_compare_kernel;
 #[path = "../UnaryOpsKernel.rs"]
 pub mod unary_ops_kernel;
+#[path = "../ComplexKernel.rs"]
+pub mod complex_kernel;

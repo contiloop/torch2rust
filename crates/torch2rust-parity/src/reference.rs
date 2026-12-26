@@ -71,8 +71,12 @@ impl Backend for ReferenceCpu {
         let neg = iterator.meta(0).is_neg() != iterator.meta(1).is_neg();
         each(&locked, |ptrs| {
             let mut value = load(ptrs[1], from);
-            if conj { value = value.conj(); }
-            if neg { value = value.negate().unwrap(); }
+            if conj {
+                value = value.conj();
+            }
+            if neg {
+                value = value.negate().unwrap();
+            }
             store(ptrs[0], to, value);
         });
         Ok(())

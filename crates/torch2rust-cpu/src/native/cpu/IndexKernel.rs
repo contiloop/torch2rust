@@ -11,7 +11,7 @@ use super::vec::{Isa, Kernel, with_isa};
 use crate::dispatch_by_size;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_ordinary_types,
+    at_dispatch_ordinary_and_complex,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16, torch_error};
@@ -190,7 +190,7 @@ impl<M: Copy> Kernel for FillWhere<'_, M> {
 /// Sets the elements where the mask, the second operand, is true.
 pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
-    at_dispatch_ordinary_types!(dtype, "masked_fill", T => {
+    at_dispatch_ordinary_and_complex!(dtype, "masked_fill", T => {
         let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
         let locked = iter.lock()?;
         for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {

@@ -57,13 +57,21 @@ fn lazy_components_share_storage_and_require_resolution_for_slices() {
     use torch2rust_c10::{Complex, ErrorKind};
     torch2rust_cpu::register();
     let suite = Suite::load("c10_scalar");
-    let input = &suite.cases.iter().find(|c| c.name == "cast torch.complex64 to torch.complex64").unwrap().inputs["self"];
+    let input = &suite
+        .cases
+        .iter()
+        .find(|c| c.name == "cast torch.complex64 to torch.complex64")
+        .unwrap()
+        .inputs["self"];
     let x = tensor(input);
     let physical = x.to_vec::<Complex<f32>>();
     let y = x.conj();
     assert!(y.is_conj() && y.is_alias_of(&x));
     assert_eq!(y.try_with_data::<Complex<f32>, _>(|_| ()).unwrap_err().kind(), ErrorKind::Runtime);
-    assert_eq!(y.try_with_data_mut::<Complex<f32>, _>(|_| ()).unwrap_err().kind(), ErrorKind::Runtime);
+    assert_eq!(
+        y.try_with_data_mut::<Complex<f32>, _>(|_| ()).unwrap_err().kind(),
+        ErrorKind::Runtime
+    );
     assert!(functions::try_view_as_real(&y).is_err());
     let imag = functions::imag(&y);
     assert!(imag.is_neg() && imag.is_alias_of(&x));

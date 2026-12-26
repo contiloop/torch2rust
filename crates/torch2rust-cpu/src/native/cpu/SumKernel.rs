@@ -213,6 +213,12 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
 }
 
 pub fn sum_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(0).is_complex_type() {
+ return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"sum_kernel_impl",T => {
+ let identity = T::new(0.0,0.);
+ let locked = iter.lock()?;
+ super::reduce::reduce_nest::<T>(&locked,identity,FoldSingle {identity,f: |a:T,b:T| a + b});
+Ok(()) }); }
     let dtype = iter.dtype(0);
     if dtype == ScalarType::Bool {
         return reduce(iter, false, FoldSingle { identity: false, f: |a: bool, b: bool| a | b });

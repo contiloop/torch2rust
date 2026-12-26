@@ -10,7 +10,6 @@ __or__
 __rshift__
 __xor__
 _conj_copy
-_conj_physical
 _rowwise_prune
 absolute
 absolute_
@@ -18,7 +17,6 @@ acos
 acos_
 acosh
 acosh_
-angle
 arccos
 arccos_
 arccosh
@@ -57,8 +55,6 @@ bitwise_xor
 bitwise_xor_
 clip
 clip_
-conj_physical
-conj_physical_
 copysign
 copysign_
 cosh
@@ -145,7 +141,6 @@ nextafter
 nextafter_
 not_equal
 not_equal_
-polar
 polygamma
 polygamma_
 positive
@@ -154,7 +149,6 @@ rad2deg_
 remainder
 remainder_
 rsub
-sgn_
 signbit
 sinc
 sinc_
@@ -223,7 +217,6 @@ torch.Tensor.acos
 torch.Tensor.acos_
 torch.Tensor.acosh
 torch.Tensor.acosh_
-torch.Tensor.angle
 torch.Tensor.apply_
 torch.Tensor.arccos
 torch.Tensor.arccos_
@@ -263,8 +256,6 @@ torch.Tensor.bitwise_xor
 torch.Tensor.bitwise_xor_
 torch.Tensor.clip
 torch.Tensor.clip_
-torch.Tensor.conj_physical
-torch.Tensor.conj_physical_
 torch.Tensor.copysign
 torch.Tensor.copysign_
 torch.Tensor.cosh
@@ -359,7 +350,6 @@ torch.Tensor.rad2deg
 torch.Tensor.rad2deg_
 torch.Tensor.remainder
 torch.Tensor.remainder_
-torch.Tensor.sgn_
 torch.Tensor.signbit
 torch.Tensor.sinc
 torch.Tensor.sinc_
@@ -380,7 +370,6 @@ torch.acos
 torch.acos_
 torch.acosh
 torch.acosh_
-torch.angle
 torch.arccos
 torch.arccos_
 torch.arccosh
@@ -411,8 +400,6 @@ torch.bitwise_right_shift
 torch.bitwise_xor
 torch.clip
 torch.clip_
-torch.conj_physical
-torch.conj_physical_
 torch.copysign
 torch.cosh
 torch.cosh_
@@ -478,7 +465,6 @@ torch.negative
 torch.negative_
 torch.nextafter
 torch.not_equal
-torch.polar
 torch.polygamma
 torch.positive
 torch.rad2deg

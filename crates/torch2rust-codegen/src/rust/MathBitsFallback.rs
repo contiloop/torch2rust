@@ -9,13 +9,35 @@
 use super::{operator::Operator, types::Ty, writer::Writer};
 
 pub fn write(w: &mut Writer, op: &Operator) {
-    if op.tensors().is_empty() {return;}
+    if op.tensors().is_empty() {
+        return;
+    }
     let base = op.f.func.name.name.to_string();
-    let handles = op.f.is_view_op() || matches!(base.as_str(),
-        "clone" | "copy_" | "_unsafe_view" | "resize_" | "as_strided_" | "detach_" |
-        "t_" | "transpose_" | "squeeze_" | "unsqueeze_" | "empty_like" | "zeros_like" |
-        "ones_like" | "full_like" | "requires_grad_" | "is_complex" | "is_neg" | "is_conj" |
-        "conj_physical" | "_conj_physical" | "conj_physical_");
+    let handles = op.f.is_view_op()
+        || matches!(
+            base.as_str(),
+            "clone"
+                | "copy_"
+                | "_unsafe_view"
+                | "resize_"
+                | "as_strided_"
+                | "detach_"
+                | "t_"
+                | "transpose_"
+                | "squeeze_"
+                | "unsqueeze_"
+                | "empty_like"
+                | "zeros_like"
+                | "ones_like"
+                | "full_like"
+                | "requires_grad_"
+                | "is_complex"
+                | "is_neg"
+                | "is_conj"
+                | "conj_physical"
+                | "_conj_physical"
+                | "conj_physical_"
+        );
     if handles {
         w.line("let keys = keys.remove(DispatchKey::Conjugate).remove(DispatchKey::Negative);");
         return;
@@ -23,11 +45,15 @@ pub fn write(w: &mut Writer, op: &Operator) {
     w.line("if matches!(keys.highest_priority_type_id(), DispatchKey::Conjugate | DispatchKey::Negative) {");
     w.line("let flagged = |t: &Tensor| t.key_set().has(DispatchKey::Conjugate) || t.key_set().has(DispatchKey::Negative);");
     w.line("let resolve = |t: &Tensor| if flagged(t) { super::clone::call(t, None) } else { Ok(Clone::clone(t)) };");
-    let mut args = vec!["keys.remove(DispatchKey::Conjugate).remove(DispatchKey::Negative)".to_owned()];
+    let mut args =
+        vec!["keys.remove(DispatchKey::Conjugate).remove(DispatchKey::Negative)".to_owned()];
     let mut writes = Vec::new();
     for p in &op.parameters {
         let n = &p.name;
-        if !p.ty.is_tensor_like() { args.push(n.clone()); continue; }
+        if !p.ty.is_tensor_like() {
+            args.push(n.clone());
+            continue;
+        }
         match &p.ty {
             Ty::Tensor => {
                 w.line(format!("let resolved_{n} = resolve({n})?;"));

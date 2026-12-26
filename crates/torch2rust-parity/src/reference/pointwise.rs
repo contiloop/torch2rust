@@ -2,6 +2,18 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        angle: unary_ops::angle,
+        angle_out: |x,out| unary_ops::angle_out(x,out, |it| elementwise(it,|v| {
+            let z=v[0].to::<torch2rust_c10::Complex<f64>>().unwrap();
+            Scalar::Double(z.im.atan2(z.re))
+        })),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|it| elementwise(it, |v|
+            Scalar::from(torch2rust_c10::Complex::new(v[0].to_double(),v[1].to_double())))),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,|it| elementwise(it, |v| {
+            let (s,c)=v[1].to_double().sin_cos();
+            Scalar::from(torch2rust_c10::Complex::new(v[0].to_double()*c,v[0].to_double()*s))
+        })),
+        conj_physical_out: unary_ops::conj_physical_out,
         addcdiv_out: |iter, _, _, _, value, _| {
             let value = f64::from_scalar(value);
             elementwise(iter, reals(|[x, a, b]| x + value * a / b))

@@ -128,3 +128,25 @@ macro_rules! at_dispatch_opmath {
         $crate::at_dispatch_floating_types!(math, $kernel, $T => $body)
     }};
 }
+
+#[macro_export]
+macro_rules! at_dispatch_complex_types {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch!($dtype, $kernel, [
+            ComplexFloat: ::torch2rust_c10::Complex<f32>,
+            ComplexDouble: ::torch2rust_c10::Complex<f64>
+        ], $T => $body)
+    };
+}
+
+#[macro_export]
+macro_rules! at_dispatch_ordinary_and_complex {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch_all_types!($dtype, $kernel, [
+            Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16,
+            ComplexHalf: ::torch2rust_c10::Complex<::torch2rust_c10::f16>,
+            ComplexFloat: ::torch2rust_c10::Complex<f32>,
+            ComplexDouble: ::torch2rust_c10::Complex<f64>
+        ], $T => $body)
+    };
+}

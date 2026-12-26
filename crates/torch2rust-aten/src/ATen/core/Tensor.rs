@@ -340,8 +340,6 @@ impl Tensor {
         self.dtype().is_floating_type()
     }
 
-
-
     /// Whether both are the same tensor, and not only equal or views of the same memory.
     pub fn is_same(&self, other: &Tensor) -> bool {
         Arc::ptr_eq(&self.0, &other.0)

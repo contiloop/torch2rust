@@ -46,6 +46,9 @@ vec_op! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $grain:ident, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
+            if iter.dtype(1).is_complex_type() && !matches!(stringify!($Op), "Ceil" | "Floor" | "Round") {
+                return super::complex_kernel::function(iter,stringify!($Op));
+            }
             at_dispatch_opmath!(iter.dtype(0), $name, T => {
                 cpu_kernel_vec::<T, 1>(iter, grain::$grain, $Op)
             })
@@ -70,6 +73,7 @@ floating_kernels! {
 }
 
 pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1).is_complex_type() { return super::complex_kernel::magnitude(iter,false); }
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "abs_cpu", T => {
@@ -83,6 +87,11 @@ pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
 }
 
 pub fn neg_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1).is_complex_type() {
+    use torch2rust_c10::{Complex,f16};
+    return torch2rust_aten::at_dispatch!(iter.dtype(1),"neg_cpu",[ComplexHalf: Complex<f16>,ComplexFloat: Complex<f32>,ComplexDouble: Complex<f64>],T =>
+        unary_kernel(iter,grain::SIMPLE,|z:T| Complex::new(-z.re,-z.im)));
+}
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "neg_cpu", T => {

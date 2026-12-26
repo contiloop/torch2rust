@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::native::binary_ops::RoundingMode;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
-    at_dispatch_stored_types,
+    at_dispatch_stored_and_complex, at_dispatch_ordinary_and_complex,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar, ScalarType, torch_error};
@@ -158,6 +158,16 @@ impl<T: Real> super::loops::VecOp<T, 2> for AddScaled<T> {
 
 /// `a + alpha * b`. The original generates it from `ufunc/add.h`.
 pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {
+let alpha: torch2rust_c10::Complex<f64> = alpha.to()?;
+if iter.common_dtype() == ScalarType::ComplexHalf {
+    type H = torch2rust_c10::Complex<torch2rust_c10::f16>;
+    return binary_kernel(iter,grain::SIMPLE,|x:H,y:H| {
+        let (a,b): (super::complex_kernel::Z,super::complex_kernel::Z) = (torch2rust_c10::convert(x),torch2rust_c10::convert(y));
+        torch2rust_c10::convert::<H,_>(a + alpha*b)
+    });
+}
+return super::complex_kernel::binary(iter,"add_kernel", |a,b| a + alpha*b); }
     let dtype = iter.dtype(0);
     if dtype == ScalarType::Bool {
         let alpha: bool = alpha.to()?;
@@ -186,6 +196,15 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
 }
 
 pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {
+if iter.common_dtype() == ScalarType::ComplexHalf {
+    type H = torch2rust_c10::Complex<torch2rust_c10::f16>;
+    return binary_kernel(iter,grain::SIMPLE,|x:H,y:H| {
+        let (a,b): (super::complex_kernel::Z,super::complex_kernel::Z) = (torch2rust_c10::convert(x),torch2rust_c10::convert(y));
+        torch2rust_c10::convert::<H,_>(a*b)
+    });
+}
+return super::complex_kernel::binary(iter,"mul_kernel", |a,b| a*b); }
     if iter.common_dtype().is_reduced_floating_type()
         && let Some(original) = iter.original_cpu_scalar(2)?
     {
@@ -224,6 +243,8 @@ pub fn div_kernel(iter: &mut TensorIterator, mode: RoundingMode) -> Result<()> {
 }
 
 pub fn div_true_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {
+return super::complex_kernel::binary(iter,"div_true_kernel", |a,b| a/b); }
     if iter.common_dtype().is_reduced_floating_type()
         && let Some(original) = iter.original_cpu_scalar(2)?
     {
@@ -311,14 +332,14 @@ macro_rules! comparisons {
 }
 
 comparisons! {
-    eq_kernel, at_dispatch_stored_types, "eq_cpu": |a, b| a == b;
-    ne_kernel, at_dispatch_stored_types, "ne_cpu": |a, b| a != b;
+    eq_kernel, at_dispatch_stored_and_complex, "eq_cpu": |a, b| a == b;
+    ne_kernel, at_dispatch_stored_and_complex, "ne_cpu": |a, b| a != b;
     lt_kernel, at_dispatch_ordinary_types, "lt_cpu": |a, b| a < b;
     le_kernel, at_dispatch_ordinary_types, "le_cpu": |a, b| a <= b;
     gt_kernel, at_dispatch_ordinary_types, "gt_cpu": |a, b| a > b;
     ge_kernel, at_dispatch_ordinary_types, "ge_cpu": |a, b| a >= b;
-    logical_and_kernel, at_dispatch_ordinary_types, "logical_and_cpu": |a, b| truth(a) & truth(b);
-    logical_or_kernel, at_dispatch_ordinary_types, "logical_or_cpu": |a, b| truth(a) | truth(b);
+    logical_and_kernel, at_dispatch_ordinary_and_complex, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_or_kernel, at_dispatch_ordinary_and_complex, "logical_or_cpu": |a, b| truth(a) | truth(b);
 }
 
 /// Whether a number is not zero.

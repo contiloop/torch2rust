@@ -88,7 +88,7 @@ pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool
 
 /// Elements of the second input where the first one, a `bool`, is true, and of the third elsewhere.
 pub fn where_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_ordinary_types!(iter.dtype(0), "where_cpu", T => {
+    torch2rust_aten::at_dispatch_ordinary_and_complex!(iter.dtype(0), "where_cpu", T => {
         ternary_kernel(iter, grain::SIMPLE, |condition: bool, a: T, b: T| {
             if condition { a } else { b }
         })

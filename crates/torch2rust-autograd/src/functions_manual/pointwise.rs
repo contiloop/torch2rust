@@ -102,8 +102,24 @@ pub fn pow_backward_exponent_scalar(
     handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
 }
 
-pub fn sgn_backward(_x: &Tensor, _gx: &Tensor, sgn: &Tensor) -> Result<Tensor> {
-    zeros_like(sgn)
+pub fn angle_backward(grad:&Tensor,x:&Tensor) -> Result<Tensor> {
+    if !x.is_complex() {return zeros_like(x);}
+    let slope=grad.try_mul(x)?.try_div(&x.try_abs()?.try_square()?)?.try_mul_scalar(torch2rust_c10::Complex::new(0f64,1.))?;
+    grad_where(&x.try_ne_scalar(0)?,&slope)
+}
+
+pub fn polar_backward(grad:&Tensor,result:&Tensor) -> Result<(Option<Tensor>,Option<Tensor>)> {
+    let g=conj(grad)?;
+    let radius=ops::real::call(&g.try_mul(&result.try_sgn()?)?)?;
+    let phase=ops::real::call(&g.try_mul(&result.try_mul_scalar(torch2rust_c10::Complex::new(0f64,1.))?)?)?;
+    Ok((Some(radius),Some(phase)))
+}
+
+pub fn sgn_backward(x: &Tensor, gx: &Tensor, sgn: &Tensor) -> Result<Tensor> {
+    if !x.is_complex() {return zeros_like(sgn);}
+    let magnitude=x.try_abs()?;
+    let numerator=gx.try_sub(&sgn.try_mul(sgn)?.try_mul(&conj(gx)?)?)?;
+    grad_where(&magnitude.try_ne_scalar(0)?,&numerator.try_div(&magnitude.try_mul_scalar(2)?)?)
 }
 
 pub fn log1p_backward(grad: &Tensor, self_: &Tensor) -> Result<Tensor> {
