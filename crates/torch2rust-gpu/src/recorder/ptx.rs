@@ -107,7 +107,7 @@ fn missing_functions(ptx: &str) -> BTreeSet<String> {
 const IN_PLACE: &[&str] = &["Elementwise", "Element"];
 
 fn check(record: &Recorded, code: &Code, model: &Model) -> Result<(), String> {
-    let Code { ptx, entry, io, shared_nbytes } = code;
+    let Code { ptx, entry, io, shared_nbytes, .. } = code;
     if !ptx.contains(&format!(".entry {entry}(")) {
         return Err(format!("the code has no entry point {entry}"));
     }
