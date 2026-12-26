@@ -81,3 +81,21 @@ else:
             return y.detach().cpu().tolist(), x.grad.cpu().tolist()
         torch.testing.assert_close(torch.tensor(compute(torch2rust)), torch.tensor(compute(torch)), rtol=1e-4, atol=1e-4)
         print(function, "and gradient")
+    for dtype in ("complex32", "complex64", "complex128"):
+        def complex_copy(module):
+            x = module.tensor([[1+2j, 3-4j], [5+6j, 7-8j]], dtype=getattr(module, dtype), device="cuda")
+            y = x.t().conj()
+            if module.cuda.device_count() > 1:
+                y = y.to("cuda:1")
+            return y.clone().cpu().tolist()
+        assert complex_copy(torch) == complex_copy(torch2rust), dtype
+        src = torch2rust.tensor([1+2j, 3-4j] * 4096, dtype=getattr(torch2rust, dtype), device="cuda")
+        index = torch2rust.zeros(src.numel(), dtype=torch2rust.int64, device="cuda")
+        out = torch2rust.zeros(1, dtype=getattr(torch2rust, dtype), device="cuda")
+        out.scatter_(0, index, src)
+        assert out.item() in torch.tensor([1+2j, 3-4j], dtype=getattr(torch, dtype)).tolist()
+        print(dtype, "conjugate copy and repeated scatter")
+    torch2rust.cuda.reset_accumulated_memory_stats()
+    live = torch2rust.empty(1024, device="cuda")
+    stats = torch2rust.cuda.memory_stats_as_nested_dict()
+    assert stats["allocated_bytes"]["all"]["allocated"] >= live.numel() * live.element_size()

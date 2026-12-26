@@ -20,7 +20,7 @@ use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, at_dispatch_stored_types};
 use torch2rust_c10::type_cast::Cast as _;
-use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar,  torch_check};
+use torch2rust_c10::{Access, DataPtr, Device, Result, Scalar, torch_check};
 
 // === Clamp and where ===
 
@@ -74,8 +74,10 @@ pub(crate) fn clamp_kernel(
 }
 
 pub(crate) fn where_kernel(iter: &TensorIterator) -> Result<()> {
-    use super::complex::{Op,pointwise};
-    if iter.dtype(0).is_complex_type() {return pointwise(iter,Op::Where,None);}
+    use super::complex::{Op, pointwise};
+    if iter.dtype(0).is_complex_type() {
+        return pointwise(iter, Op::Where, None);
+    }
     let elem = Elem::stored(iter.dtype(0), "where")?;
     elementwise(iter, passing_type(elem), Compare::Where, &[])
 }
@@ -390,7 +392,11 @@ fn run(
 
 /// `argmax` and `argmin`. The iterator has one reduced dimension.
 pub(crate) fn arg_kernel(iter: &TensorIterator, is_max: bool) -> Result<()> {
-    let elem = Elem::reduction(iter.common_device(), iter.dtype(1), if is_max { "argmax" } else { "argmin" })?;
+    let elem = Elem::reduction(
+        iter.common_device(),
+        iter.dtype(1),
+        if is_max { "argmax" } else { "argmin" },
+    )?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let memory = [memory(1)?, memory(0)?];

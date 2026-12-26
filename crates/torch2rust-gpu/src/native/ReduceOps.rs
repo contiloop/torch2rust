@@ -43,8 +43,7 @@ use smallvec::SmallVec;
 use torch2rust_aten::native::reduce_ops;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, ops};
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta,  torch_check,
-    torch_check_not_implemented,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_not_implemented,
 };
 
 /// How many threads combine the results of the others, and how many results each takes.
@@ -710,9 +709,9 @@ impl<'a> Reduction<'a> {
             command.f64(self.identity().to()?).f64(self.divisor).f64(self.power)
         } else {
             let command = match (self.state.is_float(), self.identity()) {
-            (true, identity) => command.f32(identity.to::<f64>()? as f32),
-            (false, identity) => command.i64(identity.to()?),
-        };
+                (true, identity) => command.f32(identity.to::<f64>()? as f32),
+                (false, identity) => command.i64(identity.to()?),
+            };
             command.f32(self.divisor as f32).f32(self.power as f32)
         };
         queue.push(command)?;
@@ -743,7 +742,11 @@ fn reduce(
     change: impl Fn(&mut Reduction),
 ) -> Result<()> {
     let (map, combine, finish) = steps;
-    if iter.dtype(1).is_complex_type() && iter.dtype(0).is_complex_type() && map == Map::Identity && combine == Combine::Sum {
+    if iter.dtype(1).is_complex_type()
+        && iter.dtype(0).is_complex_type()
+        && map == Map::Identity
+        && combine == Combine::Sum
+    {
         let input = Elem::stored(iter.dtype(1).to_real_value_type(), "sum")?;
         let output = Elem::stored(iter.dtype(0).to_real_value_type(), "sum")?;
         let locked = iter.lock()?;
@@ -752,13 +755,15 @@ fn reduce(
         let out = Operand { memory: memory(0)?, elem: output };
         for part in 0..2 {
             let mut dims = Dims::from_nest(&locked);
-            for (walk,elem) in dims.walks.iter_mut().zip([output,input]) {
-                walk.start += part*elem.nbytes();
-                for stride in &mut walk.strides { *stride *= 2; }
+            for (walk, elem) in dims.walks.iter_mut().zip([output, input]) {
+                walk.start += part * elem.nbytes();
+                for stride in &mut walk.strides {
+                    *stride *= 2;
+                }
             }
-            dims.walks.insert(0,dims.walks[1].clone());
-            dims.walks.swap(1,2);
-            let mut reduction=Reduction::new([a,a,out],dims,map,combine,finish);
+            dims.walks.insert(0, dims.walks[1].clone());
+            dims.walks.swap(1, 2);
+            let mut reduction = Reduction::new([a, a, out], dims, map, combine, finish);
             change(&mut reduction);
             reduction.run(iter.common_device())?;
         }
@@ -911,8 +916,8 @@ fn reduce_pair(
 
 pub(crate) fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
     if a.is_complex() {
-        let product=ops::mul::call(a,b)?;
-        ops::sum_intlist_out::call(&product,None,false,None,out)?;
+        let product = ops::mul::call(a, b)?;
+        ops::sum_intlist_out::call(&product, None, false, None, out)?;
         return Ok(());
     }
     super::elem::Dispatch::Product("dot").check(a.device(), a.dtype())?;
@@ -967,65 +972,99 @@ struct ProductReduction {
 }
 
 #[cube(launch_unchecked)]
-fn product_reduction<E:Numeric,S:Numeric>(
-    input:&[E],out:&mut [E],count:u32,length:u32,
-    sizes:Sequence<u32>, src:Sequence<u32>, dst:Sequence<u32>,
-    inner:Sequence<u32>, strides:Sequence<u32>,
-    #[comptime] complex:bool,#[define(E)] _e:ElemType,#[define(S)] _s:ElemType
+fn product_reduction<E: Numeric, S: Numeric>(
+    input: &[E],
+    out: &mut [E],
+    count: u32,
+    length: u32,
+    sizes: Sequence<u32>,
+    src: Sequence<u32>,
+    dst: Sequence<u32>,
+    inner: Sequence<u32>,
+    strides: Sequence<u32>,
+    #[comptime] complex: bool,
+    #[define(E)] _e: ElemType,
+    #[define(S)] _s: ElemType,
 ) {
-    let i=ABSOLUTE_POS_X;
-    if i<count {
-        let start=offset_of(i,&sizes,&src);
-        let end=offset_of(i,&sizes,&dst);
-        let mut x=S::from_int(1);
-        let mut y=S::from_int(0);
+    let i = ABSOLUTE_POS_X;
+    if i < count {
+        let start = offset_of(i, &sizes, &src);
+        let end = offset_of(i, &sizes, &dst);
+        let mut x = S::from_int(1);
+        let mut y = S::from_int(0);
         for j in 0..length {
-            let p=start+offset_of(j,&inner,&strides);
+            let p = start + offset_of(j, &inner, &strides);
             if complex {
-                let a=S::cast_from(input[(2*p) as usize]);
-                let b=S::cast_from(input[(2*p+1) as usize]);
-                let re=x*a-y*b;
-                y=x*b+y*a;
-                x=re;
+                let a = S::cast_from(input[(2 * p) as usize]);
+                let b = S::cast_from(input[(2 * p + 1) as usize]);
+                let re = x * a - y * b;
+                y = x * b + y * a;
+                x = re;
             } else {
-                x*=S::cast_from(input[p as usize]);
+                x *= S::cast_from(input[p as usize]);
             }
         }
         if complex {
-            out[(2*end) as usize]=E::cast_from(x);
-            out[(2*end+1) as usize]=E::cast_from(y);
+            out[(2 * end) as usize] = E::cast_from(x);
+            out[(2 * end + 1) as usize] = E::cast_from(y);
         } else {
-            out[end as usize]=E::cast_from(x);
+            out[end as usize] = E::cast_from(x);
         }
     }
 }
 
 impl Kernel for ProductReduction {
-    fn build(&self,target:&Target)->Box<dyn CubeKernel>{
-        let (device,properties)=target.properties();
-        Box::new(product_reduction::ProductReduction::new(target.settings([256,1,1]),device,properties,
-            buffer(),buffer(),(),(),numbers(self.kept),numbers(self.kept),numbers(self.kept),
-            numbers(self.reduced),numbers(self.reduced),self.complex,self.elem.ty(),self.elem.opmath().ty()))
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        Box::new(product_reduction::ProductReduction::new(
+            target.settings([256, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            (),
+            (),
+            numbers(self.kept),
+            numbers(self.kept),
+            numbers(self.kept),
+            numbers(self.reduced),
+            numbers(self.reduced),
+            self.complex,
+            self.elem.ty(),
+            self.elem.opmath().ty(),
+        ))
     }
 }
 
-pub(crate) fn prod_kernel(iter:&mut TensorIterator)->Result<()> {
-    let dtype=iter.dtype(1);
-    torch_check!(iter.dtype(0)==dtype,"prod requires matching storage types");
-    let elem=Elem::computed(dtype.to_real_value_type(),"prod")?;
-    let locked=iter.lock()?;
-    let mut reduced=Dims::from_nest(&locked);
-    let count=reduced.walks[0].strides.iter().take_while(|&&s|s==0).count();
-    let kept=reduced.split_off(count).simplify();
-    let reduced=reduced.simplify();
-    torch_check!(kept.fits_32_bits() && reduced.fits_32_bits() && iter.can_use_32bit_indexing(),"prod too large for GPU indexing");
-    let kernel=ProductReduction {elem,complex:dtype.is_complex_type(),kept:kept.rank(),reduced:reduced.rank()};
-    let memory=|arg|locked.guard().data_ptr(iter.meta(arg).storage()?);
-    let command=Command::new(&kernel,[(kept.numel() as u32).div_ceil(256),1,1])
-        .read(memory(1)?,kept.walks[1].start,u32::MAX)
-        .write(memory(0)?,kept.walks[0].start,u32::MAX)
-        .u32(kept.numel() as u32).u32(reduced.numel() as u32)
-        .dims(&kept.sizes).dims(&kept.walks[1].strides).dims(&kept.walks[0].strides)
-        .dims(&reduced.sizes).dims(&reduced.walks[1].strides);
+pub(crate) fn prod_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.dtype(1);
+    torch_check!(iter.dtype(0) == dtype, "prod requires matching storage types");
+    let elem = Elem::computed(dtype.to_real_value_type(), "prod")?;
+    let locked = iter.lock()?;
+    let mut reduced = Dims::from_nest(&locked);
+    let count = reduced.walks[0].strides.iter().take_while(|&&s| s == 0).count();
+    let kept = reduced.split_off(count).simplify();
+    let reduced = reduced.simplify();
+    torch_check!(
+        kept.fits_32_bits() && reduced.fits_32_bits() && iter.can_use_32bit_indexing(),
+        "prod too large for GPU indexing"
+    );
+    let kernel = ProductReduction {
+        elem,
+        complex: dtype.is_complex_type(),
+        kept: kept.rank(),
+        reduced: reduced.rank(),
+    };
+    let memory = |arg| locked.guard().data_ptr(iter.meta(arg).storage()?);
+    let command = Command::new(&kernel, [(kept.numel() as u32).div_ceil(256), 1, 1])
+        .read(memory(1)?, kept.walks[1].start, u32::MAX)
+        .write(memory(0)?, kept.walks[0].start, u32::MAX)
+        .u32(kept.numel() as u32)
+        .u32(reduced.numel() as u32)
+        .dims(&kept.sizes)
+        .dims(&kept.walks[1].strides)
+        .dims(&kept.walks[0].strides)
+        .dims(&reduced.sizes)
+        .dims(&reduced.walks[1].strides);
     queue(iter.common_device())?.push(command)
 }

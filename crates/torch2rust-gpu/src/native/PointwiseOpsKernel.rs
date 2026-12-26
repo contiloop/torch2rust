@@ -65,18 +65,24 @@ impl Operation for MaskedFill {
 }
 
 pub(crate) fn addcmul_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    if iter.dtype(0).is_complex_type() {return super::complex::pointwise(iter,super::complex::Op::Addcmul,Some(value));}
+    if iter.dtype(0).is_complex_type() {
+        return super::complex::pointwise(iter, super::complex::Op::Addcmul, Some(value));
+    }
     let compute = Elem::computed(iter.common_dtype(), "addcmul")?;
     let value = checked(value, iter.common_dtype())?;
     elementwise(iter, compute, Ternary::Addcmul, &[value])
 }
 
 pub(crate) fn addcdiv_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    if iter.dtype(0).is_complex_type() {return super::complex::pointwise(iter,super::complex::Op::Addcdiv,Some(value));}
+    if iter.dtype(0).is_complex_type() {
+        return super::complex::pointwise(iter, super::complex::Op::Addcdiv, Some(value));
+    }
     let compute = Elem::real(iter.common_dtype(), "addcdiv")?;
     let value = if iter.common_device().is_mps() && compute != compute.opmath() {
         checked(value, iter.common_dtype())?
-    } else { value };
+    } else {
+        value
+    };
     elementwise(iter, compute, RealTernary::Addcdiv, &[value])
 }
 
@@ -102,23 +108,37 @@ fn reduced_lerp<F: Float>(a: F, b: F, w: F, #[comptime] elem: Elem) -> F {
 }
 
 pub(crate) fn lerp_kernel(iter: &TensorIterator, weight: Option<Scalar>) -> Result<()> {
-    if iter.dtype(0).is_complex_type() {return super::complex::pointwise(iter,super::complex::Op::Lerp,weight);}
+    if iter.dtype(0).is_complex_type() {
+        return super::complex::pointwise(iter, super::complex::Op::Lerp, weight);
+    }
     let compute = Elem::real(iter.common_dtype(), "lerp")?;
-    if iter.common_device().is_mps() && compute != compute.opmath() && let Some(w) = weight {
-        return elementwise(iter, compute, ReducedLerp(compute), &[checked(w, iter.common_dtype())?]);
+    if iter.common_device().is_mps()
+        && compute != compute.opmath()
+        && let Some(w) = weight
+    {
+        return elementwise(
+            iter,
+            compute,
+            ReducedLerp(compute),
+            &[checked(w, iter.common_dtype())?],
+        );
     }
     elementwise(iter, compute, RealTernary::Lerp, weight.as_slice())
 }
 
 pub(crate) fn fill_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    use super::complex::{Op,pointwise};
-    if iter.dtype(0).is_complex_type() {return pointwise(iter,Op::Fill,Some(value));}
+    use super::complex::{Op, pointwise};
+    if iter.dtype(0).is_complex_type() {
+        return pointwise(iter, Op::Fill, Some(value));
+    }
     let elem = Elem::stored(iter.dtype(0), "fill_")?;
     elementwise(iter, passing_type(elem), Identity, &[value])
 }
 
 pub(crate) fn masked_fill_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
-    if iter.dtype(0).is_complex_type() {return super::complex::pointwise(iter,super::complex::Op::MaskedFill,Some(value));}
+    if iter.dtype(0).is_complex_type() {
+        return super::complex::pointwise(iter, super::complex::Op::MaskedFill, Some(value));
+    }
     // The original refuses a number that the type does not have, even if no element changes.
     checked(value, iter.dtype(0))?;
     let elem = Elem::stored(iter.dtype(0), "masked_fill_")?;

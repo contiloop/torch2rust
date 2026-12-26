@@ -153,3 +153,49 @@ def test_mps_optimizer(name):
     expected = run(torch)
     torch.testing.assert_close(torch.tensor(run(torch2rust).tolist()), expected,
                                rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("dtype", ["complex32", "complex64"])
+@pytest.mark.parametrize("op", ["tril", "triu", "nonzero", "linspace", "index_add", "scatter", "equal",
+                               "logical_not", "masked_fill", "lerp", "addcmul", "addcdiv", "norm"])
+def test_mps_more_ops(dtype, op):
+    if not torch2rust.mps.is_available():
+        pytest.skip("MPS unavailable")
+
+    def run(m):
+        d = getattr(m, dtype)
+        x = m.tensor([[1+2j, 2-3j], [-2j, 0]], device="mps", dtype=d)
+        y = x + 2
+        index = m.tensor([1, 0], device="mps")
+        if op == "equal":
+            return m.equal(x, x.clone())
+        if op == "masked_fill":
+            return x.masked_fill(x.real > 0, 1+2j)
+        if op in ("addcmul", "addcdiv"):
+            return getattr(m, op)(x, y, y)
+        if op == "lerp":
+            return m.lerp(x, y, 0.5)
+        if op == "index_add":
+            return x.index_add(0, index, y, alpha=1+2j)
+        if op == "scatter":
+            return x.scatter(0, index.view(2, 1).expand(2, 2), y, reduce="multiply")
+        if op == "linspace":
+            return m.linspace(1, 3, 3, dtype=d, device="mps")
+        return getattr(m, op)(x)
+
+    expected = run(torch)
+    if op == "scatter":
+        # MPS multiplies real and imaginary components separately. The first
+        # destination must be (1+2i)(2-2i) = (2+4)+(4-2)i. Every intermediate
+        # here is an exactly representable integer. Use PyTorch CPU complex
+        # multiplication for each destination, retaining the MPS call above.
+        x = torch.tensor([[1+2j, 2-3j], [-2j, 0]], dtype=torch.complex64)
+        exact = x * (x + 2).flip(0)
+        expected = exact.to(getattr(torch, dtype))
+    actual = run(torch2rust)
+    if isinstance(expected, bool):
+        assert actual == expected
+    else:
+        rtol, atol = (1e-3, 1e-5) if dtype == "complex32" else (1e-4, 1e-4)
+        torch.testing.assert_close(torch.tensor(actual.cpu().tolist(), dtype=expected.dtype),
+                                   expected.cpu(), rtol=rtol, atol=atol)

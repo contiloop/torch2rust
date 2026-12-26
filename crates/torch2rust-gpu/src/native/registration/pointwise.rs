@@ -156,7 +156,7 @@ kernel_family! { pointwise
         silu_backward_grad_input: |iter, _, _, _| {
             activation_kernel(iter, Activation::SiluBackward, &[])
         },
-        silu_out: |iter, _, _| if iter.dtype(0).is_complex_type() { complex::pointwise(iter,complex::Op::Silu,None) } else { activation_kernel(iter, Activation::Silu, &[]) },
+        silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
         sin_out: |iter, _, _| real_kernel(iter, Real::Sin),
         sqrt_out: |iter, _, _| real_kernel(iter, Real::Sqrt),
         sub_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha.negate()?),

@@ -17,7 +17,7 @@ use cubecl::prelude::*;
 use std::cell::RefCell;
 use torch2rust_aten::native::tensor_advanced_indexing;
 use torch2rust_aten::{KernelOperands, Tensor};
-use torch2rust_c10::{Access, DataPtr, Result,  torch_check, torch_internal_assert};
+use torch2rust_c10::{Access, DataPtr, Result, torch_check, torch_internal_assert};
 
 /// A group adds its flags up in two steps of this width.
 const FAN: u32 = 32;
@@ -227,6 +227,9 @@ fn write(self_: &Tensor, starts: &DataPtr, out: &Tensor) -> Result<()> {
 }
 
 pub(crate) fn nonzero_out(self_: &Tensor, out: &Tensor) -> Result<Tensor> {
+    if self_.is_complex() {
+        return nonzero_out(&torch2rust_aten::ops::ne_scalar::call(self_, 0.into())?, out);
+    }
     let starts = RefCell::new(None);
     tensor_advanced_indexing::nonzero_out(
         self_,

@@ -131,6 +131,7 @@ struct PutKind {
     /// Whether the values are multiplied by `value`.
     is_scaled: bool,
     values_are_bool: bool,
+    complex_product: bool,
 }
 
 /// The value for an element.
@@ -184,14 +185,23 @@ fn put<E: Numeric, S: Numeric, I: Numeric>(
         if is_inside {
             let from = offset_of(position, &sizes, &values_strides);
             let to = offset_of(position, &sizes, &out_strides) + offset;
-            let new = new_value::<E, S>(values, from, value.get::<S>(), kind);
-            let old = S::cast_from(out[to as usize]);
-            if comptime![kind.method == Method::AddInTurn] {
-                out[to as usize] = E::cast_from(old + new);
-            } else if comptime![kind.method == Method::MultiplyInTurn] {
-                out[to as usize] = E::cast_from(old * new);
+            if comptime![kind.complex_product] {
+                let a = S::cast_from(out[(2 * to) as usize]);
+                let b = S::cast_from(out[(2 * to + 1) as usize]);
+                let c = S::cast_from(values[(2 * from) as usize]);
+                let d = S::cast_from(values[(2 * from + 1) as usize]);
+                out[(2 * to) as usize] = E::cast_from(a * c - b * d);
+                out[(2 * to + 1) as usize] = E::cast_from(a * d + b * c);
             } else {
-                out[to as usize] = E::cast_from(new);
+                let new = new_value::<E, S>(values, from, value.get::<S>(), kind);
+                let old = S::cast_from(out[to as usize]);
+                if comptime![kind.method == Method::AddInTurn] {
+                    out[to as usize] = E::cast_from(old + new);
+                } else if comptime![kind.method == Method::MultiplyInTurn] {
+                    out[to as usize] = E::cast_from(old * new);
+                } else {
+                    out[to as usize] = E::cast_from(new);
+                }
             }
         } else {
             errors[0].store(code);
@@ -514,14 +524,20 @@ impl<'a> Places<'a> {
     /// Both passes use identical index order. Replacement either elects the
     /// same position twice or processes positions in order in a single thread.
     fn part(&self, imag: bool) -> Self {
-        let mut p=self.clone();
-        p.complex=false;
-        p.component=true;
+        let mut p = self.clone();
+        p.complex = false;
+        p.component = true;
         for walk in &mut p.dims.walks[..2] {
-            if imag {walk.start+=p.elem.nbytes();}
-            for stride in &mut walk.strides { *stride *= 2; }
+            if imag {
+                walk.start += p.elem.nbytes();
+            }
+            for stride in &mut walk.strides {
+                *stride *= 2;
+            }
         }
-        for step in &mut p.steps { *step *= 2; }
+        for step in &mut p.steps {
+            *step *= 2;
+        }
         p
     }
 
@@ -614,23 +630,25 @@ impl<'a> Places<'a> {
     /// `value`, or are `value` if there is no second one.
     pub fn put(&self, device: Device, update: Update, value: Option<Scalar>) -> Result<()> {
         self.check_size()?;
-        if self.complex {
-            torch_check!(update!=Update::Multiply, "complex scatter multiply is unavailable on {device}");
-            let (real,imag)=if self.has_other {
-                torch_check!(!matches!(value,Some(Scalar::ComplexDouble(z)) if z.im!=0.0),"complex index_add alpha is unavailable on {device}");
-                (value,value)
+        if self.complex && update != Update::Multiply {
+            let (real, imag) = if self.has_other {
+                (value, value)
             } else {
                 match value {
-                    Some(Scalar::ComplexDouble(z))=>(Some(Scalar::Double(z.re)),Some(Scalar::Double(z.im))),
-                    other=>(other,Some(Scalar::Long(0))),
+                    Some(Scalar::ComplexDouble(z)) => {
+                        (Some(Scalar::Double(z.re)), Some(Scalar::Double(z.im)))
+                    }
+                    other => (other, Some(Scalar::Long(0))),
                 }
             };
-            self.part(false).put(device,update,real)?;
-            return self.part(true).put(device,update,imag);
+            self.part(false).put(device, update, real)?;
+            return self.part(true).put(device, update, imag);
         }
         let has_values = self.has_other;
         let method = match (update, self.elem) {
-            (Update::Replace, Elem::F32 | Elem::I32 | Elem::U32) if !self.component => Method::Replace,
+            (Update::Replace, Elem::F32 | Elem::I32 | Elem::U32) if !self.component => {
+                Method::Replace
+            }
             (Update::Replace, _) => Method::ReplaceInTurn,
             (Update::Multiply, _) => Method::MultiplyInTurn,
             (Update::Add, Elem::F32 | Elem::I32) => Method::Add,
@@ -651,6 +669,7 @@ impl<'a> Places<'a> {
         let kernel = Put {
             kind: PutKind {
                 method,
+                complex_product: self.complex,
                 wraps: self.wraps,
                 has_values,
                 is_scaled: has_values && value.is_some(),
@@ -762,7 +781,8 @@ fn along_dim(
     let memory = |meta: &TensorMeta| locked.guard().data_ptr(meta.storage()?);
     let places = Places {
         check,
-        complex: indexed.dtype().is_complex_type(), component:false,
+        complex: indexed.dtype().is_complex_type(),
+        component: false,
         elem: Elem::stored(indexed.dtype().to_real_value_type(), check.name())?,
         index: Elem::stored(index.dtype(), check.name())?,
         wraps: false,
@@ -825,6 +845,22 @@ pub(crate) fn scatter_kernel(
     source: Result<&Tensor, Scalar>,
     update: Update,
 ) -> Result<()> {
+    if out.is_complex()
+        && update == Update::Multiply
+        && let Err(value) = source
+    {
+        use torch2rust_aten::ops;
+        let x = ops::empty::call(
+            &index.sizes(),
+            Some(out.dtype()),
+            None,
+            Some(out.device()),
+            None,
+            None,
+        )?;
+        ops::fill__scalar::call(&x, value)?;
+        return scatter_kernel(out, dim, index, Ok(&x), update);
+    }
     let check =
         if update == Update::Replace { IndexCheck::Scatter } else { IndexCheck::ScatterAdd };
     along_dim(
@@ -844,6 +880,10 @@ pub(crate) fn index_add_kernel(
     source: &Tensor,
     alpha: Scalar,
 ) -> Result<()> {
+    if out.is_complex() && alpha.is_complex() {
+        let scaled = torch2rust_aten::ops::mul_scalar::call(source, alpha)?;
+        return index_add_kernel(out, dim, index, &scaled, Scalar::Long(1));
+    }
     along_dim(
         (out, Access::Write),
         dim,
@@ -877,7 +917,8 @@ fn with_indices(
     memory.swap(0, indexed);
     dims.walks.swap(0, indexed);
     body(&Places {
-        complex: iter.dtype(0).is_complex_type(), component:false,
+        complex: iter.dtype(0).is_complex_type(),
+        component: false,
         check,
         elem,
         index: Elem::I64,

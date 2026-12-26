@@ -96,6 +96,37 @@ pub(crate) fn linspace_kernel(
     end: Scalar,
     steps: i64,
 ) -> Result<()> {
+    if iter.dtype(0).is_complex_type() {
+        use torch2rust_aten::ops;
+        use torch2rust_c10::{Complex, ScalarType, torch_check_not_implemented};
+        let dtype = iter.dtype(0);
+        let device = iter.device(0);
+        torch_check_not_implemented!(
+            !(device.is_cuda() && dtype == ScalarType::ComplexHalf),
+            "linspace on {device} does not support {dtype}"
+        );
+        if device.is_mps() {
+            start.to::<f64>()?;
+            end.to::<f64>()?;
+        }
+        let a = start.to::<Complex<f64>>()?;
+        let b = end.to::<Complex<f64>>()?;
+        let line = |x: f64, y: f64| {
+            ops::linspace::call(
+                x.into(),
+                y.into(),
+                steps,
+                Some(dtype.to_real_value_type()),
+                None,
+                Some(device),
+                None,
+            )
+        };
+        let out = ops::view::call(iter.tensor(0), &[steps])?;
+        ops::copy_::call(&ops::real::call(&out)?, &line(a.re, b.re)?, false)?;
+        ops::copy_::call(&ops::imag::call(&out)?, &line(a.im, b.im)?, false)?;
+        return Ok(());
+    }
     let [from, to] = [start, end].map(f64::from_scalar);
     let step = (to - from) / (steps - 1) as f64;
     push(iter, [start, end, Scalar::Double(step)], true)

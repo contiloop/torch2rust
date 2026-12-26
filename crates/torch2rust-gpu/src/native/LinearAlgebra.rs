@@ -471,7 +471,12 @@ fn multiply_element<E: Numeric, S: Numeric>(
         if row < m && column < n {
             for step in 0..clamp_max(k - start, SIDE) {
                 let (a, b) = (y * SIDE + step, step * SIDE + x);
-                sum = add_product::<S>(S::cast_from(a_block[a as usize]), S::cast_from(b_block[b as usize]), sum, kind);
+                sum = add_product::<S>(
+                    S::cast_from(a_block[a as usize]),
+                    S::cast_from(b_block[b as usize]),
+                    sum,
+                    kind,
+                );
             }
         }
         start += SIDE;
@@ -534,7 +539,12 @@ fn multiply_narrow<E: Numeric, S: Numeric>(
         let mut b_place = CUBE_POS_Z * b_matrix + column * b_column + lane * b_step;
         let mut step = lane;
         while step < k {
-            sum = add_product::<S>(S::cast_from(a[a_place as usize]), S::cast_from(b[b_place as usize]), sum, kind);
+            sum = add_product::<S>(
+                S::cast_from(a[a_place as usize]),
+                S::cast_from(b[b_place as usize]),
+                sum,
+                kind,
+            );
             a_place += SIDE * a_step;
             b_place += SIDE * b_step;
             step += SIDE;
@@ -845,8 +855,11 @@ impl<'a> Product<'a> {
             (m, _) if m < block => Division::Narrow { planes_share: self.b.column != 1 },
             _ => Division::Blocks,
         };
-        let kind =
-            ElementKind { division, is_float: self.elem.opmath() == Elem::F32, has_old: self.old.is_some() };
+        let kind = ElementKind {
+            division,
+            is_float: self.elem.opmath() == Elem::F32,
+            has_old: self.old.is_some(),
+        };
         let kernel = Element { kind, elem: self.elem };
         let count = |size: i64| (size as u32).div_ceil(SIDE);
         let groups = match division {
@@ -935,10 +948,13 @@ pub(crate) fn multiply(
         match old {
             Some((addend, beta)) if !beta.equal(0.0) && (b.dim() == 1 || out.numel() != 0) => {
                 let factor = scalar_tensor_static(beta, addend.dtype())?;
-                let value = if b.dim() == 1 { addend.shallow_clone() } else { expand_addend(addend, out)? };
+                let value =
+                    if b.dim() == 1 { addend.shallow_clone() } else { expand_addend(addend, out)? };
                 ops::mul_out::call(&value, &factor, out)?;
             }
-            _ => { ops::zero_::call(out)?; }
+            _ => {
+                ops::zero_::call(out)?;
+            }
         }
         return Ok(());
     }
@@ -964,7 +980,7 @@ pub(crate) fn multiply(
         (_, _, true) => "addmm",
         _ => "mm",
     };
-    if !out.is_complex() || out.dtype()==ScalarType::ComplexHalf {
+    if !out.is_complex() || out.dtype() == ScalarType::ComplexHalf {
         super::elem::Dispatch::Product(name).check(out.device(), out.dtype())?;
     }
     if !has_lines(a) {
@@ -996,7 +1012,9 @@ pub(crate) fn multiply(
         out: matrices(2)?,
         alpha,
     };
-    if out.is_complex() {return product.push_complex(&mut *queue(out.device())?);}
+    if out.is_complex() {
+        return product.push_complex(&mut *queue(out.device())?);
+    }
     product.push(&mut *queue(out.device())?)
 }
 
@@ -1048,7 +1066,8 @@ pub(crate) fn multiply_as(
         }
     };
     if is_half && (out_dtype != a.dtype() || old.is_some_and(|(x, _)| x.dtype() != a.dtype())) {
-        let addend = old.map(|(x, beta)| x.try_to(ScalarType::Float).map(|v| (v, beta))).transpose()?;
+        let addend =
+            old.map(|(x, beta)| x.try_to(ScalarType::Float).map(|v| (v, beta))).transpose()?;
         let old = addend.as_ref().map(|(x, beta)| (x, *beta));
         multiply(old, &a.try_to(ScalarType::Float)?, &b.try_to(ScalarType::Float)?, alpha, out)?;
     } else {
@@ -1080,80 +1099,164 @@ mod tests {
     }
 }
 
-#[derive(Debug,Clone,PartialEq,Eq,Hash)]
-struct ComplexProduct { elem:Elem, has_old:bool }
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ComplexProduct {
+    elem: Elem,
+    has_old: bool,
+}
 
 #[cube(launch_unchecked)]
-fn complex_product<E:Float,F:Float>(
-    a:&[E],b:&[E],old:&[E],out:&mut [E],
-    count:u32,m:u32,n:u32,k:u32,
-    ar:u32,ac:u32,ab:u32,br:u32,bc:u32,bb:u32,
-    cr:u32,cc:u32,cb:u32,orow:u32,ocol:u32,ob:u32,
-    alpha_re:InputScalar,alpha_im:InputScalar,beta_re:InputScalar,beta_im:InputScalar,
-    #[comptime] has_old:bool,#[define(E)] _e:ElemType,#[define(F)] _f:ElemType,
+fn complex_product<E: Float, F: Float>(
+    a: &[E],
+    b: &[E],
+    old: &[E],
+    out: &mut [E],
+    count: u32,
+    m: u32,
+    n: u32,
+    k: u32,
+    ar: u32,
+    ac: u32,
+    ab: u32,
+    br: u32,
+    bc: u32,
+    bb: u32,
+    cr: u32,
+    cc: u32,
+    cb: u32,
+    orow: u32,
+    ocol: u32,
+    ob: u32,
+    alpha_re: InputScalar,
+    alpha_im: InputScalar,
+    beta_re: InputScalar,
+    beta_im: InputScalar,
+    #[comptime] has_old: bool,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
 ) {
-    let i=ABSOLUTE_POS_X;
-    if i<count {
-        let col=i%n;
-        let row=(i/n)%m;
-        let batch=(i/n)/m;
-        let mut re=F::from_int(0);
-        let mut im=F::from_int(0);
+    let i = ABSOLUTE_POS_X;
+    if i < count {
+        let col = i % n;
+        let row = (i / n) % m;
+        let batch = (i / n) / m;
+        let mut re = F::from_int(0);
+        let mut im = F::from_int(0);
         for j in 0..k {
-            let u=2u32*(batch*ab+row*ar+j*ac);
-            let v=2u32*(batch*bb+j*br+col*bc);
-            let (x,y)=crate::native::complex::mul::<F>(F::cast_from(a[u as usize]),F::cast_from(a[(u+1) as usize]),F::cast_from(b[v as usize]),F::cast_from(b[(v+1) as usize]));
-            re+=x;
-            im+=y;
+            let u = 2u32 * (batch * ab + row * ar + j * ac);
+            let v = 2u32 * (batch * bb + j * br + col * bc);
+            let (x, y) = crate::native::complex::mul::<F>(
+                F::cast_from(a[u as usize]),
+                F::cast_from(a[(u + 1) as usize]),
+                F::cast_from(b[v as usize]),
+                F::cast_from(b[(v + 1) as usize]),
+            );
+            re += x;
+            im += y;
         }
-        let alpha=alpha_re.get::<F>();
-        let imag=alpha_im.get::<F>();
-        if imag==F::from_int(0) {
-            re*=alpha;
-            im*=alpha;
+        let alpha = alpha_re.get::<F>();
+        let imag = alpha_im.get::<F>();
+        if imag == F::from_int(0) {
+            re *= alpha;
+            im *= alpha;
         } else {
-            let (x,y)=crate::native::complex::mul::<F>(re,im,alpha,imag);
-            re=x;
-            im=y;
+            let (x, y) = crate::native::complex::mul::<F>(re, im, alpha, imag);
+            re = x;
+            im = y;
         }
         if has_old {
-            let t=2u32*(batch*cb+row*cr+col*cc);
-            let (x,y)=crate::native::complex::mul::<F>(F::cast_from(old[t as usize]),F::cast_from(old[(t+1) as usize]),beta_re.get::<F>(),beta_im.get::<F>());
-            re+=x;
-            im+=y;
+            let t = 2u32 * (batch * cb + row * cr + col * cc);
+            let (x, y) = crate::native::complex::mul::<F>(
+                F::cast_from(old[t as usize]),
+                F::cast_from(old[(t + 1) as usize]),
+                beta_re.get::<F>(),
+                beta_im.get::<F>(),
+            );
+            re += x;
+            im += y;
         }
-        let t=2u32*(batch*ob+row*orow+col*ocol);
-        out[t as usize]=E::cast_from(re);
-        out[(t+1) as usize]=E::cast_from(im);
+        let t = 2u32 * (batch * ob + row * orow + col * ocol);
+        out[t as usize] = E::cast_from(re);
+        out[(t + 1) as usize] = E::cast_from(im);
     }
 }
 
 impl Kernel for ComplexProduct {
-    fn build(&self,target:&Target)->Box<dyn CubeKernel>{
-        let (device,properties)=target.properties();
-        let scalar=||number(self.elem.opmath().ty());
-        Box::new(complex_product::ComplexProduct::new(target.settings([256,1,1]),device,properties,
-            buffer(),buffer(),buffer(),buffer(),
-            (),(),(),(), (),(),(), (),(),(), (),(),(), (),(),(),
-            scalar(),scalar(),scalar(),scalar(),self.has_old,self.elem.ty(),self.elem.opmath().ty()))
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        let scalar = || number(self.elem.opmath().ty());
+        Box::new(complex_product::ComplexProduct::new(
+            target.settings([256, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            buffer(),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            scalar(),
+            scalar(),
+            scalar(),
+            scalar(),
+            self.has_old,
+            self.elem.ty(),
+            self.elem.opmath().ty(),
+        ))
     }
 }
 
 impl Product<'_> {
-    fn push_complex(&self,queue:&mut Queue)->Result<()> {
-        let [m,n,k]=self.sizes;
-        let (old,beta)=self.old.unwrap_or((self.out,Scalar::Long(0)));
-        let count=m*n*self.batch;
-        let extents=[self.a.extent([m,k],self.batch),self.b.extent([k,n],self.batch),self.out.extent([m,n],self.batch),old.extent([m,n],self.batch)];
-        torch_check!(count<=i64::from(i32::MAX) && k<=i64::from(i32::MAX) && extents.into_iter().all(|x|x<=i64::from(i32::MAX)), "complex matrix too large for GPU indexing");
-        let kernel=ComplexProduct {elem:self.elem,has_old:self.old.is_some()};
-        let mut command=self.bind(Command::new(&kernel,[(count as u32).div_ceil(256),1,1]),old)
-            .dims(&[count,m,n,k,self.a.row,self.a.column,self.a.matrix])
-            .dims(&[self.b.row,self.b.column,self.b.matrix])
-            .dims(&[old.row,old.column,old.matrix,self.out.row,self.out.column,self.out.matrix]);
-        for factor in [self.alpha,beta] {
-            let z=factor.to::<torch2rust_c10::Complex<f64>>()?;
-            command=if self.elem==Elem::F64 {command.f64(z.re).f64(z.im)} else {command.f32(z.re as f32).f32(z.im as f32)};
+    fn push_complex(&self, queue: &mut Queue) -> Result<()> {
+        let [m, n, k] = self.sizes;
+        let (old, beta) = self.old.unwrap_or((self.out, Scalar::Long(0)));
+        let count = m * n * self.batch;
+        let extents = [
+            self.a.extent([m, k], self.batch),
+            self.b.extent([k, n], self.batch),
+            self.out.extent([m, n], self.batch),
+            old.extent([m, n], self.batch),
+        ];
+        torch_check!(
+            count <= i64::from(i32::MAX)
+                && k <= i64::from(i32::MAX)
+                && extents.into_iter().all(|x| x <= i64::from(i32::MAX)),
+            "complex matrix too large for GPU indexing"
+        );
+        let kernel = ComplexProduct { elem: self.elem, has_old: self.old.is_some() };
+        let mut command = self
+            .bind(Command::new(&kernel, [(count as u32).div_ceil(256), 1, 1]), old)
+            .dims(&[count, m, n, k, self.a.row, self.a.column, self.a.matrix])
+            .dims(&[self.b.row, self.b.column, self.b.matrix])
+            .dims(&[
+                old.row,
+                old.column,
+                old.matrix,
+                self.out.row,
+                self.out.column,
+                self.out.matrix,
+            ]);
+        for factor in [self.alpha, beta] {
+            let z = factor.to::<torch2rust_c10::Complex<f64>>()?;
+            command = if self.elem == Elem::F64 {
+                command.f64(z.re).f64(z.im)
+            } else {
+                command.f32(z.re as f32).f32(z.im as f32)
+            };
         }
         queue.push(command)
     }

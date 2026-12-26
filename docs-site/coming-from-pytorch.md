@@ -84,6 +84,8 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Complex scatter multiplication on MPS.** PyTorch 2.12.1 multiplies the components separately.
+  For instance, `(1+2j) * (2-2j)` gives `2-4j` there. We follow the CPU complex product `6+2j`.
 - **Negative views on MPS.** PyTorch 2.12.1 can lose the negative bit when copying a view on MPS.
   For example, cloning a negative view of `1+2j` returns `1+2j`. We preserve its logical value `-1-2j`.
 - **Complex sign with infinities.** On x86 the vector loop divides each component by the magnitude.

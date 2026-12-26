@@ -346,6 +346,8 @@ fn call_optimizers(dtype: ScalarType) -> Result<()> {
 
 /// Calls that the two suites lack, or whose kernel depends on an earlier call.
 fn call_others() -> Result<()> {
+    record_complex()?;
+
     for dtype in [
         ScalarType::Char,
         ScalarType::Short,
@@ -580,4 +582,39 @@ fn many_groups_become_several_commands() {
 fn double_tensors_and_results_keep_their_type() {
     start();
     record_double();
+}
+
+/// Record launches even when the reference CPU lacks a half-complex kernel.
+fn record_complex() -> Result<()> {
+    let index = numbers(&[512]).to(ScalarType::Long);
+    for dtype in [ScalarType::ComplexHalf, ScalarType::ComplexFloat, ScalarType::ComplexDouble] {
+        let component = numbers(&[512]).to(dtype.to_real_value_type());
+        let x = ops::complex::call(&component, &component)?;
+        let y = ops::polar::call(&component, &component)?;
+        let mask = ops::eq::call(&x, &y)?;
+        ops::clone::call(&ops::_neg_view::call(&ops::conj::call(&x)?)?, None)?;
+        ops::masked_fill__scalar::call(&x, &mask, 1.into())?;
+        ops::add::call(&x, &y, 0.5.into())?;
+        ops::lerp_scalar::call(&x, &y, 0.25.into())?;
+        ops::addcmul::call(&x, &x, &y, 0.5.into())?;
+        ops::addcdiv::call(&x, &x, &y, 0.5.into())?;
+        ops::pow_tensor_tensor::call(&x, &y)?;
+        ops::sigmoid_backward::call(&x, &y)?;
+        ops::tanh_backward::call(&x, &y)?;
+        ops::scatter_reduce::call(&x, 0, &index, &y, "multiply")?;
+        ops::index_add::call(&x, 0, &index, &y, 1.into())?;
+        ops::prod::call(&x, None)?;
+        ops::mean_dim::call(&x, Some(&[0]), false, None)?;
+        if dtype != ScalarType::ComplexHalf {
+            let matrix = ops::view::call(&x, &[16, 32])?;
+            ops::mm::call(&matrix, &matrix.t())?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn complex_launches_reach_the_recorder() {
+    start();
+    record_complex().unwrap();
 }

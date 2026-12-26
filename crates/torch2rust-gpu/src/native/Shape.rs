@@ -103,6 +103,12 @@ pub(crate) fn triangle_kernel(
     if self_.numel() == 0 {
         return Ok(());
     }
+    if self_.is_complex() {
+        for part in [ops::real::call, ops::imag::call] {
+            triangle_kernel(&part(self_)?, diagonal, &part(out)?, is_upper)?;
+        }
+        return Ok(());
+    }
     let operands = KernelOperands::new([(self_, Access::Read), (out, Access::Write)]);
     let locked = operands.lock()?;
     let [input, output] = [0, 1].map(|arg| operands.meta(arg));
