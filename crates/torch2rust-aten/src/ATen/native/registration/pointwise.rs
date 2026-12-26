@@ -511,7 +511,8 @@ kernel_family! { pointwise
         __irshift___scalar: crate::ops::bitwise_right_shift__tensor_scalar::call,
 
         floor_divide: binary_ops::floor_divide,
-        floor_divide_: binary_ops::floor_divide_,
+        // PyTorch registers no Meta implementation for this in-place overload.
+        floor_divide_: |a,_| Ok(a.shallow_clone()),
         floor_divide_out: binary_ops::floor_divide_out,
         remainder_scalar_tensor: binary_ops::remainder_scalar_tensor,
         rsub: binary_ops::rsub,

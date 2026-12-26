@@ -289,6 +289,12 @@ def test_bessel(dtype, device):
                 a = torch.tensor(values, dtype=getattr(torch, dtype))
                 return getattr(torch.special, name)(a.double()).to(a.dtype).to(device)
 
+        if device == "mps" and dtype == "float16" and name == "modified_bessel_i0":
+            # At 12, I0 is 18948.925349... (mpmath at 68 digits).
+            # MPS overflows an intermediate exp(12) in half precision.
+            def reference():
+                return torch.special.modified_bessel_i0(torch.tensor(values, dtype=torch.float64)).half().to(device)
+
         compare(lambda m: getattr(m.special, name)(m.tensor(values, dtype=getattr(m, dtype), device=device)),
                 reference=reference)
 
@@ -302,3 +308,13 @@ def test_ldexp_extreme_integer_exponents(device):
 
     # The PyTorch MPS path raises an internal assertion on integral exponents.
     compare(lambda m: run(m, device), reference=lambda: run(torch, "cpu").to(device))
+
+@pytest.mark.parametrize("requires_grad", [True, False])
+def test_conjugate_copy(requires_grad):
+    def run(m):
+        a = m.tensor([1 + 2j, 3 - 1j], requires_grad=requires_grad)
+        b = m._conj_copy(a)
+        a.zero_()
+        return b
+
+    compare(run)

@@ -131,8 +131,7 @@ def test_operators_of_bools(name):
     same(lambda m: function(m.tensor(x), True))
     if name in ("and_", "or_", "xor"):
         same(lambda m: function(False, m.tensor(x)))
-    with pytest.raises(NotImplementedError, match="bitwise"):
-        function(torch2rust.tensor([1]), torch2rust.tensor([2]))
+    same(lambda m: function(m.tensor([1]), m.tensor([2])))
 
 
 def test_a_change_in_place_returns_the_same_object(m):

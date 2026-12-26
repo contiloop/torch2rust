@@ -307,4 +307,4 @@ def bessel():
         for op in ("bessel_j0", "bessel_j1", "bessel_y0", "bessel_y1", "modified_bessel_i0", "modified_bessel_i1",
                    "modified_bessel_k0", "modified_bessel_k1", "scaled_modified_bessel_k0", "scaled_modified_bessel_k1",
                    "spherical_bessel_j0"):
-            yield call("special_" + op, self=x)
+            yield call("special_" + op, **{"x" if op.startswith(("scaled_", "spherical_")) else "self": x})

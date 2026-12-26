@@ -101,6 +101,9 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // _conj_copy only accepts complex inputs and refuses autograd on
+        // its complex output. test_conjugate_copy checks the actual error.
+        "_conj_copy: self",
         // derivatives.yaml defines no derivative for the shape parameter
         // of either incomplete gamma function or the order of zeta.
         "igamma: self",
@@ -167,7 +170,6 @@ fn complex_gradients() -> BTreeSet<String> {
         let apply = |x: &Tensor| {
             let z = ops::view_as_complex::call(x).unwrap();
             let result = match case.op.as_str() {
-                "_conj_copy" => ops::_conj_copy::call(&z).unwrap(),
                 "_conj" => z._conj(),
                 "_neg_view" => z._neg_view(),
                 "_conj_physical" => z._conj_physical(),

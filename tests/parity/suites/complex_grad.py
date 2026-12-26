@@ -8,7 +8,7 @@ from torch.autograd import forward_ad
 
 def cases():
     a = torch.tensor([[0.4, 0.8], [1.3, -0.5]], dtype=torch.float64)
-    for op in ("_conj", "_conj_copy", "_neg_view", "_conj_physical", "conj_physical_", "angle", "sgn", "sgn_", "view_as_real", "view_as_complex", "complex", "polar"):
+    for op in ("_conj", "_neg_view", "_conj_physical", "conj_physical_", "angle", "sgn", "sgn_", "view_as_real", "view_as_complex", "complex", "polar"):
         def apply(x, op=op):
             z = torch.view_as_complex(x)
             if op in ("complex", "polar"):

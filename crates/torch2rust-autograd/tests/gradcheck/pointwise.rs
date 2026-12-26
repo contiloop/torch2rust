@@ -115,10 +115,6 @@ const ELEMENTWISE: &[Case] = cases! {
     "igammac" [M], |x|ops::igammac::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
     "zeta tensor" [M], |x|ops::special_zeta::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
     "zeta" [M], |x|ops::special_zeta_self_scalar::call(scalar(2.),&x[0]);
-    "conjugate copy" [&[3,2]], |x|{
-        let z=ops::view_as_complex::call(&x[0])?;
-        ops::view_as_real::call(&ops::_conj_copy::call(&z)?)
-    };
     "frexp" [M], |x|Ok(ops::frexp::call(&x[0])?.0);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
@@ -174,6 +170,7 @@ tests! { elementwise ELEMENTWISE }
 // These nodes only raise the in-place derivative error in derivatives.yaml.
 // test_inplace_inverse_hyperbolic checks the errors against PyTorch.
 pub(super) const NOT_CHECKED: &[&str] = &[
+    "ConjBackward0_copy",
     "SpecialZetaBackward2",
     "NextafterBackward0",
     "AcoshBackward1",

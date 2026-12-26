@@ -646,7 +646,7 @@ macro_rules! real_binary_ops{
 }
 real_binary_ops! {
     copysign_kernel,CopySign;
-    xlogy_kernel,Xlog;
+    xlogy_opmath_kernel,Xlog;
     xlog1py_kernel,Xlog1p;
     logaddexp2_kernel,LogAdd2;
     logaddexp_real_kernel,LogAdd;
@@ -674,4 +674,22 @@ pub fn nextafter_kernel(it: &mut TensorIterator) -> Result<()> {
             T::from_bits(if (a<b)==(a>zero){bits+1}else{bits-1})
         })
     })
+}
+
+// The upstream scalar Half overload rounds log(y) before multiplying.
+// In particular, xlogy is also used to compute its own forward tangent.
+pub fn xlogy_kernel(it: &mut TensorIterator) -> Result<()> {
+    if it.common_dtype() == ScalarType::Half {
+        use torch2rust_c10::f16;
+        return binary_kernel(it, grain::FUNCTION, |x: f16, y: f16| {
+            if y.is_nan() {
+                y
+            } else if x == f16::ZERO {
+                f16::ZERO
+            } else {
+                x * f16::from_f32(y.to_f32().ln())
+            }
+        });
+    }
+    xlogy_opmath_kernel(it)
 }

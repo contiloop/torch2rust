@@ -35,7 +35,7 @@ pub fn rowwise_prune(
     );
     let mask = mask.try_reshape([-1])?;
     let indices = mask.try_nonzero()?.try_reshape([-1])?;
-    let rows = weight.try_index_select(0, &indices)?;
+    let rows = weight.try_detach()?.try_index_select(0, &indices)?;
     let ranks = ops::cumsum::call(&mask, 0, Some(dtype))?.try_sub_scalar(1)?;
     let mapping = ops::where_scalarother::call(&mask, &ranks, (-1).into())?;
     Ok((rows, mapping))
