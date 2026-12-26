@@ -63,7 +63,9 @@ fn members_of(ty: &Ty) -> Result<&'static [&'static str]> {
         Ty::Scalar => &["scalar"],
         Ty::List(_) => &["pointer", "length"],
         Ty::Optional(elem) if matches!(**elem, Ty::List(_)) => &["pointer", "length"],
-        Ty::Tensor | Ty::Device | Ty::Str | Ty::Dimname | Ty::Array(..) | Ty::Optional(_) => &["pointer"],
+        Ty::Tensor | Ty::Device | Ty::Str | Ty::Dimname | Ty::Array(..) | Ty::Optional(_) => {
+            &["pointer"]
+        }
         _ => bail!("C has no type for {ty}"),
     })
 }

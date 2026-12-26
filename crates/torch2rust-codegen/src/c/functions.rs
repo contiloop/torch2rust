@@ -123,7 +123,10 @@ fn argument(operator: &Operator, p: &Parameter) -> Result<Argument> {
     let texts = "*const *const c_char";
     Ok(match &p.ty {
         Ty::Tensor => one(tensor, get("tensor")),
-        Ty::Device => one("*const t2r_device", format!(r#"get::device(*get::required({name}, "{label}")?, "{label}")?"#)),
+        Ty::Device => one(
+            "*const t2r_device",
+            format!(r#"get::device(*get::required({name}, "{label}")?, "{label}")?"#),
+        ),
         Ty::Int if label == "reduction" => one("t2r_reduction", name.clone()),
         Ty::Int => one("i64", name.clone()),
         Ty::Float => one("f64", name.clone()),
