@@ -730,6 +730,13 @@ fn philox_stateless_ops_on_gpu() {
     assert_eq!(split.sizes().as_slice(), &[3, 2]);
     let split2 = ops::_philox_key_split::call(&key, 3).unwrap();
     assert_eq!(split.to_vec::<u64>(), split2.to_vec::<u64>());
+    // The counter 0 with the key 0 has numbers that the authors of Philox published.
+    let zero = ops::_philox_key_split::call(&Tensor::from_slice(&[0_u64, 0], [2]).to(GPU), 1);
+    let published = [0xe169_c58d_6627_e8d5_u64, 0x9b00_dbd8_bc57_ac4c];
+    assert_eq!(zero.unwrap().to_vec::<u64>(), published);
+    // Another number gives the key that a split has at that place.
+    let second = ops::_philox_key_fold_in::call(&key, 1).unwrap().to_vec::<u64>();
+    assert_eq!(second, split.to_vec::<u64>()[2..4]);
     let folded = ops::_philox_key_fold_in::call(&key, 7).unwrap();
     assert_eq!(folded.sizes().as_slice(), &[2]);
     assert_ne!(folded.to_vec::<u64>(), key.to_vec::<u64>());

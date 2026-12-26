@@ -35,13 +35,13 @@ fn join(low: u32, high: u32) -> u64 {
 }
 
 /// Each thread writes a key. The one with the number `i` comes from the key `i % count`, whose offset
-/// grows by `data + i / count`.
+/// grows by `data + i / count`. `data` is an `i64`, because a command packs no other type of 64 bits.
 #[cube(launch_unchecked)]
-fn change_keys(input: &[u64], output: &mut [u64], count: u32, total: u32, data: u64) {
+fn change_keys(input: &[u64], output: &mut [u64], count: u32, total: u32, data: i64) {
     let i = ABSOLUTE_POS_X;
     if i < total {
         let from = 2u32 * (i % count);
-        let offset = input[(from + 1u32) as usize] + data + u64::cast_from(i / count);
+        let offset = input[(from + 1u32) as usize] + u64::cast_from(data) + u64::cast_from(i / count);
         let (a, b, c, d) = words_of_key(input[from as usize], offset);
         output[(2u32 * i) as usize] = join(a, b);
         output[(2u32 * i + 1u32) as usize] = join(c, d);
