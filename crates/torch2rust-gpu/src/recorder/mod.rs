@@ -590,22 +590,40 @@ fn record_complex() -> Result<()> {
     for dtype in [ScalarType::ComplexHalf, ScalarType::ComplexFloat, ScalarType::ComplexDouble] {
         let component = numbers(&[512]).to(dtype.to_real_value_type());
         let x = ops::complex::call(&component, &component)?;
-        let y = ops::polar::call(&component, &component)?;
+        let y = if dtype == ScalarType::ComplexHalf {
+            // The CUDA dispatch tables exclude complex half for these operators.
+            assert!(ops::polar::call(&component, &component).is_err());
+            assert!(ops::log1p::call(&x).is_err());
+            assert!(ops::reciprocal::call(&x).is_err());
+            assert!(ops::mean_dim::call(&x, Some(&[0]), false, None).is_err());
+            assert!(ops::dot::call(&x, &x).is_err());
+            ops::clone::call(&x, None)?
+        } else {
+            ops::polar::call(&component, &component)?
+        };
         let mask = ops::eq::call(&x, &y)?;
         ops::clone::call(&ops::_neg_view::call(&ops::conj::call(&x)?)?, None)?;
         ops::masked_fill__scalar::call(&x, &mask, 1.into())?;
         ops::add::call(&x, &y, 0.5.into())?;
         ops::lerp_scalar::call(&x, &y, 0.25.into())?;
-        ops::addcmul::call(&x, &x, &y, 0.5.into())?;
-        ops::addcdiv::call(&x, &x, &y, 0.5.into())?;
+        if dtype == ScalarType::ComplexHalf {
+            assert!(ops::addcmul::call(&x, &x, &y, 0.5.into()).is_err());
+            assert!(ops::addcdiv::call(&x, &x, &y, 0.5.into()).is_err());
+        } else {
+            ops::addcmul::call(&x, &x, &y, 0.5.into())?;
+            ops::addcdiv::call(&x, &x, &y, 0.5.into())?;
+        }
         ops::pow_tensor_tensor::call(&x, &y)?;
         ops::sigmoid_backward::call(&x, &y)?;
         ops::tanh_backward::call(&x, &y)?;
         ops::scatter_reduce::call(&x, 0, &index, &y, "multiply")?;
         ops::index_add::call(&x, 0, &index, &y, 1.into())?;
         ops::prod::call(&x, None)?;
-        ops::mean_dim::call(&x, Some(&[0]), false, None)?;
         if dtype != ScalarType::ComplexHalf {
+            ops::mean_dim::call(&x, Some(&[0]), false, None)?;
+            ops::reciprocal::call(&x)?;
+            ops::silu::call(&x)?;
+            ops::log1p::call(&x)?;
             let matrix = ops::view::call(&x, &[16, 32])?;
             ops::mm::call(&matrix, &matrix.t())?;
         }

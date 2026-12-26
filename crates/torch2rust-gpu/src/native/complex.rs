@@ -148,6 +148,7 @@ pub(super) enum Op {
     Exp,
     Sqrt,
     Reciprocal,
+    ReciprocalCuda,
     Sin,
     Cos,
     Sigmoid,
@@ -240,6 +241,13 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
         let mag = select(r == inf, (half * r - half * x).sqrt(), im);
         let b = select(y < zero || (y == zero && one / y < zero), -mag, mag);
         if comptime!(op == Op::Rsqrt) { div::<F>(one, zero, a, b) } else { (a, b) }
+    } else if comptime!(op == Op::ReciprocalCuda) {
+        // CUDA returns a complex zero for one infinite component and no NaNs.
+        let inf = F::new(f32::INFINITY);
+        let single = (x.abs() == inf && y.abs() < inf) || (y.abs() == inf && x.abs() < inf);
+        let (a, b) = div::<F>(one, zero, x, y);
+        let origin = x == zero && y == zero;
+        (select(single, zero, select(origin, inf, a)), select(single, zero, b))
     } else if comptime!(op == Op::Reciprocal) {
         let (a, b) = div::<F>(one, zero, x, y);
         let infinite = x.abs() == F::new(f32::INFINITY) || y.abs() == F::new(f32::INFINITY);
@@ -373,12 +381,28 @@ impl Operation for Pointwise {
 }
 
 pub(super) fn pointwise(iter: &TensorIterator, op: Op, constant: Option<Scalar>) -> Result<()> {
-    let op =
-        if op == Op::Tanh && iter.device(0).is_mps() && iter.dtype(0) == ScalarType::ComplexHalf {
-            Op::TanhHalf
-        } else {
-            op
-        };
+    let device = iter.device(0);
+    if device.is_cuda()
+        && iter.dtype(0) == ScalarType::ComplexHalf
+        && matches!(
+            op,
+            Op::Log1p | Op::Reciprocal | Op::Silu | Op::Polar | Op::Addcmul | Op::Addcdiv
+        )
+    {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{} is not implemented for complex32 on {device}",
+            format!("{op:?}").to_lowercase()
+        ));
+    }
+    let op = if device.is_cuda() && op == Op::Reciprocal {
+        Op::ReciprocalCuda
+    } else if op == Op::Tanh && iter.device(0).is_mps() && iter.dtype(0) == ScalarType::ComplexHalf
+    {
+        Op::TanhHalf
+    } else {
+        op
+    };
     let mut numbers = Vec::new();
     for arg in 0..iter.ntensors() {
         numbers.push(if arg > 0 && iter.is_cpu_scalar(arg) {

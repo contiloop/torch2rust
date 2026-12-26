@@ -803,6 +803,11 @@ pub(crate) fn mean_out(
 }
 
 fn mean_kernel(iter: &TensorIterator) -> Result<()> {
+    torch_check_not_implemented!(
+        !(iter.device(0).is_cuda() && iter.dtype(0) == torch2rust_c10::ScalarType::ComplexHalf),
+        "mean is not implemented for complex32 on {}",
+        iter.device(0)
+    );
     reduce(iter, (Map::Identity, Combine::Sum, Finish::Mean), |reduction| {
         reduction.divisor = reduction.reduced.numel() as f64;
     })
@@ -916,6 +921,11 @@ fn reduce_pair(
 
 pub(crate) fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
     if a.is_complex() {
+        torch_check_not_implemented!(
+            !(a.device().is_cuda() && a.dtype() == torch2rust_c10::ScalarType::ComplexHalf),
+            "dot is not implemented for complex32 on {}",
+            a.device()
+        );
         let product = ops::mul::call(a, b)?;
         ops::sum_intlist_out::call(&product, None, false, None, out)?;
         return Ok(());
