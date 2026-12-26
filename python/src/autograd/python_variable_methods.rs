@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, apply_, map_, map2_, new, type, set_, mtia, xpu, ipu, module_load, __div__)
-//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, unique, names, sparse tensors, dim_order, __dlpack__, register_post_accumulate_grad_hook)
+//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, names, sparse tensors, dim_order, __dlpack__, register_post_accumulate_grad_hook)
 
 //! The methods of tensors that the original writes by hand.
 
@@ -689,6 +689,8 @@ pub fn bindings() -> Vec<&'static Binding> {
               requires_grad=False)"],
             crate::utils::tensor_new::new_tensor
         ),
+        binding!(Tensor, c"unique", ["unique(bool sorted=True, bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"], crate::functional::tensor_unique),
+        binding!(Tensor, c"unique_consecutive", ["unique_consecutive(bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"], crate::functional::tensor_unique_consecutive),
         binding!(Tensor, c"nonzero", ["nonzero()", "nonzero(*, bool as_tuple)"], nonzero),
         binding!(
             Tensor,

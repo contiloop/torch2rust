@@ -2,6 +2,11 @@
 
 kernel_family! { reductions
     CpuKernels {
+        _unique: torch2rust_aten::native::unique::unique,
+        _unique2: |x,_,inv,cnt| torch2rust_aten::native::unique::groups(x,None,false,inv,cnt),
+        unique_dim: |x,d,_,inv,cnt| torch2rust_aten::native::unique::groups(x,Some(d),false,inv,cnt),
+        unique_consecutive: |x,inv,cnt,d| torch2rust_aten::native::unique::groups(x,d,true,inv,cnt),
+        unique_dim_consecutive: |x,d,inv,cnt| torch2rust_aten::native::unique::groups(x,Some(d),true,inv,cnt),
         median: |x| torch2rust_aten::native::sorting::median_all(x,false),
         nanmedian: |x| torch2rust_aten::native::sorting::median_all(x,true),
         median_dim_values: |x,d,k,v,i| torch2rust_aten::native::sorting::select_out(x,d,k,torch2rust_aten::native::sorting::Statistic::Median(false),v,i),

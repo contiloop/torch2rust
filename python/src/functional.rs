@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/functional.py (missing: atleast_1d, atleast_2d, atleast_3d, align_tensors, broadcast_shapes, broadcast_tensors, cartesian_prod, block_diag, cdist, chain_matmul, istft, lu, meshgrid, pca_lowrank, stft, svd_lowrank, tensordot, unique, unique_consecutive, unravel_index)
+//   partial torch/functional.py (missing: atleast_1d, atleast_2d, atleast_3d, align_tensors, broadcast_shapes, broadcast_tensors, cartesian_prod, block_diag, cdist, chain_matmul, istft, lu, meshgrid, pca_lowrank, stft, svd_lowrank, tensordot, unravel_index)
 
 //! Functions of `torch` that the original writes in Python around an operator.
 

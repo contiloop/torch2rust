@@ -67,4 +67,11 @@ const REDUCTIONS: &[Case] = cases! {
 
 tests! { reductions REDUCTIONS }
 
-pub(super) const NOT_CHECKED: &[&str] = &[];
+// PyTorch raises NotImplementedError for these derivatives (distinct_values).
+pub(super) const NOT_CHECKED: &[&str] = &[
+    "UniqueBackward0",
+    "Unique2Backward0",
+    "UniqueDimBackward0",
+    "UniqueConsecutiveBackward0",
+    "UniqueDimConsecutiveBackward0",
+];

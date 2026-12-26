@@ -2,7 +2,7 @@
 """Functions of ``torch`` that do more than one operator."""
 
 from . import _C
-from ._C._functional import einsum, norm, split
+from ._C._functional import einsum, norm, split, unique, unique_consecutive
 
 
 def __getattr__(name):

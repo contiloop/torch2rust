@@ -143,7 +143,11 @@ pub fn write_node(
         w.line("}");
     }
     w.line("");
-    w.line("fn apply(self: Arc<Self>, grads: VariableList) -> Result<VariableList> {");
+    if info.derivatives.iter().all(|d| d.formula.starts_with("not_implemented(")) {
+        w.line("fn apply(self: Arc<Self>, _grads: VariableList) -> Result<VariableList> {");
+    } else {
+        w.line("fn apply(self: Arc<Self>, grads: VariableList) -> Result<VariableList> {");
+    }
     write_apply(w, definitions, info, &variables)?;
     w.line("}");
     w.line("}");

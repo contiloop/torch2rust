@@ -99,6 +99,11 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        _unique: |_,_,_| Err(no_data("_unique")),
+        _unique2: |_,_,_,_| Err(no_data("_unique2")),
+        unique_dim: |_,_,_,_,_| Err(no_data("unique_dim")),
+        unique_consecutive: |_,_,_,_| Err(no_data("unique_consecutive")),
+        unique_dim_consecutive: |_,_,_,_| Err(no_data("unique_dim_consecutive")),
         median: |x| sorting::median_all(x,false),
         nanmedian: |x| sorting::median_all(x,true),
         median_dim_values: |x,d,k,v,i| sorting::select_out(x,d,k,sorting::Statistic::Median(false),v,i),

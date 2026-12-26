@@ -101,6 +101,13 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // PyTorch declares only not_implemented for these inputs. distinct_values
+        // compares the backward errors and test_reduction_order.py checks the Python calls.
+        "_unique: self",
+        "_unique2: self",
+        "unique_dim: self",
+        "unique_consecutive: self",
+        "unique_dim_consecutive: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",

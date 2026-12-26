@@ -180,3 +180,15 @@ def integration():
         yield call(name + ".x", "cpu", y=T([3]), x=T([2]))
     for dim in (-1, 0, 1, 2, 3):
         yield call("norm_except_dim", "cpu", v=T([2, 3, 4]), pow=2, dim=dim)
+
+
+def distinct_values():
+    for x in (T([]), T([0]), T([2, 3], value=[2, 2, 1, 2, 2, 1]), T([2, 0])):
+        for inverse, counts in ((True, True), (False, False)):
+            options = dict(self=x, return_inverse=inverse, return_counts=counts)
+            yield call("_unique", "cpu", self=x, return_inverse=inverse)
+            yield call("_unique2", "cpu", **options)
+            yield call("unique_consecutive", "cpu", **options)
+            if x["size"]:
+                for name in ("unique_dim", "unique_dim_consecutive", "unique_consecutive"):
+                    yield call(name, "cpu", dim=-1, **options)

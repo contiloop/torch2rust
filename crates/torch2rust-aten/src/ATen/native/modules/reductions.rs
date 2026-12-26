@@ -12,3 +12,5 @@ pub mod sorting;
 pub mod integration;
 #[path = "../WeightNorm.rs"]
 pub mod weight_norm;
+#[path = "../Unique.rs"]
+pub mod unique;

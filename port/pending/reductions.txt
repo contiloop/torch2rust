@@ -4,8 +4,6 @@ _histogramdd_from_bin_cts
 _histogramdd_from_bin_tensors
 _logcumsumexp
 _segment_reduce_backward
-_unique
-_unique2
 bincount
 bucketize
 corrcoef
@@ -42,8 +40,6 @@ torch.Tensor.renorm
 torch.Tensor.renorm_
 torch.Tensor.scatter_reduce
 torch.Tensor.scatter_reduce_
-torch.Tensor.unique
-torch.Tensor.unique_consecutive
 torch.bincount
 torch.bucketize
 torch.corrcoef
@@ -66,8 +62,3 @@ torch.scatter_reduce
 torch.searchsorted
 torch.segment_reduce
 torch.special.logsumexp
-torch.unique
-torch.unique_consecutive
-unique_consecutive
-unique_dim
-unique_dim_consecutive

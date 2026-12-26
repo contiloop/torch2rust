@@ -76,7 +76,7 @@ for _name, _value in vars(_C._VariableFunctions).items():
 
 del _name, _value
 
-from .functional import einsum, norm, split  # noqa: E402
+from .functional import einsum, norm, split, unique, unique_consecutive  # noqa: E402
 
 _sys.meta_path.append(_C._missing_modules)
 

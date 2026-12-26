@@ -36,13 +36,74 @@ fn torch_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn reductions_bindings(namespace: Namespace) -> Vec<&'static Binding> {
     match namespace {
         Namespace::Torch => vec![],
-        Namespace::Functional => vec![binding!(
-            Torch,
-            c"norm",
-            [
-                "norm(Tensor input, PyObject* p=\"fro\", IntArrayRef[1]? dim=None, bool keepdim=False, Tensor? out=None, ScalarType? dtype=None)"
-            ],
-            torch_norm
-        )],
+        Namespace::Functional => vec![
+            binding!(
+                Torch,
+                c"unique",
+                [
+                    "unique(Tensor input, bool sorted=True, bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"
+                ],
+                torch_unique
+            ),
+            binding!(
+                Torch,
+                c"unique_consecutive",
+                [
+                    "unique_consecutive(Tensor input, bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"
+                ],
+                torch_unique_consecutive
+            ),
+            binding!(
+                Torch,
+                c"norm",
+                [
+                    "norm(Tensor input, PyObject* p=\"fro\", IntArrayRef[1]? dim=None, bool keepdim=False, Tensor? out=None, ScalarType? dtype=None)"
+                ],
+                torch_norm
+            ),
+        ],
     }
+}
+
+fn unique_result<'py>(
+    r: &PythonArgs<'_, 'py>,
+    x: &Tensor,
+    first: usize,
+    consecutive: bool,
+) -> PyResult<Object<'py>> {
+    let sorted = !consecutive && r.get(first)?;
+    let base = first + usize::from(!consecutive);
+    let inverse: bool = r.get(base)?;
+    let counts: bool = r.get(base + 1)?;
+    let dim: Option<i64> = r.get(base + 2)?;
+    let run = || {
+        if consecutive {
+            ops::unique_consecutive::call(x, inverse, counts, dim)
+        } else if let Some(d) = dim {
+            ops::unique_dim::call(x, d, sorted, inverse, counts)
+        } else {
+            ops::_unique2::call(x, sorted, inverse, counts)
+        }
+    };
+    match (inverse, counts) {
+        (true, true) => r.call(run),
+        (true, false) => r.call(|| run().map(|(v, i, _)| (v, i))),
+        (false, true) => r.call(|| run().map(|(v, _, c)| (v, c))),
+        (false, false) => r.call(|| run().map(|(v, _, _)| v)),
+    }
+}
+
+fn torch_unique<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    unique_result(r, &input, 1, false)
+}
+fn torch_unique_consecutive<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    unique_result(r, &input, 1, true)
+}
+pub fn tensor_unique<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    unique_result(r, r.self_tensor(), 0, false)
+}
+pub fn tensor_unique_consecutive<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    unique_result(r, r.self_tensor(), 0, true)
 }
