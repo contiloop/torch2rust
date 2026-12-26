@@ -4,8 +4,8 @@
 
 //! Sets random elements to zero during training.
 
-use crate::{Tensor, ops};
-use torch2rust_c10::{Result, Scalar, torch_check};
+use crate::{Generator, Tensor, ops};
+use torch2rust_c10::{Result, Scalar, ScalarType, torch_check};
 
 /// All variants share the early returns, including returning the original
 /// tensor in evaluation mode. Feature masks broadcast over spatial dimensions.
@@ -52,7 +52,7 @@ pub fn apply<const FEATURE: bool, const ALPHA: bool, const INPLACE: bool>(
 }
 
 pub fn native_dropout(input: &Tensor, p: f64, train: Option<bool>) -> Result<(Tensor, Tensor)> {
-    let boolean = Some(torch2rust_c10::ScalarType::Bool);
+    let boolean = Some(ScalarType::Bool);
     if input.is_cpu() && input.numel() == 0 {
         return Ok((
             input.shallow_clone(),
@@ -80,8 +80,25 @@ pub fn native_dropout(input: &Tensor, p: f64, train: Option<bool>) -> Result<(Te
 
 pub fn native_dropout_backward(grad: &Tensor, mask: &Tensor, scale: f64) -> Result<Tensor> {
     torch_check!(
-        grad.is_cpu() || mask.dtype() == torch2rust_c10::ScalarType::Bool,
+        grad.is_cpu() || mask.dtype() == ScalarType::Bool,
         "Mask should be Bool Scalar Type"
     );
     ops::mul_scalar::call(&ops::mul::call(grad, mask)?, scale.into())
+}
+
+/// `_fused_dropout` for GPUs. Here `p` is the probability to keep an element. For 0, the original
+/// multiplies the zeros by infinity.
+pub fn fused_dropout(
+    self_: &Tensor,
+    p: f64,
+    generator: Option<&Generator>,
+) -> Result<(Tensor, Tensor)> {
+    let mask = ops::empty_like::call(self_, Some(ScalarType::Byte), None, None, None, None)?;
+    if self_.numel() == 0 {
+        return Ok((ops::clone::call(self_, None)?, mask));
+    }
+    ops::bernoulli__float::call(&mask, p, generator)?;
+    let scale = if p == 0.0 { 0.0 } else { 1.0 / p };
+    let output = ops::mul__scalar::call(&ops::mul::call(self_, &mask)?, scale.into())?;
+    Ok((output, mask))
 }

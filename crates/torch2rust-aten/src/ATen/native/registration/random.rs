@@ -67,11 +67,11 @@ kernel_family! { random
         binomial: |c, p, g| distributions::binomial(c, p, g, true, |_, _| Ok(())),
         _standard_gamma: |x, g| distributions::standard_gamma(x, g, true, |_, _| Ok(())),
         _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, true, |_| Ok(())),
-        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, true, |_, _, _| Ok(())),
+        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, true, None, |_, _| Ok(()), |_| Ok(())),
         _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, |_| Ok(())),
-        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, true, |_, _, _, _, _, _| Ok(())),
-        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, true, |_, _, _, _, _, _| Ok(())),
-        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, true, |_, _, _, _, _, _| Ok(())),
+        rrelu_with_noise: |x, n, lo, hi, t, g| RRELU.functional(x, n, lo, hi, t, g),
+        rrelu_with_noise_: |x, n, lo, hi, t, g| RRELU.out(x, n, lo, hi, t, g, x),
+        rrelu_with_noise_out: |x, n, lo, hi, t, g, out| RRELU.out(x, n, lo, hi, t, g, out),
         bernoulli_: |self_, p, generator| random::bernoulli_(self_, p, generator, |_, _| Ok(())),
         bernoulli__float: |self_, p, generator| {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))
@@ -108,3 +108,6 @@ kernel_family! { random
         },
     }
 }
+
+const RRELU: activation::RreluKernel =
+    activation::RreluKernel { allow_half: true, train: |_, _, _, _, _| Ok(()) };

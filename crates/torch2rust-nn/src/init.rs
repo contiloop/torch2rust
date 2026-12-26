@@ -364,17 +364,9 @@ impl Default for TruncNormalOpts<'_> {
     }
 }
 
-/// Scalar error function `erf(x)` (Abramowitz & Stegun 7.1.26, max error 1.5e-7).
-fn erf_approx(x: f64) -> f64 {
-    let sign = if x < 0.0 { -1.0 } else { 1.0 };
-    let x = x.abs();
-    let t = 1.0 / (1.0 + 0.3275911 * x);
-    let y = 1.0
-        - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
-            + 0.254829592)
-            * t
-            * (-x * x).exp();
-    sign * y
+/// The error function of a number.
+fn erf(x: f64) -> Result<f64> {
+    ops::item::call(&ops::erf::call(&Tensor::try_from_slice(&[x], [])?)?)?.to()
 }
 
 /// Fills the 2-dimensional tensor with the identity matrix.
@@ -416,7 +408,7 @@ pub fn try_dirac__opts(tensor: &Tensor, opts: DiracOpts) -> Result<Tensor> {
     );
     let sizes = tensor.sizes();
     torch_check_value!(
-        opts.groups > 0 && sizes[0] % opts.groups == 0,
+        opts.groups != 0 && sizes[0] % opts.groups == 0,
         "dim 0 must be divisible by groups"
     );
     if tensor.is_meta() {
@@ -467,24 +459,13 @@ pub fn try_sparse__opts(tensor: &Tensor, sparsity: f64, opts: SparseOpts) -> Res
     let num_zeros = (sparsity * rows as f64).ceil() as i64;
     let _guard = no_grad();
     ops::normal_::call(tensor, 0.0, opts.std, opts.generator)?;
-    if num_zeros > 0 {
-        for col_idx in 0..cols {
-            let row_indices = ops::randperm::call(
-                rows,
-                Some(torch2rust_c10::ScalarType::Long),
-                None,
-                Some(torch2rust_c10::Device::CPU),
-                None,
-            )?;
-            let zero_indices = ops::slice::call(&row_indices, 0, Some(0), Some(num_zeros), 1)?;
-            let zero_indices = if tensor.device() == torch2rust_c10::Device::CPU {
-                zero_indices
-            } else {
-                zero_indices.try_to_device(tensor.device())?
-            };
-            let col = ops::select::call(tensor, 1, col_idx)?;
-            ops::index_fill__int_scalar::call(&col, 0, &zero_indices, 0.0.into())?;
-        }
+    for col_idx in 0..cols {
+        // Also without zeros, each column takes a permutation from the default generator.
+        let rows = ops::randperm::call(rows, None, None, None, None)?;
+        let zeros = ops::slice::call(&rows, 0, None, Some(num_zeros), 1)?;
+        let zeros = zeros.try_to(tensor.device())?;
+        let column = ops::select::call(tensor, 1, col_idx)?;
+        ops::scatter__value::call(&column, 0, &zeros, 0.0.into())?;
     }
     Ok(tensor.shallow_clone())
 }
@@ -512,7 +493,7 @@ pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<
         return Ok(tensor.shallow_clone());
     }
     let TruncNormalOpts { mean, std, a, b, generator } = opts;
-    let norm_cdf = |x: f64| (1.0 + erf_approx(x / std::f64::consts::SQRT_2)) / 2.0;
+    let norm_cdf = |x: f64| -> Result<f64> { Ok((1.0 + erf(x / std::f64::consts::SQRT_2)?) / 2.0) };
     if (mean < a - 2.0 * std) || (mean > b + 2.0 * std) {
         torch2rust_c10::torch_warn!(
             "mean is more than 2 std from [a, b] in nn.init.trunc_normal_. \
@@ -520,7 +501,7 @@ pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<
         );
     }
     let _guard = no_grad();
-    let p = norm_cdf((b - mean) / std) - norm_cdf((a - mean) / std);
+    let p = norm_cdf((b - mean) / std)? - norm_cdf((a - mean) / std)?;
     if p > 0.3 {
         let cast_bound = |v: f64| -> Result<f64> {
             let t = ops::full::call(
@@ -528,7 +509,7 @@ pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<
                 v.into(),
                 Some(tensor.dtype()),
                 None,
-                Some(torch2rust_c10::Device::CPU),
+                Some(torch2rust_c10::DeviceType::CPU.into()),
                 None,
             )?;
             ops::item::call(&t)?.to::<f64>()
@@ -566,7 +547,7 @@ pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<
         ops::sub__scalar::call(&candidates, log_peak.into(), 1.into())?;
         ops::uniform_::call(&accept_buf, 0.0, 1.0, generator)?;
         ops::log_::call(&accept_buf)?;
-        let mut pending = ops::gt_tensor::call(&accept_buf, &candidates)?;
+        let mut pending = ops::gt::call(&accept_buf, &candidates)?;
         if ops::item::call(&ops::any::call(&pending)?)?.to::<bool>()? {
             let mut result = tensor.shallow_clone();
             loop {
@@ -579,7 +560,7 @@ pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<
                 ops::sub__scalar::call(&candidates, log_peak.into(), 1.into())?;
                 ops::uniform_::call(&accept_buf, 0.0, 1.0, generator)?;
                 ops::log_::call(&accept_buf)?;
-                let rejected = ops::gt_tensor::call(&accept_buf, &candidates)?;
+                let rejected = ops::gt::call(&accept_buf, &candidates)?;
                 pending = ops::where_self::call(&pending, &rejected, &pending)?;
                 if !ops::item::call(&ops::any::call(&pending)?)?.to::<bool>()? {
                     break;

@@ -197,7 +197,6 @@ pub struct RReLU {
     pub lower: f64,
     pub upper: f64,
     pub inplace: bool,
-    #[module(training)]
     pub training: Training,
 }
 
@@ -226,7 +225,7 @@ impl RReLU {
             lower: opts.lower,
             upper: opts.upper,
             inplace: opts.inplace,
-            training: Training::new(),
+            training: Training::default(),
         }
     }
 
@@ -246,7 +245,7 @@ forward!(RReLU, |self, input| {
     let opts = functional::RReLUOpts {
         lower: self.lower,
         upper: self.upper,
-        training: self.training.is_training(),
+        training: self.training.get(),
         inplace: self.inplace,
     };
     functional::try_rrelu_opts(input, opts)

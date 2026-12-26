@@ -689,8 +689,14 @@ fn poisson_binomial_gamma_dirichlet_on_gpu() {
 fn rrelu_and_fused_dropout_on_gpu() {
     let Some(_turn) = turn() else { return };
     const N: i64 = 8192;
-    let neg = ops::full::call(&[N], (-2.0_f32).into(), Some(ScalarType::Float), None, Some(GPU), None).unwrap();
-    let draw = || ops::rrelu::call(&neg, 0.1.into(), 0.3.into(), true, Some(&generator(61))).unwrap().to_vec::<f32>();
+    let neg =
+        ops::full::call(&[N], (-2.0_f32).into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+    let draw = || {
+        ops::rrelu::call(&neg, 0.1.into(), 0.3.into(), true, Some(&generator(61)))
+            .unwrap()
+            .to_vec::<f32>()
+    };
     let values = draw();
     assert_eq!(values, draw());
     assert!(values.iter().all(|&v| (-0.6..=-0.2).contains(&v)));
@@ -705,8 +711,10 @@ fn rrelu_and_fused_dropout_on_gpu() {
     let kept = mask.to_vec::<u8>().iter().filter(|&&b| b != 0).count() as f64 / N as f64;
     assert!((kept - 0.6).abs() < 0.04, "fused_dropout kept={kept}");
 
-    let m1 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
-    let m2 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let m1 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None)
+        .unwrap();
+    let m2 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None)
+        .unwrap();
     ops::_fill_mem_eff_dropout_mask_::call(&m1, 0.2, 123, 4).unwrap();
     ops::_fill_mem_eff_dropout_mask_::call(&m2, 0.2, 123, 4).unwrap();
     let v1 = m1.to_vec::<f32>();
@@ -726,15 +734,18 @@ fn philox_stateless_ops_on_gpu() {
     assert_eq!(folded.sizes().as_slice(), &[2]);
     assert_ne!(folded.to_vec::<u64>(), key.to_vec::<u64>());
 
-    let u1 = ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
-    let u2 = ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let u1 =
+        ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let u2 =
+        ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
     ops::_philox_uniform_::call(&u1, &key, -1.0, 3.0).unwrap();
     ops::_philox_uniform_::call(&u2, &key, -1.0, 3.0).unwrap();
     let vals = u1.to_vec::<f32>();
     assert_eq!(vals, u2.to_vec::<f32>());
     assert!(vals.iter().all(|&v| (-1.0..=3.0).contains(&v)));
 
-    let n = ops::empty::call(&[3, 256], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let n =
+        ops::empty::call(&[3, 256], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
     let batch_key = ops::unsqueeze::call(&split, 1).unwrap();
     ops::_philox_normal_::call(&n, &batch_key, 2.0, 0.5).unwrap();
     let nvals = n.to_vec::<f32>();

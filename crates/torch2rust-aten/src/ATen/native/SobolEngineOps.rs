@@ -42,7 +42,7 @@ pub fn _sobol_engine_draw(
         "\"_sobol_engine_draw\" not implemented for '{result_dtype}'"
     );
     let dim = dimension as usize;
-    let n_usize = n as usize;
+    let n_usize = usize::try_from(n).unwrap_or(0);
     let wquasi = ops::clone::call(quasi, Some(MemoryFormat::Contiguous))?;
     let sobol_contig = ops::clone::call(sobolstate, Some(MemoryFormat::Contiguous))?;
     let sobol_cols = sobol_contig.size(1) as usize;
@@ -96,7 +96,7 @@ pub fn _sobol_engine_ff_(
     torch_check!(sobolstate.dtype() == ScalarType::Long, "sobolstate needs to be of type Long");
     torch_check!(quasi.dtype() == ScalarType::Long, "quasi needs to be of type Long");
     let dim = dimension as usize;
-    let n_usize = n as usize;
+    let n_usize = usize::try_from(n).unwrap_or(0);
     let sobol_contig = ops::clone::call(sobolstate, Some(MemoryFormat::Contiguous))?;
     let sobol_cols = sobol_contig.size(1) as usize;
     let sobol_data = sobol_contig.try_with_data::<i64, _>(|s| s.to_vec())?;

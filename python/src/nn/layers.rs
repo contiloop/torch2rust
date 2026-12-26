@@ -907,12 +907,7 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
     )?;
     let mut methods = layer!(nn::RReLU);
     methods.push(init!("", nn::RReLUOpts, init_rrelu));
-    file.add(
-        "RReLU",
-        module,
-        "Randomized leaky ReLU.\n",
-        methods,
-    )?;
+    file.add("RReLU", module, "Randomized leaky ReLU.\n", methods)?;
     let methods =
         vec![binding!(Class, c"forward", ["forward(Tensor input)"], forward::<nn::Sigmoid>)];
     file.add("Sigmoid", module, "`1 / (1 + exp(-x))`\n", methods)?;

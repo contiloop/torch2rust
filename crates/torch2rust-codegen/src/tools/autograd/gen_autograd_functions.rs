@@ -218,8 +218,6 @@ fn write_apply(
     };
     if blocks.iter().any(|(d, _, t)| d.var_names.len() == 1 && checks_grads(d, t)) {
         w.line("let any_grad_defined = grads.iter().any(Option::is_some);");
-    } else if blocks.iter().all(|(_, _, t)| !t.variables.contains("grad")) {
-        w.line("let _ = &grads;");
     }
     for (derivative, value, translator) in &blocks {
         let needs: Vec<String> = derivative

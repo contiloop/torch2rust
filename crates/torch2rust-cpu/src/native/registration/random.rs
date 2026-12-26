@@ -12,11 +12,14 @@ kernel_family! { random
         binomial: |c, p, g| distributions::binomial(c, p, g, false, random::binomial_kernel),
         _standard_gamma: |x, g| distributions::standard_gamma(x, g, false, random::standard_gamma_kernel),
         _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, random::standard_gamma_grad_kernel),
-        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, random::sample_dirichlet_kernel),
+        _sample_dirichlet: |x, g| {
+            let double = Some(torch2rust_c10::ScalarType::Double);
+            distributions::sample_dirichlet(x, g, false, double, random::standard_gamma_kernel, random::dirichlet_ratio_kernel)
+        },
         _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, random::dirichlet_grad_kernel),
-        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, false, random::rrelu_with_noise_kernel),
-        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, false, random::rrelu_with_noise_kernel),
-        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, false, random::rrelu_with_noise_kernel),
+        rrelu_with_noise: |x, n, lo, hi, t, g| RRELU.functional(x, n, lo, hi, t, g),
+        rrelu_with_noise_: |x, n, lo, hi, t, g| RRELU.out(x, n, lo, hi, t, g, x),
+        rrelu_with_noise_out: |x, n, lo, hi, t, g, out| RRELU.out(x, n, lo, hi, t, g, out),
         // Random numbers.
         random_: |a, generator| distributions::random_(a, generator, random::random_kernel),
         random__from: |a, from, to, generator| {
@@ -55,3 +58,6 @@ kernel_family! { random
 
     }
 }
+
+const RRELU: activation::RreluKernel =
+    activation::RreluKernel { allow_half: false, train: random::rrelu_train_kernel };

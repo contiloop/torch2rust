@@ -20,8 +20,8 @@ use torch2rust_nn::{
     L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax,
     MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
     MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
-    Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh,
-    TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
+    Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax,
+    Tanh, TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
     TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
     TransformerEncoderOpts, layer,
 };

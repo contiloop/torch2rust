@@ -29,7 +29,7 @@ use torch2rust_aten::distributions_helper::{
 use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_aten::native::binary_ops::RoundingMode;
-use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::native::distributions::{RandomRange, Sampled};
 use torch2rust_aten::native::embedding::EmbeddingGrads;
 use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
 use torch2rust_aten::native::indexing_utils::ReductionType;
@@ -45,7 +45,7 @@ use torch2rust_aten::{
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{
-    Access, Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType, torch_check,
+    Access, Device, DeviceType, Element, MemoryFormat, Result, Scalar, ScalarType, torch_check,
     torch_check_index, torch_check_not_implemented,
 };
 

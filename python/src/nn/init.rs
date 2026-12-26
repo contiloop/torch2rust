@@ -155,7 +155,9 @@ fn sparse_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let sparsity: f64 = r.get(1)?;
     let std: f64 = Optional::read(r, 2, SparseOpts::default().std)?;
     let generator: Option<Generator> = r.get(3)?;
-    r.call(|| init::try_sparse__opts(&tensor, sparsity, SparseOpts { std, generator: generator.as_ref() }))
+    r.call(|| {
+        init::try_sparse__opts(&tensor, sparsity, SparseOpts { std, generator: generator.as_ref() })
+    })
 }
 
 fn trunc_normal_signature() -> String {

@@ -9,8 +9,6 @@
 //   replaced aten/src/ATen/native/cuda/DistributionUniform.cu
 //   replaced aten/src/ATen/native/cuda/Distributions.cpp
 //   replaced aten/src/ATen/native/cuda/Distributions.cu
-//   replaced aten/src/ATen/native/cuda/PhiloxDistribution.cu
-//   replaced aten/src/ATen/native/cuda/PhiloxKeySplit.cu
 //   replaced aten/src/ATen/native/cuda/MultinomialKernel.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cuh
@@ -26,19 +24,22 @@
 //! random keys, as in encryption.
 
 use super::dims::{Dims, offset_of};
-use super::elem::Elem;
-use super::loops::UNITS;
+use super::bessel::horner;
+use super::elem::{Elem, is_nan};
+use super::loops::{UNITS, elementwise, operations};
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::generator::{Counters, PHILOX_M, PHILOX_W, philox};
 use crate::stream::queue;
 use cubecl::prelude::*;
-use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::native::distributions::{
+    DIGAMMA_SERIES, DIRICHLET_GRAD, RandomRange, STANDARD_GAMMA_GRAD, STIRLING_TAIL,
+};
 use torch2rust_aten::{Generator, KernelOperands, Tensor, TensorIterator};
-use torch2rust_c10::{Access, Result, ScalarType, torch_check};
+use torch2rust_c10::{Access, Result, Scalar, ScalarType, bf16, f16, torch_check};
 
 /// Four random words for a counter and per-thread step.
 #[cube]
-fn random_words_step(words: &Sequence<u32>, thread: u32, step: u32) -> (u32, u32, u32, u32) {
+pub(super) fn random_words_step(words: &Sequence<u32>, thread: u32, step: u32) -> (u32, u32, u32, u32) {
     let mut a = words[2] + thread;
     let mut b = words[3] + select(a < thread, 1u32, 0u32);
     let mut c = step;
@@ -631,45 +632,20 @@ pub(crate) fn multinomial_kernel(
     queue(device)?.push(command)
 }
 
-#[cube]
-fn lgamma_nat_cube<F: Float>(k: F) -> F {
-    if k < F::new(10.0_f32) {
-        let mut fact = F::new(1.0_f32);
-        let mut i = F::new(2.0_f32);
-        while i <= k {
-            fact *= i;
-            i += F::new(1.0_f32);
-        }
-        fact.ln()
-    } else {
-        let x = k + F::new(1.0_f32);
-        let inv = F::new(1.0_f32) / x;
-        let inv2 = inv * inv;
-        (x - F::new(0.5_f32)) * x.ln() - x
-            + F::new(0.918_938_533_204_672_7_f32)
-            + inv
-                * (F::new(1.0_f32 / 12.0_f32)
-                    + inv2
-                        * (F::new(-1.0_f32 / 360.0_f32)
-                            + inv2
-                                * (F::new(1.0_f32 / 1260.0_f32)
-                                    + inv2 * F::new(-1.0_f32 / 1680.0_f32))))
-    }
+/// Distributions whose parameters come from tensors, and which take a varying count of random numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Law {
+    /// The rate.
+    Poisson,
+    /// The count and the probability.
+    Binomial,
+    /// The shape.
+    Gamma,
 }
 
+/// Two uniform numbers for a step of a thread.
 #[cube]
-fn next_uniform<F: Float>(
-    words: &Sequence<u32>,
-    thread: u32,
-    step: u32,
-    #[comptime] wide: bool,
-) -> F {
-    let (a, b, _, _) = random_words_step(words, thread, step);
-    if wide { double_fraction::<F>(a, b) } else { F::cast_from(fraction(a)) }
-}
-
-#[cube]
-fn next_two_uniforms<F: Float>(
+fn two_fractions<F: Float>(
     words: &Sequence<u32>,
     thread: u32,
     step: u32,
@@ -683,1672 +659,634 @@ fn next_two_uniforms<F: Float>(
     }
 }
 
-#[cube(launch_unchecked)]
-fn poisson_draw<E: Numeric, F: Float>(
-    out: &mut [E],
-    rates: &[E],
-    words: Sequence<u32>,
-    count: u32,
-    sizes: Sequence<u32>,
-    out_strides: Sequence<u32>,
-    rate_strides: Sequence<u32>,
+/// `stirling_approx_tail`: what an approximation of `ln(k!)` lacks.
+#[allow(clippy::needless_range_loop)]
+#[cube]
+fn stirling_tail<F: Float>(k: F) -> F {
+    let one = F::from_int(1);
+    let next = k + one;
+    let square = next * next;
+    let mut tail = (F::cast_from(1.0_f64 / 12.0)
+        - (F::cast_from(1.0_f64 / 360.0) - F::cast_from(1.0_f64 / 1260.0) / square) / square)
+        / next;
+    #[unroll]
+    for i in 0..comptime!(STIRLING_TAIL.len()) {
+        tail = select(k == F::from_int(i as i64), F::cast_from(comptime!(STIRLING_TAIL[i])), tail);
+    }
+    tail
+}
+
+/// `t - ln(1 + t)`, exact for small `t` as well.
+#[cube]
+fn above_log1p<F: Float>(t: F) -> F {
+    let s = t / (F::from_int(2) + t);
+    let square = s * s;
+    let mut series = F::from_int(0);
+    #[unroll]
+    for i in 0..10 {
+        series = series * square + F::from_int(1) / F::from_int(comptime!(21 - 2 * i));
+    }
+    let small = t * s - F::from_int(2) * s * square * series;
+    select(s.abs() < F::new(0.25_f32), small, t - t.log1p())
+}
+
+/// Like `sample_poisson` for the CPU. The logarithm of the probability is arranged so that its large
+/// parts cancel before `f32` rounds them.
+#[cube]
+fn poisson_sample<F: Float>(
+    rate: F,
+    words: &Sequence<u32>,
+    thread: u32,
     #[comptime] wide: bool,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let lambda = F::cast_from(rates[offset_of(id, &sizes, &rate_strides) as usize]);
-        let mut result = F::new(0.0_f32);
-        if lambda >= F::new(10.0_f32) {
-            let slam = lambda.sqrt();
-            let loglam = lambda.ln();
-            let b = F::new(0.931_f32) + F::new(2.53_f32) * slam;
-            let a = F::new(-0.059_f32) + F::new(0.02483_f32) * b;
-            let invalpha = F::new(1.1239_f32) + F::new(1.1328_f32) / (b - F::new(3.4_f32));
-            let vr = F::new(0.9277_f32) - F::new(3.6224_f32) / (b - F::new(2.0_f32));
-            let mut step = 0u32;
-            loop {
-                let (u0, v) = next_two_uniforms::<F>(&words, id, step, wide);
-                step += 1u32;
-                let u = u0 - F::new(0.5_f32);
-                let us = F::new(0.5_f32) - u.abs();
-                let k = ((F::new(2.0_f32) * a / us + b) * u + lambda + F::new(0.43_f32)).floor();
-                if us >= F::new(0.07_f32) && v <= vr {
+) -> F {
+    let zero = F::from_int(0);
+    let one = F::from_int(1);
+    let two = F::from_int(2);
+    let half = F::new(0.5_f32);
+    let mut result = rate;
+    let mut step = 0u32;
+    if rate >= F::from_int(10) && rate < F::new(f32::INFINITY) {
+        let b = F::cast_from(0.931_f64) + F::cast_from(2.53_f64) * rate.sqrt();
+        let a = F::cast_from(-0.059_f64) + F::cast_from(0.02483_f64) * b;
+        let log_inv_alpha =
+            (F::cast_from(1.1239_f64) + F::cast_from(1.1328_f64) / (b - F::cast_from(3.4_f64))).ln();
+        let vr = F::cast_from(0.9277_f64) - F::cast_from(3.6224_f64) / (b - two);
+        loop {
+            let (first, v) = two_fractions::<F>(words, thread, step, wide);
+            step += 1u32;
+            let u = first - half;
+            let us = half - u.abs();
+            let k = ((two * a / us + b) * u + rate + F::cast_from(0.43_f64)).floor();
+            if us >= F::cast_from(0.07_f64) && v <= vr {
+                result = k;
+                break;
+            }
+            if k >= zero && (us >= F::cast_from(0.013_f64) || v <= us) {
+                let next = k + one;
+                let t = (rate - next) / next;
+                let log_probability = -next * above_log1p::<F>(t)
+                    - t.log1p()
+                    - half * (F::cast_from(core::f64::consts::TAU) * next).ln()
+                    - stirling_tail::<F>(k);
+                if v.ln() + log_inv_alpha - (a / (us * us) + b).ln() <= log_probability {
                     result = k;
                     break;
                 }
-                if k >= F::new(0.0_f32) && !(us < F::new(0.013_f32) && v > us) {
-                    let lhs = v.ln() + invalpha.ln() - (a / (us * us) + b).ln();
-                    let rhs = -lambda + k * loglam - lgamma_nat_cube::<F>(k);
-                    if lhs <= rhs {
-                        result = k;
-                        break;
-                    }
-                }
-            }
-        } else if lambda > F::new(0.0_f32) {
-            let enlam = (-lambda).exp();
-            let mut x = F::new(0.0_f32);
-            let mut prod = F::new(1.0_f32);
-            let mut step = 0u32;
-            loop {
-                let u = next_uniform::<F>(&words, id, step, wide);
-                step += 1u32;
-                prod *= u;
-                if prod > enlam {
-                    x += F::new(1.0_f32);
-                } else {
-                    result = x;
-                    break;
-                }
             }
         }
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = E::cast_from(result);
+    } else if rate > zero && rate < F::from_int(10) {
+        let limit = (-rate).exp();
+        let mut product = one;
+        let mut count = zero;
+        loop {
+            let (u, _) = two_fractions::<F>(words, thread, step, wide);
+            step += 1u32;
+            product *= u;
+            if product <= limit {
+                result = count;
+                break;
+            }
+            count += one;
+        }
     }
+    result
 }
 
+/// `btrs` for `count * p >= 10`.
+#[allow(unused_assignments)]
 #[cube]
-fn stirling_tail_cube<F: Float>(k: F) -> F {
-    if k < F::new(1.0_f32) {
-        F::new(0.081_061_466_795_327_2_f32)
-    } else if k < F::new(2.0_f32) {
-        F::new(0.041_340_695_955_409_2_f32)
-    } else if k < F::new(3.0_f32) {
-        F::new(0.027_677_925_684_998_3_f32)
-    } else if k < F::new(4.0_f32) {
-        F::new(0.020_790_672_103_765_09_f32)
-    } else if k < F::new(5.0_f32) {
-        F::new(0.016_644_691_189_821_1_f32)
-    } else if k < F::new(6.0_f32) {
-        F::new(0.013_876_128_823_070_7_f32)
-    } else if k < F::new(7.0_f32) {
-        F::new(0.011_896_709_945_891_7_f32)
-    } else if k < F::new(8.0_f32) {
-        F::new(0.010_411_265_261_972_0_f32)
-    } else if k < F::new(9.0_f32) {
-        F::new(0.009_255_462_182_712_73_f32)
-    } else if k < F::new(10.0_f32) {
-        F::new(0.008_330_563_433_362_87_f32)
-    } else {
-        let kp1 = k + F::new(1.0_f32);
-        let kp1sq = kp1 * kp1;
-        (F::new(1.0_f32 / 12.0_f32)
-            - (F::new(1.0_f32 / 360.0_f32) - F::new(1.0_f32 / 1260.0_f32) / kp1sq) / kp1sq)
-            / kp1
-    }
-}
-
-#[cube]
-fn binomial_sample_cube<F: Float>(
+fn binomial_by_rejection<F: Float>(
     count: F,
-    prob: F,
+    p: F,
     words: &Sequence<u32>,
-    id: u32,
+    thread: u32,
     #[comptime] wide: bool,
 ) -> F {
-    if count <= F::new(0.0_f32) || prob <= F::new(0.0_f32) {
-        F::new(0.0_f32)
-    } else if prob >= F::new(1.0_f32) {
-        count
-    } else if !(prob <= F::new(1.0_f32)) {
-        // NaN
-        prob
-    } else {
-        let flip = prob > F::new(0.5_f32);
-        let p = select(flip, F::new(1.0_f32) - prob, prob);
-        #[allow(unused_assignments)]
-        let mut draw = F::new(0.0_f32);
-        let mut step = 0u32;
-        if count * p >= F::new(10.0_f32) {
-            let stddev = (count * p * (F::new(1.0_f32) - p)).sqrt();
-            let b = F::new(1.15_f32) + F::new(2.53_f32) * stddev;
-            let a = F::new(-0.0873_f32) + F::new(0.0248_f32) * b + F::new(0.01_f32) * p;
-            let c = count * p + F::new(0.5_f32);
-            let v_r = F::new(0.92_f32) - F::new(4.2_f32) / b;
-            let r = p / (F::new(1.0_f32) - p);
-            let alpha = (F::new(2.83_f32) + F::new(5.1_f32) / b) * stddev;
-            let m = ((count + F::new(1.0_f32)) * p).floor();
-            loop {
-                let (u0, v) = next_two_uniforms::<F>(words, id, step, wide);
-                step += 1u32;
-                let u = u0 - F::new(0.5_f32);
-                let us = F::new(0.5_f32) - u.abs();
-                let k = ((F::new(2.0_f32) * a / us + b) * u + c).floor();
-                if k >= F::new(0.0_f32) && k <= count {
-                    if us >= F::new(0.07_f32) && v <= v_r {
-                        draw = k;
-                        break;
-                    }
-                    let v_log = (v * alpha / (a / (us * us) + b)).ln();
-                    let upperbound = (m + F::new(0.5_f32))
-                        * ((m + F::new(1.0_f32)) / (r * (count - m + F::new(1.0_f32)))).ln()
-                        + (count + F::new(1.0_f32))
-                            * ((count - m + F::new(1.0_f32)) / (count - k + F::new(1.0_f32))).ln()
-                        + (k + F::new(0.5_f32))
-                            * (r * (count - k + F::new(1.0_f32)) / (k + F::new(1.0_f32))).ln()
-                        + stirling_tail_cube::<F>(m)
-                        + stirling_tail_cube::<F>(count - m)
-                        - stirling_tail_cube::<F>(k)
-                        - stirling_tail_cube::<F>(count - k);
-                    if v_log <= upperbound {
-                        draw = k;
-                        break;
-                    }
-                }
+    let one = F::from_int(1);
+    let half = F::new(0.5_f32);
+    let deviation = (count * p * (one - p)).sqrt();
+    let b = F::cast_from(1.15_f64) + F::cast_from(2.53_f64) * deviation;
+    let a =
+        F::cast_from(-0.0873_f64) + F::cast_from(0.0248_f64) * b + F::cast_from(0.01_f64) * p;
+    let c = count * p + half;
+    let vr = F::cast_from(0.92_f64) - F::cast_from(4.2_f64) / b;
+    let r = p / (one - p);
+    let alpha = (F::cast_from(2.83_f64) + F::cast_from(5.1_f64) / b) * deviation;
+    let m = ((count + one) * p).floor();
+    let mut result = count;
+    let mut step = 0u32;
+    loop {
+        let (first, v) = two_fractions::<F>(words, thread, step, wide);
+        step += 1u32;
+        let u = first - half;
+        let us = half - u.abs();
+        let k = ((F::from_int(2) * a / us + b) * u + c).floor();
+        if k >= F::from_int(0) && k <= count {
+            if us >= F::cast_from(0.07_f64) && v <= vr {
+                result = k;
+                break;
             }
+            let rest = count - k + one;
+            let bound = (m + half) * ((m + one) / (r * (count - m + one))).ln()
+                + (count + one) * ((count - m + one) / rest).ln()
+                + (k + half) * (r * rest / (k + one)).ln()
+                + stirling_tail::<F>(m)
+                + stirling_tail::<F>(count - m)
+                - stirling_tail::<F>(k)
+                - stirling_tail::<F>(count - k);
+            if (v * alpha / (a / (us * us) + b)).ln() <= bound {
+                result = k;
+                break;
+            }
+        }
+    }
+    result
+}
+
+/// `binomial_inversion` for `count * p < 10`.
+#[cube]
+fn binomial_by_inversion<F: Float>(
+    count: F,
+    p: F,
+    words: &Sequence<u32>,
+    thread: u32,
+    #[comptime] wide: bool,
+) -> F {
+    let log_failure = (-p).log1p();
+    let mut sum = F::from_int(0);
+    let mut successes = F::from_int(0);
+    let mut step = 0u32;
+    loop {
+        let (u, _) = two_fractions::<F>(words, thread, step, wide);
+        step += 1u32;
+        // The logarithm of 0 would be infinite, and the trials are over in any case.
+        if u == F::from_int(0) {
+            break;
+        }
+        sum += (u.ln() / log_failure).ceil();
+        if sum > count {
+            break;
+        }
+        successes += F::from_int(1);
+    }
+    successes
+}
+
+#[cube]
+fn binomial_sample<F: Float>(
+    count: F,
+    probability: F,
+    words: &Sequence<u32>,
+    thread: u32,
+    #[comptime] wide: bool,
+) -> F {
+    let zero = F::from_int(0);
+    let one = F::from_int(1);
+    if count <= zero || probability <= zero {
+        zero
+    } else if probability >= one || count == F::new(f32::INFINITY) {
+        count
+    } else if is_nan::<F>(count) || is_nan::<F>(probability) {
+        F::new(f32::NAN)
+    } else {
+        let is_likely = probability > F::new(0.5_f32);
+        let p = select(is_likely, one - probability, probability);
+        let draw = if count * p >= F::from_int(10) {
+            binomial_by_rejection::<F>(count, p, words, thread, wide)
         } else {
-            let logprob = (-p).log1p();
-            let mut geom_sum = F::new(0.0_f32);
-            let mut num_geom = F::new(0.0_f32);
-            loop {
-                let u = next_uniform::<F>(words, id, step, wide);
-                step += 1u32;
-                let u_pos = select(u == F::new(0.0_f32), F::new(5.960_464_5e-8_f32), u);
-                let geom = (u_pos.ln() / logprob).ceil();
-                geom_sum += geom;
-                if geom_sum > count {
-                    draw = num_geom;
+            binomial_by_inversion::<F>(count, p, words, thread, wide)
+        };
+        select(is_likely, count - draw, draw)
+    }
+}
+
+/// `sample_gamma`.
+#[cube]
+fn gamma_sample<F: Float>(
+    shape: F,
+    words: &Sequence<u32>,
+    thread: u32,
+    #[comptime] wide: bool,
+) -> F {
+    let zero = F::from_int(0);
+    let one = F::from_int(1);
+    let mut scale = one;
+    let mut step = 0u32;
+    let mut alpha = shape;
+    if shape < one {
+        let (u, _) = two_fractions::<F>(words, thread, step, wide);
+        step += 1u32;
+        scale = (one - u).powf(one / shape);
+        alpha += one;
+    }
+    let d = alpha - F::new(1.0_f32 / 3.0);
+    let mut result = F::new(f32::NAN);
+    if shape == zero {
+        result = zero;
+    } else if d >= zero {
+        let c = one / (F::from_int(9) * d).sqrt();
+        loop {
+            let (first, second) = two_fractions::<F>(words, thread, step, wide);
+            let (third, _) = two_fractions::<F>(words, thread, step + 1u32, wide);
+            step += 2u32;
+            let distance = (F::from_int(-2) * (one - first).ln()).sqrt();
+            let x = distance * (F::cast_from(core::f64::consts::TAU) * second).cos();
+            let y = one + c * x;
+            if y > zero {
+                let v = y * y * y;
+                let u = one - third;
+                let square = x * x;
+                if u < one - F::new(0.0331_f32) * square * square
+                    || u.ln() < F::new(0.5_f32) * square + d * (one - v + v.ln())
+                {
+                    result = scale * d * v;
                     break;
                 }
-                num_geom += F::new(1.0_f32);
             }
         }
-        select(flip, count - draw, draw)
     }
+    result
 }
 
+/// Each thread writes one element.
 #[cube(launch_unchecked)]
-fn binomial_draw<E: Numeric, F: Float>(
+fn random_from_inputs<E: Numeric, F: Float>(
     out: &mut [E],
-    counts: &[E],
-    probs: &[E],
+    first: &[E],
+    second: &[E],
     words: Sequence<u32>,
     count: u32,
     sizes: Sequence<u32>,
     out_strides: Sequence<u32>,
-    count_strides: Sequence<u32>,
-    prob_strides: Sequence<u32>,
+    first_strides: Sequence<u32>,
+    second_strides: Sequence<u32>,
+    smallest: InputScalar,
     #[comptime] wide: bool,
+    #[comptime] law: Law,
     #[define(E)] _e: ElemType,
     #[define(F)] _f: ElemType,
 ) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let n = F::cast_from(counts[offset_of(id, &sizes, &count_strides) as usize]);
-        let p = F::cast_from(probs[offset_of(id, &sizes, &prob_strides) as usize]);
-        let sample = binomial_sample_cube::<F>(n, p, &words, id, wide);
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = E::cast_from(sample);
-    }
-}
-
-#[cube(launch_unchecked)]
-fn standard_gamma_draw<E: Numeric, F: Float>(
-    out: &mut [E],
-    alphas: &[E],
-    words: Sequence<u32>,
-    count: u32,
-    sizes: Sequence<u32>,
-    out_strides: Sequence<u32>,
-    alpha_strides: Sequence<u32>,
-    min_positive: InputScalar,
-    #[comptime] wide: bool,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let mut alpha = F::cast_from(alphas[offset_of(id, &sizes, &alpha_strides) as usize]);
-        let min_val = min_positive.get::<F>();
-        let mut result = min_val;
-        if alpha > F::new(0.0_f32) {
-            let mut scale = F::new(1.0_f32);
-            let mut step = 0u32;
-            if alpha < F::new(1.0_f32) {
-                let u = next_uniform::<F>(&words, id, step, wide);
-                step += 1u32;
-                scale *= (F::new(1.0_f32) - u).powf(F::new(1.0_f32) / alpha);
-                alpha += F::new(1.0_f32);
-            }
-            let d = alpha - F::new(1.0_f32 / 3.0_f32);
-            let c = F::new(1.0_f32) / (F::new(9.0_f32) * d).sqrt();
-            loop {
-                let (u1, u2) = next_two_uniforms::<F>(&words, id, step, wide);
-                step += 1u32;
-                let r = (F::new(-2.0_f32) * (F::new(1.0_f32) - u1).ln()).sqrt();
-                let theta = F::new(std::f32::consts::TAU) * u2;
-                let x = r * theta.cos();
-                let y = F::new(1.0_f32) + c * x;
-                if y > F::new(0.0_f32) {
-                    let v = y * y * y;
-                    let u = F::new(1.0_f32) - next_uniform::<F>(&words, id, step, wide);
-                    step += 1u32;
-                    let xx = x * x;
-                    if u < F::new(1.0_f32) - F::new(0.0331_f32) * xx * xx
-                        || u.ln() < F::new(0.5_f32) * xx + d * (F::new(1.0_f32) - v + v.ln())
-                    {
-                        let s = scale * d * v;
-                        result = select(s > min_val, s, min_val);
-                        break;
-                    }
-                }
-            }
-        }
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = E::cast_from(result);
-    }
-}
-
-#[cube(launch_unchecked)]
-fn dirichlet_normalize<E: Numeric, F: Float>(
-    out: &mut [E],
-    gamma: &[E],
-    gamma_sum: &[E],
-    count: u32,
-    sizes: Sequence<u32>,
-    out_strides: Sequence<u32>,
-    gamma_strides: Sequence<u32>,
-    sum_strides: Sequence<u32>,
-    min_positive: InputScalar,
-    max_val: InputScalar,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let g = F::cast_from(gamma[offset_of(id, &sizes, &gamma_strides) as usize]);
-        let s = F::cast_from(gamma_sum[offset_of(id, &sizes, &sum_strides) as usize]);
-        let lo = min_positive.get::<F>();
-        let hi = max_val.get::<F>();
-        let ratio = g / s;
-        let clamped = select(ratio < lo, lo, select(ratio > hi, hi, ratio));
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = E::cast_from(clamped);
-    }
-}
-
-#[cube]
-fn digamma_one_cube<F: Float>(x_in: F) -> F {
-    let mut x = x_in;
-    if x == F::new(0.0_f32) {
-        F::new(1.0_f32) / F::new(0.0_f32)
-    } else {
-        let mut add = F::new(0.0_f32);
-        let mut is_neg_int = false;
-        if x < F::new(0.0_f32) {
-            if x == x.floor() {
-                is_neg_int = true;
-            } else {
-                let angle = F::new(std::f32::consts::PI) * x;
-                add = -F::new(std::f32::consts::PI) * angle.cos() / angle.sin();
-                x = F::new(1.0_f32) - x;
-            }
-        }
-        if is_neg_int {
-            F::new(1.0_f32) / F::new(0.0_f32)
+    let thread = ABSOLUTE_POS_X;
+    if thread < count {
+        let a = F::cast_from(first[offset_of(thread, &sizes, &first_strides) as usize]);
+        let sample = if comptime![law == Law::Poisson] {
+            poisson_sample::<F>(a, &words, thread, wide)
+        } else if comptime![law == Law::Binomial] {
+            let b = F::cast_from(second[offset_of(thread, &sizes, &second_strides) as usize]);
+            binomial_sample::<F>(a, b, &words, thread, wide)
         } else {
-            let mut result = F::new(0.0_f32);
-            while x < F::new(10.0_f32) {
-                result -= F::new(1.0_f32) / x;
-                x += F::new(1.0_f32);
-            }
-            if x == F::new(10.0_f32) {
-                result + F::new(2.251_752_589_066_721_f32) + add
-            } else {
-                let mut y = F::new(0.0_f32);
-                if x < F::new(1.0e17_f32) {
-                    let z = F::new(1.0_f32) / (x * x);
-                    let p = (((((F::new(8.333_333_333_333_333e-2_f32) * z
-                        - F::new(2.109_279_609_279_609e-2_f32))
-                        * z
-                        + F::new(7.575_757_575_757_576e-3_f32))
-                        * z
-                        - F::new(4.166_666_666_666_667e-3_f32))
-                        * z
-                        + F::new(3.968_253_968_253_968e-3_f32))
-                        * z
-                        - F::new(8.333_333_333_333_333e-3_f32))
-                        * z
-                        + F::new(8.333_333_333_333_333e-2_f32);
-                    y = z * p;
-                }
-                result + x.ln() - F::new(0.5_f32) / x - y + add
-            }
-        }
-    }
-}
-
-#[cube(launch_unchecked)]
-fn standard_gamma_grad_cube<E: Numeric, F: Float>(
-    out: &mut [E],
-    alphas: &[E],
-    outputs: &[E],
-    count: u32,
-    sizes: Sequence<u32>,
-    out_strides: Sequence<u32>,
-    alpha_strides: Sequence<u32>,
-    output_strides: Sequence<u32>,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let alpha = F::cast_from(alphas[offset_of(id, &sizes, &alpha_strides) as usize]);
-        let x = F::cast_from(outputs[offset_of(id, &sizes, &output_strides) as usize]);
-        let res = if x < F::new(0.8_f32) {
-            let mut numer = F::new(1.0_f32);
-            let mut denom = alpha;
-            let mut series1 = numer / denom;
-            let mut series2 = numer / (denom * denom);
-            #[unroll]
-            for i in 1..6 {
-                numer *= -x / F::from_int(i);
-                denom += F::new(1.0_f32);
-                series1 += numer / denom;
-                series2 += numer / (denom * denom);
-            }
-            let pow_x_alpha = x.powf(alpha);
-            let gamma_pdf = x.powf(alpha - F::new(1.0_f32)) * (-x).exp();
-            let gamma_cdf = pow_x_alpha * series1;
-            let gamma_cdf_alpha =
-                (x.ln() - digamma_one_cube::<F>(alpha)) * gamma_cdf - pow_x_alpha * series2;
-            let r = -gamma_cdf_alpha / gamma_pdf;
-            select(r != r, F::new(0.0_f32), r)
-        } else if alpha > F::new(8.0_f32) {
-            if F::new(0.9_f32) * alpha <= x && x <= F::new(1.1_f32) * alpha {
-                let numer_1 = F::new(1.0_f32)
-                    + F::new(24.0_f32) * alpha * (F::new(1.0_f32) + F::new(12.0_f32) * alpha);
-                let numer_2 = F::new(1440.0_f32) * (alpha * alpha)
-                    + F::new(6.0_f32) * x * (F::new(53.0_f32) - F::new(120.0_f32) * x)
-                    - F::new(65.0_f32) * x * x / alpha
-                    + alpha * (F::new(107.0_f32) + F::new(3600.0_f32) * x);
-                let denom = F::new(1_244_160.0_f32) * (alpha * alpha) * (alpha * alpha);
-                numer_1 * numer_2 / denom
-            } else {
-                let denom = (F::new(8.0_f32) * alpha).sqrt();
-                let term2 = denom / (alpha - x);
-                let term3 = (x - alpha - alpha * (x / alpha).ln()).powf(F::new(-1.5_f32));
-                let term23 = select(x < alpha, term2 - term3, term2 + term3);
-                let term1 = (x / alpha).ln() * term23
-                    - (F::new(2.0_f32) / alpha).sqrt() * (alpha + x) / ((alpha - x) * (alpha - x));
-                let stirling = F::new(1.0_f32)
-                    + F::new(1.0_f32) / (F::new(12.0_f32) * alpha)
-                        * (F::new(1.0_f32) + F::new(1.0_f32) / (F::new(24.0_f32) * alpha));
-                -stirling * x * term1 / denom
-            }
-        } else {
-            let u = (x / alpha).ln();
-            let v = alpha.ln();
-            let c0 =
-                F::new(0.16009398_f32) + u * (F::new(0.53487893_f32) + u * F::new(0.040121004_f32));
-            let c1 = F::new(-0.094634809_f32)
-                + u * (F::new(0.1298071_f32) + u * F::new(-0.0065914022_f32));
-            let c2 = F::new(0.025146376_f32)
-                + u * (F::new(0.065735949_f32) + u * F::new(-0.0026286047_f32));
-            let c3 = F::new(-0.0030648343_f32)
-                + u * (F::new(-0.0015649758_f32) + u * F::new(-0.0013441777_f32));
-            let c4 = F::new(1.0_f32) + u * (F::new(0.16639465_f32) + u * F::new(0.017050642_f32));
-            let c5 = F::new(0.32668115_f32)
-                + u * (F::new(0.020070113_f32) + u * F::new(-0.0021309326_f32));
-            let c6 = F::new(0.10406089_f32)
-                + u * (F::new(-0.0035938915_f32) + u * F::new(0.00085092367_f32));
-            let c7 = F::new(0.0014179084_f32)
-                + u * (F::new(-0.00058392623_f32) + u * F::new(-1.5247877e-07_f32));
-            let p = c0 + v * (c1 + v * (c2 + v * c3));
-            let q = c4 + v * (c5 + v * (c6 + v * c7));
-            (p / q).exp()
+            let sample = gamma_sample::<F>(a, &words, thread, wide);
+            let smallest = smallest.get::<F>();
+            select(sample < smallest, smallest, sample)
         };
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = E::cast_from(res);
-    }
-}
-
-#[cube]
-fn poly3<F: Float>(
-    b: F,
-    #[comptime] c0: f32,
-    #[comptime] c1: f32,
-    #[comptime] c2: f32,
-    #[comptime] c3: f32,
-) -> F {
-    F::new(c0) + b * (F::new(c1) + b * (F::new(c2) + b * F::new(c3)))
-}
-
-#[cube(launch_unchecked)]
-fn dirichlet_grad_cube<F: Float>(
-    out: &mut [F],
-    xs: &[F],
-    alphas: &[F],
-    totals: &[F],
-    count: u32,
-    sizes: Sequence<u32>,
-    out_strides: Sequence<u32>,
-    x_strides: Sequence<u32>,
-    alpha_strides: Sequence<u32>,
-    total_strides: Sequence<u32>,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let x = xs[offset_of(id, &sizes, &x_strides) as usize];
-        let alpha = alphas[offset_of(id, &sizes, &alpha_strides) as usize];
-        let total = totals[offset_of(id, &sizes, &total_strides) as usize];
-        let beta = total - alpha;
-        let boundary = total * x * (F::new(1.0_f32) - x);
-        let res = if x <= F::new(0.5_f32) && boundary < F::new(2.5_f32) {
-            let factor =
-                digamma_one_cube::<F>(alpha) - digamma_one_cube::<F>(alpha + beta) - x.ln();
-            let mut numer = F::new(1.0_f32);
-            let mut series = numer / alpha * (factor + F::new(1.0_f32) / alpha);
-            #[unroll]
-            for i in 1..11 {
-                let ci = F::from_int(i);
-                numer *= (ci - beta) * x / ci;
-                let denom = alpha + ci;
-                series += numer / denom * (factor + F::new(1.0_f32) / denom);
-            }
-            let r = x * (F::new(1.0_f32) - x).powf(-beta) * series;
-            select(r != r, F::new(0.0_f32), r)
-        } else if x >= F::new(0.5_f32) && boundary < F::new(0.75_f32) {
-            let x1 = F::new(1.0_f32) - x;
-            let factor = digamma_one_cube::<F>(beta + alpha) - digamma_one_cube::<F>(alpha);
-            let mut numer = F::new(1.0_f32);
-            let mut betas = F::new(1.0_f32);
-            let mut dbetas = F::new(0.0_f32);
-            let mut series = factor / beta;
-            #[unroll]
-            for i in 1..9 {
-                let ci = F::from_int(i);
-                numer *= -x1 / ci;
-                dbetas = dbetas * (alpha - ci) + betas;
-                betas *= alpha - ci;
-                series += numer / (beta + ci) * (dbetas + factor * betas);
-            }
-            let r = -(F::new(1.0_f32) - x1).powf(F::new(1.0_f32) - alpha) * series;
-            -select(r != r, F::new(0.0_f32), r)
-        } else if alpha > F::new(6.0_f32) && beta > F::new(6.0_f32) {
-            let mean = alpha / total;
-            let std = (alpha * beta / (total + F::new(1.0_f32))).sqrt() / total;
-            if mean - F::new(0.1_f32) * std <= x && x <= mean + F::new(0.1_f32) * std {
-                let poly = F::new(47.0_f32) * x * (beta * beta) * (beta * beta)
-                    + alpha
-                        * ((F::new(43.0_f32)
-                            + F::new(20.0_f32) * (F::new(16.0_f32) + F::new(27.0_f32) * beta) * x)
-                            * (beta * beta)
-                            * beta
-                            + alpha
-                                * (F::new(3.0_f32)
-                                    * (F::new(59.0_f32) + F::new(180.0_f32) * beta
-                                        - F::new(90.0_f32) * x)
-                                    * (beta * beta)
-                                    + alpha
-                                        * ((F::new(453.0_f32)
-                                            + F::new(1620.0_f32) * beta * (F::new(1.0_f32) - x)
-                                            - F::new(455.0_f32) * x)
-                                            * beta
-                                            + alpha
-                                                * (F::new(8.0_f32)
-                                                    * (F::new(1.0_f32) - x)
-                                                    * (F::new(135.0_f32) * beta
-                                                        - F::new(11.0_f32))))));
-                let prefactor_num = (F::new(1.0_f32) + F::new(12.0_f32) * alpha)
-                    * (F::new(1.0_f32) + F::new(12.0_f32) * beta)
-                    / (total * total);
-                let prefactor_den = F::new(12960.0_f32)
-                    * alpha
-                    * alpha
-                    * alpha
-                    * beta
-                    * beta
-                    * (F::new(1.0_f32) + F::new(12.0_f32) * total);
-                prefactor_num / (F::new(1.0_f32) - x) * poly / prefactor_den
-            } else {
-                let prefactor = -x / (F::new(2.0_f32) * alpha * beta / total).sqrt();
-                let stirling = (F::new(1.0_f32)
-                    + F::new(1.0_f32) / (F::new(12.0_f32) * alpha)
-                    + F::new(1.0_f32) / (F::new(288.0_f32) * alpha * alpha))
-                    * (F::new(1.0_f32)
-                        + F::new(1.0_f32) / (F::new(12.0_f32) * beta)
-                        + F::new(1.0_f32) / (F::new(288.0_f32) * beta * beta))
-                    / (F::new(1.0_f32)
-                        + F::new(1.0_f32) / (F::new(12.0_f32) * total)
-                        + F::new(1.0_f32) / (F::new(288.0_f32) * total * total));
-                let term1_num = F::new(2.0_f32) * (alpha * alpha) * (x - F::new(1.0_f32))
-                    + alpha * beta * (x - F::new(1.0_f32))
-                    - x * (beta * beta);
-                let axbx = alpha * (x - F::new(1.0_f32)) + beta * x;
-                let term1_den = (F::new(2.0_f32) * alpha / beta).sqrt()
-                    * total.powf(F::new(1.5_f32))
-                    * axbx
-                    * axbx;
-                let term1 = term1_num / term1_den;
-                let term2 = F::new(0.5_f32) * (alpha / (total * x)).ln();
-                let term3 = (F::new(8.0_f32) * alpha * beta / total).sqrt() / axbx;
-                let term4_base = beta * (beta / (total * (F::new(1.0_f32) - x))).ln()
-                    + alpha * (alpha / (total * x)).ln();
-                let term4 = term4_base.powf(F::new(-1.5_f32));
-                let term1234 = term1 + term2 * (term3 + select(x < mean, term4, -term4));
-                stirling * prefactor * term1234
-            }
-        } else {
-            let u = x.ln();
-            let a = alpha.ln() - u;
-            let b = total.ln() - a;
-            let u2 = u * u;
-            let a2 = a * a;
-            let p =
-                poly3::<F>(b, 1.0036682_f32, -0.010611075_f32, -0.065788835_f32, 0.012016429_f32)
-                    + a * poly3::<F>(
-                        b,
-                        0.6336836_f32,
-                        -0.35574326_f32,
-                        0.054862518_f32,
-                        -0.0014652811_f32,
-                    )
-                    + a2 * poly3::<F>(
-                        b,
-                        -0.03276232_f32,
-                        0.0044741076_f32,
-                        0.0024293547_f32,
-                        -0.0001557569_f32,
-                    )
-                    + u * (poly3::<F>(
-                        b,
-                        0.22195038_f32,
-                        -0.31876764_f32,
-                        0.017999157_f32,
-                        0.010748238_f32,
-                    ) + a * poly3::<F>(
-                        b,
-                        -0.29512495_f32,
-                        0.062199544_f32,
-                        0.015355566_f32,
-                        0.0015500771_f32,
-                    ) + a2
-                        * poly3::<F>(
-                            b,
-                            0.021553103_f32,
-                            0.0041708318_f32,
-                            0.0012924625_f32,
-                            6.976601e-05_f32,
-                        ))
-                    + u2 * (poly3::<F>(
-                        b,
-                        -0.059808414_f32,
-                        0.008441917_f32,
-                        0.010856182_f32,
-                        0.0023193926_f32,
-                    ) + a * poly3::<F>(
-                        b,
-                        0.029114135_f32,
-                        0.014002438_f32,
-                        -0.0027218284_f32,
-                        0.0007510412_f32,
-                    ) + a2
-                        * poly3::<F>(
-                            b,
-                            0.005900515_f32,
-                            -0.0019365587_f32,
-                            -9.495447e-06_f32,
-                            5.3855586e-05_f32,
-                        ));
-            let q = poly3::<F>(b, 1.0_f32, -0.02924022_f32, -0.044383425_f32, 0.00728581_f32)
-                + a * poly3::<F>(
-                    b,
-                    0.63575673_f32,
-                    -0.34734568_f32,
-                    0.054546565_f32,
-                    -0.0024074776_f32,
-                )
-                + a2 * poly3::<F>(
-                    b,
-                    -0.033013225_f32,
-                    0.0048452194_f32,
-                    0.0023148058_f32,
-                    -0.00023072482_f32,
-                )
-                + u * (poly3::<F>(
-                    b,
-                    0.59253204_f32,
-                    -0.17576781_f32,
-                    0.015059286_f32,
-                    0.0005645153_f32,
-                ) + a * poly3::<F>(
-                    b,
-                    0.10148159_f32,
-                    -0.06589187_f32,
-                    0.012728861_f32,
-                    -0.0007316647_f32,
-                ) + a2
-                    * poly3::<F>(
-                        b,
-                        -0.007258482_f32,
-                        0.0010961955_f32,
-                        0.00039349943_f32,
-                        -4.1270194e-05_f32,
-                    ))
-                + u2 * (poly3::<F>(
-                    b,
-                    0.06469649_f32,
-                    -0.023670144_f32,
-                    0.0029020965_f32,
-                    -5.896963e-05_f32,
-                ) + a * poly3::<F>(
-                    b,
-                    0.0019250081_f32,
-                    -0.0028698093_f32,
-                    0.0008000589_f32,
-                    -6.0637133e-05_f32,
-                ) + a2
-                    * poly3::<F>(
-                        b,
-                        -0.00034774074_f32,
-                        6.959756e-05_f32,
-                        1.0972875e-05_f32,
-                        -1.6509647e-06_f32,
-                    ));
-            let approx = x * (digamma_one_cube::<F>(total) - digamma_one_cube::<F>(alpha)) / beta;
-            p / q * approx
-        };
-        let place = offset_of(id, &sizes, &out_strides);
-        out[place as usize] = res;
+        out[offset_of(thread, &sizes, &out_strides) as usize] = E::cast_from(sample);
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum ExtraDist {
-    Poisson { elem: Elem, float: Elem, rank: u8 },
-    Binomial { elem: Elem, float: Elem, rank: u8 },
-    StandardGamma { elem: Elem, float: Elem, rank: u8 },
-    DirichletNorm { elem: Elem, float: Elem, rank: u8 },
-    StandardGammaGrad { elem: Elem, float: Elem, rank: u8 },
-    DirichletGrad { float: Elem, rank: u8 },
+struct FromInputs {
+    elem: Elem,
+    rank: u8,
+    law: Law,
 }
 
-impl Kernel for ExtraDist {
+impl Kernel for FromInputs {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
-        let settings = target.settings([UNITS, 1, 1]);
-        match self {
-            ExtraDist::Poisson { elem, float, rank } => Box::new(poisson_draw::PoissonDraw::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                numbers(4),
-                (),
-                numbers((*rank).into()),
-                numbers((*rank).into()),
-                numbers((*rank).into()),
-                *float == Elem::F64,
-                elem.ty(),
-                float.ty(),
-            )),
-            ExtraDist::Binomial { elem, float, rank } => {
-                Box::new(binomial_draw::BinomialDraw::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    numbers(4),
-                    (),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    *float == Elem::F64,
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            ExtraDist::StandardGamma { elem, float, rank } => {
-                Box::new(standard_gamma_draw::StandardGammaDraw::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    numbers(4),
-                    (),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    crate::command::number(float.ty()),
-                    *float == Elem::F64,
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            ExtraDist::DirichletNorm { elem, float, rank } => {
-                Box::new(dirichlet_normalize::DirichletNormalize::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    (),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    crate::command::number(float.ty()),
-                    crate::command::number(float.ty()),
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            ExtraDist::StandardGammaGrad { elem, float, rank } => {
-                Box::new(standard_gamma_grad_cube::StandardGammaGradCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    (),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            ExtraDist::DirichletGrad { float, rank } => {
-                Box::new(dirichlet_grad_cube::DirichletGradCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    (),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    numbers((*rank).into()),
-                    float.ty(),
-                ))
-            }
-        }
+        let float = self.elem.opmath();
+        let rank = self.rank.into();
+        Box::new(random_from_inputs::RandomFromInputs::new(
+            target.settings([UNITS, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            numbers(4),
+            (),
+            numbers(rank),
+            numbers(rank),
+            numbers(rank),
+            numbers(rank),
+            crate::command::number(float.ty()),
+            float == Elem::F64,
+            self.law,
+            self.elem.ty(),
+            float.ty(),
+        ))
     }
 }
 
-fn min_positive_for(dtype: ScalarType) -> f64 {
-    match dtype {
-        ScalarType::Half => f64::from(torch2rust_c10::f16::MIN_POSITIVE.to_f32()),
-        ScalarType::BFloat16 => f64::from(torch2rust_c10::bf16::MIN_POSITIVE.to_f32()),
-        ScalarType::Double => f64::MIN_POSITIVE,
-        _ => f64::from(f32::MIN_POSITIVE),
-    }
-}
-
-fn max_dirichlet_for(dtype: ScalarType) -> f64 {
-    match dtype {
-        ScalarType::Half => 1.0 - f64::from(torch2rust_c10::f16::EPSILON.to_f32()),
-        ScalarType::BFloat16 => 1.0 - f64::from(torch2rust_c10::bf16::EPSILON.to_f32()),
-        ScalarType::Double => 1.0 - f64::EPSILON,
-        _ => 1.0 - f64::from(f32::EPSILON),
-    }
-}
-
-pub(crate) fn poisson_kernel(
-    iter: &mut TensorIterator,
-    generator: Option<&Generator>,
-) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let elem = Elem::real(dtype, "poisson")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+fn from_inputs(iter: &TensorIterator, law: Law, generator: Option<&Generator>) -> Result<()> {
+    let elem = Elem::real(iter.dtype(0), "random")?;
     let dims = loops(iter)?;
     let count = dims.numel() as u32;
     let device = iter.common_device();
     let counters = Counters::take(generator, device, count.into())?;
+    let kernel = FromInputs { elem, rank: dims.rank() as u8, law };
     let locked = iter.lock()?;
-    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-    let kernel = ExtraDist::Poisson { elem, float, rank: dims.rank() as u8 };
+    let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
+    let second = iter.ntensors() - 1;
     let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .write(memory(0)?, dims.walks[0].start, u32::MAX)
+        .read(memory(1)?, dims.walks[1].start, u32::MAX)
+        .read(memory(second)?, dims.walks[second].start, u32::MAX)
         .u32s(counters.words())
         .u32(count)
         .dims(&dims.sizes)
         .dims(&dims.walks[0].strides)
-        .dims(&dims.walks[1].strides);
+        .dims(&dims.walks[1].strides)
+        .dims(&dims.walks[second].strides)
+        .real(elem.opmath(), smallest_normal(iter.dtype(0)));
     queue(device)?.push(command)
+}
+
+fn smallest_normal(dtype: ScalarType) -> f64 {
+    match dtype {
+        ScalarType::Half => f16::MIN_POSITIVE.into(),
+        ScalarType::BFloat16 => bf16::MIN_POSITIVE.into(),
+        ScalarType::Double => f64::MIN_POSITIVE,
+        _ => f32::MIN_POSITIVE.into(),
+    }
+}
+
+fn epsilon(dtype: ScalarType) -> f64 {
+    match dtype {
+        ScalarType::Half => f16::EPSILON.into(),
+        ScalarType::BFloat16 => bf16::EPSILON.into(),
+        ScalarType::Double => f64::EPSILON,
+        _ => f32::EPSILON.into(),
+    }
+}
+
+/// The caller has checked the rates.
+pub(crate) fn poisson_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    from_inputs(iter, Law::Poisson, generator)
 }
 
 pub(crate) fn binomial_kernel(
     iter: &mut TensorIterator,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let elem = Elem::real(dtype, "binomial")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let dims = loops(iter)?;
-    let count = dims.numel() as u32;
-    let device = iter.common_device();
-    let counters = Counters::take(generator, device, count.into())?;
-    let locked = iter.lock()?;
-    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-    let kernel = ExtraDist::Binomial { elem, float, rank: dims.rank() as u8 };
-    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
-        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
-        .u32s(counters.words())
-        .u32(count)
-        .dims(&dims.sizes)
-        .dims(&dims.walks[0].strides)
-        .dims(&dims.walks[1].strides)
-        .dims(&dims.walks[2].strides);
-    queue(device)?.push(command)
+    from_inputs(iter, Law::Binomial, generator)
 }
 
 pub(crate) fn standard_gamma_kernel(
     iter: &mut TensorIterator,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let elem = Elem::real(dtype, "_standard_gamma")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let dims = loops(iter)?;
-    let count = dims.numel() as u32;
-    let device = iter.common_device();
-    let counters = Counters::take(generator, device, count.into())?;
-    let locked = iter.lock()?;
-    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-    let kernel = ExtraDist::StandardGamma { elem, float, rank: dims.rank() as u8 };
-    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
-        .u32s(counters.words())
-        .u32(count)
-        .dims(&dims.sizes)
-        .dims(&dims.walks[0].strides)
-        .dims(&dims.walks[1].strides)
-        .real(float, min_positive_for(dtype));
-    queue(device)?.push(command)
+    from_inputs(iter, Law::Gamma, generator)
 }
 
-pub(crate) fn sample_dirichlet_kernel(
-    alpha: &Tensor,
-    ret: &Tensor,
-    generator: Option<&Generator>,
-) -> Result<()> {
-    let dtype = ret.dtype();
-    let gamma = torch2rust_aten::ops::empty_like::call(alpha, None, None, None, None, None)?;
-    torch2rust_aten::TensorIteratorConfig::new()
-        .add_output(&gamma)
-        .add_const_input(alpha)
-        .build()?
-        .run(|iter| standard_gamma_kernel(iter, generator))?;
-    let gamma_sum = torch2rust_aten::ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
-    torch2rust_aten::TensorIteratorConfig::new()
-        .add_output(ret)
-        .add_const_input(&gamma)
-        .add_const_input(&gamma_sum)
-        .build()?
-        .run(|iter| {
-            let elem = Elem::real(dtype, "_sample_dirichlet")?;
-            let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-            let dims = loops(iter)?;
-            let count = dims.numel() as u32;
-            let device = iter.common_device();
-            let locked = iter.lock()?;
-            let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-            let kernel = ExtraDist::DirichletNorm { elem, float, rank: dims.rank() as u8 };
-            let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-                .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-                .read(ptr(1)?, dims.walks[1].start, u32::MAX)
-                .read(ptr(2)?, dims.walks[2].start, u32::MAX)
-                .u32(count)
-                .dims(&dims.sizes)
-                .dims(&dims.walks[0].strides)
-                .dims(&dims.walks[1].strides)
-                .dims(&dims.walks[2].strides)
-                .real(float, min_positive_for(dtype))
-                .real(float, max_dirichlet_for(dtype));
-            queue(device)?.push(command)
-        })
+operations! {
+    Gradient {
+        StandardGammaGrad => standard_gamma_grad(alpha, x),
+        DirichletGrad => dirichlet_grad(x, alpha, total),
+        DirichletRatio => ratio_between(gamma, sum, smallest, largest),
+    }
 }
 
 pub(crate) fn standard_gamma_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let elem = Elem::real(dtype, "_standard_gamma_grad")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let dims = loops(iter)?;
-    let count = dims.numel() as u32;
-    let device = iter.common_device();
-    let locked = iter.lock()?;
-    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-    let kernel = ExtraDist::StandardGammaGrad { elem, float, rank: dims.rank() as u8 };
-    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
-        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
-        .u32(count)
-        .dims(&dims.sizes)
-        .dims(&dims.walks[0].strides)
-        .dims(&dims.walks[1].strides)
-        .dims(&dims.walks[2].strides);
-    queue(device)?.push(command)
+    let elem = Elem::real(iter.dtype(0), "_standard_gamma_grad")?;
+    elementwise(iter, elem, Gradient::StandardGammaGrad, &[])
 }
 
 pub(crate) fn dirichlet_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let elem = Elem::real(iter.dtype(0), "_dirichlet_grad")?;
+    elementwise(iter, elem, Gradient::DirichletGrad, &[])
+}
+
+pub(crate) fn dirichlet_ratio_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.dtype(0);
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let dims = loops(iter)?;
-    let count = dims.numel() as u32;
-    let device = iter.common_device();
-    let locked = iter.lock()?;
-    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
-    let kernel = ExtraDist::DirichletGrad { float, rank: dims.rank() as u8 };
-    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
-        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
-        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
-        .read(ptr(3)?, dims.walks[3].start, u32::MAX)
-        .u32(count)
-        .dims(&dims.sizes)
-        .dims(&dims.walks[0].strides)
-        .dims(&dims.walks[1].strides)
-        .dims(&dims.walks[2].strides)
-        .dims(&dims.walks[3].strides);
-    queue(device)?.push(command)
-}
-
-#[cube(launch_unchecked)]
-fn rrelu_with_noise_cube<E: Numeric, F: Float>(
-    input: &[E],
-    out: &mut [E],
-    noise: &mut [E],
-    words: Sequence<u32>,
-    count: u32,
-    lower: InputScalar,
-    upper: InputScalar,
-    #[comptime] wide: bool,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let x = F::cast_from(input[id as usize]);
-        let lo = lower.get::<F>();
-        let hi = upper.get::<F>();
-        let u = next_uniform::<F>(&words, id, 0u32, wide);
-        let r = lo + (hi - lo) * u;
-        if x <= F::new(0.0_f32) {
-            out[id as usize] = E::cast_from(x * r);
-            noise[id as usize] = E::cast_from(r);
-        } else {
-            out[id as usize] = E::cast_from(x);
-            noise[id as usize] = E::cast_from(F::new(1.0_f32));
-        }
-    }
-}
-
-#[cube(launch_unchecked)]
-fn fused_dropout_cube<E: Numeric, F: Float>(
-    input: &[E],
-    out: &mut [E],
-    mask: &mut [u8],
-    words: Sequence<u32>,
-    count: u32,
-    p: InputScalar,
-    scale: InputScalar,
-    #[comptime] wide: bool,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let x = F::cast_from(input[id as usize]);
-        let u = next_uniform::<F>(&words, id, 0u32, wide);
-        let keep = u < p.get::<F>();
-        mask[id as usize] = select(keep, 1u8, 0u8);
-        out[id as usize] = E::cast_from(select(keep, x * scale.get::<F>(), F::new(0.0_f32)));
-    }
-}
-
-#[cube(launch_unchecked)]
-fn mem_eff_dropout_mask_cube(out: &mut [f32], words: Sequence<u32>, count: u32) {
-    let id = ABSOLUTE_POS_X;
-    if id < count {
-        let (a, _, _, _) = random_words(&words, id);
-        // Uniform in (0, 1], matching curand_uniform.
-        let u = f32::cast_from(a) * 2.328_306_4e-10_f32 + 1.164_153_2e-10_f32;
-        out[id as usize] = u;
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum RreluDropout {
-    Rrelu { elem: Elem, float: Elem },
-    FusedDropout { elem: Elem, float: Elem },
-    MemEffMask,
-}
-
-impl Kernel for RreluDropout {
-    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
-        let (device, properties) = target.properties();
-        let settings = target.settings([UNITS, 1, 1]);
-        match self {
-            RreluDropout::Rrelu { elem, float } => {
-                Box::new(rrelu_with_noise_cube::RreluWithNoiseCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    numbers(4),
-                    (),
-                    crate::command::number(float.ty()),
-                    crate::command::number(float.ty()),
-                    *float == Elem::F64,
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            RreluDropout::FusedDropout { elem, float } => {
-                Box::new(fused_dropout_cube::FusedDropoutCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    buffer(),
-                    numbers(4),
-                    (),
-                    crate::command::number(float.ty()),
-                    crate::command::number(float.ty()),
-                    *float == Elem::F64,
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-            RreluDropout::MemEffMask => {
-                Box::new(mem_eff_dropout_mask_cube::MemEffDropoutMaskCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    numbers(4),
-                    (),
-                ))
-            }
-        }
-    }
-}
-
-pub(crate) fn rrelu_with_noise_kernel(
-    self_: &Tensor,
-    noise: &Tensor,
-    lower: f64,
-    upper: f64,
-    generator: Option<&Generator>,
-    output: &Tensor,
-) -> Result<()> {
-    let dtype = self_.dtype();
-    let elem = Elem::real(dtype, "rrelu_with_noise")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let input = if self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous)
-        && !self_.is_same(output)
-        && !self_.is_same(noise)
-    {
-        self_.shallow_clone()
-    } else {
-        torch2rust_aten::ops::clone::call(self_, Some(torch2rust_c10::MemoryFormat::Contiguous))?
-    };
-    let tmp_out = if output.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
-        output.shallow_clone()
-    } else {
-        torch2rust_aten::ops::empty_like::call(
-            output,
-            None,
-            None,
-            None,
-            None,
-            Some(torch2rust_c10::MemoryFormat::Contiguous),
-        )?
-    };
-    let tmp_noise = if noise.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous)
-        && !noise.is_same(&tmp_out)
-    {
-        noise.shallow_clone()
-    } else {
-        torch2rust_aten::ops::empty_like::call(
-            noise,
-            None,
-            None,
-            None,
-            None,
-            Some(torch2rust_c10::MemoryFormat::Contiguous),
-        )?
-    };
-    let count = input.numel() as u32;
-    let device = input.device();
-    let counters = Counters::take(generator, device, count.into())?;
-    {
-        let operands = KernelOperands::new([
-            (&input, Access::Read),
-            (&tmp_out, Access::Write),
-            (&tmp_noise, Access::Write),
-        ]);
-        let locked = operands.lock()?;
-        let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
-        let kernel = RreluDropout::Rrelu { elem, float };
-        let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-            .read(ptr(0)?, 0, u32::MAX)
-            .write(ptr(1)?, 0, u32::MAX)
-            .write(ptr(2)?, 0, u32::MAX)
-            .u32s(counters.words())
-            .u32(count)
-            .real(float, lower)
-            .real(float, upper);
-        queue(device)?.push(command)?;
-    }
-    if !output.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
-        torch2rust_aten::ops::copy_::call(output, &tmp_out, false)?;
-    }
-    if !noise.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) || noise.is_same(&tmp_out) {
-        torch2rust_aten::ops::copy_::call(noise, &tmp_noise, false)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn fused_dropout_kernel(
-    self_: &Tensor,
-    p: f64,
-    generator: Option<&Generator>,
-) -> Result<(Tensor, Tensor)> {
-    torch_check!(
-        (0.0..=1.0).contains(&p),
-        "dropout probability has to be between 0 and 1, but got {p}"
-    );
-    if p == 0.0 {
-        let out = torch2rust_aten::ops::zeros_like::call(self_, None, None, None, None, None)?;
-        let mask = torch2rust_aten::ops::zeros_like::call(
-            self_,
-            Some(ScalarType::Byte),
-            None,
-            None,
-            None,
-            None,
-        )?;
-        return Ok((out, mask));
-    }
-    let dtype = self_.dtype();
-    let elem = Elem::real(dtype, "_fused_dropout")?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let input =
-        torch2rust_aten::ops::clone::call(self_, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
-    let out = torch2rust_aten::ops::empty_like::call(
-        &input,
-        None,
-        None,
-        None,
-        None,
-        Some(torch2rust_c10::MemoryFormat::Contiguous),
-    )?;
-    let mask = torch2rust_aten::ops::empty_like::call(
-        &input,
-        Some(ScalarType::Byte),
-        None,
-        None,
-        None,
-        Some(torch2rust_c10::MemoryFormat::Contiguous),
-    )?;
-    let count = input.numel() as u32;
-    if count != 0 {
-        let device = input.device();
-        let counters = Counters::take(generator, device, count.into())?;
-        let operands = KernelOperands::new([
-            (&input, Access::Read),
-            (&out, Access::Write),
-            (&mask, Access::Write),
-        ]);
-        let locked = operands.lock()?;
-        let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
-        let kernel = RreluDropout::FusedDropout { elem, float };
-        let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-            .read(ptr(0)?, 0, u32::MAX)
-            .write(ptr(1)?, 0, u32::MAX)
-            .write(ptr(2)?, 0, u32::MAX)
-            .u32s(counters.words())
-            .u32(count)
-            .real(float, p)
-            .real(float, 1.0 / p);
-        queue(device)?.push(command)?;
-    }
-    Ok((out, mask))
-}
-
-pub(crate) fn fill_mem_eff_dropout_mask_kernel(
-    self_: &Tensor,
-    _dropout_p: f64,
-    seed: i64,
-    offset: i64,
-) -> Result<Tensor> {
-    torch_check!(
-        self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous),
-        "_fill_mem_eff_dropout_mask_: tensor must be contiguous"
-    );
-    torch_check!(
-        self_.dtype() == ScalarType::Float,
-        "_fill_mem_eff_dropout_mask_: expected Float tensor"
-    );
-    torch_check!(self_.dim() == 4, "_fill_mem_eff_dropout_mask_: expected 4D tensor");
-    let count = self_.numel() as u32;
-    if count != 0 {
-        let device = self_.device();
-        let seed_u = seed as u64;
-        let offset_u = offset as u64;
-        let words =
-            [seed_u as u32, (seed_u >> 32) as u32, offset_u as u32, (offset_u >> 32) as u32];
-        let operands = KernelOperands::new([(self_, Access::Write)]);
-        let locked = operands.lock()?;
-        let ptr = locked.guard().data_ptr(operands.meta(0).storage()?)?;
-        let kernel = RreluDropout::MemEffMask;
-        let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
-            .write(ptr, 0, u32::MAX)
-            .u32s(words)
-            .u32(count);
-        queue(device)?.push(command)?;
-    }
-    Ok(self_.shallow_clone())
+    let elem = Elem::real(dtype, "_sample_dirichlet")?;
+    let bounds = [smallest_normal(dtype), 1.0 - epsilon(dtype)].map(Scalar::Double);
+    elementwise(iter, elem, Gradient::DirichletRatio, &bounds)
 }
 
 #[cube]
-fn stateless_philox_4x32(seed: u64, offset: u64) -> (u32, u32, u32, u32) {
-    let mut a = u32::cast_from(offset);
-    let mut b = u32::cast_from(offset >> 32u64);
-    let mut c = 0u32;
-    let mut d = 0u32;
-    let mut key_a = u32::cast_from(seed);
-    let mut key_b = u32::cast_from(seed >> 32u64);
-    #[unroll]
-    for _ in 0..10 {
-        let low_a = a * PHILOX_M_0;
-        let high_a = a.mul_hi(PHILOX_M_0.runtime());
-        let low_c = c * PHILOX_M_1;
-        let high_c = c.mul_hi(PHILOX_M_1.runtime());
-        a = high_c ^ b ^ key_a;
-        c = high_a ^ d ^ key_b;
-        b = low_c;
-        d = low_a;
-        key_a += PHILOX_W_0;
-        key_b += PHILOX_W_1;
-    }
-    (a, b, c, d)
+fn ratio_between<F: Float>(gamma: F, sum: F, smallest: F, largest: F) -> F {
+    let ratio = gamma / sum;
+    select(ratio < smallest, smallest, select(ratio > largest, largest, ratio))
 }
 
-#[cube(launch_unchecked)]
-fn philox_key_split_cube(input: &[u64], output: &mut [u64], num_keys: u32, num_splits: u32) {
-    let tid = ABSOLUTE_POS_X;
-    let total = num_keys * num_splits;
-    if tid < total {
-        let split_idx = tid / num_keys;
-        let key_idx = tid % num_keys;
-        let seed = input[(key_idx * 2u32) as usize];
-        let offset = input[(key_idx * 2u32 + 1u32) as usize];
-        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + u64::cast_from(split_idx));
-        let out = (split_idx * num_keys + key_idx) * 2u32;
-        output[out as usize] = u64::cast_from(rx) | (u64::cast_from(ry) << 32u64);
-        output[(out + 1u32) as usize] = u64::cast_from(rz) | (u64::cast_from(rw) << 32u64);
+/// `digamma_one`, which is positive infinity where the digamma function has a pole.
+#[cube]
+fn digamma_one<F: Float>(input: F) -> F {
+    let zero = F::from_int(0);
+    let one = F::from_int(1);
+    let pi = F::cast_from(core::f64::consts::PI);
+    let is_negative = input < zero;
+    let mut x = select(is_negative, one - input, input);
+    let mut result = select(is_negative, -pi / (pi * input).tan(), zero);
+    while x < F::from_int(10) {
+        result -= one / x;
+        x += one;
     }
+    let z = one / (x * x);
+    result += x.ln() - F::new(0.5_f32) / x - z * horner::<F>(z, DIGAMMA_SERIES);
+    let is_pole = input <= zero && input == input.floor();
+    select(is_pole, F::new(f32::INFINITY), result)
 }
 
-#[cube(launch_unchecked)]
-fn philox_key_fold_in_cube(input: &[u64], output: &mut [u64], num_keys: u32, data: u64) {
-    let idx = ABSOLUTE_POS_X;
-    if idx < num_keys {
-        let seed = input[(idx * 2u32) as usize];
-        let offset = input[(idx * 2u32 + 1u32) as usize];
-        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + data);
-        output[(idx * 2u32) as usize] = u64::cast_from(rx) | (u64::cast_from(ry) << 32u64);
-        output[(idx * 2u32 + 1u32) as usize] = u64::cast_from(rz) | (u64::cast_from(rw) << 32u64);
-    }
-}
-
-#[cube(launch_unchecked)]
-fn philox_dist_cube<E: Numeric, F: Float>(
-    output: &mut [E],
-    keys: &[u64],
-    num_keys: u32,
-    elems_per_key: u32,
-    a: InputScalar,
-    b: InputScalar,
-    #[comptime] wide: bool,
-    #[comptime] normal: bool,
-    #[define(E)] _e: ElemType,
-    #[define(F)] _f: ElemType,
-) {
-    let epc = if comptime![wide] { 2u32 } else { 4u32 };
-    let chunks_per_key = (elems_per_key + epc - 1u32) / epc;
-    let total = num_keys * chunks_per_key;
-    let tid = ABSOLUTE_POS_X;
-    if tid < total {
-        let key_idx = tid / chunks_per_key;
-        let chunk = tid % chunks_per_key;
-        let seed = keys[(key_idx * 2u32) as usize];
-        let offset = keys[(key_idx * 2u32 + 1u32) as usize];
-        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + u64::cast_from(chunk));
-        let p0 = a.get::<F>();
-        let p1 = b.get::<F>();
-        let base = key_idx * elems_per_key + chunk * epc;
-        if comptime![wide] {
-            let (v0, v1) = if comptime![normal] {
-                let m = F::new(2.328_306_4e-10_f32);
-                let u1 = F::cast_from(rx) * m + F::cast_from(ry) * m * m + m * m * F::new(0.5_f32);
-                let u2 = F::cast_from(rz) * m + F::cast_from(rw) * m * m + m * m * F::new(0.5_f32);
-                let r = (F::new(-2.0_f32) * u1.ln()).sqrt();
-                let theta = F::new(std::f32::consts::TAU) * u2;
-                (p0 + p1 * r * theta.cos(), p0 + p1 * r * theta.sin())
-            } else {
-                let u0 = double_fraction::<F>(rx, ry);
-                let u1 = double_fraction::<F>(rz, rw);
-                (p0 + (p1 - p0) * u0, p0 + (p1 - p0) * u1)
-            };
-            if chunk * 2u32 < elems_per_key {
-                output[base as usize] = E::cast_from(v0);
-            }
-            if chunk * 2u32 + 1u32 < elems_per_key {
-                output[(base + 1u32) as usize] = E::cast_from(v1);
-            }
+/// `standard_gamma_grad_one`.
+#[allow(clippy::needless_range_loop)]
+#[cube]
+fn standard_gamma_grad<F: Float>(alpha: F, x: F) -> F {
+    let one = F::from_int(1);
+    let two = F::from_int(2);
+    if x < F::new(0.8_f32) {
+        // A Taylor series for small x.
+        let mut numer = one;
+        let mut denom = alpha;
+        let mut series1 = numer / denom;
+        let mut series2 = numer / (denom * denom);
+        #[unroll]
+        for i in 1..6 {
+            numer *= -x / F::from_int(i);
+            denom += one;
+            series1 += numer / denom;
+            series2 += numer / (denom * denom);
+        }
+        let power = x.powf(alpha);
+        let pdf = x.powf(alpha - one) * (-x).exp();
+        let cdf_by_alpha =
+            (x.ln() - digamma_one::<F>(alpha)) * (power * series1) - power * series2;
+        let result = -cdf_by_alpha / pdf;
+        select(is_nan::<F>(result), F::from_int(0), result)
+    } else if alpha > F::from_int(8) {
+        // A Rice saddle point expansion for large alpha.
+        if F::new(0.9_f32) * alpha <= x && x <= F::new(1.1_f32) * alpha {
+            let numer_1 = one + F::from_int(24) * alpha * (one + F::from_int(12) * alpha);
+            let numer_2 = F::from_int(1440) * (alpha * alpha)
+                + F::from_int(6) * x * (F::from_int(53) - F::from_int(120) * x)
+                - F::from_int(65) * x * x / alpha
+                + alpha * (F::from_int(107) + F::from_int(3600) * x);
+            let square = alpha * alpha;
+            // Divided in steps, because the fourth power of a large alpha exceeds `f32`.
+            numer_1 / square * (numer_2 / (F::from_int(1_244_160) * square))
         } else {
-            let (v0, v1, v2, v3) = if comptime![normal] {
-                let m = F::new(2.328_306_4e-10_f32);
-                let u1 = F::cast_from(rx) * m + m * F::new(0.5_f32);
-                let u2 = F::cast_from(ry) * m + m * F::new(0.5_f32);
-                let u3 = F::cast_from(rz) * m + m * F::new(0.5_f32);
-                let u4 = F::cast_from(rw) * m + m * F::new(0.5_f32);
-                let r1 = (F::new(-2.0_f32) * u1.ln()).sqrt();
-                let r2 = (F::new(-2.0_f32) * u3.ln()).sqrt();
-                let t1 = F::new(std::f32::consts::TAU) * u2;
-                let t2 = F::new(std::f32::consts::TAU) * u4;
-                (
-                    p0 + p1 * r1 * t1.cos(),
-                    p0 + p1 * r1 * t1.sin(),
-                    p0 + p1 * r2 * t2.cos(),
-                    p0 + p1 * r2 * t2.sin(),
-                )
-            } else {
-                let u0 = F::cast_from(fraction(rx));
-                let u1 = F::cast_from(fraction(ry));
-                let u2 = F::cast_from(fraction(rz));
-                let u3 = F::cast_from(fraction(rw));
-                let range = p1 - p0;
-                (p0 + range * u0, p0 + range * u1, p0 + range * u2, p0 + range * u3)
-            };
-            if chunk * 4u32 < elems_per_key {
-                output[base as usize] = E::cast_from(v0);
-            }
-            if chunk * 4u32 + 1u32 < elems_per_key {
-                output[(base + 1u32) as usize] = E::cast_from(v1);
-            }
-            if chunk * 4u32 + 2u32 < elems_per_key {
-                output[(base + 2u32) as usize] = E::cast_from(v2);
-            }
-            if chunk * 4u32 + 3u32 < elems_per_key {
-                output[(base + 3u32) as usize] = E::cast_from(v3);
-            }
+            let denom = (F::from_int(8) * alpha).sqrt();
+            let term2 = denom / (alpha - x);
+            let log = (x / alpha).ln();
+            let term3 = (x - alpha - alpha * log).powf(F::new(-1.5_f32));
+            let term23 = select(x < alpha, term2 - term3, term2 + term3);
+            let term1 = log * term23
+                - (two / alpha).sqrt() * (alpha + x) / ((alpha - x) * (alpha - x));
+            let stirling = one
+                + one / (F::from_int(12) * alpha) * (one + one / (F::from_int(24) * alpha));
+            -stirling * (x * term1) / denom
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum PhiloxOp {
-    KeySplit,
-    KeyFoldIn,
-    Dist { elem: Elem, float: Elem, normal: bool },
-}
-
-impl Kernel for PhiloxOp {
-    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
-        let (device, properties) = target.properties();
-        let settings = target.settings([UNITS, 1, 1]);
-        match self {
-            PhiloxOp::KeySplit => Box::new(philox_key_split_cube::PhiloxKeySplitCube::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                (),
-                (),
-            )),
-            PhiloxOp::KeyFoldIn => Box::new(philox_key_fold_in_cube::PhiloxKeyFoldInCube::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                (),
-                (),
-            )),
-            PhiloxOp::Dist { elem, float, normal } => {
-                Box::new(philox_dist_cube::PhiloxDistCube::new(
-                    settings,
-                    device,
-                    properties,
-                    buffer(),
-                    buffer(),
-                    (),
-                    (),
-                    crate::command::number(float.ty()),
-                    crate::command::number(float.ty()),
-                    *float == Elem::F64,
-                    *normal,
-                    elem.ty(),
-                    float.ty(),
-                ))
-            }
-        }
-    }
-}
-
-pub(crate) fn philox_key_split_kernel(key: &Tensor, num_splits: i64) -> Result<Tensor> {
-    torch_check!(
-        key.dim() >= 1 && key.size(-1) == 2,
-        "_philox_key_split: key must have shape (*batch, 2), got shape {:?}",
-        key.sizes()
-    );
-    torch_check!(
-        key.dtype() == ScalarType::UInt64,
-        "_philox_key_split: key must have dtype uint64, got {}",
-        key.dtype()
-    );
-    torch_check!(num_splits > 0, "_philox_key_split: num_splits must be positive, got {num_splits}");
-    let mut output_sizes = vec![num_splits];
-    output_sizes.extend_from_slice(&key.sizes());
-    let output = torch2rust_aten::ops::empty::call(
-        &output_sizes,
-        Some(key.dtype()),
-        None,
-        Some(key.device()),
-        None,
-        None,
-    )?;
-    let num_keys = key.numel() / 2;
-    if num_keys == 0 {
-        return Ok(output);
-    }
-    let key_contig =
-        torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
-    let total = (num_keys * num_splits) as u32;
-    let device = key.device();
-    let operands = KernelOperands::new([(&key_contig, Access::Read), (&output, Access::Write)]);
-    let locked = operands.lock()?;
-    let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
-    let command = Command::new(&PhiloxOp::KeySplit, [total.div_ceil(UNITS), 1, 1])
-        .read(ptr(0)?, 0, u32::MAX)
-        .write(ptr(1)?, 0, u32::MAX)
-        .u32(num_keys as u32)
-        .u32(num_splits as u32);
-    queue(device)?.push(command)?;
-    Ok(output)
-}
-
-pub(crate) fn philox_key_fold_in_kernel(key: &Tensor, data: i64) -> Result<Tensor> {
-    torch_check!(
-        key.dim() >= 1 && key.size(-1) == 2,
-        "_philox_key_fold_in: key must have shape (*batch, 2), got shape {:?}",
-        key.sizes()
-    );
-    torch_check!(
-        key.dtype() == ScalarType::UInt64,
-        "_philox_key_fold_in: key must have dtype uint64, got {}",
-        key.dtype()
-    );
-    let output = torch2rust_aten::ops::empty_like::call(key, None, None, None, None, None)?;
-    let num_keys = key.numel() / 2;
-    if num_keys == 0 {
-        return Ok(output);
-    }
-    let key_contig =
-        torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
-    let device = key.device();
-    let operands = KernelOperands::new([(&key_contig, Access::Read), (&output, Access::Write)]);
-    let locked = operands.lock()?;
-    let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
-    let command = Command::new(&PhiloxOp::KeyFoldIn, [(num_keys as u32).div_ceil(UNITS), 1, 1])
-        .read(ptr(0)?, 0, u32::MAX)
-        .write(ptr(1)?, 0, u32::MAX)
-        .u32(num_keys as u32)
-        .i64(data);
-    queue(device)?.push(command)?;
-    Ok(output)
-}
-
-fn philox_distribution_gpu(
-    op_name: &str,
-    self_: &Tensor,
-    key: &Tensor,
-    p0: f64,
-    p1: f64,
-    normal: bool,
-) -> Result<Tensor> {
-    torch_check!(
-        self_.is_floating_point(),
-        "{op_name}: self must be a floating point tensor, got {}",
-        self_.dtype()
-    );
-    torch_check!(
-        key.dtype() == ScalarType::UInt64,
-        "{op_name}: key must have dtype uint64, got {}",
-        key.dtype()
-    );
-    torch_check!(
-        self_.device() == key.device(),
-        "{op_name}: self and key must be on the same device, got {} and {}",
-        self_.device(),
-        key.device()
-    );
-    torch_check!(
-        key.dim() >= 1 && key.size(-1) == 2,
-        "{op_name}: key must have shape (2,) or (*batch, 2), got shape {:?}",
-        key.sizes()
-    );
-    let (num_keys, elems_per_key, keys_flat) = if key.dim() == 1 {
-        let kc =
-            torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
-        (1_i64, self_.numel(), kc)
     } else {
-        torch_check!(
-            key.dim() == self_.dim() + 1,
-            "{op_name}: batched key must have ndim == output ndim + 1, got key shape {:?} with output shape {:?}",
-            key.sizes(),
-            self_.sizes()
-        );
-        let self_sizes = self_.sizes();
-        let key_sizes = key.sizes();
-        let mut elems_per_key = 1_i64;
-        let mut key_dims = self_sizes.len();
-        for i in (0..self_sizes.len()).rev() {
-            if key_sizes[i] != 1 {
-                break;
-            }
-            elems_per_key *= self_sizes[i];
-            key_dims -= 1;
+        // A rational function of two variables.
+        let u = (x / alpha).ln();
+        let v = alpha.ln();
+        let mut p = F::from_int(0);
+        let mut q = F::from_int(0);
+        #[unroll]
+        for i in 0..4 {
+            p = p * v + gamma_grad_coefficient::<F>(u, comptime!(3 - i as usize));
+            q = q * v + gamma_grad_coefficient::<F>(u, comptime!(7 - i as usize));
         }
-        let mut target_key_shape = self_sizes[..key_dims].to_vec();
-        for _ in key_dims..self_sizes.len() {
-            target_key_shape.push(1);
-        }
-        target_key_shape.push(2);
-        let expanded = torch2rust_aten::ops::expand::call(key, &target_key_shape, false)?;
-        let kc = torch2rust_aten::ops::clone::call(
-            &expanded,
-            Some(torch2rust_c10::MemoryFormat::Contiguous),
-        )?;
-        let num_keys = if elems_per_key == 0 { 0 } else { self_.numel() / elems_per_key };
-        (num_keys, elems_per_key, kc)
-    };
-    if self_.numel() == 0 {
-        return Ok(self_.shallow_clone());
+        (p / q).exp()
     }
-    let dtype = self_.dtype();
-    let elem = Elem::real(dtype, op_name)?;
-    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
-    let epc = if float == Elem::F64 { 2_i64 } else { 4_i64 };
-    let chunks_per_key = (elems_per_key + epc - 1) / epc;
-    let total = (num_keys * chunks_per_key) as u32;
-    let out = if self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
-        self_.shallow_clone()
+}
+
+#[cube]
+fn gamma_grad_coefficient<F: Float>(u: F, #[comptime] i: usize) -> F {
+    F::cast_from(comptime!(STANDARD_GAMMA_GRAD[0][i]))
+        + u * (F::cast_from(comptime!(STANDARD_GAMMA_GRAD[1][i]))
+            + u * F::cast_from(comptime!(STANDARD_GAMMA_GRAD[2][i])))
+}
+
+/// `dirichlet_grad_one`.
+#[cube]
+fn dirichlet_grad<F: Float>(x: F, alpha: F, total: F) -> F {
+    let one = F::from_int(1);
+    let half = F::new(0.5_f32);
+    let beta = total - alpha;
+    let boundary = total * x * (one - x);
+    if x <= half && boundary < F::new(2.5_f32) {
+        beta_grad_alpha_small::<F>(x, alpha, beta)
+    } else if x >= half && boundary < F::new(0.75_f32) {
+        -beta_grad_beta_small::<F>(one - x, beta, alpha)
+    } else if alpha > F::from_int(6) && beta > F::from_int(6) {
+        beta_grad_alpha_mid::<F>(x, alpha, beta)
     } else {
-        torch2rust_aten::ops::empty_like::call(
-            self_,
-            None,
-            None,
-            None,
-            None,
-            Some(torch2rust_c10::MemoryFormat::Contiguous),
-        )?
-    };
-    {
-        let device = self_.device();
-        let operands = KernelOperands::new([(&out, Access::Write), (&keys_flat, Access::Read)]);
-        let locked = operands.lock()?;
-        let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
-        let kernel = PhiloxOp::Dist { elem, float, normal };
-        let command = Command::new(&kernel, [total.div_ceil(UNITS), 1, 1])
-            .write(ptr(0)?, 0, u32::MAX)
-            .read(ptr(1)?, 0, u32::MAX)
-            .u32(num_keys as u32)
-            .u32(elems_per_key as u32)
-            .real(float, p0)
-            .real(float, p1);
-        queue(device)?.push(command)?;
+        // A rational correction to an analytic approximation.
+        let u = x.ln();
+        let a = alpha.ln() - u;
+        let b = total.ln() - a;
+        let p = dirichlet_grad_polynomial::<F>(u, a, b, 0usize);
+        let q = dirichlet_grad_polynomial::<F>(u, a, b, 1usize);
+        p / q * (x * (digamma_one::<F>(total) - digamma_one::<F>(alpha)) / beta)
     }
-    if !self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
-        torch2rust_aten::ops::copy_::call(self_, &out, false)?;
-    }
-    Ok(self_.shallow_clone())
 }
 
-pub(crate) fn philox_uniform_kernel(
-    self_: &Tensor,
-    key: &Tensor,
-    low: f64,
-    high: f64,
-) -> Result<Tensor> {
-    philox_distribution_gpu("_philox_uniform_", self_, key, low, high, false)
+#[cube]
+fn dirichlet_grad_polynomial<F: Float>(u: F, a: F, b: F, #[comptime] part: usize) -> F {
+    let mut sum = F::from_int(0);
+    #[unroll]
+    for i in 0..3 {
+        let mut by_a = F::from_int(0);
+        #[unroll]
+        for j in 0..3 {
+            let mut by_b = F::from_int(0);
+            #[unroll]
+            for k in 0..4 {
+                by_b = by_b * b
+                    + F::cast_from(comptime!(DIRICHLET_GRAD[part][2 - i][2 - j][3 - k]));
+            }
+            by_a = by_a * a + by_b;
+        }
+        sum = sum * u + by_a;
+    }
+    sum
 }
 
-pub(crate) fn philox_normal_kernel(
-    self_: &Tensor,
-    key: &Tensor,
-    mean: f64,
-    std: f64,
-) -> Result<Tensor> {
-    philox_distribution_gpu("_philox_normal_", self_, key, mean, std, true)
+/// By alpha, for x close to 0, from a Taylor series.
+#[cube]
+fn beta_grad_alpha_small<F: Float>(x: F, alpha: F, beta: F) -> F {
+    let one = F::from_int(1);
+    let factor = digamma_one::<F>(alpha) - digamma_one::<F>(alpha + beta) - x.ln();
+    let mut numer = one;
+    let mut series = numer / alpha * (factor + one / alpha);
+    #[unroll]
+    for i in 1..11 {
+        let i = F::from_int(i);
+        numer *= (i - beta) * x / i;
+        let denom = alpha + i;
+        series += numer / denom * (factor + one / denom);
+    }
+    let result = x * (one - x).powf(-beta) * series;
+    select(is_nan::<F>(result), F::from_int(0), result)
+}
+
+/// By beta, for x close to 0, from a Taylor series.
+#[cube]
+fn beta_grad_beta_small<F: Float>(x: F, alpha: F, beta: F) -> F {
+    let one = F::from_int(1);
+    let factor = digamma_one::<F>(alpha + beta) - digamma_one::<F>(beta);
+    let mut numer = one;
+    let mut betas = one;
+    let mut dbetas = F::from_int(0);
+    let mut series = factor / alpha;
+    #[unroll]
+    for i in 1..9 {
+        let i = F::from_int(i);
+        numer *= -x / i;
+        dbetas = dbetas * (beta - i) + betas;
+        betas *= beta - i;
+        series += numer / (alpha + i) * (dbetas + factor * betas);
+    }
+    let result = -(one - x).powf(one - beta) * series;
+    select(is_nan::<F>(result), F::from_int(0), result)
+}
+
+/// By alpha, for large alpha and beta, from a Rice saddle point expansion.
+#[cube]
+fn beta_grad_alpha_mid<F: Float>(x: F, alpha: F, beta: F) -> F {
+    let one = F::from_int(1);
+    let total = alpha + beta;
+    let mean = alpha / total;
+    let deviation = (alpha * beta / (total + one)).sqrt() / total;
+    let near = F::cast_from(0.1_f64) * deviation;
+    if mean - near <= x && x <= mean + near {
+        // Avoid the singularity at x = mean.
+        let square = beta * beta;
+        let rest = one - x;
+        let poly = F::from_int(47) * x * square * square
+            + alpha
+                * ((F::from_int(43) + F::from_int(20) * (F::from_int(16) + F::from_int(27) * beta) * x) * square * beta
+                    + alpha
+                        * (F::from_int(3) * (F::from_int(59) + F::from_int(180) * beta - F::from_int(90) * x) * square
+                            + alpha
+                                * ((F::from_int(453) + F::from_int(1620) * beta * rest - F::from_int(455) * x) * beta
+                                    + alpha * (F::from_int(8) * rest * (F::from_int(135) * beta - F::from_int(11))))));
+        let numer = (one + F::from_int(12) * alpha) * (one + F::from_int(12) * beta) / (total * total);
+        let denom = F::from_int(12960) * alpha * alpha * alpha * square * (one + F::from_int(12) * total);
+        numer / rest * poly / denom
+    } else {
+        let stirling = stirling_factor::<F>(alpha) * stirling_factor::<F>(beta)
+            / stirling_factor::<F>(total);
+        let prefactor = -x / (F::from_int(2) * alpha * beta / total).sqrt();
+        let term1_num = F::from_int(2) * (alpha * alpha) * (x - one) + alpha * beta * (x - one)
+            - x * (beta * beta);
+        let axbx = alpha * (x - one) + beta * x;
+        let term1 = term1_num
+            / ((F::from_int(2) * alpha / beta).sqrt() * total.powf(F::new(1.5_f32)) * axbx * axbx);
+        let term2 = F::new(0.5_f32) * (alpha / (total * x)).ln();
+        let term3 = (F::from_int(8) * alpha * beta / total).sqrt() / axbx;
+        let base = beta * (beta / (total * (one - x))).ln() + alpha * (alpha / (total * x)).ln();
+        let term4 = base.powf(F::new(-1.5_f32));
+        stirling * prefactor * (term1 + term2 * (term3 + select(x < mean, term4, -term4)))
+    }
+}
+
+#[cube]
+fn stirling_factor<F: Float>(x: F) -> F {
+    let one = F::from_int(1);
+    one + one / (F::from_int(12) * x) + one / (F::from_int(288) * x * x)
 }

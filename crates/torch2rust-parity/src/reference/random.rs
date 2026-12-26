@@ -8,15 +8,18 @@ kernel_family! { random
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, sample_distribution),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, sample_distribution),
         log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, sample_distribution),
-        poisson: |x, g| distributions::poisson(x, g, poisson_ref),
-        binomial: |c, p, g| distributions::binomial(c, p, g, false, binomial_ref),
-        _standard_gamma: |x, g| distributions::standard_gamma(x, g, false, standard_gamma_ref),
-        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, standard_gamma_grad_ref),
-        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, sample_dirichlet_ref),
-        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, dirichlet_grad_ref),
-        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, false, rrelu_with_noise_ref),
-        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, false, rrelu_with_noise_ref),
-        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, false, rrelu_with_noise_ref),
+        poisson: |x, g| distributions::poisson(x, g, poisson),
+        binomial: |c, p, g| distributions::binomial(c, p, g, false, binomial),
+        _standard_gamma: |x, g| distributions::standard_gamma(x, g, false, standard_gamma),
+        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, standard_gamma_grad),
+        _sample_dirichlet: |x, g| {
+            let double = Some(ScalarType::Double);
+            distributions::sample_dirichlet(x, g, false, double, standard_gamma, dirichlet_ratio)
+        },
+        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, dirichlet_grad),
+        rrelu_with_noise: |x, n, lo, hi, t, g| RRELU.functional(x, n, lo, hi, t, g),
+        rrelu_with_noise_: |x, n, lo, hi, t, g| RRELU.out(x, n, lo, hi, t, g, x),
+        rrelu_with_noise_out: |x, n, lo, hi, t, g, out| RRELU.out(x, n, lo, hi, t, g, out),
         bernoulli_: |self_, p, generator| {
             distributions::bernoulli_(self_, p, generator, bernoulli_tensor)
         },
@@ -81,159 +84,124 @@ fn sample_distribution(
     })
 }
 
-fn poisson_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
-    let dtype = iter.dtype(0);
+/// Sets each element to what `f` makes of the inputs at its place.
+fn draw_from(
+    iter: &TensorIterator,
+    generator: Option<&Generator>,
+    mut f: impl FnMut(&[Scalar], &mut CPUGeneratorImpl) -> Scalar,
+) -> Result<()> {
     let locked = iter.lock()?;
-    let mut error = None;
-    with_cpu_generator(generator, |g| {
-        each(&locked, |ptrs| {
-            if error.is_some() {
-                return;
-            }
-            let rate = load(ptrs[1], dtype).to::<f64>().unwrap();
-            match distributions::sample_poisson(rate, g) {
-                Ok(v) => store(ptrs[0], dtype, Scalar::Double(v as f64)),
-                Err(e) => error = Some(e),
-            }
-        });
-    })?;
-    if let Some(e) = error { Err(e) } else { Ok(()) }
-}
-
-fn binomial_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let is_f32 = dtype == ScalarType::Float;
-    let locked = iter.lock()?;
-    with_cpu_generator(generator, |g| {
-        each(&locked, |ptrs| {
-            let c = load(ptrs[1], dtype).to::<f64>().unwrap();
-            let p = load(ptrs[2], dtype).to::<f64>().unwrap();
-            let s = distributions::sample_binomial(c, p, is_f32, g);
-            store(ptrs[0], dtype, Scalar::Double(s));
+    with_cpu_generator(generator, |generator| {
+        each(&locked, |places| {
+            let inputs: Vec<Scalar> =
+                (1..places.len()).map(|arg| load(places[arg], iter.dtype(arg))).collect();
+            store(places[0], iter.dtype(0), f(&inputs, generator));
         });
     })
 }
 
-fn standard_gamma_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let is_f32 = dtype == ScalarType::Float;
-    let locked = iter.lock()?;
-    with_cpu_generator(generator, |g| {
-        each(&locked, |ptrs| {
-            let s = if is_f32 {
-                let a = load(ptrs[1], dtype).to::<f32>().unwrap();
-                f64::from(f32::MIN_POSITIVE.max(distributions::sample_gamma_f32(a, g)))
-            } else {
-                let a = load(ptrs[1], dtype).to::<f64>().unwrap();
-                f64::MIN_POSITIVE.max(distributions::sample_gamma_f64(a, g))
-            };
-            store(ptrs[0], dtype, Scalar::Double(s));
-        });
-    })
+fn inputs_as<T: Element, const N: usize>(inputs: &[Scalar]) -> [T; N] {
+    std::array::from_fn(|i| T::from_scalar(inputs[i]))
 }
 
-fn standard_gamma_grad_ref(iter: &mut TensorIterator) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let locked = iter.lock()?;
-    each(&locked, |ptrs| {
-        let a = load(ptrs[1], dtype).to::<f64>().unwrap();
-        let o = load(ptrs[2], dtype).to::<f64>().unwrap();
-        store(ptrs[0], dtype, Scalar::Double(distributions::standard_gamma_grad_one(a, o)));
-    });
-    Ok(())
-}
-
-fn sample_dirichlet_ref(alpha: &Tensor, ret: &Tensor, generator: Option<&Generator>) -> Result<()> {
-    let gamma = ops::zeros::call(
-        &alpha.sizes(),
-        Some(ScalarType::Double),
-        None,
-        Some(alpha.device()),
-        None,
-    )?;
-    let iter1 = torch2rust_aten::TensorIteratorConfig::new()
-        .add_output(&gamma)
-        .add_const_input(alpha)
-        .check_all_same_dtype(false)
-        .build()?;
-    let in_dtype = alpha.dtype();
-    {
-        let locked = iter1.lock()?;
-        with_cpu_generator(generator, |g| {
-            each(&locked, |ptrs| {
-                let a = load(ptrs[1], in_dtype).to::<f64>().unwrap();
-                let s = f64::MIN_POSITIVE.max(distributions::sample_gamma_f64(a, g));
-                store(ptrs[0], ScalarType::Double, Scalar::Double(s));
-            });
-        })?;
-    }
-    let gamma_sum = ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
-    let gamma_sum = ops::expand::call(&gamma_sum, &alpha.sizes(), false)?;
-    let iter2 = torch2rust_aten::TensorIteratorConfig::new()
-        .add_output(ret)
-        .add_const_input(&gamma)
-        .add_const_input(&gamma_sum)
-        .check_all_same_dtype(false)
-        .build()?;
-    let out_dtype = ret.dtype();
-    let is_f32 = out_dtype == ScalarType::Float;
-    let locked = iter2.lock()?;
-    each(&locked, |ptrs| {
-        let g = load(ptrs[1], ScalarType::Double).to::<f64>().unwrap();
-        let s = load(ptrs[2], ScalarType::Double).to::<f64>().unwrap();
-        let ratio = g / s;
-        let clamped = if is_f32 {
-            let max_val = f32::from_bits(1.0_f32.to_bits() - 1);
-            f64::from((ratio as f32).clamp(f32::MIN_POSITIVE, max_val))
+/// Calls a function of [`Sampled`] in the type of the inputs.
+macro_rules! sampled {
+    ($iter:expr, $T:ident => $body:expr) => {
+        if $iter.dtype(1) == ScalarType::Double {
+            type $T = f64;
+            $body
         } else {
-            let max_val = f64::from_bits(1.0_f64.to_bits() - 1);
-            ratio.clamp(f64::MIN_POSITIVE, max_val)
-        };
-        store(ptrs[0], out_dtype, Scalar::Double(clamped));
-    });
-    Ok(())
+            type $T = f32;
+            $body
+        }
+    };
 }
 
-fn dirichlet_grad_ref(iter: &mut TensorIterator) -> Result<()> {
-    let dtype = iter.dtype(0);
-    let locked = iter.lock()?;
-    each(&locked, |ptrs| {
-        let x = load(ptrs[1], dtype).to::<f64>().unwrap();
-        let a = load(ptrs[2], dtype).to::<f64>().unwrap();
-        let t = load(ptrs[3], dtype).to::<f64>().unwrap();
-        store(ptrs[0], dtype, Scalar::Double(distributions::dirichlet_grad_one(x, a, t)));
-    });
-    Ok(())
+fn poisson(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let mut result = Ok(());
+    draw_from(iter, generator, |inputs, g| {
+        let [rate] = inputs_as::<f64, 1>(inputs);
+        if result.is_ok() {
+            match distributions::sample_poisson(rate, g) {
+                Ok(sample) => return Scalar::Double(sample),
+                Err(error) => result = Err(error),
+            }
+        }
+        Scalar::Double(0.0)
+    })?;
+    result
 }
 
-fn rrelu_with_noise_ref(
+fn binomial(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    sampled!(iter, T => draw_from(iter, generator, |inputs, g| {
+        let [count, prob] = inputs_as::<T, 2>(inputs);
+        T::sample_binomial(count, prob, g).into()
+    }))
+}
+
+fn standard_gamma(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let is_double = iter.dtype(0) == ScalarType::Double;
+    draw_from(iter, generator, |inputs, g| {
+        if is_double {
+            let sample = f64::sample_gamma(inputs_as::<f64, 1>(inputs)[0], g);
+            sample.max(f64::MIN_POSITIVE).into()
+        } else {
+            let sample = f32::sample_gamma(inputs_as::<f32, 1>(inputs)[0], g);
+            sample.max(f32::MIN_POSITIVE).into()
+        }
+    })
+}
+
+fn dirichlet_ratio(iter: &mut TensorIterator) -> Result<()> {
+    let is_double = iter.dtype(0) == ScalarType::Double;
+    elementwise(iter, |inputs| {
+        let [gamma, sum] = inputs_as::<f64, 2>(inputs);
+        let ratio = gamma / sum;
+        if is_double {
+            ratio.max(f64::MIN_POSITIVE).min(1.0 - f64::EPSILON / 2.0).into()
+        } else {
+            (ratio as f32).max(f32::MIN_POSITIVE).min(1.0 - f32::EPSILON / 2.0).into()
+        }
+    })
+}
+
+fn standard_gamma_grad(iter: &mut TensorIterator) -> Result<()> {
+    sampled!(iter, T => elementwise(iter, |inputs| {
+        let [alpha, x] = inputs_as(inputs);
+        T::standard_gamma_grad_one(alpha, x).into()
+    }))
+}
+
+fn dirichlet_grad(iter: &mut TensorIterator) -> Result<()> {
+    sampled!(iter, T => elementwise(iter, |inputs| {
+        let [x, alpha, total] = inputs_as(inputs);
+        T::dirichlet_grad_one(x, alpha, total).into()
+    }))
+}
+
+const RRELU: activation::RreluKernel =
+    activation::RreluKernel { allow_half: false, train: rrelu_train };
+
+fn rrelu_train(
     input: &Tensor,
     noise: &Tensor,
-    lower: f64,
-    upper: f64,
+    (lower, upper): (f64, f64),
     generator: Option<&Generator>,
     output: &Tensor,
 ) -> Result<()> {
-    let input = input.contiguous();
-    let values = read(&input)?;
-    let is_f64 = input.dtype() == ScalarType::Double;
-    let (lo, hi) = if is_f64 { (lower, upper) } else { (f64::from(lower as f32), f64::from(upper as f32)) };
-    let uniform = UniformRealDistribution::<f64>::new(lo, hi)?;
-    let mut out_vals = Vec::with_capacity(values.len());
-    let mut noise_vals = Vec::with_capacity(values.len());
+    let is_double = input.dtype() == ScalarType::Double;
+    let round = |x: f64| if is_double { x } else { f64::from(x as f32) };
+    let uniform = UniformRealDistribution::<f64>::new(round(lower), round(upper))?;
+    let values = read(&input.contiguous())?;
+    let (mut factors, mut results) = (Vec::new(), Vec::new());
     with_cpu_generator(generator, |g| {
-        for v in values {
-            let x = v.to::<f64>().unwrap();
-            if x <= 0.0 {
-                let r = if is_f64 { uniform.sample(g) } else { f64::from(uniform.sample(g) as f32) };
-                out_vals.push(Scalar::Double(x * r));
-                noise_vals.push(Scalar::Double(r));
-            } else {
-                out_vals.push(Scalar::Double(x));
-                noise_vals.push(Scalar::Double(1.0));
-            }
+        for value in values {
+            let x = f64::from_scalar(value);
+            let factor = if x <= 0.0 { round(uniform.sample(g)) } else { 1.0 };
+            factors.push(Scalar::Double(factor));
+            results.push(Scalar::Double(round(x * factor)));
         }
     })?;
-    write(output, &out_vals)?;
-    write(noise, &noise_vals)
+    write(output, &results)?;
+    write(noise, &factors)
 }
