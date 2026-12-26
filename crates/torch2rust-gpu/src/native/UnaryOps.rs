@@ -134,7 +134,7 @@ fn tan<F: Float>(x: F) -> F {
 
 #[cube]
 fn exp2<F: Float>(x: F) -> F {
-    (x * F::new(core::f32::consts::LN_2)).exp()
+    (x * F::cast_from(core::f64::consts::LN_2)).exp()
 }
 
 #[cube]
@@ -144,17 +144,17 @@ fn expm1<F: Float>(x: F) -> F {
 
 #[cube]
 fn log2<F: Float>(x: F) -> F {
-    x.ln() / F::new(core::f32::consts::LN_2)
+    x.ln() / F::cast_from(core::f64::consts::LN_2)
 }
 
 #[cube]
 fn log10<F: Float>(x: F) -> F {
-    x.ln() / F::new(core::f32::consts::LN_10)
+    x.ln() / F::cast_from(core::f64::consts::LN_10)
 }
 
 #[cube]
 fn sinc<F: Float>(x: F) -> F {
-    let y = x * F::new(core::f32::consts::PI);
+    let y = x * F::cast_from(core::f64::consts::PI);
     select(x == F::from_int(0), F::from_int(1), y.sin() / y)
 }
 
@@ -401,29 +401,61 @@ pub(crate) fn classify(it: &TensorIterator, inf: Option<bool>) -> Result<()> {
     elementwise(it, elem.opmath(), op, &[])
 }
 
+// CubeCL's default erf approximation loses about 1e-7 even for f64.
+// Integrate the exponential series near zero, and use the continued
+// fraction for the scaled complementary tail to avoid cancellation.
 #[cube]
-fn erf<F: Float>(x: F) -> F {
-    x.erf()
+fn small_erf<F: Float>(x: F) -> F {
+    let mut term = x;
+    let mut sum = x;
+    let mut n = 1i32;
+    while n <= 22 {
+        term *= (-x * x) / F::cast_from(n);
+        sum += term / F::cast_from(2 * n + 1);
+        n += 1;
+    }
+    sum * F::cast_from(core::f64::consts::FRAC_2_SQRT_PI)
 }
 
 #[cube]
-fn special_erfcx<F: Float>(x: F) -> F {
-    let one = F::from_int(1);
+fn scaled_tail<F: Float>(x: F) -> F {
     let mut r = F::from_int(0);
-    let mut n = 64i32;
+    let mut n = 80i32;
     while n > 0 {
         r = (F::new(0.5_f32) * F::cast_from(n)) / (x + r);
         n -= 1;
     }
-    select(
-        x < F::new(1.25_f32),
-        (one - x.erf()) * (x * x).exp(),
-        F::cast_from(0.5641895835477563_f64) / (x + r),
-    )
+    F::cast_from(0.5641895835477563_f64) / (x + r)
 }
+
+#[cube]
+fn erf<F: Float>(x: F) -> F {
+    if x.abs() < F::new(1.25_f32) {
+        small_erf::<F>(x)
+    } else {
+        let result = F::from_int(1) - scaled_tail::<F>(x.abs()) * (-x * x).exp();
+        select(x < F::from_int(0), -result, result)
+    }
+}
+
+#[cube]
+fn special_erfcx<F: Float>(x: F) -> F {
+    if x.abs() < F::new(1.25_f32) {
+        (F::from_int(1) - small_erf::<F>(x)) * (x * x).exp()
+    } else {
+        let y = scaled_tail::<F>(x.abs());
+        select(x < F::from_int(0), F::from_int(2) * (x * x).exp() - y, y)
+    }
+}
+
 #[cube]
 fn erfc<F: Float>(x: F) -> F {
-    select(x < F::new(1.25_f32), F::from_int(1) - x.erf(), special_erfcx::<F>(x) * (-x * x).exp())
+    if x.abs() < F::new(1.25_f32) {
+        F::from_int(1) - small_erf::<F>(x)
+    } else {
+        let y = scaled_tail::<F>(x.abs()) * (-x * x).exp();
+        select(x < F::from_int(0), F::from_int(2) - y, y)
+    }
 }
 
 #[cube]

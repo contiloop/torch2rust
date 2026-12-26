@@ -222,16 +222,16 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
         )
     } else if comptime!(op == Op::Log2 || op == Op::Log10) {
         let scale = if comptime!(op == Op::Log2) {
-            F::new(core::f32::consts::LOG2_E)
+            F::cast_from(core::f64::consts::LOG2_E)
         } else {
-            F::new(core::f32::consts::LOG10_E)
+            F::cast_from(core::f64::consts::LOG10_E)
         };
         (
             magnitude::<F>(x, y).ln() * scale,
             select(x == zero && y == zero, F::new(f32::NAN), y.atan2(x) * scale),
         )
     } else if comptime!(op == Op::Exp2) {
-        let k = F::new(core::f32::consts::LN_2);
+        let k = F::cast_from(core::f64::consts::LN_2);
         let r = (k * x).exp();
         (r * (k * y).cos(), r * (k * y).sin())
     } else if comptime!(op == Op::Expm1) {
@@ -247,7 +247,7 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
         let imag = (one - r * r) / denom;
         ((r + r) * (x + x).sin() / denom, select(y < zero, -imag, imag))
     } else if comptime!(op == Op::Sinc) {
-        let pi = F::new(core::f32::consts::PI);
+        let pi = F::cast_from(core::f64::consts::PI);
         let a = pi * x;
         let b = pi * y;
         let (re, im) = div::<F>(a.sin() * b.cosh(), a.cos() * b.sinh(), a, b);
