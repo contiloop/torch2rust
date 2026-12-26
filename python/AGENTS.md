@@ -1,6 +1,6 @@
 # Python package
 
-**Owns:** the module `torch2rust._C`, the files in `torch2rust/` that name its parts, the stubs, and the list of missing names.
+**Owns:** the module `torch2rust._C`, the files in `torch2rust/` that name its parts, the stubs, and the generated error table.
 
 **Does not own:** formulas, defaults and checks of layers and optimizers. They are in the Rust crates.
 
@@ -14,8 +14,10 @@
 - Shared memory for workers has no name, so that nothing can stay behind.
 - Only the stable interface of CPython 3.10 (abi3).
 
-**Patterns:** `binding!` with PyTorch's signature for functions by hand; codegen writes the others. After a new name: build, run
-`tools/missing_names.py`, build again, run `tools/stubs.py`.
+**Patterns:** `binding!` with PyTorch's signature for functions by hand; codegen writes the others. After adding a name, remove its
+entry in `port/pending/`, run `cargo xtask names`, rebuild and run `tools/stubs.py`. Use missing descriptors for absent
+methods so that `hasattr` and the coverage check agree. Deferred errors use the reason from `port/later.txt`.
+The wheel reads only the embedded table.
 
 **Tests:** `cargo xtask python --debug`, then `PYTHONPATH="$PWD/target/python-debug" .venv/bin/python -m pytest python/tests`. They run
 each call with both packages. `test_workers.py` covers `fork`, `spawn` and `forkserver`; run it several times after a change of

@@ -1,94 +1,135 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Lists the names that PyTorch has and the package ``torch2rust`` lacks.
+"""Check coverage and derive the wheel's error messages from the two port lists."""
 
-The package reads the list, so that using such a name is an error that says what is missing. Run it after
-``cargo xtask python`` whenever the package has got new names or modules, and build the package again:
-
-    PYTHONPATH=target/python .venv/bin/python python/tools/missing_names.py
-
-With ``--check``, it only says whether the list is right.
-"""
-
+import argparse
 import importlib
-import operator
-import pkgutil
+import subprocess
 import sys
-import types
-import typing
+from collections import Counter, defaultdict
 from pathlib import Path
 
-import torch
-import torch2rust
-
-LIST = Path(__file__).resolve().parent.parent / "src/missing_names.txt"
-CLASSES = ["Tensor", "UntypedStorage", "Generator", "Size", "device", "dtype", "nn.Module", "optim.Optimizer"]
+ROOT = Path(__file__).resolve().parents[2]
+PORT = ROOT / "port"
+LIST = ROOT / "python/src/missing_names.txt"
 
 
-def modules_of(package):
-    """The names of all modules, without importing them. Those for internal use begin with an underscore."""
-    found = set()
-    folders = [(package.__path__, "")]
-    while folders:
-        path, prefix = folders.pop()
-        for module in pkgutil.iter_modules(path):
-            if module.name.startswith("_"):
-                continue
-            found.add(prefix + module.name)
-            if module.ispkg:
-                folders.append(([f"{folder}/{module.name}" for folder in path], f"{prefix}{module.name}."))
-    return found
+def inventory():
+    rows = (PORT / "inventory.txt").read_text().splitlines()
+    return {name: kind for kind, name, *_ in map(str.split, rows)}
 
 
-def is_own(place, name, value):
-    """Whether PyTorch has the name for its users, and not because a file imports it for itself."""
-    if isinstance(value, types.ModuleType):
-        return value.__name__ == f"{place}.{name}"
-    if isinstance(value, (torch.Tensor, typing.TypeVar)) or name == "TYPE_CHECKING":
-        return False
-    origin = getattr(value, "__module__", None)
-    if not isinstance(origin, str):
-        return True
-    # The versions of Python differ in what they take from `typing_extensions`.
-    imported = {*sys.stdlib_module_names, "typing_extensions"} - {"builtins"}
-    return origin.split(".")[0] not in imported
+def supported_python(names):
+    import torch2rust
+
+    objects = {"torch": torch2rust}
+    for key, kind in names.items():
+        if kind == "operator" or key == "torch":
+            continue
+        place, _, name = key.rpartition(".")
+        if place not in objects:
+            continue
+        if kind == "module":
+            module = key.replace("torch.", "torch2rust.", 1)
+            try:
+                objects[key] = importlib.import_module(module)
+            except ModuleNotFoundError as error:
+                if error.name != module and not isinstance(error, NotImplementedError):
+                    raise
+        else:
+            try:
+                value = getattr(objects[place], name.removesuffix("()"))
+                if kind != "function" or callable(value):
+                    objects[key] = value
+            except AttributeError:  # Includes NotInTorch2rust and MissingMember descriptors.
+                pass
+    return objects.keys()
 
 
-def missing(place, original, own):
-    names = {name for name in dir(original) if not name.startswith("_") and not hasattr(own, name)}
-    return " ".join(sorted(name for name in names if is_own(place, name, getattr(original, name, None))))
+def entries():
+    group = None
+    for line in (PORT / "later.txt").read_text().splitlines():
+        if line.startswith("#") or not line:
+            continue
+        if line.startswith("["):
+            group, reason = line[1:].split("] ", 1)
+            if not reason.strip():
+                raise ValueError(f"{group} needs a reason")
+        elif group:
+            yield line, f"later/{group}", reason
+        else:
+            raise ValueError(f"no reason for {line}")
+    for file in sorted((PORT / "pending").glob("*.txt")):
+        for line in file.read_text().splitlines():
+            if line and not line.startswith("#"):
+                yield line, file.stem, ""
 
 
-def changes(old, new):
-    """The names that are only in one of two lists."""
-    old, new = (dict(line.split(":") for line in text.splitlines()[1:]) for text in (old, new))
-    for place in sorted({*old, *new}):
-        before, now = (set(names.get(place, "").split()) for names in (old, new))
-        yield from (f"{place}: {name} is not missing" for name in sorted(before - now))
-        yield from (f"{place}: {name} is missing" for name in sorted(now - before))
+def coverage(names, supported, rules):
+    """Expand each rule independently, so a parent cannot hide a duplicate or a new implementation."""
+    groups = defaultdict(list)
+    for key, kind in names.items():
+        if kind == "operator":
+            groups[key.partition(".")[0]].append(key)
+        else:
+            parent = key.removesuffix("()")
+            while parent:
+                if names.get(parent) in ("class", "module"):
+                    groups[parent].append(key)
+                parent = parent.rpartition(".")[0]
+    owners = dict.fromkeys(supported, ("supported", ""))
+    errors = []
+    for entry, group, reason in rules:
+        # A bare schema with no overload suffix can itself have named siblings.
+        key = entry.removeprefix("=")
+        targets = None if entry.startswith("=") else groups.get(key)
+        if not targets and key not in names:
+            errors.append(f"{group}: unknown {entry}")
+            continue
+        for path in targets or [key]:
+            if path in owners:
+                errors.append(f"{path}: both {owners[path][0]} and {group} ({entry})")
+            owners[path] = group, reason
+    errors.extend(f"unclassified: {key}" for key in sorted(names.keys() - owners.keys()))
+    errors.extend(f"unknown supported: {key}" for key in sorted(owners.keys() - names.keys()))
+    if errors:
+        raise ValueError("\n".join(errors))
+    return owners
+
+
+def messages(names, owners, supported):
+    # A lookup stops at the first missing component. Do not ship its descendants.
+    lines = ["# Generated by python/tools/missing_names.py. Do not edit."]
+    for key, kind in names.items():
+        if kind != "operator" and key not in supported and key.rpartition(".")[0] in supported:
+            path = key.removesuffix("()")
+            if kind == "function" and path not in supported:
+                continue  # The absent module already supplies the lookup error.
+            lines.append(f"{kind} {path} {owners[key][1]}".rstrip())
+    return "\n".join(lines) + "\n"
 
 
 def main():
-    own_modules = modules_of(torch2rust)
-    lines = ["# Written by python/tools/missing_names.py. Do not edit."]
-    lines.append(f"modules: {' '.join(sorted(modules_of(torch) - own_modules))}")
-    lines.append(f"torch: {missing('torch', torch, torch2rust)}")
-    for name in sorted(own_modules):
-        try:
-            original = importlib.import_module(f"torch.{name}")
-        except ModuleNotFoundError:
-            continue  # `safetensors` is a package of its own.
-        own = importlib.import_module(f"torch2rust.{name}")
-        lines.append(f"torch.{name}: {missing(f'torch.{name}', original, own)}")
-    for name in CLASSES:
-        original, own = (operator.attrgetter(name)(module) for module in (torch, torch2rust))
-        lines.append(f"torch.{name}: {missing(f'torch.{name}', original, own)}")
-    text = "".join(f"{line.rstrip()}\n" for line in lines)
-    if "--check" not in sys.argv:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    names = inventory()
+    selected = subprocess.check_output(["cargo", "xtask", "selected"], cwd=ROOT, text=True)
+    supported = set(selected.splitlines()) | supported_python(names)
+    try:
+        owners = coverage(names, supported, entries())
+    except ValueError as error:
+        sys.exit(str(error))
+    counts = Counter((group, names[key] == "operator") for key, (group, _) in owners.items())
+    print(f"{'group':24} operators   Python")
+    for group in sorted({group for group, _ in counts}):
+        print(f"{group:24} {counts[group, True]:9} {counts[group, False]:8}")
+    ops = sum(kind == "operator" for kind in names.values())
+    print(f"{'inventory':24} {ops:9} {len(names)-ops:8}")
+    text = messages(names, owners, supported)
+    if not args.check:
         LIST.write_text(text)
     elif LIST.read_text() != text:
-        for change in changes(LIST.read_text(), text):
-            print(change)
-        sys.exit(f"{LIST.name} is out of date; run python/tools/missing_names.py and build the package again")
+        sys.exit("run cargo xtask names and rebuild the Python package")
 
 
 if __name__ == "__main__":

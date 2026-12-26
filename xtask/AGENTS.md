@@ -6,6 +6,9 @@
 
 **Must hold**
 - `verify` runs all checks, also after one has failed, and names those that failed. It writes no file that git knows.
+- `verify checks`, `verify rust` and `verify python` divide the same checks between jobs. Keep every check in the full run.
+- `inventory` reads the reference alone. `names` asks `selected` for the actual codegen output and probes the built package.
+  The refusal tests are in `port/test_names.py`.
 - A command that generates a file has `--check`, which `verify` uses.
 - No command installs anything outside of the project folder, publishes, or needs a token.
 - The pinned PyTorch and the rule for files to port are only in `upstream.rs`.

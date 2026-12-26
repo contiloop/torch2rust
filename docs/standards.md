@@ -59,7 +59,9 @@ Each rule has a check, or says what breaks.
 | version of Rust for work on the repository | `rust-toolchain.toml` |
 | oldest Rust for users | `rust-version` in `Cargo.toml` |
 | version and commit of PyTorch, and which files count | `xtask/src/upstream.rs` |
-| operators that exist | `OPERATORS` in `crates/torch2rust-codegen/src/selection.rs` |
+| selected overloads | `Codegen::new` and `Operator::is_unsupported` in `torch2rust-codegen`, printed by `cargo xtask selected` |
+| names deferred beyond 0.2.0 and reasons for users | `port/later.txt`. Each addition needs the maintainer’s consent |
+| work outstanding for 0.2.0 | one file per group in `port/pending/`. Remove entries as the package or codegen gains them |
 | declarations of the C interface | the Rust functions; `torch2rust.h` and `abi.txt` in `crates/torch2rust-capi` are written from them |
 | numbers in the README | `benches/RESULTS.md` |
 
@@ -67,8 +69,11 @@ A copy that cannot be avoided has a check in `verify` that compares it.
 
 ## Generated files
 
-`port/map.csv`, `torch2rust.h`, `abi.txt`, `THIRD_PARTY_LICENSES`, `python/src/missing_names.txt`, the `.pyi` files
+`port/map.csv`, `port/inventory.txt`, `torch2rust.h`, `abi.txt`, `THIRD_PARTY_LICENSES`, `python/src/missing_names.txt`, the `.pyi` files
 and the speed table of the README are written by commands. Change their source and run the command.
+
+`cargo xtask inventory` reads PyTorch alone. `cargo xtask names` checks that every entry belongs to exactly one of
+supported, deferred or pending, then derives `missing_names.txt` for the wheel. Both have `--check` in `verify`.
 
 ## Changes
 

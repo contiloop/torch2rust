@@ -64,7 +64,7 @@ What torch2rust does not have yet raises an error with its name, which is a `Not
 try:
     torch.compile
 except NotImplementedError as error:
-    print(error)  # torch2rust does not have torch.compile yet; PyTorch 2.12.1 has it
+    print(error)  # torch2rust does not have torch.compile. Compilation, TorchScript and program transformations come after 0.2.0.
 ```
 
 It is an `AttributeError` as well, so `hasattr(torch, "compile")` is `False`. [Coming from PyTorch](coming-from-pytorch.md)

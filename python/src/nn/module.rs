@@ -356,6 +356,10 @@ fn no_attribute(slf: &Bound<'_, PyAny>, name: &str) -> PyResult<PyErr> {
         return Ok(NotInTorch2rust::error(&format!("{PLACE}.{name}")));
     }
     let class = slf.get_type().name()?;
+    let place = format!("torch.nn.{class}");
+    if is_missing_member(&place, name) {
+        return Ok(NotInTorch2rust::error(&format!("{place}.{name}")));
+    }
     Ok(PyAttributeError::new_err(format!("'{class}' object has no attribute '{name}'")))
 }
 
