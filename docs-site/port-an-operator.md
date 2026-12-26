@@ -88,7 +88,10 @@ The kernel chooses the arithmetic type. For half and bfloat16, `cpu_kernel_vec` 
 float32 before applying the formula and rounds it on store. Kernels that need several operands locked
 throughout the computation can use `MathOperands`. For operations on storage values, select the
 original kernel's dispatch set in `Dispatch.rs`. The CPU table `CPU_TYPES` in
-`tests/parity/suites/cpu/core.py` includes the types for which PyTorch raises an error.
+`tests/parity/suites/cpu/core.py` includes the types for which PyTorch raises an error. Use `at_dispatch_complex_types!` for complex64 and complex128.
+Use `at_dispatch_ordinary_and_complex!` when the ordinary types and all three complex types work, or
+`at_dispatch_stored_and_complex!` when wide unsigned types also work. The CPU suite repeats short complex
+inputs as conjugate, negative and combined views.
 
 <!-- from crates/torch2rust-cpu/src/native/cpu/Activation.rs -->
 ```rust

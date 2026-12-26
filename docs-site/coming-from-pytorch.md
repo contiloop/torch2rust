@@ -14,6 +14,16 @@ torch2rust follows PyTorch 2.12.1. This page lists where it does not.
 Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
 result if that is above 1.
 
+## Complex tensors on the CPU
+
+A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
+the imaginary part of `x` with the opposite sign. Call `resolve_conj()` or `resolve_neg()` when you need a
+copy with the transformation applied. NumPy can share `complex64` and `complex128` arrays. It has no `complex32`.
+
+A real loss can backpropagate through complex operations. For a complex result, supply a gradient of the same
+shape, for example `z.backward(torch.ones_like(z))`. Adam and AdamW keep separate moments for the real and
+imaginary components. As in PyTorch, many CPU operators reject `complex32`, including matrix multiplication.
+
 ## What is missing
 
 A missing name is a `NotImplementedError` that says so. Python turns it into an `ImportError` in
@@ -21,7 +31,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
-- **Numbers:** complex, quantized and sparse tensors
+- **Numbers:** complex tensors on GPUs, quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three

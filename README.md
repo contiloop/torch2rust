@@ -28,6 +28,7 @@ Names, arguments, defaults and errors are those of PyTorch. So this program prin
 It works in Python, Rust and C:
 
 - tensors with views, broadcasting and indexing, and automatic differentiation
+- complex tensors on the CPU, including conjugate views and complex gradients
 - layers: linear, convolutions over one and two dimensions, pooling over two, normalizations, dropout, embeddings,
   attention and the transformer encoder
 - the losses and activations that go with them
@@ -37,11 +38,11 @@ It works in Python, Rust and C:
 
 It is missing:
 
-- `torch.compile`, mixed precision and all computation with half precision
+- `torch.compile` and automatic mixed precision
 - `optim.lr_scheduler` and the other optimizers
 - recurrent layers, transposed convolutions, convolutions over three dimensions, pooling over one or three, the
   transformer decoder
-- complex, quantized and sparse tensors
+- complex tensors on GPUs, quantized tensors and sparse tensors
 - several GPUs and distributed training
 - torchvision and other packages that import PyTorch
 
