@@ -616,7 +616,7 @@ fn record_complex() -> Result<()> {
         ops::pow_tensor_tensor::call(&x, &y)?;
         ops::sigmoid_backward::call(&x, &y)?;
         ops::tanh_backward::call(&x, &y)?;
-        ops::scatter_reduce::call(&x, 0, &index, &y, "multiply")?;
+        ops::scatter_with_reduce::call(&x, 0, &index, &y, "multiply")?;
         ops::index_add::call(&x, 0, &index, &y, 1.into())?;
         ops::prod::call(&x, None)?;
         if dtype != ScalarType::ComplexHalf {

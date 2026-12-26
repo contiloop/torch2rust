@@ -79,7 +79,7 @@ extern "C" {
 #endif
 
 /** The version of this interface. */
-#define T2R_ABI_VERSION 1
+#define T2R_ABI_VERSION 2
 
 /** The T2R_ABI_VERSION of the library that the program has found. */
 uint32_t t2r_abi_version(void);
@@ -4848,7 +4848,7 @@ t2r_status t2r_scatter_value_out(
  *
  * `reduce` is "add" or "multiply". Free `result` with t2r_tensor_free().
  */
-t2r_status t2r_scatter_reduce(
+t2r_status t2r_scatter_with_reduce(
     const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src,
     const char* reduce, t2r_tensor** result);
 

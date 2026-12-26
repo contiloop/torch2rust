@@ -101,7 +101,7 @@ pub mod types;
 use std::ffi::{CStr, c_char};
 
 /// The version of this interface.
-pub const T2R_ABI_VERSION: u32 = 1;
+pub const T2R_ABI_VERSION: u32 = 2;
 
 /// The T2R_ABI_VERSION of the library that the program has found.
 #[unsafe(no_mangle)]

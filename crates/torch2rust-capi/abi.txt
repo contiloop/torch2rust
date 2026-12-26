@@ -1,4 +1,4 @@
-T2R_ABI_VERSION = 1
+T2R_ABI_VERSION = 2
 uint32_t t2r_abi_version()
 const char* t2r_version()
 typedef int32_t t2r_status
@@ -626,7 +626,7 @@ t2r_status t2r_scatter_src_out(const t2r_tensor* self, int64_t dim, const t2r_te
 t2r_status t2r_scatter_value(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value, t2r_tensor** result)
 t2r_status t2r_scatter__value(t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value)
 t2r_status t2r_scatter_value_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value, t2r_tensor* out)
-t2r_status t2r_scatter_reduce(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, const char* reduce, t2r_tensor** result)
+t2r_status t2r_scatter_with_reduce(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, const char* reduce, t2r_tensor** result)
 t2r_status t2r_scatter__reduce(t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, const char* reduce)
 t2r_status t2r_scatter_reduce_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, const char* reduce, t2r_tensor* out)
 t2r_status t2r_scatter_value_reduce(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value, const char* reduce, t2r_tensor** result)

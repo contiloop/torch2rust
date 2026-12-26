@@ -3,6 +3,14 @@
 The packages for Python, Rust and C have the same version. While it begins with 0, a new second number can change the
 interface. A new third number only corrects mistakes.
 
+## 0.2.0 (not released)
+
+### Changes that break programs
+
+- In Rust, calls to the `scatter.reduce` overload now use `scatter_with_reduce`. In C, replace
+  `t2r_scatter_reduce` with `t2r_scatter_with_reduce` and recompile with `T2R_ABI_VERSION` 2.
+  The plain name `scatter_reduce` belongs to `scatter_reduce.two`, which Python calls as `x.scatter_reduce(...)`.
+
 ## 0.1.0
 
 The first release: PyTorch 2.12.1 ported to pure Rust, as far as the training of common small networks needs it.

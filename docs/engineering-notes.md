@@ -146,8 +146,8 @@ Each item: what you see, why, what to do.
 
 ## Generated code
 
-- **Two operators get one name.** `scatter.reduce` and `scatter_reduce.two` are both `scatter_reduce` in Rust. Codegen stops
-  with a message when both are selected.
+- **Two operators get one name.** Codegen rejects collisions. Give the overload a distinct name in
+  `rust/naming.rs`, as for `scatter.reduce` (`scatter_with_reduce`), so `scatter_reduce.two` keeps `scatter_reduce`.
 - **An operator without its own autograd kernel** consists of others (`linear`, `matmul`, `max_pool2d`). A GPU kernel for the
   whole operator would leave out its gradient.
 - **A commit does not build elsewhere, because new files are missing.** A pattern such as `data` in `.gitignore` also hides
