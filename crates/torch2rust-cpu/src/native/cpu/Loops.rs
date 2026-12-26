@@ -686,8 +686,8 @@ impl Stored for bool {
     }
 }
 
-/// Runs code for the unsigned integer with as many bytes as an element has. Kernels that only move
-/// elements need no others.
+/// Select a word of the element size. A borrowed pair is aligned only for its components.
+/// For example a complex64 view may start four bytes into an array of float32.
 #[macro_export]
 macro_rules! dispatch_by_size {
     ($size:expr, $T:ident => $body:expr) => {
@@ -701,11 +701,11 @@ macro_rules! dispatch_by_size {
                 $body
             }
             4 => {
-                type $T = u32;
+                type $T = ::torch2rust_c10::Complex<::torch2rust_c10::f16>;
                 $body
             }
             8 => {
-                type $T = u64;
+                type $T = ::torch2rust_c10::Complex<f32>;
                 $body
             }
             // Borrowed complex128 needs only eight-byte alignment.

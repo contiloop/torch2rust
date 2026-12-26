@@ -126,7 +126,7 @@ pub unsafe extern "C" fn t2r_tensor_from_blob(
             // The same check that a pointer to the elements gets, which none is made of here.
             get::list(data.cast::<u8>(), data_size, "data")?;
             torch_check_value!(
-                data.addr().is_multiple_of(dtype.element_size()),
+                data.addr().is_multiple_of(dtype.to_real_value_type().element_size()),
                 "`data` is not aligned for elements of the type {dtype}"
             );
             let context = Context(context);

@@ -226,3 +226,14 @@ def test_complex_numbers(dtype):
         return str(x), x.tolist(), x[1].item(), view.tolist()
 
     assert run(torch2rust) == run(torch)
+
+
+def test_complex_storage_only_needs_component_alignment():
+    # NumPy may place the first pair four bytes from the start of an allocation.
+    components = np.arange(33, dtype=np.float32)[1:]
+    array = components.view(np.complex64)
+    x = torch2rust.from_numpy(array)
+    assert x.data_ptr() == array.ctypes.data
+    assert x.clone().tolist() == array.tolist()
+    assert x.flip([0]).tolist() == array[::-1].tolist()
+    assert torch2rust.view_as_complex(torch2rust.from_numpy(components).view(-1, 2)).tolist() == array.tolist()

@@ -198,6 +198,7 @@ impl Tensor {
     fn write_data<T: Element, R>(&self, write: impl FnOnce(&mut [T]) -> R) -> Result<R> {
         let operands = KernelOperands::new([(self, Access::Write)]);
         let mut locked = operands.lock_for_user()?;
+        check_direct_access::<T>(locked.meta(0))?;
         Ok(write(locked.slice_mut(0)?))
     }
 
