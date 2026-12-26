@@ -117,6 +117,16 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        logspace: range_factories::logspace,
+        logspace_tensor_tensor: range_factories::logspace_tensor_tensor,
+        logspace_tensor_scalar: range_factories::logspace_tensor_scalar,
+        logspace_scalar_tensor: range_factories::logspace_scalar_tensor,
+        logspace_tensor_tensor_out: range_factories::logspace_tensor_tensor_out,
+        logspace_tensor_scalar_out: range_factories::logspace_tensor_scalar_out,
+        logspace_scalar_tensor_out: range_factories::logspace_scalar_tensor_out,
+        range: |start, end, dtype, layout, device, pin| range_factories::range_step(start, end, 1.into(), dtype, layout, device, pin),
+        range_step: range_factories::range_step,
+        range_out_: |start, end, out| crate::ops::range_out::call(start, end, 1.into(), out),
         _stack: tensor_shape::stack,
         _stack_out: tensor_shape::stack_out,
         _unsafe_index: tensor_advanced_indexing::unsafe_index,
@@ -237,6 +247,10 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        tril_indices: tensor_factories::triangle_indices::<false>,
+        triu_indices: tensor_factories::triangle_indices::<true>,
+        logspace_out: range_factories::logspace_out,
+        range_out: |start, end, step, out| range_factories::range_out(start, end, step, out, |_| Ok(())),
         _stack: tensor_shape::stack,
         _stack_out: tensor_shape::stack_out,
         index_fill_: indexing::index_fill_,

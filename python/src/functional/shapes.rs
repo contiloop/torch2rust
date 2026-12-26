@@ -37,17 +37,44 @@ fn nonzero<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| ops::nonzero::call(&input))
 }
 
+fn range<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (start, end, step) = (r.get::<Scalar>(0)?, r.get::<Scalar>(1)?, r.get::<Scalar>(2)?);
+    let out = r.optional_tensor(3)?;
+    if out.is_some() {
+        r.check_out_type_matches(3, 4, 5, 6)?;
+    }
+    let (dtype, layout, device, grad) = (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+    r.call(||{
+        torch2rust_c10::torch_warn!("torch.range is deprecated and will be removed in a future release because its behavior is inconsistent with Python's range builtin. Instead, use torch.arange, which produces values in [start, end).");
+        let result=match out{
+            Some(ref t)=>ops::range_out::call(start,end,step,t)?,
+            None=>ops::range_step::call(start,end,step,dtype,layout,device,None)?,
+        };
+        crate::utils::out_types::with_requires_grad(result,grad)
+    })
+}
+
 fn shapes_bindings(namespace: Namespace) -> Vec<&'static Binding> {
     match namespace {
-        Namespace::Torch => vec![binding!(
-            Torch,
-            c"nonzero",
-            [
-                "nonzero(Tensor input, *, Tensor out=None)",
-                "nonzero(Tensor input, *, bool as_tuple)"
-            ],
-            nonzero
-        )],
+        Namespace::Torch => vec![
+            binding!(
+                Torch,
+                c"range",
+                [
+                    "range(Scalar start, Scalar end, Scalar step=1, *, Tensor out=None, ScalarType? dtype=None, Layout? layout=None, Device? device=None, bool requires_grad=False)"
+                ],
+                range
+            ),
+            binding!(
+                Torch,
+                c"nonzero",
+                [
+                    "nonzero(Tensor input, *, Tensor out=None)",
+                    "nonzero(Tensor input, *, bool as_tuple)"
+                ],
+                nonzero
+            ),
+        ],
         Namespace::Functional => vec![binding!(
             Torch,
             c"split",

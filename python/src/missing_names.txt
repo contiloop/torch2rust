@@ -962,7 +962,6 @@ name torch.logdet
 name torch.logical_xor
 name torch.logit
 name torch.logit_
-name torch.logspace
 name torch.logsumexp
 name torch.lstm
 name torch.lstm_cell
@@ -1703,7 +1702,6 @@ name torch.rad2deg_
 name torch.randint_like
 name torch.random.fork_rng
 name torch.random.thread_safe_generator
-name torch.range
 name torch.remainder
 name torch.renorm
 name torch.repeat_interleave
@@ -1889,9 +1887,7 @@ name torch.trace
 name torch.trapezoid
 name torch.trapz
 name torch.triangular_solve
-name torch.tril_indices
 name torch.triplet_margin_loss
-name torch.triu_indices
 name torch.true_divide
 name torch.trunc
 name torch.trunc_

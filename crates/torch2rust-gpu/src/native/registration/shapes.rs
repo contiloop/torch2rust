@@ -13,6 +13,10 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        tril_indices: aten::tensor_factories::triangle_indices::<false>,
+        triu_indices: aten::tensor_factories::triangle_indices::<true>,
+        logspace_out: aten::range_factories::logspace_out,
+        range_out: |start, end, step, out| aten::range_factories::range_out(start, end, step, out, |iter| range_factories::arange_kernel(iter, start, step)),
         index_reduce_out: indexing::index_reduce_out,
         scatter_reduce_two_out: indexing::scatter_reduce_two,
         index_fill_: indexing::index_fill_,

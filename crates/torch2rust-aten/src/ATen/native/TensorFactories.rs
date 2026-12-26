@@ -561,3 +561,58 @@ pub fn new_full(
     let result = new_empty(input, size, dtype, layout, device, pin)?;
     ops::fill__scalar::call(&result, value)
 }
+
+/// Limit the comparison grid to rows and columns touched by the triangle.
+/// Each nonempty grid contains at most twice as many positions as the output.
+pub fn triangle_indices<const UPPER: bool>(
+    row: i64,
+    col: i64,
+    offset: i64,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin: Option<bool>,
+) -> Result<Tensor> {
+    torch_check!(row >= 0 && col >= 0, "row and col must be non-negative");
+    let dtype = dtype.unwrap_or(ScalarType::Long);
+    torch2rust_c10::torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Long | ScalarType::Int),
+        "triangle indices not implemented for {dtype}"
+    );
+    let (r0, r1, c0, c1) = if UPPER {
+        (0, col.saturating_sub(offset).clamp(0, row), offset.clamp(0, col), col)
+    } else {
+        (offset.saturating_neg().clamp(0, row), row, 0, row.saturating_add(offset).clamp(0, col))
+    };
+    let (rows, cols) = (r1 - r0, c1 - c0);
+    if rows == 0 || cols == 0 {
+        return ops::empty::call(&[2, 0], Some(dtype), layout, device, pin, None);
+    }
+    let diagonal = offset.saturating_add(r0).saturating_sub(c0);
+    if device.is_some_and(Device::is_meta) {
+        let lower = |k: i128| {
+            let (m, n) = (i128::from(rows), i128::from(cols));
+            let first = (-k).clamp(0, m);
+            let full = (n - k - 1).clamp(first, m);
+            let count = full - first;
+            count * (2 * k + first + full + 1) / 2 + (m - full) * n
+        };
+        let size = if UPPER {
+            i128::from(rows) * i128::from(cols) - lower(i128::from(diagonal) - 1)
+        } else {
+            lower(i128::from(diagonal))
+        };
+        torch_check!(size <= i128::from(i64::MAX), "triangle size overflow");
+        return ops::empty::call(&[2, size as i64], Some(dtype), layout, device, pin, None);
+    }
+    let mask = ops::ones::call(&[rows, cols], Some(ScalarType::Bool), layout, device, pin)?;
+    let mask =
+        if UPPER { ops::triu::call(&mask, diagonal)? } else { ops::tril::call(&mask, diagonal)? };
+    let indices = ops::t::call(&ops::nonzero::call(&mask)?)?;
+    for (axis, start) in [(0, r0), (1, c0)] {
+        if start != 0 {
+            ops::add__scalar::call(&ops::select::call(&indices, 0, axis)?, start.into(), 1.into())?;
+        }
+    }
+    indices.try_to(dtype)
+}

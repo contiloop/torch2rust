@@ -735,7 +735,7 @@ aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
 aten/src/ATen/native/RNN.cpp,todo,,
 aten/src/ATen/native/RNN.h,todo,,
-aten/src/ATen/native/RangeFactories.cpp,partial,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,logspace range
+aten/src/ATen/native/RangeFactories.cpp,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/RangeFactories.h,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/RangeUtils.h,merged,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/ReduceAllOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,_aminmax_all

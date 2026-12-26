@@ -3,9 +3,7 @@ _copy_from_and_resize
 _masked_scale
 _resize_output_
 as_strided_scatter
-logspace
 nested_to_padded_tensor
-range
 repeat_interleave
 take_along_dim
 to_padded_tensor
@@ -19,11 +17,5 @@ torch.Tensor.take_along_dim
 torch.Tensor.to_padded_tensor
 torch.as_strided_scatter
 torch.functional.unravel_index
-torch.logspace
-torch.range
 torch.repeat_interleave
 torch.take_along_dim
-torch.tril_indices
-torch.triu_indices
-tril_indices
-triu_indices

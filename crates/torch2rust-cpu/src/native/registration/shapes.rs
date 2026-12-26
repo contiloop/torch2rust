@@ -4,6 +4,10 @@ use torch2rust_aten::native::pad_nd;
 
 kernel_family! { shapes
     CpuKernels {
+        tril_indices: tensor_factories::triangle_indices::<false>,
+        triu_indices: tensor_factories::triangle_indices::<true>,
+        logspace_out: range_factories::logspace_out,
+        range_out: |start, end, step, out| range_factories::range_out(start, end, step, out, |iter| arange_kernel(iter, start, step)),
         _stack: tensor_shape::stack,
         _stack_out: tensor_shape::stack_out,
         index_reduce_out: indexing::index_reduce_out,

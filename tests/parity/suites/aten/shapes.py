@@ -621,3 +621,22 @@ def split_updates():
     yield call("_unsafe_index_put", "cpu", self=x, indices=[V([1, 1])], values=values, accumulate=True)
     yield call("_unsafe_masked_index", "cpu", self=x, mask=mask, indices=[V([0, 2])], fill=1)
     yield call("_unsafe_masked_index_put_accumulate", "cpu", self=x, mask=mask, indices=[V([0, 2])], values=values)
+
+
+def intervals():
+    for kind in ("float32", "float64", "int64", "int32"):
+        for start, end, step in ((0, 4, 1), (3, -2, -2), (1, 3, 0)):
+            yield call("range.step", "cpu", start=start, end=end, step=step, dtype=dtype(kind))
+            yield call("range.out", "cpu", start=start, end=end, step=step, out=T([0], kind))
+        yield call("range", "cpu", start=1, end=4, dtype=dtype(kind))
+        yield call("range.out_", "cpu", start=1, end=4, out=T([4], kind))
+        for steps in (-1, 0, 1, 5):
+            yield call("logspace", "cpu", start=0, end=3, steps=steps, base=2., dtype=dtype(kind))
+            yield call("logspace.out", "cpu", start=0, end=3, steps=steps, base=2., out=T([0], kind))
+    for name, start, end in (("Tensor_Tensor", T([]), T([])), ("Tensor_Scalar", T([]), 2.), ("Scalar_Tensor", 0., T([]))):
+        yield call(f"logspace.{name}", "cpu", start=start, end=end, steps=4, base=10.)
+        yield call(f"logspace.{name}_out", "cpu", start=start, end=end, steps=4, base=10., out=T([4]))
+    for name in ("tril_indices", "triu_indices"):
+        for rows, cols, offset in [(2, 4, -1), (3, 4, 1), (4, 2, 0), (0, 2, 2), (2, 2, -4), (-1, 2, 0)]:
+            for dt in ("int32", "int64", "float32"):
+                yield call(name, "cpu", row=rows, col=cols, offset=offset, dtype=dtype(dt))

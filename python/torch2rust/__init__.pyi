@@ -295,6 +295,7 @@ from torch2rust._C._VariableFunctions import log_softmax as log_softmax
 from torch2rust._C._VariableFunctions import logical_and as logical_and
 from torch2rust._C._VariableFunctions import logical_not as logical_not
 from torch2rust._C._VariableFunctions import logical_or as logical_or
+from torch2rust._C._VariableFunctions import logspace as logspace
 from torch2rust._C._VariableFunctions import lt as lt
 from torch2rust._C._VariableFunctions import masked_fill as masked_fill
 from torch2rust._C._VariableFunctions import masked_scatter as masked_scatter
@@ -339,6 +340,7 @@ from torch2rust._C._VariableFunctions import randint as randint
 from torch2rust._C._VariableFunctions import randn as randn
 from torch2rust._C._VariableFunctions import randn_like as randn_like
 from torch2rust._C._VariableFunctions import randperm as randperm
+from torch2rust._C._VariableFunctions import range as range
 from torch2rust._C._VariableFunctions import ravel as ravel
 from torch2rust._C._VariableFunctions import real as real
 from torch2rust._C._VariableFunctions import reciprocal as reciprocal
@@ -402,7 +404,9 @@ from torch2rust._C._VariableFunctions import topk as topk
 from torch2rust._C._VariableFunctions import transpose as transpose
 from torch2rust._C._VariableFunctions import transpose_copy as transpose_copy
 from torch2rust._C._VariableFunctions import tril as tril
+from torch2rust._C._VariableFunctions import tril_indices as tril_indices
 from torch2rust._C._VariableFunctions import triu as triu
+from torch2rust._C._VariableFunctions import triu_indices as triu_indices
 from torch2rust._C._VariableFunctions import unbind as unbind
 from torch2rust._C._VariableFunctions import unbind_copy as unbind_copy
 from torch2rust._C._VariableFunctions import unflatten as unflatten

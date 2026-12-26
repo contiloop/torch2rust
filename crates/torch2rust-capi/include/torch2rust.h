@@ -3946,6 +3946,93 @@ t2r_status t2r_logical_or_(t2r_tensor* self, const t2r_tensor* other);
 t2r_status t2r_logical_or_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
 
 /**
+ * logspace(Scalar start, Scalar end, int steps, float base=10.0, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_logspace(
+    t2r_scalar start, t2r_scalar end, int64_t steps, double base, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * logspace.Tensor_Tensor(Tensor start, Tensor end, int steps, float base=10.0, *,
+ *     ScalarType? dtype=None, Layout? layout=None, Device? device=None,
+ *     bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_logspace_tensor_tensor(
+    const t2r_tensor* start, const t2r_tensor* end, int64_t steps, double base,
+    const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device,
+    const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * logspace.Tensor_Scalar(Tensor start, Scalar end, int steps, float base=10.0, *,
+ *     ScalarType? dtype=None, Layout? layout=None, Device? device=None,
+ *     bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_logspace_tensor_scalar(
+    const t2r_tensor* start, t2r_scalar end, int64_t steps, double base, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * logspace.Scalar_Tensor(Scalar start, Tensor end, int steps, float base=10.0, *,
+ *     ScalarType? dtype=None, Layout? layout=None, Device? device=None,
+ *     bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_logspace_scalar_tensor(
+    t2r_scalar start, const t2r_tensor* end, int64_t steps, double base, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * logspace.out(Scalar start, Scalar end, int steps, float base=10.0, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logspace_out(
+    t2r_scalar start, t2r_scalar end, int64_t steps, double base, t2r_tensor* out);
+
+/**
+ * logspace.Tensor_Tensor_out(Tensor start, Tensor end, int steps, float base=10.0, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logspace_tensor_tensor_out(
+    const t2r_tensor* start, const t2r_tensor* end, int64_t steps, double base, t2r_tensor* out);
+
+/**
+ * logspace.Tensor_Scalar_out(Tensor start, Scalar end, int steps, float base=10.0, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logspace_tensor_scalar_out(
+    const t2r_tensor* start, t2r_scalar end, int64_t steps, double base, t2r_tensor* out);
+
+/**
+ * logspace.Scalar_Tensor_out(Scalar start, Tensor end, int steps, float base=10.0, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logspace_scalar_tensor_out(
+    t2r_scalar start, const t2r_tensor* end, int64_t steps, double base, t2r_tensor* out);
+
+/**
  * lt.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -5300,6 +5387,43 @@ t2r_status t2r_randperm_out(int64_t n, t2r_tensor* out);
  * `generator` can be NULL, which is None. Changes `out`.
  */
 t2r_status t2r_randperm_generator_out(int64_t n, t2r_generator* generator, t2r_tensor* out);
+
+/**
+ * range.step(Scalar start, Scalar end, Scalar step=1, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_range_step(
+    t2r_scalar start, t2r_scalar end, t2r_scalar step, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * range(Scalar start, Scalar end, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_range(
+    t2r_scalar start, t2r_scalar end, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * range.out_(Scalar start, Scalar end, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_range_out_(t2r_scalar start, t2r_scalar end, t2r_tensor* out);
+
+/**
+ * range.out(Scalar start, Scalar end, Scalar step=1, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_range_out(t2r_scalar start, t2r_scalar end, t2r_scalar step, t2r_tensor* out);
 
 /**
  * ravel(Tensor(a) self) -> Tensor(a)
@@ -6685,6 +6809,17 @@ t2r_status t2r_tril_out(const t2r_tensor* self, int64_t diagonal, t2r_tensor* ou
 t2r_status t2r_tril(const t2r_tensor* self, int64_t diagonal, t2r_tensor** result);
 
 /**
+ * tril_indices(int row, int col, int offset=0, *, ScalarType? dtype=long, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_tril_indices(
+    int64_t row, int64_t col, int64_t offset, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
  * triu_(Tensor(a!) self, SymInt diagonal=0) -> Tensor(a!)
  *
  * Changes `self`.
@@ -6704,6 +6839,17 @@ t2r_status t2r_triu_out(const t2r_tensor* self, int64_t diagonal, t2r_tensor* ou
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_triu(const t2r_tensor* self, int64_t diagonal, t2r_tensor** result);
+
+/**
+ * triu_indices(int row, int col, int offset=0, *, ScalarType? dtype=long, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_triu_indices(
+    int64_t row, int64_t col, int64_t offset, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
 
 /**
  * unbind.int(Tensor(a -> *) self, int dim=0) -> Tensor(a)[]

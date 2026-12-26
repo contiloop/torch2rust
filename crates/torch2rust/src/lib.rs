@@ -210,6 +210,11 @@ pub use device::{device, try_device};
 pub use registration::register;
 
 // Tensors and the operators of `torch`.
+pub use torch2rust_aten::functions::{
+    range, range_opts, range_step, range_step_opts, try_range, try_range_opts, try_range_step,
+    try_range_step_opts,
+};
+pub use torch2rust_aten::options::{RangeOpts, RangeStepOpts};
 #[doc(inline)]
 pub use torch2rust_aten::torch::*;
 #[doc(inline)]
