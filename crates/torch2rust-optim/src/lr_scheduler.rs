@@ -255,11 +255,7 @@ pub mod formulas {
         }
         if (last_epoch - 1 - t_max).rem_euclid(2 * t_max) == 0 {
             let factor = (1.0 - (PI / t_max as f64).cos()) / 2.0;
-            return base_lrs
-                .iter()
-                .zip(lrs)
-                .map(|(&b, &lr)| lr + (b - eta_min) * factor)
-                .collect();
+            return base_lrs.iter().zip(lrs).map(|(&b, &lr)| lr + (b - eta_min) * factor).collect();
         }
         let ratio = (1.0 + (PI * last_epoch as f64 / t_max as f64).cos())
             / (1.0 + (PI * (last_epoch - 1) as f64 / t_max as f64).cos());
@@ -313,9 +309,8 @@ pub mod formulas {
                     } else {
                         let n = ((e / t_0 as f64 * (t_mult - 1) as f64 + 1.0).log(t_mult as f64))
                             as i64;
-                        *t_cur = e
-                            - t_0 as f64 * ((t_mult as f64).powi(n as i32) - 1.0)
-                                / (t_mult - 1) as f64;
+                        *t_cur = e - t_0 as f64 * ((t_mult as f64).powi(n as i32) - 1.0)
+                            / (t_mult - 1) as f64;
                         *t_i = t_0 * t_mult.pow(n as u32);
                     }
                 } else {
@@ -414,7 +409,11 @@ pub trait LRScheduler: Send + Sync {
     }
 
     /// Steps with an explicit epoch (deprecated in PyTorch, uses closed-form where available).
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         match epoch {
             None => self.try_step(optimizer),
             Some(_) => {
@@ -494,13 +493,7 @@ impl BaseScheduler {
             base_lrs.push(optimizer.group_extra(i, "initial_lr").unwrap().try_to_double()?);
         }
         optimizer.reset_opt_called();
-        Ok(BaseScheduler {
-            base_lrs,
-            last_epoch,
-            step_count: 0,
-            last_lr: lrs,
-            is_initial: false,
-        })
+        Ok(BaseScheduler { base_lrs, last_epoch, step_count: 0, last_lr: lrs, is_initial: false })
     }
 
     pub fn run_initial_step(
@@ -646,7 +639,11 @@ impl LRScheduler for LambdaLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let lr_lambdas = &self.lr_lambdas;
         self.base.run_step(optimizer, epoch, |b, _, _| {
             Ok(lr_lambdas.iter().zip(&b.base_lrs).map(|(f, &lr)| lr * f(b.last_epoch)).collect())
@@ -744,26 +741,22 @@ impl LRScheduler for MultiplicativeLR {
             if b.is_initial {
                 Ok(opt.lrs())
             } else {
-                Ok(lr_lambdas
-                    .iter()
-                    .zip(opt.lrs())
-                    .map(|(f, lr)| lr * f(b.last_epoch))
-                    .collect())
+                Ok(lr_lambdas.iter().zip(opt.lrs()).map(|(f, lr)| lr * f(b.last_epoch)).collect())
             }
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let lr_lambdas = &self.lr_lambdas;
         self.base.run_step(optimizer, epoch, |b, opt, _| {
             if b.is_initial {
                 Ok(opt.lrs())
             } else {
-                Ok(lr_lambdas
-                    .iter()
-                    .zip(opt.lrs())
-                    .map(|(f, lr)| lr * f(b.last_epoch))
-                    .collect())
+                Ok(lr_lambdas.iter().zip(opt.lrs()).map(|(f, lr)| lr * f(b.last_epoch)).collect())
             }
         })
     }
@@ -774,11 +767,7 @@ impl LRScheduler for MultiplicativeLR {
             if b.is_initial {
                 Ok(opt.lrs())
             } else {
-                Ok(lr_lambdas
-                    .iter()
-                    .zip(opt.lrs())
-                    .map(|(f, lr)| lr * f(b.last_epoch))
-                    .collect())
+                Ok(lr_lambdas.iter().zip(opt.lrs()).map(|(f, lr)| lr * f(b.last_epoch)).collect())
             }
         })
     }
@@ -793,11 +782,7 @@ impl LRScheduler for MultiplicativeLR {
             if b.is_initial {
                 Ok(opt.lrs())
             } else {
-                Ok(lr_lambdas
-                    .iter()
-                    .zip(opt.lrs())
-                    .map(|(f, lr)| lr * f(b.last_epoch))
-                    .collect())
+                Ok(lr_lambdas.iter().zip(opt.lrs()).map(|(f, lr)| lr * f(b.last_epoch)).collect())
             }
         })
     }
@@ -864,7 +849,11 @@ impl LRScheduler for StepLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let (step_size, gamma) = (self.step_size, self.gamma);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -976,7 +965,11 @@ impl LRScheduler for MultiStepLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let milestones = &self.milestones;
         let gamma = self.gamma;
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
@@ -1041,7 +1034,10 @@ impl LRScheduler for MultiStepLR {
                 let milestone = match k {
                     torch2rust_aten::DictKey::Int(i) => *i,
                     other => {
-                        return Err(torch_error!(Type, "expected integer milestone, got {other:?}"));
+                        return Err(torch_error!(
+                            Type,
+                            "expected integer milestone, got {other:?}"
+                        ));
                     }
                 };
                 counts.insert(milestone, val.try_to_int()?);
@@ -1099,7 +1095,11 @@ impl LRScheduler for ConstantLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let (factor, total_iters) = (self.factor, self.total_iters);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -1211,7 +1211,11 @@ impl LRScheduler for LinearLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let (sf, ef, ti) = (self.start_factor, self.end_factor, self.total_iters);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -1312,7 +1316,11 @@ impl LRScheduler for ExponentialLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let gamma = self.gamma;
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -1411,7 +1419,11 @@ impl LRScheduler for PolynomialLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let (ti, power) = (self.total_iters, self.power);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -1522,7 +1534,11 @@ impl LRScheduler for CosineAnnealingLR {
         })
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let (t_max, eta_min) = (self.t_max, self.eta_min);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
@@ -1679,7 +1695,11 @@ impl LRScheduler for CosineAnnealingWarmRestarts {
         self.try_step_float(optimizer, None)
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         self.try_step_float(optimizer, epoch.map(|e| e as f64))
     }
 
@@ -1956,7 +1976,11 @@ impl LRScheduler for CyclicLR {
         Ok(())
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let mut base = self.base.clone();
         base.run_step(optimizer, epoch, |b, opt, _| self.compute(b, opt))?;
         self.base = base;
@@ -2168,10 +2192,7 @@ impl OneCycleLR {
             ts
         } else if let (Some(epochs), Some(spe)) = (opts.epochs, opts.steps_per_epoch) {
             torch_check_value!(epochs > 0, "Expected positive integer epochs, but got {epochs}");
-            torch_check_value!(
-                spe > 0,
-                "Expected positive integer steps_per_epoch, but got {spe}"
-            );
+            torch_check_value!(spe > 0, "Expected positive integer steps_per_epoch, but got {spe}");
             epochs * spe
         } else {
             return Err(torch_error!(
@@ -2333,7 +2354,11 @@ impl LRScheduler for OneCycleLR {
         Ok(())
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let mut base = self.base.clone();
         base.run_step(optimizer, epoch, |b, opt, _| self.compute(b, opt))?;
         self.base = base;
@@ -2518,9 +2543,13 @@ impl LRScheduler for SequentialLR {
     }
 
     fn state_dict(&self) -> Dict {
-        let subs: Vec<IValue> = self.schedulers.iter().map(|s| IValue::from(s.state_dict())).collect();
+        let subs: Vec<IValue> =
+            self.schedulers.iter().map(|s| IValue::from(s.state_dict())).collect();
         Dict::from([
-            ("_milestones", IValue::List(self.milestones.iter().copied().map(IValue::from).collect())),
+            (
+                "_milestones",
+                IValue::List(self.milestones.iter().copied().map(IValue::from).collect()),
+            ),
             ("last_epoch", IValue::Int(self.last_epoch)),
             ("_last_lr", IValue::List(self.last_lr.iter().copied().map(IValue::from).collect())),
             ("_schedulers", IValue::List(subs)),
@@ -2610,7 +2639,8 @@ impl LRScheduler for ChainedScheduler {
     }
 
     fn state_dict(&self) -> Dict {
-        let subs: Vec<IValue> = self.schedulers.iter().map(|s| IValue::from(s.state_dict())).collect();
+        let subs: Vec<IValue> =
+            self.schedulers.iter().map(|s| IValue::from(s.state_dict())).collect();
         Dict::from([
             ("_last_lr", IValue::List(self.last_lr.iter().copied().map(IValue::from).collect())),
             ("_schedulers", IValue::List(subs)),

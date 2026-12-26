@@ -12,9 +12,13 @@
 //   replaced aten/src/ATen/native/mps/operations/FusedAdamWKernelImpl.h
 //   replaced aten/src/ATen/native/mps/operations/FusedAdamWKernelImpl.mm
 //   replaced aten/src/ATen/native/mps/operations/FusedSgdKernel.mm
+//   replaced aten/src/ATen/native/cuda/FusedAdagradKernel.cu
 //   replaced aten/src/ATen/native/cuda/FusedAdamKernel.cu
 //   replaced aten/src/ATen/native/cuda/FusedAdamWKernel.cu
 //   replaced aten/src/ATen/native/cuda/FusedSgdKernel.cu
+//   replaced aten/src/ATen/native/cuda/fused_adagrad_impl.cu
+//   replaced aten/src/ATen/native/cuda/fused_adagrad_impl.cuh
+//   replaced aten/src/ATen/native/cuda/fused_adagrad_utils.cuh
 //   replaced aten/src/ATen/native/cuda/fused_adam_amsgrad_impl.cu
 //   replaced aten/src/ATen/native/cuda/fused_adam_amsgrad_impl.cuh
 //   replaced aten/src/ATen/native/cuda/fused_adam_impl.cu
@@ -25,7 +29,7 @@
 //   replaced aten/src/ATen/native/cuda/fused_adamw_impl.cu
 //   replaced aten/src/ATen/native/cuda/fused_adamw_impl.cuh
 
-//! The updates of SGD, Adam and AdamW, with one command for each parameter.
+//! The updates of SGD, Adagrad, Adam and AdamW, with one command for each parameter.
 
 use super::binary_kernels::maximum;
 use super::elem::Elem;
@@ -34,6 +38,8 @@ use crate::stream::{Together, gpu, queue};
 use cubecl::ir::Scope;
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
+use torch2rust_aten::native::foreach_utils::Counts;
+use torch2rust_aten::native::fused_adagrad::AdagradStep;
 use torch2rust_aten::native::fused_adam::{AdamMode, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::SgdStep;
 use torch2rust_aten::{KernelOperands, LoopNest};
@@ -85,14 +91,42 @@ impl Operation for Sgd {
     }
 }
 
+/// Which operands say how many steps a parameter has taken, and its learning rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum CountOperands {
+    /// The numbers of the kernel follow from them.
+    None,
+    Step,
+    StepAndLr,
+}
+
+impl CountOperands {
+    fn of<T>(counts: &Counts<T>) -> CountOperands {
+        match counts {
+            Counts::Numbers(_) => CountOperands::None,
+            Counts::OnDevice { has_lr: false } => CountOperands::Step,
+            Counts::OnDevice { has_lr: true } => CountOperands::StepAndLr,
+        }
+    }
+
+    fn len(self) -> usize {
+        match self {
+            CountOperands::None => 0,
+            CountOperands::Step => 1,
+            CountOperands::StepAndLr => 2,
+        }
+    }
+}
+
 /// The values are the parameter, the average of the gradient, that of its square, the maximum of the
-/// latter if there is one, the gradient, and the numbers of `fused_adam_kernel`.
+/// latter if there is one, the gradient, the count operands and the numbers of `fused_adam_kernel`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Adam {
     maximize: bool,
     /// What weight decay changes, if there is any.
     decay: Option<AdamMode>,
     amsgrad: bool,
+    counts: CountOperands,
     /// Whether the average moves by less than half of the way to the gradient.
     lerps_from_average: bool,
 }
@@ -104,11 +138,20 @@ impl Operation for Adam {
 
     fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
         let states = 3 + usize::from(self.amsgrad);
-        let (mut param, mut grad, numbers) = (x[0], x[states], &x[states + 1..]);
-        let &[decay, lerp_weight, beta2, square_weight, root_scale, eps, step_size] = numbers
-        else {
-            unreachable!("the kernel passes seven numbers")
+        let (mut param, mut grad) = (x[0], x[states]);
+        let (counts, numbers) = x[states + 1..].split_at(self.counts.len());
+        let &[lerp_weight, beta2, square_weight, eps, decay, first, second, lr] = numbers else {
+            unreachable!("the kernel passes eight numbers")
         };
+        let (mut decay, mut step_size, mut root_scale) = (decay, first, second);
+        if let Some(step) = counts.first() {
+            let lr = counts.get(1).copied().unwrap_or(lr);
+            step_size = corrected_lr::expand::<T>(scope, lr, *step, first);
+            root_scale = corrected_root::expand::<T>(scope, *step, second);
+            if self.decay == Some(AdamMode::AdamW) {
+                decay = decay_factor::expand::<T>(scope, lr, decay);
+            }
+        }
         if self.maximize {
             grad = negative::expand::<T>(scope, grad);
         }
@@ -135,6 +178,42 @@ impl Operation for Adam {
         results[0] =
             adam_step::expand::<T>(scope, param, exp_avg, limit, root_scale, eps, step_size);
         results
+    }
+}
+
+/// The values are the parameter, the sum of the squares of its gradients, the gradient, the count
+/// operands and the numbers of `fused_adagrad_kernel`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Adagrad {
+    maximize: bool,
+    has_weight_decay: bool,
+    counts: CountOperands,
+}
+
+impl Operation for Adagrad {
+    fn reads_outputs(&self) -> bool {
+        true
+    }
+
+    fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
+        let (param, mut grad) = (x[0], x[2]);
+        let (counts, numbers) = x[3..].split_at(self.counts.len());
+        let &[weight_decay, one, eps, lr_decay, mut lr] = numbers else {
+            unreachable!("the kernel passes five numbers")
+        };
+        if let Some(step) = counts.first() {
+            lr = counts.get(1).copied().unwrap_or(lr);
+            lr = decayed_lr::expand::<T>(scope, lr, *step, lr_decay);
+        }
+        if self.maximize {
+            grad = negative::expand::<T>(scope, grad);
+        }
+        if self.has_weight_decay {
+            grad = add_scaled::expand::<T>(scope, grad, param, weight_decay);
+        }
+        let square = product::expand::<T>(scope, grad, grad);
+        let state_sum = weighted_sum::expand::<T>(scope, x[1], one, square, one);
+        smallvec![adagrad_step::expand::<T>(scope, param, grad, state_sum, eps, lr), state_sum]
     }
 }
 
@@ -188,15 +267,60 @@ fn move_towards<F: Float>(from: F, to: F, weight: F) -> F {
 }
 
 #[cube]
+fn adagrad_step<F: Float>(param: F, grad: F, state_sum: F, eps: F, lr: F) -> F {
+    param - lr * grad / (state_sum.sqrt() + eps)
+}
+
+#[cube]
+fn decayed_lr<F: Float>(lr: F, step: F, lr_decay: F) -> F {
+    lr / (F::from_int(1) + (step - F::from_int(1)) * lr_decay)
+}
+
+/// `1 - exp(x)` for numbers below 0. The difference would lose the digits of a small one.
+#[cube]
+fn one_minus_exp<F: Float>(x: F) -> F {
+    let one = F::from_int(1);
+    let mut series = one + x / F::from_int(8);
+    series = one + x / F::from_int(7) * series;
+    series = one + x / F::from_int(6) * series;
+    series = one + x / F::from_int(5) * series;
+    series = one + x / F::from_int(4) * series;
+    series = one + x / F::from_int(3) * series;
+    series = one + x / F::from_int(2) * series;
+    select(x > F::new(-0.1_f32), F::from_int(0) - x * series, one - x.exp())
+}
+
+#[cube]
+fn corrected_lr<F: Float>(lr: F, step: F, log_beta1: F) -> F {
+    lr / one_minus_exp::<F>(step * log_beta1)
+}
+
+#[cube]
+fn corrected_root<F: Float>(step: F, log_beta2: F) -> F {
+    one_minus_exp::<F>(step * log_beta2).sqrt()
+}
+
+#[cube]
+fn decay_factor<F: Float>(lr: F, weight_decay: F) -> F {
+    F::from_int(1) - lr * weight_decay
+}
+
+#[cube]
 fn adam_step<F: Float>(param: F, exp_avg: F, limit: F, root_scale: F, eps: F, step_size: F) -> F {
     param - step_size * exp_avg / (limit.sqrt() / root_scale + eps)
 }
 
 /// Runs an operation on one parameter. Its outputs are the parameter and its state.
-fn update(operands: &KernelOperands, operation: &impl Operation, numbers: &[f64]) -> Result<()> {
-    // The gradient, which is the second operand, comes last.
-    let count = operands.len();
-    run_line(operands, [0].into_iter().chain(2..count).chain([1]), count - 1, operation, numbers)
+fn update(
+    operands: &KernelOperands,
+    counts: CountOperands,
+    operation: &impl Operation,
+    numbers: &[f64],
+) -> Result<()> {
+    // The gradient, which is the second operand, comes after the state.
+    let count = operands.len() - counts.len();
+    let order = [0].into_iter().chain(2..count).chain([1]).chain(count..operands.len());
+    run_line(operands, order, count - 1, operation, numbers)
 }
 
 fn unscale(operands: &KernelOperands, grad_scale: Option<f64>) -> Result<()> {
@@ -214,15 +338,23 @@ fn run_line(
     let param = operands.meta(0);
     let compute = Elem::real(param.dtype(), "fused optimizers")?;
     let locked = operands.lock()?;
-    let line = order.clone().map(|arg| (locked.ptr(arg), compute.nbytes() as i64));
+    let mut elems: SmallVec<[Elem; 5]> = SmallVec::new();
+    let mut line: SmallVec<[_; 5]> = SmallVec::new();
+    for arg in order.clone() {
+        // A number for the whole parameter has no distance between its elements.
+        let meta = operands.meta(arg);
+        let elem = Elem::real(meta.dtype(), "fused optimizers")?;
+        let is_number = meta.numel() == 1 && param.numel() != 1;
+        elems.push(elem);
+        line.push((locked.ptr(arg), if is_number { 0 } else { elem.nbytes() as i64 }));
+    }
     let nest = LoopNest::line(line, num_outputs, param.numel());
     let mut memory: SmallVec<[Operand; 5]> = SmallVec::new();
     for arg in order {
         let storage = operands.meta(arg).storage()?;
         memory.push(Operand::Memory(locked.guard().data_ptr(storage)?));
     }
-    let elems: SmallVec<[Elem; 5]> = SmallVec::from_elem(compute, memory.len());
-    let numbers: SmallVec<[Scalar; 7]> = numbers.iter().map(|x| Scalar::Double(*x)).collect();
+    let numbers: SmallVec<[Scalar; 8]> = numbers.iter().map(|x| Scalar::Double(*x)).collect();
     let mut queue = queue(param.device())?;
     run(&mut queue, &nest, &elems, &memory, compute.opmath(), operation, &numbers)
 }
@@ -245,41 +377,72 @@ pub(crate) fn fused_sgd_kernel(operands: &[KernelOperands], step: &SgdStep) -> R
     let numbers = [step.weight_decay, step.momentum, 1.0 - step.dampening, step.lr];
     for operands in operands {
         unscale(operands, step.grad_scale)?;
-        update(operands, &operation, &numbers)?;
+        update(operands, CountOperands::None, &operation, &numbers)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn fused_adagrad_kernel(
+    operands: &[KernelOperands],
+    counts: Counts<f64>,
+    step: &AdagradStep,
+) -> Result<()> {
+    let _together = together(operands)?;
+    let count_operands = CountOperands::of(&counts);
+    let operation = Adagrad {
+        maximize: step.maximize,
+        has_weight_decay: step.weight_decay != 0.0,
+        counts: count_operands,
+    };
+    for (i, operands) in operands.iter().enumerate() {
+        let lr = match counts {
+            Counts::Numbers(lrs) => lrs[i],
+            Counts::OnDevice { .. } => step.lr,
+        };
+        let numbers = [step.weight_decay, 1.0, step.eps, step.lr_decay, lr];
+        unscale(operands, step.grad_scale)?;
+        update(operands, count_operands, &operation, &numbers)?;
     }
     Ok(())
 }
 
 pub(crate) fn fused_adam_kernel(
     operands: &[KernelOperands],
-    corrections: &[BiasCorrection],
+    counts: Counts<BiasCorrection>,
     step: &AdamStep,
 ) -> Result<()> {
     let _together = together(operands)?;
+    let count_operands = CountOperands::of(&counts);
     let grad_weight = 1.0 - step.beta1;
     let operation = Adam {
         maximize: step.maximize,
         decay: (step.weight_decay != 0.0).then_some(step.mode),
         amsgrad: step.amsgrad,
+        counts: count_operands,
         lerps_from_average: grad_weight < 0.5,
     };
-    let decay = match step.mode {
-        AdamMode::Original => step.weight_decay,
-        AdamMode::AdamW => 1.0 - step.lr * step.weight_decay,
-    };
     let lerp_weight = if operation.lerps_from_average { grad_weight } else { step.beta1 };
-    for (operands, correction) in operands.iter().zip(corrections) {
-        let numbers = [
-            decay,
-            lerp_weight,
-            step.beta2,
-            1.0 - step.beta2,
-            correction.bias_correction2_sqrt,
-            step.eps,
-            correction.step_size,
-        ];
+    for (i, operands) in operands.iter().enumerate() {
+        let (decay, first, second) = match (counts, step.mode) {
+            (Counts::Numbers(corrections), mode) => {
+                let BiasCorrection { step_size, bias_correction2_sqrt } = corrections[i];
+                let decay = match mode {
+                    AdamMode::Original => step.weight_decay,
+                    AdamMode::AdamW => 1.0 - step.lr * step.weight_decay,
+                };
+                (decay, step_size, bias_correction2_sqrt)
+            }
+            // The logarithm of 0 is replaced by a number whose powers are 0 as well.
+            (Counts::OnDevice { .. }, _) => {
+                let log = |beta: f64| beta.ln().max(-1e4);
+                (step.weight_decay, log(step.beta1), log(step.beta2))
+            }
+        };
+        let square_weight = 1.0 - step.beta2;
+        let numbers =
+            [lerp_weight, step.beta2, square_weight, step.eps, decay, first, second, step.lr];
         unscale(operands, step.grad_scale)?;
-        update(operands, &operation, &numbers)?;
+        update(operands, count_operands, &operation, &numbers)?;
     }
     Ok(())
 }

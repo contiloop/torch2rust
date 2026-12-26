@@ -37,7 +37,8 @@ use binary_kernels::{Binary, RealBinary, binary_kernel, real_binary_kernel};
 use indexing_kernels::{Update, scatter_kernel};
 use tensor_compare_kernels::{clamp_kernel, in_type};
 use torch2rust_aten::kernels::GpuKernels;
-use torch2rust_aten::native::foreach_utils::FusedKernels;
+use torch2rust_aten::native::foreach_utils::{Counts, FusedKernels};
+use torch2rust_aten::native::fused_adagrad::{self, AdagradStep};
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::pool::Pool2dParams;
@@ -60,10 +61,14 @@ impl FusedKernels for Fused {
 
     fn adam(
         operands: &[KernelOperands],
-        corrections: &[BiasCorrection],
+        counts: Counts<BiasCorrection>,
         step: &AdamStep,
     ) -> Result<()> {
-        fused_optimizer_ops::fused_adam_kernel(operands, corrections, step)
+        fused_optimizer_ops::fused_adam_kernel(operands, counts, step)
+    }
+
+    fn adagrad(operands: &[KernelOperands], counts: Counts<f64>, step: &AdagradStep) -> Result<()> {
+        fused_optimizer_ops::fused_adagrad_kernel(operands, counts, step)
     }
 }
 
@@ -100,6 +105,7 @@ mod tests {
                 info.is_supported
                     && (FROM_EVERY_BACKEND.contains(&base)
                         || (info.kernels.contains(&DispatchKey::CUDA)
+                            && !base.starts_with("_foreach_")
                             && !WITHOUT_GPU_KERNEL.contains(&base)))
             })
             .map(|info| info.rust_name)

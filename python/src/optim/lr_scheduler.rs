@@ -13,7 +13,9 @@ use crate::python_variable::is_tensor;
 use crate::settings::typename;
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyKeyError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyKeyError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,
+};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyTuple, PyType};
@@ -52,7 +54,8 @@ pub(crate) fn format_param<'py>(
                  {name} has {len} values, param_groups has {n}."
             )));
         }
-        let items: Vec<Object<'py>> = param.try_iter()?.map(|x| copy_one(x?)).collect::<PyResult<_>>()?;
+        let items: Vec<Object<'py>> =
+            param.try_iter()?.map(|x| copy_one(x?)).collect::<PyResult<_>>()?;
         PyList::new(py, items)
     } else {
         let mut items = Vec::with_capacity(n);
@@ -308,7 +311,8 @@ fn lr_scheduler_update_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
     let values = values?;
 
     let opt = slf.getattr("optimizer")?;
-    let groups: Vec<Object<'py>> = opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
+    let groups: Vec<Object<'py>> =
+        opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
     let vals: Vec<Object<'py>> = values.try_iter()?.collect::<PyResult<_>>()?;
     if groups.len() != vals.len() {
         return Err(PyValueError::new_err("param_groups and get_lr() lengths do not match"));
@@ -496,7 +500,10 @@ fn step_lr_closed_form<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let step_size: i64 = slf.getattr("step_size")?.extract()?;
     let gamma: f64 = slf.getattr("gamma")?.extract()?;
     if let Some(lrs) = try_floats(&base_lrs)? {
-        return floats_to_py(py, &formulas::step_lr_closed_form(&lrs, last_epoch, step_size, gamma));
+        return floats_to_py(
+            py,
+            &formulas::step_lr_closed_form(&lrs, last_epoch, step_size, gamma),
+        );
     }
     let factor = gamma.powf(last_epoch.div_euclid(step_size) as f64);
     let out = PyList::empty(py);
@@ -926,14 +933,19 @@ fn warm_restarts_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opt = r.required(0)?;
     let t_0_obj = r.required(1)?;
     if !t_0_obj.is_instance_of::<PyInt>() || t_0_obj.is_instance_of::<PyBool>() {
-        return Err(PyValueError::new_err(format!("Expected positive integer T_0, but got {t_0_obj}")));
+        return Err(PyValueError::new_err(format!(
+            "Expected positive integer T_0, but got {t_0_obj}"
+        )));
     }
     let t_0: i64 = t_0_obj.extract()?;
     let t_mult = match r.object(2) {
         None => 1i64,
         Some(v) => {
             if !v.is_instance_of::<PyInt>() || v.is_instance_of::<PyBool>() {
-                return Err(PyValueError::new_err(format!("Expected integer T_mult >= 1, but got {}", v.to_owned())));
+                return Err(PyValueError::new_err(format!(
+                    "Expected integer T_mult >= 1, but got {}",
+                    v.to_owned()
+                )));
             }
             v.extract::<i64>()?
         }
@@ -1012,7 +1024,8 @@ fn warm_restarts_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let values = values?;
 
     let opt = slf.getattr("optimizer")?;
-    let groups: Vec<Object<'py>> = opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
+    let groups: Vec<Object<'py>> =
+        opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
     let vals: Vec<Object<'py>> = values.try_iter()?.collect::<PyResult<_>>()?;
     for (g, lr) in groups.iter().zip(&vals) {
         update_param_group_val(g, "lr", lr)?;
@@ -1048,14 +1061,10 @@ fn cyclic_lr_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let scale_mode: String =
         r.object(8).map(|v| v.extract()).transpose()?.unwrap_or_else(|| "cycle".to_owned());
     let cycle_momentum: bool = r.object(9).map(|v| v.is_truthy()).transpose()?.unwrap_or(true);
-    let base_momentum = r
-        .object(10)
-        .map(|v| Ok(v.to_owned()))
-        .unwrap_or_else(|| 0.8f64.into_bound_py_any(py))?;
-    let max_momentum = r
-        .object(11)
-        .map(|v| Ok(v.to_owned()))
-        .unwrap_or_else(|| 0.9f64.into_bound_py_any(py))?;
+    let base_momentum =
+        r.object(10).map(|v| Ok(v.to_owned())).unwrap_or_else(|| 0.8f64.into_bound_py_any(py))?;
+    let max_momentum =
+        r.object(11).map(|v| Ok(v.to_owned())).unwrap_or_else(|| 0.9f64.into_bound_py_any(py))?;
     let last_epoch: i64 = r.object(12).map(|v| v.extract()).transpose()?.unwrap_or(-1);
 
     if last_epoch == -1 {
@@ -1227,7 +1236,9 @@ fn cyclic_load_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
     slf.getattr("__dict__")?.cast_into::<PyDict>()?.update(sd.as_mapping())?;
     sd.set_item("_scale_fn_custom", &fn_state)?;
     if !fn_state.is_none() {
-        slf.getattr("_scale_fn_custom")?.getattr("__dict__")?.call_method1("update", (fn_state,))?;
+        slf.getattr("_scale_fn_custom")?
+            .getattr("__dict__")?
+            .call_method1("update", (fn_state,))?;
     }
     slf.call_method0("_init_scale_fn")?;
     none(r.py())
@@ -1251,18 +1262,32 @@ fn one_cycle_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 
     let total_steps: i64 = if let Some(ts) = total_steps_opt {
         if !ts.is_instance_of::<PyInt>() || ts.is_instance_of::<PyBool>() {
-            return Err(PyValueError::new_err(format!("Expected positive integer total_steps, but got {}", ts.to_owned())));
+            return Err(PyValueError::new_err(format!(
+                "Expected positive integer total_steps, but got {}",
+                ts.to_owned()
+            )));
         }
         let v: i64 = ts.extract()?;
         if v <= 0 {
-            return Err(PyValueError::new_err(format!("Expected positive integer total_steps, but got {v}")));
+            return Err(PyValueError::new_err(format!(
+                "Expected positive integer total_steps, but got {v}"
+            )));
         }
         v
     } else if let (Some(ep), Some(spe)) = (epochs_opt, spe_opt) {
-        if !ep.is_instance_of::<PyInt>() || ep.is_instance_of::<PyBool>() || ep.extract::<i64>()? <= 0 {
-            return Err(PyValueError::new_err(format!("Expected positive integer epochs, but got {}", ep.to_owned())));
+        if !ep.is_instance_of::<PyInt>()
+            || ep.is_instance_of::<PyBool>()
+            || ep.extract::<i64>()? <= 0
+        {
+            return Err(PyValueError::new_err(format!(
+                "Expected positive integer epochs, but got {}",
+                ep.to_owned()
+            )));
         }
-        if !spe.is_instance_of::<PyInt>() || spe.is_instance_of::<PyBool>() || spe.extract::<i64>()? <= 0 {
+        if !spe.is_instance_of::<PyInt>()
+            || spe.is_instance_of::<PyBool>()
+            || spe.extract::<i64>()? <= 0
+        {
             return Err(PyValueError::new_err(format!(
                 "Expected positive integer steps_per_epoch, but got {}",
                 spe.to_owned()
@@ -1306,43 +1331,70 @@ fn one_cycle_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     slf.setattr("_anneal_func_type", &anneal_strategy)?;
 
     let cycle_momentum: bool = r.object(7).map(|v| v.is_truthy()).transpose()?.unwrap_or(true);
-    let base_momentum = r
-        .object(8)
-        .map(|v| Ok(v.to_owned()))
-        .unwrap_or_else(|| 0.85f64.into_bound_py_any(py))?;
-    let max_momentum = r
-        .object(9)
-        .map(|v| Ok(v.to_owned()))
-        .unwrap_or_else(|| 0.95f64.into_bound_py_any(py))?;
+    let base_momentum =
+        r.object(8).map(|v| Ok(v.to_owned())).unwrap_or_else(|| 0.85f64.into_bound_py_any(py))?;
+    let max_momentum =
+        r.object(9).map(|v| Ok(v.to_owned())).unwrap_or_else(|| 0.95f64.into_bound_py_any(py))?;
     let div_factor: f64 = r.object(10).map(|v| v.extract()).transpose()?.unwrap_or(25.0);
     let final_div_factor: f64 = r.object(11).map(|v| v.extract()).transpose()?.unwrap_or(1e4);
     let three_phase: bool = r.object(12).map(|v| v.is_truthy()).transpose()?.unwrap_or(false);
     let last_epoch: i64 = r.object(13).map(|v| v.extract()).transpose()?.unwrap_or(-1);
 
-    let make_phase = |end_step: f64, slr: &str, elr: &str, sm: &str, em: &str| -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new(py);
-        d.set_item("end_step", end_step)?;
-        d.set_item("start_lr", slr)?;
-        d.set_item("end_lr", elr)?;
-        d.set_item("start_momentum", sm)?;
-        d.set_item("end_momentum", em)?;
-        Ok(d)
-    };
+    let make_phase =
+        |end_step: f64, slr: &str, elr: &str, sm: &str, em: &str| -> PyResult<Bound<'py, PyDict>> {
+            let d = PyDict::new(py);
+            d.set_item("end_step", end_step)?;
+            d.set_item("start_lr", slr)?;
+            d.set_item("end_lr", elr)?;
+            d.set_item("start_momentum", sm)?;
+            d.set_item("end_momentum", em)?;
+            Ok(d)
+        };
     let phases = if three_phase {
         PyList::new(
             py,
             [
-                make_phase(pct_start * total_steps as f64 - 1.0, "initial_lr", "max_lr", "max_momentum", "base_momentum")?,
-                make_phase(2.0 * pct_start * total_steps as f64 - 2.0, "max_lr", "initial_lr", "base_momentum", "max_momentum")?,
-                make_phase((total_steps - 1) as f64, "initial_lr", "min_lr", "max_momentum", "max_momentum")?,
+                make_phase(
+                    pct_start * total_steps as f64 - 1.0,
+                    "initial_lr",
+                    "max_lr",
+                    "max_momentum",
+                    "base_momentum",
+                )?,
+                make_phase(
+                    2.0 * pct_start * total_steps as f64 - 2.0,
+                    "max_lr",
+                    "initial_lr",
+                    "base_momentum",
+                    "max_momentum",
+                )?,
+                make_phase(
+                    (total_steps - 1) as f64,
+                    "initial_lr",
+                    "min_lr",
+                    "max_momentum",
+                    "max_momentum",
+                )?,
             ],
         )?
     } else {
         PyList::new(
             py,
             [
-                make_phase(pct_start * total_steps as f64 - 1.0, "initial_lr", "max_lr", "max_momentum", "base_momentum")?,
-                make_phase((total_steps - 1) as f64, "max_lr", "min_lr", "base_momentum", "max_momentum")?,
+                make_phase(
+                    pct_start * total_steps as f64 - 1.0,
+                    "initial_lr",
+                    "max_lr",
+                    "max_momentum",
+                    "base_momentum",
+                )?,
+                make_phase(
+                    (total_steps - 1) as f64,
+                    "max_lr",
+                    "min_lr",
+                    "base_momentum",
+                    "max_momentum",
+                )?,
             ],
         )?
     };
@@ -1559,7 +1611,8 @@ fn sequential_lr_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let last_epoch: i64 = r.object(3).map(|v| v.extract()).transpose()?.unwrap_or(-1);
 
     let list = validate_sub_schedulers("SequentialLR", &opt, &schedulers_arg)?;
-    let milestones: Vec<i64> = milestones_arg.try_iter()?.map(|x| x?.extract()).collect::<PyResult<_>>()?;
+    let milestones: Vec<i64> =
+        milestones_arg.try_iter()?.map(|x| x?.extract()).collect::<PyResult<_>>()?;
     if milestones.len() != list.len() - 1 {
         return Err(PyValueError::new_err(format!(
             "Sequential Schedulers expects number of schedulers provided to be one more than the \
@@ -1602,11 +1655,8 @@ fn sequential_lr_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let last_epoch: i64 = slf.getattr("last_epoch")?.extract::<i64>()? + 1;
     slf.setattr("last_epoch", last_epoch)?;
-    let milestones: Vec<i64> = slf
-        .getattr("_milestones")?
-        .try_iter()?
-        .map(|x| x?.extract())
-        .collect::<PyResult<_>>()?;
+    let milestones: Vec<i64> =
+        slf.getattr("_milestones")?.try_iter()?.map(|x| x?.extract()).collect::<PyResult<_>>()?;
     let idx = milestones.partition_point(|&m| m <= last_epoch);
     let sched = slf.getattr("_schedulers")?.get_item(idx)?;
     if idx > 0 && milestones[idx - 1] == last_epoch {
@@ -1685,7 +1735,10 @@ fn plateau_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     match min_lr {
         Some(v) if v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>() => {
             if v.len()? != n {
-                return Err(PyValueError::new_err(format!("expected {n} min_lrs, got {}", v.len()?)));
+                return Err(PyValueError::new_err(format!(
+                    "expected {n} min_lrs, got {}",
+                    v.len()?
+                )));
             }
             slf.setattr("default_min_lr", py.None())?;
             slf.setattr("min_lrs", PyList::new(py, v.try_iter()?.collect::<PyResult<Vec<_>>>()?)?)?;
@@ -1769,12 +1822,10 @@ fn plateau_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let patience: i64 = slf.getattr("patience")?.extract()?;
     if num_bad > patience {
         let opt = slf.getattr("optimizer")?;
-        let groups: Vec<Object<'py>> = opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
-        let mut min_lrs: Vec<f64> = slf
-            .getattr("min_lrs")?
-            .try_iter()?
-            .map(|x| x?.extract())
-            .collect::<PyResult<_>>()?;
+        let groups: Vec<Object<'py>> =
+            opt.getattr("param_groups")?.try_iter()?.collect::<PyResult<_>>()?;
+        let mut min_lrs: Vec<f64> =
+            slf.getattr("min_lrs")?.try_iter()?.map(|x| x?.extract()).collect::<PyResult<_>>()?;
         if groups.len() != min_lrs.len() {
             let def = slf.getattr("default_min_lr")?;
             if def.is_none() {
@@ -1814,7 +1865,10 @@ fn plateau_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     none(py)
 }
 
-fn plateau_in_cooldown<'py>(slf: &Bound<'py, PyAny>, _: CallArguments<'_, 'py>) -> PyResult<Object<'py>> {
+fn plateau_in_cooldown<'py>(
+    slf: &Bound<'py, PyAny>,
+    _: CallArguments<'_, 'py>,
+) -> PyResult<Object<'py>> {
     let c: i64 = slf.getattr("cooldown_counter")?.extract()?;
     (c > 0).into_bound_py_any(slf.py())
 }
@@ -1839,13 +1893,7 @@ fn add_sched<'py>(
     base: Option<&Bound<'py, PyType>>,
     methods: Vec<&'static Binding>,
 ) -> PyResult<Bound<'py, PyType>> {
-    let class = NewClass {
-        name,
-        module: "torch2rust.optim.lr_scheduler",
-        doc: "",
-        base,
-        methods,
-    };
+    let class = NewClass { name, module: "torch2rust.optim.lr_scheduler", doc: "", base, methods };
     let ty = class.make(module.py())?;
     module.add(name, &ty)?;
     Ok(ty)
@@ -1860,14 +1908,29 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "LRScheduler",
         None,
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, int64_t last_epoch=-1)"], lr_scheduler_init),
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* optimizer, int64_t last_epoch=-1)"],
+                lr_scheduler_init
+            ),
             binding!(Class, c"_initial_step", ["_initial_step()"], lr_scheduler_initial_step),
             binding!(Class, c"state_dict", ["state_dict()"], lr_scheduler_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], lr_scheduler_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                lr_scheduler_load_state_dict
+            ),
             binding!(Class, c"get_last_lr", ["get_last_lr()"], lr_scheduler_get_last_lr),
             binding!(Class, c"get_lr", ["get_lr()"], lr_scheduler_get_lr),
             binding!(Class, c"step", ["step(PyObject* epoch=None)"], lr_scheduler_step),
-            binding!(Class, c"_update_lr", ["_update_lr(PyObject* epoch=None)"], lr_scheduler_update_lr),
+            binding!(
+                Class,
+                c"_update_lr",
+                ["_update_lr(PyObject* epoch=None)"],
+                lr_scheduler_update_lr
+            ),
         ],
     )?;
     base.setattr("_get_lr_called_within_step", false)?;
@@ -1881,9 +1944,19 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "LambdaLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* lr_lambda, int64_t last_epoch=-1)"], lambda_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* optimizer, PyObject* lr_lambda, int64_t last_epoch=-1)"],
+                lambda_lr_init
+            ),
             binding!(Class, c"state_dict", ["state_dict()"], lambda_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], lambda_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                lambda_load_state_dict
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], lambda_lr_get_lr),
         ],
     )?;
@@ -1893,9 +1966,19 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "MultiplicativeLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* lr_lambda, int64_t last_epoch=-1)"], multiplicative_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* optimizer, PyObject* lr_lambda, int64_t last_epoch=-1)"],
+                multiplicative_lr_init
+            ),
             binding!(Class, c"state_dict", ["state_dict()"], lambda_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], lambda_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                lambda_load_state_dict
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], multiplicative_lr_get_lr),
         ],
     )?;
@@ -1905,7 +1988,14 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "StepLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, int64_t step_size, double gamma=0.1, int64_t last_epoch=-1)"], step_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, int64_t step_size, double gamma=0.1, int64_t last_epoch=-1)"
+                ],
+                step_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], step_lr_get_lr),
             binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], step_lr_closed_form),
         ],
@@ -1916,9 +2006,21 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "MultiStepLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* milestones, double gamma=0.1, int64_t last_epoch=-1)"], multi_step_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* milestones, double gamma=0.1, int64_t last_epoch=-1)"
+                ],
+                multi_step_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], multi_step_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], multi_step_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                multi_step_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1927,9 +2029,21 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ConstantLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, double factor=0.3333333333333333, int64_t total_iters=5, int64_t last_epoch=-1)"], constant_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, double factor=0.3333333333333333, int64_t total_iters=5, int64_t last_epoch=-1)"
+                ],
+                constant_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], constant_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], constant_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                constant_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1938,9 +2052,21 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "LinearLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, double start_factor=0.3333333333333333, double end_factor=1.0, int64_t total_iters=5, int64_t last_epoch=-1)"], linear_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, double start_factor=0.3333333333333333, double end_factor=1.0, int64_t total_iters=5, int64_t last_epoch=-1)"
+                ],
+                linear_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], linear_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], linear_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                linear_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1949,9 +2075,19 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ExponentialLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, double gamma, int64_t last_epoch=-1)"], exponential_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* optimizer, double gamma, int64_t last_epoch=-1)"],
+                exponential_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], exponential_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], exponential_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                exponential_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1960,9 +2096,21 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PolynomialLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, int64_t total_iters=5, double power=1.0, int64_t last_epoch=-1)"], polynomial_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, int64_t total_iters=5, double power=1.0, int64_t last_epoch=-1)"
+                ],
+                polynomial_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], polynomial_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], polynomial_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                polynomial_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1971,9 +2119,21 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "CosineAnnealingLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, int64_t T_max, double eta_min=0.0, int64_t last_epoch=-1)"], cosine_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, int64_t T_max, double eta_min=0.0, int64_t last_epoch=-1)"
+                ],
+                cosine_lr_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], cosine_lr_get_lr),
-            binding!(Class, c"_get_closed_form_lr", ["_get_closed_form_lr()"], cosine_lr_closed_form),
+            binding!(
+                Class,
+                c"_get_closed_form_lr",
+                ["_get_closed_form_lr()"],
+                cosine_lr_closed_form
+            ),
         ],
     )?;
 
@@ -1982,7 +2142,14 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "CosineAnnealingWarmRestarts",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* T_0, PyObject* T_mult=1, PyObject* eta_min=0.0, int64_t last_epoch=-1)"], warm_restarts_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* T_0, PyObject* T_mult=1, PyObject* eta_min=0.0, int64_t last_epoch=-1)"
+                ],
+                warm_restarts_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], warm_restarts_get_lr),
             binding!(Class, c"step", ["step(PyObject* epoch=None)"], warm_restarts_step),
         ],
@@ -1993,12 +2160,24 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "CyclicLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* base_lr, PyObject* max_lr, int64_t step_size_up=2000, PyObject* step_size_down=None, PyObject* mode='triangular', double gamma=1.0, PyObject* scale_fn=None, PyObject* scale_mode='cycle', bool cycle_momentum=True, PyObject* base_momentum=0.8, PyObject* max_momentum=0.9, int64_t last_epoch=-1)"], cyclic_lr_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* base_lr, PyObject* max_lr, int64_t step_size_up=2000, PyObject* step_size_down=None, PyObject* mode='triangular', double gamma=1.0, PyObject* scale_fn=None, PyObject* scale_mode='cycle', bool cycle_momentum=True, PyObject* base_momentum=0.8, PyObject* max_momentum=0.9, int64_t last_epoch=-1)"
+                ],
+                cyclic_lr_init
+            ),
             binding!(Class, c"_init_scale_fn", ["_init_scale_fn()"], cyclic_init_scale_fn),
             binding!(Class, c"scale_fn", ["scale_fn(PyObject* x)"], cyclic_scale_fn),
             binding!(Class, c"get_lr", ["get_lr()"], cyclic_lr_get_lr),
             binding!(Class, c"state_dict", ["state_dict()"], cyclic_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], cyclic_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                cyclic_load_state_dict
+            ),
         ],
     )?;
 
@@ -2007,7 +2186,14 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "OneCycleLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* max_lr, PyObject* total_steps=None, PyObject* epochs=None, PyObject* steps_per_epoch=None, PyObject* pct_start=0.3, PyObject* anneal_strategy='cos', bool cycle_momentum=True, PyObject* base_momentum=0.85, PyObject* max_momentum=0.95, double div_factor=25.0, double final_div_factor=10000.0, bool three_phase=False, int64_t last_epoch=-1)"], one_cycle_init),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* max_lr, PyObject* total_steps=None, PyObject* epochs=None, PyObject* steps_per_epoch=None, PyObject* pct_start=0.3, PyObject* anneal_strategy='cos', bool cycle_momentum=True, PyObject* base_momentum=0.85, PyObject* max_momentum=0.95, double div_factor=25.0, double final_div_factor=10000.0, bool three_phase=False, int64_t last_epoch=-1)"
+                ],
+                one_cycle_init
+            ),
             binding!(Class, c"get_lr", ["get_lr()"], one_cycle_get_lr),
         ],
     )?;
@@ -2017,11 +2203,28 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "SequentialLR",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* schedulers, PyObject* milestones, int64_t last_epoch=-1)"], sequential_lr_init),
-            binding!(Class, c"recursive_undo", ["recursive_undo(PyObject* sched=None)"], sequential_recursive_undo),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* schedulers, PyObject* milestones, int64_t last_epoch=-1)"
+                ],
+                sequential_lr_init
+            ),
+            binding!(
+                Class,
+                c"recursive_undo",
+                ["recursive_undo(PyObject* sched=None)"],
+                sequential_recursive_undo
+            ),
             binding!(Class, c"step", ["step()"], sequential_lr_step),
             binding!(Class, c"state_dict", ["state_dict()"], composite_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], composite_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                composite_load_state_dict
+            ),
         ],
     )?;
 
@@ -2030,10 +2233,20 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ChainedScheduler",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* schedulers, PyObject* optimizer=None)"], chained_init),
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* schedulers, PyObject* optimizer=None)"],
+                chained_init
+            ),
             binding!(Class, c"step", ["step()"], chained_step),
             binding!(Class, c"state_dict", ["state_dict()"], composite_state_dict),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], composite_load_state_dict),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                composite_load_state_dict
+            ),
         ],
     )?;
 
@@ -2042,13 +2255,31 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ReduceLROnPlateau",
         Some(&base),
         vec![
-            binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* mode='min', double factor=0.1, int64_t patience=10, double threshold=0.0001, PyObject* threshold_mode='rel', int64_t cooldown=0, PyObject* min_lr=0, double eps=1e-8)"], plateau_init),
-            binding!(Class, c"step", ["step(PyObject* metrics, PyObject* epoch=None)"], plateau_step),
-            binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], plateau_load_state_dict),
+            binding!(
+                Class,
+                c"__init__",
+                [
+                    "__init__(PyObject* optimizer, PyObject* mode='min', double factor=0.1, int64_t patience=10, double threshold=0.0001, PyObject* threshold_mode='rel', int64_t cooldown=0, PyObject* min_lr=0, double eps=1e-8)"
+                ],
+                plateau_init
+            ),
+            binding!(
+                Class,
+                c"step",
+                ["step(PyObject* metrics, PyObject* epoch=None)"],
+                plateau_step
+            ),
+            binding!(
+                Class,
+                c"load_state_dict",
+                ["load_state_dict(PyObject* state_dict)"],
+                plateau_load_state_dict
+            ),
             binding!(Class, c"_in_cooldown", ["_in_cooldown()"], any plateau_in_cooldown),
         ],
     )?;
-    let prop = py.import("builtins")?.getattr("property")?.call1((plateau.getattr("_in_cooldown")?,))?;
+    let prop =
+        py.import("builtins")?.getattr("property")?.call1((plateau.getattr("_in_cooldown")?,))?;
     plateau.setattr("in_cooldown", prop)?;
     REDUCE_LR_ON_PLATEAU.set(&plateau);
 

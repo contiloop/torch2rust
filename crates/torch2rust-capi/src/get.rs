@@ -194,6 +194,12 @@ pub unsafe fn optional_scalar(value: *const t2r_scalar, name: &str) -> Result<Op
     unsafe { optional(value, name) }?.map(|value| scalar(value, name)).transpose()
 }
 
+pub unsafe fn scalars(values: *const t2r_scalar, len: usize, name: &str) -> Result<Vec<Scalar>> {
+    // SAFETY: see the module.
+    let values = unsafe { list(values, len, name) }?;
+    values.iter().map(|value| scalar(*value, name)).collect()
+}
+
 /// The value of an enumeration that has this number.
 fn numbered<T: Copy>(all: &[T], number: i32, name: &str, what: &str) -> Result<T> {
     let value = usize::try_from(number).ok().and_then(|number| all.get(number)).copied();

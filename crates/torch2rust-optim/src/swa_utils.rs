@@ -64,11 +64,7 @@ pub struct SWALROpts {
 
 impl Default for SWALROpts {
     fn default() -> Self {
-        SWALROpts {
-            anneal_epochs: 10,
-            anneal_strategy: AnnealStrategy::Cos,
-            last_epoch: -1,
-        }
+        SWALROpts { anneal_epochs: 10, anneal_strategy: AnnealStrategy::Cos, last_epoch: -1 }
     }
 }
 
@@ -144,7 +140,11 @@ impl LRScheduler for SWALR {
         Ok(())
     }
 
-    fn try_step_epoch(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
+    fn try_step_epoch(
+        &mut self,
+        optimizer: &mut dyn OptimAccess,
+        epoch: Option<i64>,
+    ) -> Result<()> {
         let mut base = self.base.clone();
         base.run_step(optimizer, epoch, |b, opt, _| self.compute(b, opt))?;
         self.base = base;

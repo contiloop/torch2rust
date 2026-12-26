@@ -3909,6 +3909,1206 @@ t2r_status t2r_fmod(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor*
 t2r_status t2r_fmod_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * _foreach_abs(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_abs(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_abs_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_abs_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_acos(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_acos(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_acos_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_acos_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_add.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_add_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_add_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_add__scalar(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_add.List(Tensor[] self, Tensor[] other, *, Scalar alpha=1) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_add_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_scalar alpha, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_add_.List(Tensor(a!)[] self, Tensor[] other, *, Scalar alpha=1) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_add__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_scalar alpha);
+
+/**
+ * _foreach_add.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_add_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_add_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_add__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_add.Tensor(Tensor[] self, Tensor other, *, Scalar alpha=1) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_add(
+    t2r_tensor* const* self, size_t self_len, const t2r_tensor* other, t2r_scalar alpha,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_add_.Tensor(Tensor(a!)[] self, Tensor other, *, Scalar alpha=1) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_add_(
+    t2r_tensor* const* self, size_t self_len, const t2r_tensor* other, t2r_scalar alpha);
+
+/**
+ * _foreach_addcdiv.Scalar(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar value=1) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcdiv_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, t2r_scalar value, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_addcdiv.ScalarList(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcdiv_scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_addcdiv.Tensor(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Tensor scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcdiv(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_tensor* scalars, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_addcdiv_.Scalar(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar value=1) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcdiv__scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, t2r_scalar value);
+
+/**
+ * _foreach_addcdiv_.ScalarList(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcdiv__scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_addcdiv_.Tensor(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Tensor scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcdiv_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_tensor* scalars);
+
+/**
+ * _foreach_addcmul.Scalar(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar value=1) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcmul_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, t2r_scalar value, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_addcmul.ScalarList(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcmul_scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_addcmul.Tensor(Tensor[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Tensor scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_addcmul(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_tensor* scalars, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_addcmul_.Scalar(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar value=1) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcmul__scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, t2r_scalar value);
+
+/**
+ * _foreach_addcmul_.ScalarList(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcmul__scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_addcmul_.Tensor(Tensor(a!)[] self, Tensor[] tensor1, Tensor[] tensor2,
+ *     Tensor scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_addcmul_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensor1, size_t tensor1_len,
+    t2r_tensor* const* tensor2, size_t tensor2_len, const t2r_tensor* scalars);
+
+/**
+ * _foreach_asin(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_asin(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_asin_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_asin_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_atan(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_atan(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_atan_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_atan_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_ceil(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_ceil(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_ceil_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_ceil_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_clamp_max.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_max(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_clamp_max_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_max_(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_clamp_max.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_max_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_clamp_max_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_max__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_clamp_max.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_max_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_clamp_max_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_max__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_clamp_min.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_min(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_clamp_min_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_min_(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_clamp_min.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_min_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_clamp_min_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_min__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_clamp_min.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clamp_min_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_clamp_min_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_clamp_min__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_clone(Tensor[] self, *, MemoryFormat? memory_format=None) -> Tensor[]
+ *
+ * `memory_format` can be NULL, which is None. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_clone(
+    t2r_tensor* const* self, size_t self_len, const t2r_memory_format* memory_format,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_copy_(Tensor(a!)[] self, Tensor[] src, bool non_blocking=False) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_copy_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* src, size_t src_len,
+    t2r_bool non_blocking);
+
+/**
+ * _foreach_copy(Tensor[] self, Tensor[] src, bool non_blocking=False) -> Tensor[] self_out
+ *
+ * Free `self_out` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_copy(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* src, size_t src_len,
+    t2r_bool non_blocking, t2r_tensor*** self_out, size_t* self_out_len);
+
+/**
+ * _foreach_cos(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_cos(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_cos_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_cos_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_cosh(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_cosh(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_cosh_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_cosh_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_div.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_div_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_div_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_div__scalar(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_div.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_div_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_div_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_div__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_div.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_div_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_div_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_div__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_div.Tensor(Tensor[] self, Tensor other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_div(
+    t2r_tensor* const* self, size_t self_len, const t2r_tensor* other, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_div_.Tensor(Tensor(a!)[] self, Tensor other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_div_(t2r_tensor* const* self, size_t self_len, const t2r_tensor* other);
+
+/**
+ * _foreach_erf(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_erf(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_erf_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_erf_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_erfc(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_erfc(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_erfc_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_erfc_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_exp(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_exp(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_exp_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_exp_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_expm1(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_expm1(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_expm1_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_expm1_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_floor(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_floor(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_floor_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_floor_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_frac(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_frac(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_frac_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_frac_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_lerp.List(Tensor[] self, Tensor[] tensors1, Tensor[] weights) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_lerp(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    t2r_tensor* const* weights, size_t weights_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_lerp_.List(Tensor(a!)[] self, Tensor[] tensors1, Tensor[] weights) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_lerp_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    t2r_tensor* const* weights, size_t weights_len);
+
+/**
+ * _foreach_lerp.Scalar(Tensor[] self, Tensor[] tensors1, Scalar weight) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_lerp_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    t2r_scalar weight, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_lerp_.Scalar(Tensor(a!)[] self, Tensor[] tensors1, Scalar weight) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_lerp__scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    t2r_scalar weight);
+
+/**
+ * _foreach_lerp.ScalarList(Tensor[] self, Tensor[] tensors1, Scalar[] weight) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_lerp_scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    const t2r_scalar* weight, size_t weight_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_lerp_.ScalarList(Tensor(a!)[] self, Tensor[] tensors1, Scalar[] weight) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_lerp__scalarlist(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* tensors1, size_t tensors1_len,
+    const t2r_scalar* weight, size_t weight_len);
+
+/**
+ * _foreach_lgamma(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_lgamma(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_lgamma_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_lgamma_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_log(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_log(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_log_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_log_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_log10(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_log10(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_log10_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_log10_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_log1p(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_log1p(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_log1p_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_log1p_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_log2(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_log2(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_log2_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_log2_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_max(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_max(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_maximum.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_maximum(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_maximum_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_maximum_(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_maximum.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_maximum_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_maximum_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_maximum__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_maximum.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_maximum_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_maximum_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_maximum__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_minimum.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_minimum(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_minimum_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_minimum_(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_minimum.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_minimum_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_minimum_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_minimum__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_minimum.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_minimum_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_minimum_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_minimum__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_mul.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_mul_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_mul_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_mul__scalar(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_mul.List(Tensor[] self, Tensor[] other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_mul_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_mul_.List(Tensor(a!)[] self, Tensor[] other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_mul__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len);
+
+/**
+ * _foreach_mul.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_mul_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_mul_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_mul__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_mul.Tensor(Tensor[] self, Tensor other) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_mul(
+    t2r_tensor* const* self, size_t self_len, const t2r_tensor* other, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_mul_.Tensor(Tensor(a!)[] self, Tensor other) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_mul_(t2r_tensor* const* self, size_t self_len, const t2r_tensor* other);
+
+/**
+ * _foreach_neg(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_neg(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_neg_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_neg_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_norm.Scalar(Tensor[] self, Scalar ord=2, ScalarType? dtype=None) -> Tensor[]
+ *
+ * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_norm(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar ord, const t2r_dtype* dtype,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_pow.List(Tensor[] self, Tensor[] exponent) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_pow(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* exponent, size_t exponent_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_pow.Scalar(Tensor[] self, Scalar exponent) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_pow_scalar(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar exponent, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_pow.ScalarList(Tensor[] self, Scalar[] exponent) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_pow_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* exponent, size_t exponent_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_pow.ScalarAndTensor(Scalar self, Tensor[] exponent) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_pow_scalarandtensor(
+    t2r_scalar self, t2r_tensor* const* exponent, size_t exponent_len, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_pow_.List(Tensor(a!)[] self, Tensor[] exponent) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_pow_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* exponent, size_t exponent_len);
+
+/**
+ * _foreach_pow_.Scalar(Tensor(a!)[] self, Scalar exponent) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_pow__scalar(t2r_tensor* const* self, size_t self_len, t2r_scalar exponent);
+
+/**
+ * _foreach_pow_.ScalarList(Tensor(a!)[] self, Scalar[] exponent) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_pow__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* exponent, size_t exponent_len);
+
+/**
+ * _foreach_powsum.Scalar(Tensor[] self, Scalar ord=2, ScalarType? dtype=None) -> Tensor[]
+ *
+ * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_powsum(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar ord, const t2r_dtype* dtype,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_reciprocal(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_reciprocal(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_reciprocal_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_reciprocal_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_round(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_round(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_round_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_round_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_rsqrt(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_rsqrt(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_rsqrt_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_rsqrt_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sigmoid(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sigmoid(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sigmoid_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sigmoid_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sign(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sign(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sign_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sign_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sin(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sin(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sin_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sin_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sinh(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sinh(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sinh_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sinh_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sqrt(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sqrt(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sqrt_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sqrt_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_sub.Scalar(Tensor[] self, Scalar scalar) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sub(
+    t2r_tensor* const* self, size_t self_len, t2r_scalar scalar, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * _foreach_sub_.Scalar(Tensor(a!)[] self, Scalar scalar) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sub_(t2r_tensor* const* self, size_t self_len, t2r_scalar scalar);
+
+/**
+ * _foreach_sub.List(Tensor[] self, Tensor[] other, *, Scalar alpha=1) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sub_list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_scalar alpha, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sub_.List(Tensor(a!)[] self, Tensor[] other, *, Scalar alpha=1) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sub__list(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* other, size_t other_len,
+    t2r_scalar alpha);
+
+/**
+ * _foreach_sub.ScalarList(Tensor[] self, Scalar[] scalars) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_sub_scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len,
+    t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_sub_.ScalarList(Tensor(a!)[] self, Scalar[] scalars) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_sub__scalarlist(
+    t2r_tensor* const* self, size_t self_len, const t2r_scalar* scalars, size_t scalars_len);
+
+/**
+ * _foreach_tan(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_tan(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_tan_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_tan_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_tanh(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_tanh(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_tanh_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_tanh_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_trunc(Tensor[] self) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r__foreach_trunc(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _foreach_trunc_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_trunc_(t2r_tensor* const* self, size_t self_len);
+
+/**
+ * _foreach_zero_(Tensor(a!)[] self) -> ()
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__foreach_zero_(t2r_tensor* const* self, size_t self_len);
+
+/**
  * frac(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -3975,6 +5175,34 @@ t2r_status t2r_full_like(
     const t2r_tensor* self, t2r_scalar fill_value, const t2r_dtype* dtype, const t2r_layout* layout,
     const t2r_device* device, const t2r_bool* pin_memory, const t2r_memory_format* memory_format,
     t2r_tensor** result);
+
+/**
+ * _fused_adagrad_(Tensor(a!)[] self, Tensor(b!)[] grads, Tensor(c!)[] state_sums,
+ *     Tensor(d!)[] state_steps, *, float lr, float lr_decay, float weight_decay, float eps,
+ *     bool maximize, Tensor? grad_scale=None, Tensor? found_inf=None) -> ()
+ *
+ * `grad_scale` and `found_inf` can be NULL, which is None. Changes `self`, `grads`, `state_sums`
+ * and `state_steps`.
+ */
+t2r_status t2r__fused_adagrad_(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* grads, size_t grads_len,
+    t2r_tensor* const* state_sums, size_t state_sums_len, t2r_tensor* const* state_steps,
+    size_t state_steps_len, double lr, double lr_decay, double weight_decay, double eps,
+    t2r_bool maximize, const t2r_tensor* grad_scale, const t2r_tensor* found_inf);
+
+/**
+ * _fused_adagrad_.tensor_lr(Tensor(a!)[] self, Tensor(b!)[] grads, Tensor(c!)[] state_sums,
+ *     Tensor[] state_steps, *, Tensor lr, float lr_decay, float weight_decay, float eps,
+ *     bool maximize, Tensor? grad_scale=None, Tensor? found_inf=None) -> ()
+ *
+ * `grad_scale` and `found_inf` can be NULL, which is None. Changes `self`, `grads` and
+ * `state_sums`.
+ */
+t2r_status t2r__fused_adagrad__tensor_lr(
+    t2r_tensor* const* self, size_t self_len, t2r_tensor* const* grads, size_t grads_len,
+    t2r_tensor* const* state_sums, size_t state_sums_len, t2r_tensor* const* state_steps,
+    size_t state_steps_len, const t2r_tensor* lr, double lr_decay, double weight_decay, double eps,
+    t2r_bool maximize, const t2r_tensor* grad_scale, const t2r_tensor* found_inf);
 
 /**
  * gather.out(Tensor self, int dim, Tensor index, *, bool sparse_grad=False,

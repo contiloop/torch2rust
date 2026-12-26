@@ -71,11 +71,8 @@ fn swa_lr_get_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let step_count: i64 = slf.getattr("_step_count")?.extract()?;
     let anneal_epochs: i64 = slf.getattr("anneal_epochs")?.extract()?;
     let strategy_str: String = slf.getattr("_anneal_strategy")?.extract()?;
-    let strategy = if strategy_str == "linear" {
-        AnnealStrategy::Linear
-    } else {
-        AnnealStrategy::Cos
-    };
+    let strategy =
+        if strategy_str == "linear" { AnnealStrategy::Linear } else { AnnealStrategy::Cos };
     let cur_lrs = param_groups_val_list(&opt, "lr")?;
     let swa_lrs = param_groups_val_list(&opt, "swa_lr")?;
 
@@ -139,10 +136,22 @@ fn swa_lr_load_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
 pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let methods: Vec<&'static Binding> = vec![
-        binding!(Class, c"__init__", ["__init__(PyObject* optimizer, PyObject* swa_lr, PyObject* anneal_epochs=10, PyObject* anneal_strategy='cos', int64_t last_epoch=-1)"], swa_lr_init),
+        binding!(
+            Class,
+            c"__init__",
+            [
+                "__init__(PyObject* optimizer, PyObject* swa_lr, PyObject* anneal_epochs=10, PyObject* anneal_strategy='cos', int64_t last_epoch=-1)"
+            ],
+            swa_lr_init
+        ),
         binding!(Class, c"get_lr", ["get_lr()"], swa_lr_get_lr),
         binding!(Class, c"state_dict", ["state_dict()"], swa_lr_state_dict),
-        binding!(Class, c"load_state_dict", ["load_state_dict(PyObject* state_dict)"], swa_lr_load_state_dict),
+        binding!(
+            Class,
+            c"load_state_dict",
+            ["load_state_dict(PyObject* state_dict)"],
+            swa_lr_load_state_dict
+        ),
     ];
     let class = NewClass {
         name: "SWALR",

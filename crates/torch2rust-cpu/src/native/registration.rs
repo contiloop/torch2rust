@@ -26,6 +26,7 @@ use super::cpu::copy_kernel::copy_kernel;
 use super::cpu::distribution_kernels as random;
 use super::cpu::fill_kernel::fill_kernel;
 use super::cpu::flash_attention_kernel::{flash_attention_backward_kernel, flash_attention_kernel};
+use super::cpu::fused_adagrad_kernel::fused_adagrad_kernel;
 use super::cpu::fused_adam_kernel::fused_adam_kernel;
 use super::cpu::fused_sgd_kernel::fused_sgd_kernel;
 use super::cpu::group_norm_kernel::{norm_backward_kernel, norm_kernel};
@@ -54,7 +55,8 @@ use std::sync::Once;
 use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_aten::native::binary_ops::RoundingMode;
-use torch2rust_aten::native::foreach_utils::FusedKernels;
+use torch2rust_aten::native::foreach_utils::{Counts, FusedKernels};
+use torch2rust_aten::native::fused_adagrad::{self, AdagradStep};
 use torch2rust_aten::native::fused_adam::{self, AdamStep, BiasCorrection};
 use torch2rust_aten::native::fused_sgd::{self, SgdStep};
 use torch2rust_aten::native::indexing_utils::ReductionType;
@@ -113,10 +115,22 @@ impl FusedKernels for Fused {
 
     fn adam(
         operands: &[KernelOperands],
-        corrections: &[BiasCorrection],
+        counts: Counts<BiasCorrection>,
         step: &AdamStep,
     ) -> Result<()> {
-        fused_adam_kernel(operands, corrections, step)
+        fused_adam_kernel(operands, numbers(counts), step)
+    }
+
+    fn adagrad(operands: &[KernelOperands], counts: Counts<f64>, step: &AdagradStep) -> Result<()> {
+        fused_adagrad_kernel(operands, numbers(counts), step)
+    }
+}
+
+/// The CPU reads the counts before its kernels run.
+fn numbers<T>(counts: Counts<'_, T>) -> &[T] {
+    match counts {
+        Counts::Numbers(numbers) => numbers,
+        Counts::OnDevice { .. } => unreachable!("only a GPU has counts in its own memory"),
     }
 }
 

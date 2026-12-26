@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/ForeachUtils.h (missing: check_foreach_api_restrictions, can_use_fast_route, convert_tensor_to_scalar_list, _group_tensors_by_first_tensors_device_and_dtype)
+//   partial aten/src/ATen/native/ForeachUtils.h (missing: can_use_fast_route, _group_tensors_by_first_tensors_device_and_dtype)
 
 //! What operators have in common that take several lists of tensors.
 
 use crate::{KernelOperands, Tensor, ops};
-use torch2rust_c10::{Access, MemoryFormat, Result, TensorMeta, torch_check};
+use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check};
 
 /// The kernels of the operators that update the parameters of an optimizer in one pass.
 ///
@@ -17,12 +17,52 @@ pub trait FusedKernels {
     fn sgd(operands: &[KernelOperands], step: &super::fused_sgd::SgdStep) -> Result<()>;
 
     /// The operands are the parameter, its gradient, the averages of the gradient and of its square,
-    /// and with `amsgrad` the maximum of the latter.
+    /// and with `amsgrad` the maximum of the latter. The operands of [`Counts::OnDevice`] follow.
     fn adam(
         operands: &[KernelOperands],
-        corrections: &[super::fused_adam::BiasCorrection],
+        counts: Counts<super::fused_adam::BiasCorrection>,
         step: &super::fused_adam::AdamStep,
     ) -> Result<()>;
+
+    /// The operands are the parameter, its gradient and the sum of the squares of its gradients. Those of
+    /// [`Counts::OnDevice`] follow. A number is the learning rate after its decay.
+    fn adagrad(
+        operands: &[KernelOperands],
+        counts: Counts<f64>,
+        step: &super::fused_adagrad::AdagradStep,
+    ) -> Result<()>;
+}
+
+/// Where a kernel finds the number of steps that a parameter has taken.
+#[derive(Debug, Clone, Copy)]
+pub enum Counts<'a, T> {
+    /// What follows from it, for each parameter.
+    Numbers(&'a [T]),
+    /// In the memory of the GPU, because reading it would wait for all commands before. The last
+    /// operands are the count and, if it is a tensor there as well, the learning rate. Each has one
+    /// `f32`.
+    OnDevice { has_lr: bool },
+}
+
+/// The tensors with one number for each parameter that a kernel for the GPU reads itself, if there are
+/// any.
+pub(crate) fn counts_on_device<'a>(
+    params: &[Tensor],
+    state_steps: &'a [Tensor],
+    lr: Option<&'a Tensor>,
+) -> Option<Vec<&'a [Tensor]>> {
+    let is_ready = |tensor: &Tensor, param: &Tensor| {
+        !param.is_cpu()
+            && tensor.device() == param.device()
+            && tensor.numel() == 1
+            && tensor.dtype() == ScalarType::Float
+    };
+    let mut steps = state_steps.iter().zip(params);
+    if state_steps.is_empty() || !steps.all(|(step, param)| is_ready(step, param)) {
+        return None;
+    }
+    let lr = lr.filter(|lr| is_ready(lr, &params[0]));
+    Some([state_steps].into_iter().chain(lr.map(std::slice::from_ref)).collect())
 }
 
 /// For tensors without memory.
@@ -35,11 +75,80 @@ impl FusedKernels for NoKernels {
 
     fn adam(
         _: &[KernelOperands],
-        _: &[super::fused_adam::BiasCorrection],
+        _: Counts<super::fused_adam::BiasCorrection>,
         _: &super::fused_adam::AdamStep,
     ) -> Result<()> {
         Ok(())
     }
+
+    fn adagrad(
+        _: &[KernelOperands],
+        _: Counts<f64>,
+        _: &super::fused_adagrad::AdagradStep,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Refuses an empty list (`check_foreach_api_restrictions` for one list).
+pub(crate) fn check_foreach_api_restrictions(tensors: &[Tensor]) -> Result<()> {
+    torch_check!(!tensors.is_empty(), "Tensor list must have at least one tensor.");
+    Ok(())
+}
+
+/// What a list next to the first one has: tensors, or a number for each tensor.
+pub(crate) trait ForeachItem {
+    /// The error for two lists of these lengths.
+    fn check(first: usize, own: usize) -> Result<()>;
+}
+
+impl ForeachItem for Tensor {
+    fn check(first: usize, own: usize) -> Result<()> {
+        torch_check!(own > 0, "Tensor list must have at least one tensor.");
+        torch_check!(
+            first == own,
+            "Tensor lists must have the same number of tensors, got {first} and {own}"
+        );
+        Ok(())
+    }
+}
+
+impl ForeachItem for Scalar {
+    fn check(first: usize, own: usize) -> Result<()> {
+        torch_check!(
+            first == own,
+            "Tensor list must have same number of elements as scalar list."
+        );
+        Ok(())
+    }
+}
+
+pub(crate) fn check_same_number<T: ForeachItem>(tensors: &[Tensor], items: &[T]) -> Result<()> {
+    T::check(tensors.len(), items.len())
+}
+
+/// The elements of a tensor in place of a list of numbers.
+pub(crate) fn convert_tensor_to_scalar_list(
+    scalars: &Tensor,
+    expected: usize,
+) -> Result<Vec<Scalar>> {
+    let device = scalars.device();
+    torch_check!(scalars.is_cpu(), "Expected scalars to be on CPU, got {device} instead.");
+    torch_check!(
+        scalars.is_contiguous(MemoryFormat::Contiguous),
+        "Expected scalars to be contiguous."
+    );
+    torch_check!(
+        scalars.dim() == 1,
+        "Expected packed scalar Tensor to be of dimension 1. Got {} instead.",
+        scalars.dim()
+    );
+    torch_check!(
+        scalars.numel() == expected as i64,
+        "Expected length of scalars to match input of length {expected} but got {} instead.",
+        scalars.numel()
+    );
+    ops::unbind::call(scalars, 0)?.iter().map(ops::item::call).collect()
 }
 
 /// Whether the elements of both lie in memory in the same order (`is_diff_stride`).
@@ -56,12 +165,13 @@ fn are_shifted(a: &TensorMeta, b: &TensorMeta) -> bool {
 }
 
 /// Calls a kernel with the operands of each parameter. `lists` has for each kind of operand one tensor
-/// per parameter.
+/// per parameter. `numbers` has tensors with one element for each parameter or for all of them.
 ///
 /// The original leaves it to the caller that a gradient has the strides of its parameter, and mixes up
 /// the elements otherwise. Here such tensors get copies.
 pub fn with_fused_operands(
     lists: &[(&[Tensor], Access)],
+    numbers: &[&[Tensor]],
     kernel: impl FnOnce(&[KernelOperands]) -> Result<()>,
 ) -> Result<()> {
     let count = lists[0].0.len();
@@ -69,7 +179,8 @@ pub fn with_fused_operands(
     let mut copies = Vec::new();
     for i in 0..count {
         let tensors = lists.iter().map(|(list, access)| (&list[i], *access));
-        let entry = KernelOperands::new(tensors.clone());
+        let numbers = numbers.iter().map(|list| (&list[i % list.len()], Access::Read));
+        let entry = KernelOperands::new(tensors.clone().chain(numbers.clone()));
         let first = entry.meta(0);
         let mut is_line = first.is_non_overlapping_and_dense();
         for arg in 1..lists.len() {
@@ -104,7 +215,9 @@ pub fn with_fused_operands(
             }
             lines.push((line, access));
         }
-        operands.push(KernelOperands::new(lines.iter().map(|(line, access)| (line, *access))));
+        let lines = lines.iter().map(|(line, access)| (line.meta(), *access));
+        let numbers = numbers.map(|(number, access)| (number.meta(), access));
+        operands.push(KernelOperands::from_metas(lines.chain(numbers)));
     }
     kernel(&operands)?;
     for (tensor, line) in copies {
@@ -121,7 +234,7 @@ pub(crate) fn is_skipped(found_inf: Option<&Tensor>) -> Result<bool> {
 /// The number in a tensor with one element. Unlike `item`, it costs next to nothing for `f32` on the
 /// CPU, which is what optimizers count their steps with.
 pub(crate) fn number_of(tensor: &Tensor) -> Result<f64> {
-    if tensor.is_cpu() && tensor.numel() == 1 && tensor.dtype() == torch2rust_c10::ScalarType::Float
+    if tensor.is_cpu() && tensor.numel() == 1 && tensor.dtype() == ScalarType::Float
     {
         return tensor.try_with_data(|data: &[f32]| f64::from(data[0]));
     }

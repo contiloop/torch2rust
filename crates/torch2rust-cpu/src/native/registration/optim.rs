@@ -3,6 +3,8 @@
 kernel_family! { optim
     CpuKernels {
         // Optimizers.
+        _fused_adagrad_: fused_adagrad::_fused_adagrad_::<Fused>,
+        _fused_adagrad__tensor_lr: fused_adagrad::_fused_adagrad__tensor_lr::<Fused>,
         _fused_sgd_: fused_sgd::_fused_sgd_::<Fused>,
         _fused_sgd__tensor_lr: fused_sgd::_fused_sgd__tensor_lr::<Fused>,
         _fused_adam_: fused_adam::_fused_adam_::<Fused>,

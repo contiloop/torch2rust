@@ -31,8 +31,14 @@ impl AnyOpt {
         let p1 = Tensor::from_slice(&[0f32, 0.0], [2]).requires_grad_();
         match name {
             "SGD" => {
-                let g0 = ParamGroup::new([&p0], SGDOpts { lr: 0.1, momentum: 0.9, ..Default::default() });
-                let g1 = ParamGroup::new([&p1], SGDOpts { lr: 0.05, momentum: 0.9, ..Default::default() });
+                let g0 = ParamGroup::new(
+                    [&p0],
+                    SGDOpts { lr: 0.1, momentum: 0.9, ..Default::default() },
+                );
+                let g1 = ParamGroup::new(
+                    [&p1],
+                    SGDOpts { lr: 0.05, momentum: 0.9, ..Default::default() },
+                );
                 AnyOpt::Sgd(SGD::new([g0, g1], SGDOpts { momentum: 0.9, ..Default::default() }))
             }
             "Adam" => {
@@ -180,10 +186,7 @@ fn build_lr_scheduler(opt: &mut dyn OptimAccess, kind: &str, cfg: &Value) -> Box
                     "iterations" => CyclicLRScaleMode::Iterations,
                     _ => CyclicLRScaleMode::Cycle,
                 },
-                cycle_momentum: cfg
-                    .get("cycle_momentum")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true),
+                cycle_momentum: cfg.get("cycle_momentum").and_then(|v| v.as_bool()).unwrap_or(true),
                 base_momentum: cfg
                     .get("base_momentum")
                     .map(per_group)
@@ -197,7 +200,12 @@ fn build_lr_scheduler(opt: &mut dyn OptimAccess, kind: &str, cfg: &Value) -> Box
             if cfg.get("custom_scale").and_then(|v| v.as_bool()).unwrap_or(false) {
                 opts.scale_fn = Some(Box::new(|x| 1.0 / (1.0 + 0.25 * x)));
             }
-            Box::new(CyclicLR::new(opt, per_group(&cfg["base_lr"]), per_group(&cfg["max_lr"]), opts))
+            Box::new(CyclicLR::new(
+                opt,
+                per_group(&cfg["base_lr"]),
+                per_group(&cfg["max_lr"]),
+                opts,
+            ))
         }
         "OneCycleLR" => {
             let opts = OneCycleLROpts {
@@ -209,10 +217,7 @@ fn build_lr_scheduler(opt: &mut dyn OptimAccess, kind: &str, cfg: &Value) -> Box
                     cfg.get("anneal_strategy").and_then(|v| v.as_str()).unwrap_or("cos"),
                 )
                 .unwrap(),
-                cycle_momentum: cfg
-                    .get("cycle_momentum")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true),
+                cycle_momentum: cfg.get("cycle_momentum").and_then(|v| v.as_bool()).unwrap_or(true),
                 base_momentum: cfg
                     .get("base_momentum")
                     .map(per_group)

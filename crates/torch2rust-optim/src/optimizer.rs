@@ -304,7 +304,8 @@ impl<A: Algorithm> Optimizer<A> {
     /// a list without parameters, and `NotImplemented` for options that torch2rust does not have.
     pub fn try_new(params: impl IntoParamGroups<A>, opts: A) -> Result<Optimizer<A>> {
         opts.check()?;
-        let mut optimizer = Optimizer { defaults: opts, param_groups: Vec::new(), opt_called: false };
+        let mut optimizer =
+            Optimizer { defaults: opts, param_groups: Vec::new(), opt_called: false };
         let param_groups = params.into_param_groups(opts);
         torch_check_value!(!param_groups.is_empty(), "optimizer got an empty parameter list");
         for group in param_groups {
