@@ -789,7 +789,7 @@ aten/src/ATen/native/TensorIteratorReduce.cpp,replaced,crates/torch2rust-cpu/src
 aten/src/ATen/native/TensorProperties.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorProperties.rs,operators outside selection.rs
 aten/src/ATen/native/TensorProperties.h,ported,crates/torch2rust-aten/src/ATen/native/TensorProperties.rs,
 aten/src/ATen/native/TensorShape.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,operators outside selection.rs sparse and quantized paths names
-aten/src/ATen/native/TensorShape.h,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,checks for _chunk_cat clone_preserve_strides
+aten/src/ATen/native/TensorShape.h,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,checks for _chunk_cat
 aten/src/ATen/native/TensorTransformations.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,rot90 fliplr flipud atleast_1d and its kin chalf
 aten/src/ATen/native/TensorTransformations.h,ported,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,
 aten/src/ATen/native/TestOps.cpp,todo,,

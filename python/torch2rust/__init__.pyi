@@ -171,6 +171,7 @@ from torch2rust._C._VariableFunctions import any as any
 from torch2rust._C._VariableFunctions import arange as arange
 from torch2rust._C._VariableFunctions import argmax as argmax
 from torch2rust._C._VariableFunctions import argmin as argmin
+from torch2rust._C._VariableFunctions import argwhere as argwhere
 from torch2rust._C._VariableFunctions import as_strided as as_strided
 from torch2rust._C._VariableFunctions import as_strided_ as as_strided_
 from torch2rust._C._VariableFunctions import as_tensor as as_tensor
@@ -205,6 +206,7 @@ from torch2rust._C._VariableFunctions import cumsum as cumsum
 from torch2rust._C._VariableFunctions import detach as detach
 from torch2rust._C._VariableFunctions import detach_ as detach_
 from torch2rust._C._VariableFunctions import diagonal as diagonal
+from torch2rust._C._VariableFunctions import diagonal_scatter as diagonal_scatter
 from torch2rust._C._VariableFunctions import div as div
 from torch2rust._C._VariableFunctions import dot as dot
 from torch2rust._C._VariableFunctions import dropout as dropout
@@ -258,6 +260,8 @@ from torch2rust._C._VariableFunctions import logical_not as logical_not
 from torch2rust._C._VariableFunctions import logical_or as logical_or
 from torch2rust._C._VariableFunctions import lt as lt
 from torch2rust._C._VariableFunctions import masked_fill as masked_fill
+from torch2rust._C._VariableFunctions import masked_scatter as masked_scatter
+from torch2rust._C._VariableFunctions import masked_select as masked_select
 from torch2rust._C._VariableFunctions import matmul as matmul
 from torch2rust._C._VariableFunctions import max as max
 from torch2rust._C._VariableFunctions import max_pool2d as max_pool2d
@@ -278,6 +282,7 @@ from torch2rust._C._VariableFunctions import ne as ne
 from torch2rust._C._VariableFunctions import neg as neg
 from torch2rust._C._VariableFunctions import neg_ as neg_
 from torch2rust._C._VariableFunctions import nonzero as nonzero
+from torch2rust._C._VariableFunctions import nonzero_static as nonzero_static
 from torch2rust._C._VariableFunctions import normal as normal
 from torch2rust._C._VariableFunctions import numel as numel
 from torch2rust._C._VariableFunctions import ones as ones
@@ -287,6 +292,7 @@ from torch2rust._C._VariableFunctions import permute as permute
 from torch2rust._C._VariableFunctions import polar as polar
 from torch2rust._C._VariableFunctions import pow as pow
 from torch2rust._C._VariableFunctions import prod as prod
+from torch2rust._C._VariableFunctions import put as put
 from torch2rust._C._VariableFunctions import rand as rand
 from torch2rust._C._VariableFunctions import rand_like as rand_like
 from torch2rust._C._VariableFunctions import randint as randint
@@ -310,12 +316,14 @@ from torch2rust._C._VariableFunctions import scalar_tensor as scalar_tensor
 from torch2rust._C._VariableFunctions import scatter as scatter
 from torch2rust._C._VariableFunctions import scatter_add as scatter_add
 from torch2rust._C._VariableFunctions import select as select
+from torch2rust._C._VariableFunctions import select_scatter as select_scatter
 from torch2rust._C._VariableFunctions import sgn as sgn
 from torch2rust._C._VariableFunctions import sigmoid as sigmoid
 from torch2rust._C._VariableFunctions import sigmoid_ as sigmoid_
 from torch2rust._C._VariableFunctions import sign as sign
 from torch2rust._C._VariableFunctions import sin as sin
 from torch2rust._C._VariableFunctions import sin_ as sin_
+from torch2rust._C._VariableFunctions import slice_scatter as slice_scatter
 from torch2rust._C._VariableFunctions import softmax as softmax
 from torch2rust._C._VariableFunctions import sort as sort
 from torch2rust._C._VariableFunctions import split_with_sizes as split_with_sizes
@@ -329,6 +337,7 @@ from torch2rust._C._VariableFunctions import std as std
 from torch2rust._C._VariableFunctions import sub as sub
 from torch2rust._C._VariableFunctions import sum as sum
 from torch2rust._C._VariableFunctions import t as t
+from torch2rust._C._VariableFunctions import take as take
 from torch2rust._C._VariableFunctions import tanh as tanh
 from torch2rust._C._VariableFunctions import tanh_ as tanh_
 from torch2rust._C._VariableFunctions import tensor as tensor

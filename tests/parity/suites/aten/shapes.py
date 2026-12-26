@@ -4,7 +4,7 @@ import torch
 import itertools
 from suites.aten import random
 from suites.aten import reductions
-from suites.aten_ops import COMPUTED, FLOATS, INF, R, SHAPES, STORED, T, V, a_dim, any_layout, call, dtype, out_for, some_dims
+from suites.aten_ops import COMPUTED, FLOATS, INF, R, SHAPES, STORED, T, V, a_dim, any_layout, call, dtype, out_for, some_dims, with_own_numbers
 
 
 def views():
@@ -416,3 +416,41 @@ def padding():
                              ([1, 1], "replicate", 1.), ([5, 0], "circular", None),
                              ([], "reflect", None), ([], "unknown", None)]:
         yield call("pad", "cpu", self=T([2, 4]), pad=pad, mode=mode, value=value)
+
+
+@with_own_numbers(166)
+def view_scatter():
+    for layout in ("contiguous", "stepped", "expanded", "permuted"):
+        x = T([3, 4], layout=layout)
+        yield call("select_scatter", "cpu", self=x, src=T([4]), dim=0, index=-1)
+        yield call("slice_scatter", "cpu", self=x, src=T([3, 2]), dim=1, start=0, end=4, step=2)
+        yield call("diagonal_scatter", "cpu", self=x, src=T([3]), offset=1, dim1=0, dim2=1)
+        yield call("select_scatter", "cpu", self=x, src=T([3]), dim=0, index=0)
+    yield call("select_scatter", "cpu", self=T([0, 2]), src=T([2]), dim=0, index=0)
+    yield call("diagonal_scatter", "cpu", self=T([2, 0]), src=T([0]), offset=0, dim1=0, dim2=1)
+
+
+def linear_indexing():
+    yield call("masked_scatter_backward", "cpu", grad_output=T([2, 3]), mask=T([2, 3], "bool"), sizes=[2, 3])
+    yield call("masked_select_backward", "cpu", grad=T([6]), input=T([2, 3]), mask=T([2, 3], "bool"))
+    x = T([2, 3])
+    for shape in ([2, 3], [1, 3], [2, 1], []):
+        mask = T(shape, "bool")
+        yield call("masked_select", "cpu", self=x, mask=mask)
+        yield call("masked_select.out", "cpu", self=x, mask=mask, out=T([0]))
+        for name in ("masked_scatter", "masked_scatter_"):
+            yield call(name, "cpu", self=x, mask=mask, source=T([7]))
+    yield call("masked_select", "cpu", self=x, mask=T([2, 3], "int64"))
+    for idx in ([1, -1, 1], [6], [], [-7]):
+        index = T([len(idx)], "int64", value=idx)
+        yield call("take", "cpu", self=x, index=index)
+        yield call("take.out", "cpu", self=x, index=index, out=T([len(idx)]))
+        for op in ("put", "put_"):
+            for accumulate in (True, False):
+                yield call(op, "cpu", self=x, index=index, source=T([len(idx)]), accumulate=accumulate)
+    yield call("reshape_as", "cpu", self=x, other=T([3, 2]))
+    for shape in ([], [2, 0], [2, 3]):
+        x = T(shape)
+        yield call("argwhere", "cpu", self=x)
+        for size in (-1, 0, 2, 10):
+            yield call("nonzero_static", "cpu", self=x, size=size, fill_value=-3)

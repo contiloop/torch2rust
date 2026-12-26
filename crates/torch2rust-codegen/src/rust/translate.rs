@@ -832,7 +832,7 @@ impl<'a> Translator<'a> {
             if object.ty == Ty::Tensor { this } else { self.parameter(&object, &Ty::Tensor)? };
         let property = |name: &str, ty: Ty| simple(format!("{tensor}.{name}()"), ty);
         match (name, args.as_slice()) {
-            ("sym_sizes", []) => property("sizes", Ty::Int.list()),
+            ("sizes" | "sym_sizes", []) => property("sizes", Ty::Int.list()),
             ("sym_strides", []) => property("strides", Ty::Int.list()),
             ("sym_size" | "size", [dim]) => {
                 simple(format!("{tensor}.try_size({})?", dim.code), Ty::Int)
@@ -1147,6 +1147,7 @@ mod tests {
     fn properties_and_lists_keep_their_types() {
         check(&[
             ("x.sym_sizes()", "Int[]", "x.sizes()"),
+            ("x.sizes()", "Int[]", "x.sizes()"),
             ("x.sym_size(-1)", "Int", "x.try_size(-1)?"),
             (
                 "grad.reshape_symint(x.sym_sizes())",

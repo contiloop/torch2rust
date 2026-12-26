@@ -1833,6 +1833,13 @@ t2r_status t2r_argmin_out(
     const t2r_tensor* self, const int64_t* dim, t2r_bool keepdim, t2r_tensor* out);
 
 /**
+ * argwhere(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_argwhere(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * as_strided(Tensor(a) self, SymInt[] size, SymInt[] stride,
  *     SymInt? storage_offset=None) -> Tensor(a)
  *
@@ -2468,6 +2475,15 @@ t2r_status t2r_detach_(t2r_tensor* self);
  */
 t2r_status t2r_diagonal(
     const t2r_tensor* self, int64_t offset, int64_t dim1, int64_t dim2, t2r_tensor** result);
+
+/**
+ * diagonal_scatter(Tensor self, Tensor src, int offset=0, int dim1=0, int dim2=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_diagonal_scatter(
+    const t2r_tensor* self, const t2r_tensor* src, int64_t offset, int64_t dim1, int64_t dim2,
+    t2r_tensor** result);
 
 /**
  * div.Tensor(Tensor self, Tensor other) -> Tensor
@@ -3590,6 +3606,35 @@ t2r_status t2r_masked_fill(
     const t2r_tensor* self, const t2r_tensor* mask, const t2r_tensor* value, t2r_tensor** result);
 
 /**
+ * masked_scatter_(Tensor(a!) self, Tensor mask, Tensor source) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_masked_scatter_(t2r_tensor* self, const t2r_tensor* mask, const t2r_tensor* source);
+
+/**
+ * masked_scatter(Tensor self, Tensor mask, Tensor source) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_masked_scatter(
+    const t2r_tensor* self, const t2r_tensor* mask, const t2r_tensor* source, t2r_tensor** result);
+
+/**
+ * masked_select.out(Tensor self, Tensor mask, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_masked_select_out(const t2r_tensor* self, const t2r_tensor* mask, t2r_tensor* out);
+
+/**
+ * masked_select(Tensor self, Tensor mask) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_masked_select(const t2r_tensor* self, const t2r_tensor* mask, t2r_tensor** result);
+
+/**
  * matmul(Tensor self, Tensor other) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4105,6 +4150,22 @@ t2r_status t2r_nonzero(const t2r_tensor* self, t2r_tensor** result);
 t2r_status t2r_nonzero_numpy(const t2r_tensor* self, t2r_tensor*** result, size_t* result_len);
 
 /**
+ * nonzero_static.out(Tensor self, *, SymInt size, int fill_value=-1, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_nonzero_static_out(
+    const t2r_tensor* self, int64_t size, int64_t fill_value, t2r_tensor* out);
+
+/**
+ * nonzero_static(Tensor self, *, SymInt size, int fill_value=-1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_nonzero_static(
+    const t2r_tensor* self, int64_t size, int64_t fill_value, t2r_tensor** result);
+
+/**
  * norm.ScalarOpt_dtype(Tensor self, Scalar? p, *, ScalarType dtype) -> Tensor
  *
  * `p` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -4420,6 +4481,23 @@ t2r_status t2r_prod_dim_int(
  */
 t2r_status t2r_prod_int_out(
     const t2r_tensor* self, int64_t dim, t2r_bool keepdim, const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * put_(Tensor(a!) self, Tensor index, Tensor source, bool accumulate=False) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_put_(
+    t2r_tensor* self, const t2r_tensor* index, const t2r_tensor* source, t2r_bool accumulate);
+
+/**
+ * put(Tensor self, Tensor index, Tensor source, bool accumulate=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_put(
+    const t2r_tensor* self, const t2r_tensor* index, const t2r_tensor* source, t2r_bool accumulate,
+    t2r_tensor** result);
 
 /**
  * rand(SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None, Device? device=None,
@@ -4964,6 +5042,13 @@ t2r_status t2r_reshape(
     const t2r_tensor* self, const int64_t* shape, size_t shape_len, t2r_tensor** result);
 
 /**
+ * reshape_as(Tensor(a) self, Tensor other) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reshape_as(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
  * resize_(Tensor(a!) self, SymInt[] size, *, MemoryFormat? memory_format=None) -> Tensor(a!)
  *
  * `memory_format` can be NULL, which is None. Changes `self`.
@@ -5223,6 +5308,14 @@ t2r_status t2r_scatter_add_out(
 t2r_status t2r_select(const t2r_tensor* self, int64_t dim, int64_t index, t2r_tensor** result);
 
 /**
+ * select_scatter(Tensor self, Tensor src, int dim, SymInt index) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_select_scatter(
+    const t2r_tensor* self, const t2r_tensor* src, int64_t dim, int64_t index, t2r_tensor** result);
+
+/**
  * sgn(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -5337,6 +5430,16 @@ t2r_status t2r_sin_out(const t2r_tensor* self, t2r_tensor* out);
 t2r_status t2r_slice(
     const t2r_tensor* self, int64_t dim, const int64_t* start, const int64_t* end, int64_t step,
     t2r_tensor** result);
+
+/**
+ * slice_scatter(Tensor self, Tensor src, int dim=0, SymInt? start=None, SymInt? end=None,
+ *     SymInt step=1) -> Tensor
+ *
+ * `start` and `end` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_slice_scatter(
+    const t2r_tensor* self, const t2r_tensor* src, int64_t dim, const int64_t* start,
+    const int64_t* end, int64_t step, t2r_tensor** result);
 
 /**
  * softmax.int(Tensor self, int dim, ScalarType? dtype=None) -> Tensor
@@ -5661,6 +5764,20 @@ t2r_status t2r_t(const t2r_tensor* self, t2r_tensor** result);
  * Changes `self`.
  */
 t2r_status t2r_t_(t2r_tensor* self);
+
+/**
+ * take.out(Tensor self, Tensor index, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_take_out(const t2r_tensor* self, const t2r_tensor* index, t2r_tensor* out);
+
+/**
+ * take(Tensor self, Tensor index) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_take(const t2r_tensor* self, const t2r_tensor* index, t2r_tensor** result);
 
 /**
  * tanh(Tensor self) -> Tensor

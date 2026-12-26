@@ -150,7 +150,6 @@ member torch.Tensor.arctan_
 member torch.Tensor.arctanh
 member torch.Tensor.arctanh_
 member torch.Tensor.argsort
-member torch.Tensor.argwhere
 member torch.Tensor.as_strided_scatter
 member torch.Tensor.asin
 member torch.Tensor.asin_
@@ -206,7 +205,6 @@ member torch.Tensor.det
 member torch.Tensor.diag
 member torch.Tensor.diag_embed
 member torch.Tensor.diagflat
-member torch.Tensor.diagonal_scatter
 member torch.Tensor.diff
 member torch.Tensor.digamma
 member torch.Tensor.digamma_
@@ -321,9 +319,6 @@ member torch.Tensor.lu
 member torch.Tensor.lu_solve
 member torch.Tensor.map2_
 member torch.Tensor.map_
-member torch.Tensor.masked_scatter
-member torch.Tensor.masked_scatter_
-member torch.Tensor.masked_select
 member torch.Tensor.matrix_exp
 member torch.Tensor.matrix_power
 member torch.Tensor.median
@@ -352,7 +347,6 @@ member torch.Tensor.new_full
 member torch.Tensor.new_ones
 member torch.Tensor.nextafter
 member torch.Tensor.nextafter_
-member torch.Tensor.nonzero_static
 member torch.Tensor.not_equal
 member torch.Tensor.not_equal_
 member torch.Tensor.orgqr
@@ -363,8 +357,6 @@ member torch.Tensor.polygamma
 member torch.Tensor.polygamma_
 member torch.Tensor.positive
 member torch.Tensor.prelu
-member torch.Tensor.put
-member torch.Tensor.put_
 member torch.Tensor.q_per_channel_axis
 member torch.Tensor.q_per_channel_scales
 member torch.Tensor.q_per_channel_zero_points
@@ -386,7 +378,6 @@ member torch.Tensor.rename_ Computation with quantized, nested or named tensors 
 member torch.Tensor.renorm
 member torch.Tensor.renorm_
 member torch.Tensor.repeat_interleave
-member torch.Tensor.reshape_as
 member torch.Tensor.resize
 member torch.Tensor.resize_as
 member torch.Tensor.resize_as_
@@ -395,7 +386,6 @@ member torch.Tensor.rot90
 member torch.Tensor.row_indices
 member torch.Tensor.scatter_reduce
 member torch.Tensor.scatter_reduce_
-member torch.Tensor.select_scatter
 member torch.Tensor.set_
 member torch.Tensor.share_memory_
 member torch.Tensor.signbit
@@ -404,7 +394,6 @@ member torch.Tensor.sinc_
 member torch.Tensor.sinh
 member torch.Tensor.sinh_
 member torch.Tensor.slice_inverse
-member torch.Tensor.slice_scatter
 member torch.Tensor.slogdet
 member torch.Tensor.smm
 member torch.Tensor.solve
@@ -425,7 +414,6 @@ member torch.Tensor.swapaxes_
 member torch.Tensor.swapdims
 member torch.Tensor.swapdims_
 member torch.Tensor.symeig
-member torch.Tensor.take
 member torch.Tensor.take_along_dim
 member torch.Tensor.tan
 member torch.Tensor.tan_
@@ -551,7 +539,6 @@ name torch.arctanh
 name torch.arctanh_
 name torch.are_deterministic_algorithms_enabled
 name torch.argsort
-name torch.argwhere
 name torch.as_strided_copy
 name torch.as_strided_scatter
 name torch.asarray
@@ -832,7 +819,6 @@ name torch.diag
 name torch.diag_embed
 name torch.diagflat
 name torch.diagonal_copy
-name torch.diagonal_scatter
 name torch.diff
 name torch.digamma
 name torch.dist
@@ -1067,8 +1053,6 @@ name torch.lu_solve
 name torch.lu_unpack
 name torch.margin_ranking_loss
 module torch.masked Low-precision, semi-structured and masked tensor operations come after 0.2.0.
-name torch.masked_scatter
-name torch.masked_select
 name torch.matrix_exp
 name torch.matrix_power
 name torch.matrix_rank
@@ -1695,7 +1679,6 @@ module torch.nn.utils.spectral_norm
 module torch.nn.utils.stateless
 name torch.nn.utils.vector_to_parameters
 module torch.nn.utils.weight_norm
-name torch.nonzero_static
 name torch.norm_except_dim
 name torch.not_equal
 name torch.nuclear_norm
@@ -1777,7 +1760,6 @@ name torch.prelu
 name torch.prepare_multiprocessing_environment Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.profiler_allow_cudagraph_cupti_lazy_reinit_cuda12 Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.put
 name torch.q_per_channel_axis
 name torch.q_per_channel_scales
 name torch.q_per_channel_zero_points
@@ -1894,7 +1876,6 @@ name torch.scatter_reduce
 name torch.searchsorted
 name torch.segment_reduce
 name torch.select_copy
-name torch.select_scatter
 name torch.selu
 name torch.selu_
 name torch.serialization.DEFAULT_PROTOCOL
@@ -1957,7 +1938,6 @@ name torch.sinh
 name torch.sinh_
 name torch.slice_copy
 name torch.slice_inverse
-name torch.slice_scatter
 name torch.slogdet
 name torch.smm
 name torch.solve
@@ -1995,7 +1975,6 @@ name torch.sym_sqrt Compilation, TorchScript and program transformations come af
 name torch.sym_sum Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.symeig
 name torch.t_copy
-name torch.take
 name torch.take_along_dim
 name torch.tan
 name torch.tan_

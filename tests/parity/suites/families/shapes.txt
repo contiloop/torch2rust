@@ -13,3 +13,5 @@ gpu 80 copies
 cpu 170 overlapping_outputs
 cpu 180 integer_types
 aten 165 padding
+aten 166 view_scatter
+aten 167 linear_indexing

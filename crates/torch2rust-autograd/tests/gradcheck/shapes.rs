@@ -3,6 +3,9 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "select_scatter" [M, &[3]], |x| ops::select_scatter::call(&x[0], &x[1], 0, 1);
+    "slice_scatter" [M, &[2, 2]], |x| ops::slice_scatter::call(&x[0], &x[1], 1, None, None, 2);
+    "diagonal_scatter" [M, &[2]], |x| ops::diagonal_scatter::call(&x[0], &x[1], 0, 0, 1);
     "reflection_pad1d" [&[2, 3]], |x| ops::reflection_pad1d::call(&x[0], &[1; 2]);
     "reflection_pad1d_backward" [&[2, 5], &[2, 3]], |x| ops::reflection_pad1d_backward::call(&x[0], &x[1], &[1; 2]);
     "reflection_pad2d" [&[2, 3, 3]], |x| ops::reflection_pad2d::call(&x[0], &[1; 4]);
@@ -74,6 +77,11 @@ const VIEWS: &[Case] = cases! {
 };
 
 const PLACES: &[Case] = cases! {
+    "masked_scatter_backward" [M], |x| ops::masked_scatter_backward::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), M);
+    "take" [M], |x| ops::take::call(&x[0], &index(&[0, -1, 0], &[3]));
+    "put" [M, &[2]], |x| ops::put::call(&x[0], &index(&[0, -1], &[2]), &x[1], false);
+    "masked_select" [M], |x| ops::masked_select::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]));
+    "masked_scatter" [M, &[5]], |x| ops::masked_scatter::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &x[1]);
     "cat" [M, &[2, 1]], |x| ops::cat::call(x, 1);
     "stack" [M, M], |x| ops::stack::call(x, 1);
     "repeat" [M], |x| ops::repeat::call(&x[0], &[2, 1, 2]);

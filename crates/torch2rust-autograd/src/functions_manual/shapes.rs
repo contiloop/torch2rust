@@ -284,3 +284,8 @@ pub fn constant_pad_nd_backward(grad: &Tensor, pad: &[i64]) -> Result<Tensor> {
     let inverse: Vec<_> = pad.iter().map(|p| -p).collect();
     ops::constant_pad_nd::call(grad, &inverse, Scalar::Long(0))
 }
+
+pub fn take_backward(grad: &Tensor, input: &Tensor, indices: &Tensor) -> Result<Tensor> {
+    let result = ops::zeros_like::call(input, None, None, None, None, None)?;
+    ops::put_::call(&result, indices, grad, true)
+}

@@ -23,6 +23,9 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        argwhere: crate::ops::nonzero::call,
+        reshape_as: |input,other| crate::ops::reshape::call(input,&other.sizes()),
+        masked_select_backward: tensor_advanced_indexing::masked_select_backward,
         pad: pad_nd::pad,
         _pad_enum: pad_nd::_pad_enum,
         _pad_circular: pad_nd::_pad_circular,
@@ -46,6 +49,12 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        masked_scatter: tensor_advanced_indexing::masked_scatter,
+        masked_scatter_backward: tensor_advanced_indexing::masked_scatter_backward,
+        put: tensor_advanced_indexing::put,
+        select_scatter: tensor_shape::select_scatter,
+        slice_scatter: tensor_shape::slice_scatter,
+        diagonal_scatter: tensor_shape::diagonal_scatter,
         constant_pad_nd: pad_nd::constant_pad_nd,
         _neg_view: unary_ops::_neg_view,
         _unsafe_view: tensor_shape::_unsafe_view,
@@ -113,6 +122,14 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        masked_scatter_: indexing::masked_scatter_,
+        masked_select: indexing::masked_select,
+        masked_select_out: indexing::masked_select_out,
+        take: indexing::take,
+        take_out: indexing::take_out,
+        put_: indexing::put_,
+        nonzero_static: indexing::nonzero_static,
+        nonzero_static_out: indexing::nonzero_static_out,
         reflection_pad2d: pad_nd::reflection_pad2d,
         reflection_pad2d_out: pad_nd::reflection_pad2d_out,
         reflection_pad2d_backward: pad_nd::backward::<2, 0>,

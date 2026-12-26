@@ -325,7 +325,9 @@ pub fn _index_put_impl_(
     kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
 ) -> Result<Tensor> {
     check_index_count(self_, indices)?;
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of index_put_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[indices] = \
@@ -480,7 +482,9 @@ pub fn masked_fill__scalar(
         "masked_fill_ only supports boolean masks, but got mask with dtype {}",
         mask.dtype()
     );
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of masked_fill_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[mask] = \
@@ -571,4 +575,176 @@ pub fn nonzero_numpy(self_: &Tensor) -> Result<Vec<Tensor>> {
         ops::nonzero::call(self_)?
     };
     ops::unbind::call(&places, 1)
+}
+
+fn check_mask(input: &Tensor, mask: &Tensor) -> Result<()> {
+    torch_check!(mask.dtype() == ScalarType::Bool, "masked_select: expected BoolTensor for mask");
+    torch_check!(input.device() == mask.device(), "input and mask must be on the same device");
+    Ok(())
+}
+
+pub fn masked_select(input: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    check_mask(input, mask)?;
+    let (x, m) = expand_outplace(input, mask)?;
+    let mask = ops::reshape::call(&m, &[-1])?;
+    let places = ops::reshape::call(&ops::nonzero::call(&mask)?, &[-1])?;
+    ops::index_select::call(&ops::reshape::call(&x, &[-1])?, 0, &places)
+}
+
+fn index_result(result: Tensor, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.dtype() == result.dtype() && out.device() == result.device(),
+        "result and out must have the same dtype and device"
+    );
+    assert_no_internal_overlap(&out.meta())?;
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)
+}
+
+pub fn masked_select_out(input: &Tensor, mask: &Tensor, out: &Tensor) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    assert_no_overlap(out, mask)?;
+    index_result(masked_select(input, mask)?, out)
+}
+
+pub fn masked_scatter_(input: &Tensor, mask: &Tensor, source: &Tensor) -> Result<Tensor> {
+    check_mask(input, mask)?;
+    torch_check!(
+        input.dtype() == source.dtype() && input.device() == source.device(),
+        "masked_scatter: expected self and source to have same dtypes and devices"
+    );
+    assert_no_internal_overlap(&input.meta())?;
+    let mask = ops::expand::call(mask, &input.sizes(), false)?;
+    if input.is_meta() {
+        return Ok(input.shallow_clone());
+    }
+    let places = nonzero_numpy(&mask)?;
+    let count = places[0].numel();
+    torch_check!(source.numel() >= count, "Number of elements of source < number of ones in mask");
+    let indices: Vec<_> = places.into_iter().map(Some).collect();
+    let values = ops::narrow::call(&ops::reshape::call(source, &[-1])?, 0, 0, count)?;
+    let target =
+        if input.dim() == 0 { ops::view::call(input, &[1])? } else { input.shallow_clone() };
+    ops::index_put_::call(&target, &indices, &values, false)?;
+    Ok(input.shallow_clone())
+}
+
+pub fn masked_scatter(input: &Tensor, mask: &Tensor, source: &Tensor) -> Result<Tensor> {
+    ops::masked_scatter_::call(&expanded_copy(input, mask)?, mask, source)
+}
+
+pub fn masked_select_backward(grad: &Tensor, input: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    let (x, _) = expand_outplace(input, mask)?;
+    let result = ops::zeros_like::call(&x, None, None, None, None, Some(MemoryFormat::Preserve))?;
+    ops::masked_scatter_::call(&result, mask, grad)
+}
+
+pub fn masked_scatter_backward(grad: &Tensor, mask: &Tensor, sizes: &[i64]) -> Result<Tensor> {
+    let values = ops::masked_select::call(grad, mask)?;
+    let count = sizes
+        .iter()
+        .try_fold(1i64, |a, &b| a.checked_mul(b))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "size overflow"))?;
+    let result = if count > values.numel() {
+        ops::constant_pad_nd::call(&values, &[0, count - values.numel()], Scalar::Long(0))?
+    } else {
+        values
+    };
+    ops::view::call(&result, sizes)
+}
+
+fn check_flat_index(input: &Tensor, index: &Tensor, op: &str) -> Result<()> {
+    torch2rust_c10::torch_check_not_implemented!(
+        !input.device().is_mps(),
+        "The operator 'aten::{op}' is not currently implemented for the MPS device"
+    );
+    torch_check!(
+        index.dtype() == ScalarType::Long,
+        "{op}(): Expected a long tensor for index, but got {}",
+        index.dtype()
+    );
+    torch_check!(
+        input.device() == index.device(),
+        "{op}(): self and index must be on the same device"
+    );
+    torch_check_index!(
+        input.numel() != 0 || index.numel() == 0,
+        "{op}(): tried to access a tensor with no elements"
+    );
+    Ok(())
+}
+
+pub fn take(input: &Tensor, index: &Tensor) -> Result<Tensor> {
+    check_flat_index(input, index, "take")?;
+    ops::index::call(&ops::reshape::call(input, &[-1])?, &[Some(index.shallow_clone())])
+}
+
+pub fn take_out(input: &Tensor, index: &Tensor, out: &Tensor) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    assert_no_overlap(out, index)?;
+    index_result(take(input, index)?, out)
+}
+
+pub fn put_(input: &Tensor, index: &Tensor, source: &Tensor, accumulate: bool) -> Result<Tensor> {
+    check_flat_index(input, index, "put_")?;
+    torch_check!(
+        source.dtype() == input.dtype() && source.device() == input.device(),
+        "put_(): self and source must have the same dtype and device"
+    );
+    torch_check!(
+        source.numel() == index.numel(),
+        "put_(): Expected source and index to have the same number of elements"
+    );
+    assert_no_internal_overlap(&input.meta())?;
+    assert_no_overlap(input, index)?;
+    assert_no_overlap(input, source)?;
+    let flat = ops::reshape::call(input, &[-1])?;
+    let values = ops::reshape::call(source, &index.sizes())?;
+    ops::index_put_::call(&flat, &[Some(index.shallow_clone())], &values, accumulate)?;
+    if !flat.try_storage()?.is_alias_of(&input.try_storage()?) {
+        ops::copy_::call(input, &ops::reshape::call(&flat, &input.sizes())?, false)?;
+    }
+    Ok(input.shallow_clone())
+}
+
+pub fn put(input: &Tensor, index: &Tensor, source: &Tensor, accumulate: bool) -> Result<Tensor> {
+    ops::put_::call(&ops::clone::call(input, None)?, index, source, accumulate)
+}
+
+pub fn nonzero_static(input: &Tensor, size: i64, fill_value: i64) -> Result<Tensor> {
+    torch_check!(size >= 0, "nonzero_static: 'size' must be an non-negative integer");
+    let out = ops::empty::call(
+        &[size, input.dim()],
+        Some(ScalarType::Long),
+        None,
+        Some(input.device()),
+        None,
+        None,
+    )?;
+    if out.numel() != 0 && !input.is_meta() {
+        let indices = ops::nonzero::call(input)?;
+        let n = size.min(indices.try_size(0)?);
+        ops::copy_::call(
+            &ops::narrow::call(&out, 0, 0, n)?,
+            &ops::narrow::call(&indices, 0, 0, n)?,
+            false,
+        )?;
+        if size > n {
+            ops::fill__scalar::call(
+                &ops::narrow::call(&out, 0, n, size - n)?,
+                Scalar::Long(fill_value),
+            )?;
+        }
+    }
+    Ok(out)
+}
+
+pub fn nonzero_static_out(
+    input: &Tensor,
+    size: i64,
+    fill_value: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    assert_no_overlap(out, input)?;
+    index_result(nonzero_static(input, size, fill_value)?, out)
 }

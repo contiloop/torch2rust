@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/TensorShape.h (missing: checks for _chunk_cat, clone_preserve_strides)
+//   partial aten/src/ATen/native/TensorShape.h (missing: checks for _chunk_cat)
 //   partial aten/src/ATen/native/TensorShape.cpp (missing: operators outside selection.rs, sparse and quantized paths, names)
 //   partial aten/src/ATen/native/AutogradComposite.cpp (missing: _fw_primal, _make_dual, _unpack_dual, _new_zeros_with_same_feature_meta, _has_same_storage_numel)
 
@@ -772,4 +772,60 @@ pub fn stack_out(tensors: &[Tensor], dim: i64, out: &Tensor) -> Result<Tensor> {
         }
     }
     ops::cat_out::call(&unsqueeze_all(tensors, dim)?, dim, out)
+}
+
+/// Preserve even gaps and the offset. Expanded destinations must instead be
+/// materialized so different logical elements can receive different values.
+fn clone_preserve_strides(input: &Tensor) -> Result<Tensor> {
+    use crate::memory_overlap::{MemOverlap, has_internal_overlap};
+    let meta = input.meta();
+    if has_internal_overlap(&meta) == MemOverlap::Yes {
+        return ops::clone::call(input, None);
+    }
+    let len = meta.storage()?.nbytes() / meta.itemsize();
+    let flat = ops::as_strided::call(input, &[len as i64], &[1], Some(0))?;
+    let copy = ops::clone::call(&flat, None)?;
+    ops::as_strided::call(&copy, meta.sizes(), meta.strides(), Some(meta.storage_offset()))
+}
+
+fn scatter_into(
+    input: &Tensor,
+    src: &Tensor,
+    view: impl FnOnce(&Tensor) -> Result<Tensor>,
+) -> Result<Tensor> {
+    let result = clone_preserve_strides(input)?;
+    let target = view(&result)?;
+    torch_check!(
+        target.sizes() == src.sizes(),
+        "expected src to have a size equal to the slice of self. src size = {:?}, slice size = {:?}",
+        src.sizes(),
+        target.sizes()
+    );
+    ops::copy_::call(&target, src, false)?;
+    Ok(result)
+}
+
+pub fn select_scatter(input: &Tensor, src: &Tensor, dim: i64, index: i64) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::select::call(x, dim, index))
+}
+
+pub fn slice_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    dim: i64,
+    start: Option<i64>,
+    end: Option<i64>,
+    step: i64,
+) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::slice::call(x, dim, start, end, step))
+}
+
+pub fn diagonal_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    offset: i64,
+    dim1: i64,
+    dim2: i64,
+) -> Result<Tensor> {
+    scatter_into(input, src, |x| ops::diagonal::call(x, offset, dim1, dim2))
 }

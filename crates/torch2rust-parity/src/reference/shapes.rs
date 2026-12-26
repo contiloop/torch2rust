@@ -4,6 +4,14 @@ use torch2rust_aten::native::pad_nd;
 
 kernel_family! { shapes
     CpuKernels {
+        masked_scatter_: indexing::masked_scatter_,
+        masked_select: indexing::masked_select,
+        masked_select_out: indexing::masked_select_out,
+        take: indexing::take,
+        take_out: indexing::take_out,
+        put_: indexing::put_,
+        nonzero_static: indexing::nonzero_static,
+        nonzero_static_out: indexing::nonzero_static_out,
         reflection_pad1d_out: pad_nd::edge_out::<0>,
         reflection_pad1d_backward_grad_input: padding_grad_impl::<1, 0>,
         reflection_pad3d_out: pad_nd::edge_out::<0>,
