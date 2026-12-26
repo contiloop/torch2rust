@@ -400,7 +400,10 @@ pub(crate) fn random_kernel(
     range: RandomRange,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    let elem = Elem::computed(iter.dtype(0), "random_")?;
+    let elem = match range {
+        RandomRange::FromTo { .. } => Elem::stored(iter.dtype(0), "random_")?,
+        _ => Elem::computed(iter.dtype(0), "random_")?,
+    };
     let (range, base) = match range {
         RandomRange::FromTo { range, base } => (range, base),
         // A range of 0 stands for all 2^64 numbers.

@@ -428,8 +428,7 @@ impl Stream {
 
     /// CubeCL cannot poll this queue. Wait for a completion guarantee.
     fn query(&self, py: Python<'_>) -> PyResult<bool> {
-        self.synchronize(py)?;
-        Ok(true)
+        without_gil(py, || self.0.try_query())
     }
 
     fn wait_stream(&self, py: Python<'_>, stream: &Stream) -> PyResult<()> {

@@ -545,7 +545,11 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
     "device": "idx: _int",
-    "Stream": "device: _device\nstream_id: _int",
+    "Stream": """
+def __new__(cls, device: Device = None, priority: _int = 0) -> Self: ...
+device: _device
+stream_id: _int
+""",
     # TypeInfo.cpp calls the keyword type. The upstream stub spells it dtype.
     "finfo": "def __new__(cls, type: _dtype = ...) -> Self: ...",
     "iinfo": "def __new__(cls, type: _dtype) -> Self: ...",

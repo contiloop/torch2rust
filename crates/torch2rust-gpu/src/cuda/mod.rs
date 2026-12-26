@@ -532,7 +532,17 @@ thread_local! {
     static STREAMS: std::cell::Cell<[u64; MAX_DEVICES]> = const { std::cell::Cell::new([0; MAX_DEVICES]) };
 }
 
+impl Default for Stream {
+    fn default() -> Self {
+        default_stream()
+    }
+}
+
 impl Stream {
+    pub fn new() -> Self {
+        Self::try_new().unwrap_or_else(|error| panic!("{error}"))
+    }
+
     pub fn try_new() -> Result<Self> {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         try_init()?;
@@ -552,6 +562,15 @@ impl Stream {
 
     pub fn synchronize(self) {
         self.try_synchronize().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// The runtime has no nonblocking poll. A successful query waits for the queue.
+    pub fn try_query(self) -> Result<bool> {
+        self.try_synchronize().map(|()| true)
+    }
+
+    pub fn query(self) -> bool {
+        self.try_query().unwrap_or_else(|error| panic!("{error}"))
     }
 
     pub fn try_record_event(self, event: &mut Event) -> Result<()> {

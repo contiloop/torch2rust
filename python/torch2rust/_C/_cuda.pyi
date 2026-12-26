@@ -55,7 +55,7 @@ def set_stream(stream: Stream):
 class Stream:
     def __eq__(self, o, /) -> _bool:
         ...
-    def __new__(cls, device=None, priority=0, **kwargs):
+    def __new__(cls, device: Device=None, priority: _int=0) -> Self:
         ...
     device: _device
     def query(self, /) -> _bool:

@@ -446,6 +446,28 @@ fn random_numbers_have_the_right_distribution() {
     let means: Vec<f64> = drawn.chunks(9999).map(|row| moments(row).0).collect();
     assert!(means[0] == 0.0 && (means[1] - 0.8).abs() < 0.025 && means[2] == 1.0);
 
+    // Bounded integer draws support every real storage type, even when
+    // unbounded random_ has no distribution for that dtype.
+    for dtype in [
+        ScalarType::Half,
+        ScalarType::BFloat16,
+        ScalarType::Char,
+        ScalarType::Short,
+        ScalarType::UInt16,
+        ScalarType::UInt32,
+        ScalarType::UInt64,
+    ] {
+        let draw = || {
+            let x = empty(1025, dtype);
+            ops::random__from::call(&x, 3, Some(27), Some(&generator(17))).unwrap();
+            x.to(ScalarType::Long).to_vec::<i64>()
+        };
+        let values = draw();
+        assert_eq!(values, draw());
+        assert!(values.iter().all(|x| (3..27).contains(x)));
+        assert!(values.windows(2).any(|pair| pair[0] != pair[1]));
+    }
+
     let x = empty(COUNT, ScalarType::Long);
     ops::random__from::call(&x, -3, Some(4), own).unwrap();
     let values = x.to_vec::<i64>();

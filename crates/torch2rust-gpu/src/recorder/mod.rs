@@ -346,6 +346,24 @@ fn call_optimizers(dtype: ScalarType) -> Result<()> {
 
 /// Calls that the two suites lack, or whose kernel depends on an earlier call.
 fn call_others() -> Result<()> {
+    for dtype in [
+        ScalarType::Char,
+        ScalarType::Short,
+        ScalarType::UInt16,
+        ScalarType::UInt32,
+        ScalarType::UInt64,
+        ScalarType::Float,
+        ScalarType::Half,
+        ScalarType::BFloat16,
+        ScalarType::Double,
+    ] {
+        let x = ops::empty::call(&[33], Some(dtype), None, Some(CUDA), None, None)?;
+        ops::random__from::call(&x, 3, Some(27), None)?;
+        if dtype.is_floating_type() {
+            ops::uniform_::call(&x, -1.0, 1.0, None)?;
+            ops::normal_::call(&x, 0.0, 1.0, None)?;
+        }
+    }
     let x = numbers(&[2, 3, 8, 8]);
     for exponent in [-2.0, 3.0] {
         ops::pow::call(&x, exponent.into())?;
