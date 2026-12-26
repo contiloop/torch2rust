@@ -91,7 +91,12 @@ def main():
     records = []
     module = importlib.import_module(f"suites.{suite}")
     cases = module.cases(cpu=True) if suite == "aten_ops" else module.cases()
+    # In a source checkout, generate the same arguments in the same order as
+    # the full suite. Only start CUDA workers for the requested family.
+    family = os.environ.get("TORCH2RUST_TEST_FAMILY") if suite.startswith("gpu_") else None
     for case in cases:
+        if family and os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1" and case.name != family:
+            continue
         assert isinstance(case, Case)
         records.append(run(case, blob))
     names = [record["name"] for record in records]

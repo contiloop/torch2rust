@@ -18,7 +18,7 @@ HAS_DOUBLE = ENABLED or os.environ.get("TORCH2RUST_PREPARE_CUDA") == "1"
 def prepared(suite):
     """The bundle contains arguments only. A checkout makes the same calls from source."""
     family = os.environ.get("TORCH2RUST_TEST_FAMILY")
-    if not ENABLED or not family:
+    if not ENABLED or not family or "TORCH2RUST_TEST_ROOT" not in os.environ:
         return None
     path = Path(os.environ["TORCH2RUST_TEST_ROOT"]) / "calls" / suite / f"{family}.json"
     return case(family, json.loads(path.read_text())["calls"], suite == "gpu_autograd_ops")
