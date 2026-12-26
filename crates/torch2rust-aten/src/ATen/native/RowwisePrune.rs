@@ -21,11 +21,7 @@ pub fn rowwise_prune(
         "compressed_indices_dtype should be either int(int32) or long(int64)."
     );
     torch_check!(mask.dtype() == ScalarType::Bool, "expected scalar type Bool");
-    torch_check_not_implemented!(
-        weight.is_cpu() && mask.is_cpu(),
-        "_rowwise_prune on {}",
-        weight.device()
-    );
+    torch_check!(weight.device() == mask.device(), "weights and mask must be on the same device");
     torch_check_not_implemented!(
         !weight.dtype().is_barebones_unsigned_type()
             && !weight.is_complex()
@@ -36,7 +32,16 @@ pub fn rowwise_prune(
     let mask = mask.try_reshape([-1])?;
     let indices = mask.try_nonzero()?.try_reshape([-1])?;
     let rows = weight.try_detach()?.try_index_select(0, &indices)?;
-    let ranks = ops::cumsum::call(&mask, 0, Some(dtype))?.try_sub_scalar(1)?;
-    let mapping = ops::where_scalarother::call(&mask, &ranks, (-1).into())?;
+    let ranks =
+        ops::arange::call(indices.numel().into(), Some(dtype), None, Some(weight.device()), None)?;
+    let mapping = ops::full::call(
+        &[mask.numel()],
+        (-1).into(),
+        Some(dtype),
+        None,
+        Some(weight.device()),
+        None,
+    )?;
+    ops::scatter_::call(&mapping, 0, &indices, &ranks)?;
     Ok((rows, mapping))
 }

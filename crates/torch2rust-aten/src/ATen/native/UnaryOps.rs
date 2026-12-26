@@ -394,7 +394,6 @@ pub fn frexp(x: &Tensor) -> Result<(Tensor, Tensor)> {
 }
 
 pub fn frexp_out(x: &Tensor, m: &Tensor, e: &Tensor) -> Result<(Tensor, Tensor)> {
-    torch_check_not_implemented!(!x.device().is_mps(), "frexp on mps");
     torch_check!(x.is_floating_point(), "torch.frexp() only supports floating-point dtypes");
     torch_check!(
         m.dtype() == x.dtype(),
@@ -406,20 +405,34 @@ pub fn frexp_out(x: &Tensor, m: &Tensor, e: &Tensor) -> Result<(Tensor, Tensor)>
     super::resize::resize_output(m, &shape)?;
     super::resize::resize_output(e, &shape)?;
     if !x.is_meta() {
-        // Widening to double is exact. Normalize subnormal doubles before
-        // replacing the exponent field with the bias for [0.5, 1).
-        let x = ops::to_dtype::call(&x.try_resolve_neg()?, ScalarType::Double, false, false, None)?;
-        let sub = x.try_abs()?.try_lt_scalar(f64::MIN_POSITIVE)?;
-        let normalized = ops::where_self::call(&sub, &x.try_mul_scalar(2f64.powi(54))?, &x)?;
-        let bits = normalized.try_view_dtype(ScalarType::Long)?;
-        let field = bits.try_bitwise_right_shift_tensor_scalar(52)?.try_bitwise_and_scalar(2047)?;
-        let finite = field.try_ne_scalar(2047)?.try_logical_and(&field.try_ne_scalar(0)?)?;
-        let exp = field.try_sub_scalar(1022)?.try_sub(&sub.try_mul_scalar(54)?)?;
+        // Normalize subnormals before extracting the binary exponent. Half
+        // and bfloat16 inputs widen exactly to float32 on both GPU targets.
+        let (real, integer, shift, mask, bias, scale, min) = if x.dtype() == ScalarType::Double {
+            (
+                ScalarType::Double,
+                ScalarType::Long,
+                52i64,
+                2047i64,
+                1022i64,
+                54i32,
+                f64::MIN_POSITIVE,
+            )
+        } else {
+            (ScalarType::Float, ScalarType::Int, 23, 255, 126, 24, f64::from(f32::MIN_POSITIVE))
+        };
+        let x = ops::to_dtype::call(&x.try_resolve_neg()?, real, false, false, None)?;
+        let sub = x.try_abs()?.try_lt_scalar(min)?;
+        let normalized = ops::where_self::call(&sub, &x.try_mul_scalar(2f64.powi(scale))?, &x)?;
+        let bits = normalized.try_view_dtype(integer)?;
+        let field =
+            bits.try_bitwise_right_shift_tensor_scalar(shift)?.try_bitwise_and_scalar(mask)?;
+        let finite = field.try_ne_scalar(mask)?.try_logical_and(&field.try_ne_scalar(0)?)?;
+        let exp = field.try_sub_scalar(bias)?.try_sub(&sub.try_mul_scalar(scale)?)?;
         let exp = ops::where_scalarother::call(&finite, &exp, 0.into())?;
         let fraction = bits
-            .try_bitwise_and_scalar(!(2047i64 << 52))?
-            .try_bitwise_or_scalar(1022i64 << 52)?
-            .try_view_dtype(ScalarType::Double)?;
+            .try_bitwise_and_scalar(!(mask << shift))?
+            .try_bitwise_or_scalar(bias << shift)?
+            .try_view_dtype(real)?;
         let fraction = ops::where_self::call(&finite, &fraction, &x)?;
         ops::copy_::call(m, &fraction, false)?;
         ops::copy_::call(e, &exp, false)?;

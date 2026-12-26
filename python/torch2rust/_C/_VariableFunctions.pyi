@@ -17,6 +17,36 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+@overload
+def __and__(input: Tensor, other: Tensor) -> Tensor:
+    ...
+@overload
+def __and__(input: Tensor, other: Number | _complex) -> Tensor:
+    ...
+@overload
+def __lshift__(input: Tensor, other: Tensor) -> Tensor:
+    ...
+@overload
+def __lshift__(input: Tensor, other: Number | _complex) -> Tensor:
+    ...
+@overload
+def __or__(input: Tensor, other: Tensor) -> Tensor:
+    ...
+@overload
+def __or__(input: Tensor, other: Number | _complex) -> Tensor:
+    ...
+@overload
+def __rshift__(input: Tensor, other: Tensor) -> Tensor:
+    ...
+@overload
+def __rshift__(input: Tensor, other: Number | _complex) -> Tensor:
+    ...
+@overload
+def __xor__(input: Tensor, other: Tensor) -> Tensor:
+    ...
+@overload
+def __xor__(input: Tensor, other: Number | _complex) -> Tensor:
+    ...
 def _adaptive_avg_pool2d(input: Tensor, output_size: _int | Sequence[_int]) -> Tensor:
     ...
 def _batch_norm_impl_index(input: Tensor, weight: Tensor | None, bias: Tensor | None, running_mean: Tensor | None, running_var: Tensor | None, training: _bool, momentum: _float, eps: _float, cudnn_enabled: _bool) -> tuple[Tensor, Tensor, Tensor, Tensor, _int]:

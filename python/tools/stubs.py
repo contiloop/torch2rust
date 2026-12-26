@@ -864,7 +864,7 @@ def native_stub(place):
         is_private |= name in HIDDEN.get(place, ())
         if isinstance(value, (_C.dtype, _C.layout, _C.memory_format)):
             lines.append(f"{name}: {type(value).__name__}")
-        elif (name.startswith("__") and name not in written) or isinstance(value, types.ModuleType) or is_private:
+        elif (name.startswith("__") and name not in written and not (place == "_VariableFunctions" and callable(value))) or isinstance(value, types.ModuleType) or is_private:
             continue
         elif name in written:
             lines += [ast.unparse(node) for node in written[name]]

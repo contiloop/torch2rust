@@ -15,6 +15,12 @@ INTEGERS = ["uint8", "int8", "int16", "int32", "int64"]
 FLOATS = ["float16", "bfloat16", "float32", "float64"]
 
 
+def on_cpu(function, *args, **kwargs):
+    """Use PyTorch CPU values for CUDA kernels absent from PyTorch MPS."""
+    tensors = [x.cpu() if isinstance(x, torch.Tensor) else x for x in args]
+    return function(*tensors, **kwargs).to("mps")
+
+
 def compare(run, *, reference=None):
     try:
         expected = run(torch) if reference is None else reference()
@@ -126,6 +132,8 @@ def test_classification(dtype, device):
         def run(m):
             a = tensor(m)
             b = m.tensor([3], dtype=getattr(m, dtype), device=device)
+            if m is torch and device == "mps" and name in ("lcm", "heaviside"):
+                return on_cpu(getattr(m, name), a, b)
             return getattr(m, name)(a, b)
         compare(run)
 
@@ -200,11 +208,20 @@ def test_special(dtype, device):
         return m.tensor([-2, -1, -0.5, 0.0, 0.2, 0.75, 1, 2], dtype=getattr(m, dtype), device=device)
 
     for name in "erf erfc erfinv erfcx expit expm1 exp2 sinc log1p ndtr ndtri log_ndtr entr round".split():
-        compare(lambda m: getattr(m.special, name)(x(m)))
+        def unary(m):
+            f = getattr(m.special, name)
+            return on_cpu(f, x(m)) if m is torch and device == "mps" and name in ("ndtri", "log_ndtr") else f(x(m))
+        compare(unary)
     for name in [*(p + "chebyshev_polynomial_" + k for p in ("", "shifted_") for k in "tuvw"),
                  "hermite_polynomial_h", "hermite_polynomial_he", "legendre_polynomial_p", "laguerre_polynomial_l"]:
-        compare(lambda m: getattr(m.special, name)(x(m), 3))
-        compare(lambda m: getattr(m.special, name)(0.25, x(m)))
+        def polynomial(m, left):
+            args = (0.25, x(m)) if left else (x(m), 3)
+            f = getattr(m.special, name)
+            if m is torch and device == "mps" and name.startswith(("legendre", "laguerre")):
+                return on_cpu(f, *args)
+            return f(*args)
+        compare(lambda m: polynomial(m, False))
+        compare(lambda m: polynomial(m, True))
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -265,9 +282,9 @@ def test_membership_hash_and_frexp(dtype, device):
     compare(lambda m: m.isin(x(m), x(m)[0], invert=True))
     compare(lambda m: m.isin(x(m), 1))
     compare(lambda m: m.isin(2, x(m)))
-    compare(lambda m: m.hash_tensor(x(m), dim=[1]))
+    compare(lambda m: on_cpu(m.hash_tensor, x(m), dim=[1]) if m is torch and device == "mps" else m.hash_tensor(x(m), dim=[1]))
     for index in (0, 1):
-        compare(lambda m: m.frexp(x(m))[index])
+        compare(lambda m: m.frexp(x(m).cpu())[index].to(device) if m is torch else m.frexp(x(m))[index])
 
 
 @pytest.mark.parametrize("device", DEVICES)

@@ -828,7 +828,6 @@ pub fn hash_shape(
 /// types and sign extends integers. Keep every intermediate on the device.
 pub fn hash_out(a: &Tensor, dim: &[i64], _keepdim: bool, mode: i64, out: &Tensor) -> Result<()> {
     torch_check!(mode == 0, "Unknown hash_tensor mode: {mode}");
-    torch2rust_c10::torch_check_not_implemented!(!a.device().is_mps(), "hash_tensor on mps");
     if a.numel() == 0 {
         out.try_zero_()?;
         return Ok(());
@@ -839,7 +838,30 @@ pub fn hash_out(a: &Tensor, dim: &[i64], _keepdim: bool, mode: i64, out: &Tensor
         a.dtype()
     );
     let mask = super::reduce_ops_utils::make_dim_mask(Some(dim), a.dim(), false)?;
-    let mut x = if a.is_floating_point() {
+    let mut x = if a.is_floating_point() && a.device().is_mps() {
+        // Metal lacks double. Form the same IEEE payload from float32's
+        // sign, exponent and significand using 64-bit integer operations.
+        let a = ops::to_dtype::call(&a.try_resolve_neg()?, ScalarType::Float, false, false, None)?;
+        let (m, e) = ops::frexp::call(&a)?;
+        let bits = ops::to_dtype::call(
+            &m.try_view_dtype(ScalarType::Int)?,
+            ScalarType::Long,
+            false,
+            false,
+            None,
+        )?;
+        let sign = bits
+            .try_bitwise_and_scalar(i64::from(i32::MIN))?
+            .try_bitwise_left_shift_tensor_scalar(32)?;
+        let fraction =
+            bits.try_bitwise_and_scalar(0x7fffff)?.try_bitwise_left_shift_tensor_scalar(29)?;
+        let biased =
+            ops::to_dtype::call(&e, ScalarType::Long, false, false, None)?.try_add_scalar(1022)?;
+        let exponent = ops::where_scalarother::call(&a.try_isfinite()?, &biased, 2047.into())?;
+        let exponent = ops::where_scalarself::call(&a.try_eq_scalar(0.)?, 0.into(), &exponent)?;
+        sign.try_bitwise_or(&fraction)?
+            .try_bitwise_or(&exponent.try_bitwise_left_shift_tensor_scalar(52)?)?
+    } else if a.is_floating_point() {
         ops::to_dtype::call(&a.try_resolve_neg()?, ScalarType::Double, false, false, None)?
             .try_view_dtype(ScalarType::Long)?
     } else {

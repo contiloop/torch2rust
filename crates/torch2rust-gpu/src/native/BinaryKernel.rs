@@ -389,9 +389,6 @@ fn tanh_backward<F: Float>(grad: F, y: F) -> F {
 }
 
 pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
-    if iter.device(0).is_mps() && matches!(op, Binary::Heaviside) {
-        return Err(torch2rust_c10::torch_error!(NotImplemented, "heaviside on mps"));
-    }
     use super::complex::{Op, pointwise};
     if iter.common_dtype().is_complex_type() {
         let op = match op {
@@ -838,7 +835,7 @@ fn lcm<I: Int>(a: I, b: I) -> I {
 
 pub(crate) fn gcd_kernel(it: &TensorIterator, lcm: bool) -> Result<()> {
     let op = if lcm { IntBinary::Lcm } else { IntBinary::Gcd };
-    if (lcm && it.device(0).is_mps()) || !it.common_dtype().is_integral_type(false) {
+    if !it.common_dtype().is_integral_type(false) {
         return Err(torch2rust_c10::torch_error!(
             NotImplemented,
             "{op:?} for {} on {}",
@@ -909,8 +906,8 @@ fn polynomial<F: Float>(x: F, order: F, limit: F, #[comptime] op: Polynomial) ->
 pub(crate) fn polynomial_kernel(it: &TensorIterator, op: Polynomial) -> Result<()> {
     let mps = it.device(0).is_mps();
     let dtype = it.common_dtype();
-    if (mps && matches!(op, Polynomial::LaguerreL | Polynomial::LegendreP))
-        || (!mps && dtype.is_reduced_floating_type())
+    if (!mps || matches!(op, Polynomial::LaguerreL | Polynomial::LegendreP))
+        && dtype.is_reduced_floating_type()
     {
         return Err(torch2rust_c10::torch_error!(
             NotImplemented,

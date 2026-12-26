@@ -310,7 +310,8 @@ impl Drop for Call {
 /// Whether this is the first call of an operator.
 fn is_first(place: usize) -> bool {
     use std::sync::atomic::{AtomicBool, Ordering};
-    static SEEN: [AtomicBool; 1024] = [const { AtomicBool::new(false) }; 1024];
+    static SEEN: [AtomicBool; OPERATORS.len()] =
+        [const { AtomicBool::new(false) }; OPERATORS.len()];
     !SEEN[place].swap(true, Ordering::Relaxed)
 }
 

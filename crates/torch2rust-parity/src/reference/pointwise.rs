@@ -62,7 +62,10 @@ kernel_family! { pointwise
         digamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Digamma",x,0.0))),
         lgamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Lgamma",x,0.0))),
         i0_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I0",x,0.0))),
-        special_i0e_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I0e",x,0.0))),
+        special_i0e_out: |it,_,_| {
+            let dtype=it.dtype(1);
+            elementwise(it,real(|x|reference_i0e(x,dtype)))
+        },
         special_i1_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I1",x,0.0))),
         special_i1e_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I1e",x,0.0))),
         igamma_out: |it,_,_,_| elementwise(it,reals(|[a,b]|reference_gamma("Igamma",a,b))),
@@ -77,7 +80,10 @@ kernel_family! { pointwise
         copysign_out: |it,_,_,_| elementwise(it,reals(|[a,b]|a.copysign(b))),
         logaddexp_out: |it,_,_,_| elementwise(it,reals(|[a,b]|(a.exp()+b.exp()).ln())),
         logaddexp2_out: |it,_,_,_| elementwise(it,reals(|[a,b]|(a.exp2()+b.exp2()).log2())),
-        xlogy_outtensor: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==0.0 && !b.is_nan(){0.0}else{a*b.ln()})),
+        xlogy_outtensor: |it,_,_,_| {
+            let dtype=it.common_dtype();
+            elementwise(it,reals(|[a,b]|if a==0.0 && !b.is_nan(){0.0}else if dtype==ScalarType::Half{a*in_type(b.ln().into(),dtype).to_double()}else{a*b.ln()}))
+        },
         special_xlog1py_out: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==0.0 && !b.is_nan(){0.0}else{a*b.ln_1p()})),
         nextafter_out: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==b{b}else if a<b{a.next_up()}else{a.next_down()})),
         logit_backward_grad_input: |it,_,_,eps,_|reference_logit_backward(it,eps),
@@ -243,7 +249,13 @@ kernel_family! { pointwise
                 elementwise(iter, real(f64::round_ties_even))
             })
         },
-        rsqrt_out: |iter, _, _| elementwise(iter, real(|x| 1.0 / x.sqrt())),
+        rsqrt_out: |it,_,_| {
+            let dtype=it.dtype(1);
+            elementwise(it,real(|x|{
+                let root=if cfg!(target_arch="aarch64") && dtype==ScalarType::Half { in_type(x.sqrt().into(),dtype).to_double() }else{x.sqrt()};
+                1.0/root
+            }))
+        },
         sgn_out: |iter, _, _| elementwise(iter, |x| match x[0] {
             Scalar::ComplexDouble(z) => {
                 let r = z.re.hypot(z.im);
@@ -651,4 +663,25 @@ fn reference_bessel(name: &str, x: f64) -> f64 {
     }
     let c = (x / 2.).ln() - reference_gamma("Digamma", 1., 0.);
     2. / PI * if first { c * j1 - j0 / x - derivative } else { c * j0 + correction }
+}
+
+fn reference_i0e(x: f64, dtype: ScalarType) -> f64 {
+    use torch2rust_aten::native::math::{I0E_A, I0E_B};
+    if !dtype.is_reduced_floating_type() {
+        return reference_gamma("I0e", x, 0.);
+    }
+    let round = |v: f64| in_type(v.into(), dtype).to_double();
+    let x = x.abs();
+    let (z, c) = if x <= 8. {
+        (round(round(x / 2.) - 2.), I0E_A)
+    } else {
+        (round(round(32. / x) - 2.), I0E_B)
+    };
+    let mut p = vec![0., 0.];
+    for &v in c {
+        let i = p.len();
+        p.push(round(round(round(z * p[i - 1]) - p[i - 2]) + round(v)));
+    }
+    let y = round((p[p.len() - 1] - p[p.len() - 3]) * 0.5);
+    if x <= 8. { y } else { y / round(x.sqrt()) }
 }

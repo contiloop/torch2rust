@@ -506,6 +506,16 @@ fn defined_kernels() -> BTreeSet<(String, Option<String>)> {
 /// prepares tensors for them, and joined commands.
 const NOT_ON_CUDA: &[&str] = &[
     "Attention",
+    // Metal defines Boolean shifts and remainders. CUDA rejects them.
+    "Bits::BoolLeft",
+    "IntBinary::BoolRemainder",
+    // Device-specific rounding, signed zero, and integer division by zero.
+    "IntBinary::MetalFloor",
+    "IntBinary::MetalLongFloor",
+    "IntBinary::MetalTrunc",
+    "RealBinary::MetalFloor",
+    "RealBinary::MetalRemainder",
+    "Real::MetalLogit",
     "CorrelatePoints",
     "CorrelateSmallTiles",
     "FinishWeight",

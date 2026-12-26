@@ -208,6 +208,22 @@ pub enum Op {
     Zeta,
 }
 pub fn unary(it: &mut TensorIterator, op: Op, order: i64) -> Result<()> {
+    // Unlike i0 and i1e the CPU i0e recurrence rounds after every
+    // operation in the input dtype. Its derivative sees the rounded result.
+    if matches!(op, Op::I0e) && it.dtype(0).is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(it.dtype(0),"i0e_cpu",[Half:f16,BFloat16:bf16],T=>{
+            unary_kernel(it,grain::FUNCTION,|x:T|{
+                let x=T::from_f32(x.to_f32().abs());
+                let two=T::from_f32(2.);
+                let small=x<=T::from_f32(8.);
+                let (z,coeffs)=if small{(x/two-two,I0E_A)}else{(T::from_f32(32.)/x-two,I0E_B)};
+                let (mut a,mut b,mut c)=(T::ZERO,T::ZERO,T::ZERO);
+                for &v in coeffs {(a,b,c)=(z*a-b+T::from_f64(v),a,b);}
+                let value=(a-c)/two;
+                if small{value}else{value/T::from_f32(x.to_f32().sqrt())}
+            })
+        });
+    }
     at_dispatch_floating_types!(it.dtype(0),"special_cpu",[Half:f16,BFloat16:bf16],T=>{
         unary_kernel(it,grain::FUNCTION,|x:T|{
             let v=converted(x);

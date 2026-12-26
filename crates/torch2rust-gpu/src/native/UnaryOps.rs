@@ -481,7 +481,7 @@ fn special_entr<F: Float>(x: F) -> F {
 pub(crate) fn special(it: &TensorIterator, op: Real) -> Result<()> {
     let mps = it.device(0).is_mps();
     let dtype = it.dtype(0);
-    if (mps && matches!(op, Real::Ndtri | Real::LogNdtr))
+    if (dtype.is_reduced_floating_type() && matches!(op, Real::Ndtri | Real::LogNdtr))
         || (!mps
             && dtype.is_reduced_floating_type()
             && matches!(op, Real::Ndtri | Real::LogNdtr | Real::Erfcx))
