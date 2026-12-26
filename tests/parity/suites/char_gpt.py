@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import torch
-from parity import Case
+from parity import TRAINING_DEVICE as DEVICE, Case
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "examples/python"))
@@ -27,11 +27,10 @@ STEPS = 100
 LENGTH = 100
 # The part of the text for tests that the program uses here, so that the test in Rust stays short.
 HELD_OUT = 10_000
-CPU = torch.device("cpu")
 
 
 def make(text):
-    model = example.GPT(len(text.chars))
+    model = example.GPT(len(text.chars)).to(DEVICE)
     return model, torch.optim.AdamW(model.parameters(), lr=3e-4)
 
 
@@ -42,7 +41,7 @@ def steps(text):
     starts = torch.randint(len(text.train) - example.CONTEXT, (STEPS, example.BATCH_SIZE))
     grads, losses = [], []
     for batch in starts:
-        losses.append(example.train_step(model, optimizer, *example.windows(text.train, batch)))
+        losses.append(example.train_step(model, optimizer, *(x.to(DEVICE) for x in example.windows(text.train, batch))))
         grads = grads or [param.grad.clone() for param in model.parameters()]
     names = [name for name, _ in model.named_parameters()]
     outputs = [*params, starts, *grads, torch.stack(losses)]
@@ -52,9 +51,9 @@ def steps(text):
 def program(text):
     torch.manual_seed(SEED)
     model, optimizer = make(text)
-    loss = example.train(model, optimizer, text.train, STEPS, CPU)
-    losses = torch.tensor([loss, example.test(model, text.test[:HELD_OUT], CPU)], dtype=torch.float64)
-    written = example.generate(model, torch.zeros(1, dtype=torch.int64), LENGTH, CPU)
+    loss = example.train(model, optimizer, text.train, STEPS, DEVICE)
+    losses = torch.tensor([loss, example.test(model, text.test[:HELD_OUT], DEVICE)], dtype=torch.float64)
+    written = example.generate(model, torch.zeros(1, dtype=torch.int64), LENGTH, DEVICE)
     args = {"seed": SEED, "steps": STEPS, "held_out": HELD_OUT, "length": LENGTH, "text": text.decode(written)}
     return Case("program", "training", lambda: [losses], args=args)
 

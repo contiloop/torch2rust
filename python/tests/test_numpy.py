@@ -90,10 +90,11 @@ def test_errors(i):
 
 
 def test_a_tensor_on_the_gpu_is_no_array():
-    if not (torch.backends.mps.is_available() and torch2rust.backends.mps.is_available()):
+    device = "cuda" if torch2rust.cuda.is_available() else "mps"
+    if device == "mps" and not (torch.backends.mps.is_available() and torch2rust.backends.mps.is_available()):
         pytest.skip("there is no GPU")
-    same(lambda m: m.ones(2, device="mps").numpy())
-    same(lambda m: m.ones(2, device="mps").numpy(force=True).tolist())
+    same(lambda m: m.ones(2, device=device).numpy())
+    same(lambda m: m.ones(2, device=device).numpy(force=True).tolist())
 
 
 def test_a_program_without_gradients_can_have_the_array(m):

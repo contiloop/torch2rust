@@ -3,20 +3,20 @@
 import json
 
 import torch
-from suites import aten_ops, gpu_aten_ops
+from suites import aten_ops, gpu_aten_ops, gpu_cuda
 
 MOVES = [
-    ["mps", "cpu", "float32"],
-    ["cpu", "mps", "float32"],
-    ["mps", "cpu", "float16"],
-    ["cpu", "mps", "float16"],
-    ["mps", "mps", "float16"],
+    [gpu_cuda.DEVICE, "cpu", "float32"],
+    ["cpu", gpu_cuda.DEVICE, "float32"],
+    [gpu_cuda.DEVICE, "cpu", "float16"],
+    ["cpu", gpu_cuda.DEVICE, "float16"],
+    [gpu_cuda.DEVICE, gpu_cuda.DEVICE, "float16"],
 ]
 
 
 def moves():
     """The gradient of a tensor that goes from one device to another, by way of a transposed view."""
-    if not gpu_aten_ops.HAS_MPS:
+    if not gpu_cuda.ENABLED and not gpu_aten_ops.HAS_MPS:
         return [torch.frombuffer(bytearray(b"[]"), dtype=torch.uint8)]
     records, grads = [], []
     for start, end, kind in MOVES:

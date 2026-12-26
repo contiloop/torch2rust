@@ -63,6 +63,8 @@ def compare():
         devices.append("mps")
     else:
         print("skipped: there is no device mps")
+    if torch2rust.cuda.is_available() and torch.cuda.is_available():
+        devices = ["cuda"]
     failed = []
     for name in ("mnist_mlp", "mnist_cnn"):
         for device in devices:
@@ -81,6 +83,12 @@ def compare():
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:
+        assert has_data()
+        for module in ("torch", "torch2rust"):
+            for name in ("mnist_mlp", "mnist_cnn", "char_gpt"):
+                example(name, importlib.import_module(module))
+        return
     if len(sys.argv) == 1:
         compare()
         return

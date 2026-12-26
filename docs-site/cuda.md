@@ -39,12 +39,15 @@ The first use of the device prints a warning.
 
 ## Trying it
 
-This compares more than 40,000 calls on your GPU with PyTorch:
+This compares calls with PyTorch on the same NVIDIA GPU. The second Python environment uses the CUDA 12.6 wheel.
+The usual environment stays on the CPU. The experiment is still unverified on NVIDIA hardware.
 
 ```sh
 git clone https://github.com/contiloop/torch2rust && cd torch2rust
 cargo xtask setup
+uv sync --locked --project tests/nvidia
 TORCH2RUST_EXPERIMENTAL_CUDA=1 cargo test -p torch2rust-gpu --features cuda --test ops --test special_values
+TORCH2RUST_EXPERIMENTAL_CUDA=1 cargo test -p torch2rust-autograd -p torch2rust-gpu --features cuda --test gpu
 ```
 
 [Tell us](https://github.com/contiloop/torch2rust/issues) what comes out, also if everything passes.

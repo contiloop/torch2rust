@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 import torch
-from parity import Case
+from parity import TRAINING_DEVICE as DEVICE, Case
 from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -34,14 +34,14 @@ BATCH_SIZE = 64
 
 def steps(train_data):
     torch.manual_seed(SEED)
-    model = example.Net()
+    model = example.Net().to(DEVICE)
     params = [param.detach().clone() for param in model.parameters()]
     batches = torch.randperm(len(train_data))[: STEPS * BATCH_SIZE].reshape(STEPS, BATCH_SIZE)
     model.double()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     grads, losses = [], []
     for images, labels in DataLoader(train_data, batch_sampler=batches.tolist()):
-        losses.append(example.train_step(model, optimizer, images.double(), labels))
+        losses.append(example.train_step(model, optimizer, images.double().to(DEVICE), labels.to(DEVICE)))
         grads = grads or [param.grad.clone() for param in model.parameters()]
     return [*params, batches, *grads, torch.stack(losses)]
 
