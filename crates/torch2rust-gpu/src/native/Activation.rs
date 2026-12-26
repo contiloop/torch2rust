@@ -145,12 +145,39 @@ impl Operation for LogSigmoid {
     }
 }
 
+// MPS forms the two constants in the input dtype, then evaluates in float32.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ReducedGelu(bool);
+
+#[cube]
+fn reduced_gelu<F: Float>(grad: F, x: F, root: F, scale: F, #[comptime] backward: bool) -> F {
+    let cdf = F::new(0.5_f32) * (F::new(1.0_f32) + (x * root).erf());
+    if backward {
+        grad * (cdf + x * (scale * (F::new(-0.5_f32) * x * x).exp()))
+    } else {
+        x * cdf
+    }
+}
+
+impl Operation for ReducedGelu {
+    fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
+        let i = usize::from(self.0);
+        smallvec![reduced_gelu::expand::<T>(scope, x[0], x[i], x[i+1], x[i+2], self.0)]
+    }
+}
+
 pub(crate) fn activation_kernel(
     iter: &TensorIterator,
     op: Activation,
     constants: &[Scalar],
 ) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
+    if iter.common_device().is_mps() && compute != compute.opmath()
+        && matches!(op, Activation::Gelu | Activation::GeluBackward) {
+        let rounded = |x: f32| super::elem::checked(x.into(), iter.common_dtype());
+        let values = [rounded(FRAC_1_SQRT_2)?, rounded(FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5)?];
+        return elementwise(iter, compute, ReducedGelu(op == Activation::GeluBackward), &values);
+    }
     elementwise(iter, compute, op, constants)
 }
 
@@ -176,5 +203,5 @@ pub(crate) fn threshold_backward_kernel(iter: &TensorIterator, threshold: Scalar
 }
 
 pub(crate) fn log_sigmoid_kernel(iter: &TensorIterator) -> Result<()> {
-    elementwise(iter, Elem::floating(iter.common_dtype(), "log_sigmoid")?, LogSigmoid, &[])
+    elementwise(iter, Elem::real(iter.common_dtype(), "log_sigmoid")?, LogSigmoid, &[])
 }

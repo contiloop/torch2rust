@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The experiment with GPUs of NVIDIA, which nobody has run on such a GPU yet.
+"""Experimental CUDA support with limited hardware testing.
 
 It is switched off until a program calls ``enable_experimental`` or gets the environment variable
 ``TORCH2RUST_EXPERIMENTAL_CUDA=1``.
@@ -9,11 +9,30 @@ from .. import _C
 from .._C import OutOfMemoryError
 from .._C._cuda import (
     current_device,
+    Stream,
+    StreamContext,
+    Event,
+    current_stream,
+    default_stream,
+    stream,
+    set_stream,
+    get_device_properties,
+    get_device_capability,
+    is_bf16_supported,
+    is_tf32_supported,
+    mem_get_info,
+    memory_stats,
+    memory_summary,
+    set_per_process_memory_fraction,
+    get_per_process_memory_fraction,
+    device,
     device_count,
+    device_of,
     empty_cache,
     enable_experimental,
     get_device_name,
     get_rng_state,
+    get_rng_state_all,
     init,
     initial_seed,
     is_available,
@@ -28,8 +47,11 @@ from .._C._cuda import (
     seed_all,
     set_device,
     set_rng_state,
+    set_rng_state_all,
     synchronize,
 )
+
+from . import memory, random, streams
 
 
 def __getattr__(name):

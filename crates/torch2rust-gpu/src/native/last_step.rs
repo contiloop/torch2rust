@@ -40,19 +40,19 @@ impl Last {
 
 /// Takes the last step for an element. `place` is its place in `old`.
 #[cube]
-pub(super) fn finish(
-    value: f32,
-    old: &[f32],
+pub(super) fn finish<F: Float>(
+    value: F,
+    old: &[F],
     place: u32,
     limit: f32,
     #[comptime] last: Last,
-) -> f32 {
+) -> F {
     if comptime!(last == Last::ClampMin) {
-        at_least::<f32>(value, limit)
+        at_least::<F>(value, F::cast_from(limit))
     } else if comptime!(last == Last::ThresholdBackward) {
-        threshold_backward::<f32>(old[place as usize], value, limit)
+        threshold_backward::<F>(old[place as usize], value, F::cast_from(limit))
     } else if comptime!(last == Last::GeluBackward) {
-        gelu_backward::<f32>(value, old[place as usize])
+        gelu_backward::<F>(value, old[place as usize])
     } else {
         value
     }

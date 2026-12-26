@@ -33,8 +33,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{
-    Access, Allocator, DataPtr, Device, DeviceType, ErrorKind, Result, ScalarType, set_allocator,
-    torch_check, torch_check_with,
+    Access, Allocator, DataPtr, Device, DeviceType, Result, ScalarType, set_allocator, torch_check,
+    torch_check_with,
 };
 use torch2rust_parity::Suite;
 use torch2rust_parity::calls::{Setting, compare};
@@ -299,8 +299,8 @@ fn numbers(sizes: &[i64]) -> Tensor {
     Tensor::from_vec(vec![1f32; count], sizes).to(CUDA)
 }
 
-fn call_optimizers() -> Result<()> {
-    let state = |used: bool| if used { vec![numbers(&[3])] } else { vec![] };
+fn call_optimizers(dtype: ScalarType) -> Result<()> {
+    let state = |used: bool| if used { vec![numbers(&[3]).to(dtype)] } else { vec![] };
     let flags = |bits: usize| -> [bool; 5] { std::array::from_fn(|i| bits >> i & 1 == 1) };
     for bits in 0..32 {
         let [has_decay, has_momentum, nesterov, maximize, is_first] = flags(bits);
@@ -346,6 +346,24 @@ fn call_optimizers() -> Result<()> {
 
 /// Calls that the two suites lack, or whose kernel depends on an earlier call.
 fn call_others() -> Result<()> {
+    for dtype in [
+        ScalarType::Char,
+        ScalarType::Short,
+        ScalarType::UInt16,
+        ScalarType::UInt32,
+        ScalarType::UInt64,
+        ScalarType::Float,
+        ScalarType::Half,
+        ScalarType::BFloat16,
+        ScalarType::Double,
+    ] {
+        let x = ops::empty::call(&[33], Some(dtype), None, Some(CUDA), None, None)?;
+        ops::random__from::call(&x, 3, Some(27), None)?;
+        if dtype.is_floating_type() {
+            ops::uniform_::call(&x, -1.0, 1.0, None)?;
+            ops::normal_::call(&x, 0.0, 1.0, None)?;
+        }
+    }
     let x = numbers(&[2, 3, 8, 8]);
     for exponent in [-2.0, 3.0] {
         ops::pow::call(&x, exponent.into())?;
@@ -376,6 +394,24 @@ fn call_others() -> Result<()> {
     Ok(())
 }
 
+/// Representative double launches must succeed even if a suite records an error.
+fn record_double() {
+    let x = numbers(&[17, 33]).to(ScalarType::Double);
+    let y = numbers(&[33, 16]).to(ScalarType::Double);
+    let z = numbers(&[33, 3]).to(ScalarType::Double);
+    for result in [
+        ops::exp::call(&x),
+        ops::add_scalar::call(&x, 1.00000000001.into(), 1.into()),
+        ops::mm::call(&x, &y),
+        ops::mm::call(&x, &z),
+        ops::sum::call(&x, None),
+        ops::mean_dim::call(&x, Some(&[0]), false, None),
+        ops::zeros::call(&[2], Some(ScalarType::Double), None, Some(CUDA), None),
+    ] {
+        assert_eq!(result.unwrap().dtype(), ScalarType::Double);
+    }
+}
+
 /// All kernels that the operators launch on a GPU of NVIDIA.
 fn record_all() -> Vec<Recorded> {
     start();
@@ -389,12 +425,25 @@ fn record_all() -> Vec<Recorded> {
                     let next = cases.lock().pop();
                     let Some(case) = next else { return };
                     HAS_RESULT.set(!["overlaps", "variants"].contains(&case.name.as_str()));
-                    compare(&on_cuda::on_cuda(case), &OnlyCalls);
+                    let mut case = on_cuda::on_cuda(case);
+                    compare(&case, &OnlyCalls);
+                    // The Mac suite has no doubles. Replay the same shapes on the
+                    // CUDA recorder, leaving integer indices and masks alone.
+                    let text = case.args["calls"].to_string();
+                    if text.contains("\"float32\"") {
+                        case.args["calls"] =
+                            serde_json::from_str(&text.replace("\"float32\"", "\"float64\""))
+                                .unwrap();
+                        compare(&case, &OnlyCalls);
+                    }
                 }
             });
         }
     });
-    call_optimizers().unwrap();
+    record_double();
+    for dtype in [ScalarType::Float, ScalarType::Double, ScalarType::Half, ScalarType::BFloat16] {
+        call_optimizers(dtype).unwrap();
+    }
     call_others().unwrap();
     RECORDS.lock().clone()
 }
@@ -461,6 +510,10 @@ const NOT_ON_CUDA: &[&str] = &[
     "Nll::CrossEntropy",
     "Pack",
     "Prepare",
+    // Only Metal uses the input dtype for these intermediate roundings.
+    "ReducedGelu",
+    "ReducedLerp",
+    "Scaled",
     "SmallTiles",
     "Tile",
     "TransformTiles",
@@ -519,26 +572,9 @@ fn many_groups_become_several_commands() {
     assert!(y.numel() / 4 > many);
 }
 
-/// PyTorch has the type on `cuda`. Here no kernel does, and nothing converts it without a word.
+/// The CUDA recorder must reach the double kernels without constructing a Metal program.
 #[test]
-fn float64_is_an_error_that_names_the_operator() {
+fn double_tensors_and_results_keep_their_type() {
     start();
-    let x = numbers(&[2, 2]);
-    let doubles = Tensor::from_slice(&[1f64, 2.0], [2]);
-    let results = [
-        doubles.try_to(CUDA),
-        x.try_to(ScalarType::Double),
-        ops::zeros::call(&[2], Some(ScalarType::Double), None, Some(CUDA), None),
-        ops::sum::call(&x, Some(ScalarType::Double)),
-    ];
-    for result in results {
-        let error = result.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotImplemented, "{error}");
-        for part in ["\"empty", "float64", "'cuda'"] {
-            assert!(error.message().contains(part), "{error}");
-        }
-    }
-    // A number of the program is no tensor of the type.
-    ops::add_scalar::call(&x, 0.5.into(), 1.into()).unwrap();
-    assert_eq!(x.try_to(torch2rust_c10::DeviceType::CPU).unwrap().dtype(), ScalarType::Float);
+    record_double();
 }

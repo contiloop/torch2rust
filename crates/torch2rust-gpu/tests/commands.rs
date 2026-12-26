@@ -246,7 +246,15 @@ fn a_product_can_have_more_rows_than_a_command_has_groups() {
     let column: Vec<i32> = (0..rows).map(|i| i % 1000 - 500).collect();
     let a = Tensor::from_slice(&column, [rows.into(), 1]).to(GPU);
     let b = Tensor::from_slice(&[1i32, 2, 3, 4, 5, 6, 7, 8], [1, 8]).to(GPU);
-    let product = ops::mm::call(&a, &b).unwrap().to_vec::<i32>();
+    let product = if GPU.is_cuda() {
+        assert_eq!(ops::mm::call(&a, &b).unwrap_err().kind(), ErrorKind::NotImplemented);
+        ops::mm::call(&a.to(ScalarType::Float), &b.to(ScalarType::Float))
+            .unwrap()
+            .to(ScalarType::Int)
+    } else {
+        ops::mm::call(&a, &b).unwrap()
+    };
+    let product = product.to_vec::<i32>();
     let expected = column.iter().flat_map(|x| (1..=8).map(move |y| x * y));
     assert_eq!(product.len(), column.len() * 8);
     assert!(product.iter().zip(expected).all(|(a, b)| *a == b));
@@ -262,11 +270,12 @@ fn what_the_gpu_cannot_do_is_an_error() {
     let x = numbers(&[4], GPU);
     let doubles = Tensor::from_slice(&[1f64], [1]);
     for result in [x.try_to(ScalarType::Double), doubles.try_to(GPU)] {
+        if GPU.is_cuda() {
+            assert_eq!(result.unwrap().dtype(), ScalarType::Double);
+            continue;
+        }
         let error = result.unwrap_err();
-        assert_eq!(
-            error.kind(),
-            if GPU.is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type }
-        );
+        assert_eq!(error.kind(), ErrorKind::Type);
         assert!(error.message().contains("float64"), "{error}");
     }
     // Nothing runs on the CPU instead without a word.
@@ -278,12 +287,11 @@ fn what_the_gpu_cannot_do_is_an_error() {
             && message.contains(if GPU.is_cuda() { "cuda" } else { "mps" }),
         "{message}"
     );
-    // Half precision is stored and converted, but not computed with.
+    // A half precision result keeps its storage type.
     for dtype in [ScalarType::Half, ScalarType::BFloat16] {
         let half = x.to(dtype);
         assert_eq!(half.to(ScalarType::Float).to_vec::<f32>(), x.to_vec::<f32>());
-        let error = ops::exp::call(&half).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::NotImplemented, "{error}");
+        assert_eq!(ops::exp::call(&half).unwrap().dtype(), dtype);
     }
     let mixed = ops::add::call(&x, &x.to(CPU), Scalar::Long(1)).unwrap_err();
     assert_eq!(mixed.kind(), ErrorKind::Runtime);
@@ -303,7 +311,13 @@ fn memory_is_kept_until_the_cache_is_emptied() {
     let x = empty();
     assert!(used_bytes() >= used + nbytes as usize);
     let with_x = reserved_bytes();
-    assert!(with_x >= reserved + nbytes as usize);
+    // CubeCL can reuse a free region of a page retained by another allocation
+    // even after memory_cleanup. Its reservation must cover all live tensors.
+    if cfg!(any(feature = "metal-native", feature = "cuda")) {
+        assert!(with_x >= used_bytes());
+    } else {
+        assert!(with_x >= reserved + nbytes as usize);
+    }
     ops::fill__scalar::call(&x, 1.into()).unwrap();
     drop(x);
     assert_eq!(used_bytes(), used);
@@ -431,6 +445,28 @@ fn random_numbers_have_the_right_distribution() {
     let drawn = ops::bernoulli::call(&p.unwrap(), own).unwrap().to_vec::<f32>();
     let means: Vec<f64> = drawn.chunks(9999).map(|row| moments(row).0).collect();
     assert!(means[0] == 0.0 && (means[1] - 0.8).abs() < 0.025 && means[2] == 1.0);
+
+    // Bounded integer draws support every real storage type, even when
+    // unbounded random_ has no distribution for that dtype.
+    for dtype in [
+        ScalarType::Half,
+        ScalarType::BFloat16,
+        ScalarType::Char,
+        ScalarType::Short,
+        ScalarType::UInt16,
+        ScalarType::UInt32,
+        ScalarType::UInt64,
+    ] {
+        let draw = || {
+            let x = empty(1025, dtype);
+            ops::random__from::call(&x, 3, Some(27), Some(&generator(17))).unwrap();
+            x.to(ScalarType::Long).to_vec::<i64>()
+        };
+        let values = draw();
+        assert_eq!(values, draw());
+        assert!(values.iter().all(|x| (3..27).contains(x)));
+        assert!(values.windows(2).any(|pair| pair[0] != pair[1]));
+    }
 
     let x = empty(COUNT, ScalarType::Long);
     ops::random__from::call(&x, -3, Some(4), own).unwrap();

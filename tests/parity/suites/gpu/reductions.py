@@ -47,6 +47,11 @@ def reductions():
 
 
 def softmaxes():
+    for storage in ("float16", "bfloat16"):
+        for length in (7, 100, 513):
+            x = T([3, length], storage)
+            yield call("softmax.int", self=x, dim=1)
+            yield call("_softmax_backward_data", grad_output=x, output=x, dim=1, input_dtype=dtype(storage))
     for length, layout in itertools.product([1, 10, 31, 32, 100, 256, 257, 5000], LAYOUTS):
         for name in ["softmax.int", "log_softmax.int"]:
             yield call(name, self=T([9, length], layout=layout), dim=1)

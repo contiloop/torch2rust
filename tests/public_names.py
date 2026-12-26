@@ -94,6 +94,7 @@ ONLY_IN_RUST = {
     "iterators have types": "utils.data.dataloader.Iter utils.data.dataloader.TryIter",
     "a dictionary for the header of a file": "safetensors.Metadata safetensors.load_metadata",
     "for bindings of other languages": "register",
+    "the return type of get_device_properties is private in Python": "cuda.DeviceProperties",
     "an experiment that the program has to switch on": "cuda.enable_experimental",
 }
 

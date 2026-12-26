@@ -934,7 +934,7 @@ struct Shape {
 
 impl Shape {
     fn new(inputs: &AttentionInputs) -> Result<Shape> {
-        Elem::floating(inputs.query.dtype(), "scaled_dot_product_attention")?;
+        Elem::real(inputs.query.dtype(), "scaled_dot_product_attention")?;
         let (sizes, key_sizes) = (inputs.query.sizes(), inputs.key.sizes());
         let scores = sizes[2].saturating_mul(key_sizes[2]);
         torch_check!(
@@ -1034,6 +1034,19 @@ pub(crate) fn attention_kernel(
     out: &Tensor,
     logsumexp: Option<&Tensor>,
 ) -> Result<()> {
+    if inputs.query.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        let own = *inputs;
+        attention_kernel(&AttentionInputs {
+            query: &opmath::input(own.query)?,
+            key: &opmath::input(own.key)?,
+            value: &opmath::input(own.value)?,
+            mask: opmath::optional(own.mask)?.as_ref(),
+            ..own
+        }, &outputs.output(out)?, outputs.optional(logsumexp)?.as_ref())?;
+        return outputs.finish();
+    }
     let shape = Shape::new(inputs)?;
     let has_blocks = queue(out.device())?.has_matrix_blocks();
     if !(has_blocks && shape.fits_tiles())
@@ -1054,6 +1067,28 @@ pub(crate) fn attention_backward_kernel(
     inputs: &AttentionBackwardInputs,
     grads: &AttentionGrads,
 ) -> Result<()> {
+    if inputs.inputs.query.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        let own = inputs.inputs;
+        attention_backward_kernel(&AttentionBackwardInputs {
+            inputs: AttentionInputs {
+            query: &opmath::input(own.query)?,
+            key: &opmath::input(own.key)?,
+            value: &opmath::input(own.value)?,
+            mask: opmath::optional(own.mask)?.as_ref(),
+            ..own
+        },
+            grad_out: &opmath::input(inputs.grad_out)?,
+            out: &opmath::input(inputs.out)?,
+            logsumexp: &opmath::input(inputs.logsumexp)?,
+        }, &AttentionGrads {
+            query: outputs.output(&grads.query)?,
+            key: outputs.output(&grads.key)?,
+            value: outputs.output(&grads.value)?,
+        })?;
+        return outputs.finish();
+    }
     let AttentionBackwardInputs { inputs: own, grad_out, out, logsumexp } = inputs;
     let shape = Shape::new(own)?;
     let has_blocks = queue(out.device())?.has_matrix_blocks();

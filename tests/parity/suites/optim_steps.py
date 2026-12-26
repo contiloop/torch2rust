@@ -32,17 +32,17 @@ def data():
 FIRST, SLOPES = data()
 
 
-def parameter(index, dtype):
-    first = FIRST[index].to(dtype)
+def parameter(index, dtype, device="cpu"):
+    first = FIRST[index].to(dtype).to(device)
     if index == TRANSPOSED:
         first = first.t().contiguous().t()
     return torch.nn.Parameter(first.clone())
 
 
-def train(name, groups, dtype, steps, decay, late):
+def train(name, groups, dtype, steps, decay, late, device="cpu"):
     """The optimizer after the steps, and its parameters."""
     count = sum(len(group["params"]) for group in groups)
-    params = {i: parameter(i, getattr(torch, dtype)) for group in groups for i in group["params"]}
+    params = {i: parameter(i, getattr(torch, dtype), device) for group in groups for i in group["params"]}
     assert len(params) == count
     groups = [group | {"params": [params[i] for i in group["params"]]} for group in groups]
     optimizer = getattr(torch.optim, name)(groups)
@@ -50,7 +50,7 @@ def train(name, groups, dtype, steps, decay, late):
         optimizer.zero_grad()
         for i, param in params.items():
             if step >= late.get(i, 0):
-                slope = SLOPES[i][step % STEPS].to(param.dtype)
+                slope = SLOPES[i][step % STEPS].to(param.dtype).to(device)
                 ((param * slope).sum() + 0.05 * param.square().sum()).backward()
         optimizer.step()
         for group in optimizer.param_groups:
@@ -58,8 +58,8 @@ def train(name, groups, dtype, steps, decay, late):
     return optimizer, params
 
 
-def steps(name, groups, dtype="float32", steps=STEPS, decay=1.0, late=None):
-    optimizer, params = train(name, groups, dtype, steps, decay, late or {})
+def steps(name, groups, dtype="float32", steps=STEPS, decay=1.0, late=None, device="cpu"):
+    optimizer, params = train(name, groups, dtype, steps, decay, late or {}, device)
     state = optimizer.state_dict()["state"]
     pairs = [(i, key) for i in sorted(state) for key in state[i]]
     results = [param.detach() for param in params.values()] + [state[i][key] for i, key in pairs]
@@ -124,8 +124,12 @@ def cases():
         second = {"lr": 0.02, "weight_decay": 0.3, "maximize": True}
         yield steps(name, [first | {"params": [5, 0]}, second | {"params": [1, 2]}], late=late)
         yield steps(name, [first | {"params": [0, 1, 2]}], steps=1000, decay=0.999)
+    yield from reduced_steps("cpu")
+    yield from errors()
+
+
+def reduced_steps(device):
     for dtype in ("float16", "bfloat16"):
         for name in ("SGD", "Adam", "AdamW"):
             settings = {"momentum": 0.9} if name == "SGD" else {"amsgrad": True}
-            yield steps(name, [settings | {"params": [0, 1, 2, 5], "lr": 0.01}], dtype)
-    yield from errors()
+            yield steps(name, [settings | {"params": [0, 1, 2, 5], "lr": 0.01}], dtype, device=device)

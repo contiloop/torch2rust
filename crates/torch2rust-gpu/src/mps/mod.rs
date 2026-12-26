@@ -97,12 +97,22 @@ mod with_cubecl {
 
     pub use super::mps_device::is_available;
 
-    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(try_device);
+    pub(crate) static ALLOCATOR: CubeAllocator = CubeAllocator(|_| try_device(), 0);
 
     fn device() -> Option<&'static CubeDevice> {
         static DEVICE: OnceLock<Option<CubeDevice>> = OnceLock::new();
         let metal = cubecl::Device::Metal(Default::default());
         DEVICE.get_or_init(|| is_available().then(|| CubeDevice::new(super::MPS, &metal))).as_ref()
+    }
+
+    pub(super) fn set_fraction(fraction: f64) -> Result<()> {
+        let limit = if fraction == 0.0 {
+            usize::MAX
+        } else {
+            (try_recommended_max_memory()? as f64 * fraction) as usize
+        };
+        try_device()?.set_limit(limit);
+        Ok(())
     }
 
     fn try_device() -> Result<&'static CubeDevice> {
@@ -190,7 +200,7 @@ pub fn try_synchronize() -> Result<()> {
 
 fn default_generator() -> Result<Generator> {
     // Fails on a machine without a GPU.
-    crate::stream::gpu(DeviceType::MPS)?;
+    crate::stream::gpu(MPS)?;
     torch2rust_aten::Backend::default_generator(&crate::MPS, MPS)
 }
 
@@ -244,3 +254,24 @@ pub fn try_set_rng_state(new_state: &Tensor) -> Result<()> {
 pub fn recommended_max_memory() -> usize {
     try_recommended_max_memory().unwrap_or_else(|error| panic!("{error}"))
 }
+
+/// Limit Metal memory to a fraction of the recommended working set. Zero removes the limit.
+pub fn set_per_process_memory_fraction(fraction: f64) {
+    try_set_per_process_memory_fraction(fraction).unwrap_or_else(|error| panic!("{error}"));
+}
+
+pub fn try_set_per_process_memory_fraction(fraction: f64) -> Result<()> {
+    torch2rust_c10::torch_check_value!(
+        (0.0..=2.0).contains(&fraction),
+        "Invalid fraction value: {fraction}. Allowed range: 0~2"
+    );
+    crate::check_mps()?;
+    #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
+    mps_allocator::set_fraction(fraction);
+    #[cfg(all(target_os = "macos", feature = "metal-native"))]
+    driver::set_fraction(fraction)?;
+    Ok(())
+}
+
+/// A marker on the single MPS queue. Recording waits for completion and uses a host timestamp.
+pub type Event = crate::event::Event;

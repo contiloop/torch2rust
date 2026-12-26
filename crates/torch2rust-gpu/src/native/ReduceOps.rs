@@ -35,7 +35,7 @@
 use super::dims::{Dims, Numbers, Walk, offset_of};
 use super::elem::{Elem, is_nan, load};
 use super::loops::UNITS;
-use super::planes::sum_of_plane;
+use super::planes::sum_typed;
 use crate::command::{Command, Kernel, Target, buffer, number, numbers};
 use crate::stream::{Queue, queue};
 use cubecl::prelude::*;
@@ -43,7 +43,7 @@ use smallvec::SmallVec;
 use torch2rust_aten::native::reduce_ops;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator, ops};
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta, get_allocator, torch_check,
+    Access, DataPtr, Device, Result, Scalar, TensorMeta,  torch_check,
     torch_check_not_implemented,
 };
 
@@ -117,13 +117,13 @@ struct Kind {
 }
 
 #[cube]
-fn map<S: Numeric>(a: S, b: S, power: f32, #[comptime] map: Map) -> S {
+fn map<S: Numeric, F: Float>(a: S, b: S, power: F, #[comptime] map: Map) -> S {
     if comptime![map == Map::Abs] {
         a.abs()
     } else if comptime![map == Map::Square] {
         a * a
     } else if comptime![map == Map::AbsPower] {
-        S::cast_from(f32::cast_from(a.abs()).powf(power))
+        S::cast_from(F::cast_from(a.abs()).powf(power))
     } else if comptime![map == Map::IsNonzero] {
         S::cast_from(a != S::from_int(0))
     } else if comptime![map == Map::SquaredDifference] {
@@ -149,13 +149,13 @@ fn combine<S: Numeric>(a: S, b: S, #[comptime] combine: Combine) -> S {
 }
 
 #[cube]
-fn finish<S: Numeric>(x: S, divisor: f32, power: f32, #[comptime] finish: Finish) -> S {
+fn finish<S: Numeric, F: Float>(x: S, divisor: F, power: F, #[comptime] finish: Finish) -> S {
     if comptime![finish == Finish::Mean] {
-        S::cast_from(f32::cast_from(x) / divisor)
+        S::cast_from(F::cast_from(x) / divisor)
     } else if comptime![finish == Finish::RootMean] {
-        S::cast_from((f32::cast_from(x) / divisor).sqrt())
+        S::cast_from((F::cast_from(x) / divisor).sqrt())
     } else if comptime![finish == Finish::Root] {
-        S::cast_from(f32::cast_from(x).powf(power.recip()))
+        S::cast_from(F::cast_from(x).powf(power.recip()))
     } else {
         x
     }
@@ -163,15 +163,15 @@ fn finish<S: Numeric>(x: S, divisor: f32, power: f32, #[comptime] finish: Finish
 
 /// One element of each input, as it goes into the result.
 #[cube]
-fn element<A: Numeric, B: Numeric, S: Numeric>(
+fn element<A: Numeric, B: Numeric, S: Numeric, F: Float>(
     a: &[A],
     b: &[B],
     a_place: u32,
     b_place: u32,
-    power: f32,
+    power: F,
     #[comptime] kind: Kind,
 ) -> S {
-    map::<S>(
+    map::<S, F>(
         load::<A, S>(a, a_place, kind.a_is_bool),
         load::<B, S>(b, b_place, kind.b_is_bool),
         power,
@@ -195,7 +195,7 @@ fn add_element<S: Numeric>(result: &mut S, lost: &mut S, x: S, #[comptime] kind:
 }
 
 #[cube(launch_unchecked)]
-fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
+fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric, F: Float>(
     a: &[A],
     b: &[B],
     out: &mut [O],
@@ -209,14 +209,17 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     a_reduced: Sequence<u32>,
     b_reduced: Sequence<u32>,
     identity: InputScalar,
-    divisor: f32,
-    power: f32,
+    divisor: InputScalar,
+    power: InputScalar,
     #[comptime] kind: Kind,
     #[define(A)] _in_a: ElemType,
     #[define(B)] _in_b: ElemType,
     #[define(S)] _s: ElemType,
     #[define(O)] _o: ElemType,
+    #[define(F)] _f: ElemType,
 ) {
+    let divisor = divisor.get::<F>();
+    let power = power.get::<F>();
     let m = ABSOLUTE_POS_X;
     if m < count {
         let a_start = offset_of(m, &kept_sizes, &a_kept);
@@ -231,7 +234,7 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
             for i in 0..AT_ONCE {
                 let a_place = a_start + offset_of(k + i, &reduced_sizes, &a_reduced);
                 let b_place = b_start + offset_of(k + i, &reduced_sizes, &b_reduced);
-                elements.push(element::<A, B, S>(a, b, a_place, b_place, power, kind));
+                elements.push(element::<A, B, S, F>(a, b, a_place, b_place, power, kind));
             }
             #[unroll]
             for i in 0..AT_ONCE {
@@ -243,30 +246,30 @@ fn reduce_each<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
         while k < length {
             let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
             let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
-            let x = element::<A, B, S>(a, b, a_place, b_place, power, kind);
+            let x = element::<A, B, S, F>(a, b, a_place, b_place, power, kind);
             add_element::<S>(&mut result, &mut lost, x, kind);
             k += 1;
         }
         let place = offset_of(m, &kept_sizes, &out_kept);
-        out[place as usize] = O::cast_from(finish::<S>(result, divisor, power, kind.finish));
+        out[place as usize] = O::cast_from(finish::<S, F>(result, divisor, power, kind.finish));
     }
 }
 
 /// Adds up a number of each thread of a group with [`UNITS`] threads.
 #[cube]
-pub(super) fn sum_of_group(value: f32, sums: &mut Shared<[f32]>) -> f32 {
-    let sum = sum_of_plane(value);
+pub(super) fn sum_of_group<F: Float>(value: F, sums: &mut Shared<[F]>) -> F {
+    let sum = sum_typed::<F>(value);
     if UNIT_POS_PLANE == 0 {
         sums[PLANE_POS as usize] = sum;
     }
     sync_cube();
     // There are as many planes in a group as threads in a plane.
-    sum_of_plane(sums[UNIT_POS_PLANE as usize])
+    sum_typed::<F>(sums[UNIT_POS_PLANE as usize])
 }
 
 /// Several groups may belong to one output. Each writes `chunk_stride` behind the one before it.
 #[cube(launch_unchecked)]
-fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
+fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric, F: Float>(
     a: &[A],
     b: &[B],
     out: &mut [O],
@@ -281,14 +284,17 @@ fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     a_reduced: Sequence<u32>,
     b_reduced: Sequence<u32>,
     identity: InputScalar,
-    divisor: f32,
-    power: f32,
+    divisor: InputScalar,
+    power: InputScalar,
     #[comptime] kind: Kind,
     #[define(A)] _in_a: ElemType,
     #[define(B)] _in_b: ElemType,
     #[define(S)] _s: ElemType,
     #[define(O)] _o: ElemType,
+    #[define(F)] _f: ElemType,
 ) {
+    let divisor = divisor.get::<F>();
+    let power = power.get::<F>();
     let mut shared = Shared::<[S]>::new_slice(UNITS as usize);
     let m = CUBE_POS_X / chunks;
     let chunk = CUBE_POS_X - m * chunks;
@@ -303,7 +309,7 @@ fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     while step < STEPS && k < length {
         let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
         let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
-        let x = map::<S>(
+        let x = map::<S, F>(
             load::<A, S>(a, a_place, kind.a_is_bool),
             load::<B, S>(b, b_place, kind.b_is_bool),
             power,
@@ -329,13 +335,13 @@ fn reduce_group<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
             result = combine::<S>(result, shared[(i * FAN) as usize], kind.combine);
         }
         let place = offset_of(m, &kept_sizes, &out_kept) + chunk * chunk_stride;
-        out[place as usize] = O::cast_from(finish::<S>(result, divisor, power, kind.finish));
+        out[place as usize] = O::cast_from(finish::<S, F>(result, divisor, power, kind.finish));
     }
 }
 
 /// Like [`reduce_group`], but each group works on [`LINES`] outputs.
 #[cube(launch_unchecked)]
-fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
+fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric, F: Float>(
     a: &[A],
     b: &[B],
     out: &mut [O],
@@ -350,15 +356,18 @@ fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
     a_reduced: Sequence<u32>,
     b_reduced: Sequence<u32>,
     identity: InputScalar,
-    divisor: f32,
-    power: f32,
+    divisor: InputScalar,
+    power: InputScalar,
     #[comptime] kind: Kind,
     #[comptime] are_columns: bool,
     #[define(A)] _in_a: ElemType,
     #[define(B)] _in_b: ElemType,
     #[define(S)] _s: ElemType,
     #[define(O)] _o: ElemType,
+    #[define(F)] _f: ElemType,
 ) {
+    let divisor = divisor.get::<F>();
+    let power = power.get::<F>();
     let mut shared = Shared::<[S]>::new_slice(UNITS as usize);
     let chunk = CUBE_POS_X % chunks;
     // The line of this thread, and its place among the threads for that line.
@@ -384,7 +393,7 @@ fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
                 let k = k + i * PLANES;
                 let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
                 let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
-                elements.push(element::<A, B, S>(a, b, a_place, b_place, power, kind));
+                elements.push(element::<A, B, S, F>(a, b, a_place, b_place, power, kind));
             }
             #[unroll]
             for i in 0..AT_ONCE {
@@ -395,7 +404,7 @@ fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
         while k < end {
             let a_place = a_start + offset_of(k, &reduced_sizes, &a_reduced);
             let b_place = b_start + offset_of(k, &reduced_sizes, &b_reduced);
-            let x = element::<A, B, S>(a, b, a_place, b_place, power, kind);
+            let x = element::<A, B, S, F>(a, b, a_place, b_place, power, kind);
             result = combine::<S>(result, x, kind.combine);
             k += PLANES;
         }
@@ -409,7 +418,7 @@ fn reduce_lines<A: Numeric, B: Numeric, S: Numeric, O: Numeric>(
             result = combine::<S>(result, value, kind.combine);
         }
         let place = offset_of(m, &kept_sizes, &out_kept) + chunk;
-        out[place as usize] = O::cast_from(finish::<S>(result, divisor, power, kind.finish));
+        out[place as usize] = O::cast_from(finish::<S, F>(result, divisor, power, kind.finish));
     }
 }
 
@@ -463,7 +472,8 @@ impl Kernel for Reduce {
         let (device, properties) = target.properties();
         let [a, b, s, o] = self.types.map(Elem::ty);
         let (kept, reduced) = (usize::from(self.kept_rank), usize::from(self.reduced_rank));
-        let identity = number(if self.types[2].is_float() { Elem::F32 } else { Elem::I64 }.ty());
+        let identity = number(self.types[2].scalar().ty());
+        let float = if self.types[2] == Elem::F64 { Elem::F64 } else { Elem::F32 };
         let settings = target.settings([UNITS, 1, 1]);
         // The three kernels have nearly the same arguments.
         macro_rules! build {
@@ -484,14 +494,15 @@ impl Kernel for Reduce {
                     numbers(reduced),
                     numbers(reduced),
                     identity,
-                    (),
-                    (),
+                    number(float.ty()),
+                    number(float.ty()),
                     self.kind,
                     $($more,)*
                     a,
                     b,
                     s,
                     o,
+                    float.ty(),
                 ))
             };
         }
@@ -528,8 +539,8 @@ struct Reduction<'a> {
     /// The dimensions that disappear, and those that stay. The operands are `a`, `b` and the output.
     reduced: Dims,
     kept: Dims,
-    divisor: f32,
-    power: f32,
+    divisor: f64,
+    power: f64,
 }
 
 /// The number of elements for each output, and of outputs, from which on groups work together.
@@ -564,7 +575,7 @@ impl<'a> Reduction<'a> {
             map,
             combine,
             finish,
-            state: a.elem,
+            state: a.elem.opmath(),
             a,
             b,
             out,
@@ -588,7 +599,7 @@ impl<'a> Reduction<'a> {
         while let Some(chunk) = way.chunk().filter(|chunk| length > *chunk) {
             length = (length as u64).div_ceil(chunk as u64) as i64;
             let nbytes = (length * count) as usize * self.state.nbytes();
-            temporaries.push(get_allocator(device.device_type())?.allocate(nbytes)?);
+            temporaries.push(crate::allocator_for(device)?.allocate(nbytes)?);
             // The results for an output are neighbours.
             way = Way::for_rows(length, count);
         }
@@ -614,10 +625,17 @@ impl<'a> Reduction<'a> {
     fn identity(&self) -> Scalar {
         match (self.combine, self.state) {
             (Combine::Sum, _) => Scalar::Long(0),
-            (Combine::Max, Elem::F32) => f64::NEG_INFINITY.into(),
-            (Combine::Min, Elem::F32) => f64::INFINITY.into(),
+            (Combine::Max, Elem::F32 | Elem::F64) => f64::NEG_INFINITY.into(),
+            (Combine::Min, Elem::F32 | Elem::F64) => f64::INFINITY.into(),
             (Combine::Max, Elem::I64) => i64::MIN.into(),
             (Combine::Min, Elem::I64) => i64::MAX.into(),
+            (Combine::Min, Elem::U16) => u16::MAX.into(),
+            (Combine::Min, Elem::U32) => u32::MAX.into(),
+            (Combine::Min, Elem::U64) => Scalar::Long(-1),
+            (Combine::Max, Elem::I8) => i64::from(i8::MIN).into(),
+            (Combine::Min, Elem::I8) => i64::from(i8::MAX).into(),
+            (Combine::Max, Elem::I16) => i64::from(i16::MIN).into(),
+            (Combine::Min, Elem::I16) => i64::from(i16::MAX).into(),
             (Combine::Max, Elem::I32) => i32::MIN.into(),
             (Combine::Min, Elem::I32) => i32::MAX.into(),
             (Combine::Max, _) => Scalar::Long(0),
@@ -688,11 +706,16 @@ impl<'a> Reduction<'a> {
             .dims(&self.reduced.sizes)
             .dims(&self.reduced.walks[0].strides)
             .dims(&self.reduced.walks[1].strides);
-        command = match (self.state.is_float(), self.identity()) {
+        command = if self.state == Elem::F64 {
+            command.f64(self.identity().to()?).f64(self.divisor).f64(self.power)
+        } else {
+            let command = match (self.state.is_float(), self.identity()) {
             (true, identity) => command.f32(identity.to::<f64>()? as f32),
             (false, identity) => command.i64(identity.to()?),
         };
-        queue.push(command.f32(self.divisor).f32(self.power))?;
+            command.f32(self.divisor as f32).f32(self.power as f32)
+        };
+        queue.push(command)?;
         if is_last {
             return Ok(());
         }
@@ -720,8 +743,8 @@ fn reduce(
     change: impl FnOnce(&mut Reduction),
 ) -> Result<()> {
     let (map, combine, finish) = steps;
-    let input = Elem::computed(iter.dtype(1), combine.name())?;
-    let out = Elem::computed(iter.dtype(0), combine.name())?;
+    let input = Elem::reduction(iter.common_device(), iter.dtype(1), combine.name())?;
+    let out = Elem::reduction(iter.common_device(), iter.dtype(0), combine.name())?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let a = Operand { memory: memory(1)?, elem: input };
@@ -755,7 +778,7 @@ pub(crate) fn mean_out(
 
 fn mean_kernel(iter: &TensorIterator) -> Result<()> {
     reduce(iter, (Map::Identity, Combine::Sum, Finish::Mean), |reduction| {
-        reduction.divisor = reduction.reduced.numel() as f32;
+        reduction.divisor = reduction.reduced.numel() as f64;
     })
 }
 
@@ -779,12 +802,12 @@ pub(crate) fn norm_kernel(iter: &TensorIterator, order: f64) -> Result<()> {
         f64::NEG_INFINITY => (Map::Abs, Combine::Min, Finish::Nothing),
         _ => (Map::AbsPower, Combine::Sum, Finish::Root),
     };
-    reduce(iter, steps, |reduction| reduction.power = order as f32)
+    reduce(iter, steps, |reduction| reduction.power = order)
 }
 
 /// The variance, or its square root: the mean first, and then the squared distances from it.
 pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bool) -> Result<()> {
-    let elem = Elem::floating(iter.common_dtype(), "std")?;
+    let elem = Elem::real(iter.common_dtype(), "std")?;
     let device = iter.common_device();
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
@@ -796,7 +819,8 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
     let is_reduced = |dim: usize| out_walk.strides[dim] == 0;
     let count: i64 =
         (0..dims.rank()).filter(|dim| !is_reduced(*dim)).map(|dim| dims.sizes[dim]).product();
-    let mean = get_allocator(device.device_type())?.allocate(count as usize * elem.nbytes())?;
+    let elem = elem.opmath();
+    let mean = crate::allocator_for(device)?.allocate(count as usize * elem.nbytes())?;
     let mean = Operand { memory: &mean, elem };
     let mut step = 1;
     let strides = (0..dims.rank()).map(|dim| {
@@ -818,7 +842,7 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
         Finish::Mean,
     );
     let length = first.reduced.numel() as f64;
-    first.divisor = length as f32;
+    first.divisor = length;
     first.run(device)?;
     let mut second = Reduction::new(
         [input, mean, out],
@@ -828,7 +852,7 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
         if is_std { Finish::RootMean } else { Finish::Mean },
     );
     // Without a degree of freedom the result is infinite, or NaN if all elements are equal.
-    second.divisor = (length - correction).max(0.0) as f32;
+    second.divisor = (length - correction).max(0.0);
     second.run(device)
 }
 
@@ -847,12 +871,12 @@ fn reduce_pair(
     let [a, b, out] = [0, 1, 2].map(|arg| operands.meta(arg));
     let operand = |meta: &TensorMeta| -> Result<Operand> {
         let memory = locked.guard().data_ptr(meta.storage()?)?;
-        Ok(Operand { memory, elem: Elem::computed(meta.dtype(), name)? })
+        Ok(Operand { memory, elem: Elem::reduction(meta.device(), meta.dtype(), name)? })
     };
     let mut dims = Dims::select(&[a, b], a.sizes(), &[0]);
     let start = out.storage_offset() as usize * out.itemsize();
     dims.walks.push(Walk { start, strides: Numbers::from_elem(0, 1) });
-    let state = Elem::computed(a.dtype(), name)?;
+    let state = Elem::reduction(a.device(), a.dtype(), name)?;
     let mut reduction = Reduction::new(
         [operand(a)?, operand(b)?, operand(out)?],
         dims,
@@ -860,11 +884,12 @@ fn reduce_pair(
         combine,
         Finish::Nothing,
     );
-    reduction.state = state;
+    reduction.state = state.opmath();
     reduction.run(a.device())
 }
 
 pub(crate) fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
+    super::elem::Dispatch::Product("dot").check(a.device(), a.dtype())?;
     if a.numel() == 0 {
         ops::zero_::call(out)?;
         return Ok(());
@@ -881,11 +906,11 @@ pub(crate) fn extremum_all_kernel(input: &Tensor, out: &Tensor, is_max: bool) ->
 
 /// Whether two tensors have equal elements everywhere. Waits for the answer.
 pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
-    let elems = [0, 1].map(|arg| Elem::computed(iter.dtype(arg), "equal"));
+    let elems = [0, 1].map(|arg| Elem::stored(iter.dtype(arg), "equal"));
     let [a, b] = elems;
     let (a, b) = (a?, b?);
     let device = iter.common_device();
-    let result = get_allocator(device.device_type())?.allocate(1)?;
+    let result = crate::allocator_for(device)?.allocate(1)?;
     {
         let locked = iter.lock()?;
         let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
@@ -899,7 +924,7 @@ pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
         ];
         let mut reduction =
             Reduction::new(operands, dims, Map::IsDifferent, Combine::Max, Finish::Nothing);
-        reduction.state = Elem::computed(iter.common_dtype(), "equal")?;
+        reduction.state = Elem::stored(iter.common_dtype(), "equal")?.opmath();
         reduction.run(device)?;
     }
     let mut is_different = [0];

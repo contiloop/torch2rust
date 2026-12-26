@@ -37,7 +37,6 @@ use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
     Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_index,
-    torch_check_not_implemented,
 };
 
 /// Where the indices of element `position` lead, relative to its place without them, and whether they
@@ -345,7 +344,7 @@ impl Kernel for Put {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);
-        let value = number(if self.passing.is_float() { Elem::F32 } else { Elem::I64 }.ty());
+        let value = number(self.passing.scalar().ty());
         let units = if self.kind.method.is_in_turn() { 1 } else { UNITS };
         let settings = target.settings([units, 1, 1]);
         /// The three kernels have the same arguments except for the types at the end.
@@ -478,18 +477,11 @@ impl<'a> Places<'a> {
         let has_values = self.has_other;
         let method = match (update, self.elem) {
             (Update::Replace, _) => Method::Replace,
-            (_, Elem::F16 | Elem::BF16) => {
-                torch_check_not_implemented!(
-                    false,
-                    "\"scatter\" with a reduction is not implemented for half precision on the GPU"
-                );
-                unreachable!()
-            }
             (Update::Multiply, _) => Method::MultiplyInTurn,
             (Update::Add, Elem::F32 | Elem::I32) => Method::Add,
             (Update::Add, Elem::I64) => Method::AddLong,
             (Update::Add, Elem::Bool) => Method::Or,
-            (Update::Add, Elem::U8) => Method::AddInTurn,
+            (Update::Add, _) => Method::AddInTurn,
         };
         let is_moved = method == Method::Replace && has_values;
         let kernel = Put {
@@ -531,6 +523,7 @@ impl<'a> Places<'a> {
             let command = self.add_numbers(command, 1, 0);
             let value = value.unwrap_or(Scalar::Long(1));
             queue.push(match kernel.passing {
+                Elem::F64 => command.f64(f64::from_scalar(value)),
                 Elem::F32 => command.f32(f32::from_scalar(value)),
                 Elem::Bool => command.i64(bool::from_scalar(value).into()),
                 _ => command.i64(i64::from_scalar(value)),

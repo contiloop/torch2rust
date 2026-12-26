@@ -16,7 +16,58 @@ elif "special" in sys.argv:
     torch.testing.assert_close(actual, expected, equal_nan=True, atol=1e-4, rtol=1e-4)
     assert torch.equal(actual[expected == 0].signbit(), expected[expected == 0].signbit())
 else:
-    for dtype in ("bool", "uint8", "int32", "int64", "float16", "bfloat16", "float32"):
+    assert torch.cuda.device_count() == torch2rust.cuda.device_count()
+    for i in range(torch.cuda.device_count()):
+        props = torch2rust.cuda.get_device_properties(i)
+        expected = torch.cuda.get_device_properties(i)
+        for field in ("name", "major", "minor", "total_memory", "multi_processor_count"):
+            assert getattr(props, field) == getattr(expected, field), field
+        with torch2rust.cuda.device(i):
+            assert torch2rust.cuda.current_device() == i
+            assert torch2rust.cuda.get_device_capability() == torch.cuda.get_device_capability(i)
+            free, total = torch2rust.cuda.mem_get_info()
+            assert 0 <= free <= total and total == props.total_memory
+            default = torch2rust.cuda.current_stream()
+            stream = torch2rust.cuda.Stream()
+            with torch2rust.cuda.stream(stream):
+                assert stream == torch2rust.cuda.current_stream()
+                start = stream.record_event(torch2rust.cuda.Event(enable_timing=True))
+                values = torch2rust.ones(37, device="cuda")
+                end = stream.record_event(torch2rust.cuda.Event(enable_timing=True))
+                end.synchronize()
+                assert end.query() and start.elapsed_time(end) >= 0
+            assert torch2rust.cuda.current_stream() == default
+            with torch2rust.cuda.device_of(values):
+                assert torch2rust.cuda.current_device() == i
+            stats = torch2rust.cuda.memory_stats()
+            assert stats["allocated_bytes.all.current"] >= values.numel() * values.element_size()
+    states = torch2rust.cuda.get_rng_state_all()
+    torch2rust.cuda.manual_seed_all(123)
+    torch2rust.cuda.set_rng_state_all(states)
+    assert len(states) == torch2rust.cuda.device_count()
+    assert [s.tolist() for s in states] == [s.tolist() for s in torch2rust.cuda.get_rng_state_all()]
+    if torch.cuda.device_count() > 1:
+        for module in (torch, torch2rust):
+            original = module.cuda.current_device()
+            try:
+                module.cuda.set_device(1)
+                x = module.arange(12, device="cuda").reshape(3, 4)
+                assert x.device.index == 1
+                y = x.t().to("cuda:0")
+                assert y.cpu().tolist() == x.t().cpu().tolist()
+                assert module.cuda.current_device() == 1
+                try:
+                    x + y.t()
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("mixed device addition succeeded")
+            finally:
+                module.cuda.set_device(original)
+    else:
+        print("Multi-GPU copies skipped, only one CUDA device visible")
+    for dtype in ("bool", "uint8", "int8", "int16", "int32", "int64", "uint16", "uint32", "uint64",
+                  "float16", "bfloat16", "float32", "float64"):
         def copy(module):
             x = module.arange(12).reshape(3, 4).to(getattr(module, dtype))
             return x.t().to("cuda").cpu().tolist()

@@ -18,7 +18,7 @@ use super::elem::Elem;
 use super::loops::{elementwise, operations};
 use cubecl::prelude::*;
 use torch2rust_aten::TensorIterator;
-use torch2rust_c10::{Result, Scalar, ScalarType, torch_check_not_implemented};
+use torch2rust_c10::{Result, Scalar};
 
 operations! {
     /// Functions of real numbers.
@@ -158,7 +158,7 @@ fn sign<E: Numeric>(x: E) -> E {
 }
 
 pub(crate) fn real_kernel(iter: &TensorIterator, op: Real) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
 
@@ -168,15 +168,12 @@ pub(crate) fn unary_kernel(iter: &TensorIterator, op: Unary) -> Result<()> {
 }
 
 pub(crate) fn abs_kernel(iter: &TensorIterator) -> Result<()> {
-    torch_check_not_implemented!(
-        iter.input_dtype(0) != ScalarType::Bool,
-        "\"abs\" not implemented for 'bool'"
-    );
+    super::elem::Dispatch::Abs.check(iter.device(0), iter.input_dtype(0))?;
     unary_kernel(iter, Unary::Abs)
 }
 
 pub(crate) fn round_decimals_kernel(iter: &TensorIterator, decimals: i64) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), "round")?;
+    let compute = Elem::real(iter.common_dtype(), "round")?;
     // A power of ten with a negative exponent would not be exact.
     let scale = Scalar::Double(10f64.powi(decimals.unsigned_abs().min(400) as i32));
     let op = if decimals >= 0 { Real::RoundToDigits } else { Real::RoundToTens };

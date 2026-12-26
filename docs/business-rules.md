@@ -37,6 +37,7 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
 - CPU tensors support `float16`, `bfloat16`, `float32`, `float64`, signed and unsigned 8, 16, 32 and 64 bit
   integers and `bool`. Each kernel follows its PyTorch dispatch set. Few operators accept wide unsigned integers.
   Reduced floats normally use float32 arithmetic and round on store. Sums keep at least float32 precision.
+  GPU dispatch depends on the operator. Real types include half precision and signed and unsigned integers.
   The CPU also stores `complex32`, `complex64` and `complex128`. Each complex number stores its real component first.
   A conjugate or negative view shares storage and the version counter. Kernels consume logical values and a write
   through a view applies the inverse transformation. GPUs do not support these complex types.
@@ -47,7 +48,7 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
   CPU, as in PyTorch.
 - An operator that a device lacks is a `NotImplementedError` with the names of both. It is never computed on the CPU
   silently, because the user would search for the lost speed in the wrong place.
-- `float64` on `mps` is a `TypeError`, and on `cuda` currently a `NotImplementedError`.
+- `float64` on `mps` is a `TypeError`. The experimental CUDA backend supports it and stays off by default.
 
 ## Order and threads
 

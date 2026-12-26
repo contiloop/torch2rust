@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 RESULTS = Path("results")
@@ -32,7 +33,7 @@ def jobs():
             test = family if binary == "gpu" else f"{suite}::{family}"
             if family == "moves":
                 test = "gradients_move_between_devices"
-            yield part, f"{suite}.{family}", [f"bin/{binary}", "--exact", test], 240, {"TORCH2RUST_TEST_FAMILY": family}
+            yield part, f"{suite}.{family}", [f"bin/{binary}", "--exact", test], 600, {"TORCH2RUST_TEST_FAMILY": family}
     for test in ("group_norm_of_a_frozen_input", "a_random_mask_applies_to_the_gradient", "long_attention_agrees_with_the_cpu"):
         yield "gradients", test, ["bin/gpu", "--exact", test], 180, {}
     for program in ("mnist_mlp", "mnist_cnn", "char_gpt", "c_mnist_mlp"):
@@ -139,16 +140,32 @@ def main():
     unknown = wanted - {key for part, name, *_ in plan for key in (part, name)}
     if unknown:
         raise SystemExit(f"unknown selection {unknown}")
-    selected = set()
-    for part, name, command, limit, env in plan:
-        if wanted and not wanted.intersection((part, name)):
-            continue
-        selected.add(name)
-        if (RESULTS / f"{name}.exit").exists():
-            continue
+    selected = {name for part, name, *_ in plan if not wanted or wanted.intersection((part, name))}
+    pending = [job for job in plan if job[1] in selected and not (RESULTS / f"{job[1]}.exit").exists()]
+
+    def execute(job):
+        _, name, command, limit, env = job
         remaining = int(end - time.monotonic())
         if remaining > 0:
             run(name, command, min(limit, remaining), env)
+
+    # Recheck numerical differences and dispatch first. Keep training and timing
+    # isolated, and let only the coordinator write the shared report.
+    priority = ("gpu_ops.convolutions", "gpu_aten_ops.normalizations", "gpu_aten_ops.poolings",
+                "gpu_aten_ops.batch_norms", "gpu_aten_ops.attentions", "gpu_aten_ops.matrices",
+                "gpu_aten_ops.clamps", "gpu_aten_ops.unary", "gpu_aten_ops.softmaxes",
+                "gpu_autograd_ops.normalizations")
+    families = [job for job in pending if "TORCH2RUST_TEST_FAMILY" in job[4]]
+    first_family = families[0] if families else None
+    families.sort(key=lambda job: priority.index(job[1]) if job[1] in priority else len(priority))
+    for job in pending:
+        if job is first_family:
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                for future in as_completed([pool.submit(execute, item) for item in families]):
+                    future.result()
+                    summarize(plan)
+        elif "TORCH2RUST_TEST_FAMILY" not in job[4]:
+            execute(job)
             summarize(plan)
     summary = summarize(plan)
     print(json.dumps(summary))

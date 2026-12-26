@@ -411,7 +411,7 @@ fn convolve_tile(
                     if is_own && first_output + first + output < outputs {
                         let value = collected[place as usize];
                         let place = start + output * out_area + lane;
-                        out[place as usize] = finish(value, old, place, limit, kind.last);
+                        out[place as usize] = finish::<f32>(value, old, place, limit, kind.last);
                     }
                 }
             }
@@ -543,18 +543,19 @@ fn prepare(
 
 /// Computes one element of the output with each thread. A group has some columns and rows of a channel.
 #[cube(launch_unchecked)]
-fn convolve_each(
-    input: &[f32],
-    weight: &[f32],
-    bias: &[f32],
-    old: &[f32],
-    out: &mut [f32],
+fn convolve_each<F: Float>(
+    input: &[F],
+    weight: &[F],
+    bias: &[F],
+    old: &[F],
+    out: &mut [F],
     first: u32,
     output_step: u32,
     input_step: u32,
     shape: Sequence<u32>,
     limit: f32,
     #[comptime] kind: EachKind,
+    #[define(F)] _f: ElemType,
 ) {
     let x = CUBE_POS_X * comptime!(IMAGE_UNITS[0]) + UNIT_POS_X;
     let y = CUBE_POS_Y * comptime!(IMAGE_UNITS[1]) + UNIT_POS_Y;
@@ -569,7 +570,7 @@ fn convolve_each(
         let weight_start = group * inputs * outputs * places + output * output_step;
         let input_start = image * inputs * in_height * in_width;
 
-        let mut sum = 0.0f32;
+        let mut sum = F::from_int(0);
         if kind.has_bias {
             sum = bias[(group * outputs + output) as usize];
         }
@@ -627,7 +628,7 @@ fn convolve_each(
             }
         }
         let place = (channel * out_height + y) * out_width + x;
-        out[place as usize] = finish(sum, old, place, limit, kind.last);
+        out[place as usize] = finish::<F>(sum, old, place, limit, kind.last);
     }
 }
 
@@ -912,14 +913,15 @@ fn weight_gradient_tile(
 
 /// Adds up the products for one element of the weight and some rows of the output with each thread.
 #[cube(launch_unchecked)]
-fn weight_gradient_each(
-    grad: &[f32],
-    input: &[f32],
-    out: &mut [f32],
+fn weight_gradient_each<F: Float>(
+    grad: &[F],
+    input: &[F],
+    out: &mut [F],
     images: u32,
     parts: u32,
     weights: u32,
     shape: Sequence<u32>,
+    #[define(F)] _f: ElemType,
 ) {
     let index = ABSOLUTE_POS_X;
     if index < parts * weights {
@@ -941,8 +943,8 @@ fn weight_gradient_each(
         }
         // A part can contain hundreds of rows. Keep the low bits across rows, especially
         // when gradients of different images nearly cancel.
-        let mut sum = 0.0f32;
-        let mut lost = 0.0f32;
+        let mut sum = F::from_int(0);
+        let mut lost = F::from_int(0);
         for row in first..end {
             let y = row % shape[OUTPUT_HEIGHT];
             let image = row / shape[OUTPUT_HEIGHT] * shape[GROUPS] + group;
@@ -950,7 +952,7 @@ fn weight_gradient_each(
             if is_row {
                 let grad_start = (image * outputs + output) * out_area + y * out_width;
                 let input_start = (image * inputs + channel) * in_area + pixel_row * in_width;
-                let mut row_sum = 0.0f32;
+                let mut row_sum = F::from_int(0);
                 for x in 0..out_width {
                     let (is_inside, column) = pixel_under(x, kernel_x, &shape, 1usize, false, true);
                     if is_inside {
@@ -961,13 +963,13 @@ fn weight_gradient_each(
                         );
                     }
                 }
-                let next = winograd::add_exactly((sum, lost), (row_sum, 0.0f32));
+                let next = winograd::add_exactly::<F>((sum, lost), (row_sum, F::from_int(0)));
                 sum = next.0;
                 lost = next.1;
             }
         }
         if parts == 1u32 {
-            out[index as usize] = winograd::round_sum((sum, lost));
+            out[index as usize] = winograd::round_sum::<F>((sum, lost));
         } else {
             out[index as usize] = sum;
             out[(index + parts * weights) as usize] = lost;
@@ -977,19 +979,19 @@ fn weight_gradient_each(
 
 /// Parts of opposite signs can cancel. Round only after combining their residuals.
 #[cube(launch_unchecked)]
-fn finish_gradient(sums: &[f32], out: &mut [f32], parts: u32, weights: u32) {
+fn finish_gradient<F: Float>(sums: &[F], out: &mut [F], parts: u32, weights: u32, #[define(F)] _f: ElemType) {
     let index = ABSOLUTE_POS_X;
     if index < weights {
-        let mut sum = 0.0f32;
-        let mut lost = 0.0f32;
+        let mut sum = F::from_int(0);
+        let mut lost = F::from_int(0);
         for part in 0..parts {
             let i = index + part * weights;
             let pair = (sums[i as usize], sums[(i + parts * weights) as usize]);
-            let next = winograd::add_exactly((sum, lost), pair);
+            let next = winograd::add_exactly::<F>((sum, lost), pair);
             sum = next.0;
             lost = next.1;
         }
-        out[index as usize] = winograd::round_sum((sum, lost));
+        out[index as usize] = winograd::round_sum::<F>((sum, lost));
     }
 }
 
@@ -1073,7 +1075,7 @@ impl Kernel for Prepare {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Each(EachKind);
+struct Each(EachKind, Elem);
 
 impl Kernel for Each {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
@@ -1093,7 +1095,7 @@ impl Kernel for Each {
             (),
             numbers(COUNT),
             (),
-            self.0,
+            self.0, self.1.ty(),
         ))
     }
 }
@@ -1123,7 +1125,7 @@ impl Kernel for GradTile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct GradEach;
+struct GradEach(Elem);
 
 impl Kernel for GradEach {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
@@ -1138,19 +1140,19 @@ impl Kernel for GradEach {
             (),
             (),
             (),
-            numbers(COUNT),
+            numbers(COUNT), self.0.ty(),
         ))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct FinishGrad;
+struct FinishGrad(Elem);
 
 impl Kernel for FinishGrad {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         Box::new(finish_gradient::FinishGradient::new(
-            target.settings([UNITS, 1, 1]), device, properties, buffer(), buffer(), (), (),
+            target.settings([UNITS, 1, 1]), device, properties, buffer(), buffer(), (), (), self.0.ty(),
         ))
     }
 }
@@ -1439,11 +1441,12 @@ fn convolve(
 ) -> Result<()> {
     shape.check()?;
     // Depthwise convolutions would leave most of a block empty.
-    if few_channels::fits(shape) {
+    let elem = Elem::real(input.dtype(), "convolution")?;
+    if elem == Elem::F32 && few_channels::fits(shape) {
         return few_channels::convolve(shape, is_transposed, input, weight, bias, out);
     }
     let is_dense = shape.inputs * shape.outputs >= BLOCK_SIZE;
-    if is_dense && queue(input.device())?.has_matrix_blocks() {
+    if elem == Elem::F32 && is_dense && queue(input.device())?.has_matrix_blocks() {
         if winograd::fits(shape) {
             return winograd::convolve(shape, is_transposed, input, weight, bias, out);
         }
@@ -1453,7 +1456,7 @@ fn convolve(
     let is_small = shape.inputs == 1 && shape.places() <= MAX_UNROLLED;
     let kernel = if is_small { shape.kernel.map(|size| size as u8) } else { [0, 0] };
     let (has_bias, last) = (bias.is_some(), Last::Nothing);
-    let kernel = Each(EachKind { kernel, is_transposed, has_bias, has_stride, last });
+    let kernel = Each(EachKind { kernel, is_transposed, has_bias, has_stride, last }, elem);
     // A group has a part of one channel of one image.
     let channels = shape.images * shape.outputs;
     let max_images = (MAX_WORK[1] / shape.work()).max(1);
@@ -1531,10 +1534,11 @@ fn weight_gradient(shape: &Shape, grad: &Tensor, input: &Tensor, out: &Tensor) -
     let sums = if parts == 1 { out.shallow_clone() } else { empty_like(out, &[2, parts, weights])? };
     let groups = [count_of(parts * weights, UNITS.into()), 1, 1];
     let numbers = [shape.images, parts, weights];
-    push(&GradEach, groups, [grad, input, &sums], &[&numbers, &shape.numbers()])?;
+    let elem = Elem::real(input.dtype(), "convolution_backward")?;
+    push(&GradEach(elem), groups, [grad, input, &sums], &[&numbers, &shape.numbers()])?;
     if parts > 1 {
         let groups = [count_of(weights, UNITS.into()), 1, 1];
-        push(&FinishGrad, groups, [&sums, out], &[&[parts, weights]])?;
+        push(&FinishGrad(elem), groups, [&sums, out], &[&[parts, weights]])?;
     }
     Ok(())
 }
@@ -1560,9 +1564,9 @@ fn add_to_images(convolution: Half, step: LastStep) -> Option<Pair> {
         let shape = &words[1..];
         let area = shape[tiling::OUTPUT_HEIGHT] * shape[tiling::OUTPUT_WIDTH];
         (Tile(TileKind { last: step.last, ..*kind }).to_shared(), area * shape[tiling::OUTPUTS])
-    } else if let Some(Each(kind)) = convolution.kernel.as_any().downcast_ref() {
+    } else if let Some(Each(kind, elem)) = convolution.kernel.as_any().downcast_ref() {
         let shape = &words[3..];
-        let kernel = Each(EachKind { last: step.last, ..*kind });
+        let kernel = Each(EachKind { last: step.last, ..*kind }, *elem);
         (kernel.to_shared(), shape[OUTPUT_HEIGHT] * shape[OUTPUT_WIDTH])
     } else {
         return None;
@@ -1597,7 +1601,13 @@ pub(crate) fn convolution_kernel(
     bias: Option<&Tensor>,
     out: &Tensor,
 ) -> Result<()> {
-    Elem::floating(input.dtype(), "convolution")?;
+    if input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        convolution_kernel(params, &opmath::input(input)?, &opmath::input(weight)?,
+        opmath::optional(bias)?.as_ref(), &outputs.output(out)?)?;
+        return outputs.finish();
+    }
     convolve(&Shape::new(params, input, weight, out), false, input, weight, bias, out)
 }
 
@@ -1608,15 +1618,26 @@ pub(crate) fn convolution_backward_kernel(
     weight: &Tensor,
     grads: &ConvolutionGrads,
 ) -> Result<()> {
-    Elem::floating(input.dtype(), "convolution_backward")?;
+    if input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        convolution_backward_kernel(params, &opmath::input(grad_output)?, &opmath::input(input)?, &opmath::input(weight)?,
+            &ConvolutionGrads {
+                input: outputs.optional(grads.input)?.as_ref(),
+                weight: outputs.optional(grads.weight)?.as_ref(),
+                bias: outputs.optional(grads.bias)?.as_ref(),
+            })?;
+        return outputs.finish();
+    }
+    let elem = Elem::real(input.dtype(), "convolution_backward")?;
     let shape = Shape::new(params, input, weight, grad_output);
     let mut bias = grads.bias;
     if let Some(out) = grads.weight {
         shape.check()?;
-        let has_blocks = queue(input.device())?.has_matrix_blocks();
+        let has_blocks = elem == Elem::F32 && queue(input.device())?.has_matrix_blocks();
         if has_blocks && winograd::fits_weight(&shape) {
             winograd::weight_gradient(&shape, grad_output, input, out, bias.take())?;
-        } else if few_channels::fits_weight(&shape) {
+        } else if elem == Elem::F32 && few_channels::fits_weight(&shape) {
             few_channels::weight_gradient(&shape, grad_output, input, out, bias.take())?;
         } else if shape.outputs >= BLOCK_SIZE && has_blocks {
             weight_gradient_tiles(&shape, grad_output, input, out, bias.take())?;

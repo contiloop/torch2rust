@@ -73,6 +73,8 @@ def outcome(kind, name, options, tensors, inputs, training, call):
         module = build(name, resolved)
         if given[0].is_floating_point():
             module.to(given[0].dtype)
+            if given[0].device.type != "cpu":
+                module.to(given[0].device)
         module.train(training)
         args["repr"] = repr(module)
         parameters = dict(module.named_parameters())
@@ -527,7 +529,6 @@ def cases():
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
     for family in families + [transformers, convolutions, poolings, batch_norms]:
         yield from family()
-    # CPU only until the MPS kernels compute on reduced floats.
     for dtype in (torch.float16, torch.bfloat16):
         for name, options, shape in [
             ("Linear", {"in_features": 17, "out_features": 5, "bias": True}, (3, 17)),
@@ -542,6 +543,11 @@ def cases():
             # native one rounds each patch before folding (see ConvolutionMM2d).
             native = name == "Conv2d" and torch.__name__ == "torch"
             with torch.backends.mkldnn.flags(enabled=False) if native else contextlib.nullcontext():
-                result = case("module", name, options, {"input": normal(*shape, dtype=dtype)}, ["input"])
+                x = normal(*shape, dtype=dtype)
+                result = case("module", name, options, {"input": x}, ["input"])
             result.args["only_on"] = "cpu"
             yield result
+            if torch.backends.mps.is_available():
+                gpu = case("module", name, options, {"input": x.to("mps")}, ["input"])
+                gpu.args["only_on"] = "mps"
+                yield gpu

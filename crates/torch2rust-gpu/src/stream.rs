@@ -463,11 +463,12 @@ impl Drop for Together<'_> {
 }
 
 /// The device of a kind, which is set up when it is needed for the first time.
-pub(crate) fn gpu(device_type: DeviceType) -> Result<&'static Gpu> {
+pub(crate) fn gpu(device: Device) -> Result<&'static Gpu> {
+    let device_type = device.device_type();
     crate::refuse_copies(device_type)?;
     let gpu = match device_type {
         DeviceType::MPS => crate::mps::gpu(),
-        DeviceType::CUDA => return crate::cuda::gpu(),
+        DeviceType::CUDA => return crate::cuda::gpu(device),
         _ => None,
     };
     gpu.ok_or_else(|| {
@@ -477,7 +478,7 @@ pub(crate) fn gpu(device_type: DeviceType) -> Result<&'static Gpu> {
 
 /// Takes the queue of a device. Take the locks of storages before it, and allocate memory before it.
 pub(crate) fn queue(device: Device) -> Result<MutexGuard<'static, Queue>> {
-    Ok(gpu(device.device_type())?.lock())
+    Ok(gpu(device)?.lock())
 }
 
 /// The error for memory that another allocator made.

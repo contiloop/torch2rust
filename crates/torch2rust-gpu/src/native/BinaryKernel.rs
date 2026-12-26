@@ -21,7 +21,7 @@
 //! Functions of two elements: arithmetic, comparisons, powers and some derivatives.
 
 use super::elem::{Elem, checked, is_nan};
-use super::loops::{elementwise, operations};
+use super::loops::{Operation, elementwise, operations};
 use cubecl::prelude::*;
 use torch2rust_aten::native::binary_ops::{RoundingMode, alpha_check};
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
@@ -212,9 +212,9 @@ fn pow<F: Float>(base: F, exponent: F) -> F {
     // An infinite exponent is even.
     let is_negative = base < zero && is_integer && !is_even;
     let result = select(is_negative, -size, size);
-    let has_no_result = base < zero && !is_integer && base.abs() != F::INFINITY;
-    let result = select(has_no_result, F::NAN, result);
-    let result = select(is_nan::<F>(base) || is_nan::<F>(exponent), F::NAN, result);
+    let has_no_result = base < zero && !is_integer && base.abs() != F::cast_from(f32::INFINITY.runtime());
+    let result = select(has_no_result, F::cast_from(f32::NAN.runtime()), result);
+    let result = select(is_nan::<F>(base) || is_nan::<F>(exponent), F::cast_from(f32::NAN.runtime()), result);
     select(exponent == zero || base == one, one, result)
 }
 
@@ -275,8 +275,26 @@ fn tanh_backward<F: Float>(grad: F, y: F) -> F {
 }
 
 pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
-    let compute = Elem::computed(iter.common_dtype(), &format!("{op:?}"))?;
+    let name = format!("{op:?}");
+    let compute = match op {
+        Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge =>
+            Elem::comparison(iter.common_device(), iter.common_dtype(), &name, matches!(op, Binary::Eq | Binary::Ne))?,
+        _ => Elem::computed(iter.common_dtype(), &name)?,
+    };
     elementwise(iter, compute, op, &[])
+}
+
+// The MPS scalar-alpha kernel rounds the product before the addition.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Scaled(Elem);
+
+impl Operation for Scaled {
+    fn expand(&self, scope: &cubecl::ir::Scope, x: &[super::loops::V]) -> smallvec::SmallVec<[super::loops::V; 2]> {
+        use super::loops::{T, round_to_storage};
+        let product = mul::expand::<T>(scope, x[1], x[2]);
+        let rounded = round_to_storage::expand(scope, product, self.0);
+        smallvec::smallvec![add::expand::<T>(scope, x[0], rounded)]
+    }
 }
 
 /// `a + alpha * b`. For `sub`, `alpha` is negated.
@@ -290,12 +308,15 @@ pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
     } else {
         let compute = Elem::computed(iter.common_dtype(), "add")?;
         let alpha = checked(alpha, iter.common_dtype())?;
+        if iter.common_device().is_mps() && compute != compute.opmath() {
+            return elementwise(iter, compute, Scaled(compute), &[alpha]);
+        }
         elementwise(iter, compute, Binary::AddScaled, &[alpha])
     }
 }
 
 pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
 

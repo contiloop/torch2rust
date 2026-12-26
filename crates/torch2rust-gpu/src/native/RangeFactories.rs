@@ -68,7 +68,7 @@ impl Kernel for Range {
 
 fn push(iter: &TensorIterator, numbers: [Scalar; 3], is_symmetric: bool) -> Result<()> {
     let elem = Elem::computed(iter.dtype(0), "arange")?;
-    let number = if elem.is_float() || is_symmetric { Elem::F32 } else { Elem::I64 };
+    let number = if is_symmetric && !elem.is_float() { Elem::F32 } else { elem.scalar() };
     let kernel = Range { elem, number, is_symmetric };
     let locked = iter.lock()?;
     let memory = locked.guard().data_ptr(iter.meta(0).storage()?)?;
@@ -78,6 +78,7 @@ fn push(iter: &TensorIterator, numbers: [Scalar; 3], is_symmetric: bool) -> Resu
         .u32(count);
     for value in numbers {
         command = match number {
+            Elem::F64 => command.f64(f64::from_scalar(value)),
             Elem::F32 => command.f32(f32::from_scalar(value)),
             _ => command.i64(i64::from_scalar(value)),
         };

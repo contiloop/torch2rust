@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/cuda/__init__.py (missing: streams and events, several GPUs, device properties, ipc_collect, the queries of nvidia-smi)
-//   partial torch/cuda/random.py (missing: the states of several GPUs)
-//   partial torch/cuda/memory.py (missing: memory_stats, max_memory_reserved, limits, snapshots, the pinned memory of the host)
+//   partial torch/cuda/__init__.py (missing: external streams, ipc_collect, the queries of nvidia-smi)
+//   ported  torch/cuda/random.py
+//   partial torch/cuda/memory.py (missing: complete allocator statistics, snapshots, the pinned memory of the host)
 
 //! GPUs of NVIDIA (`torch.cuda`), an experiment.
 //!
-//! **Nobody has run this on such a GPU yet**, so results can be wrong. The kernels are those of `mps`, and
+//! **Only part of the suite has run on hardware**, so results can be wrong. The kernels are those of `mps`, and
 //! CubeCL compiles them for CUDA. They were checked on the GPU of a Mac, also through the same command stream,
 //! and a test translates each of them to PTX, the assembly language of NVIDIA. That says nothing about their
 //! results there.
@@ -39,10 +39,8 @@
 //!
 //! # What differs from PyTorch
 //!
-//! - Only the first GPU is used. The environment variable `CUDA_VISIBLE_DEVICES` can make another one the
-//!   first.
-//! - `float64` does not exist on the device. An operator that would create or read it is an error of the kind
-//!   `NotImplemented`. Half precision can be stored and converted, but not computed with, as on `mps`.
+//! - Device indices follow the order the driver exposes through `CUDA_VISIBLE_DEVICES`.
+//! - CUDA has double precision. Half precision reductions accumulate in float32.
 //! - Random numbers have the distributions of PyTorch but not its values.
 //! - One tensor can have a quarter of the memory of the GPU at most.
 //! - Nothing here uses the special units for matrices of these GPUs, and commands are not joined as they are
@@ -86,9 +84,32 @@ const SWITCH: &str = "TORCH2RUST_EXPERIMENTAL_CUDA";
 /// Whether the program has switched the device on. It never becomes false again.
 static IS_ENABLED: AtomicBool = AtomicBool::new(false);
 /// Whether the driver has a GPU. It is asked once, after the device was switched on.
-static DRIVER: OnceLock<Result<()>> = OnceLock::new();
-/// The GPU, from its first use on.
-static DEVICE: OnceLock<Result<CudaDevice>> = OnceLock::new();
+static DRIVER: OnceLock<Result<usize>> = OnceLock::new();
+pub(crate) const MAX_DEVICES: usize = i8::MAX as usize + 1;
+static DEVICES: [OnceLock<Result<CudaDevice>>; MAX_DEVICES] =
+    [const { OnceLock::new() }; MAX_DEVICES];
+
+thread_local! {
+    static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn indexed(index: usize) -> Device {
+    Device::new(DeviceType::CUDA, index as i8)
+}
+
+pub(crate) fn current() -> Device {
+    indexed(CURRENT.get())
+}
+
+pub(crate) fn allocator(device: Device) -> Result<&'static dyn torch2rust_c10::Allocator> {
+    #[cfg(feature = "cuda")]
+    if device.index() > 0 {
+        let index = device.index() as usize;
+        check_index(index)?;
+        return Ok(device::allocator(index));
+    }
+    torch2rust_c10::get_allocator(device.device_type())
+}
 
 /// Switches the device on, like the environment variable `TORCH2RUST_EXPERIMENTAL_CUDA=1`. See the
 /// [module](self) for what that means. Further calls do nothing.
@@ -156,40 +177,41 @@ pub(crate) fn check() -> Result<()> {
     torch_check_with!(
         Assertion,
         is_enabled(),
-        "the device 'cuda' of torch2rust is an experiment that was never tested on a real GPU, so it is \
+        "the device 'cuda' of torch2rust is an experiment with limited hardware testing, so it is \
          switched off. To try it, set the environment variable {SWITCH}=1, or call enable_experimental() of \
          the module cuda."
     );
     crate::refuse_copies(DeviceType::CUDA)?;
-    DRIVER.get_or_init(device::check_driver).clone()
+    DRIVER.get_or_init(device::check_driver).clone().map(drop)
 }
 
 /// The GPU, for everything that uses it. The first call starts it and prints the warning.
-fn device() -> Result<&'static CudaDevice> {
-    check()?;
+fn device_at(index: usize) -> Result<&'static CudaDevice> {
+    check_index(index)?;
     let start = || {
-        let device = device::start()?;
+        let device = device::start(index)?;
         eprintln!(
-            "warning: The device 'cuda' of torch2rust is an experiment. It was never tested on a real NVIDIA \
-             GPU, so results can be wrong. Please report what you find: {}/issues",
+            "warning: The device 'cuda' of torch2rust is an experiment. Its hardware tests are incomplete on NVIDIA \
+             GPUs, so results can be wrong. Please report what you find: {}/issues",
             env!("CARGO_PKG_REPOSITORY")
         );
         Ok(device)
     };
-    DEVICE.get_or_init(start).as_ref().map_err(Clone::clone)
+    DEVICES[index].get_or_init(start).as_ref().map_err(Clone::clone)
 }
 
 /// The GPU if something has used it.
 fn started_device() -> Option<&'static CudaDevice> {
-    DEVICE.get()?.as_ref().ok()
+    DEVICES[CURRENT.get()].get()?.as_ref().ok()
 }
 
-pub(crate) fn gpu() -> Result<&'static Gpu> {
+pub(crate) fn gpu(device: Device) -> Result<&'static Gpu> {
     #[cfg(test)]
     if let Some(gpu) = crate::recorder::gpu() {
         return Ok(gpu);
     }
-    Ok(device()?.gpu())
+    let index = if device.has_index() { device.index() as usize } else { CURRENT.get() };
+    Ok(device_at(index)?.gpu())
 }
 
 /// Whether the device can be used (`torch.cuda.is_available`): it is compiled in and switched on, and there
@@ -198,9 +220,16 @@ pub fn is_available() -> bool {
     check().is_ok()
 }
 
-/// The number of GPUs that can be used, which is 0 or 1 (`torch.cuda.device_count`).
+/// The number of GPUs visible to the driver (`torch.cuda.device_count`).
 pub fn device_count() -> usize {
-    usize::from(is_available())
+    if !is_available() {
+        return 0;
+    }
+    #[cfg(test)]
+    if crate::recorder::gpu().is_some() {
+        return 1;
+    }
+    DRIVER.get().and_then(|r| r.as_ref().ok()).copied().unwrap_or_default().min(MAX_DEVICES)
 }
 
 /// Starts the GPU, which otherwise happens at its first use (`torch.cuda.init`).
@@ -211,15 +240,15 @@ pub fn init() {
 
 /// Like [`init`], but returns the error.
 pub fn try_init() -> Result<()> {
-    device().map(|_| ())
+    device_at(CURRENT.get()).map(|_| ())
 }
 
 /// Whether the program has used the GPU (`torch.cuda.is_initialized`).
 pub fn is_initialized() -> bool {
-    started_device().is_some()
+    DEVICES.iter().any(|slot| matches!(slot.get(), Some(Ok(_))))
 }
 
-/// The number of the GPU that `cuda` stands for, which is always 0 (`torch.cuda.current_device`).
+/// The number of the GPU that `cuda` stands for (`torch.cuda.current_device`).
 #[track_caller]
 pub fn current_device() -> usize {
     try_current_device().unwrap_or_else(|error| panic!("{error}"))
@@ -227,23 +256,25 @@ pub fn current_device() -> usize {
 
 /// Like [`current_device`], but returns the error if there is no GPU.
 pub fn try_current_device() -> Result<usize> {
-    check().map(|()| 0)
+    check().map(|()| CURRENT.get())
 }
 
-/// Chooses the GPU that `cuda` stands for (`torch.cuda.set_device`). Only number 0 is supported.
+/// Chooses the GPU that `cuda` stands for (`torch.cuda.set_device`).
 #[track_caller]
 pub fn set_device(device: usize) {
     try_set_device(device).unwrap_or_else(|error| panic!("{error}"));
 }
 
-/// Like [`set_device`], but returns the error: `Runtime` for any number but 0.
-pub fn try_set_device(device: usize) -> Result<()> {
+fn check_index(index: usize) -> Result<()> {
     check()?;
-    torch_check!(
-        device == 0,
-        "CUDA error: invalid device ordinal. torch2rust only uses the first GPU, so the number must be 0, \
-         but got {device}. CUDA_VISIBLE_DEVICES can make another one the first."
-    );
+    torch_check!(index < device_count(), "CUDA error: invalid device ordinal {index}");
+    Ok(())
+}
+
+/// Like [`set_device`], with an error for an ordinal outside the visible devices.
+pub fn try_set_device(device: usize) -> Result<()> {
+    check_index(device)?;
+    CURRENT.set(device);
     Ok(())
 }
 
@@ -256,7 +287,7 @@ pub fn get_device_name() -> String {
 /// Like [`get_device_name`], but returns the error.
 pub fn try_get_device_name() -> Result<String> {
     check()?;
-    device::name()
+    device::name(CURRENT.get())
 }
 
 /// Waits until the GPU has finished all commands (`torch.cuda.synchronize`). It reports an index outside a
@@ -268,7 +299,7 @@ pub fn synchronize() {
 
 /// Like [`synchronize`], but returns the error.
 pub fn try_synchronize() -> Result<()> {
-    gpu()?.lock().synchronize()
+    gpu(current())?.lock().synchronize()
 }
 
 /// Gives memory that no tensor uses back to the system (`torch.cuda.empty_cache`). CubeCL may keep some
@@ -304,7 +335,7 @@ pub fn memory_reserved() -> usize {
 
 /// The generator of the device. It is there without a GPU too, so that a seed holds for later.
 fn generator() -> Result<Generator> {
-    crate::CUDA.default_generator(CUDA)
+    crate::CUDA.default_generator(current())
 }
 
 /// Sets the seed for the random numbers of the GPU (`torch.cuda.manual_seed`). Without a GPU, this does
@@ -315,9 +346,13 @@ pub fn manual_seed(seed: u64) {
     }
 }
 
-/// [`manual_seed`] for all GPUs, of which there is one at most (`torch.cuda.manual_seed_all`).
+/// [`manual_seed`] for all visible GPUs (`torch.cuda.manual_seed_all`).
 pub fn manual_seed_all(seed: u64) {
-    manual_seed(seed);
+    for index in 0..device_count().max(1) {
+        if let Ok(generator) = crate::CUDA.default_generator(indexed(index)) {
+            generator.manual_seed(seed);
+        }
+    }
 }
 
 /// Sets the seed to a random number (`torch.cuda.seed`).
@@ -329,7 +364,9 @@ pub fn seed() {
 
 /// [`seed`] for all GPUs (`torch.cuda.seed_all`).
 pub fn seed_all() {
-    seed();
+    if let Ok(generator) = generator() {
+        manual_seed_all(generator.seed());
+    }
 }
 
 /// The seed with which the random numbers of the GPU started (`torch.cuda.initial_seed`).
@@ -365,4 +402,224 @@ pub fn set_rng_state(new_state: &Tensor) {
 /// Like [`set_rng_state`], but returns the error for a tensor that is no state.
 pub fn try_set_rng_state(new_state: &Tensor) -> Result<()> {
     generator()?.try_set_state(new_state)
+}
+
+/// The generator states in visible device order.
+pub fn get_rng_state_all() -> Vec<Tensor> {
+    try_get_rng_state_all().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_rng_state_all() -> Result<Vec<Tensor>> {
+    (0..device_count())
+        .map(|index| crate::CUDA.default_generator(indexed(index))?.try_get_state())
+        .collect()
+}
+
+/// Restores states in visible device order without changing the current device.
+pub fn set_rng_state_all(states: &[Tensor]) {
+    try_set_rng_state_all(states).unwrap_or_else(|error| panic!("{error}"));
+}
+
+pub fn try_set_rng_state_all(states: &[Tensor]) -> Result<()> {
+    for (index, state) in states.iter().enumerate() {
+        check_index(index)?;
+        crate::CUDA.default_generator(indexed(index))?.try_set_state(state)?;
+    }
+    Ok(())
+}
+
+/// Information reported by the NVIDIA driver for the selected visible device.
+#[derive(Debug, Clone)]
+pub struct DeviceProperties {
+    pub name: String,
+    pub major: i32,
+    pub minor: i32,
+    pub multi_processor_count: i32,
+    pub total_memory: usize,
+}
+
+pub fn get_device_properties() -> DeviceProperties {
+    try_get_device_properties().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_device_properties() -> Result<DeviceProperties> {
+    device::properties(try_current_device()?)
+}
+
+pub fn get_device_capability() -> (i32, i32) {
+    try_get_device_capability().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_device_capability() -> Result<(i32, i32)> {
+    let properties = try_get_device_properties()?;
+    Ok((properties.major, properties.minor))
+}
+
+pub fn is_bf16_supported(including_emulation: bool) -> bool {
+    try_get_device_capability().is_ok_and(|(major, _)| major >= 8 || including_emulation)
+}
+
+pub fn is_tf32_supported() -> bool {
+    is_bf16_supported(false)
+}
+
+/// Free and total bytes in the current driver's context.
+pub fn mem_get_info() -> (usize, usize) {
+    try_mem_get_info().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_mem_get_info() -> Result<(usize, usize)> {
+    try_init()?;
+    device::memory_info(CURRENT.get())
+}
+
+static FRACTIONS: [std::sync::atomic::AtomicU64; MAX_DEVICES] =
+    [const { std::sync::atomic::AtomicU64::new(1.0f64.to_bits()) }; MAX_DEVICES];
+
+pub fn get_per_process_memory_fraction() -> f64 {
+    f64::from_bits(FRACTIONS[CURRENT.get()].load(Ordering::Relaxed))
+}
+
+pub fn set_per_process_memory_fraction(fraction: f64) {
+    try_set_per_process_memory_fraction(fraction).unwrap_or_else(|error| panic!("{error}"));
+}
+
+pub fn try_set_per_process_memory_fraction(fraction: f64) -> Result<()> {
+    torch2rust_c10::torch_check_value!(
+        (0.0..=1.0).contains(&fraction),
+        "Invalid fraction value: {fraction}. Allowed range: 0~1"
+    );
+    let total = try_get_device_properties()?.total_memory;
+    let index = CURRENT.get();
+    device_at(index)?.set_limit((fraction * total as f64) as usize);
+    FRACTIONS[index].store(fraction.to_bits(), Ordering::Relaxed);
+    Ok(())
+}
+
+/// Figures the CubeCL allocator can report for the current device.
+pub fn memory_stats() -> std::collections::BTreeMap<&'static str, usize> {
+    if started_device().is_none() {
+        return Default::default();
+    }
+    std::collections::BTreeMap::from([
+        ("allocated_bytes.all.current", memory_allocated()),
+        ("allocated_bytes.all.peak", max_memory_allocated()),
+        ("reserved_bytes.all.current", memory_reserved()),
+    ])
+}
+
+pub fn memory_summary() -> String {
+    format!(
+        "CUDA device {}\nAllocated: {} bytes\nPeak allocated: {} bytes\nReserved: {} bytes",
+        CURRENT.get(),
+        memory_allocated(),
+        max_memory_allocated(),
+        memory_reserved()
+    )
+}
+
+/// A logical stream on a visible GPU. Streams on the same GPU share its single
+/// ordered queue. Waiting may therefore wait for other streams as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Stream {
+    device: Device,
+    id: u64,
+}
+
+pub type Event = crate::event::Event;
+
+thread_local! {
+    static STREAMS: std::cell::Cell<[u64; MAX_DEVICES]> = const { std::cell::Cell::new([0; MAX_DEVICES]) };
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        default_stream()
+    }
+}
+
+impl Stream {
+    pub fn new() -> Self {
+        Self::try_new().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_new() -> Result<Self> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        try_init()?;
+        Ok(Self { device: current(), id: NEXT.fetch_add(1, Ordering::Relaxed) })
+    }
+
+    pub fn device(self) -> Device {
+        self.device
+    }
+    pub fn id(self) -> u64 {
+        self.id
+    }
+
+    pub fn try_synchronize(self) -> Result<()> {
+        crate::stream::queue(self.device)?.synchronize()
+    }
+
+    pub fn synchronize(self) {
+        self.try_synchronize().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// The runtime has no nonblocking poll. A successful query waits for the queue.
+    pub fn try_query(self) -> Result<bool> {
+        self.try_synchronize().map(|()| true)
+    }
+
+    pub fn query(self) -> bool {
+        self.try_query().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_record_event(self, event: &mut Event) -> Result<()> {
+        event.try_record(self.device)
+    }
+
+    pub fn record_event(self, event: &mut Event) {
+        self.try_record_event(event).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    pub fn wait_event(self, event: &Event) {
+        event.wait();
+    }
+
+    pub fn try_wait_stream(self, other: Self) -> Result<()> {
+        if self.device == other.device { Ok(()) } else { other.try_synchronize() }
+    }
+
+    pub fn wait_stream(self, other: Self) {
+        self.try_wait_stream(other).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+pub fn try_current_stream() -> Result<Stream> {
+    let index = try_current_device()?;
+    Ok(Stream { device: indexed(index), id: STREAMS.get()[index] })
+}
+
+pub fn current_stream() -> Stream {
+    try_current_stream().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_default_stream() -> Result<Stream> {
+    Ok(Stream { device: indexed(try_current_device()?), id: 0 })
+}
+
+pub fn default_stream() -> Stream {
+    try_default_stream().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_set_stream(stream: Stream) -> Result<()> {
+    let index = stream.device.index() as usize;
+    try_set_device(index)?;
+    let mut ids = STREAMS.get();
+    ids[index] = stream.id;
+    STREAMS.set(ids);
+    Ok(())
+}
+
+pub fn set_stream(stream: Stream) {
+    try_set_stream(stream).unwrap_or_else(|error| panic!("{error}"));
 }

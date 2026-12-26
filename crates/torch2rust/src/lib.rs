@@ -115,10 +115,10 @@
 //! with an Apple processor and macOS 15 or later; [`backends::mps::is_available`] tells whether it is
 //! there. An operator that a device does not have is an error; it is never computed on the CPU instead.
 //!
-//! `cuda`, for GPUs of NVIDIA, is an experiment. **Nobody has run it on such a GPU yet.** It is switched off
+//! `cuda`, for GPUs of NVIDIA, is an experiment. **Hardware testing is incomplete.** It is switched off
 //! until you compile this crate with the feature `cuda` and your program also calls
 //! [`cuda::enable_experimental`] or gets the environment variable `TORCH2RUST_EXPERIMENTAL_CUDA=1`. Before
-//! that, [`cuda::is_available`] is `false`. It needs the CUDA Toolkit, and has no `float64`; see [`cuda`].
+//! that, [`cuda::is_available`] is `false`. It needs the CUDA Toolkit. See [`cuda`].
 //!
 //! # Errors
 //!

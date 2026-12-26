@@ -79,6 +79,19 @@ impl Setting for Gpu {
         if NOT_ON_GPU.contains(&name.trim_end_matches('_')) || gives_nan_for_a_causal_mask(call) {
             return true;
         }
+        if self.0.is_cuda()
+            && matches!(
+                name,
+                "group_norm"
+                    | "native_group_norm"
+                    | "native_group_norm_backward"
+                    | "native_batch_norm"
+            )
+            && expected["message"] == "CUDA error: invalid configuration argument"
+            && call["args"]["input"]["size"].as_array().is_some_and(|s| s.contains(&json!(0)))
+        {
+            return true;
+        }
         match name.trim_end_matches('_') {
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
@@ -104,16 +117,9 @@ impl Setting for Gpu {
 
     fn accepts(&self, call: &Value, actual: &Value, expected: &Value) -> bool {
         let op = call["op"].as_str().unwrap();
-        let is_missing = actual["error"] == "NotImplementedError";
-        // Numbers with half precision can be stored, moved and converted, but not computed with.
-        if is_missing && call["args"].to_string().contains("float16") {
-            return true;
-        }
-        // PyTorch says the same on `mps`, and has the type on `cuda`, where torch2rust lacks it. The reference
-        // ran on the CPU, which has it as well, or found another mistake in the call first.
-        let kind = if self.0.is_cuda() { "NotImplementedError" } else { "TypeError" };
-        let is_float64 =
-            actual["error"] == kind && actual["message"].as_str().unwrap().contains("float64");
+        let is_float64 = self.0.is_mps()
+            && actual["error"] == "TypeError"
+            && actual["message"].as_str().unwrap().contains("float64");
         if is_float64 && call["args"].to_string().contains("float64") {
             return true;
         }
