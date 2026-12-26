@@ -91,6 +91,17 @@ impl Setting for Gpu {
             return true;
         }
         match name.trim_end_matches('_') {
+            "native_dropout"
+                if !self.0.is_cuda()
+                    && call["args"]["input"]["size"]
+                        .as_array()
+                        .is_some_and(|s| s.contains(&json!(0))) =>
+            {
+                // `native_dropout_cpu` returns `(input, empty_like(input))` for empty tensors,
+                // whereas `native_dropout_cuda` (which our GPU follows) checks `train == false`
+                // first and returns `(clone, ones_like(bool))`.
+                expected.get("error").is_none()
+            }
             "native_dropout" | "alpha_dropout" | "feature_dropout" | "feature_alpha_dropout"
                 if call["args"]["train"] != false
                     && call["args"]["p"].as_f64().is_some_and(|p| p > 0. && p < 1.) =>

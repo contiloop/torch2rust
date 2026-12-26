@@ -8,6 +8,12 @@ kernel_family! { random
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, sample_distribution),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, sample_distribution),
         log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, sample_distribution),
+        poisson: |x, g| distributions::poisson(x, g, poisson_ref),
+        binomial: |c, p, g| distributions::binomial(c, p, g, false, binomial_ref),
+        _standard_gamma: |x, g| distributions::standard_gamma(x, g, false, standard_gamma_ref),
+        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, standard_gamma_grad_ref),
+        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, sample_dirichlet_ref),
+        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, dirichlet_grad_ref),
         bernoulli_: |self_, p, generator| {
             distributions::bernoulli_(self_, p, generator, bernoulli_tensor)
         },
@@ -70,4 +76,129 @@ fn sample_distribution(
             LogNormal(m, s) => NormalDistribution::<f64>::new(m, s).sample(g).exp(),
         })
     })
+}
+
+fn poisson_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let locked = iter.lock()?;
+    let mut error = None;
+    with_cpu_generator(generator, |g| {
+        each(&locked, |ptrs| {
+            if error.is_some() {
+                return;
+            }
+            let rate = load(ptrs[1], dtype).to::<f64>().unwrap();
+            match distributions::sample_poisson(rate, g) {
+                Ok(v) => store(ptrs[0], dtype, Scalar::Double(v as f64)),
+                Err(e) => error = Some(e),
+            }
+        });
+    })?;
+    if let Some(e) = error { Err(e) } else { Ok(()) }
+}
+
+fn binomial_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let is_f32 = dtype == ScalarType::Float;
+    let locked = iter.lock()?;
+    with_cpu_generator(generator, |g| {
+        each(&locked, |ptrs| {
+            let c = load(ptrs[1], dtype).to::<f64>().unwrap();
+            let p = load(ptrs[2], dtype).to::<f64>().unwrap();
+            let s = distributions::sample_binomial(c, p, is_f32, g);
+            store(ptrs[0], dtype, Scalar::Double(s));
+        });
+    })
+}
+
+fn standard_gamma_ref(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let is_f32 = dtype == ScalarType::Float;
+    let locked = iter.lock()?;
+    with_cpu_generator(generator, |g| {
+        each(&locked, |ptrs| {
+            let s = if is_f32 {
+                let a = load(ptrs[1], dtype).to::<f32>().unwrap();
+                f64::from(f32::MIN_POSITIVE.max(distributions::sample_gamma_f32(a, g)))
+            } else {
+                let a = load(ptrs[1], dtype).to::<f64>().unwrap();
+                f64::MIN_POSITIVE.max(distributions::sample_gamma_f64(a, g))
+            };
+            store(ptrs[0], dtype, Scalar::Double(s));
+        });
+    })
+}
+
+fn standard_gamma_grad_ref(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let locked = iter.lock()?;
+    each(&locked, |ptrs| {
+        let a = load(ptrs[1], dtype).to::<f64>().unwrap();
+        let o = load(ptrs[2], dtype).to::<f64>().unwrap();
+        store(ptrs[0], dtype, Scalar::Double(distributions::standard_gamma_grad_one(a, o)));
+    });
+    Ok(())
+}
+
+fn sample_dirichlet_ref(alpha: &Tensor, ret: &Tensor, generator: Option<&Generator>) -> Result<()> {
+    let gamma = ops::zeros::call(
+        &alpha.sizes(),
+        Some(ScalarType::Double),
+        None,
+        Some(alpha.device()),
+        None,
+    )?;
+    let iter1 = torch2rust_aten::TensorIteratorConfig::new()
+        .add_output(&gamma)
+        .add_const_input(alpha)
+        .check_all_same_dtype(false)
+        .build()?;
+    let in_dtype = alpha.dtype();
+    {
+        let locked = iter1.lock()?;
+        with_cpu_generator(generator, |g| {
+            each(&locked, |ptrs| {
+                let a = load(ptrs[1], in_dtype).to::<f64>().unwrap();
+                let s = f64::MIN_POSITIVE.max(distributions::sample_gamma_f64(a, g));
+                store(ptrs[0], ScalarType::Double, Scalar::Double(s));
+            });
+        })?;
+    }
+    let gamma_sum = ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
+    let gamma_sum = ops::expand::call(&gamma_sum, &alpha.sizes(), false)?;
+    let iter2 = torch2rust_aten::TensorIteratorConfig::new()
+        .add_output(ret)
+        .add_const_input(&gamma)
+        .add_const_input(&gamma_sum)
+        .check_all_same_dtype(false)
+        .build()?;
+    let out_dtype = ret.dtype();
+    let is_f32 = out_dtype == ScalarType::Float;
+    let locked = iter2.lock()?;
+    each(&locked, |ptrs| {
+        let g = load(ptrs[1], ScalarType::Double).to::<f64>().unwrap();
+        let s = load(ptrs[2], ScalarType::Double).to::<f64>().unwrap();
+        let ratio = g / s;
+        let clamped = if is_f32 {
+            let max_val = f32::from_bits(1.0_f32.to_bits() - 1);
+            f64::from((ratio as f32).clamp(f32::MIN_POSITIVE, max_val))
+        } else {
+            let max_val = f64::from_bits(1.0_f64.to_bits() - 1);
+            ratio.clamp(f64::MIN_POSITIVE, max_val)
+        };
+        store(ptrs[0], out_dtype, Scalar::Double(clamped));
+    });
+    Ok(())
+}
+
+fn dirichlet_grad_ref(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let locked = iter.lock()?;
+    each(&locked, |ptrs| {
+        let x = load(ptrs[1], dtype).to::<f64>().unwrap();
+        let a = load(ptrs[2], dtype).to::<f64>().unwrap();
+        let t = load(ptrs[3], dtype).to::<f64>().unwrap();
+        store(ptrs[0], dtype, Scalar::Double(distributions::dirichlet_grad_one(x, a, t)));
+    });
+    Ok(())
 }

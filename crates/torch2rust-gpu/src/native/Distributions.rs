@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: gamma)
-//   partial aten/src/ATen/native/mps/kernels/Distributions.metal (missing: gamma)
+//   ported  aten/src/ATen/native/mps/operations/Distributions.mm
+//   ported  aten/src/ATen/native/mps/kernels/Distributions.metal
 //   replaced aten/src/ATen/native/cuda/DistributionBernoulli.cu
 //   replaced aten/src/ATen/native/cuda/DistributionNormal.cu
 //   replaced aten/src/ATen/native/cuda/DistributionRandomKernel.cu
 //   replaced aten/src/ATen/native/cuda/DistributionTemplates.h
 //   replaced aten/src/ATen/native/cuda/DistributionUniform.cu
+//   replaced aten/src/ATen/native/cuda/Distributions.cpp
+//   replaced aten/src/ATen/native/cuda/Distributions.cu
 //   replaced aten/src/ATen/native/cuda/PhiloxDistribution.cu
 //   replaced aten/src/ATen/native/cuda/MultinomialKernel.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cu
@@ -33,12 +35,12 @@ use torch2rust_aten::native::distributions::RandomRange;
 use torch2rust_aten::{Generator, KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::{Access, Result, ScalarType, torch_check};
 
-/// Four random words for a counter. `words` has the seed and the first counter of the call.
+/// Four random words for a counter and per-thread step.
 #[cube]
-fn random_words(words: &Sequence<u32>, thread: u32) -> (u32, u32, u32, u32) {
+fn random_words_step(words: &Sequence<u32>, thread: u32, step: u32) -> (u32, u32, u32, u32) {
     let mut a = words[2] + thread;
     let mut b = words[3] + select(a < thread, 1u32, 0u32);
-    let mut c = 0u32;
+    let mut c = step;
     let mut d = 0u32;
     let mut key_a = words[0];
     let mut key_b = words[1];
@@ -56,6 +58,12 @@ fn random_words(words: &Sequence<u32>, thread: u32) -> (u32, u32, u32, u32) {
         key_b += PHILOX_W_1;
     }
     (a, b, c, d)
+}
+
+/// Four random words for a counter. `words` has the seed and the first counter of the call.
+#[cube]
+fn random_words(words: &Sequence<u32>, thread: u32) -> (u32, u32, u32, u32) {
+    random_words_step(words, thread, 0u32)
 }
 
 const PHILOX_M_0: u32 = PHILOX_M[0];
@@ -514,73 +522,1160 @@ pub(crate) fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Re
 /// has its own thread and the weights are read-only.
 #[cube(launch_unchecked)]
 fn multinomial_draw<F: Float>(
-    weights: &mut [F], out: &mut [i64], words: Sequence<u32>,
-    threads:u32, categories:u32, samples:u32,
-    #[comptime] replacement:bool, #[comptime] wide:bool,
-    #[define(F)] _f:ElemType,
+    weights: &mut [F],
+    out: &mut [i64],
+    words: Sequence<u32>,
+    threads: u32,
+    categories: u32,
+    samples: u32,
+    #[comptime] replacement: bool,
+    #[comptime] wide: bool,
+    #[define(F)] _f: ElemType,
 ) {
-    let id=ABSOLUTE_POS_X;
-    if id<threads {
-        let row=if replacement {id/samples} else {id};
-        let base=row*categories;
-        let count=if replacement {1u32.runtime()} else {samples};
+    let id = ABSOLUTE_POS_X;
+    if id < threads {
+        let row = if replacement { id / samples } else { id };
+        let base = row * categories;
+        let count = if replacement { 1u32.runtime() } else { samples };
         for i in 0..count {
-            let pos=if replacement {id} else {id*samples+i};
-            let (a,b,_,_)=random_words(&words,pos);
-            let u=if wide { double_fraction::<F>(a,b) } else { F::cast_from(fraction(a)) };
-            let mut largest=F::from_int(0);
+            let pos = if replacement { id } else { id * samples + i };
+            let (a, b, _, _) = random_words(&words, pos);
+            let u = if wide { double_fraction::<F>(a, b) } else { F::cast_from(fraction(a)) };
+            let mut largest = F::from_int(0);
             for j in 0..categories {
-                let w=weights[(base+j) as usize];
-                largest=select(w>largest,w,largest);
+                let w = weights[(base + j) as usize];
+                largest = select(w > largest, w, largest);
             }
             // Scaling by the largest remaining weight keeps the sum finite.
-            let divisor=select(largest>F::from_int(0),largest,F::from_int(1));
-            let mut total=F::from_int(0);
+            let divisor = select(largest > F::from_int(0), largest, F::from_int(1));
+            let mut total = F::from_int(0);
             for j in 0..categories {
-                let w=weights[(base+j) as usize];
-                if w>F::from_int(0) { total+=w/divisor; }
-            }
-            let target=u*total;
-            let mut sum=F::from_int(0);
-            let mut chosen=0u32;
-            for j in 0..categories {
-                let w=weights[(base+j) as usize];
-                if w>F::from_int(0) || (total==F::from_int(0) && w==F::from_int(0)) {
-                    chosen=j;
-                    sum+=w/divisor;
-                    if sum>target { break; }
+                let w = weights[(base + j) as usize];
+                if w > F::from_int(0) {
+                    total += w / divisor;
                 }
             }
-            out[pos as usize]=i64::cast_from(chosen);
-            if !replacement { weights[(base+chosen) as usize]=F::from_int(-1); }
+            let target = u * total;
+            let mut sum = F::from_int(0);
+            let mut chosen = 0u32;
+            for j in 0..categories {
+                let w = weights[(base + j) as usize];
+                if w > F::from_int(0) || (total == F::from_int(0) && w == F::from_int(0)) {
+                    chosen = j;
+                    sum += w / divisor;
+                    if sum > target {
+                        break;
+                    }
+                }
+            }
+            out[pos as usize] = i64::cast_from(chosen);
+            if !replacement {
+                weights[(base + chosen) as usize] = F::from_int(-1);
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Multinomial(Elem,bool);
+struct Multinomial(Elem, bool);
 
 impl Kernel for Multinomial {
-    fn build(&self,target:&Target)->Box<dyn CubeKernel>{
-        let settings=target.settings([UNITS,1,1]);
-        let (device,properties)=target.properties();
-        Box::new(multinomial_draw::MultinomialDraw::new(settings,device,properties,buffer(),buffer(),numbers(4),(),(),(),self.1,self.0==Elem::F64,self.0.ty()))
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let settings = target.settings([UNITS, 1, 1]);
+        let (device, properties) = target.properties();
+        Box::new(multinomial_draw::MultinomialDraw::new(
+            settings,
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            numbers(4),
+            (),
+            (),
+            (),
+            self.1,
+            self.0 == Elem::F64,
+            self.0.ty(),
+        ))
     }
 }
 
-pub(crate) fn multinomial_kernel(weights:&Tensor,samples:i64,replacement:bool,generator:Option<&Generator>,out:&Tensor)->Result<()>{
-    let elem=Elem::real(weights.dtype(),"multinomial")?;
-    let categories=weights.size(-1);
-    let threads=if replacement {out.numel()} else {out.numel()/samples};
-    torch_check!(weights.numel() <= i64::from(u32::MAX) && out.numel() <= i64::from(u32::MAX), "multinomial tensor too large for GPU");
-    let operands=KernelOperands::new([(weights,Access::Write),(out,Access::Write)]);
-    let locked=operands.lock()?;
-    let device=weights.device();
-    let counters=Counters::take(generator,device,out.numel() as u64)?;
-    let ptr=|n| locked.guard().data_ptr(operands.meta(n).storage()?);
-    let kernel=Multinomial(elem,replacement);
-    let command=Command::new(&kernel,[(threads as u32).div_ceil(UNITS),1,1])
-        .write(ptr(0)?,0,u32::MAX).write(ptr(1)?,0,u32::MAX)
-        .u32s(counters.words()).u32(threads as u32).u32(categories as u32).u32(samples as u32);
+pub(crate) fn multinomial_kernel(
+    weights: &Tensor,
+    samples: i64,
+    replacement: bool,
+    generator: Option<&Generator>,
+    out: &Tensor,
+) -> Result<()> {
+    let elem = Elem::real(weights.dtype(), "multinomial")?;
+    let categories = weights.size(-1);
+    let threads = if replacement { out.numel() } else { out.numel() / samples };
+    torch_check!(
+        weights.numel() <= i64::from(u32::MAX) && out.numel() <= i64::from(u32::MAX),
+        "multinomial tensor too large for GPU"
+    );
+    let operands = KernelOperands::new([(weights, Access::Write), (out, Access::Write)]);
+    let locked = operands.lock()?;
+    let device = weights.device();
+    let counters = Counters::take(generator, device, out.numel() as u64)?;
+    let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
+    let kernel = Multinomial(elem, replacement);
+    let command = Command::new(&kernel, [(threads as u32).div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, 0, u32::MAX)
+        .write(ptr(1)?, 0, u32::MAX)
+        .u32s(counters.words())
+        .u32(threads as u32)
+        .u32(categories as u32)
+        .u32(samples as u32);
+    queue(device)?.push(command)
+}
+
+#[cube]
+fn lgamma_nat_cube<F: Float>(k: F) -> F {
+    if k < F::new(10.0__f32f32) {
+        let mut fact = F::new(1.0__f32f32);
+        let mut i = F::new(2.0__f32f32);
+        while i <= k {
+            fact *= i;
+            i += F::new(1.0__f32f32);
+        }
+        fact.ln()
+    } else {
+        let x = k + F::new(1.0__f32f32);
+        let inv = F::new(1.0__f32f32) / x;
+        let inv2 = inv * inv;
+        (x - F::new(0.5__f32f32)) * x.ln() - x
+            + F::new(0.918_938_533_204_672_7__f32f32)
+            + inv
+                * (F::new(1.0__f32f32 / 12.0__f32f32)
+                    + inv2
+                        * (F::new(-1.0__f32f32 / 360.0__f32f32)
+                            + inv2
+                                * (F::new(1.0__f32f32 / 1260.0__f32f32)
+                                    + inv2 * F::new(-1.0__f32f32 / 1680.0__f32f32))))
+    }
+}
+
+#[cube]
+fn next_uniform<F: Float>(
+    words: &Sequence<u32>,
+    thread: u32,
+    step: u32,
+    #[comptime] wide: bool,
+) -> F {
+    let (a, b, _, _) = random_words_step(words, thread, step);
+    if wide { double_fraction::<F>(a, b) } else { F::cast_from(fraction(a)) }
+}
+
+#[cube]
+fn next_two_uniforms<F: Float>(
+    words: &Sequence<u32>,
+    thread: u32,
+    step: u32,
+    #[comptime] wide: bool,
+) -> (F, F) {
+    let (a, b, c, d) = random_words_step(words, thread, step);
+    if wide {
+        (double_fraction::<F>(a, b), double_fraction::<F>(c, d))
+    } else {
+        (F::cast_from(fraction(a)), F::cast_from(fraction(b)))
+    }
+}
+
+#[cube(launch_unchecked)]
+fn poisson_draw<E: Numeric, F: Float>(
+    out: &mut [E],
+    rates: &[E],
+    words: Sequence<u32>,
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    rate_strides: Sequence<u32>,
+    #[comptime] wide: bool,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let lambda = F::cast_from(rates[offset_of(id, &sizes, &rate_strides) as usize]);
+        let mut result = F::new(0.0__f32f32);
+        if lambda >= F::new(10.0__f32f32) {
+            let slam = lambda.sqrt();
+            let loglam = lambda.ln();
+            let b = F::new(0.931__f32f32) + F::new(2.53__f32f32) * slam;
+            let a = F::new(-0.059__f32f32) + F::new(0.02483__f32f32) * b;
+            let invalpha =
+                F::new(1.1239__f32f32) + F::new(1.1328__f32f32) / (b - F::new(3.4__f32f32));
+            let vr = F::new(0.9277__f32f32) - F::new(3.6224__f32f32) / (b - F::new(2.0__f32f32));
+            let mut step = 0u32;
+            loop {
+                let (u0, v) = next_two_uniforms::<F>(&words, id, step, wide);
+                step += 1u32;
+                let u = u0 - F::new(0.5__f32f32);
+                let us = F::new(0.5__f32f32) - u.abs();
+                let k = ((F::new(2.0__f32f32) * a / us + b) * u + lambda + F::new(0.43__f32f32))
+                    .floor();
+                if us >= F::new(0.07__f32f32) && v <= vr {
+                    result = k;
+                    break;
+                }
+                if k >= F::new(0.0__f32f32) && !(us < F::new(0.013__f32f32) && v > us) {
+                    let lhs = v.ln() + invalpha.ln() - (a / (us * us) + b).ln();
+                    let rhs = -lambda + k * loglam - lgamma_nat_cube::<F>(k);
+                    if lhs <= rhs {
+                        result = k;
+                        break;
+                    }
+                }
+            }
+        } else if lambda > F::new(0.0__f32f32) {
+            let enlam = (-lambda).exp();
+            let mut x = F::new(0.0__f32f32);
+            let mut prod = F::new(1.0__f32f32);
+            let mut step = 0u32;
+            loop {
+                let u = next_uniform::<F>(&words, id, step, wide);
+                step += 1u32;
+                prod *= u;
+                if prod > enlam {
+                    x += F::new(1.0__f32f32);
+                } else {
+                    result = x;
+                    break;
+                }
+            }
+        }
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = E::cast_from(result);
+    }
+}
+
+#[cube]
+fn stirling_tail_cube<F: Float>(k: F) -> F {
+    if k < F::new(1.0__f32f32) {
+        F::new(0.081_061_466_795_327_2__f32f32)
+    } else if k < F::new(2.0__f32f32) {
+        F::new(0.041_340_695_955_409_2__f32f32)
+    } else if k < F::new(3.0__f32f32) {
+        F::new(0.027_677_925_684_998_3__f32f32)
+    } else if k < F::new(4.0__f32f32) {
+        F::new(0.020_790_672_103_765_09__f32f32)
+    } else if k < F::new(5.0__f32f32) {
+        F::new(0.016_644_691_189_821_1__f32f32)
+    } else if k < F::new(6.0__f32f32) {
+        F::new(0.013_876_128_823_070_7__f32f32)
+    } else if k < F::new(7.0__f32f32) {
+        F::new(0.011_896_709_945_891_7__f32f32)
+    } else if k < F::new(8.0__f32f32) {
+        F::new(0.010_411_265_261_972_0__f32f32)
+    } else if k < F::new(9.0__f32f32) {
+        F::new(0.009_255_462_182_712_73__f32f32)
+    } else if k < F::new(10.0__f32f32) {
+        F::new(0.008_330_563_433_362_87__f32f32)
+    } else {
+        let kp1 = k + F::new(1.0__f32f32);
+        let kp1sq = kp1 * kp1;
+        (F::new(1.0__f32f32 / 12.0__f32f32)
+            - (F::new(1.0__f32f32 / 360.0__f32f32) - F::new(1.0__f32f32 / 1260.0__f32f32) / kp1sq)
+                / kp1sq)
+            / kp1
+    }
+}
+
+#[cube]
+fn binomial_sample_cube<F: Float>(
+    count: F,
+    prob: F,
+    words: &Sequence<u32>,
+    id: u32,
+    #[comptime] wide: bool,
+) -> F {
+    if count <= F::new(0.0__f32f32) || prob <= F::new(0.0__f32f32) {
+        F::new(0.0__f32f32)
+    } else if prob >= F::new(1.0__f32f32) {
+        count
+    } else if !(prob <= F::new(1.0__f32f32)) {
+        // NaN
+        prob
+    } else {
+        let flip = prob > F::new(0.5__f32f32);
+        let p = select(flip, F::new(1.0__f32f32) - prob, prob);
+        let mut draw = F::new(0.0__f32f32);
+        let mut step = 0u32;
+        if count * p >= F::new(10.0__f32f32) {
+            let stddev = (count * p * (F::new(1.0__f32f32) - p)).sqrt();
+            let b = F::new(1.15__f32f32) + F::new(2.53__f32f32) * stddev;
+            let a = F::new(-0.0873__f32f32) + F::new(0.0248__f32f32) * b + F::new(0.01__f32f32) * p;
+            let c = count * p + F::new(0.5__f32f32);
+            let v_r = F::new(0.92__f32f32) - F::new(4.2__f32f32) / b;
+            let r = p / (F::new(1.0__f32f32) - p);
+            let alpha = (F::new(2.83__f32f32) + F::new(5.1__f32f32) / b) * stddev;
+            let m = ((count + F::new(1.0__f32f32)) * p).floor();
+            loop {
+                let (u0, v) = next_two_uniforms::<F>(words, id, step, wide);
+                step += 1u32;
+                let u = u0 - F::new(0.5__f32f32);
+                let us = F::new(0.5__f32f32) - u.abs();
+                let k = ((F::new(2.0__f32f32) * a / us + b) * u + c).floor();
+                if k >= F::new(0.0__f32f32) && k <= count {
+                    if us >= F::new(0.07__f32f32) && v <= v_r {
+                        draw = k;
+                        break;
+                    }
+                    let v_log = (v * alpha / (a / (us * us) + b)).ln();
+                    let upperbound = (m + F::new(0.5__f32f32))
+                        * ((m + F::new(1.0__f32f32)) / (r * (count - m + F::new(1.0__f32f32))))
+                            .ln()
+                        + (count + F::new(1.0__f32f32))
+                            * ((count - m + F::new(1.0__f32f32))
+                                / (count - k + F::new(1.0__f32f32)))
+                            .ln()
+                        + (k + F::new(0.5__f32f32))
+                            * (r * (count - k + F::new(1.0__f32f32)) / (k + F::new(1.0__f32f32)))
+                                .ln()
+                        + stirling_tail_cube::<F>(m)
+                        + stirling_tail_cube::<F>(count - m)
+                        - stirling_tail_cube::<F>(k)
+                        - stirling_tail_cube::<F>(count - k);
+                    if v_log <= upperbound {
+                        draw = k;
+                        break;
+                    }
+                }
+            }
+        } else {
+            let logprob = (-p).log1p();
+            let mut geom_sum = F::new(0.0__f32f32);
+            let mut num_geom = F::new(0.0__f32f32);
+            loop {
+                let u = next_uniform::<F>(words, id, step, wide);
+                step += 1u32;
+                let u_pos = select(u == F::new(0.0__f32f32), F::new(5.960_464_5_f32e - 8_f32), u);
+                let geom = (u_pos.ln() / logprob).ceil();
+                geom_sum += geom;
+                if geom_sum > count {
+                    draw = num_geom;
+                    break;
+                }
+                num_geom += F::new(1.0__f32f32);
+            }
+        }
+        select(flip, count - draw, draw)
+    }
+}
+
+#[cube(launch_unchecked)]
+fn binomial_draw<E: Numeric, F: Float>(
+    out: &mut [E],
+    counts: &[E],
+    probs: &[E],
+    words: Sequence<u32>,
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    count_strides: Sequence<u32>,
+    prob_strides: Sequence<u32>,
+    #[comptime] wide: bool,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let n = F::cast_from(counts[offset_of(id, &sizes, &count_strides) as usize]);
+        let p = F::cast_from(probs[offset_of(id, &sizes, &prob_strides) as usize]);
+        let sample = binomial_sample_cube::<F>(n, p, &words, id, wide);
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = E::cast_from(sample);
+    }
+}
+
+#[cube(launch_unchecked)]
+fn standard_gamma_draw<E: Numeric, F: Float>(
+    out: &mut [E],
+    alphas: &[E],
+    words: Sequence<u32>,
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    alpha_strides: Sequence<u32>,
+    min_positive: InputScalar,
+    #[comptime] wide: bool,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let mut alpha = F::cast_from(alphas[offset_of(id, &sizes, &alpha_strides) as usize]);
+        let min_val = min_positive.get::<F>();
+        let mut result = min_val;
+        if alpha > F::new(0.0__f32f32) {
+            let mut scale = F::new(1.0__f32f32);
+            let mut step = 0u32;
+            if alpha < F::new(1.0__f32f32) {
+                let u = next_uniform::<F>(&words, id, step, wide);
+                step += 1u32;
+                scale *= (F::new(1.0__f32f32) - u).powf(F::new(1.0__f32f32) / alpha);
+                alpha += F::new(1.0__f32f32);
+            }
+            let d = alpha - F::new(1.0__f32f32 / 3.0__f32f32);
+            let c = F::new(1.0__f32f32) / (F::new(9.0__f32f32) * d).sqrt();
+            loop {
+                let (u1, u2) = next_two_uniforms::<F>(&words, id, step, wide);
+                step += 1u32;
+                let r = (F::new(-2.0__f32f32) * (F::new(1.0__f32f32) - u1).ln()).sqrt();
+                let theta = F::new(std::f32::consts::TAU) * u2;
+                let x = r * theta.cos();
+                let y = F::new(1.0__f32f32) + c * x;
+                if y > F::new(0.0__f32f32) {
+                    let v = y * y * y;
+                    let u = F::new(1.0__f32f32) - next_uniform::<F>(&words, id, step, wide);
+                    step += 1u32;
+                    let xx = x * x;
+                    if u < F::new(1.0__f32f32) - F::new(0.0331__f32f32) * xx * xx
+                        || u.ln()
+                            < F::new(0.5__f32f32) * xx + d * (F::new(1.0__f32f32) - v + v.ln())
+                    {
+                        let s = scale * d * v;
+                        result = select(s > min_val, s, min_val);
+                        break;
+                    }
+                }
+            }
+        }
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = E::cast_from(result);
+    }
+}
+
+#[cube(launch_unchecked)]
+fn dirichlet_normalize<E: Numeric, F: Float>(
+    out: &mut [E],
+    gamma: &[E],
+    gamma_sum: &[E],
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    gamma_strides: Sequence<u32>,
+    sum_strides: Sequence<u32>,
+    min_positive: InputScalar,
+    max_val: InputScalar,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let g = F::cast_from(gamma[offset_of(id, &sizes, &gamma_strides) as usize]);
+        let s = F::cast_from(gamma_sum[offset_of(id, &sizes, &sum_strides) as usize]);
+        let lo = min_positive.get::<F>();
+        let hi = max_val.get::<F>();
+        let ratio = g / s;
+        let clamped = select(ratio < lo, lo, select(ratio > hi, hi, ratio));
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = E::cast_from(clamped);
+    }
+}
+
+#[cube]
+fn digamma_one_cube<F: Float>(x_in: F) -> F {
+    let mut x = x_in;
+    if x == F::new(0.0__f32f32) {
+        F::new(1.0__f32f32) / F::new(0.0__f32f32)
+    } else {
+        let mut add = F::new(0.0__f32f32);
+        let mut is_neg_int = false;
+        if x < F::new(0.0__f32f32) {
+            if x == x.floor() {
+                is_neg_int = true;
+            } else {
+                let angle = F::new(std::f32::consts::PI) * x;
+                add = -F::new(std::f32::consts::PI) * angle.cos() / angle.sin();
+                x = F::new(1.0__f32f32) - x;
+            }
+        }
+        if is_neg_int {
+            F::new(1.0__f32f32) / F::new(0.0__f32f32)
+        } else {
+            let mut result = F::new(0.0__f32f32);
+            while x < F::new(10.0__f32f32) {
+                result -= F::new(1.0__f32f32) / x;
+                x += F::new(1.0__f32f32);
+            }
+            if x == F::new(10.0__f32f32) {
+                result + F::new(2.251_752_589_066_721__f32f32) + add
+            } else {
+                let mut y = F::new(0.0__f32f32);
+                if x < F::new(1.0e1_f327_f32) {
+                    let z = F::new(1.0__f32f32) / (x * x);
+                    let p = (((((F::new(8.333_333_333_333_333_f32e - 2_f32) * z
+                        - F::new(2.109_279_609_279_609_f32e - 2_f32))
+                        * z
+                        + F::new(7.575_757_575_757_576_f32e - 3_f32))
+                        * z
+                        - F::new(4.166_666_666_666_667_f32e - 3_f32))
+                        * z
+                        + F::new(3.968_253_968_253_968_f32e - 3_f32))
+                        * z
+                        - F::new(8.333_333_333_333_333_f32e - 3_f32))
+                        * z
+                        + F::new(8.333_333_333_333_333_f32e - 2_f32);
+                    y = z * p;
+                }
+                result + x.ln() - F::new(0.5__f32f32) / x - y + add
+            }
+        }
+    }
+}
+
+#[cube(launch_unchecked)]
+fn standard_gamma_grad_cube<E: Numeric, F: Float>(
+    out: &mut [E],
+    alphas: &[E],
+    outputs: &[E],
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    alpha_strides: Sequence<u32>,
+    output_strides: Sequence<u32>,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let alpha = F::cast_from(alphas[offset_of(id, &sizes, &alpha_strides) as usize]);
+        let x = F::cast_from(outputs[offset_of(id, &sizes, &output_strides) as usize]);
+        let res = if x < F::new(0.8__f32f32) {
+            let mut numer = F::new(1.0__f32f32);
+            let mut denom = alpha;
+            let mut series1 = numer / denom;
+            let mut series2 = numer / (denom * denom);
+            #[unroll]
+            for i in 1..6 {
+                numer *= -x / F::from_int(i);
+                denom += F::new(1.0__f32f32);
+                series1 += numer / denom;
+                series2 += numer / (denom * denom);
+            }
+            let pow_x_alpha = x.powf(alpha);
+            let gamma_pdf = x.powf(alpha - F::new(1.0__f32f32)) * (-x).exp();
+            let gamma_cdf = pow_x_alpha * series1;
+            let gamma_cdf_alpha =
+                (x.ln() - digamma_one_cube::<F>(alpha)) * gamma_cdf - pow_x_alpha * series2;
+            let r = -gamma_cdf_alpha / gamma_pdf;
+            select(r != r, F::new(0.0__f32f32), r)
+        } else if alpha > F::new(8.0__f32f32) {
+            if F::new(0.9__f32f32) * alpha <= x && x <= F::new(1.1__f32f32) * alpha {
+                let numer_1 = F::new(1.0__f32f32)
+                    + F::new(24.0__f32f32)
+                        * alpha
+                        * (F::new(1.0__f32f32) + F::new(12.0__f32f32) * alpha);
+                let numer_2 = F::new(1440.0__f32f32) * (alpha * alpha)
+                    + F::new(6.0__f32f32) * x * (F::new(53.0__f32f32) - F::new(120.0__f32f32) * x)
+                    - F::new(65.0__f32f32) * x * x / alpha
+                    + alpha * (F::new(107.0__f32f32) + F::new(3600.0__f32f32) * x);
+                let denom = F::new(1_244_160.0__f32f32) * (alpha * alpha) * (alpha * alpha);
+                numer_1 * numer_2 / denom
+            } else {
+                let denom = (F::new(8.0__f32f32) * alpha).sqrt();
+                let term2 = denom / (alpha - x);
+                let term3 = (x - alpha - alpha * (x / alpha).ln()).powf(F::new(-1.5__f32f32));
+                let term23 = select(x < alpha, term2 - term3, term2 + term3);
+                let term1 = (x / alpha).ln() * term23
+                    - (F::new(2.0__f32f32) / alpha).sqrt() * (alpha + x)
+                        / ((alpha - x) * (alpha - x));
+                let stirling = F::new(1.0__f32f32)
+                    + F::new(1.0__f32f32) / (F::new(12.0__f32f32) * alpha)
+                        * (F::new(1.0__f32f32)
+                            + F::new(1.0__f32f32) / (F::new(24.0__f32f32) * alpha));
+                -stirling * x * term1 / denom
+            }
+        } else {
+            let u = (x / alpha).ln();
+            let v = alpha.ln();
+            let c0 = F::new(0.16009398__f32f32)
+                + u * (F::new(0.53487893__f32f32) + u * F::new(0.040121004__f32f32));
+            let c1 = F::new(-0.094634809__f32f32)
+                + u * (F::new(0.1298071__f32f32) + u * F::new(-0.0065914022__f32f32));
+            let c2 = F::new(0.025146376__f32f32)
+                + u * (F::new(0.065735949__f32f32) + u * F::new(-0.0026286047__f32f32));
+            let c3 = F::new(-0.0030648343__f32f32)
+                + u * (F::new(-0.0015649758__f32f32) + u * F::new(-0.0013441777__f32f32));
+            let c4 = F::new(1.0__f32f32)
+                + u * (F::new(0.16639465__f32f32) + u * F::new(0.017050642__f32f32));
+            let c5 = F::new(0.32668115__f32f32)
+                + u * (F::new(0.020070113__f32f32) + u * F::new(-0.0021309326__f32f32));
+            let c6 = F::new(0.10406089__f32f32)
+                + u * (F::new(-0.0035938915__f32f32) + u * F::new(0.00085092367__f32f32));
+            let c7 = F::new(0.0014179084__f32f32)
+                + u * (F::new(-0.00058392623__f32f32) + u * F::new(-1.5247877e-0_f327_f32));
+            let p = c0 + v * (c1 + v * (c2 + v * c3));
+            let q = c4 + v * (c5 + v * (c6 + v * c7));
+            (p / q).exp()
+        };
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = E::cast_from(res);
+    }
+}
+
+#[cube]
+fn poly3<F: Float>(
+    b: F,
+    #[comptime] c0: f32,
+    #[comptime] c1: f32,
+    #[comptime] c2: f32,
+    #[comptime] c3: f32,
+) -> F {
+    F::new(c0) + b * (F::new(c1) + b * (F::new(c2) + b * F::new(c3)))
+}
+
+#[cube(launch_unchecked)]
+fn dirichlet_grad_cube<F: Float>(
+    out: &mut [F],
+    xs: &[F],
+    alphas: &[F],
+    totals: &[F],
+    count: u32,
+    sizes: Sequence<u32>,
+    out_strides: Sequence<u32>,
+    x_strides: Sequence<u32>,
+    alpha_strides: Sequence<u32>,
+    total_strides: Sequence<u32>,
+    #[define(F)] _f: ElemType,
+) {
+    let id = ABSOLUTE_POS_X;
+    if id < count {
+        let x = xs[offset_of(id, &sizes, &x_strides) as usize];
+        let alpha = alphas[offset_of(id, &sizes, &alpha_strides) as usize];
+        let total = totals[offset_of(id, &sizes, &total_strides) as usize];
+        let beta = total - alpha;
+        let boundary = total * x * (F::new(1.0__f32f32) - x);
+        let res = if x <= F::new(0.5__f32f32) && boundary < F::new(2.5__f32f32) {
+            let factor =
+                digamma_one_cube::<F>(alpha) - digamma_one_cube::<F>(alpha + beta) - x.ln();
+            let mut numer = F::new(1.0__f32f32);
+            let mut series = numer / alpha * (factor + F::new(1.0__f32f32) / alpha);
+            #[unroll]
+            for i in 1..11 {
+                let ci = F::from_int(i);
+                numer *= (ci - beta) * x / ci;
+                let denom = alpha + ci;
+                series += numer / denom * (factor + F::new(1.0__f32f32) / denom);
+            }
+            let r = x * (F::new(1.0__f32f32) - x).powf(-beta) * series;
+            select(r != r, F::new(0.0__f32f32), r)
+        } else if x >= F::new(0.5__f32f32) && boundary < F::new(0.75__f32f32) {
+            let x1 = F::new(1.0__f32f32) - x;
+            let factor = digamma_one_cube::<F>(beta + alpha) - digamma_one_cube::<F>(alpha);
+            let mut numer = F::new(1.0__f32f32);
+            let mut betas = F::new(1.0__f32f32);
+            let mut dbetas = F::new(0.0__f32f32);
+            let mut series = factor / beta;
+            #[unroll]
+            for i in 1..9 {
+                let ci = F::from_int(i);
+                numer *= -x1 / ci;
+                dbetas = dbetas * (alpha - ci) + betas;
+                betas *= alpha - ci;
+                series += numer / (beta + ci) * (dbetas + factor * betas);
+            }
+            let r = -(F::new(1.0__f32f32) - x1).powf(F::new(1.0__f32f32) - alpha) * series;
+            -select(r != r, F::new(0.0__f32f32), r)
+        } else if alpha > F::new(6.0__f32f32) && beta > F::new(6.0__f32f32) {
+            let mean = alpha / total;
+            let std = (alpha * beta / (total + F::new(1.0__f32f32))).sqrt() / total;
+            if mean - F::new(0.1__f32f32) * std <= x && x <= mean + F::new(0.1__f32f32) * std {
+                let poly = F::new(47.0__f32f32) * x * (beta * beta) * (beta * beta)
+                    + alpha
+                        * ((F::new(43.0__f32f32)
+                            + F::new(20.0__f32f32)
+                                * (F::new(16.0__f32f32) + F::new(27.0__f32f32) * beta)
+                                * x)
+                            * (beta * beta)
+                            * beta
+                            + alpha
+                                * (F::new(3.0__f32f32)
+                                    * (F::new(59.0__f32f32) + F::new(180.0__f32f32) * beta
+                                        - F::new(90.0__f32f32) * x)
+                                    * (beta * beta)
+                                    + alpha
+                                        * ((F::new(453.0__f32f32)
+                                            + F::new(1620.0__f32f32)
+                                                * beta
+                                                * (F::new(1.0__f32f32) - x)
+                                            - F::new(455.0__f32f32) * x)
+                                            * beta
+                                            + alpha
+                                                * (F::new(8.0__f32f32)
+                                                    * (F::new(1.0__f32f32) - x)
+                                                    * (F::new(135.0__f32f32) * beta
+                                                        - F::new(11.0__f32f32))))));
+                let prefactor_num = (F::new(1.0__f32f32) + F::new(12.0__f32f32) * alpha)
+                    * (F::new(1.0__f32f32) + F::new(12.0__f32f32) * beta)
+                    / (total * total);
+                let prefactor_den = F::new(12960.0__f32f32)
+                    * alpha
+                    * alpha
+                    * alpha
+                    * beta
+                    * beta
+                    * (F::new(1.0__f32f32) + F::new(12.0__f32f32) * total);
+                prefactor_num / (F::new(1.0__f32f32) - x) * poly / prefactor_den
+            } else {
+                let prefactor = -x / (F::new(2.0__f32f32) * alpha * beta / total).sqrt();
+                let stirling = (F::new(1.0__f32f32)
+                    + F::new(1.0__f32f32) / (F::new(12.0__f32f32) * alpha)
+                    + F::new(1.0__f32f32) / (F::new(288.0__f32f32) * alpha * alpha))
+                    * (F::new(1.0__f32f32)
+                        + F::new(1.0__f32f32) / (F::new(12.0__f32f32) * beta)
+                        + F::new(1.0__f32f32) / (F::new(288.0__f32f32) * beta * beta))
+                    / (F::new(1.0__f32f32)
+                        + F::new(1.0__f32f32) / (F::new(12.0__f32f32) * total)
+                        + F::new(1.0__f32f32) / (F::new(288.0__f32f32) * total * total));
+                let term1_num = F::new(2.0__f32f32) * (alpha * alpha) * (x - F::new(1.0__f32f32))
+                    + alpha * beta * (x - F::new(1.0__f32f32))
+                    - x * (beta * beta);
+                let axbx = alpha * (x - F::new(1.0__f32f32)) + beta * x;
+                let term1_den = (F::new(2.0__f32f32) * alpha / beta).sqrt()
+                    * total.powf(F::new(1.5__f32f32))
+                    * axbx
+                    * axbx;
+                let term1 = term1_num / term1_den;
+                let term2 = F::new(0.5__f32f32) * (alpha / (total * x)).ln();
+                let term3 = (F::new(8.0__f32f32) * alpha * beta / total).sqrt() / axbx;
+                let term4_base = beta * (beta / (total * (F::new(1.0__f32f32) - x))).ln()
+                    + alpha * (alpha / (total * x)).ln();
+                let term4 = term4_base.powf(F::new(-1.5__f32f32));
+                let term1234 = term1 + term2 * (term3 + select(x < mean, term4, -term4));
+                stirling * prefactor * term1234
+            }
+        } else {
+            let u = x.ln();
+            let a = alpha.ln() - u;
+            let b = total.ln() - a;
+            let u2 = u * u;
+            let a2 = a * a;
+            let p =
+                poly3::<F>(b, 1.0036682_f32, -0.010611075_f32, -0.065788835_f32, 0.012016429_f32)
+                    + a * poly3::<F>(
+                        b,
+                        0.6336836_f32,
+                        -0.35574326_f32,
+                        0.054862518_f32,
+                        -0.0014652811_f32,
+                    )
+                    + a2 * poly3::<F>(
+                        b,
+                        -0.03276232_f32,
+                        0.0044741076_f32,
+                        0.0024293547_f32,
+                        -0.0001557569_f32,
+                    )
+                    + u * (poly3::<F>(
+                        b,
+                        0.22195038_f32,
+                        -0.31876764_f32,
+                        0.017999157_f32,
+                        0.010748238_f32,
+                    ) + a * poly3::<F>(
+                        b,
+                        -0.29512495_f32,
+                        0.062199544_f32,
+                        0.015355566_f32,
+                        0.0015500771_f32,
+                    ) + a2
+                        * poly3::<F>(
+                            b,
+                            0.021553103_f32,
+                            0.0041708318_f32,
+                            0.0012924625_f32,
+                            6.976601e-05_f32,
+                        ))
+                    + u2 * (poly3::<F>(
+                        b,
+                        -0.059808414_f32,
+                        0.008441917_f32,
+                        0.010856182_f32,
+                        0.0023193926_f32,
+                    ) + a * poly3::<F>(
+                        b,
+                        0.029114135_f32,
+                        0.014002438_f32,
+                        -0.0027218284_f32,
+                        0.0007510412_f32,
+                    ) + a2
+                        * poly3::<F>(
+                            b,
+                            0.005900515_f32,
+                            -0.0019365587_f32,
+                            -9.495447e-06_f32,
+                            5.3855586e-05_f32,
+                        ));
+            let q = poly3::<F>(b, 1.0_f32, -0.02924022_f32, -0.044383425_f32, 0.00728581_f32)
+                + a * poly3::<F>(
+                    b,
+                    0.63575673_f32,
+                    -0.34734568_f32,
+                    0.054546565_f32,
+                    -0.0024074776_f32,
+                )
+                + a2 * poly3::<F>(
+                    b,
+                    -0.033013225_f32,
+                    0.0048452194_f32,
+                    0.0023148058_f32,
+                    -0.00023072482_f32,
+                )
+                + u * (poly3::<F>(
+                    b,
+                    0.59253204_f32,
+                    -0.17576781_f32,
+                    0.015059286_f32,
+                    0.0005645153_f32,
+                ) + a * poly3::<F>(
+                    b,
+                    0.10148159_f32,
+                    -0.06589187_f32,
+                    0.012728861_f32,
+                    -0.0007316647_f32,
+                ) + a2
+                    * poly3::<F>(
+                        b,
+                        -0.007258482_f32,
+                        0.0010961955_f32,
+                        0.00039349943_f32,
+                        -4.1270194e-05_f32,
+                    ))
+                + u2 * (poly3::<F>(
+                    b,
+                    0.06469649_f32,
+                    -0.023670144_f32,
+                    0.0029020965_f32,
+                    -5.896963e-05_f32,
+                ) + a * poly3::<F>(
+                    b,
+                    0.0019250081_f32,
+                    -0.0028698093_f32,
+                    0.0008000589_f32,
+                    -6.0637133e-05_f32,
+                ) + a2
+                    * poly3::<F>(
+                        b,
+                        -0.00034774074_f32,
+                        6.959756e-05_f32,
+                        1.0972875e-05_f32,
+                        -1.6509647e-06_f32,
+                    ));
+            let approx = x * (digamma_one_cube::<F>(total) - digamma_one_cube::<F>(alpha)) / beta;
+            p / q * approx
+        };
+        let place = offset_of(id, &sizes, &out_strides);
+        out[place as usize] = res;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ExtraDist {
+    Poisson { elem: Elem, float: Elem, rank: u8 },
+    Binomial { elem: Elem, float: Elem, rank: u8 },
+    StandardGamma { elem: Elem, float: Elem, rank: u8 },
+    DirichletNorm { elem: Elem, float: Elem, rank: u8 },
+    StandardGammaGrad { elem: Elem, float: Elem, rank: u8 },
+    DirichletGrad { float: Elem, rank: u8 },
+}
+
+impl Kernel for ExtraDist {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        let settings = target.settings([UNITS, 1, 1]);
+        match self {
+            ExtraDist::Poisson { elem, float, rank } => Box::new(poisson_draw::PoissonDraw::new(
+                settings,
+                device,
+                properties,
+                buffer(),
+                buffer(),
+                numbers(4),
+                (),
+                numbers((*rank).into()),
+                numbers((*rank).into()),
+                numbers((*rank).into()),
+                *float == Elem::F64,
+                elem.ty(),
+                float.ty(),
+            )),
+            ExtraDist::Binomial { elem, float, rank } => {
+                Box::new(binomial_draw::BinomialDraw::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    numbers(4),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    *float == Elem::F64,
+                    elem.ty(),
+                    float.ty(),
+                ))
+            }
+            ExtraDist::StandardGamma { elem, float, rank } => {
+                Box::new(standard_gamma_draw::StandardGammaDraw::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    numbers(4),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    crate::command::number(float.ty()),
+                    *float == Elem::F64,
+                    elem.ty(),
+                    float.ty(),
+                ))
+            }
+            ExtraDist::DirichletNorm { elem, float, rank } => {
+                Box::new(dirichlet_normalize::DirichletNormalize::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    crate::command::number(float.ty()),
+                    crate::command::number(float.ty()),
+                    elem.ty(),
+                    float.ty(),
+                ))
+            }
+            ExtraDist::StandardGammaGrad { elem, float, rank } => {
+                Box::new(standard_gamma_grad_cube::StandardGammaGradCube::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    elem.ty(),
+                    float.ty(),
+                ))
+            }
+            ExtraDist::DirichletGrad { float, rank } => {
+                Box::new(dirichlet_grad_cube::DirichletGradCube::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    buffer(),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    float.ty(),
+                ))
+            }
+        }
+    }
+}
+
+fn min_positive_for(dtype: ScalarType) -> f64 {
+    match dtype {
+        ScalarType::Half => f64::from(torch2rust_c10::f16::MIN_POSITIVE.to_f32()),
+        ScalarType::BFloat16 => f64::from(torch2rust_c10::bf16::MIN_POSITIVE.to_f32()),
+        ScalarType::Double => f64::MIN_POSITIVE,
+        _ => f64::from(f32::MIN_POSITIVE),
+    }
+}
+
+fn max_dirichlet_for(dtype: ScalarType) -> f64 {
+    match dtype {
+        ScalarType::Half => 1.0 - f64::from(torch2rust_c10::f16::EPSILON.to_f32()),
+        ScalarType::BFloat16 => 1.0 - f64::from(torch2rust_c10::bf16::EPSILON.to_f32()),
+        ScalarType::Double => 1.0 - f64::EPSILON,
+        _ => 1.0 - f64::from(f32::EPSILON),
+    }
+}
+
+pub(crate) fn poisson_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let elem = Elem::real(dtype, "poisson")?;
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let dims = loops(iter)?;
+    let count = dims.numel() as u32;
+    let device = iter.common_device();
+    let counters = Counters::take(generator, device, count.into())?;
+    let locked = iter.lock()?;
+    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+    let kernel = ExtraDist::Poisson { elem, float, rank: dims.rank() as u8 };
+    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .u32s(counters.words())
+        .u32(count)
+        .dims(&dims.sizes)
+        .dims(&dims.walks[0].strides)
+        .dims(&dims.walks[1].strides);
+    queue(device)?.push(command)
+}
+
+pub(crate) fn binomial_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let elem = Elem::real(dtype, "binomial")?;
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let dims = loops(iter)?;
+    let count = dims.numel() as u32;
+    let device = iter.common_device();
+    let counters = Counters::take(generator, device, count.into())?;
+    let locked = iter.lock()?;
+    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+    let kernel = ExtraDist::Binomial { elem, float, rank: dims.rank() as u8 };
+    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
+        .u32s(counters.words())
+        .u32(count)
+        .dims(&dims.sizes)
+        .dims(&dims.walks[0].strides)
+        .dims(&dims.walks[1].strides)
+        .dims(&dims.walks[2].strides);
+    queue(device)?.push(command)
+}
+
+pub(crate) fn standard_gamma_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let elem = Elem::real(dtype, "_standard_gamma")?;
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let dims = loops(iter)?;
+    let count = dims.numel() as u32;
+    let device = iter.common_device();
+    let counters = Counters::take(generator, device, count.into())?;
+    let locked = iter.lock()?;
+    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+    let kernel = ExtraDist::StandardGamma { elem, float, rank: dims.rank() as u8 };
+    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .u32s(counters.words())
+        .u32(count)
+        .dims(&dims.sizes)
+        .dims(&dims.walks[0].strides)
+        .dims(&dims.walks[1].strides)
+        .real(float, min_positive_for(dtype));
+    queue(device)?.push(command)
+}
+
+pub(crate) fn sample_dirichlet_kernel(
+    alpha: &Tensor,
+    ret: &Tensor,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let dtype = ret.dtype();
+    let gamma = torch2rust_aten::ops::empty_like::call(alpha, None, None, None, None, None)?;
+    torch2rust_aten::TensorIteratorConfig::new()
+        .add_output(&gamma)
+        .add_const_input(alpha)
+        .build()?
+        .run(|iter| standard_gamma_kernel(iter, generator))?;
+    let gamma_sum = torch2rust_aten::ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
+    torch2rust_aten::TensorIteratorConfig::new()
+        .add_output(ret)
+        .add_const_input(&gamma)
+        .add_const_input(&gamma_sum)
+        .build()?
+        .run(|iter| {
+            let elem = Elem::real(dtype, "_sample_dirichlet")?;
+            let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+            let dims = loops(iter)?;
+            let count = dims.numel() as u32;
+            let device = iter.common_device();
+            let locked = iter.lock()?;
+            let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+            let kernel = ExtraDist::DirichletNorm { elem, float, rank: dims.rank() as u8 };
+            let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+                .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+                .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+                .read(ptr(2)?, dims.walks[2].start, u32::MAX)
+                .u32(count)
+                .dims(&dims.sizes)
+                .dims(&dims.walks[0].strides)
+                .dims(&dims.walks[1].strides)
+                .dims(&dims.walks[2].strides)
+                .real(float, min_positive_for(dtype))
+                .real(float, max_dirichlet_for(dtype));
+            queue(device)?.push(command)
+        })
+}
+
+pub(crate) fn standard_gamma_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let elem = Elem::real(dtype, "_standard_gamma_grad")?;
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let dims = loops(iter)?;
+    let count = dims.numel() as u32;
+    let device = iter.common_device();
+    let locked = iter.lock()?;
+    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+    let kernel = ExtraDist::StandardGammaGrad { elem, float, rank: dims.rank() as u8 };
+    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
+        .u32(count)
+        .dims(&dims.sizes)
+        .dims(&dims.walks[0].strides)
+        .dims(&dims.walks[1].strides)
+        .dims(&dims.walks[2].strides);
+    queue(device)?.push(command)
+}
+
+pub(crate) fn dirichlet_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    let dtype = iter.dtype(0);
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let dims = loops(iter)?;
+    let count = dims.numel() as u32;
+    let device = iter.common_device();
+    let locked = iter.lock()?;
+    let ptr = |n| locked.guard().data_ptr(iter.meta(n).storage()?);
+    let kernel = ExtraDist::DirichletGrad { float, rank: dims.rank() as u8 };
+    let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
+        .write(ptr(0)?, dims.walks[0].start, u32::MAX)
+        .read(ptr(1)?, dims.walks[1].start, u32::MAX)
+        .read(ptr(2)?, dims.walks[2].start, u32::MAX)
+        .read(ptr(3)?, dims.walks[3].start, u32::MAX)
+        .u32(count)
+        .dims(&dims.sizes)
+        .dims(&dims.walks[0].strides)
+        .dims(&dims.walks[1].strides)
+        .dims(&dims.walks[2].strides)
+        .dims(&dims.walks[3].strides);
     queue(device)?.push(command)
 }

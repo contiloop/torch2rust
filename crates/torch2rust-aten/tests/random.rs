@@ -359,3 +359,65 @@ fn fills_and_following_draws() {
         check_bytes(case, &bytes(&next), &case.outputs[2]);
     }
 }
+
+#[test]
+fn poisson_binomial_gamma_dirichlet_and_following_draws() {
+    let suite = suite();
+    let check_state_and_next = |case: &Case, g: &Generator| {
+        assert!(
+            meaningful(&state(g)) == meaningful(&case.outputs[1].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[2]);
+    };
+    for case in cases(&suite, "poisson") {
+        let g = generator(SEED);
+        let rates = Tensor::from_slice(&[0.0_f64, 0.5, 3.0, 9.5, 10.0, 15.0, 50.0, 120.0], [8])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::poisson::call(&rates, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+    let bad = Tensor::from_slice(&[-1.0_f32, 2.0], [2]);
+    assert_eq!(
+        ops::poisson::call(&bad, Some(&generator(SEED))).unwrap_err().kind(),
+        ErrorKind::Runtime
+    );
+
+    for case in cases(&suite, "binomial") {
+        let g = generator(SEED);
+        let dt = dtype(case);
+        let count = Tensor::from_slice(&[0.0_f64, 5.0, 15.0, 30.0, 50.0, 100.0, 20.0, 40.0], [8])
+            .try_to(dt)
+            .unwrap();
+        let prob = Tensor::from_slice(&[0.5_f64, 0.3, 0.2, 0.5, 0.8, 0.75, 0.0, 1.0], [8])
+            .try_to(dt)
+            .unwrap();
+        let out = ops::binomial::call(&count, &prob, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+
+    for case in cases(&suite, "standard_gamma") {
+        let g = generator(SEED);
+        let alpha = Tensor::from_slice(&[0.0_f64, 0.25, 0.75, 1.0, 2.5, 10.0, 50.0], [7])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::_standard_gamma::call(&alpha, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+
+    for case in cases(&suite, "sample_dirichlet") {
+        let g = generator(SEED);
+        let alpha = Tensor::from_slice(&[0.5_f64, 1.5, 3.0, 10.0, 0.25, 4.0], [2, 3])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::_sample_dirichlet::call(&alpha, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+}

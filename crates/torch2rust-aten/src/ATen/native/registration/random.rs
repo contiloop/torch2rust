@@ -56,6 +56,12 @@ kernel_family! { random
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, |_,_,_| Ok(())),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, |_,_,_| Ok(())),
         log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, |_,_,_| Ok(())),
+        poisson: |x, g| distributions::poisson(x, g, |_, _| Ok(())),
+        binomial: |c, p, g| distributions::binomial(c, p, g, true, |_, _| Ok(())),
+        _standard_gamma: |x, g| distributions::standard_gamma(x, g, true, |_, _| Ok(())),
+        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, true, |_| Ok(())),
+        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, true, |_, _, _| Ok(())),
+        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, |_| Ok(())),
         bernoulli_: |self_, p, generator| random::bernoulli_(self_, p, generator, |_, _| Ok(())),
         bernoulli__float: |self_, p, generator| {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))

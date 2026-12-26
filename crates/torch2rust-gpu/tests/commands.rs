@@ -575,26 +575,112 @@ fn transformed_draws_repeat_and_match_their_cdfs() {
 fn multinomial_draws_with_and_without_replacement() {
     let Some(_turn) = turn() else { return };
     const ROWS: i64 = 32768;
-    let weights = Tensor::from_slice(&[0f32,1.,2.,3.],[1,4]).to(GPU);
-    let weights = ops::expand::call(&weights,&[ROWS,4],false).unwrap();
+    let weights = Tensor::from_slice(&[0f32, 1., 2., 3.], [1, 4]).to(GPU);
+    let weights = ops::expand::call(&weights, &[ROWS, 4], false).unwrap();
     // Hoeffding for 32 joint frequencies with a family error probability of 1e-12.
-    let limit = (64e12_f64.ln()/(2.*ROWS as f64)).sqrt();
-    for replacement in [true,false] {
-        let draw = || ops::multinomial::call(&weights,2,replacement,Some(&generator(73))).unwrap().to_vec::<i64>();
+    let limit = (64e12_f64.ln() / (2. * ROWS as f64)).sqrt();
+    for replacement in [true, false] {
+        let draw = || {
+            ops::multinomial::call(&weights, 2, replacement, Some(&generator(73)))
+                .unwrap()
+                .to_vec::<i64>()
+        };
         let values = draw();
-        assert!(values==draw());
-        let mut counts=[[0usize;4];4];
-        for &[a,b] in values.as_chunks::<2>().0 {
-            assert!(a!=0 && b!=0 && (replacement || a!=b));
-            counts[a as usize][b as usize]+=1;
+        assert!(values == draw());
+        let mut counts = [[0usize; 4]; 4];
+        for &[a, b] in values.as_chunks::<2>().0 {
+            assert!(a != 0 && b != 0 && (replacement || a != b));
+            counts[a as usize][b as usize] += 1;
         }
-        for (a,row) in counts.iter().enumerate() {
-            for (b,count) in row.iter().enumerate() {
-                let expected = if !replacement && a==b {0.} else {
-                    a as f64/6.*b as f64/if replacement {6.} else {6.-a as f64}
+        for (a, row) in counts.iter().enumerate() {
+            for (b, count) in row.iter().enumerate() {
+                let expected = if !replacement && a == b {
+                    0.
+                } else {
+                    a as f64 / 6. * b as f64 / if replacement { 6. } else { 6. - a as f64 }
                 };
-                assert!((*count as f64/ROWS as f64-expected).abs() < limit);
+                assert!((*count as f64 / ROWS as f64 - expected).abs() < limit);
             }
         }
+    }
+}
+
+#[test]
+fn poisson_binomial_gamma_dirichlet_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 16384;
+    // Chebyshev / CLT 6-sigma bound for sample mean of N independent draws.
+    let bound = |var: f64| 6.0 * (var / N as f64).sqrt();
+
+    // Poisson(lambda=4.0) and Poisson(lambda=25.0): mean = var = lambda.
+    for lambda in [4.0_f32, 25.0] {
+        let rates =
+            ops::full::call(&[N], lambda.into(), Some(ScalarType::Float), None, Some(GPU), None)
+                .unwrap();
+        let draw = || ops::poisson::call(&rates, Some(&generator(41))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        assert!(
+            (mean - f64::from(lambda)).abs() < bound(f64::from(lambda)),
+            "poisson({lambda}) mean={mean}"
+        );
+    }
+
+    // Binomial(n, p): mean = n*p, var = n*p*(1-p).
+    for (n, p) in [(8.0_f32, 0.3_f32), (50.0, 0.7)] {
+        let count = ops::full::call(&[N], n.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let prob = ops::full::call(&[N], p.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let draw =
+            || ops::binomial::call(&count, &prob, Some(&generator(43))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        let expected = f64::from(n) * f64::from(p);
+        let var = expected * (1.0 - f64::from(p));
+        assert!((mean - expected).abs() < bound(var), "binomial({n}, {p}) mean={mean}");
+    }
+
+    // StandardGamma(alpha): mean = alpha, var = alpha.
+    for alpha in [0.5_f32, 3.5] {
+        let a = ops::full::call(&[N], alpha.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let draw = || ops::_standard_gamma::call(&a, Some(&generator(47))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        assert!(values.iter().all(|&v| v > 0.0 && v.is_finite()));
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        assert!(
+            (mean - f64::from(alpha)).abs() < bound(f64::from(alpha)),
+            "gamma({alpha}) mean={mean}"
+        );
+    }
+
+    // Dirichlet([1.0, 2.0, 5.0]): mean = [1/8, 2/8, 5/8], each row sums to 1.
+    let alpha = ops::expand::call(
+        &Tensor::from_slice(&[1.0_f32, 2.0, 5.0], [1, 3]).to(GPU),
+        &[N, 3],
+        false,
+    )
+    .unwrap();
+    let draw =
+        || ops::_sample_dirichlet::call(&alpha, Some(&generator(53))).unwrap().to_vec::<f32>();
+    let values = draw();
+    assert_eq!(values, draw());
+    let mut means = [0.0_f64; 3];
+    for row in values.chunks_exact(3) {
+        let sum: f32 = row.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-5, "dirichlet row sum={sum}");
+        for i in 0..3 {
+            means[i] += f64::from(row[i]);
+        }
+    }
+    for (i, &a) in [1.0_f64, 2.0, 5.0].iter().enumerate() {
+        let expected = a / 8.0;
+        let var = expected * (1.0 - expected) / 9.0;
+        let actual = means[i] / N as f64;
+        assert!((actual - expected).abs() < bound(var), "dirichlet[{i}] mean={actual}");
     }
 }

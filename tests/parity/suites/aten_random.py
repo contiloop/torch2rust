@@ -96,3 +96,39 @@ def cases():
 
                 args = {"dtype": dtype, "count": count, "step": step, "name": name, "params": params}
                 yield Case(f"fill {args}", "fill", sample, args=args)
+
+    for dtype in FLOATS:
+        def sample_poisson(dtype=dtype):
+            gen = torch.Generator().manual_seed(7)
+            rates = torch.tensor([0.0, 0.5, 3.0, 9.5, 10.0, 15.0, 50.0, 120.0], dtype=getattr(torch, dtype))
+            out = torch.poisson(rates, generator=gen)
+            return [out, gen.get_state(), torch.randn(3, generator=gen)]
+
+        yield Case(f"poisson {dtype}", "poisson", sample_poisson, args={"dtype": dtype})
+
+    for dtype in ["float32", "float64"]:
+        def sample_binomial(dtype=dtype):
+            gen = torch.Generator().manual_seed(7)
+            dt = getattr(torch, dtype)
+            count = torch.tensor([0.0, 5.0, 15.0, 30.0, 50.0, 100.0, 20.0, 40.0], dtype=dt)
+            prob = torch.tensor([0.5, 0.3, 0.2, 0.5, 0.8, 0.75, 0.0, 1.0], dtype=dt)
+            out = torch.binomial(count, prob, generator=gen)
+            return [out, gen.get_state(), torch.randn(3, generator=gen)]
+
+        yield Case(f"binomial {dtype}", "binomial", sample_binomial, args={"dtype": dtype})
+
+        def sample_gamma(dtype=dtype):
+            gen = torch.Generator().manual_seed(7)
+            alpha = torch.tensor([0.0, 0.25, 0.75, 1.0, 2.5, 10.0, 50.0], dtype=getattr(torch, dtype))
+            out = torch._standard_gamma(alpha, generator=gen)
+            return [out, gen.get_state(), torch.randn(3, generator=gen)]
+
+        yield Case(f"standard_gamma {dtype}", "standard_gamma", sample_gamma, args={"dtype": dtype})
+
+        def sample_dirichlet(dtype=dtype):
+            gen = torch.Generator().manual_seed(7)
+            alpha = torch.tensor([[0.5, 1.5, 3.0], [10.0, 0.25, 4.0]], dtype=getattr(torch, dtype))
+            out = torch._sample_dirichlet(alpha, generator=gen)
+            return [out, gen.get_state(), torch.randn(3, generator=gen)]
+
+        yield Case(f"sample_dirichlet {dtype}", "sample_dirichlet", sample_dirichlet, args={"dtype": dtype})

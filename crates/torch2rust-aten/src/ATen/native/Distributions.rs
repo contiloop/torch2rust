@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/Distributions.cpp (missing: operators outside selection.rs)
+//   ported  aten/src/ATen/native/Distributions.h
 //   merged  aten/src/ATen/native/DistributionTemplates.h
+//
+// `sample_poisson` and `sample_gamma` are adapted from NumPy's distributions.c (MIT,
+// Copyright 2005 Robert Kern). `stirling_approx_tail`, `binomial_inversion`, and `btrs`
+// are adapted from TensorFlow's random_binomial_op.cc (Apache-2.0, Copyright 2019 The
+// TensorFlow Authors). `digamma_one` is derived from the Cephes Math Library (BSD-3-Clause).
 
 //! Random numbers in tensors. The checks are here, and backends draw the numbers. The kernels of the
 //! CPU find the distributions in [`crate::distributions_helper`].
 
+use crate::distributions_helper::{NormalDistribution, Real};
 use crate::expand_utils::infer_size;
 use crate::memory_overlap::assert_no_internal_overlap;
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
-use crate::{Generator, Tensor, TensorIterator, TensorIteratorConfig, at_dispatch, ops};
+use crate::{
+    CPUGeneratorImpl, Generator, Tensor, TensorIterator, TensorIteratorConfig, at_dispatch, ops,
+};
 use torch2rust_c10::{
     MemoryFormat, Result, Scalar, ScalarType, TensorOptions, bf16, convert, f16, torch_check,
-    torch_check_not_implemented,
+    torch_check_not_implemented, torch_check_value,
 };
 
 /// Runs a kernel that only writes, unless there is nothing to write.
@@ -487,19 +496,688 @@ pub fn sample_(
 /// Snapshot the weights on the device so validation and sampling see the same
 /// values. The kernel may reuse this copy as scratch space between draws.
 pub fn multinomial_gpu(
-    input:&Tensor,samples:i64,replacement:bool,generator:Option<&Generator>,out:&Tensor,
-    kernel:impl FnOnce(&Tensor,i64,bool,Option<&Generator>,&Tensor)->Result<()>,
-)->Result<()>{
+    input: &Tensor,
+    samples: i64,
+    replacement: bool,
+    generator: Option<&Generator>,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor, i64, bool, Option<&Generator>, &Tensor) -> Result<()>,
+) -> Result<()> {
     assert_no_internal_overlap(&out.meta())?;
-    let x=ops::clone::call(input,Some(MemoryFormat::Contiguous))?;
-    let x=if x.dtype().is_reduced_floating_type() { x.try_to(ScalarType::Float)? } else {x};
-    let minimum=|t:&Tensor| ops::item::call(&ops::min::call(t)?)?.to::<f64>();
-    let max=ops::item::call(&ops::max::call(&x)?)?.to::<f64>()?;
-    torch_check!(minimum(&x)? >= 0. && max.is_finite(),"probability tensor contains either infinity, NaN or element < 0");
-    let totals=ops::sum_dim_intlist::call(&x,Some(&[-1]),false,None)?;
-    torch_check!(minimum(&totals)?>0.,"invalid multinomial distribution (sum of probabilities <= 0)");
-    let result=ops::empty::call(&out.sizes(),Some(ScalarType::Long),None,Some(out.device()),None,None)?;
-    kernel(&x,samples,replacement,generator,&result)?;
-    ops::copy_::call(out,&result,false)?;
+    let x = ops::clone::call(input, Some(MemoryFormat::Contiguous))?;
+    let x = if x.dtype().is_reduced_floating_type() { x.try_to(ScalarType::Float)? } else { x };
+    let minimum = |t: &Tensor| ops::item::call(&ops::min::call(t)?)?.to::<f64>();
+    let max = ops::item::call(&ops::max::call(&x)?)?.to::<f64>()?;
+    torch_check!(
+        minimum(&x)? >= 0. && max.is_finite(),
+        "probability tensor contains either infinity, NaN or element < 0"
+    );
+    let totals = ops::sum_dim_intlist::call(&x, Some(&[-1]), false, None)?;
+    torch_check!(
+        minimum(&totals)? > 0.,
+        "invalid multinomial distribution (sum of probabilities <= 0)"
+    );
+    let result = ops::empty::call(
+        &out.sizes(),
+        Some(ScalarType::Long),
+        None,
+        Some(out.device()),
+        None,
+        None,
+    )?;
+    kernel(&x, samples, replacement, generator, &result)?;
+    ops::copy_::call(out, &result, false)?;
     Ok(())
+}
+
+/// `ln(Gamma(k + 1))` for non-negative integer `k`.
+fn lgamma_nat(k: f64) -> f64 {
+    if k < 10.0 {
+        let mut fact = 1.0_f64;
+        for i in 2..=(k as u64) {
+            fact *= i as f64;
+        }
+        return fact.ln();
+    }
+    let x = k + 1.0;
+    let inv = 1.0 / x;
+    let inv2 = inv * inv;
+    (x - 0.5) * x.ln() - x
+        + 0.5 * (2.0 * std::f64::consts::PI).ln()
+        + inv
+            * (1.0 / 12.0
+                + inv2
+                    * (-1.0 / 360.0
+                        + inv2 * (1.0 / 1260.0 + inv2 * (-1.0 / 1680.0 + inv2 * (1.0 / 1188.0)))))
+}
+
+/// Adapted from NumPy's `distributions.c` (MIT, Copyright 2005 Robert Kern).
+pub fn sample_poisson(lambda: f64, generator: &mut CPUGeneratorImpl) -> Result<i64> {
+    torch_check!(lambda >= 0.0, "invalid Poisson rate, expected rate to be non-negative");
+    if lambda >= 10.0 {
+        let slam = lambda.sqrt();
+        let loglam = lambda.ln();
+        let b = 0.931 + 2.53 * slam;
+        let a = -0.059 + 0.02483 * b;
+        let invalpha = 1.1239 + 1.1328 / (b - 3.4);
+        let vr = 0.9277 - 3.6224 / (b - 2.0);
+        loop {
+            let u = f64::unit(generator) - 0.5;
+            let v = f64::unit(generator);
+            let us = 0.5 - u.abs();
+            let k = ((2.0 * a / us + b) * u + lambda + 0.43).floor();
+            if us >= 0.07 && v <= vr {
+                return Ok(k as i64);
+            }
+            if k < 0.0 || (us < 0.013 && v > us) {
+                continue;
+            }
+            if v.ln() + invalpha.ln() - (a / (us * us) + b).ln()
+                <= -lambda + k * loglam - lgamma_nat(k)
+            {
+                return Ok(k as i64);
+            }
+        }
+    } else if lambda == 0.0 {
+        Ok(0)
+    } else {
+        let enlam = (-lambda).exp();
+        let mut x = 0_i64;
+        let mut prod = 1.0_f64;
+        loop {
+            let u = f64::unit(generator);
+            prod *= u;
+            if prod > enlam {
+                x += 1;
+            } else {
+                return Ok(x);
+            }
+        }
+    }
+}
+
+/// Adapted from NumPy's `distributions.c` (MIT, Copyright 2005 Robert Kern).
+pub fn sample_gamma_f64(mut alpha: f64, generator: &mut CPUGeneratorImpl) -> f64 {
+    let normal = NormalDistribution::<f64>::new(0.0, 1.0);
+    let mut scale = 1.0_f64;
+    if alpha < 1.0 {
+        if alpha == 0.0 {
+            return 0.0;
+        }
+        scale *= (1.0 - f64::unit(generator)).powf(1.0 / alpha);
+        alpha += 1.0;
+    }
+    let d = alpha - f64::from(1.0_f32 / 3.0_f32);
+    let c = 1.0 / (9.0 * d).sqrt();
+    loop {
+        let (x, y) = loop {
+            let x = normal.sample(generator);
+            let y = f64::affine(c, x, 1.0);
+            if y > 0.0 {
+                break (x, y);
+            }
+        };
+        let v = y * y * y;
+        let u = 1.0 - f64::unit(generator);
+        let xx = x * x;
+        if u < f64::affine(-f64::from(0.0331_f32), xx * xx, 1.0) {
+            return scale * d * v;
+        }
+        if u.ln() < f64::affine(d, 1.0 - v + v.ln(), 0.5 * xx) {
+            return scale * d * v;
+        }
+    }
+}
+
+/// Same as [`sample_gamma_f64`], matching PyTorch's `sample_gamma<float, double>` rounding.
+pub fn sample_gamma_f32(mut alpha: f32, generator: &mut CPUGeneratorImpl) -> f32 {
+    let normal = NormalDistribution::<f64>::new(0.0, 1.0);
+    let mut scale = 1.0_f64;
+    if alpha < 1.0 {
+        if alpha == 0.0 {
+            return 0.0;
+        }
+        scale *= (1.0 - f64::unit(generator)).powf(f64::from(1.0_f32 / alpha));
+        alpha += 1.0;
+    }
+    let d = f64::from(alpha - 1.0_f32 / 3.0_f32);
+    let c = 1.0 / (9.0 * d).sqrt();
+    loop {
+        let (x, y) = loop {
+            let x = normal.sample(generator);
+            let y = 1.0 + c * x;
+            if y > 0.0 {
+                break (x, y);
+            }
+        };
+        let v = y * y * y;
+        let u = 1.0 - f64::unit(generator);
+        let xx = x * x;
+        if u < 1.0 - f64::from(0.0331_f32) * xx * xx {
+            return (scale * d * v) as f32;
+        }
+        if u.ln() < 0.5 * xx + d * (1.0 - v + v.ln()) {
+            return (scale * d * v) as f32;
+        }
+    }
+}
+
+/// Adapted from TensorFlow's `random_binomial_op.cc` (Apache-2.0, Copyright 2019 The TensorFlow Authors).
+fn stirling_approx_tail(k: f64) -> f64 {
+    const TAIL_VALUES: [f64; 10] = [
+        0.0810614667953272,
+        0.0413406959554092,
+        0.0276779256849983,
+        0.02079067210376509,
+        0.0166446911898211,
+        0.0138761288230707,
+        0.0118967099458917,
+        0.0104112652619720,
+        0.00925546218271273,
+        0.00833056343336287,
+    ];
+    if k < TAIL_VALUES.len() as f64 {
+        return TAIL_VALUES[k as usize];
+    }
+    let kp1sq = (k + 1.0) * (k + 1.0);
+    (1.0 / 12.0 - (1.0 / 360.0 - 1.0 / 1260.0 / kp1sq) / kp1sq) / (k + 1.0)
+}
+
+fn binomial_inversion(count: f64, prob: f64, generator: &mut CPUGeneratorImpl) -> f64 {
+    let mut geom_sum = 0.0_f64;
+    let mut num_geom = 0.0_f64;
+    let logprob = (-prob).ln_1p();
+    loop {
+        let u = f64::unit(generator);
+        let geom = (u.ln() / logprob).ceil();
+        geom_sum += geom;
+        if geom_sum > count {
+            break;
+        }
+        num_geom += 1.0;
+    }
+    num_geom
+}
+
+fn btrs(count: f64, prob: f64, is_f32: bool, generator: &mut CPUGeneratorImpl) -> f64 {
+    let stddev = (count * prob * (1.0 - prob)).sqrt();
+    let b = 1.15 + 2.53 * stddev;
+    let a = -0.0873 + 0.0248 * b + 0.01 * prob;
+    let c = count * prob + 0.5;
+    let v_r = 0.92 - 4.2 / b;
+    let r = prob / (1.0 - prob);
+    let alpha = (2.83 + 5.1 / b) * stddev;
+    let m = ((count + 1.0) * prob).floor();
+    loop {
+        let u = f64::unit(generator) - 0.5;
+        let v = f64::unit(generator);
+        let us = 0.5 - u.abs();
+        let k_raw = ((2.0 * a / us + b) * u + c).floor();
+        let k = if is_f32 { f64::from(k_raw as f32) } else { k_raw };
+        if k < 0.0 || k > count {
+            continue;
+        }
+        if us >= 0.07 && v <= v_r {
+            return k;
+        }
+        let v_log = (v * alpha / (a / (us * us) + b)).ln();
+        let upperbound = (m + 0.5) * ((m + 1.0) / (r * (count - m + 1.0))).ln()
+            + (count + 1.0) * ((count - m + 1.0) / (count - k + 1.0)).ln()
+            + (k + 0.5) * (r * (count - k + 1.0) / (k + 1.0)).ln()
+            + stirling_approx_tail(m)
+            + stirling_approx_tail(count - m)
+            - stirling_approx_tail(k)
+            - stirling_approx_tail(count - k);
+        if v_log <= upperbound {
+            return k;
+        }
+    }
+}
+
+/// Adapted from TensorFlow's `random_binomial_op.cc` (Apache-2.0, Copyright 2019 The TensorFlow Authors).
+pub fn sample_binomial(
+    count: f64,
+    prob: f64,
+    is_f32: bool,
+    generator: &mut CPUGeneratorImpl,
+) -> f64 {
+    if count <= 0.0 || prob <= 0.0 {
+        0.0
+    } else if prob >= 1.0 {
+        count
+    } else if prob <= 0.5 {
+        if count * prob >= 10.0 {
+            btrs(count, prob, is_f32, generator)
+        } else {
+            binomial_inversion(count, prob, generator)
+        }
+    } else if prob > 0.5 {
+        let qprob = if is_f32 { f64::from((1.0 - prob) as f32) } else { 1.0 - prob };
+        let sub = if count * qprob >= 10.0 {
+            btrs(count, qprob, is_f32, generator)
+        } else {
+            binomial_inversion(count, qprob, generator)
+        };
+        count - sub
+    } else {
+        f64::NAN
+    }
+}
+
+/// Derived from the Cephes Math Library (3-Clause BSD License).
+pub fn digamma_one(mut x: f64) -> f64 {
+    const PSI_10: f64 = 2.25175258906672110764;
+    if x == 0.0 {
+        return f64::INFINITY;
+    }
+    let mut additional_summand = 0.0_f64;
+    let x_is_integer = x == x.floor();
+    if x < 0.0 {
+        if x_is_integer {
+            return f64::INFINITY;
+        }
+        additional_summand = -std::f64::consts::PI / (std::f64::consts::PI * x).tan();
+        x = 1.0 - x;
+    }
+    let mut result = 0.0_f64;
+    while x < 10.0 {
+        result -= 1.0 / x;
+        x += 1.0;
+    }
+    if x == 10.0 {
+        return result + PSI_10 + additional_summand;
+    }
+    const A: [f64; 7] = [
+        8.33333333333333333333E-2,
+        -2.10927960927960927961E-2,
+        7.57575757575757575758E-3,
+        -4.16666666666666666667E-3,
+        3.96825396825396825397E-3,
+        -8.33333333333333333333E-3,
+        8.33333333333333333333E-2,
+    ];
+    let mut y = 0.0_f64;
+    if x < 1.0e17 {
+        let z = 1.0 / (x * x);
+        let mut p = A[0];
+        for &c in &A[1..] {
+            p = p * z + c;
+        }
+        y = z * p;
+    }
+    result + x.ln() - (0.5 / x) - y + additional_summand
+}
+
+pub fn standard_gamma_grad_one(alpha: f64, x: f64) -> f64 {
+    if x < 0.8 {
+        let mut numer = 1.0_f64;
+        let mut denom = alpha;
+        let mut series1 = numer / denom;
+        let mut series2 = numer / (denom * denom);
+        for i in 1..=5 {
+            numer *= -x / i as f64;
+            denom += 1.0;
+            series1 += numer / denom;
+            series2 += numer / (denom * denom);
+        }
+        let pow_x_alpha = x.powf(alpha);
+        let gamma_pdf = x.powf(alpha - 1.0) * (-x).exp();
+        let gamma_cdf = pow_x_alpha * series1;
+        let gamma_cdf_alpha = (x.ln() - digamma_one(alpha)) * gamma_cdf - pow_x_alpha * series2;
+        let result = -gamma_cdf_alpha / gamma_pdf;
+        return if result.is_nan() { 0.0 } else { result };
+    }
+    if alpha > 8.0 {
+        if 0.9 * alpha <= x && x <= 1.1 * alpha {
+            let numer_1 = 1.0 + 24.0 * alpha * (1.0 + 12.0 * alpha);
+            let numer_2 = 1440.0 * (alpha * alpha) + 6.0 * x * (53.0 - 120.0 * x)
+                - 65.0 * x * x / alpha
+                + alpha * (107.0 + 3600.0 * x);
+            let denom = 1244160.0 * (alpha * alpha) * (alpha * alpha);
+            return numer_1 * numer_2 / denom;
+        }
+        let denom = (8.0 * alpha).sqrt();
+        let term2 = denom / (alpha - x);
+        let term3 = (x - alpha - alpha * (x / alpha).ln()).powf(-1.5);
+        let term23 = if x < alpha { term2 - term3 } else { term2 + term3 };
+        let term1 = (x / alpha).ln() * term23
+            - (2.0 / alpha).sqrt() * (alpha + x) / ((alpha - x) * (alpha - x));
+        let stirling = 1.0 + 1.0 / (12.0 * alpha) * (1.0 + 1.0 / (24.0 * alpha));
+        let numer = x * term1;
+        return -stirling * numer / denom;
+    }
+    let u = (x / alpha).ln();
+    let v = alpha.ln();
+    const COEF_UV: [[f64; 8]; 3] = [
+        [
+            0.16009398,
+            -0.094634809,
+            0.025146376,
+            -0.0030648343,
+            1.0,
+            0.32668115,
+            0.10406089,
+            0.0014179084,
+        ],
+        [
+            0.53487893,
+            0.1298071,
+            0.065735949,
+            -0.0015649758,
+            0.16639465,
+            0.020070113,
+            -0.0035938915,
+            -0.00058392623,
+        ],
+        [
+            0.040121004,
+            -0.0065914022,
+            -0.0026286047,
+            -0.0013441777,
+            0.017050642,
+            -0.0021309326,
+            0.00085092367,
+            -1.5247877e-07,
+        ],
+    ];
+    let mut coef_v = [0.0_f64; 8];
+    for i in 0..8 {
+        coef_v[i] = COEF_UV[0][i] + u * (COEF_UV[1][i] + u * COEF_UV[2][i]);
+    }
+    let p = coef_v[0] + v * (coef_v[1] + v * (coef_v[2] + v * coef_v[3]));
+    let q = coef_v[4] + v * (coef_v[5] + v * (coef_v[6] + v * coef_v[7]));
+    (p / q).exp()
+}
+
+fn beta_grad_alpha_small(x: f64, alpha: f64, beta: f64) -> f64 {
+    let factor = digamma_one(alpha) - digamma_one(alpha + beta) - x.ln();
+    let mut numer = 1.0_f64;
+    let mut series = numer / alpha * (factor + 1.0 / alpha);
+    for i in 1..=10 {
+        let ci = i as f64;
+        numer *= (ci - beta) * x / ci;
+        let denom = alpha + ci;
+        series += numer / denom * (factor + 1.0 / denom);
+    }
+    let result = x * (1.0 - x).powf(-beta) * series;
+    if result.is_nan() { 0.0 } else { result }
+}
+
+fn beta_grad_beta_small(x: f64, alpha: f64, beta: f64) -> f64 {
+    let factor = digamma_one(alpha + beta) - digamma_one(beta);
+    let mut numer = 1.0_f64;
+    let mut betas = 1.0_f64;
+    let mut dbetas = 0.0_f64;
+    let mut series = factor / alpha;
+    for i in 1..=8 {
+        let ci = i as f64;
+        numer *= -x / ci;
+        dbetas = dbetas * (beta - ci) + betas;
+        betas *= beta - ci;
+        series += numer / (alpha + ci) * (dbetas + factor * betas);
+    }
+    let result = -(1.0 - x).powf(1.0 - beta) * series;
+    if result.is_nan() { 0.0 } else { result }
+}
+
+fn beta_grad_alpha_mid(x: f64, alpha: f64, beta: f64) -> f64 {
+    let total = alpha + beta;
+    let mean = alpha / total;
+    let std = (alpha * beta / (total + 1.0)).sqrt() / total;
+    if mean - 0.1 * std <= x && x <= mean + 0.1 * std {
+        let poly = 47.0 * x * (beta * beta) * (beta * beta)
+            + alpha
+                * ((43.0 + 20.0 * (16.0 + 27.0 * beta) * x) * (beta * beta) * beta
+                    + alpha
+                        * (3.0 * (59.0 + 180.0 * beta - 90.0 * x) * (beta * beta)
+                            + alpha
+                                * ((453.0 + 1620.0 * beta * (1.0 - x) - 455.0 * x) * beta
+                                    + alpha * (8.0 * (1.0 - x) * (135.0 * beta - 11.0)))));
+        let prefactor_num = (1.0 + 12.0 * alpha) * (1.0 + 12.0 * beta) / (total * total);
+        let prefactor_den = 12960.0 * alpha * alpha * alpha * beta * beta * (1.0 + 12.0 * total);
+        return prefactor_num / (1.0 - x) * poly / prefactor_den;
+    }
+    let prefactor = -x / (2.0 * alpha * beta / total).sqrt();
+    let stirling = (1.0 + 1.0 / (12.0 * alpha) + 1.0 / (288.0 * alpha * alpha))
+        * (1.0 + 1.0 / (12.0 * beta) + 1.0 / (288.0 * beta * beta))
+        / (1.0 + 1.0 / (12.0 * total) + 1.0 / (288.0 * total * total));
+    let term1_num =
+        2.0 * (alpha * alpha) * (x - 1.0) + alpha * beta * (x - 1.0) - x * (beta * beta);
+    let axbx = alpha * (x - 1.0) + beta * x;
+    let term1_den = (2.0 * alpha / beta).sqrt() * total.powf(1.5) * axbx * axbx;
+    let term1 = term1_num / term1_den;
+    let term2 = 0.5 * (alpha / (total * x)).ln();
+    let term3 = (8.0 * alpha * beta / total).sqrt() / (beta * x + alpha * (x - 1.0));
+    let term4_base = beta * (beta / (total * (1.0 - x))).ln() + alpha * (alpha / (total * x)).ln();
+    let term4 = term4_base.powf(-1.5);
+    let term1234 = term1 + term2 * (term3 + if x < mean { term4 } else { -term4 });
+    stirling * prefactor * term1234
+}
+
+pub fn dirichlet_grad_one(x: f64, alpha: f64, total: f64) -> f64 {
+    let beta = total - alpha;
+    let boundary = total * x * (1.0 - x);
+    if x <= 0.5 && boundary < 2.5 {
+        return beta_grad_alpha_small(x, alpha, beta);
+    }
+    if x >= 0.5 && boundary < 0.75 {
+        return -beta_grad_beta_small(1.0 - x, beta, alpha);
+    }
+    if alpha > 6.0 && beta > 6.0 {
+        return beta_grad_alpha_mid(x, alpha, beta);
+    }
+    const C: [[[[f64; 4]; 3]; 3]; 2] = [
+        [
+            [
+                [1.003668233, -0.01061107488, -0.0657888334, 0.01201642863],
+                [0.6336835991, -0.3557432599, 0.05486251648, -0.001465281033],
+                [-0.03276231906, 0.004474107445, 0.002429354597, -0.0001557569013],
+            ],
+            [
+                [0.221950385, -0.3187676331, 0.01799915743, 0.01074823814],
+                [-0.2951249643, 0.06219954479, 0.01535556598, 0.001550077057],
+                [0.02155310298, 0.004170831599, 0.001292462449, 6.976601077e-05],
+            ],
+            [
+                [-0.05980841433, 0.008441916499, 0.01085618172, 0.002319392565],
+                [0.02911413504, 0.01400243777, -0.002721828457, 0.000751041181],
+                [0.005900514878, -0.001936558688, -9.495446725e-06, 5.385558597e-05],
+            ],
+        ],
+        [
+            [
+                [1.0, -0.02924021934, -0.04438342661, 0.007285809825],
+                [0.6357567472, -0.3473456711, 0.05454656494, -0.002407477521],
+                [-0.03301322327, 0.004845219414, 0.00231480583, -0.0002307248149],
+            ],
+            [
+                [0.5925320577, -0.1757678135, 0.01505928619, 0.000564515273],
+                [0.1014815858, -0.06589186703, 0.01272886114, -0.0007316646956],
+                [-0.007258481865, 0.001096195486, 0.0003934994223, -4.12701925e-05],
+            ],
+            [
+                [0.06469649321, -0.0236701437, 0.002902096474, -5.896963079e-05],
+                [0.001925008108, -0.002869809258, 0.0008000589141, -6.063713228e-05],
+                [-0.0003477407336, 6.959756487e-05, 1.097287507e-05, -1.650964693e-06],
+            ],
+        ],
+    ];
+    let u = x.ln();
+    let a = alpha.ln() - u;
+    let b = total.ln() - a;
+    let pow_u = [1.0, u, u * u];
+    let pow_a = [1.0, a, a * a];
+    let mut p = 0.0_f64;
+    let mut q = 0.0_f64;
+    for i in 0..3 {
+        for j in 0..3 {
+            let ua = pow_u[i] * pow_a[j];
+            p += ua
+                * (C[0][i][j][0] + b * (C[0][i][j][1] + b * (C[0][i][j][2] + b * C[0][i][j][3])));
+            q += ua
+                * (C[1][i][j][0] + b * (C[1][i][j][1] + b * (C[1][i][j][2] + b * C[1][i][j][3])));
+        }
+    }
+    let approx = x * (digamma_one(total) - digamma_one(alpha)) / beta;
+    p / q * approx
+}
+
+pub fn poisson(
+    self_: &Tensor,
+    generator: Option<&Generator>,
+    kernel: impl FnOnce(&mut TensorIterator, Option<&Generator>) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check_not_implemented!(
+        self_.dtype().is_floating_type(),
+        "\"poisson\" not implemented for '{}'",
+        self_.dtype()
+    );
+    let ret =
+        ops::zeros::call(&self_.sizes(), Some(self_.dtype()), None, Some(self_.device()), None)?;
+    if ret.numel() != 0 {
+        TensorIteratorConfig::new()
+            .add_output(&ret)
+            .add_const_input(self_)
+            .build()?
+            .run(|iter| kernel(iter, generator))?;
+    }
+    Ok(ret)
+}
+
+pub fn binomial(
+    count: &Tensor,
+    prob: &Tensor,
+    generator: Option<&Generator>,
+    allow_reduced: bool,
+    kernel: impl FnOnce(&mut TensorIterator, Option<&Generator>) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check_value!(
+        count.is_floating_point(),
+        "binomial only supports floating-point dtypes for count, got: {}",
+        count.dtype()
+    );
+    torch_check_value!(
+        prob.is_floating_point(),
+        "binomial only supports floating-point dtypes for prob, got: {}",
+        prob.dtype()
+    );
+    let ret =
+        ops::zeros::call(&count.sizes(), Some(count.dtype()), None, Some(count.device()), None)?;
+    let mut iter = TensorIteratorConfig::new()
+        .add_output(&ret)
+        .add_const_input(count)
+        .add_const_input(prob)
+        .build()?;
+    let dtype = iter.dtype(0);
+    torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double)
+            || (allow_reduced && dtype.is_reduced_floating_type()),
+        "\"binomial\" not implemented for '{}'",
+        dtype
+    );
+    if iter.numel() != 0 {
+        iter.run(|iter| kernel(iter, generator))?;
+    }
+    Ok(ret)
+}
+
+pub fn standard_gamma(
+    self_: &Tensor,
+    generator: Option<&Generator>,
+    allow_reduced: bool,
+    kernel: impl FnOnce(&mut TensorIterator, Option<&Generator>) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = self_.dtype();
+    torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double)
+            || (allow_reduced && dtype.is_reduced_floating_type()),
+        "\"_standard_gamma\" not implemented for '{}'",
+        dtype
+    );
+    let ret = ops::zeros::call(&self_.sizes(), Some(dtype), None, Some(self_.device()), None)?;
+    if ret.numel() != 0 {
+        TensorIteratorConfig::new()
+            .add_output(&ret)
+            .add_const_input(self_)
+            .build()?
+            .run(|iter| kernel(iter, generator))?;
+    }
+    Ok(ret)
+}
+
+pub fn standard_gamma_grad(
+    self_: &Tensor,
+    output: &Tensor,
+    allow_reduced: bool,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    let ret = ops::empty::call(
+        &self_.sizes(),
+        Some(self_.dtype()),
+        None,
+        Some(self_.device()),
+        None,
+        None,
+    )?;
+    let mut iter = TensorIteratorConfig::new()
+        .add_output(&ret)
+        .add_const_input(self_)
+        .add_const_input(output)
+        .build()?;
+    let dtype = iter.dtype(0);
+    torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double)
+            || (allow_reduced && dtype.is_reduced_floating_type()),
+        "\"_standard_gamma_grad\" not implemented for '{}'",
+        dtype
+    );
+    if iter.numel() != 0 {
+        iter.run(kernel)?;
+    }
+    Ok(ret)
+}
+
+pub fn sample_dirichlet(
+    self_: &Tensor,
+    generator: Option<&Generator>,
+    allow_reduced: bool,
+    kernel: impl FnOnce(&Tensor, &Tensor, Option<&Generator>) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = self_.dtype();
+    torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double)
+            || (allow_reduced && dtype.is_reduced_floating_type()),
+        "\"_sample_dirichlet\" not implemented for '{}'",
+        dtype
+    );
+    let ret = ops::zeros::call(&self_.sizes(), Some(dtype), None, Some(self_.device()), None)?;
+    if ret.numel() != 0 {
+        kernel(self_, &ret, generator)?;
+    }
+    Ok(ret)
+}
+
+pub fn dirichlet_grad(
+    x: &Tensor,
+    alpha: &Tensor,
+    total: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    let ret = ops::empty::call(&x.sizes(), Some(x.dtype()), None, Some(x.device()), None, None)?;
+    let mut iter = TensorIteratorConfig::new()
+        .add_output(&ret)
+        .add_const_input(x)
+        .add_const_input(alpha)
+        .add_const_input(total)
+        .build()?;
+    let dtype = iter.dtype(0);
+    torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double),
+        "\"_dirichlet_grad\" not implemented for '{}'",
+        dtype
+    );
+    if iter.numel() != 0 {
+        iter.run(kernel)?;
+    }
+    Ok(ret)
 }

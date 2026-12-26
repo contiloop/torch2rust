@@ -29,4 +29,7 @@ pub(super) const NOT_CHECKED: &[&str] = &[
     "ExponentialBackward0",
     "GeometricBackward0",
     "LogNormalBackward0",
+    "PoissonBackward0",
+    "StandardGammaBackward0",
+    "StandardGammaGradBackward0",
 ];

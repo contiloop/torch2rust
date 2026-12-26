@@ -8,6 +8,12 @@ kernel_family! { random
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, random::sample_kernel),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, random::sample_kernel),
         log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, random::sample_kernel),
+        poisson: |x, g| distributions::poisson(x, g, random::poisson_kernel),
+        binomial: |c, p, g| distributions::binomial(c, p, g, false, random::binomial_kernel),
+        _standard_gamma: |x, g| distributions::standard_gamma(x, g, false, random::standard_gamma_kernel),
+        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, random::standard_gamma_grad_kernel),
+        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, random::sample_dirichlet_kernel),
+        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, random::dirichlet_grad_kernel),
         // Random numbers.
         random_: |a, generator| distributions::random_(a, generator, random::random_kernel),
         random__from: |a, from, to, generator| {

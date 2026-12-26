@@ -336,3 +336,163 @@ pub fn sample_kernel(
         }
     })
 }
+
+pub fn poisson_kernel(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    torch2rust_aten::at_dispatch_real_types!(iter.dtype(0), "poisson_cpu", T => {
+        let locked = iter.lock()?;
+        let mut error = None;
+        with_cpu_generator(generator, |g| {
+            cpu_serial_kernel(&locked, |place| {
+                if error.is_some() {
+                    return;
+                }
+                // SAFETY: the operands are locked, and the loops stay inside them.
+                unsafe {
+                    let rate = T::read(*place(1).cast::<T::Memory>()).to_f64();
+                    match torch2rust_aten::native::distributions::sample_poisson(rate, g) {
+                        Ok(v) => place(0).cast::<T::Memory>().write(T::from_f64(v as f64).store()),
+                        Err(e) => error = Some(e),
+                    }
+                }
+            });
+        })?;
+        if let Some(e) = error { Err(e) } else { Ok(()) }
+    })
+}
+
+pub fn binomial_kernel(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    let is_f32 = iter.dtype(0) == torch2rust_c10::ScalarType::Float;
+    at_dispatch_floating_types!(iter.dtype(0), "binomial_cpu", T => {
+        let locked = iter.lock()?;
+        with_cpu_generator(generator, |g| {
+            cpu_serial_kernel(&locked, |place| {
+                // SAFETY: the operands are locked, and the loops stay inside them.
+                unsafe {
+                    let count = (*place(1).cast::<T>()) as f64;
+                    let prob = (*place(2).cast::<T>()) as f64;
+                    let sample = torch2rust_aten::native::distributions::sample_binomial(count, prob, is_f32, g);
+                    place(0).cast::<T>().write(sample as T);
+                }
+            });
+        })
+    })
+}
+
+pub fn standard_gamma_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let is_f32 = iter.dtype(0) == torch2rust_c10::ScalarType::Float;
+    at_dispatch_floating_types!(iter.dtype(0), "gamma_cpu", T => {
+        let locked = iter.lock()?;
+        with_cpu_generator(generator, |g| {
+            cpu_serial_kernel(&locked, |place| {
+                // SAFETY: the operands are locked, and the loops stay inside them.
+                unsafe {
+                    let v = if is_f32 {
+                        let a = (*place(1).cast::<T>()) as f32;
+                        f64::from(f32::MIN_POSITIVE.max(torch2rust_aten::native::distributions::sample_gamma_f32(a, g)))
+                    } else {
+                        let a = (*place(1).cast::<T>()) as f64;
+                        f64::MIN_POSITIVE.max(torch2rust_aten::native::distributions::sample_gamma_f64(a, g))
+                    };
+                    place(0).cast::<T>().write(v as T);
+                }
+            });
+        })
+    })
+}
+
+pub fn standard_gamma_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "_standard_gamma_grad_cpu", T => {
+        let locked = iter.lock()?;
+        cpu_serial_kernel(&locked, |place| {
+            // SAFETY: the operands are locked, and the loops stay inside them.
+            unsafe {
+                let a = (*place(1).cast::<T>()) as f64;
+                let o = (*place(2).cast::<T>()) as f64;
+                let v = torch2rust_aten::native::distributions::standard_gamma_grad_one(a, o);
+                place(0).cast::<T>().write(v as T);
+            }
+        });
+        Ok(())
+    })
+}
+
+pub fn sample_dirichlet_kernel(
+    alpha: &Tensor,
+    ret: &Tensor,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    let gamma = torch2rust_aten::ops::zeros::call(
+        &alpha.sizes(),
+        Some(torch2rust_c10::ScalarType::Double),
+        None,
+        Some(alpha.device()),
+        None,
+    )?;
+    let mut iter1 = TensorIteratorConfig::new()
+        .add_output(&gamma)
+        .add_const_input(alpha)
+        .check_all_same_dtype(false)
+        .build()?;
+    at_dispatch_floating_types!(ret.dtype(), "dirichlet", T => {
+        {
+            let locked = iter1.lock()?;
+            with_cpu_generator(generator, |g| {
+                cpu_serial_kernel(&locked, |place| {
+                    // SAFETY: the operands are locked, and the loops stay inside them.
+                    unsafe {
+                        let a = (*place(1).cast::<T>()) as f64;
+                        let s = f64::MIN_POSITIVE.max(torch2rust_aten::native::distributions::sample_gamma_f64(a, g));
+                        place(0).cast::<f64>().write(s);
+                    }
+                });
+            })?;
+        }
+        let gamma_sum = torch2rust_aten::ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
+        let gamma_sum = torch2rust_aten::ops::expand::call(&gamma_sum, &alpha.sizes(), false)?;
+        let mut iter2 = TensorIteratorConfig::new()
+            .add_output(ret)
+            .add_const_input(&gamma)
+            .add_const_input(&gamma_sum)
+            .check_all_same_dtype(false)
+            .build()?;
+        let is_f32 = ret.dtype() == torch2rust_c10::ScalarType::Float;
+        let locked = iter2.lock()?;
+        cpu_serial_kernel(&locked, |place| {
+            // SAFETY: the operands are locked, and the loops stay inside them.
+            unsafe {
+                let g = *place(1).cast::<f64>();
+                let s = *place(2).cast::<f64>();
+                let ratio = g / s;
+                let clamped = if is_f32 {
+                    let max_val = f32::from_bits(1.0_f32.to_bits() - 1);
+                    f64::from((ratio as f32).clamp(f32::MIN_POSITIVE, max_val))
+                } else {
+                    let max_val = f64::from_bits(1.0_f64.to_bits() - 1);
+                    ratio.clamp(f64::MIN_POSITIVE, max_val)
+                };
+                place(0).cast::<T>().write(clamped as T);
+            }
+        });
+        Ok(())
+    })
+}
+
+pub fn dirichlet_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "_dirichlet_grad_cpu", T => {
+        let locked = iter.lock()?;
+        cpu_serial_kernel(&locked, |place| {
+            // SAFETY: the operands are locked, and the loops stay inside them.
+            unsafe {
+                let x = (*place(1).cast::<T>()) as f64;
+                let a = (*place(2).cast::<T>()) as f64;
+                let t = (*place(3).cast::<T>()) as f64;
+                let v = torch2rust_aten::native::distributions::dirichlet_grad_one(x, a, t);
+                place(0).cast::<T>().write(v as T);
+            }
+        });
+        Ok(())
+    })
+}
