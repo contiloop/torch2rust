@@ -74,7 +74,9 @@ the interpreter's warning filters, including conversion to exceptions.
 - **One wheel** for each system works on Python 3.10 and later. NumPy is optional.
 - `from_numpy` and `.numpy()` share memory. The thread rules above apply.
 - Long computations give up the lock of the interpreter.
-- A tensor of PyTorch in a function of torch2rust is a `TypeError`, and the other way round as well. Packages that import PyTorch, such as torchvision, still use PyTorch;
+- CPU DLPack capsules transfer a shared storage reference once. The last consumer releases it. Dropping an
+  unused capsule releases it too. Only use capsules from a trusted producer. The same thread rules apply as for NumPy.
+- Apart from DLPack exchange, a tensor of PyTorch in a function of torch2rust is a `TypeError`, and the other way round as well. Packages that import PyTorch, such as torchvision, still use PyTorch;
   NumPy arrays go between them.
 
 ## C: `torch2rust.h`

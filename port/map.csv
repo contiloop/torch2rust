@@ -20,8 +20,8 @@ aten/src/ATen/Config.h.in,todo,,
 aten/src/ATen/ConjugateFallback.cpp,merged,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,
 aten/src/ATen/Context.cpp,merged,crates/torch2rust-aten/src/ATen/Context.rs,
 aten/src/ATen/Context.h,partial,crates/torch2rust-aten/src/ATen/Context.rs,deterministic algorithms settings of outside libraries float precision versions of outside libraries
-aten/src/ATen/DLConvertor.cpp,todo,,
-aten/src/ATen/DLConvertor.h,todo,,
+aten/src/ATen/DLConvertor.cpp,partial,python/src/utils/dlpack.rs,GPU exchange
+aten/src/ATen/DLConvertor.h,partial,python/src/utils/dlpack.rs,GPU exchange
 aten/src/ATen/DTensorState.cpp,todo,,
 aten/src/ATen/DTensorState.h,todo,,
 aten/src/ATen/Device.h,todo,,
@@ -507,7 +507,7 @@ aten/src/ATen/detail/XLAHooksInterface.h,todo,,
 aten/src/ATen/detail/XPUHooksInterface.cpp,todo,,
 aten/src/ATen/detail/XPUHooksInterface.h,todo,,
 aten/src/ATen/div_rtn.h,todo,,
-aten/src/ATen/dlpack.h,todo,,
+aten/src/ATen/dlpack.h,partial,python/src/utils/dlpack.rs,exchange API sub-byte types
 aten/src/ATen/functorch/ADInterpreters.cpp,todo,,
 aten/src/ATen/functorch/ADInterpreters.h,todo,,
 aten/src/ATen/functorch/BatchRulesActivation.cpp,todo,,
@@ -4122,7 +4122,7 @@ torch/_subclasses/fake_utils.py,todo,,
 torch/_subclasses/functional_tensor.py,todo,,
 torch/_subclasses/meta_utils.py,todo,,
 torch/_subclasses/schema_check_mode.py,todo,,
-torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load resize stft istft lu unique names sparse tensors dim_order __dlpack__ register_post_accumulate_grad_hook
+torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load resize stft istft lu unique names sparse tensors dim_order register_post_accumulate_grad_hook
 torch/_tensor_docs.py,todo,,
 torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,sparse quantized nested named and functorch tensors forward gradients
 torch/_thread_safe_fork.py,todo,,
@@ -7571,7 +7571,7 @@ torch/utils/data/graph.py,todo,,
 torch/utils/data/graph_settings.py,todo,,
 torch/utils/data/sampler.py,ported,crates/torch2rust-data/src/sampler.rs,
 torch/utils/deterministic.py,todo,,
-torch/utils/dlpack.py,todo,,
+torch/utils/dlpack.py,partial,python/src/utils/dlpack.rs,GPU streams
 torch/utils/file_baton.py,todo,,
 torch/utils/flop_counter.py,todo,,
 torch/utils/hipify/__init__.py,todo,,

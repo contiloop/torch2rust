@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, apply_, map_, map2_, new, type, set_, mtia, xpu, ipu, module_load, __div__)
-//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, unique, names, sparse tensors, dim_order, __dlpack__, register_post_accumulate_grad_hook)
+//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, resize, stft, istft, lu, unique, names, sparse tensors, dim_order, register_post_accumulate_grad_hook)
 
 //! The methods of tensors that the original writes by hand.
 
@@ -614,6 +614,20 @@ pub fn bindings() -> Vec<&'static Binding> {
             register_post_accumulate_grad_hook
         ),
         binding!(Tensor, c"register_hook", ["register_hook(PyObject* hook)"], register_hook),
+        binding!(
+            Tensor,
+            c"__dlpack__",
+            [
+                "__dlpack__(PyObject* stream=None, *, PyObject* max_version=None, PyObject* dl_device=None, bool? copy=None)"
+            ],
+            crate::utils::dlpack::dlpack
+        ),
+        binding!(
+            Tensor,
+            c"__dlpack_device__",
+            ["__dlpack_device__()"],
+            crate::utils::dlpack::dlpack_device
+        ),
         binding!(Tensor, c"__array__", ["__array__(PyObject* dtype=None)"], array),
         binding!(
             Tensor,

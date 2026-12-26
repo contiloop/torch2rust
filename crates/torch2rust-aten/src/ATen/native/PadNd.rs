@@ -78,7 +78,7 @@ fn edge_sizes<const N: usize, const MODE: i64>(input: &Tensor, pad: &[i64]) -> R
         n + 2
     );
     let mut nonempty = false;
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let size = sizes[rank - 1 - i];
         torch_check!(
             mode != 0 || p[0].max(p[1]) < size,
@@ -211,7 +211,7 @@ pub fn backward<const N: usize, const MODE: i64>(
         );
     }
     let mut g = grad.shallow_clone();
-    for (i, p) in pad.chunks_exact(2).enumerate().rev() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate().rev() {
         let d = input.dim() - 1 - i as i64;
         let size = input.try_size(d)?;
         let length = g.try_size(d)?;
@@ -289,7 +289,7 @@ pub fn constant_pad_nd(input: &Tensor, pad: &[i64], value: Scalar) -> Result<Ten
         sizes.len()
     );
     let mut source = input.shallow_clone();
-    for (i, p) in pad.chunks_exact(2).enumerate().rev() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate().rev() {
         let d = sizes.len() - 1 - i;
         let start = p[0].saturating_neg().max(0);
         let len = sizes[d] - start + p[1].min(0).max(-sizes[d]);
@@ -315,7 +315,7 @@ pub fn constant_pad_nd(input: &Tensor, pad: &[i64], value: Scalar) -> Result<Ten
     )?;
     ops::fill__scalar::call(&output, value)?;
     let mut target = output.shallow_clone();
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let d = input.dim() - 1 - i as i64;
         if p[0].max(p[1]) > 0 {
             target = ops::narrow::call(&target, d, p[0].max(0), source.try_size(d)?)?;
@@ -333,7 +333,7 @@ pub fn _pad_circular(input: &Tensor, pad: &[i64]) -> Result<Tensor> {
     let mut shape = input.sizes();
     let rank = shape.len();
     let mut center = input.shallow_clone();
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let d = rank - 1 - i;
         let size = shape[d];
         torch_check!(
@@ -352,17 +352,17 @@ pub fn _pad_circular(input: &Tensor, pad: &[i64]) -> Result<Tensor> {
     let out =
         ops::empty::call(&shape, Some(input.dtype()), None, Some(input.device()), None, None)?;
     let mut target = out.shallow_clone();
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let d = (rank - 1 - i) as i64;
         target = ops::narrow::call(&target, d, p[0].max(0), center.try_size(d)?)?;
     }
     ops::copy_::call(&target, &center, false)?;
     // Extend the initialized rectangle one axis at a time. Each copy writes a
     // disjoint slice, so corners are read only after they have been filled.
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let d = (rank - 1 - i) as i64;
         let mut region = out.shallow_clone();
-        for (j, q) in pad.chunks_exact(2).enumerate().skip(i + 1) {
+        for (j, q) in pad.as_chunks::<2>().0.iter().enumerate().skip(i + 1) {
             let axis = (rank - 1 - j) as i64;
             region = ops::narrow::call(&region, axis, q[0].max(0), center.try_size(axis)?)?;
         }
@@ -385,7 +385,7 @@ fn edges(input: &Tensor, pad: &[i64], mode: i64) -> Result<Tensor> {
     if pad.len() < 2 {
         return ops::clone::call(input, Some(MemoryFormat::Contiguous));
     }
-    for (i, p) in pad.chunks_exact(2).enumerate() {
+    for (i, p) in pad.as_chunks::<2>().0.iter().enumerate() {
         let d = input.dim() - 1 - i as i64;
         let size = x.try_size(d)?;
         let length = output_size(size, p)?;

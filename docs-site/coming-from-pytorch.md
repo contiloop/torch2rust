@@ -44,7 +44,11 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 - **Training:** every optimizer but `SGD`, `Adam` and `AdamW`, `optim.lr_scheduler`, and sparse gradients of embeddings
 
 Packages that import PyTorch, such as torchvision, still use PyTorch. Their tensors come over through NumPy:
-`torch2rust.from_numpy(tensor.numpy())`. Using a tensor of one package in a function of the other is a `TypeError`.
+`torch2rust.from_numpy(tensor.numpy())`. You can also use `torch2rust.from_dlpack(tensor.detach())` or
+`torch.from_dlpack(rust_tensor.detach())` on the CPU. Both packages see writes to the shared memory.
+Pass `copy=True` to get independent memory. Use a capsule from `to_dlpack` only once, and only from a trusted
+producer. GPU exchange is unavailable because the two runtimes cannot coordinate the lifetime and ordering
+of work on the same buffer. Passing tensors directly between ordinary operators raises `TypeError`.
 
 In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`, `prefetch_factor` or
 `persistent_workers`. The Python package has them.

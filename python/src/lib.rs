@@ -233,6 +233,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
     utils::tensor_numpy::init(&functions)?;
+    utils::dlpack::init(&functions)?;
     nn::init(module)?;
     let attention = module.getattr("_modules")?.getattr("MultiheadAttention")?;
     missing::add_missing_members(&attention.cast_into::<PyType>()?, "torch.nn.MultiheadAttention")?;

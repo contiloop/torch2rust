@@ -829,7 +829,6 @@ name torch.frac
 name torch.frac_
 name torch.frexp
 name torch.frobenius_norm
-name torch.from_dlpack
 name torch.from_file
 name torch.frombuffer
 module torch.func Compilation, TorchScript and program transformations come after 0.2.0.
@@ -1918,7 +1917,6 @@ module torch.testing
 name torch.thread_safe_generator
 name torch.threshold
 name torch.threshold_
-name torch.to_dlpack
 module torch.torch_version
 name torch.trace
 name torch.trapezoid
@@ -2011,7 +2009,6 @@ class torch.utils.data.non_deterministic Profiling, deployment and auxiliary dev
 name torch.utils.data.runtime_validation Profiling, deployment and auxiliary development tools come after 0.2.0.
 class torch.utils.data.runtime_validation_disabled Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.deterministic
-module torch.utils.dlpack
 module torch.utils.file_baton Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.flop_counter Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.utils.generate_methods_for_privateuse1_backend Support for this hardware backend comes after 0.2.0.

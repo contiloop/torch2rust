@@ -243,6 +243,7 @@ from torch2rust._C._VariableFunctions import fliplr as fliplr
 from torch2rust._C._VariableFunctions import flipud as flipud
 from torch2rust._C._VariableFunctions import floor as floor
 from torch2rust._C._VariableFunctions import floor_ as floor_
+from torch2rust._C._VariableFunctions import from_dlpack as from_dlpack
 from torch2rust._C._VariableFunctions import from_numpy as from_numpy
 from torch2rust._C._VariableFunctions import full as full
 from torch2rust._C._VariableFunctions import full_like as full_like
@@ -377,6 +378,7 @@ from torch2rust._C._VariableFunctions import tanh_ as tanh_
 from torch2rust._C._VariableFunctions import tensor as tensor
 from torch2rust._C._VariableFunctions import tensor_split as tensor_split
 from torch2rust._C._VariableFunctions import tile as tile
+from torch2rust._C._VariableFunctions import to_dlpack as to_dlpack
 from torch2rust._C._VariableFunctions import topk as topk
 from torch2rust._C._VariableFunctions import transpose as transpose
 from torch2rust._C._VariableFunctions import transpose_copy as transpose_copy

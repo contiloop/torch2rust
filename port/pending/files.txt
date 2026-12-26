@@ -97,5 +97,4 @@ torch.serialization.skip_data
 torch.serialization.storage_to_tensor_type
 torch.serialization.validate_cuda_device
 torch.storage
-torch.to_dlpack
 torch.types.Storage
