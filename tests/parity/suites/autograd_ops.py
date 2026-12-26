@@ -62,7 +62,8 @@ def is_wanted(call):
 
 
 def weight(output, period):
-    return aten_ops.pattern(output.numel(), output.dtype, period).reshape(output.shape).to(output.device)
+    values = aten_ops.pattern(output.numel(), output.dtype, period).reshape(output.shape)
+    return values.to(output.device) if output.is_cuda else values
 
 
 def forward(call, wants_grad, device="cpu"):

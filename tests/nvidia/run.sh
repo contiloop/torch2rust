@@ -52,7 +52,7 @@ sha256sum -c files.sha256
 } | tee results/machine
 /usr/bin/python3 tests/nvidia/libdevice.py
 uv --version
-uv sync --project tests/nvidia --locked --no-build --python 3.14.0 --managed-python
+uv sync --project tests/nvidia --locked --no-build --python 3.14.11 --managed-python
 python=tests/nvidia/.venv/bin/python
 "$python" tests/nvidia/jobs.py --check
 if (( dry )); then

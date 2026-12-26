@@ -4,8 +4,8 @@ set -euo pipefail
 export RUSTFLAGS="--remap-path-prefix=$PWD=/torch2rust --remap-path-prefix=$CARGO_HOME/registry/src=/cargo"
 bundle=target/nvidia
 mkdir -p "$bundle"/{bin,tools}
-git archive HEAD | tar -x -C "$bundle"
-git rev-parse HEAD > "$bundle/commit"
+git -c safe.directory="$PWD" archive HEAD | tar -x -C "$bundle"
+git -c safe.directory="$PWD" rev-parse HEAD > "$bundle/commit"
 cp "$(command -v uv)" "$bundle/tools/"
 uv pip install --python /usr/bin/python3 --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
 cargo xtask data
@@ -14,7 +14,7 @@ cargo test --locked --release --no-run --features cuda \
     -p torch2rust-gpu -p torch2rust-autograd -p torch2rust -p torch2rust-capi \
     --test cuda_switch --test commands --test ops --test special_values --test without_matrix_blocks \
     --test gpu --test gpu_convolutions --test first_use --test cuda \
-    --test mnist_cnn --test mnist_mlp --test char_gpt --message-format=json > target/programs.json
+    --test mnist_cnn --test mnist_mlp --test char_gpt --message-format=json-render-diagnostics > target/programs.json
 python3 - <<'PY'
 import json, shutil
 for line in open("target/programs.json"):
