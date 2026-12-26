@@ -19,3 +19,4 @@ aten 168 rearrangements
 aten 169 view_copies
 aten 170 shape_factories
 aten 171 matrix_views
+aten 172 indexed_updates

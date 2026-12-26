@@ -256,10 +256,6 @@ member torch.Tensor.igamma_
 member torch.Tensor.igammac
 member torch.Tensor.igammac_
 member torch.Tensor.index
-member torch.Tensor.index_copy
-member torch.Tensor.index_copy_
-member torch.Tensor.index_fill
-member torch.Tensor.index_fill_
 member torch.Tensor.index_reduce
 member torch.Tensor.index_reduce_
 member torch.Tensor.indices
@@ -886,8 +882,6 @@ name torch.igamma
 name torch.igammac
 name torch.import_ir_module Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.import_ir_module_from_buffer Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.index_copy
-name torch.index_fill
 name torch.index_reduce
 name torch.indices_copy
 name torch.init_num_threads

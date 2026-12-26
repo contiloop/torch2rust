@@ -1,5 +1,3 @@
-=index_copy
-=index_copy_
 _chunk_cat
 _copy_from_and_resize
 _masked_scale
@@ -10,11 +8,6 @@ _unsafe_index_put
 _unsafe_masked_index
 _unsafe_masked_index_put_accumulate
 as_strided_scatter
-index_copy.out
-index_fill.int_Scalar
-index_fill.int_Tensor
-index_fill_.int_Scalar
-index_fill_.int_Tensor
 logspace
 nested_to_padded_tensor
 range
@@ -26,10 +19,6 @@ to_padded_tensor
 torch.Tensor.as_strided_scatter
 torch.Tensor.dim_order
 torch.Tensor.index
-torch.Tensor.index_copy
-torch.Tensor.index_copy_
-torch.Tensor.index_fill
-torch.Tensor.index_fill_
 torch.Tensor.repeat_interleave
 torch.Tensor.resize
 torch.Tensor.resize_as
@@ -42,8 +31,6 @@ torch.Tensor.unsafe_split
 torch.Tensor.unsafe_split_with_sizes
 torch.as_strided_scatter
 torch.functional.unravel_index
-torch.index_copy
-torch.index_fill
 torch.logspace
 torch.range
 torch.repeat_interleave

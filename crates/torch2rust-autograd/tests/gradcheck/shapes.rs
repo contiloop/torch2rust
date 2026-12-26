@@ -103,6 +103,9 @@ const VIEWS: &[Case] = cases! {
 };
 
 const PLACES: &[Case] = cases! {
+    "index_copy" [M, &[2, 2]], |x| ops::index_copy::call(&x[0], 1, &index(&[2, 0], &[2]), &x[1]);
+    "index_fill" [M], |x| ops::index_fill::call(&x[0], 1, &index(&[1, 2], &[2]), scalar(1.0));
+    "index_fill tensor" [M, &[]], |x| ops::index_fill_int_tensor::call(&x[0], 1, &index(&[1, 1], &[2]), &x[1]);
     "masked_scatter_backward" [M], |x| ops::masked_scatter_backward::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), M);
     "take" [M], |x| ops::take::call(&x[0], &index(&[0, -1, 0], &[3]));
     "put" [M, &[2]], |x| ops::put::call(&x[0], &index(&[0, -1], &[2]), &x[1], false);

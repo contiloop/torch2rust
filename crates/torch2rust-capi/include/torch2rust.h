@@ -3392,6 +3392,67 @@ t2r_status t2r_index_add(
     t2r_scalar alpha, t2r_tensor** result);
 
 /**
+ * index_copy.out(Tensor self, int dim, Tensor index, Tensor source, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_index_copy_out(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source,
+    t2r_tensor* out);
+
+/**
+ * index_copy_(Tensor(a!) self, int dim, Tensor index, Tensor source) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_index_copy_(
+    t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source);
+
+/**
+ * index_copy(Tensor self, int dim, Tensor index, Tensor source) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_copy(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source,
+    t2r_tensor** result);
+
+/**
+ * index_fill_.int_Scalar(Tensor(a!) self, int dim, Tensor index, Scalar value) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_index_fill_(
+    t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value);
+
+/**
+ * index_fill.int_Scalar(Tensor self, int dim, Tensor index, Scalar value) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_fill(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_scalar value,
+    t2r_tensor** result);
+
+/**
+ * index_fill_.int_Tensor(Tensor(a!) self, int dim, Tensor index, Tensor value) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_index_fill__int_tensor(
+    t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* value);
+
+/**
+ * index_fill.int_Tensor(Tensor self, int dim, Tensor index, Tensor value) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_fill_int_tensor(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* value,
+    t2r_tensor** result);
+
+/**
  * index_put_(Tensor(a!) self, Tensor?[] indices, Tensor values,
  *     bool accumulate=False) -> Tensor(a!)
  *
@@ -7023,6 +7084,51 @@ t2r_status t2r_gather_dimname_out(
  */
 t2r_status t2r_gather_dimname(
     const t2r_tensor* self, const char* dim, const t2r_tensor* index, t2r_bool sparse_grad,
+    t2r_tensor** result);
+
+/** index_copy_.dimname(Tensor(a!) self, Dimname dim, Tensor index, Tensor source) -> Tensor(a!) */
+t2r_status t2r_index_copy__dimname(
+    t2r_tensor* self, const char* dim, const t2r_tensor* index, const t2r_tensor* source);
+
+/**
+ * index_copy.dimname(Tensor self, Dimname dim, Tensor index, Tensor source) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_copy_dimname(
+    const t2r_tensor* self, const char* dim, const t2r_tensor* index, const t2r_tensor* source,
+    t2r_tensor** result);
+
+/**
+ * index_fill_.Dimname_Scalar(Tensor(a!) self, Dimname dim, Tensor index,
+ *     Scalar value) -> Tensor(a!)
+ */
+t2r_status t2r_index_fill__dimname_scalar(
+    t2r_tensor* self, const char* dim, const t2r_tensor* index, t2r_scalar value);
+
+/**
+ * index_fill_.Dimname_Tensor(Tensor(a!) self, Dimname dim, Tensor index,
+ *     Tensor value) -> Tensor(a!)
+ */
+t2r_status t2r_index_fill__dimname_tensor(
+    t2r_tensor* self, const char* dim, const t2r_tensor* index, const t2r_tensor* value);
+
+/**
+ * index_fill.Dimname_Scalar(Tensor self, Dimname dim, Tensor index, Scalar value) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_fill_dimname_scalar(
+    const t2r_tensor* self, const char* dim, const t2r_tensor* index, t2r_scalar value,
+    t2r_tensor** result);
+
+/**
+ * index_fill.Dimname_Tensor(Tensor self, Dimname dim, Tensor index, Tensor value) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_fill_dimname_tensor(
+    const t2r_tensor* self, const char* dim, const t2r_tensor* index, const t2r_tensor* value,
     t2r_tensor** result);
 
 /**

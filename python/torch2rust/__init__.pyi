@@ -264,6 +264,8 @@ from torch2rust._C._VariableFunctions import hsplit as hsplit
 from torch2rust._C._VariableFunctions import hstack as hstack
 from torch2rust._C._VariableFunctions import imag as imag
 from torch2rust._C._VariableFunctions import index_add as index_add
+from torch2rust._C._VariableFunctions import index_copy as index_copy
+from torch2rust._C._VariableFunctions import index_fill as index_fill
 from torch2rust._C._VariableFunctions import index_put as index_put
 from torch2rust._C._VariableFunctions import index_put_ as index_put_
 from torch2rust._C._VariableFunctions import index_select as index_select

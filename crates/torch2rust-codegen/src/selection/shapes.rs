@@ -21,6 +21,7 @@ diag_embed diagflat view_as_real_copy view_as_complex_copy
 empty_permuted new_empty_strided new_ones new_full is_same_size dim numel storage_offset size stride
 adjoint mT mH numpy_T _reshape_from_tensor _shape_as_tensor _dim_arange
 flatten_dense_tensors unflatten_dense_tensors fill_diagonal_ meshgrid cartesian_prod combinations block_diag diff
+index_copy index_copy_ index_fill index_fill_
 constant_pad_nd pad _pad_circular _pad_enum
 reflection_pad1d reflection_pad1d_backward
 reflection_pad2d reflection_pad2d_backward
@@ -39,4 +40,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &["dim","numel","storage_offset","size
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (168, 283, 28);
+pub const COUNTS: (usize, usize, usize) = (172, 296, 34);

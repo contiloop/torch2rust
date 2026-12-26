@@ -13,6 +13,9 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        index_fill_: indexing::index_fill_,
+        index_fill__int_tensor: indexing::index_fill_tensor_,
+        index_copy_out: indexing::index_copy_out,
         split_with_sizes_copy_out: |x, sizes, dim, out| tensor_shape::copies_out(torch2rust_aten::ops::split_with_sizes::call(x, sizes, dim)?, out),
         masked_scatter_: indexing::masked_scatter_,
         masked_select: indexing::masked_select,

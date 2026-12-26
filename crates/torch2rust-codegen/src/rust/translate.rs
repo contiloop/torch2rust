@@ -768,6 +768,36 @@ impl<'a> Translator<'a> {
     }
 
     fn method(&mut self, object: &Expr, name: &str, args: &[Expr]) -> Result<Value> {
+        // index_fill's scalar tensor gradient sums each indexed slice once.
+        // Marking the destination positions avoids sorting or transferring
+        // indices to the host. Keep this lowering local to that reduction.
+        if name == "sum"
+            && args.is_empty()
+            && let Expr::Method { name, object: tensor, args: select, .. } = object
+            && name == "index_select"
+            && let [dim, Expr::Call { name, template, args: get }] = select.as_slice()
+            && name == "std::get"
+            && template.as_deref() == Some("0")
+            && let [Expr::Call { name, args: unique, .. }] = get.as_slice()
+            && name == "at::_unique"
+            && let [index, Expr::Bool(false)] = unique.as_slice()
+        {
+            let grad = self.tensor(tensor)?;
+            let dim = self.expr(dim)?.code;
+            let index = self.tensor(index)?;
+            // index_fill accepts negative indices but the backward index_select
+            // rejects them. Keep the negative positions in a separate half of
+            // the mask so index_select still sees an out-of-bounds index.
+            let code = format!(
+                "{{ let g = {grad}; let d = {dim}; let index = {index}; \
+                let n = if g.dim() == 0 {{ 1 }} else {{ g.try_size(d)? }}; \
+                let flags = ops::zeros::call(&[n.saturating_mul(2)], Some(ScalarType::Bool), None, Some(g.device()), None)?; \
+                ops::index_fill_::call(&flags, 0, index, Scalar::Bool(true))?; \
+                let unique = ops::reshape::call(&ops::nonzero::call(&flags)?, &[-1])?; \
+                ops::sum::call(&ops::index_select::call(g, d, &unique)?, None)? }}"
+            );
+            return Ok(Value::compound(code, Ty::Tensor, Precedence::Block));
+        }
         let object = self.expr(object)?;
         let args = args.iter().map(|arg| self.expr(arg)).collect::<Result<Vec<_>>>()?;
         let this = object.operand();

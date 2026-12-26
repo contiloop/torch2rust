@@ -565,3 +565,20 @@ def matrix_views():
         for replacement in (False, True):
             yield call("combinations", "cpu", self=T([3]), r=r, with_replacement=replacement)
     yield call("block_diag", "cpu", tensors=[T([2, 2]), T([3]), T([])])
+
+
+def indexed_updates():
+    for dim in (0, 1):
+        yield call("index_select", "cpu", self=T([2, 3]), index=V([-1]), dim=dim)
+    x = T([2, 4])
+    for positions in ([3, 1], [1, 1], [-1, 2], [4], []):
+        index = V(positions)
+        src = T([2, len(positions)])
+        for op in ("index_copy", "index_copy_", "index_copy.out"):
+            output = dict(out=T([2, 4])) if op.endswith(".out") else {}
+            yield call(op, "cpu", self=x, dim=-1, index=index, source=src, **output)
+        for op in ("index_fill", "index_fill_"):
+            yield call(op + ".int_Scalar", "cpu", self=x, dim=1, index=index, value=2)
+            yield call(op + ".int_Tensor", "cpu", self=x, dim=1, index=index, value=T([]))
+    yield call("index_copy", "cpu", self=T([]), dim=0, index=V([0]), source=T([]))
+    yield call("index_fill.int_Tensor", "cpu", self=T([]), dim=0, index=V([0]), value=T([]))

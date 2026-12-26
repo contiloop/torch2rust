@@ -2,6 +2,7 @@
 
 kernel_family! { shapes
     ShapeFunctions {
+        index_copy_out: tensor_advanced_indexing::index_copy_shape,
         reflection_pad1d_out: pad_nd::edge_shape::<1, 0>,
         reflection_pad1d_backward_grad_input: pad_nd::grad_shape::<1, 0>,
         reflection_pad3d_out: pad_nd::edge_shape::<3, 0>,
@@ -113,6 +114,8 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        index_fill: |x, dim, index, value| crate::ops::index_fill_::call(&crate::ops::clone::call(x, None)?, dim, index, value),
+        index_fill_int_tensor: |x, dim, index, value| crate::ops::index_fill__int_tensor::call(&crate::ops::clone::call(x, None)?, dim, index, value),
         block_diag: tensor_shape::block_diag,
         empty_permuted: tensor_factories::empty_permuted,
         new_empty_strided: tensor_factories::new_empty_strided,
@@ -221,6 +224,8 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        index_fill_: indexing::index_fill_,
+        index_fill__int_tensor: indexing::index_fill_tensor_,
         narrow_copy: tensor_shape::narrow_copy,
         narrow_copy_out: tensor_shape::narrow_copy_out,
         masked_scatter_: indexing::masked_scatter_,
