@@ -92,11 +92,6 @@ impl Drop for GraphTaskGuard {
     }
 }
 
-/// Whether this thread is inside a backward pass.
-pub(crate) fn is_running() -> bool {
-    CURRENT.with_borrow(Option::is_some)
-}
-
 pub(crate) fn is_needed_by_current_task(node: &Arc<dyn Node>) -> bool {
     with_exec_info(|info| info.get(&NodeId::of(node)).is_some_and(ExecInfo::should_execute))
         .unwrap_or(true)

@@ -223,11 +223,6 @@ fn check_error<T>(
     record: &Value,
 ) -> std::result::Result<(), Wrong> {
     let expected = &record["error"];
-    // The requirements ask for this kind of error where a derivative has none itself.
-    let has_no_formula =
-        record["message"].as_str().is_some_and(|text| text.starts_with("derivative for aten::"));
-    let is_missing = has_no_formula && stage == "second";
-    let expected = if is_missing { &Value::from("NotImplementedError") } else { expected };
     match result {
         Ok(_) => Err(Wrong::new(format!("{stage}: no {expected}"))),
         Err(error) if error.kind().python_name() == expected.as_str().unwrap() => Ok(()),

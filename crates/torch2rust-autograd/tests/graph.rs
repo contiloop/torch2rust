@@ -302,8 +302,7 @@ fn a_node_has_its_own_mistakes_reported() {
     }
 }
 
-/// An operator without a formula fails with the general error of the original. As a part of a first
-/// derivative it is what the requirements call an operator that does not support `create_graph`.
+/// PyTorch raises RuntimeError for aten::silu_backward both directly and inside a backward hook.
 #[test]
 fn an_operator_without_a_formula_is_named() {
     register();
@@ -319,6 +318,6 @@ fn an_operator_without_a_formula_is_named() {
     let first = try_grad_opts(&[z.sum()], &[x], opts).unwrap().remove(0).unwrap();
     let _guard = enable_grad();
     let error = first.sum().try_backward().unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::NotImplemented);
+    assert_eq!(error.kind(), ErrorKind::Runtime);
     assert!(error.message().contains("silu_backward"), "{error}");
 }
