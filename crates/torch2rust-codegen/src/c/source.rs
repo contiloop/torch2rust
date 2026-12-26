@@ -235,6 +235,7 @@ fn c_type(ty: &syn::Type) -> Result<String> {
                 "u32" => "uint32_t",
                 "i64" => "int64_t",
                 "u64" => "uint64_t",
+                "f32" => "float",
                 "f64" => "double",
                 "usize" => "size_t",
                 "c_char" => "char",

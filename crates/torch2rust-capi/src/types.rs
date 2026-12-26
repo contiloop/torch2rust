@@ -39,14 +39,31 @@ pub struct t2r_device {
     pub index: i32,
 }
 
+/// One T2R_COMPLEX64 tensor element in memory.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct t2r_complex64 {
+    pub re: f32,
+    pub im: f32,
+}
+
+/// One T2R_COMPLEX128 tensor element in memory.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct t2r_complex128 {
+    pub re: f64,
+    pub im: f64,
+}
+
 /// A number whose type is known only when the program runs. t2r_scalar_int(), t2r_scalar_float() and
 /// t2r_scalar_bool() make one. The type matters: a tensor of integers plus 1 has integers, and plus 1.0 it
 /// has floating point numbers.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct t2r_scalar {
-    /// T2R_INT64, T2R_UINT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function reads. In a result, both
-    /// have the number.
+    /// T2R_INT64, T2R_UINT64, T2R_FLOAT64, T2R_BOOL or T2R_COMPLEX128. Use t2r_scalar_complex()
+    /// and t2r_scalar_as_complex() for complex numbers. The real component is in as_float and the
+    /// imaginary component occupies the bits of as_int.
     pub dtype: t2r_dtype,
     /// The number, without its fraction. For T2R_UINT64 cast this field to uint64_t.
     pub as_int: i64,

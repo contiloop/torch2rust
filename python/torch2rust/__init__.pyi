@@ -127,6 +127,7 @@ from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
 from torch2rust._C._VariableFunctions import _conj as _conj
+from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
@@ -154,6 +155,7 @@ from torch2rust._C._VariableFunctions import all as all
 from torch2rust._C._VariableFunctions import allclose as allclose
 from torch2rust._C._VariableFunctions import amax as amax
 from torch2rust._C._VariableFunctions import amin as amin
+from torch2rust._C._VariableFunctions import angle as angle
 from torch2rust._C._VariableFunctions import any as any
 from torch2rust._C._VariableFunctions import arange as arange
 from torch2rust._C._VariableFunctions import argmax as argmax
@@ -177,7 +179,10 @@ from torch2rust._C._VariableFunctions import clamp_max_ as clamp_max_
 from torch2rust._C._VariableFunctions import clamp_min as clamp_min
 from torch2rust._C._VariableFunctions import clamp_min_ as clamp_min_
 from torch2rust._C._VariableFunctions import clone as clone
+from torch2rust._C._VariableFunctions import complex as complex
 from torch2rust._C._VariableFunctions import conj as conj
+from torch2rust._C._VariableFunctions import conj_physical as conj_physical
+from torch2rust._C._VariableFunctions import conj_physical_ as conj_physical_
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import convolution as convolution
@@ -267,6 +272,7 @@ from torch2rust._C._VariableFunctions import ones as ones
 from torch2rust._C._VariableFunctions import ones_like as ones_like
 from torch2rust._C._VariableFunctions import outer as outer
 from torch2rust._C._VariableFunctions import permute as permute
+from torch2rust._C._VariableFunctions import polar as polar
 from torch2rust._C._VariableFunctions import pow as pow
 from torch2rust._C._VariableFunctions import prod as prod
 from torch2rust._C._VariableFunctions import rand as rand

@@ -844,7 +844,7 @@ aten/src/ATen/native/cpu/CatKernel.cpp,todo,,
 aten/src/ATen/native/cpu/CatKernel.h,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.cpp,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.h,todo,,
-aten/src/ATen/native/cpu/ComplexKernel.cpp,todo,,
+aten/src/ATen/native/cpu/ComplexKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/ComplexKernel.rs,vectorized polar
 aten/src/ATen/native/cpu/CopyKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,quantized and sub-byte types
 aten/src/ATen/native/cpu/CopyKernel.h,ported,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,
 aten/src/ATen/native/cpu/CrossKernel.cpp,todo,,

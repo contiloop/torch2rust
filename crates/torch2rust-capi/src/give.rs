@@ -7,7 +7,7 @@ use crate::types::{t2r_device, t2r_scalar};
 use std::ffi::{CString, c_char};
 use std::ptr::null_mut;
 use torch2rust::{Device, Result, Scalar, ScalarType, Tensor};
-use torch2rust_c10::{torch_check_type, torch_error};
+use torch2rust_c10::torch_check_type;
 
 /// Where the results of a function go: a pointer, or several of them.
 pub trait Outputs<V>: Copy {
@@ -157,13 +157,7 @@ impl Give<t2r_scalar> for Scalar {
             Scalar::Long(value) => (value, value as f64),
             Scalar::Double(value) => (value as i64, value),
             Scalar::UInt64(value) => (value as i64, value as f64),
-            Scalar::ComplexDouble(_) => {
-                return Err(torch_error!(
-                    NotImplemented,
-                    "t2r_scalar cannot hold a number of the type {}",
-                    self.scalar_type()
-                ));
-            }
+            Scalar::ComplexDouble(z) => (z.im.to_bits() as i64, z.re),
         };
         Ok(t2r_scalar { dtype: self.scalar_type() as i32, as_int, as_float })
     }

@@ -49,6 +49,24 @@ static inline t2r_scalar t2r_scalar_float(double value) {
     return scalar;
 }
 
+/** A complex number for an argument. Keep the scalar layout used by ABI version 1. */
+static inline t2r_scalar t2r_scalar_complex(double re, double im) {
+    t2r_scalar scalar;
+    scalar.dtype = T2R_COMPLEX128;
+    scalar.as_float = re;
+    memcpy(&scalar.as_int, &im, sizeof im);
+    return scalar;
+}
+
+/** Both components of a complex scalar returned by t2r_item(). */
+static inline t2r_complex128 t2r_scalar_as_complex(t2r_scalar scalar) {
+    t2r_complex128 result;
+    result.re = scalar.as_float;
+    result.im = 0.0;
+    if (scalar.dtype == T2R_COMPLEX128) memcpy(&result.im, &scalar.as_int, sizeof result.im);
+    return result;
+}
+
 /** A truth value for an argument. */
 static inline t2r_scalar t2r_scalar_bool(t2r_bool value) {
     t2r_scalar scalar;
@@ -74,7 +92,7 @@ pub fn write(sources: &[Source], constants: &[Constants]) -> Result<Header> {
         if i == 0 {
             text.push_str(
                 "\n#ifndef TORCH2RUST_H\n#define TORCH2RUST_H\n\n#include <stddef.h>\n\
-                 #include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n",
+                 #include <stdint.h>\n#include <string.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n",
             );
         }
         // The constants after a type or another constant are its values.

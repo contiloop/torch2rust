@@ -13,6 +13,18 @@ static void release(void* context) {
 }
 
 static void tensors(void) {
+    t2r_complex64 z = {1.25f, -2.5f};
+    t2r_tensor *complex_number = NULL;
+    OK(t2r_tensor_from_data(&z, sizeof z, NULL, 0, T2R_COMPLEX64, &complex_number));
+    t2r_scalar packed;
+    OK(t2r_item(complex_number, &packed));
+    t2r_complex128 parts = t2r_scalar_as_complex(packed);
+    EXPECT(parts.re == z.re && parts.im == z.im);
+    OK(t2r_fill__scalar(complex_number, t2r_scalar_complex(parts.im, parts.re)));
+    t2r_complex64 swapped;
+    OK(t2r_tensor_to_data(complex_number, T2R_COMPLEX64, &swapped, sizeof swapped));
+    EXPECT(swapped.re == z.im && swapped.im == z.re);
+    t2r_tensor_free(complex_number);
     t2r_tensor* x = floats((const float[]){1, 2, 3, 4, 5, 6}, 2, 3);
     int64_t dim = 0, numel = 0, rows = 0, sizes[4] = {9, 9, 9, 9};
     t2r_dtype dtype = -1;

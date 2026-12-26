@@ -87,7 +87,7 @@ static void numbers(void) {
     t2r_tensor *x = floats((const float[]){1, 2, 3, 4}, 2, 2), *result = NULL;
     for (t2r_dtype dtype = -3; dtype < 60; ++dtype) {
         t2r_status status = t2r_to(x, NULL, &dtype, 0, 0, NULL, &result);
-        t2r_bool is_there = (dtype >= T2R_UINT8 && dtype <= T2R_FLOAT64) ||
+        t2r_bool is_there = (dtype >= T2R_UINT8 && dtype <= T2R_COMPLEX128) ||
                             dtype == T2R_BOOL || dtype == T2R_BFLOAT16 ||
                             (dtype >= T2R_UINT16 && dtype <= T2R_UINT64);
         /* A type of PyTorch that torch2rust does not have yet, or none at all. */

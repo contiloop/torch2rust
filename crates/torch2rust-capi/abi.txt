@@ -49,6 +49,8 @@ T2R_DEVICE_CUDA = 1
 T2R_DEVICE_MPS = 13
 T2R_DEVICE_META = 14
 struct t2r_device { t2r_device_type type; int32_t index; }
+struct t2r_complex64 { float re; float im; }
+struct t2r_complex128 { double re; double im; }
 struct t2r_scalar { t2r_dtype dtype; int64_t as_int; double as_float; }
 typedef int64_t t2r_reduction
 T2R_REDUCTION_NONE = 0
@@ -233,6 +235,8 @@ t2r_status t2r_amax(const t2r_tensor* self, const int64_t* dim, size_t dim_len, 
 t2r_status t2r_amax_out(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out)
 t2r_status t2r_amin(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_amin_out(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out)
+t2r_status t2r_angle(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_angle_out(const t2r_tensor* self, t2r_tensor* out)
 t2r_status t2r_any_dim(const t2r_tensor* self, int64_t dim, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_any_dims(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_any_out(const t2r_tensor* self, int64_t dim, t2r_bool keepdim, t2r_tensor* out)
@@ -293,7 +297,12 @@ t2r_status t2r_clamp_min__tensor(t2r_tensor* self, const t2r_tensor* min)
 t2r_status t2r_clamp_min_out(const t2r_tensor* self, t2r_scalar min, t2r_tensor* out)
 t2r_status t2r_clamp_min_tensor_out(const t2r_tensor* self, const t2r_tensor* min, t2r_tensor* out)
 t2r_status t2r_clone(const t2r_tensor* self, const t2r_memory_format* memory_format, t2r_tensor** result)
+t2r_status t2r_complex(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor** result)
+t2r_status t2r_complex_out(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor* out)
 t2r_status t2r_conj(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_conj_physical(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_conj_physical_out(const t2r_tensor* self, t2r_tensor* out)
+t2r_status t2r_conj_physical_(t2r_tensor* self)
 t2r_status t2r_contiguous(const t2r_tensor* self, t2r_memory_format memory_format, t2r_tensor** result)
 t2r_status t2r_conv1d(const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias, const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len, const int64_t* dilation, size_t dilation_len, int64_t groups, t2r_tensor** result)
 t2r_status t2r_conv1d_padding(const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias, const int64_t* stride, size_t stride_len, const char* padding, const int64_t* dilation, size_t dilation_len, int64_t groups, t2r_tensor** result)
@@ -547,6 +556,8 @@ t2r_status t2r_ones_like(const t2r_tensor* self, const t2r_dtype* dtype, const t
 t2r_status t2r_outer(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor** result)
 t2r_status t2r_outer_out(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor* out)
 t2r_status t2r_permute(const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result)
+t2r_status t2r_polar(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor** result)
+t2r_status t2r_polar_out(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor* out)
 t2r_status t2r_pow_tensor_tensor_out(const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor* out)
 t2r_status t2r_pow_tensor_tensor(const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor** result)
 t2r_status t2r_pow_scalar_out(t2r_scalar self, const t2r_tensor* exponent, t2r_tensor* out)
@@ -626,6 +637,7 @@ t2r_status t2r_scatter_add_(t2r_tensor* self, int64_t dim, const t2r_tensor* ind
 t2r_status t2r_scatter_add_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, t2r_tensor* out)
 t2r_status t2r_select(const t2r_tensor* self, int64_t dim, int64_t index, t2r_tensor** result)
 t2r_status t2r_sgn(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_sgn_(t2r_tensor* self)
 t2r_status t2r_sgn_out(const t2r_tensor* self, t2r_tensor* out)
 t2r_status t2r_sigmoid(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_sigmoid_(t2r_tensor* self)
