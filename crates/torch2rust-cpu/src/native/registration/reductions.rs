@@ -99,6 +99,7 @@ kernel_family! { reductions
         norm_dtype_out: |a, p, dim, keepdim, dtype, out| {
             reduce_ops::norm_out(a, p, dim, keepdim, Some(dtype), out)
         },
+        renorm_out: torch2rust_aten::native::normalization::renorm_out,
         linalg_vector_norm_out: |a, order, dim, keepdim, _, out| {
             let kernel = norm_kernel_tensor_iterator_impl;
             linear_algebra::linalg_vector_norm_out(a, order, dim, keepdim, out, kernel)

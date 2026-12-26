@@ -3,6 +3,7 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "renorm" [M], |x| ops::renorm::call(&x[0],scalar(2.0),0,scalar(0.2));
     "logcumsumexp" [M], |x| ops::logcumsumexp::call(&x[0],1);
     "median" [M], |x| ops::median::call(&x[0]);
     "nanmedian" [M], |x| ops::nanmedian::call(&x[0]);

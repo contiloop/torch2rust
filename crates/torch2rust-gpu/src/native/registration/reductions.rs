@@ -90,6 +90,7 @@ kernel_family! { reductions
                 reduce_ops::extremum_kernel(iter, true)
             })
         },
+        renorm_out: torch2rust_aten::native::normalization::renorm_out,
         linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
             let magnitude;
             let self_ = if self_.is_complex() {

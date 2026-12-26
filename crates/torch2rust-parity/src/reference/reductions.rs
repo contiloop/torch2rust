@@ -81,6 +81,7 @@ kernel_family! { reductions
                 reduce_list(iter, |x| Scalar::Long(best(x, |a, b| a < b).0 as i64))
             })
         },
+        renorm_out: torch2rust_aten::native::normalization::renorm_out,
         linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
             linear_algebra::linalg_vector_norm_out(self_, order, dim, keepdim, out, vector_norm)
         },

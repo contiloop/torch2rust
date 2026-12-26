@@ -261,3 +261,13 @@ def bin_counts():
         yield call("bincount", "cpu", self=x, weights=w)
     yield call("bincount", "cpu", self=x, minlength=-1)
     yield call("bincount", "cpu", self=T([2, 3], "int64"))
+
+
+def renorm_cases():
+    for size, p, dim, limit in (([3, 4], 2, 0, 0.5), ([2, 3, 4], 1.5, -2, 1.0),
+                                ([0, 3], 1, 1, 0), ([2], 2, 0, 1), ([2, 2], 0, 0, 1),
+                                ([2, 2], 1, 0, -1), ([2, 3], 2, 2, 1)):
+        args = dict(self=T(size), p=p, dim=dim, maxnorm=limit)
+        yield call("renorm", "cpu", **args)
+        yield call("renorm_", "cpu", **args)
+        yield call("renorm.out", "cpu", **args, out=T([0]))

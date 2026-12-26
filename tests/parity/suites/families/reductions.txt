@@ -27,3 +27,4 @@ aten 1006 log_scan
 aten 1007 weighted_statistics
 aten 1008 quantiles
 aten 1009 bin_counts
+aten 1010 renorm_cases

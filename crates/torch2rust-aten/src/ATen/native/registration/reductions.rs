@@ -2,6 +2,7 @@
 
 kernel_family! { reductions
     ShapeFunctions {
+        renorm_out: normalization::renorm_shape,
         aminmax_out: reduce_ops::aminmax_shape,
         _log_softmax_backward_data_out: soft_max::log_softmax_backward_data_shape,
         _log_softmax_out: soft_max::softmax_shape,

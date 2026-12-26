@@ -463,3 +463,29 @@ pub fn logcumsumexp_jvp(x: &Tensor, t: &Tensor, dim: i64) -> Result<Tensor> {
     let denominator = ops::cumsum::call(&exp, dim, None)?.try_add_scalar(1e-13)?;
     ops::cumsum::call(&exp.try_mul(t)?, dim, None)?.try_div(&denominator)
 }
+
+pub fn renorm_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    p: Scalar,
+    dim: i64,
+    maxnorm: Scalar,
+) -> Result<Tensor> {
+    let (norm, dims) = torch2rust_aten::native::normalization::renorm_norm(x, p, dim, true)?;
+    let product = ops::real::call(&conj(x)?.try_mul(grad)?)?;
+    let dot = ops::sum_dim_intlist::call(&product, Some(&dims), true, Some(norm.dtype()))?;
+    let nb =
+        norm_backward_dim(&dot, x, Some(p), &norm, &dims, true)?.expect("renorm requires p > 0");
+    let inv = norm.try_add_scalar(1e-7)?.try_reciprocal()?;
+    let scaled = inv.try_mul_scalar(maxnorm)?.try_mul(&grad.try_sub(&inv.try_mul(&nb)?)?)?;
+    ops::where_self::call(&norm.try_gt_scalar(maxnorm)?, &scaled.try_to(grad.dtype())?, grad)
+}
+
+pub fn renorm_jvp(x: &Tensor, t: &Tensor, p: Scalar, dim: i64, maxnorm: Scalar) -> Result<Tensor> {
+    let (norm, dims) = torch2rust_aten::native::normalization::renorm_norm(x, p, dim, false)?;
+    let dn = norm_jvp(x, t, Some(p), &norm, &dims, true)?;
+    let inv = norm.try_add_scalar(1e-7)?.try_reciprocal()?;
+    let scaled =
+        inv.try_mul_scalar(maxnorm)?.try_mul(&t.try_sub(&x.try_mul(&inv)?.try_mul(&dn)?)?)?;
+    ops::where_self::call(&norm.try_gt_scalar(maxnorm)?, &scaled, t)
+}

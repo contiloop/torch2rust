@@ -9,8 +9,6 @@ index_reduce
 index_reduce_
 native_norm
 nuclear_norm
-renorm
-renorm_
 scatter_reduce
 scatter_reduce_
 segment_reduce
@@ -18,8 +16,6 @@ torch.Tensor.histc
 torch.Tensor.histogram
 torch.Tensor.index_reduce
 torch.Tensor.index_reduce_
-torch.Tensor.renorm
-torch.Tensor.renorm_
 torch.Tensor.scatter_reduce
 torch.Tensor.scatter_reduce_
 torch.histc
@@ -28,7 +24,6 @@ torch.histogramdd
 torch.index_reduce
 torch.native_norm
 torch.nuclear_norm
-torch.renorm
 torch.return_types.histogram
 torch.return_types.histogram_out
 torch.return_types.histogramdd
