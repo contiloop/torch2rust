@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, frac, logit, signbit)
+//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, logit, signbit)
 //   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
 //   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
 //   replaced aten/src/ATen/native/cuda/AbsKernel.cu
-//   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: frac, round with decimals, trunc)
+//   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: round with decimals)
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu
@@ -26,6 +26,8 @@ operations! {
         Cos => cos(x),
         Ceil => ceil(x),
         Exp => exp(x),
+        Trunc => trunc(x),
+        Frac => frac(x),
         Floor => floor(x),
         Log => log(x),
         Log1p => log1p(x),
@@ -65,6 +67,16 @@ fn ceil<F: Float>(x: F) -> F {
 #[cube]
 fn exp<F: Float>(x: F) -> F {
     x.exp()
+}
+
+#[cube]
+fn trunc<F: Float>(x: F) -> F {
+    x.trunc()
+}
+
+#[cube]
+fn frac<F: Float>(x: F) -> F {
+    x - x.trunc()
 }
 
 #[cube]
@@ -159,6 +171,15 @@ fn sign<E: Numeric>(x: E) -> E {
 
 pub(crate) fn real_kernel(iter: &TensorIterator, op: Real) -> Result<()> {
     use super::complex::{Op, pointwise};
+    if iter.device(0).is_mps()
+        && matches!(op, Real::Frac)
+        && !iter.input_dtype(0).is_floating_type()
+    {
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "frac requires floating point input on mps"
+        ));
+    }
     if iter.input_dtype(0).is_complex_type() {
         let op = match op {
             Real::Log => Op::Log,

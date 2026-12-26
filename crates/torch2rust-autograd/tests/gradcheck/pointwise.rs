@@ -54,6 +54,14 @@ const ELEMENTWISE: &[Case] = cases! {
     "pow_scalar" [M], |x| x[0].try_pow(2.5);
     "pow of a scalar" [M], |x| ops::pow_scalar::call(scalar(1.7), &x[0]);
     "pow of tensors" [M, &[3]], |x| ops::pow_tensor_tensor::call(&x[0], &x[1]);
+    "trunc" [M], |x| ops::trunc::call(&x[0]);
+    "frac" [M], |x| ops::frac::call(&x[0]);
+    "rsub" [M, &[3]], |x| ops::rsub::call(&x[0],&x[1],scalar(1.3));
+    "rsub_scalar" [M], |x| ops::rsub_scalar::call(&x[0],scalar(2.1),scalar(1.3));
+    "remainder" [M, &[3]], |x| ops::remainder::call(&x[0],&x[1]);
+    "remainder_scalar" [M], |x| ops::remainder_scalar::call(&x[0],scalar(-1.5));
+    "fmod" [M, &[3]], |x| ops::fmod::call(&x[0],&x[1]);
+    "fmod_scalar" [M], |x| ops::fmod_scalar::call(&x[0],scalar(-1.5));
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);

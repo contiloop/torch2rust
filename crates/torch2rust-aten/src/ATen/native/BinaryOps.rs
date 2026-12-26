@@ -235,3 +235,33 @@ pub fn extrema_shape(
     );
     binary_op_shape(outputs, a, b)
 }
+
+with_scalar! {
+    floor_divide_scalar() => floor_divide, floor_divide__scalar => floor_divide_;
+    remainder_scalar() => remainder, remainder__scalar => remainder_;
+    fmod_scalar() => fmod, fmod__scalar => fmod_;
+}
+
+pub fn remainder_scalar_tensor(a: Scalar, b: &Tensor) -> Result<Tensor> {
+    ops::remainder::call(&wrapped_scalar_tensor_for(a, b)?, b)
+}
+
+pub fn rsub_scalar(a: &Tensor, b: Scalar, alpha: Scalar) -> Result<Tensor> {
+    ops::rsub::call(a, &wrapped_scalar_tensor_for(b, a)?, alpha)
+}
+
+pub fn rsub(a: &Tensor, b: &Tensor, alpha: Scalar) -> Result<Tensor> {
+    ops::sub::call(b, a, alpha)
+}
+
+pub fn floor_divide(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    ops::div_tensor_mode::call(a, b, Some("floor"))
+}
+
+pub fn floor_divide_(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    ops::div__tensor_mode::call(a, b, Some("floor"))
+}
+
+pub fn floor_divide_out(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<Tensor> {
+    ops::div_out_mode::call(a, b, Some("floor"), out)
+}

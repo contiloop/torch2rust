@@ -212,8 +212,6 @@ member torch.Tensor.digamma
 member torch.Tensor.digamma_
 member torch.Tensor.dim_order
 member torch.Tensor.dist
-member torch.Tensor.divide
-member torch.Tensor.divide_
 member torch.Tensor.dsplit
 member torch.Tensor.eig
 member torch.Tensor.erf
@@ -228,20 +226,12 @@ member torch.Tensor.expm1
 member torch.Tensor.expm1_
 member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
-member torch.Tensor.fix
-member torch.Tensor.fix_
 member torch.Tensor.fliplr
 member torch.Tensor.flipud
 member torch.Tensor.float_power
 member torch.Tensor.float_power_
-member torch.Tensor.floor_divide
-member torch.Tensor.floor_divide_
 member torch.Tensor.fmax
 member torch.Tensor.fmin
-member torch.Tensor.fmod
-member torch.Tensor.fmod_
-member torch.Tensor.frac
-member torch.Tensor.frac_
 member torch.Tensor.frexp
 member torch.Tensor.gcd
 member torch.Tensor.gcd_
@@ -379,8 +369,6 @@ member torch.Tensor.ravel
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.reinforce
-member torch.Tensor.remainder
-member torch.Tensor.remainder_
 member torch.Tensor.rename Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.renorm
@@ -441,10 +429,6 @@ member torch.Tensor.to_sparse_csc
 member torch.Tensor.to_sparse_csr
 member torch.Tensor.trace
 member torch.Tensor.triangular_solve
-member torch.Tensor.true_divide
-member torch.Tensor.true_divide_
-member torch.Tensor.trunc
-member torch.Tensor.trunc_
 member torch.Tensor.type
 member torch.Tensor.type_as
 member torch.Tensor.unflatten
@@ -839,7 +823,6 @@ name torch.digamma
 name torch.dist
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.distributions
-name torch.divide
 name torch.dsmm
 name torch.dsplit
 name torch.dstack
@@ -873,18 +856,12 @@ name torch.feature_alpha_dropout_
 name torch.feature_dropout
 name torch.feature_dropout_
 module torch.fft
-name torch.fix
-name torch.fix_
 name torch.fliplr
 name torch.flipud
 name torch.float_power
-name torch.floor_divide
 name torch.fmax
 name torch.fmin
-name torch.fmod
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.frac
-name torch.frac_
 name torch.frexp
 name torch.frobenius_norm
 name torch.from_dlpack
@@ -1841,7 +1818,6 @@ name torch.random.fork_rng
 name torch.random.thread_safe_generator
 name torch.range
 name torch.ravel
-name torch.remainder
 name torch.renorm
 name torch.repeat_interleave
 name torch.resize_as_
@@ -1921,7 +1897,6 @@ name torch.row_indices_copy
 name torch.row_stack
 name torch.rrelu
 name torch.rrelu_
-name torch.rsub
 name torch.saddmm
 name torch.scatter_reduce
 name torch.searchsorted
@@ -2048,9 +2023,6 @@ name torch.triangular_solve
 name torch.tril_indices
 name torch.triplet_margin_loss
 name torch.triu_indices
-name torch.true_divide
-name torch.trunc
-name torch.trunc_
 class torch.types.DispatchKey
 class torch.types.Storage
 class torch.types.SymBool Compilation, TorchScript and program transformations come after 0.2.0.

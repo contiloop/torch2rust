@@ -2495,6 +2495,85 @@ t2r_status t2r_div_scalar_mode(
 t2r_status t2r_div__scalar_mode(t2r_tensor* self, t2r_scalar other, const char* rounding_mode);
 
 /**
+ * divide.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_divide(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * divide_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_divide_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * divide.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_divide_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * divide.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_divide_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * divide_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_divide__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * divide.Tensor_mode(Tensor self, Tensor other, *, str? rounding_mode) -> Tensor
+ *
+ * `rounding_mode` is "trunc" or "floor". `rounding_mode` can be NULL, which is None. Free `result`
+ * with t2r_tensor_free().
+ */
+t2r_status t2r_divide_tensor_mode(
+    const t2r_tensor* self, const t2r_tensor* other, const char* rounding_mode,
+    t2r_tensor** result);
+
+/**
+ * divide_.Tensor_mode(Tensor(a!) self, Tensor other, *, str? rounding_mode) -> Tensor(a!)
+ *
+ * `rounding_mode` is "trunc" or "floor". `rounding_mode` can be NULL, which is None. Changes
+ * `self`.
+ */
+t2r_status t2r_divide__tensor_mode(
+    t2r_tensor* self, const t2r_tensor* other, const char* rounding_mode);
+
+/**
+ * divide.out_mode(Tensor self, Tensor other, *, str? rounding_mode, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `rounding_mode` is "trunc" or "floor". `rounding_mode` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_divide_out_mode(
+    const t2r_tensor* self, const t2r_tensor* other, const char* rounding_mode, t2r_tensor* out);
+
+/**
+ * divide.Scalar_mode(Tensor self, Scalar other, *, str? rounding_mode) -> Tensor
+ *
+ * `rounding_mode` is "trunc" or "floor". `rounding_mode` can be NULL, which is None. Free `result`
+ * with t2r_tensor_free().
+ */
+t2r_status t2r_divide_scalar_mode(
+    const t2r_tensor* self, t2r_scalar other, const char* rounding_mode, t2r_tensor** result);
+
+/**
+ * divide_.Scalar_mode(Tensor(a!) self, Scalar other, *, str? rounding_mode) -> Tensor(a!)
+ *
+ * `rounding_mode` is "trunc" or "floor". `rounding_mode` can be NULL, which is None. Changes
+ * `self`.
+ */
+t2r_status t2r_divide__scalar_mode(t2r_tensor* self, t2r_scalar other, const char* rounding_mode);
+
+/**
  * dot(Tensor self, Tensor tensor) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2732,6 +2811,27 @@ t2r_status t2r_fill__scalar(t2r_tensor* self, t2r_scalar value);
 t2r_status t2r_fill_(t2r_tensor* self, const t2r_tensor* value);
 
 /**
+ * fix(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fix(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * fix_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_fix_(t2r_tensor* self);
+
+/**
+ * fix.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_fix_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * flatten.using_ints(Tensor(a) self, int start_dim=0, int end_dim=-1) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -2767,6 +2867,104 @@ t2r_status t2r_floor_(t2r_tensor* self);
  * Changes `out`.
  */
 t2r_status t2r_floor_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * floor_divide(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_floor_divide(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * floor_divide_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_floor_divide_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * floor_divide.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_floor_divide_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * floor_divide.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_floor_divide_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * floor_divide_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_floor_divide__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * fmod.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_fmod_scalar_out(const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
+
+/**
+ * fmod.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fmod_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * fmod_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_fmod__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * fmod.Tensor_out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_fmod_tensor_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * fmod.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fmod(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * fmod_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_fmod_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * frac(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_frac(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * frac_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_frac_(t2r_tensor* self);
+
+/**
+ * frac.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_frac_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * full(SymInt[] size, Scalar fill_value, *, ScalarType? dtype=None, Layout? layout=None,
@@ -4651,6 +4849,57 @@ t2r_status t2r_relu(const t2r_tensor* self, t2r_tensor** result);
 t2r_status t2r_relu_(t2r_tensor* self);
 
 /**
+ * remainder.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_remainder_scalar_out(const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
+
+/**
+ * remainder.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_remainder_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * remainder_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_remainder__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * remainder.Tensor_out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_remainder_tensor_out(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * remainder.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_remainder(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * remainder_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_remainder_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * remainder.Scalar_Tensor(Scalar self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_remainder_scalar_tensor(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
  * repeat(Tensor self, SymInt[] repeats) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4766,6 +5015,22 @@ t2r_status t2r_rsqrt_(t2r_tensor* self);
  * Changes `out`.
  */
 t2r_status t2r_rsqrt_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * rsub.Tensor(Tensor self, Tensor other, *, Scalar alpha=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_rsub(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_scalar alpha, t2r_tensor** result);
+
+/**
+ * rsub.Scalar(Tensor self, Scalar other, Scalar alpha=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_rsub_scalar(
+    const t2r_tensor* self, t2r_scalar other, t2r_scalar alpha, t2r_tensor** result);
 
 /**
  * scalar_tensor(Scalar s, *, ScalarType? dtype=None, Layout? layout=None, Device? device=None,
@@ -5508,6 +5773,62 @@ t2r_status t2r_triu_out(const t2r_tensor* self, int64_t diagonal, t2r_tensor* ou
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_triu(const t2r_tensor* self, int64_t diagonal, t2r_tensor** result);
+
+/**
+ * true_divide.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_true_divide(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * true_divide_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_true_divide_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * true_divide.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_true_divide_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * true_divide.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_true_divide_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * true_divide_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_true_divide__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * trunc(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_trunc(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * trunc_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_trunc_(t2r_tensor* self);
+
+/**
+ * trunc.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_trunc_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * unbind.int(Tensor(a -> *) self, int dim=0) -> Tensor(a)[]

@@ -2,6 +2,11 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        trunc_out: unary_real_op_shape,
+        frac_out: unary_op_shape,
+        fmod_tensor_out: binary_ops::binary_op_shape,
+        remainder_tensor_out: binary_ops::binary_op_shape,
+
         add_out: binary_ops::add_shape,
         addcdiv_out: pointwise_ops::addcdiv_shape,
         addcmul_out: pointwise_ops::addcmul_shape,
@@ -62,6 +67,25 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        divide: crate::ops::div::call,
+        divide_: crate::ops::div_::call,
+        divide_out: crate::ops::div_out::call,
+        divide_scalar: crate::ops::div_scalar::call,
+        divide__scalar: crate::ops::div__scalar::call,
+        divide_tensor_mode: crate::ops::div_tensor_mode::call,
+        divide__tensor_mode: crate::ops::div__tensor_mode::call,
+        divide_scalar_mode: crate::ops::div_scalar_mode::call,
+        divide__scalar_mode: crate::ops::div__scalar_mode::call,
+        divide_out_mode: crate::ops::div_out_mode::call,
+        true_divide: crate::ops::div::call,
+        true_divide_: crate::ops::div_::call,
+        true_divide_out: crate::ops::div_out::call,
+        true_divide_scalar: crate::ops::div_scalar::call,
+        true_divide__scalar: crate::ops::div__scalar::call,
+        fix: crate::ops::trunc::call,
+        fix_: crate::ops::trunc_::call,
+        fix_out: crate::ops::trunc_out::call,
+
         conj_physical: unary_ops::conj_physical,
         conj: unary_ops::conj,
         real: unary_ops::real,
@@ -90,6 +114,16 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        rsub_scalar: binary_ops::rsub_scalar,
+        floor_divide_scalar: binary_ops::floor_divide_scalar,
+        floor_divide__scalar: binary_ops::floor_divide__scalar,
+        fmod_scalar: binary_ops::fmod_scalar,
+        fmod__scalar: binary_ops::fmod__scalar,
+        remainder_scalar: binary_ops::remainder_scalar,
+        remainder__scalar: binary_ops::remainder__scalar,
+        fmod_scalar_out: |a,b,out| crate::ops::fmod_tensor_out::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?,out),
+        remainder_scalar_out: |a,b,out| crate::ops::remainder_tensor_out::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?,out),
+
         complex: tensor_factories::complex,
         polar: tensor_factories::polar,
         _conj_physical: unary_ops::_conj_physical,
@@ -118,6 +152,12 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        floor_divide: binary_ops::floor_divide,
+        floor_divide_: binary_ops::floor_divide_,
+        floor_divide_out: binary_ops::floor_divide_out,
+        remainder_scalar_tensor: binary_ops::remainder_scalar_tensor,
+        rsub: binary_ops::rsub,
+
         angle: unary_ops::angle,
         angle_out: |x,out| unary_ops::angle_out(x,out,|_|Ok(())),
         complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|_|Ok(())),

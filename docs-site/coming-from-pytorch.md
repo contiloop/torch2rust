@@ -14,6 +14,13 @@ torch2rust follows PyTorch 2.12.1. This page lists where it does not.
 Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
 result if that is above 1.
 
+## Division and remainder
+
+Python's `//` rounds down. A nonzero `%` result has the divisor's sign, while `fmod` follows the dividend.
+In Rust use `a.floor_divide(&b)` and `&a % &b`. On the CPU an integer divisor of zero raises
+`RuntimeError` for these operations. As in PyTorch, use `div(..., rounding_mode="floor")` when a backward
+pass needs a zero gradient for the quotient.
+
 ## Complex tensors
 
 A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
@@ -34,7 +41,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
-- **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
+- **Operators:** `median`, `unique`, `meshgrid`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,

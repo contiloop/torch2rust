@@ -1,7 +1,45 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
+    let zero = std::cell::Cell::new(false);
+    elementwise(iter, |x| {
+        arithmetic(
+            x[0],
+            x[1],
+            |a, b| {
+                let r = a % b;
+                if floor && r != 0.0 && r.is_sign_negative() != b.is_sign_negative() {
+                    r + b
+                } else {
+                    r
+                }
+            },
+            |a, b| {
+                if b == 0 {
+                    zero.set(true);
+                    return 0;
+                }
+                let r = a.wrapping_rem(b);
+                if floor && r != 0 && r.signum() != b.signum() { r + b } else { r }
+            },
+        )
+    })?;
+    torch_check!(!zero.get(), "ZeroDivisionError");
+    Ok(())
+}
+
 kernel_family! { pointwise
     CpuKernels {
+        frac_out: |iter,_,_| elementwise(iter,real(|x|x-x.trunc())),
+        trunc_out: |iter,a,out| unary_ops::integer_no_op_out(iter,a,out,|it| elementwise(it,real(f64::trunc))),
+        remainder_tensor_out: |iter,_,_,_| reference_remainder(iter,true),
+        fmod_tensor_out: |iter,_,_,_| reference_remainder(iter,false),
+        floor_divide: binary_ops::floor_divide,
+        floor_divide_: binary_ops::floor_divide_,
+        floor_divide_out: binary_ops::floor_divide_out,
+        remainder_scalar_tensor: binary_ops::remainder_scalar_tensor,
+        rsub: binary_ops::rsub,
+
         angle: unary_ops::angle,
         angle_out: |x,out| unary_ops::angle_out(x,out, |it| elementwise(it,|v| {
             let z=v[0].to::<torch2rust_c10::Complex<f64>>().unwrap();

@@ -2,8 +2,8 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
 //   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
-//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, fmax, fmin, fmod, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, remainder, xlogy, zeta)
-//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, fmax, fmin, fmod, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, remainder, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, fmax, fmin, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, fmax, fmin, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
 //   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
@@ -11,6 +11,7 @@
 //   partial aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu (missing: logical_xor)
 //   partial aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu (missing: logit_backward)
 //   partial aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu (missing: huber_loss, ldexp, smooth_l1_loss, xlog1py, xlogy)
+//   replaced aten/src/ATen/native/cuda/BinaryRemainderKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryMulKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareEQKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareKernels.cu
@@ -53,6 +54,10 @@ operations! {
 operations! {
     RealBinary {
         Div => div(a, b),
+        Fmod => fmod(a,b),
+        Remainder => remainder(a,b),
+        MetalFloor => metal_floor(a,b),
+        MetalRemainder => metal_remainder(a,b),
         DivFloor => div_floor(a, b),
         DivTrunc => div_trunc(a, b),
         Pow => pow(a, b),
@@ -65,6 +70,11 @@ operations! {
 
 operations! {
     IntBinary {
+        Fmod => int_fmod(a,b),
+        Remainder => int_remainder(a,b),
+        MetalFloor => metal_int_floor(a,b),
+        MetalLongFloor => metal_long_floor(a,b),
+        MetalTrunc => metal_int_trunc(a,b),
         DivFloor => int_div_floor(a, b),
         DivTrunc => int_div_trunc(a, b),
         Pow => int_pow(a, b),
@@ -156,6 +166,61 @@ fn minimum<E: Numeric>(a: E, b: E) -> E {
 #[cube]
 fn div<F: Float>(a: F, b: F) -> F {
     a / b
+}
+
+// c10/metal/utils.h uses the rounded quotient even for infinite divisors.
+#[cube]
+fn metal_floor<F: Float>(a: F, b: F) -> F {
+    (a / b).floor()
+}
+
+#[cube]
+fn metal_remainder<F: Float>(a: F, b: F) -> F {
+    a - b * metal_floor::<F>(a, b)
+}
+
+// Metal's 8/16/32-bit division by zero gives minus the sign of the
+// dividend. Its 64-bit helper gives zero before the floor correction.
+#[cube]
+fn metal_int_trunc<I: Int>(a: I, b: I) -> I {
+    let z = I::from_int(0);
+    select(b == z, I::cast_from(a < z) - I::cast_from(a > z), int_div_trunc::<I>(a, b))
+}
+
+#[cube]
+fn metal_int_floor<I: Int>(a: I, b: I) -> I {
+    let z = I::from_int(0);
+    select(b == z, z - I::cast_from(a > z), int_div_floor::<I>(a, b))
+}
+
+#[cube]
+fn metal_long_floor<I: Int>(a: I, b: I) -> I {
+    let z = I::from_int(0);
+    select(b == z, z - I::cast_from(a < z), int_div_floor::<I>(a, b))
+}
+
+#[cube]
+fn fmod<F: Float>(a: F, b: F) -> F {
+    a % b
+}
+
+#[cube]
+fn remainder<F: Float>(a: F, b: F) -> F {
+    let r = a % b;
+    let z = F::new(0.0_f32);
+    select((r < z && b > z) || (r > z && b < z), r + b, r)
+}
+
+#[cube]
+fn int_fmod<I: Int>(a: I, b: I) -> I {
+    a - int_div_trunc::<I>(a, b) * b
+}
+
+#[cube]
+fn int_remainder<I: Int>(a: I, b: I) -> I {
+    let r = int_fmod::<I>(a, b);
+    let z = I::from_int(0);
+    select((r < z && b > z) || (r > z && b < z), r + b, r)
 }
 
 #[cube]
@@ -374,8 +439,73 @@ pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Resul
     elementwise(iter, compute, op, &[])
 }
 
+fn division_type(iter: &TensorIterator, name: &str) -> Result<Elem> {
+    let dtype = iter.common_dtype();
+    if iter.device(0).is_mps()
+        && (dtype.is_complex_type()
+            || matches!(
+                dtype,
+                torch2rust_c10::ScalarType::UInt16
+                    | torch2rust_c10::ScalarType::UInt32
+                    | torch2rust_c10::ScalarType::UInt64
+            ))
+    {
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "{name} is not supported for {dtype} on mps"
+        ));
+    }
+    if iter.device(0).is_cuda() && dtype == torch2rust_c10::ScalarType::Bool {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{name} is not supported for bool on cuda"
+        ));
+    }
+    Elem::computed(dtype, name)
+}
+
+pub(crate) fn remainder_kernel(iter: &TensorIterator, floor: bool) -> Result<()> {
+    let compute = division_type(iter, if floor { "remainder" } else { "fmod" })?;
+    if compute.is_float() {
+        elementwise(
+            iter,
+            compute,
+            if !floor {
+                RealBinary::Fmod
+            } else if iter.device(0).is_mps() {
+                RealBinary::MetalRemainder
+            } else {
+                RealBinary::Remainder
+            },
+            &[],
+        )
+    } else {
+        elementwise(iter, compute, if floor { IntBinary::Remainder } else { IntBinary::Fmod }, &[])
+    }
+}
+
 pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Result<()> {
-    let compute = Elem::computed(iter.common_dtype(), "div")?;
+    if mode == RoundingMode::True {
+        return real_binary_kernel(iter, RealBinary::Div);
+    }
+    let compute = division_type(iter, "div")?;
+    if iter.device(0).is_mps() {
+        match (mode, compute) {
+            (RoundingMode::Floor, c) if c.is_float() => {
+                return elementwise(iter, compute, RealBinary::MetalFloor, &[]);
+            }
+            (RoundingMode::Floor, Elem::I64) => {
+                return elementwise(iter, compute, IntBinary::MetalLongFloor, &[]);
+            }
+            (RoundingMode::Floor, _) => {
+                return elementwise(iter, compute, IntBinary::MetalFloor, &[]);
+            }
+            (RoundingMode::Trunc, c) if !c.is_float() && c != Elem::I64 => {
+                return elementwise(iter, compute, IntBinary::MetalTrunc, &[]);
+            }
+            _ => {}
+        }
+    }
     match (mode, compute.is_float()) {
         (RoundingMode::True, _) => real_binary_kernel(iter, RealBinary::Div),
         (RoundingMode::Floor, true) => elementwise(iter, compute, RealBinary::DivFloor, &[]),

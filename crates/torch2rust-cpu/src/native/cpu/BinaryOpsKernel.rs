@@ -82,6 +82,8 @@ vec_op! {
     Scale { value }: |self, [a]| a * V::splat(self.value);
     DivideBy { value }: |self, [a]| a / V::splat(self.value);
     Div: |[a, b]| a / b;
+    Fmod: long |[a,b]| a.map2(b, modulo::<_,false>);
+    Remainder: long |[a,b]| a.map2(b, modulo::<_,true>);
     DivTrunc: |[a, b]| (a / b).trunc();
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
     Maximum: |[a, b]| a.maximum(b);
@@ -300,6 +302,29 @@ fn divide<T: Integer>(iter: &TensorIterator, f: impl Fn(T, T) -> T + Sync) -> Re
         return Err(torch_error!(Runtime, "ZeroDivisionError"));
     }
     Ok(())
+}
+
+fn modulo<T: Real, const FLOOR: bool>(a: T, b: T) -> T {
+    let b = b.to_f64();
+    let r = a.to_f64() % b;
+    T::from_f64(if FLOOR && r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r })
+}
+
+pub fn remainder_kernel(iter: &mut TensorIterator, floor: bool) -> Result<()> {
+    let dtype = iter.common_dtype();
+    let name = if floor { "remainder_cpu" } else { "fmod_cpu" };
+    if dtype.is_integral_type(false) {
+        return at_dispatch_integral_types!(dtype,name,T=>{
+            divide(iter, |a:T,b:T| {
+                let r=a.wrapping_rem(b);
+                if floor && r!=T::ZERO && r.is_negative()!=b.is_negative(){r.wrapping_add(b)}else{r}
+            })
+        });
+    }
+    at_dispatch_opmath!(dtype,name,T=>{
+        if floor {cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Remainder)}
+        else {cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Fmod)}
+    })
 }
 
 fn div_trunc_kernel(iter: &mut TensorIterator) -> Result<()> {

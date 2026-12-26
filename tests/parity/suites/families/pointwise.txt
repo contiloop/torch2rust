@@ -9,3 +9,4 @@ cpu 30 ternary
 gpu 10 elementwise
 cpu 190 reduced_pointwise
 gpu 220 complex_device
+aten 999 division

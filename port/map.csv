@@ -122,7 +122,7 @@ aten/src/ATen/TensorMeta.cpp,ported,crates/torch2rust-aten/src/ATen/TensorMeta.r
 aten/src/ATen/TensorMeta.h,ported,crates/torch2rust-aten/src/ATen/TensorMeta.rs,
 aten/src/ATen/TensorNames.cpp,todo,,
 aten/src/ATen/TensorNames.h,todo,,
-aten/src/ATen/TensorOperators.h,partial,crates/torch2rust-aten/src/ATen/TensorOperators.rs,bitwise operators comparison operators %
+aten/src/ATen/TensorOperators.h,partial,crates/torch2rust-aten/src/ATen/TensorOperators.rs,bitwise operators comparison operators
 aten/src/ATen/TensorOptions.h,todo,,
 aten/src/ATen/TensorSubclassLikeUtils.h,todo,,
 aten/src/ATen/TensorUtils.cpp,partial,crates/torch2rust-aten/src/ATen/TensorUtils.rs,checks with TensorGeometryArg symbolic sizes _unpack_dual
@@ -966,7 +966,7 @@ aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu,partial,crates/torch2rust-g
 aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,logit_backward
 aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,huber_loss ldexp smooth_l1_loss xlog1py xlogy
 aten/src/ATen/native/cuda/BinaryMulKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
-aten/src/ATen/native/cuda/BinaryRemainderKernel.cu,todo,,
+aten/src/ATen/native/cuda/BinaryRemainderKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryShiftOpsKernels.cu,todo,,
 aten/src/ATen/native/cuda/Blas.cpp,partial,crates/torch2rust-gpu/src/native/LinearAlgebra.rs,_int_mm _addmm_activation vdot
 aten/src/ATen/native/cuda/Bucketization.cu,todo,,
@@ -1153,7 +1153,7 @@ aten/src/ATen/native/cuda/TensorTopK.h,todo,,
 aten/src/ATen/native/cuda/TensorTransformations.cu,todo,,
 aten/src/ATen/native/cuda/TriangularOps.cu,partial,crates/torch2rust-gpu/src/native/Shape.rs,trace
 aten/src/ATen/native/cuda/UnaryComplexKernels.cu,todo,,
-aten/src/ATen/native/cuda/UnaryFractionKernels.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,frac round with decimals trunc
+aten/src/ATen/native/cuda/UnaryFractionKernels.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,round with decimals
 aten/src/ATen/native/cuda/UnaryGammaKernels.cu,todo,,
 aten/src/ATen/native/cuda/UnaryGeometricAcosKernel.cu,todo,,
 aten/src/ATen/native/cuda/UnaryGeometricAcoshKernel.cu,todo,,
@@ -1438,7 +1438,7 @@ aten/src/ATen/native/mps/kernels/Activation.h,replaced,crates/torch2rust-gpu/src
 aten/src/ATen/native/mps/kernels/ActivationKernel.metal,partial,crates/torch2rust-gpu/src/native/Activation.rs,elu hardshrink hardsigmoid hardswish softshrink
 aten/src/ATen/native/mps/kernels/Amp.metal,todo,,
 aten/src/ATen/native/mps/kernels/Attention.metal,replaced,crates/torch2rust-gpu/src/native/Attention.rs,
-aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 copysign fmax fmin fmod gcd hypot igamma logaddexp nextafter polar polynomials remainder xlogy zeta
+aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 copysign fmax fmin gcd hypot igamma logaddexp nextafter polar polynomials xlogy zeta
 aten/src/ATen/native/mps/kernels/Bucketization.metal,todo,,
 aten/src/ATen/native/mps/kernels/Col2Im.metal,todo,,
 aten/src/ATen/native/mps/kernels/ConstantKernel.metal,replaced,crates/torch2rust-gpu/src/native/PointwiseOpsKernel.rs,
@@ -1483,7 +1483,7 @@ aten/src/ATen/native/mps/operations/AdaptivePooling.mm,partial,crates/torch2rust
 aten/src/ATen/native/mps/operations/Amp.mm,todo,,
 aten/src/ATen/native/mps/operations/Attention.mm,partial,crates/torch2rust-gpu/src/native/Attention.rs,_scaled_dot_product_attention_math_for_mps which other operators stand for
 aten/src/ATen/native/mps/operations/BinaryKernel.h,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
-aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 complex copysign fmax fmin fmod gcd hypot igamma logaddexp nextafter polar polynomials remainder xlogy zeta
+aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 complex copysign fmax fmin gcd hypot igamma logaddexp nextafter polar polynomials xlogy zeta
 aten/src/ATen/native/mps/operations/BinaryOps.mm,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/mps/operations/BitwiseOps.mm,todo,,
 aten/src/ATen/native/mps/operations/Blas.mm,partial,crates/torch2rust-gpu/src/native/LinearAlgebra.rs,vdot
@@ -1542,7 +1542,7 @@ aten/src/ATen/native/mps/operations/SummaryOps.mm,todo,,
 aten/src/ATen/native/mps/operations/TensorCompare.mm,partial,crates/torch2rust-gpu/src/native/TensorCompare.rs,isin isneginf isposinf nan_to_num
 aten/src/ATen/native/mps/operations/TriangularOps.mm,partial,crates/torch2rust-gpu/src/native/Shape.rs,tril_indices triu_indices
 aten/src/ATen/native/mps/operations/UnaryKernel.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,acos angle asin atan bitwise_not cosh digamma erf erfc erfinv exp2 expm1 lgamma log10 log2 polygamma sinc sinh tan
-aten/src/ATen/native/mps/operations/UnaryOps.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,conj_physical frac logit signbit
+aten/src/ATen/native/mps/operations/UnaryOps.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,conj_physical logit signbit
 aten/src/ATen/native/mps/operations/UnfoldBackward.mm,todo,,
 aten/src/ATen/native/mps/operations/Unique.mm,todo,,
 aten/src/ATen/native/mps/operations/UpSample.mm,todo,,

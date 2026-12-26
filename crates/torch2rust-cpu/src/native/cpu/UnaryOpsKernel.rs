@@ -25,6 +25,8 @@ vec_op! {
     Sqrt: |[x]| x.sqrt();
     Rsqrt: |[x]| x.sqrt().reciprocal();
     Ceil: |[x]| x.ceil();
+    Trunc: |[x]| x.trunc();
+    Frac: |[x]| x - x.trunc();
     Floor: |[x]| x.floor();
     Round: |[x]| x.round();
     /// 0 for NaN, too.
@@ -46,7 +48,7 @@ vec_op! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $grain:ident, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
-            if iter.dtype(1).is_complex_type() && !matches!(stringify!($Op), "Ceil" | "Floor" | "Round") {
+            if iter.dtype(1).is_complex_type() && !matches!(stringify!($Op), "Ceil" | "Floor" | "Trunc" | "Frac" | "Round") {
                 return super::complex_kernel::function(iter,stringify!($Op));
             }
             at_dispatch_opmath!(iter.dtype(0), $name, T => {
@@ -68,6 +70,8 @@ floating_kernels! {
     rsqrt_kernel, "rsqrt_cpu", DIVISION, Rsqrt;
     reciprocal_kernel, "reciprocal_cpu", DIVISION, Reciprocal;
     ceil_kernel, "vml_cpu", SIMPLE, Ceil;
+    trunc_kernel, "vml_cpu", SIMPLE, Trunc;
+    frac_kernel, "frac_cpu", SIMPLE, Frac;
     floor_kernel, "vml_cpu", SIMPLE, Floor;
     round_kernel, "vml_cpu", SIMPLE, Round;
 }

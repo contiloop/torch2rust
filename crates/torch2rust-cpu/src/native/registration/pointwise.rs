@@ -2,6 +2,16 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        frac_out: |iter,_,_| frac_kernel(iter),
+        trunc_out: |iter,a,out| unary_ops::integer_no_op_out(iter,a,out,trunc_kernel),
+        remainder_tensor_out: |iter,_,_,_| remainder_kernel(iter,true),
+        fmod_tensor_out: |iter,_,_,_| remainder_kernel(iter,false),
+        floor_divide: binary_ops::floor_divide,
+        floor_divide_: binary_ops::floor_divide_,
+        floor_divide_out: binary_ops::floor_divide_out,
+        remainder_scalar_tensor: binary_ops::remainder_scalar_tensor,
+        rsub: binary_ops::rsub,
+
         angle: unary_ops::angle,
         angle_out: |x,out| unary_ops::angle_out(x,out,crate::native::cpu::complex_kernel::angle),
         complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,crate::native::cpu::complex_kernel::complex),

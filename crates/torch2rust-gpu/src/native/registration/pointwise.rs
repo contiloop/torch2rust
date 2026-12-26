@@ -13,6 +13,16 @@ mod tensor_compare_kernels;
 
 kernel_family! { pointwise
     GpuKernels {
+        frac_out: |iter,_,_| real_kernel(iter,Real::Frac),
+        trunc_out: |iter,a,out| aten::unary_ops::integer_no_op_out(iter,a,out,|iter| real_kernel(iter,Real::Trunc)),
+        remainder_tensor_out: |iter,_,_,_| binary_kernels::remainder_kernel(iter,true),
+        fmod_tensor_out: |iter,_,_,_| binary_kernels::remainder_kernel(iter,false),
+        floor_divide: aten::binary_ops::floor_divide,
+        floor_divide_: aten::binary_ops::floor_divide_,
+        floor_divide_out: aten::binary_ops::floor_divide_out,
+        remainder_scalar_tensor: aten::binary_ops::remainder_scalar_tensor,
+        rsub: aten::binary_ops::rsub,
+
         angle: aten::unary_ops::angle,
         angle_out: |x,out| aten::unary_ops::angle_out(x,out,|iter|complex::pointwise(iter,complex::Op::Angle,None)),
         complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|iter|complex::pointwise(iter,complex::Op::Complex,None)),

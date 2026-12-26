@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
-from suites.aten_ops import COMPUTED, FLOATS, R, SCALARS, STORED, T, any_layout, broadcast, call, out_for, pairs
+from suites.aten_ops import with_own_numbers, COMPUTED, FLOATS, R, SCALARS, STORED, T, any_layout, broadcast, call, out_for, pairs
 
 
 def binary():
@@ -129,7 +129,34 @@ def where(size):
     yield call("where", "cpu", condition=T(size, "bool"))
 
 
-ON_CPU = """addcdiv addcmul ceil clamp clamp_max clamp_max.Tensor clamp_min clamp_min.Tensor clamp.Tensor cos floor
+ON_CPU = """remainder.Tensor fmod.Tensor trunc frac floor_divide divide.Tensor_mode rsub.Tensor
+addcdiv addcmul ceil clamp clamp_max clamp_max.Tensor clamp_min clamp_min.Tensor clamp.Tensor cos floor
 ge.Scalar gelu gelu_backward gt.Tensor le.Scalar leaky_relu leaky_relu_backward lerp.Scalar lerp.Tensor log
 log1p log_sigmoid_backward lt.Scalar lt.Tensor maximum minimum reciprocal round round.decimals rsqrt sgn
 sigmoid_backward sign silu silu_backward sin sqrt tanh tanh_backward threshold_backward""".split()
+
+
+@with_own_numbers(391)
+def division():
+    for a, b in pairs(12, FLOATS):
+        for name in ("fmod", "remainder", "divide", "true_divide", "floor_divide"):
+            yield call(name if name == "floor_divide" else name + ".Tensor", self=a, other=b)
+            yield call(name + "_.Tensor", "cpu" if name == "floor_divide" else "meta", self=a, other=b)
+            yield call(name + ".Scalar", self=a, other=-2)
+            yield call(name + "_.Scalar", self=a, other=-2)
+            suffix = ".Tensor_out" if name in ("fmod", "remainder") else ".out"
+            yield call(name + suffix, self=a, other=b, out=out_for(broadcast(a, b), FLOATS))
+            if suffix == ".Tensor_out":
+                yield call(name + ".Scalar_out", self=a, other=2, out=out_for(a["size"], FLOATS))
+        yield call("remainder.Scalar_Tensor", self=-3, other=a)
+        yield call("rsub.Tensor", self=a, other=b, alpha=2)
+        yield call("rsub.Scalar", self=a, other=3, alpha=-2)
+        for name in ("trunc", "fix", "frac"):
+            yield call(name, self=a)
+            yield call(name + "_", self=a)
+            yield call(name + ".out", self=a, out=out_for(a["size"], FLOATS))
+        for mode in (None, "floor", "trunc", "invalid"):
+            for tail in ("", "_"):
+                yield call("divide" + tail + ".Tensor_mode", self=a, other=b, rounding_mode=mode)
+                yield call("divide" + tail + ".Scalar_mode", self=a, other=2, rounding_mode=mode)
+            yield call("divide.out_mode", self=a, other=b, rounding_mode=mode, out=out_for(broadcast(a, b), FLOATS))

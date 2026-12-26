@@ -205,6 +205,7 @@ from torch2rust._C._VariableFunctions import detach as detach
 from torch2rust._C._VariableFunctions import detach_ as detach_
 from torch2rust._C._VariableFunctions import diagonal as diagonal
 from torch2rust._C._VariableFunctions import div as div
+from torch2rust._C._VariableFunctions import divide as divide
 from torch2rust._C._VariableFunctions import dot as dot
 from torch2rust._C._VariableFunctions import dropout as dropout
 from torch2rust._C._VariableFunctions import dropout_ as dropout_
@@ -219,10 +220,16 @@ from torch2rust._C._VariableFunctions import exp_ as exp_
 from torch2rust._C._VariableFunctions import eye as eye
 from torch2rust._C._VariableFunctions import fill as fill
 from torch2rust._C._VariableFunctions import fill_ as fill_
+from torch2rust._C._VariableFunctions import fix as fix
+from torch2rust._C._VariableFunctions import fix_ as fix_
 from torch2rust._C._VariableFunctions import flatten as flatten
 from torch2rust._C._VariableFunctions import flip as flip
 from torch2rust._C._VariableFunctions import floor as floor
 from torch2rust._C._VariableFunctions import floor_ as floor_
+from torch2rust._C._VariableFunctions import floor_divide as floor_divide
+from torch2rust._C._VariableFunctions import fmod as fmod
+from torch2rust._C._VariableFunctions import frac as frac
+from torch2rust._C._VariableFunctions import frac_ as frac_
 from torch2rust._C._VariableFunctions import from_numpy as from_numpy
 from torch2rust._C._VariableFunctions import full as full
 from torch2rust._C._VariableFunctions import full_like as full_like
@@ -297,6 +304,7 @@ from torch2rust._C._VariableFunctions import reciprocal as reciprocal
 from torch2rust._C._VariableFunctions import reciprocal_ as reciprocal_
 from torch2rust._C._VariableFunctions import relu as relu
 from torch2rust._C._VariableFunctions import relu_ as relu_
+from torch2rust._C._VariableFunctions import remainder as remainder
 from torch2rust._C._VariableFunctions import reshape as reshape
 from torch2rust._C._VariableFunctions import resolve_conj as resolve_conj
 from torch2rust._C._VariableFunctions import resolve_neg as resolve_neg
@@ -305,6 +313,7 @@ from torch2rust._C._VariableFunctions import round as round
 from torch2rust._C._VariableFunctions import round_ as round_
 from torch2rust._C._VariableFunctions import rsqrt as rsqrt
 from torch2rust._C._VariableFunctions import rsqrt_ as rsqrt_
+from torch2rust._C._VariableFunctions import rsub as rsub
 from torch2rust._C._VariableFunctions import scalar_tensor as scalar_tensor
 from torch2rust._C._VariableFunctions import scatter as scatter
 from torch2rust._C._VariableFunctions import scatter_add as scatter_add
@@ -336,6 +345,9 @@ from torch2rust._C._VariableFunctions import topk as topk
 from torch2rust._C._VariableFunctions import transpose as transpose
 from torch2rust._C._VariableFunctions import tril as tril
 from torch2rust._C._VariableFunctions import triu as triu
+from torch2rust._C._VariableFunctions import true_divide as true_divide
+from torch2rust._C._VariableFunctions import trunc as trunc
+from torch2rust._C._VariableFunctions import trunc_ as trunc_
 from torch2rust._C._VariableFunctions import unbind as unbind
 from torch2rust._C._VariableFunctions import unsqueeze as unsqueeze
 from torch2rust._C._VariableFunctions import var as var

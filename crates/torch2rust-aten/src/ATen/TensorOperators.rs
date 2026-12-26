@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/TensorOperators.h (missing: bitwise operators, comparison operators, %)
+//   partial aten/src/ATen/TensorOperators.h (missing: bitwise operators, comparison operators)
 
-//! `+`, `-`, `*`, `/` and the negation of tensors, with tensors and numbers on either side.
+//! `+`, `-`, `*`, `/`, `%` and the negation of tensors, with tensors and numbers on either side.
 //!
 //! They panic when the operands do not fit, like the methods without `try_`. A tensor on either side
 //! can be given by value or by reference, which is the same because a tensor is a handle.
 
 use crate::{Tensor, functions};
-use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+use std::ops::{
+    Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, RemAssign, Sub, SubAssign,
+};
 use torch2rust_c10::Scalar;
 
 macro_rules! operator {
@@ -89,6 +91,16 @@ macro_rules! operator {
 operator!(Add, add, add, add_scalar, AddAssign, add_assign, add_, add__scalar);
 operator!(Sub, sub, sub, sub_scalar, SubAssign, sub_assign, sub_, sub__scalar);
 operator!(Mul, mul, mul, mul_scalar, MulAssign, mul_assign, mul_, mul__scalar);
+operator!(
+    Rem,
+    rem,
+    remainder,
+    remainder_scalar,
+    RemAssign,
+    rem_assign,
+    remainder_,
+    remainder__scalar
+);
 operator!(Div, div, div, div_scalar, DivAssign, div_assign, div_, div__scalar);
 
 /// Defines the operators with a number on the left. With only one type of each kind, the compiler
@@ -98,6 +110,7 @@ macro_rules! number_first {
         number_first!(@$number, Add, add, |x: Scalar, t: &Tensor| functions::add_scalar(t, x));
         number_first!(@$number, Mul, mul, |x: Scalar, t: &Tensor| functions::mul_scalar(t, x));
         number_first!(@$number, Sub, sub, |x: Scalar, t: &Tensor| functions::sub(&number(x, t), t));
+        number_first!(@$number, Rem, rem, |x: Scalar, t: &Tensor| functions::remainder_scalar_tensor(x,t));
         number_first!(@$number, Div, div, |x: Scalar, t: &Tensor| functions::div(&number(x, t), t));
     )* };
     (@$number:ty, $trait:ident, $method:ident, $body:expr) => {

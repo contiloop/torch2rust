@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+divide divide_ true_divide true_divide_ floor_divide floor_divide_ fmod fmod_ remainder remainder_ rsub frac frac_ trunc trunc_ fix fix_
 add sub mul div neg pow sqrt rsqrt exp log log1p abs sin cos tanh sigmoid relu gelu silu leaky_relu
 clamp clamp_min clamp_max reciprocal square sign floor ceil round add_ sub_ mul_ div_ addcmul_
 addcdiv_ lerp_ eq ne lt le gt ge logical_and logical_or logical_not where masked_fill masked_fill_
@@ -18,4 +19,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (105, 209, 0);
+pub const COUNTS: (usize, usize, usize) = (122, 253, 0);

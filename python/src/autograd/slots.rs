@@ -128,12 +128,10 @@ binary_slot!(add, |pair| method(bound!(Tensor, "add"), pair), |(x, y)| method(
     bound!(Tensor, "add"),
     (y, x)
 ));
-binary_slot!(
-    subtract,
-    |pair| method(bound!(Tensor, "sub"), pair),
-    // The original calls `rsub(y, x)`, which subtracts `y` from `x` as well.
-    |pair| function(bound!(Torch, "sub"), pair)
-);
+binary_slot!(subtract, |pair| method(bound!(Tensor, "sub"), pair), |(x, y)| function(
+    bound!(Torch, "rsub"),
+    (y, x)
+));
 binary_slot!(multiply, |pair| method(bound!(Tensor, "mul"), pair), |(x, y)| method(
     bound!(Tensor, "mul"),
     (y, x)
@@ -154,8 +152,20 @@ binary_slot!(xor, |pair| bitwise(bound!(Tensor, "ne"), pair, "bitwise_xor"), |(x
     (y, x),
     "bitwise_xor"
 ));
-binary_slot!(floor_divide, |_| missing("floor_divide"), |_| missing("floor_divide"));
-binary_slot!(remainder, |_| missing("remainder"), |_| missing("remainder"));
+binary_slot!(floor_divide, |pair| method(bound!(Tensor, "floor_divide"), pair), |pair| function(
+    bound!(Torch, "floor_divide"),
+    pair
+));
+binary_slot!(inplace_floor_divide, |pair| method(bound!(Tensor, "floor_divide_"), pair), |_| {
+    missing("floor_divide_")
+});
+binary_slot!(remainder, |pair| method(bound!(Tensor, "remainder"), pair), |pair| function(
+    bound!(Torch, "remainder"),
+    pair
+));
+binary_slot!(inplace_remainder, |pair| method(bound!(Tensor, "remainder_"), pair), |_| missing(
+    "remainder_"
+));
 binary_slot!(lshift, |_| missing("bitwise_left_shift"), |_| missing("bitwise_left_shift"));
 binary_slot!(rshift, |_| missing("bitwise_right_shift"), |_| missing("bitwise_right_shift"));
 binary_slot!(inplace_add, |pair| method(bound!(Tensor, "add_"), pair), |_| missing("add_"));
@@ -343,7 +353,9 @@ pub fn slots() -> Vec<ffi::PyType_Slot> {
         slot(ffi::Py_nb_and, and as *mut c_void),
         slot(ffi::Py_nb_or, or as *mut c_void),
         slot(ffi::Py_nb_xor, xor as *mut c_void),
+        slot(ffi::Py_nb_inplace_floor_divide, inplace_floor_divide as *mut c_void),
         slot(ffi::Py_nb_floor_divide, floor_divide as *mut c_void),
+        slot(ffi::Py_nb_inplace_remainder, inplace_remainder as *mut c_void),
         slot(ffi::Py_nb_remainder, remainder as *mut c_void),
         slot(ffi::Py_nb_lshift, lshift as *mut c_void),
         slot(ffi::Py_nb_rshift, rshift as *mut c_void),
