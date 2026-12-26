@@ -120,8 +120,8 @@ tar -xOzf results.tar.gz results/summary.json
 tar -xOzf results.tar.gz results/differences.txt
 ```
 
-Use Ubuntu 22.04 x86-64 with SSH, Bash, /usr/bin/python3 (3.10), CA certificates, util-linux, NVIDIA driver access
-and 25 GB free. The runner uses glibc 2.35 for LLVM. CUDA 12.6 supports the RTX 3090 and 4090 with older drivers than
+Choose `nvidia/cuda:12.6.3-base-ubuntu22.04` on x86-64 with SSH, NVIDIA driver access and 25 GB free.
+The bundle includes Python 3.14.11, uv and the pinned instance CLI. The runner uses glibc 2.35 for LLVM. CUDA 12.6 supports the RTX 3090 and 4090 with older drivers than
 CUDA 13 requires. Choose [560.35.05 or newer](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-toolkit-release-notes/index.html)
 for PTX compilation. The separate lock in `tests/nvidia` brings PyTorch 2.12.1+cu126. The script requests only
 277,355 bytes of NVIDIA's 21,172,353-byte NVCC wheel and checks the SHA-256 of the 483,796-byte libdevice file.

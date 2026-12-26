@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Run from the unpacked bundle with Ubuntu 22.04's /usr/bin/python3.
+# Run from the unpacked bundle on Ubuntu 22.04.
 set -euo pipefail
 [[ ${1:-} =~ ^[1-9][0-9]{0,2}$ ]] || { echo 'usage: run.sh MINUTES [--dry] [PART ...]'; exit 2; }
 seconds=$(($1 * 60))
@@ -16,16 +16,25 @@ if (( dry )); then
     echo "dry: after $seconds seconds: vastai destroy instance CONTAINER_ID --yes"
 else
     [[ ${CONTAINER_ID:-} =~ ^[0-9]+$ && -n ${CONTAINER_API_KEY:-} ]] || { echo 'Missing instance credentials'; exit 2; }
+    # The original watchdog is still running on reconnect. Leave time to fetch its results.
+    now=$(date +%s)
+    if [[ -f deadline ]]; then
+        read -r end <deadline
+        [[ $end =~ ^[0-9]+$ ]] || exit 2
+        if (( end < now + seconds )); then seconds=$((end - now)); fi
+        (( seconds > 0 )) || { echo 'Deadline expired. Confirm deletion externally.'; exit 2; }
+    fi
     export VAST_API_KEY="$CONTAINER_API_KEY"
     nohup setsid bash -c '
         sleep "$1"
         for retry in 1 2 3; do
-            timeout 25 /usr/bin/python3 tools/cli/bin/vastai destroy instance "$CONTAINER_ID" --yes
+            timeout 25 tools/python/bin/python3 tools/cli/bin/vastai destroy instance "$CONTAINER_ID" --yes
             sleep 5
         done
     ' deadline "$seconds" </dev/null >/dev/null 2>&1 &
     guard=$!
-    shown=$(timeout 30 /usr/bin/python3 tools/cli/bin/vastai show instance "$CONTAINER_ID" --quiet 2>/dev/null) || shown=
+    echo "$((now + seconds))" >deadline
+    shown=$(timeout 30 tools/python/bin/python3 tools/cli/bin/vastai show instance "$CONTAINER_ID" --quiet 2>/dev/null) || shown=
     [[ $shown == "$CONTAINER_ID" ]] && kill -0 "$guard" || { echo 'Cannot verify the instance deadline. Destroy externally now.'; exit 2; }
 fi
 unset CONTAINER_API_KEY VAST_API_KEY
@@ -33,8 +42,8 @@ exec 9>run.lock
 flock -n 9 || { echo 'This bundle is already running'; exit 2; }
 mkdir -p results
 trap 'tar -czf results.tar.gz results' EXIT
-/usr/bin/python3 tools/cli/bin/vastai destroy instance --help | grep -- '--yes'
-/usr/bin/python3 tools/cli/bin/vastai show instance --help >/dev/null
+tools/python/bin/python3 tools/cli/bin/vastai destroy instance --help | grep -- '--yes'
+tools/python/bin/python3 tools/cli/bin/vastai show instance --help >/dev/null
 unset PYTHONPATH
 export PATH="$PWD/tools:$PATH" CUDA_PATH="$PWD/tools"
 export TORCH2RUST_TEST_ROOT="$PWD" TORCH2RUST_TEST_BIN="$PWD/bin"
@@ -55,11 +64,14 @@ sha256sum -c files.sha256
         timeout 10 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv || echo 'nvidia-smi failed'
     fi
 } | tee results/machine
-/usr/bin/python3 tests/nvidia/libdevice.py
+tools/python/bin/python3 tests/nvidia/libdevice.py
 uv --version
-timeout 480 uv sync --project tests/nvidia --locked --no-build --python 3.14.11 --managed-python
+remaining=$((seconds - SECONDS - 90))
+(( remaining > 0 )) || { echo 'No time left for installation'; exit 124; }
+timeout "$remaining" uv sync --project tests/nvidia --locked --no-build --python "$PWD/tools/python/bin/python3" --no-python-downloads
 python=tests/nvidia/.venv/bin/python
 if (( dry )); then
+    "$python" -m pytest -q tests/nvidia/test_jobs.py
     "$python" tests/nvidia/jobs.py --check
     "$python" -m pytest -q python/tests/test_module.py -k cuda
 fi

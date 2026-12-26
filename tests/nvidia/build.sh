@@ -7,8 +7,13 @@ mkdir -p "$bundle"/{bin,tools}
 git -c safe.directory="$PWD" archive HEAD | tar -x -C "$bundle"
 git -c safe.directory="$PWD" rev-parse HEAD > "$bundle/commit"
 cp "$(command -v uv)" "$bundle/tools/"
-uv pip install --python /usr/bin/python3 --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
-PYTHONPATH="$bundle/tools/cli" /usr/bin/python3 "$bundle/tools/cli/bin/vastai" destroy instance --help | grep -- '--yes'
+# The base image has no Python. The deletion guard must work before any downloads.
+runtime=cpython-3.14.11-linux-x86_64-gnu
+uv python install --no-bin --install-dir target/runtime "$runtime"
+mv "target/runtime/$runtime" "$bundle/tools/python"
+python="$PWD/$bundle/tools/python/bin/python3"
+uv pip install --python "$python" --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
+PYTHONPATH="$bundle/tools/cli" "$python" "$bundle/tools/cli/bin/vastai" destroy instance --help | grep -- '--yes'
 cargo xtask data
 cp -r data "$bundle/"
 cargo test --locked --release --no-run --features cuda \
@@ -37,15 +42,14 @@ done
 cargo xtask python --cuda
 cp -r target/python "$bundle/target-python"
 # Fix the calls on the CPU once. Only the rented GPU can supply their answers.
-uv sync --locked --managed-python --python 3.14.11
-.venv/bin/python -m pytest -q tests/nvidia/test_jobs.py
+uv sync --locked --python "$python" --no-python-downloads
 for suite in gpu_aten_ops gpu_ops gpu_autograd_ops; do
     .venv/bin/python tests/nvidia/prepare.py "$suite" "$bundle/calls"
 done
 # Compress the similar LLVM copies together. A gzip wrapper keeps the bootstrap usable on plain Ubuntu.
 (cd "$bundle" && tar -cf - bin target-python | zstd --long=29 -5 -o programs.tar.zst)
 cp /usr/bin/zstd "$bundle/tools/"
-(cd "$bundle" && sha256sum bin/* target-python/torch2rust/*.so tools/{uv,zstd} programs.tar.zst | tee files.sha256)
+(cd "$bundle" && sha256sum bin/* target-python/torch2rust/*.so tools/{uv,zstd,python/bin/python3} programs.tar.zst | tee files.sha256)
 tar -C "$bundle" --exclude=./bin --exclude=./target-python -czf nvidia.tar.gz .
 stat -c '%n %s bytes' nvidia.tar.gz
 sha256sum nvidia.tar.gz | tee SHA256SUMS

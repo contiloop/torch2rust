@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # From the downloaded artifact directory. No repository credentials or agent forwarding.
 set -euo pipefail
+(( $# >= 3 )) || { echo 'usage: send.sh USER@HOST PORT MINUTES [PART ...]'; exit 2; }
 host=$1 port=$2 minutes=$3
 shift 3
 [[ $host != -* && $host =~ ^[a-zA-Z0-9_.@:-]+$ && $port =~ ^[0-9]+$ && $minutes =~ ^[1-9][0-9]{0,2}$ ]] || exit 2
@@ -15,6 +16,7 @@ if ! "${remote[@]}" "test -f $folder/ready"; then
 fi
 code=0
 "${remote[@]}" "cd $folder && bash tests/nvidia/run.sh $minutes $*" </dev/null || code=$?
-"${remote[@]}" "cd $folder && cat results.tar.gz" >results.tar.gz
-tar -tzf results.tar.gz
+"${remote[@]}" "cd $folder && cat results.tar.gz" >results.tar.gz.partial
+tar -tzf results.tar.gz.partial
+mv results.tar.gz.partial results.tar.gz
 exit "$code"
