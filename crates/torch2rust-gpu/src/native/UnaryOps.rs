@@ -158,11 +158,44 @@ fn sign<E: Numeric>(x: E) -> E {
 }
 
 pub(crate) fn real_kernel(iter: &TensorIterator, op: Real) -> Result<()> {
+    use super::complex::{Op, pointwise};
+    if iter.input_dtype(0).is_complex_type() {
+        let op = match op {
+            Real::Log => Op::Log,
+            Real::Log1p => Op::Log1p,
+            Real::Rsqrt => Op::Rsqrt,
+            Real::Tanh => Op::Tanh,
+            Real::Sin => Op::Sin,
+            Real::Cos => Op::Cos,
+            Real::Exp => Op::Exp,
+            Real::Sqrt => Op::Sqrt,
+            Real::Reciprocal => Op::Reciprocal,
+            Real::Sigmoid => Op::Sigmoid,
+            _ => {
+                return Err(torch2rust_c10::torch_error!(
+                    NotImplemented,
+                    "{op:?} for complex on {}",
+                    iter.device(0)
+                ));
+            }
+        };
+        return pointwise(iter, op, None);
+    }
     let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
 
 pub(crate) fn unary_kernel(iter: &TensorIterator, op: Unary) -> Result<()> {
+    use super::complex::{Op, pointwise};
+    if iter.input_dtype(0).is_complex_type() {
+        let op = match op {
+            Unary::Abs => Op::Abs,
+            Unary::Neg => Op::Neg,
+            Unary::Sign => Op::Sign,
+            Unary::LogicalNot => Op::LogicalNot,
+        };
+        return pointwise(iter, op, None);
+    }
     let compute = Elem::computed(iter.input_dtype(0), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }

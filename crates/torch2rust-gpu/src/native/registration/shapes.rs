@@ -44,6 +44,8 @@ kernel_family! { shapes
         resize_: resize::resize_,
         roll: tensor_transformations::roll,
         view: tensor_shape::view,
+        view_as_real: aten::complex_helper::view_as_real,
+        view_as_complex: aten::complex_helper::view_as_complex,
         zero_: fill::zero_,
         _index_put_impl_: |self_, indices, values, accumulate, _unsafe| {
             indexing::_index_put_impl_(

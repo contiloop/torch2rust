@@ -12,7 +12,7 @@ sqrt_ square_ tanh_ real imag resolve_conj resolve_neg is_conj is_neg is_complex
 pub const INTERNAL_OPERATORS: &str = "
 _conj _conj_physical isclose log_sigmoid log_sigmoid_forward
 ";
-pub const WITHOUT_GPU_KERNEL: &[&str] = &["complex", "polar", "angle", "conj_physical"];
+pub const WITHOUT_GPU_KERNEL: &[&str] = &[];
 pub const FROM_EVERY_BACKEND: &[&str] = &[];
 pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 

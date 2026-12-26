@@ -15,6 +15,7 @@ from torch2rust._C._cuda import device_count as device_count
 from torch2rust._C._cuda import device_of as device_of
 from torch2rust._C._cuda import empty_cache as empty_cache
 from torch2rust._C._cuda import enable_experimental as enable_experimental
+from torch2rust._C._cuda import get_allocator_backend as get_allocator_backend
 from torch2rust._C._cuda import get_device_capability as get_device_capability
 from torch2rust._C._cuda import get_device_name as get_device_name
 from torch2rust._C._cuda import get_device_properties as get_device_properties
@@ -32,9 +33,14 @@ from torch2rust._C._cuda import manual_seed_all as manual_seed_all
 from torch2rust._C._cuda import max_memory_allocated as max_memory_allocated
 from torch2rust._C._cuda import mem_get_info as mem_get_info
 from torch2rust._C._cuda import memory_allocated as memory_allocated
+from torch2rust._C._cuda import memory_reserved as memory_cached
 from torch2rust._C._cuda import memory_reserved as memory_reserved
 from torch2rust._C._cuda import memory_stats as memory_stats
+from torch2rust._C._cuda import memory_stats_as_nested_dict as memory_stats_as_nested_dict
 from torch2rust._C._cuda import memory_summary as memory_summary
+from torch2rust._C._cuda import reset_accumulated_memory_stats as reset_accumulated_memory_stats
+from torch2rust._C._cuda import reset_peak_memory_stats as reset_max_memory_allocated
+from torch2rust._C._cuda import reset_peak_memory_stats as reset_max_memory_cached
 from torch2rust._C._cuda import reset_peak_memory_stats as reset_peak_memory_stats
 from torch2rust._C._cuda import seed as seed
 from torch2rust._C._cuda import seed_all as seed_all

@@ -2,8 +2,10 @@
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from . import _C as _C
 from . import _tensor_str as _tensor_str
+from . import accelerator as accelerator
 from . import autograd as autograd
 from . import backends as backends
+from . import cpu as cpu
 from . import cuda as cuda
 from . import functional as functional
 from . import linalg as linalg
@@ -58,7 +60,10 @@ from torch2rust._C import float8_e4m3fnuz as float8_e4m3fnuz
 from torch2rust._C import float8_e5m2 as float8_e5m2
 from torch2rust._C import float8_e5m2fnuz as float8_e5m2fnuz
 from torch2rust._C import float8_e8m0fnu as float8_e8m0fnu
+from torch2rust._C import get_default_device as get_default_device
 from torch2rust._C import get_default_dtype as get_default_dtype
+from torch2rust._C import get_device as get_device
+from torch2rust._C import get_device_module as get_device_module
 from torch2rust._C import get_num_threads as get_num_threads
 from torch2rust._C import get_rng_state as get_rng_state
 from torch2rust._C import iinfo as iinfo
@@ -99,6 +104,7 @@ from torch2rust._C import quint4x2 as quint4x2
 from torch2rust._C import quint8 as quint8
 from torch2rust._C import save as save
 from torch2rust._C import seed as seed
+from torch2rust._C import set_default_device as set_default_device
 from torch2rust._C import set_default_dtype as set_default_dtype
 from torch2rust._C import set_grad_enabled as set_grad_enabled
 from torch2rust._C import set_num_threads as set_num_threads

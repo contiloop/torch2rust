@@ -40,6 +40,34 @@ pub(super) fn find_device() -> Option<Retained<ProtocolObject<dyn MTLDevice>>> {
     (is_apple && device.supportsFamily(MTLGPUFamily::Metal3)).then_some(device)
 }
 
+pub(super) fn core_count() -> Option<usize> {
+    use objc2_core_foundation::{CFNumber, CFRetained, CFString};
+    use objc2_io_kit::{
+        IOObjectRelease, IORegistryEntryCreateCFProperty, IOServiceGetMatchingService,
+        IOServiceMatching,
+    };
+    let key = CFString::from_str("gpu-core-count");
+    // SAFETY: the class name is a static C string. A mutable CF dictionary is
+    // also a CF dictionary. The matching call consumes the retained reference.
+    let service = unsafe {
+        let matching = IOServiceMatching(c"AGXAccelerator".as_ptr())?;
+        IOServiceGetMatchingService(0, Some(CFRetained::cast_unchecked(matching)))
+    };
+    if service == 0 {
+        return None;
+    }
+    // SAFETY: service is live until the release below and the key outlives the call.
+    let property = unsafe { IORegistryEntryCreateCFProperty(service, Some(&key), None, 0) };
+    IOObjectRelease(service);
+    let count = property?.downcast::<CFNumber>().ok()?.as_i64()?;
+    usize::try_from(count).ok().filter(|&n| n > 0)
+}
+
+pub(super) fn macos_version() -> (isize, isize) {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    (version.majorVersion, version.minorVersion)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

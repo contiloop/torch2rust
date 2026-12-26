@@ -50,6 +50,10 @@ pub(crate) type V = NativeExpand<T>;
 
 /// What happens to one element. Equal values are the same program.
 pub(crate) trait Operation: Debug + Clone + Eq + Hash + Send + Sync + 'static {
+    fn joinable(&self) -> bool {
+        true
+    }
+
     /// Whether the old elements of the outputs come before the inputs.
     fn reads_outputs(&self) -> bool {
         false
@@ -215,7 +219,7 @@ impl<O: Operation> Kernel for Elementwise<O> {
     }
 
     fn loops(&self) -> Option<&dyn LoopKernel> {
-        Some(self)
+        self.operation.joinable().then_some(self)
     }
 
     fn pair_rule(&self) -> Option<PairRule> {
@@ -547,6 +551,31 @@ pub(crate) fn run(
 ) -> Result<()> {
     if nest.numel() == 0 {
         return Ok(());
+    }
+    // Fill and masked_fill accept expanded destinations. Independent commands
+    // visit overlapping slices in order. A constant fill visits each slice once.
+    for (arg, elem) in elems.iter().enumerate().take(nest.noutputs()) {
+        let mut dims: SmallVec<[usize; 6]> =
+            (0..nest.ndim()).filter(|&d| nest.shape()[d] > 1).collect();
+        dims.sort_unstable_by_key(|&d| nest.strides(arg)[d].unsigned_abs());
+        let mut extent = elem.nbytes() as u64;
+        for d in dims {
+            let stride = nest.strides(arg)[d].unsigned_abs();
+            if stride < extent {
+                let repeats = if stride == 0 && nest.ntensors() == 1 && !operation.reads_outputs() {
+                    1
+                } else {
+                    nest.shape()[d]
+                };
+                for i in 0..repeats {
+                    let mut slice = nest.clone();
+                    slice.narrow(d, i, 1);
+                    run(queue, &slice, elems, operands, compute, operation, constants)?;
+                }
+                return Ok(());
+            }
+            extent += stride * (nest.shape()[d] - 1) as u64;
+        }
     }
     if nest.can_use_32bit_indexing() {
         return push(queue, nest, elems, operands, compute, operation, constants);

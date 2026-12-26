@@ -114,7 +114,11 @@ def make(spec, device):
     count = 0 if 0 in size else 1 + offset + sum((n - 1) * s for n, s in zip(size, stride))
     count = max(count, spec.get("storage", 0))
     if "value" in spec:
-        storage = torch.tensor([float(v) if v in ("inf", "-inf") else v for v in spec["value"]], dtype=dtype)
+        if dtype.is_complex:
+            values = [complex(*v) if isinstance(v, list) else v for v in spec["value"]]
+            storage = torch.tensor(values, dtype=dtype)
+        else:
+            storage = torch.tensor([float(v) if v in ("inf", "-inf") else v for v in spec["value"]], dtype=dtype)
     else:
         storage = pattern(count, dtype, spec.get("period", 17))
     tensor = storage.to(device).as_strided(size, stride, offset if count else 0)
@@ -153,6 +157,8 @@ def describe(result, arguments, with_values):
         }
         if with_values:
             flat = result.detach().contiguous().reshape(-1).cpu()
+            if flat.is_complex():
+                flat = torch.view_as_real(flat.resolve_conj().resolve_neg()).flatten()
             flat = flat.to(torch.float64) if flat.dtype.is_floating_point else flat.to(torch.int64)
             record["values"] = [json_number(v) for v in flat.tolist()]
         return record

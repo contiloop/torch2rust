@@ -41,7 +41,7 @@
  * experiment with GPUs of NVIDIA brings LLVM:
  *
  *     macOS: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a -framework Metal \
- *                -framework Foundation -framework CoreFoundation -lobjc -liconv -o program
+ *                -framework Foundation -framework CoreFoundation -framework IOKit -lobjc -liconv -o program
  *     Linux: cc -std=c11 -IDIR/include program.c DIR/lib/libtorch2rust_c.a \
  *                -lstdc++ -lm -ldl -lpthread -o program
  *

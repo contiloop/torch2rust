@@ -26,8 +26,7 @@ use smallvec::{SmallVec, smallvec};
 use torch2rust_aten::native::loss_nll::NllLossInputs;
 use torch2rust_aten::{KernelOperands, Reduction, Tensor, ops};
 use torch2rust_c10::{
-    Access, DataPtr, MemoryFormat, Result, TensorMeta,  torch_check,
-    torch_internal_assert,
+    Access, DataPtr, MemoryFormat, Result, TensorMeta, torch_check, torch_internal_assert,
 };
 
 /// The class of a row and its weight. The weight is 0 for a class that does not count, and for one
@@ -36,7 +35,7 @@ use torch2rust_c10::{
 fn class_of<G: Numeric, F: Float>(
     target: &[G],
     weight: &[F],
-    errors: &mut [u32],
+    errors: &[Atomic<u32>],
     place: u32,
     ignore_index: i64,
     classes: u32,
@@ -54,7 +53,7 @@ fn class_of<G: Numeric, F: Float>(
                 factor = weight[result as usize];
             }
         } else {
-            errors[0] = code;
+            errors[0].store(code);
         }
     }
     (result, factor)
@@ -69,7 +68,7 @@ fn nll_sum<G: Numeric, F: Float>(
     weight: &[F],
     out: &mut [F],
     total: &mut [F],
-    errors: &mut [u32],
+    errors: &[Atomic<u32>],
     rows: u32,
     classes: u32,
     class_stride: u32,
@@ -91,8 +90,16 @@ fn nll_sum<G: Numeric, F: Float>(
     let mut step = 0u32;
     while step < STEPS && row < rows {
         let place = offset_of(row, &sizes, &target_strides);
-        let (class, factor) =
-            class_of::<G, F>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let (class, factor) = class_of::<G, F>(
+            target,
+            weight,
+            errors,
+            place,
+            ignore_index,
+            classes,
+            code,
+            has_weight,
+        );
         // Elements that do not count may be infinite.
         if factor != F::from_int(0) {
             let place = offset_of(row, &sizes, &input_strides) + class * class_stride;
@@ -119,7 +126,7 @@ fn cross_entropy<G: Numeric>(
     log_softmax: &mut [f32],
     out: &mut [f32],
     total: &mut [f32],
-    errors: &mut [u32],
+    errors: &[Atomic<u32>],
     rows: u32,
     classes: u32,
     target_stride: u32,
@@ -136,8 +143,16 @@ fn cross_entropy<G: Numeric>(
     let row = UNIT_POS;
     if row < rows {
         let place = row * target_stride;
-        let (class, factor) =
-            class_of::<G, f32>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let (class, factor) = class_of::<G, f32>(
+            target,
+            weight,
+            errors,
+            place,
+            ignore_index,
+            classes,
+            code,
+            has_weight,
+        );
         let start = row * classes;
         let picked = log_softmax_row(input, log_softmax, start, classes, class);
         if factor != 0.0f32 {
@@ -183,7 +198,7 @@ fn nll_each<G: Numeric, F: Float>(
     weight: &[F],
     total: &[F],
     out: &mut [F],
-    errors: &mut [u32],
+    errors: &[Atomic<u32>],
     rows: u32,
     classes: u32,
     class_stride: u32,
@@ -202,8 +217,16 @@ fn nll_each<G: Numeric, F: Float>(
     let row = ABSOLUTE_POS_X;
     if row < rows {
         let place = offset_of(row, &sizes, &target_strides);
-        let (class, factor) =
-            class_of::<G, F>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let (class, factor) = class_of::<G, F>(
+            target,
+            weight,
+            errors,
+            place,
+            ignore_index,
+            classes,
+            code,
+            has_weight,
+        );
         let mut from = offset_of(row, &sizes, &input_strides);
         let mut to = offset_of(row, &sizes, &out_strides);
         if is_backward {
@@ -231,7 +254,7 @@ fn nll_gradient<G: Numeric, F: Float>(
     total: &[F],
     y: &[F],
     out: &mut [F],
-    errors: &mut [u32],
+    errors: &[Atomic<u32>],
     count: u32,
     classes: u32,
     grad_stride: u32,
@@ -248,8 +271,16 @@ fn nll_gradient<G: Numeric, F: Float>(
     if i < count {
         let row = i / classes;
         let place = row * target_stride;
-        let (class, factor) =
-            class_of::<G, F>(target, weight, errors, place, ignore_index, classes, code, has_weight);
+        let (class, factor) = class_of::<G, F>(
+            target,
+            weight,
+            errors,
+            place,
+            ignore_index,
+            classes,
+            code,
+            has_weight,
+        );
         let mut of_class = F::from_int(0);
         if factor != F::from_int(0) {
             let result = -factor * grad[(row * grad_stride) as usize];
@@ -348,7 +379,8 @@ impl Kernel for Nll {
                     *has_weight,
                     *is_mean,
                     *log_softmax,
-                    class.ty(), elem.ty(),
+                    class.ty(),
+                    elem.ty(),
                 ))
             }
             Nll::Sum { elem, target: class, rank, has_weight, is_mean } => {
@@ -373,7 +405,8 @@ impl Kernel for Nll {
                     (),
                     *has_weight,
                     *is_mean,
-                    class.ty(), elem.ty(),
+                    class.ty(),
+                    elem.ty(),
                 ))
             }
             Nll::Combine { elem, is_mean } => Box::new(nll_combine::NllCombine::new(
@@ -385,7 +418,8 @@ impl Kernel for Nll {
                 buffer(),
                 buffer(),
                 (),
-                *is_mean, elem.ty(),
+                *is_mean,
+                elem.ty(),
             )),
             Nll::Each { elem, target: class, rank, has_weight, is_mean, is_backward } => {
                 let rank = usize::from(*rank);
@@ -411,7 +445,8 @@ impl Kernel for Nll {
                     *has_weight,
                     *is_mean,
                     *is_backward,
-                    class.ty(), elem.ty(),
+                    class.ty(),
+                    elem.ty(),
                 ))
             }
         }
@@ -422,7 +457,9 @@ impl Kernel for Nll {
 /// be too slow, and long rows have a kernel that shares them among threads.
 fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
     let kernel = sum.kernel.as_any().downcast_ref::<Nll>()?;
-    let &Nll::Sum { elem: Elem::F32, target, rank: 1, has_weight, is_mean } = kernel else { return None };
+    let &Nll::Sum { elem: Elem::F32, target, rank: 1, has_weight, is_mean } = kernel else {
+        return None;
+    };
     let &[rows, classes, class_stride, code, _, input_stride, target_stride] = sum.words else {
         return None;
     };
@@ -446,7 +483,7 @@ fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
             (Before, 2, Write),
             (After, 3, Write),
             (After, 4, Write),
-            (After, 5, Read),
+            (After, 5, Write),
         ],
         floats: SmallVec::new(),
         longs: SmallVec::from_slice(sum.longs),
@@ -469,7 +506,7 @@ pub(super) fn join_cross_entropy_backward(nll: Half, softmax: Half) -> Option<Pa
     buffers.extend((0..4).map(|i| (Side::Before, i, Access::Read)));
     buffers.push((Side::After, 1, Access::Read));
     buffers.push((Side::After, 2, Access::Write));
-    buffers.push((Side::Before, 6, Access::Read));
+    buffers.push((Side::Before, 6, Access::Write));
     Some(Pair {
         kernel: Nll::Gradient { elem, target, has_weight, is_mean, log_softmax: true }.to_shared(),
         groups: [count.div_ceil(UNITS), 1, 1],
@@ -516,11 +553,15 @@ pub(crate) fn nll_kernel(
     if inputs.input.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
-        nll_kernel(&NllLossInputs {
-            input: opmath::input(&inputs.input)?,
-            weight: opmath::optional(inputs.weight.as_ref())?,
-            ..*inputs
-        }, &outputs.output(out)?, &outputs.output(total_weight)?)?;
+        nll_kernel(
+            &NllLossInputs {
+                input: opmath::input(&inputs.input)?,
+                weight: opmath::optional(inputs.weight.as_ref())?,
+                ..*inputs
+            },
+            &outputs.output(out)?,
+            &outputs.output(total_weight)?,
+        )?;
         return outputs.finish();
     }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
@@ -590,7 +631,7 @@ pub(crate) fn nll_kernel(
             .read(weights.0, weights.1, u32::MAX)
             .read(memory(0)?, 0, u32::MAX)
             .write(out.0, out.1, u32::MAX)
-            .read(&errors, 0, 1)
+            .write(&errors, 0, 1)
             .dims(&numbers)
             .dims(&dims.sizes);
         let command = walks.iter().fold(command, |command, walk| command.dims(&walk.strides));
@@ -598,7 +639,8 @@ pub(crate) fn nll_kernel(
         // The total weight is 0 then, as in the original.
         return super::copy::fill_zero(&mut queue, total, 4);
     }
-    let kernel = Nll::Sum { elem, target: class, rank, has_weight, is_mean: is_mean && !is_divided };
+    let kernel =
+        Nll::Sum { elem, target: class, rank, has_weight, is_mean: is_mean && !is_divided };
     let (losses, sums): ((&DataPtr, usize), (&DataPtr, usize)) = match &between {
         Some((losses, sums)) => ((losses, 0), (sums, 0)),
         None => (out, total),
@@ -609,7 +651,7 @@ pub(crate) fn nll_kernel(
         .read(weights.0, weights.1, u32::MAX)
         .write(losses.0, losses.1, groups)
         .write(sums.0, sums.1, groups)
-        .read(&errors, 0, 1)
+        .write(&errors, 0, 1)
         .dims(&numbers)
         .dims(&dims.sizes)
         .dims(&walks[0].strides)
@@ -637,11 +679,16 @@ pub(crate) fn nll_gradient_kernel(
     if inputs.input.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
-        nll_gradient_kernel(&NllLossInputs {
-            input: opmath::input(&inputs.input)?,
-            weight: opmath::optional(inputs.weight.as_ref())?,
-            ..*inputs
-        }, &opmath::input(grad_output)?, &opmath::input(total_weight)?, &outputs.output(grad_input)?)?;
+        nll_gradient_kernel(
+            &NllLossInputs {
+                input: opmath::input(&inputs.input)?,
+                weight: opmath::optional(inputs.weight.as_ref())?,
+                ..*inputs
+            },
+            &opmath::input(grad_output)?,
+            &opmath::input(total_weight)?,
+            &outputs.output(grad_input)?,
+        )?;
         return outputs.finish();
     }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
@@ -695,7 +742,7 @@ pub(crate) fn nll_gradient_kernel(
         // Only the kernel with `log_softmax` uses this one.
         .read(grad.0, grad.1, u32::MAX)
         .write(out.0, out.1, u32::MAX)
-        .read(&errors, 0, 1)
+        .write(&errors, 0, 1)
         .dims(&[count, classes, grad_stride, stride(1), IndexCheck::NllLossBackward.code().into()]);
     queue.push(command.i64(*ignore_index))
 }
@@ -710,11 +757,16 @@ pub(crate) fn nll_backward_kernel(
     if inputs.input.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
-        nll_backward_kernel(&NllLossInputs {
-            input: opmath::input(&inputs.input)?,
-            weight: opmath::optional(inputs.weight.as_ref())?,
-            ..*inputs
-        }, &opmath::input(grad_output)?, &opmath::input(total_weight)?, &outputs.updated(Some(grad_input))?.expect("given gradient"))?;
+        nll_backward_kernel(
+            &NllLossInputs {
+                input: opmath::input(&inputs.input)?,
+                weight: opmath::optional(inputs.weight.as_ref())?,
+                ..*inputs
+            },
+            &opmath::input(grad_output)?,
+            &opmath::input(total_weight)?,
+            &outputs.updated(Some(grad_input))?.expect("given gradient"),
+        )?;
         return outputs.finish();
     }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
@@ -771,7 +823,7 @@ pub(crate) fn nll_backward_kernel(
         .read(weights.0, weights.1, u32::MAX)
         .read(memory(3)?, start(3), 1)
         .write(memory(2)?, dims.walks[2].start, u32::MAX)
-        .read(&errors, 0, 1)
+        .write(&errors, 0, 1)
         .dims(&[rows, output.sizes()[class_dim], output.strides()[class_dim], code])
         .dims(&dims.sizes);
     let command = dims.walks.iter().fold(command, |command, walk| command.dims(&walk.strides));

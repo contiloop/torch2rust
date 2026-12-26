@@ -152,17 +152,13 @@ struct ReducedGelu(bool);
 #[cube]
 fn reduced_gelu<F: Float>(grad: F, x: F, root: F, scale: F, #[comptime] backward: bool) -> F {
     let cdf = F::new(0.5_f32) * (F::new(1.0_f32) + (x * root).erf());
-    if backward {
-        grad * (cdf + x * (scale * (F::new(-0.5_f32) * x * x).exp()))
-    } else {
-        x * cdf
-    }
+    if backward { grad * (cdf + x * (scale * (F::new(-0.5_f32) * x * x).exp())) } else { x * cdf }
 }
 
 impl Operation for ReducedGelu {
     fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
         let i = usize::from(self.0);
-        smallvec![reduced_gelu::expand::<T>(scope, x[0], x[i], x[i+1], x[i+2], self.0)]
+        smallvec![reduced_gelu::expand::<T>(scope, x[0], x[i], x[i + 1], x[i + 2], self.0)]
     }
 }
 
@@ -171,9 +167,14 @@ pub(crate) fn activation_kernel(
     op: Activation,
     constants: &[Scalar],
 ) -> Result<()> {
+    if op == Activation::Silu && iter.common_dtype().is_complex_type() {
+        return super::complex::pointwise(iter, super::complex::Op::Silu, None);
+    }
     let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
-    if iter.common_device().is_mps() && compute != compute.opmath()
-        && matches!(op, Activation::Gelu | Activation::GeluBackward) {
+    if iter.common_device().is_mps()
+        && compute != compute.opmath()
+        && matches!(op, Activation::Gelu | Activation::GeluBackward)
+    {
         let rounded = |x: f32| super::elem::checked(x.into(), iter.common_dtype());
         let values = [rounded(FRAC_1_SQRT_2)?, rounded(FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5)?];
         return elementwise(iter, compute, ReducedGelu(op == Activation::GeluBackward), &values);

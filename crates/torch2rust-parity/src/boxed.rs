@@ -244,7 +244,17 @@ impl FromJson for Tensor {
         let values: Vec<Scalar> = match value.get("value") {
             Some(values) => list(values)
                 .iter()
-                .map(|v| Scalar::from_json(v, name, arguments).unwrap())
+                .map(|v| {
+                    if dtype.is_complex_type()
+                        && let Some(pair) = v.as_array()
+                    {
+                        return Scalar::ComplexDouble(torch2rust_c10::Complex::new(
+                            pair[0].as_f64().unwrap(),
+                            pair[1].as_f64().unwrap(),
+                        ));
+                    }
+                    Scalar::from_json(v, name, arguments).unwrap()
+                })
                 .collect(),
             None => {
                 let period = value["period"].as_u64().unwrap_or(17) as usize;

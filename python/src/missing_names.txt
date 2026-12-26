@@ -517,7 +517,10 @@ member torch.UntypedStorage.untyped
 class torch.Use Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.Value Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.absolute
-module torch.accelerator
+class torch.accelerator.Graph Specialized GPU programming interfaces come after 0.2.0.
+name torch.accelerator.empty_host_cache
+module torch.accelerator.graphs Specialized GPU programming interfaces come after 0.2.0.
+name torch.accelerator.memory.empty_host_cache
 name torch.acos
 name torch.acos_
 name torch.acosh
@@ -649,10 +652,6 @@ module torch.backends.mha
 module torch.backends.miopen Support for this hardware backend comes after 0.2.0.
 module torch.backends.mkl
 module torch.backends.mkldnn
-name torch.backends.mps.get_core_count
-name torch.backends.mps.get_name
-name torch.backends.mps.is_macos13_or_newer
-name torch.backends.mps.is_macos_or_newer
 module torch.backends.nnpack
 module torch.backends.openmp
 module torch.backends.opt_einsum
@@ -723,7 +722,7 @@ name torch.cosine_embedding_loss
 name torch.cosine_similarity
 name torch.count_nonzero
 name torch.cov
-module torch.cpu
+module torch.cpu.amp
 name torch.cross
 name torch.crow_indices_copy
 name torch.ctc_loss
@@ -776,7 +775,6 @@ name torch.cuda.current_blas_handle Vendor-specific formats and library state ar
 name torch.cuda.default_generators
 name torch.cuda.device_memory_used
 module torch.cuda.gds Specialized GPU programming interfaces come after 0.2.0.
-name torch.cuda.get_allocator_backend
 name torch.cuda.get_arch_list
 name torch.cuda.get_gencode_flags
 name torch.cuda.get_stream_from_external
@@ -803,33 +801,22 @@ name torch.cuda.memory.caching_allocator_delete
 name torch.cuda.memory.caching_allocator_disabled
 name torch.cuda.memory.caching_allocator_enable
 name torch.cuda.memory.change_current_allocator
-name torch.cuda.memory.get_allocator_backend
 name torch.cuda.memory.host_memory_stats
 name torch.cuda.memory.host_memory_stats_as_nested_dict
 name torch.cuda.memory.list_gpu_processes
 name torch.cuda.memory.max_memory_cached
 name torch.cuda.memory.max_memory_reserved
-name torch.cuda.memory.memory_cached
 name torch.cuda.memory.memory_snapshot
-name torch.cuda.memory.memory_stats_as_nested_dict
 name torch.cuda.memory.reset_accumulated_host_memory_stats
-name torch.cuda.memory.reset_accumulated_memory_stats
-name torch.cuda.memory.reset_max_memory_allocated
-name torch.cuda.memory.reset_max_memory_cached
 name torch.cuda.memory.reset_peak_host_memory_stats
 name torch.cuda.memory.use_mem_pool
-name torch.cuda.memory_cached
 name torch.cuda.memory_snapshot
-name torch.cuda.memory_stats_as_nested_dict
 name torch.cuda.memory_usage
 module torch.cuda.nccl Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.cuda.nvtx Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.power_draw
 module torch.cuda.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.cuda.reset_accumulated_host_memory_stats
-name torch.cuda.reset_accumulated_memory_stats
-name torch.cuda.reset_max_memory_allocated
-name torch.cuda.reset_max_memory_cached
 name torch.cuda.reset_peak_host_memory_stats
 name torch.cuda.set_sync_debug_mode
 module torch.cuda.sparse
@@ -955,10 +942,7 @@ name torch.get_autocast_dtype
 name torch.get_autocast_gpu_dtype
 name torch.get_autocast_ipu_dtype Support for this hardware backend comes after 0.2.0.
 name torch.get_autocast_xla_dtype Support for this hardware backend comes after 0.2.0.
-name torch.get_default_device
 name torch.get_deterministic_debug_mode
-name torch.get_device
-name torch.get_device_module
 name torch.get_file_path
 name torch.get_float32_matmul_precision
 name torch.get_num_interop_threads
@@ -1130,7 +1114,6 @@ name torch.mkldnn_rnn_layer
 name torch.mode
 module torch.monitor Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.moveaxis
-class torch.mps.Tensor
 name torch.mps.compile_shader Specialized GPU programming interfaces come after 0.2.0.
 module torch.mps.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.msort
@@ -2026,7 +2009,6 @@ name torch.set_autocast_ipu_dtype Support for this hardware backend comes after 
 name torch.set_autocast_ipu_enabled Support for this hardware backend comes after 0.2.0.
 name torch.set_autocast_xla_dtype Support for this hardware backend comes after 0.2.0.
 name torch.set_autocast_xla_enabled Support for this hardware backend comes after 0.2.0.
-name torch.set_default_device
 name torch.set_default_tensor_type
 name torch.set_deterministic_debug_mode
 name torch.set_float32_matmul_precision

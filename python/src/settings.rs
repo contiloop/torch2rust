@@ -189,7 +189,77 @@ fn _mps_is_built() -> bool {
     torch2rust::backends::mps::is_built()
 }
 
+#[pyfunction]
+fn get_device(input: &Bound<'_, PyAny>) -> PyResult<i64> {
+    let device = tensor_argument("get_device", input)?.device();
+    Ok(if device.is_cpu() { -1 } else { i64::from(device.index()).max(0) })
+}
+thread_local! {
+    static DEFAULT_DEVICE: std::cell::Cell<Option<torch2rust::Device>> = const { std::cell::Cell::new(None) };
+}
+
+/// Only factories on PyTorch's device-context list inherit this value.
+/// Like-factories and conversions inherit the source tensor's device.
+pub(crate) fn factory_device(name: &str) -> Option<torch2rust::Device> {
+    match name {
+        "empty" | "empty_strided" | "ones" | "zeros" | "arange" | "eye" | "full" | "linspace"
+        | "rand" | "randn" | "randint" | "randperm" | "tensor" | "as_tensor" | "scalar_tensor" => {
+            DEFAULT_DEVICE.get()
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction(signature=(device,))]
+fn set_default_device(device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    DEFAULT_DEVICE.set(device.map(crate::device::unpack_device).transpose()?);
+    Ok(())
+}
+
+#[pyfunction]
+fn get_default_device(py: Python<'_>) -> PyResult<Bound<'_, crate::device::PyDevice>> {
+    let mut device = DEFAULT_DEVICE.get().unwrap_or(torch2rust::DeviceType::CPU.into());
+    if !device.has_index() {
+        if device.is_mps() {
+            device = torch2rust::mps::MPS;
+        }
+        if device.is_cuda() {
+            let index = without_gil(py, torch2rust::cuda::try_current_device)?;
+            device = torch2rust::Device::new(torch2rust::DeviceType::CUDA, index as i8);
+        }
+    }
+    crate::device::wrap_device(py, device)
+}
+#[pyfunction(signature=(device=None))]
+fn get_device_module<'py>(
+    py: Python<'py>,
+    device: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyModule>> {
+    let name = if let Some(device) = device {
+        if device.extract::<i64>().is_ok() {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err("Expected device, str, or None"));
+        }
+        crate::device::unpack_device(device)?.device_type().to_string()
+    } else if cfg!(target_os = "macos") {
+        "mps".into()
+    } else if crate::exceptions::without_gil(py, || Ok(torch2rust::cuda::is_available()))? {
+        "cuda".into()
+    } else {
+        "cpu".into()
+    };
+    if !matches!(name.as_str(), "cpu" | "mps" | "cuda") {
+        return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "Device '{name}' has no registered module"
+        )));
+    }
+    py.import(format!("torch2rust.{name}"))
+}
+
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(get_device, module)?)?;
+    module.add_function(wrap_pyfunction!(get_default_device, module)?)?;
+    module.add_function(wrap_pyfunction!(set_default_device, module)?)?;
+    module.add_function(wrap_pyfunction!(get_device_module, module)?)?;
     let is_tensor: Object<'_> = wrap_pyfunction!(is_tensor_, module)?.into_any();
     module.add("is_tensor", is_tensor)?;
     module.add_function(wrap_pyfunction!(is_storage, module)?)?;

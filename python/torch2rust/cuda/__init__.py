@@ -42,7 +42,7 @@ from .._C._cuda import (
     max_memory_allocated,
     memory_allocated,
     memory_reserved,
-    reset_peak_memory_stats,
+    reset_peak_memory_stats, reset_accumulated_memory_stats,
     seed,
     seed_all,
     set_device,
@@ -52,6 +52,10 @@ from .._C._cuda import (
 )
 
 from . import memory, random, streams
+from .._C._cuda import get_allocator_backend, memory_stats_as_nested_dict
+from .._C._cuda import memory_reserved as memory_cached
+from .._C._cuda import reset_peak_memory_stats as reset_max_memory_allocated
+from .._C._cuda import reset_peak_memory_stats as reset_max_memory_cached
 
 
 def __getattr__(name):

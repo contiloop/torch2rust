@@ -54,10 +54,13 @@ pub(crate) struct CubeDevice {
 struct UsedMemory {
     now: AtomicUsize,
     most: AtomicUsize,
+    allocated: AtomicUsize,
+    freed: AtomicUsize,
 }
 
 impl UsedMemory {
     fn add(&self, nbytes: usize) {
+        self.allocated.fetch_add(nbytes, Ordering::Relaxed);
         let now = self.now.fetch_add(nbytes, Ordering::Relaxed) + nbytes;
         self.most.fetch_max(now, Ordering::Relaxed);
     }
@@ -82,6 +85,7 @@ impl CubeBlock {
 
 impl Drop for CubeBlock {
     fn drop(&mut self) {
+        self.memory.freed.fetch_add(self.nbytes(), Ordering::Relaxed);
         self.memory.now.fetch_sub(self.nbytes(), Ordering::Relaxed);
     }
 }
@@ -175,6 +179,15 @@ impl CubeDevice {
         // Waiting commands hold on to memory of tensors that are gone.
         self.gpu.lock().encode_waiting();
         self.memory.now.load(Ordering::Relaxed)
+    }
+
+    pub fn allocated_totals(&self) -> (usize, usize) {
+        (self.memory.allocated.load(Ordering::Relaxed), self.memory.freed.load(Ordering::Relaxed))
+    }
+
+    pub fn reset_totals(&self) {
+        self.memory.allocated.store(0, Ordering::Relaxed);
+        self.memory.freed.store(0, Ordering::Relaxed);
     }
 
     /// The most bytes that tensors have used at the same time.

@@ -6,6 +6,7 @@
 //! the same operators, and one file here often replaces several there: the Metal kernel, the code
 //! that calls it, and the kernel for CUDA.
 
+mod complex;
 #[path = "Copy.rs"]
 pub(crate) mod copy;
 mod dims;

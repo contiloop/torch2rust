@@ -236,6 +236,10 @@ fn number(value: Scalar) -> Value {
 }
 
 fn elements(tensor: &Tensor) -> Result<Vec<Value>> {
+    if tensor.is_complex() {
+        let resolved = tensor.try_clone()?;
+        return elements(&torch2rust_aten::ops::view_as_real::call(&resolved)?);
+    }
     torch2rust_aten::at_dispatch_stored_types!(tensor.dtype(), "elements", T => {
         Ok(tensor.try_to_vec::<T>()?.into_iter().map(|value| match value.into() {
             Scalar::Bool(value) => json!(i64::from(value)),

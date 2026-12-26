@@ -33,6 +33,13 @@ impl CudaDevice {
         match *self {}
     }
 
+    pub fn allocated_totals(&self) -> (usize, usize) {
+        match *self {}
+    }
+    pub fn reset_totals(&self) {
+        match *self {}
+    }
+
     pub fn reserved_memory(&self) -> usize {
         match *self {}
     }

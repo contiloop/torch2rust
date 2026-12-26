@@ -87,6 +87,10 @@ fn recommended_max_memory(py: Python<'_>) -> PyResult<usize> {
 
 pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::add_module(parent, "_mps")?;
+    module.add_function(wrap_pyfunction!(get_name, &module)?)?;
+    module.add_function(wrap_pyfunction!(get_core_count, &module)?)?;
+    module.add_function(wrap_pyfunction!(is_macos_or_newer, &module)?)?;
+    module.add_function(wrap_pyfunction!(is_macos13_or_newer, &module)?)?;
     module.add_class::<Event>()?;
     module.add_function(wrap_pyfunction!(set_per_process_memory_fraction, &module)?)?;
     module.add_function(wrap_pyfunction!(is_available, &module)?)?;
@@ -138,4 +142,21 @@ impl Event {
     fn elapsed_time(&self, py: Python<'_>, end_event: &Self) -> PyResult<f64> {
         without_gil(py, || self.0.try_elapsed_time(&end_event.0))
     }
+}
+
+#[pyfunction]
+fn get_name(py: Python<'_>) -> PyResult<String> {
+    without_gil(py, mps::try_get_name)
+}
+#[pyfunction]
+fn get_core_count(py: Python<'_>) -> PyResult<usize> {
+    without_gil(py, mps::try_get_core_count)
+}
+#[pyfunction]
+fn is_macos_or_newer(major: isize, minor: isize) -> bool {
+    mps::is_macos_or_newer(major, minor)
+}
+#[pyfunction(signature=(minor=0))]
+fn is_macos13_or_newer(minor: isize) -> bool {
+    mps::is_macos_or_newer(13, minor)
 }

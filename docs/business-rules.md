@@ -40,7 +40,8 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
   GPU dispatch depends on the operator. Real types include half precision and signed and unsigned integers.
   The CPU also stores `complex32`, `complex64` and `complex128`. Each complex number stores its real component first.
   A conjugate or negative view shares storage and the version counter. Kernels consume logical values and a write
-  through a view applies the inverse transformation. GPUs do not support these complex types.
+  through a view applies the inverse transformation. MPS supports `complex32` and `complex64`.
+  Experimental CUDA additionally stores `complex128` and stays off by default.
 - A complex output needs an explicit complex gradient. For a real loss, gradients use the conjugate Wirtinger
   convention. A real input receives the real component of its gradient.
 - Mixed types follow PyTorch's promotion. A plain number does not widen a tensor of the same kind.

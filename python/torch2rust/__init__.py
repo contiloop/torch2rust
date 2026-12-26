@@ -24,6 +24,9 @@ from ._C import (
     enable_grad,
     finfo,
     get_default_dtype,
+    get_default_device,
+    get_device,
+    get_device_module,
     get_num_threads,
     get_rng_state,
     iinfo,
@@ -45,6 +48,7 @@ from ._C import (
     save,
     seed,
     set_default_dtype,
+    set_default_device,
     set_warn_always,
     set_grad_enabled,
     set_num_threads,
@@ -74,6 +78,8 @@ _sys.meta_path.append(_C._missing_modules)
 # The names above are complete before the modules below use them.
 from . import (  # noqa: E402
     _tensor_str,
+    accelerator,
+    cpu,
     autograd,
     backends,
     cuda,

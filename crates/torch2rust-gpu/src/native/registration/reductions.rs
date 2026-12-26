@@ -5,6 +5,8 @@ mod reduce_ops;
 
 kernel_family! { reductions
     GpuKernels {
+        prod: |a,dtype| aten::reduce_ops::prod(a,dtype,reduce_ops::prod_kernel),
+        prod_int_out: |a,dim,keepdim,_,out| aten::reduce_ops::prod_out(a,dim,keepdim,out,reduce_ops::prod_kernel),
         all_all_out: |self_, out| {
             aten::reduce_ops::all_any_out(self_, None, false, out, true, |iter| {
                 reduce_ops::extremum_kernel(iter, false)
@@ -46,6 +48,11 @@ kernel_family! { reductions
             })
         },
         linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
+            let magnitude;
+            let self_ = if self_.is_complex() {
+                magnitude = torch2rust_aten::ops::abs::call(self_)?;
+                &magnitude
+            } else { self_ };
             aten::linear_algebra::linalg_vector_norm_out(
                 self_,
                 order,

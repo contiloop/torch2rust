@@ -498,14 +498,21 @@ pub fn try_set_per_process_memory_fraction(fraction: f64) -> Result<()> {
 
 /// Figures the CubeCL allocator can report for the current device.
 pub fn memory_stats() -> std::collections::BTreeMap<&'static str, usize> {
-    if started_device().is_none() {
-        return Default::default();
-    }
+    let Some(device) = started_device() else { return Default::default() };
+    let (allocated, freed) = device.allocated_totals();
     std::collections::BTreeMap::from([
+        ("allocated_bytes.all.allocated", allocated),
+        ("allocated_bytes.all.freed", freed),
         ("allocated_bytes.all.current", memory_allocated()),
         ("allocated_bytes.all.peak", max_memory_allocated()),
         ("reserved_bytes.all.current", memory_reserved()),
     ])
+}
+
+pub fn reset_accumulated_memory_stats() {
+    if let Some(device) = started_device() {
+        device.reset_totals();
+    }
 }
 
 pub fn memory_summary() -> String {

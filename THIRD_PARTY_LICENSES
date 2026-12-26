@@ -101,6 +101,7 @@ follow below, each once. The licenses of torch2rust and of PyTorch are in the fi
 - objc2-core-foundation v0.3.2 (Zlib OR Apache-2.0 OR MIT, only on macOS): https://crates.io/crates/objc2-core-foundation
 - objc2-encode v4.1.0 (MIT, only on macOS): https://crates.io/crates/objc2-encode
 - objc2-foundation v0.3.2 (MIT, only on macOS): https://crates.io/crates/objc2-foundation
+- objc2-io-kit v0.3.2 (Zlib OR Apache-2.0 OR MIT, only on macOS): https://crates.io/crates/objc2-io-kit
 - objc2-metal v0.3.2 (Zlib OR Apache-2.0 OR MIT, only on macOS): https://crates.io/crates/objc2-metal
 - object v0.40.0 (Apache-2.0 OR MIT): https://crates.io/crates/object
 - once_cell v1.21.4 (MIT OR Apache-2.0): https://crates.io/crates/once_cell
@@ -1235,7 +1236,7 @@ DEALINGS IN THE SOFTWARE.
 ciborium v0.2.2, ciborium-io v0.2.2, ciborium-ll v0.2.2, cubecl-cpp v0.11.4,
 cubecl-environment v0.11.4, cubecl-ir v0.11.4, cubecl-monitoring v0.11.4, cubecl-opt v0.11.4,
 cubecl-zspace v0.11.4, dispatch2 v0.3.1, embassy-futures v0.1.2, objc2-core-foundation v0.3.2,
-objc2-metal v0.3.2, once_vec v0.4.0, utf8-chars v3.0.7
+objc2-io-kit v0.3.2, objc2-metal v0.3.2, once_vec v0.4.0, utf8-chars v3.0.7
 ====================================================================================================
 
                                  Apache License

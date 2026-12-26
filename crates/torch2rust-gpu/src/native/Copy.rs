@@ -11,6 +11,7 @@
 //! copied without changing their type, and the GPU does the rest: it converts, and it follows the
 //! strides. Metal cannot store doubles, so a CPU double is converted before transfer.
 
+use super::complex::{self, Transform};
 use super::elem::Elem;
 use super::loops::{Operand, Operation, V, elementwise, run};
 use crate::command::{Command, Kernel, Target, buffer};
@@ -19,7 +20,9 @@ use cubecl::ir::Scope;
 use cubecl::prelude::*;
 use smallvec::{SmallVec, smallvec};
 use std::ptr::null_mut;
-use torch2rust_aten::{KernelOperands, LoopNest, Tensor, TensorIterator, at_dispatch_stored_types};
+use torch2rust_aten::{
+    KernelOperands, LoopNest, Tensor, TensorIterator, at_dispatch_stored_and_complex,
+};
 use torch2rust_c10::{
     Access, DataPtr, Element, Result, Scalar, ScalarType, SharedPtr, convert, torch_check,
 };
@@ -43,6 +46,19 @@ pub(crate) fn passing_type(from: Elem) -> Elem {
 }
 
 pub(crate) fn copy_kernel(iter: &TensorIterator) -> Result<()> {
+    let transform = Transform::between(iter);
+    let dtypes = [iter.dtype(0), iter.dtype(1)];
+    if transform.needed() || dtypes.iter().any(|t| t.is_complex_type()) {
+        let locked = iter.lock()?;
+        let memory = |arg| locked.guard().data_ptr(iter.meta(arg).storage()?);
+        return complex::copy(
+            &mut *queue(iter.device(0))?,
+            &locked,
+            [memory(0)?, memory(1)?],
+            dtypes,
+            transform,
+        );
+    }
     let from = Elem::stored(iter.dtype(1), "copy_")?;
     elementwise(iter, passing_type(from), Identity, &[])
 }
@@ -180,7 +196,7 @@ fn dense_strides(shape: &[i64], element_size: i64) -> SmallVec<[i64; 6]> {
 /// The type in which the elements cross over between the devices. The GPU does all conversions
 /// except those of `float64`.
 fn crossing_type(cpu: ScalarType, gpu: ScalarType) -> ScalarType {
-    if cpu == ScalarType::Double { gpu } else { cpu }
+    if cpu.to_real_value_type() == ScalarType::Double { gpu } else { cpu }
 }
 
 /// Runs the copy kernel with other memory in place of one operand, whose elements are dense there.
@@ -190,10 +206,14 @@ fn copy_through(
     memory: [&DataPtr; 2],
     dense_arg: usize,
     dtypes: [ScalarType; 2],
+    transform: Transform,
 ) -> Result<()> {
     let mut nest = nest.clone();
     let strides = dense_strides(nest.shape(), dtypes[dense_arg].element_size() as i64);
     nest.set_operand(dense_arg, SharedPtr::new(null_mut()), &strides);
+    if transform.needed() || dtypes.iter().any(|t| t.is_complex_type()) {
+        return complex::copy(queue, &nest, memory, dtypes, transform);
+    }
     let elem = |arg: usize| Elem::stored(dtypes[arg], "copy_");
     let elems = [elem(0)?, elem(1)?];
     let sources = memory.map(Operand::Memory);
@@ -215,13 +235,27 @@ fn copy_between_devices(iter: &TensorIterator) -> Result<()> {
     let mut bytes = vec![0; nbytes];
     {
         let mut sender = queue(from)?;
-        copy_through(&mut sender, &locked, [&packed, source], 0, [dtype, iter.dtype(1)])?;
+        copy_through(
+            &mut sender,
+            &locked,
+            [&packed, source],
+            0,
+            [dtype, iter.dtype(1)],
+            Transform::between(iter),
+        )?;
         sender.read(&packed, 0, &mut bytes)?;
     }
     let mut receiver = queue(to)?;
     receiver
         .write(&received, 0, &bytes, |q, stage| push_copy_bytes(q, stage, &received, 0, nbytes))?;
-    copy_through(&mut receiver, &locked, [target, &received], 1, [dtype, dtype])
+    copy_through(
+        &mut receiver,
+        &locked,
+        [target, &received],
+        1,
+        [dtype, dtype],
+        Transform::default(),
+    )
 }
 
 fn copy_from_cpu(iter: &TensorIterator) -> Result<()> {
@@ -229,7 +263,8 @@ fn copy_from_cpu(iter: &TensorIterator) -> Result<()> {
     let crossing = crossing_type(from, to);
     let nbytes = iter.numel() as usize * crossing.element_size();
     let device = iter.device(0);
-    let needs_kernel = to != crossing || !is_dense(iter, 0);
+    let transform = Transform::between(iter);
+    let needs_kernel = transform.needed() || to != crossing || !is_dense(iter, 0);
     let temporary =
         if needs_kernel { Some(crate::allocator_for(device)?.allocate(nbytes)?) } else { None };
     let locked = iter.lock()?;
@@ -255,7 +290,7 @@ fn copy_from_cpu(iter: &TensorIterator) -> Result<()> {
             queue.write(memory, 0, bytes, |queue, staging| {
                 push_copy_bytes(queue, staging, memory, 0, nbytes)
             })?;
-            copy_through(&mut queue, &locked, [target, memory], 1, [to, crossing])
+            copy_through(&mut queue, &locked, [target, memory], 1, [to, crossing], transform)
         }
     }
 }
@@ -265,7 +300,8 @@ fn copy_to_cpu(iter: &TensorIterator) -> Result<()> {
     let crossing = crossing_type(to, from);
     let nbytes = iter.numel() as usize * crossing.element_size();
     let device = iter.device(1);
-    let needs_kernel = from != crossing || !is_dense(iter, 1);
+    let transform = Transform::between(iter);
+    let needs_kernel = transform.needed() || from != crossing || !is_dense(iter, 1);
     let temporary =
         if needs_kernel { Some(crate::allocator_for(device)?.allocate(nbytes)?) } else { None };
     let locked = iter.lock()?;
@@ -274,7 +310,7 @@ fn copy_to_cpu(iter: &TensorIterator) -> Result<()> {
     let (memory, offset) = match &temporary {
         None => (source, locked.data_ptr(1).get().addr()),
         Some(memory) => {
-            copy_through(&mut queue, &locked, [memory, source], 0, [crossing, from])?;
+            copy_through(&mut queue, &locked, [memory, source], 0, [crossing, from], transform)?;
             (memory, 0)
         }
     };
@@ -308,7 +344,7 @@ unsafe fn load<F: Element>(place: *const u8) -> F {
 fn gather(nest: &LoopNest, arg: usize, from: ScalarType, to: ScalarType) -> Result<Vec<u8>> {
     let mut bytes = vec![0u8; nest.numel() as usize * to.element_size()];
     let count = nest.ntensors();
-    at_dispatch_stored_types!(from, "copy_", F => at_dispatch_stored_types!(to, "copy_", D => {
+    at_dispatch_stored_and_complex!(from, "copy_", F => at_dispatch_stored_and_complex!(to, "copy_", D => {
         let mut places = bytes.as_chunks_mut::<{ size_of::<D>() }>().0.iter_mut();
         nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
             for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
@@ -334,7 +370,7 @@ fn scatter(
     from: ScalarType,
 ) -> Result<()> {
     let count = nest.ntensors();
-    at_dispatch_stored_types!(from, "copy_", F => at_dispatch_stored_types!(to, "copy_", D => {
+    at_dispatch_stored_and_complex!(from, "copy_", F => at_dispatch_stored_and_complex!(to, "copy_", D => {
         let mut places = bytes.as_chunks::<{ size_of::<F>() }>().0.iter();
         nest.serial_for_each(0..nest.numel(), |ptrs, strides, size0, size1| {
             for (i, j) in (0..size1).flat_map(|j| (0..size0).map(move |i| (i, j))) {
@@ -344,7 +380,7 @@ fn scatter(
                 let offset = i * strides[arg] + j * strides[count + arg];
                 let target = ptrs[arg].wrapping_byte_offset(offset as isize).cast::<D>();
                 // SAFETY: the loops stay inside the operand, whose storage is locked for writing.
-                unsafe { target.write(convert(value)) };
+                unsafe { target.write_unaligned(convert(value)) };
             }
         });
         Ok(())
@@ -358,8 +394,8 @@ pub(crate) fn local_scalar_dense(self_: &Tensor) -> Result<Scalar> {
     torch_check!(!meta.is_empty(), "_local_scalar_dense: Empty tensor not supported");
     let locked = operands.lock()?;
     let memory = locked.guard().data_ptr(meta.storage()?)?;
-    at_dispatch_stored_types!(meta.dtype(), "_local_scalar_dense", E => {
-        let mut bytes = [0u8; 8];
+    at_dispatch_stored_and_complex!(meta.dtype(), "_local_scalar_dense", E => {
+        let mut bytes = [0u8; 16];
         let bytes = &mut bytes[..size_of::<E>()];
         queue(meta.device())?.read(memory, locked.ptr(0).get().addr(), bytes)?;
         // SAFETY: the array has the bytes of an element.
