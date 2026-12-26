@@ -3,6 +3,7 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "as_strided_scatter" [M, &[2]], |x| ops::as_strided_scatter::call(&x[0], &x[1], &[2], &[2], Some(1));
     "unsafe_split" [M], |x| ops::unsafe_split::call(&x[0], 1, 1)?[0].try_clone();
     "unsafe_split_with_sizes" [M], |x| ops::unsafe_split_with_sizes::call(&x[0], &[1, 2], 1)?[1].try_clone();
     "slice_inverse" [M, M], |x| ops::slice_inverse::call(&x[0], &x[1], 0, None, None, 1);

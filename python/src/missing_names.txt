@@ -149,7 +149,6 @@ member torch.Tensor.arctan_
 member torch.Tensor.arctanh
 member torch.Tensor.arctanh_
 member torch.Tensor.argsort
-member torch.Tensor.as_strided_scatter
 member torch.Tensor.asin
 member torch.Tensor.asin_
 member torch.Tensor.asinh
@@ -494,7 +493,6 @@ name torch.arctanh
 name torch.arctanh_
 name torch.are_deterministic_algorithms_enabled
 name torch.argsort
-name torch.as_strided_scatter
 name torch.asin
 name torch.asin_
 name torch.asinh

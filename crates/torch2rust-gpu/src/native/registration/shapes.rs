@@ -13,6 +13,8 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        _chunk_cat: |xs, d, n| tensor_shape::chunk_cat(xs, d, n, None),
+        _chunk_cat_out: |xs, d, n, out| tensor_shape::chunk_cat(xs, d, n, Some(out)),
         repeat_interleave: torch2rust_aten::native::repeat::repeat_interleave,
         tril_indices: aten::tensor_factories::triangle_indices::<false>,
         triu_indices: aten::tensor_factories::triangle_indices::<true>,

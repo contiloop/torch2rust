@@ -82,6 +82,8 @@ def run(way, call, expands_self=False):
         results = results if isinstance(results, (list, tuple)) else [results]
         results = [result for result in results if is_tensor(result)]
         nodes = [(r.requires_grad, type(r.grad_fn).__name__, r.output_nr) for r in results]
+        if module is torch:
+            results = autograd_ops.scatter_gradient_reference(call, leaves, results)
         roots = [result for result in results if result.requires_grad]
         if roots:
             module.autograd.backward(roots, [weight(module, root) for root in roots])

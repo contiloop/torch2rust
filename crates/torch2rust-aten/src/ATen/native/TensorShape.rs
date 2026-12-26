@@ -1213,3 +1213,68 @@ pub fn unsafe_chunk(x: &Tensor, chunks: i64, dim: i64) -> Result<Vec<Tensor>> {
     }
     ops::unsafe_split::call(x, (size as u64).div_ceil(chunks as u64) as i64, dim)
 }
+
+pub fn as_strided_scatter(
+    input: &Tensor,
+    src: &Tensor,
+    size: &[i64],
+    stride: &[i64],
+    storage_offset: Option<i64>,
+) -> Result<Tensor> {
+    torch_check!(
+        !input.requires_grad() || input.is_contiguous(MemoryFormat::Contiguous),
+        "as_strided_scatter is currently only supported for contiguous inputs"
+    );
+    scatter_into(input, src, |base| ops::as_strided::call(base, size, stride, storage_offset))
+}
+
+pub fn chunk_cat(
+    tensors: &[Tensor],
+    dim: i64,
+    chunks: i64,
+    out: Option<&Tensor>,
+) -> Result<Tensor> {
+    torch_check!(chunks > 0, "_chunk_cat expects positive num_chunks");
+    let first = tensors.first().ok_or_else(|| {
+        torch2rust_c10::torch_error!(Runtime, "_chunk_cat expects a non-empty input tensor list")
+    })?;
+    let same = tensors.iter().all(|x| x.dim() == first.dim());
+    let dim = if same { maybe_wrap_dim(dim, first.dim(), false)? } else { dim };
+    let mut parts = Vec::with_capacity(tensors.len());
+    for x in tensors {
+        torch_check!(x.numel() > 0, "_chunk_cat expects non-empty tensor");
+        torch_check!(
+            x.dtype() == first.dtype() && x.device() == first.device(),
+            "_chunk_cat expects all inputs to have the same dtype and device"
+        );
+        torch_check!(
+            (0..x.dim()).contains(&dim),
+            "_chunk_cat expects dim < ndim for all input tensors"
+        );
+        let mut shape = x.sizes();
+        let axis = dim as usize;
+        torch_check!(
+            shape[..axis] == first.sizes()[..axis],
+            "_chunk_cat expects matching leading dimensions"
+        );
+        let len = shape[axis];
+        let extra = (chunks - len % chunks) % chunks;
+        let padded = if extra == 0 {
+            x.shallow_clone()
+        } else {
+            shape[axis] = len
+                .checked_add(extra)
+                .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "chunk size overflow"))?;
+            let y = ops::new_zeros::call(x, &shape, None, None, None, None)?;
+            ops::copy_::call(&ops::narrow::call(&y, dim, 0, len)?, x, false)?;
+            y
+        };
+        shape.truncate(axis);
+        shape.extend([chunks, -1]);
+        parts.push(ops::reshape::call(&padded, &shape)?);
+    }
+    match out {
+        None => ops::cat::call(&parts, dim + 1),
+        Some(y) => ops::cat_out::call(&parts, dim + 1, y),
+    }
+}

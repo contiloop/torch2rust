@@ -92,3 +92,20 @@ def test_legacy_resize():
         z.sum().backward()
         return y.data_ptr() == x.data_ptr(), z.data_ptr() == x.data_ptr(), z.tolist(), x.grad.tolist()
     assert run(torch2rust) == run(torch)
+
+
+def test_as_strided_scatter_derivative():
+    # For size 2, stride 2 and offset 1, the sum equals
+    # x[0] + src[0] + x[2] + src[1] + x[4] + x[5]. All terms below
+    # are exactly representable. Changing each x[i] by one proves the slope.
+    def evaluate(x, src):
+        return x.as_strided_scatter(src, (2,), (2,), 1).sum()
+
+    x = torch.arange(6., requires_grad=True)
+    src = torch.tensor([7., 8.])
+    slope = torch.stack([evaluate(x + step, src) - evaluate(x, src) for step in torch.eye(6)])
+    native, = torch.autograd.grad(evaluate(x, src), x)
+    assert torch.equal(native, 1 - slope)
+    y = torch2rust.arange(6., requires_grad=True)
+    evaluate(y, torch2rust.tensor(src.tolist())).backward()
+    assert y.grad.tolist() == slope.tolist()

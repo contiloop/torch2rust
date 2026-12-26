@@ -655,3 +655,14 @@ def repeat_positions():
     for dim, positions in [(None, [0, 4]), (1, [[-1, 1, 3]]), (0, [[0], [1]]), (0, [1])]:
         yield call("take_along_dim", "cpu", self=x, indices=V(positions), dim=dim)
         yield call("take_along_dim.out", "cpu", self=x, indices=V(positions), dim=dim, out=T([0]))
+
+
+def scatter_geometry():
+    for kind in ("float32", "int32"):
+        yield call("as_strided_scatter", "cpu", self=T([6], kind), src=T([2], kind),
+                   size=[2], stride=[2], storage_offset=1)
+    yield call("as_strided_scatter", "cpu", self=T([4]), src=T([3]), size=[3], stride=[2], storage_offset=1)
+    for chunks in (1, 2, 4, 0):
+        tensors = [T([2, 3, 2]), T([2, 4])]
+        yield call("_chunk_cat", "cpu", tensors=tensors, dim=1, num_chunks=chunks)
+        yield call("_chunk_cat.out", "cpu", tensors=tensors, dim=1, num_chunks=chunks, out=T([0]))

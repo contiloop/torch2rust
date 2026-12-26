@@ -1878,6 +1878,16 @@ t2r_status t2r_as_strided_copy(
     size_t stride_len, const int64_t* storage_offset, t2r_tensor** result);
 
 /**
+ * as_strided_scatter(Tensor self, Tensor src, SymInt[] size, SymInt[] stride,
+ *     SymInt? storage_offset=None) -> Tensor
+ *
+ * `storage_offset` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_as_strided_scatter(
+    const t2r_tensor* self, const t2r_tensor* src, const int64_t* size, size_t size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* storage_offset, t2r_tensor** result);
+
+/**
  * atleast_1d(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2159,6 +2169,24 @@ t2r_status t2r_ceil_out(const t2r_tensor* self, t2r_tensor* out);
  */
 t2r_status t2r_chunk(
     const t2r_tensor* self, int64_t chunks, int64_t dim, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _chunk_cat(Tensor[] tensors, int dim, int num_chunks) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__chunk_cat(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, int64_t num_chunks,
+    t2r_tensor** result);
+
+/**
+ * _chunk_cat.out(Tensor[] tensors, int dim, int num_chunks, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r__chunk_cat_out(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, int64_t num_chunks,
+    t2r_tensor* out);
 
 /**
  * clamp(Tensor self, Scalar? min=None, Scalar? max=None) -> Tensor

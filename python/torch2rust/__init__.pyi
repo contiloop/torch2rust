@@ -137,6 +137,7 @@ from torch2rust._C import uint7 as uint7
 from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
+from torch2rust._C._VariableFunctions import _chunk_cat as _chunk_cat
 from torch2rust._C._VariableFunctions import _conj as _conj
 from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
@@ -186,6 +187,7 @@ from torch2rust._C._VariableFunctions import argwhere as argwhere
 from torch2rust._C._VariableFunctions import as_strided as as_strided
 from torch2rust._C._VariableFunctions import as_strided_ as as_strided_
 from torch2rust._C._VariableFunctions import as_strided_copy as as_strided_copy
+from torch2rust._C._VariableFunctions import as_strided_scatter as as_strided_scatter
 from torch2rust._C._VariableFunctions import as_tensor as as_tensor
 from torch2rust._C._VariableFunctions import asarray as asarray
 from torch2rust._C._VariableFunctions import baddbmm as baddbmm

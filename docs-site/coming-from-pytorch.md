@@ -86,6 +86,11 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- For `as_strided_scatter`, PyTorch 2.12.1 sends the base gradient to the overwritten elements.
+  torch2rust sends it to the elements that survived. Replacing positions 1 and 3 of a six-element vector
+  makes its sum independent of the original values at 1 and 3. The test changes one element at a time
+  and measures the exact change in the sum.
+
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
 

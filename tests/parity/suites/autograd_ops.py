@@ -104,6 +104,22 @@ def failure(error):
     return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
 
 
+def scatter_gradient_reference(call, leaves, results):
+    """Differentiate the actual slice replacement. PyTorch 2.12.1 reverses
+    the base mask in as_strided_scatter_backward. The exact finite difference
+    is tested in python/tests/test_rearrangements.py."""
+    if call["op"] != "as_strided_scatter" or "self" not in leaves:
+        return results
+    args = call["args"]
+    result = leaves["self"].clone()
+    source = leaves.get("src")
+    if source is None:
+        source = aten_ops.make(args["src"], result.device)
+    result.as_strided(args["size"], args["stride"], args["storage_offset"]).copy_(source)
+    assert torch.equal(result, results[0])
+    return [result]
+
+
 def gradients(call, store, device="cpu"):
     """What the call yields, or ``None`` when it is of no interest."""
     try:
@@ -117,6 +133,7 @@ def gradients(call, store, device="cpu"):
             return None
         return failure(error)
     record = {"outputs": [node(result) for result in results]}
+    results = scatter_gradient_reference(call, leaves, results)
     roots = [result for result in results if result.requires_grad]
     if not roots:
         return record
@@ -127,6 +144,7 @@ def gradients(call, store, device="cpu"):
         return record
     record["first"] = {name: store(leaf.grad) for name, leaf in leaves.items()}
     leaves, results = forward(call, True, device)
+    results = scatter_gradient_reference(call, leaves, results)
     roots = [result for result in results if result.requires_grad]
     try:
         first = torch.autograd.grad(

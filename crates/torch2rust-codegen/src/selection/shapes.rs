@@ -25,7 +25,7 @@ index_copy index_copy_ index_fill index_fill_
 scatter_reduce scatter_reduce_ index_reduce index_reduce_
 unsafe_chunk unsafe_split unsafe_split_with_sizes _stack slice_inverse resize_as_
 _unsafe_index _unsafe_index_put _unsafe_masked_index _unsafe_masked_index_put_accumulate
-repeat_interleave take_along_dim
+as_strided_scatter _chunk_cat repeat_interleave take_along_dim
 range logspace tril_indices triu_indices
 constant_pad_nd pad _pad_circular _pad_enum
 reflection_pad1d reflection_pad1d_backward
@@ -45,4 +45,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &["dim","numel","storage_offset","size
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (192, 332, 34);
+pub const COUNTS: (usize, usize, usize) = (194, 335, 34);

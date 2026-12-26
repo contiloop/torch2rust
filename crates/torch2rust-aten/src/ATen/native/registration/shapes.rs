@@ -121,6 +121,9 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        _chunk_cat: |xs, d, n| tensor_shape::chunk_cat(xs, d, n, None),
+        _chunk_cat_out: |xs, d, n, out| tensor_shape::chunk_cat(xs, d, n, Some(out)),
+        as_strided_scatter: tensor_shape::as_strided_scatter,
         logspace: range_factories::logspace,
         logspace_tensor_tensor: range_factories::logspace_tensor_tensor,
         logspace_tensor_scalar: range_factories::logspace_tensor_scalar,

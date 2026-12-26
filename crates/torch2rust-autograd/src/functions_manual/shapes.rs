@@ -445,3 +445,22 @@ pub fn index_reduce_backward(
         torch2rust_aten::native::tensor_advanced_indexing::expanded_indices(index, dim, src)?;
     scatter_reduce_backward(grad, input, dim, &expanded, src, reduce, include, result)
 }
+
+// Only elements outside the overwritten slice still depend on the base.
+// See test_as_strided_scatter_derivative for the exact difference from PyTorch.
+pub fn as_strided_scatter_backward(
+    grad: &Tensor,
+    input: &TensorGeometry,
+    src: &TensorGeometry,
+    size: &[i64],
+    stride: &[i64],
+    offset: Option<i64>,
+) -> Result<Tensor> {
+    let zeros = zeros(src.sizes(), grad.options())?;
+    let base = ops::contiguous::call(grad, MemoryFormat::Contiguous)?;
+    let start = offset
+        .unwrap_or(input.storage_offset())
+        .checked_sub(input.storage_offset())
+        .ok_or_else(|| torch_error!(Runtime, "invalid storage offset"))?;
+    ops::as_strided_scatter::call(&base, &zeros, size, stride, Some(start))
+}

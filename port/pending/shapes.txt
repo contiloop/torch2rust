@@ -1,11 +1,7 @@
-_chunk_cat
 _copy_from_and_resize
 _masked_scale
 _resize_output_
-as_strided_scatter
 nested_to_padded_tensor
 to_padded_tensor
-torch.Tensor.as_strided_scatter
 torch.Tensor.index
 torch.Tensor.to_padded_tensor
-torch.as_strided_scatter
