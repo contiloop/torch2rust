@@ -296,7 +296,7 @@ fn every_kernel_becomes_gpu_code() {
             println!("  {kernel} needs {names:?}");
         }
         let failures = failures.into_inner();
-        let examples: Vec<_> = failures.iter().take(5).collect();
+        let examples: Vec<_> = failures.iter().take(50).collect();
         assert!(failures.is_empty(), "{} kernels failed: {examples:#?}", failures.len());
     }
 }

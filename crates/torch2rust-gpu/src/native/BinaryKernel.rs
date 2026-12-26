@@ -212,9 +212,9 @@ fn pow<F: Float>(base: F, exponent: F) -> F {
     // An infinite exponent is even.
     let is_negative = base < zero && is_integer && !is_even;
     let result = select(is_negative, -size, size);
-    let has_no_result = base < zero && !is_integer && base.abs() != F::INFINITY;
-    let result = select(has_no_result, F::NAN, result);
-    let result = select(is_nan::<F>(base) || is_nan::<F>(exponent), F::NAN, result);
+    let has_no_result = base < zero && !is_integer && base.abs() != F::cast_from(f32::INFINITY.runtime());
+    let result = select(has_no_result, F::cast_from(f32::NAN.runtime()), result);
+    let result = select(is_nan::<F>(base) || is_nan::<F>(exponent), F::cast_from(f32::NAN.runtime()), result);
     select(exponent == zero || base == one, one, result)
 }
 
