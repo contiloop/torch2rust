@@ -115,16 +115,17 @@ and download its artifact on the Mac. In a fresh folder under the checkout, run
 ```sh
 gh run download RUN_ID -n nvidia
 shasum -a 256 -c SHA256SUMS
-../tests/nvidia/send.sh root@HOST PORT 45
+../tests/nvidia/send.sh -i IDENTITY -k KNOWN_HOSTS root@HOST PORT 45
 tar -xOzf results.tar.gz results/summary.json
 tar -xOzf results.tar.gz results/differences.txt
 ```
 
-Choose `nvidia/cuda:12.6.3-base-ubuntu22.04` on x86-64 with SSH, NVIDIA driver access and 25 GB free.
-The bundle includes Python 3.14.11, uv and the pinned instance CLI. The runner uses glibc 2.35 for LLVM. CUDA 12.6 supports the RTX 3090 and 4090 with older drivers than
-CUDA 13 requires. Choose [560.35.05 or newer](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-toolkit-release-notes/index.html)
-for PTX compilation. The separate lock in `tests/nvidia` brings PyTorch 2.12.1+cu126. The script requests only
-277,355 bytes of NVIDIA's 21,172,353-byte NVCC wheel and checks the SHA-256 of the 483,796-byte libdevice file.
+Choose `pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime` on x86-64 with SSH, NVIDIA driver access and 25 GB free.
+Use a 3090 or 4090 and [driver 560.35.05 or newer](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-toolkit-release-notes/index.html).
+The image supplies Python 3.12, PyTorch 2.12.1+cu126, NumPy and Triton's libdevice. GitHub builds on Ubuntu 22.04
+for LLVM, bundles the remaining wheels and tries the programs in the rental image without network access.
+Only the [instance check and deletion](https://docs.vast.ai/api-reference/hello-world) need HTTPS on the rental.
+Each falls back to the bundled CLI. Omit `-i` or `-k` to use the usual SSH identity or known hosts.
 
 Set an independent deletion deadline outside the instance **before transfer**. The remote timer starts after upload,
 uses the instance's own key and survives SSH disconnects. A failed identity check stops the run. Destroy the instance

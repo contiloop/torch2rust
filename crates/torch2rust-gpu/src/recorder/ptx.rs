@@ -177,6 +177,60 @@ fn write_empty_library(path: &Path) {
     assert_eq!(result, 0);
 }
 
+/// Both channel counts use the scalar kernel on NVIDIA. TwoSum needs four subtractions
+/// on floating point registers. Reassociation would erase the residual entirely.
+#[test]
+fn weight_gradient_keeps_rounding_error() {
+    if starts_alone("weight_gradient_keeps_rounding_error", |_| {}) {
+        return;
+    }
+    super::start();
+    for channels in [40, 48] {
+        let ones = &[1, 1];
+        torch2rust_aten::ops::convolution_backward::call(
+            &super::numbers(&[16, channels, 18, 19]),
+            &super::numbers(&[16, 40, 18, 19]),
+            &super::numbers(&[channels, 40, 3, 3]),
+            None,
+            ones,
+            ones,
+            ones,
+            false,
+            &[0, 0],
+            1,
+            [false, true, false],
+        )
+        .unwrap();
+    }
+    // A strided sum of 32 values uses the compensated Each reduction (Kahan).
+    torch2rust_aten::ops::sum_intlist_out::call(
+        &super::numbers(&[32, 128]),
+        Some(&[0]),
+        false,
+        None,
+        &super::numbers(&[128]),
+    )
+    .unwrap();
+    let records = super::RECORDS.lock();
+    for (name, minimum) in [("GradEach", 4), ("FinishGrad", 4), ("is_compensated: true", 3)] {
+        let record = records
+            .iter()
+            .find(|r| r.value.contains(name))
+            .unwrap_or_else(|| panic!("missing {name}"));
+        for capability in [86, 89] {
+            let model = Model { name: "RTX", capability, driver: 12_080 };
+            let code = compile(record, &model).unwrap();
+            let arithmetic: Vec<_> =
+                code.ptx.lines().filter(|line| line.contains(".f32")).collect();
+            println!("sm_{capability} {name} {arithmetic:#?}");
+            assert!(
+                arithmetic.iter().filter(|line| line.trim_start().starts_with("sub.")).count()
+                    >= minimum
+            );
+        }
+    }
+}
+
 #[test]
 fn every_kernel_becomes_gpu_code() {
     let toolkit = |folder: &Path| {

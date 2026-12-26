@@ -105,8 +105,12 @@ Each item: what you see, why, what to do.
   bit. Switch it with `torch2rust_gpu::commands::set_joining`.
 - **The first call takes 10 to 60 ms**, because Metal compiles the kernel. A joined kernel is compiled in the background
   after the fourth time, for at most 256 combinations. → Leave the first steps out of a measurement.
-- **3x3 convolutions lose digits.** They use Winograd's method. The gradient of the weight adds its products with the error
+- **3x3 convolutions lose digits.** With matrix blocks they use Winograd's method. The gradient of the weight adds its products with the error
   of each sum, or it misses the tolerance from 64 channels on. An infinite pixel spreads over its tile of 2x2 or 4x4.
+- **Without matrix blocks**, `GradEach` accumulates one row at a time. For 16×40×18×19 with 40 outputs
+  it divides 288 rows into five parts, with 48 into four. Rounding the running sum after each row gave
+  relative errors of 3.6e-7 and 2.7e-4 respectively. Keep the residual between rows. The Mac test disables
+  matrix blocks in a child process. The PTX test checks that the compiler keeps the subtractions.
 - **A training loop that reads the loss in each step is slow.** One wait for the GPU costs about 100 µs. → Add up the losses
   on the device and read the sum.
 - **The feature `metal-native`** of the gpu crate sends `mps` through CubeCL's runtime, which `cuda` uses. It is the only way

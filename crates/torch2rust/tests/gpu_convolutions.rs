@@ -144,3 +144,21 @@ fn gradients_of_weights_stay_exact_with_many_images() {
         assert!(error <= 1e-4, "{error:.1e}");
     }
 }
+
+// The switch applies to the whole process. Leave the other tests free to exercise Winograd.
+#[cfg(target_os = "macos")]
+#[test]
+fn weight_gradients_without_matrix_blocks() {
+    const CHILD: &str = "TORCH2RUST_TEST_SCALAR_CONVOLUTION";
+    if std::env::var_os(CHILD).is_some() {
+        torch2rust_gpu::commands::set_matrix_blocks(false);
+        gradients_of_weights_stay_exact_with_many_images();
+        return;
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "weight_gradients_without_matrix_blocks", "--nocapture"])
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}

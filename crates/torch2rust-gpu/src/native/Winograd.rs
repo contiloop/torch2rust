@@ -715,7 +715,7 @@ fn convolve_small_tiles(
 type Exact = (f32, f32);
 
 #[cube]
-fn add_exactly(a: Exact, b: Exact) -> Exact {
+pub(super) fn add_exactly(a: Exact, b: Exact) -> Exact {
     let sum = a.0 + b.0;
     let added = sum - a.0;
     let error = (a.0 - (sum - added)) + (b.0 - added);
@@ -732,7 +732,7 @@ fn add_to_sum(sums: &mut Array<f32>, lost: &mut Array<f32>, i: usize, x: f32) {
 
 /// The sum in one number. If it is not finite, it lost nothing.
 #[cube]
-fn round_sum(x: Exact) -> f32 {
+pub(super) fn round_sum(x: Exact) -> f32 {
     x.0 + select(x.1.abs() <= f32::MAX, x.1, 0.0f32)
 }
 
