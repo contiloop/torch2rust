@@ -7,6 +7,10 @@ expand_as select slice narrow split chunk unbind cat stack index index_put_ inde
 scatter_ scatter_add_ tril triu repeat movedim flip roll as_strided unfold as_strided_ copy fill
 view_as_real view_as_complex _neg_view
 index_put scatter scatter_add squeeze_ t_ transpose_ tril_ triu_ unsqueeze_
+view_as broadcast_to ravel unflatten tile swapaxes swapaxes_ swapdims
+swapdims_ moveaxis fliplr flipud rot90 atleast_1d atleast_2d atleast_3d
+broadcast_tensors hstack vstack dstack column_stack row_stack concat concatenate
+hsplit vsplit dsplit
 select_scatter slice_scatter diagonal_scatter
 masked_select masked_scatter masked_scatter_ take put put_ reshape_as argwhere nonzero_static
 constant_pad_nd pad _pad_circular _pad_enum
@@ -27,4 +31,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (92, 176, 21);
+pub const COUNTS: (usize, usize, usize) = (119, 222, 26);

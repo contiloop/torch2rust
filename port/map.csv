@@ -790,7 +790,7 @@ aten/src/ATen/native/TensorProperties.cpp,partial,crates/torch2rust-aten/src/ATe
 aten/src/ATen/native/TensorProperties.h,ported,crates/torch2rust-aten/src/ATen/native/TensorProperties.rs,
 aten/src/ATen/native/TensorShape.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,operators outside selection.rs sparse and quantized paths names
 aten/src/ATen/native/TensorShape.h,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,checks for _chunk_cat
-aten/src/ATen/native/TensorTransformations.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,rot90 fliplr flipud atleast_1d and its kin chalf
+aten/src/ATen/native/TensorTransformations.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,chalf
 aten/src/ATen/native/TensorTransformations.h,ported,crates/torch2rust-aten/src/ATen/native/TensorTransformations.rs,
 aten/src/ATen/native/TestOps.cpp,todo,,
 aten/src/ATen/native/TopKImpl.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
@@ -6676,7 +6676,7 @@ torch/extension.h,todo,,
 torch/fft/__init__.py,todo,,
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,atleast_1d atleast_2d atleast_3d align_tensors broadcast_shapes broadcast_tensors cartesian_prod block_diag cdist chain_matmul istft lu meshgrid pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
+torch/functional.py,partial,python/src/functional.rs,align_tensors cartesian_prod block_diag cdist chain_matmul istft lu meshgrid pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,

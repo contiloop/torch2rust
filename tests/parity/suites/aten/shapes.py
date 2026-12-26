@@ -454,3 +454,37 @@ def linear_indexing():
         yield call("argwhere", "cpu", self=x)
         for size in (-1, 0, 2, 10):
             yield call("nonzero_static", "cpu", self=x, size=size, fill_value=-3)
+
+
+@with_own_numbers(168)
+def rearrangements():
+    for shape in ([], [4], [2, 4], [2, 4, 2], [2, 0]):
+        x = T(shape, layout="stepped")
+        yield call("ravel", "cpu", self=x)
+        yield call("view_as", "cpu", self=x, other=T(shape))
+        yield call("broadcast_to", "cpu", self=x, size=[3] + shape)
+        yield call("unflatten.int", "cpu", self=x, dim=-1, sizes=[2, -1])
+        for name in ("swapaxes", "swapaxes_"):
+            yield call(name, "cpu", self=x, axis0=0, axis1=-1)
+        for name in ("swapdims", "swapdims_"):
+            yield call(name, "cpu", self=x, dim0=0, dim1=-1)
+        yield call("moveaxis.int", "cpu", self=x, source=0, destination=-1)
+        yield call("moveaxis.intlist", "cpu", self=x, source=[0], destination=[-1])
+        for name in ("fliplr", "flipud"):
+            yield call(name, "cpu", self=x)
+        for k in (-1, 0, 1, 2):
+            yield call("rot90", "cpu", self=x, k=k, dims=[0, 1])
+        yield call("tile", "cpu", self=x, dims=[2])
+        for n in (1, 2, 3):
+            yield call(f"atleast_{n}d", "cpu", self=x)
+            yield call(f"atleast_{n}d.Sequence", "cpu", tensors=[x, T([])])
+        for name in ("hsplit", "vsplit", "dsplit"):
+            yield call(name + ".int", "cpu", self=x, sections=2)
+            yield call(name + ".array", "cpu", self=x, indices=[1, -1])
+        for name in ("hstack", "vstack", "dstack", "column_stack", "row_stack"):
+            yield call(name, "cpu", tensors=[x, T(shape)])
+            yield call(name + ".out", "cpu", tensors=[x, T(shape)], out=T([0]))
+        for name in ("concat", "concatenate"):
+            yield call(name, "cpu", tensors=[x, T(shape)], dim=0)
+            yield call(name + ".out", "cpu", tensors=[x, T(shape)], dim=0, out=T([0]))
+        yield call("broadcast_tensors", "cpu", tensors=[x, T([])])

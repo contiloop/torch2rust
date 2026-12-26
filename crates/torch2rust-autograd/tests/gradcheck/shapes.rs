@@ -3,6 +3,7 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "rot90" [M], |x| ops::rot90::call(&x[0], 1, &[0, 1]);
     "select_scatter" [M, &[3]], |x| ops::select_scatter::call(&x[0], &x[1], 0, 1);
     "slice_scatter" [M, &[2, 2]], |x| ops::slice_scatter::call(&x[0], &x[1], 1, None, None, 2);
     "diagonal_scatter" [M, &[2]], |x| ops::diagonal_scatter::call(&x[0], &x[1], 0, 0, 1);

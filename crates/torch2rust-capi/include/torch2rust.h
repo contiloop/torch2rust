@@ -1861,6 +1861,51 @@ t2r_status t2r_as_strided_(
     size_t stride_len, const int64_t* storage_offset);
 
 /**
+ * atleast_1d(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atleast_1d(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * atleast_1d.Sequence(Tensor[] tensors) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_atleast_1d_sequence(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * atleast_2d(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atleast_2d(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * atleast_2d.Sequence(Tensor[] tensors) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_atleast_2d_sequence(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * atleast_3d(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atleast_3d(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * atleast_3d.Sequence(Tensor[] tensors) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_atleast_3d_sequence(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor*** result, size_t* result_len);
+
+/**
  * avg_pool2d.out(Tensor self, int[2] kernel_size, int[2] stride=[], int[2] padding=0,
  *     bool ceil_mode=False, bool count_include_pad=True, int? divisor_override=None, *,
  *     Tensor(a!) out) -> Tensor(a!)
@@ -2022,6 +2067,22 @@ t2r_status t2r_bmm_dtype(
  */
 t2r_status t2r_bmm_dtype_out(
     const t2r_tensor* self, const t2r_tensor* mat2, t2r_dtype out_dtype, t2r_tensor* out);
+
+/**
+ * broadcast_tensors(Tensor[] tensors) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_broadcast_tensors(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * broadcast_to(Tensor(a) self, SymInt[] size) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_broadcast_to(
+    const t2r_tensor* self, const int64_t* size, size_t size_len, t2r_tensor** result);
 
 /**
  * cat(Tensor[] tensors, int dim=0) -> Tensor
@@ -2208,6 +2269,20 @@ t2r_status t2r_clone(
     const t2r_tensor* self, const t2r_memory_format* memory_format, t2r_tensor** result);
 
 /**
+ * column_stack(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_column_stack(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * column_stack.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_column_stack_out(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
+
+/**
  * complex(Tensor real, Tensor imag) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2220,6 +2295,38 @@ t2r_status t2r_complex(const t2r_tensor* real, const t2r_tensor* imag, t2r_tenso
  * Changes `out`.
  */
 t2r_status t2r_complex_out(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor* out);
+
+/**
+ * concat(Tensor[] tensors, int dim=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_concat(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor** result);
+
+/**
+ * concat.out(Tensor[] tensors, int dim=0, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_concat_out(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor* out);
+
+/**
+ * concatenate(Tensor[] tensors, int dim=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_concatenate(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor** result);
+
+/**
+ * concatenate.out(Tensor[] tensors, int dim=0, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_concatenate_out(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor* out);
 
 /**
  * conj(Tensor(a) self) -> Tensor(a)
@@ -2593,6 +2700,37 @@ t2r_status t2r_dropout(const t2r_tensor* input, double p, t2r_bool train, t2r_te
 t2r_status t2r_dropout_(t2r_tensor* self, double p, t2r_bool train);
 
 /**
+ * dsplit.int(Tensor(a -> *) self, int sections) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_dsplit(
+    const t2r_tensor* self, int64_t sections, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * dsplit.array(Tensor(a -> *) self, int[] indices) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_dsplit_array(
+    const t2r_tensor* self, const int64_t* indices, size_t indices_len, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * dstack(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_dstack(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * dstack.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_dstack_out(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
+
+/**
  * einsum(str equation, Tensor[] tensors, *, int[]? path=None) -> Tensor
  *
  * `path` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -2818,6 +2956,20 @@ t2r_status t2r_flip(
     const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result);
 
 /**
+ * fliplr(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fliplr(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * flipud(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_flipud(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * floor(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -3017,6 +3169,37 @@ t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other);
  * Changes `self`.
  */
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * hsplit.int(Tensor(a -> *) self, int sections) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_hsplit(
+    const t2r_tensor* self, int64_t sections, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * hsplit.array(Tensor(a -> *) self, int[] indices) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_hsplit_array(
+    const t2r_tensor* self, const int64_t* indices, size_t indices_len, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * hstack(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_hstack(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * hstack.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_hstack_out(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
 
 /**
  * imag(Tensor(a) self) -> Tensor(a)
@@ -3842,6 +4025,23 @@ t2r_status t2r_mm_dtype(
  */
 t2r_status t2r_mm_dtype_out(
     const t2r_tensor* self, const t2r_tensor* mat2, t2r_dtype out_dtype, t2r_tensor* out);
+
+/**
+ * moveaxis.intlist(Tensor(a) self, int[] source, int[] destination) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_moveaxis(
+    const t2r_tensor* self, const int64_t* source, size_t source_len, const int64_t* destination,
+    size_t destination_len, t2r_tensor** result);
+
+/**
+ * moveaxis.int(Tensor(a) self, int source, int destination) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_moveaxis_int(
+    const t2r_tensor* self, int64_t source, int64_t destination, t2r_tensor** result);
 
 /**
  * movedim.intlist(Tensor(a) self, int[] source, int[] destination) -> Tensor(a)
@@ -4767,6 +4967,13 @@ t2r_status t2r_randperm_out(int64_t n, t2r_tensor* out);
 t2r_status t2r_randperm_generator_out(int64_t n, t2r_generator* generator, t2r_tensor* out);
 
 /**
+ * ravel(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_ravel(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * real(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -5080,6 +5287,14 @@ t2r_status t2r_roll(
     size_t dims_len, t2r_tensor** result);
 
 /**
+ * rot90(Tensor self, int k=1, int[] dims=[0,1]) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_rot90(
+    const t2r_tensor* self, int64_t k, const int64_t* dims, size_t dims_len, t2r_tensor** result);
+
+/**
  * round(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -5120,6 +5335,20 @@ t2r_status t2r_round__decimals(t2r_tensor* self, int64_t decimals);
  * Changes `out`.
  */
 t2r_status t2r_round_decimals_out(const t2r_tensor* self, int64_t decimals, t2r_tensor* out);
+
+/**
+ * row_stack(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_row_stack(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * row_stack.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_row_stack_out(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
 
 /**
  * rsqrt(Tensor self) -> Tensor
@@ -5752,6 +5981,34 @@ t2r_status t2r_sum_intlist_out(
     const t2r_dtype* dtype, t2r_tensor* out);
 
 /**
+ * swapaxes(Tensor(a) self, int axis0, int axis1) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_swapaxes(const t2r_tensor* self, int64_t axis0, int64_t axis1, t2r_tensor** result);
+
+/**
+ * swapaxes_(Tensor(a!) self, int axis0, int axis1) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_swapaxes_(t2r_tensor* self, int64_t axis0, int64_t axis1);
+
+/**
+ * swapdims(Tensor(a) self, int dim0, int dim1) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_swapdims(const t2r_tensor* self, int64_t dim0, int64_t dim1, t2r_tensor** result);
+
+/**
+ * swapdims_(Tensor(a!) self, int dim0, int dim1) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_swapdims_(t2r_tensor* self, int64_t dim0, int64_t dim1);
+
+/**
  * t(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -5827,6 +6084,14 @@ t2r_status t2r_tensor_split_indices(
 t2r_status t2r_tensor_split_tensor_indices_or_sections(
     const t2r_tensor* self, const t2r_tensor* tensor_indices_or_sections, int64_t dim,
     t2r_tensor*** result, size_t* result_len);
+
+/**
+ * tile(Tensor self, SymInt[] dims) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_tile(
+    const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result);
 
 /**
  * _to_copy(Tensor self, *, ScalarType? dtype=None, Layout? layout=None, Device? device=None,
@@ -5925,6 +6190,15 @@ t2r_status t2r_unbind(
     const t2r_tensor* self, int64_t dim, t2r_tensor*** result, size_t* result_len);
 
 /**
+ * unflatten.int(Tensor(a) self, int dim, SymInt[] sizes) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_unflatten(
+    const t2r_tensor* self, int64_t dim, const int64_t* sizes, size_t sizes_len,
+    t2r_tensor** result);
+
+/**
  * unfold(Tensor(a) self, int dimension, int size, int step) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -6015,6 +6289,13 @@ t2r_status t2r_view(
 t2r_status t2r_view_dtype(const t2r_tensor* self, t2r_dtype dtype, t2r_tensor** result);
 
 /**
+ * view_as(Tensor(a) self, Tensor other) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_view_as(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
  * view_as_complex(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -6027,6 +6308,37 @@ t2r_status t2r_view_as_complex(const t2r_tensor* self, t2r_tensor** result);
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_view_as_real(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * vsplit.int(Tensor(a -> *) self, int sections) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_vsplit(
+    const t2r_tensor* self, int64_t sections, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * vsplit.array(Tensor(a -> *) self, int[] indices) -> Tensor(a)[]
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_vsplit_array(
+    const t2r_tensor* self, const int64_t* indices, size_t indices_len, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * vstack(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_vstack(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * vstack.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_vstack_out(t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
 
 /**
  * where.self(Tensor condition, Tensor self, Tensor other) -> Tensor
@@ -6158,6 +6470,30 @@ t2r_status t2r_cat_names(
 
 /** cat.names_out(Tensor[] tensors, Dimname dim, *, Tensor(a!) out) -> Tensor(a!) */
 t2r_status t2r_cat_names_out(
+    t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor* out);
+
+/**
+ * concat.names(Tensor[] tensors, Dimname dim) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_concat_names(
+    t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor** result);
+
+/** concat.names_out(Tensor[] tensors, Dimname dim, *, Tensor(a!) out) -> Tensor(a!) */
+t2r_status t2r_concat_names_out(
+    t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor* out);
+
+/**
+ * concatenate.names(Tensor[] tensors, Dimname dim) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_concatenate_names(
+    t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor** result);
+
+/** concatenate.names_out(Tensor[] tensors, Dimname dim, *, Tensor(a!) out) -> Tensor(a!) */
+t2r_status t2r_concatenate_names_out(
     t2r_tensor* const* tensors, size_t tensors_len, const char* dim, t2r_tensor* out);
 
 /**
@@ -6613,6 +6949,15 @@ t2r_status t2r_transpose_dimname(
  */
 t2r_status t2r_unbind_dimname(
     const t2r_tensor* self, const char* dim, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * unflatten.Dimname(Tensor(a) self, Dimname dim, SymInt[] sizes, Dimname[] names) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_unflatten_dimname(
+    const t2r_tensor* self, const char* dim, const int64_t* sizes, size_t sizes_len,
+    const char* const* names, size_t names_len, t2r_tensor** result);
 
 /**
  * var.names_dim(Tensor self, Dimname[1] dim, bool unbiased=True, bool keepdim=False) -> Tensor

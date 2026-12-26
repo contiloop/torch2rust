@@ -829,3 +829,77 @@ pub fn diagonal_scatter(
 ) -> Result<Tensor> {
     scatter_into(input, src, |x| ops::diagonal::call(x, offset, dim1, dim2))
 }
+
+pub fn unflatten(input: &Tensor, dim: i64, sizes: &[i64]) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    torch_check!(!sizes.is_empty(), "unflatten: sizes must be non-empty");
+    torch_check!(input.dim() > 0, "unflatten got an unexpected error:");
+    let inferred = infer_size(sizes, input.try_size(dim)?)?;
+    let mut shape = input.sizes().to_vec();
+    shape.splice(dim as usize..=dim as usize, inferred);
+    ops::view::call(input, &shape)
+}
+
+pub fn tile(input: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    let mut repeats = vec![1; (input.dim() as usize).saturating_sub(dims.len())];
+    repeats.extend_from_slice(dims);
+    ops::repeat::call(input, &repeats)
+}
+
+pub fn broadcast_tensors(tensors: &[Tensor]) -> Result<Vec<Tensor>> {
+    let shape = tensors.iter().try_fold(DimVector::new(), |shape, t| {
+        crate::expand_utils::infer_size(&shape, &t.sizes())
+    })?;
+    tensors.iter().map(|t| crate::expand_utils::expand_size(t, &shape)).collect()
+}
+
+pub fn split_axis<const N: i64>(
+    input: &Tensor,
+    sections: Option<i64>,
+    indices: &[i64],
+) -> Result<Vec<Tensor>> {
+    torch_check!(input.dim() >= N, "expected at least {N} dimensions, got {}", input.dim());
+    let dim = match N {
+        1 if input.dim() > 1 => 1,
+        3 => 2,
+        _ => 0,
+    };
+    if let Some(n) = sections {
+        torch_check!(
+            n > 0 && input.try_size(dim)? % n == 0,
+            "dimension {dim} is not divisible by the split_size {n}"
+        );
+        ops::tensor_split::call(input, n, dim)
+    } else {
+        ops::tensor_split_indices::call(input, indices, dim)
+    }
+}
+
+pub fn stack_axes<const N: usize>(tensors: &[Tensor], out: Option<&Tensor>) -> Result<Tensor> {
+    use super::tensor_transformations::atleast_sequence;
+    torch_check!(!tensors.is_empty(), "expected a non-empty TensorList");
+    let tensors = if N == 0 {
+        tensors
+            .iter()
+            .map(|x| {
+                if x.dim() <= 1 {
+                    ops::reshape::call(x, &[x.numel(), 1])
+                } else {
+                    Ok(x.shallow_clone())
+                }
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        atleast_sequence::<N>(tensors)?
+    };
+    let dim = match N {
+        0 => 1,
+        1 if tensors[0].dim() > 1 => 1,
+        3 => 2,
+        _ => 0,
+    };
+    match out {
+        Some(out) => ops::cat_out::call(&tensors, dim, out),
+        None => ops::cat::call(&tensors, dim),
+    }
+}

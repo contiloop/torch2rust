@@ -56,3 +56,78 @@ fn shapes_bindings(namespace: Namespace) -> Vec<&'static Binding> {
         )],
     }
 }
+
+fn tensor_args(args: &Bound<'_, PyTuple>, unpack: bool) -> PyResult<Vec<Tensor>> {
+    let tensors = if unpack && args.len() == 1 && !is_tensor(&args.get_item(0)?) {
+        args.get_item(0)?.try_iter()?.collect::<PyResult<Vec<_>>>()?
+    } else {
+        args.iter().collect()
+    };
+    tensors
+        .iter()
+        .map(|x| {
+            as_tensor(x).map(Tensor::shallow_clone).ok_or_else(|| {
+                PyTypeError::new_err(format!("expected a Tensor, got {}", type_name(x)))
+            })
+        })
+        .collect()
+}
+
+macro_rules! atleast {
+    ($name:ident, $seq:ident) => {
+        #[pyfunction]
+        #[pyo3(signature = (*tensors))]
+        fn $name<'py>(tensors: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
+            use crate::utils::wrap_outputs::IntoObject;
+            let py = tensors.py();
+            let single = tensors.len() == 1 && is_tensor(&tensors.get_item(0)?);
+            let xs = tensor_args(tensors, true)?;
+            if single {
+                crate::exceptions::without_gil(py, || ops::$name::call(&xs[0]))?.into_object(py)
+            } else {
+                crate::exceptions::without_gil(py, || ops::$seq::call(&xs))?.into_object(py)
+            }
+        }
+    };
+}
+atleast!(atleast_1d, atleast_1d_sequence);
+atleast!(atleast_2d, atleast_2d_sequence);
+atleast!(atleast_3d, atleast_3d_sequence);
+
+#[pyfunction]
+#[pyo3(signature = (*tensors))]
+fn broadcast_tensors<'py>(tensors: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
+    use crate::utils::wrap_outputs::IntoObject;
+    let py = tensors.py();
+    let xs = tensor_args(tensors, false)?;
+    crate::exceptions::without_gil(py, || ops::broadcast_tensors::call(&xs))?.into_object(py)
+}
+
+#[pyfunction]
+#[pyo3(signature = (*shapes))]
+fn broadcast_shapes<'py>(shapes: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
+    use crate::exceptions::OrRaise;
+    let mut result = DimVector::new();
+    for shape in shapes.iter() {
+        let dims = if check_long(&shape)? {
+            vec![unpack_index(&shape)?]
+        } else {
+            shape.extract::<Vec<i64>>()?
+        };
+        if dims.iter().any(|&d| d < 0) {
+            return Err(PyValueError::new_err(
+                "Attempting to broadcast a dimension with negative length!",
+            ));
+        }
+        result = torch2rust_aten::expand_utils::infer_size(&result, &dims).or_raise()?;
+    }
+    Ok(crate::size::size_object(shapes.py(), &result)?.into_any())
+}
+
+fn add_shape_functions(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(atleast_1d, module)?)?;
+    module.add_function(wrap_pyfunction!(atleast_2d, module)?)?;
+    module.add_function(wrap_pyfunction!(atleast_3d, module)?)?;
+    module.add_function(wrap_pyfunction!(broadcast_shapes, module)?)?;
+    module.add_function(wrap_pyfunction!(broadcast_tensors, module)?)
+}

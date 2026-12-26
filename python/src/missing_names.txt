@@ -174,7 +174,6 @@ member torch.Tensor.bitwise_right_shift
 member torch.Tensor.bitwise_right_shift_
 member torch.Tensor.bitwise_xor
 member torch.Tensor.bitwise_xor_
-member torch.Tensor.broadcast_to
 member torch.Tensor.cauchy_
 member torch.Tensor.ccol_indices
 member torch.Tensor.chalf
@@ -212,7 +211,6 @@ member torch.Tensor.dim_order
 member torch.Tensor.dist
 member torch.Tensor.divide
 member torch.Tensor.divide_
-member torch.Tensor.dsplit
 member torch.Tensor.eig
 member torch.Tensor.erf
 member torch.Tensor.erf_
@@ -228,8 +226,6 @@ member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
 member torch.Tensor.fix
 member torch.Tensor.fix_
-member torch.Tensor.fliplr
-member torch.Tensor.flipud
 member torch.Tensor.float_power
 member torch.Tensor.float_power_
 member torch.Tensor.floor_divide
@@ -257,7 +253,6 @@ member torch.Tensor.heaviside
 member torch.Tensor.heaviside_
 member torch.Tensor.histc
 member torch.Tensor.histogram
-member torch.Tensor.hsplit
 member torch.Tensor.hypot
 member torch.Tensor.hypot_
 member torch.Tensor.i0
@@ -324,7 +319,6 @@ member torch.Tensor.matrix_power
 member torch.Tensor.median
 member torch.Tensor.mode
 member torch.Tensor.module_load
-member torch.Tensor.moveaxis
 member torch.Tensor.msort
 member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.multiply
@@ -367,7 +361,6 @@ member torch.Tensor.qscheme
 member torch.Tensor.quantile
 member torch.Tensor.rad2deg
 member torch.Tensor.rad2deg_
-member torch.Tensor.ravel
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.reinforce
@@ -382,7 +375,6 @@ member torch.Tensor.resize
 member torch.Tensor.resize_as
 member torch.Tensor.resize_as_
 member torch.Tensor.resize_as_sparse_
-member torch.Tensor.rot90
 member torch.Tensor.row_indices
 member torch.Tensor.scatter_reduce
 member torch.Tensor.scatter_reduce_
@@ -409,15 +401,10 @@ member torch.Tensor.subtract
 member torch.Tensor.subtract_
 member torch.Tensor.sum_to_size
 member torch.Tensor.svd
-member torch.Tensor.swapaxes
-member torch.Tensor.swapaxes_
-member torch.Tensor.swapdims
-member torch.Tensor.swapdims_
 member torch.Tensor.symeig
 member torch.Tensor.take_along_dim
 member torch.Tensor.tan
 member torch.Tensor.tan_
-member torch.Tensor.tile
 member torch.Tensor.to_dense
 member torch.Tensor.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
 member torch.Tensor.to_padded_tensor
@@ -435,7 +422,6 @@ member torch.Tensor.trunc
 member torch.Tensor.trunc_
 member torch.Tensor.type
 member torch.Tensor.type_as
-member torch.Tensor.unflatten
 member torch.Tensor.unique
 member torch.Tensor.unique_consecutive
 member torch.Tensor.unsafe_chunk
@@ -443,9 +429,7 @@ member torch.Tensor.unsafe_split
 member torch.Tensor.unsafe_split_with_sizes
 member torch.Tensor.values
 member torch.Tensor.vdot
-member torch.Tensor.view_as
 member torch.Tensor.volatile
-member torch.Tensor.vsplit
 member torch.Tensor.xlogy
 member torch.Tensor.xlogy_
 member torch.Tensor.xpu Support for this hardware backend comes after 0.2.0.
@@ -551,9 +535,6 @@ name torch.atan2
 name torch.atan_
 name torch.atanh
 name torch.atanh_
-name torch.atleast_1d
-name torch.atleast_2d
-name torch.atleast_3d
 class torch.autocast
 name torch.autocast_decrement_nesting
 name torch.autocast_increment_nesting
@@ -653,9 +634,6 @@ name torch.bitwise_right_shift
 name torch.bitwise_xor
 name torch.blackman_window
 name torch.block_diag
-name torch.broadcast_shapes
-name torch.broadcast_tensors
-name torch.broadcast_to
 name torch.bucketize
 name torch.cartesian_prod
 name torch.ccol_indices_copy
@@ -674,13 +652,10 @@ name torch.clear_autocast_cache
 name torch.clip
 name torch.clip_
 name torch.col_indices_copy
-name torch.column_stack
 name torch.combinations
 name torch.compile Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.compiled_with_cxx11_abi
 module torch.compiler Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.concat
-name torch.concatenate
 name torch.cond Compilation, TorchScript and program transformations come after 0.2.0.
 module torch.contrib Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.conv3d
@@ -826,8 +801,6 @@ module torch.distributed Distributed training, multiprocessing and multi-GPU ope
 module torch.distributions
 name torch.divide
 name torch.dsmm
-name torch.dsplit
-name torch.dstack
 name torch.eig
 name torch.embedding_bag
 name torch.embedding_renorm_
@@ -860,8 +833,6 @@ name torch.feature_dropout_
 module torch.fft
 name torch.fix
 name torch.fix_
-name torch.fliplr
-name torch.flipud
 name torch.float_power
 name torch.floor_divide
 name torch.fmax
@@ -878,13 +849,8 @@ name torch.frombuffer
 module torch.func Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.functional.Tensor
 name torch.functional.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.functional.atleast_1d
-name torch.functional.atleast_2d
-name torch.functional.atleast_3d
 name torch.functional.block_diag
 name torch.functional.boolean_dispatch
-name torch.functional.broadcast_shapes
-name torch.functional.broadcast_tensors
 name torch.functional.cartesian_prod
 name torch.functional.cdist
 name torch.functional.chain_matmul
@@ -939,9 +905,7 @@ name torch.histc
 name torch.histogram
 name torch.histogramdd
 name torch.hsmm
-name torch.hsplit
 name torch.hspmm
-name torch.hstack
 module torch.hub Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.hypot
 name torch.i0
@@ -1078,7 +1042,6 @@ name torch.mkldnn_max_pool3d Vendor-specific formats and library state are outsi
 name torch.mkldnn_rnn_layer
 name torch.mode
 module torch.monitor Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.moveaxis
 name torch.mps.compile_shader Specialized GPU programming interfaces come after 0.2.0.
 module torch.mps.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.msort
@@ -1789,7 +1752,6 @@ name torch.randint_like
 name torch.random.fork_rng
 name torch.random.thread_safe_generator
 name torch.range
-name torch.ravel
 name torch.remainder
 name torch.renorm
 name torch.repeat_interleave
@@ -1865,9 +1827,7 @@ name torch.rnn_relu
 name torch.rnn_relu_cell
 name torch.rnn_tanh
 name torch.rnn_tanh_cell
-name torch.rot90
 name torch.row_indices_copy
-name torch.row_stack
 name torch.rrelu
 name torch.rrelu_
 name torch.rsub
@@ -1960,8 +1920,6 @@ module torch.storage
 name torch.subtract
 name torch.svd
 name torch.svd_lowrank
-name torch.swapaxes
-name torch.swapdims
 name torch.sym_constrain_range Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.sym_constrain_range_for_size Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.sym_float Compilation, TorchScript and program transformations come after 0.2.0.
@@ -1983,7 +1941,6 @@ module torch.testing
 name torch.thread_safe_generator
 name torch.threshold
 name torch.threshold_
-name torch.tile
 name torch.to_dlpack
 module torch.torch_version
 name torch.trace
@@ -2004,7 +1961,6 @@ class torch.types.SymFloat Compilation, TorchScript and program transformations 
 class torch.types.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.types.py_sym_types
 name torch.unbind_copy
-name torch.unflatten
 name torch.unfold_copy
 name torch.unify_type_list Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.unique
@@ -2116,8 +2072,6 @@ name torch.view_as_complex_copy
 name torch.view_as_real_copy
 name torch.view_copy
 name torch.vmap Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.vsplit
-name torch.vstack
 name torch.wait Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.while_loop Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.xlogy

@@ -15,3 +15,4 @@ cpu 180 integer_types
 aten 165 padding
 aten 166 view_scatter
 aten 167 linear_indexing
+aten 168 rearrangements
