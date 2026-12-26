@@ -62,17 +62,18 @@ def is_wanted(call):
 
 
 def weight(output, period):
-    return aten_ops.pattern(output.numel(), output.dtype, period).reshape(output.shape)
+    values = aten_ops.pattern(output.numel(), output.dtype, period).reshape(output.shape)
+    return values.to(output.device) if output.is_cuda else values
 
 
-def forward(call, wants_grad):
+def forward(call, wants_grad, device="cpu"):
     """The leaves by name, and the results."""
     name, _, overload = call["op"].partition(".")
     function = getattr(getattr(torch.ops.aten, name), overload or "default")
     leaves, arguments = {}, {}
 
     def make(name, spec):
-        tensor = aten_ops.make(spec, "cpu")
+        tensor = aten_ops.make(spec, "cpu" if name == "tensor_indices_or_sections" else device)
         if wants_grad and name in call["requires_grad"]:
             leaves[name] = tensor.requires_grad_()
             if call["op"].partition(".")[0].endswith("_") and name == "self":
@@ -85,7 +86,7 @@ def forward(call, wants_grad):
         elif isinstance(value, list) and any(aten_ops.is_tensor(item) for item in value):
             arguments[n] = [make(f"{n}.{i}", item) if item else None for i, item in enumerate(value)]
         else:
-            arguments[n] = aten_ops.convert(value, "cpu")
+            arguments[n] = aten_ops.convert(value, device)
     torch.manual_seed(1)
     results = function(**arguments)
     results = results if isinstance(results, (list, tuple)) else [results]
@@ -101,11 +102,13 @@ def failure(error):
     return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
 
 
-def gradients(call, store):
+def gradients(call, store, device="cpu"):
     """What the call yields, or ``None`` when it is of no interest."""
     try:
-        leaves, results = forward(call, True)
+        leaves, results = forward(call, True, device)
     except Exception as error:  # noqa: BLE001
+        if device == "cuda":
+            return failure(error)
         try:
             forward(call, False)
         except Exception:  # noqa: BLE001
@@ -121,7 +124,7 @@ def gradients(call, store):
         record["first"] = failure(error)
         return record
     record["first"] = {name: store(leaf.grad) for name, leaf in leaves.items()}
-    leaves, results = forward(call, True)
+    leaves, results = forward(call, True, device)
     roots = [result for result in results if result.requires_grad]
     try:
         first = torch.autograd.grad(

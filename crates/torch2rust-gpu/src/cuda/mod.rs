@@ -57,6 +57,7 @@
 //!
 //! ```text
 //! cargo xtask setup
+//! uv sync --locked --project tests/nvidia
 //! TORCH2RUST_EXPERIMENTAL_CUDA=1 cargo test -p torch2rust-gpu --features cuda --test ops --test special_values
 //! ```
 

@@ -1,0 +1,94 @@
+name: Prepare the NVIDIA tests
+on:
+  workflow_dispatch:
+  push:
+    branches: ['nvidia/*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvidia-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # glibc 2.35. The LLVM that CubeCL downloads needs at least 2.34.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_HOME: /opt/cargo
+      RUSTUP_HOME: /opt/rustup
+      OMP_NUM_THREADS: '2'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - run: |
+          apt-get update -qq
+          apt-get install -qy --no-install-recommends build-essential ca-certificates curl git python3 python3-pip zstd pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --no-deps uv==0.14.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: compiled
+        with:
+          path: |
+            /opt/cargo/registry
+            ~/.cache/tracel
+            ~/.local/share/tracel
+            target/release
+          restore-keys: nvidia-
+          key: nvidia-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'tests/nvidia/build.sh') }}
+      - run: bash tests/nvidia/build.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.compiled.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /opt/cargo/registry
+            ~/.cache/tracel
+            ~/.local/share/tracel
+            target/release
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nvidia
+          path: |
+            nvidia.tar.gz
+            SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+
+  trial:
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The same base image as the rental, without a driver, a checkout or any build tools.
+    container: nvidia/cuda:12.6.3-base-ubuntu22.04@sha256:a10f328daee4e6797838a34d5eab69618b907f6313f5e6370dc6ea0105ae9628
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: nvidia
+      - name: Unpack and start every program without a GPU
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS
+          mkdir /trial
+          cd /trial
+          tar -xzf "$GITHUB_WORKSPACE/nvidia.tar.gz"
+          grep -Fx "$GITHUB_SHA" commit
+          result=0
+          bash tests/nvidia/run.sh 15 --dry || result=$?
+          test "$result" = 77
+          grep -Fx 'No usable NVIDIA GPU' results/status
+          tar -tzf results.tar.gz
+          du -sh . bin tests/nvidia/.venv
+          df -h .

@@ -53,7 +53,7 @@ impl Convolution {
 
 #[test]
 fn large_convolutions_are_as_exact_as_rounding_allows() {
-    if !torch::mps::is_available() {
+    if !torch::mps::is_available() && !torch::cuda::is_available() {
         println!("skipped, because this machine has no GPU for torch2rust");
         return;
     }
@@ -79,7 +79,9 @@ fn large_convolutions_are_as_exact_as_rounding_allows() {
         let (weight, bias) = (torch::randn(convolution.weight), torch::randn([outputs]));
         let exact = |x: &Tensor| x.to(torch::float64);
         let square = |x: &Tensor| exact(x).square();
-        let gpu = |x: &Tensor| x.to(torch::device("mps"));
+        let gpu = |x: &Tensor| {
+            x.to(torch::device(if torch::cuda::is_available() { "cuda" } else { "mps" }))
+        };
         let forward = |of: &dyn Fn(&Tensor) -> Tensor| {
             convolution.forward(&of(&x), &of(&weight), &of(&bias)).unwrap()
         };
@@ -113,7 +115,7 @@ fn numbers(size: [i64; 4]) -> Tensor {
 /// kernel takes care. Here are the longest sums, compared in the way of the suites with their tolerance.
 #[test]
 fn gradients_of_weights_stay_exact_with_many_images() {
-    if !torch::mps::is_available() {
+    if !torch::mps::is_available() && !torch::cuda::is_available() {
         println!("skipped, because this machine has no GPU for torch2rust");
         return;
     }
@@ -133,7 +135,9 @@ fn gradients_of_weights_stay_exact_with_many_images() {
             let [_, grad, _] = convolution.backward(&of(&grad), &of(&x), &of(&weight));
             grad
         };
-        let actual = backward(&|x| x.to(torch::device("mps")));
+        let actual = backward(&|x| {
+            x.to(torch::device(if torch::cuda::is_available() { "cuda" } else { "mps" }))
+        });
         let exact = backward(&|x| x.to(torch::float64));
         let error = error(&actual, &exact, &exact.abs().clamp_min(1.0));
         println!("{images}x{inputs}x{height}x{width} to {outputs}: {error:.1e}");

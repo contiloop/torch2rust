@@ -380,13 +380,22 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
             || setting.known_difference(call, expected).is_some();
         // The suite finds the variants by itself, and so also those that nobody selected.
         if is_known || (case.name == "variants" && !exists(call)) {
+            if setting.device().is_cuda() {
+                println!("not supported yet: {call}");
+            }
             skipped += 1;
             continue;
         }
         let Err(why) = check(case, call, expected, setting) else { continue };
         if why.error.as_ref().is_some_and(|error| setting.accepts(call, error)) {
+            if setting.device().is_cuda() {
+                println!("not supported yet: {call}");
+            }
             skipped += 1;
             continue;
+        }
+        if setting.device().is_cuda() {
+            println!("different: {call}");
         }
         failed += 1;
         let stage = why.what.split(':').next().unwrap().to_owned();

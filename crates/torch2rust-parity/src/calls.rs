@@ -391,6 +391,9 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         if expected.get("skipped").is_some()
             || setting.is_known_difference(&case.name, call, expected)
         {
+            if setting.device(call).is_cuda() {
+                println!("not supported yet: {call}");
+            }
             skipped += 1;
             continue;
         }
@@ -399,6 +402,9 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             // The suites find the variants by themselves, and so also those that nobody selected.
             let is_found = ["variants", "values"].contains(&case.name.as_str());
             assert!(is_found, "there is no operator {}", call["op"]);
+            if setting.device(call).is_cuda() {
+                println!("not supported yet: {call}");
+            }
             skipped += 1;
             continue;
         };
@@ -407,8 +413,14 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         }
         if let Some(what) = difference(call, &actual, expected, setting) {
             if setting.accepts(call, &actual, expected) {
+                if setting.device(call).is_cuda() {
+                    println!("not supported yet: {call}");
+                }
                 skipped += 1;
                 continue;
+            }
+            if setting.device(call).is_cuda() {
+                println!("different: {call}");
             }
             failed += 1;
             let key = (call["op"].as_str().unwrap().to_owned(), what);

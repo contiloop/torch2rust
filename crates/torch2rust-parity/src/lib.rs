@@ -78,12 +78,31 @@ struct RawTensor {
     nbytes: usize,
 }
 
+/// The unpacked test bundle, or the checkout in which Cargo built the tests.
+pub fn root() -> PathBuf {
+    std::env::var_os("TORCH2RUST_TEST_ROOT")
+        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), PathBuf::from)
+}
+
+fn cuda() -> bool {
+    std::env::var("TORCH2RUST_EXPERIMENTAL_CUDA").as_deref() == Ok("1")
+}
+
 impl Suite {
     /// Panics with an explanation when the suite cannot be produced, so that no test passes without
     /// its reference.
     pub fn load(name: &str) -> Suite {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let folder = root.join("target/parity");
+        let root = root();
+        let mut folder = root.join("target/parity");
+        if cuda() {
+            folder.push("cuda");
+            if name.starts_with("gpu_")
+                && let Ok(family) = std::env::var("TORCH2RUST_TEST_FAMILY")
+            {
+                assert!(family.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+                folder.push(family);
+            }
+        }
         let json = folder.join(format!("{name}.json"));
         if is_stale(&json, &root, name) {
             // Tests in several threads and programs want the same suite, and one of them makes it.
@@ -131,6 +150,9 @@ fn is_stale(json: &Path, root: &Path, name: &str) -> bool {
     let parity = root.join("tests/parity");
     let mut sources =
         vec![parity.join("generate.py"), parity.join("parity.py"), root.join("uv.lock")];
+    if cuda() {
+        sources.push(root.join("tests/nvidia/uv.lock"));
+    }
     sources.extend(suites_of(&parity, name));
     sources.into_iter().any(|path| modified(path).unwrap_or_else(SystemTime::now) > written)
 }
@@ -162,7 +184,8 @@ fn suites_of(parity: &Path, name: &str) -> Vec<PathBuf> {
 }
 
 fn generate(root: &Path, name: &str, folder: &Path) {
-    let python = root.join(".venv/bin/python");
+    let python =
+        root.join(if cuda() { "tests/nvidia/.venv/bin/python" } else { ".venv/bin/python" });
     assert!(python.exists(), "no Python environment; run `cargo xtask setup`");
     let output = Command::new(python)
         .arg(root.join("tests/parity/generate.py"))

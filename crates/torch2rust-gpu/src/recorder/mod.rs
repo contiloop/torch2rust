@@ -405,7 +405,12 @@ fn defined_kernels() -> BTreeSet<(String, Option<String>)> {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/native");
     let mut kernels = BTreeSet::new();
     for entry in std::fs::read_dir(folder).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let path = entry.unwrap().path();
+        // The folder `registration` only connects kernels with operators.
+        if path.is_dir() {
+            continue;
+        }
+        let text = std::fs::read_to_string(path).unwrap();
         // The names at the beginning of the lines between two braces.
         let variants = |start: &str| -> Vec<String> {
             let Some((_, block)) = text.split_once(start) else { return Vec::new() };

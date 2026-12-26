@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import itertools
+from suites import gpu_cuda
 from suites.gpu_ops import LAYOUTS, T, V, call, dtype, indices
 
 
@@ -40,8 +41,8 @@ def shapes():
             yield call("triu", self=T(size, layout=layout), diagonal=k)
         yield call("flip", self=T(size, layout=layout), dims=[0, -1])
         yield call("roll", self=T(size, layout=layout), shifts=[3, -7], dims=[0, 1])
-    yield call("arange", "meta", end=70_000, dtype=dtype("int64"), device={"device": "mps"})
-    yield call("linspace", "meta", start=-1.5, end=7, steps=3000, device={"device": "mps"})
+    yield call("arange", "meta", end=70_000, dtype=dtype("int64"), device={"device": gpu_cuda.DEVICE})
+    yield call("linspace", "meta", start=-1.5, end=7, steps=3000, device={"device": gpu_cuda.DEVICE})
 
 
 # Images, channels in and out, groups, kernel, image and the other settings. Blocks have 8 positions and 8

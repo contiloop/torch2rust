@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The calls of ``aten_ops`` with all tensors on the GPU.
 
-Every call runs twice. The run on the CPU says what the result looks like and which error a call
-gives, because the operators of torch2rust share that between the devices, while the kernels of
+CUDA runs directly on PyTorch CUDA, including errors. On a Mac every call runs twice.
+The run on the CPU says what the result looks like and which error a call gives, because the operators
+of torch2rust share that between the devices, while the kernels of
 PyTorch for ``mps`` differ from its other ones in many strides and errors. The elements are those of
 the run on ``mps``.
 
@@ -27,7 +28,7 @@ import warnings
 
 import torch
 from parity import Case
-from suites import aten_ops, operators
+from suites import aten_ops, gpu_cuda, operators
 
 # Depends on tests/parity/suites/gpu_aten
 
@@ -37,13 +38,13 @@ ABORTS = tuple(operators.contributions("gpu_aten", "aborts_on_mps"))
 
 
 def on_gpu(value):
-    """The arguments of a call with ``float32`` instead of ``float64`` tensors, and with ``mps``
+    """The arguments of a call with ``float32`` instead of ``float64`` tensors, and with the GPU
     instead of ``meta`` where they name a device."""
     if aten_ops.is_tensor(value):
         return dict(value, dtype="float32") if value["dtype"] == "float64" else value
     if isinstance(value, list):
         return [on_gpu(item) for item in value]
-    return {"device": "mps"} if value == {"device": "meta"} else value
+    return {"device": gpu_cuda.DEVICE} if value == {"device": "meta"} else value
 
 
 def on_cpu(value):
@@ -96,6 +97,9 @@ def aborts_on_mps(call):
 
 
 def family(name, calls):
+    if gpu_cuda.ENABLED:
+        return gpu_cuda.case(name, calls)
+
     def run():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -106,6 +110,9 @@ def family(name, calls):
 
 
 def cases():
+    if prepared := gpu_cuda.prepared("gpu_aten_ops"):
+        yield prepared
+        return
     for case in aten_ops.cases():
         calls = [call for call in copy.deepcopy(case.args["calls"]) if not any(crashes(call) for crashes in CRASHES)]
         for call in calls:

@@ -430,7 +430,7 @@ def test_training_and_freezing():
     same(run, works=True)
 
 
-@pytest.mark.parametrize("device", ["cpu", "mps"])
+@pytest.mark.parametrize("device", ["cpu", "mps"] + ["cuda"] * torch2rust.cuda.is_available())
 def test_to(device):
     if device == "mps" and not (torch.backends.mps.is_available() and torch2rust.backends.mps.is_available()):
         pytest.skip("this machine has no GPU of Apple")

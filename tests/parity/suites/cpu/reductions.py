@@ -15,13 +15,16 @@ def reductions():
         dims = [d for r in range(1, len(shape) + 1) for d in itertools.combinations(range(len(shape)), r)]
         layouts = [x] if len(shape) != 2 else list(itertools.islice(views(x), 3))
         for y in layouts:
+            # With one thread, PyTorch adds the 60,000 numbers of a view with gaps in few partial sums. Its
+            # result of 59826.098 is 5e-6 away from the exact 59826.426, ours of 59826.398 5e-7.
+            wide = {"in_float64": True} if dtype == torch.float32 and y.numel() > 50_000 else {}
             for dim in dims:
                 keep = len(dim) == 1
-                yield call("sum.dim_IntList", self=y, dim=dim, keepdim=keep)
+                yield call("sum.dim_IntList", wide, self=y, dim=dim, keepdim=keep)
                 yield call("amax", self=y, dim=dim, keepdim=keep)
                 yield call("amin", self=y, dim=dim, keepdim=keep)
                 if dtype.is_floating_point:
-                    yield call("mean.dim", self=y, dim=dim, keepdim=keep)
+                    yield call("mean.dim", wide, self=y, dim=dim, keepdim=keep)
                     yield call("var.correction", self=y, dim=dim, correction=1, keepdim=keep)
                     # PyTorch adds the powers one by one in the type of the input. For 40,000 numbers of
                     # `float32`, the error is larger than the tolerance.
@@ -38,7 +41,8 @@ def reductions():
                 yield call("prod.dim_int", self=torch.where(y.abs() > 1, y.sign(), 1), dim=dim)
                 yield call("any.dim", self=y > 2, dim=dim)
                 yield call("all.dim", self=y > -2, dim=dim)
-            for name in ["sum", "max", "min", "argmax", "argmin"]:
+            yield call("sum", wide, self=y)
+            for name in ["max", "min", "argmax", "argmin"]:
                 yield call(name, self=y)
             if dtype.is_floating_point:
                 yield call("std.correction", self=y, dim=None, correction=0)

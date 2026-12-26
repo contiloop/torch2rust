@@ -29,8 +29,7 @@ const LOSS_TOLERANCE: f64 = 1e-3;
 /// default seed.
 fn suite() -> Option<(Suite, Text, MutexGuard<'static, ()>)> {
     static TURN: Mutex<()> = Mutex::new(());
-    let path: PathBuf =
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/tinyshakespeare.txt").into();
+    let path: PathBuf = torch2rust_parity::root().join("data/tinyshakespeare.txt");
     if !path.exists() {
         let text = "skipped, because the data is missing; `cargo xtask data` downloads it";
         #[allow(clippy::explicit_write, reason = "`eprintln!` only shows it for tests that fail")]
@@ -47,6 +46,9 @@ fn case<'a>(suite: &'a Suite, name: &str) -> &'a Case {
 
 /// The CPU, and the GPU if this machine has one. PyTorch computes on the CPU for both.
 fn devices() -> Vec<(Device, Tolerance)> {
+    if torch::cuda::is_available() {
+        return vec![(torch::device("cuda"), Tolerance::gpu("float32"))];
+    }
     let mut devices = vec![(torch::device("cpu"), Tolerance::cpu("float32"))];
     if torch::mps::is_available() {
         devices.push((torch::device("mps"), Tolerance::gpu("float32")));

@@ -45,9 +45,14 @@ const CASES: &[(&str, fn())] = &[
         let first = torch::rand([4]).to_vec::<f32>();
         torch::manual_seed(3);
         assert_eq!(torch::rand([4]).to_vec::<f32>(), first);
-        if torch::mps::is_available() {
+        if torch::mps::is_available() || torch::cuda::is_available() {
             // The seed has to reach a GPU that was not used yet.
-            let on_gpu = || torch::rand([4]).to(torch::device("mps")).uniform_().to_vec::<f32>();
+            let on_gpu = || {
+                torch::rand([4])
+                    .to(torch::device(if torch::cuda::is_available() { "cuda" } else { "mps" }))
+                    .uniform_()
+                    .to_vec::<f32>()
+            };
             torch::manual_seed(3);
             let first = on_gpu();
             torch::manual_seed(3);
@@ -73,8 +78,9 @@ const CASES: &[(&str, fn())] = &[
         assert_eq!(value["x"].to_double(), 1.5);
     }),
     ("a device", || {
-        let result = Tensor::from_slice(&[1f32], [1]).try_to(torch::device("mps"));
-        match torch::mps::is_available() {
+        let result = Tensor::from_slice(&[1f32], [1])
+            .try_to(torch::device(if torch::cuda::is_available() { "cuda" } else { "mps" }));
+        match torch::mps::is_available() || torch::cuda::is_available() {
             true => assert_eq!(result.unwrap().to_vec::<f32>(), [1.0]),
             false => assert_eq!(result.unwrap_err().kind(), torch::ErrorKind::NotImplemented),
         }
