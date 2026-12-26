@@ -36,7 +36,16 @@ def compare(run, *, reference=None):
     tolerance = {}
     if expected.dtype in (torch.float32, torch.complex64) and expected.device.type == "mps":
         tolerance = {"rtol": 1e-4, "atol": 1e-4}
-    torch.testing.assert_close(values, expected.cpu(), equal_nan=True, **tolerance)
+    expected = expected.cpu()
+    if expected.is_complex() and expected.dtype != torch.complex32:
+        # The distance between two infinite numbers is NaN even if they are equal, so that a difference of one
+        # unit in the last place of the finite part would fail. Compare the parts of these with the same limits.
+        infinite = expected.isinf()
+        torch.testing.assert_close(
+            torch.view_as_real(values[infinite]), torch.view_as_real(expected[infinite]), equal_nan=True, **tolerance
+        )
+        values, expected = values[~infinite], expected[~infinite]
+    torch.testing.assert_close(values, expected, equal_nan=True, **tolerance)
     if expected.is_floating_point():
         zeros = expected.cpu() == 0
         assert torch.equal(values[zeros].signbit(), expected.cpu()[zeros].signbit())

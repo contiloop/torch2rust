@@ -226,13 +226,26 @@ impl Iterator for Indices {
     }
 }
 
+/// How many cores this process may run on, as `torch._utils.cpu_count` counts them. The standard library also
+/// looks at the share of time that a container has.
+fn cpu_count() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status")
+        && let Some(mask) = status.lines().find_map(|line| line.strip_prefix("Cpus_allowed:"))
+    {
+        let digits = mask.chars().filter_map(|digit| digit.to_digit(16));
+        return Some(digits.map(|digit| digit.count_ones() as usize).sum());
+    }
+    std::thread::available_parallelism().ok().map(Into::into)
+}
+
 #[doc(hidden)]
 pub fn check_worker_number_rationality(num_workers: usize) {
     if num_workers == 0 {
         return;
     }
-    let suggestion = if let Ok(cores) = std::thread::available_parallelism() {
-        if num_workers <= cores.get() {
+    let suggestion = if let Some(cores) = cpu_count() {
+        if num_workers <= cores {
             return;
         }
         let note =
