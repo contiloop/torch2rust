@@ -89,6 +89,19 @@ const ELEMENTWISE: &[Case] = cases! {
     "special_ndtri" [M], |x|ops::special_ndtri::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
     "special_log_ndtr" [M], |x|ops::special_log_ndtr::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
     "special_erfcx" [M], |x|ops::special_erfcx::call(&x[0].try_mul_scalar(0.05)?.try_add_scalar(0.45)?);
+    "copysign" [M,M], |x|ops::copysign::call(&x[0],&x[1]);
+    "copysign scalar" [M], |x|ops::copysign_scalar::call(&x[0],scalar(-1.5));
+    "ldexp" [M,M], |x|ops::ldexp::call(&x[0],&x[1]);
+    "nan_to_num" [M], |x|ops::nan_to_num::call(&x[0],None,None,None);
+    "logaddexp" [M,M], |x|ops::logaddexp::call(&x[0],&x[1]);
+    "logaddexp2" [M,M], |x|ops::logaddexp2::call(&x[0],&x[1]);
+    "logit" [M], |x|ops::logit::call(&x[0].try_mul_scalar(0.1)?.try_add_scalar(0.5)?,Some(0.01));
+    "xlogy" [M,M], |x|ops::xlogy::call(&x[0],&x[1]);
+    "xlogy number" [M], |x|ops::xlogy_scalar_self::call(scalar(1.5),&x[0]);
+    "xlogy scalar" [M], |x|ops::xlogy_scalar_other::call(&x[0],scalar(1.5));
+    "xlog1py" [M,M], |x|ops::special_xlog1py::call(&x[0],&x[1]);
+    "xlog1py number" [M], |x|ops::special_xlog1py_self_scalar::call(scalar(1.5),&x[0]);
+    "xlog1py scalar" [M], |x|ops::special_xlog1py_other_scalar::call(&x[0],scalar(1.5));
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);
@@ -142,4 +155,5 @@ tests! { elementwise ELEMENTWISE }
 
 // These nodes only raise the in-place derivative error in derivatives.yaml.
 // test_inplace_inverse_hyperbolic checks the errors against PyTorch.
-pub(super) const NOT_CHECKED: &[&str] = &["AcoshBackward1", "AsinhBackward1", "AtanhBackward1"];
+pub(super) const NOT_CHECKED: &[&str] =
+    &["NextafterBackward0", "AcoshBackward1", "AsinhBackward1", "AtanhBackward1"];

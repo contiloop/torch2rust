@@ -60,6 +60,8 @@ operations! {
         Frac => frac(x),
         Floor => floor(x),
         Log => log(x),
+        Logit => logit(x,eps),
+        NanToNum => nan_to_num(x,nan,pos,neg),
         Log1p => log1p(x),
         Reciprocal => reciprocal(x),
         Round => round(x),
@@ -496,4 +498,28 @@ pub(crate) fn special(it: &TensorIterator, op: Real) -> Result<()> {
         ));
     }
     real_kernel(it, op)
+}
+
+#[cube]
+fn logit<F: Float>(x: F, eps: F) -> F {
+    let one = F::from_int(1);
+    let hi = one - eps;
+    let v = select(eps < F::from_int(0), x, select(x < eps, eps, select(x > hi, hi, x)));
+    (v / (one - v)).ln()
+}
+#[cube]
+fn nan_to_num<F: Float>(x: F, nan: F, pos: F, neg: F) -> F {
+    select(
+        crate::native::elem::is_nan::<F>(x),
+        nan,
+        select(x == F::new(f32::INFINITY), pos, select(x == F::new(f32::NEG_INFINITY), neg, x)),
+    )
+}
+pub(crate) fn logit_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    let elem = Elem::real(it.common_dtype(), "logit")?;
+    elementwise(it, elem, Real::Logit, &[eps.unwrap_or(-1.).into()])
+}
+pub(crate) fn nan_to_num_kernel(it: &mut TensorIterator, values: [f64; 3]) -> Result<()> {
+    let elem = Elem::real(it.dtype(1), "nan_to_num")?;
+    elementwise(it, elem, Real::NanToNum, &values.map(Scalar::Double))
 }

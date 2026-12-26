@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+copysign copysign_ ldexp ldexp_ nan_to_num nan_to_num_ logaddexp logaddexp2 logit logit_ float_power float_power_ nextafter nextafter_ xlogy xlogy_ special_xlogy special_xlog1py special_logit
 erf erf_ erfc erfc_ erfinv erfinv_ special_erf special_erfc special_erfinv special_erfcx special_expit special_expm1 special_exp2 special_sinc special_log1p special_ndtr special_ndtri special_log_ndtr special_entr special_round special_chebyshev_polynomial_t special_chebyshev_polynomial_u special_chebyshev_polynomial_v special_chebyshev_polynomial_w special_hermite_polynomial_h special_hermite_polynomial_he special_laguerre_polynomial_l special_legendre_polynomial_p special_shifted_chebyshev_polynomial_t special_shifted_chebyshev_polynomial_u special_shifted_chebyshev_polynomial_v special_shifted_chebyshev_polynomial_w
 acos acos_ asin asin_ atan atan_ acosh acosh_ asinh asinh_ atanh atanh_ sinh sinh_ cosh cosh_ tan tan_ exp2 exp2_ expm1 expm1_ log2 log2_ log10 log10_ sinc sinc_ arccos arccos_ arcsin arcsin_ arctan arctan_ arccosh arccosh_ arcsinh arcsinh_ arctanh arctanh_ arctan2 arctan2_ deg2rad deg2rad_ rad2deg rad2deg_ atan2 atan2_
 bitwise_and bitwise_and_ bitwise_or bitwise_or_ bitwise_xor bitwise_xor_ bitwise_not bitwise_not_ logical_xor logical_xor_
@@ -26,4 +27,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (261, 571, 0);
+pub const COUNTS: (usize, usize, usize) = (280, 623, 0);

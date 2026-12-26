@@ -2,6 +2,14 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        copysign_out: binary_ops::binary_float_op_shape,
+        nextafter_out: binary_ops::binary_op_shape,
+        logaddexp_out: binary_ops::binary_op_shape,
+        logaddexp2_out: binary_ops::binary_op_shape,
+        xlogy_outtensor: binary_ops::binary_float_op_shape,
+        special_xlog1py_out: binary_ops::binary_float_op_shape,
+        logit_backward_grad_input: |o,a,b,_| binary_ops::binary_op_shape(o,a,b),
+
         erf_out: unary_float_op_shape,
         erfc_out: unary_float_op_shape,
         erfinv_out: unary_float_op_shape,
@@ -118,6 +126,23 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        float_power: |a,b|pow::float_power_tt(a,b,None),
+        float_power_scalar: |a,b|pow::float_power_st(a,b,None),
+        float_power_tensor_scalar: |a,b|pow::float_power_ts(a,b,None),
+        float_power_tensor_tensor_out: |a,b,o|pow::float_power_tt(a,b,Some(o)),
+        float_power_scalar_out: |a,b,o|pow::float_power_st(a,b,Some(o)),
+        float_power_tensor_scalar_out: |a,b,o|pow::float_power_ts(a,b,Some(o)),
+        float_power_: pow::float_power_inplace,
+        float_power__scalar: pow::float_power_inplace_scalar,
+        special_logit: crate::ops::logit::call,
+        special_logit_out: crate::ops::logit_out::call,
+        special_xlogy: crate::ops::xlogy::call,
+        special_xlogy_out: crate::ops::xlogy_outtensor::call,
+        special_xlogy_self_scalar: crate::ops::xlogy_scalar_self::call,
+        special_xlogy_other_scalar: crate::ops::xlogy_scalar_other::call,
+        special_xlogy_self_scalar_out: crate::ops::xlogy_outscalar_self::call,
+        special_xlogy_other_scalar_out: crate::ops::xlogy_outscalar_other::call,
+
         special_erf: crate::ops::erf::call,
         special_erf_out: crate::ops::erf_out::call,
         special_erfc: crate::ops::erfc::call,
@@ -273,6 +298,24 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        ldexp: |a,b|binary_ops::ldexp(a,b,None),
+        ldexp_: |a,b|binary_ops::ldexp(a,b,Some(a)),
+        ldexp_out: |a,b,o|binary_ops::ldexp(a,b,Some(o)),
+        nan_to_num: unary_ops::nan_to_num,
+        nan_to_num_: |a,n,p,m| crate::ops::nan_to_num_out::call(a,n,p,m,a),
+        xlogy_scalar_self: |a,b|crate::ops::xlogy::call(&crate::scalar_ops::wrapped_scalar_tensor_for(a,b)?,b),
+        xlogy_outscalar_self: |a,b,o|crate::ops::xlogy_outtensor::call(&crate::scalar_ops::wrapped_scalar_tensor_for(a,b)?,b,o),
+        xlogy_scalar_other: |a,b|crate::ops::xlogy::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?),
+        xlogy__scalar_other: |a,b|crate::ops::xlogy_::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?),
+        xlogy_outscalar_other: |a,b,o|crate::ops::xlogy_outtensor::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?,o),
+        special_xlog1py_self_scalar: |a,b|crate::ops::special_xlog1py::call(&crate::scalar_ops::wrapped_scalar_tensor_for(a,b)?,b),
+        special_xlog1py_self_scalar_out: |a,b,o|crate::ops::special_xlog1py_out::call(&crate::scalar_ops::wrapped_scalar_tensor_for(a,b)?,b,o),
+        special_xlog1py_other_scalar: |a,b|crate::ops::special_xlog1py::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?),
+        special_xlog1py_other_scalar_out: |a,b,o|crate::ops::special_xlog1py_out::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?,o),
+        copysign_scalar: |a,b|crate::ops::copysign::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?),
+        copysign__scalar: |a,b|crate::ops::copysign_::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?),
+        copysign_scalar_out: |a,b,o|crate::ops::copysign_out::call(a,&crate::scalar_ops::wrapped_scalar_tensor_for(b,a)?,o),
+
         special_chebyshev_polynomial_t_x_scalar: |x,d| crate::ops::special_chebyshev_polynomial_t::call(&crate::scalar_ops::wrapped_scalar_tensor_for(x,d)?,d),
         special_chebyshev_polynomial_t_x_scalar_out: |x,d,out| crate::ops::special_chebyshev_polynomial_t_out::call(&crate::scalar_ops::wrapped_scalar_tensor_for(x,d)?,d,out),
         special_chebyshev_polynomial_t_n_scalar: |x,d| crate::ops::special_chebyshev_polynomial_t::call(x,&crate::scalar_ops::wrapped_scalar_tensor_for(d,x)?),
@@ -390,6 +433,11 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        logit: unary_ops::logit,
+        logit_: |a,e| crate::ops::logit_out::call(a,e,a),
+        logit_out: |a,e,o|unary_ops::logit_out(a,e,o,|_,_|Ok(())),
+        nan_to_num_out: |a,n,p,m,o|unary_ops::nan_to_num_out(a,n,p,m,o,|_,_|Ok(())),
+
         __lshift__: crate::ops::bitwise_left_shift::call,
         __lshift___scalar: crate::ops::bitwise_left_shift_tensor_scalar::call,
         __ilshift__: crate::ops::bitwise_left_shift_::call,

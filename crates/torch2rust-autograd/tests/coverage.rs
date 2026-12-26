@@ -103,6 +103,9 @@ fn every_formula_is_compared_with_pytorch() {
     let expected = [
         // PyTorch defines these in-place derivatives solely to raise an error.
         // test_inplace_inverse_hyperbolic compares that error on both implementations.
+        // Both derivatives intentionally raise, checked by test_nextafter_backward.
+        "nextafter: self",
+        "nextafter: other",
         "acosh_: self",
         "asinh_: self",
         "atanh_: self",

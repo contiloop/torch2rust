@@ -290,3 +290,59 @@ pub fn special_ndtr_out(a: &Tensor, out: &Tensor) -> Result<Tensor> {
     super::resize::resize_output(out, &value.sizes())?;
     ops::copy_::call(out, &value, false)
 }
+
+pub fn nan_to_num(
+    a: &Tensor,
+    nan: Option<f64>,
+    pos: Option<f64>,
+    neg: Option<f64>,
+) -> Result<Tensor> {
+    let out = ops::empty_like::call(a, None, None, None, None, None)?;
+    ops::nan_to_num_out::call(a, nan, pos, neg, &out)
+}
+
+pub fn nan_to_num_out(
+    a: &Tensor,
+    nan: Option<f64>,
+    pos: Option<f64>,
+    neg: Option<f64>,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator, [f64; 3]) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(a.dtype() == out.dtype(), "nan_to_num: dtype of out should be same as input");
+    if a.dtype().is_integral_type(true) {
+        super::resize::resize_output(out, &a.sizes())?;
+        return ops::copy_::call(out, a, false);
+    }
+    if a.is_complex() {
+        torch_check_not_implemented!(!a.device().is_mps(), "nan_to_num for complex on mps");
+        super::resize::resize_output(out, &a.sizes())?;
+        // Replace each component independently, including through conjugate views.
+        ops::nan_to_num_out::call(&a.try_real()?, nan, pos, neg, &out.try_real()?)?;
+        ops::nan_to_num_out::call(&a.try_imag()?, nan, pos, neg, &out.try_imag()?)?;
+    } else {
+        let (_, limit) = a.dtype().float_limits().ok_or_else(|| {
+            torch2rust_c10::torch_error!(NotImplemented, "nan_to_num for {}", a.dtype())
+        })?;
+        let values = [nan.unwrap_or(0.), pos.unwrap_or(limit), neg.unwrap_or(-limit)];
+        TensorIteratorConfig::unary_op(Some(out), a).build()?.run(|it| kernel(it, values))?;
+    }
+    Ok(out.shallow_clone())
+}
+
+pub fn logit(a: &Tensor, eps: Option<f64>) -> Result<Tensor> {
+    let mut options = a.options();
+    if a.dtype().is_integral_type(true) {
+        options.dtype_opt = Some(torch2rust_c10::get_default_dtype());
+    }
+    ops::logit_out::call(a, eps, &empty_out(options)?)
+}
+pub fn logit_out(
+    a: &Tensor,
+    eps: Option<f64>,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator, Option<f64>) -> Result<()>,
+) -> Result<Tensor> {
+    TensorIteratorConfig::unary_float_op(Some(out), a).build()?.run(|it| kernel(it, eps))?;
+    Ok(out.shallow_clone())
+}

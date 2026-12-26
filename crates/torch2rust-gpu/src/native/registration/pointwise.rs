@@ -13,6 +13,18 @@ mod unary_ops;
 
 kernel_family! { pointwise
     GpuKernels {
+        logit: aten::unary_ops::logit,
+        logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
+        logit_out: |a,e,o|aten::unary_ops::logit_out(a,e,o,unary_ops::logit_kernel),
+        nan_to_num_out: |a,n,p,m,o|aten::unary_ops::nan_to_num_out(a,n,p,m,o,unary_ops::nan_to_num_kernel),
+        copysign_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::CopySign),
+        logaddexp_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::LogAddExp),
+        logaddexp2_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::LogAddExp2),
+        xlogy_outtensor: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::Xlogy),
+        special_xlog1py_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::Xlog1py),
+        nextafter_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::NextAfter),
+        logit_backward_grad_input: |it,_,_,eps,_|binary_kernels::logit_backward_kernel(it,eps),
+
         erf_out: |it,_,_| unary_ops::special(it,Real::Erf),
         erfc_out: |it,_,_| unary_ops::special(it,Real::Erfc),
         erfinv_out: |it,_,_| unary_ops::special(it,Real::Erfinv),

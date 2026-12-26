@@ -39,6 +39,18 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        logit: unary_ops::logit,
+        logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
+        logit_out: |a,e,o|unary_ops::logit_out(a,e,o,reference_logit),
+        nan_to_num_out: |a,n,p,m,o|unary_ops::nan_to_num_out(a,n,p,m,o,reference_nan_to_num),
+        copysign_out: |it,_,_,_| elementwise(it,reals(|[a,b]|a.copysign(b))),
+        logaddexp_out: |it,_,_,_| elementwise(it,reals(|[a,b]|(a.exp()+b.exp()).ln())),
+        logaddexp2_out: |it,_,_,_| elementwise(it,reals(|[a,b]|(a.exp2()+b.exp2()).log2())),
+        xlogy_outtensor: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==0.0 && !b.is_nan(){0.0}else{a*b.ln()})),
+        special_xlog1py_out: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==0.0 && !b.is_nan(){0.0}else{a*b.ln_1p()})),
+        nextafter_out: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==b{b}else if a<b{a.next_up()}else{a.next_down()})),
+        logit_backward_grad_input: |it,_,_,eps,_|reference_logit_backward(it,eps),
+
         erf_out: |it,_,_| elementwise(it,real(|x|special_value("erf",x))),
         erfc_out: |it,_,_| elementwise(it,real(|x|special_value("erfc",x))),
         erfinv_out: |it,_,_| elementwise(it,real(|x|special_value("erfinv",x))),
@@ -443,4 +455,52 @@ fn reference_polynomial(kind: &str, x: f64, n: f64) -> f64 {
         (prev, y) = (y, a * y - b * prev);
     }
     y
+}
+
+fn reference_logit(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    let e = eps.unwrap_or(-1.);
+    elementwise(
+        it,
+        real(|x| {
+            let y = if e < 0. {
+                x
+            } else if x < e {
+                e
+            } else if x > 1. - e {
+                1. - e
+            } else {
+                x
+            };
+            (y / (1. - y)).ln()
+        }),
+    )
+}
+fn reference_logit_backward(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    let e = eps.unwrap_or(-1.);
+    elementwise(
+        it,
+        reals(|[g, x]| {
+            if x < e.max(0.) || x > 1. - e.max(0.) {
+                if e < 0. { f64::NAN } else { 0. }
+            } else {
+                g / (x * (1. - x))
+            }
+        }),
+    )
+}
+fn reference_nan_to_num(it: &mut TensorIterator, [nan, pos, neg]: [f64; 3]) -> Result<()> {
+    elementwise(
+        it,
+        real(|x| {
+            if x.is_nan() {
+                nan
+            } else if x == f64::INFINITY {
+                pos
+            } else if x == f64::NEG_INFINITY {
+                neg
+            } else {
+                x
+            }
+        }),
+    )
 }

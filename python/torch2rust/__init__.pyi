@@ -233,6 +233,7 @@ from torch2rust._C._VariableFunctions import conj_physical_ as conj_physical_
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import convolution as convolution
+from torch2rust._C._VariableFunctions import copysign as copysign
 from torch2rust._C._VariableFunctions import cos as cos
 from torch2rust._C._VariableFunctions import cos_ as cos_
 from torch2rust._C._VariableFunctions import cosh as cosh
@@ -273,6 +274,7 @@ from torch2rust._C._VariableFunctions import fix as fix
 from torch2rust._C._VariableFunctions import fix_ as fix_
 from torch2rust._C._VariableFunctions import flatten as flatten
 from torch2rust._C._VariableFunctions import flip as flip
+from torch2rust._C._VariableFunctions import float_power as float_power
 from torch2rust._C._VariableFunctions import floor as floor
 from torch2rust._C._VariableFunctions import floor_ as floor_
 from torch2rust._C._VariableFunctions import floor_divide as floor_divide
@@ -313,6 +315,8 @@ from torch2rust._C._VariableFunctions import isreal as isreal
 from torch2rust._C._VariableFunctions import layer_norm as layer_norm
 from torch2rust._C._VariableFunctions import lcm as lcm
 from torch2rust._C._VariableFunctions import lcm_ as lcm_
+from torch2rust._C._VariableFunctions import ldexp as ldexp
+from torch2rust._C._VariableFunctions import ldexp_ as ldexp_
 from torch2rust._C._VariableFunctions import le as le
 from torch2rust._C._VariableFunctions import lerp as lerp
 from torch2rust._C._VariableFunctions import less as less
@@ -327,10 +331,14 @@ from torch2rust._C._VariableFunctions import log2 as log2
 from torch2rust._C._VariableFunctions import log2_ as log2_
 from torch2rust._C._VariableFunctions import log_ as log_
 from torch2rust._C._VariableFunctions import log_softmax as log_softmax
+from torch2rust._C._VariableFunctions import logaddexp as logaddexp
+from torch2rust._C._VariableFunctions import logaddexp2 as logaddexp2
 from torch2rust._C._VariableFunctions import logical_and as logical_and
 from torch2rust._C._VariableFunctions import logical_not as logical_not
 from torch2rust._C._VariableFunctions import logical_or as logical_or
 from torch2rust._C._VariableFunctions import logical_xor as logical_xor
+from torch2rust._C._VariableFunctions import logit as logit
+from torch2rust._C._VariableFunctions import logit_ as logit_
 from torch2rust._C._VariableFunctions import lt as lt
 from torch2rust._C._VariableFunctions import masked_fill as masked_fill
 from torch2rust._C._VariableFunctions import matmul as matmul
@@ -346,6 +354,8 @@ from torch2rust._C._VariableFunctions import mul as mul
 from torch2rust._C._VariableFunctions import multinomial as multinomial
 from torch2rust._C._VariableFunctions import multiply as multiply
 from torch2rust._C._VariableFunctions import mv as mv
+from torch2rust._C._VariableFunctions import nan_to_num as nan_to_num
+from torch2rust._C._VariableFunctions import nan_to_num_ as nan_to_num_
 from torch2rust._C._VariableFunctions import narrow as narrow
 from torch2rust._C._VariableFunctions import native_batch_norm as native_batch_norm
 from torch2rust._C._VariableFunctions import native_group_norm as native_group_norm
@@ -355,6 +365,7 @@ from torch2rust._C._VariableFunctions import neg as neg
 from torch2rust._C._VariableFunctions import neg_ as neg_
 from torch2rust._C._VariableFunctions import negative as negative
 from torch2rust._C._VariableFunctions import negative_ as negative_
+from torch2rust._C._VariableFunctions import nextafter as nextafter
 from torch2rust._C._VariableFunctions import nonzero as nonzero
 from torch2rust._C._VariableFunctions import normal as normal
 from torch2rust._C._VariableFunctions import not_equal as not_equal
@@ -438,6 +449,8 @@ from torch2rust._C._VariableFunctions import var as var
 from torch2rust._C._VariableFunctions import view_as_complex as view_as_complex
 from torch2rust._C._VariableFunctions import view_as_real as view_as_real
 from torch2rust._C._VariableFunctions import where as where
+from torch2rust._C._VariableFunctions import xlogy as xlogy
+from torch2rust._C._VariableFunctions import xlogy_ as xlogy_
 from torch2rust._C._VariableFunctions import zero_ as zero_
 from torch2rust._C._VariableFunctions import zeros as zeros
 from torch2rust._C._VariableFunctions import zeros_like as zeros_like

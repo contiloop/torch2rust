@@ -76,6 +76,17 @@ operations! {
 
 operations! {
     RealBinary {
+        CopySign => copysign(a,b),
+        CopySign64 => copysign64(a,b),
+        NextAfter => nextafter(a,b),
+        NextAfter64 => nextafter64(a,b),
+        NextHalf => next_half(a,b),
+        NextBfloat => next_bfloat(a,b),
+        LogAddExp => logaddexp(a,b),
+        LogAddExp2 => logaddexp2(a,b),
+        Xlogy => xlogy(a,b),
+        Xlog1py => xlog1py(a,b),
+        LogitBackward => logit_backward(a,b,eps),
         Atan2 => atan2(a,b),
         Hypot => hypot(a,b),
         Div => div(a, b),
@@ -900,4 +911,137 @@ pub(crate) fn polynomial_kernel(it: &TensorIterator, op: Polynomial) -> Result<(
     }
     let elem = Elem::real(dtype, "polynomial")?;
     elementwise(it, elem, op, &[Scalar::Long(if elem == Elem::F64 { 512 } else { 128 })])
+}
+
+#[cube]
+fn nextafter<F: Float>(a: F, b: F) -> F {
+    let zero = F::from_int(0);
+    let bits = u32::reinterpret(f32::cast_from(a));
+    let one = u32::from_int(1);
+    let up = (a < b && a > zero) || (a > b && a < zero);
+    let changed = select(up, bits + one, bits - one);
+    let tiny = F::cast_from(f32::reinterpret(one));
+    let value =
+        select(a == zero, select(b < zero, -tiny, tiny), F::cast_from(f32::reinterpret(changed)));
+    select(is_nan::<F>(a) || is_nan::<F>(b), a + b, select(a == b, b, value))
+}
+
+#[cube]
+fn nextafter64<F: Float>(a: F, b: F) -> F {
+    let zero = F::from_int(0);
+    let bits = u64::reinterpret(f64::cast_from(a));
+    let one = u64::from_int(1);
+    let up = (a < b && a > zero) || (a > b && a < zero);
+    let changed = select(up, bits + one, bits - one);
+    let tiny = F::cast_from(f64::reinterpret(one));
+    let value =
+        select(a == zero, select(b < zero, -tiny, tiny), F::cast_from(f64::reinterpret(changed)));
+    select(is_nan::<F>(a) || is_nan::<F>(b), a + b, select(a == b, b, value))
+}
+
+#[cube]
+fn next_half<F: Float>(a: F, b: F) -> F {
+    let zero = F::from_int(0);
+    let bits = u16::reinterpret(torch2rust_c10::f16::cast_from(a));
+    let one = u16::from_int(1);
+    let up = (a < b && a > zero) || (a > b && a < zero);
+    let changed = select(up, bits + one, bits - one);
+    let tiny = F::cast_from(torch2rust_c10::f16::reinterpret(one));
+    let value = select(
+        a == zero,
+        select(b < zero, -tiny, tiny),
+        F::cast_from(torch2rust_c10::f16::reinterpret(changed)),
+    );
+    select(is_nan::<F>(a) || is_nan::<F>(b), a + b, select(a == b, b, value))
+}
+
+#[cube]
+fn next_bfloat<F: Float>(a: F, b: F) -> F {
+    let zero = F::from_int(0);
+    let bits = u16::reinterpret(torch2rust_c10::bf16::cast_from(a));
+    let one = u16::from_int(1);
+    let up = (a < b && a > zero) || (a > b && a < zero);
+    let changed = select(up, bits + one, bits - one);
+    let tiny = F::cast_from(torch2rust_c10::bf16::reinterpret(one));
+    let value = select(
+        a == zero,
+        select(b < zero, -tiny, tiny),
+        F::cast_from(torch2rust_c10::bf16::reinterpret(changed)),
+    );
+    select(is_nan::<F>(a) || is_nan::<F>(b), a + b, select(a == b, b, value))
+}
+
+#[cube]
+fn copysign<F: Float>(a: F, b: F) -> F {
+    select(i32::reinterpret(b) < 0, -a.abs(), a.abs())
+}
+#[cube]
+fn copysign64<F: Float>(a: F, b: F) -> F {
+    select(i64::reinterpret(b) < 0i64, -a.abs(), a.abs())
+}
+
+#[cube]
+fn logaddexp<F: Float>(a: F, b: F) -> F {
+    let high = select(a > b, a, b);
+    let equal_inf = a == b && a.abs() == F::new(f32::INFINITY);
+    select(equal_inf, a, high + (-(a - b).abs()).exp().log1p())
+}
+
+#[cube]
+fn logaddexp2<F: Float>(a: F, b: F) -> F {
+    let high = select(a > b, a, b);
+    let ln2 = F::cast_from(core::f64::consts::LN_2);
+    let equal_inf = a == b && a.abs() == F::new(f32::INFINITY);
+    select(equal_inf, a, high + (-(a - b).abs() * ln2).exp().log1p() / ln2)
+}
+
+#[cube]
+fn xlogy<F: Float>(a: F, b: F) -> F {
+    let z = F::from_int(0);
+    select(a == z && !is_nan::<F>(b), a, a * b.ln())
+}
+#[cube]
+fn xlog1py<F: Float>(a: F, b: F) -> F {
+    let z = F::from_int(0);
+    select(a == z && !is_nan::<F>(b), a, a * b.log1p())
+}
+#[cube]
+fn logit_backward<F: Float>(grad: F, x: F, eps: F) -> F {
+    let z = F::from_int(0);
+    let one = F::from_int(1);
+    let lo = eps.max(z);
+    let outside = select(eps < z, F::new(f32::NAN), z);
+    select(x < lo || x > one - lo, outside, grad / (x * (one - x)))
+}
+
+pub(crate) fn logit_backward_kernel(it: &TensorIterator, eps: Option<f64>) -> Result<()> {
+    let elem = Elem::real(it.common_dtype(), "logit_backward")?;
+    elementwise(it, elem, RealBinary::LogitBackward, &[eps.unwrap_or(-1.).into()])
+}
+pub(crate) fn math_kernel(it: &TensorIterator, op: RealBinary) -> Result<()> {
+    let dtype = it.common_dtype();
+    if op == RealBinary::LogAddExp && dtype.is_complex_type() {
+        return super::complex::pointwise(it, super::complex::Op::LogAddExp, None);
+    }
+    if it.common_device().is_mps() && !dtype.is_floating_type() {
+        if op == RealBinary::NextAfter {
+            return Err(torch2rust_c10::torch_error!(
+                Type,
+                "nextafter_mps not implemented for non-floating types"
+            ));
+        }
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "{op:?} does not support {dtype} on mps"
+        ));
+    }
+    let elem = Elem::real(dtype, "binary")?;
+    let operation = match (op, elem) {
+        (RealBinary::CopySign, Elem::F64) => RealBinary::CopySign64,
+        (RealBinary::NextAfter, Elem::F64) => RealBinary::NextAfter64,
+        (RealBinary::NextAfter, Elem::F16) => RealBinary::NextHalf,
+        (RealBinary::NextAfter, Elem::BF16) => RealBinary::NextBfloat,
+        _ => op,
+    };
+    elementwise(it, elem, operation, &[])
 }

@@ -141,8 +141,6 @@ member torch.Tensor.cholesky_inverse
 member torch.Tensor.cholesky_solve
 member torch.Tensor.coalesce
 member torch.Tensor.col_indices
-member torch.Tensor.copysign
-member torch.Tensor.copysign_
 member torch.Tensor.corrcoef
 member torch.Tensor.count_nonzero
 member torch.Tensor.cov
@@ -169,8 +167,6 @@ member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
 member torch.Tensor.fliplr
 member torch.Tensor.flipud
-member torch.Tensor.float_power
-member torch.Tensor.float_power_
 member torch.Tensor.frexp
 member torch.Tensor.geometric_
 member torch.Tensor.geqrf
@@ -208,17 +204,11 @@ member torch.Tensor.is_shared
 member torch.Tensor.istft
 member torch.Tensor.kron
 member torch.Tensor.kthvalue
-member torch.Tensor.ldexp
-member torch.Tensor.ldexp_
 member torch.Tensor.lgamma
 member torch.Tensor.lgamma_
 member torch.Tensor.log_normal_
-member torch.Tensor.logaddexp
-member torch.Tensor.logaddexp2
 member torch.Tensor.logcumsumexp
 member torch.Tensor.logdet
-member torch.Tensor.logit
-member torch.Tensor.logit_
 member torch.Tensor.logsumexp
 member torch.Tensor.lstsq
 member torch.Tensor.lu
@@ -237,8 +227,6 @@ member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.mvlgamma
 member torch.Tensor.mvlgamma_
 member torch.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.nan_to_num
-member torch.Tensor.nan_to_num_
 member torch.Tensor.nanmean
 member torch.Tensor.nanmedian
 member torch.Tensor.nanquantile
@@ -248,8 +236,6 @@ member torch.Tensor.new
 member torch.Tensor.new_empty_strided
 member torch.Tensor.new_full
 member torch.Tensor.new_ones
-member torch.Tensor.nextafter
-member torch.Tensor.nextafter_
 member torch.Tensor.nonzero_static
 member torch.Tensor.orgqr
 member torch.Tensor.ormqr
@@ -336,8 +322,6 @@ member torch.Tensor.vdot
 member torch.Tensor.view_as
 member torch.Tensor.volatile
 member torch.Tensor.vsplit
-member torch.Tensor.xlogy
-member torch.Tensor.xlogy_
 member torch.Tensor.xpu Support for this hardware backend comes after 0.2.0.
 class torch.TensorType Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.ThroughputBenchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -545,7 +529,6 @@ name torch.conv_tbc
 name torch.conv_transpose1d
 name torch.conv_transpose2d
 name torch.conv_transpose3d
-name torch.copysign
 name torch.corrcoef
 name torch.cosine_embedding_loss
 name torch.cosine_similarity
@@ -704,7 +687,6 @@ name torch.feature_dropout_
 module torch.fft
 name torch.fliplr
 name torch.flipud
-name torch.float_power
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.frexp
 name torch.frobenius_norm
@@ -807,8 +789,6 @@ name torch.kaiser_window
 name torch.kl_div
 name torch.kron
 name torch.kthvalue
-name torch.ldexp
-name torch.ldexp_
 name torch.legacy_contiguous_format
 name torch.lgamma
 module torch.library Compilation, TorchScript and program transformations come after 0.2.0.
@@ -855,12 +835,8 @@ name torch.linalg.tensorsolve
 name torch.linalg.vander
 name torch.linalg.vecdot
 name torch.lobpcg
-name torch.logaddexp
-name torch.logaddexp2
 name torch.logcumsumexp
 name torch.logdet
-name torch.logit
-name torch.logit_
 name torch.logspace
 name torch.logsumexp
 name torch.lstm
@@ -905,8 +881,6 @@ name torch.msort
 module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.mvlgamma
-name torch.nan_to_num
-name torch.nan_to_num_
 name torch.nanmean
 name torch.nanmedian
 name torch.nanquantile
@@ -917,7 +891,6 @@ name torch.native_dropout
 name torch.native_norm
 module torch.nativert Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.nextafter
 class torch.nn.AdaptiveAvgPool1d
 class torch.nn.AdaptiveAvgPool3d
 class torch.nn.AdaptiveLogSoftmaxWithLoss
@@ -1805,7 +1778,6 @@ name torch.special.i0e
 name torch.special.i1
 name torch.special.i1e
 name torch.special.log_softmax
-name torch.special.logit
 name torch.special.logsumexp
 name torch.special.modified_bessel_i0
 name torch.special.modified_bessel_i1
@@ -1819,8 +1791,6 @@ name torch.special.scaled_modified_bessel_k0
 name torch.special.scaled_modified_bessel_k1
 name torch.special.softmax
 name torch.special.spherical_bessel_j0
-name torch.special.xlog1py
-name torch.special.xlogy
 name torch.special.zeta
 name torch.split_copy
 name torch.split_with_sizes_copy
@@ -1988,6 +1958,4 @@ name torch.vsplit
 name torch.vstack
 name torch.wait Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.while_loop Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.xlogy
-name torch.xlogy_
 module torch.xpu Support for this hardware backend comes after 0.2.0.

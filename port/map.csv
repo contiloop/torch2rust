@@ -730,7 +730,7 @@ aten/src/ATen/native/PointwiseOps.cpp,ported,crates/torch2rust-aten/src/ATen/nat
 aten/src/ATen/native/PointwiseOps.h,ported,crates/torch2rust-aten/src/ATen/native/PointwiseOps.rs,
 aten/src/ATen/native/Pool.h,partial,crates/torch2rust-aten/src/ATen/native/Pool.rs,3d pooling
 aten/src/ATen/native/Pooling.cpp,partial,crates/torch2rust-aten/src/ATen/native/Pooling.rs,pooling over one and three dimensions
-aten/src/ATen/native/Pow.cpp,partial,crates/torch2rust-aten/src/ATen/native/Pow.rs,float_power
+aten/src/ATen/native/Pow.cpp,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
 aten/src/ATen/native/RNN.cpp,todo,,

@@ -238,3 +238,27 @@ def special_functions():
             yield call("special_" + name, x=a, n=n)
             yield call("special_" + name + ".x_scalar", x=0.25, n=n)
             yield call("special_" + name + ".n_scalar", x=a, n=3)
+
+
+@with_own_numbers(397)
+def pointwise_logs():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.1, 0.2, 0.3, 0.51, 0.62, 0.81])
+        b = T([3], dtype, value=[0.5, 1.5, 3.0])
+        for name in ("copysign.Tensor", "logaddexp", "logaddexp2", "xlogy.Tensor", "special_xlogy", "special_xlog1py", "ldexp.Tensor"):
+            yield call(name, self=a, other=b)
+        for name in ("special_xlogy", "special_xlog1py"):
+            yield call(name + ".self_scalar", self=0.2, other=b)
+            yield call(name + ".other_scalar", self=a, other=0.4)
+        yield call("xlogy.Scalar_Self", self=0.2, other=b)
+        yield call("xlogy.Scalar_Other", self=a, other=0.4)
+        yield call("copysign.Scalar", self=a, other=-1.5)
+        yield call("float_power.Tensor_Tensor", self=a, exponent=b)
+        yield call("float_power.Scalar", self=2, exponent=a)
+        yield call("float_power.Tensor_Scalar", self=a, exponent=0.5)
+        yield call("nan_to_num", self=a, nan=-1., posinf=2., neginf=-3.)
+        yield call("nextafter", self=a, other=b)
+        for eps in (None, 0.2):
+            yield call("logit", self=a, eps=eps)
+            yield call("special_logit", self=a, eps=eps)
+            yield call("logit_backward", grad_output=a, self=a, eps=eps)

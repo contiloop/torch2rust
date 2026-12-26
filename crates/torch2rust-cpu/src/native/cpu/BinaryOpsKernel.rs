@@ -582,3 +582,96 @@ pub fn polynomial_kernel(it: &mut TensorIterator, kind: Polynomial) -> Result<()
         binary_kernel(it,grain::FUNCTION,|x:T,n:T|polynomial(x as f64,n as f64,kind,size_of::<T>()==8) as T)
     })
 }
+
+fn logadd<T: Real, const TWO: bool>(a: T, b: T) -> T {
+    let (a, b) = (a.to_f64(), b.to_f64());
+    if a == b && !a.is_finite() {
+        return T::from_f64(a);
+    }
+    let delta = -(a - b).abs();
+    T::from_f64(
+        a.max(b)
+            + if TWO {
+                delta.exp2().ln_1p() * std::f64::consts::LOG2_E
+            } else {
+                delta.exp().ln_1p()
+            },
+    )
+}
+
+fn xlog<T: Real, const ONE: bool>(a: T, b: T) -> T {
+    let (a, b) = (a.to_f64(), b.to_f64());
+    T::from_f64(if b.is_nan() {
+        b
+    } else if a == 0. {
+        0.
+    } else {
+        a * if ONE { b.ln_1p() } else { b.ln() }
+    })
+}
+fn copy_sign<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().copysign(b.to_f64()))
+}
+vec_op! {
+    CopySign: |[a,b]| a.map2(b,copy_sign);
+    LogAdd: long |[a,b]| a.map2(b,logadd::<_,false>);
+    LogAdd2: long |[a,b]| a.map2(b,logadd::<_,true>);
+    Xlog: long |[a,b]| a.map2(b,xlog::<_,false>);
+    Xlog1p: long |[a,b]| a.map2(b,xlog::<_,true>);
+    LogitBackward {eps}: |self,[g,x]|{
+        let lo=V::splat(self.eps);
+        let hi=V::one()-lo;
+        let ratio=g/(x*(V::one()-x));
+        if self.eps.to_f64()<0.0 {
+            let nan=V::splat(V::Element::from_f64(f64::NAN));
+            V::select(x.lt(V::zero()),nan,V::select(V::one().lt(x),nan,ratio))
+        }else{
+            V::select(x.lt(lo),V::zero(),V::select(hi.lt(x),V::zero(),ratio))
+        }
+    };
+}
+pub fn logit_backward_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    at_dispatch_opmath!(it.common_dtype(),"logit_backward_cpu",T=>{
+        cpu_kernel_vec::<T,2>(it,grain::DIVISION,LogitBackward{eps:T::from_f64(eps.unwrap_or(-1.))})
+    })
+}
+macro_rules! real_binary_ops{
+    ($($f:ident,$op:ident;)*)=>{$(
+        pub fn $f(it:&mut TensorIterator)->Result<()>{
+            at_dispatch_opmath!(it.common_dtype(),stringify!($f),T=>{
+                cpu_kernel_vec::<T,2>(it,grain::FUNCTION,$op)
+            })
+        }
+    )*};
+}
+real_binary_ops! {
+    copysign_kernel,CopySign;
+    xlogy_kernel,Xlog;
+    xlog1py_kernel,Xlog1p;
+    logaddexp2_kernel,LogAdd2;
+    logaddexp_real_kernel,LogAdd;
+}
+pub fn logaddexp_kernel(it: &mut TensorIterator) -> Result<()> {
+    if it.common_dtype().is_complex_type() {
+        use super::complex_kernel::{ONE, binary, exp};
+        return binary(it, "logaddexp_cpu", |a, b| {
+            let (high, low) = if a.re > b.re { (a, b) } else { (b, a) };
+            high + (ONE + exp(low - high)).ln()
+        });
+    }
+    logaddexp_real_kernel(it)
+}
+
+pub fn nextafter_kernel(it: &mut TensorIterator) -> Result<()> {
+    use torch2rust_c10::{bf16, f16};
+    torch2rust_aten::at_dispatch_floating_types!(it.common_dtype(),"nextafter_cpu",[Half:f16,BFloat16:bf16],T=>{
+        binary_kernel(it,grain::SIMPLE,|a:T,b:T|{
+            let zero=T::from_scalar(0.0.into());
+            if a.is_nan()||b.is_nan(){return T::NAN;}
+            if a==b{return b;}
+            if a==zero{return T::from_bits((b.to_bits() & (-zero).to_bits())|1);}
+            let bits=a.to_bits();
+            T::from_bits(if (a<b)==(a>zero){bits+1}else{bits-1})
+        })
+    })
+}

@@ -317,6 +317,15 @@ pub mod special {
         try_special_shifted_chebyshev_polynomial_w as try_shifted_chebyshev_polynomial_w,
         try_special_sinc as try_sinc,
     };
+    pub use torch2rust_aten::functions::{
+        special_logit as logit, special_logit_opts as logit_opts, special_round_opts as round_opts,
+        special_xlog1py as xlog1py, special_xlogy as xlogy, try_special_logit as try_logit,
+        try_special_logit_opts as try_logit_opts, try_special_round_opts as try_round_opts,
+        try_special_xlog1py as try_xlog1py, try_special_xlogy as try_xlogy,
+    };
+    pub use torch2rust_aten::options::{
+        SpecialLogitOpts as LogitOpts, SpecialRoundOpts as RoundOpts,
+    };
 }
 
 /// Linear algebra (`torch.linalg`).

@@ -317,3 +317,20 @@ pub fn atan2_backward(
     let second = mask[1].then(|| grad.try_mul(&a.try_neg()?)?.try_mul(&inv)).transpose()?;
     Ok((first, second))
 }
+
+pub fn copysign_tensor_self_backward(grad: &Tensor, a: &Tensor, result: &Tensor) -> Result<Tensor> {
+    let ratio = result.try_div(a)?;
+    grad.try_mul(&ops::masked_fill_scalar::call(&ratio, &a.try_eq_scalar(0.)?, 0.0.into())?)
+}
+
+pub fn infinitely_differentiable_logit_backward(
+    grad: &Tensor,
+    a: &Tensor,
+    eps: Option<f64>,
+) -> Result<Tensor> {
+    let low = eps.unwrap_or(0.);
+    let mask = ops::logical_and::call(&a.try_ge_scalar(low)?, &a.try_le_scalar(1. - low)?)?;
+    let denom = a.try_mul(&a.try_neg()?.try_add_scalar(1.)?)?;
+    let outside = if eps.is_some() { 0. } else { f64::NAN };
+    ops::where_scalarother::call(&mask, &grad.try_div(&denom)?, outside.into())
+}

@@ -298,3 +298,16 @@ pub fn heaviside_shape(
     );
     binary_op_shape(outputs, a, b)
 }
+
+pub fn ldexp(a: &Tensor, b: &Tensor, out: Option<&Tensor>) -> Result<Tensor> {
+    let x = if a.dtype().is_integral_type(true) || a.dtype() == ScalarType::Float {
+        ops::pow_scalar::call(2.0.into(), b)?
+    } else {
+        let two = ops::full::call(&[], 2.0.into(), Some(a.dtype()), None, Some(a.device()), None)?;
+        ops::pow_tensor_tensor::call(&two, b)?
+    };
+    match out {
+        None => ops::mul::call(a, &x),
+        Some(out) => ops::mul_out::call(a, &x, out),
+    }
+}

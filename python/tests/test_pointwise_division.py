@@ -200,3 +200,31 @@ def test_special(dtype, device):
                  "hermite_polynomial_h", "hermite_polynomial_he", "legendre_polynomial_p", "laguerre_polynomial_l"]:
         compare(lambda m: getattr(m.special, name)(x(m), 3))
         compare(lambda m: getattr(m.special, name)(0.25, x(m)))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS + ["int32"])
+def test_logarithms(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects double precision")
+
+    def args(m):
+        values = [-1, 0, 1, 2] if dtype == "int32" else [-2, -0.0, 0.0, 0.25, 0.75, 1, float("inf"), -float("inf"), float("nan")]
+        a = m.tensor(values, dtype=getattr(m, dtype), device=device)
+        return a, m.tensor([1], dtype=getattr(m, dtype), device=device)
+
+    for name in ("logaddexp", "logaddexp2", "copysign", "xlogy", "nextafter", "ldexp"):
+        compare(lambda m: getattr(m, name)(*args(m)))
+    compare(lambda m: m.special.xlog1py(*args(m)))
+    compare(lambda m: m.logit(args(m)[0], eps=0.1))
+    compare(lambda m: m.nan_to_num(args(m)[0]))
+
+
+def test_nextafter_backward():
+    def run(m):
+        a = m.tensor([1.0], requires_grad=True)
+        b = m.tensor([2.0], requires_grad=True)
+        m.nextafter(a, b).sum().backward()
+        return a.grad
+
+    compare(run)

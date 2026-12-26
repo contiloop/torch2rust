@@ -2,6 +2,18 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        logit: unary_ops::logit,
+        logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
+        logit_out: |a,e,o|unary_ops::logit_out(a,e,o,logit_kernel),
+        nan_to_num_out: |a,n,p,m,o|unary_ops::nan_to_num_out(a,n,p,m,o,nan_to_num_kernel),
+        copysign_out: |it,_,_,_| copysign_kernel(it),
+        logaddexp_out: |it,_,_,_| logaddexp_kernel(it),
+        logaddexp2_out: |it,_,_,_| logaddexp2_kernel(it),
+        xlogy_outtensor: |it,_,_,_| xlogy_kernel(it),
+        special_xlog1py_out: |it,_,_,_| xlog1py_kernel(it),
+        nextafter_out: |it,_,_,_| nextafter_kernel(it),
+        logit_backward_grad_input: |it,_,_,eps,_|logit_backward_kernel(it,eps),
+
         erf_out: |it,_,_| erf_kernel(it),
         erfc_out: |it,_,_| erfc_kernel(it),
         erfinv_out: |it,_,_| erfinv_kernel(it),

@@ -2982,6 +2982,48 @@ t2r_status t2r_copy(
 t2r_status t2r_copy_(t2r_tensor* self, const t2r_tensor* src, t2r_bool non_blocking);
 
 /**
+ * copysign.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_copysign_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * copysign.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_copysign(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * copysign_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_copysign_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * copysign.Scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_copysign_scalar(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * copysign_.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_copysign__scalar(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * copysign.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_copysign_scalar_out(const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
+
+/**
  * cos(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -3652,6 +3694,65 @@ t2r_status t2r_flatten(
  */
 t2r_status t2r_flip(
     const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result);
+
+/**
+ * float_power.Tensor_Tensor_out(Tensor self, Tensor exponent, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_float_power_tensor_tensor_out(
+    const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor* out);
+
+/**
+ * float_power.Tensor_Tensor(Tensor self, Tensor exponent) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_float_power(const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor** result);
+
+/**
+ * float_power.Scalar_out(Scalar self, Tensor exponent, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_float_power_scalar_out(t2r_scalar self, const t2r_tensor* exponent, t2r_tensor* out);
+
+/**
+ * float_power.Scalar(Scalar self, Tensor exponent) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_float_power_scalar(t2r_scalar self, const t2r_tensor* exponent, t2r_tensor** result);
+
+/**
+ * float_power.Tensor_Scalar_out(Tensor self, Scalar exponent, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_float_power_tensor_scalar_out(
+    const t2r_tensor* self, t2r_scalar exponent, t2r_tensor* out);
+
+/**
+ * float_power.Tensor_Scalar(Tensor self, Scalar exponent) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_float_power_tensor_scalar(
+    const t2r_tensor* self, t2r_scalar exponent, t2r_tensor** result);
+
+/**
+ * float_power_.Scalar(Tensor(a!) self, Scalar exponent) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_float_power__scalar(t2r_tensor* self, t2r_scalar exponent);
+
+/**
+ * float_power_.Tensor(Tensor(a!) self, Tensor exponent) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_float_power_(t2r_tensor* self, const t2r_tensor* exponent);
 
 /**
  * floor(Tensor self) -> Tensor
@@ -4405,6 +4506,27 @@ t2r_status t2r_lcm(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor**
 t2r_status t2r_lcm_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * ldexp.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_ldexp(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * ldexp_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_ldexp_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * ldexp.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_ldexp_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
  * le.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -4834,6 +4956,34 @@ t2r_status t2r__log_softmax_out(
     const t2r_tensor* self, int64_t dim, t2r_bool half_to_float, t2r_tensor* out);
 
 /**
+ * logaddexp.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logaddexp_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * logaddexp(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_logaddexp(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * logaddexp2.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_logaddexp2_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * logaddexp2(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_logaddexp2(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
  * logical_and(Tensor self, Tensor other) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4916,6 +5066,27 @@ t2r_status t2r_logical_xor_(t2r_tensor* self, const t2r_tensor* other);
  * Changes `out`.
  */
 t2r_status t2r_logical_xor_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * logit(Tensor self, float? eps=None) -> Tensor
+ *
+ * `eps` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_logit(const t2r_tensor* self, const double* eps, t2r_tensor** result);
+
+/**
+ * logit_(Tensor(a!) self, float? eps=None) -> Tensor(a!)
+ *
+ * `eps` can be NULL, which is None. Changes `self`.
+ */
+t2r_status t2r_logit_(t2r_tensor* self, const double* eps);
+
+/**
+ * logit.out(Tensor self, float? eps=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `eps` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_logit_out(const t2r_tensor* self, const double* eps, t2r_tensor* out);
 
 /**
  * __lshift__.Scalar(Tensor self, Scalar other) -> Tensor
@@ -5351,6 +5522,34 @@ t2r_status t2r_mv(const t2r_tensor* self, const t2r_tensor* vec, t2r_tensor** re
 t2r_status t2r_mv_out(const t2r_tensor* self, const t2r_tensor* vec, t2r_tensor* out);
 
 /**
+ * nan_to_num(Tensor self, float? nan=None, float? posinf=None, float? neginf=None) -> Tensor
+ *
+ * `nan`, `posinf` and `neginf` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_nan_to_num(
+    const t2r_tensor* self, const double* nan, const double* posinf, const double* neginf,
+    t2r_tensor** result);
+
+/**
+ * nan_to_num_(Tensor(a!) self, float? nan=None, float? posinf=None,
+ *     float? neginf=None) -> Tensor(a!)
+ *
+ * `nan`, `posinf` and `neginf` can be NULL, which is None. Changes `self`.
+ */
+t2r_status t2r_nan_to_num_(
+    t2r_tensor* self, const double* nan, const double* posinf, const double* neginf);
+
+/**
+ * nan_to_num.out(Tensor self, float? nan=None, float? posinf=None, float? neginf=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `nan`, `posinf` and `neginf` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_nan_to_num_out(
+    const t2r_tensor* self, const double* nan, const double* posinf, const double* neginf,
+    t2r_tensor* out);
+
+/**
  * narrow(Tensor(a) self, int dim, SymInt start, SymInt length) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -5530,6 +5729,27 @@ t2r_status t2r_new_zeros(
     const t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_dtype* dtype,
     const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
     t2r_tensor** result);
+
+/**
+ * nextafter.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_nextafter_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * nextafter(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_nextafter(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * nextafter_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_nextafter_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
  * nll_loss.out(Tensor self, Tensor target, Tensor? weight=None, int reduction=Mean,
@@ -7390,6 +7610,20 @@ t2r_status t2r_special_log_ndtr(const t2r_tensor* self, t2r_tensor** result);
 t2r_status t2r_special_log_ndtr_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * special_logit(Tensor self, float? eps=None) -> Tensor
+ *
+ * `eps` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_logit(const t2r_tensor* self, const double* eps, t2r_tensor** result);
+
+/**
+ * special_logit.out(Tensor self, float? eps=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `eps` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_special_logit_out(const t2r_tensor* self, const double* eps, t2r_tensor* out);
+
+/**
  * special_ndtr(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7644,6 +7878,100 @@ t2r_status t2r_special_sinc(const t2r_tensor* self, t2r_tensor** result);
  * Changes `out`.
  */
 t2r_status t2r_special_sinc_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_xlog1py(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlog1py(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_xlog1py.self_scalar(Scalar self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlog1py_self_scalar(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_xlog1py.other_scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlog1py_other_scalar(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * special_xlog1py.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlog1py_out(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_xlog1py.self_scalar_out(Scalar self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlog1py_self_scalar_out(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_xlog1py.other_scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlog1py_other_scalar_out(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
+
+/**
+ * special_xlogy(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlogy(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_xlogy.self_scalar(Scalar self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlogy_self_scalar(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_xlogy.other_scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_xlogy_other_scalar(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * special_xlogy.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlogy_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_xlogy.self_scalar_out(Scalar self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlogy_self_scalar_out(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_xlogy.other_scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_xlogy_other_scalar_out(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
 
 /**
  * split.Tensor(Tensor(a -> *) self, SymInt split_size, int dim=0) -> Tensor(a)[]
@@ -8310,6 +8638,62 @@ t2r_status t2r_where_scalar(
  */
 t2r_status t2r_where_condition(
     const t2r_tensor* condition, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * xlogy.Tensor(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_xlogy(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * xlogy.Scalar_Self(Scalar self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_xlogy_scalar_self(t2r_scalar self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * xlogy.Scalar_Other(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_xlogy_scalar_other(const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * xlogy_.Tensor(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_xlogy_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * xlogy_.Scalar_Other(Tensor(a!) self, Scalar other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_xlogy__scalar_other(t2r_tensor* self, t2r_scalar other);
+
+/**
+ * xlogy.OutTensor(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_xlogy_outtensor(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * xlogy.OutScalar_Self(Scalar self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_xlogy_outscalar_self(t2r_scalar self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * xlogy.OutScalar_Other(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_xlogy_outscalar_other(const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
 
 /**
  * __xor__.Scalar(Tensor self, Scalar other) -> Tensor

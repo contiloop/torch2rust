@@ -333,3 +333,34 @@ special_kernels! {
     special_ndtri_kernel,Ndtri,at_dispatch_floating_types;
     special_log_ndtr_kernel,LogNdtr,at_dispatch_floating_types;
 }
+
+pub fn nan_to_num_kernel(it: &mut TensorIterator, replacements: [f64; 3]) -> Result<()> {
+    at_dispatch_ordinary_types!(it.dtype(1),"nan_to_num_cpu",T=>{
+        unary_kernel(it,grain::SIMPLE,|value:T|{
+            let x=Scalar::from(value).to_double();
+            let i=if x.is_nan(){0}else if x==f64::INFINITY{1}else if x==f64::NEG_INFINITY{2}else{return value;};
+            T::from_scalar(Scalar::Double(replacements[i]))
+        })
+    })
+}
+fn logit_value(x: f64, eps: Option<f64>) -> f64 {
+    let eps = eps.unwrap_or(-1.);
+    let z = if eps < 0. {
+        x
+    } else if x < eps {
+        eps
+    } else if x > 1. - eps {
+        1. - eps
+    } else {
+        x
+    };
+    (z / (1. - z)).ln()
+}
+pub fn logit_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"logit_cpu",T=>{
+        cpu_kernel_vec::<T,1>(it,grain::FUNCTION,Logit{eps: T::from_f64(eps.unwrap_or(-1.))})
+    })
+}
+vec_op! {
+    Logit { eps }: long |self,[x]| x.map(|a| V::Element::from_f64(logit_value(a.to_f64(),Some(self.eps.to_f64()))));
+}

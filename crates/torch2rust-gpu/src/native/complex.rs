@@ -132,6 +132,7 @@ pub(super) enum Op {
     Sinc,
     TanHalf,
     Expm1Half,
+    LogAddExp,
     LogicalXor,
     LogicalAnd,
     Silu,
@@ -359,7 +360,14 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
 #[cube]
 fn binary<F: Float>(a: F, b: F, c: F, d: F, #[comptime] op: Op) -> (F, F) {
     let zero = F::from_int(0);
-    if comptime!(op == Op::LogicalXor) {
+    if comptime!(op == Op::LogAddExp) {
+        let high = select(a > c, a, c);
+        let x = (a - high).exp();
+        let y = (c - high).exp();
+        let re = x * b.cos() + y * d.cos();
+        let im = x * b.sin() + y * d.sin();
+        (high + magnitude::<F>(re, im).ln(), im.atan2(re))
+    } else if comptime!(op == Op::LogicalXor) {
         (
             F::cast_from(
                 ((a != zero || b != zero) && c == zero && d == zero)
@@ -456,6 +464,7 @@ impl Operation for Pointwise {
                 binary::expand::<T>(scope, x, y, u, v, Op::Add)
             }
             Op::LogicalAnd
+            | Op::LogAddExp
             | Op::LogicalXor
             | Op::LogicalOr
             | Op::SigmoidBackward
