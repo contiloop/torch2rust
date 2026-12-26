@@ -8,6 +8,7 @@ dist logsumexp special_logsumexp count_nonzero nansum nanmean
 cummax cummin _cummax_helper _cummin_helper cummaxmin_backward
 std_mean var_mean aminmax _aminmax
 kthvalue median nanmedian mode
+trapezoid trapz cumulative_trapezoid norm_except_dim
 ";
 pub const INTERNAL_OPERATORS: &str = "
 cumprod _safe_softmax
@@ -18,4 +19,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (51, 183, 55);
+pub const COUNTS: (usize, usize, usize) = (55, 190, 55);

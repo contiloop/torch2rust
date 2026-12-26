@@ -8,3 +8,7 @@ pub mod reduce_ops_utils;
 pub mod soft_max;
 #[path = "../Sorting.rs"]
 pub mod sorting;
+#[path = "../Integration.rs"]
+pub mod integration;
+#[path = "../WeightNorm.rs"]
+pub mod weight_norm;

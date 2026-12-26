@@ -19,3 +19,4 @@ aten 998 running_extrema
 aten 999 paired_statistics
 aten 1000 paired_extrema
 aten 1001 order_statistics
+aten 1002 integration

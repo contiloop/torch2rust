@@ -168,3 +168,15 @@ def order_statistics():
     for name in ("median.dim", "nanmedian.dim", "mode"):
         yield call(name, "cpu", self=T([6], value=[2, 1, 2, 5, 1, 6]), dim=0)
     yield call("kthvalue", "cpu", self=T([3]), k=4)
+
+
+def integration():
+    for name in ("trapezoid", "trapz", "cumulative_trapezoid"):
+        for n in (0, 1, 5):
+            y = T([2, n, 3])
+            yield call(name + ".dx", "cpu", y=y, dx=0.25, dim=1)
+            yield call(name + ".x", "cpu", y=y, x=T([n]), dim=1)
+            yield call(name + ".x", "cpu", y=y, x=T([n, 1]), dim=1)
+        yield call(name + ".x", "cpu", y=T([3]), x=T([2]))
+    for dim in (-1, 0, 1, 2, 3):
+        yield call("norm_except_dim", "cpu", v=T([2, 3, 4]), pow=2, dim=dim)

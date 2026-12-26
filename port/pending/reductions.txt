@@ -10,7 +10,6 @@ bincount
 bucketize
 corrcoef
 cov
-cumulative_trapezoid
 histc
 histogram
 histogramdd
@@ -20,7 +19,6 @@ logcumsumexp.out
 nanquantile
 native_norm
 nonzero_static
-norm_except_dim
 nuclear_norm
 quantile
 renorm
@@ -50,7 +48,6 @@ torch.bincount
 torch.bucketize
 torch.corrcoef
 torch.cov
-torch.cumulative_trapezoid
 torch.histc
 torch.histogram
 torch.histogramdd
@@ -59,7 +56,6 @@ torch.logcumsumexp
 torch.nanquantile
 torch.native_norm
 torch.nonzero_static
-torch.norm_except_dim
 torch.nuclear_norm
 torch.quantile
 torch.renorm
@@ -70,12 +66,8 @@ torch.scatter_reduce
 torch.searchsorted
 torch.segment_reduce
 torch.special.logsumexp
-torch.trapezoid
-torch.trapz
 torch.unique
 torch.unique_consecutive
-trapezoid
-trapz
 unique_consecutive
 unique_dim
 unique_dim_consecutive

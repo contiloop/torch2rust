@@ -31,6 +31,13 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        trapezoid: |y,x,d| integration::samples(y,x,d,false),
+        trapezoid_dx: |y,dx,d| integration::uniform(y,dx,d,false),
+        cumulative_trapezoid: |y,x,d| integration::samples(y,x,d,true),
+        cumulative_trapezoid_dx: |y,dx,d| integration::uniform(y,dx,d,true),
+        trapz: |y,x,d| integration::samples(y,x,d,false),
+        trapz_dx: |y,dx,d| integration::uniform(y,dx.into(),d,false),
+        norm_except_dim: weight_norm::norm_except_dim,
         std_mean: |x,unbiased| crate::ops::std_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
         var_mean: |x,unbiased| crate::ops::var_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
         std_mean_dim: |x,d,unbiased,k| crate::ops::std_mean_correction::call(x,d,Some(i64::from(unbiased).into()),k),
