@@ -2,7 +2,20 @@
 
 //! Nothing is left out of the comparison with PyTorch without a reason that is written here.
 
+mod common;
+use common::gradients::Setting;
 use serde_json::Value;
+use torch2rust_autograd::{GradOpts, forward_ad, try_grad_opts};
+use torch2rust_parity::Tolerance;
+struct Cpu;
+impl Setting for Cpu {
+    fn known_difference(&self, _: &Value, _: &Value) -> Option<&'static str> {
+        None
+    }
+    fn tolerance(&self, _: &Value, dtype: &str) -> Tolerance {
+        Tolerance::cpu(dtype)
+    }
+}
 use std::collections::BTreeSet;
 use torch2rust_codegen::rust::naming::takes_dimname;
 use torch2rust_codegen::tools::autograd::gen_variable_type::Plan;
@@ -11,10 +24,11 @@ use torch2rust_codegen::{Codegen, Model, Selection};
 use torch2rust_parity::Suite;
 
 /// The arguments for whose gradient there is a formula, as `mul.Tensor: self`.
-fn formulas() -> BTreeSet<String> {
+fn formulas() -> (BTreeSet<String>, BTreeSet<String>) {
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let mut result = BTreeSet::new();
+    let mut forward = BTreeSet::new();
     for operator in &codegen.operators {
         let func = &operator.f.func;
         if func.is_out_fn() || takes_dimname(func) {
@@ -22,20 +36,54 @@ fn formulas() -> BTreeSet<String> {
         }
         let plan = Plan::new(&codegen.differentiability[&func.name], DEFAULT_KEY).unwrap();
         if plan.requires_derivative && plan.node().is_some() {
+            if plan.info.is_some_and(|i| !i.forward_derivatives.is_empty()) {
+                forward.insert(func.name.to_string());
+            }
             let name = |argument: &str| format!("{}: {argument}", func.name);
             result.extend(plan.args_with_derivatives.iter().map(|(argument, _)| name(argument)));
         }
     }
-    result
+    (result, forward)
 }
 
 /// The arguments that got a gradient in the suite.
-fn compared() -> BTreeSet<String> {
+fn compared() -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
     let mut result = complex_gradients();
+    let mut second: BTreeSet<_> =
+        result.iter().map(|x| x.split_once(':').unwrap().0.to_owned()).collect();
+    let mut forward = second.clone();
+    let mut counts = [0usize; 3];
     for case in Suite::load("autograd_ops").cases {
+        common::gradients::compare(&case, &Cpu);
         let records: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
         for (call, record) in case.args["calls"].as_array().unwrap().iter().zip(&records) {
             let op = call["op"].as_str().unwrap().trim_end_matches(".default");
+            if common::gradients::known_difference(call, record).is_some()
+                || (case.name == "variants" && !common::gradients::exists(call))
+            {
+                continue;
+            }
+            if record.get("second").is_some() {
+                second.insert(op.to_owned());
+            }
+            let ts = record["tangents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t.is_array())
+                .count();
+            if ts > 0 {
+                forward.insert(op.to_owned());
+            }
+            counts[2] += ts;
+            for (i, key) in ["first", "second"].iter().enumerate() {
+                counts[i] += record[*key]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, v)| v.is_array())
+                    .count();
+            }
             let first = record["first"].as_object().into_iter().flatten();
             for (argument, _) in first.filter(|(_, grad)| grad.is_array()) {
                 let argument = argument.split('.').next().unwrap();
@@ -43,12 +91,14 @@ fn compared() -> BTreeSet<String> {
             }
         }
     }
-    result
+    println!("CPU tensors compared (first, second, forward): {counts:?}");
+    (result, second, forward)
 }
 
 #[test]
 fn every_formula_is_compared_with_pytorch() {
-    let (formulas, compared) = (formulas(), compared());
+    let (formulas, required_forward) = formulas();
+    let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
         // These formulas only say that there is no gradient, or return none.
@@ -74,6 +124,16 @@ fn every_formula_is_compared_with_pytorch() {
     let missing: Vec<_> =
         formulas.difference(&compared).filter(|x| !expected.contains(&x.as_str())).collect();
     assert!(missing.is_empty(), "{} are missing: {missing:#?}", missing.len());
+    let operators: BTreeSet<_> = formulas
+        .iter()
+        .filter(|arg| !expected.contains(&arg.as_str()))
+        .map(|x| x.split_once(':').unwrap().0.to_owned())
+        .collect();
+    let missing: Vec<_> = operators.difference(&second).collect();
+    assert!(missing.is_empty(), "no second derivative comparison: {missing:?}");
+    let missing: Vec<_> =
+        required_forward.intersection(&operators).filter(|op| !forward.contains(*op)).collect();
+    assert!(missing.is_empty(), "no forward derivative comparison: {missing:?}");
 }
 
 /// Check the formulas with independent real and imaginary cotangents. The same cases
@@ -89,31 +149,56 @@ fn complex_gradients() -> BTreeSet<String> {
     let mut checked = BTreeSet::new();
     for case in Suite::load("complex_grad").cases {
         let x = tensor(&case.inputs["x"]).requires_grad_();
-        let z = ops::view_as_complex::call(&x).unwrap();
-        let result = match case.op.as_str() {
-            "_conj" => z._conj(),
-            "_neg_view" => z._neg_view(),
-            "_conj_physical" => z._conj_physical(),
-            "conj_physical_" => z.clone().conj_physical_(),
-            "sgn_" => z.clone().sgn_(),
-            "sgn" => z.sgn(),
-            "angle" => z.angle(),
-            "view_as_real" => ops::view_as_real::call(&z).unwrap(),
-            "view_as_complex" => z,
-            "complex" => ops::complex::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
-            "polar" => ops::polar::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
-            other => panic!("{other}"),
+        let direction = tensor(&case.inputs["direction"]);
+        let apply = |x: &Tensor| {
+            let z = ops::view_as_complex::call(x).unwrap();
+            let result = match case.op.as_str() {
+                "_conj" => z._conj(),
+                "_neg_view" => z._neg_view(),
+                "_conj_physical" => z._conj_physical(),
+                "conj_physical_" => z.clone().conj_physical_(),
+                "sgn_" => z.clone().sgn_(),
+                "sgn" => z.sgn(),
+                "angle" => z.angle(),
+                "view_as_real" => ops::view_as_real::call(&z).unwrap(),
+                "view_as_complex" => z,
+                "complex" => ops::complex::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
+                "polar" => ops::polar::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
+                other => panic!("{other}"),
+            };
+            if result.is_complex() {
+                ops::view_as_real::call(&result.resolve_conj().resolve_neg()).unwrap()
+            } else {
+                result
+            }
         };
-        let result = if result.is_complex() {
-            ops::view_as_real::call(&result.resolve_conj().resolve_neg()).unwrap()
-        } else {
-            result
-        };
+        let result = apply(&x);
         let n = result.numel();
         let weights: Vec<_> = (0..n).map(|i| i as f64 / n as f64 + 0.5).collect();
         let weights = Tensor::from_slice(&weights, &result.sizes()[..]);
-        result.mul(&weights).sum().backward();
-        assert_close(&case.name, &x.grad().unwrap(), &case.grads["x"], Tolerance::cpu("float64"));
+        let loss = result.mul(&weights).sum();
+        let inputs = std::slice::from_ref(&x);
+        let first =
+            try_grad_opts(&[loss], inputs, GradOpts { create_graph: true, ..Default::default() })
+                .unwrap()
+                .remove(0)
+                .unwrap();
+        let second = if first.requires_grad() {
+            torch2rust_autograd::grad(&[first.mul(&direction).sum()], inputs).remove(0)
+        } else {
+            ops::zeros_like::call(&x, None, None, None, None, None).unwrap()
+        };
+        let _level = forward_ad::dual_level();
+        let dual = forward_ad::make_dual(&x.detach(), &direction);
+        let tangent = forward_ad::unpack_dual(&apply(&dual)).1.unwrap();
+        for (v, reference) in [&first, &second, &tangent].into_iter().zip(&case.outputs) {
+            assert_close(&case.name, v, reference, Tolerance::cpu("float64"));
+        }
+        // Each pair of real coordinates is one complex128 input.
+        let eps = 1e-6;
+        let step = direction.mul_scalar(eps);
+        let numerical = apply(&x.add(&step)).sub(&apply(&x.sub(&step))).div_scalar(2. * eps);
+        assert_close(&case.name, &numerical, &case.outputs[2], Tolerance::cpu("float64"));
         let args: &[&str] = match case.op.as_str() {
             "complex" => &["real", "imag"],
             "polar" => &["abs", "angle"],

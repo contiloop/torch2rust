@@ -158,6 +158,12 @@ pub fn infinitely_differentiable_silu_backward(
 ) -> Result<Tensor> {
 ```
 
+The same calls check first and second derivatives and the forward tangent against PyTorch.
+Include a small nonempty floating-point case with each differentiable input active. For a new
+forward helper, follow the signature generated from `FunctionsManual.h` and implement it in
+the same family as the backward helper. Run `cargo test -p torch2rust-autograd --test coverage`.
+The check names missing comparisons, including formulas whose only examples raised errors.
+
 For a new gradient node, add a numerical check in `crates/torch2rust-autograd/tests/gradcheck/pointwise.rs`.
 Additional gradient inputs go in `tests/parity/suites/autograd/pointwise.py` (`more` for an independent generator
 or `for_pair` for a pair of inputs), and GPU-only ones in `gpu_autograd/pointwise.py` (`only_here`). Replace
