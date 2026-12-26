@@ -4,3 +4,4 @@ from torch2rust._C import enable_grad as enable_grad
 from torch2rust._C import inference_mode as inference_mode
 from torch2rust._C import no_grad as no_grad
 from torch2rust._C import set_grad_enabled as set_grad_enabled
+from torch2rust._C._autograd import set_multithreading_enabled as set_multithreading_enabled

@@ -29,7 +29,7 @@ struct NodeCarrier(Mutex<Option<Arc<dyn Node>>>);
 
 #[pyclass(name = "Node", module = "torch2rust.autograd.graph", subclass, frozen, weakref, dict)]
 pub struct PyNode {
-    node: Arc<dyn Node>,
+    pub(super) node: Arc<dyn Node>,
     /// The address of this object, which the slot of the node has too.
     address: AtomicPtr<c_void>,
 }

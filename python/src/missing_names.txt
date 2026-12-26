@@ -575,31 +575,31 @@ class torch.autograd.ProfilerEvent Profiling, deployment and auxiliary developme
 class torch.autograd.ProfilerState Profiling, deployment and auxiliary development tools come after 0.2.0.
 class torch.autograd.SavedTensor
 class torch.autograd.Variable
-module torch.autograd.anomaly_mode
-class torch.autograd.detect_anomaly
 class torch.autograd.function.BackwardCFunction
 class torch.autograd.function.FunctionMeta
 class torch.autograd.function.InplaceFunction
 class torch.autograd.function.NestedIOFunction
 name torch.autograd.function.custom_function_call
-module torch.autograd.functional
-class torch.autograd.grad_mode.set_multithreading_enabled
-module torch.autograd.gradcheck
-name torch.autograd.gradgradcheck
+name torch.autograd.gradcheck.FAILED_BATCHED_GRAD_MSG
+name torch.autograd.gradcheck.FAILED_BATCHED_GRAD_MSG_FWD_AD
+name torch.autograd.gradcheck.FAILED_NONDET_MSG
+name torch.autograd.gradcheck.FAST_FAIL_SLOW_OK_MSG
+name torch.autograd.gradcheck.get_analytical_jacobian
+name torch.autograd.gradcheck.get_numerical_jacobian
+name torch.autograd.gradcheck.get_numerical_jacobian_wrt_specific_input
+name torch.autograd.gradcheck.is_tensor_like Operator interception by tensor subclasses comes after 0.2.0.
+name torch.autograd.gradcheck.vmap
 class torch.autograd.graph.TorchDispatchMode Operator interception by tensor subclasses comes after 0.2.0.
 class torch.autograd.graph.Variable
 name torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch
 name torch.autograd.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.autograd.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
-name torch.autograd.is_multithreading_enabled
 name torch.autograd.is_tensor_like
 name torch.autograd.is_view_replay_enabled
 name torch.autograd.kineto_available Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_legacy Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_util Profiling, deployment and auxiliary development tools come after 0.2.0.
-class torch.autograd.set_detect_anomaly
-class torch.autograd.set_multithreading_enabled
 module torch.autograd.variable
 name torch.avg_pool1d
 module torch.backends.cpu
@@ -861,7 +861,6 @@ name torch.embedding_bag
 name torch.embedding_renorm_
 name torch.empty_permuted
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.enable_grad.clone
 name torch.erf
 name torch.erf_
 name torch.erfc
@@ -950,7 +949,6 @@ name torch.get_device_module
 name torch.get_file_path
 name torch.get_float32_matmul_precision
 name torch.get_num_interop_threads
-name torch.gradient
 name torch.greater
 name torch.greater_equal
 name torch.grid_sampler
@@ -987,14 +985,11 @@ name torch.index_copy
 name torch.index_fill
 name torch.index_reduce
 name torch.indices_copy
-member torch.inference_mode.clone
 name torch.init_num_threads
 name torch.inner
 name torch.instance_norm
 name torch.int_repr
 name torch.inverse
-name torch.is_anomaly_check_nan_enabled
-name torch.is_anomaly_enabled
 name torch.is_autocast_cache_enabled
 name torch.is_autocast_cpu_enabled
 name torch.is_autocast_enabled
@@ -1753,7 +1748,6 @@ module torch.nn.utils.spectral_norm
 module torch.nn.utils.stateless
 name torch.nn.utils.vector_to_parameters
 module torch.nn.utils.weight_norm
-member torch.no_grad.clone
 name torch.nonzero_static
 name torch.norm_except_dim
 name torch.not_equal
@@ -1993,7 +1987,6 @@ class torch.serialization.skip_data
 name torch.serialization.storage_to_tensor_type
 name torch.serialization.validate_cuda_device
 name torch.serialization.validate_hpu_device Support for this hardware backend comes after 0.2.0.
-name torch.set_anomaly_enabled
 name torch.set_autocast_cache_enabled
 name torch.set_autocast_cpu_dtype
 name torch.set_autocast_cpu_enabled
@@ -2009,7 +2002,6 @@ name torch.set_default_tensor_type
 name torch.set_deterministic_debug_mode
 name torch.set_float32_matmul_precision
 name torch.set_flush_denormal
-member torch.set_grad_enabled.clone
 name torch.set_num_interop_threads
 module torch.signal
 name torch.signbit
@@ -2103,7 +2095,28 @@ module torch.utils.backcompat
 module torch.utils.backend_registration Support for this hardware backend comes after 0.2.0.
 module torch.utils.benchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.bundled_inputs Profiling, deployment and auxiliary development tools come after 0.2.0.
-module torch.utils.checkpoint
+class torch.utils.checkpoint.CheckpointError
+class torch.utils.checkpoint.CheckpointFunction
+class torch.utils.checkpoint.CheckpointPolicy
+class torch.utils.checkpoint.DefaultDeviceType
+class torch.utils.checkpoint.GraphExecGroup
+class torch.utils.checkpoint.LoggingTensorMode
+name torch.utils.checkpoint.NoDefault
+name torch.utils.checkpoint.SAC_IGNORED_OPS
+class torch.utils.checkpoint.SavedTensor
+class torch.utils.checkpoint.SelectiveCheckpointContext
+class torch.utils.checkpoint.Text
+class torch.utils.checkpoint.TorchDispatchMode Operator interception by tensor subclasses comes after 0.2.0.
+name torch.utils.checkpoint.capture_logs
+name torch.utils.checkpoint.check_backward_validity
+name torch.utils.checkpoint.create_selective_checkpoint_contexts
+name torch.utils.checkpoint.detach_variable
+name torch.utils.checkpoint.get_device_states
+name torch.utils.checkpoint.noop_context_fn
+name torch.utils.checkpoint.set_checkpoint_debug_enabled
+name torch.utils.checkpoint.set_checkpoint_early_stop
+name torch.utils.checkpoint.set_device_states
+name torch.utils.checkpoint.tree_map
 name torch.utils.cmake_prefix_path
 module torch.utils.collect_env Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.cpp_backtrace Profiling, deployment and auxiliary development tools come after 0.2.0.

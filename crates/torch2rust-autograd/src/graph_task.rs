@@ -69,6 +69,7 @@ impl ExecInfo {
 /// The part that nodes ask for while they are applied.
 pub(crate) struct CurrentTask {
     pub multi: RefCell<MultiState>,
+    pub recomputed: RefCell<HashMap<usize, Vec<torch2rust_aten::Tensor>>>,
     /// The nodes on the way to the wanted inputs, or `None` when every node runs.
     pub exec_info: Option<RefCell<NodeMap<ExecInfo>>>,
 }
@@ -295,4 +296,31 @@ impl MultiHook {
         *left -= 1;
         Ok((*left == 0).then(|| std::mem::take(slots)))
     }
+}
+
+/// Recomputed tensors belong to one invocation of the engine. Nested and
+/// concurrent backward passes receive independent caches.
+pub fn recomputed(
+    key: usize,
+    index: usize,
+    run: impl FnOnce() -> torch2rust_c10::Result<Vec<torch2rust_aten::Tensor>>,
+) -> torch2rust_c10::Result<torch2rust_aten::Tensor> {
+    let task = CURRENT.with_borrow(Clone::clone);
+    let read = |values: &Vec<torch2rust_aten::Tensor>| {
+        values.get(index).map(torch2rust_aten::Tensor::shallow_clone).ok_or_else(||torch2rust_c10::torch_error!(Runtime,"fewer tensors were saved during recomputation than during the original forward pass"))
+    };
+    if let Some(task) = &task
+        && let Some(values) = task.recomputed.borrow().get(&key)
+    {
+        return read(values);
+    }
+    let values = run()?;
+    let value = read(&values)?;
+    if let Some(task) = task {
+        task.recomputed.borrow_mut().insert(key, values);
+    }
+    Ok(value)
+}
+pub fn checkpoint_valid() -> bool {
+    CURRENT.with_borrow(|task| task.as_ref().is_none_or(|t| t.exec_info.is_none()))
 }

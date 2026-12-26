@@ -20,6 +20,7 @@ from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOr
 class UnpackedDualTensor(NamedTuple):
     primal: Tensor
     tangent: Tensor | None
+@final
 class dual_level(AbstractContextManager[_int]):
 
     def clone(self) -> Self:
@@ -41,18 +42,34 @@ def enter_dual_level() -> _int:
     ...
 def exit_dual_level(*, level: _int | None=None) -> None:
     ...
+def vjp(func: Callable[..., Any], inputs: Any, v: Any=None, create_graph: _bool=False, strict: _bool=False) -> tuple[Any, Any]:
+    ...
+def jvp(func: Callable[..., Any], inputs: Any, v: Any=None, create_graph: _bool=False, strict: _bool=False) -> tuple[Any, Any]:
+    ...
+def vhp(func: Callable[..., Any], inputs: Any, v: Any=None, create_graph: _bool=False, strict: _bool=False) -> tuple[Any, Any]:
+    ...
+def hvp(func: Callable[..., Any], inputs: Any, v: Any=None, create_graph: _bool=False, strict: _bool=False) -> tuple[Any, Any]:
+    ...
+def jacobian(func: Callable[..., Any], inputs: Any, create_graph: _bool=False, strict: _bool=False, vectorize: _bool=False, strategy: _str='reverse-mode') -> Any:
+    ...
+def hessian(func: Callable[..., Any], inputs: Any, create_graph: _bool=False, strict: _bool=False, vectorize: _bool=False, outer_jacobian_strategy: _str='reverse-mode') -> Any:
+    ...
+@final
 class saved_tensors_hooks(AbstractContextManager[None]):
 
-    def __init__(self, pack_hook: Callable[[Tensor], Any], unpack_hook: Callable[[Any], Tensor]) -> None:
+    def __new__(cls, pack_hook: Callable[[Tensor], Any], unpack_hook: Callable[[Any], Tensor]) -> Self:
         ...
+@final
 class disable_saved_tensors_hooks(AbstractContextManager[None]):
 
-    def __init__(self, error_message: _str) -> None:
+    def __new__(cls, error_message: _str) -> Self:
         ...
+@final
 class save_on_cpu(AbstractContextManager[None]):
 
-    def __init__(self, pin_memory: _bool=False, device_type: _str='cuda') -> None:
+    def __new__(cls, pin_memory: _bool=False, device_type: _str='cuda') -> Self:
         ...
+@final
 class allow_mutation_on_saved_tensors(AbstractContextManager[Any]):
     ...
 class GradientEdge(NamedTuple):
@@ -65,6 +82,37 @@ def get_gradient_edge(tensor: Tensor) -> GradientEdge:
     ...
 def increment_version(tensor: Tensor | Iterable[Tensor]) -> None:
     ...
+class GradcheckError(RuntimeError):
+    ...
+def gradcheck(func: Callable[..., Any], inputs: Any, *, eps: _float=1e-06, atol: _float=1e-05, rtol: _float=0.001, raise_exception: _bool=True, nondet_tol: _float=0.0, check_undefined_grad: _bool=True, check_grad_dtypes: _bool=False, check_batched_grad: _bool=False, check_batched_forward_grad: _bool=False, check_forward_ad: _bool=False, check_backward_ad: _bool=True, fast_mode: _bool=False, masked: _bool | None=None) -> _bool:
+    ...
+def gradgradcheck(func: Callable[..., Any], inputs: Any, grad_outputs: Any=None, *, eps: _float=1e-06, atol: _float=1e-05, rtol: _float=0.001, gen_non_contig_grad_outputs: _bool=False, raise_exception: _bool=True, nondet_tol: _float=0.0, check_undefined_grad: _bool=True, check_grad_dtypes: _bool=False, check_batched_grad: _bool=False, check_fwd_over_rev: _bool=False, check_rev_over_rev: _bool=True, fast_mode: _bool=False, masked: _bool=False) -> _bool:
+    ...
+def checkpoint(function: Callable[..., Any], *args: Any, use_reentrant: _bool | None=None, preserve_rng_state: _bool=True, **kwargs: Any) -> Any:
+    ...
+def checkpoint_sequential(functions: Any, segments: _int, input: Tensor, use_reentrant: _bool | None=None, *, preserve_rng_state: _bool=True) -> Tensor:
+    ...
+def is_multithreading_enabled() -> _bool:
+    ...
+@final
+class detect_anomaly(AbstractContextManager[None]):
+
+    def __new__(cls, check_nan: _bool=True) -> Self:
+        ...
+@final
+class set_detect_anomaly(AbstractContextManager[None]):
+
+    def __new__(cls, mode: _bool, check_nan: _bool=True) -> Self:
+        ...
+@final
+class set_multithreading_enabled(AbstractContextManager[None]):
+
+    def __new__(cls, mode: _bool) -> Self:
+        ...
+
+    def clone(self) -> Self:
+        ...
+@disjoint_base
 class FunctionCtx:
     needs_input_grad: tuple[_bool, ...]
     saved_tensors: tuple[Tensor, ...]

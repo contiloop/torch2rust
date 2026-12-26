@@ -126,3 +126,13 @@ def test_mutation():
             y.backward()
         return x.grad.tolist()
     assert run(torch2rust) == run(torch)
+
+
+@pytest.mark.parametrize("lib", [torch, torch2rust])
+def test_grad_through_edge(lib):
+    x = lib.tensor([2.0], requires_grad=True)
+    y = x * x
+    edge = lib.autograd.graph.get_gradient_edge(y)
+    z = y * y
+    actual, = lib.autograd.grad(z.sum(), edge)
+    assert actual.tolist() == (2 * y).tolist()

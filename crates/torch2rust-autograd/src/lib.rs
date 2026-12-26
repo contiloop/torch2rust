@@ -21,6 +21,7 @@
 //! PyTorch, so calls of the operator there test its formula too.
 #![forbid(unsafe_code)]
 
+pub mod anomaly_mode;
 pub mod autograd;
 mod cpp_hook;
 pub mod custom_function;
@@ -35,7 +36,7 @@ pub mod functions;
 pub mod functions_manual;
 pub mod grad_mode;
 mod graph_task;
-pub use graph_task::MultiHook;
+pub use graph_task::{MultiHook, checkpoint_valid, recomputed};
 mod input_buffer;
 mod input_metadata;
 mod saved_variable;

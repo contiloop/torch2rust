@@ -63,6 +63,7 @@ pub trait NodeHooksInterface: Any + Send + Sync {
 
 /// The part that every node has: its place in the graph and its hooks.
 pub struct NodeBase {
+    pub(crate) trace: Option<Arc<str>>,
     sequence_nr: u64,
     topological_nr: u64,
     next_edges: EdgeList,
@@ -88,6 +89,7 @@ impl NodeBase {
     pub fn with_sequence_nr(sequence_nr: u64, next_edges: EdgeList) -> NodeBase {
         let below = next_edges.iter().flatten().map(|edge| edge.function.base().topological_nr + 1);
         NodeBase {
+            trace: crate::anomaly_mode::capture(),
             sequence_nr,
             topological_nr: below.max().unwrap_or(0),
             next_edges,

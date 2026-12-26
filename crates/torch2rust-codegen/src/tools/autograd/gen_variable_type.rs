@@ -749,7 +749,9 @@ pub fn write_kernel(
                     ensure!(field == "result", "{name} saves {field}, but changes self");
                     w.line("let output_saved = SavedVariable::new_inplace_output(self_)?;");
                 } else {
-                    w.line(format!("let output_saved = SavedVariable::new(Some(&{field}), true)?;"));
+                    w.line(format!(
+                        "let output_saved = SavedVariable::new(Some(&{field}), true)?;"
+                    ));
                 }
                 w.line(format!("grad_fn.saved.lock().{field} = output_saved;"));
             }

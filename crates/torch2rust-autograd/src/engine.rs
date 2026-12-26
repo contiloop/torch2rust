@@ -130,7 +130,7 @@ fn run(
         waiting,
         ready: ReadyQueue::default(),
         captured: vec![None; if accumulate_grad { 0 } else { outputs.len() }],
-        current: Rc::new(CurrentTask { exec_info, multi }),
+        current: Rc::new(CurrentTask { exec_info, multi, recomputed: Default::default() }),
     };
     let _task = GraphTaskGuard::new(task.current.clone());
     let _grad_mode = AutoGradMode::new(create_graph);
@@ -248,7 +248,22 @@ impl GraphTask {
             }
         }
 
-        let outputs = self.call_function(&node, inputs)?;
+        let outputs = self.call_function(&node, inputs).and_then(|outputs|{
+            if crate::anomaly_mode::is_anomaly_enabled() && crate::anomaly_mode::is_anomaly_check_nan_enabled(){
+                let _guard=crate::no_grad();
+                for (i,value) in outputs.iter().enumerate(){
+                    if let Some(t)=value && t.try_isnan()?.try_any()?.try_item()?.to::<bool>()?{
+                        return Err(torch_error!(Runtime,"Function '{}' returned nan values in its {i}th output.",node.name()));
+                    }
+                }
+            }
+            Ok(outputs)
+        }).inspect_err(|_|{
+            if crate::anomaly_mode::is_anomaly_enabled(){
+                let trace=node.base().trace.as_deref().unwrap_or("No forward pass information available.");
+                torch2rust_c10::torch_warn!("Error detected in {}. Traceback of forward call that caused the error:\n{trace}",node.name());
+            }
+        })?;
         if !self.keep_graph {
             node.release_variables();
         }

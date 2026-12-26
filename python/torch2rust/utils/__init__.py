@@ -2,7 +2,7 @@
 """Tools around tensors."""
 
 from .. import _C
-from . import data, hooks
+from . import checkpoint, data, hooks
 
 
 def __getattr__(name):

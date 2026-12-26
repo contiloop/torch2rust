@@ -78,6 +78,12 @@ impl ContextDecorator {
         ContextDecorator(setting)
     }
 
+    fn clone<'py>(slf: &Bound<'py, Self>) -> PyResult<Object<'py>> {
+        match slf.get().0 {
+            Setting::GradMode(_) => slf.get_type().call0(),
+            Setting::InferenceMode(mode) => slf.get_type().call1((mode,)),
+        }
+    }
     #[getter]
     fn mode(&self) -> bool {
         match self.0 {
@@ -285,6 +291,9 @@ impl SetGradEnabled {
         decorate(Setting::GradMode(self.mode), orig_func)
     }
 
+    fn clone(&self) -> Self {
+        Self::new(self.mode)
+    }
     fn __enter__(&self) {
         GradMode::set_enabled(self.mode);
     }
