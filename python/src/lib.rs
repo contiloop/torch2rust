@@ -195,9 +195,25 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     settings::init(module)?;
     serialization::init(module)?;
     files::init(module)?;
-    for name in ["UntypedStorage", "Generator", "Size", "device", "dtype"] {
+    for name in [
+        "UntypedStorage",
+        "Generator",
+        "Size",
+        "device",
+        "dtype",
+        "no_grad",
+        "enable_grad",
+        "set_grad_enabled",
+        "inference_mode",
+    ] {
         let class = module.getattr(name)?.cast_into::<PyType>()?;
         missing::add_missing_members(&class, &format!("torch.{name}"))?;
+    }
+    for (name, path) in [
+        ("Node", "torch.autograd.graph.Node"),
+        ("RemovableHandle", "torch.utils.hooks.RemovableHandle"),
+    ] {
+        missing::add_missing_members(&module.getattr(name)?.cast_into::<PyType>()?, path)?;
     }
     mps::init(module)?;
     cuda::init(module)?;
@@ -210,6 +226,8 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     functional::init(module)?;
     utils::tensor_numpy::init(&functions)?;
     nn::init(module)?;
+    let attention = module.getattr("_modules")?.getattr("MultiheadAttention")?;
+    missing::add_missing_members(&attention.cast_into::<PyType>()?, "torch.nn.MultiheadAttention")?;
     optim::init(module)?;
     utils::data::init(module)?;
     let types = add_module(module, "_return_types")?;

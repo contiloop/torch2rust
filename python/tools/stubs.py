@@ -161,6 +161,7 @@ def _rebuild_tensor(cls: type[_S], storage: UntypedStorage, dtype: _str, storage
     stride: tuple[_int, ...], requires_grad: _bool, state: Any) -> _S: ...
 def _missing_attribute(module: _str, name: _str) -> AttributeError: ...
 _missing_modules: Any
+_missing_classes: list[_str]
 """,
     "_cuda": """
 def enable_experimental() -> None: ...
@@ -838,18 +839,21 @@ def types_stub():
 
 def stubtest():
     """Compares the stubs with the package. A name that is missing on purpose exists only to say so."""
-    classes = {
-        "": (_C.TensorBase, _C.UntypedStorage),
-        "_modules.": (torch2rust.nn.Module,),
-        "_optim.": (torch2rust.optim.Optimizer,),
-    }
-    missing = [
-        f"torch2rust._C.{place}{cls.__name__}.{name}"
-        for place, group in classes.items()
-        for cls in group
-        for name in vars(cls)
-        if not name.startswith("_") and not is_there(cls, name)
-    ]
+    missing = []
+    for place in SOURCES:
+        module = getattr(_C, place) if place else _C
+        for cls in vars(module).values():
+            if not isinstance(cls, type):
+                continue
+            for name in vars(cls):
+                if name.startswith("_"):
+                    continue
+                try:
+                    getattr(cls, name)
+                except torch2rust.NotInTorch2rust:
+                    missing.append(f"{module.__name__}.{cls.__name__}.{name}")
+                except AttributeError:
+                    pass  # Let stubtest check other descriptors normally.
     folder = Path(torch2rust.__file__).parent.parent
     with tempfile.TemporaryDirectory() as temporary:
         names = Path(temporary) / "missing.txt"

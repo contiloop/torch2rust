@@ -10,7 +10,6 @@
 
 use crate::binding::Object;
 use crate::exceptions::without_gil;
-use crate::missing::NotInTorch2rust;
 use crate::python_variable::wrap;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -134,16 +133,6 @@ impl PyNode {
                 self.name()
             ))),
         }
-    }
-
-    #[pyo3(signature = (*_args))]
-    fn register_hook(&self, _args: &Bound<'_, PyTuple>) -> PyResult<()> {
-        Err(NotInTorch2rust::error("Node.register_hook"))
-    }
-
-    #[pyo3(signature = (*_args))]
-    fn register_prehook(&self, _args: &Bound<'_, PyTuple>) -> PyResult<()> {
-        Err(NotInTorch2rust::error("Node.register_prehook"))
     }
 }
 

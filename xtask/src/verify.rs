@@ -3,37 +3,56 @@
 //! Runs every check and reports each result. A check that cannot run here is reported as skipped.
 
 use crate::util::{root, run as sh};
-use crate::{deps, header, licences, notices, portmap, python, speed, test, version};
+use crate::{deps, header, licences, names, notices, portmap, python, speed, test, version};
 
-type Check = Box<dyn FnOnce() -> Result<(), String>>;
+type Check<'a> = Box<dyn FnOnce() -> Result<(), String> + 'a>;
 
-pub fn run() -> Result<(), String> {
-    let checks: Vec<(&str, Check)> = vec![
-        ("format", Box::new(|| sh("cargo", &["fmt", "--all", "--check"]))),
-        (
+pub fn run(args: &[&str]) -> Result<(), String> {
+    let part = match args {
+        [] => None,
+        [part @ ("checks" | "rust" | "python")] => Some(*part),
+        _ => return Err("expected verify [checks|rust|python]".to_owned()),
+    };
+    let mut checks: Vec<(&str, Check)> = Vec::new();
+    if part.is_none() || part == Some("checks") {
+        checks.push(("format", Box::new(|| sh("cargo", &["fmt", "--all", "--check"]))));
+        checks.push((
             "lints",
             Box::new(|| {
                 sh("cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
             }),
-        ),
-        ("tests against PyTorch", Box::new(test::run)),
-        ("public names", Box::new(|| sh(".venv/bin/python", &["tests/public_names.py"]))),
-        // The tests have built the package.
-        ("missing names of Python", Box::new(|| python::tool("missing_names.py", "--check"))),
-        ("type hints of Python", Box::new(|| python::tool("stubs.py", "--check"))),
-        ("port map", Box::new(|| portmap::run(true))),
-        ("header for C", Box::new(|| header::run(true))),
-        ("dependency direction", Box::new(deps::run)),
-        ("version", Box::new(version::check)),
-        ("speed in the README", Box::new(|| speed::run(true))),
-        ("licence files", Box::new(licence_files)),
-        ("notices of others", Box::new(notices::check)),
-        ("licences of the dependencies", Box::new(|| licences::run(true))),
-        (
-            "dependency licences and advisories",
-            Box::new(|| sh(".cache/tools/bin/cargo-deny", &["check"])),
-        ),
-    ];
+        ));
+    }
+    if part != Some("checks") {
+        checks.push(("tests against PyTorch", Box::new(move || test::run(part))));
+    }
+    if part.is_none() || part == Some("python") {
+        checks.push(("name coverage", Box::new(|| names::run(&["--check"]))));
+        checks.push(("type hints of Python", Box::new(|| python::tool("stubs.py", "--check"))));
+    }
+    if part.is_none() || part == Some("checks") {
+        let other: Vec<(&str, Check)> = vec![
+            ("public names", Box::new(|| sh(".venv/bin/python", &["tests/public_names.py"]))),
+            ("inventory", Box::new(|| names::inventory(&["--check"]))),
+            (
+                "coverage tests",
+                Box::new(|| sh(".venv/bin/python", &["-m", "pytest", "-q", "port/test_names.py"])),
+            ),
+            ("port map", Box::new(|| portmap::run(true))),
+            ("header for C", Box::new(|| header::run(true))),
+            ("dependency direction", Box::new(deps::run)),
+            ("version", Box::new(version::check)),
+            ("speed in the README", Box::new(|| speed::run(true))),
+            ("licence files", Box::new(licence_files)),
+            ("notices of others", Box::new(notices::check)),
+            ("licences of the dependencies", Box::new(|| licences::run(true))),
+            (
+                "dependency licences and advisories",
+                Box::new(|| sh(".cache/tools/bin/cargo-deny", &["check"])),
+            ),
+        ];
+        checks.extend(other);
+    }
     let mut failed = Vec::new();
     for (name, check) in checks {
         println!("\n== {name}");

@@ -22,6 +22,8 @@ to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to
 | command | what it does | when |
 | --- | --- | --- |
 | `cargo xtask verify` | format, clippy, all tests in Rust, Python and C, generated files, licences, advisories | before each commit on `main`; 4 to 10 minutes on an M4 Pro |
+| `cargo xtask inventory [--check]` | record or compare the PyTorch inventory without building our package | after a change to the reference or the discovery rules |
+| `cargo xtask names [--check]` | build the debug package, check coverage, print totals and write or compare Python errors | after adding a name or changing a list |
 | `cargo test -p torch2rust-cpu` | the tests of one crate | while working |
 | `cargo xtask linking` | registration with fat LTO and shared libraries | after a change of the registration or the profiles |
 | `cargo xtask training` | three epochs of the examples in Rust, C and Python next to PyTorch; at most 0.5 points apart | after a change of kernels, gradients or optimizers |
@@ -36,6 +38,38 @@ to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to
 
 `target` grows to 15 GB and more during `verify`. Delete it when disk gets short; expected values in `target/parity` are
 made again.
+
+## Account for a new name
+
+`port/inventory.txt` records each schema in the vendored YAML and each public Python path, including aliases and inherited
+class members. If a function and an importable module share a path, `torch.autograd.gradcheck()` denotes the function
+and `=torch.autograd.gradcheck` the module alone. The generator imports every public submodule of the reference wheel.
+TensorBoard, PyYAML and urllib3 in the locked development environment let it import optional tools. An import failure fails the scan. A final `darwin` or `linux`
+marks a path specific to one system. For a difference reported by CI, check both wheels or the conditional definition,
+update `SYSTEM_ONLY` in `port/inventory.py`, then regenerate. A run on either system checks the shared inventory.
+
+An `alias` row points to the public definition of an object. If that path is private, the generator chooses the path
+with the fewest parts, then the fewest characters, then the first alphabetically. Primitive constants keep their own
+paths because Python can share their storage. A `class` row lists public bases in method resolution order, followed
+by the members it defines or overrides after `:`. Members from private bases appear on the first public class that
+exposes them. `: =torch.Tensor` reuses a long list of spellings without implying inheritance.
+
+1. Find the path in `port/pending/*.txt`. Delete the entry when implemented. Delete the file when empty.
+   A bare operator covers all overloads. `concat.out` covers one, and `=concat` covers the unsuffixed definition alone.
+   A module or class covers its whole subtree. When only some children are ready, replace it with the remaining names.
+   Use `=torch.sparse` for the module name alone when children belong to different lists.
+   A defining path covers its missing aliases and inherited members. Once it works, list any alias or subclass
+   member still missing separately. A second entry for the same status fails. For example, implementing `erf`
+   only changes the pointwise list. Parameters inherit the tensor method. For `nn.LSTM`, split the
+   `torch.nn.modules.rnn` entry in the layers list.
+2. Run `cargo xtask names`. It asks codegen for selected overloads, excluding unsupported stubs, and imports our built
+   package to check Python lookups. Each path must be supported, pending or deferred exactly once. A duplicate, an
+   unknown entry or a gap fails the command. The counts include everything below a listed module or class.
+3. Rebuild with `cargo xtask python --debug`, then run
+   `PYTHONPATH=target/python-debug .venv/bin/python python/tools/stubs.py`. Commit the updated lists and generated files.
+
+Only the maintainer can approve additions to `port/later.txt`. Each section gives the reason users see. When no pending
+entries remain, the same check requires every inventory path to be implemented or explicitly deferred.
 
 ## Environment variables
 
@@ -56,10 +90,15 @@ gh workflow run verify.yml --ref <branch>
 
 | job | shows |
 | --- | --- |
-| `verify` on macOS and Linux | the same as `cargo xtask verify` |
+| `verify checks` on macOS and Linux | format, lints, Rust public names, reference inventory, coverage tests, generated files and dependencies |
+| `verify rust` on both | workspace tests including C programs, parity and documentation |
+| `verify python` on both | package tests, coverage, Python errors and type hints |
 | `instructions` | the kernels without vector instructions, with AVX2, and on one thread |
 | `linking`, `training` on both | the two commands |
 | `cuda` | compiles the feature and translates all kernels to PTX. Nothing runs on a GPU |
+
+Run one part with `cargo xtask verify checks`, `cargo xtask verify rust` or `cargo xtask verify python`.
+With no argument, the command runs all three and shares a build between them.
 
 - The macOS jobs take up to 40 minutes, and sometimes GitHub has no machine ("not acquired by Runner"). Then
   `gh run rerun <id> --failed`.

@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04]
+        part: [checks, rust, python]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -27,11 +28,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - uses: Swatinem/rust-cache@v2
       - uses: actions/cache@v4
+        if: matrix.part != 'python'
         with:
           path: .cache/tools
           key: tools-${{ matrix.os }}-${{ hashFiles('xtask/src/setup.rs') }}
       # The PyTorch source of the pinned version never changes, so it is downloaded once.
       - uses: actions/cache@v4
+        if: matrix.part != 'python'
         with:
           path: .cache/pytorch
           key: pytorch-${{ matrix.os }}-${{ hashFiles('xtask/src/upstream.rs') }}
@@ -49,12 +52,19 @@ jobs:
           grep -m1 'model name' /proc/cpuinfo
           grep -m1 -E '^flags' /proc/cpuinfo | grep -owE 'avx2|fma|avx512f'
       - run: cargo xtask setup
+        if: matrix.part != 'python'
+      - run: uv sync --locked
+        if: matrix.part == 'python'
       - run: cargo xtask data
-      - run: cargo xtask verify
+      - run: cargo xtask verify ${{ matrix.part }}
 
   # The kernels of the CPU, and what computes with them, on processors with fewer instructions. The job above
   # uses the best ones of its machine.
   instructions:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, avx2, single-thread]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -65,17 +75,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: grep -m1 'model name' /proc/cpuinfo
       - run: uv sync --locked
-      - name: Without special instructions
+      - name: With the selected CPU instructions
+        if: matrix.mode != 'single-thread'
         run: cargo test --no-fail-fast $CRATES
         env:
-          TORCH2RUST_CPU_CAPABILITY: default
-      - name: With AVX2
-        if: always()
-        run: cargo test --no-fail-fast $CRATES
-        env:
-          TORCH2RUST_CPU_CAPABILITY: avx2
+          TORCH2RUST_CPU_CAPABILITY: ${{ matrix.mode }}
       - name: On one thread
-        if: always()
+        if: matrix.mode == 'single-thread'
         run: cargo test --no-fail-fast $CRATES
         env:
           OMP_NUM_THREADS: 1

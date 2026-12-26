@@ -135,8 +135,8 @@ Each item: what you see, why, what to do.
 
 ## Python package
 
-- **A new name is unknown although it is built.** `missing_names.txt` still lists it. → Build, run
-  `python/tools/missing_names.py`, build again, run `python/tools/stubs.py`.
+- **A new name is unknown although it is built.** `missing_names.txt` still lists it. → Remove its pending entry,
+  run `cargo xtask names`, rebuild and run `python/tools/stubs.py`.
 - **PyO3 classes cannot be combined as bases**, and `pickle` needs extra code for each. → Classes that programs inherit from
   are made by `type()` in `python/src/class.rs`.
 - **Type hints differ between Python versions.** The lists may contain only names that all versions from 3.10 on have.

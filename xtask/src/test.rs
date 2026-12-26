@@ -46,24 +46,28 @@ struct Program {
     command: Command,
 }
 
-pub fn run() -> Result<(), String> {
-    let mut programs = build()?;
-    programs.sort_by_key(|program| {
-        LONGEST.iter().position(|name| program.name.starts_with(name)).unwrap_or(LONGEST.len())
-    });
-    // The examples in the documentation are compiled one by one, which takes long as well.
-    let mut examples = Command::new("cargo");
-    examples.args(["test", "--no-fail-fast", "--workspace", "--doc"]).current_dir(root());
-    programs.insert(0, Program { name: "documentation".to_owned(), command: examples });
-    python::run(&["--debug"])?;
-    for (name, files) in PYTHON {
-        let pytest = ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"];
-        let files = python_files(files);
-        let files: Vec<&str> = files.iter().map(String::as_str).collect();
-        let command = python::command(true, &[&pytest[..], &files].concat());
-        programs.insert(0, Program { name: (*name).to_owned(), command });
+pub fn run(part: Option<&str>) -> Result<(), String> {
+    let mut programs = Vec::new();
+    if part != Some("python") {
+        programs = build()?;
+        programs.sort_by_key(|program| {
+            LONGEST.iter().position(|name| program.name.starts_with(name)).unwrap_or(LONGEST.len())
+        });
+        // The examples in the documentation are compiled one by one, which takes long as well.
+        let mut examples = Command::new("cargo");
+        examples.args(["test", "--no-fail-fast", "--workspace", "--doc"]).current_dir(root());
+        programs.insert(0, Program { name: "documentation".to_owned(), command: examples });
     }
-
+    if part != Some("rust") {
+        python::run(&["--debug"])?;
+        for (name, files) in PYTHON {
+            let pytest = ["-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"];
+            let files = python_files(files);
+            let files: Vec<&str> = files.iter().map(String::as_str).collect();
+            let command = python::command(true, &[&pytest[..], &files].concat());
+            programs.insert(0, Program { name: (*name).to_owned(), command });
+        }
+    }
     let failed = run_all(programs);
     if failed.is_empty() { Ok(()) } else { Err(format!("tests failed in {}", failed.join(", "))) }
 }

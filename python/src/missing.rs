@@ -2,28 +2,44 @@
 
 //! Names that PyTorch has and torch2rust lacks.
 //!
-//! The list is in `missing_names.txt`, which `python/tools/missing_names.py` writes from the reference
-//! PyTorch and the package. Asking for such a name is an error that is a `NotImplementedError` and an
+//! The list is in `missing_names.txt`, which `python/tools/missing_names.py` writes from the port lists
+//! and the built package. Asking for such a name is an error that is a `NotImplementedError` and an
 //! `AttributeError` at once: a program that uses the name learns what is missing, and `hasattr` answers
 //! `False`.
 
 use pyo3::exceptions::{PyAttributeError, PyModuleNotFoundError, PyNotImplementedError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyTuple, PyType};
-use std::collections::{HashMap, HashSet};
+use pyo3::types::{PyDict, PyList, PyTuple, PyType};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// A line for each place: `torch.nn: a b c`.
-static MISSING: &str = include_str!("missing_names.txt");
+/// Only names whose parent exists can be looked up. An empty reason means work for this release.
+struct Missing {
+    module: bool,
+    reason: &'static str,
+}
 
-fn names() -> &'static HashMap<&'static str, HashSet<&'static str>> {
-    static NAMES: OnceLock<HashMap<&str, HashSet<&str>>> = OnceLock::new();
+type Members = HashMap<&'static str, Missing>;
+
+fn names() -> &'static HashMap<&'static str, Members> {
+    static NAMES: OnceLock<HashMap<&str, Members>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        let lines = MISSING.lines().filter(|line| !line.starts_with('#'));
-        let places = lines.filter_map(|line| line.split_once(':'));
-        places.map(|(place, names)| (place, names.split_whitespace().collect())).collect()
+        let mut names = HashMap::<_, Members>::new();
+        for line in include_str!("missing_names.txt").lines().skip(1) {
+            let mut fields = line.splitn(3, ' ');
+            let module = fields.next() == Some("module");
+            let (place, name) = fields.next().unwrap().rsplit_once('.').unwrap();
+            let reason = fields.next().unwrap_or_default();
+            names.entry(place).or_default().insert(name, Missing { module, reason });
+        }
+        names
     })
+}
+
+fn lookup(path: &str) -> Option<&'static Missing> {
+    let (place, name) = path.rsplit_once('.')?;
+    names().get(place)?.get(name)
 }
 
 /// The error for something that PyTorch has and torch2rust lacks.
@@ -38,7 +54,13 @@ impl NotInTorch2rust {
     }
 
     fn message(name: &str) -> String {
-        format!("torch2rust does not have {name} yet; PyTorch 2.12.1 has it")
+        let path = name.strip_prefix("the module ").unwrap_or(name);
+        match lookup(path).map(|entry| entry.reason) {
+            Some(reason) if !reason.is_empty() => {
+                format!("torch2rust does not have {name}. {reason}")
+            }
+            _ => format!("torch2rust does not have {name} yet; PyTorch 2.12.1 has it"),
+        }
     }
 
     fn class(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
@@ -75,7 +97,7 @@ fn make_class<'py>(
 #[pyfunction]
 fn _missing_attribute(module: &str, name: &str) -> PyErr {
     let place = module.replacen("torch2rust", "torch", 1);
-    if names().get(place.as_str()).is_some_and(|names| names.contains(name)) {
+    if names().get(place.as_str()).is_some_and(|names| names.contains_key(name)) {
         return NotInTorch2rust::error(&format!("{place}.{name}"));
     }
     PyAttributeError::new_err(format!("module '{module}' has no attribute '{name}'"))
@@ -97,7 +119,7 @@ impl MissingModules {
     ) -> PyResult<()> {
         let _ = (path, target);
         let Some(rest) = fullname.strip_prefix("torch2rust.") else { return Ok(()) };
-        let known = names().get("modules").is_some_and(|modules| modules.contains(rest));
+        let known = lookup(&format!("torch.{rest}")).is_some_and(|entry| entry.module);
         if !known {
             return Ok(());
         }
@@ -122,10 +144,15 @@ impl MissingMember {
     }
 }
 
+/// The generator needs just the places that install descriptors. Aliases and
+/// derived classes already see those descriptors through Python lookup.
+static CLASSES: PyOnceLock<Py<PyList>> = PyOnceLock::new();
+
 /// Gives the class a member for each name of `place` that it lacks.
 pub fn add_missing_members(class: &Bound<'_, PyType>, place: &str) -> PyResult<()> {
     let py = class.py();
-    for name in names().get(place).into_iter().flatten() {
+    CLASSES.get(py).expect("missing::init runs before classes").bind(py).append(place)?;
+    for (name, _) in names().get(place).into_iter().flatten() {
         // The list can be older than the class.
         if class.hasattr(*name)? {
             continue;
@@ -137,11 +164,13 @@ pub fn add_missing_members(class: &Bound<'_, PyType>, place: &str) -> PyResult<(
 
 /// Whether the class has the name only to say that it is missing.
 pub fn is_missing_member(place: &str, name: &str) -> bool {
-    names().get(place).is_some_and(|names| names.contains(name))
+    names().get(place).is_some_and(|names| names.contains_key(name))
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    let classes = CLASSES.get_or_init(py, || PyList::empty(py).unbind());
+    module.add("_missing_classes", classes.bind(py))?;
     module.add("NotInTorch2rust", NotInTorch2rust::class(py)?)?;
     module.add_function(wrap_pyfunction!(_missing_attribute, module)?)?;
     module.add("_missing_modules", Bound::new(py, MissingModules)?)

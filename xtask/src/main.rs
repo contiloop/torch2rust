@@ -10,6 +10,7 @@ mod deps;
 mod header;
 mod licences;
 mod linking;
+mod names;
 mod notices;
 mod portmap;
 mod python;
@@ -39,7 +40,11 @@ cargo xtask <command>
                      build the libraries for programs in C into target/capi, and pack them for a release
   crates             make the packages for crates.io and train an example with them, without an upload
   version [new]      print the version of the project, or change it in every place
-  verify             run every check but the next two
+  inventory [--check] write or check port/inventory.txt from PyTorch alone
+  selected           print every supported operator overload from codegen
+  names [--check]    check coverage and write or check the Python error table
+  verify [checks|rust|python]
+                     run every check or just one part
   linking            check that programs with fat LTO and shared libraries register the backends
   training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
   bench [name...]    measure speed next to the reference PyTorch
@@ -50,6 +55,7 @@ fn main() -> ExitCode {
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let result = match args.first().map(String::as_str) {
         Some("setup") => setup::run(),
+        Some("selected") => names::selected(),
         Some("data") => data::run(),
         Some("portmap") => portmap::run(rest.contains(&"--check")),
         Some("python") => python::run(&rest),
@@ -61,7 +67,9 @@ fn main() -> ExitCode {
         Some("capi") => capi::run(&rest),
         Some("crates") => crates::run(),
         Some("version") => version::run(&rest),
-        Some("verify") => verify::run(),
+        Some("verify") => verify::run(&rest),
+        Some("inventory") => names::inventory(&rest),
+        Some("names") => python::run(&["--debug"]).and_then(|()| names::run(&rest)),
         Some("linking") => linking::run(),
         Some("training") => training::run(),
         Some("bench") => bench::run(&rest),

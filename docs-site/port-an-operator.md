@@ -159,10 +159,9 @@ names are files in the repository, which these commands write:
 
 ```sh
 cargo xtask header
+cargo xtask names
 cargo xtask python --debug
-export PYTHONPATH="$PWD/target/python-debug"
-.venv/bin/python python/tools/missing_names.py
-.venv/bin/python python/tools/stubs.py
+PYTHONPATH="$PWD/target/python-debug" .venv/bin/python python/tools/stubs.py
 ```
 
 The layer `nn.SiLU` is written by hand, in `crates/torch2rust-nn/src/modules/activation.rs`, with its function in

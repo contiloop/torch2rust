@@ -415,3 +415,41 @@ def test_an_array_does_not_leak():
         torch2rust.from_numpy(arrays[i % 3])
         torch2rust.tensor(arrays[i % 3])
     assert [sys.getrefcount(a) for a in arrays] == counts
+
+
+def test_missing_names_explain_the_release():
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.LSTM yet"):
+        torch2rust.nn.LSTM
+    with pytest.raises(torch2rust.NotInTorch2rust, match="TorchScript"):
+        torch2rust.compile
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"Node.register_hook yet"):
+        torch2rust.autograd.graph.Node.register_hook
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"merge_masks yet"):
+        torch2rust.nn.MultiheadAttention(4, 2).merge_masks
+    assert not hasattr(torch2rust.nn, "LSTM")
+    assert not hasattr(torch2rust, "compile")
+    with pytest.raises(ImportError, match="LSTM"):
+        exec("from torch2rust.nn import LSTM")  # noqa: S102
+
+
+def test_all_reachable_missing_names():
+    table = ROOT / "python/src/missing_names.txt"
+    for line in table.read_text().splitlines()[1:]:
+        kind, path, *reason = line.split()
+        place, _, name = path.replace("torch.", "torch2rust.", 1).rpartition(".")
+        if kind == "member":
+            module, _, cls = place.rpartition(".")
+            parent = getattr(importlib.import_module(module), cls)
+        else:
+            parent = importlib.import_module(place)
+        with pytest.raises(torch2rust.NotInTorch2rust) as error:
+            getattr(parent, name)
+        assert (" ".join(reason) if reason else " yet") in str(error.value), path
+
+
+def test_inherited_missing_members_keep_the_defining_error():
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.Tensor\.erf yet"):
+        torch2rust.nn.Parameter.erf
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.Module\.compile.*TorchScript"):
+        torch2rust.nn.Linear.compile
+    assert not hasattr(torch2rust.nn.Buffer, "erf")
