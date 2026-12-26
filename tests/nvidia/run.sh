@@ -11,10 +11,13 @@ if [[ ${1:-} == --dry ]]; then dry=1; shift; fi
 # Do this before any unpacking, dependency installation or hardware check. A repeat never
 # postpones an existing deadline. The CLI and its dependencies are already in the bundle.
 export PYTHONPATH="$PWD/tools/cli"
-export PYTHONDONTWRITEBYTECODE=1
 if (( dry )); then
     echo "dry: after $seconds seconds: vastai destroy instance CONTAINER_ID --yes"
 else
+    # vast.ai gives these to the first process, and a command over SSH does not inherit them.
+    while IFS= read -r -d '' line; do
+        case $line in CONTAINER_ID=*|CONTAINER_API_KEY=*) export "$line" ;; esac
+    done </proc/1/environ
     [[ ${CONTAINER_ID:-} =~ ^[0-9]+$ && -n ${CONTAINER_API_KEY:-} ]] || { echo 'Missing instance credentials'; exit 2; }
     # The original watchdog is still running on reconnect. Leave time to fetch its results.
     now=$(date +%s)
@@ -27,17 +30,19 @@ else
     export VAST_API_KEY="$CONTAINER_API_KEY"
     nohup setsid bash -c '
         sleep "$1"
-        for retry in 1 2 3; do
-            timeout 25 tools/python/bin/python3 tools/cli/bin/vastai destroy instance "$CONTAINER_ID" --yes
+        for retry in {1..20}; do
+            timeout 240 tools/python/bin/python3 tools/cli/bin/vastai destroy instance "$CONTAINER_ID" --yes
             sleep 5
         done
     ' deadline "$seconds" </dev/null >/dev/null 2>&1 &
     guard=$!
     echo "$((now + seconds))" >deadline
-    shown=$(timeout 30 tools/python/bin/python3 tools/cli/bin/vastai show instance "$CONTAINER_ID" --quiet 2>/dev/null) || shown=
+    # The first start of the CLI took 40 seconds on a rented machine, because it compiles its imports.
+    shown=$(timeout 240 tools/python/bin/python3 tools/cli/bin/vastai show instance "$CONTAINER_ID" --quiet 2>/dev/null) || shown=
     [[ $shown == "$CONTAINER_ID" ]] && kill -0 "$guard" || { echo 'Cannot verify the instance deadline. Destroy externally now.'; exit 2; }
 fi
 unset CONTAINER_API_KEY VAST_API_KEY
+export PYTHONDONTWRITEBYTECODE=1
 exec 9>run.lock
 flock -n 9 || { echo 'This bundle is already running'; exit 2; }
 mkdir -p results
