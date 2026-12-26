@@ -73,7 +73,8 @@ A copy that cannot be avoided has a check in `verify` that compares it.
 and the speed table of the README are written by commands. Change their source and run the command.
 
 `cargo xtask inventory` reads PyTorch alone. `cargo xtask names` checks that every entry belongs to exactly one of
-supported, deferred or pending, then derives `missing_names.txt` for the wheel. Both have `--check` in `verify`.
+supported, deferred or pending. A definition covers aliases and inherited members until implemented. The command checks
+each expanded path against the package, then derives `missing_names.txt` for the wheel. Both have `--check` in `verify`.
 
 ## Changes
 

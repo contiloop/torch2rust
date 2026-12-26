@@ -8,6 +8,7 @@ import sys
 import types
 import typing
 import warnings
+from collections import defaultdict
 from pathlib import Path
 
 import torch
@@ -48,12 +49,16 @@ def is_own(place, name, value):
 
 
 def python_names():
+    # TensorBoard is a locked dependency because merely recording its three
+    # module paths would omit SummaryWriter, its methods and its re-exports.
     modules = {"torch": torch}
     # Import first so that names attached to parents do not depend on traversal order.
     for name in sorted(modules_of(torch)):
         path = f"torch.{name}"
         modules[path] = importlib.import_module(path)
-    names = dict.fromkeys(modules, "module")
+    rows = dict.fromkeys(modules, "module")
+    exports = defaultdict(list)
+    values = {}
     for path, module in modules.items():
         for name in dir(module):
             if name.startswith("_"):
@@ -62,18 +67,50 @@ def python_names():
             if not is_own(path, name, value):
                 continue
             key = f"{path}.{name}"
-            # A package can export a function under the name of an importable module.
-            # For example, torch.autograd.gradcheck has both interfaces.
-            if key in modules and callable(value):
-                names[key + "()"] = "function"
-            elif isinstance(value, type):
-                names[key] = "class"
-                for attr in dir(value):
-                    if not attr.startswith("_"):
-                        names[f"{key}.{attr}"] = "member"
-            else:
-                names.setdefault(key, "name")
-    return names
+            if key in modules:
+                if not callable(value):
+                    continue
+                key += "()"  # torch.autograd.gradcheck also names a module.
+            # Interning a string or a small integer does not make two constants aliases.
+            if type(value) in (type(None), bool, int, float, complex, str, bytes, tuple):
+                rows[key] = "name"
+                continue
+            exports[id(value)].append(key)
+            values[id(value)] = value  # Keep dynamic exports alive during identity comparisons.
+
+    classes = {}
+    for identity, paths in exports.items():
+        value = values[identity]
+        definition = None
+        if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType)):
+            definition = f"{value.__module__}.{value.__qualname__}"
+        main = min(paths, key=lambda p: (p.removesuffix("()") != definition, p.count("."), len(p), p))
+        for path in paths:
+            if path != main:
+                rows[path] = f"alias {main}"
+        if isinstance(value, type):
+            classes[identity] = main
+        else:
+            rows[main] = "function" if main.endswith("()") else "name"
+
+    for identity, path in classes.items():
+        cls = values[identity]
+        # The public part of the actual MRO also handles diamonds. A private base
+        # cannot be referenced by a public path, so keep its definitions here.
+        bases = [classes[id(base)] for base in cls.__mro__[1:] if id(base) in classes]
+        rows[path] = " ".join(["class", *bases])
+        members = []
+        for name in dir(cls):
+            if name.startswith("_"):
+                continue
+            owner = next((base for base in cls.__mro__ if name in vars(base)), cls)
+            if owner is cls or not any(
+                id(base) in classes and owner in base.__mro__ for base in cls.__mro__[1:]
+            ):
+                members.append(name)
+        if members:
+            rows[path] += " : " + " ".join(members)
+    return rows
 
 
 def generate():
@@ -102,9 +139,20 @@ def render(names):
             sys.exit(f"{key} also exists on {sys.platform}")
         else:
             names[key] = kind
-    for key, kind in sorted(names.items()):
+    # Legacy constructors expose the same hundreds of names without inheriting
+    # Tensor. Share just the spelling list, never the ownership of those members.
+    spelling = {}
+    for key, row in sorted(names.items(), key=lambda item: (len(item[0]), item[0])):
+        _, _, members = row.partition(" : ")
+        if members:
+            spelling.setdefault(members, key)
+    for key, row in sorted(names.items()):
+        header, _, members = row.partition(" : ")
+        if members and len(members) > 120 and spelling[members] != key:
+            row = f"{header} : ={spelling[members]}"
+        kind, _, details = row.partition(" ")
         suffix = f" {SYSTEM_ONLY[key][1]}" if key in SYSTEM_ONLY else ""
-        yield f"{kind} {key}{suffix}\n"
+        yield f"{kind} {key} {details}".rstrip() + suffix + "\n"
 
 
 if __name__ == "__main__":

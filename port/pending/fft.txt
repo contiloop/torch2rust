@@ -35,11 +35,9 @@ torch.Tensor.stft
 torch.bartlett_window
 torch.blackman_window
 torch.fft
-torch.functional.istft
 torch.functional.stft
 torch.hamming_window
 torch.hann_window
 torch.istft
 torch.kaiser_window
 torch.signal
-torch.stft

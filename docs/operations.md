@@ -43,15 +43,25 @@ made again.
 
 `port/inventory.txt` records each schema in the vendored YAML and each public Python path, including aliases and inherited
 class members. If a function and an importable module share a path, `torch.autograd.gradcheck()` denotes the function
-and `=torch.autograd.gradcheck` the module alone. The generator imports every public submodule of the reference wheel. TensorBoard, PyYAML and urllib3 in the
-locked development environment let it import optional tools. An import failure fails the scan. A final `darwin` or `linux`
+and `=torch.autograd.gradcheck` the module alone. The generator imports every public submodule of the reference wheel.
+TensorBoard, PyYAML and urllib3 in the locked development environment let it import optional tools. An import failure fails the scan. A final `darwin` or `linux`
 marks a path specific to one system. For a difference reported by CI, check both wheels or the conditional definition,
 update `SYSTEM_ONLY` in `port/inventory.py`, then regenerate. A run on either system checks the shared inventory.
+
+An `alias` row points to the public definition of an object. If that path is private, the generator chooses the path
+with the fewest parts, then the fewest characters, then the first alphabetically. Primitive constants keep their own
+paths because Python can share their storage. A `class` row lists public bases in method resolution order, followed
+by the members it defines or overrides after `:`. Members from private bases appear on the first public class that
+exposes them. `: =torch.Tensor` reuses a long list of spellings without implying inheritance.
 
 1. Find the path in `port/pending/*.txt`. Delete the entry when implemented. Delete the file when empty.
    A bare operator covers all overloads. `concat.out` covers one, and `=concat` covers the unsuffixed definition alone.
    A module or class covers its whole subtree. When only some children are ready, replace it with the remaining names.
    Use `=torch.sparse` for the module name alone when children belong to different lists.
+   A defining path covers its missing aliases and inherited members. Once it works, list any alias or subclass
+   member still missing separately. A second entry for the same status fails. For example, implementing `erf`
+   only changes the pointwise list. Parameters inherit the tensor method. For `nn.LSTM`, split the
+   `torch.nn.modules.rnn` entry in the layers list.
 2. Run `cargo xtask names`. It asks codegen for selected overloads, excluding unsupported stubs, and imports our built
    package to check Python lookups. Each path must be supported, pending or deferred exactly once. A duplicate, an
    unknown entry or a gap fails the command. The counts include everything below a listed module or class.

@@ -17,7 +17,8 @@
 **Patterns:** `binding!` with PyTorch's signature for functions by hand; codegen writes the others. After adding a name, remove its
 entry in `port/pending/`, run `cargo xtask names`, rebuild and run `tools/stubs.py`. Use missing descriptors for absent
 methods so that `hasattr` and the coverage check agree. Deferred errors use the reason from `port/later.txt`.
-The wheel reads only the embedded table.
+The wheel reads only the embedded table. `add_missing_members` records the classes that need descriptors so the table
+does not repeat members for each alias and subclass.
 
 **Tests:** `cargo xtask python --debug`, then `PYTHONPATH="$PWD/target/python-debug" .venv/bin/python -m pytest python/tests`. They run
 each call with both packages. `test_workers.py` covers `fork`, `spawn` and `forkserver`; run it several times after a change of

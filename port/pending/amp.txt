@@ -2,9 +2,7 @@ _amp_foreach_non_finite_check_and_unscale_
 _amp_update_scale_
 _autocast_to_full_precision
 _autocast_to_reduced_precision
-torch.GradScaler
 torch.amp
-torch.autocast
 torch.autocast_decrement_nesting
 torch.autocast_increment_nesting
 torch.clear_autocast_cache

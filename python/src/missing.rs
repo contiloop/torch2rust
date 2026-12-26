@@ -10,7 +10,7 @@
 use pyo3::exceptions::{PyAttributeError, PyModuleNotFoundError, PyNotImplementedError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyList, PyTuple, PyType};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -144,9 +144,14 @@ impl MissingMember {
     }
 }
 
+/// The generator needs just the places that install descriptors. Aliases and
+/// derived classes already see those descriptors through Python lookup.
+static CLASSES: PyOnceLock<Py<PyList>> = PyOnceLock::new();
+
 /// Gives the class a member for each name of `place` that it lacks.
 pub fn add_missing_members(class: &Bound<'_, PyType>, place: &str) -> PyResult<()> {
     let py = class.py();
+    CLASSES.get(py).expect("missing::init runs before classes").bind(py).append(place)?;
     for (name, _) in names().get(place).into_iter().flatten() {
         // The list can be older than the class.
         if class.hasattr(*name)? {
@@ -164,6 +169,8 @@ pub fn is_missing_member(place: &str, name: &str) -> bool {
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    let classes = CLASSES.get_or_init(py, || PyList::empty(py).unbind());
+    module.add("_missing_classes", classes.bind(py))?;
     module.add("NotInTorch2rust", NotInTorch2rust::class(py)?)?;
     module.add_function(wrap_pyfunction!(_missing_attribute, module)?)?;
     module.add("_missing_modules", Bound::new(py, MissingModules)?)

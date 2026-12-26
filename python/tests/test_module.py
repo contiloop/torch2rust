@@ -443,3 +443,11 @@ def test_all_reachable_missing_names():
         with pytest.raises(torch2rust.NotInTorch2rust) as error:
             getattr(parent, name)
         assert (" ".join(reason) if reason else " yet") in str(error.value), path
+
+
+def test_inherited_missing_members_keep_the_defining_error():
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.Tensor\.erf yet"):
+        torch2rust.nn.Parameter.erf
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.Module\.compile.*TorchScript"):
+        torch2rust.nn.Linear.compile
+    assert not hasattr(torch2rust.nn.Buffer, "erf")

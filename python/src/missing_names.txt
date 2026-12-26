@@ -590,14 +590,9 @@ class torch.autograd.SavedTensor
 class torch.autograd.Variable
 module torch.autograd.anomaly_mode
 class torch.autograd.detect_anomaly
-member torch.autograd.enable_grad.clone
 module torch.autograd.forward_ad
 module torch.autograd.function
 module torch.autograd.functional
-member torch.autograd.grad_mode.enable_grad.clone
-member torch.autograd.grad_mode.inference_mode.clone
-member torch.autograd.grad_mode.no_grad.clone
-member torch.autograd.grad_mode.set_grad_enabled.clone
 class torch.autograd.grad_mode.set_multithreading_enabled
 module torch.autograd.gradcheck
 name torch.autograd.gradgradcheck
@@ -618,17 +613,14 @@ class torch.autograd.graph.saved_tensors_hooks
 name torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch
 name torch.autograd.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.autograd.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
-member torch.autograd.inference_mode.clone
 name torch.autograd.is_multithreading_enabled
 name torch.autograd.is_tensor_like
 name torch.autograd.is_view_replay_enabled
 name torch.autograd.kineto_available Profiling, deployment and auxiliary development tools come after 0.2.0.
-member torch.autograd.no_grad.clone
 module torch.autograd.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_legacy Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.autograd.profiler_util Profiling, deployment and auxiliary development tools come after 0.2.0.
 class torch.autograd.set_detect_anomaly
-member torch.autograd.set_grad_enabled.clone
 class torch.autograd.set_multithreading_enabled
 module torch.autograd.variable
 name torch.avg_pool1d
@@ -730,7 +722,7 @@ name torch.cond Compilation, TorchScript and program transformations come after 
 name torch.conj_physical
 name torch.conj_physical_
 name torch.constant_pad_nd
-module torch.contrib
+module torch.contrib Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.conv3d
 name torch.conv_tbc
 name torch.conv_transpose1d
@@ -856,7 +848,7 @@ module torch.cuda.sparse
 name torch.cuda.stream
 module torch.cuda.streams
 name torch.cuda.temperature
-module torch.cuda.tunable
+module torch.cuda.tunable Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.use_mem_pool
 name torch.cuda.utilization
 name torch.cudnn_affine_grid_generator
@@ -1185,15 +1177,6 @@ name torch.negative_
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.nextafter
 class torch.nn.AdaptiveAvgPool1d
-member torch.nn.AdaptiveAvgPool2d.T_destination
-member torch.nn.AdaptiveAvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.AdaptiveAvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.AdaptiveAvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.AdaptiveAvgPool2d.register_backward_hook
-member torch.nn.AdaptiveAvgPool2d.share_memory
-member torch.nn.AdaptiveAvgPool2d.to_empty
-member torch.nn.AdaptiveAvgPool2d.type
-member torch.nn.AdaptiveAvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.AdaptiveAvgPool3d
 class torch.nn.AdaptiveLogSoftmaxWithLoss
 class torch.nn.AdaptiveMaxPool1d
@@ -1201,398 +1184,10 @@ class torch.nn.AdaptiveMaxPool2d
 class torch.nn.AdaptiveMaxPool3d
 class torch.nn.AlphaDropout
 class torch.nn.AvgPool1d
-member torch.nn.AvgPool2d.T_destination
-member torch.nn.AvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.AvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.AvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.AvgPool2d.register_backward_hook
-member torch.nn.AvgPool2d.share_memory
-member torch.nn.AvgPool2d.to_empty
-member torch.nn.AvgPool2d.type
-member torch.nn.AvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.AvgPool3d
 class torch.nn.BCELoss
-member torch.nn.BCEWithLogitsLoss.T_destination
-member torch.nn.BCEWithLogitsLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.BCEWithLogitsLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.BCEWithLogitsLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.BCEWithLogitsLoss.register_backward_hook
-member torch.nn.BCEWithLogitsLoss.share_memory
-member torch.nn.BCEWithLogitsLoss.to_empty
-member torch.nn.BCEWithLogitsLoss.type
-member torch.nn.BCEWithLogitsLoss.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm1d.T_destination
-member torch.nn.BatchNorm1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.BatchNorm1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm1d.register_backward_hook
-member torch.nn.BatchNorm1d.share_memory
-member torch.nn.BatchNorm1d.to_empty
-member torch.nn.BatchNorm1d.type
-member torch.nn.BatchNorm1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm2d.T_destination
-member torch.nn.BatchNorm2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.BatchNorm2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.BatchNorm2d.register_backward_hook
-member torch.nn.BatchNorm2d.share_memory
-member torch.nn.BatchNorm2d.to_empty
-member torch.nn.BatchNorm2d.type
-member torch.nn.BatchNorm2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.BatchNorm3d
 class torch.nn.Bilinear
-member torch.nn.Buffer.absolute
-member torch.nn.Buffer.absolute_
-member torch.nn.Buffer.acos
-member torch.nn.Buffer.acos_
-member torch.nn.Buffer.acosh
-member torch.nn.Buffer.acosh_
-member torch.nn.Buffer.addbmm
-member torch.nn.Buffer.addbmm_
-member torch.nn.Buffer.addr
-member torch.nn.Buffer.addr_
-member torch.nn.Buffer.adjoint
-member torch.nn.Buffer.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.aminmax
-member torch.nn.Buffer.angle
-member torch.nn.Buffer.apply_
-member torch.nn.Buffer.arccos
-member torch.nn.Buffer.arccos_
-member torch.nn.Buffer.arccosh
-member torch.nn.Buffer.arccosh_
-member torch.nn.Buffer.arcsin
-member torch.nn.Buffer.arcsin_
-member torch.nn.Buffer.arcsinh
-member torch.nn.Buffer.arcsinh_
-member torch.nn.Buffer.arctan
-member torch.nn.Buffer.arctan2
-member torch.nn.Buffer.arctan2_
-member torch.nn.Buffer.arctan_
-member torch.nn.Buffer.arctanh
-member torch.nn.Buffer.arctanh_
-member torch.nn.Buffer.argsort
-member torch.nn.Buffer.argwhere
-member torch.nn.Buffer.as_strided_scatter
-member torch.nn.Buffer.asin
-member torch.nn.Buffer.asin_
-member torch.nn.Buffer.asinh
-member torch.nn.Buffer.asinh_
-member torch.nn.Buffer.atan
-member torch.nn.Buffer.atan2
-member torch.nn.Buffer.atan2_
-member torch.nn.Buffer.atan_
-member torch.nn.Buffer.atanh
-member torch.nn.Buffer.atanh_
-member torch.nn.Buffer.bincount
-member torch.nn.Buffer.bitwise_and
-member torch.nn.Buffer.bitwise_and_
-member torch.nn.Buffer.bitwise_left_shift
-member torch.nn.Buffer.bitwise_left_shift_
-member torch.nn.Buffer.bitwise_not
-member torch.nn.Buffer.bitwise_not_
-member torch.nn.Buffer.bitwise_or
-member torch.nn.Buffer.bitwise_or_
-member torch.nn.Buffer.bitwise_right_shift
-member torch.nn.Buffer.bitwise_right_shift_
-member torch.nn.Buffer.bitwise_xor
-member torch.nn.Buffer.bitwise_xor_
-member torch.nn.Buffer.broadcast_to
-member torch.nn.Buffer.cauchy_
-member torch.nn.Buffer.ccol_indices
-member torch.nn.Buffer.chalf
-member torch.nn.Buffer.cholesky
-member torch.nn.Buffer.cholesky_inverse
-member torch.nn.Buffer.cholesky_solve
-member torch.nn.Buffer.clip
-member torch.nn.Buffer.clip_
-member torch.nn.Buffer.coalesce
-member torch.nn.Buffer.col_indices
-member torch.nn.Buffer.conj_physical
-member torch.nn.Buffer.conj_physical_
-member torch.nn.Buffer.copysign
-member torch.nn.Buffer.copysign_
-member torch.nn.Buffer.corrcoef
-member torch.nn.Buffer.cosh
-member torch.nn.Buffer.cosh_
-member torch.nn.Buffer.count_nonzero
-member torch.nn.Buffer.cov
-member torch.nn.Buffer.cross
-member torch.nn.Buffer.crow_indices
-member torch.nn.Buffer.cummax
-member torch.nn.Buffer.cummin
-member torch.nn.Buffer.cumprod_
-member torch.nn.Buffer.deg2rad
-member torch.nn.Buffer.deg2rad_
-member torch.nn.Buffer.dense_dim
-member torch.nn.Buffer.dequantize
-member torch.nn.Buffer.det
-member torch.nn.Buffer.diag
-member torch.nn.Buffer.diag_embed
-member torch.nn.Buffer.diagflat
-member torch.nn.Buffer.diagonal_scatter
-member torch.nn.Buffer.diff
-member torch.nn.Buffer.digamma
-member torch.nn.Buffer.digamma_
-member torch.nn.Buffer.dim_order
-member torch.nn.Buffer.dist
-member torch.nn.Buffer.divide
-member torch.nn.Buffer.divide_
-member torch.nn.Buffer.dsplit
-member torch.nn.Buffer.eig
-member torch.nn.Buffer.erf
-member torch.nn.Buffer.erf_
-member torch.nn.Buffer.erfc
-member torch.nn.Buffer.erfc_
-member torch.nn.Buffer.erfinv
-member torch.nn.Buffer.erfinv_
-member torch.nn.Buffer.exp2
-member torch.nn.Buffer.exp2_
-member torch.nn.Buffer.expm1
-member torch.nn.Buffer.expm1_
-member torch.nn.Buffer.exponential_
-member torch.nn.Buffer.fill_diagonal_
-member torch.nn.Buffer.fix
-member torch.nn.Buffer.fix_
-member torch.nn.Buffer.fliplr
-member torch.nn.Buffer.flipud
-member torch.nn.Buffer.float_power
-member torch.nn.Buffer.float_power_
-member torch.nn.Buffer.floor_divide
-member torch.nn.Buffer.floor_divide_
-member torch.nn.Buffer.fmax
-member torch.nn.Buffer.fmin
-member torch.nn.Buffer.fmod
-member torch.nn.Buffer.fmod_
-member torch.nn.Buffer.frac
-member torch.nn.Buffer.frac_
-member torch.nn.Buffer.frexp
-member torch.nn.Buffer.gcd
-member torch.nn.Buffer.gcd_
-member torch.nn.Buffer.geometric_
-member torch.nn.Buffer.geqrf
-member torch.nn.Buffer.grad_dtype
-member torch.nn.Buffer.greater
-member torch.nn.Buffer.greater_
-member torch.nn.Buffer.greater_equal
-member torch.nn.Buffer.greater_equal_
-member torch.nn.Buffer.hardshrink
-member torch.nn.Buffer.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.hash_tensor
-member torch.nn.Buffer.heaviside
-member torch.nn.Buffer.heaviside_
-member torch.nn.Buffer.histc
-member torch.nn.Buffer.histogram
-member torch.nn.Buffer.hsplit
-member torch.nn.Buffer.hypot
-member torch.nn.Buffer.hypot_
-member torch.nn.Buffer.i0
-member torch.nn.Buffer.i0_
-member torch.nn.Buffer.igamma
-member torch.nn.Buffer.igamma_
-member torch.nn.Buffer.igammac
-member torch.nn.Buffer.igammac_
-member torch.nn.Buffer.index
-member torch.nn.Buffer.index_copy
-member torch.nn.Buffer.index_copy_
-member torch.nn.Buffer.index_fill
-member torch.nn.Buffer.index_fill_
-member torch.nn.Buffer.index_reduce
-member torch.nn.Buffer.index_reduce_
-member torch.nn.Buffer.indices
-member torch.nn.Buffer.inner
-member torch.nn.Buffer.int_repr
-member torch.nn.Buffer.inverse
-member torch.nn.Buffer.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Buffer.is_coalesced
-member torch.nn.Buffer.is_conj
-member torch.nn.Buffer.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.Buffer.is_inference
-member torch.nn.Buffer.is_neg
-member torch.nn.Buffer.is_nonzero
-member torch.nn.Buffer.is_pinned
-member torch.nn.Buffer.is_set_to
-member torch.nn.Buffer.is_shared
-member torch.nn.Buffer.isinf
-member torch.nn.Buffer.isneginf
-member torch.nn.Buffer.isposinf
-member torch.nn.Buffer.isreal
-member torch.nn.Buffer.istft
-member torch.nn.Buffer.kron
-member torch.nn.Buffer.kthvalue
-member torch.nn.Buffer.lcm
-member torch.nn.Buffer.lcm_
-member torch.nn.Buffer.ldexp
-member torch.nn.Buffer.ldexp_
-member torch.nn.Buffer.less
-member torch.nn.Buffer.less_
-member torch.nn.Buffer.less_equal
-member torch.nn.Buffer.less_equal_
-member torch.nn.Buffer.lgamma
-member torch.nn.Buffer.lgamma_
-member torch.nn.Buffer.log10
-member torch.nn.Buffer.log10_
-member torch.nn.Buffer.log2
-member torch.nn.Buffer.log2_
-member torch.nn.Buffer.log_normal_
-member torch.nn.Buffer.logaddexp
-member torch.nn.Buffer.logaddexp2
-member torch.nn.Buffer.logcumsumexp
-member torch.nn.Buffer.logdet
-member torch.nn.Buffer.logical_xor
-member torch.nn.Buffer.logical_xor_
-member torch.nn.Buffer.logit
-member torch.nn.Buffer.logit_
-member torch.nn.Buffer.logsumexp
-member torch.nn.Buffer.lstsq
-member torch.nn.Buffer.lu
-member torch.nn.Buffer.lu_solve
-member torch.nn.Buffer.map2_
-member torch.nn.Buffer.map_
-member torch.nn.Buffer.masked_scatter
-member torch.nn.Buffer.masked_scatter_
-member torch.nn.Buffer.masked_select
-member torch.nn.Buffer.matrix_exp
-member torch.nn.Buffer.matrix_power
-member torch.nn.Buffer.median
-member torch.nn.Buffer.mode
-member torch.nn.Buffer.module_load
-member torch.nn.Buffer.moveaxis
-member torch.nn.Buffer.msort
-member torch.nn.Buffer.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Buffer.multiply
-member torch.nn.Buffer.multiply_
-member torch.nn.Buffer.mvlgamma
-member torch.nn.Buffer.mvlgamma_
-member torch.nn.Buffer.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.nan_to_num
-member torch.nn.Buffer.nan_to_num_
-member torch.nn.Buffer.nanmean
-member torch.nn.Buffer.nanmedian
-member torch.nn.Buffer.nanquantile
-member torch.nn.Buffer.nansum
-member torch.nn.Buffer.narrow_copy
-member torch.nn.Buffer.negative
-member torch.nn.Buffer.negative_
-member torch.nn.Buffer.new
-member torch.nn.Buffer.new_empty_strided
-member torch.nn.Buffer.new_full
-member torch.nn.Buffer.new_ones
-member torch.nn.Buffer.nextafter
-member torch.nn.Buffer.nextafter_
-member torch.nn.Buffer.nonzero_static
-member torch.nn.Buffer.not_equal
-member torch.nn.Buffer.not_equal_
-member torch.nn.Buffer.orgqr
-member torch.nn.Buffer.ormqr
-member torch.nn.Buffer.pin_memory
-member torch.nn.Buffer.pinverse
-member torch.nn.Buffer.polygamma
-member torch.nn.Buffer.polygamma_
-member torch.nn.Buffer.positive
-member torch.nn.Buffer.prelu
-member torch.nn.Buffer.put
-member torch.nn.Buffer.put_
-member torch.nn.Buffer.q_per_channel_axis
-member torch.nn.Buffer.q_per_channel_scales
-member torch.nn.Buffer.q_per_channel_zero_points
-member torch.nn.Buffer.q_scale
-member torch.nn.Buffer.q_zero_point
-member torch.nn.Buffer.qr
-member torch.nn.Buffer.qscheme
-member torch.nn.Buffer.quantile
-member torch.nn.Buffer.rad2deg
-member torch.nn.Buffer.rad2deg_
-member torch.nn.Buffer.ravel
-member torch.nn.Buffer.record_stream
-member torch.nn.Buffer.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.register_post_accumulate_grad_hook
-member torch.nn.Buffer.reinforce
-member torch.nn.Buffer.remainder
-member torch.nn.Buffer.remainder_
-member torch.nn.Buffer.rename Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Buffer.renorm
-member torch.nn.Buffer.renorm_
-member torch.nn.Buffer.repeat_interleave
-member torch.nn.Buffer.reshape_as
-member torch.nn.Buffer.resize
-member torch.nn.Buffer.resize_as
-member torch.nn.Buffer.resize_as_
-member torch.nn.Buffer.resize_as_sparse_
-member torch.nn.Buffer.resolve_conj
-member torch.nn.Buffer.resolve_neg
-member torch.nn.Buffer.rot90
-member torch.nn.Buffer.row_indices
-member torch.nn.Buffer.scatter_reduce
-member torch.nn.Buffer.scatter_reduce_
-member torch.nn.Buffer.select_scatter
-member torch.nn.Buffer.set_
-member torch.nn.Buffer.sgn_
-member torch.nn.Buffer.share_memory_
-member torch.nn.Buffer.signbit
-member torch.nn.Buffer.sinc
-member torch.nn.Buffer.sinc_
-member torch.nn.Buffer.sinh
-member torch.nn.Buffer.sinh_
-member torch.nn.Buffer.slice_inverse
-member torch.nn.Buffer.slice_scatter
-member torch.nn.Buffer.slogdet
-member torch.nn.Buffer.smm
-member torch.nn.Buffer.solve
-member torch.nn.Buffer.sparse_dim
-member torch.nn.Buffer.sparse_mask
-member torch.nn.Buffer.sparse_resize_
-member torch.nn.Buffer.sparse_resize_and_clear_
-member torch.nn.Buffer.sspaddmm
-member torch.nn.Buffer.stft
-member torch.nn.Buffer.storage
-member torch.nn.Buffer.storage_type
-member torch.nn.Buffer.subtract
-member torch.nn.Buffer.subtract_
-member torch.nn.Buffer.sum_to_size
-member torch.nn.Buffer.svd
-member torch.nn.Buffer.swapaxes
-member torch.nn.Buffer.swapaxes_
-member torch.nn.Buffer.swapdims
-member torch.nn.Buffer.swapdims_
-member torch.nn.Buffer.symeig
-member torch.nn.Buffer.take
-member torch.nn.Buffer.take_along_dim
-member torch.nn.Buffer.tan
-member torch.nn.Buffer.tan_
-member torch.nn.Buffer.tile
-member torch.nn.Buffer.to_dense
-member torch.nn.Buffer.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
-member torch.nn.Buffer.to_padded_tensor
-member torch.nn.Buffer.to_sparse
-member torch.nn.Buffer.to_sparse_bsc
-member torch.nn.Buffer.to_sparse_bsr
-member torch.nn.Buffer.to_sparse_coo
-member torch.nn.Buffer.to_sparse_csc
-member torch.nn.Buffer.to_sparse_csr
-member torch.nn.Buffer.trace
-member torch.nn.Buffer.triangular_solve
-member torch.nn.Buffer.true_divide
-member torch.nn.Buffer.true_divide_
-member torch.nn.Buffer.trunc
-member torch.nn.Buffer.trunc_
-member torch.nn.Buffer.type
-member torch.nn.Buffer.type_as
-member torch.nn.Buffer.unflatten
-member torch.nn.Buffer.unique
-member torch.nn.Buffer.unique_consecutive
-member torch.nn.Buffer.unsafe_chunk
-member torch.nn.Buffer.unsafe_split
-member torch.nn.Buffer.unsafe_split_with_sizes
-member torch.nn.Buffer.values
-member torch.nn.Buffer.vdot
-member torch.nn.Buffer.view_as
-member torch.nn.Buffer.volatile
-member torch.nn.Buffer.vsplit
-member torch.nn.Buffer.xlogy
-member torch.nn.Buffer.xlogy_
-member torch.nn.Buffer.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.CELU
 class torch.nn.CTCLoss
 class torch.nn.ChannelShuffle
@@ -1603,141 +1198,42 @@ class torch.nn.ConstantPad1d
 class torch.nn.ConstantPad2d
 class torch.nn.ConstantPad3d
 class torch.nn.Container
-member torch.nn.Conv1d.T_destination
-member torch.nn.Conv1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Conv1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Conv1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Conv1d.register_backward_hook
-member torch.nn.Conv1d.share_memory
-member torch.nn.Conv1d.to_empty
-member torch.nn.Conv1d.type
-member torch.nn.Conv1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Conv2d.T_destination
-member torch.nn.Conv2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Conv2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Conv2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Conv2d.register_backward_hook
-member torch.nn.Conv2d.share_memory
-member torch.nn.Conv2d.to_empty
-member torch.nn.Conv2d.type
-member torch.nn.Conv2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Conv3d
 class torch.nn.ConvTranspose1d
 class torch.nn.ConvTranspose2d
 class torch.nn.ConvTranspose3d
 class torch.nn.CosineEmbeddingLoss
 class torch.nn.CosineSimilarity
-member torch.nn.CrossEntropyLoss.T_destination
-member torch.nn.CrossEntropyLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.CrossEntropyLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.CrossEntropyLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.CrossEntropyLoss.register_backward_hook
-member torch.nn.CrossEntropyLoss.share_memory
-member torch.nn.CrossEntropyLoss.to_empty
-member torch.nn.CrossEntropyLoss.type
-member torch.nn.CrossEntropyLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.CrossMapLRN2d
 class torch.nn.DataParallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.Dropout.T_destination
-member torch.nn.Dropout.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Dropout.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Dropout.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Dropout.register_backward_hook
-member torch.nn.Dropout.share_memory
-member torch.nn.Dropout.to_empty
-member torch.nn.Dropout.type
-member torch.nn.Dropout.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Dropout1d
 class torch.nn.Dropout2d
 class torch.nn.Dropout3d
 class torch.nn.ELU
-member torch.nn.Embedding.T_destination
-member torch.nn.Embedding.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Embedding.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Embedding.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Embedding.register_backward_hook
-member torch.nn.Embedding.share_memory
-member torch.nn.Embedding.to_empty
-member torch.nn.Embedding.type
-member torch.nn.Embedding.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.EmbeddingBag
 class torch.nn.FeatureAlphaDropout
-member torch.nn.Flatten.T_destination
-member torch.nn.Flatten.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Flatten.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Flatten.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Flatten.register_backward_hook
-member torch.nn.Flatten.share_memory
-member torch.nn.Flatten.to_empty
-member torch.nn.Flatten.type
-member torch.nn.Flatten.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Fold
 class torch.nn.FractionalMaxPool2d
 class torch.nn.FractionalMaxPool3d
-member torch.nn.GELU.T_destination
-member torch.nn.GELU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.GELU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.GELU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.GELU.register_backward_hook
-member torch.nn.GELU.share_memory
-member torch.nn.GELU.to_empty
-member torch.nn.GELU.type
-member torch.nn.GELU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.GLU
 class torch.nn.GRU
 class torch.nn.GRUCell
 class torch.nn.GaussianNLLLoss
-member torch.nn.GroupNorm.T_destination
-member torch.nn.GroupNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.GroupNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.GroupNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.GroupNorm.register_backward_hook
-member torch.nn.GroupNorm.share_memory
-member torch.nn.GroupNorm.to_empty
-member torch.nn.GroupNorm.type
-member torch.nn.GroupNorm.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Hardshrink
 class torch.nn.Hardsigmoid
 class torch.nn.Hardswish
 class torch.nn.Hardtanh
 class torch.nn.HingeEmbeddingLoss
 class torch.nn.HuberLoss
-member torch.nn.Identity.T_destination
-member torch.nn.Identity.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Identity.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Identity.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Identity.register_backward_hook
-member torch.nn.Identity.share_memory
-member torch.nn.Identity.to_empty
-member torch.nn.Identity.type
-member torch.nn.Identity.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.InstanceNorm1d
 class torch.nn.InstanceNorm2d
 class torch.nn.InstanceNorm3d
 class torch.nn.KLDivLoss
-member torch.nn.L1Loss.T_destination
-member torch.nn.L1Loss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.L1Loss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.L1Loss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.L1Loss.register_backward_hook
-member torch.nn.L1Loss.share_memory
-member torch.nn.L1Loss.to_empty
-member torch.nn.L1Loss.type
-member torch.nn.L1Loss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.LPPool1d
 class torch.nn.LPPool2d
 class torch.nn.LPPool3d
 class torch.nn.LSTM
 class torch.nn.LSTMCell
-member torch.nn.LayerNorm.T_destination
-member torch.nn.LayerNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.LayerNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.LayerNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.LayerNorm.register_backward_hook
-member torch.nn.LayerNorm.share_memory
-member torch.nn.LayerNorm.to_empty
-member torch.nn.LayerNorm.type
-member torch.nn.LayerNorm.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.LazyBatchNorm1d
 class torch.nn.LazyBatchNorm2d
 class torch.nn.LazyBatchNorm3d
@@ -1751,55 +1247,10 @@ class torch.nn.LazyInstanceNorm1d
 class torch.nn.LazyInstanceNorm2d
 class torch.nn.LazyInstanceNorm3d
 class torch.nn.LazyLinear
-member torch.nn.LeakyReLU.T_destination
-member torch.nn.LeakyReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.LeakyReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.LeakyReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.LeakyReLU.register_backward_hook
-member torch.nn.LeakyReLU.share_memory
-member torch.nn.LeakyReLU.to_empty
-member torch.nn.LeakyReLU.type
-member torch.nn.LeakyReLU.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Linear.T_destination
-member torch.nn.Linear.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Linear.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Linear.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Linear.register_backward_hook
-member torch.nn.Linear.share_memory
-member torch.nn.Linear.to_empty
-member torch.nn.Linear.type
-member torch.nn.Linear.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.LocalResponseNorm
 class torch.nn.LogSigmoid
-member torch.nn.LogSoftmax.T_destination
-member torch.nn.LogSoftmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.LogSoftmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.LogSoftmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.LogSoftmax.register_backward_hook
-member torch.nn.LogSoftmax.share_memory
-member torch.nn.LogSoftmax.to_empty
-member torch.nn.LogSoftmax.type
-member torch.nn.LogSoftmax.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.MSELoss.T_destination
-member torch.nn.MSELoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.MSELoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.MSELoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.MSELoss.register_backward_hook
-member torch.nn.MSELoss.share_memory
-member torch.nn.MSELoss.to_empty
-member torch.nn.MSELoss.type
-member torch.nn.MSELoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.MarginRankingLoss
 class torch.nn.MaxPool1d
-member torch.nn.MaxPool2d.T_destination
-member torch.nn.MaxPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.MaxPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.MaxPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.MaxPool2d.register_backward_hook
-member torch.nn.MaxPool2d.share_memory
-member torch.nn.MaxPool2d.to_empty
-member torch.nn.MaxPool2d.type
-member torch.nn.MaxPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.MaxPool3d
 class torch.nn.MaxUnpool1d
 class torch.nn.MaxUnpool2d
@@ -1814,24 +1265,6 @@ member torch.nn.Module.share_memory
 member torch.nn.Module.to_empty
 member torch.nn.Module.type
 member torch.nn.Module.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleDict.T_destination
-member torch.nn.ModuleDict.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.ModuleDict.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleDict.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleDict.register_backward_hook
-member torch.nn.ModuleDict.share_memory
-member torch.nn.ModuleDict.to_empty
-member torch.nn.ModuleDict.type
-member torch.nn.ModuleDict.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleList.T_destination
-member torch.nn.ModuleList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.ModuleList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.ModuleList.register_backward_hook
-member torch.nn.ModuleList.share_memory
-member torch.nn.ModuleList.to_empty
-member torch.nn.ModuleList.type
-member torch.nn.ModuleList.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.MultiLabelMarginLoss
 class torch.nn.MultiLabelSoftMarginLoss
 class torch.nn.MultiMarginLoss
@@ -1845,380 +1278,10 @@ member torch.nn.MultiheadAttention.share_memory
 member torch.nn.MultiheadAttention.to_empty
 member torch.nn.MultiheadAttention.type
 member torch.nn.MultiheadAttention.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.NLLLoss.T_destination
-member torch.nn.NLLLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.NLLLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.NLLLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.NLLLoss.register_backward_hook
-member torch.nn.NLLLoss.share_memory
-member torch.nn.NLLLoss.to_empty
-member torch.nn.NLLLoss.type
-member torch.nn.NLLLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.NLLLoss2d
 class torch.nn.PReLU
 class torch.nn.PairwiseDistance
-member torch.nn.Parameter.absolute
-member torch.nn.Parameter.absolute_
-member torch.nn.Parameter.acos
-member torch.nn.Parameter.acos_
-member torch.nn.Parameter.acosh
-member torch.nn.Parameter.acosh_
-member torch.nn.Parameter.addbmm
-member torch.nn.Parameter.addbmm_
-member torch.nn.Parameter.addr
-member torch.nn.Parameter.addr_
-member torch.nn.Parameter.adjoint
-member torch.nn.Parameter.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.aminmax
-member torch.nn.Parameter.angle
-member torch.nn.Parameter.apply_
-member torch.nn.Parameter.arccos
-member torch.nn.Parameter.arccos_
-member torch.nn.Parameter.arccosh
-member torch.nn.Parameter.arccosh_
-member torch.nn.Parameter.arcsin
-member torch.nn.Parameter.arcsin_
-member torch.nn.Parameter.arcsinh
-member torch.nn.Parameter.arcsinh_
-member torch.nn.Parameter.arctan
-member torch.nn.Parameter.arctan2
-member torch.nn.Parameter.arctan2_
-member torch.nn.Parameter.arctan_
-member torch.nn.Parameter.arctanh
-member torch.nn.Parameter.arctanh_
-member torch.nn.Parameter.argsort
-member torch.nn.Parameter.argwhere
-member torch.nn.Parameter.as_strided_scatter
-member torch.nn.Parameter.asin
-member torch.nn.Parameter.asin_
-member torch.nn.Parameter.asinh
-member torch.nn.Parameter.asinh_
-member torch.nn.Parameter.atan
-member torch.nn.Parameter.atan2
-member torch.nn.Parameter.atan2_
-member torch.nn.Parameter.atan_
-member torch.nn.Parameter.atanh
-member torch.nn.Parameter.atanh_
-member torch.nn.Parameter.bincount
-member torch.nn.Parameter.bitwise_and
-member torch.nn.Parameter.bitwise_and_
-member torch.nn.Parameter.bitwise_left_shift
-member torch.nn.Parameter.bitwise_left_shift_
-member torch.nn.Parameter.bitwise_not
-member torch.nn.Parameter.bitwise_not_
-member torch.nn.Parameter.bitwise_or
-member torch.nn.Parameter.bitwise_or_
-member torch.nn.Parameter.bitwise_right_shift
-member torch.nn.Parameter.bitwise_right_shift_
-member torch.nn.Parameter.bitwise_xor
-member torch.nn.Parameter.bitwise_xor_
-member torch.nn.Parameter.broadcast_to
-member torch.nn.Parameter.cauchy_
-member torch.nn.Parameter.ccol_indices
-member torch.nn.Parameter.chalf
-member torch.nn.Parameter.cholesky
-member torch.nn.Parameter.cholesky_inverse
-member torch.nn.Parameter.cholesky_solve
-member torch.nn.Parameter.clip
-member torch.nn.Parameter.clip_
-member torch.nn.Parameter.coalesce
-member torch.nn.Parameter.col_indices
-member torch.nn.Parameter.conj_physical
-member torch.nn.Parameter.conj_physical_
-member torch.nn.Parameter.copysign
-member torch.nn.Parameter.copysign_
-member torch.nn.Parameter.corrcoef
-member torch.nn.Parameter.cosh
-member torch.nn.Parameter.cosh_
-member torch.nn.Parameter.count_nonzero
-member torch.nn.Parameter.cov
-member torch.nn.Parameter.cross
-member torch.nn.Parameter.crow_indices
-member torch.nn.Parameter.cummax
-member torch.nn.Parameter.cummin
-member torch.nn.Parameter.cumprod_
-member torch.nn.Parameter.deg2rad
-member torch.nn.Parameter.deg2rad_
-member torch.nn.Parameter.dense_dim
-member torch.nn.Parameter.dequantize
-member torch.nn.Parameter.det
-member torch.nn.Parameter.diag
-member torch.nn.Parameter.diag_embed
-member torch.nn.Parameter.diagflat
-member torch.nn.Parameter.diagonal_scatter
-member torch.nn.Parameter.diff
-member torch.nn.Parameter.digamma
-member torch.nn.Parameter.digamma_
-member torch.nn.Parameter.dim_order
-member torch.nn.Parameter.dist
-member torch.nn.Parameter.divide
-member torch.nn.Parameter.divide_
-member torch.nn.Parameter.dsplit
-member torch.nn.Parameter.eig
-member torch.nn.Parameter.erf
-member torch.nn.Parameter.erf_
-member torch.nn.Parameter.erfc
-member torch.nn.Parameter.erfc_
-member torch.nn.Parameter.erfinv
-member torch.nn.Parameter.erfinv_
-member torch.nn.Parameter.exp2
-member torch.nn.Parameter.exp2_
-member torch.nn.Parameter.expm1
-member torch.nn.Parameter.expm1_
-member torch.nn.Parameter.exponential_
-member torch.nn.Parameter.fill_diagonal_
-member torch.nn.Parameter.fix
-member torch.nn.Parameter.fix_
-member torch.nn.Parameter.fliplr
-member torch.nn.Parameter.flipud
-member torch.nn.Parameter.float_power
-member torch.nn.Parameter.float_power_
-member torch.nn.Parameter.floor_divide
-member torch.nn.Parameter.floor_divide_
-member torch.nn.Parameter.fmax
-member torch.nn.Parameter.fmin
-member torch.nn.Parameter.fmod
-member torch.nn.Parameter.fmod_
-member torch.nn.Parameter.frac
-member torch.nn.Parameter.frac_
-member torch.nn.Parameter.frexp
-member torch.nn.Parameter.gcd
-member torch.nn.Parameter.gcd_
-member torch.nn.Parameter.geometric_
-member torch.nn.Parameter.geqrf
-member torch.nn.Parameter.grad_dtype
-member torch.nn.Parameter.greater
-member torch.nn.Parameter.greater_
-member torch.nn.Parameter.greater_equal
-member torch.nn.Parameter.greater_equal_
-member torch.nn.Parameter.hardshrink
-member torch.nn.Parameter.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.hash_tensor
-member torch.nn.Parameter.heaviside
-member torch.nn.Parameter.heaviside_
-member torch.nn.Parameter.histc
-member torch.nn.Parameter.histogram
-member torch.nn.Parameter.hsplit
-member torch.nn.Parameter.hypot
-member torch.nn.Parameter.hypot_
-member torch.nn.Parameter.i0
-member torch.nn.Parameter.i0_
-member torch.nn.Parameter.igamma
-member torch.nn.Parameter.igamma_
-member torch.nn.Parameter.igammac
-member torch.nn.Parameter.igammac_
-member torch.nn.Parameter.index
-member torch.nn.Parameter.index_copy
-member torch.nn.Parameter.index_copy_
-member torch.nn.Parameter.index_fill
-member torch.nn.Parameter.index_fill_
-member torch.nn.Parameter.index_reduce
-member torch.nn.Parameter.index_reduce_
-member torch.nn.Parameter.indices
-member torch.nn.Parameter.inner
-member torch.nn.Parameter.int_repr
-member torch.nn.Parameter.inverse
-member torch.nn.Parameter.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Parameter.is_coalesced
-member torch.nn.Parameter.is_conj
-member torch.nn.Parameter.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.Parameter.is_inference
-member torch.nn.Parameter.is_neg
-member torch.nn.Parameter.is_nonzero
-member torch.nn.Parameter.is_pinned
-member torch.nn.Parameter.is_set_to
-member torch.nn.Parameter.is_shared
-member torch.nn.Parameter.isinf
-member torch.nn.Parameter.isneginf
-member torch.nn.Parameter.isposinf
-member torch.nn.Parameter.isreal
-member torch.nn.Parameter.istft
-member torch.nn.Parameter.kron
-member torch.nn.Parameter.kthvalue
-member torch.nn.Parameter.lcm
-member torch.nn.Parameter.lcm_
-member torch.nn.Parameter.ldexp
-member torch.nn.Parameter.ldexp_
-member torch.nn.Parameter.less
-member torch.nn.Parameter.less_
-member torch.nn.Parameter.less_equal
-member torch.nn.Parameter.less_equal_
-member torch.nn.Parameter.lgamma
-member torch.nn.Parameter.lgamma_
-member torch.nn.Parameter.log10
-member torch.nn.Parameter.log10_
-member torch.nn.Parameter.log2
-member torch.nn.Parameter.log2_
-member torch.nn.Parameter.log_normal_
-member torch.nn.Parameter.logaddexp
-member torch.nn.Parameter.logaddexp2
-member torch.nn.Parameter.logcumsumexp
-member torch.nn.Parameter.logdet
-member torch.nn.Parameter.logical_xor
-member torch.nn.Parameter.logical_xor_
-member torch.nn.Parameter.logit
-member torch.nn.Parameter.logit_
-member torch.nn.Parameter.logsumexp
-member torch.nn.Parameter.lstsq
-member torch.nn.Parameter.lu
-member torch.nn.Parameter.lu_solve
-member torch.nn.Parameter.map2_
-member torch.nn.Parameter.map_
-member torch.nn.Parameter.masked_scatter
-member torch.nn.Parameter.masked_scatter_
-member torch.nn.Parameter.masked_select
-member torch.nn.Parameter.matrix_exp
-member torch.nn.Parameter.matrix_power
-member torch.nn.Parameter.median
-member torch.nn.Parameter.mode
-member torch.nn.Parameter.module_load
-member torch.nn.Parameter.moveaxis
-member torch.nn.Parameter.msort
-member torch.nn.Parameter.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Parameter.multiply
-member torch.nn.Parameter.multiply_
-member torch.nn.Parameter.mvlgamma
-member torch.nn.Parameter.mvlgamma_
-member torch.nn.Parameter.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.nan_to_num
-member torch.nn.Parameter.nan_to_num_
-member torch.nn.Parameter.nanmean
-member torch.nn.Parameter.nanmedian
-member torch.nn.Parameter.nanquantile
-member torch.nn.Parameter.nansum
-member torch.nn.Parameter.narrow_copy
-member torch.nn.Parameter.negative
-member torch.nn.Parameter.negative_
-member torch.nn.Parameter.new
-member torch.nn.Parameter.new_empty_strided
-member torch.nn.Parameter.new_full
-member torch.nn.Parameter.new_ones
-member torch.nn.Parameter.nextafter
-member torch.nn.Parameter.nextafter_
-member torch.nn.Parameter.nonzero_static
-member torch.nn.Parameter.not_equal
-member torch.nn.Parameter.not_equal_
-member torch.nn.Parameter.orgqr
-member torch.nn.Parameter.ormqr
-member torch.nn.Parameter.pin_memory
-member torch.nn.Parameter.pinverse
-member torch.nn.Parameter.polygamma
-member torch.nn.Parameter.polygamma_
-member torch.nn.Parameter.positive
-member torch.nn.Parameter.prelu
-member torch.nn.Parameter.put
-member torch.nn.Parameter.put_
-member torch.nn.Parameter.q_per_channel_axis
-member torch.nn.Parameter.q_per_channel_scales
-member torch.nn.Parameter.q_per_channel_zero_points
-member torch.nn.Parameter.q_scale
-member torch.nn.Parameter.q_zero_point
-member torch.nn.Parameter.qr
-member torch.nn.Parameter.qscheme
-member torch.nn.Parameter.quantile
-member torch.nn.Parameter.rad2deg
-member torch.nn.Parameter.rad2deg_
-member torch.nn.Parameter.ravel
-member torch.nn.Parameter.record_stream
-member torch.nn.Parameter.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.register_post_accumulate_grad_hook
-member torch.nn.Parameter.reinforce
-member torch.nn.Parameter.remainder
-member torch.nn.Parameter.remainder_
-member torch.nn.Parameter.rename Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.Parameter.renorm
-member torch.nn.Parameter.renorm_
-member torch.nn.Parameter.repeat_interleave
-member torch.nn.Parameter.reshape_as
-member torch.nn.Parameter.resize
-member torch.nn.Parameter.resize_as
-member torch.nn.Parameter.resize_as_
-member torch.nn.Parameter.resize_as_sparse_
-member torch.nn.Parameter.resolve_conj
-member torch.nn.Parameter.resolve_neg
-member torch.nn.Parameter.rot90
-member torch.nn.Parameter.row_indices
-member torch.nn.Parameter.scatter_reduce
-member torch.nn.Parameter.scatter_reduce_
-member torch.nn.Parameter.select_scatter
-member torch.nn.Parameter.set_
-member torch.nn.Parameter.sgn_
-member torch.nn.Parameter.share_memory_
-member torch.nn.Parameter.signbit
-member torch.nn.Parameter.sinc
-member torch.nn.Parameter.sinc_
-member torch.nn.Parameter.sinh
-member torch.nn.Parameter.sinh_
-member torch.nn.Parameter.slice_inverse
-member torch.nn.Parameter.slice_scatter
-member torch.nn.Parameter.slogdet
-member torch.nn.Parameter.smm
-member torch.nn.Parameter.solve
-member torch.nn.Parameter.sparse_dim
-member torch.nn.Parameter.sparse_mask
-member torch.nn.Parameter.sparse_resize_
-member torch.nn.Parameter.sparse_resize_and_clear_
-member torch.nn.Parameter.sspaddmm
-member torch.nn.Parameter.stft
-member torch.nn.Parameter.storage
-member torch.nn.Parameter.storage_type
-member torch.nn.Parameter.subtract
-member torch.nn.Parameter.subtract_
-member torch.nn.Parameter.sum_to_size
-member torch.nn.Parameter.svd
-member torch.nn.Parameter.swapaxes
-member torch.nn.Parameter.swapaxes_
-member torch.nn.Parameter.swapdims
-member torch.nn.Parameter.swapdims_
-member torch.nn.Parameter.symeig
-member torch.nn.Parameter.take
-member torch.nn.Parameter.take_along_dim
-member torch.nn.Parameter.tan
-member torch.nn.Parameter.tan_
-member torch.nn.Parameter.tile
-member torch.nn.Parameter.to_dense
-member torch.nn.Parameter.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
-member torch.nn.Parameter.to_padded_tensor
-member torch.nn.Parameter.to_sparse
-member torch.nn.Parameter.to_sparse_bsc
-member torch.nn.Parameter.to_sparse_bsr
-member torch.nn.Parameter.to_sparse_coo
-member torch.nn.Parameter.to_sparse_csc
-member torch.nn.Parameter.to_sparse_csr
-member torch.nn.Parameter.trace
-member torch.nn.Parameter.triangular_solve
-member torch.nn.Parameter.true_divide
-member torch.nn.Parameter.true_divide_
-member torch.nn.Parameter.trunc
-member torch.nn.Parameter.trunc_
-member torch.nn.Parameter.type
-member torch.nn.Parameter.type_as
-member torch.nn.Parameter.unflatten
-member torch.nn.Parameter.unique
-member torch.nn.Parameter.unique_consecutive
-member torch.nn.Parameter.unsafe_chunk
-member torch.nn.Parameter.unsafe_split
-member torch.nn.Parameter.unsafe_split_with_sizes
-member torch.nn.Parameter.values
-member torch.nn.Parameter.vdot
-member torch.nn.Parameter.view_as
-member torch.nn.Parameter.volatile
-member torch.nn.Parameter.vsplit
-member torch.nn.Parameter.xlogy
-member torch.nn.Parameter.xlogy_
-member torch.nn.Parameter.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.ParameterDict
-member torch.nn.ParameterList.T_destination
-member torch.nn.ParameterList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.ParameterList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ParameterList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.ParameterList.register_backward_hook
-member torch.nn.ParameterList.share_memory
-member torch.nn.ParameterList.to_empty
-member torch.nn.ParameterList.type
-member torch.nn.ParameterList.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.PixelShuffle
 class torch.nn.PixelUnshuffle
 class torch.nn.PoissonNLLLoss
@@ -2228,15 +1291,6 @@ class torch.nn.RNNBase
 class torch.nn.RNNCell
 class torch.nn.RNNCellBase
 class torch.nn.RReLU
-member torch.nn.ReLU.T_destination
-member torch.nn.ReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.ReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.ReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.ReLU.register_backward_hook
-member torch.nn.ReLU.share_memory
-member torch.nn.ReLU.to_empty
-member torch.nn.ReLU.type
-member torch.nn.ReLU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.ReLU6
 class torch.nn.ReflectionPad1d
 class torch.nn.ReflectionPad2d
@@ -2245,82 +1299,19 @@ class torch.nn.ReplicationPad1d
 class torch.nn.ReplicationPad2d
 class torch.nn.ReplicationPad3d
 class torch.nn.SELU
-member torch.nn.Sequential.T_destination
-member torch.nn.Sequential.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Sequential.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Sequential.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Sequential.register_backward_hook
-member torch.nn.Sequential.share_memory
-member torch.nn.Sequential.to_empty
-member torch.nn.Sequential.type
-member torch.nn.Sequential.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.SiLU.T_destination
-member torch.nn.SiLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.SiLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.SiLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.SiLU.register_backward_hook
-member torch.nn.SiLU.share_memory
-member torch.nn.SiLU.to_empty
-member torch.nn.SiLU.type
-member torch.nn.SiLU.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Sigmoid.T_destination
-member torch.nn.Sigmoid.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Sigmoid.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Sigmoid.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Sigmoid.register_backward_hook
-member torch.nn.Sigmoid.share_memory
-member torch.nn.Sigmoid.to_empty
-member torch.nn.Sigmoid.type
-member torch.nn.Sigmoid.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.SmoothL1Loss
 class torch.nn.SoftMarginLoss
-member torch.nn.Softmax.T_destination
-member torch.nn.Softmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Softmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Softmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Softmax.register_backward_hook
-member torch.nn.Softmax.share_memory
-member torch.nn.Softmax.to_empty
-member torch.nn.Softmax.type
-member torch.nn.Softmax.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Softmax2d
 class torch.nn.Softmin
 class torch.nn.Softplus
 class torch.nn.Softshrink
 class torch.nn.Softsign
 class torch.nn.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.Tanh.T_destination
-member torch.nn.Tanh.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.Tanh.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.Tanh.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Tanh.register_backward_hook
-member torch.nn.Tanh.share_memory
-member torch.nn.Tanh.to_empty
-member torch.nn.Tanh.type
-member torch.nn.Tanh.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.Tanhshrink
 class torch.nn.Threshold
 class torch.nn.Transformer
 class torch.nn.TransformerDecoder
 class torch.nn.TransformerDecoderLayer
-member torch.nn.TransformerEncoder.T_destination
-member torch.nn.TransformerEncoder.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.TransformerEncoder.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.TransformerEncoder.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.TransformerEncoder.register_backward_hook
-member torch.nn.TransformerEncoder.share_memory
-member torch.nn.TransformerEncoder.to_empty
-member torch.nn.TransformerEncoder.type
-member torch.nn.TransformerEncoder.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.TransformerEncoderLayer.T_destination
-member torch.nn.TransformerEncoderLayer.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.TransformerEncoderLayer.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.TransformerEncoderLayer.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.TransformerEncoderLayer.register_backward_hook
-member torch.nn.TransformerEncoderLayer.share_memory
-member torch.nn.TransformerEncoderLayer.to_empty
-member torch.nn.TransformerEncoderLayer.type
-member torch.nn.TransformerEncoderLayer.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.TripletMarginLoss
 class torch.nn.TripletMarginWithDistanceLoss
 class torch.nn.Unflatten
@@ -2478,15 +1469,6 @@ name torch.nn.init.xavier_normal
 name torch.nn.init.xavier_uniform
 module torch.nn.intrinsic Computation with quantized, nested or named tensors comes after 0.2.0.
 class torch.nn.modules.AdaptiveAvgPool1d
-member torch.nn.modules.AdaptiveAvgPool2d.T_destination
-member torch.nn.modules.AdaptiveAvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.AdaptiveAvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.AdaptiveAvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.AdaptiveAvgPool2d.register_backward_hook
-member torch.nn.modules.AdaptiveAvgPool2d.share_memory
-member torch.nn.modules.AdaptiveAvgPool2d.to_empty
-member torch.nn.modules.AdaptiveAvgPool2d.type
-member torch.nn.modules.AdaptiveAvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.AdaptiveAvgPool3d
 class torch.nn.modules.AdaptiveLogSoftmaxWithLoss
 class torch.nn.modules.AdaptiveMaxPool1d
@@ -2494,44 +1476,8 @@ class torch.nn.modules.AdaptiveMaxPool2d
 class torch.nn.modules.AdaptiveMaxPool3d
 class torch.nn.modules.AlphaDropout
 class torch.nn.modules.AvgPool1d
-member torch.nn.modules.AvgPool2d.T_destination
-member torch.nn.modules.AvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.AvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.AvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.AvgPool2d.register_backward_hook
-member torch.nn.modules.AvgPool2d.share_memory
-member torch.nn.modules.AvgPool2d.to_empty
-member torch.nn.modules.AvgPool2d.type
-member torch.nn.modules.AvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.AvgPool3d
 class torch.nn.modules.BCELoss
-member torch.nn.modules.BCEWithLogitsLoss.T_destination
-member torch.nn.modules.BCEWithLogitsLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.BCEWithLogitsLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BCEWithLogitsLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BCEWithLogitsLoss.register_backward_hook
-member torch.nn.modules.BCEWithLogitsLoss.share_memory
-member torch.nn.modules.BCEWithLogitsLoss.to_empty
-member torch.nn.modules.BCEWithLogitsLoss.type
-member torch.nn.modules.BCEWithLogitsLoss.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm1d.T_destination
-member torch.nn.modules.BatchNorm1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.BatchNorm1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm1d.register_backward_hook
-member torch.nn.modules.BatchNorm1d.share_memory
-member torch.nn.modules.BatchNorm1d.to_empty
-member torch.nn.modules.BatchNorm1d.type
-member torch.nn.modules.BatchNorm1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm2d.T_destination
-member torch.nn.modules.BatchNorm2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.BatchNorm2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.BatchNorm2d.register_backward_hook
-member torch.nn.modules.BatchNorm2d.share_memory
-member torch.nn.modules.BatchNorm2d.to_empty
-member torch.nn.modules.BatchNorm2d.type
-member torch.nn.modules.BatchNorm2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.BatchNorm3d
 class torch.nn.modules.Bilinear
 class torch.nn.modules.CELU
@@ -2544,140 +1490,41 @@ class torch.nn.modules.ConstantPad1d
 class torch.nn.modules.ConstantPad2d
 class torch.nn.modules.ConstantPad3d
 class torch.nn.modules.Container
-member torch.nn.modules.Conv1d.T_destination
-member torch.nn.modules.Conv1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Conv1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Conv1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Conv1d.register_backward_hook
-member torch.nn.modules.Conv1d.share_memory
-member torch.nn.modules.Conv1d.to_empty
-member torch.nn.modules.Conv1d.type
-member torch.nn.modules.Conv1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Conv2d.T_destination
-member torch.nn.modules.Conv2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Conv2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Conv2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Conv2d.register_backward_hook
-member torch.nn.modules.Conv2d.share_memory
-member torch.nn.modules.Conv2d.to_empty
-member torch.nn.modules.Conv2d.type
-member torch.nn.modules.Conv2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Conv3d
 class torch.nn.modules.ConvTranspose1d
 class torch.nn.modules.ConvTranspose2d
 class torch.nn.modules.ConvTranspose3d
 class torch.nn.modules.CosineEmbeddingLoss
 class torch.nn.modules.CosineSimilarity
-member torch.nn.modules.CrossEntropyLoss.T_destination
-member torch.nn.modules.CrossEntropyLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.CrossEntropyLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.CrossEntropyLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.CrossEntropyLoss.register_backward_hook
-member torch.nn.modules.CrossEntropyLoss.share_memory
-member torch.nn.modules.CrossEntropyLoss.to_empty
-member torch.nn.modules.CrossEntropyLoss.type
-member torch.nn.modules.CrossEntropyLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.CrossMapLRN2d
-member torch.nn.modules.Dropout.T_destination
-member torch.nn.modules.Dropout.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Dropout.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Dropout.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Dropout.register_backward_hook
-member torch.nn.modules.Dropout.share_memory
-member torch.nn.modules.Dropout.to_empty
-member torch.nn.modules.Dropout.type
-member torch.nn.modules.Dropout.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Dropout1d
 class torch.nn.modules.Dropout2d
 class torch.nn.modules.Dropout3d
 class torch.nn.modules.ELU
-member torch.nn.modules.Embedding.T_destination
-member torch.nn.modules.Embedding.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Embedding.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Embedding.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Embedding.register_backward_hook
-member torch.nn.modules.Embedding.share_memory
-member torch.nn.modules.Embedding.to_empty
-member torch.nn.modules.Embedding.type
-member torch.nn.modules.Embedding.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.EmbeddingBag
 class torch.nn.modules.FeatureAlphaDropout
-member torch.nn.modules.Flatten.T_destination
-member torch.nn.modules.Flatten.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Flatten.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Flatten.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Flatten.register_backward_hook
-member torch.nn.modules.Flatten.share_memory
-member torch.nn.modules.Flatten.to_empty
-member torch.nn.modules.Flatten.type
-member torch.nn.modules.Flatten.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Fold
 class torch.nn.modules.FractionalMaxPool2d
 class torch.nn.modules.FractionalMaxPool3d
-member torch.nn.modules.GELU.T_destination
-member torch.nn.modules.GELU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.GELU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.GELU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.GELU.register_backward_hook
-member torch.nn.modules.GELU.share_memory
-member torch.nn.modules.GELU.to_empty
-member torch.nn.modules.GELU.type
-member torch.nn.modules.GELU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.GLU
 class torch.nn.modules.GRU
 class torch.nn.modules.GRUCell
 class torch.nn.modules.GaussianNLLLoss
-member torch.nn.modules.GroupNorm.T_destination
-member torch.nn.modules.GroupNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.GroupNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.GroupNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.GroupNorm.register_backward_hook
-member torch.nn.modules.GroupNorm.share_memory
-member torch.nn.modules.GroupNorm.to_empty
-member torch.nn.modules.GroupNorm.type
-member torch.nn.modules.GroupNorm.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Hardshrink
 class torch.nn.modules.Hardsigmoid
 class torch.nn.modules.Hardswish
 class torch.nn.modules.Hardtanh
 class torch.nn.modules.HingeEmbeddingLoss
 class torch.nn.modules.HuberLoss
-member torch.nn.modules.Identity.T_destination
-member torch.nn.modules.Identity.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Identity.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Identity.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Identity.register_backward_hook
-member torch.nn.modules.Identity.share_memory
-member torch.nn.modules.Identity.to_empty
-member torch.nn.modules.Identity.type
-member torch.nn.modules.Identity.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.InstanceNorm1d
 class torch.nn.modules.InstanceNorm2d
 class torch.nn.modules.InstanceNorm3d
 class torch.nn.modules.KLDivLoss
-member torch.nn.modules.L1Loss.T_destination
-member torch.nn.modules.L1Loss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.L1Loss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.L1Loss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.L1Loss.register_backward_hook
-member torch.nn.modules.L1Loss.share_memory
-member torch.nn.modules.L1Loss.to_empty
-member torch.nn.modules.L1Loss.type
-member torch.nn.modules.L1Loss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.LPPool1d
 class torch.nn.modules.LPPool2d
 class torch.nn.modules.LPPool3d
 class torch.nn.modules.LSTM
 class torch.nn.modules.LSTMCell
-member torch.nn.modules.LayerNorm.T_destination
-member torch.nn.modules.LayerNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.LayerNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LayerNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LayerNorm.register_backward_hook
-member torch.nn.modules.LayerNorm.share_memory
-member torch.nn.modules.LayerNorm.to_empty
-member torch.nn.modules.LayerNorm.type
-member torch.nn.modules.LayerNorm.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.LazyBatchNorm1d
 class torch.nn.modules.LazyBatchNorm2d
 class torch.nn.modules.LazyBatchNorm3d
@@ -2691,122 +1538,22 @@ class torch.nn.modules.LazyInstanceNorm1d
 class torch.nn.modules.LazyInstanceNorm2d
 class torch.nn.modules.LazyInstanceNorm3d
 class torch.nn.modules.LazyLinear
-member torch.nn.modules.LeakyReLU.T_destination
-member torch.nn.modules.LeakyReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.LeakyReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LeakyReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LeakyReLU.register_backward_hook
-member torch.nn.modules.LeakyReLU.share_memory
-member torch.nn.modules.LeakyReLU.to_empty
-member torch.nn.modules.LeakyReLU.type
-member torch.nn.modules.LeakyReLU.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Linear.T_destination
-member torch.nn.modules.Linear.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Linear.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Linear.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Linear.register_backward_hook
-member torch.nn.modules.Linear.share_memory
-member torch.nn.modules.Linear.to_empty
-member torch.nn.modules.Linear.type
-member torch.nn.modules.Linear.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.LocalResponseNorm
 class torch.nn.modules.LogSigmoid
-member torch.nn.modules.LogSoftmax.T_destination
-member torch.nn.modules.LogSoftmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.LogSoftmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LogSoftmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.LogSoftmax.register_backward_hook
-member torch.nn.modules.LogSoftmax.share_memory
-member torch.nn.modules.LogSoftmax.to_empty
-member torch.nn.modules.LogSoftmax.type
-member torch.nn.modules.LogSoftmax.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MSELoss.T_destination
-member torch.nn.modules.MSELoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.MSELoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MSELoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MSELoss.register_backward_hook
-member torch.nn.modules.MSELoss.share_memory
-member torch.nn.modules.MSELoss.to_empty
-member torch.nn.modules.MSELoss.type
-member torch.nn.modules.MSELoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.MarginRankingLoss
 class torch.nn.modules.MaxPool1d
-member torch.nn.modules.MaxPool2d.T_destination
-member torch.nn.modules.MaxPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.MaxPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MaxPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MaxPool2d.register_backward_hook
-member torch.nn.modules.MaxPool2d.share_memory
-member torch.nn.modules.MaxPool2d.to_empty
-member torch.nn.modules.MaxPool2d.type
-member torch.nn.modules.MaxPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.MaxPool3d
 class torch.nn.modules.MaxUnpool1d
 class torch.nn.modules.MaxUnpool2d
 class torch.nn.modules.MaxUnpool3d
 class torch.nn.modules.Mish
-member torch.nn.modules.Module.T_destination
-member torch.nn.modules.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Module.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Module.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Module.register_backward_hook
-member torch.nn.modules.Module.share_memory
-member torch.nn.modules.Module.to_empty
-member torch.nn.modules.Module.type
-member torch.nn.modules.Module.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleDict.T_destination
-member torch.nn.modules.ModuleDict.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.ModuleDict.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleDict.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleDict.register_backward_hook
-member torch.nn.modules.ModuleDict.share_memory
-member torch.nn.modules.ModuleDict.to_empty
-member torch.nn.modules.ModuleDict.type
-member torch.nn.modules.ModuleDict.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleList.T_destination
-member torch.nn.modules.ModuleList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.ModuleList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ModuleList.register_backward_hook
-member torch.nn.modules.ModuleList.share_memory
-member torch.nn.modules.ModuleList.to_empty
-member torch.nn.modules.ModuleList.type
-member torch.nn.modules.ModuleList.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.MultiLabelMarginLoss
 class torch.nn.modules.MultiLabelSoftMarginLoss
 class torch.nn.modules.MultiMarginLoss
-member torch.nn.modules.MultiheadAttention.T_destination
-member torch.nn.modules.MultiheadAttention.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.MultiheadAttention.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MultiheadAttention.merge_masks
-member torch.nn.modules.MultiheadAttention.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.MultiheadAttention.register_backward_hook
-member torch.nn.modules.MultiheadAttention.share_memory
-member torch.nn.modules.MultiheadAttention.to_empty
-member torch.nn.modules.MultiheadAttention.type
-member torch.nn.modules.MultiheadAttention.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.NLLLoss.T_destination
-member torch.nn.modules.NLLLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.NLLLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.NLLLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.NLLLoss.register_backward_hook
-member torch.nn.modules.NLLLoss.share_memory
-member torch.nn.modules.NLLLoss.to_empty
-member torch.nn.modules.NLLLoss.type
-member torch.nn.modules.NLLLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.NLLLoss2d
 class torch.nn.modules.PReLU
 class torch.nn.modules.PairwiseDistance
 class torch.nn.modules.ParameterDict
-member torch.nn.modules.ParameterList.T_destination
-member torch.nn.modules.ParameterList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.ParameterList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ParameterList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ParameterList.register_backward_hook
-member torch.nn.modules.ParameterList.share_memory
-member torch.nn.modules.ParameterList.to_empty
-member torch.nn.modules.ParameterList.type
-member torch.nn.modules.ParameterList.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.PixelShuffle
 class torch.nn.modules.PixelUnshuffle
 class torch.nn.modules.PoissonNLLLoss
@@ -2816,15 +1563,6 @@ class torch.nn.modules.RNNBase
 class torch.nn.modules.RNNCell
 class torch.nn.modules.RNNCellBase
 class torch.nn.modules.RReLU
-member torch.nn.modules.ReLU.T_destination
-member torch.nn.modules.ReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.ReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.ReLU.register_backward_hook
-member torch.nn.modules.ReLU.share_memory
-member torch.nn.modules.ReLU.to_empty
-member torch.nn.modules.ReLU.type
-member torch.nn.modules.ReLU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.ReLU6
 class torch.nn.modules.ReflectionPad1d
 class torch.nn.modules.ReflectionPad2d
@@ -2833,82 +1571,19 @@ class torch.nn.modules.ReplicationPad1d
 class torch.nn.modules.ReplicationPad2d
 class torch.nn.modules.ReplicationPad3d
 class torch.nn.modules.SELU
-member torch.nn.modules.Sequential.T_destination
-member torch.nn.modules.Sequential.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Sequential.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Sequential.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Sequential.register_backward_hook
-member torch.nn.modules.Sequential.share_memory
-member torch.nn.modules.Sequential.to_empty
-member torch.nn.modules.Sequential.type
-member torch.nn.modules.Sequential.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.SiLU.T_destination
-member torch.nn.modules.SiLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.SiLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.SiLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.SiLU.register_backward_hook
-member torch.nn.modules.SiLU.share_memory
-member torch.nn.modules.SiLU.to_empty
-member torch.nn.modules.SiLU.type
-member torch.nn.modules.SiLU.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Sigmoid.T_destination
-member torch.nn.modules.Sigmoid.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Sigmoid.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Sigmoid.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Sigmoid.register_backward_hook
-member torch.nn.modules.Sigmoid.share_memory
-member torch.nn.modules.Sigmoid.to_empty
-member torch.nn.modules.Sigmoid.type
-member torch.nn.modules.Sigmoid.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.SmoothL1Loss
 class torch.nn.modules.SoftMarginLoss
-member torch.nn.modules.Softmax.T_destination
-member torch.nn.modules.Softmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Softmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Softmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Softmax.register_backward_hook
-member torch.nn.modules.Softmax.share_memory
-member torch.nn.modules.Softmax.to_empty
-member torch.nn.modules.Softmax.type
-member torch.nn.modules.Softmax.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Softmax2d
 class torch.nn.modules.Softmin
 class torch.nn.modules.Softplus
 class torch.nn.modules.Softshrink
 class torch.nn.modules.Softsign
 class torch.nn.modules.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.modules.Tanh.T_destination
-member torch.nn.modules.Tanh.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.Tanh.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Tanh.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.Tanh.register_backward_hook
-member torch.nn.modules.Tanh.share_memory
-member torch.nn.modules.Tanh.to_empty
-member torch.nn.modules.Tanh.type
-member torch.nn.modules.Tanh.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.Tanhshrink
 class torch.nn.modules.Threshold
 class torch.nn.modules.Transformer
 class torch.nn.modules.TransformerDecoder
 class torch.nn.modules.TransformerDecoderLayer
-member torch.nn.modules.TransformerEncoder.T_destination
-member torch.nn.modules.TransformerEncoder.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.TransformerEncoder.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.TransformerEncoder.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.TransformerEncoder.register_backward_hook
-member torch.nn.modules.TransformerEncoder.share_memory
-member torch.nn.modules.TransformerEncoder.to_empty
-member torch.nn.modules.TransformerEncoder.type
-member torch.nn.modules.TransformerEncoder.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.TransformerEncoderLayer.T_destination
-member torch.nn.modules.TransformerEncoderLayer.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.TransformerEncoderLayer.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.TransformerEncoderLayer.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.TransformerEncoderLayer.register_backward_hook
-member torch.nn.modules.TransformerEncoderLayer.share_memory
-member torch.nn.modules.TransformerEncoderLayer.to_empty
-member torch.nn.modules.TransformerEncoderLayer.type
-member torch.nn.modules.TransformerEncoderLayer.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.TripletMarginLoss
 class torch.nn.modules.TripletMarginWithDistanceLoss
 class torch.nn.modules.Unflatten
@@ -2921,107 +1596,25 @@ class torch.nn.modules.ZeroPad2d
 class torch.nn.modules.ZeroPad3d
 class torch.nn.modules.activation.CELU
 class torch.nn.modules.activation.ELU
-member torch.nn.modules.activation.GELU.T_destination
-member torch.nn.modules.activation.GELU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.GELU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.GELU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.GELU.register_backward_hook
-member torch.nn.modules.activation.GELU.share_memory
-member torch.nn.modules.activation.GELU.to_empty
-member torch.nn.modules.activation.GELU.type
-member torch.nn.modules.activation.GELU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.GLU
 class torch.nn.modules.activation.Hardshrink
 class torch.nn.modules.activation.Hardsigmoid
 class torch.nn.modules.activation.Hardswish
 class torch.nn.modules.activation.Hardtanh
-member torch.nn.modules.activation.LeakyReLU.T_destination
-member torch.nn.modules.activation.LeakyReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.LeakyReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.LeakyReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.LeakyReLU.register_backward_hook
-member torch.nn.modules.activation.LeakyReLU.share_memory
-member torch.nn.modules.activation.LeakyReLU.to_empty
-member torch.nn.modules.activation.LeakyReLU.type
-member torch.nn.modules.activation.LeakyReLU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.LogSigmoid
-member torch.nn.modules.activation.LogSoftmax.T_destination
-member torch.nn.modules.activation.LogSoftmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.LogSoftmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.LogSoftmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.LogSoftmax.register_backward_hook
-member torch.nn.modules.activation.LogSoftmax.share_memory
-member torch.nn.modules.activation.LogSoftmax.to_empty
-member torch.nn.modules.activation.LogSoftmax.type
-member torch.nn.modules.activation.LogSoftmax.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.Mish
 class torch.nn.modules.activation.Module
-member torch.nn.modules.activation.MultiheadAttention.T_destination
-member torch.nn.modules.activation.MultiheadAttention.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.MultiheadAttention.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.MultiheadAttention.merge_masks
-member torch.nn.modules.activation.MultiheadAttention.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.MultiheadAttention.register_backward_hook
-member torch.nn.modules.activation.MultiheadAttention.share_memory
-member torch.nn.modules.activation.MultiheadAttention.to_empty
-member torch.nn.modules.activation.MultiheadAttention.type
-member torch.nn.modules.activation.MultiheadAttention.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.NonDynamicallyQuantizableLinear
 class torch.nn.modules.activation.PReLU
 class torch.nn.modules.activation.Parameter
 class torch.nn.modules.activation.RReLU
-member torch.nn.modules.activation.ReLU.T_destination
-member torch.nn.modules.activation.ReLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.ReLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.ReLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.ReLU.register_backward_hook
-member torch.nn.modules.activation.ReLU.share_memory
-member torch.nn.modules.activation.ReLU.to_empty
-member torch.nn.modules.activation.ReLU.type
-member torch.nn.modules.activation.ReLU.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.ReLU6
 class torch.nn.modules.activation.SELU
-member torch.nn.modules.activation.SiLU.T_destination
-member torch.nn.modules.activation.SiLU.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.SiLU.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.SiLU.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.SiLU.register_backward_hook
-member torch.nn.modules.activation.SiLU.share_memory
-member torch.nn.modules.activation.SiLU.to_empty
-member torch.nn.modules.activation.SiLU.type
-member torch.nn.modules.activation.SiLU.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Sigmoid.T_destination
-member torch.nn.modules.activation.Sigmoid.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.Sigmoid.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Sigmoid.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Sigmoid.register_backward_hook
-member torch.nn.modules.activation.Sigmoid.share_memory
-member torch.nn.modules.activation.Sigmoid.to_empty
-member torch.nn.modules.activation.Sigmoid.type
-member torch.nn.modules.activation.Sigmoid.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Softmax.T_destination
-member torch.nn.modules.activation.Softmax.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.Softmax.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Softmax.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Softmax.register_backward_hook
-member torch.nn.modules.activation.Softmax.share_memory
-member torch.nn.modules.activation.Softmax.to_empty
-member torch.nn.modules.activation.Softmax.type
-member torch.nn.modules.activation.Softmax.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.Softmax2d
 class torch.nn.modules.activation.Softmin
 class torch.nn.modules.activation.Softplus
 class torch.nn.modules.activation.Softshrink
 class torch.nn.modules.activation.Softsign
-member torch.nn.modules.activation.Tanh.T_destination
-member torch.nn.modules.activation.Tanh.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.activation.Tanh.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Tanh.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.activation.Tanh.register_backward_hook
-member torch.nn.modules.activation.Tanh.share_memory
-member torch.nn.modules.activation.Tanh.to_empty
-member torch.nn.modules.activation.Tanh.type
-member torch.nn.modules.activation.Tanh.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.activation.Tanhshrink
 class torch.nn.modules.activation.Tensor
 class torch.nn.modules.activation.Threshold
@@ -3029,24 +1622,6 @@ name torch.nn.modules.activation.constant_
 name torch.nn.modules.activation.xavier_normal_
 name torch.nn.modules.activation.xavier_uniform_
 module torch.nn.modules.adaptive
-member torch.nn.modules.batchnorm.BatchNorm1d.T_destination
-member torch.nn.modules.batchnorm.BatchNorm1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm1d.register_backward_hook
-member torch.nn.modules.batchnorm.BatchNorm1d.share_memory
-member torch.nn.modules.batchnorm.BatchNorm1d.to_empty
-member torch.nn.modules.batchnorm.BatchNorm1d.type
-member torch.nn.modules.batchnorm.BatchNorm1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm2d.T_destination
-member torch.nn.modules.batchnorm.BatchNorm2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.batchnorm.BatchNorm2d.register_backward_hook
-member torch.nn.modules.batchnorm.BatchNorm2d.share_memory
-member torch.nn.modules.batchnorm.BatchNorm2d.to_empty
-member torch.nn.modules.batchnorm.BatchNorm2d.type
-member torch.nn.modules.batchnorm.BatchNorm2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.batchnorm.BatchNorm3d
 class torch.nn.modules.batchnorm.LazyBatchNorm1d
 class torch.nn.modules.batchnorm.LazyBatchNorm2d
@@ -3062,62 +1637,8 @@ class torch.nn.modules.batchnorm.sync_batch_norm
 module torch.nn.modules.channelshuffle
 class torch.nn.modules.container.Container
 class torch.nn.modules.container.Module
-member torch.nn.modules.container.ModuleDict.T_destination
-member torch.nn.modules.container.ModuleDict.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.container.ModuleDict.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ModuleDict.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ModuleDict.register_backward_hook
-member torch.nn.modules.container.ModuleDict.share_memory
-member torch.nn.modules.container.ModuleDict.to_empty
-member torch.nn.modules.container.ModuleDict.type
-member torch.nn.modules.container.ModuleDict.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ModuleList.T_destination
-member torch.nn.modules.container.ModuleList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.container.ModuleList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ModuleList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ModuleList.register_backward_hook
-member torch.nn.modules.container.ModuleList.share_memory
-member torch.nn.modules.container.ModuleList.to_empty
-member torch.nn.modules.container.ModuleList.type
-member torch.nn.modules.container.ModuleList.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.container.Parameter
 class torch.nn.modules.container.ParameterDict
-member torch.nn.modules.container.ParameterList.T_destination
-member torch.nn.modules.container.ParameterList.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.container.ParameterList.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ParameterList.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.ParameterList.register_backward_hook
-member torch.nn.modules.container.ParameterList.share_memory
-member torch.nn.modules.container.ParameterList.to_empty
-member torch.nn.modules.container.ParameterList.type
-member torch.nn.modules.container.ParameterList.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.Sequential.T_destination
-member torch.nn.modules.container.Sequential.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.container.Sequential.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.Sequential.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.container.Sequential.register_backward_hook
-member torch.nn.modules.container.Sequential.share_memory
-member torch.nn.modules.container.Sequential.to_empty
-member torch.nn.modules.container.Sequential.type
-member torch.nn.modules.container.Sequential.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv1d.T_destination
-member torch.nn.modules.conv.Conv1d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.conv.Conv1d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv1d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv1d.register_backward_hook
-member torch.nn.modules.conv.Conv1d.share_memory
-member torch.nn.modules.conv.Conv1d.to_empty
-member torch.nn.modules.conv.Conv1d.type
-member torch.nn.modules.conv.Conv1d.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv2d.T_destination
-member torch.nn.modules.conv.Conv2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.conv.Conv2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.conv.Conv2d.register_backward_hook
-member torch.nn.modules.conv.Conv2d.share_memory
-member torch.nn.modules.conv.Conv2d.to_empty
-member torch.nn.modules.conv.Conv2d.type
-member torch.nn.modules.conv.Conv2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.conv.Conv3d
 class torch.nn.modules.conv.ConvTranspose1d
 class torch.nn.modules.conv.ConvTranspose2d
@@ -3137,30 +1658,12 @@ name torch.nn.modules.conv.convolution_notes
 name torch.nn.modules.conv.reproducibility_notes
 module torch.nn.modules.distance
 class torch.nn.modules.dropout.AlphaDropout
-member torch.nn.modules.dropout.Dropout.T_destination
-member torch.nn.modules.dropout.Dropout.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.dropout.Dropout.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.dropout.Dropout.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.dropout.Dropout.register_backward_hook
-member torch.nn.modules.dropout.Dropout.share_memory
-member torch.nn.modules.dropout.Dropout.to_empty
-member torch.nn.modules.dropout.Dropout.type
-member torch.nn.modules.dropout.Dropout.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.dropout.Dropout1d
 class torch.nn.modules.dropout.Dropout2d
 class torch.nn.modules.dropout.Dropout3d
 class torch.nn.modules.dropout.FeatureAlphaDropout
 class torch.nn.modules.dropout.Module
 class torch.nn.modules.dropout.Tensor
-member torch.nn.modules.flatten.Flatten.T_destination
-member torch.nn.modules.flatten.Flatten.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.flatten.Flatten.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.flatten.Flatten.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.flatten.Flatten.register_backward_hook
-member torch.nn.modules.flatten.Flatten.share_memory
-member torch.nn.modules.flatten.Flatten.to_empty
-member torch.nn.modules.flatten.Flatten.type
-member torch.nn.modules.flatten.Flatten.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.flatten.Module
 class torch.nn.modules.flatten.Tensor
 class torch.nn.modules.flatten.Unflatten
@@ -3168,96 +1671,24 @@ module torch.nn.modules.fold
 module torch.nn.modules.instancenorm
 module torch.nn.modules.lazy
 class torch.nn.modules.linear.Bilinear
-member torch.nn.modules.linear.Identity.T_destination
-member torch.nn.modules.linear.Identity.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.linear.Identity.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.Identity.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.Identity.register_backward_hook
-member torch.nn.modules.linear.Identity.share_memory
-member torch.nn.modules.linear.Identity.to_empty
-member torch.nn.modules.linear.Identity.type
-member torch.nn.modules.linear.Identity.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.linear.LazyLinear
 class torch.nn.modules.linear.LazyModuleMixin
-member torch.nn.modules.linear.Linear.T_destination
-member torch.nn.modules.linear.Linear.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.linear.Linear.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.Linear.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.Linear.register_backward_hook
-member torch.nn.modules.linear.Linear.share_memory
-member torch.nn.modules.linear.Linear.to_empty
-member torch.nn.modules.linear.Linear.type
-member torch.nn.modules.linear.Linear.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.linear.Module
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.T_destination
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.register_backward_hook
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.share_memory
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.to_empty
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.type
-member torch.nn.modules.linear.NonDynamicallyQuantizableLinear.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.linear.Parameter
 class torch.nn.modules.linear.Tensor
 class torch.nn.modules.linear.UninitializedParameter
 class torch.nn.modules.loss.BCELoss
-member torch.nn.modules.loss.BCEWithLogitsLoss.T_destination
-member torch.nn.modules.loss.BCEWithLogitsLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.loss.BCEWithLogitsLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.BCEWithLogitsLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.BCEWithLogitsLoss.register_backward_hook
-member torch.nn.modules.loss.BCEWithLogitsLoss.share_memory
-member torch.nn.modules.loss.BCEWithLogitsLoss.to_empty
-member torch.nn.modules.loss.BCEWithLogitsLoss.type
-member torch.nn.modules.loss.BCEWithLogitsLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.loss.CTCLoss
 class torch.nn.modules.loss.CosineEmbeddingLoss
-member torch.nn.modules.loss.CrossEntropyLoss.T_destination
-member torch.nn.modules.loss.CrossEntropyLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.loss.CrossEntropyLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.CrossEntropyLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.CrossEntropyLoss.register_backward_hook
-member torch.nn.modules.loss.CrossEntropyLoss.share_memory
-member torch.nn.modules.loss.CrossEntropyLoss.to_empty
-member torch.nn.modules.loss.CrossEntropyLoss.type
-member torch.nn.modules.loss.CrossEntropyLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.loss.GaussianNLLLoss
 class torch.nn.modules.loss.HingeEmbeddingLoss
 class torch.nn.modules.loss.HuberLoss
 class torch.nn.modules.loss.KLDivLoss
-member torch.nn.modules.loss.L1Loss.T_destination
-member torch.nn.modules.loss.L1Loss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.loss.L1Loss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.L1Loss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.L1Loss.register_backward_hook
-member torch.nn.modules.loss.L1Loss.share_memory
-member torch.nn.modules.loss.L1Loss.to_empty
-member torch.nn.modules.loss.L1Loss.type
-member torch.nn.modules.loss.L1Loss.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.MSELoss.T_destination
-member torch.nn.modules.loss.MSELoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.loss.MSELoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.MSELoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.MSELoss.register_backward_hook
-member torch.nn.modules.loss.MSELoss.share_memory
-member torch.nn.modules.loss.MSELoss.to_empty
-member torch.nn.modules.loss.MSELoss.type
-member torch.nn.modules.loss.MSELoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.loss.MarginRankingLoss
 class torch.nn.modules.loss.Module
 class torch.nn.modules.loss.MultiLabelMarginLoss
 class torch.nn.modules.loss.MultiLabelSoftMarginLoss
 class torch.nn.modules.loss.MultiMarginLoss
-member torch.nn.modules.loss.NLLLoss.T_destination
-member torch.nn.modules.loss.NLLLoss.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.loss.NLLLoss.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.NLLLoss.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.loss.NLLLoss.register_backward_hook
-member torch.nn.modules.loss.NLLLoss.share_memory
-member torch.nn.modules.loss.NLLLoss.to_empty
-member torch.nn.modules.loss.NLLLoss.type
-member torch.nn.modules.loss.NLLLoss.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.loss.NLLLoss2d
 class torch.nn.modules.loss.PairwiseDistance
 class torch.nn.modules.loss.PoissonNLLLoss
@@ -3268,15 +1699,6 @@ class torch.nn.modules.loss.TripletMarginLoss
 class torch.nn.modules.loss.TripletMarginWithDistanceLoss
 class torch.nn.modules.module.BackwardHook
 class torch.nn.modules.module.Buffer
-member torch.nn.modules.module.Module.T_destination
-member torch.nn.modules.module.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.module.Module.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.module.Module.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.module.Module.register_backward_hook
-member torch.nn.modules.module.Module.share_memory
-member torch.nn.modules.module.Module.to_empty
-member torch.nn.modules.module.Module.type
-member torch.nn.modules.module.Module.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.module.Parameter
 class torch.nn.modules.module.RemovableHandle
 class torch.nn.modules.module.Tensor
@@ -3292,24 +1714,6 @@ name torch.nn.modules.module.register_module_full_backward_pre_hook
 name torch.nn.modules.module.register_module_module_registration_hook
 name torch.nn.modules.module.register_module_parameter_registration_hook
 class torch.nn.modules.normalization.CrossMapLRN2d
-member torch.nn.modules.normalization.GroupNorm.T_destination
-member torch.nn.modules.normalization.GroupNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.normalization.GroupNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.normalization.GroupNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.normalization.GroupNorm.register_backward_hook
-member torch.nn.modules.normalization.GroupNorm.share_memory
-member torch.nn.modules.normalization.GroupNorm.to_empty
-member torch.nn.modules.normalization.GroupNorm.type
-member torch.nn.modules.normalization.GroupNorm.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.normalization.LayerNorm.T_destination
-member torch.nn.modules.normalization.LayerNorm.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.normalization.LayerNorm.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.normalization.LayerNorm.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.normalization.LayerNorm.register_backward_hook
-member torch.nn.modules.normalization.LayerNorm.share_memory
-member torch.nn.modules.normalization.LayerNorm.to_empty
-member torch.nn.modules.normalization.LayerNorm.type
-member torch.nn.modules.normalization.LayerNorm.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.normalization.LocalResponseNorm
 class torch.nn.modules.normalization.Module
 class torch.nn.modules.normalization.Parameter
@@ -3319,29 +1723,11 @@ class torch.nn.modules.normalization.Tensor
 module torch.nn.modules.padding
 module torch.nn.modules.pixelshuffle
 class torch.nn.modules.pooling.AdaptiveAvgPool1d
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.T_destination
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.register_backward_hook
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.share_memory
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.to_empty
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.type
-member torch.nn.modules.pooling.AdaptiveAvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.pooling.AdaptiveAvgPool3d
 class torch.nn.modules.pooling.AdaptiveMaxPool1d
 class torch.nn.modules.pooling.AdaptiveMaxPool2d
 class torch.nn.modules.pooling.AdaptiveMaxPool3d
 class torch.nn.modules.pooling.AvgPool1d
-member torch.nn.modules.pooling.AvgPool2d.T_destination
-member torch.nn.modules.pooling.AvgPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.pooling.AvgPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.AvgPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.AvgPool2d.register_backward_hook
-member torch.nn.modules.pooling.AvgPool2d.share_memory
-member torch.nn.modules.pooling.AvgPool2d.to_empty
-member torch.nn.modules.pooling.AvgPool2d.type
-member torch.nn.modules.pooling.AvgPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.pooling.AvgPool3d
 class torch.nn.modules.pooling.FractionalMaxPool2d
 class torch.nn.modules.pooling.FractionalMaxPool3d
@@ -3349,15 +1735,6 @@ class torch.nn.modules.pooling.LPPool1d
 class torch.nn.modules.pooling.LPPool2d
 class torch.nn.modules.pooling.LPPool3d
 class torch.nn.modules.pooling.MaxPool1d
-member torch.nn.modules.pooling.MaxPool2d.T_destination
-member torch.nn.modules.pooling.MaxPool2d.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.pooling.MaxPool2d.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.MaxPool2d.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.pooling.MaxPool2d.register_backward_hook
-member torch.nn.modules.pooling.MaxPool2d.share_memory
-member torch.nn.modules.pooling.MaxPool2d.to_empty
-member torch.nn.modules.pooling.MaxPool2d.type
-member torch.nn.modules.pooling.MaxPool2d.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.pooling.MaxPool3d
 class torch.nn.modules.pooling.MaxUnpool1d
 class torch.nn.modules.pooling.MaxUnpool2d
@@ -3365,15 +1742,6 @@ class torch.nn.modules.pooling.MaxUnpool3d
 class torch.nn.modules.pooling.Module
 class torch.nn.modules.pooling.Tensor
 module torch.nn.modules.rnn
-member torch.nn.modules.sparse.Embedding.T_destination
-member torch.nn.modules.sparse.Embedding.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.sparse.Embedding.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.sparse.Embedding.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.sparse.Embedding.register_backward_hook
-member torch.nn.modules.sparse.Embedding.share_memory
-member torch.nn.modules.sparse.Embedding.to_empty
-member torch.nn.modules.sparse.Embedding.type
-member torch.nn.modules.sparse.Embedding.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.modules.sparse.EmbeddingBag
 class torch.nn.modules.sparse.Module
 class torch.nn.modules.sparse.Parameter
@@ -3388,732 +1756,10 @@ class torch.nn.modules.transformer.Tensor
 class torch.nn.modules.transformer.Transformer
 class torch.nn.modules.transformer.TransformerDecoder
 class torch.nn.modules.transformer.TransformerDecoderLayer
-member torch.nn.modules.transformer.TransformerEncoder.T_destination
-member torch.nn.modules.transformer.TransformerEncoder.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoder.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoder.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoder.register_backward_hook
-member torch.nn.modules.transformer.TransformerEncoder.share_memory
-member torch.nn.modules.transformer.TransformerEncoder.to_empty
-member torch.nn.modules.transformer.TransformerEncoder.type
-member torch.nn.modules.transformer.TransformerEncoder.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoderLayer.T_destination
-member torch.nn.modules.transformer.TransformerEncoderLayer.compile Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoderLayer.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoderLayer.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.modules.transformer.TransformerEncoderLayer.register_backward_hook
-member torch.nn.modules.transformer.TransformerEncoderLayer.share_memory
-member torch.nn.modules.transformer.TransformerEncoderLayer.to_empty
-member torch.nn.modules.transformer.TransformerEncoderLayer.type
-member torch.nn.modules.transformer.TransformerEncoderLayer.xpu Support for this hardware backend comes after 0.2.0.
 name torch.nn.modules.transformer.xavier_uniform_
 module torch.nn.modules.upsampling
 module torch.nn.modules.utils
 module torch.nn.parallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.parameter.Buffer.absolute
-member torch.nn.parameter.Buffer.absolute_
-member torch.nn.parameter.Buffer.acos
-member torch.nn.parameter.Buffer.acos_
-member torch.nn.parameter.Buffer.acosh
-member torch.nn.parameter.Buffer.acosh_
-member torch.nn.parameter.Buffer.addbmm
-member torch.nn.parameter.Buffer.addbmm_
-member torch.nn.parameter.Buffer.addr
-member torch.nn.parameter.Buffer.addr_
-member torch.nn.parameter.Buffer.adjoint
-member torch.nn.parameter.Buffer.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.aminmax
-member torch.nn.parameter.Buffer.angle
-member torch.nn.parameter.Buffer.apply_
-member torch.nn.parameter.Buffer.arccos
-member torch.nn.parameter.Buffer.arccos_
-member torch.nn.parameter.Buffer.arccosh
-member torch.nn.parameter.Buffer.arccosh_
-member torch.nn.parameter.Buffer.arcsin
-member torch.nn.parameter.Buffer.arcsin_
-member torch.nn.parameter.Buffer.arcsinh
-member torch.nn.parameter.Buffer.arcsinh_
-member torch.nn.parameter.Buffer.arctan
-member torch.nn.parameter.Buffer.arctan2
-member torch.nn.parameter.Buffer.arctan2_
-member torch.nn.parameter.Buffer.arctan_
-member torch.nn.parameter.Buffer.arctanh
-member torch.nn.parameter.Buffer.arctanh_
-member torch.nn.parameter.Buffer.argsort
-member torch.nn.parameter.Buffer.argwhere
-member torch.nn.parameter.Buffer.as_strided_scatter
-member torch.nn.parameter.Buffer.asin
-member torch.nn.parameter.Buffer.asin_
-member torch.nn.parameter.Buffer.asinh
-member torch.nn.parameter.Buffer.asinh_
-member torch.nn.parameter.Buffer.atan
-member torch.nn.parameter.Buffer.atan2
-member torch.nn.parameter.Buffer.atan2_
-member torch.nn.parameter.Buffer.atan_
-member torch.nn.parameter.Buffer.atanh
-member torch.nn.parameter.Buffer.atanh_
-member torch.nn.parameter.Buffer.bincount
-member torch.nn.parameter.Buffer.bitwise_and
-member torch.nn.parameter.Buffer.bitwise_and_
-member torch.nn.parameter.Buffer.bitwise_left_shift
-member torch.nn.parameter.Buffer.bitwise_left_shift_
-member torch.nn.parameter.Buffer.bitwise_not
-member torch.nn.parameter.Buffer.bitwise_not_
-member torch.nn.parameter.Buffer.bitwise_or
-member torch.nn.parameter.Buffer.bitwise_or_
-member torch.nn.parameter.Buffer.bitwise_right_shift
-member torch.nn.parameter.Buffer.bitwise_right_shift_
-member torch.nn.parameter.Buffer.bitwise_xor
-member torch.nn.parameter.Buffer.bitwise_xor_
-member torch.nn.parameter.Buffer.broadcast_to
-member torch.nn.parameter.Buffer.cauchy_
-member torch.nn.parameter.Buffer.ccol_indices
-member torch.nn.parameter.Buffer.chalf
-member torch.nn.parameter.Buffer.cholesky
-member torch.nn.parameter.Buffer.cholesky_inverse
-member torch.nn.parameter.Buffer.cholesky_solve
-member torch.nn.parameter.Buffer.clip
-member torch.nn.parameter.Buffer.clip_
-member torch.nn.parameter.Buffer.coalesce
-member torch.nn.parameter.Buffer.col_indices
-member torch.nn.parameter.Buffer.conj_physical
-member torch.nn.parameter.Buffer.conj_physical_
-member torch.nn.parameter.Buffer.copysign
-member torch.nn.parameter.Buffer.copysign_
-member torch.nn.parameter.Buffer.corrcoef
-member torch.nn.parameter.Buffer.cosh
-member torch.nn.parameter.Buffer.cosh_
-member torch.nn.parameter.Buffer.count_nonzero
-member torch.nn.parameter.Buffer.cov
-member torch.nn.parameter.Buffer.cross
-member torch.nn.parameter.Buffer.crow_indices
-member torch.nn.parameter.Buffer.cummax
-member torch.nn.parameter.Buffer.cummin
-member torch.nn.parameter.Buffer.cumprod_
-member torch.nn.parameter.Buffer.deg2rad
-member torch.nn.parameter.Buffer.deg2rad_
-member torch.nn.parameter.Buffer.dense_dim
-member torch.nn.parameter.Buffer.dequantize
-member torch.nn.parameter.Buffer.det
-member torch.nn.parameter.Buffer.diag
-member torch.nn.parameter.Buffer.diag_embed
-member torch.nn.parameter.Buffer.diagflat
-member torch.nn.parameter.Buffer.diagonal_scatter
-member torch.nn.parameter.Buffer.diff
-member torch.nn.parameter.Buffer.digamma
-member torch.nn.parameter.Buffer.digamma_
-member torch.nn.parameter.Buffer.dim_order
-member torch.nn.parameter.Buffer.dist
-member torch.nn.parameter.Buffer.divide
-member torch.nn.parameter.Buffer.divide_
-member torch.nn.parameter.Buffer.dsplit
-member torch.nn.parameter.Buffer.eig
-member torch.nn.parameter.Buffer.erf
-member torch.nn.parameter.Buffer.erf_
-member torch.nn.parameter.Buffer.erfc
-member torch.nn.parameter.Buffer.erfc_
-member torch.nn.parameter.Buffer.erfinv
-member torch.nn.parameter.Buffer.erfinv_
-member torch.nn.parameter.Buffer.exp2
-member torch.nn.parameter.Buffer.exp2_
-member torch.nn.parameter.Buffer.expm1
-member torch.nn.parameter.Buffer.expm1_
-member torch.nn.parameter.Buffer.exponential_
-member torch.nn.parameter.Buffer.fill_diagonal_
-member torch.nn.parameter.Buffer.fix
-member torch.nn.parameter.Buffer.fix_
-member torch.nn.parameter.Buffer.fliplr
-member torch.nn.parameter.Buffer.flipud
-member torch.nn.parameter.Buffer.float_power
-member torch.nn.parameter.Buffer.float_power_
-member torch.nn.parameter.Buffer.floor_divide
-member torch.nn.parameter.Buffer.floor_divide_
-member torch.nn.parameter.Buffer.fmax
-member torch.nn.parameter.Buffer.fmin
-member torch.nn.parameter.Buffer.fmod
-member torch.nn.parameter.Buffer.fmod_
-member torch.nn.parameter.Buffer.frac
-member torch.nn.parameter.Buffer.frac_
-member torch.nn.parameter.Buffer.frexp
-member torch.nn.parameter.Buffer.gcd
-member torch.nn.parameter.Buffer.gcd_
-member torch.nn.parameter.Buffer.geometric_
-member torch.nn.parameter.Buffer.geqrf
-member torch.nn.parameter.Buffer.grad_dtype
-member torch.nn.parameter.Buffer.greater
-member torch.nn.parameter.Buffer.greater_
-member torch.nn.parameter.Buffer.greater_equal
-member torch.nn.parameter.Buffer.greater_equal_
-member torch.nn.parameter.Buffer.hardshrink
-member torch.nn.parameter.Buffer.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.hash_tensor
-member torch.nn.parameter.Buffer.heaviside
-member torch.nn.parameter.Buffer.heaviside_
-member torch.nn.parameter.Buffer.histc
-member torch.nn.parameter.Buffer.histogram
-member torch.nn.parameter.Buffer.hsplit
-member torch.nn.parameter.Buffer.hypot
-member torch.nn.parameter.Buffer.hypot_
-member torch.nn.parameter.Buffer.i0
-member torch.nn.parameter.Buffer.i0_
-member torch.nn.parameter.Buffer.igamma
-member torch.nn.parameter.Buffer.igamma_
-member torch.nn.parameter.Buffer.igammac
-member torch.nn.parameter.Buffer.igammac_
-member torch.nn.parameter.Buffer.index
-member torch.nn.parameter.Buffer.index_copy
-member torch.nn.parameter.Buffer.index_copy_
-member torch.nn.parameter.Buffer.index_fill
-member torch.nn.parameter.Buffer.index_fill_
-member torch.nn.parameter.Buffer.index_reduce
-member torch.nn.parameter.Buffer.index_reduce_
-member torch.nn.parameter.Buffer.indices
-member torch.nn.parameter.Buffer.inner
-member torch.nn.parameter.Buffer.int_repr
-member torch.nn.parameter.Buffer.inverse
-member torch.nn.parameter.Buffer.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.parameter.Buffer.is_coalesced
-member torch.nn.parameter.Buffer.is_conj
-member torch.nn.parameter.Buffer.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.parameter.Buffer.is_inference
-member torch.nn.parameter.Buffer.is_neg
-member torch.nn.parameter.Buffer.is_nonzero
-member torch.nn.parameter.Buffer.is_pinned
-member torch.nn.parameter.Buffer.is_set_to
-member torch.nn.parameter.Buffer.is_shared
-member torch.nn.parameter.Buffer.isinf
-member torch.nn.parameter.Buffer.isneginf
-member torch.nn.parameter.Buffer.isposinf
-member torch.nn.parameter.Buffer.isreal
-member torch.nn.parameter.Buffer.istft
-member torch.nn.parameter.Buffer.kron
-member torch.nn.parameter.Buffer.kthvalue
-member torch.nn.parameter.Buffer.lcm
-member torch.nn.parameter.Buffer.lcm_
-member torch.nn.parameter.Buffer.ldexp
-member torch.nn.parameter.Buffer.ldexp_
-member torch.nn.parameter.Buffer.less
-member torch.nn.parameter.Buffer.less_
-member torch.nn.parameter.Buffer.less_equal
-member torch.nn.parameter.Buffer.less_equal_
-member torch.nn.parameter.Buffer.lgamma
-member torch.nn.parameter.Buffer.lgamma_
-member torch.nn.parameter.Buffer.log10
-member torch.nn.parameter.Buffer.log10_
-member torch.nn.parameter.Buffer.log2
-member torch.nn.parameter.Buffer.log2_
-member torch.nn.parameter.Buffer.log_normal_
-member torch.nn.parameter.Buffer.logaddexp
-member torch.nn.parameter.Buffer.logaddexp2
-member torch.nn.parameter.Buffer.logcumsumexp
-member torch.nn.parameter.Buffer.logdet
-member torch.nn.parameter.Buffer.logical_xor
-member torch.nn.parameter.Buffer.logical_xor_
-member torch.nn.parameter.Buffer.logit
-member torch.nn.parameter.Buffer.logit_
-member torch.nn.parameter.Buffer.logsumexp
-member torch.nn.parameter.Buffer.lstsq
-member torch.nn.parameter.Buffer.lu
-member torch.nn.parameter.Buffer.lu_solve
-member torch.nn.parameter.Buffer.map2_
-member torch.nn.parameter.Buffer.map_
-member torch.nn.parameter.Buffer.masked_scatter
-member torch.nn.parameter.Buffer.masked_scatter_
-member torch.nn.parameter.Buffer.masked_select
-member torch.nn.parameter.Buffer.matrix_exp
-member torch.nn.parameter.Buffer.matrix_power
-member torch.nn.parameter.Buffer.median
-member torch.nn.parameter.Buffer.mode
-member torch.nn.parameter.Buffer.module_load
-member torch.nn.parameter.Buffer.moveaxis
-member torch.nn.parameter.Buffer.msort
-member torch.nn.parameter.Buffer.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.parameter.Buffer.multiply
-member torch.nn.parameter.Buffer.multiply_
-member torch.nn.parameter.Buffer.mvlgamma
-member torch.nn.parameter.Buffer.mvlgamma_
-member torch.nn.parameter.Buffer.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.nan_to_num
-member torch.nn.parameter.Buffer.nan_to_num_
-member torch.nn.parameter.Buffer.nanmean
-member torch.nn.parameter.Buffer.nanmedian
-member torch.nn.parameter.Buffer.nanquantile
-member torch.nn.parameter.Buffer.nansum
-member torch.nn.parameter.Buffer.narrow_copy
-member torch.nn.parameter.Buffer.negative
-member torch.nn.parameter.Buffer.negative_
-member torch.nn.parameter.Buffer.new
-member torch.nn.parameter.Buffer.new_empty_strided
-member torch.nn.parameter.Buffer.new_full
-member torch.nn.parameter.Buffer.new_ones
-member torch.nn.parameter.Buffer.nextafter
-member torch.nn.parameter.Buffer.nextafter_
-member torch.nn.parameter.Buffer.nonzero_static
-member torch.nn.parameter.Buffer.not_equal
-member torch.nn.parameter.Buffer.not_equal_
-member torch.nn.parameter.Buffer.orgqr
-member torch.nn.parameter.Buffer.ormqr
-member torch.nn.parameter.Buffer.pin_memory
-member torch.nn.parameter.Buffer.pinverse
-member torch.nn.parameter.Buffer.polygamma
-member torch.nn.parameter.Buffer.polygamma_
-member torch.nn.parameter.Buffer.positive
-member torch.nn.parameter.Buffer.prelu
-member torch.nn.parameter.Buffer.put
-member torch.nn.parameter.Buffer.put_
-member torch.nn.parameter.Buffer.q_per_channel_axis
-member torch.nn.parameter.Buffer.q_per_channel_scales
-member torch.nn.parameter.Buffer.q_per_channel_zero_points
-member torch.nn.parameter.Buffer.q_scale
-member torch.nn.parameter.Buffer.q_zero_point
-member torch.nn.parameter.Buffer.qr
-member torch.nn.parameter.Buffer.qscheme
-member torch.nn.parameter.Buffer.quantile
-member torch.nn.parameter.Buffer.rad2deg
-member torch.nn.parameter.Buffer.rad2deg_
-member torch.nn.parameter.Buffer.ravel
-member torch.nn.parameter.Buffer.record_stream
-member torch.nn.parameter.Buffer.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.register_post_accumulate_grad_hook
-member torch.nn.parameter.Buffer.reinforce
-member torch.nn.parameter.Buffer.remainder
-member torch.nn.parameter.Buffer.remainder_
-member torch.nn.parameter.Buffer.rename Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Buffer.renorm
-member torch.nn.parameter.Buffer.renorm_
-member torch.nn.parameter.Buffer.repeat_interleave
-member torch.nn.parameter.Buffer.reshape_as
-member torch.nn.parameter.Buffer.resize
-member torch.nn.parameter.Buffer.resize_as
-member torch.nn.parameter.Buffer.resize_as_
-member torch.nn.parameter.Buffer.resize_as_sparse_
-member torch.nn.parameter.Buffer.resolve_conj
-member torch.nn.parameter.Buffer.resolve_neg
-member torch.nn.parameter.Buffer.rot90
-member torch.nn.parameter.Buffer.row_indices
-member torch.nn.parameter.Buffer.scatter_reduce
-member torch.nn.parameter.Buffer.scatter_reduce_
-member torch.nn.parameter.Buffer.select_scatter
-member torch.nn.parameter.Buffer.set_
-member torch.nn.parameter.Buffer.sgn_
-member torch.nn.parameter.Buffer.share_memory_
-member torch.nn.parameter.Buffer.signbit
-member torch.nn.parameter.Buffer.sinc
-member torch.nn.parameter.Buffer.sinc_
-member torch.nn.parameter.Buffer.sinh
-member torch.nn.parameter.Buffer.sinh_
-member torch.nn.parameter.Buffer.slice_inverse
-member torch.nn.parameter.Buffer.slice_scatter
-member torch.nn.parameter.Buffer.slogdet
-member torch.nn.parameter.Buffer.smm
-member torch.nn.parameter.Buffer.solve
-member torch.nn.parameter.Buffer.sparse_dim
-member torch.nn.parameter.Buffer.sparse_mask
-member torch.nn.parameter.Buffer.sparse_resize_
-member torch.nn.parameter.Buffer.sparse_resize_and_clear_
-member torch.nn.parameter.Buffer.sspaddmm
-member torch.nn.parameter.Buffer.stft
-member torch.nn.parameter.Buffer.storage
-member torch.nn.parameter.Buffer.storage_type
-member torch.nn.parameter.Buffer.subtract
-member torch.nn.parameter.Buffer.subtract_
-member torch.nn.parameter.Buffer.sum_to_size
-member torch.nn.parameter.Buffer.svd
-member torch.nn.parameter.Buffer.swapaxes
-member torch.nn.parameter.Buffer.swapaxes_
-member torch.nn.parameter.Buffer.swapdims
-member torch.nn.parameter.Buffer.swapdims_
-member torch.nn.parameter.Buffer.symeig
-member torch.nn.parameter.Buffer.take
-member torch.nn.parameter.Buffer.take_along_dim
-member torch.nn.parameter.Buffer.tan
-member torch.nn.parameter.Buffer.tan_
-member torch.nn.parameter.Buffer.tile
-member torch.nn.parameter.Buffer.to_dense
-member torch.nn.parameter.Buffer.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
-member torch.nn.parameter.Buffer.to_padded_tensor
-member torch.nn.parameter.Buffer.to_sparse
-member torch.nn.parameter.Buffer.to_sparse_bsc
-member torch.nn.parameter.Buffer.to_sparse_bsr
-member torch.nn.parameter.Buffer.to_sparse_coo
-member torch.nn.parameter.Buffer.to_sparse_csc
-member torch.nn.parameter.Buffer.to_sparse_csr
-member torch.nn.parameter.Buffer.trace
-member torch.nn.parameter.Buffer.triangular_solve
-member torch.nn.parameter.Buffer.true_divide
-member torch.nn.parameter.Buffer.true_divide_
-member torch.nn.parameter.Buffer.trunc
-member torch.nn.parameter.Buffer.trunc_
-member torch.nn.parameter.Buffer.type
-member torch.nn.parameter.Buffer.type_as
-member torch.nn.parameter.Buffer.unflatten
-member torch.nn.parameter.Buffer.unique
-member torch.nn.parameter.Buffer.unique_consecutive
-member torch.nn.parameter.Buffer.unsafe_chunk
-member torch.nn.parameter.Buffer.unsafe_split
-member torch.nn.parameter.Buffer.unsafe_split_with_sizes
-member torch.nn.parameter.Buffer.values
-member torch.nn.parameter.Buffer.vdot
-member torch.nn.parameter.Buffer.view_as
-member torch.nn.parameter.Buffer.volatile
-member torch.nn.parameter.Buffer.vsplit
-member torch.nn.parameter.Buffer.xlogy
-member torch.nn.parameter.Buffer.xlogy_
-member torch.nn.parameter.Buffer.xpu Support for this hardware backend comes after 0.2.0.
-member torch.nn.parameter.Parameter.absolute
-member torch.nn.parameter.Parameter.absolute_
-member torch.nn.parameter.Parameter.acos
-member torch.nn.parameter.Parameter.acos_
-member torch.nn.parameter.Parameter.acosh
-member torch.nn.parameter.Parameter.acosh_
-member torch.nn.parameter.Parameter.addbmm
-member torch.nn.parameter.Parameter.addbmm_
-member torch.nn.parameter.Parameter.addr
-member torch.nn.parameter.Parameter.addr_
-member torch.nn.parameter.Parameter.adjoint
-member torch.nn.parameter.Parameter.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.aminmax
-member torch.nn.parameter.Parameter.angle
-member torch.nn.parameter.Parameter.apply_
-member torch.nn.parameter.Parameter.arccos
-member torch.nn.parameter.Parameter.arccos_
-member torch.nn.parameter.Parameter.arccosh
-member torch.nn.parameter.Parameter.arccosh_
-member torch.nn.parameter.Parameter.arcsin
-member torch.nn.parameter.Parameter.arcsin_
-member torch.nn.parameter.Parameter.arcsinh
-member torch.nn.parameter.Parameter.arcsinh_
-member torch.nn.parameter.Parameter.arctan
-member torch.nn.parameter.Parameter.arctan2
-member torch.nn.parameter.Parameter.arctan2_
-member torch.nn.parameter.Parameter.arctan_
-member torch.nn.parameter.Parameter.arctanh
-member torch.nn.parameter.Parameter.arctanh_
-member torch.nn.parameter.Parameter.argsort
-member torch.nn.parameter.Parameter.argwhere
-member torch.nn.parameter.Parameter.as_strided_scatter
-member torch.nn.parameter.Parameter.asin
-member torch.nn.parameter.Parameter.asin_
-member torch.nn.parameter.Parameter.asinh
-member torch.nn.parameter.Parameter.asinh_
-member torch.nn.parameter.Parameter.atan
-member torch.nn.parameter.Parameter.atan2
-member torch.nn.parameter.Parameter.atan2_
-member torch.nn.parameter.Parameter.atan_
-member torch.nn.parameter.Parameter.atanh
-member torch.nn.parameter.Parameter.atanh_
-member torch.nn.parameter.Parameter.bincount
-member torch.nn.parameter.Parameter.bitwise_and
-member torch.nn.parameter.Parameter.bitwise_and_
-member torch.nn.parameter.Parameter.bitwise_left_shift
-member torch.nn.parameter.Parameter.bitwise_left_shift_
-member torch.nn.parameter.Parameter.bitwise_not
-member torch.nn.parameter.Parameter.bitwise_not_
-member torch.nn.parameter.Parameter.bitwise_or
-member torch.nn.parameter.Parameter.bitwise_or_
-member torch.nn.parameter.Parameter.bitwise_right_shift
-member torch.nn.parameter.Parameter.bitwise_right_shift_
-member torch.nn.parameter.Parameter.bitwise_xor
-member torch.nn.parameter.Parameter.bitwise_xor_
-member torch.nn.parameter.Parameter.broadcast_to
-member torch.nn.parameter.Parameter.cauchy_
-member torch.nn.parameter.Parameter.ccol_indices
-member torch.nn.parameter.Parameter.chalf
-member torch.nn.parameter.Parameter.cholesky
-member torch.nn.parameter.Parameter.cholesky_inverse
-member torch.nn.parameter.Parameter.cholesky_solve
-member torch.nn.parameter.Parameter.clip
-member torch.nn.parameter.Parameter.clip_
-member torch.nn.parameter.Parameter.coalesce
-member torch.nn.parameter.Parameter.col_indices
-member torch.nn.parameter.Parameter.conj_physical
-member torch.nn.parameter.Parameter.conj_physical_
-member torch.nn.parameter.Parameter.copysign
-member torch.nn.parameter.Parameter.copysign_
-member torch.nn.parameter.Parameter.corrcoef
-member torch.nn.parameter.Parameter.cosh
-member torch.nn.parameter.Parameter.cosh_
-member torch.nn.parameter.Parameter.count_nonzero
-member torch.nn.parameter.Parameter.cov
-member torch.nn.parameter.Parameter.cross
-member torch.nn.parameter.Parameter.crow_indices
-member torch.nn.parameter.Parameter.cummax
-member torch.nn.parameter.Parameter.cummin
-member torch.nn.parameter.Parameter.cumprod_
-member torch.nn.parameter.Parameter.deg2rad
-member torch.nn.parameter.Parameter.deg2rad_
-member torch.nn.parameter.Parameter.dense_dim
-member torch.nn.parameter.Parameter.dequantize
-member torch.nn.parameter.Parameter.det
-member torch.nn.parameter.Parameter.diag
-member torch.nn.parameter.Parameter.diag_embed
-member torch.nn.parameter.Parameter.diagflat
-member torch.nn.parameter.Parameter.diagonal_scatter
-member torch.nn.parameter.Parameter.diff
-member torch.nn.parameter.Parameter.digamma
-member torch.nn.parameter.Parameter.digamma_
-member torch.nn.parameter.Parameter.dim_order
-member torch.nn.parameter.Parameter.dist
-member torch.nn.parameter.Parameter.divide
-member torch.nn.parameter.Parameter.divide_
-member torch.nn.parameter.Parameter.dsplit
-member torch.nn.parameter.Parameter.eig
-member torch.nn.parameter.Parameter.erf
-member torch.nn.parameter.Parameter.erf_
-member torch.nn.parameter.Parameter.erfc
-member torch.nn.parameter.Parameter.erfc_
-member torch.nn.parameter.Parameter.erfinv
-member torch.nn.parameter.Parameter.erfinv_
-member torch.nn.parameter.Parameter.exp2
-member torch.nn.parameter.Parameter.exp2_
-member torch.nn.parameter.Parameter.expm1
-member torch.nn.parameter.Parameter.expm1_
-member torch.nn.parameter.Parameter.exponential_
-member torch.nn.parameter.Parameter.fill_diagonal_
-member torch.nn.parameter.Parameter.fix
-member torch.nn.parameter.Parameter.fix_
-member torch.nn.parameter.Parameter.fliplr
-member torch.nn.parameter.Parameter.flipud
-member torch.nn.parameter.Parameter.float_power
-member torch.nn.parameter.Parameter.float_power_
-member torch.nn.parameter.Parameter.floor_divide
-member torch.nn.parameter.Parameter.floor_divide_
-member torch.nn.parameter.Parameter.fmax
-member torch.nn.parameter.Parameter.fmin
-member torch.nn.parameter.Parameter.fmod
-member torch.nn.parameter.Parameter.fmod_
-member torch.nn.parameter.Parameter.frac
-member torch.nn.parameter.Parameter.frac_
-member torch.nn.parameter.Parameter.frexp
-member torch.nn.parameter.Parameter.gcd
-member torch.nn.parameter.Parameter.gcd_
-member torch.nn.parameter.Parameter.geometric_
-member torch.nn.parameter.Parameter.geqrf
-member torch.nn.parameter.Parameter.grad_dtype
-member torch.nn.parameter.Parameter.greater
-member torch.nn.parameter.Parameter.greater_
-member torch.nn.parameter.Parameter.greater_equal
-member torch.nn.parameter.Parameter.greater_equal_
-member torch.nn.parameter.Parameter.hardshrink
-member torch.nn.parameter.Parameter.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.hash_tensor
-member torch.nn.parameter.Parameter.heaviside
-member torch.nn.parameter.Parameter.heaviside_
-member torch.nn.parameter.Parameter.histc
-member torch.nn.parameter.Parameter.histogram
-member torch.nn.parameter.Parameter.hsplit
-member torch.nn.parameter.Parameter.hypot
-member torch.nn.parameter.Parameter.hypot_
-member torch.nn.parameter.Parameter.i0
-member torch.nn.parameter.Parameter.i0_
-member torch.nn.parameter.Parameter.igamma
-member torch.nn.parameter.Parameter.igamma_
-member torch.nn.parameter.Parameter.igammac
-member torch.nn.parameter.Parameter.igammac_
-member torch.nn.parameter.Parameter.index
-member torch.nn.parameter.Parameter.index_copy
-member torch.nn.parameter.Parameter.index_copy_
-member torch.nn.parameter.Parameter.index_fill
-member torch.nn.parameter.Parameter.index_fill_
-member torch.nn.parameter.Parameter.index_reduce
-member torch.nn.parameter.Parameter.index_reduce_
-member torch.nn.parameter.Parameter.indices
-member torch.nn.parameter.Parameter.inner
-member torch.nn.parameter.Parameter.int_repr
-member torch.nn.parameter.Parameter.inverse
-member torch.nn.parameter.Parameter.ipu Support for this hardware backend comes after 0.2.0.
-member torch.nn.parameter.Parameter.is_coalesced
-member torch.nn.parameter.Parameter.is_conj
-member torch.nn.parameter.Parameter.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.nn.parameter.Parameter.is_inference
-member torch.nn.parameter.Parameter.is_neg
-member torch.nn.parameter.Parameter.is_nonzero
-member torch.nn.parameter.Parameter.is_pinned
-member torch.nn.parameter.Parameter.is_set_to
-member torch.nn.parameter.Parameter.is_shared
-member torch.nn.parameter.Parameter.isinf
-member torch.nn.parameter.Parameter.isneginf
-member torch.nn.parameter.Parameter.isposinf
-member torch.nn.parameter.Parameter.isreal
-member torch.nn.parameter.Parameter.istft
-member torch.nn.parameter.Parameter.kron
-member torch.nn.parameter.Parameter.kthvalue
-member torch.nn.parameter.Parameter.lcm
-member torch.nn.parameter.Parameter.lcm_
-member torch.nn.parameter.Parameter.ldexp
-member torch.nn.parameter.Parameter.ldexp_
-member torch.nn.parameter.Parameter.less
-member torch.nn.parameter.Parameter.less_
-member torch.nn.parameter.Parameter.less_equal
-member torch.nn.parameter.Parameter.less_equal_
-member torch.nn.parameter.Parameter.lgamma
-member torch.nn.parameter.Parameter.lgamma_
-member torch.nn.parameter.Parameter.log10
-member torch.nn.parameter.Parameter.log10_
-member torch.nn.parameter.Parameter.log2
-member torch.nn.parameter.Parameter.log2_
-member torch.nn.parameter.Parameter.log_normal_
-member torch.nn.parameter.Parameter.logaddexp
-member torch.nn.parameter.Parameter.logaddexp2
-member torch.nn.parameter.Parameter.logcumsumexp
-member torch.nn.parameter.Parameter.logdet
-member torch.nn.parameter.Parameter.logical_xor
-member torch.nn.parameter.Parameter.logical_xor_
-member torch.nn.parameter.Parameter.logit
-member torch.nn.parameter.Parameter.logit_
-member torch.nn.parameter.Parameter.logsumexp
-member torch.nn.parameter.Parameter.lstsq
-member torch.nn.parameter.Parameter.lu
-member torch.nn.parameter.Parameter.lu_solve
-member torch.nn.parameter.Parameter.map2_
-member torch.nn.parameter.Parameter.map_
-member torch.nn.parameter.Parameter.masked_scatter
-member torch.nn.parameter.Parameter.masked_scatter_
-member torch.nn.parameter.Parameter.masked_select
-member torch.nn.parameter.Parameter.matrix_exp
-member torch.nn.parameter.Parameter.matrix_power
-member torch.nn.parameter.Parameter.median
-member torch.nn.parameter.Parameter.mode
-member torch.nn.parameter.Parameter.module_load
-member torch.nn.parameter.Parameter.moveaxis
-member torch.nn.parameter.Parameter.msort
-member torch.nn.parameter.Parameter.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.parameter.Parameter.multiply
-member torch.nn.parameter.Parameter.multiply_
-member torch.nn.parameter.Parameter.mvlgamma
-member torch.nn.parameter.Parameter.mvlgamma_
-member torch.nn.parameter.Parameter.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.nan_to_num
-member torch.nn.parameter.Parameter.nan_to_num_
-member torch.nn.parameter.Parameter.nanmean
-member torch.nn.parameter.Parameter.nanmedian
-member torch.nn.parameter.Parameter.nanquantile
-member torch.nn.parameter.Parameter.nansum
-member torch.nn.parameter.Parameter.narrow_copy
-member torch.nn.parameter.Parameter.negative
-member torch.nn.parameter.Parameter.negative_
-member torch.nn.parameter.Parameter.new
-member torch.nn.parameter.Parameter.new_empty_strided
-member torch.nn.parameter.Parameter.new_full
-member torch.nn.parameter.Parameter.new_ones
-member torch.nn.parameter.Parameter.nextafter
-member torch.nn.parameter.Parameter.nextafter_
-member torch.nn.parameter.Parameter.nonzero_static
-member torch.nn.parameter.Parameter.not_equal
-member torch.nn.parameter.Parameter.not_equal_
-member torch.nn.parameter.Parameter.orgqr
-member torch.nn.parameter.Parameter.ormqr
-member torch.nn.parameter.Parameter.pin_memory
-member torch.nn.parameter.Parameter.pinverse
-member torch.nn.parameter.Parameter.polygamma
-member torch.nn.parameter.Parameter.polygamma_
-member torch.nn.parameter.Parameter.positive
-member torch.nn.parameter.Parameter.prelu
-member torch.nn.parameter.Parameter.put
-member torch.nn.parameter.Parameter.put_
-member torch.nn.parameter.Parameter.q_per_channel_axis
-member torch.nn.parameter.Parameter.q_per_channel_scales
-member torch.nn.parameter.Parameter.q_per_channel_zero_points
-member torch.nn.parameter.Parameter.q_scale
-member torch.nn.parameter.Parameter.q_zero_point
-member torch.nn.parameter.Parameter.qr
-member torch.nn.parameter.Parameter.qscheme
-member torch.nn.parameter.Parameter.quantile
-member torch.nn.parameter.Parameter.rad2deg
-member torch.nn.parameter.Parameter.rad2deg_
-member torch.nn.parameter.Parameter.ravel
-member torch.nn.parameter.Parameter.record_stream
-member torch.nn.parameter.Parameter.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.register_post_accumulate_grad_hook
-member torch.nn.parameter.Parameter.reinforce
-member torch.nn.parameter.Parameter.remainder
-member torch.nn.parameter.Parameter.remainder_
-member torch.nn.parameter.Parameter.rename Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.nn.parameter.Parameter.renorm
-member torch.nn.parameter.Parameter.renorm_
-member torch.nn.parameter.Parameter.repeat_interleave
-member torch.nn.parameter.Parameter.reshape_as
-member torch.nn.parameter.Parameter.resize
-member torch.nn.parameter.Parameter.resize_as
-member torch.nn.parameter.Parameter.resize_as_
-member torch.nn.parameter.Parameter.resize_as_sparse_
-member torch.nn.parameter.Parameter.resolve_conj
-member torch.nn.parameter.Parameter.resolve_neg
-member torch.nn.parameter.Parameter.rot90
-member torch.nn.parameter.Parameter.row_indices
-member torch.nn.parameter.Parameter.scatter_reduce
-member torch.nn.parameter.Parameter.scatter_reduce_
-member torch.nn.parameter.Parameter.select_scatter
-member torch.nn.parameter.Parameter.set_
-member torch.nn.parameter.Parameter.sgn_
-member torch.nn.parameter.Parameter.share_memory_
-member torch.nn.parameter.Parameter.signbit
-member torch.nn.parameter.Parameter.sinc
-member torch.nn.parameter.Parameter.sinc_
-member torch.nn.parameter.Parameter.sinh
-member torch.nn.parameter.Parameter.sinh_
-member torch.nn.parameter.Parameter.slice_inverse
-member torch.nn.parameter.Parameter.slice_scatter
-member torch.nn.parameter.Parameter.slogdet
-member torch.nn.parameter.Parameter.smm
-member torch.nn.parameter.Parameter.solve
-member torch.nn.parameter.Parameter.sparse_dim
-member torch.nn.parameter.Parameter.sparse_mask
-member torch.nn.parameter.Parameter.sparse_resize_
-member torch.nn.parameter.Parameter.sparse_resize_and_clear_
-member torch.nn.parameter.Parameter.sspaddmm
-member torch.nn.parameter.Parameter.stft
-member torch.nn.parameter.Parameter.storage
-member torch.nn.parameter.Parameter.storage_type
-member torch.nn.parameter.Parameter.subtract
-member torch.nn.parameter.Parameter.subtract_
-member torch.nn.parameter.Parameter.sum_to_size
-member torch.nn.parameter.Parameter.svd
-member torch.nn.parameter.Parameter.swapaxes
-member torch.nn.parameter.Parameter.swapaxes_
-member torch.nn.parameter.Parameter.swapdims
-member torch.nn.parameter.Parameter.swapdims_
-member torch.nn.parameter.Parameter.symeig
-member torch.nn.parameter.Parameter.take
-member torch.nn.parameter.Parameter.take_along_dim
-member torch.nn.parameter.Parameter.tan
-member torch.nn.parameter.Parameter.tan_
-member torch.nn.parameter.Parameter.tile
-member torch.nn.parameter.Parameter.to_dense
-member torch.nn.parameter.Parameter.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
-member torch.nn.parameter.Parameter.to_padded_tensor
-member torch.nn.parameter.Parameter.to_sparse
-member torch.nn.parameter.Parameter.to_sparse_bsc
-member torch.nn.parameter.Parameter.to_sparse_bsr
-member torch.nn.parameter.Parameter.to_sparse_coo
-member torch.nn.parameter.Parameter.to_sparse_csc
-member torch.nn.parameter.Parameter.to_sparse_csr
-member torch.nn.parameter.Parameter.trace
-member torch.nn.parameter.Parameter.triangular_solve
-member torch.nn.parameter.Parameter.true_divide
-member torch.nn.parameter.Parameter.true_divide_
-member torch.nn.parameter.Parameter.trunc
-member torch.nn.parameter.Parameter.trunc_
-member torch.nn.parameter.Parameter.type
-member torch.nn.parameter.Parameter.type_as
-member torch.nn.parameter.Parameter.unflatten
-member torch.nn.parameter.Parameter.unique
-member torch.nn.parameter.Parameter.unique_consecutive
-member torch.nn.parameter.Parameter.unsafe_chunk
-member torch.nn.parameter.Parameter.unsafe_split
-member torch.nn.parameter.Parameter.unsafe_split_with_sizes
-member torch.nn.parameter.Parameter.values
-member torch.nn.parameter.Parameter.vdot
-member torch.nn.parameter.Parameter.view_as
-member torch.nn.parameter.Parameter.volatile
-member torch.nn.parameter.Parameter.vsplit
-member torch.nn.parameter.Parameter.xlogy
-member torch.nn.parameter.Parameter.xlogy_
-member torch.nn.parameter.Parameter.xpu Support for this hardware backend comes after 0.2.0.
 class torch.nn.parameter.UninitializedBuffer
 class torch.nn.parameter.UninitializedParameter
 class torch.nn.parameter.UninitializedTensorMixin
@@ -4155,19 +1801,13 @@ name torch.nonzero_static
 name torch.norm_except_dim
 name torch.not_equal
 name torch.nuclear_norm
-module torch.numa
+module torch.numa Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.onnx Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.ops
+name torch.ops Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.optim.ASGD
 class torch.optim.Adadelta
 class torch.optim.Adafactor
 class torch.optim.Adagrad
-member torch.optim.Adam.OptimizerPostHook
-member torch.optim.Adam.OptimizerPreHook
-member torch.optim.Adam.profile_hook_step
-member torch.optim.AdamW.OptimizerPostHook
-member torch.optim.AdamW.OptimizerPreHook
-member torch.optim.AdamW.profile_hook_step
 class torch.optim.Adamax
 class torch.optim.LBFGS
 class torch.optim.Muon
@@ -4178,15 +1818,9 @@ member torch.optim.Optimizer.profile_hook_step
 class torch.optim.RAdam
 class torch.optim.RMSprop
 class torch.optim.Rprop
-member torch.optim.SGD.OptimizerPostHook
-member torch.optim.SGD.OptimizerPreHook
-member torch.optim.SGD.profile_hook_step
 class torch.optim.SparseAdam
 module torch.optim.adadelta
 module torch.optim.adagrad
-member torch.optim.adam.Adam.OptimizerPostHook
-member torch.optim.adam.Adam.OptimizerPreHook
-member torch.optim.adam.Adam.profile_hook_step
 name torch.optim.adam.DeviceDict
 name torch.optim.adam.DeviceDtypeDict
 class torch.optim.adam.Optimizer
@@ -4194,9 +1828,6 @@ class torch.optim.adam.Tensor
 name torch.optim.adam.adam
 module torch.optim.adamax
 class torch.optim.adamw.Adam
-member torch.optim.adamw.AdamW.OptimizerPostHook
-member torch.optim.adamw.AdamW.OptimizerPreHook
-member torch.optim.adamw.AdamW.profile_hook_step
 class torch.optim.adamw.Tensor
 name torch.optim.adamw.adam
 name torch.optim.adamw.adamw
@@ -4209,9 +1840,6 @@ name torch.optim.optimizer.DeviceDict
 name torch.optim.optimizer.DeviceDtypeDict
 name torch.optim.optimizer.Indices
 name torch.optim.optimizer.Kwargs
-member torch.optim.optimizer.Optimizer.OptimizerPostHook
-member torch.optim.optimizer.Optimizer.OptimizerPreHook
-member torch.optim.optimizer.Optimizer.profile_hook_step
 class torch.optim.optimizer.RemovableHandle
 name torch.optim.optimizer.StateDict
 name torch.optim.optimizer.TensorListList
@@ -4222,9 +1850,6 @@ module torch.optim.rmsprop
 module torch.optim.rprop
 name torch.optim.sgd.DeviceDict
 class torch.optim.sgd.Optimizer
-member torch.optim.sgd.SGD.OptimizerPostHook
-member torch.optim.sgd.SGD.OptimizerPreHook
-member torch.optim.sgd.SGD.profile_hook_step
 class torch.optim.sgd.Tensor
 name torch.optim.sgd.sgd
 module torch.optim.sparse_adam
@@ -4510,358 +2135,6 @@ class torch.types.Storage
 class torch.types.SymBool Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.types.SymFloat Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.types.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
-member torch.types.Tensor.absolute
-member torch.types.Tensor.absolute_
-member torch.types.Tensor.acos
-member torch.types.Tensor.acos_
-member torch.types.Tensor.acosh
-member torch.types.Tensor.acosh_
-member torch.types.Tensor.addbmm
-member torch.types.Tensor.addbmm_
-member torch.types.Tensor.addr
-member torch.types.Tensor.addr_
-member torch.types.Tensor.adjoint
-member torch.types.Tensor.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.aminmax
-member torch.types.Tensor.angle
-member torch.types.Tensor.apply_
-member torch.types.Tensor.arccos
-member torch.types.Tensor.arccos_
-member torch.types.Tensor.arccosh
-member torch.types.Tensor.arccosh_
-member torch.types.Tensor.arcsin
-member torch.types.Tensor.arcsin_
-member torch.types.Tensor.arcsinh
-member torch.types.Tensor.arcsinh_
-member torch.types.Tensor.arctan
-member torch.types.Tensor.arctan2
-member torch.types.Tensor.arctan2_
-member torch.types.Tensor.arctan_
-member torch.types.Tensor.arctanh
-member torch.types.Tensor.arctanh_
-member torch.types.Tensor.argsort
-member torch.types.Tensor.argwhere
-member torch.types.Tensor.as_strided_scatter
-member torch.types.Tensor.asin
-member torch.types.Tensor.asin_
-member torch.types.Tensor.asinh
-member torch.types.Tensor.asinh_
-member torch.types.Tensor.atan
-member torch.types.Tensor.atan2
-member torch.types.Tensor.atan2_
-member torch.types.Tensor.atan_
-member torch.types.Tensor.atanh
-member torch.types.Tensor.atanh_
-member torch.types.Tensor.bincount
-member torch.types.Tensor.bitwise_and
-member torch.types.Tensor.bitwise_and_
-member torch.types.Tensor.bitwise_left_shift
-member torch.types.Tensor.bitwise_left_shift_
-member torch.types.Tensor.bitwise_not
-member torch.types.Tensor.bitwise_not_
-member torch.types.Tensor.bitwise_or
-member torch.types.Tensor.bitwise_or_
-member torch.types.Tensor.bitwise_right_shift
-member torch.types.Tensor.bitwise_right_shift_
-member torch.types.Tensor.bitwise_xor
-member torch.types.Tensor.bitwise_xor_
-member torch.types.Tensor.broadcast_to
-member torch.types.Tensor.cauchy_
-member torch.types.Tensor.ccol_indices
-member torch.types.Tensor.chalf
-member torch.types.Tensor.cholesky
-member torch.types.Tensor.cholesky_inverse
-member torch.types.Tensor.cholesky_solve
-member torch.types.Tensor.clip
-member torch.types.Tensor.clip_
-member torch.types.Tensor.coalesce
-member torch.types.Tensor.col_indices
-member torch.types.Tensor.conj_physical
-member torch.types.Tensor.conj_physical_
-member torch.types.Tensor.copysign
-member torch.types.Tensor.copysign_
-member torch.types.Tensor.corrcoef
-member torch.types.Tensor.cosh
-member torch.types.Tensor.cosh_
-member torch.types.Tensor.count_nonzero
-member torch.types.Tensor.cov
-member torch.types.Tensor.cross
-member torch.types.Tensor.crow_indices
-member torch.types.Tensor.cummax
-member torch.types.Tensor.cummin
-member torch.types.Tensor.cumprod_
-member torch.types.Tensor.deg2rad
-member torch.types.Tensor.deg2rad_
-member torch.types.Tensor.dense_dim
-member torch.types.Tensor.dequantize
-member torch.types.Tensor.det
-member torch.types.Tensor.diag
-member torch.types.Tensor.diag_embed
-member torch.types.Tensor.diagflat
-member torch.types.Tensor.diagonal_scatter
-member torch.types.Tensor.diff
-member torch.types.Tensor.digamma
-member torch.types.Tensor.digamma_
-member torch.types.Tensor.dim_order
-member torch.types.Tensor.dist
-member torch.types.Tensor.divide
-member torch.types.Tensor.divide_
-member torch.types.Tensor.dsplit
-member torch.types.Tensor.eig
-member torch.types.Tensor.erf
-member torch.types.Tensor.erf_
-member torch.types.Tensor.erfc
-member torch.types.Tensor.erfc_
-member torch.types.Tensor.erfinv
-member torch.types.Tensor.erfinv_
-member torch.types.Tensor.exp2
-member torch.types.Tensor.exp2_
-member torch.types.Tensor.expm1
-member torch.types.Tensor.expm1_
-member torch.types.Tensor.exponential_
-member torch.types.Tensor.fill_diagonal_
-member torch.types.Tensor.fix
-member torch.types.Tensor.fix_
-member torch.types.Tensor.fliplr
-member torch.types.Tensor.flipud
-member torch.types.Tensor.float_power
-member torch.types.Tensor.float_power_
-member torch.types.Tensor.floor_divide
-member torch.types.Tensor.floor_divide_
-member torch.types.Tensor.fmax
-member torch.types.Tensor.fmin
-member torch.types.Tensor.fmod
-member torch.types.Tensor.fmod_
-member torch.types.Tensor.frac
-member torch.types.Tensor.frac_
-member torch.types.Tensor.frexp
-member torch.types.Tensor.gcd
-member torch.types.Tensor.gcd_
-member torch.types.Tensor.geometric_
-member torch.types.Tensor.geqrf
-member torch.types.Tensor.grad_dtype
-member torch.types.Tensor.greater
-member torch.types.Tensor.greater_
-member torch.types.Tensor.greater_equal
-member torch.types.Tensor.greater_equal_
-member torch.types.Tensor.hardshrink
-member torch.types.Tensor.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.hash_tensor
-member torch.types.Tensor.heaviside
-member torch.types.Tensor.heaviside_
-member torch.types.Tensor.histc
-member torch.types.Tensor.histogram
-member torch.types.Tensor.hsplit
-member torch.types.Tensor.hypot
-member torch.types.Tensor.hypot_
-member torch.types.Tensor.i0
-member torch.types.Tensor.i0_
-member torch.types.Tensor.igamma
-member torch.types.Tensor.igamma_
-member torch.types.Tensor.igammac
-member torch.types.Tensor.igammac_
-member torch.types.Tensor.index
-member torch.types.Tensor.index_copy
-member torch.types.Tensor.index_copy_
-member torch.types.Tensor.index_fill
-member torch.types.Tensor.index_fill_
-member torch.types.Tensor.index_reduce
-member torch.types.Tensor.index_reduce_
-member torch.types.Tensor.indices
-member torch.types.Tensor.inner
-member torch.types.Tensor.int_repr
-member torch.types.Tensor.inverse
-member torch.types.Tensor.ipu Support for this hardware backend comes after 0.2.0.
-member torch.types.Tensor.is_coalesced
-member torch.types.Tensor.is_conj
-member torch.types.Tensor.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.types.Tensor.is_inference
-member torch.types.Tensor.is_neg
-member torch.types.Tensor.is_nonzero
-member torch.types.Tensor.is_pinned
-member torch.types.Tensor.is_set_to
-member torch.types.Tensor.is_shared
-member torch.types.Tensor.isinf
-member torch.types.Tensor.isneginf
-member torch.types.Tensor.isposinf
-member torch.types.Tensor.isreal
-member torch.types.Tensor.istft
-member torch.types.Tensor.kron
-member torch.types.Tensor.kthvalue
-member torch.types.Tensor.lcm
-member torch.types.Tensor.lcm_
-member torch.types.Tensor.ldexp
-member torch.types.Tensor.ldexp_
-member torch.types.Tensor.less
-member torch.types.Tensor.less_
-member torch.types.Tensor.less_equal
-member torch.types.Tensor.less_equal_
-member torch.types.Tensor.lgamma
-member torch.types.Tensor.lgamma_
-member torch.types.Tensor.log10
-member torch.types.Tensor.log10_
-member torch.types.Tensor.log2
-member torch.types.Tensor.log2_
-member torch.types.Tensor.log_normal_
-member torch.types.Tensor.logaddexp
-member torch.types.Tensor.logaddexp2
-member torch.types.Tensor.logcumsumexp
-member torch.types.Tensor.logdet
-member torch.types.Tensor.logical_xor
-member torch.types.Tensor.logical_xor_
-member torch.types.Tensor.logit
-member torch.types.Tensor.logit_
-member torch.types.Tensor.logsumexp
-member torch.types.Tensor.lstsq
-member torch.types.Tensor.lu
-member torch.types.Tensor.lu_solve
-member torch.types.Tensor.map2_
-member torch.types.Tensor.map_
-member torch.types.Tensor.masked_scatter
-member torch.types.Tensor.masked_scatter_
-member torch.types.Tensor.masked_select
-member torch.types.Tensor.matrix_exp
-member torch.types.Tensor.matrix_power
-member torch.types.Tensor.median
-member torch.types.Tensor.mode
-member torch.types.Tensor.module_load
-member torch.types.Tensor.moveaxis
-member torch.types.Tensor.msort
-member torch.types.Tensor.mtia Support for this hardware backend comes after 0.2.0.
-member torch.types.Tensor.multiply
-member torch.types.Tensor.multiply_
-member torch.types.Tensor.mvlgamma
-member torch.types.Tensor.mvlgamma_
-member torch.types.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.nan_to_num
-member torch.types.Tensor.nan_to_num_
-member torch.types.Tensor.nanmean
-member torch.types.Tensor.nanmedian
-member torch.types.Tensor.nanquantile
-member torch.types.Tensor.nansum
-member torch.types.Tensor.narrow_copy
-member torch.types.Tensor.negative
-member torch.types.Tensor.negative_
-member torch.types.Tensor.new
-member torch.types.Tensor.new_empty_strided
-member torch.types.Tensor.new_full
-member torch.types.Tensor.new_ones
-member torch.types.Tensor.nextafter
-member torch.types.Tensor.nextafter_
-member torch.types.Tensor.nonzero_static
-member torch.types.Tensor.not_equal
-member torch.types.Tensor.not_equal_
-member torch.types.Tensor.orgqr
-member torch.types.Tensor.ormqr
-member torch.types.Tensor.pin_memory
-member torch.types.Tensor.pinverse
-member torch.types.Tensor.polygamma
-member torch.types.Tensor.polygamma_
-member torch.types.Tensor.positive
-member torch.types.Tensor.prelu
-member torch.types.Tensor.put
-member torch.types.Tensor.put_
-member torch.types.Tensor.q_per_channel_axis
-member torch.types.Tensor.q_per_channel_scales
-member torch.types.Tensor.q_per_channel_zero_points
-member torch.types.Tensor.q_scale
-member torch.types.Tensor.q_zero_point
-member torch.types.Tensor.qr
-member torch.types.Tensor.qscheme
-member torch.types.Tensor.quantile
-member torch.types.Tensor.rad2deg
-member torch.types.Tensor.rad2deg_
-member torch.types.Tensor.ravel
-member torch.types.Tensor.record_stream
-member torch.types.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.register_post_accumulate_grad_hook
-member torch.types.Tensor.reinforce
-member torch.types.Tensor.remainder
-member torch.types.Tensor.remainder_
-member torch.types.Tensor.rename Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.types.Tensor.renorm
-member torch.types.Tensor.renorm_
-member torch.types.Tensor.repeat_interleave
-member torch.types.Tensor.reshape_as
-member torch.types.Tensor.resize
-member torch.types.Tensor.resize_as
-member torch.types.Tensor.resize_as_
-member torch.types.Tensor.resize_as_sparse_
-member torch.types.Tensor.resolve_conj
-member torch.types.Tensor.resolve_neg
-member torch.types.Tensor.rot90
-member torch.types.Tensor.row_indices
-member torch.types.Tensor.scatter_reduce
-member torch.types.Tensor.scatter_reduce_
-member torch.types.Tensor.select_scatter
-member torch.types.Tensor.set_
-member torch.types.Tensor.sgn_
-member torch.types.Tensor.share_memory_
-member torch.types.Tensor.signbit
-member torch.types.Tensor.sinc
-member torch.types.Tensor.sinc_
-member torch.types.Tensor.sinh
-member torch.types.Tensor.sinh_
-member torch.types.Tensor.slice_inverse
-member torch.types.Tensor.slice_scatter
-member torch.types.Tensor.slogdet
-member torch.types.Tensor.smm
-member torch.types.Tensor.solve
-member torch.types.Tensor.sparse_dim
-member torch.types.Tensor.sparse_mask
-member torch.types.Tensor.sparse_resize_
-member torch.types.Tensor.sparse_resize_and_clear_
-member torch.types.Tensor.sspaddmm
-member torch.types.Tensor.stft
-member torch.types.Tensor.storage
-member torch.types.Tensor.storage_type
-member torch.types.Tensor.subtract
-member torch.types.Tensor.subtract_
-member torch.types.Tensor.sum_to_size
-member torch.types.Tensor.svd
-member torch.types.Tensor.swapaxes
-member torch.types.Tensor.swapaxes_
-member torch.types.Tensor.swapdims
-member torch.types.Tensor.swapdims_
-member torch.types.Tensor.symeig
-member torch.types.Tensor.take
-member torch.types.Tensor.take_along_dim
-member torch.types.Tensor.tan
-member torch.types.Tensor.tan_
-member torch.types.Tensor.tile
-member torch.types.Tensor.to_dense
-member torch.types.Tensor.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
-member torch.types.Tensor.to_padded_tensor
-member torch.types.Tensor.to_sparse
-member torch.types.Tensor.to_sparse_bsc
-member torch.types.Tensor.to_sparse_bsr
-member torch.types.Tensor.to_sparse_coo
-member torch.types.Tensor.to_sparse_csc
-member torch.types.Tensor.to_sparse_csr
-member torch.types.Tensor.trace
-member torch.types.Tensor.triangular_solve
-member torch.types.Tensor.true_divide
-member torch.types.Tensor.true_divide_
-member torch.types.Tensor.trunc
-member torch.types.Tensor.trunc_
-member torch.types.Tensor.type
-member torch.types.Tensor.type_as
-member torch.types.Tensor.unflatten
-member torch.types.Tensor.unique
-member torch.types.Tensor.unique_consecutive
-member torch.types.Tensor.unsafe_chunk
-member torch.types.Tensor.unsafe_split
-member torch.types.Tensor.unsafe_split_with_sizes
-member torch.types.Tensor.values
-member torch.types.Tensor.vdot
-member torch.types.Tensor.view_as
-member torch.types.Tensor.volatile
-member torch.types.Tensor.vsplit
-member torch.types.Tensor.xlogy
-member torch.types.Tensor.xlogy_
-member torch.types.Tensor.xpu Support for this hardware backend comes after 0.2.0.
 name torch.types.py_sym_types
 name torch.unbind_copy
 name torch.unflatten

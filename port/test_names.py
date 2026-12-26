@@ -2,10 +2,11 @@
 """Remove one rule at a time, including a name hidden behind an absent module."""
 
 import re
+from pathlib import Path
 
 import pytest
 
-from python.tools.missing_names import coverage, inventory
+from python.tools.missing_names import Inventory, coverage, inventory
 
 
 @pytest.fixture(scope="module")
@@ -49,3 +50,43 @@ def test_importing_a_module_does_not_implement_the_function():
     with pytest.raises(ValueError, match="unclassified: torch.autograd.gradcheck"):
         coverage(names, {module}, [])
     coverage(names, {module}, [(module + "()", "gradients", "")])
+
+
+@pytest.fixture(scope="module")
+def layers():
+    # Use the real class records, including Linear.forward overriding Module.forward.
+    paths = {"torch.nn.Module", "torch.nn.modules.module.Module", "torch.nn.modules.linear.Linear"}
+    rows = (Path(__file__).parent / "inventory.txt").read_text().splitlines()
+    return Inventory(row for row in rows if row.split()[1] in paths)
+
+
+def test_missing_alias(layers):
+    alias = "torch.nn.Module"
+    supported = layers.keys() - {alias}
+    with pytest.raises(ValueError, match="unclassified: torch.nn.Module"):
+        coverage(layers, supported, [])
+    coverage(layers, supported, [("=" + alias, "layers", "")])
+
+
+def test_missing_inherited_member(layers):
+    path = "torch.nn.modules.linear.Linear.compile"
+    assert layers.main[path] == "torch.nn.modules.module.Module.compile"
+    assert "torch.nn.modules.linear.Linear.forward" not in layers.main
+    with pytest.raises(ValueError, match=re.escape("unclassified: " + path)):
+        coverage(layers, layers.keys() - {path}, [])
+
+
+def test_main_member_covers_alias_and_subclass(layers):
+    base = "torch.nn.modules.module.Module.compile"
+    supported = {path for path in layers if not path.endswith(".compile")}
+    rule = (base, "later/compiler", "compiler")
+    owners = coverage(layers, supported, [rule])
+    assert owners["torch.nn.Module.compile"] == owners["torch.nn.modules.linear.Linear.compile"] == rule[1:]
+
+
+def test_redundant_alias(layers):
+    base = "torch.nn.modules.module.Module"
+    alias = "torch.nn.Module"
+    supported = layers.keys() - {base, alias}
+    with pytest.raises(ValueError, match="redundant alias"):
+        coverage(layers, supported, [("=" + base, "layers", ""), ("=" + alias, "core", "")])

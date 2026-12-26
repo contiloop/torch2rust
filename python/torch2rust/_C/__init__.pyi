@@ -54,6 +54,7 @@ _Index: TypeAlias = SupportsIndex | _bool | _int | slice | EllipsisType | Tensor
 
 __version__: str
 class OutOfMemoryError(RuntimeError): ...
+_missing_classes: list[_str]
 class NotInTorch2rust(NotImplementedError, AttributeError):
     ...
 def _missing_attribute(module: _str, name: _str) -> AttributeError:
