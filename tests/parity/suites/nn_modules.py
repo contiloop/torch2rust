@@ -13,6 +13,7 @@ afterwards if ``args["inplace"]`` is set. ``args["error"]`` is the name of the e
 ``args["message"]`` its text.
 """
 
+import contextlib
 import itertools
 
 import torch
@@ -536,6 +537,11 @@ def cases():
             ("LayerNorm", {"normalized_shape": [17]}, (3, 17)),
             ("Conv2d", {"in_channels": 2, "out_channels": 3, "kernel_size": [3, 3]}, (1, 2, 5, 7)),
         ]:
-            result = case("module", name, options, {"input": normal(*shape, dtype=dtype)}, ["input"])
+            # Use the native convolution in both runners, as in generate.py.
+            # The oneDNN backward pass rounds after folding the patches. The
+            # native one rounds each patch before folding (see ConvolutionMM2d).
+            native = name == "Conv2d" and torch.__name__ == "torch"
+            with torch.backends.mkldnn.flags(enabled=False) if native else contextlib.nullcontext():
+                result = case("module", name, options, {"input": normal(*shape, dtype=dtype)}, ["input"])
             result.args["only_on"] = "cpu"
             yield result

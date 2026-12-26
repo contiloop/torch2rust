@@ -3,7 +3,7 @@
 """Small cross-type cases, including calls expected to fail on the CPU."""
 
 import torch
-from suites.cpu_ops import call
+from suites.cpu_ops import call, exact
 
 REDUCED = (torch.float16, torch.bfloat16)
 SMALL_SIGNED = (torch.int8, torch.int16)
@@ -162,7 +162,11 @@ def layer_types(dtype):
                indices=torch.tensor([[[[1, 3, 5, 7]]]]))
     yield call("scaled_dot_product_attention", query=image, key=image, value=image)
     params = dict(input=x, weight=w)
-    yield call("native_batch_norm", **params, bias=w, running_mean=None, running_var=None, training=True, momentum=0.1, eps=1e-5)
+    # Each channel is constant, so x - mean is exactly zero and the output
+    # must equal the bias. For x=3 the x86 float32 path gives 1.000030517578125
+    # from x*scale + (bias - mean*scale). The double path rounds to 1, as
+    # does centering before scaling here. Use the batch_norms comparison.
+    yield call("native_batch_norm", exact(dtype), **params, bias=w, running_mean=None, running_var=None, training=True, momentum=0.1, eps=1e-5)
     yield call("native_layer_norm", **params, normalized_shape=[8], bias=w, eps=1e-5)
     yield call("native_group_norm", **params, bias=w, N=3, C=8, HxW=1, group=1, eps=1e-5)
     opts = dict(**params, grad_out=grad, output_mask=[True] * 3)

@@ -463,9 +463,9 @@ pub fn norm_backward_kernel(
         let (dweight, dbias) = (more[2], more[3]);
         let has_sums = dweight.is_some() || dbias.is_some();
         // PyTorch stores a reduced partial gradient per worker. Use
-        // the eight partitions of the reference CPU even on one thread.
+        // the default CPU partition even if the pool is resized later.
         let per_block = if input.dtype().is_reduced_floating_type() && rows.hxw == 1 {
-            rows.count.div_ceil(8).max(1)
+            rows.count.div_ceil(crate::engine::default_threads()).max(1)
         } else { rows_per_block(&rows, channels) };
         let blocks = rows.count.div_ceil(per_block);
         // The sums of the weights of each block, and then those of the biases.

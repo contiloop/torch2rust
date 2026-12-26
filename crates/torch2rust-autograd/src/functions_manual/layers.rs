@@ -139,8 +139,18 @@ pub fn batchnorm_double_backward(
     let first_back_grad_input = |g_o: &Tensor, scale: &Tensor| {
         let scale = scale.try_div_scalar(m)?;
         let centered = g_o.try_mul_scalar(m)?.try_sub(&sum(g_o)?)?;
-        let slope = input_sub_mu.try_mul(&invvar)?;
-        let projection = sum(&g_o.try_mul(&input_sub_mu)?)?;
+        // FunctionsManual.cpp multiplies two expressions. The Linux wheel
+        // evaluates the right operand first, the macOS wheel the left one.
+        // Creation order determines which contribution reaches input_sub_mu
+        // first in the next backward pass. Half additions are not associative.
+        let slope = || input_sub_mu.try_mul(&invvar);
+        let projection = || sum(&g_o.try_mul(&input_sub_mu)?);
+        let (slope, projection) = if cfg!(target_os = "linux") && input.dtype().is_reduced_floating_type() {
+            let p = projection()?;
+            (slope()?, p)
+        } else {
+            (slope()?, projection()?)
+        };
         let slope = slope.try_mul(&projection)?;
         scale.try_mul(&centered.try_sub(&slope)?)
     };

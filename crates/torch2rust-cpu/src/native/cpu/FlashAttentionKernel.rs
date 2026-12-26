@@ -288,16 +288,16 @@ impl<T: Real + Numeric> Kernel for Exponentials<'_, T> {
                     scores.write_bytes(0, len);
                     continue;
                 }
-                let own = if cfg!(target_arch = "aarch64")
-                    && attention.dtype.is_reduced_floating_type()
+                let own = if attention.dtype.is_reduced_floating_type()
                 {
-                    let mut sums = [0.0f32; 4];
+                    let lanes = exp_lanes();
+                    let mut sums = [0.0f32; 16];
                     let mut rest = 0.0;
                     for i in 0..len {
                         let x = (*scores.add(i) - new).to_f64() as f32;
-                        let y = if i < len / 4 * 4 {
+                        let y = if i < len / lanes * lanes {
                             let y = fast_exp(x);
-                            sums[i % 4] += y;
+                            sums[i % lanes] += y;
                             y
                         } else {
                             let y = x.exp();
@@ -733,6 +733,33 @@ unsafe fn clear<T: Real>(
     }
 }
 
+// The reference selects the approximation by hardware even when the port
+// runs with a lower instruction limit. A scalar tail uses the ordinary exp.
+fn exp_lanes() -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_x86_feature_detected!("avx512f") { return 16; }
+        if is_x86_feature_detected!("avx2") { return 8; }
+        usize::MAX
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    { 4 }
+}
+
+/// vec256_float.h and vec512_float.h form the exponent bits directly
+/// after correcting the fraction of x * log2(e) by a cubic polynomial.
+#[cfg(target_arch = "x86_64")]
+fn fast_exp(x: f32) -> f32 {
+    if x < f32::from_bits(0xc2aeac50) { return 0.0; }
+    if x > f32::from_bits(0x42b17218) { return f32::INFINITY; }
+    let y = x * std::f32::consts::LOG2_E;
+    let f = y - y.floor();
+    let q = f.mul_add(-0.07920424, -0.22433837);
+    let p = f.mul_add(f.mul_add(q, 0.3035426), 0.00010703435);
+    f32::from_bits((y - p).mul_add(8388608.0, 1065353216.0) as u32)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
 /// The cubic used by vec128_float_neon.h::fexp_u20 for complete groups
 /// of four scores. Its approximation affects the reduced matrix product.
 fn fast_exp(x: f32) -> f32 {

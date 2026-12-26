@@ -61,86 +61,107 @@ fn blocks<const LOAD: bool>(half: *mut u16, float: *mut f32, len: usize, bfloat:
     }
     #[cfg(target_arch = "x86_64")]
     {
-        use std::arch::x86_64::*;
         let capability = get_cpu_capability();
         if capability == CpuCapability::Avx512 {
-            while i + 16 <= len {
-                // SAFETY: the selected CPU has AVX-512F. Both slices have 16 elements here.
-                unsafe {
-                    if bfloat && LOAD {
-                        let lanes = _mm512_cvtepu16_epi32(_mm256_loadu_si256(half.add(i).cast()));
-                        _mm512_storeu_si512(float.add(i).cast(), _mm512_slli_epi32::<16>(lanes));
-                    } else if bfloat {
-                        let bits = _mm512_loadu_si512(float.add(i).cast());
-                        let abs = _mm512_and_si512(bits, _mm512_set1_epi32(0x7fffffff));
-                        let nan = _mm512_cmpgt_epi32_mask(abs, _mm512_set1_epi32(0x7f800000));
-                        let odd =
-                            _mm512_and_si512(_mm512_srli_epi32::<16>(bits), _mm512_set1_epi32(1));
-                        let rounded = _mm512_add_epi32(
-                            bits,
-                            _mm512_add_epi32(odd, _mm512_set1_epi32(0x7fff)),
-                        );
-                        let quiet = _mm512_or_si512(bits, _mm512_set1_epi32(0x400000));
-                        let words =
-                            _mm512_srli_epi32::<16>(_mm512_mask_blend_epi32(nan, rounded, quiet));
-                        _mm256_storeu_si256(half.add(i).cast(), _mm512_cvtepi32_epi16(words));
-                    } else if LOAD {
-                        _mm512_storeu_ps(
-                            float.add(i),
-                            _mm512_cvtph_ps(_mm256_loadu_si256(half.add(i).cast())),
-                        );
-                    } else {
-                        _mm256_storeu_si256(
-                            half.add(i).cast(),
-                            _mm512_cvtps_ph::<0>(_mm512_loadu_ps(float.add(i))),
-                        );
-                    }
-                }
-                i += 16;
-            }
+            // SAFETY: the engine checks AVX-512F. Each block fits both slices.
+            i = unsafe { avx512::<LOAD>(half, float, len, bfloat) };
         }
         if matches!(capability, CpuCapability::Avx2 | CpuCapability::Avx512)
-            && (bfloat || is_x86_feature_detected!("f16c"))
+            && is_x86_feature_detected!("f16c")
         {
-            while i + 8 <= len {
-                // SAFETY: AVX2 and, for half, F16C were detected. Both slices have eight elements here.
-                unsafe {
-                    if bfloat && LOAD {
-                        let lanes = _mm256_cvtepu16_epi32(_mm_loadu_si128(half.add(i).cast()));
-                        _mm256_storeu_si256(float.add(i).cast(), _mm256_slli_epi32::<16>(lanes));
-                    } else if bfloat {
-                        let bits = _mm256_loadu_si256(float.add(i).cast());
-                        let abs = _mm256_and_si256(bits, _mm256_set1_epi32(0x7fffffff));
-                        let nan = _mm256_cmpgt_epi32(abs, _mm256_set1_epi32(0x7f800000));
-                        let odd =
-                            _mm256_and_si256(_mm256_srli_epi32::<16>(bits), _mm256_set1_epi32(1));
-                        let rounded = _mm256_add_epi32(
-                            bits,
-                            _mm256_add_epi32(odd, _mm256_set1_epi32(0x7fff)),
-                        );
-                        let quiet = _mm256_or_si256(bits, _mm256_set1_epi32(0x400000));
-                        let words =
-                            _mm256_srli_epi32::<16>(_mm256_blendv_epi8(rounded, quiet, nan));
-                        let packed = _mm_packus_epi32(
-                            _mm256_castsi256_si128(words),
-                            _mm256_extracti128_si256::<1>(words),
-                        );
-                        _mm_storeu_si128(half.add(i).cast(), packed);
-                    } else if LOAD {
-                        _mm256_storeu_ps(
-                            float.add(i),
-                            _mm256_cvtph_ps(_mm_loadu_si128(half.add(i).cast())),
-                        );
-                    } else {
-                        _mm_storeu_si128(
-                            half.add(i).cast(),
-                            _mm256_cvtps_ph::<0>(_mm256_loadu_ps(float.add(i))),
-                        );
-                    }
-                }
-                i += 8;
+            // SAFETY: AVX2 and F16C are available. Continue after complete blocks.
+            i += unsafe { avx2::<LOAD>(half.add(i), float.add(i), len - i, bfloat) };
+        }
+    }
+    i
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+unsafe fn avx512<const LOAD: bool>(
+    half: *mut u16,
+    float: *mut f32,
+    len: usize,
+    bfloat: bool,
+) -> usize {
+    use std::arch::x86_64::*;
+    let mut i = 0;
+    while i + 16 <= len {
+        // SAFETY: the selected CPU has AVX-512F. Both slices have 16 elements here.
+        unsafe {
+            if bfloat && LOAD {
+                let lanes = _mm512_cvtepu16_epi32(_mm256_loadu_si256(half.add(i).cast()));
+                _mm512_storeu_si512(float.add(i).cast(), _mm512_slli_epi32::<16>(lanes));
+            } else if bfloat {
+                let bits = _mm512_loadu_si512(float.add(i).cast());
+                let abs = _mm512_and_si512(bits, _mm512_set1_epi32(0x7fffffff));
+                let nan = _mm512_cmpgt_epi32_mask(abs, _mm512_set1_epi32(0x7f800000));
+                let odd = _mm512_and_si512(_mm512_srli_epi32::<16>(bits), _mm512_set1_epi32(1));
+                let rounded =
+                    _mm512_add_epi32(bits, _mm512_add_epi32(odd, _mm512_set1_epi32(0x7fff)));
+                let quiet = _mm512_or_si512(bits, _mm512_set1_epi32(0x400000));
+                let words = _mm512_srli_epi32::<16>(_mm512_mask_blend_epi32(nan, rounded, quiet));
+                _mm256_storeu_si256(half.add(i).cast(), _mm512_cvtepi32_epi16(words));
+            } else if LOAD {
+                _mm512_storeu_ps(
+                    float.add(i),
+                    _mm512_cvtph_ps(_mm256_loadu_si256(half.add(i).cast())),
+                );
+            } else {
+                _mm256_storeu_si256(
+                    half.add(i).cast(),
+                    _mm512_cvtps_ph::<0>(_mm512_loadu_ps(float.add(i))),
+                );
             }
         }
+        i += 16;
+    }
+    i
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,f16c")]
+unsafe fn avx2<const LOAD: bool>(
+    half: *mut u16,
+    float: *mut f32,
+    len: usize,
+    bfloat: bool,
+) -> usize {
+    use std::arch::x86_64::*;
+    let mut i = 0;
+    while i + 8 <= len {
+        // SAFETY: AVX2 and, for half, F16C were detected. Both slices have eight elements here.
+        unsafe {
+            if bfloat && LOAD {
+                let lanes = _mm256_cvtepu16_epi32(_mm_loadu_si128(half.add(i).cast()));
+                _mm256_storeu_si256(float.add(i).cast(), _mm256_slli_epi32::<16>(lanes));
+            } else if bfloat {
+                let bits = _mm256_loadu_si256(float.add(i).cast());
+                let abs = _mm256_and_si256(bits, _mm256_set1_epi32(0x7fffffff));
+                let nan = _mm256_cmpgt_epi32(abs, _mm256_set1_epi32(0x7f800000));
+                let odd = _mm256_and_si256(_mm256_srli_epi32::<16>(bits), _mm256_set1_epi32(1));
+                let rounded =
+                    _mm256_add_epi32(bits, _mm256_add_epi32(odd, _mm256_set1_epi32(0x7fff)));
+                let quiet = _mm256_or_si256(bits, _mm256_set1_epi32(0x400000));
+                let words = _mm256_srli_epi32::<16>(_mm256_blendv_epi8(rounded, quiet, nan));
+                let packed = _mm_packus_epi32(
+                    _mm256_castsi256_si128(words),
+                    _mm256_extracti128_si256::<1>(words),
+                );
+                _mm_storeu_si128(half.add(i).cast(), packed);
+            } else if LOAD {
+                _mm256_storeu_ps(
+                    float.add(i),
+                    _mm256_cvtph_ps(_mm_loadu_si128(half.add(i).cast())),
+                );
+            } else {
+                _mm_storeu_si128(
+                    half.add(i).cast(),
+                    _mm256_cvtps_ph::<0>(_mm256_loadu_ps(float.add(i))),
+                );
+            }
+        }
+        i += 8;
     }
     i
 }

@@ -93,6 +93,12 @@ of the operator or the other path says:
   fails in the gradient.
 - **`out` tensors.** PyTorch fails for `matmul` with an `out` that cannot be viewed as a matrix. Its internal
   `native_batch_norm` returns a wrong mean there if the elements of the input are not neighbours in memory.
+- **Convolution gradients in float16 and bfloat16.** We follow the native PyTorch CPU kernel, which
+  rounds patches before summing them into the input gradient. On x86 the optional oneDNN kernel can
+  keep more precision and give a different result.
+- **Batch normalization of constant channels.** The result equals the bias. For a channel of threes
+  with weight and bias 1 and epsilon 1e-5, the x86 float32 kernel gives 1.000030517578125. Centering
+  before scaling gives 1, as in PyTorch with float64.
 - **The gradient of `batch_norm` on the CPU** for a `weight` whose elements are not neighbours in memory. PyTorch ignores the
   gaps.
 - **The gradient of a `TransformerEncoder` with `norm_first=True`** on `mps`, which is wrong in PyTorch for the first

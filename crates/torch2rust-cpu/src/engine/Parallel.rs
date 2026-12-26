@@ -52,11 +52,16 @@ pub fn try_set_num_threads(num_threads: usize) -> Result<()> {
     Ok(())
 }
 
+/// Fixed at startup so changing the worker pool does not change reduction order.
+pub(crate) fn default_threads() -> usize {
+    static DEFAULT: OnceNumber = OnceNumber::new();
+    DEFAULT.get_or_init(intraop_default_num_threads)
+}
+
 /// The most threads that a parallel region uses.
 pub fn get_num_threads() -> usize {
-    static DEFAULT: OnceNumber = OnceNumber::new();
     match NUM_THREADS.load(Ordering::Relaxed) {
-        0 => DEFAULT.get_or_init(intraop_default_num_threads),
+        0 => default_threads(),
         num_threads => num_threads,
     }
 }
