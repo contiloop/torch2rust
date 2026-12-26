@@ -30,6 +30,7 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        cummaxmin_backward: reduce_ops::cummaxmin_backward,
         special_logsumexp: crate::ops::logsumexp::call,
         special_logsumexp_out: crate::ops::logsumexp_out::call,
         nanmean: reduce_ops::nanmean,
@@ -42,7 +43,7 @@ kernel_family! { reductions
         argsort: |x, dim, descending| Ok(sorting::sort(x,dim,descending)?.1),
         argsort_stable: |x,stable,dim,descending| Ok(crate::ops::sort_stable::call(x,Some(stable),dim,descending)?.1),
         argsort_stable_out: sorting::argsort_out,
-        msort: |x| Ok(sorting::sort(x,0,false)?.0),
+        msort: |x| Ok(crate::ops::sort::call(x,0,false)?.0),
         msort_out: sorting::msort_out,
         cumprod_backward: reduce_ops::cumprod_backward,
         log_softmax: soft_max::log_softmax,
@@ -56,6 +57,10 @@ kernel_family! { reductions
         var_out: reduce_ops::var_out,
     }
     CompositeExplicitAutogradKernels {
+        cummax: |x,d| reduce_ops::cumextreme(x,d,true),
+        cummin: |x,d| reduce_ops::cumextreme(x,d,false),
+        cummax_out: |x,d,v,i| reduce_ops::cumextreme_out(x,d,v,i,true),
+        cummin_out: |x,d,v,i| reduce_ops::cumextreme_out(x,d,v,i,false),
         dist: |x,y,p| crate::ops::norm::call(&x.try_sub(y)?,p),
         logsumexp: reduce_ops::logsumexp,
         logsumexp_out: reduce_ops::logsumexp_out,
@@ -78,6 +83,8 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        _cummax_helper: |_,_,_,_| Ok(()),
+        _cummin_helper: |_,_,_,_| Ok(()),
         count_nonzero_dim_intlist: reduce_ops::count_nonzero,
         nansum: reduce_ops::nansum,
         nansum_out: reduce_ops::nansum_out,

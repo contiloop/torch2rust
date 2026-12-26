@@ -1,5 +1,3 @@
-=cummax
-=cummin
 =kthvalue
 =logcumsumexp
 =median
@@ -8,8 +6,6 @@
 =std_mean
 =var_mean
 _aminmax
-_cummax_helper
-_cummin_helper
 _histogramdd_bin_edges
 _histogramdd_from_bin_cts
 _histogramdd_from_bin_tensors
@@ -22,9 +18,6 @@ bincount
 bucketize
 corrcoef
 cov
-cummax.out
-cummaxmin_backward
-cummin.out
 cumulative_trapezoid
 histc
 histogram
@@ -56,8 +49,6 @@ torch.Tensor.aminmax
 torch.Tensor.bincount
 torch.Tensor.corrcoef
 torch.Tensor.cov
-torch.Tensor.cummax
-torch.Tensor.cummin
 torch.Tensor.histc
 torch.Tensor.histogram
 torch.Tensor.index_reduce
@@ -81,8 +72,6 @@ torch.bincount
 torch.bucketize
 torch.corrcoef
 torch.cov
-torch.cummax
-torch.cummin
 torch.cumulative_trapezoid
 torch.histc
 torch.histogram
@@ -102,10 +91,6 @@ torch.quantile
 torch.renorm
 torch.return_types.aminmax
 torch.return_types.aminmax_out
-torch.return_types.cummax
-torch.return_types.cummax_out
-torch.return_types.cummin
-torch.return_types.cummin_out
 torch.return_types.histogram
 torch.return_types.histogram_out
 torch.return_types.histogramdd

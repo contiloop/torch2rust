@@ -3,6 +3,8 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "cummax" [M], |x| ops::cummax::call(&x[0],1).map(|pair| pair.0);
+    "cummin" [M], |x| ops::cummin::call(&x[0],0).map(|pair| pair.0);
     "logsumexp" [M], |x| ops::logsumexp::call(&x[0], &[1], false);
     "nansum" [M], |x| ops::nansum::call(&x[0], Some(&[1]), false, None);
     "dist" [M, M], |x| ops::dist::call(&x[0], &x[1], scalar(2.0));

@@ -125,3 +125,12 @@ def sums_with_dims():
         yield call("count_nonzero.dim_IntList", "cpu", self=x, dim=dims)
         yield call("count_nonzero", "cpu", self=x)
         yield call("dist", "cpu", self=x, other=T([]), p=2)
+
+
+def running_extrema():
+    for name in ("cummax", "cummin"):
+        for x in (T([]), T([0]), T([2, 3]), T([5], value=[3, 3, 1, 1, 3])):
+            yield call(name, "cpu", self=x, dim=-1)
+            yield call(name + ".out", "cpu", self=x, dim=-1, values=T([0]), indices=T([0], "int64"))
+        yield call(name, "cpu", self=T([2, 3]), dim=2)
+    yield call("cummaxmin_backward", "cpu", grad=T([3]), input=T([3]), indices=T([3], "int64", value=[0, 0, 2]), dim=0)

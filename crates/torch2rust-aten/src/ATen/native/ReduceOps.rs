@@ -926,3 +926,103 @@ pub fn logsumexp_out(x: &Tensor, dims: &[i64], keep: bool, out: &Tensor) -> Resu
     let shift = if keep { shift } else { ops::squeeze_dims::call(&shift, dims)? };
     ops::add_::call(&ops::log_::call(out)?, &shift, 1.into())
 }
+
+pub fn cumextreme(x: &Tensor, dim: i64, max: bool) -> Result<(Tensor, Tensor)> {
+    let empty =
+        |dtype| ops::empty::call(&x.sizes(), Some(dtype), None, Some(x.device()), None, None);
+    cumextreme_out(x, dim, &empty(x.dtype())?, &empty(ScalarType::Long)?, max)
+}
+
+pub fn cumextreme_out(
+    x: &Tensor,
+    dim: i64,
+    values: &Tensor,
+    indices: &Tensor,
+    max: bool,
+) -> Result<(Tensor, Tensor)> {
+    for (out, dtype) in [(values, x.dtype()), (indices, ScalarType::Long)] {
+        torch_check!(
+            out.dtype() == dtype && out.device() == x.device(),
+            "Expected output of type {dtype} on {}",
+            x.device()
+        );
+    }
+    if x.dim() == 0 {
+        zero_numel_check_dims(x, dim, if max { "cummax()" } else { "cummin()" })?;
+    }
+    resize_output(values, &x.sizes())?;
+    resize_output(indices, &x.sizes())?;
+    if x.dim() == 0 {
+        ops::copy_::call(values, x, false)?;
+        ops::zero_::call(indices)?;
+    } else if x.numel() != 0 {
+        let dim = maybe_wrap_dim(dim, x.dim(), false)?;
+        let helper = if max { ops::_cummax_helper::call } else { ops::_cummin_helper::call };
+        helper(x, values, indices, dim)?;
+    }
+    Ok((values.shallow_clone(), indices.shallow_clone()))
+}
+
+/// Parallel inclusive scan of (value, position) pairs. At distance d the
+/// operands cover adjacent intervals of up to d elements. The later interval
+/// wins ties, including two NaNs. A single NaN wins over every numeric value.
+pub fn cumextreme_helper(
+    x: &Tensor,
+    values: &Tensor,
+    indices: &Tensor,
+    dim: i64,
+    max: bool,
+) -> Result<()> {
+    let name = if max { "cummax" } else { "cummin" };
+    torch2rust_c10::torch_check_not_implemented!(
+        !x.is_complex() && !x.dtype().is_barebones_unsigned_type(),
+        "{name} not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    let dim = maybe_wrap_dim(dim, x.dim(), false)?;
+    let n = x.try_size(dim)?;
+    let mut shape = DimVector::from_elem(1, x.dim() as usize);
+    shape[dim as usize] = n;
+    let positions =
+        ops::arange::call(n.into(), Some(ScalarType::Long), None, Some(x.device()), None)?;
+    let mut places = ops::expand::call(&ops::view::call(&positions, &shape)?, &x.sizes(), false)?;
+    let mut current = x.shallow_clone();
+    let mut d = 1;
+    while d < n {
+        let first = |a: &Tensor| ops::narrow::call(a, dim, 0, n - d);
+        let last = |a: &Tensor| ops::narrow::call(a, dim, d, n - d);
+        let (a, b) = (first(&current)?, last(&current)?);
+        let later = if max { b.try_ge(&a)? } else { b.try_le(&a)? };
+        let choose = if x.is_floating_point() {
+            later.try_logical_or(&ops::isnan::call(&b)?)?
+        } else {
+            later
+        };
+        let update = |t: &Tensor| {
+            let unchanged = ops::narrow::call(t, dim, 0, d)?;
+            let selected = ops::where_self::call(&choose, &last(t)?, &first(t)?)?;
+            ops::cat::call(&[unchanged, selected], dim)
+        };
+        current = update(&current)?;
+        places = update(&places)?;
+        d = d.saturating_mul(2);
+    }
+    ops::copy_::call(values, &current, false)?;
+    ops::copy_::call(indices, &places, false)?;
+    Ok(())
+}
+
+pub fn cummaxmin_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    indices: &Tensor,
+    dim: i64,
+) -> Result<Tensor> {
+    if input.numel() == 0 {
+        return Ok(input.shallow_clone());
+    }
+    let out =
+        ops::zeros::call(&input.sizes(), Some(input.dtype()), None, Some(input.device()), None)?;
+    ops::scatter_add_::call(&out, dim, indices, grad)
+}

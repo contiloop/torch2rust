@@ -7,6 +7,8 @@ mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        _cummax_helper: |x,v,i,d| torch2rust_aten::native::reduce_ops::cumextreme_helper(x,v,i,d,true),
+        _cummin_helper: |x,v,i,d| torch2rust_aten::native::reduce_ops::cumextreme_helper(x,v,i,d,false),
         count_nonzero_dim_intlist: torch2rust_aten::native::reduce_ops::count_nonzero,
         nansum: torch2rust_aten::native::reduce_ops::nansum,
         nansum_out: torch2rust_aten::native::reduce_ops::nansum_out,
