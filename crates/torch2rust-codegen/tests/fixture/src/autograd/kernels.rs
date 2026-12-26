@@ -24,11 +24,13 @@ pub fn register() {
                 copy_: |_, _, _, _| Err(missing("copy_")),
                 detach: |_, _| Err(missing("detach")),
                 detach_: |_, _| Err(missing("detach_")),
+                resize_as_: |_, _, _, _| Err(missing("resize_as_")),
                 resize_: |_, _, _, _| Err(missing("resize_")),
             },
             ManualADInplaceOrViewKernels {
                 copy_: |_, _, _, _| Err(missing("copy_")),
                 detach: |_, _| Err(missing("detach")),
+                resize_as_: |_, _, _, _| Err(missing("resize_as_")),
                 resize_: |_, _, _, _| Err(missing("resize_")),
             },
         );

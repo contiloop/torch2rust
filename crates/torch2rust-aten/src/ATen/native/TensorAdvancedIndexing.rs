@@ -1023,3 +1023,67 @@ pub fn scatter_reduce_two(
     }
     Ok(())
 }
+
+pub fn unsafe_index(input: &Tensor, indices: &[Option<Tensor>]) -> Result<Tensor> {
+    for index in indices.iter().flatten() {
+        torch_check!(
+            matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+            "_unsafe_index found unexpected index type {}",
+            index.dtype()
+        );
+    }
+    ops::index::call(input, indices)
+}
+
+fn clamped_indices(input: &Tensor, indices: &[Option<Tensor>]) -> Result<Vec<Option<Tensor>>> {
+    check_index_count(input, indices)?;
+    indices
+        .iter()
+        .enumerate()
+        .map(|(d, index)| {
+            let Some(index) = index else { return Ok(None) };
+            torch_check!(
+                matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+                "_unsafe_masked_index found unexpected index type {}",
+                index.dtype()
+            );
+            let n = input.try_size(d as i64)?;
+            Ok(Some(ops::clamp::call(index, Some((-n).into()), Some((n - 1).into()))?))
+        })
+        .collect()
+}
+
+pub fn unsafe_masked_index(
+    input: &Tensor,
+    mask: &Tensor,
+    indices: &[Option<Tensor>],
+    fill: Scalar,
+) -> Result<Tensor> {
+    let clamped = clamped_indices(input, indices)?;
+    if input.numel() == 0 {
+        let mut shape = input.sizes();
+        for (n, i) in shape.iter_mut().zip(indices) {
+            if i.is_some() && *n == 0 {
+                *n = 1;
+            }
+        }
+        let filled = ops::new_full::call(input, &shape, fill, None, None, None, None)?;
+        return ops::_unsafe_index::call(&filled, &clamped);
+    }
+    let values = ops::_unsafe_index::call(input, &clamped)?;
+    ops::masked_fill_scalar::call(&values, &mask.try_logical_not()?, fill)
+}
+
+pub fn unsafe_masked_index_put_accumulate(
+    input: &Tensor,
+    mask: &Tensor,
+    indices: &[Option<Tensor>],
+    values: &Tensor,
+) -> Result<Tensor> {
+    if input.numel() == 0 {
+        return ops::clone::call(input, None);
+    }
+    let clamped = clamped_indices(input, indices)?;
+    let selected = ops::masked_fill_scalar::call(values, &mask.try_logical_not()?, 0.into())?;
+    ops::_unsafe_index_put::call(input, &clamped, &selected, true)
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/VariableTypeManual.cpp (missing: _fw_primal, _make_dual, resize_as_, allCPUTypes, allCUDATypes)
+//   partial torch/csrc/autograd/VariableTypeManual.cpp (missing: _fw_primal, _make_dual, allCPUTypes, allCUDATypes)
 
 //! The kernels of autograd that are written by hand.
 
@@ -26,12 +26,14 @@ pub(crate) const AUTOGRAD: ManualAutogradKernels = ManualAutogradKernels {
     detach: autograd::detach,
     detach_: autograd::detach_,
     resize_: autograd::resize_,
+    resize_as_: autograd::resize_as_,
 };
 
 pub(crate) const AD_INPLACE_OR_VIEW: ManualADInplaceOrViewKernels = ManualADInplaceOrViewKernels {
     copy_: inplace_or_view::copy_,
     detach: inplace_or_view::detach,
     resize_: inplace_or_view::resize_,
+    resize_as_: inplace_or_view::resize_as_,
 };
 
 /// Registers what the original does not write by hand. It replaces the generated kernels.
@@ -131,6 +133,18 @@ mod autograd {
         Ok(self_.shallow_clone())
     }
 
+    pub fn resize_as_(
+        keys: DispatchKeySet,
+        input: &Tensor,
+        template: &Tensor,
+        format: Option<MemoryFormat>,
+    ) -> Result<Tensor> {
+        let format = format.map(|m| {
+            if m == MemoryFormat::Preserve { template.suggest_memory_format() } else { m }
+        });
+        resize_(keys, input, &template.sizes(), format)
+    }
+
     pub fn resize_(
         keys: DispatchKeySet,
         self_: &Tensor,
@@ -179,6 +193,18 @@ mod inplace_or_view {
         }
         increment_version(self_)?;
         Ok(self_.shallow_clone())
+    }
+
+    pub fn resize_as_(
+        keys: DispatchKeySet,
+        input: &Tensor,
+        template: &Tensor,
+        format: Option<MemoryFormat>,
+    ) -> Result<Tensor> {
+        let format = format.map(|m| {
+            if m == MemoryFormat::Preserve { template.suggest_memory_format() } else { m }
+        });
+        resize_(keys, input, &template.sizes(), format)
     }
 
     pub fn resize_(

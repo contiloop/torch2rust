@@ -357,7 +357,6 @@ member torch.Tensor.renorm_
 member torch.Tensor.repeat_interleave
 member torch.Tensor.resize
 member torch.Tensor.resize_as
-member torch.Tensor.resize_as_
 member torch.Tensor.resize_as_sparse_
 member torch.Tensor.row_indices
 member torch.Tensor.set_
@@ -367,7 +366,6 @@ member torch.Tensor.sinc
 member torch.Tensor.sinc_
 member torch.Tensor.sinh
 member torch.Tensor.sinh_
-member torch.Tensor.slice_inverse
 member torch.Tensor.slogdet
 member torch.Tensor.smm
 member torch.Tensor.solve
@@ -406,9 +404,6 @@ member torch.Tensor.type
 member torch.Tensor.type_as
 member torch.Tensor.unique
 member torch.Tensor.unique_consecutive
-member torch.Tensor.unsafe_chunk
-member torch.Tensor.unsafe_split
-member torch.Tensor.unsafe_split_with_sizes
 member torch.Tensor.values
 member torch.Tensor.vdot
 member torch.Tensor.volatile
@@ -1712,7 +1707,6 @@ name torch.range
 name torch.remainder
 name torch.renorm
 name torch.repeat_interleave
-name torch.resize_as_
 name torch.resize_as_sparse_
 name torch.result_type
 class torch.return_types.SequenceKey
@@ -1851,7 +1845,6 @@ name torch.sinc
 name torch.sinc_
 name torch.sinh
 name torch.sinh_
-name torch.slice_inverse
 name torch.slogdet
 name torch.smm
 name torch.solve
@@ -1912,9 +1905,6 @@ name torch.unify_type_list Compilation, TorchScript and program transformations 
 name torch.unique
 name torch.unique_consecutive
 name torch.unravel_index
-name torch.unsafe_chunk
-name torch.unsafe_split
-name torch.unsafe_split_with_sizes
 name torch.use_deterministic_algorithms
 class torch.utils.ThroughputBenchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.backcompat

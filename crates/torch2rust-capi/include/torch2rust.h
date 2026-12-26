@@ -5624,6 +5624,15 @@ t2r_status t2r_resize_(
     t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_memory_format* memory_format);
 
 /**
+ * resize_as_(Tensor(a!) self, Tensor the_template, *,
+ *     MemoryFormat? memory_format=None) -> Tensor(a!)
+ *
+ * `memory_format` can be NULL, which is None. Changes `self`.
+ */
+t2r_status t2r_resize_as_(
+    t2r_tensor* self, const t2r_tensor* the_template, const t2r_memory_format* memory_format);
+
+/**
  * resolve_conj(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -6075,6 +6084,17 @@ t2r_status t2r_slice_copy(
     t2r_tensor** result);
 
 /**
+ * slice_inverse(Tensor(a) self, Tensor src, int dim=0, SymInt? start=None, SymInt? end=None,
+ *     SymInt step=1) -> Tensor(a)
+ *
+ * `start` and `end` can be NULL, which is None. `result` can share its memory with `self`. Free
+ * `result` with t2r_tensor_free().
+ */
+t2r_status t2r_slice_inverse(
+    const t2r_tensor* self, const t2r_tensor* src, int64_t dim, const int64_t* start,
+    const int64_t* end, int64_t step, t2r_tensor** result);
+
+/**
  * slice_scatter(Tensor self, Tensor src, int dim=0, SymInt? start=None, SymInt? end=None,
  *     SymInt step=1) -> Tensor
  *
@@ -6340,6 +6360,22 @@ t2r_status t2r_stack(
  * Changes `out`.
  */
 t2r_status t2r_stack_out(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor* out);
+
+/**
+ * _stack(Tensor[] tensors, int dim=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__stack(
+    t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor** result);
+
+/**
+ * _stack.out(Tensor[] tensors, int dim=0, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r__stack_out(
     t2r_tensor* const* tensors, size_t tensors_len, int64_t dim, t2r_tensor* out);
 
 /**
@@ -6733,6 +6769,69 @@ t2r_status t2r_unfold_copy(
  * `generator` can be NULL, which is None. Changes `self`.
  */
 t2r_status t2r_uniform_(t2r_tensor* self, double from, double to, t2r_generator* generator);
+
+/**
+ * unsafe_chunk(Tensor self, int chunks, int dim=0) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_unsafe_chunk(
+    const t2r_tensor* self, int64_t chunks, int64_t dim, t2r_tensor*** result, size_t* result_len);
+
+/**
+ * _unsafe_index.Tensor(Tensor self, Tensor?[] indices) -> Tensor
+ *
+ * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__unsafe_index(
+    const t2r_tensor* self, t2r_tensor* const* indices, size_t indices_len, t2r_tensor** result);
+
+/**
+ * _unsafe_index_put(Tensor self, Tensor?[] indices, Tensor values,
+ *     bool accumulate=False) -> Tensor
+ *
+ * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__unsafe_index_put(
+    const t2r_tensor* self, t2r_tensor* const* indices, size_t indices_len,
+    const t2r_tensor* values, t2r_bool accumulate, t2r_tensor** result);
+
+/**
+ * _unsafe_masked_index(Tensor self, Tensor mask, Tensor?[] indices, Scalar fill) -> Tensor
+ *
+ * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__unsafe_masked_index(
+    const t2r_tensor* self, const t2r_tensor* mask, t2r_tensor* const* indices, size_t indices_len,
+    t2r_scalar fill, t2r_tensor** result);
+
+/**
+ * _unsafe_masked_index_put_accumulate(Tensor self, Tensor mask, Tensor?[] indices,
+ *     Tensor values) -> Tensor
+ *
+ * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__unsafe_masked_index_put_accumulate(
+    const t2r_tensor* self, const t2r_tensor* mask, t2r_tensor* const* indices, size_t indices_len,
+    const t2r_tensor* values, t2r_tensor** result);
+
+/**
+ * unsafe_split.Tensor(Tensor self, SymInt split_size, int dim=0) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_unsafe_split(
+    const t2r_tensor* self, int64_t split_size, int64_t dim, t2r_tensor*** result,
+    size_t* result_len);
+
+/**
+ * unsafe_split_with_sizes(Tensor self, SymInt[] split_sizes, int dim=0) -> Tensor[]
+ *
+ * Free `result` with t2r_tensor_list_free().
+ */
+t2r_status t2r_unsafe_split_with_sizes(
+    const t2r_tensor* self, const int64_t* split_sizes, size_t split_sizes_len, int64_t dim,
+    t2r_tensor*** result, size_t* result_len);
 
 /**
  * unsqueeze(Tensor(a) self, int dim) -> Tensor(a)

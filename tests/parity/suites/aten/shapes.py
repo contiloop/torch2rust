@@ -602,3 +602,22 @@ def indexed_reductions():
     for reduce in ("sum", "mean", "prod", "amax", "amin"):
         yield call("scatter_reduce.two", "cpu", self=T([3], "int64"), index=V([0, 0, 1]),
                    src=T([3], "int64"), dim=0, reduce=reduce, include_self=False)
+
+
+def split_updates():
+    for shape in ([2, 4], [2, 0]):
+        x = T(shape)
+        yield call("unsafe_chunk", "cpu", self=x, chunks=3, dim=1)
+        yield call("unsafe_split.Tensor", "cpu", self=x, split_size=2, dim=1)
+        yield call("unsafe_split_with_sizes", "cpu", self=x, split_sizes=[1, 3], dim=1)
+        yield call("_stack", "cpu", tensors=[x, T(shape)], dim=1)
+        yield call("_stack.out", "cpu", tensors=[x, T(shape)], dim=1, out=T([2, 2, shape[1]]))
+        yield call("slice_inverse", "cpu", self=x, src=T(shape), dim=0, start=0, end=2, step=1)
+        yield call("resize_as_", "cpu", True, self=x, the_template=T([2, 3]), memory_format=None)
+    x = T([3, 2])
+    mask = V([[True, False], [False, True]], "bool")
+    values = T([2, 2])
+    yield call("_unsafe_index.Tensor", "cpu", self=x, indices=[V([0, 2])])
+    yield call("_unsafe_index_put", "cpu", self=x, indices=[V([1, 1])], values=values, accumulate=True)
+    yield call("_unsafe_masked_index", "cpu", self=x, mask=mask, indices=[V([0, 2])], fill=1)
+    yield call("_unsafe_masked_index_put_accumulate", "cpu", self=x, mask=mask, indices=[V([0, 2])], values=values)

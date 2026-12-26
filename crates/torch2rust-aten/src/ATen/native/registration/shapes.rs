@@ -26,6 +26,7 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        unsafe_chunk: tensor_shape::unsafe_chunk,
         adjoint: |x| tensor_shape::adjoint(x, "adjoint()"),
         mT: |x| tensor_shape::adjoint(x, "mT"),
         mH: |x| tensor_shape::adjoint(x, "mH"),
@@ -116,6 +117,16 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        _stack: tensor_shape::stack,
+        _stack_out: tensor_shape::stack_out,
+        _unsafe_index: tensor_advanced_indexing::unsafe_index,
+        _unsafe_index_put: tensor_advanced_indexing::index_put,
+        _unsafe_masked_index: tensor_advanced_indexing::unsafe_masked_index,
+        _unsafe_masked_index_put_accumulate: tensor_advanced_indexing::unsafe_masked_index_put_accumulate,
+        unsafe_split: |x, n, dim| tensor_shape::independent_versions(tensor_shape::split(x, n, dim)?),
+        unsafe_split_with_sizes: |x, sizes, dim| tensor_shape::independent_versions(tensor_shape::split_with_sizes(x, sizes, dim)?),
+        slice_inverse: |x, base, _, _, _, _| crate::ops::as_strided::call(x, &base.sizes(), &base.strides(), Some(base.storage_offset())),
+        resize_as_: |x, template, format| crate::ops::resize_::call(x, &template.sizes(), format.map(|m| if m == torch2rust_c10::MemoryFormat::Preserve { template.suggest_memory_format() } else { m })),
         index_fill: |x, dim, index, value| crate::ops::index_fill_::call(&crate::ops::clone::call(x, None)?, dim, index, value),
         index_fill_int_tensor: |x, dim, index, value| crate::ops::index_fill__int_tensor::call(&crate::ops::clone::call(x, None)?, dim, index, value),
         block_diag: tensor_shape::block_diag,
@@ -226,6 +237,8 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        _stack: tensor_shape::stack,
+        _stack_out: tensor_shape::stack_out,
         index_fill_: indexing::index_fill_,
         index_fill__int_tensor: indexing::index_fill_tensor_,
         narrow_copy: tensor_shape::narrow_copy,

@@ -1193,3 +1193,23 @@ pub fn diff_out(
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)
 }
+
+// unsafe_split deliberately does not share the version counter of its base.
+pub fn independent_versions(parts: Vec<Tensor>) -> Result<Vec<Tensor>> {
+    for part in &parts {
+        if !part.as_impl().is_inference() {
+            part.as_impl().set_version_counter(torch2rust_c10::VariableVersion::new(0))?;
+        }
+    }
+    Ok(parts)
+}
+
+pub fn unsafe_chunk(x: &Tensor, chunks: i64, dim: i64) -> Result<Vec<Tensor>> {
+    torch_check!(x.dim() > 0, "chunk expects at least a 1-dimensional tensor");
+    torch_check!(chunks > 0, "chunk expects chunks to be greater than 0");
+    let size = x.try_size(dim)?;
+    if size == 0 {
+        return ops::unsafe_split_with_sizes::call(x, &vec![0; chunks as usize], dim);
+    }
+    ops::unsafe_split::call(x, (size as u64).div_ceil(chunks as u64) as i64, dim)
+}

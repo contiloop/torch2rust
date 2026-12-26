@@ -159,6 +159,11 @@ from torch2rust._C._VariableFunctions import _scaled_dot_product_flash_attention
 from torch2rust._C._VariableFunctions import _shape_as_tensor as _shape_as_tensor
 from torch2rust._C._VariableFunctions import _softmax as _softmax
 from torch2rust._C._VariableFunctions import _softmax_backward_data as _softmax_backward_data
+from torch2rust._C._VariableFunctions import _stack as _stack
+from torch2rust._C._VariableFunctions import _unsafe_index as _unsafe_index
+from torch2rust._C._VariableFunctions import _unsafe_index_put as _unsafe_index_put
+from torch2rust._C._VariableFunctions import _unsafe_masked_index as _unsafe_masked_index
+from torch2rust._C._VariableFunctions import _unsafe_masked_index_put_accumulate as _unsafe_masked_index_put_accumulate
 from torch2rust._C._VariableFunctions import abs as abs
 from torch2rust._C._VariableFunctions import abs_ as abs_
 from torch2rust._C._VariableFunctions import add as add
@@ -341,6 +346,7 @@ from torch2rust._C._VariableFunctions import reciprocal_ as reciprocal_
 from torch2rust._C._VariableFunctions import relu as relu
 from torch2rust._C._VariableFunctions import relu_ as relu_
 from torch2rust._C._VariableFunctions import reshape as reshape
+from torch2rust._C._VariableFunctions import resize_as_ as resize_as_
 from torch2rust._C._VariableFunctions import resolve_conj as resolve_conj
 from torch2rust._C._VariableFunctions import resolve_neg as resolve_neg
 from torch2rust._C._VariableFunctions import roll as roll
@@ -364,6 +370,7 @@ from torch2rust._C._VariableFunctions import sign as sign
 from torch2rust._C._VariableFunctions import sin as sin
 from torch2rust._C._VariableFunctions import sin_ as sin_
 from torch2rust._C._VariableFunctions import slice_copy as slice_copy
+from torch2rust._C._VariableFunctions import slice_inverse as slice_inverse
 from torch2rust._C._VariableFunctions import slice_scatter as slice_scatter
 from torch2rust._C._VariableFunctions import softmax as softmax
 from torch2rust._C._VariableFunctions import sort as sort
@@ -400,6 +407,9 @@ from torch2rust._C._VariableFunctions import unbind as unbind
 from torch2rust._C._VariableFunctions import unbind_copy as unbind_copy
 from torch2rust._C._VariableFunctions import unflatten as unflatten
 from torch2rust._C._VariableFunctions import unfold_copy as unfold_copy
+from torch2rust._C._VariableFunctions import unsafe_chunk as unsafe_chunk
+from torch2rust._C._VariableFunctions import unsafe_split as unsafe_split
+from torch2rust._C._VariableFunctions import unsafe_split_with_sizes as unsafe_split_with_sizes
 from torch2rust._C._VariableFunctions import unsqueeze as unsqueeze
 from torch2rust._C._VariableFunctions import unsqueeze_copy as unsqueeze_copy
 from torch2rust._C._VariableFunctions import var as var

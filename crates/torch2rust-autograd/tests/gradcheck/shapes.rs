@@ -3,6 +3,14 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "unsafe_split" [M], |x| ops::unsafe_split::call(&x[0], 1, 1)?[0].try_clone();
+    "unsafe_split_with_sizes" [M], |x| ops::unsafe_split_with_sizes::call(&x[0], &[1, 2], 1)?[1].try_clone();
+    "slice_inverse" [M, M], |x| ops::slice_inverse::call(&x[0], &x[1], 0, None, None, 1);
+    "_unsafe_index" [M], |x| ops::_unsafe_index::call(&x[0], &[Some(index(&[0,1], &[2]))]);
+    "_unsafe_index_put" [M, M], |x| ops::_unsafe_index_put::call(&x[0], &[Some(index(&[0,1], &[2]))], &x[1], true);
+    "_unsafe_masked_index" [M], |x| ops::_unsafe_masked_index::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &[Some(index(&[0,1], &[2]))], 1.into());
+    "_unsafe_masked_index_put_accumulate" [M, M], |x| ops::_unsafe_masked_index_put_accumulate::call(&x[0], &Tensor::from_slice(&[true,false,true],[3]), &[Some(index(&[0,1], &[2]))], &x[1]);
+
     "block_diag" [M, &[3], &[]], |x| ops::block_diag::call(x);
     "view_copy" [M], |x| ops::view_copy::call(&x[0], &[3, 2]);
     "_reshape_copy" [M], |x| ops::_reshape_copy::call(&x[0], &[3, 2]);

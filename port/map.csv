@@ -4640,7 +4640,7 @@ torch/csrc/autograd/FunctionsManual.cpp,partial,crates/torch2rust-autograd/src/F
 torch/csrc/autograd/FunctionsManual.h,partial,crates/torch2rust-autograd/src/FunctionsManual.rs,every function that no operator of stage 1 calls
 torch/csrc/autograd/InferenceMode.h,merged,crates/torch2rust-autograd/src/grad_mode.rs,
 torch/csrc/autograd/TraceTypeManual.cpp,todo,,
-torch/csrc/autograd/VariableTypeManual.cpp,partial,crates/torch2rust-autograd/src/VariableTypeManual.rs,_fw_primal _make_dual resize_as_ allCPUTypes allCUDATypes
+torch/csrc/autograd/VariableTypeManual.cpp,partial,crates/torch2rust-autograd/src/VariableTypeManual.rs,_fw_primal _make_dual allCPUTypes allCUDATypes
 torch/csrc/autograd/VariableTypeUtils.h,partial,crates/torch2rust-autograd/src/VariableTypeUtils.rs,forward gradients reverse view functions isFwGradDefined run_jit_decomposition_with_args_for_jvp
 torch/csrc/autograd/anomaly_mode.cpp,partial,crates/torch2rust-autograd/src/anomaly_mode.rs,parent metadata
 torch/csrc/autograd/anomaly_mode.h,partial,crates/torch2rust-autograd/src/anomaly_mode.rs,parent metadata
