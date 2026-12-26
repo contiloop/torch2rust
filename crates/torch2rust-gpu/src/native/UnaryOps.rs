@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, logit, signbit)
-//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
-//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, bitwise_not, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, logit)
+//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
 //   replaced aten/src/ATen/native/cuda/AbsKernel.cu
 //   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: round with decimals)
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu
 //   partial aten/src/ATen/native/cuda/UnaryLogKernels.cu (missing: log10, log2)
-//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: bitwise_not, expm1, frexp, nan_to_num)
-//   partial aten/src/ATen/native/cuda/UnarySignKernels.cu (missing: signbit)
+//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: expm1, frexp, nan_to_num)
+//   replaced aten/src/ATen/native/cuda/UnarySignKernels.cu
 
 //! Functions of one element.
 
@@ -232,4 +232,53 @@ pub(crate) fn round_decimals_kernel(iter: &TensorIterator, decimals: i64) -> Res
     let scale = Scalar::Double(10f64.powi(decimals.unsigned_abs().min(400) as i32));
     let op = if decimals >= 0 { Real::RoundToDigits } else { Real::RoundToTens };
     elementwise(iter, compute, op, &[scale])
+}
+
+operations! {
+    Classify {
+        Signed => negative(x),
+        FloatSign => float_sign(x),
+        DoubleSign => double_sign(x),
+        PositiveInfinity => positive_infinity(x),
+        NegativeInfinity => negative_infinity(x),
+        Never => never(x),
+    }
+}
+
+#[cube]
+fn negative<E: Numeric>(x: E) -> E {
+    E::cast_from(x < E::from_int(0))
+}
+#[cube]
+fn float_sign<F: Float>(x: F) -> F {
+    F::cast_from(i32::reinterpret(x) < 0)
+}
+#[cube]
+fn double_sign<F: Float>(x: F) -> F {
+    F::cast_from(i64::reinterpret(x) < 0i64)
+}
+#[cube]
+fn positive_infinity<F: Float>(x: F) -> F {
+    F::cast_from(x == F::new(f32::INFINITY))
+}
+#[cube]
+fn negative_infinity<F: Float>(x: F) -> F {
+    F::cast_from(x == F::new(f32::NEG_INFINITY))
+}
+#[cube]
+fn never<E: Numeric>(_x: E) -> E {
+    E::from_int(0)
+}
+
+pub(crate) fn classify(it: &TensorIterator, inf: Option<bool>) -> Result<()> {
+    let elem = Elem::stored(it.dtype(1), "classify")?;
+    let op = match inf {
+        Some(_) if !elem.is_float() => Classify::Never,
+        Some(true) => Classify::PositiveInfinity,
+        Some(false) => Classify::NegativeInfinity,
+        None if elem == Elem::F64 => Classify::DoubleSign,
+        None if elem.is_float() => Classify::FloatSign,
+        None => Classify::Signed,
+    };
+    elementwise(it, elem.opmath(), op, &[])
 }

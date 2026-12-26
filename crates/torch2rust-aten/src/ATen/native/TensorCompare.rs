@@ -311,3 +311,39 @@ pub fn where_scalar(condition: &Tensor, self_: Scalar, other: Scalar) -> Result<
 pub fn where_condition(condition: &Tensor) -> Result<Vec<Tensor>> {
     ops::nonzero_numpy::call(condition)
 }
+
+pub fn isinf(a: &Tensor) -> Result<Tensor> {
+    if a.is_complex() {
+        return ops::logical_or::call(
+            &ops::isinf::call(&a.try_real()?)?,
+            &ops::isinf::call(&a.try_imag()?)?,
+        );
+    }
+    if a.dtype().is_integral_type(true) {
+        return ops::zeros_like::call(a, Some(ScalarType::Bool), None, None, None, None);
+    }
+    ops::eq_scalar::call(&a.try_abs()?, Scalar::Double(f64::INFINITY))
+}
+
+pub fn boolean_shape(
+    outputs: &mut StructuredOutputs,
+    a: &Tensor,
+    name: &str,
+) -> Result<TensorIterator> {
+    if name == "signbit" {
+        torch_check_not_implemented!(
+            !a.is_complex(),
+            "signbit is not implemented for complex tensors."
+        );
+    }
+    torch_check!(!a.is_complex(), "{name} does not support complex inputs.");
+    let out = outputs.maybe_get_output(0);
+    torch_check!(
+        out.is_none_or(|x| x.dtype() == ScalarType::Bool),
+        "{name} does not support non-boolean outputs."
+    );
+    TensorIteratorConfig::unary_op(out, a)
+        .check_all_same_dtype(false)
+        .declare_static_dtype(ScalarType::Bool)
+        .build_structured(outputs)
+}

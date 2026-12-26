@@ -62,6 +62,9 @@ const ELEMENTWISE: &[Case] = cases! {
     "remainder_scalar" [M], |x| ops::remainder_scalar::call(&x[0],scalar(-1.5));
     "fmod" [M, &[3]], |x| ops::fmod::call(&x[0],&x[1]);
     "fmod_scalar" [M], |x| ops::fmod_scalar::call(&x[0],scalar(-1.5));
+    "fmax" [M, &[3]], |x| ops::fmax::call(&x[0],&x[1]);
+    "fmin" [M, &[3]], |x| ops::fmin::call(&x[0],&x[1]);
+    "hypot" [M, &[3]], |x| ops::hypot::call(&x[0],&x[1]);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);

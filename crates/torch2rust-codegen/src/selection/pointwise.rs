@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+bitwise_and bitwise_and_ bitwise_or bitwise_or_ bitwise_xor bitwise_xor_ bitwise_not bitwise_not_ logical_xor logical_xor_
+bitwise_left_shift bitwise_left_shift_ bitwise_right_shift bitwise_right_shift_ __and__ __iand__ __or__ __ior__ __xor__ __ixor__
+__lshift__ __ilshift__ __rshift__ __irshift__
+gcd gcd_ lcm lcm_ fmin fmax hypot hypot_ heaviside heaviside_ signbit isinf isposinf isneginf
+positive absolute absolute_ negative negative_ multiply multiply_ subtract subtract_ clip clip_ not_equal not_equal_ greater greater_ greater_equal greater_equal_ less less_ less_equal less_equal_
 divide divide_ true_divide true_divide_ floor_divide floor_divide_ fmod fmod_ remainder remainder_ rsub frac frac_ trunc trunc_ fix fix_
 add sub mul div neg pow sqrt rsqrt exp log log1p abs sin cos tanh sigmoid relu gelu silu leaky_relu
 clamp clamp_min clamp_max reciprocal square sign floor ceil round add_ sub_ mul_ div_ addcmul_
@@ -19,4 +24,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (122, 253, 0);
+pub const COUNTS: (usize, usize, usize) = (181, 390, 0);

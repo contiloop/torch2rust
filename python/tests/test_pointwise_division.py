@@ -19,8 +19,9 @@ def compare(run):
     try:
         expected = run(torch)
     except (RuntimeError, TypeError) as error:
-        with pytest.raises(type(error)):
+        with pytest.raises(type(error)) as caught:
             run(torch2rust)
+        assert caught.type is type(error)
         return
     actual = run(torch2rust)
     assert actual.dtype == getattr(torch2rust, str(expected.dtype).split(".")[-1])
@@ -81,3 +82,41 @@ def test_cpu_zero_divisors():
                     b = m.tensor([0], dtype=getattr(m, right))
                     return getattr(m, op)(a, b)
                 compare(run)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", INTEGERS + ["bool", "uint16", "uint32", "uint64"])
+def test_bits(dtype, device):
+    def tensor(m):
+        return m.tensor([0, 1, 2, 7], dtype=getattr(m, dtype), device=device)
+
+    for op in (operator.and_, operator.or_, operator.xor, operator.lshift, operator.rshift):
+        compare(lambda m: op(tensor(m), tensor(m)))
+        compare(lambda m: op(tensor(m), 1))
+        compare(lambda m: op(1, tensor(m)))
+    compare(lambda m: ~tensor(m))
+    compare(lambda m: m.logical_xor(tensor(m), tensor(m)))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", INTEGERS + FLOATS + ["bool", "uint16", "uint32", "uint64"])
+def test_classification(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects float64")
+    values = [0, 1, 2, 7]
+    if dtype in FLOATS:
+        values += [-0.0, -2.0, float("inf"), -float("inf"), float("nan")]
+    elif dtype.startswith("int"):
+        values += [-1, -12, torch.iinfo(getattr(torch, dtype)).min]
+
+    def tensor(m):
+        return m.tensor(values, dtype=getattr(m, dtype), device=device)
+
+    for name in ("signbit", "isinf", "isposinf", "isneginf"):
+        compare(lambda m: getattr(m, name)(tensor(m)))
+    for name in ("gcd", "lcm", "hypot", "heaviside", "fmin", "fmax"):
+        def run(m):
+            a = tensor(m)
+            b = m.tensor([3], dtype=getattr(m, dtype), device=device)
+            return getattr(m, name)(a, b)
+        compare(run)

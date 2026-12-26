@@ -10,3 +10,6 @@ gpu 10 elementwise
 cpu 190 reduced_pointwise
 gpu 220 complex_device
 aten 999 division
+aten 1000 pointwise_aliases
+aten 1010 bits
+aten 1020 pointwise_extrema

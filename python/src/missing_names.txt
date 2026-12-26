@@ -120,8 +120,6 @@ class torch.SymFloat Compilation, TorchScript and program transformations come a
 class torch.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.SymIntType Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.Tag
-member torch.Tensor.absolute
-member torch.Tensor.absolute_
 member torch.Tensor.acos
 member torch.Tensor.acos_
 member torch.Tensor.acosh
@@ -163,18 +161,6 @@ member torch.Tensor.atan_
 member torch.Tensor.atanh
 member torch.Tensor.atanh_
 member torch.Tensor.bincount
-member torch.Tensor.bitwise_and
-member torch.Tensor.bitwise_and_
-member torch.Tensor.bitwise_left_shift
-member torch.Tensor.bitwise_left_shift_
-member torch.Tensor.bitwise_not
-member torch.Tensor.bitwise_not_
-member torch.Tensor.bitwise_or
-member torch.Tensor.bitwise_or_
-member torch.Tensor.bitwise_right_shift
-member torch.Tensor.bitwise_right_shift_
-member torch.Tensor.bitwise_xor
-member torch.Tensor.bitwise_xor_
 member torch.Tensor.broadcast_to
 member torch.Tensor.cauchy_
 member torch.Tensor.ccol_indices
@@ -182,8 +168,6 @@ member torch.Tensor.chalf
 member torch.Tensor.cholesky
 member torch.Tensor.cholesky_inverse
 member torch.Tensor.cholesky_solve
-member torch.Tensor.clip
-member torch.Tensor.clip_
 member torch.Tensor.coalesce
 member torch.Tensor.col_indices
 member torch.Tensor.copysign
@@ -230,28 +214,16 @@ member torch.Tensor.fliplr
 member torch.Tensor.flipud
 member torch.Tensor.float_power
 member torch.Tensor.float_power_
-member torch.Tensor.fmax
-member torch.Tensor.fmin
 member torch.Tensor.frexp
-member torch.Tensor.gcd
-member torch.Tensor.gcd_
 member torch.Tensor.geometric_
 member torch.Tensor.geqrf
 member torch.Tensor.grad_dtype
-member torch.Tensor.greater
-member torch.Tensor.greater_
-member torch.Tensor.greater_equal
-member torch.Tensor.greater_equal_
 member torch.Tensor.hardshrink
 member torch.Tensor.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.hash_tensor
-member torch.Tensor.heaviside
-member torch.Tensor.heaviside_
 member torch.Tensor.histc
 member torch.Tensor.histogram
 member torch.Tensor.hsplit
-member torch.Tensor.hypot
-member torch.Tensor.hypot_
 member torch.Tensor.i0
 member torch.Tensor.i0_
 member torch.Tensor.igamma
@@ -276,20 +248,11 @@ member torch.Tensor.is_nonzero
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
 member torch.Tensor.is_shared
-member torch.Tensor.isinf
-member torch.Tensor.isneginf
-member torch.Tensor.isposinf
 member torch.Tensor.istft
 member torch.Tensor.kron
 member torch.Tensor.kthvalue
-member torch.Tensor.lcm
-member torch.Tensor.lcm_
 member torch.Tensor.ldexp
 member torch.Tensor.ldexp_
-member torch.Tensor.less
-member torch.Tensor.less_
-member torch.Tensor.less_equal
-member torch.Tensor.less_equal_
 member torch.Tensor.lgamma
 member torch.Tensor.lgamma_
 member torch.Tensor.log10
@@ -301,8 +264,6 @@ member torch.Tensor.logaddexp
 member torch.Tensor.logaddexp2
 member torch.Tensor.logcumsumexp
 member torch.Tensor.logdet
-member torch.Tensor.logical_xor
-member torch.Tensor.logical_xor_
 member torch.Tensor.logit
 member torch.Tensor.logit_
 member torch.Tensor.logsumexp
@@ -322,8 +283,6 @@ member torch.Tensor.module_load
 member torch.Tensor.moveaxis
 member torch.Tensor.msort
 member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
-member torch.Tensor.multiply
-member torch.Tensor.multiply_
 member torch.Tensor.mvlgamma
 member torch.Tensor.mvlgamma_
 member torch.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -334,8 +293,6 @@ member torch.Tensor.nanmedian
 member torch.Tensor.nanquantile
 member torch.Tensor.nansum
 member torch.Tensor.narrow_copy
-member torch.Tensor.negative
-member torch.Tensor.negative_
 member torch.Tensor.new
 member torch.Tensor.new_empty_strided
 member torch.Tensor.new_full
@@ -343,15 +300,12 @@ member torch.Tensor.new_ones
 member torch.Tensor.nextafter
 member torch.Tensor.nextafter_
 member torch.Tensor.nonzero_static
-member torch.Tensor.not_equal
-member torch.Tensor.not_equal_
 member torch.Tensor.orgqr
 member torch.Tensor.ormqr
 member torch.Tensor.pin_memory
 member torch.Tensor.pinverse
 member torch.Tensor.polygamma
 member torch.Tensor.polygamma_
-member torch.Tensor.positive
 member torch.Tensor.prelu
 member torch.Tensor.put
 member torch.Tensor.put_
@@ -386,7 +340,6 @@ member torch.Tensor.scatter_reduce_
 member torch.Tensor.select_scatter
 member torch.Tensor.set_
 member torch.Tensor.share_memory_
-member torch.Tensor.signbit
 member torch.Tensor.sinc
 member torch.Tensor.sinc_
 member torch.Tensor.sinh
@@ -404,8 +357,6 @@ member torch.Tensor.sspaddmm
 member torch.Tensor.stft
 member torch.Tensor.storage
 member torch.Tensor.storage_type
-member torch.Tensor.subtract
-member torch.Tensor.subtract_
 member torch.Tensor.sum_to_size
 member torch.Tensor.svd
 member torch.Tensor.swapaxes
@@ -498,7 +449,6 @@ member torch.UntypedStorage.type
 member torch.UntypedStorage.untyped
 class torch.Use Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.Value Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.absolute
 class torch.accelerator.Graph Specialized GPU programming interfaces come after 0.2.0.
 name torch.accelerator.empty_host_cache
 module torch.accelerator.graphs Specialized GPU programming interfaces come after 0.2.0.
@@ -642,12 +592,6 @@ name torch.batch_norm_update_stats
 name torch.bilinear
 name torch.bincount
 name torch.binomial
-name torch.bitwise_and
-name torch.bitwise_left_shift
-name torch.bitwise_not
-name torch.bitwise_or
-name torch.bitwise_right_shift
-name torch.bitwise_xor
 name torch.blackman_window
 name torch.block_diag
 name torch.broadcast_shapes
@@ -668,8 +612,6 @@ name torch.choose_qparams_optimized Computation with quantized, nested or named 
 name torch.classes Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.classproperty
 name torch.clear_autocast_cache
-name torch.clip
-name torch.clip_
 name torch.col_indices_copy
 name torch.column_stack
 name torch.combinations
@@ -859,8 +801,6 @@ module torch.fft
 name torch.fliplr
 name torch.flipud
 name torch.float_power
-name torch.fmax
-name torch.fmin
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.frexp
 name torch.frobenius_norm
@@ -898,8 +838,6 @@ name torch.functional.unravel_index
 name torch.fused_moving_avg_obs_fake_quant Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.futures Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.fx Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.gcd
-name torch.gcd_
 name torch.geqrf
 name torch.get_autocast_cpu_dtype
 name torch.get_autocast_dtype
@@ -910,8 +848,6 @@ name torch.get_deterministic_debug_mode
 name torch.get_file_path
 name torch.get_float32_matmul_precision
 name torch.get_num_interop_threads
-name torch.greater
-name torch.greater_equal
 name torch.grid_sampler
 name torch.grid_sampler_2d
 name torch.grid_sampler_3d
@@ -925,7 +861,6 @@ name torch.has_mkl
 name torch.has_openmp
 name torch.has_spectral
 name torch.hash_tensor
-name torch.heaviside
 name torch.hinge_embedding_loss
 name torch.histc
 name torch.histogram
@@ -935,7 +870,6 @@ name torch.hsplit
 name torch.hspmm
 name torch.hstack
 module torch.hub Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.hypot
 name torch.i0
 name torch.i0_
 name torch.igamma
@@ -963,22 +897,15 @@ name torch.is_same_size
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
 name torch.isin
-name torch.isinf
-name torch.isneginf
-name torch.isposinf
 name torch.istft
 module torch.jit Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.kaiser_window
 name torch.kl_div
 name torch.kron
 name torch.kthvalue
-name torch.lcm
-name torch.lcm_
 name torch.ldexp
 name torch.ldexp_
 name torch.legacy_contiguous_format
-name torch.less
-name torch.less_equal
 name torch.lgamma
 module torch.library Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.linalg.LinAlgError
@@ -1032,7 +959,6 @@ name torch.logaddexp
 name torch.logaddexp2
 name torch.logcumsumexp
 name torch.logdet
-name torch.logical_xor
 name torch.logit
 name torch.logit_
 name torch.logspace
@@ -1077,7 +1003,6 @@ name torch.mps.compile_shader Specialized GPU programming interfaces come after 
 module torch.mps.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.msort
 module torch.mtia Support for this hardware backend comes after 0.2.0.
-name torch.multiply
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.mvlgamma
 name torch.nan_to_num
@@ -1091,8 +1016,6 @@ name torch.native_channel_shuffle
 name torch.native_dropout
 name torch.native_norm
 module torch.nativert Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.negative
-name torch.negative_
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.nextafter
 class torch.nn.AdaptiveAvgPool1d
@@ -1707,7 +1630,6 @@ name torch.nn.utils.vector_to_parameters
 module torch.nn.utils.weight_norm
 name torch.nonzero_static
 name torch.norm_except_dim
-name torch.not_equal
 name torch.nuclear_norm
 module torch.numa Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.onnx Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -1782,7 +1704,6 @@ name torch.pixel_unshuffle
 name torch.poisson
 name torch.poisson_nll_loss
 name torch.polygamma
-name torch.positive
 name torch.prelu
 name torch.prepare_multiprocessing_environment Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -1958,7 +1879,6 @@ name torch.set_float32_matmul_precision
 name torch.set_flush_denormal
 name torch.set_num_interop_threads
 module torch.signal
-name torch.signbit
 name torch.sinc
 name torch.sinc_
 name torch.sinh
@@ -1985,7 +1905,6 @@ name torch.sspaddmm
 name torch.std_mean
 name torch.stft
 module torch.storage
-name torch.subtract
 name torch.svd
 name torch.svd_lowrank
 name torch.swapaxes

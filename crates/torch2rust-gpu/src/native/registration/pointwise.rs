@@ -2,17 +2,41 @@
 
 #[path = "../Activation.rs"]
 mod activation;
-#[path = "../UnaryOps.rs"]
-mod unary_ops;
 #[path = "../BinaryKernel.rs"]
 mod binary_kernels;
 #[path = "../PointwiseOpsKernel.rs"]
 mod pointwise_kernels;
 #[path = "../TensorCompare.rs"]
 mod tensor_compare_kernels;
+#[path = "../UnaryOps.rs"]
+mod unary_ops;
 
 kernel_family! { pointwise
     GpuKernels {
+        fmax_out: |it,_,_,_| binary_kernel(it,Binary::Fmax),
+        fmin_out: |it,_,_,_| binary_kernel(it,Binary::Fmin),
+        gcd_out: |it,_,_,_| binary_kernels::gcd_kernel(it,false),
+        lcm_out: |it,_,_,_| binary_kernels::gcd_kernel(it,true),
+        heaviside_out: |it,_,_,_| binary_kernel(it,Binary::Heaviside),
+        hypot_out: |it,_,_,_| real_binary_kernel(it,RealBinary::Hypot),
+        signbit_out: |it,_,_| unary_ops::classify(it,None),
+        isposinf_out: |it,_,_| unary_ops::classify(it,Some(true)),
+        isneginf_out: |it,_,_| unary_ops::classify(it,Some(false)),
+        __lshift__: torch2rust_aten::ops::bitwise_left_shift::call,
+        __lshift___scalar: torch2rust_aten::ops::bitwise_left_shift_tensor_scalar::call,
+        __ilshift__: torch2rust_aten::ops::bitwise_left_shift_::call,
+        __ilshift___scalar: torch2rust_aten::ops::bitwise_left_shift__tensor_scalar::call,
+        __rshift__: torch2rust_aten::ops::bitwise_right_shift::call,
+        __rshift___scalar: torch2rust_aten::ops::bitwise_right_shift_tensor_scalar::call,
+        __irshift__: torch2rust_aten::ops::bitwise_right_shift_::call,
+        __irshift___scalar: torch2rust_aten::ops::bitwise_right_shift__tensor_scalar::call,
+        bitwise_and_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::And),
+        bitwise_or_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Or),
+        bitwise_xor_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Xor),
+        bitwise_left_shift_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::LeftShift),
+        bitwise_right_shift_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::RightShift),
+        bitwise_not_out: |iter,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Not),
+
         frac_out: |iter,_,_| real_kernel(iter,Real::Frac),
         trunc_out: |iter,a,out| aten::unary_ops::integer_no_op_out(iter,a,out,|iter| real_kernel(iter,Real::Trunc)),
         remainder_tensor_out: |iter,_,_,_| binary_kernels::remainder_kernel(iter,true),
@@ -119,6 +143,11 @@ kernel_family! { pointwise
         logical_not_out: |self_, out| {
             aten::unary_ops::logical_not_out(self_, out, |iter| {
                 unary_kernel(iter, Unary::LogicalNot)
+            })
+        },
+        logical_xor_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalXor)
             })
         },
         logical_or_out: |self_, other, out| {

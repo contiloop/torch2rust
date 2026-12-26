@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+fn reference_gcd(x: &[Scalar], lcm: bool) -> Scalar {
+    let (a, b) = (i64::from_scalar(x[0]) as i128, i64::from_scalar(x[1]) as i128);
+    let (mut u, mut v) = (a, b);
+    while v != 0 {
+        (u, v) = (v, u % v);
+    }
+    Scalar::Long(if lcm && u != 0 { (a * b / u) as i64 } else { u as i64 }.wrapping_abs())
+}
+
 fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
     let zero = std::cell::Cell::new(false);
     elementwise(iter, |x| {
@@ -30,6 +39,30 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        __lshift__: torch2rust_aten::ops::bitwise_left_shift::call,
+        __lshift___scalar: torch2rust_aten::ops::bitwise_left_shift_tensor_scalar::call,
+        __ilshift__: torch2rust_aten::ops::bitwise_left_shift_::call,
+        __ilshift___scalar: torch2rust_aten::ops::bitwise_left_shift__tensor_scalar::call,
+        __rshift__: torch2rust_aten::ops::bitwise_right_shift::call,
+        __rshift___scalar: torch2rust_aten::ops::bitwise_right_shift_tensor_scalar::call,
+        __irshift__: torch2rust_aten::ops::bitwise_right_shift_::call,
+        __irshift___scalar: torch2rust_aten::ops::bitwise_right_shift__tensor_scalar::call,
+        bitwise_and_tensor_out: |iter,_,_,_| elementwise(iter,|x| {let a=i64::from_scalar(x[0]);let b=i64::from_scalar(x[1]);Scalar::Long(a & b)}),
+        bitwise_or_tensor_out: |iter,_,_,_| elementwise(iter,|x| {let a=i64::from_scalar(x[0]);let b=i64::from_scalar(x[1]);Scalar::Long(a | b)}),
+        bitwise_xor_tensor_out: |iter,_,_,_| elementwise(iter,|x| {let a=i64::from_scalar(x[0]);let b=i64::from_scalar(x[1]);Scalar::Long(a ^ b)}),
+        bitwise_left_shift_tensor_out: |iter,_,_,_| elementwise(iter,|x| {let a=i64::from_scalar(x[0]);let b=i64::from_scalar(x[1]);Scalar::Long(a.checked_shl(b as u32).unwrap_or(0))}),
+        bitwise_right_shift_tensor_out: |iter,_,_,_| elementwise(iter,|x| {let a=i64::from_scalar(x[0]);let b=i64::from_scalar(x[1]);Scalar::Long(a.checked_shr(b as u32).unwrap_or(a >> 63))}),
+        fmax_out: |it,_,_,_| elementwise(it,reals(|[a,b]|a.max(b))),
+        fmin_out: |it,_,_,_| elementwise(it,reals(|[a,b]|a.min(b))),
+        gcd_out: |it,_,_,_| elementwise(it,|x|reference_gcd(x,false)),
+        lcm_out: |it,_,_,_| elementwise(it,|x|reference_gcd(x,true)),
+        heaviside_out: |it,_,_,_| elementwise(it,reals(|[a,b]|if a==0.0{b}else{f64::from(a>0.0)})),
+        hypot_out: |it,_,_,_| elementwise(it,reals(|[a,b]|a.hypot(b))),
+        signbit_out: |it,_,_| elementwise(it,|x| x[0].to_double().is_sign_negative().into()),
+        isposinf_out: |it,_,_| elementwise(it,|x| (x[0].to_double()==f64::INFINITY).into()),
+        isneginf_out: |it,_,_| elementwise(it,|x| (x[0].to_double()==f64::NEG_INFINITY).into()),
+        bitwise_not_out: |iter,_,_| if iter.common_dtype()==ScalarType::Bool {elementwise(iter,|x|(!truth(x[0])).into())}else{elementwise(iter,|x| {let a=i64::from_scalar(x[0]);Scalar::Long(!a)})},
+
         frac_out: |iter,_,_| elementwise(iter,real(|x|x-x.trunc())),
         trunc_out: |iter,a,out| unary_ops::integer_no_op_out(iter,a,out,|it| elementwise(it,real(f64::trunc))),
         remainder_tensor_out: |iter,_,_,_| reference_remainder(iter,true),
@@ -253,6 +286,11 @@ kernel_family! { pointwise
         logical_not_out: |self_, out| {
             unary_ops::logical_not_out(self_, out, |iter| {
                 elementwise(iter, |x| (!truth(x[0])).into())
+            })
+        },
+        logical_xor_out: |self_, other, out| {
+            binary_ops::comparison_op_out(self_, other, out, |iter| {
+                elementwise(iter, |x| (truth(x[0]) ^ truth(x[1])).into())
             })
         },
         logical_or_out: |self_, other, out| {

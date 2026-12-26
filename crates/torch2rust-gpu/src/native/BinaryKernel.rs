@@ -2,20 +2,26 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
 //   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
-//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, fmax, fmin, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
-//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, fmax, fmin, gcd, hypot, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
 //   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryInternal.h
-//   partial aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu (missing: logical_xor)
+//   replaced aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu
+//   replaced aten/src/ATen/native/cuda/BinaryBitwiseOpsKernels.cu
+//   replaced aten/src/ATen/native/cuda/BinaryShiftOpsKernels.cu
+//   replaced aten/src/ATen/native/mps/operations/BitwiseOps.mm
 //   partial aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu (missing: logit_backward)
 //   partial aten/src/ATen/native/cuda/BinaryMiscOpsKernels.cu (missing: huber_loss, ldexp, smooth_l1_loss, xlog1py, xlogy)
 //   replaced aten/src/ATen/native/cuda/BinaryRemainderKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryMulKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareEQKernel.cu
 //   replaced aten/src/ATen/native/cuda/CompareKernels.cu
-//   partial aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu (missing: fmax, fmin)
+//   replaced aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu
+//   replaced aten/src/ATen/native/cuda/GcdLcmKernel.cu
+//   replaced aten/src/ATen/native/cuda/StepKernel.cu
+//   partial aten/src/ATen/native/cuda/BinaryGeometricKernels.cu (missing: atan2)
 //   replaced aten/src/ATen/native/cuda/Pow.cuh
 //   replaced aten/src/ATen/native/cuda/PowKernel.cu
 
@@ -45,7 +51,11 @@ operations! {
         Gt => gt(a, b),
         Ge => ge(a, b),
         LogicalAnd => logical_and(a, b),
+        LogicalXor => logical_xor(a,b),
         LogicalOr => logical_or(a, b),
+        Fmax => fmax(a,b),
+        Fmin => fmin(a,b),
+        Heaviside => heaviside(a,b),
         Maximum => maximum(a, b),
         Minimum => minimum(a, b),
     }
@@ -53,6 +63,7 @@ operations! {
 
 operations! {
     RealBinary {
+        Hypot => hypot(a,b),
         Div => div(a, b),
         Fmod => fmod(a,b),
         Remainder => remainder(a,b),
@@ -70,6 +81,8 @@ operations! {
 
 operations! {
     IntBinary {
+        Gcd => gcd(a,b),
+        Lcm => lcm(a,b),
         Fmod => int_fmod(a,b),
         Remainder => int_remainder(a,b),
         MetalFloor => metal_int_floor(a,b),
@@ -345,10 +358,14 @@ fn tanh_backward<F: Float>(grad: F, y: F) -> F {
 }
 
 pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
+    if iter.device(0).is_mps() && matches!(op, Binary::Heaviside) {
+        return Err(torch2rust_c10::torch_error!(NotImplemented, "heaviside on mps"));
+    }
     use super::complex::{Op, pointwise};
     if iter.common_dtype().is_complex_type() {
         let op = match op {
             Binary::LogicalAnd => Op::LogicalAnd,
+            Binary::LogicalXor => Op::LogicalXor,
             Binary::LogicalOr => Op::LogicalOr,
             Binary::Add => Op::Add,
             Binary::Sub => Op::Sub,
@@ -367,14 +384,20 @@ pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
     }
     let name = format!("{op:?}");
     let compute = match op {
-        Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
-            Elem::comparison(
-                iter.common_device(),
-                iter.common_dtype(),
-                &name,
-                matches!(op, Binary::Eq | Binary::Ne),
-            )?
-        }
+        Binary::Fmin | Binary::Fmax if iter.device(0).is_mps() => division_type(iter, &name)?,
+
+        Binary::LogicalXor
+        | Binary::Eq
+        | Binary::Ne
+        | Binary::Lt
+        | Binary::Le
+        | Binary::Gt
+        | Binary::Ge => Elem::comparison(
+            iter.common_device(),
+            iter.common_dtype(),
+            &name,
+            matches!(op, Binary::Eq | Binary::Ne),
+        )?,
         _ => Elem::computed(iter.common_dtype(), &name)?,
     };
     elementwise(iter, compute, op, &[])
@@ -435,21 +458,21 @@ pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Resul
         };
         return pointwise(iter, operation, None);
     }
+    if iter.device(0).is_mps() && op == RealBinary::Hypot && !iter.common_dtype().is_floating_type()
+    {
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "hypot is not supported for {} on mps",
+            iter.common_dtype()
+        ));
+    }
     let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
 
 fn division_type(iter: &TensorIterator, name: &str) -> Result<Elem> {
     let dtype = iter.common_dtype();
-    if iter.device(0).is_mps()
-        && (dtype.is_complex_type()
-            || matches!(
-                dtype,
-                torch2rust_c10::ScalarType::UInt16
-                    | torch2rust_c10::ScalarType::UInt32
-                    | torch2rust_c10::ScalarType::UInt64
-            ))
-    {
+    if iter.device(0).is_mps() && (dtype.is_complex_type() || dtype.is_barebones_unsigned_type()) {
         return Err(torch2rust_c10::torch_error!(
             Runtime,
             "{name} is not supported for {dtype} on mps"
@@ -561,4 +584,163 @@ pub(crate) fn pow_scalar_out(base: Scalar, exponent: &Tensor, out: &Tensor) -> R
         ops::pow_tensor_tensor_out::call(&wrapped_scalar_tensor(base)?, exponent, out)?;
     }
     Ok(())
+}
+
+#[cube]
+fn logical_xor<E: Numeric>(a: E, b: E) -> E {
+    let zero = E::from_int(0);
+    E::cast_from((a != zero && b == zero) || (a == zero && b != zero))
+}
+
+operations! {
+    Bits {
+        BoolLeft => bool_left(a,b),
+        And => bit_and(a,b),
+        Or => bit_or(a,b),
+        Xor => bit_xor(a,b),
+        Not => bit_not(a),
+        InvertBool => invert_bool(a),
+        LeftShift => left_shift(a,b,width,mask),
+        RightShift => right_shift(a,b,width,mask),
+    }
+}
+
+#[cube]
+fn bit_and<I: Int>(a: I, b: I) -> I {
+    a & b
+}
+#[cube]
+fn bit_or<I: Int>(a: I, b: I) -> I {
+    a | b
+}
+#[cube]
+fn bit_xor<I: Int>(a: I, b: I) -> I {
+    a ^ b
+}
+#[cube]
+fn bit_not<I: Int>(a: I) -> I {
+    a ^ I::from_int(-1)
+}
+#[cube]
+fn invert_bool<I: Int>(a: I) -> I {
+    I::cast_from(a == I::from_int(0))
+}
+
+#[cube]
+fn left_shift<I: Int>(a: I, b: I, width: I, mask: I) -> I {
+    let shift = b & mask;
+    let z = I::from_int(0);
+    let valid = shift >= z && shift < width;
+    select(valid, a << select(valid, shift, z), z)
+}
+
+#[cube]
+fn right_shift<I: Int>(a: I, b: I, width: I, mask: I) -> I {
+    let shift = b & mask;
+    let z = I::from_int(0);
+    let valid = shift >= z && shift < width;
+    select(valid, a >> select(valid, shift, z), select(a < z, I::from_int(-1), z))
+}
+
+pub(crate) fn bits(iter: &TensorIterator, op: Bits) -> Result<()> {
+    let dtype = iter.common_dtype();
+    let mps = iter.device(0).is_mps();
+    let shift = matches!(op, Bits::LeftShift | Bits::RightShift);
+    if mps
+        && (!dtype.is_integral_type(true)
+            || (op == Bits::Not && dtype.is_barebones_unsigned_type()))
+    {
+        return Err(torch2rust_c10::torch_error!(
+            Runtime,
+            "{op:?} does not support {dtype} on mps"
+        ));
+    }
+    let elem =
+        if mps { Elem::stored(dtype, "bitwise")? } else { Elem::computed(dtype, "bitwise")? };
+    if elem.is_float() || (!mps && elem == Elem::Bool && shift) {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{op:?} does not support {dtype} on {}",
+            iter.device(0)
+        ));
+    }
+    if elem == Elem::Bool && op == Bits::LeftShift {
+        return elementwise(iter, elem, Bits::BoolLeft, &[]);
+    }
+    if shift {
+        let width = (elem.nbytes() * 8) as i64;
+        // Metal promotes smaller integers to 32 bits before masking the shift.
+        let mask = if mps { width.max(32) - 1 } else { -1 };
+        return elementwise(iter, elem, op, &[width.into(), mask.into()]);
+    }
+    let op = if elem == Elem::Bool && op == Bits::Not { Bits::InvertBool } else { op };
+    elementwise(iter, elem, op, &[])
+}
+
+#[cube]
+fn bool_left<I: Int>(a: I, _b: I) -> I {
+    a
+}
+
+#[cube]
+fn fmax<E: Numeric>(a: E, b: E) -> E {
+    select(a > b || is_nan::<E>(b), a, b)
+}
+#[cube]
+fn fmin<E: Numeric>(a: E, b: E) -> E {
+    select(a < b || is_nan::<E>(b), a, b)
+}
+#[cube]
+fn heaviside<E: Numeric>(a: E, b: E) -> E {
+    let zero = E::from_int(0);
+    select(a == zero, b, E::cast_from(a > zero))
+}
+
+#[cube]
+fn hypot<F: Float>(a: F, b: F) -> F {
+    let x = a.abs();
+    let y = b.abs();
+    let high = select(x > y, x, y);
+    let low = select(x > y, y, x);
+    let ratio = low / high;
+    let distance = high * (F::new(1.0_f32) + ratio * ratio).sqrt();
+    let infinity = F::new(f32::INFINITY);
+    select(
+        x == infinity || y == infinity,
+        infinity,
+        select(x == F::new(0.0_f32) && y == F::new(0.0_f32), high, distance),
+    )
+}
+
+#[cube]
+fn gcd<I: Int>(a: I, b: I) -> I {
+    let z = I::from_int(0);
+    let mut x = a;
+    let mut y = b;
+    while y != z {
+        let r = int_fmod::<I>(x, y);
+        x = y;
+        y = r;
+    }
+    select(x < z, z - x, x)
+}
+
+#[cube]
+fn lcm<I: Int>(a: I, b: I) -> I {
+    let z = I::from_int(0);
+    let value = int_div_trunc::<I>(a, gcd::<I>(a, b)) * b;
+    select(value < z, z - value, value)
+}
+
+pub(crate) fn gcd_kernel(it: &TensorIterator, lcm: bool) -> Result<()> {
+    let op = if lcm { IntBinary::Lcm } else { IntBinary::Gcd };
+    if (lcm && it.device(0).is_mps()) || !it.common_dtype().is_integral_type(false) {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "{op:?} for {} on {}",
+            it.common_dtype(),
+            it.device(0)
+        ));
+    }
+    elementwise(it, division_type(it, "gcd")?, op, &[])
 }

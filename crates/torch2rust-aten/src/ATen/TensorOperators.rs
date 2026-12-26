@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/TensorOperators.h (missing: bitwise operators, comparison operators)
+//   partial aten/src/ATen/TensorOperators.h (missing: comparison operators)
 
 //! `+`, `-`, `*`, `/`, `%` and the negation of tensors, with tensors and numbers on either side.
 //!
@@ -10,6 +10,10 @@
 use crate::{Tensor, functions};
 use std::ops::{
     Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, RemAssign, Sub, SubAssign,
+};
+use std::ops::{
+    BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not, Shl, ShlAssign, Shr,
+    ShrAssign,
 };
 use torch2rust_c10::Scalar;
 
@@ -88,6 +92,56 @@ macro_rules! operator {
     };
 }
 
+operator!(
+    BitAnd,
+    bitand,
+    bitwise_and,
+    bitwise_and_scalar,
+    BitAndAssign,
+    bitand_assign,
+    bitwise_and_,
+    bitwise_and__scalar
+);
+operator!(
+    BitOr,
+    bitor,
+    bitwise_or,
+    bitwise_or_scalar,
+    BitOrAssign,
+    bitor_assign,
+    bitwise_or_,
+    bitwise_or__scalar
+);
+operator!(
+    BitXor,
+    bitxor,
+    bitwise_xor,
+    bitwise_xor_scalar,
+    BitXorAssign,
+    bitxor_assign,
+    bitwise_xor_,
+    bitwise_xor__scalar
+);
+operator!(
+    Shl,
+    shl,
+    bitwise_left_shift,
+    bitwise_left_shift_tensor_scalar,
+    ShlAssign,
+    shl_assign,
+    bitwise_left_shift_,
+    bitwise_left_shift__tensor_scalar
+);
+operator!(
+    Shr,
+    shr,
+    bitwise_right_shift,
+    bitwise_right_shift_tensor_scalar,
+    ShrAssign,
+    shr_assign,
+    bitwise_right_shift_,
+    bitwise_right_shift__tensor_scalar
+);
 operator!(Add, add, add, add_scalar, AddAssign, add_assign, add_, add__scalar);
 operator!(Sub, sub, sub, sub_scalar, SubAssign, sub_assign, sub_, sub__scalar);
 operator!(Mul, mul, mul, mul_scalar, MulAssign, mul_assign, mul_, mul__scalar);
@@ -107,6 +161,11 @@ operator!(Div, div, div, div_scalar, DivAssign, div_assign, div_, div__scalar);
 /// knows what `(1.0 - &x).sum()` means; `f32` and `i32` as well would make the literal ambiguous.
 macro_rules! number_first {
     ($($number:ty),*) => { $(
+        number_first!(@$number, BitAnd,bitand,|x: Scalar,t:&Tensor|functions::bitwise_and_scalar_tensor(x,t));
+        number_first!(@$number, BitOr,bitor,|x: Scalar,t:&Tensor|functions::bitwise_or_scalar_tensor(x,t));
+        number_first!(@$number, BitXor,bitxor,|x: Scalar,t:&Tensor|functions::bitwise_xor_scalar_tensor(x,t));
+        number_first!(@$number, Shl,shl,|x: Scalar,t:&Tensor|functions::bitwise_left_shift_scalar_tensor(x,t));
+        number_first!(@$number, Shr,shr,|x: Scalar,t:&Tensor|functions::bitwise_right_shift_scalar_tensor(x,t));
         number_first!(@$number, Add, add, |x: Scalar, t: &Tensor| functions::add_scalar(t, x));
         number_first!(@$number, Mul, mul, |x: Scalar, t: &Tensor| functions::mul_scalar(t, x));
         number_first!(@$number, Sub, sub, |x: Scalar, t: &Tensor| functions::sub(&number(x, t), t));
@@ -159,5 +218,20 @@ impl Neg for Tensor {
     #[track_caller]
     fn neg(self) -> Tensor {
         functions::neg(&self)
+    }
+}
+
+impl Not for &Tensor {
+    type Output = Tensor;
+    #[track_caller]
+    fn not(self) -> Tensor {
+        self.bitwise_not()
+    }
+}
+impl Not for Tensor {
+    type Output = Tensor;
+    #[track_caller]
+    fn not(self) -> Tensor {
+        self.bitwise_not()
     }
 }

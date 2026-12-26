@@ -86,6 +86,9 @@ vec_op! {
     Remainder: long |[a,b]| a.map2(b, modulo::<_,true>);
     DivTrunc: |[a, b]| (a / b).trunc();
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
+    Fmax: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.maximum(b)));
+    Fmin: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.minimum(b)));
+    Hypot: long |[a,b]| a.map2(b,hypot);
     Maximum: |[a, b]| a.maximum(b);
     Minimum: |[a, b]| a.minimum(b);
     SquaredDifference: |[a, b]| {
@@ -388,6 +391,7 @@ comparisons! {
     gt_kernel, at_dispatch_ordinary_types, "gt_cpu": |a, b| a > b;
     ge_kernel, at_dispatch_ordinary_types, "ge_cpu": |a, b| a >= b;
     logical_and_kernel, at_dispatch_ordinary_and_complex, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_xor_kernel, at_dispatch_ordinary_and_complex, "logical_xor_cpu": |a, b| truth(a) ^ truth(b);
     logical_or_kernel, at_dispatch_ordinary_and_complex, "logical_or_cpu": |a, b| truth(a) | truth(b);
 }
 
@@ -417,6 +421,8 @@ macro_rules! extremes {
 }
 
 extremes! {
+    fmax_kernel, "fmax_cpu", Fmax, max, |a: bool, b: bool| a | b;
+    fmin_kernel, "fmin_cpu", Fmin, min, |a: bool, b: bool| a & b;
     maximum_kernel, "maximum_cpu", Maximum, max, |a: bool, b: bool| a | b;
     minimum_kernel, "minimum_cpu", Minimum, min, |a: bool, b: bool| a & b;
 }
@@ -439,4 +445,64 @@ floating_kernels! {
     mse_kernel, "mse_cpu", SquaredDifference;
     sigmoid_backward_kernel, "sigmoid_backward_cpu", SigmoidBackward;
     tanh_backward_kernel, "tanh_backward_cpu", TanhBackward;
+}
+
+macro_rules! bitwise {
+    ($($kernel:ident $op:tt;)*) => {$(
+        pub fn $kernel(iter:&mut TensorIterator)->Result<()> {
+            at_dispatch_integral_types!(iter.common_dtype(),stringify!($kernel),
+                [Bool:bool,UInt16:u16,UInt32:u32,UInt64:u64],T=>{
+                binary_kernel(iter,grain::SIMPLE,|a:T,b:T|a $op b)
+            })
+        }
+    )*};
+}
+bitwise! {
+    bitwise_and_kernel &;
+    bitwise_or_kernel |;
+    bitwise_xor_kernel ^;
+}
+
+pub fn shift_kernel(iter: &mut TensorIterator, left: bool) -> Result<()> {
+    at_dispatch_integral_types!(iter.common_dtype(),"shift_cpu",T=>{
+        binary_kernel(iter,grain::SIMPLE,|a:T,b:T|{
+            let shift=b as u64;
+            if shift>=u64::from(T::BITS) {
+                if !left && Integer::is_negative(a) { !0 } else {0}
+            } else if left { a<<b } else { a>>b }
+        })
+    })
+}
+
+pub fn heaviside_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_ordinary_types!(iter.common_dtype(),"heaviside_cpu",T=>{
+        binary_kernel(iter,grain::SIMPLE,|a:T,b:T|{
+            let zero=T::from_scalar(Scalar::Long(0));
+            if a==zero {b} else {T::from_scalar(Scalar::Bool(a>zero))}
+        })
+    })
+}
+
+pub fn gcd_kernel(iter: &mut TensorIterator, lcm: bool) -> Result<()> {
+    at_dispatch_integral_types!(iter.common_dtype(),"gcd_cpu",T=>{
+        binary_kernel(iter,grain::DIVISION,|a:T,b:T|{
+            let (mut x,mut y)=(i64::from(a).unsigned_abs(),i64::from(b).unsigned_abs());
+            let (u,v)=(x,y);
+            while y!=0 {(x,y)=(y,x%y);}
+            if lcm && x!=0 {
+                let product=(u/x).wrapping_mul(v) as T;
+                if Integer::is_negative(product){product.wrapping_neg()}else{product}
+            } else {x as T}
+        })
+    })
+}
+
+fn hypot<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().hypot(b.to_f64()))
+}
+
+pub fn hypot_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(iter.common_dtype(),"hypot_cpu",T=>{
+        cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Hypot)
+    })
 }

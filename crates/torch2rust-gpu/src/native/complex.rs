@@ -116,6 +116,7 @@ pub(super) enum Op {
     TanhHalf,
     LogicalNot,
     LogicalOr,
+    LogicalXor,
     LogicalAnd,
     Silu,
     SigmoidBackward,
@@ -272,7 +273,15 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
 #[cube]
 fn binary<F: Float>(a: F, b: F, c: F, d: F, #[comptime] op: Op) -> (F, F) {
     let zero = F::from_int(0);
-    if comptime!(op == Op::LogicalOr) {
+    if comptime!(op == Op::LogicalXor) {
+        (
+            F::cast_from(
+                ((a != zero || b != zero) && c == zero && d == zero)
+                    || (a == zero && b == zero && (c != zero || d != zero)),
+            ),
+            zero,
+        )
+    } else if comptime!(op == Op::LogicalOr) {
         (F::cast_from(a != zero || b != zero || c != zero || d != zero), zero)
     } else if comptime!(op == Op::LogicalAnd) {
         (F::cast_from((a != zero || b != zero) && (c != zero || d != zero)), zero)
@@ -361,6 +370,7 @@ impl Operation for Pointwise {
                 binary::expand::<T>(scope, x, y, u, v, Op::Add)
             }
             Op::LogicalAnd
+            | Op::LogicalXor
             | Op::LogicalOr
             | Op::SigmoidBackward
             | Op::TanhBackward

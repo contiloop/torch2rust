@@ -254,3 +254,11 @@ pub fn conj_physical_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
     crate::native::resize::resize_output(out, &x.sizes())?;
     ops::copy_::call(out, &conj(x)?, false)
 }
+
+pub fn positive(input: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        input.dtype() != ScalarType::Bool,
+        "The `+` operator, on a bool tensor is not supported."
+    );
+    Ok(input.shallow_clone())
+}

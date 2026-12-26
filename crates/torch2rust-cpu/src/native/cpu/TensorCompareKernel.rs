@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu)
+//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, mode_kernel_impl, isin_default_kernel_cpu)
 
 //! `clamp`, `where`, and the largest or smallest element along a dimension.
 

@@ -156,3 +156,21 @@ pub fn logical_not_kernel(iter: &mut TensorIterator) -> Result<()> {
         })
     })
 }
+
+pub fn bitwise_not_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_integral_types!(iter.dtype(0),"bitwise_not_cpu",[Bool:bool],T=>{
+        unary_kernel(iter,grain::SIMPLE,|a:T|!a)
+    })
+}
+
+pub fn classify_kernel(iter: &mut TensorIterator, inf: Option<f64>) -> Result<()> {
+    let dtype = iter.dtype(1);
+    if let Some(target) = inf {
+        return torch2rust_aten::at_dispatch_stored_types!(dtype,"isinf_cpu",T=>{
+            unary_kernel(iter,grain::SIMPLE,|x:T| Scalar::from(x).to_double()==target)
+        });
+    }
+    at_dispatch_ordinary_types!(dtype,"signbit_cpu",T=>{
+        unary_kernel(iter,grain::SIMPLE,|x:T|Scalar::from(x).to_double().is_sign_negative())
+    })
+}

@@ -160,3 +160,47 @@ def division():
                 yield call("divide" + tail + ".Tensor_mode", self=a, other=b, rounding_mode=mode)
                 yield call("divide" + tail + ".Scalar_mode", self=a, other=2, rounding_mode=mode)
             yield call("divide.out_mode", self=a, other=b, rounding_mode=mode, out=out_for(broadcast(a, b), FLOATS))
+
+
+@with_own_numbers(392)
+def pointwise_aliases():
+    for a, b in pairs(10, STORED):
+        for name in ("absolute", "negative", "positive"):
+            yield call(name, self=a)
+        for name in ("multiply", "subtract", "greater", "greater_equal", "less", "less_equal", "not_equal"):
+            yield call(name + ".Tensor", self=a, other=b)
+            yield call(name + ".Scalar", self=a, other=-2)
+        yield call("clip", self=a, min=-2, max=1)
+        yield call("clip.Tensor", self=a, min=b, max=None)
+
+
+@with_own_numbers(393)
+def bits():
+    for dtype in ("bool", "uint8", "int32", "int64"):
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype, value=[0, 1, 2])
+        yield call("bitwise_not", self=a)
+        yield call("logical_xor", "cpu", self=a, other=b)
+        yield call("logical_xor_", "cpu", self=a, other=b)
+        for name in ("and", "or", "xor", "left_shift", "right_shift"):
+            base = "bitwise_" + name
+            scalar = "Tensor_Scalar" if "shift" in name else "Scalar"
+            yield call(base + ".Tensor", self=a, other=b)
+            yield call(base + "." + scalar, self=a, other=1)
+            yield call(base + ".Scalar_Tensor", self=1, other=b)
+            alias = {"left_shift": "lshift", "right_shift": "rshift"}.get(name, name)
+            for prefix in ("", "i"):
+                yield call("__" + prefix + alias + "__.Tensor", self=a, other=b)
+                yield call("__" + prefix + alias + "__.Scalar", "cpu" if prefix and "shift" in name else "meta", self=a, other=1)
+
+
+@with_own_numbers(394)
+def pointwise_extrema():
+    for dtype in COMPUTED:
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype)
+        for name in ("fmin", "fmax", "hypot", "gcd", "lcm"):
+            yield call(name, self=a, other=b)
+        yield call("heaviside", self=a, values=b)
+        for name in ("signbit", "isinf", "isposinf", "isneginf"):
+            yield call(name, self=a)
