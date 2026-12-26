@@ -84,6 +84,9 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Unreduced spatial NLL loss on CUDA.** PyTorch 2.12.1 leaves the additional scalar
+  `total_weight` unwritten in `nll_loss2d_forward`. torch2rust returns zero, like the CPU
+  and the equivalent CUDA `nll_loss_forward` on flattened pixels.
 - **Complex scatter multiplication on MPS.** PyTorch 2.12.1 multiplies the components separately.
   For instance, `(1+2j) * (2-2j)` gives `2-4j` there. We follow the CPU complex product `6+2j`.
 - **Negative views on MPS.** PyTorch 2.12.1 can lose the negative bit when copying a view on MPS.

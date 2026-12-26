@@ -33,6 +33,18 @@ def logical_values(call, result):
     if "results" not in result:
         return result
     op, args = call["op"], call["args"]
+    if op == "nll_loss2d_forward" and args["reduction"] == 0:
+        # NLLLoss2d.cu returns without writing total_weight. Passing 12 and 42
+        # to the out variant returns 12 and 42 respectively. The equivalent
+        # CUDA row loss initializes it, as does LossNLL2d.cpp. Check only that
+        # scalar by this path, keeping the spatial loss and both layouts.
+        x = aten_ops.convert(args["self"], "cuda")
+        target = aten_ops.convert(args["target"], "cuda")
+        weight = aten_ops.convert(args["weight"], "cuda")
+        rows = x.movedim(1, -1).reshape(target.numel(), x.size(1))
+        _, total = torch.ops.aten.nll_loss_forward(rows, target.flatten(), weight, 0, args["ignore_index"])
+        result["results"][1]["values"] = aten_ops.describe(total, [], True)["values"]
+        return result
     if op == "native_group_norm_backward":
         # Internal channel sums use raw pointers, while dX uses strided views.
         names = ("input", "grad_out")

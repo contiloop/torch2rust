@@ -637,7 +637,7 @@ pub(crate) fn nll_kernel(
         let command = walks.iter().fold(command, |command, walk| command.dims(&walk.strides));
         queue.push(command.i64(*ignore_index))?;
         // The total weight is 0 then, as in the original.
-        return super::copy::fill_zero(&mut queue, total, 4);
+        return super::copy::fill_zero(&mut queue, total, elem.nbytes());
     }
     let kernel =
         Nll::Sum { elem, target: class, rank, has_weight, is_mean: is_mean && !is_divided };
