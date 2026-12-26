@@ -10,7 +10,7 @@ DTYPES = [
     torch.uint8, torch.int8, torch.int16, torch.int32, torch.int64,
     torch.uint16, torch.uint32, torch.uint64, torch.bool,
     torch.float16, torch.bfloat16, torch.float32, torch.float64,
-    torch.complex64, torch.complex128,
+    torch.complex32, torch.complex64, torch.complex128,
 ]  # fmt: skip
 INTEGERS = [
     0, 1, -1, 2, 127, 128, 255, 256, -127, -128, -129, -255, -256, -257, 32767, 32768, -32768,
@@ -47,6 +47,8 @@ def casts():
             keeps_sign = source.is_signed or source.is_complex
             numbers = values + (negative if wraps and keeps_sign else [])
             tensor = torch.tensor(numbers, dtype=torch.float64).to(source)
+            if source.is_complex:
+                tensor.imag.copy_(torch.arange(len(numbers)) + 1)
 
             # One element at a time: the copy kernel converts longer tensors with vector
             # instructions, which turn negative numbers into 0 instead of wrapping for uint8 and uint16.
@@ -60,8 +62,11 @@ def cases():
     yield from casts()
     for dtype in DTYPES:
         for value in [True, False, *INTEGERS, *FLOATS, *COMPLEX]:
-            # One element would take a shortcut that allows overflow for half precision.
+            # Half checks overflow only in the multi-element kernel. ComplexHalf
+            # checks it only in the single-element path (the kernel checks complex64).
             def fill(value=value, dtype=dtype):
+                if dtype == torch.complex32:
+                    return torch.empty(1, dtype=dtype).fill_(value).repeat(2)
                 return torch.empty(2, dtype=dtype).fill_(value)
 
             fails = False
