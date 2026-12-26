@@ -13,3 +13,4 @@ aten 999 division
 aten 1000 pointwise_aliases
 aten 1010 bits
 aten 1020 pointwise_extrema
+aten 1030 transcendental

@@ -101,6 +101,11 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // PyTorch defines these in-place derivatives solely to raise an error.
+        // test_inplace_inverse_hyperbolic compares that error on both implementations.
+        "acosh_: self",
+        "asinh_: self",
+        "atanh_: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",

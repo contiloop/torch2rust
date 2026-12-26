@@ -13,6 +13,21 @@ mod unary_ops;
 
 kernel_family! { pointwise
     GpuKernels {
+        acos_out: |it,_,_| real_kernel(it,Real::Acos),
+        asin_out: |it,_,_| real_kernel(it,Real::Asin),
+        atan_out: |it,_,_| real_kernel(it,Real::Atan),
+        acosh_out: |it,_,_| real_kernel(it,Real::Acosh),
+        asinh_out: |it,_,_| real_kernel(it,Real::Asinh),
+        atanh_out: |it,_,_| real_kernel(it,Real::Atanh),
+        sinh_out: |it,_,_| real_kernel(it,Real::Sinh),
+        cosh_out: |it,_,_| real_kernel(it,Real::Cosh),
+        tan_out: |it,_,_| real_kernel(it,Real::Tan),
+        exp2_out: |it,_,_| real_kernel(it,Real::Exp2),
+        expm1_out: |it,_,_| real_kernel(it,Real::Expm1),
+        log2_out: |it,_,_| real_kernel(it,Real::Log2),
+        log10_out: |it,_,_| real_kernel(it,Real::Log10),
+        sinc_out: |it,_,_| real_kernel(it,Real::Sinc),
+        atan2_out: |it,_,_,_| real_binary_kernel(it,RealBinary::Atan2),
         fmax_out: |it,_,_,_| binary_kernel(it,Binary::Fmax),
         fmin_out: |it,_,_,_| binary_kernel(it,Binary::Fmin),
         gcd_out: |it,_,_,_| binary_kernels::gcd_kernel(it,false),

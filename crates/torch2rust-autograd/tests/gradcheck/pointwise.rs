@@ -65,6 +65,23 @@ const ELEMENTWISE: &[Case] = cases! {
     "fmax" [M, &[3]], |x| ops::fmax::call(&x[0],&x[1]);
     "fmin" [M, &[3]], |x| ops::fmin::call(&x[0],&x[1]);
     "hypot" [M, &[3]], |x| ops::hypot::call(&x[0],&x[1]);
+    "acos" [M], |x| ops::acos::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "asin" [M], |x| ops::asin::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "atan" [M], |x| ops::atan::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "acosh" [M], |x| ops::acosh::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(2.0)?);
+    "asinh" [M], |x| ops::asinh::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "atanh" [M], |x| ops::atanh::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "sinh" [M], |x| ops::sinh::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "cosh" [M], |x| ops::cosh::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "tan" [M], |x| ops::tan::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "exp2" [M], |x| ops::exp2::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "expm1" [M], |x| ops::expm1::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "log2" [M], |x| ops::log2::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "log10" [M], |x| ops::log10::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "sinc" [M], |x| ops::sinc::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "rad2deg" [M], |x| ops::rad2deg::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "deg2rad" [M], |x| ops::deg2rad::call(&x[0].try_mul_scalar(0.23)?.try_add_scalar(0.2)?);
+    "atan2" [M,M], |x|ops::atan2::call(&x[0],&x[1]);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);
@@ -116,4 +133,6 @@ const ELEMENTWISE: &[Case] = cases! {
 
 tests! { elementwise ELEMENTWISE }
 
-pub(super) const NOT_CHECKED: &[&str] = &[];
+// These nodes only raise the in-place derivative error in derivatives.yaml.
+// test_inplace_inverse_hyperbolic checks the errors against PyTorch.
+pub(super) const NOT_CHECKED: &[&str] = &["AcoshBackward1","AsinhBackward1","AtanhBackward1"];

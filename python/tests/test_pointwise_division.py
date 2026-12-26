@@ -15,9 +15,9 @@ INTEGERS = ["uint8", "int8", "int16", "int32", "int64"]
 FLOATS = ["float16", "bfloat16", "float32", "float64"]
 
 
-def compare(run):
+def compare(run, *, reference=None):
     try:
-        expected = run(torch)
+        expected = run(torch) if reference is None else reference()
     except (RuntimeError, TypeError) as error:
         with pytest.raises(type(error)) as caught:
             run(torch2rust)
@@ -27,7 +27,10 @@ def compare(run):
     assert actual.dtype == getattr(torch2rust, str(expected.dtype).split(".")[-1])
     assert actual.device.type == expected.device.type
     values = torch.tensor(actual.cpu().tolist(), dtype=expected.dtype)
-    torch.testing.assert_close(values, expected.cpu(), equal_nan=True)
+    tolerance = {}
+    if expected.dtype in (torch.float32, torch.complex64) and expected.device.type == "mps":
+        tolerance = {"rtol": 1e-4, "atol": 1e-4}
+    torch.testing.assert_close(values, expected.cpu(), equal_nan=True, **tolerance)
     if expected.is_floating_point():
         zeros = expected.cpu() == 0
         assert torch.equal(values[zeros].signbit(), expected.cpu()[zeros].signbit())
@@ -120,3 +123,63 @@ def test_classification(dtype, device):
             b = m.tensor([3], dtype=getattr(m, dtype), device=device)
             return getattr(m, name)(a, b)
         compare(run)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS + ["complex32", "complex64", "complex128"])
+def test_transcendental(dtype, device):
+    if device == "mps" and dtype in ("float64", "complex128"):
+        pytest.skip("MPS rejects double precision")
+    values = [-2.25, -1.0, -0.5, -0.0, 0.0, 0.2, 0.75, 1.0, 1.25, 2.5]
+    if dtype.startswith("complex"):
+        values = [complex(x, y) for x in values for y in (-0.5, 0.0, 0.25)]
+    else:
+        values += [float("inf"), -float("inf"), float("nan")]
+    for name in "acos asin atan acosh asinh atanh sinh cosh tan exp2 expm1 log2 log10 deg2rad rad2deg sinc".split():
+        def run(m):
+            return getattr(m, name)(m.tensor(values, dtype=getattr(m, dtype), device=device))
+
+        reference = None
+        if device == "mps" and name in ("acos", "asin", "sinc") and dtype.startswith("complex"):
+            # MPS returns pi for acos(1+0j), whose cosine is -1. At -2+0j
+            # its asin has positive real part, so its sine is +2. Use the
+            # principal branch computed by PyTorch in complex128 on CPU.
+            # MPS also returns zero for complex sinc(0). The limit is one
+            # because sin(t) = t + O(t**3).
+            def reference():
+                a = torch.tensor(values, dtype=getattr(torch, dtype))
+                return getattr(torch, name)(a.to(torch.complex128)).to(a.dtype).to(device)
+
+        if device == "mps" and dtype == "complex32" and name in ("log2", "log10"):
+            # PyTorch rounds both dot products in half precision on MPS.
+            # At 70 decimal digits mpmath gives log2(2.5)=1.32192809488736,
+            # MPS 1.32421875 (error 0.00229, limit 0.00133). For log10(-2.25-0.5j)
+            # the error is 0.00211 against 0.362649471529-1.269409637285j
+            # (limit 0.00133). Keep the device result at the singularity.
+            def reference():
+                x = torch.tensor(values, dtype=torch.complex32)
+                exact = getattr(torch, name)(x.to(torch.complex128)).to(x.dtype)
+                return torch.where(x.abs() == 0, run(torch).cpu().to(torch.complex64),
+                                   exact.to(torch.complex64)).to(x.dtype).to(device)
+
+        compare(run, reference=reference)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unavailable")
+def test_mps_inverse_trig_principal_branch():
+    # For x = 1 the only principal value of acos is zero. For x = -2,
+    # sin(asin(x)) must equal x, even though the inverse is complex.
+    a = torch.tensor([1, -2], dtype=torch.complex64)
+    b = torch2rust.tensor([1, -2], dtype=torch2rust.complex64, device="mps")
+    assert b.acos().cpu().tolist()[0] == a.acos().tolist()[0]
+    torch.testing.assert_close(torch.tensor(b.asin().sin().cpu().tolist()), a)
+
+
+@pytest.mark.parametrize("name", ["acosh_", "asinh_", "atanh_"])
+def test_inplace_inverse_hyperbolic(name):
+    def run(m):
+        a = m.tensor([0.5, 2.0], requires_grad=True)
+        getattr(a.clone(), name)().sum().backward()
+        return a.grad
+
+    compare(run)

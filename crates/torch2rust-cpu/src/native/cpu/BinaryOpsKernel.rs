@@ -88,6 +88,7 @@ vec_op! {
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
     Fmax: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.maximum(b)));
     Fmin: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.minimum(b)));
+    Atan2: long |[a,b]| a.map2(b,atan2_value);
     Hypot: long |[a,b]| a.map2(b,hypot);
     Maximum: |[a, b]| a.maximum(b);
     Minimum: |[a, b]| a.minimum(b);
@@ -494,6 +495,16 @@ pub fn gcd_kernel(iter: &mut TensorIterator, lcm: bool) -> Result<()> {
                 if Integer::is_negative(product){product.wrapping_neg()}else{product}
             } else {x as T}
         })
+    })
+}
+
+fn atan2_value<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().atan2(b.to_f64()))
+}
+
+pub fn atan2_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(iter.common_dtype(),"atan2_cpu",T=>{
+        cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Atan2)
     })
 }
 

@@ -2,8 +2,8 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/BinaryOps.mm
 //   replaced aten/src/ATen/native/mps/operations/BinaryKernel.h
-//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: atan2, complex, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
-//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: atan2, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/operations/BinaryKernel.mm (missing: complex, copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
+//   partial aten/src/ATen/native/mps/kernels/BinaryKernel.metal (missing: copysign, igamma, logaddexp, nextafter, polar, polynomials, xlogy, zeta)
 //   replaced aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu
 //   replaced aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu
@@ -21,7 +21,7 @@
 //   replaced aten/src/ATen/native/cuda/MaxMinElementwiseKernel.cu
 //   replaced aten/src/ATen/native/cuda/GcdLcmKernel.cu
 //   replaced aten/src/ATen/native/cuda/StepKernel.cu
-//   partial aten/src/ATen/native/cuda/BinaryGeometricKernels.cu (missing: atan2)
+//   replaced aten/src/ATen/native/cuda/BinaryGeometricKernels.cu
 //   replaced aten/src/ATen/native/cuda/Pow.cuh
 //   replaced aten/src/ATen/native/cuda/PowKernel.cu
 
@@ -63,6 +63,7 @@ operations! {
 
 operations! {
     RealBinary {
+        Atan2 => atan2(a,b),
         Hypot => hypot(a,b),
         Div => div(a, b),
         Fmod => fmod(a,b),
@@ -694,6 +695,11 @@ fn fmin<E: Numeric>(a: E, b: E) -> E {
 fn heaviside<E: Numeric>(a: E, b: E) -> E {
     let zero = E::from_int(0);
     select(a == zero, b, E::cast_from(a > zero))
+}
+
+#[cube]
+fn atan2<F: Float>(a: F, b: F) -> F {
+    a.atan2(b)
 }
 
 #[cube]

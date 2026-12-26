@@ -143,7 +143,13 @@ pub fn write_node(
         w.line("}");
     }
     w.line("");
-    w.line("fn apply(self: Arc<Self>, grads: VariableList) -> Result<VariableList> {");
+    // Some in-place operators only raise the error specified in derivatives.yaml.
+    let arg = if info.derivatives.iter().all(|d| d.formula.starts_with("not_implemented(")) {
+        "_grads"
+    } else {
+        "grads"
+    };
+    w.line(format!("fn apply(self: Arc<Self>, {arg}: VariableList) -> Result<VariableList> {{"));
     write_apply(w, definitions, info, &variables)?;
     w.line("}");
     w.line("}");

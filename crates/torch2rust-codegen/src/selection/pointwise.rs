@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+acos acos_ asin asin_ atan atan_ acosh acosh_ asinh asinh_ atanh atanh_ sinh sinh_ cosh cosh_ tan tan_ exp2 exp2_ expm1 expm1_ log2 log2_ log10 log10_ sinc sinc_ arccos arccos_ arcsin arcsin_ arctan arctan_ arccosh arccosh_ arcsinh arcsinh_ arctanh arctanh_ arctan2 arctan2_ deg2rad deg2rad_ rad2deg rad2deg_ atan2 atan2_
 bitwise_and bitwise_and_ bitwise_or bitwise_or_ bitwise_xor bitwise_xor_ bitwise_not bitwise_not_ logical_xor logical_xor_
 bitwise_left_shift bitwise_left_shift_ bitwise_right_shift bitwise_right_shift_ __and__ __iand__ __or__ __ior__ __xor__ __ixor__
 __lshift__ __ilshift__ __rshift__ __irshift__
@@ -24,4 +25,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (181, 390, 0);
+pub const COUNTS: (usize, usize, usize) = (229, 462, 0);

@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/mps/operations/UnaryOps.mm (missing: conj_physical, logit)
-//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: acos, angle, asin, atan, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
-//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: acos, angle, asin, atan, cosh, digamma, erf, erfc, erfinv, exp2, expm1, lgamma, log10, log2, polygamma, sinc, sinh, tan)
+//   partial aten/src/ATen/native/mps/operations/UnaryKernel.mm (missing: angle, digamma, erf, erfc, erfinv, lgamma, polygamma)
+//   partial aten/src/ATen/native/mps/kernels/UnaryKernel.metal (missing: angle, digamma, erf, erfc, erfinv, lgamma, polygamma)
 //   replaced aten/src/ATen/native/cuda/AbsKernel.cu
 //   partial aten/src/ATen/native/cuda/UnaryFractionKernels.cu (missing: round with decimals)
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAcosKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAcoshKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAsinKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAsinhKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAtanKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricAtanhKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricCoshKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricSinhKernel.cu
+//   replaced aten/src/ATen/native/cuda/UnaryGeometricTanKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu
 //   replaced aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu
-//   partial aten/src/ATen/native/cuda/UnaryLogKernels.cu (missing: log10, log2)
-//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: expm1, frexp, nan_to_num)
+//   replaced aten/src/ATen/native/cuda/UnaryLogKernels.cu
+//   partial aten/src/ATen/native/cuda/UnaryOpsKernel.cu (missing: frexp, nan_to_num)
 //   replaced aten/src/ATen/native/cuda/UnarySignKernels.cu
 
 //! Functions of one element.
@@ -23,6 +32,20 @@ use torch2rust_c10::{Result, Scalar};
 operations! {
     /// Functions of real numbers.
     Real {
+        Acos => acos(x),
+        Asin => asin(x),
+        Atan => atan(x),
+        Acosh => acosh(x),
+        Asinh => asinh(x),
+        Atanh => atanh(x),
+        Sinh => sinh(x),
+        Cosh => cosh(x),
+        Tan => tan(x),
+        Exp2 => exp2(x),
+        Expm1 => expm1(x),
+        Log2 => log2(x),
+        Log10 => log10(x),
+        Sinc => sinc(x),
         Cos => cos(x),
         Ceil => ceil(x),
         Exp => exp(x),
@@ -52,6 +75,77 @@ operations! {
         Neg => neg(x),
         Sign => sign(x),
     }
+}
+
+#[cube]
+fn acos<F: Float>(x: F) -> F {
+    x.acos()
+}
+
+#[cube]
+fn asin<F: Float>(x: F) -> F {
+    x.asin()
+}
+
+#[cube]
+fn atan<F: Float>(x: F) -> F {
+    x.atan()
+}
+
+#[cube]
+fn acosh<F: Float>(x: F) -> F {
+    x.acosh()
+}
+
+#[cube]
+fn asinh<F: Float>(x: F) -> F {
+    x.asinh()
+}
+
+#[cube]
+fn atanh<F: Float>(x: F) -> F {
+    x.atanh()
+}
+
+#[cube]
+fn sinh<F: Float>(x: F) -> F {
+    x.sinh()
+}
+
+#[cube]
+fn cosh<F: Float>(x: F) -> F {
+    x.cosh()
+}
+
+#[cube]
+fn tan<F: Float>(x: F) -> F {
+    x.tan()
+}
+
+#[cube]
+fn exp2<F: Float>(x: F) -> F {
+    (x * F::new(core::f32::consts::LN_2)).exp()
+}
+
+#[cube]
+fn expm1<F: Float>(x: F) -> F {
+    select(x==F::from_int(0),x,x.exp_m1())
+}
+
+#[cube]
+fn log2<F: Float>(x: F) -> F {
+    x.ln() / F::new(core::f32::consts::LN_2)
+}
+
+#[cube]
+fn log10<F: Float>(x: F) -> F {
+    x.ln() / F::new(core::f32::consts::LN_10)
+}
+
+#[cube]
+fn sinc<F: Float>(x: F) -> F {
+    let y = x * F::new(core::f32::consts::PI);
+    select(x == F::from_int(0), F::from_int(1), y.sin() / y)
 }
 
 #[cube]
@@ -187,6 +281,20 @@ pub(crate) fn real_kernel(iter: &TensorIterator, op: Real) -> Result<()> {
             Real::Rsqrt => Op::Rsqrt,
             Real::Tanh => Op::Tanh,
             Real::Sin => Op::Sin,
+            Real::Acos => Op::Acos,
+            Real::Asin => Op::Asin,
+            Real::Atan => Op::Atan,
+            Real::Acosh => Op::Acosh,
+            Real::Asinh => Op::Asinh,
+            Real::Atanh => Op::Atanh,
+            Real::Sinh => Op::Sinh,
+            Real::Cosh => Op::Cosh,
+            Real::Tan => Op::Tan,
+            Real::Exp2 => Op::Exp2,
+            Real::Expm1 => Op::Expm1,
+            Real::Log2 => Op::Log2,
+            Real::Log10 => Op::Log10,
+            Real::Sinc => Op::Sinc,
             Real::Cos => Op::Cos,
             Real::Exp => Op::Exp,
             Real::Sqrt => Op::Sqrt,

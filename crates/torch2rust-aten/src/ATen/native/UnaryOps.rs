@@ -262,3 +262,12 @@ pub fn positive(input: &Tensor) -> Result<Tensor> {
     );
     Ok(input.shallow_clone())
 }
+
+pub fn angle_units(a: &Tensor, out: Option<&Tensor>, factor: f64) -> Result<Tensor> {
+    torch_check!(!a.is_complex(), "angle conversion is not supported for complex tensors.");
+    let b = crate::scalar_ops::wrapped_scalar_tensor_for(factor.into(), a)?;
+    match out {
+        Some(out) => ops::mul_out::call(a, &b, out),
+        None => ops::mul::call(a, &b),
+    }
+}

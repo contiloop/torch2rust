@@ -204,3 +204,15 @@ def pointwise_extrema():
         yield call("heaviside", self=a, values=b)
         for name in ("signbit", "isinf", "isposinf", "isneginf"):
             yield call(name, self=a)
+
+
+@with_own_numbers(395)
+def transcendental():
+    names = """acos asin atan acosh asinh atanh sinh cosh tan exp2 expm1 log2 log10 deg2rad rad2deg sinc
+               arccos arcsin arctan arccosh arcsinh arctanh""".split()
+    for dtype in STORED:
+        a = T([2, 3], dtype, "stepped")
+        for name in names:
+            yield call(name, self=a)
+        for name in ("atan2", "arctan2"):
+            yield call(name, self=a, other=T([3], dtype))

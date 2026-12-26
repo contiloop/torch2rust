@@ -18,6 +18,36 @@ use torch2rust_aten::{
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType};
 
+macro_rules! real_functions {
+    ($($name:ident => $f:ident;)*) => {$(
+        fn $name<T: Real>(x:T)->T {T::from_f64(x.to_f64().$f())}
+    )*};
+}
+real_functions! {
+    acos_value => acos;
+    asin_value => asin;
+    atan_value => atan;
+    acosh_value => acosh;
+    asinh_value => asinh;
+    atanh_value => atanh;
+    sinh_value => sinh;
+    cosh_value => cosh;
+    tan_value => tan;
+    exp2_value => exp2;
+    expm1_value => exp_m1;
+    log2_value => log2;
+    log10_value => log10;
+}
+
+fn sinc_value<T: Real>(x: T) -> T {
+    if size_of::<T>() == 4 {
+        let y = (x.to_f64() as f32) * std::f32::consts::PI;
+        return T::from_f64(if y == 0.0 { 1.0 } else { f64::from(y.sin() / y) });
+    }
+    let y = x.to_f64() * std::f64::consts::PI;
+    T::from_f64(if y == 0.0 { 1.0 } else { y.sin() / y })
+}
+
 vec_op! {
     Abs: |[x]| x.abs();
     Neg: |[x]| -x;
@@ -40,6 +70,20 @@ vec_op! {
     Exp: long |[x]| x.exp();
     Log: long |[x]| x.log();
     Log1p: long |[x]| x.log1p();
+    Acos: long |[x]| x.map(acos_value);
+    Asin: long |[x]| x.map(asin_value);
+    Atan: long |[x]| x.map(atan_value);
+    Acosh: long |[x]| x.map(acosh_value);
+    Asinh: long |[x]| x.map(asinh_value);
+    Atanh: long |[x]| x.map(atanh_value);
+    Sinh: long |[x]| x.map(sinh_value);
+    Cosh: long |[x]| x.map(cosh_value);
+    Tan: long |[x]| x.map(tan_value);
+    Exp2: long |[x]| x.map(exp2_value);
+    Expm1: long |[x]| x.map(expm1_value);
+    Log2: long |[x]| x.map(log2_value);
+    Log10: long |[x]| x.map(log10_value);
+    Sinc: long |[x]| x.map(sinc_value);
     Sin: long |[x]| x.sin();
     Cos: long |[x]| x.cos();
     Tanh: long |[x]| x.tanh();
@@ -63,11 +107,25 @@ floating_kernels! {
     exp_kernel, "vml_cpu", FUNCTION, Exp;
     log_kernel, "vml_cpu", FUNCTION, Log;
     log1p_kernel, "vml_cpu", FUNCTION, Log1p;
+    acos_kernel, "acos_cpu", FUNCTION, Acos;
+    asin_kernel, "asin_cpu", FUNCTION, Asin;
+    atan_kernel, "atan_cpu", FUNCTION, Atan;
+    acosh_kernel, "acosh_cpu", FUNCTION, Acosh;
+    asinh_kernel, "asinh_cpu", FUNCTION, Asinh;
+    atanh_kernel, "atanh_cpu", FUNCTION, Atanh;
+    sinh_kernel, "sinh_cpu", FUNCTION, Sinh;
+    cosh_kernel, "cosh_cpu", FUNCTION, Cosh;
+    tan_kernel, "tan_cpu", FUNCTION, Tan;
+    exp2_kernel, "exp2_cpu", FUNCTION, Exp2;
+    expm1_kernel, "expm1_cpu", FUNCTION, Expm1;
+    log2_kernel, "log2_cpu", FUNCTION, Log2;
+    log10_kernel, "log10_cpu", FUNCTION, Log10;
+    sinc_kernel, "sinc_cpu", FUNCTION, Sinc;
     sin_kernel, "vml_cpu", FUNCTION, Sin;
     cos_kernel, "vml_cpu", FUNCTION, Cos;
     tanh_kernel, "vml_cpu", FUNCTION, Tanh;
     sqrt_kernel, "vml_cpu", DIVISION, Sqrt;
-    rsqrt_kernel, "rsqrt_cpu", DIVISION, Rsqrt;
+    rsqrt_opmath_kernel, "rsqrt_cpu", DIVISION, Rsqrt;
     reciprocal_kernel, "reciprocal_cpu", DIVISION, Reciprocal;
     ceil_kernel, "vml_cpu", SIMPLE, Ceil;
     trunc_kernel, "vml_cpu", SIMPLE, Trunc;
@@ -173,4 +231,16 @@ pub fn classify_kernel(iter: &mut TensorIterator, inf: Option<f64>) -> Result<()
     at_dispatch_ordinary_types!(dtype,"signbit_cpu",T=>{
         unary_kernel(iter,grain::SIMPLE,|x:T|Scalar::from(x).to_double().is_sign_negative())
     })
+}
+
+// The half kernel rounds the root to storage precision before taking the reciprocal.
+// The distinction is visible in the forward derivative of asinh at -1.25.
+pub fn rsqrt_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1) == ScalarType::Half && cfg!(target_arch = "aarch64") {
+        use torch2rust_c10::f16;
+        return unary_kernel(iter, grain::DIVISION, |x: f16| {
+            f16::ONE / f16::from_f32(x.to_f32().sqrt())
+        });
+    }
+    rsqrt_opmath_kernel(iter)
 }

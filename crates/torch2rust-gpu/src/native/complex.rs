@@ -116,6 +116,22 @@ pub(super) enum Op {
     TanhHalf,
     LogicalNot,
     LogicalOr,
+    Acos,
+    Asin,
+    Atan,
+    Acosh,
+    Asinh,
+    Atanh,
+    Sinh,
+    Cosh,
+    Tan,
+    Exp2,
+    Expm1,
+    Log2,
+    Log10,
+    Sinc,
+    TanHalf,
+    Expm1Half,
     LogicalXor,
     LogicalAnd,
     Silu,
@@ -188,7 +204,77 @@ fn unary<F: Float>(x: F, y: F, #[comptime] op: Op) -> (F, F) {
     let zero = F::from_int(0);
     let one = F::from_int(1);
     let half = F::new(0.5_f32);
-    if comptime!(op == Op::TanhHalf) {
+    if comptime!(op == Op::TanHalf) {
+        let a = torch2rust_c10::f16::cast_from(x.tan());
+        let b = torch2rust_c10::f16::cast_from(y.tanh());
+        let c = -a * b;
+        let d = torch2rust_c10::f16::from_int(1) + c * c;
+        let ac = torch2rust_c10::f16::cast_from(F::cast_from(a) * F::cast_from(c));
+        (F::cast_from((a + b * c) / d), F::cast_from((b - ac) / d))
+    } else if comptime!(op == Op::Expm1Half) {
+        let r = x.exp();
+        let h = (half * y).sin();
+        let real = F::cast_from(torch2rust_c10::f16::cast_from(r * y.cos())) - one;
+        (
+            select(x * x + y * y < F::new(0.0001_f32), x.exp_m1() * y.cos() - (h + h) * h, real),
+            r * y.sin(),
+        )
+    } else if comptime!(op == Op::Log2 || op == Op::Log10) {
+        let scale = if comptime!(op == Op::Log2) {
+            F::new(core::f32::consts::LOG2_E)
+        } else {
+            F::new(core::f32::consts::LOG10_E)
+        };
+        (
+            magnitude::<F>(x, y).ln() * scale,
+            select(x == zero && y == zero, F::new(f32::NAN), y.atan2(x) * scale),
+        )
+    } else if comptime!(op == Op::Exp2) {
+        let k = F::new(core::f32::consts::LN_2);
+        let r = (k * x).exp();
+        (r * (k * y).cos(), r * (k * y).sin())
+    } else if comptime!(op == Op::Expm1) {
+        let h = (half * y).sin();
+        (x.exp_m1() * y.cos() - (h + h) * h, x.exp() * y.sin())
+    } else if comptime!(op == Op::Sinh) {
+        (x.sinh() * y.cos(), x.cosh() * y.sin())
+    } else if comptime!(op == Op::Cosh) {
+        (x.cosh() * y.cos(), x.sinh() * y.sin())
+    } else if comptime!(op == Op::Tan) {
+        let r = (-(y.abs() + y.abs())).exp();
+        let denom = one + r * r + (r + r) * (x + x).cos();
+        let imag = (one - r * r) / denom;
+        ((r + r) * (x + x).sin() / denom, select(y < zero, -imag, imag))
+    } else if comptime!(op == Op::Sinc) {
+        let pi = F::new(core::f32::consts::PI);
+        let a = pi * x;
+        let b = pi * y;
+        let (re, im) = div::<F>(a.sin() * b.cosh(), a.cos() * b.sinh(), a, b);
+        let origin = x == zero && y == zero;
+        (select(origin, one, re), select(origin, zero, im))
+    } else if comptime!(op == Op::Atanh || op == Op::Atan) {
+        let u = if comptime!(op == Op::Atan) { -y } else { x };
+        let v = if comptime!(op == Op::Atan) { x } else { y };
+        let re = half * (magnitude::<F>(u + one, v).ln() - magnitude::<F>(u - one, v).ln());
+        let im = half * (v + v).atan2(one - u * u - v * v);
+        if comptime!(op == Op::Atan) { (im, -re) } else { (re, im) }
+    } else if comptime!(op == Op::Asin || op == Op::Acos || op == Op::Acosh || op == Op::Asinh) {
+        let u = if comptime!(op == Op::Asinh) { -y } else { x };
+        let v = if comptime!(op == Op::Asinh) { x } else { y };
+        let radius = half * magnitude::<F>(u + one, v) + half * magnitude::<F>(u - one, v);
+        let ratio = (u / radius).min(one).max(-one);
+        let h = radius.max(one).acosh();
+        let signed = select(v < zero, -h, h);
+        if comptime!(op == Op::Asin) {
+            (ratio.asin(), signed)
+        } else if comptime!(op == Op::Acos) {
+            (ratio.acos(), -signed)
+        } else if comptime!(op == Op::Acosh) {
+            (h, select(v < zero, -ratio.acos(), ratio.acos()))
+        } else {
+            (signed, -ratio.asin())
+        }
+    } else if comptime!(op == Op::TanhHalf) {
         // Metal forms the numerator and denominator pairs from float32,
         // then multiplies and subtracts the rounded half components.
         let a = x.tanh();
@@ -405,6 +491,15 @@ pub(super) fn pointwise(iter: &TensorIterator, op: Op, constant: Option<Scalar>)
             format!("{op:?}").to_lowercase()
         ));
     }
+    let op = if device.is_mps() && iter.dtype(0) == ScalarType::ComplexHalf {
+        match op {
+            Op::Tan => Op::TanHalf,
+            Op::Expm1 => Op::Expm1Half,
+            _ => op,
+        }
+    } else {
+        op
+    };
     let op = if device.is_cuda() && op == Op::Reciprocal {
         Op::ReciprocalCuda
     } else if op == Op::Tanh && iter.device(0).is_mps() && iter.dtype(0) == ScalarType::ComplexHalf

@@ -85,6 +85,11 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- On MPS, PyTorch 2.12.1 returns π for complex `acos(1)` and a value whose sine is 2 for complex
+  `asin(-2)`. torch2rust follows the principal branch used on the CPU. The inverse identities are
+  checked in `python/tests/test_pointwise_division.py`. For complex `sinc(0)`, torch2rust uses the
+  limit of one, as on the CPU. PyTorch on MPS returns zero.
+
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
 

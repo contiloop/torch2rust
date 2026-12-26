@@ -960,7 +960,7 @@ aten/src/ATen/native/cuda/BinaryBitwiseOpsKernels.cu,replaced,crates/torch2rust-
 aten/src/ATen/native/cuda/BinaryDivFloorKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryDivTrueKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryDivTruncKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
-aten/src/ATen/native/cuda/BinaryGeometricKernels.cu,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2
+aten/src/ATen/native/cuda/BinaryGeometricKernels.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryInternal.h,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryLogicalOpsKernels.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/BinaryMiscBackwardOpsKernels.cu,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,logit_backward
@@ -1155,20 +1155,20 @@ aten/src/ATen/native/cuda/TriangularOps.cu,partial,crates/torch2rust-gpu/src/nat
 aten/src/ATen/native/cuda/UnaryComplexKernels.cu,todo,,
 aten/src/ATen/native/cuda/UnaryFractionKernels.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,round with decimals
 aten/src/ATen/native/cuda/UnaryGammaKernels.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAcosKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAcoshKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAsinKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAsinhKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAtanKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricAtanhKernel.cu,todo,,
+aten/src/ATen/native/cuda/UnaryGeometricAcosKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricAcoshKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricAsinKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricAsinhKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricAtanKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricAtanhKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
 aten/src/ATen/native/cuda/UnaryGeometricCosKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
-aten/src/ATen/native/cuda/UnaryGeometricCoshKernel.cu,todo,,
+aten/src/ATen/native/cuda/UnaryGeometricCoshKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
 aten/src/ATen/native/cuda/UnaryGeometricSinKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
-aten/src/ATen/native/cuda/UnaryGeometricSinhKernel.cu,todo,,
-aten/src/ATen/native/cuda/UnaryGeometricTanKernel.cu,todo,,
+aten/src/ATen/native/cuda/UnaryGeometricSinhKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryGeometricTanKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
 aten/src/ATen/native/cuda/UnaryGeometricTanhKernel.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
-aten/src/ATen/native/cuda/UnaryLogKernels.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,log10 log2
-aten/src/ATen/native/cuda/UnaryOpsKernel.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,expm1 frexp nan_to_num
+aten/src/ATen/native/cuda/UnaryLogKernels.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
+aten/src/ATen/native/cuda/UnaryOpsKernel.cu,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,frexp nan_to_num
 aten/src/ATen/native/cuda/UnarySignKernels.cu,replaced,crates/torch2rust-gpu/src/native/UnaryOps.rs,
 aten/src/ATen/native/cuda/UnarySpecialOpsKernel.cu,todo,,
 aten/src/ATen/native/cuda/UnfoldBackwardKernel.cu,todo,,
@@ -1438,7 +1438,7 @@ aten/src/ATen/native/mps/kernels/Activation.h,replaced,crates/torch2rust-gpu/src
 aten/src/ATen/native/mps/kernels/ActivationKernel.metal,partial,crates/torch2rust-gpu/src/native/Activation.rs,elu hardshrink hardsigmoid hardswish softshrink
 aten/src/ATen/native/mps/kernels/Amp.metal,todo,,
 aten/src/ATen/native/mps/kernels/Attention.metal,replaced,crates/torch2rust-gpu/src/native/Attention.rs,
-aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 copysign igamma logaddexp nextafter polar polynomials xlogy zeta
+aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,copysign igamma logaddexp nextafter polar polynomials xlogy zeta
 aten/src/ATen/native/mps/kernels/Bucketization.metal,todo,,
 aten/src/ATen/native/mps/kernels/Col2Im.metal,todo,,
 aten/src/ATen/native/mps/kernels/ConstantKernel.metal,replaced,crates/torch2rust-gpu/src/native/PointwiseOpsKernel.rs,
@@ -1473,7 +1473,7 @@ aten/src/ATen/native/mps/kernels/SpecialOps.metal,todo,,
 aten/src/ATen/native/mps/kernels/TensorCompare.h,replaced,crates/torch2rust-gpu/src/native/TensorCompare.rs,
 aten/src/ATen/native/mps/kernels/TensorCompare.metal,replaced,crates/torch2rust-gpu/src/native/TensorCompare.rs,
 aten/src/ATen/native/mps/kernels/TriangularOps.metal,replaced,crates/torch2rust-gpu/src/native/Shape.rs,
-aten/src/ATen/native/mps/kernels/UnaryKernel.metal,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,acos angle asin atan cosh digamma erf erfc erfinv exp2 expm1 lgamma log10 log2 polygamma sinc sinh tan
+aten/src/ATen/native/mps/kernels/UnaryKernel.metal,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma erf erfc erfinv lgamma polygamma
 aten/src/ATen/native/mps/kernels/UnfoldBackward.metal,todo,,
 aten/src/ATen/native/mps/kernels/UpSample.h,todo,,
 aten/src/ATen/native/mps/kernels/UpSample.metal,todo,,
@@ -1483,7 +1483,7 @@ aten/src/ATen/native/mps/operations/AdaptivePooling.mm,partial,crates/torch2rust
 aten/src/ATen/native/mps/operations/Amp.mm,todo,,
 aten/src/ATen/native/mps/operations/Attention.mm,partial,crates/torch2rust-gpu/src/native/Attention.rs,_scaled_dot_product_attention_math_for_mps which other operators stand for
 aten/src/ATen/native/mps/operations/BinaryKernel.h,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
-aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,atan2 complex copysign igamma logaddexp nextafter polar polynomials xlogy zeta
+aten/src/ATen/native/mps/operations/BinaryKernel.mm,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,complex copysign igamma logaddexp nextafter polar polynomials xlogy zeta
 aten/src/ATen/native/mps/operations/BinaryOps.mm,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/mps/operations/BitwiseOps.mm,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/mps/operations/Blas.mm,partial,crates/torch2rust-gpu/src/native/LinearAlgebra.rs,vdot
@@ -1541,7 +1541,7 @@ aten/src/ATen/native/mps/operations/SpecialOps.mm,todo,,
 aten/src/ATen/native/mps/operations/SummaryOps.mm,todo,,
 aten/src/ATen/native/mps/operations/TensorCompare.mm,partial,crates/torch2rust-gpu/src/native/TensorCompare.rs,isin nan_to_num
 aten/src/ATen/native/mps/operations/TriangularOps.mm,partial,crates/torch2rust-gpu/src/native/Shape.rs,tril_indices triu_indices
-aten/src/ATen/native/mps/operations/UnaryKernel.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,acos angle asin atan cosh digamma erf erfc erfinv exp2 expm1 lgamma log10 log2 polygamma sinc sinh tan
+aten/src/ATen/native/mps/operations/UnaryKernel.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,angle digamma erf erfc erfinv lgamma polygamma
 aten/src/ATen/native/mps/operations/UnaryOps.mm,partial,crates/torch2rust-gpu/src/native/UnaryOps.rs,conj_physical logit
 aten/src/ATen/native/mps/operations/UnfoldBackward.mm,todo,,
 aten/src/ATen/native/mps/operations/Unique.mm,todo,,

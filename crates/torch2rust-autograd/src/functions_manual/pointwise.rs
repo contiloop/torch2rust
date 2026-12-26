@@ -287,3 +287,33 @@ pub fn clamp_jvp(
         (None, None) => Ok(dx.shallow_clone()),
     }
 }
+
+pub fn deg2rad_backward(grad: &Tensor) -> Result<Tensor> {
+    grad.try_mul_scalar(1.0f64.to_radians())
+}
+pub fn rad2deg_backward(grad: &Tensor) -> Result<Tensor> {
+    grad.try_mul_scalar(1.0f64.to_degrees())
+}
+
+pub fn sinc_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    let pi = std::f64::consts::PI;
+    let t = x.try_mul_scalar(pi)?;
+    let denom = x.try_mul(x)?.try_mul_scalar(pi)?;
+    let numerator = t.try_mul(&t.try_cos()?)?.try_sub(&t.try_sin()?)?;
+    let value = grad.try_mul(&conj(&numerator.try_div(&denom)?)?)?;
+    ops::where_scalarself::call(&denom.try_eq_scalar(0.0)?, 0.0.into(), &value)
+}
+
+pub fn atan2_backward(
+    grad: &Tensor,
+    a: &Tensor,
+    b: &Tensor,
+    mask: [bool; 2],
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let d = a.try_mul(a)?.try_add(&b.try_mul(b)?)?;
+    let inv =
+        ops::masked_fill_scalar::call(&d.try_reciprocal()?, &d.try_eq_scalar(0.0)?, 0.0.into())?;
+    let first = mask[0].then(|| grad.try_mul(b)?.try_mul(&inv)).transpose()?;
+    let second = mask[1].then(|| grad.try_mul(&a.try_neg()?)?.try_mul(&inv)).transpose()?;
+    Ok((first, second))
+}

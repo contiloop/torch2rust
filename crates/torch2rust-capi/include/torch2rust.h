@@ -1390,6 +1390,48 @@ t2r_status t2r_absolute_(t2r_tensor* self);
 t2r_status t2r_absolute_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * acos(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_acos(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * acos_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_acos_(t2r_tensor* self);
+
+/**
+ * acos.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_acos_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * acosh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_acosh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * acosh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_acosh_(t2r_tensor* self);
+
+/**
+ * acosh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_acosh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * adaptive_avg_pool2d.out(Tensor self, SymInt[2] output_size, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -1791,6 +1833,153 @@ t2r_status t2r_arange_out(t2r_scalar end, t2r_tensor* out);
 t2r_status t2r_arange_start_out(t2r_scalar start, t2r_scalar end, t2r_scalar step, t2r_tensor* out);
 
 /**
+ * arccos(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arccos(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arccos_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arccos_(t2r_tensor* self);
+
+/**
+ * arccos.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arccos_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * arccosh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arccosh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arccosh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arccosh_(t2r_tensor* self);
+
+/**
+ * arccosh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arccosh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * arcsin(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arcsin(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arcsin_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arcsin_(t2r_tensor* self);
+
+/**
+ * arcsin.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arcsin_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * arcsinh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arcsinh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arcsinh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arcsinh_(t2r_tensor* self);
+
+/**
+ * arcsinh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arcsinh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * arctan(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arctan(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arctan_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arctan_(t2r_tensor* self);
+
+/**
+ * arctan.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arctan_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * arctan2(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arctan2(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * arctan2.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arctan2_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * arctan2_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arctan2_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * arctanh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_arctanh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * arctanh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_arctanh_(t2r_tensor* self);
+
+/**
+ * arctanh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_arctanh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * argmax(Tensor self, int? dim=None, bool keepdim=False) -> Tensor
  *
  * `dim` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -1842,6 +2031,111 @@ t2r_status t2r_as_strided(
 t2r_status t2r_as_strided_(
     t2r_tensor* self, const int64_t* size, size_t size_len, const int64_t* stride,
     size_t stride_len, const int64_t* storage_offset);
+
+/**
+ * asin(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_asin(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * asin_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_asin_(t2r_tensor* self);
+
+/**
+ * asin.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_asin_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * asinh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_asinh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * asinh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_asinh_(t2r_tensor* self);
+
+/**
+ * asinh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_asinh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * atan(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atan(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * atan_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_atan_(t2r_tensor* self);
+
+/**
+ * atan.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_atan_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * atan2.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_atan2_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * atan2_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_atan2_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * atan2(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atan2(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * atanh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_atanh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * atanh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_atanh_(t2r_tensor* self);
+
+/**
+ * atanh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_atanh_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * avg_pool2d.out(Tensor self, int[2] kernel_size, int[2] stride=[], int[2] padding=0,
@@ -2709,6 +3003,27 @@ t2r_status t2r_cos_(t2r_tensor* self);
 t2r_status t2r_cos_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * cosh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cosh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * cosh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_cosh_(t2r_tensor* self);
+
+/**
+ * cosh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_cosh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * cross_entropy_loss(Tensor self, Tensor target, Tensor? weight=None, int reduction=Mean,
  *     SymInt ignore_index=-100, float label_smoothing=0.0) -> Tensor
  *
@@ -2757,6 +3072,27 @@ t2r_status t2r_cumsum_(t2r_tensor* self, int64_t dim, const t2r_dtype* dtype);
  */
 t2r_status t2r_cumsum_out(
     const t2r_tensor* self, int64_t dim, const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * deg2rad(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_deg2rad(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * deg2rad_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_deg2rad_(t2r_tensor* self);
+
+/**
+ * deg2rad.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_deg2rad_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * detach(Tensor(a) self) -> Tensor(a)
@@ -3096,6 +3432,27 @@ t2r_status t2r_exp_(t2r_tensor* self);
 t2r_status t2r_exp_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * exp2(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_exp2(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * exp2_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_exp2_(t2r_tensor* self);
+
+/**
+ * exp2.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_exp2_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * expand(Tensor(a) self, SymInt[] size, *, bool implicit=False) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -3110,6 +3467,27 @@ t2r_status t2r_expand(
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_expand_as(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * expm1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_expm1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * expm1_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_expm1_(t2r_tensor* self);
+
+/**
+ * expm1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_expm1_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * eye(SymInt n, *, ScalarType? dtype=None, Layout? layout=None, Device? device=None,
@@ -4297,6 +4675,27 @@ t2r_status t2r_log_(t2r_tensor* self);
 t2r_status t2r_log_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * log10(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_log10(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * log10_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_log10_(t2r_tensor* self);
+
+/**
+ * log10.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_log10_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * log1p(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4316,6 +4715,27 @@ t2r_status t2r_log1p_(t2r_tensor* self);
  * Changes `out`.
  */
 t2r_status t2r_log1p_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * log2(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_log2(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * log2_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_log2_(t2r_tensor* self);
+
+/**
+ * log2.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_log2_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * log_softmax.int(Tensor self, int dim, ScalarType? dtype=None) -> Tensor
@@ -5447,6 +5867,27 @@ t2r_status t2r_prod_int_out(
     const t2r_tensor* self, int64_t dim, t2r_bool keepdim, const t2r_dtype* dtype, t2r_tensor* out);
 
 /**
+ * rad2deg(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_rad2deg(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * rad2deg_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_rad2deg_(t2r_tensor* self);
+
+/**
+ * rad2deg.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_rad2deg_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * rand(SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None, Device? device=None,
  *     bool? pin_memory=None) -> Tensor
  *
@@ -6238,6 +6679,48 @@ t2r_status t2r_sin_(t2r_tensor* self);
 t2r_status t2r_sin_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * sinc(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_sinc(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * sinc_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_sinc_(t2r_tensor* self);
+
+/**
+ * sinc.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_sinc_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * sinh(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_sinh(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * sinh_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_sinh_(t2r_tensor* self);
+
+/**
+ * sinh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_sinh_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * slice.Tensor(Tensor(a) self, int dim=0, SymInt? start=None, SymInt? end=None,
  *     SymInt step=1) -> Tensor(a)
  *
@@ -6609,6 +7092,27 @@ t2r_status t2r_t(const t2r_tensor* self, t2r_tensor** result);
  * Changes `self`.
  */
 t2r_status t2r_t_(t2r_tensor* self);
+
+/**
+ * tan(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_tan(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * tan_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_tan_(t2r_tensor* self);
+
+/**
+ * tan.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_tan_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * tanh(Tensor self) -> Tensor

@@ -120,10 +120,6 @@ class torch.SymFloat Compilation, TorchScript and program transformations come a
 class torch.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.SymIntType Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.Tag
-member torch.Tensor.acos
-member torch.Tensor.acos_
-member torch.Tensor.acosh
-member torch.Tensor.acosh_
 member torch.Tensor.addbmm
 member torch.Tensor.addbmm_
 member torch.Tensor.addr
@@ -133,33 +129,9 @@ member torch.Tensor.align_as Computation with quantized, nested or named tensors
 member torch.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.aminmax
 member torch.Tensor.apply_
-member torch.Tensor.arccos
-member torch.Tensor.arccos_
-member torch.Tensor.arccosh
-member torch.Tensor.arccosh_
-member torch.Tensor.arcsin
-member torch.Tensor.arcsin_
-member torch.Tensor.arcsinh
-member torch.Tensor.arcsinh_
-member torch.Tensor.arctan
-member torch.Tensor.arctan2
-member torch.Tensor.arctan2_
-member torch.Tensor.arctan_
-member torch.Tensor.arctanh
-member torch.Tensor.arctanh_
 member torch.Tensor.argsort
 member torch.Tensor.argwhere
 member torch.Tensor.as_strided_scatter
-member torch.Tensor.asin
-member torch.Tensor.asin_
-member torch.Tensor.asinh
-member torch.Tensor.asinh_
-member torch.Tensor.atan
-member torch.Tensor.atan2
-member torch.Tensor.atan2_
-member torch.Tensor.atan_
-member torch.Tensor.atanh
-member torch.Tensor.atanh_
 member torch.Tensor.bincount
 member torch.Tensor.broadcast_to
 member torch.Tensor.cauchy_
@@ -173,8 +145,6 @@ member torch.Tensor.col_indices
 member torch.Tensor.copysign
 member torch.Tensor.copysign_
 member torch.Tensor.corrcoef
-member torch.Tensor.cosh
-member torch.Tensor.cosh_
 member torch.Tensor.count_nonzero
 member torch.Tensor.cov
 member torch.Tensor.cross
@@ -182,8 +152,6 @@ member torch.Tensor.crow_indices
 member torch.Tensor.cummax
 member torch.Tensor.cummin
 member torch.Tensor.cumprod_
-member torch.Tensor.deg2rad
-member torch.Tensor.deg2rad_
 member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.det
@@ -204,10 +172,6 @@ member torch.Tensor.erfc
 member torch.Tensor.erfc_
 member torch.Tensor.erfinv
 member torch.Tensor.erfinv_
-member torch.Tensor.exp2
-member torch.Tensor.exp2_
-member torch.Tensor.expm1
-member torch.Tensor.expm1_
 member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
 member torch.Tensor.fliplr
@@ -255,10 +219,6 @@ member torch.Tensor.ldexp
 member torch.Tensor.ldexp_
 member torch.Tensor.lgamma
 member torch.Tensor.lgamma_
-member torch.Tensor.log10
-member torch.Tensor.log10_
-member torch.Tensor.log2
-member torch.Tensor.log2_
 member torch.Tensor.log_normal_
 member torch.Tensor.logaddexp
 member torch.Tensor.logaddexp2
@@ -317,8 +277,6 @@ member torch.Tensor.q_zero_point
 member torch.Tensor.qr
 member torch.Tensor.qscheme
 member torch.Tensor.quantile
-member torch.Tensor.rad2deg
-member torch.Tensor.rad2deg_
 member torch.Tensor.ravel
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -340,10 +298,6 @@ member torch.Tensor.scatter_reduce_
 member torch.Tensor.select_scatter
 member torch.Tensor.set_
 member torch.Tensor.share_memory_
-member torch.Tensor.sinc
-member torch.Tensor.sinc_
-member torch.Tensor.sinh
-member torch.Tensor.sinh_
 member torch.Tensor.slice_inverse
 member torch.Tensor.slice_scatter
 member torch.Tensor.slogdet
@@ -366,8 +320,6 @@ member torch.Tensor.swapdims_
 member torch.Tensor.symeig
 member torch.Tensor.take
 member torch.Tensor.take_along_dim
-member torch.Tensor.tan
-member torch.Tensor.tan_
 member torch.Tensor.tile
 member torch.Tensor.to_dense
 member torch.Tensor.to_mkldnn Vendor-specific formats and library state are outside the scope of 0.2.0.
@@ -453,10 +405,6 @@ class torch.accelerator.Graph Specialized GPU programming interfaces come after 
 name torch.accelerator.empty_host_cache
 module torch.accelerator.graphs Specialized GPU programming interfaces come after 0.2.0.
 name torch.accelerator.memory.empty_host_cache
-name torch.acos
-name torch.acos_
-name torch.acosh
-name torch.acosh_
 name torch.adaptive_avg_pool1d
 name torch.adaptive_max_pool1d
 name torch.addbmm
@@ -470,34 +418,12 @@ name torch.alpha_dropout_
 name torch.aminmax
 module torch.amp
 module torch.ao Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.arccos
-name torch.arccos_
-name torch.arccosh
-name torch.arccosh_
-name torch.arcsin
-name torch.arcsin_
-name torch.arcsinh
-name torch.arcsinh_
-name torch.arctan
-name torch.arctan2
-name torch.arctan_
-name torch.arctanh
-name torch.arctanh_
 name torch.are_deterministic_algorithms_enabled
 name torch.argsort
 name torch.argwhere
 name torch.as_strided_copy
 name torch.as_strided_scatter
 name torch.asarray
-name torch.asin
-name torch.asin_
-name torch.asinh
-name torch.asinh_
-name torch.atan
-name torch.atan2
-name torch.atan_
-name torch.atanh
-name torch.atanh_
 name torch.atleast_1d
 name torch.atleast_2d
 name torch.atleast_3d
@@ -630,8 +556,6 @@ name torch.conv_transpose2d
 name torch.conv_transpose3d
 name torch.copysign
 name torch.corrcoef
-name torch.cosh
-name torch.cosh_
 name torch.cosine_embedding_loss
 name torch.cosine_similarity
 name torch.count_nonzero
@@ -750,8 +674,6 @@ name torch.cudnn_is_acceptable
 name torch.cummax
 name torch.cummin
 name torch.cumulative_trapezoid
-name torch.deg2rad
-name torch.deg2rad_
 name torch.dequantize
 name torch.det
 name torch.detach_copy
@@ -778,11 +700,7 @@ name torch.erf_
 name torch.erfc
 name torch.erfc_
 name torch.erfinv
-name torch.exp2
-name torch.exp2_
 name torch.expand_copy
-name torch.expm1
-name torch.expm1_
 module torch.export Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.fake_quantize_per_channel_affine Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.fake_quantize_per_tensor_affine Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -951,10 +869,6 @@ name torch.linalg.tensorsolve
 name torch.linalg.vander
 name torch.linalg.vecdot
 name torch.lobpcg
-name torch.log10
-name torch.log10_
-name torch.log2
-name torch.log2_
 name torch.logaddexp
 name torch.logaddexp2
 name torch.logcumsumexp
@@ -1732,8 +1646,6 @@ name torch.quantized_max_pool3d Computation with quantized, nested or named tens
 name torch.quantized_rnn_relu_cell Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.quantized_rnn_tanh_cell Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.quasirandom
-name torch.rad2deg
-name torch.rad2deg_
 name torch.randint_like
 name torch.random.fork_rng
 name torch.random.thread_safe_generator
@@ -1879,10 +1791,6 @@ name torch.set_float32_matmul_precision
 name torch.set_flush_denormal
 name torch.set_num_interop_threads
 module torch.signal
-name torch.sinc
-name torch.sinc_
-name torch.sinh
-name torch.sinh_
 name torch.slice_copy
 name torch.slice_inverse
 name torch.slice_scatter
@@ -1924,8 +1832,6 @@ name torch.symeig
 name torch.t_copy
 name torch.take
 name torch.take_along_dim
-name torch.tan
-name torch.tan_
 name torch.tensordot
 module torch.testing
 name torch.thread_safe_generator

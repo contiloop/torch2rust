@@ -78,6 +78,46 @@ pub fn function(iter: &TensorIterator, op: &str) -> Result<()> {
         let (a, b) = (x.re, x.im);
         match op {
             "Exp" => exp(x),
+            "Exp2" => exp(x * Z::new(std::f64::consts::LN_2, 0.)),
+            "Expm1" => {
+                Z::new(a.exp_m1() * b.cos() - 2. * (b / 2.).sin().powi(2), a.exp() * b.sin())
+            }
+            "Log2" => x.ln() * Z::new(std::f64::consts::LOG2_E, 0.),
+            "Log10" => {
+                let y=x.ln();
+                Z::new(y.re*std::f64::consts::LOG10_E,y.im*std::f64::consts::LOG10_E)
+            }
+            "Sinh" => Z::new(a.sinh() * b.cos(), a.cosh() * b.sin()),
+            "Cosh" => Z::new(a.cosh() * b.cos(), a.sinh() * b.sin()),
+            "Sinc" if x == Z::default() => ONE,
+            "Sinc" => {
+                let (u, v) = (a * std::f64::consts::PI, b * std::f64::consts::PI);
+                Z::new(u.sin() * v.cosh(), u.cos() * v.sinh()) / Z::new(u, v)
+            }
+            "Tan" => {
+                let t = (-2. * b.abs()).exp();
+                let d = 1. + t * t + 2. * t * (2. * a).cos();
+                Z::new(2. * t * (2. * a).sin() / d, (1. - t * t).copysign(b) / d)
+            }
+            "Atan" | "Atanh" => {
+                let (u, v) = if op == "Atan" { (-b, a) } else { (a, b) };
+                let r = ((u + 1.).hypot(v).ln() - (u - 1.).hypot(v).ln()) * 0.5;
+                let i = (2. * v).atan2(1. - u * u - v * v) * 0.5;
+                if op == "Atan" { Z::new(i, -r) } else { Z::new(r, i) }
+            }
+            "Asin" | "Acos" | "Acosh" | "Asinh" => {
+                // The distances to the branch points determine the two coordinates.
+                let (u, v) = if op == "Asinh" { (-b, a) } else { (a, b) };
+                let radius = 0.5 * (u + 1.).hypot(v) + 0.5 * (u - 1.).hypot(v);
+                let ratio = (u / radius).clamp(-1., 1.);
+                let h = radius.max(1.).acosh();
+                match op {
+                    "Asin" => Z::new(ratio.asin(), h.copysign(v)),
+                    "Acos" => Z::new(ratio.acos(), -h.copysign(v)),
+                    "Acosh" => Z::new(h, ratio.acos().copysign(v)),
+                    _ => Z::new(h.copysign(v), -ratio.asin()),
+                }
+            }
             "Log" => x.ln(),
             "Log1p" => Z::new(
                 if a.abs() < 0.5 && b.abs() < 0.5 {
