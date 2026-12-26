@@ -56,7 +56,7 @@ kernel_family! { reductions
             aten::sorting::sort_stable_out(x,stable,dim,descending,values,indices,|x,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
         },
         topk_values: |x,k,dim,largest,sorted,values,indices| {
-            aten::sorting::topk_out(x,k,dim,largest,sorted,values,indices,|x,_,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
+            aten::sorting::topk_out(x,k,dim,largest,sorted,values,indices,|x,k,d,desc,_,v,i| sort_gpu::topk(x,k,d,desc,v,i))
         },
         cumsum_out: |a, dim, _, out| aten::reduce_ops::cum_op_out(a, dim, out, |x, d, y| reduce_ops::scan(x,d,y,false)),
         cumprod_out: |a, dim, _, out| aten::reduce_ops::cum_op_out(a, dim, out, |x, d, y| reduce_ops::scan(x,d,y,true)),

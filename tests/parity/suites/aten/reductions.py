@@ -243,7 +243,8 @@ def weighted_statistics():
 def quantiles():
     for name in ("quantile", "nanquantile"):
         for mode in ("linear", "lower", "higher", "nearest", "midpoint"):
-            x = T([2, 3, 4])
+            # Distinct values avoid unstable-sort tie ambiguity in quantile derivatives.
+            x = T([2, 3, 4], value=[((i * 7 + 3) % 24) * 0.25 - 2.75 for i in range(24)])
             yield call(name, "cpu", self=x, q=T([2], value=[0.25, 0.8]), interpolation=mode, dim=1, keepdim=True)
             yield call(name + ".scalar", "cpu", self=x, q=0.5, interpolation=mode)
             yield call(name + ".scalar_out", "cpu", self=x, q=0.25, interpolation=mode, dim=0, out=T([0]))

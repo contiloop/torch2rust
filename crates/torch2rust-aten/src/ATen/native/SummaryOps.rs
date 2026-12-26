@@ -36,6 +36,8 @@ pub fn bincount(x: &Tensor, weights: Option<&Tensor>, minlength: i64) -> Result<
         w.try_to(if x.device().is_mps() {
             match w.dtype() {
                 ScalarType::Float | ScalarType::Half => w.dtype(),
+                // The original cuts these to whole numbers on `mps`, and on no other device.
+                ScalarType::BFloat16 => ScalarType::Float,
                 _ => ScalarType::Int,
             }
         } else if w.dtype() == ScalarType::Float {

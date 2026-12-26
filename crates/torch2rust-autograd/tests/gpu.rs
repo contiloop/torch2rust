@@ -17,10 +17,7 @@ use torch2rust_parity::tensors::assert_close;
 use torch2rust_parity::{Suite, Tolerance};
 
 /// Operators that the requirements leave to the CPU, and one that is for the CPU by name.
-const NOT_ON_GPU: &[&str] = &[
-    "multinomial",
-    "_scaled_dot_product_flash_attention_for_cpu",
-];
+const NOT_ON_GPU: &[&str] = &["multinomial", "_scaled_dot_product_flash_attention_for_cpu"];
 
 /// Whether the call is one of these, or a gradient that consists of them.
 fn is_left_to_cpu(call: &Value) -> bool {

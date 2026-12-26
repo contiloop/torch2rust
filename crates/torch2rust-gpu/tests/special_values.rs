@@ -8,7 +8,7 @@ mod common;
 use common::gpu;
 use parking_lot::Mutex;
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_c10::{Device, Result, Scalar};
+use torch2rust_c10::{Device, Result, Scalar, ScalarType};
 
 const INF: f32 = f32::INFINITY;
 
@@ -169,4 +169,63 @@ fn an_infinity_stays_infinite_in_a_batch_norm() {
             assert!(out[length..].iter().all(|x| x.is_nan()), "{length} {place}");
         }
     }
+}
+
+/// Small-k GPU topk handles equal values, NaNs, offset/neg views, and a million elements.
+#[test]
+fn topk_handles_ties_nans_views_and_a_million_elements() {
+    let Some(_turn) = turn() else { return };
+    let dev = device();
+    let raw = [1.0f32, f32::NAN, 3.0, 3.0, -0.0, 0.0, f32::NAN, 2.0, 3.0, -1.0];
+    let x = Tensor::from_slice(&raw, [10]).to(dev);
+    let (v, i) = ops::topk::call(&x, 5, 0, true, true).unwrap();
+    let vals = v.to_vec::<f32>();
+    assert!(vals[0].is_nan() && vals[1].is_nan());
+    assert_eq!(&vals[2..], &[3.0, 3.0, 3.0]);
+    assert_eq!(i.to_vec::<i64>(), [1, 6, 2, 3, 8]);
+
+    let (v, i) = ops::topk::call(&x, 5, 0, false, true).unwrap();
+    assert_eq!(v.to_vec::<f32>(), [-1.0, -0.0, 0.0, 1.0, 2.0]);
+    assert_eq!(i.to_vec::<i64>(), [9, 4, 5, 0, 7]);
+
+    // Non-zero storage offset view and negative view.
+    let slice = ops::narrow::call(&x, 0, 2, 6).unwrap();
+    let (v, i) = ops::topk::call(&slice, 3, 0, true, true).unwrap();
+    let vals = v.to_vec::<f32>();
+    assert!(vals[0].is_nan());
+    assert_eq!(&vals[1..], &[3.0, 3.0]);
+    assert_eq!(i.to_vec::<i64>(), [4, 0, 1]);
+
+    let neg =
+        ops::neg::call(&Tensor::from_slice(&[5.0f32, 1.0, 4.0, 2.0, 3.0], [5]).to(dev)).unwrap();
+    let (v, i) = ops::topk::call(&neg, 2, 0, true, true).unwrap();
+    assert_eq!(v.to_vec::<f32>(), [-1.0, -2.0]);
+    assert_eq!(i.to_vec::<i64>(), [1, 3]);
+
+    // A million unique values across multiple reduction stages.
+    let data: Vec<f32> = (0..1_000_000u64).map(|n| ((n * 999_983) % 1_000_000) as f32).collect();
+    let big = Tensor::from_vec(data, [1_000_000]).to(dev);
+    for k in [1i64, 10, 32] {
+        let (v, i) = ops::topk::call(&big, k, 0, true, true).unwrap();
+        let expected_v: Vec<f32> = (0..k).map(|j| (999_999 - j) as f32).collect();
+        assert_eq!(v.to_vec::<f32>(), expected_v);
+        let idxs = i.to_vec::<i64>();
+        for (j, &idx) in idxs.iter().enumerate() {
+            assert_eq!((idx as u64 * 999_983) % 1_000_000, (999_999 - j as u64));
+        }
+    }
+}
+
+/// PyTorch counts these weights in `float64` on the CPU and `cuda`. Its `mps` cuts them to whole numbers.
+#[test]
+fn bfloat16_weights_of_bins_keep_their_fractions() {
+    let Some(_turn) = turn() else { return };
+    let x = Tensor::from_slice(&[3i64, 2, 3, 0, 3], [5]);
+    let weights = Tensor::from_slice(&[0.5f32, 1.5, 2.5, 3.5, 0.25], [5]);
+    let count = |x: &Tensor| {
+        let weights = weights.to(x.device()).to(ScalarType::BFloat16);
+        ops::bincount::call(x, Some(&weights), 0).unwrap().to(ScalarType::Float).to_vec::<f32>()
+    };
+    assert_eq!(count(&x), [3.5, 0.0, 1.5, 3.25]);
+    assert_eq!(count(&x.to(device())), count(&x));
 }

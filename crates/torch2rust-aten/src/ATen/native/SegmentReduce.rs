@@ -181,6 +181,7 @@ impl Segments {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn segment_reduce(
     x: &Tensor,
     reduce: &str,
@@ -199,6 +200,7 @@ pub fn segment_reduce(
     Segments::new(x, lengths, offsets, axis, unchecked)?.reduce(x, op, initial)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn backward(
     grad: &Tensor,
     output: &Tensor,

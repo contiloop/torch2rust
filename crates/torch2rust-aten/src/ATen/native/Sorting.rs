@@ -352,9 +352,12 @@ pub fn quantile(
         result = ops::lerp_::call(&result, &upper, &weight)?;
     }
     let result = if q.dim() == 0 {
-        ops::squeeze_dim::call(&result, -1)?
+        ops::squeeze__dim::call(&result, -1)?
     } else {
-        ops::movedim_int::call(&result, -1, 0)?
+        ops::squeeze__dim::call(
+            &ops::transpose_::call(&ops::unsqueeze_::call(&result, 0)?, 0, -1)?,
+            -1,
+        )?
     };
     if let Some(out) = out {
         torch_check!(

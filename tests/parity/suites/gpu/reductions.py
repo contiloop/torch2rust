@@ -90,6 +90,20 @@ def merge_sort():
     yield call("sort.stable", self=T([1_000_000]), dim=0, stable=True)
 
 
+def largest_elements():
+    # Which of several equal elements is chosen is open, so none of these tensors has equal elements in a line.
+    for largest in (True, False):
+        for k in (1, 10, 64, 65, 1024):
+            yield call("topk", self=T([1024]), k=k, dim=0, largest=largest, sorted=True)
+        for layout in LAYOUTS:
+            yield call("topk", self=T([3, 300], layout=layout), k=5, dim=1, largest=largest, sorted=True)
+            yield call("topk", self=T([257, 3], layout=layout), k=2, dim=0, largest=largest, sorted=True)
+        for storage in ("bool", "uint8", "int8", "int16", "int32", "int64", "float16", "float64"):
+            for k in (2, 100):
+                x = T([300], storage) if storage not in ("uint8", "int8") else T([1, 120], storage) | {"period": 127}
+                yield call("topk", self=x, k=k, dim=-1, largest=largest, sorted=True)
+
+
 def tree_products():
     for storage in ("float32", "float16", "bfloat16", "int64"):
         yield call("prod", self=T([1_000_000], storage))

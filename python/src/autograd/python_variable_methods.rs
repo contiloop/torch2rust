@@ -689,8 +689,22 @@ pub fn bindings() -> Vec<&'static Binding> {
               requires_grad=False)"],
             crate::utils::tensor_new::new_tensor
         ),
-        binding!(Tensor, c"unique", ["unique(bool sorted=True, bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"], crate::functional::tensor_unique),
-        binding!(Tensor, c"unique_consecutive", ["unique_consecutive(bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"], crate::functional::tensor_unique_consecutive),
+        binding!(
+            Tensor,
+            c"unique",
+            [
+                "unique(bool sorted=True, bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"
+            ],
+            crate::functional::tensor_unique
+        ),
+        binding!(
+            Tensor,
+            c"unique_consecutive",
+            [
+                "unique_consecutive(bool return_inverse=False, bool return_counts=False, int64_t? dim=None)"
+            ],
+            crate::functional::tensor_unique_consecutive
+        ),
         binding!(Tensor, c"nonzero", ["nonzero()", "nonzero(*, bool as_tuple)"], nonzero),
         binding!(
             Tensor,

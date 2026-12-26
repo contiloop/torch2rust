@@ -14,12 +14,137 @@ use cubecl::prelude::*;
 use torch2rust_aten::{KernelOperands, Tensor, ops};
 use torch2rust_c10::{Access, MemoryFormat, Result, ScalarType, torch_check};
 
+/// The elements of a row that one group of threads sorts to keep its best `k`.
+const TOPK_BLOCK: u32 = 256;
+/// Above this, a sort of the whole row replaces the blocks, because each round keeps too many elements.
+const TOPK_SMALL_MAX: i64 = 64;
+
 #[cube]
 fn precedes<E: Numeric>(a: E, b: E, #[comptime] descending: bool) -> bool {
     if descending {
         a > b || (is_nan::<E>(a) && !is_nan::<E>(b))
     } else {
         a < b || (!is_nan::<E>(a) && is_nan::<E>(b))
+    }
+}
+
+#[cube]
+fn better_opt<E: Numeric>(
+    a_val: E,
+    a_idx: i64,
+    b_val: E,
+    b_idx: i64,
+    #[comptime] largest: bool,
+) -> bool {
+    if a_idx < 0i64 {
+        false
+    } else if b_idx < 0i64 {
+        true
+    } else {
+        let a_nan = is_nan::<E>(a_val);
+        let b_nan = is_nan::<E>(b_val);
+        if largest {
+            (a_nan && !b_nan)
+                || (!a_nan && !b_nan && a_val > b_val)
+                || (((a_nan && b_nan) || a_val == b_val) && a_idx < b_idx)
+        } else {
+            (!a_nan && b_nan)
+                || (!a_nan && !b_nan && a_val < b_val)
+                || (((a_nan && b_nan) || a_val == b_val) && a_idx < b_idx)
+        }
+    }
+}
+
+#[cube(launch_unchecked)]
+fn block_topk<E: Numeric>(
+    in_val: &[E],
+    in_idx: &[i64],
+    out_val: &mut [E],
+    out_idx: &mut [i64],
+    length: u32,
+    blocks_per_row: u32,
+    k: u32,
+    #[comptime] largest: bool,
+    #[comptime] has_indices: bool,
+    #[define(E)] _elem: ElemType,
+) {
+    let mut s_val = Shared::<[E]>::new_slice(TOPK_BLOCK as usize);
+    let mut s_idx = Shared::<[i64]>::new_slice(TOPK_BLOCK as usize);
+
+    let tid = UNIT_POS_X;
+    let block = CUBE_POS_X;
+    let row = block / blocks_per_row;
+    let block_in_row = block % blocks_per_row;
+    let col = block_in_row * 256u32 + tid;
+
+    if col < length {
+        let pos = (row * length + col) as usize;
+        s_val[tid as usize] = in_val[pos];
+        if comptime!(has_indices) {
+            s_idx[tid as usize] = in_idx[pos];
+        } else {
+            s_idx[tid as usize] = i64::cast_from(col);
+        }
+    } else {
+        s_val[tid as usize] = E::from_int(0);
+        s_idx[tid as usize] = -1i64;
+    }
+    sync_cube();
+
+    let mut size = 2u32;
+    while size <= 256u32 {
+        let mut stride = size / 2u32;
+        while stride > 0u32 {
+            let partner = tid ^ stride;
+            if partner > tid {
+                let ascending = (tid & size) == 0u32;
+                let a_val = s_val[tid as usize];
+                let a_idx = s_idx[tid as usize];
+                let b_val = s_val[partner as usize];
+                let b_idx = s_idx[partner as usize];
+                let a_better = better_opt::<E>(a_val, a_idx, b_val, b_idx, largest);
+                let should_swap = if ascending { !a_better } else { a_better };
+                if should_swap {
+                    s_val[tid as usize] = b_val;
+                    s_idx[tid as usize] = b_idx;
+                    s_val[partner as usize] = a_val;
+                    s_idx[partner as usize] = a_idx;
+                }
+            }
+            sync_cube();
+            stride /= 2u32;
+        }
+        size *= 2u32;
+    }
+
+    if tid < k {
+        let out_pos = (block * k + tid) as usize;
+        out_val[out_pos] = s_val[tid as usize];
+        out_idx[out_pos] = s_idx[tid as usize];
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct BlockTopK(Elem, bool, bool);
+
+impl Kernel for BlockTopK {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        Box::new(block_topk::BlockTopk::new(
+            target.settings([TOPK_BLOCK, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            buffer(),
+            (),
+            (),
+            (),
+            self.1,
+            self.2,
+            self.0.ty(),
+        ))
     }
 }
 
@@ -151,6 +276,93 @@ pub(crate) fn sort(
             &ops::transpose::call(&ops::narrow::call(src, -1, 0, k)?, dim, -1)?,
             false,
         )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn topk(
+    x: &Tensor,
+    k: i64,
+    dim: i64,
+    largest: bool,
+    values: &Tensor,
+    indices: &Tensor,
+) -> Result<()> {
+    // A short row would occupy a whole group, and takes the sort only a few passes.
+    if k > TOPK_SMALL_MAX || x.try_size(dim)? <= i64::from(TOPK_BLOCK) / 2 {
+        return sort(x, dim, largest, values, indices);
+    }
+    let elem = Elem::computed(x.dtype(), "topk")?;
+    torch_check!(x.numel() <= i32::MAX as i64, "topk too large for GPU indexing");
+    let keys = ops::transpose::call(x, dim, -1)?;
+    let keys = if keys.is_neg() {
+        ops::clone::call(&keys, Some(MemoryFormat::Contiguous))?
+    } else {
+        keys.try_contiguous()?
+    };
+    let mut out_shape = keys.sizes();
+    let mut length = keys.try_size(-1)? as u32;
+    let rows = (keys.numel() as u32) / length;
+    let k_u32 = k as u32;
+    let mut cur_val = keys;
+    let mut cur_idx = ops::empty::call(&[1], Some(ScalarType::Long), None, Some(x.device()), None, None)?;
+    let mut has_indices = false;
+    loop {
+        let blocks_per_row = length.div_ceil(TOPK_BLOCK);
+        let total_blocks = rows * blocks_per_row;
+        let out_count = total_blocks * k_u32;
+        let next_val = ops::empty::call(
+            &[i64::from(out_count)],
+            Some(x.dtype()),
+            None,
+            Some(x.device()),
+            None,
+            None,
+        )?;
+        let next_idx = ops::empty::call(
+            &[i64::from(out_count)],
+            Some(ScalarType::Long),
+            None,
+            Some(x.device()),
+            None,
+            None,
+        )?;
+        let kernel = BlockTopK(elem, largest, has_indices);
+        let in_count = rows * length;
+        let idx_count = if has_indices { in_count } else { 1 };
+        let operands = KernelOperands::new([
+            (&cur_val, Access::Read),
+            (&cur_idx, Access::Read),
+            (&next_val, Access::Write),
+            (&next_idx, Access::Write),
+        ]);
+        let locked = operands.lock()?;
+        let memory = |i: usize| locked.guard().data_ptr(operands.meta(i).storage()?);
+        let in_offset = operands.meta(0).storage_offset() as usize * operands.meta(0).itemsize();
+        let command = Command::new(&kernel, [total_blocks, 1, 1])
+            .read(memory(0)?, in_offset, in_count)
+            .read(memory(1)?, 0, idx_count)
+            .write(memory(2)?, 0, out_count)
+            .write(memory(3)?, 0, out_count)
+            .u32(length)
+            .u32(blocks_per_row)
+            .u32(k_u32);
+        queue(x.device())?.push(command)?;
+        drop(locked);
+        drop(operands);
+        cur_val = next_val;
+        cur_idx = next_idx;
+        has_indices = true;
+        if blocks_per_row == 1 {
+            break;
+        }
+        length = blocks_per_row * k_u32;
+    }
+    *out_shape.last_mut().unwrap() = k;
+    let cur_val = ops::reshape::call(&cur_val, &out_shape)?;
+    let cur_idx = ops::reshape::call(&cur_idx, &out_shape)?;
+    for (src, dst) in [(&cur_val, values), (&cur_idx, indices)] {
+        ops::copy_::call(dst, &ops::transpose::call(src, dim, -1)?, false)?;
     }
     Ok(())
 }
