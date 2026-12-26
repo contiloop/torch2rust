@@ -130,7 +130,7 @@ impl ScalarType {
     /// creates a tensor calls this.
     pub fn check_storage_supported(self) -> Result<()> {
         torch_check_not_implemented!(
-            matches!(self, Half | BFloat16) || self.check_compute_supported().is_ok(),
+            self.supported(),
             "torch2rust does not support tensors of type torch.{} yet",
             self.name()
         );
@@ -140,11 +140,42 @@ impl ScalarType {
     /// Fails with `NotImplemented` for a type that torch2rust cannot compute with yet.
     pub fn check_compute_supported(self) -> Result<()> {
         torch_check_not_implemented!(
-            matches!(self, Float | Double | Long | Int | Byte | Bool),
+            self.supported(),
             "torch2rust does not support computing with torch.{} yet",
             self.name()
         );
         Ok(())
+    }
+
+    /// The digits of a floating point type, and its largest number.
+    pub fn float_limits(self) -> Option<(u32, f64)> {
+        match self {
+            Half => Some((11, f64::from(f16::MAX))),
+            BFloat16 => Some((8, f64::from(bf16::MAX))),
+            Float => Some((24, f64::from(f32::MAX))),
+            Double => Some((53, f64::MAX)),
+            _ => None,
+        }
+    }
+
+    /// The range of an integer type.
+    pub fn integer_limits(self) -> Option<(i64, u64)> {
+        match self {
+            Bool => Some((0, 1)),
+            Byte => Some((0, u8::MAX.into())),
+            Char => Some((i8::MIN.into(), i8::MAX as u64)),
+            Short => Some((i16::MIN.into(), i16::MAX as u64)),
+            UInt16 => Some((0, u16::MAX.into())),
+            UInt32 => Some((0, u32::MAX.into())),
+            UInt64 => Some((0, u64::MAX)),
+            Int => Some((i32::MIN.into(), i32::MAX as u64)),
+            Long => Some((i64::MIN, i64::MAX as u64)),
+            _ => None,
+        }
+    }
+
+    const fn supported(self) -> bool {
+        self.is_integral_type(true) || matches!(self, Float | Double | Half | BFloat16)
     }
 
     pub const fn is_integral_type(self, include_bool: bool) -> bool {

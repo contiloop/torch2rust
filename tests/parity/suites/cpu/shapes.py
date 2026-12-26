@@ -58,6 +58,11 @@ def indexing():
 
 
 def copies():
+    # Only the one-element shortcut accepts finite overflow in reduced precision.
+    for dtype in (torch.float16, torch.bfloat16):
+        for size in (1, 2, 100):
+            for value in (1e39, float("inf"), 2**40):
+                yield call("fill_.Scalar", self=torch.zeros(size, dtype=dtype), value=value)
     stored = ALL + [torch.float16, torch.bfloat16]
     for source, target in itertools.product(stored, stored):
         for size in [1, 9, 130, 40_003]:

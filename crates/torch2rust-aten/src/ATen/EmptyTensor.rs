@@ -110,8 +110,21 @@ pub fn compute_storage_nbytes(
 }
 
 /// Checks that torch2rust can store the type on the device.
-fn check_dtype(dtype: ScalarType, device: Device) -> Result<()> {
+pub(crate) fn check_dtype(dtype: ScalarType, device: Device) -> Result<()> {
     dtype.check_storage_supported()?;
+    torch_check_not_implemented!(
+        !(device.is_mps() || device.is_cuda())
+            || !matches!(
+                dtype,
+                ScalarType::Char
+                    | ScalarType::Short
+                    | ScalarType::UInt16
+                    | ScalarType::UInt32
+                    | ScalarType::UInt64
+            ),
+        "torch.{} is not supported on {device}",
+        dtype.name()
+    );
     torch_check_type!(
         !(device.is_mps() && dtype == ScalarType::Double),
         "Cannot convert a MPS Tensor to float64 dtype as the MPS framework doesn't support float64. \

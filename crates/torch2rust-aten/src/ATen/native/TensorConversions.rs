@@ -135,8 +135,8 @@ pub fn _to_copy(
 
 /// The same bytes as elements of another type.
 pub fn view_dtype(self_: &Tensor, dtype: ScalarType) -> Result<Tensor> {
-    dtype.check_storage_supported()?;
     let meta = self_.meta();
+    crate::empty_tensor::check_dtype(dtype, meta.device())?;
     let (old, new) = (meta.itemsize() as i64, dtype.element_size() as i64);
     let (mut sizes, mut strides) =
         (DimVector::from_slice(meta.sizes()), DimVector::from_slice(meta.strides()));
