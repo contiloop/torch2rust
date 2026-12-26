@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 use torch2rust_codegen::rust::formula::Expr;
-use torch2rust_codegen::rust::naming::takes_dimname;
 use torch2rust_codegen::rust::{api, naming};
 use torch2rust_codegen::selection::{self, HAND_WRITTEN_METHODS};
 use torch2rust_codegen::tools::autograd::gen_autograd_functions::translate;
@@ -24,17 +23,14 @@ fn stage1() -> Codegen<'static> {
 #[test]
 fn stage_1_has_the_operators_of_the_specification() {
     let names: Vec<&str> = selection::names(selection::OPERATORS).collect();
-    assert_eq!(names.len(), 228);
-    assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 228);
+    assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
     let variants: Vec<_> = model()
         .functions()
         .filter(|f| names.contains(&f.func.name.name.to_string().as_str()))
         .collect();
-    assert_eq!(variants.len(), 547);
-    assert_eq!(variants.iter().filter(|f| takes_dimname(&f.func)).count(), 60);
     let rust_names: BTreeSet<&String> =
         variants.iter().map(|f| &model().names[&f.func.name]).collect();
-    assert_eq!(rust_names.len(), 547);
+    assert_eq!(rust_names.len(), variants.len());
 }
 
 #[test]

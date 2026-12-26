@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+import itertools
+from suites.gpu_ops import LAYOUTS, T, V, call, indices
+
+
+def losses():
+    shapes = [[1, 3], [64, 10], [1025, 7], [3, 5, 40, 50]]
+    shapes = list(itertools.product(shapes, LAYOUTS)) + [([33_000, 3], LAYOUTS[0]), ([2, 3, 130, 130], LAYOUTS[0])]
+    for (size, layout), reduction in itertools.product(shapes, [0, 1, 2]):
+        rows = size[:1] + size[2:]
+        target = indices(rows, size[1])
+        name = "nll_loss_forward" if len(size) == 2 else "nll_loss2d_forward"
+        for weight in [None, T([size[1]]) | {"offset": 40}]:
+            x = T(size, layout=layout)
+            arguments = {"self": x, "target": target, "weight": weight, "reduction": reduction, "ignore_index": 1}
+            yield call(name, **arguments)
+            grad = T(rows) if reduction == 0 else V(2.0, "float32")
+            total = V(1.5, "float32")
+            backward = name.replace("forward", "backward")
+            yield call(backward, grad_output=grad, **arguments, total_weight=total)
+
+
+def batch_norms():
+    # The parts of a channel have 8192 elements.
+    for size in [(2, 3), (64, 100), (7, 3, 5), (5, 33, 9, 11), (4, 5, 64, 65), (3, 2, 100, 90)]:
+        x, one = T(size), T([size[1]])
+        # The variance is a shifted part of the numbers, all of which are positive there.
+        running = {"running_mean": one, "running_var": T([size[1]]) | {"offset": 600}}
+        for training, affine in itertools.product([True, False], [True, False]):
+            some = {"weight": one, "bias": one} if affine else {"weight": None, "bias": None}
+            yield call("native_batch_norm", input=x, **running, **some, training=training, momentum=0.1, eps=1e-5)
+
+
+def normalizations():
+    # Up to 511 elements, a plane has a row, and 8 planes from then on. Up to 256 elements, a group has 32 rows.
+    sizes = [(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10), (31, 33), (32, 65), (33, 256), (33, 257)]
+    for (rows, length), layout in itertools.product(sizes, LAYOUTS):
+        x, weight, bias = T([rows, length], layout=layout), T([length]) | {"offset": 5}, T([length]) | {"offset": 9}
+        for w, b in [(None, None), (weight, bias), (weight, None), (None, bias)]:
+            options = {"normalized_shape": [length], "weight": w, "bias": b}
+            yield call("native_layer_norm", input=x, **options, eps=1e-5)
+            grads = {"grad_out": T([rows, length], layout=layout) | {"offset": 3}, "input": T([rows, length])}
+            statistics = {"mean": T([rows, 1]), "rstd": T([rows, 1])}
+            wanted = [True, w is not None, b is not None]
+            yield call("native_layer_norm_backward", **grads, **options, **statistics, output_mask=wanted)
+    for n, c, h, w in [(2, 8, 5, 7), (3, 6, 33, 10), (1, 2, 90, 111), (64, 12, 1, 1), (2, 70, 1, 3)]:
+        for groups, mask in itertools.product([1, 2, c], [[True, True, True], [True, True, False], [False, False, True]]):
+            x, weight, bias = T([n, c, h, w]), T([c]) | {"offset": 5}, T([c]) | {"offset": 9}
+            sizes = {"N": n, "C": c, "HxW": h * w, "group": groups}
+            arguments = {"input": x, "weight": weight if mask[1] else None, "bias": bias if mask[2] else None}
+            yield call("native_group_norm", **arguments, **sizes, eps=1e-5) | {"in_float64": True}
+            grads = {"grad_out": T([n, c, h, w]) | {"offset": 3}, "input": x, "weight": weight}
+            statistics = {"mean": T([n, groups]), "rstd": T([n, groups])}
+            yield call("native_group_norm_backward", **grads, **statistics, **sizes, output_mask=mask) | {"in_float64": True}
+
+
+def embeddings():
+    for (rows, width), size in itertools.product([(7, 3), (65, 128), (3000, 5)], [[5], [32, 64], [3, 1000]]):
+        index = indices(size, rows)
+        yield call("embedding", weight=T([rows, width]), indices=index)
+        for padding, by_frequency in [(-1, False), (3, False), (-1, True), (3, True)]:
+            options = {"num_weights": rows, "padding_idx": padding, "scale_grad_by_freq": by_frequency}
+            yield call("embedding_dense_backward", grad_output=T([*size, width]), indices=index, **options)
+
+
+def attentions():
+    # Tiles have 32 places. The sizes are on both sides of that, and of the widths that have other kernels.
+    shapes = [(2, 3, 33, 40, 8), (2, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 300, 64), (1, 2, 1, 100, 96), (2, 1, 31, 32, 128),
+              (1, 2, 70, 90, 128), (1, 1, 40, 50, 168), (1, 1, 40, 50, 200), (1, 1, 35, 33, 169)]  # fmt: skip
+    # Narrow tiles have 8 places, and those of a key with at least 256 places have 64.
+    shapes += [(1, 2, 7, 40, 16), (1, 2, 8, 40, 16), (1, 2, 9, 31, 16), (1, 1, 12, 255, 8), (1, 1, 12, 256, 8), (1, 1, 9, 257, 12)]
+    for batch, heads, length, places, width in shapes:
+        folded = lambda n: T([batch, heads, n, width]) | {"stride": [heads * n * width, width, heads * width, 1]}
+        q, k = T([batch, heads, length, width]), T([batch, heads, places, width])
+        added = T([batch, 1, length, places])
+        for query, key in [(q, k), (folded(length), folded(places))]:
+            value = dict(key, offset=7)
+            for options in [{}, {"is_causal": True}, {"attn_mask": T([length, places], "bool")}, {"attn_mask": added, "scale": 0.3}, {"attn_mask": T([length, 1], "bool")}]:
+                yield call("scaled_dot_product_attention", query=query, key=key, value=value, **options)

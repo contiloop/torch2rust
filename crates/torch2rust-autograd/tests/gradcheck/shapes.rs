@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+use super::*;
+
+const VIEWS: &[Case] = cases! {
+    "clone" [M], |x| ops::clone::call(&x[0], None);
+    "fill_" [M, &[]], |x| on_copy(&x[0], |y| ops::fill_::call(y, &x[1]));
+    "fill__scalar" [M], |x| on_copy(&x[0], |y| ops::fill__scalar::call(y, scalar(2.0)));
+    "zero_" [M], |x| on_copy(&x[0], ops::zero_::call);
+    "copy_" [M, &[3]], |x| on_copy(&x[0], |y| ops::copy_::call(y, &x[1], false));
+    "fill" [M, &[]], |x| ops::fill::call(&x[0], &x[1]);
+    "fill_scalar" [M], |x| ops::fill_scalar::call(&x[0], scalar(2.0));
+    "view" [M], |x| ops::view::call(&x[0], &[3, 2]);
+    "reshape of a transposed matrix" [M], |x| ops::reshape::call(&x[0].t(), &[-1]);
+    "flatten" [&[2, 1, 3]], |x| ops::flatten::call(&x[0], 0, 1);
+    "transpose" [&[2, 1, 3]], |x| ops::transpose::call(&x[0], 0, 2);
+    "permute" [&[2, 1, 3]], |x| ops::permute::call(&x[0], &[2, 0, 1]);
+    "movedim" [&[2, 1, 3]], |x| ops::movedim_int::call(&x[0], 0, 2);
+    "t" [M], |x| ops::t::call(&x[0]);
+    "squeeze" [&[1, 2, 1]], |x| ops::squeeze::call(&x[0]);
+    "squeeze_dim" [&[1, 2, 1]], |x| ops::squeeze_dim::call(&x[0], 0);
+    "squeeze_dims" [&[1, 2, 1]], |x| ops::squeeze_dims::call(&x[0], &[0, 2]);
+    "unsqueeze" [M], |x| ops::unsqueeze::call(&x[0], 1);
+    "expand" [&[2, 1]], |x| ops::expand::call(&x[0], &[2, 2, 3], false);
+    "select" [M], |x| ops::select::call(&x[0], 1, -1);
+    "slice" [M], |x| ops::slice::call(&x[0], 1, Some(0), None, 2);
+    "narrow" [M], |x| ops::narrow::call(&x[0], 1, 1, 2);
+    "split" [M], |x| ops::split::call(&x[0], 2, 1)?[0].try_mul(&x[0].select(1, 2).unsqueeze(1));
+    "split_with_sizes" [M], |x| {
+        let parts = ops::split_with_sizes::call(&x[0], &[1, 2], 1)?;
+        parts[0].try_mul(&parts[1])
+    };
+    "chunk" [M], |x| ops::chunk::call(&x[0], 2, 0)?.remove(1).try_exp();
+    "unbind" [M], |x| {
+        let rows = ops::unbind::call(&x[0], 0)?;
+        rows[0].try_mul(&rows[1])
+    };
+    "diagonal" [&[3, 3]], |x| ops::diagonal::call(&x[0], 1, 0, 1);
+    "unfold" [&[2, 4]], |x| ops::unfold::call(&x[0], 1, 3, 1);
+    "as_strided" [&[6]], |x| ops::as_strided::call(&x[0], &[2, 3], &[2, 1], Some(1));
+    "alias" [M], |x| ops::alias::call(&x[0]);
+    "in-place views" [&[1, 2, 3]], |x| on_copy(&x[0], |y| {
+        ops::squeeze__dim::call(y, 0)?;
+        ops::t_::call(y)?;
+        ops::unsqueeze_::call(y, 0)?;
+        ops::transpose_::call(y, 0, 1)?;
+        ops::squeeze_::call(y)?;
+        ops::unsqueeze_::call(y, 1)?;
+        ops::squeeze__dims::call(y, &[1])?;
+        ops::as_strided_::call(y, &[2, 2], &[1, 3], Some(1))
+    });
+    "a changed view" [M, &[3]], |x| on_copy(&x[0], |y| {
+        ops::mul_::call(&y.select(0, 1), &x[1])?;
+        ops::exp::call(y)
+    });
+    "a changed base" [M, &[3]], |x| on_copy(&x[0], |y| {
+        let row = y.select(0, 1);
+        ops::mul_::call(y, &x[1])?;
+        ops::exp::call(&row)
+    });
+};
+
+const PLACES: &[Case] = cases! {
+    "cat" [M, &[2, 1]], |x| ops::cat::call(x, 1);
+    "stack" [M, M], |x| ops::stack::call(x, 1);
+    "repeat" [M], |x| ops::repeat::call(&x[0], &[2, 1, 2]);
+    "flip" [M], |x| ops::flip::call(&x[0], &[0, 1]);
+    "roll" [M], |x| ops::roll::call(&x[0], &[1], &[1]);
+    "tril" [&[3, 3]], |x| ops::tril::call(&x[0], 0);
+    "triu" [&[3, 3]], |x| ops::triu::call(&x[0], 1);
+    "index" [M], |x| ops::index::call(&x[0], &[None, Some(index(&[2, 0, 2], &[3]))]);
+    "index_put" [M, &[2, 2]], |x| {
+        ops::index_put::call(&x[0], &[None, Some(index(&[2, 0], &[2]))], &x[1], false)
+    };
+    "index_put accumulating" [M, &[2, 2]], |x| {
+        ops::index_put::call(&x[0], &[None, Some(index(&[2, 2], &[2]))], &x[1], true)
+    };
+    "index_select" [M], |x| ops::index_select::call(&x[0], 1, &index(&[2, 2], &[2]));
+    "index_add" [M, &[2, 2]], |x| {
+        ops::index_add::call(&x[0], 1, &index(&[2, 0], &[2]), &x[1], scalar(0.5))
+    };
+    "gather" [M], |x| ops::gather::call(&x[0], 1, &index(&[0, 0, 2, 1], &[2, 2]), false);
+    "scatter" [M, &[2, 2]], |x| {
+        ops::scatter::call(&x[0], 1, &index(&[0, 1, 2, 1], &[2, 2]), &x[1])
+    };
+    "scatter of a number" [M], |x| {
+        ops::scatter_value::call(&x[0], 1, &index(&[0, 1, 2, 1], &[2, 2]), scalar(0.5))
+    };
+    "scatter_add" [M, &[2, 2]], |x| {
+        ops::scatter_add::call(&x[0], 1, &index(&[0, 0, 2, 1], &[2, 2]), &x[1])
+    };
+};
+
+tests! { views VIEWS, places PLACES }
+
+pub(super) const NOT_CHECKED: &[&str] = &[
+    // Only the formula of another operator calls these, and `index_put` covers them.
+    "IndexPutImplBackward0",
+];

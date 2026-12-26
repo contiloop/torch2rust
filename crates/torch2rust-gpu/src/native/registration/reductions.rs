@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#[path = "../ReduceOps.rs"]
+mod reduce_ops;
+
+kernel_family! { reductions
+    GpuKernels {
+        all_all_out: |self_, out| {
+            aten::reduce_ops::all_any_out(self_, None, false, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        all_dims_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, dim, keepdim, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        all_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, true, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        amax_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        amin_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_ops::extremum_kernel(iter, false)
+            })
+        },
+        any_all_out: |self_, out| {
+            aten::reduce_ops::all_any_out(self_, None, false, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        any_dims_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, dim, keepdim, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        any_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, false, |iter| {
+                reduce_ops::extremum_kernel(iter, true)
+            })
+        },
+        linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
+            aten::linear_algebra::linalg_vector_norm_out(
+                self_,
+                order,
+                dim,
+                keepdim,
+                out,
+                |iter, order| reduce_ops::norm_kernel(iter, order),
+            )
+        },
+        max: |self_| {
+            aten::reduce_ops::max(self_, |x, out| reduce_ops::extremum_all_kernel(x, out, true))
+        },
+        max_unary_out: |self_, out| {
+            aten::reduce_ops::max_unary_out(self_, out, |x, out| {
+                reduce_ops::extremum_all_kernel(x, out, true)
+            })
+        },
+        mean_out: |self_, dim, keepdim, _, out| reduce_ops::mean_out(self_, dim, keepdim, out),
+        min: |self_| {
+            aten::reduce_ops::min(self_, |x, out| reduce_ops::extremum_all_kernel(x, out, false))
+        },
+        min_unary_out: |self_, out| {
+            aten::reduce_ops::min_unary_out(self_, out, |x, out| {
+                reduce_ops::extremum_all_kernel(x, out, false)
+            })
+        },
+        norm_dtype_out: |self_, p, dim, keepdim, dtype, out| {
+            aten::reduce_ops::norm_out(self_, p, dim, keepdim, Some(dtype), out)
+        },
+        norm_out: |self_, p, dim, keepdim, out| {
+            aten::reduce_ops::norm_out(self_, p, dim, keepdim, None, out)
+        },
+        std_correction: |self_, dim, correction, keepdim| {
+            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, true)
+            })
+        },
+        std_correction_out: |self_, dim, correction, keepdim, out| {
+            aten::reduce_ops::std_var_out(
+                self_,
+                dim,
+                correction,
+                keepdim,
+                out,
+                |iter, correction| reduce_ops::variance_kernel(iter, correction, true),
+            )
+        },
+        sum_intlist_out: |self_, dim, keepdim, _, out| {
+            aten::reduce_ops::sum_out(self_, dim, keepdim, out, |iter| reduce_ops::sum_kernel(iter))
+        },
+        var_correction: |self_, dim, correction, keepdim| {
+            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                reduce_ops::variance_kernel(iter, correction, false)
+            })
+        },
+        var_correction_out: |self_, dim, correction, keepdim, out| {
+            aten::reduce_ops::std_var_out(
+                self_,
+                dim,
+                correction,
+                keepdim,
+                out,
+                |iter, correction| reduce_ops::variance_kernel(iter, correction, false),
+            )
+        },
+        argmax_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                tensor_compare_kernels::arg_kernel(iter, true)
+            })
+        },
+        argmin_out: |self_, dim, keepdim, out| {
+            aten::reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                tensor_compare_kernels::arg_kernel(iter, false)
+            })
+        },
+        max_dim_max: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
+                tensor_compare_kernels::extremum_dim_kernel(x, dim, keepdim, values, indices, true)
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
+        min_dim_min: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim, keepdim, values: &Tensor, indices: &Tensor| {
+                tensor_compare_kernels::extremum_dim_kernel(x, dim, keepdim, values, indices, false)
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
+        _log_softmax_backward_data_out: |grad, output, dim, _, out| {
+            aten::soft_max::softmax_backward_out(
+                grad,
+                output,
+                dim,
+                out,
+                normalization::log_softmax_backward_kernel,
+            )
+        },
+        _log_softmax_out: |self_, dim, half_to_float, out| {
+            aten::soft_max::softmax_out(
+                self_,
+                dim,
+                half_to_float,
+                out,
+                normalization::log_softmax_kernel,
+            )
+        },
+        _softmax_backward_data_out: |grad, output, dim, _, out| {
+            aten::soft_max::softmax_backward_out(
+                grad,
+                output,
+                dim,
+                out,
+                normalization::softmax_backward_kernel,
+            )
+        },
+        _softmax_out: |self_, dim, half_to_float, out| {
+            aten::soft_max::softmax_out(
+                self_,
+                dim,
+                half_to_float,
+                out,
+                normalization::softmax_kernel,
+            )
+        },
+    }
+}

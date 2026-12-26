@@ -204,11 +204,7 @@ impl Setting for AtenOps {
 #[macro_export]
 macro_rules! aten_ops_tests {
     ($register:expr, $setting:expr) => {
-        $crate::aten_ops_tests! { @families $register, $setting,
-            binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others overlaps normalizations
-            embeddings attentions convolutions poolings batch_norms variants computed
-        }
+        $crate::suite_cases! { aten, $crate::aten_ops_tests, @families $register, $setting, variants computed }
     };
     (@families $register:expr, $setting:expr, $($name:ident)*) => {
         $(#[test]

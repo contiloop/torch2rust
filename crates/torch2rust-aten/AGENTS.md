@@ -17,8 +17,7 @@ distributions of the CPU, `IValue` and `Dict`, the interfaces `Backend` and `Var
 - `Tensor` has no method written by hand with the name of an operator, except those in `HAND_WRITTEN_METHODS` of codegen.
 - An empty tensor, a 0-d tensor and an output that overlaps an input are handled here, once for all devices.
 
-**Patterns:** files have the names of the original. `src/ATen/native/registration.rs` maps functions to fields; a missing field does
-not compile. `at_dispatch_floating_types!` and its siblings return the right error for other types.
+**Patterns:** files have the names of the original. Each file in `src/ATen/native/registration/` maps one family to fields. A missing field fails to compile. `at_dispatch_floating_types!` and its siblings return the right error for other types.
 
 **Tests:** `tests/ops.rs` makes the calls of the suite `aten_ops` and compares shape, strides, offset, type, shared memory
 and kind of error, on a backend with plain loops from `torch2rust-parity`. `devices.rs` has a stand-in GPU with opaque

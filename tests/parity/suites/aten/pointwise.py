@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+from suites.aten_ops import COMPUTED, FLOATS, R, SCALARS, STORED, T, any_layout, broadcast, call, out_for, pairs
+
+
+def binary():
+    names = ["add", "sub", "mul", "div", "eq", "ne", "lt", "le", "gt", "ge"]
+    for name in names:
+        extra = lambda: {"alpha": R.choice(SCALARS)} if name in ("add", "sub") and R.random() < 0.4 else {}
+        for a, b in pairs(60, STORED):
+            yield call(f"{name}.Tensor", self=a, other=b, **extra())
+        for a, b in pairs(25):
+            yield call(f"{name}_.Tensor", self=a, other=b, **extra())
+            out = "out" if name in ("add", "sub", "mul", "div") else "Tensor_out"
+            yield call(f"{name}.{out}", self=a, other=b, out=out_for(broadcast(a, b), COMPUTED), **extra())
+        for a, _ in pairs(20, STORED):
+            scalar = R.choice(SCALARS)
+            yield call(f"{name}.Scalar", self=a, other=scalar)
+            yield call(f"{name}_.Scalar", self=a, other=scalar)
+            if out == "Tensor_out":
+                yield call(f"{name}.Scalar_out", self=a, other=scalar, out=out_for(a["size"], COMPUTED))
+    for name in ["maximum", "minimum"]:
+        for a, b in pairs(25, STORED):
+            yield call(name, self=a, other=b)
+            yield call(f"{name}.out", self=a, other=b, out=out_for(broadcast(a, b), COMPUTED))
+        for a, b in pairs(10):
+            yield call({"maximum": "max", "minimum": "min"}[name] + ".other", self=a, other=b)
+    for a, b in pairs(30):
+        mode = R.choice(["trunc", "floor", None, "up"])
+        yield call("div.Tensor_mode", self=a, other=b, rounding_mode=mode)
+        yield call("div_.Tensor_mode", self=a, other=b, rounding_mode=mode)
+        yield call("div.Scalar_mode", self=a, other=2, rounding_mode=mode)
+    for name in ["sigmoid_backward", "tanh_backward"]:
+        for a, b in pairs(20, FLOATS):
+            yield call(name, grad_output=a, output=b)
+    for a, b in pairs(20, FLOATS):
+        yield call("silu_backward", grad_output=a, self=b)
+        yield call("gelu_backward", grad_output=a, self=b, approximate=R.choice(["none", "tanh"]))
+        yield call("leaky_relu_backward", grad_output=a, self=b, negative_slope=0.1, self_is_result=False)
+        yield call("leaky_relu_backward", grad_output=a, self=b, negative_slope=-0.1, self_is_result=True)
+        yield call("threshold_backward", grad_output=a, self=b, threshold=0)
+    for name in ["logical_and", "logical_or"]:
+        for a, b in pairs(25):
+            yield call(name, "cpu", self=a, other=b)
+            yield call(f"{name}_", "cpu", self=a, other=b)
+            yield call(f"{name}.out", "cpu", self=a, other=b, out=out_for(broadcast(a, b), COMPUTED))
+    for a, b in pairs(40):
+        yield call("pow.Tensor_Tensor", self=a, exponent=b)
+        yield call("pow_.Tensor", self=a, exponent=b)
+        yield call("pow.Tensor_Scalar", self=a, exponent=R.choice(SCALARS))
+        yield call("pow_.Scalar", self=a, exponent=R.choice(SCALARS))
+        yield call("pow.Scalar", self=R.choice(SCALARS), exponent=a)
+
+
+def unary():
+    promoting = ["cos", "exp", "log", "log1p", "reciprocal", "rsqrt", "sigmoid", "sin", "sqrt", "tanh"]
+    keeping = ["ceil", "floor", "round", "neg", "sign", "sgn", "silu", "gelu", "leaky_relu"]
+    for name in promoting + keeping:
+        for a, _ in pairs(25, STORED):
+            yield call(name, self=a)
+            if name != "sgn":
+                yield call(f"{name}_", self=a)
+            yield call(f"{name}.out", self=a, out=out_for(a["size"], COMPUTED))
+    for a, _ in pairs(25):
+        for name in ["abs", "abs_", "logical_not", "logical_not_", "relu", "relu_", "square", "isnan", "isfinite"]:
+            yield call(name, "cpu", self=a)
+        yield call("abs.out", "cpu", self=a, out=out_for(a["size"], COMPUTED))
+        yield call("logical_not.out", "cpu", self=a, out=out_for(a["size"], COMPUTED))
+        yield call("round.decimals", self=a, decimals=1)
+
+
+def clamps():
+    choices = [None, 1, 0.5, True, -3]
+    for a, b in pairs(60):
+        low, high = R.choice(choices), R.choice(choices)
+        yield call("clamp", self=a, min=low, max=high)
+        yield call("clamp_", self=a, min=low, max=high)
+        yield call("clamp_min", self=a, min=R.choice(choices[1:]))
+        yield call("clamp_max_", self=a, max=R.choice(choices[1:]))
+        yield call("clamp_max", self=a, max=R.choice(choices[1:]))
+        third = T(R.choice([a["size"], b["size"], []]), R.choice(COMPUTED))
+        yield call("clamp.Tensor", self=a, min=b, max=R.choice([None, third]))
+        yield call("clamp.Tensor", self=a, min=None, max=R.choice([None, third]))
+        yield call("clamp_min.Tensor", self=a, min=b)
+        yield call("clamp_max.Tensor", self=a, max=b)
+
+
+def ternary():
+    for a, b in pairs(60):
+        c = T(R.choice([a["size"], b["size"], []]), R.choice(COMPUTED), any_layout())
+        yield call("addcmul", self=a, tensor1=b, tensor2=c, value=R.choice(SCALARS))
+        yield call("addcdiv", self=a, tensor1=b, tensor2=c)
+        yield call("addcmul_", self=a, tensor1=b, tensor2=c)
+        same = dict(b, dtype=a["dtype"])
+        yield call("lerp.Scalar", self=a, end=R.choice([b, same]), weight=0.5)
+        yield call("lerp.Tensor", self=a, end=same, weight=R.choice([c, dict(c, dtype=a["dtype"])]))
+        yield call("lerp_.Tensor", self=a, end=same, weight=dict(c, dtype=a["dtype"]))
+        condition = T(c["size"], R.choice(["bool", "bool", "bool", "uint8", "float32"]))
+        yield call("where.self", "cpu", condition=condition, self=a, other=b)
+        yield call("where.ScalarOther", "cpu", condition=condition, self=a, other=R.choice(SCALARS))
+        yield call("where.ScalarSelf", "cpu", condition=condition, self=R.choice(SCALARS), other=b)
+        yield call("where.Scalar", "cpu", condition=condition, self=R.choice(SCALARS), other=R.choice(SCALARS))
+        mask = T(b["size"], R.choice(["bool", "bool", "bool", "uint8"]))
+        plain = T(a["size"], a["dtype"], R.choice(["contiguous", "permuted", "stepped"]))
+        for suffix in ["", "_"]:
+            yield call(f"masked_fill{suffix}.Scalar", "cpu", self=plain, mask=mask, value=R.choice([1, 0.5]))
+            value = T(R.choice([[], [], [1]]), a["dtype"])
+            yield call(f"masked_fill{suffix}.Tensor", "cpu", self=plain, mask=mask, value=value)
+
+
+
+
+def comparisons():
+    for a, b in pairs(40):
+        yield call("equal", "cpu", self=a, other=dict(a) if R.random() < 0.5 else b)
+        yield call("isclose", "cpu", self=a, other=dict(b, dtype=a["dtype"]), rtol=R.choice([0.5, 0.0, -1.0]), equal_nan=R.random() < 0.5)
+        yield call("allclose", "cpu", self=a, other=R.choice([a, b]))
+
+
+def activations(a, size):
+    yield call("log_sigmoid", "cpu", self=a)
+    yield call("log_sigmoid_forward", "cpu", self=a)
+    same = T(size, a["dtype"])
+    yield call("log_sigmoid_backward", grad_output=same, self=a, buffer=same)
+    yield call("conj", self=a)
+
+
+def where(size):
+    yield call("where", "cpu", condition=T(size, "bool"))
+
+
+ON_CPU = """addcdiv addcmul ceil clamp clamp_max clamp_max.Tensor clamp_min clamp_min.Tensor clamp.Tensor cos floor
+ge.Scalar gelu gelu_backward gt.Tensor le.Scalar leaky_relu leaky_relu_backward lerp.Scalar lerp.Tensor log
+log1p log_sigmoid_backward lt.Scalar lt.Tensor maximum minimum reciprocal round round.decimals rsqrt sgn
+sigmoid_backward sign silu silu_backward sin sqrt tanh tanh_backward threshold_backward""".split()

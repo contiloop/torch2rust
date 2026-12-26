@@ -21,21 +21,20 @@ import warnings
 
 import torch
 from parity import Case
-from suites import aten_ops
-from suites.aten_ops import T, V, call, pairs
+from suites import aten_ops, operators
+from suites.aten_ops import pairs
+
+# Depends on tests/parity/suites/autograd
 
 R = random.Random(7)
 
-FAMILIES = ["binary", "unary", "clamps", "ternary", "reductions", "matrices", "einsums", "views", "concatenations",
-            "indexing", "softmaxes", "losses", "sorting", "factories", "conversions", "backwards", "others"]  # fmt: skip
-# These come last, so that they do not change which calls the others choose.
-LATER_FAMILIES = ["normalizations", "embeddings", "attentions", "convolutions", "poolings", "batch_norms"]
-
 # Successful calls of each operator. Most have more in `aten_ops`, which differ in what they reject.
 CALLS = 24
-MORE_CALLS = {"scaled_dot_product_attention": 120}
-# Arguments whose gradient is an error, with which most calls would only show that.
-WITHOUT_FORMULA = {"native_layer_norm_backward": ["mean", "rstd"]}
+MORE_CALLS = {op: n for limits in operators.contributions("autograd", "MORE_CALLS") for op, n in limits.items()}
+WITHOUT_FORMULA = {
+    op: args for entries in operators.contributions("autograd", "WITHOUT_FORMULA") for op, args in entries.items()
+}
+CRASHES = tuple(operators.contributions("autograd", "crashes"))
 
 
 def is_float(value):
@@ -139,13 +138,6 @@ def gradients(call, store):
     return record
 
 
-def crashes(call, names):
-    """The original ends the program in the backward pass of ``group_norm`` if the input has channels last and
-    needs no gradient. ``group_norm_of_a_frozen_input`` in the tests has this case."""
-    has_groups = call["op"] in ["group_norm", "native_group_norm"]
-    return has_groups and len(call["args"]["input"]["size"]) == 4 and "input" not in names
-
-
 def choose(calls):
     """Calls that give a gradient, a few for each operator, and one for each way to fail."""
     seen, count, errors = set(), {}, set()
@@ -160,7 +152,7 @@ def choose(calls):
             names = [name for name in names if name not in WITHOUT_FORMULA.get(call["op"], [])]
         if count.get(call["op"], 0) > 2 and R.random() < 0.4:
             names = sorted(R.sample(names, R.randrange(1, len(names) + 1)))
-        if crashes(call, names):
+        if any(crashes(call, names) for crashes in CRASHES):
             names = sorted([*names, "input"])
         while names:
             attempt = call | {"requires_grad": names}
@@ -211,27 +203,20 @@ def family(name, calls):
 
 def more():
     """Calls that `aten_ops` makes only with integers, or only to compare their shapes."""
+    paired = tuple(operators.contributions("autograd", "for_pair"))
     for a, b in pairs(40, aten_ops.FLOATS):
-        yield call("addcdiv_", self=a, tensor1=b, tensor2=T(R.choice([a["size"], []]), a["dtype"]), value=0.5)
-        yield call("normal_", self=a, mean=0.0, std=1.0)
-        yield call("bernoulli_.Tensor", self=a, p=T([], a["dtype"], value=[0.5]))
-    for size, indices, values in [([4], [V([0, 2])], [2]), ([3, 2], [V([0, 2])], [2]), ([3, 2], [None, V([1, 0])], [3, 2])]:
-        for accumulate in [False, True]:
-            options = {"values": T(values, "float64"), "accumulate": accumulate}
-            yield call("_index_put_impl_", self=T(size, "float64"), indices=indices, **options)
-    for reduction, weight in [(0, None), (1, None), (2, T([3], "float64")), (1, T([3], "float64"))]:
-        target = T([2, 2, 3], "int64", value=[0, 1, 2, 1, 0, 2, 2, 0, 1, 1, 0, 2])
-        grad = T([] if reduction else [2, 2, 3], "float64")
-        options = dict(target=target, weight=weight, reduction=reduction, ignore_index=-100)
-        image = T([2, 3, 2, 3], "float64")
-        yield call("nll_loss2d_backward", grad_output=grad, self=image, total_weight=T([], "float64", value=[9.0]), **options)
+        for make in paired:
+            yield from make(a, b, R)
+    for make in operators.contributions("autograd", "more", first=("shapes", "layers")):
+        yield from make()
 
 
 def cases(change=lambda call: call):
     """``change`` can replace the tensors of a call."""
     everything = []
-    for name in FAMILIES:
-        calls = [change(call) for call in getattr(aten_ops, name)()]
+    for make in operators.makers("aten"):
+        name = make.__name__
+        calls = [change(call) for call in make()]
         everything += calls
         yield family(name, calls)
     yield family("more", map(change, more()))
@@ -239,5 +224,6 @@ def cases(change=lambda call: call):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]))
-    for name in LATER_FAMILIES:
-        yield family(name, [change(call) for call in getattr(aten_ops, name)()])
+    for make in operators.makers("late"):
+        name = make.__name__
+        yield family(name, [change(call) for call in make()])

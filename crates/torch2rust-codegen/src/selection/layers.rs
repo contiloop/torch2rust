@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+pub const OPERATORS: &str = "
+nll_loss cross_entropy_loss mse_loss binary_cross_entropy_with_logits l1_loss batch_norm
+native_batch_norm layer_norm native_layer_norm group_norm embedding scaled_dot_product_attention
+one_hot
+";
+pub const INTERNAL_OPERATORS: &str = "
+_batch_norm_impl_index native_group_norm embedding_dense_backward nll_loss_forward nll_loss_nd
+nll_loss2d nll_loss2d_forward _scaled_dot_product_attention_math
+_scaled_dot_product_flash_attention_for_cpu _scaled_dot_product_efficient_attention
+";
+pub const WITHOUT_GPU_KERNEL: &[&str] = &[];
+pub const FROM_EVERY_BACKEND: &[&str] = &[];
+pub const HAND_WRITTEN_METHODS: &[&str] = &[];
+
+// Public names, overloads and overloads with named dimensions.
+#[cfg(test)]
+pub const COUNTS: (usize, usize, usize) = (13, 16, 0);

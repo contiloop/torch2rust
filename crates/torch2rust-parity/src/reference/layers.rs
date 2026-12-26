@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { layers
+    CpuKernels {
+        _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
+            let kernel = attention_kernel;
+            attention::flash_attention_for_cpu(query, key, value, p, causal, mask, scale, kernel)
+        },
+        _scaled_dot_product_flash_attention_for_cpu_backward:
+            |grad, query, key, value, out, sums, p, causal, mask, scale| {
+                let kernel = attention_backward_kernel;
+                attention::flash_attention_for_cpu_backward(
+                    grad, query, key, value, out, sums, p, causal, mask, scale, kernel,
+                )
+            },
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = norm_kernel;
+            group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                norm_backward,
+            )
+        },
+        native_layer_norm: |input, shape, weight, bias, eps| {
+            layer_norm::native_layer_norm(input, shape, weight, bias, eps, norm_kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                norm_backward,
+            )
+        },
+        nll_loss2d_backward: loss_nll2d::nll_loss2d_backward,
+        nll_loss2d_backward_grad_input: |grad_output,
+                                         self_,
+                                         target,
+                                         weight,
+                                         reduction,
+                                         ignore_index,
+                                         total_weight,
+                                         grad_input| {
+            loss_nll2d::nll_loss2d_backward_out(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+                grad_input,
+                nll_backward,
+            )
+        },
+        nll_loss_backward_grad_input: |grad_output,
+                                       self_,
+                                       target,
+                                       weight,
+                                       reduction,
+                                       ignore_index,
+                                       total_weight,
+                                       grad_input| {
+            loss_nll::nll_loss_backward_out(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+                grad_input,
+                nll_backward,
+            )
+        },
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            let kernel = embedding_backward;
+            embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                kernel,
+            )
+        },
+        mse_loss_backward: loss::mse_loss_backward,
+        mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
+            loss::mse_loss_backward_out(
+                grad_output,
+                self_,
+                target,
+                reduction,
+                grad_input,
+                |iter, norm| {
+                    elementwise(iter, |x| {
+                        let [a, b, grad] = [x[0], x[1], x[2]].map(f64::from_scalar);
+                        Scalar::Double(norm * (a - b) * grad)
+                    })
+                },
+            )
+        },
+        mse_loss_out: |iter, self_, target, reduction, out| {
+            loss::mse_loss_out(iter, self_, target, reduction, out, |iter| {
+                elementwise(iter, |x| {
+                    Scalar::Double((f64::from_scalar(x[0]) - f64::from_scalar(x[1])).powi(2))
+                })
+            })
+        },
+        nll_loss2d_forward: loss_nll2d::nll_loss2d_forward,
+        nll_loss2d_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            loss_nll2d::nll_loss2d_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                nll,
+            )
+        },
+        nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            loss_nll::nll_loss_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                nll,
+            )
+        },
+        native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
+            let kernel = images::batch_norm;
+            normalization::native_batch_norm(
+                x, weight, bias, mean, var, training, momentum, eps, kernel,
+            )
+        },
+        native_batch_norm_out: |x, w, b, mean, var, training, momentum, eps, out, m, i| {
+            let kernel = images::batch_norm;
+            normalization::native_batch_norm_out(
+                x, w, b, mean, var, training, momentum, eps, out, m, i, kernel,
+            )
+        },
+        native_batch_norm_backward: |grad, x, w, mean, var, m, i, train, eps, mask| {
+            let kernel = images::batch_norm_backward;
+            normalization::native_batch_norm_backward(
+                grad, x, w, mean, var, m, i, train, eps, mask, kernel,
+            )
+        },
+    }
+}

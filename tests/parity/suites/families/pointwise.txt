@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: BSD-3-Clause
+aten 10 binary
+aten 20 unary
+aten 30 clamps
+aten 40 ternary
+cpu 10 unary
+cpu 20 binary
+cpu 30 ternary
+gpu 10 elementwise

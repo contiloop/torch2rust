@@ -17,7 +17,7 @@ Each item: what you see, why, what to do.
 - **PyTorch crashes or aborts the process.** On `mps`, some gradients of convolutions and average pooling do,
   `native_batch_norm.out` with an output of another size, and attention with a mask and `is_causal`. → `aborts_on_mps` in
   `tests/parity/suites/gpu_aten_ops.py` takes the CPU result for them. On the CPU, `tril` and `triu` of a batch with gaps
-  write outside of their memory. → `crashes` in the same file leaves these calls out, so nothing compares them.
+  write outside of their memory. → `crashes` in `gpu_aten/shapes.py` leaves these calls out, so nothing compares them.
 - **`Module.to("mps", non_blocking=True)` of PyTorch gives wrong gradients**, and a worker of its `DataLoader` crashes on
   Linux when a tensor and an array of one batch share memory. → Tests avoid both on the PyTorch side.
 - **A suite passes although nothing was compared.** Two equal errors count as equal. → After writing a case, print its
@@ -25,7 +25,7 @@ Each item: what you see, why, what to do.
 - **A meta tensor differs from a real one in PyTorch**, because Python versions of the shape functions replace those in C++
   for `device="meta"`. → `aten_ops.py` removes the Python versions first.
 - **Expected values are old.** They are cached in `target/parity` for each suite and made again when the suite or a suite
-  that it imports changes. After a change of the environment, delete the folder.
+  that it imports changes, including their family modules. After a change of the environment, delete the folder.
 - **Random tests on x86 fail by the last bit.** Bits are equal to PyTorch only on Apple systems, where both call the same
   `sin` and `cos`. → Compare with the tolerance elsewhere.
 
@@ -153,8 +153,8 @@ Each item: what you see, why, what to do.
 ## Checklist: a new operator
 
 1. The original files in `.cache/pytorch`, for the CPU, `mps` and CUDA.
-2. The name in `selection.rs`; the compiler lists the missing functions.
-3. Calls in `tests/parity/suites/aten_ops.py`: shapes, types, empty, views, broadcasting, wrong arguments.
+2. The name in the family file under `torch2rust-codegen/src/selection/`; the compiler lists the missing functions.
+3. Calls in the family file under `tests/parity/suites/aten/`: shapes, types, empty, views, broadcasting, wrong arguments.
 4. Shape, reference kernel, CPU kernel, GPU kernel or `WITHOUT_GPU_KERNEL`, gradient.
 5. `cargo xtask header`, build the Python package and run its two tools, `cargo xtask portmap`.
 6. `cargo xtask verify`. Then look into the output for the number of calls that were compared, and for new skipped ones.

@@ -150,8 +150,10 @@ def plain(name):
 
 def promised_operators():
     """The operators of the first stage, with where Python has each."""
-    source = (ROOT / "crates/torch2rust-codegen/src/selection.rs").read_text()
-    names = words(re.search(r'pub const OPERATORS: &str = "(.*?)";', source, re.S).group(1))
+    folder = ROOT / "crates/torch2rust-codegen/src/selection"
+    names = []
+    for path in sorted(folder.glob("*.rs")):
+        names.extend(re.search(r'pub const OPERATORS: &str = "(.*?)";', path.read_text(), re.S).group(1).split())
     for name in names:
         public = not name.startswith("_")
         yield "", name, public and hasattr(torch, name) and hasattr(torch._C._VariableFunctions, name)

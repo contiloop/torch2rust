@@ -1,6 +1,6 @@
 # torch2rust-codegen
 
-**Owns:** reading `native_functions.yaml`, `tags.yaml`, `derivatives.yaml`, choosing operators (`selection.rs`), and writing
+**Owns:** reading `native_functions.yaml`, `tags.yaml`, `derivatives.yaml`, choosing operators by family (`src/selection/`), and writing
 Rust, C and Python bindings. It corresponds to `torchgen/` and `tools/autograd/`.
 
 **Does not own:** what an operator does. The code that it writes expects names from the crate that includes it; `src/lib.rs`

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { pointwise
+    CpuKernels {
+        // Elementwise arithmetic, comparison and logic.
+        add_out: |iter, _, _, alpha, _| add_kernel(iter, alpha),
+        sub_out: |iter, _, _, alpha, _| add_kernel(iter, alpha.negate()?),
+        mul_out: |iter, _, _, _| mul_kernel(iter),
+        div_out: |iter, _, _, _| div_true_kernel(iter),
+        div_out_mode: |iter, _, _, mode, _| div_kernel(iter, RoundingMode::parse(mode)?),
+        maximum_out: |iter, _, _, _| maximum_kernel(iter),
+        minimum_out: |iter, _, _, _| minimum_kernel(iter),
+        eq_tensor_out: |iter, _, _, _| eq_kernel(iter),
+        eq_scalar_out: |iter, _, _, _| eq_kernel(iter),
+        ne_tensor_out: |iter, _, _, _| ne_kernel(iter),
+        ne_scalar_out: |iter, _, _, _| ne_kernel(iter),
+        lt_tensor_out: |iter, _, _, _| lt_kernel(iter),
+        lt_scalar_out: |iter, _, _, _| lt_kernel(iter),
+        le_tensor_out: |iter, _, _, _| le_kernel(iter),
+        le_scalar_out: |iter, _, _, _| le_kernel(iter),
+        gt_tensor_out: |iter, _, _, _| gt_kernel(iter),
+        gt_scalar_out: |iter, _, _, _| gt_kernel(iter),
+        ge_tensor_out: |iter, _, _, _| ge_kernel(iter),
+        ge_scalar_out: |iter, _, _, _| ge_kernel(iter),
+        logical_and_out: |a, b, out| binary_ops::comparison_op_out(a, b, out, logical_and_kernel),
+        logical_or_out: |a, b, out| binary_ops::comparison_op_out(a, b, out, logical_or_kernel),
+        logical_not_out: |a, out| unary_ops::logical_not_out(a, out, logical_not_kernel),
+        pow_tensor_tensor_out: |iter, _, _, _| pow_tensor_tensor_kernel(iter),
+        pow_tensor_scalar_out: |iter, a, exponent, out| {
+            pow::pow_tensor_scalar_out(iter, a, exponent, out, pow_tensor_scalar_kernel)
+        },
+        pow_scalar_out: pow::pow_scalar_out,
+        addcmul_out: |iter, _, _, _, value, _| addcmul_cpu_kernel(iter, value),
+        addcdiv_out: |iter, _, _, _, value, _| addcdiv_cpu_kernel(iter, value),
+        lerp_scalar_out: |iter, _, _, weight, _| lerp_scalar_kernel(iter, weight),
+        lerp_tensor_out: |iter, _, _, _, _| lerp_tensor_kernel(iter),
+        clamp_out: |iter, _, min, max, out| {
+            tensor_compare::clamp_out(iter, min, max, out, clamp_scalar_kernel_impl)
+        },
+        clamp_min_out: |iter, _, min, out| {
+            tensor_compare::clamp_out(iter, Some(min), None, out, clamp_scalar_kernel_impl)
+        },
+        clamp_max_out: |iter, _, max, out| {
+            tensor_compare::clamp_out(iter, None, Some(max), out, clamp_scalar_kernel_impl)
+        },
+        clamp_tensor_out: |iter, _, min, max, _| {
+            clamp_kernel_impl(iter, min.is_some(), max.is_some())
+        },
+        clamp_min_tensor_out: |iter, _, _, _| maximum_kernel(iter),
+        clamp_max_tensor_out: |iter, _, _, _| minimum_kernel(iter),
+        where_self: |condition, a, b| {
+            tensor_compare::where_self(condition, a, b, where_kernel_impl)
+        },
+        where_self_out: |condition, a, b, out| {
+            tensor_compare::where_self_out(condition, a, b, out, where_kernel_impl)
+        },
+        isnan: tensor_compare::isnan,
+
+        // Functions of one operand.
+        abs_out: |a, out| unary_ops::abs_out(a, out, abs_kernel),
+        neg_out: |iter, _, _| neg_kernel(iter),
+        sign_out: |iter, _, _| sign_kernel(iter),
+        sgn_out: |iter, _, _| sign_kernel(iter),
+        ceil_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, ceil_kernel),
+        floor_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, floor_kernel),
+        round_out: |iter, a, out| unary_ops::integer_no_op_out(iter, a, out, round_kernel),
+        round_decimals_out: |iter, _, decimals, _| round_decimals_kernel(iter, decimals),
+        reciprocal_out: |iter, _, _| reciprocal_kernel(iter),
+        sqrt_out: |iter, _, _| sqrt_kernel(iter),
+        rsqrt_out: |iter, _, _| rsqrt_kernel(iter),
+        exp_out: |iter, _, _| exp_kernel(iter),
+        log_out: |iter, _, _| log_kernel(iter),
+        log1p_out: |iter, _, _| log1p_kernel(iter),
+        sin_out: |iter, _, _| sin_kernel(iter),
+        cos_out: |iter, _, _| cos_kernel(iter),
+        tanh_out: |iter, _, _| tanh_kernel(iter),
+        tanh_backward_grad_input: |iter, _, _, _| tanh_backward_kernel(iter),
+        sigmoid_out: |iter, _, _| sigmoid_kernel(iter),
+        sigmoid_backward_grad_input: |iter, _, _, _| sigmoid_backward_kernel(iter),
+
+        // Activation functions.
+        relu: activation::relu,
+        relu_: activation::relu_,
+        threshold_backward_grad_input: |iter, _, _, threshold, _| {
+            threshold_backward_kernel(iter, threshold)
+        },
+        leaky_relu_out: |iter, _, slope, _| leaky_relu_kernel(iter, slope),
+        leaky_relu_backward_grad_input: |iter, _, _, slope, _, _| {
+            leaky_relu_backward_kernel(iter, slope)
+        },
+        gelu_out: |iter, _, approximate, _| gelu_kernel_impl(iter, GeluType::parse(approximate)?),
+        gelu_backward_grad_input: |iter, _, _, approximate, _| {
+            gelu_backward_kernel_impl(iter, GeluType::parse(approximate)?)
+        },
+        silu_out: |iter, _, _| silu_kernel(iter),
+        silu_backward_grad_input: |iter, _, _, _| silu_backward_kernel(iter),
+        log_sigmoid_forward: activation::log_sigmoid_forward,
+        log_sigmoid_forward_output: |a, output, buffer| {
+            activation::log_sigmoid_forward_out(a, output, buffer, log_sigmoid_cpu_kernel)
+        },
+        log_sigmoid_backward: activation::log_sigmoid_backward,
+        log_sigmoid_backward_grad_input: |grad, a, buffer, out| {
+            let kernel = log_sigmoid_backward_cpu_kernel;
+            activation::log_sigmoid_backward_out(grad, a, buffer, out, kernel)
+        },
+        equal: |a, b| reduce_ops::equal(a, b, equal_kernel),
+        masked_fill_: indexing::masked_fill_,
+        masked_fill__scalar: |a, mask, value| {
+            indexing::masked_fill__scalar(a, mask, value, masked_fill_kernel)
+        },
+    }
+}

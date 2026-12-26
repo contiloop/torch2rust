@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { pointwise
+    CpuKernels {
+        addcdiv_out: |iter, _, _, _, value, _| {
+            let value = f64::from_scalar(value);
+            elementwise(iter, reals(|[x, a, b]| x + value * a / b))
+        },
+        addcmul_out: |iter, _, _, _, value, _| {
+            let dtype = iter.dtype(0);
+            let value = at_dispatch_stored_types!(dtype, "addcmul", T => value.to::<T>().map(Scalar::from))?;
+            elementwise(iter, |x| add(x[0], mul(value, mul(x[1], x[2]))))
+        },
+        ceil_out: |iter, self_, out| {
+            unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                elementwise(iter, real(f64::ceil))
+            })
+        },
+        floor_out: |iter, self_, out| {
+            unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                elementwise(iter, real(f64::floor))
+            })
+        },
+        ge_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a >= b)),
+        gelu_backward_grad_input: |iter, _, _, approximate, _| match GeluType::parse(approximate)? {
+            GeluType::None => {
+                elementwise(iter, reals(|[grad, x]| grad * (normal_cdf(x) + x * normal_pdf(x))))
+            }
+            GeluType::Tanh => elementwise(
+                iter,
+                reals(|[grad, x]| {
+                    let (inner, derivative) = gelu_inner(x);
+                    let tanh = inner.tanh();
+                    grad * 0.5 * (1.0 + tanh + x * (1.0 - tanh * tanh) * derivative)
+                }),
+            ),
+        },
+        gelu_out: |iter, _, approximate, _| match GeluType::parse(approximate)? {
+            GeluType::None => elementwise(iter, real(|x| x * normal_cdf(x))),
+            GeluType::Tanh => elementwise(iter, real(|x| 0.5 * x * (1.0 + gelu_inner(x).0.tanh()))),
+        },
+        gt_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a > b)),
+        le_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a <= b)),
+        leaky_relu_backward_grad_input: |iter, _, _, slope, _, _| {
+            let slope = f64::from_scalar(slope);
+            elementwise(iter, reals(|[x, grad]| if x > 0.0 { grad } else { grad * slope }))
+        },
+        leaky_relu_out: |iter, _, slope, _| {
+            let slope = f64::from_scalar(slope);
+            elementwise(iter, real(|x| if x > 0.0 { x } else { x * slope }))
+        },
+        lerp_scalar_out: |iter, _, _, weight, _| {
+            let weight = f64::from_scalar(weight);
+            elementwise(iter, reals(|[a, b]| a + weight * (b - a)))
+        },
+        lerp_tensor_out: |iter, _, _, _, _| elementwise(iter, reals(|[a, b, w]| a + w * (b - a))),
+        log1p_out: |iter, _, _| elementwise(iter, real(f64::ln_1p)),
+        log_out: |iter, _, _| elementwise(iter, real(f64::ln)),
+        log_sigmoid_backward: activation::log_sigmoid_backward,
+        log_sigmoid_backward_grad_input: |grad_output, self_, buffer, grad_input| {
+            activation::log_sigmoid_backward_out(grad_output, self_, buffer, grad_input, |iter| {
+                elementwise(
+                    iter,
+                    reals(|[x, buffer, grad]| {
+                        let rest = buffer / (1.0 + buffer);
+                        grad * if x < 0.0 { 1.0 - rest } else { rest }
+                    }),
+                )
+            })
+        },
+        lt_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a < b)),
+        lt_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a < b)),
+        maximum_out: |iter, _, _, _| elementwise(iter, |x| clamp(x[0], Some(x[1]), None)),
+        minimum_out: |iter, _, _, _| elementwise(iter, |x| clamp(x[0], None, Some(x[1]))),
+        reciprocal_out: |iter, _, _| elementwise(iter, real(f64::recip)),
+        round_decimals_out: |iter, _, decimals, _| {
+            let scale = 10f64.powi(decimals as i32);
+            elementwise(iter, real(|x| (x * scale).round_ties_even() / scale))
+        },
+        round_out: |iter, self_, out| {
+            unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                elementwise(iter, real(f64::round_ties_even))
+            })
+        },
+        rsqrt_out: |iter, _, _| elementwise(iter, real(|x| 1.0 / x.sqrt())),
+        sgn_out: |iter, _, _| elementwise(iter, real(sign)),
+        sigmoid_backward_grad_input: |iter, _, _, _| {
+            elementwise(iter, reals(|[grad, y]| grad * (1.0 - y) * y))
+        },
+        sign_out: |iter, _, _| elementwise(iter, real(sign)),
+        silu_backward_grad_input: |iter, _, _, _| {
+            elementwise(iter, reals(|[grad, x]| grad * sigmoid(x) * (1.0 + x * (1.0 - sigmoid(x)))))
+        },
+        silu_out: |iter, _, _| elementwise(iter, real(|x| x * sigmoid(x))),
+        sin_out: |iter, _, _| elementwise(iter, real(f64::sin)),
+        sqrt_out: |iter, _, _| elementwise(iter, real(f64::sqrt)),
+        tanh_backward_grad_input: |iter, _, _, _| {
+            elementwise(iter, reals(|[grad, y]| grad * (1.0 - y * y)))
+        },
+        tanh_out: |iter, _, _| elementwise(iter, real(f64::tanh)),
+        threshold_backward_grad_input: |iter, _, _, threshold, _| {
+            let threshold = f64::from_scalar(threshold);
+            elementwise(iter, reals(|[x, grad]| if x <= threshold { 0.0 } else { grad }))
+        },
+        abs_out: |self_, out| {
+            unary_ops::abs_out(self_, out, |iter| {
+                torch_check_not_implemented!(
+                    iter.dtype(0) != ScalarType::Bool,
+                    "abs is not for bool"
+                );
+                elementwise(iter, |x| {
+                    arithmetic(x[0], x[0], |x, _| x.abs(), |x, _| x.wrapping_abs())
+                })
+            })
+        },
+        add_out: |iter, _, _, alpha, _| elementwise(iter, |x| add(x[0], mul(alpha, x[1]))),
+        clamp_max_out: |iter, _, max, out| {
+            tensor_compare::clamp_out(iter, None, Some(max), out, clamp_kernel)
+        },
+        clamp_max_tensor_out: |iter, _, _, _| elementwise(iter, |x| clamp(x[0], None, Some(x[1]))),
+        clamp_min_out: |iter, _, min, out| {
+            tensor_compare::clamp_out(iter, Some(min), None, out, clamp_kernel)
+        },
+        clamp_min_tensor_out: |iter, _, _, _| elementwise(iter, |x| clamp(x[0], Some(x[1]), None)),
+        clamp_out: |iter, _, min, max, out| {
+            tensor_compare::clamp_out(iter, min, max, out, clamp_kernel)
+        },
+        clamp_tensor_out: |iter, _, min, max, _| {
+            // The iterator has only the limits that exist.
+            let (has_min, has_max) = (min.is_some(), max.is_some());
+            elementwise(iter, |x| {
+                let max = has_max.then(|| x[1 + usize::from(has_min)]);
+                clamp(x[0], has_min.then(|| x[1]), max)
+            })
+        },
+        cos_out: |iter, _, _| elementwise(iter, real(f64::cos)),
+        div_out: |iter, _, _, _| {
+            elementwise(iter, |x| Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(x[1])))
+        },
+        div_out_mode: |iter, _, _, mode, _| {
+            let mode = RoundingMode::parse(mode)?;
+            elementwise(iter, |x| {
+                let quotient = f64::from_scalar(x[0]) / f64::from_scalar(x[1]);
+                Scalar::Double(match mode {
+                    RoundingMode::True => quotient,
+                    RoundingMode::Trunc => quotient.trunc(),
+                    RoundingMode::Floor => quotient.floor(),
+                })
+            })
+        },
+        eq_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a == b)),
+        eq_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a == b)),
+        equal: |self_, other| {
+            reduce_ops::equal(self_, other, |iter| {
+                let dtype = iter.common_dtype();
+                let locked = iter.lock()?;
+                let mut is_equal = true;
+                each(&locked, |places| {
+                    let [a, b] =
+                        [places[0], places[1]].map(|place| f64::from_scalar(load(place, dtype)));
+                    is_equal &= a == b;
+                });
+                Ok(is_equal)
+            })
+        },
+        exp_out: |iter, _, _| elementwise(iter, real(f64::exp)),
+        ge_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a >= b)),
+        gt_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a > b)),
+        isnan: tensor_compare::isnan,
+        le_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a <= b)),
+        log_sigmoid_forward: activation::log_sigmoid_forward,
+        log_sigmoid_forward_output: |self_, output, buffer| {
+            activation::log_sigmoid_forward_out(self_, output, buffer, |iter| {
+                let dtype = iter.dtype(0);
+                let locked = iter.lock()?;
+                each(&locked, |places| {
+                    let x = f64::from_scalar(load(places[2], dtype));
+                    let rest = (-x.abs()).exp();
+                    store(places[0], dtype, Scalar::Double(x.min(0.0) - rest.ln_1p()));
+                    store(places[1], dtype, Scalar::Double(rest));
+                });
+                Ok(())
+            })
+        },
+        logical_and_out: |self_, other, out| {
+            binary_ops::comparison_op_out(self_, other, out, |iter| {
+                elementwise(iter, |x| (truth(x[0]) && truth(x[1])).into())
+            })
+        },
+        logical_not_out: |self_, out| {
+            unary_ops::logical_not_out(self_, out, |iter| {
+                elementwise(iter, |x| (!truth(x[0])).into())
+            })
+        },
+        logical_or_out: |self_, other, out| {
+            binary_ops::comparison_op_out(self_, other, out, |iter| {
+                elementwise(iter, |x| (truth(x[0]) || truth(x[1])).into())
+            })
+        },
+        masked_fill_: indexing::masked_fill_,
+        masked_fill__scalar: |self_, mask, value| {
+            indexing::masked_fill__scalar(self_, mask, value, |iter, value| {
+                let dtype = iter.dtype(0);
+                // The kernel of the original checks the number even if no element changes.
+                at_dispatch_stored_types!(dtype, "masked_fill", T => value.to::<T>().map(|_| ()))?;
+                let locked = iter.lock()?;
+                each(&locked, |places| {
+                    if truth(load(places[1], ScalarType::Bool)) {
+                        store(places[0], dtype, value);
+                    }
+                });
+                Ok(())
+            })
+        },
+        mul_out: |iter, _, _, _| elementwise(iter, |x| mul(x[0], x[1])),
+        ne_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a != b)),
+        ne_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a != b)),
+        neg_out: |iter, _, _| elementwise(iter, |x| mul(Scalar::Long(-1), x[0])),
+        pow_scalar_out: pow::pow_scalar_out,
+        pow_tensor_scalar_out: |iter, self_, exponent, out| {
+            pow::pow_tensor_scalar_out(iter, self_, exponent, out, |iter, exponent| {
+                elementwise(iter, |x| power(x[0], exponent))
+            })
+        },
+        pow_tensor_tensor_out: |iter, _, _, _| elementwise(iter, |x| power(x[0], x[1])),
+        relu: activation::relu,
+        relu_: activation::relu_,
+        sigmoid_out: |iter, _, _| elementwise(iter, real(sigmoid)),
+        sub_out: |iter, _, _, alpha, _| {
+            let minus = alpha.negate()?;
+            elementwise(iter, |x| add(x[0], mul(minus, x[1])))
+        },
+        where_self: |condition, self_, other| {
+            tensor_compare::where_self(condition, self_, other, |iter| {
+                elementwise(iter, |x| if truth(x[0]) { x[1] } else { x[2] })
+            })
+        },
+        where_self_out: |condition, self_, other, out| {
+            tensor_compare::where_self_out(condition, self_, other, out, |iter| {
+                elementwise(iter, |x| if truth(x[0]) { x[1] } else { x[2] })
+            })
+        },
+    }
+}

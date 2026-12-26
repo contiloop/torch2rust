@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+aten 60 matrices
+aten 70 einsums
+cpu 100 matrices
+gpu 50 products

@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+pub fn softmax_double_backward(
+    grad: &Tensor,
+    grad_output: &Tensor,
+    dim: i64,
+    output: &Tensor,
+) -> Result<Tensor> {
+    let product = grad_output.try_mul(grad)?;
+    let own = sum_dims(&output.try_mul(grad_output)?, &[dim], true)?.try_mul(grad)?;
+    let other = grad_output.try_mul(&sum_dims(&output.try_mul(grad)?, &[dim], true)?)?;
+    product.try_sub(&own)?.try_sub(&other)
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Reductions
+
+pub fn restore_reduced_dims(output: &Tensor, dims: &[i64], keepdim: bool) -> Result<Tensor> {
+    if keepdim {
+        return Ok(output.shallow_clone());
+    }
+    let rank = output.dim() + dims.len() as i64;
+    let mut shape = DimVector::from_elem(0, rank as usize);
+    for dim in dims {
+        shape[maybe_wrap_dim(*dim, rank, false)? as usize] = 1;
+    }
+    let sizes = output.sizes();
+    let mut sizes = sizes.iter();
+    for size in shape.iter_mut().filter(|size| **size == 0) {
+        *size = *sizes.next().expect("every other dimension is one of the output");
+    }
+    ops::reshape::call(output, &shape)
+}
+
+/// Shares the gradient among the elements of the mask.
+pub fn scale_grad_by_count(grad: &Tensor, mask: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    grad.try_div(&sum_dims(mask, dims, true)?)?.try_mul(mask)
+}
+
+pub fn sum_backward(
+    grad: &Tensor,
+    sizes: &[i64],
+    opt_dims: Option<&[i64]>,
+    keepdim: bool,
+) -> Result<Tensor> {
+    let dims = opt_dims.filter(|dims| !(keepdim || sizes.is_empty() || dims.is_empty()));
+    let grad = match dims {
+        Some(dims) => &unsqueeze_multiple(grad, Some(dims), sizes.len() as i64)?,
+        None => grad,
+    };
+    ops::expand::call(grad, sizes, false)
+}
+
+pub fn mean_backward(
+    grad: &Tensor,
+    shape: &[i64],
+    opt_dim: Option<&[i64]>,
+    numel: i64,
+    keepdim: bool,
+) -> Result<Tensor> {
+    let count = match opt_dim.filter(|dims| !dims.is_empty()) {
+        Some(dims) => safe_size(shape, dims)?,
+        None => numel,
+    };
+    sum_backward(grad, shape, opt_dim, keepdim)?.try_div_scalar(count)
+}
+
+pub fn cumsum_backward(grad: &Tensor, dim: i64) -> Result<Tensor> {
+    if grad.numel() <= 1 || grad.try_size(dim)? == 1 {
+        return Ok(grad.shallow_clone());
+    }
+    let reversed = ops::flip::call(grad, &[dim])?;
+    ops::flip::call(&ops::cumsum::call(&reversed, dim, None)?, &[dim])
+}
+
+/// The product of all other elements along a dimension, which is right for elements that are 0.
+fn prod_safe_zeros_backward(grad: &Tensor, input: &Tensor, dim: i64) -> Result<Tensor> {
+    if input.numel() == 0 {
+        return ops::expand_as::call(grad, input);
+    }
+    let size = input.try_size(dim)?;
+    if size == 1 {
+        return Ok(grad.shallow_clone());
+    }
+    let mut ones_size = input.sizes();
+    ones_size[dim as usize] = 1;
+    let TensorOptions { dtype_opt, layout_opt, device_opt, .. } = grad.options();
+    let ones = ops::ones::call(&ones_size, dtype_opt, layout_opt, device_opt, None)?;
+    let before = ops::narrow::call(input, dim, 0, size - 1)?;
+    let before = ops::cat::call(&[ones.shallow_clone(), before], dim)?;
+    let after = ops::flip::call(&ops::narrow::call(input, dim, 1, size - 1)?, &[dim])?;
+    let after = ops::cat::call(&[ones, after], dim)?;
+    let after = ops::flip::call(&ops::cumprod::call(&after, dim, None)?, &[dim])?;
+    let others = ops::cumprod::call(&before, dim, None)?.try_mul(&after)?;
+    grad.try_mul(&conj(&others)?)
+}
+
+pub fn prod_backward(grad: &Tensor, input: &Tensor, result: &Tensor) -> Result<Tensor> {
+    if input.dim() == 0 {
+        return Ok(grad.shallow_clone());
+    }
+    if !input.is_meta() {
+        let num_zeros = ops::nonzero::call(&input.try_eq_scalar(0)?)?.try_size(0)?;
+        if num_zeros == 0 {
+            return grad.try_mul(&conj(&result.try_div(input)?)?);
+        }
+        if num_zeros > 1 && !GradMode::is_enabled() {
+            return zeros_like(input);
+        }
+    }
+    let flat = ops::contiguous::call(input, MemoryFormat::Contiguous)?.try_view([-1])?;
+    prod_safe_zeros_backward(grad, &flat, 0)?.try_view(&input.sizes()[..])
+}
+
+pub fn prod_backward_dim(
+    grad: &Tensor,
+    input: &Tensor,
+    result: &Tensor,
+    dim: i64,
+    keepdim: bool,
+) -> Result<Tensor> {
+    if input.dim() == 0 {
+        return Ok(grad.shallow_clone());
+    }
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    let (mut grad, mut result) = (grad.shallow_clone(), result.shallow_clone());
+    if !keepdim {
+        grad = ops::unsqueeze::call(&grad, dim)?;
+        result = ops::unsqueeze::call(&result, dim)?;
+    }
+    if !input.is_meta() {
+        let num_zeros: i64 = ops::item::call(&input.try_eq_scalar(0)?.try_sum()?)?.to()?;
+        if num_zeros == 0 {
+            return grad.try_mul(&conj(&result.try_div(input)?)?);
+        }
+    }
+    prod_safe_zeros_backward(&grad, input, dim)
+}
+
+/// The gradient of the largest or smallest element. Several equal ones share it.
+pub fn evenly_distribute_backward(grad: &Tensor, input: &Tensor, value: &Tensor) -> Result<Tensor> {
+    if !input.is_cpu() {
+        // Asking for the value would wait for the device.
+        let both_nan = ops::isnan::call(input)?.try_logical_and_(&ops::isnan::call(value)?)?;
+        let mask = input.try_eq(value)?.try_logical_or_(&both_nan)?;
+        return mask.try_mul(&grad.try_div(&mask.try_sum()?)?);
+    }
+    let is_nan: bool = ops::item::call(&ops::isnan::call(value)?)?.to()?;
+    let mask = if is_nan { ops::isnan::call(input)? } else { input.try_eq(value)? };
+    let share = grad.try_div(&mask.try_sum()?)?;
+    let TensorOptions { dtype_opt, layout_opt, device_opt, .. } = input.options();
+    let sizes = input.sizes();
+    let zeros = ops::new_zeros::call(grad, &sizes, dtype_opt, layout_opt, device_opt, None)?;
+    ops::masked_fill_::call(&zeros, &mask, &share)
+}
+
+pub fn var_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    dim_opt: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keepdim: bool,
+) -> Result<Tensor> {
+    let correction: f64 = correction.unwrap_or(ONE).to()?;
+    let Some(dims) = dim_opt.filter(|_| self_.dim() != 0) else {
+        let mean = self_.try_mean()?;
+        let degrees = self_.numel() as f64 - correction;
+        if degrees <= 0.0 {
+            // The factor is infinite. Its product with a distance of 0 is no number.
+            let (nan, infinity) = (Scalar::Double(f64::NAN), Scalar::Double(f64::INFINITY));
+            let is_mean = self_.try_eq(&mean)?;
+            return grad.try_mul(&ops::where_scalar::call(&is_mean, nan, infinity)?);
+        }
+        return grad.try_mul_scalar(2.0 / degrees)?.try_mul(&self_.try_sub(&mean)?);
+    };
+    let grad = if !keepdim && self_.dim() > 1 {
+        &unsqueeze_multiple(grad, Some(dims), self_.dim())?
+    } else {
+        grad
+    };
+    let degrees = safe_size(&self_.sizes(), dims)? as f64 - correction;
+    let mean = ops::mean_dim::call(self_, Some(dims), true, None)?;
+    grad.try_mul_scalar(2.0 / degrees)?.try_mul(&self_.try_sub(&mean)?)
+}
+
+pub fn std_backward(
+    result: &Tensor,
+    grad: &Tensor,
+    self_: &Tensor,
+    dim: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keepdim: bool,
+) -> Result<Tensor> {
+    let grad_var = grad.try_div(&result.try_mul_scalar(2)?)?;
+    let grad_var = zero_where_zero(&grad_var, result)?;
+    var_backward(&grad_var, self_, dim, correction, keepdim)
+}
+
+/// Replaces the elements of a new tensor with 0 where another tensor is 0.
+fn zero_where_zero(tensor: &Tensor, other: &Tensor) -> Result<Tensor> {
+    ops::masked_fill__scalar::call(tensor, &other.try_eq_scalar(0)?, Scalar::Long(0))
+}
+
+pub fn norm_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    p: Option<Scalar>,
+    norm: &Tensor,
+) -> Result<Option<Tensor>> {
+    norm_backward_dim(grad, self_, p, norm, &[], true)
+}
+
+pub fn norm_backward_dim(
+    grad: &Tensor,
+    self_: &Tensor,
+    p: Option<Scalar>,
+    norm: &Tensor,
+    dim: &[i64],
+    keepdim: bool,
+) -> Result<Option<Tensor>> {
+    let p: f64 = p.unwrap_or(Scalar::Double(2.0)).to()?;
+    let (mut grad, mut norm) = (grad.shallow_clone(), norm.shallow_clone());
+    if !keepdim && self_.dim() != 0 {
+        grad = unsqueeze_multiple(&grad, Some(dim), self_.dim())?;
+        norm = unsqueeze_multiple(&norm, Some(dim), self_.dim())?;
+    }
+    if p == 0.0 {
+        return Ok(None);
+    }
+    if p == 1.0 {
+        return self_.try_sgn()?.try_mul(&grad).map(Some);
+    }
+    if p == 2.0 {
+        return grad.try_mul(&zero_where_zero(&self_.try_div(&norm)?, &norm)?).map(Some);
+    }
+    if p.is_infinite() {
+        let self_abs = self_.try_abs()?;
+        let mask = self_abs.try_eq(&norm)?.try_logical_or(&ops::isnan::call(&self_abs)?)?;
+        let share = grad.try_div(&sum_dims(&mask, dim, true)?)?;
+        return self_.try_sgn()?.try_mul(&share.try_mul(&mask)?).map(Some);
+    }
+    if p < 1.0 {
+        let power = zero_where_zero(&self_.try_abs()?.try_pow(p - 1.0)?, self_)?;
+        let self_scaled = self_.try_sgn()?.try_mul(&power)?;
+        return self_scaled.try_mul(&grad)?.try_mul(&norm.try_pow(1.0 - p)?).map(Some);
+    }
+    let self_scaled = if p < 2.0 {
+        self_.try_sgn()?.try_mul(&self_.try_abs()?.try_pow(p - 1.0)?)?
+    } else {
+        self_.try_mul(&self_.try_abs()?.try_pow(p - 2.0)?)?
+    };
+    let scale = zero_where_zero(&grad.try_div(&norm.try_pow(p - 1.0)?)?, &norm)?;
+    self_scaled.try_mul(&scale).map(Some)
+}
+
+pub fn linalg_vector_norm_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    ord: Scalar,
+    norm: &Tensor,
+    opt_dim: Option<&[i64]>,
+    keepdim: bool,
+) -> Result<Option<Tensor>> {
+    norm_backward_dim(grad, self_, Some(ord), norm, opt_dim.unwrap_or(&[]), keepdim)
+}

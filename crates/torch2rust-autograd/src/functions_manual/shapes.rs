@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+// ---------------------------------------------------------------------------------------------------
+// Views, and other operators that move elements
+
+pub fn permute_backwards(grad: &Tensor, fwd_dims: &[i64]) -> Result<Tensor> {
+    let mut dims = DimVector::from_elem(0, fwd_dims.len());
+    for (i, dim) in fwd_dims.iter().enumerate() {
+        dims[maybe_wrap_dim(*dim, fwd_dims.len() as i64, true)? as usize] = i as i64;
+    }
+    ops::permute::call(grad, &dims)
+}
+
+/// Puts back the dimensions of size 1 that `is_removed` names.
+fn unsqueeze_where(
+    self_: &Tensor,
+    sizes: &[i64],
+    is_removed: impl Fn(usize) -> bool,
+) -> Result<Tensor> {
+    let mut result = self_.shallow_clone();
+    for (dim, size) in sizes.iter().enumerate() {
+        if *size == 1 && is_removed(dim) {
+            result = ops::unsqueeze::call(&result, dim as i64)?;
+        }
+    }
+    Ok(result)
+}
+
+pub fn unsqueeze_to(self_: &Tensor, sizes: &[i64]) -> Result<Tensor> {
+    unsqueeze_where(self_, sizes, |_| true)
+}
+
+pub fn unsqueeze_to_dim(self_: &Tensor, dim: i64, sizes: &[i64]) -> Result<Tensor> {
+    unsqueeze_to_dims(self_, &[dim], sizes)
+}
+
+pub fn unsqueeze_to_dims(self_: &Tensor, dims: &[i64], sizes: &[i64]) -> Result<Tensor> {
+    let mask = dim_list_to_bitset(dims, sizes.len() as i64)?;
+    unsqueeze_where(self_, sizes, |dim| mask.has(dim))
+}
+
+pub fn unbind_backward(grads: &[Option<Tensor>], dim: i64) -> Result<Tensor> {
+    let Some(first) = grads.iter().flatten().next() else {
+        return Err(torch_error!(Runtime, "unbind_backward needs a gradient"));
+    };
+    let grads: Vec<Tensor> = grads
+        .iter()
+        .map(|grad| match grad {
+            Some(grad) => Ok(grad.shallow_clone()),
+            None => ops::expand::call(&zeros(&[], first.options())?, &first.sizes(), false),
+        })
+        .collect::<Result<_>>()?;
+    ops::stack::call(&grads, dim)
+}
+
+pub fn stack_tensors_backward(
+    grad: &Tensor,
+    dim: i64,
+    dtypes: &[ScalarType],
+) -> Result<Vec<Tensor>> {
+    (0..dtypes.len() as i64).map(|i| ops::select::call(grad, dim, i)).collect()
+}
+
+pub fn cat_tensors_backward(
+    grad: &Tensor,
+    sizes: &[DimVector],
+    _dtypes: &[ScalarType],
+    dim: i64,
+) -> Result<Vec<Tensor>> {
+    // Tensors with the shape [0] may be mixed with all others.
+    let is_skipped = |shape: &DimVector| **shape == [0];
+    let dim = match sizes.iter().find(|shape| !is_skipped(shape)) {
+        Some(shape) => maybe_wrap_dim(dim, shape.len() as i64, true)?,
+        None => dim,
+    };
+    let mut start = 0;
+    sizes
+        .iter()
+        .map(|shape| {
+            if is_skipped(shape) {
+                return zeros(&[0], grad.options());
+            }
+            let length = shape[dim as usize];
+            start += length;
+            ops::narrow::call(grad, dim, start - length, length)
+        })
+        .collect()
+}
+
+pub fn split_with_sizes_backward(
+    grads: &[Option<Tensor>],
+    split_sizes: &[i64],
+    dim: i64,
+    sizes: &[i64],
+    options: TensorOptions,
+) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, sizes.len() as i64, true)?;
+    let grads: Vec<Tensor> = grads
+        .iter()
+        .zip(split_sizes)
+        .map(|(grad, length)| match grad {
+            Some(grad) => Ok(grad.shallow_clone()),
+            None => {
+                let mut sizes = DimVector::from_slice(sizes);
+                sizes[dim as usize] = *length;
+                zeros(&sizes, options)
+            }
+        })
+        .collect::<Result<_>>()?;
+    ops::cat::call(&grads, dim)
+}
+
+pub fn split_backward(
+    grads: &[Option<Tensor>],
+    split_size: i64,
+    dim: i64,
+    sizes: &[i64],
+    options: TensorOptions,
+) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, sizes.len() as i64, true)?;
+    let mut split_sizes = vec![split_size; grads.len()];
+    if let Some(last) = split_sizes.last_mut() {
+        *last = sizes[dim as usize] - split_size * (grads.len() as i64 - 1);
+    }
+    split_with_sizes_backward(grads, &split_sizes, dim, sizes, options)
+}
+
+pub fn repeat_backward(grad: &Tensor, repeats: &[i64], input_shape: &[i64]) -> Result<Tensor> {
+    if repeats.contains(&0) {
+        return zeros(input_shape, grad.options());
+    }
+    let num_unsqueezed = grad.dim() as usize - input_shape.len();
+    let mut grad = grad.shallow_clone();
+    for _ in 0..num_unsqueezed {
+        grad = sum_dims(&grad, &[0], false)?;
+    }
+    // Splits each repeated dimension into the repetitions and the original elements, and adds up
+    // the former.
+    let (mut grad_size, mut dims) = (DimVector::new(), DimVector::new());
+    for (repeat, size) in repeats[num_unsqueezed..].iter().zip(input_shape) {
+        if *repeat != 1 {
+            dims.push(grad_size.len() as i64);
+            grad_size.push(*repeat);
+        }
+        grad_size.push(*size);
+    }
+    if dims.is_empty() {
+        return Ok(grad);
+    }
+    sum_dims(&ops::reshape::call(&grad, &grad_size)?, &dims, false)
+}
+
+pub fn slice_backward_wrapper(
+    grad: &Tensor,
+    input_sizes: &[i64],
+    dim: i64,
+    start: Option<i64>,
+    end: Option<i64>,
+    step: i64,
+) -> Result<Tensor> {
+    let (start, end) = (start.unwrap_or(0), end.unwrap_or(i64::MAX));
+    ops::slice_backward::call(grad, input_sizes, dim, start, end, step)
+}
+
+pub fn index_backward(
+    zeros_like_self: &Tensor,
+    indices: &[Option<Tensor>],
+    grad: &Tensor,
+) -> Result<Tensor> {
+    ops::_index_put_impl_::call(zeros_like_self, indices, grad, true, true)
+}
+
+/// Sizes and strides without the dimensions of size 1.
+type Places = (DimVector, DimVector);
+
+/// Steps 2 to 4 of the note "Detecting Memory Overlap Within A Strided Tensor" in the original.
+fn may_overlap((sizes, strides): &Places) -> bool {
+    let mut dims: DimVector = (0..sizes.len() as i64).collect();
+    dims.sort_by_key(|dim| strides[*dim as usize]);
+    let mut max_index_in_slice = 0;
+    dims.iter().any(|dim| {
+        let dim = *dim as usize;
+        let overlaps = strides[dim] <= max_index_in_slice;
+        max_index_in_slice += strides[dim] * (sizes[dim] - 1);
+        overlaps
+    })
+}
+
+fn min_storage_size((sizes, strides): &Places, storage_offset: i64) -> i64 {
+    let extent = sizes.iter().zip(strides).map(|(size, stride)| (size - 1) * stride);
+    storage_offset + 1 + extent.sum::<i64>()
+}
+
+/// Follows the note "as_strided Backward and layout-aware/agnostic autograd" in the original: puts
+/// the gradient into a tensor that stands for the storage, and looks at it like the input did.
+pub fn as_strided_backward(
+    grad: &Tensor,
+    input_geometry: &TensorGeometry,
+    sizes: &[i64],
+    strides: &[i64],
+    storage_offset: Option<i64>,
+) -> Result<Tensor> {
+    let storage_offset = storage_offset.unwrap_or(input_geometry.storage_offset());
+    if sizes.contains(&0) || input_geometry.sizes().contains(&0) {
+        return zeros(input_geometry.sizes(), grad.options());
+    }
+    let mut grad = grad.shallow_clone();
+    let mut output = Places::default();
+    for dim in (0..sizes.len()).rev() {
+        if sizes[dim] == 1 {
+            grad = ops::squeeze_dim::call(&grad, dim as i64)?;
+        } else if strides[dim] == 0 {
+            grad = sum_dims(&grad, &[dim as i64], false)?;
+        } else {
+            output.0.insert(0, sizes[dim]);
+            output.1.insert(0, strides[dim]);
+        }
+    }
+    let input: Places = input_geometry
+        .sizes()
+        .iter()
+        .zip(input_geometry.strides())
+        .filter(|(size, _)| **size != 1)
+        .map(|(size, stride)| (*size, *stride))
+        .unzip();
+
+    let shared_offset = storage_offset.min(input_geometry.storage_offset());
+    let input_offset = input_geometry.storage_offset() - shared_offset;
+    let output_offset = storage_offset - shared_offset;
+    let base_size =
+        min_storage_size(&input, input_offset).max(min_storage_size(&output, output_offset));
+    let storage = ops::new_zeros::call(&grad, &[base_size], None, None, None, None)?;
+    // The number of each element, seen with the sizes and strides of a tensor.
+    let places_of = |(sizes, strides): &Places, offset| {
+        let device = Some(grad.device());
+        let dtype = Some(ScalarType::Long);
+        let all = ops::arange::call(Scalar::Long(base_size), dtype, None, device, None)?;
+        let places = ops::as_strided::call(&all, sizes, strides, Some(offset))?;
+        ops::reshape::call(&places, &[-1])
+    };
+
+    let storage = if may_overlap(&output) {
+        let places = places_of(&output, output_offset)?;
+        ops::index_add_::call(&storage, 0, &places, &ops::reshape::call(&grad, &[-1])?, ONE)?
+    } else {
+        let part = ops::as_strided::call(&storage, &output.0, &output.1, Some(output_offset))?;
+        ops::copy_::call(&part, &grad, false)?;
+        storage
+    };
+    // An element that the input shows several times shares its gradient among them.
+    if may_overlap(&input) {
+        let places = places_of(&input, input_offset)?;
+        let TensorOptions { dtype_opt, layout_opt, device_opt, .. } = grad.options();
+        let one = ops::ones::call(&[1], dtype_opt, layout_opt, device_opt, None)?;
+        let ones = ops::expand_as::call(&one, &places)?;
+        let count = ops::index_add_::call(&zeros_like(&storage)?, 0, &places, &ones, ONE)?;
+        ops::div_::call(&storage, &count)?;
+    }
+    let (sizes, strides) = (input_geometry.sizes(), input_geometry.strides());
+    ops::as_strided::call(&storage, sizes, strides, Some(input_offset))
+}

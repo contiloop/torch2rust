@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#[path = "../Distributions.rs"]
+mod distribution_kernels;
+
+kernel_family! { random
+    GpuKernels {
+        bernoulli_out: distributions::bernoulli_out,
+        normal: distributions::normal_tensor_float,
+        normal_float_tensor: distributions::normal_float_tensor,
+        normal_float_tensor_out: distributions::normal_float_tensor_out,
+        normal_tensor_float_out: distributions::normal_tensor_float_out,
+        normal_tensor_tensor: distributions::normal_tensor_tensor,
+        normal_tensor_tensor_out: distributions::normal_tensor_tensor_out,
+        bernoulli_: |self_, p, generator| {
+            distributions::bernoulli_(self_, p, generator, |iter, generator| {
+                distribution_kernels::bernoulli_tensor_kernel(iter, generator)
+            })
+        },
+        bernoulli__float: |self_, p, generator| {
+            distributions::bernoulli__float(self_, p, generator, |iter, p, generator| {
+                distribution_kernels::bernoulli_kernel(iter, p, generator)
+            })
+        },
+        normal_: |self_, mean, std, generator| {
+            distributions::normal_(self_, mean, std, generator, distribution_kernels::normal_kernel)
+        },
+        random_: |self_, generator| {
+            distributions::random_(self_, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        random__from: |self_, from, to, generator| {
+            distributions::random__from(self_, from, to, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        random__to: |self_, to, generator| {
+            distributions::random__to(self_, to, generator, |iter, range, generator| {
+                distribution_kernels::random_kernel(iter, range, generator)
+            })
+        },
+        randperm_generator_out: |n, generator, out| {
+            tensor_factories::randperm_generator_out(
+                n,
+                generator,
+                out,
+                distribution_kernels::randperm_kernel,
+            )
+        },
+        uniform_: |self_, from, to, generator| {
+            distributions::uniform_(self_, from, to, generator, |iter, from, to, generator| {
+                distribution_kernels::uniform_kernel(iter, from, to, generator)
+            })
+        },
+    }
+}

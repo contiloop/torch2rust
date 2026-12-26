@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+import torch
+from suites.aten_ops import COMPUTED, FLOATS, INF, R, SHAPES, STORED, T, a_dim, any_layout, call, dtype, out_for, some_dims
+
+
+def reductions():
+    for _ in range(90):
+        a = T(R.choice(SHAPES), R.choice(STORED), any_layout())
+        rank, keep = len(a["size"]), R.random() < 0.5
+        dims = some_dims(rank)
+        to = R.choice([None, None, dtype("float64"), dtype("int64"), dtype("float32")])
+        yield call("sum.dim_IntList", self=a, dim=R.choice([None, dims, dims]), keepdim=keep, dtype=to)
+        yield call("sum", self=a, dtype=to)
+        yield call("mean.dim", self=a, dim=R.choice([None, dims]), keepdim=keep, dtype=to)
+        yield call("mean", self=a, dtype=to)
+        yield call("prod.dim_int", self=a, dim=a_dim(rank), keepdim=keep, dtype=to)
+        yield call("cumsum", self=a, dim=a_dim(rank), dtype=to)
+        yield call("cumsum_", self=a, dim=a_dim(rank), dtype=to)
+        yield call("cumprod", self=a, dim=a_dim(rank))
+        for name in ["amax", "amin"]:
+            yield call(name, self=a, dim=dims, keepdim=keep)
+        for name in ["argmax", "argmin"]:
+            yield call(name, self=a, dim=R.choice([None, a_dim(rank)]), keepdim=keep)
+        for name in ["max", "min"]:
+            yield call(f"{name}.dim", self=a, dim=a_dim(rank), keepdim=keep)
+        for name in ["all", "any"]:
+            yield call(f"{name}.dim", self=a, dim=a_dim(rank), keepdim=keep)
+            yield call(name, self=a)
+            yield call(f"{name}.dims", self=a, dim=R.choice([None, dims]), keepdim=keep)
+        for name in ["norm.ScalarOpt_dim", "linalg_vector_norm"]:
+            order = {"p" if name[0] == "n" else "ord": R.choice([2, 1, 0, INF, -INF, 3])}
+            yield call(name, self=a, dim=dims, keepdim=keep, **order)
+        yield call("linalg_vector_norm", self=a, ord=2, dim=None, dtype=to)
+        out = out_for([], COMPUTED)
+        yield call("sum.IntList_out", self=a, dim=dims, keepdim=keep, dtype=to, out=out)
+        yield call("mean.out", self=a, dim=dims, keepdim=keep, dtype=to, out=out)
+        yield call("amax.out", self=a, dim=dims, keepdim=keep, out=out)
+        yield call("all.out", self=a, dim=a_dim(rank), keepdim=keep, out=out)
+        plain = T(a["size"], R.choice(COMPUTED))
+        options = {"dim": R.choice([None, dims]), "keepdim": keep}
+        for name in ["std", "var"]:
+            yield call(f"{name}.correction", "cpu", True, self=plain, correction=R.choice([None, 0, 1, 2]), **options)
+            yield call(f"{name}.dim", "cpu", True, self=plain, unbiased=R.random() < 0.5, **options)
+            yield call(name, "cpu", True, self=plain, unbiased=True)
+        for name in ["max", "min", "prod"]:
+            yield call(name, "cpu", True, self=plain)
+        yield call("max.unary_out", "cpu", True, self=plain, out=out)
+
+
+def softmaxes():
+    for _ in range(40):
+        a = T(R.choice(SHAPES), R.choice(FLOATS + ["int64", "float16"]), any_layout())
+        dim = a_dim(len(a["size"]))
+        for name in ["softmax.int", "log_softmax.int"]:
+            yield call(name, self=a, dim=dim, dtype=R.choice([None, dtype("float64")]))
+        for name in ["_softmax", "_log_softmax"]:
+            yield call(name, self=a, dim=dim, half_to_float=False)
+        for name in ["_softmax_backward_data", "_log_softmax_backward_data"]:
+            yield call(name, grad_output=a, output=a, dim=dim, input_dtype=dtype(a["dtype"]))
+
+
+def sorting():
+    for _ in range(50):
+        a = T(R.choice(SHAPES), R.choice(STORED), any_layout())
+        dim = a_dim(len(a["size"]))
+        yield call("sort", self=a, dim=dim, descending=True)
+        yield call("sort.stable", self=a, stable=True, dim=dim)
+        yield call("topk", self=a, k=R.choice([0, 1, 2, 4]), dim=dim)
+
+
+
+
+def cumprod_backward(size, dim, a):
+    yield call("cumprod_backward", "cpu", grad=a, input=T(size, "float64", value=[1.0 + 0.1 * (i % 5) for i in range(torch.Size(size).numel())]),
+               dim=dim, output=a)  # fmt: skip
+
+
+def norms(a, size):
+    yield call("norm.Scalar", self=a, p=R.choice([1, 2, INF]))
+    yield call("norm.ScalarOpt_dtype", self=a, p=2, dtype=dtype("float64"))
+    yield call("norm.ScalarOpt_dim_dtype", self=a, p=2, dim=some_dims(len(size)), keepdim=False, dtype=dtype("float64"))
+
+
+ON_CPU = """_log_softmax_backward_data _softmax_backward_data all.dim all.dims amax amin any.dim any.dims argmax argmin
+cumprod cumsum linalg_vector_norm max.dim mean.dim min.dim norm.ScalarOpt_dim norm.ScalarOpt_dim_dtype
+prod.dim_int sort.stable std.correction sum.dim_IntList topk var.correction""".split()

@@ -47,7 +47,7 @@ crates for the CPU and the GPU provide it. `cargo xtask deps` checks that.
 PyTorch describes its operators in `native_functions.yaml` and their gradients in `derivatives.yaml`. torch2rust has both
 files unchanged in `crates/torch2rust-codegen/upstream`. From them, `torch2rust-codegen` writes the methods of `Tensor`,
 the dispatch, the nodes of the graph, the functions for C and those for Python, whenever a crate is compiled. The list
-`OPERATORS` in `selection.rs` says for which operators.
+`OPERATORS` in each file of `selection/` says for which operators.
 
 ## Kernels
 
