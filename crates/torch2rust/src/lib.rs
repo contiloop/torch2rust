@@ -219,7 +219,7 @@ pub use torch2rust_aten::{
 };
 #[doc(inline)]
 pub use torch2rust_c10::{
-    Device, DeviceType, Element, Error, ErrorKind, Layout, MemoryFormat, Result, Scalar,
+    Complex, Device, DeviceType, Element, Error, ErrorKind, Layout, MemoryFormat, Result, Scalar,
     ScalarType, bf16, can_cast, f16, get_default_dtype, promote_types, set_default_dtype,
     try_set_default_dtype,
 };

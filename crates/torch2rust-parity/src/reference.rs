@@ -96,7 +96,7 @@ fn load(place: *const u8, dtype: ScalarType) -> Scalar {
         // SAFETY: as below.
         return Scalar::Bool(unsafe { place.read() } != 0);
     }
-    at_dispatch_stored_types!(dtype, "load", T => {
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "load", T => {
         // SAFETY: every caller passes the address of an element of this type in a storage that is
         // locked by the running kernel. Elements are aligned and initialized.
         Ok(unsafe { place.cast::<T>().read() }.into())
@@ -105,7 +105,7 @@ fn load(place: *const u8, dtype: ScalarType) -> Scalar {
 }
 
 fn store(place: *mut u8, dtype: ScalarType, value: Scalar) {
-    at_dispatch_stored_types!(dtype, "store", T => {
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "store", T => {
         // SAFETY: as in `load`, and the storage is locked for writing.
         unsafe { place.cast::<T>().write(T::from_scalar(value)) };
         Ok(())
@@ -224,7 +224,7 @@ fn clamp(x: Scalar, min: Option<Scalar>, max: Option<Scalar>) -> Scalar {
 
 /// The number in the type of the elements, which can wrap around.
 fn in_type(value: Scalar, dtype: ScalarType) -> Scalar {
-    at_dispatch_stored_types!(dtype, "in_type", T => Ok(T::from_scalar(value).into())).unwrap()
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "in_type", T => Ok(T::from_scalar(value).into())).unwrap()
 }
 
 fn clamp_kernel(iter: &mut TensorIterator, min: Option<Scalar>, max: Option<Scalar>) -> Result<()> {

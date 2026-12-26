@@ -31,7 +31,7 @@ aten/src/ATen/DeviceGuard.h,todo,,
 aten/src/ATen/DimVector.h,todo,,
 aten/src/ATen/Dimname.h,todo,,
 aten/src/ATen/Dispatch.cpp,merged,crates/torch2rust-aten/src/ATen/Dispatch.rs,
-aten/src/ATen/Dispatch.h,partial,crates/torch2rust-aten/src/ATen/Dispatch.rs,complex and quantized and sub-byte types selective build
+aten/src/ATen/Dispatch.h,partial,crates/torch2rust-aten/src/ATen/Dispatch.rs,quantized and sub-byte types selective build
 aten/src/ATen/Dispatch_v2.h,replaced,crates/torch2rust-aten/src/ATen/Dispatch.rs,
 aten/src/ATen/DynamicLibrary.cpp,todo,,
 aten/src/ATen/DynamicLibrary.h,todo,,
@@ -845,7 +845,7 @@ aten/src/ATen/native/cpu/CatKernel.h,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.cpp,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.h,todo,,
 aten/src/ATen/native/cpu/ComplexKernel.cpp,todo,,
-aten/src/ATen/native/cpu/CopyKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,complex and quantized and sub-byte types neg_kernel for lazy negation
+aten/src/ATen/native/cpu/CopyKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,quantized and sub-byte types
 aten/src/ATen/native/cpu/CopyKernel.h,ported,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,
 aten/src/ATen/native/cpu/CrossKernel.cpp,todo,,
 aten/src/ATen/native/cpu/DepthwiseConvKernel.cpp,replaced,crates/torch2rust-cpu/src/native/cpu/DepthwiseConvKernel.rs,

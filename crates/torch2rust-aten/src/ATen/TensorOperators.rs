@@ -119,7 +119,13 @@ macro_rules! number_first {
     };
 }
 
-number_first!(f64, i64);
+number_first!(
+    f64,
+    i64,
+    torch2rust_c10::Complex<f64>,
+    torch2rust_c10::Complex<f32>,
+    torch2rust_c10::Complex<torch2rust_c10::f16>
+);
 
 #[track_caller]
 fn number(value: Scalar, other: &Tensor) -> Tensor {

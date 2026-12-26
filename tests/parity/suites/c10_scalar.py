@@ -48,7 +48,9 @@ def casts():
             numbers = values + (negative if wraps and keeps_sign else [])
             tensor = torch.tensor(numbers, dtype=torch.float64).to(source)
             if source.is_complex:
-                tensor.imag.copy_(torch.arange(len(numbers)) + 1)
+                nonreal = tensor.clone()
+                nonreal.imag.copy_(torch.arange(len(numbers)) + 1)
+                tensor = torch.cat((tensor, nonreal))
 
             # One element at a time: the copy kernel converts longer tensors with vector
             # instructions, which turn negative numbers into 0 instead of wrapping for uint8 and uint16.
@@ -77,3 +79,10 @@ def cases():
             name = str(dtype).removeprefix("torch.")
             args = {"dtype": name, **describe(value)}
             yield Case(f"{name} {value!r}", "to", fill, args=args, fails=fails)
+
+    # The CPU fill kernel checks its scalar at complex64 precision before narrowing.
+    for value in (1.0 + 2**-11 + 2**-30, 65535.0, 1e39):
+        def fill_half(value=value):
+            return torch.empty(2, dtype=torch.complex32).fill_(value)
+
+        yield Case(f"complex half fill {value}", "fill_half", fill_half, args=describe(value), fails=value > torch.finfo(torch.float32).max)

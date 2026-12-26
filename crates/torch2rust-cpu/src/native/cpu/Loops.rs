@@ -674,7 +674,8 @@ macro_rules! stored {
     )* };
 }
 
-stored!(u8 i8 i16 u16 u32 u64 i32 i64 f16 bf16 f32 f64);
+stored!(u8 i8 i16 u16 u32 u64 i32 i64 f16 bf16 f32 f64
+    torch2rust_c10::Complex<f16> torch2rust_c10::Complex<f32> torch2rust_c10::Complex<f64>);
 
 impl Stored for bool {
     type Memory = u8;
@@ -705,6 +706,11 @@ macro_rules! dispatch_by_size {
             }
             8 => {
                 type $T = u64;
+                $body
+            }
+            // Borrowed complex128 needs only eight-byte alignment.
+            16 => {
+                type $T = ::torch2rust_c10::Complex<f64>;
                 $body
             }
             other => unreachable!("no element has {other} bytes"),

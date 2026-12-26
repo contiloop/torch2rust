@@ -80,7 +80,7 @@ ONLY_IN_RUST = {
     "set_thread_warning_handler torch_warn torch_warn_once",
     "errors are values": "Error ErrorKind Result",
     "exceptions, numbers and values from files have one type for each kind": "Scalar IValue Dict DictKey "
-    "DeviceType Element f16 bf16",
+    "DeviceType Element Complex f16 bf16",
     "x[...] is a method": "Ellipsis NewAxis Slice TensorIndex IntoTensorIndices",
     "arguments of several types": "IntArrayRef OptionalIntArrayRef ExpandingArray OptionalExpandingArray "
     "ToOptions MapLocation TensorHook nn.IntoLayer nn.IntoLayers nn.layer nn.Reduction nn.init.FanMode "
