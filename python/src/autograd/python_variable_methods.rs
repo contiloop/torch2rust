@@ -384,19 +384,24 @@ fn tolist<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         dtype if dtype.is_floating_type() => {
             list!(f64, |t: &Tensor| t.try_cpu()?.try_to(ScalarType::Double))
         }
-        _ => Err(NotInTorch2rust::error("Tensor.tolist of complex numbers")),
+        dtype if dtype.is_complex_type() => {
+            let values = without_gil(py, || ops::detach::call(tensor)?.try_to(ScalarType::ComplexDouble)?.try_to_vec::<torch2rust::Complex<f64>>())?;
+            let objects: Vec<_> = values.iter().map(|z| pyo3::types::PyComplex::from_doubles(py, z.re, z.im)).collect();
+            nested_list(py, &objects, &sizes)
+        }
+        _ => Err(NotInTorch2rust::error("Tensor.tolist of this type")),
     }
 }
 
 fn nested_list<'py, T>(py: Python<'py>, values: &[T], sizes: &[i64]) -> PyResult<Object<'py>>
 where
-    T: Copy + IntoPyObject<'py>,
+    T: Clone + IntoPyObject<'py>,
 {
     let [size, rest @ ..] = sizes else {
-        return values[0].into_bound_py_any(py);
+        return values[0].clone().into_bound_py_any(py);
     };
     if rest.is_empty() {
-        return Ok(PyList::new(py, values.iter().copied())?.into_any());
+        return Ok(PyList::new(py, values.iter().cloned())?.into_any());
     }
     let step: i64 = rest.iter().product();
     let rows = (0..*size).map(|i| {

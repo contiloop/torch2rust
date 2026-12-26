@@ -192,3 +192,37 @@ def test_tensors_of_pytorch_need_a_conversion(mix):
     # The error leaves nothing behind.
     assert (x + torch2rust.from_numpy(y.numpy())).tolist() == [2.0, 2.0]
     assert isinstance(torch2rust.Tensor.__torch_function__(torch2rust.sin, (torch2rust.Tensor,), (x,)), torch2rust.Tensor)
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_complex_views_and_numpy(dtype):
+    array = np.array([[1 + 3j, 4 - 2j]], dtype=dtype)
+    x = torch2rust.from_numpy(array)
+    y = x.conj()
+    assert y.is_conj() and y.imag.is_neg()
+    with pytest.raises(RuntimeError):
+        y.numpy()
+    with pytest.raises(RuntimeError):
+        y.imag.numpy()
+    np.testing.assert_array_equal(y.numpy(force=True), array.conj())
+    assert x.H.tolist() == array.conj().T.tolist()
+    y.imag.fill_(2)
+    np.testing.assert_array_equal(array.imag, -2)
+    assert x.tolist() == array.tolist()
+    assert x[0, 1].item() == array[0, 1]
+
+
+@pytest.mark.parametrize("dtype", ["complex32", "complex64", "complex128"])
+def test_complex_numbers(dtype):
+    import pickle
+
+    def run(m):
+        x = m.tensor([1 + 2j, -3.5 - 4j], dtype=getattr(m, dtype))
+        view = x.conj()
+        # PyTorch cannot unpickle its own complex32 UntypedStorage. Compare the
+        # round trip with the logical values of its view in that case.
+        if m is torch2rust or dtype != "complex32":
+            view = pickle.loads(pickle.dumps(view))
+        return str(x), x.tolist(), x[1].item(), view.tolist()
+
+    assert run(torch2rust) == run(torch)

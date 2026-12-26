@@ -55,7 +55,8 @@ the interpreter's warning filters, including conversion to exceptions.
   `sum`, `sum_dim_intlist`. A number in place of a second tensor adds `_scalar`.
 - **Handles:** `shallow_clone()` is the same tensor again, `clone()` copies the numbers.
 - **Memory:** `with_data` and `with_data_mut` give a slice of a contiguous CPU tensor of the matching type. Another type is
-  a `Type` error, and a tensor on a GPU or with gaps a `Runtime` error.
+  a `Type` error, and a tensor on a GPU, with gaps, or with an unresolved conjugate or negative flag gives a `Runtime` error.
+  Call `resolve_conj()` or `resolve_neg()` first. The resolved copy has its own storage. `to_vec` and `item` read logical values.
 - **Models:** a structure with `#[derive(Module)]` and an implementation of `Forward<Input>`.
 - **Oldest Rust:** `rust-version` in `Cargo.toml`, 1.95.
 - The crates `torch2rust-*` are parts without a promise. Programs use only `torch2rust`.

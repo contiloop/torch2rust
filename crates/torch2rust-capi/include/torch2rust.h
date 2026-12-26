@@ -158,6 +158,9 @@ typedef int32_t t2r_dtype;
 #define T2R_FLOAT16 5
 #define T2R_FLOAT32 6
 #define T2R_FLOAT64 7
+#define T2R_COMPLEX32 8
+#define T2R_COMPLEX64 9
+#define T2R_COMPLEX128 10
 #define T2R_BOOL 11
 #define T2R_BFLOAT16 15
 #define T2R_UINT16 27
@@ -2865,6 +2868,13 @@ t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * imag(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_imag(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * index.Tensor(Tensor self, Tensor?[] indices) -> Tensor
  *
  * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -2944,6 +2954,15 @@ t2r_status t2r_index_select_out(
 t2r_status t2r_index_select(
     const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_tensor** result);
 
+/** is_complex(Tensor self) -> bool */
+t2r_status t2r_is_complex(const t2r_tensor* self, t2r_bool* result);
+
+/** is_conj(Tensor self) -> bool */
+t2r_status t2r_is_conj(const t2r_tensor* self, t2r_bool* result);
+
+/** is_neg(Tensor self) -> bool */
+t2r_status t2r_is_neg(const t2r_tensor* self, t2r_bool* result);
+
 /**
  * isclose(Tensor self, Tensor other, float rtol=1e-05, float atol=1e-08,
  *     bool equal_nan=False) -> Tensor
@@ -2967,6 +2986,13 @@ t2r_status t2r_isfinite(const t2r_tensor* self, t2r_tensor** result);
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_isnan(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * isreal(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_isreal(const t2r_tensor* self, t2r_tensor** result);
 
 /** item(Tensor self) -> Scalar */
 t2r_status t2r_item(const t2r_tensor* self, t2r_scalar* result);
@@ -3870,6 +3896,13 @@ t2r_status t2r_neg_(t2r_tensor* self);
 t2r_status t2r_neg_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * _neg_view(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__neg_view(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * new_empty(Tensor self, SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None,
  *     Device? device=None, bool? pin_memory=None) -> Tensor
  *
@@ -4481,6 +4514,13 @@ t2r_status t2r_randperm_out(int64_t n, t2r_tensor* out);
 t2r_status t2r_randperm_generator_out(int64_t n, t2r_generator* generator, t2r_tensor* out);
 
 /**
+ * real(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_real(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * reciprocal(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4545,6 +4585,20 @@ t2r_status t2r_reshape(
  */
 t2r_status t2r_resize_(
     t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_memory_format* memory_format);
+
+/**
+ * resolve_conj(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_resolve_conj(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * resolve_neg(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_resolve_neg(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * roll(Tensor self, SymInt[1] shifts, int[1] dims=[]) -> Tensor
@@ -5450,6 +5504,20 @@ t2r_status t2r_view(
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_view_dtype(const t2r_tensor* self, t2r_dtype dtype, t2r_tensor** result);
+
+/**
+ * view_as_complex(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_view_as_complex(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * view_as_real(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_view_as_real(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * where.self(Tensor condition, Tensor self, Tensor other) -> Tensor

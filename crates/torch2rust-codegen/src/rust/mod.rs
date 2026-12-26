@@ -8,6 +8,8 @@ pub mod defaults;
 pub mod formula;
 pub mod functions_manual;
 pub mod kernels;
+#[path = "MathBitsFallback.rs"]
+mod math_bits_fallback;
 pub mod naming;
 pub mod operator;
 pub mod operators;

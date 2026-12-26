@@ -137,6 +137,7 @@ pub fn _to_copy(
 pub fn view_dtype(self_: &Tensor, dtype: ScalarType) -> Result<Tensor> {
     let meta = self_.meta();
     crate::empty_tensor::check_dtype(dtype, meta.device())?;
+    torch_check!(!meta.is_conj() && !meta.is_neg(), "view with a different dtype is not supported for conjugate or negative view tensors");
     let (old, new) = (meta.itemsize() as i64, dtype.element_size() as i64);
     let (mut sizes, mut strides) =
         (DimVector::from_slice(meta.sizes()), DimVector::from_slice(meta.strides()));

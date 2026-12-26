@@ -78,6 +78,8 @@ kernel_family! { shapes
             })
         },
         // Views and other operators that touch no element.
+        view_as_real: torch2rust_aten::native::complex_helper::view_as_real,
+        view_as_complex: torch2rust_aten::native::complex_helper::view_as_complex,
         as_strided: tensor_shape::as_strided,
         view: tensor_shape::view,
         _reshape_alias: tensor_shape::_reshape_alias,

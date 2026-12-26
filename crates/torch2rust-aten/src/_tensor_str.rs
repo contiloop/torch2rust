@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/_tensor_str.py (missing: complex, sparse, quantized, nested, named and functorch tensors, forward gradients)
+//   partial torch/_tensor_str.py (missing: sparse, quantized, nested, named and functorch tensors, forward gradients)
 
 //! What `print` shows of a tensor.
 
@@ -9,7 +9,7 @@ use crate::{Tensor, ops};
 use parking_lot::RwLock;
 use std::fmt;
 use torch2rust_c10::{
-    AutoGradMode, DeviceType, Result, Scalar, ScalarType, get_default_dtype, torch_check_value,
+    AutoGradMode, DeviceType, Result, Scalar, ScalarType, get_default_dtype, get_default_complex_dtype,
 };
 
 /// How tensors are printed. The defaults are those of PyTorch.
@@ -162,6 +162,7 @@ struct Contents {
     /// middle.
     dims: Vec<(usize, bool)>,
     formatter: Formatter,
+    imag: Option<(Values, Formatter)>,
     opts: PrintOpts,
 }
 
@@ -183,7 +184,16 @@ impl Contents {
             dims.push((shown.sizes()[dim] as usize, is_cut));
         }
         let shown = shown.try_cpu()?;
-        let values = if tensor.is_floating_point() {
+        let mut imag = None;
+        let values = if tensor.is_complex() {
+            let parts = |x: Tensor| -> Result<Values> {
+                Ok(Values::Floating(x.try_to(ScalarType::Double)?.try_to_vec::<f64>()?))
+            };
+            let y = parts(ops::imag::call(&shown)?)?;
+            let fmt = Formatter::new(&y, false, &opts);
+            imag = Some((y, fmt));
+            parts(ops::real::call(&shown)?)?
+        } else if tensor.is_floating_point() {
             Values::Floating(shown.try_to(ScalarType::Double)?.try_to_vec::<f64>()?)
         } else if tensor.dtype() == ScalarType::Bool {
             Values::Integral(shown.try_to_vec::<bool>()?.into_iter().map(Scalar::Bool).collect())
@@ -195,13 +205,22 @@ impl Contents {
             Values::Integral(values.into_iter().map(number).collect())
         };
         let formatter = Formatter::new(&values, tensor.is_mps(), &opts);
-        Ok(Contents { values, dims, formatter, opts })
+        Ok(Contents { values, dims, formatter, imag, opts })
+    }
+
+    fn element(&self, index: usize) -> String {
+        let real = self.formatter.format(&self.values, index);
+        let Some((values, fmt)) = &self.imag else { return real };
+        let imag = fmt.format(values, index);
+        let imag = imag.trim_start();
+        let sign = if imag.starts_with(['-', '+']) { "" } else { "+" };
+        format!("{real}{sign}{imag}j")
     }
 
     /// Writes the part that begins at `start` in dimension `dim`.
     fn write(&self, dim: usize, start: usize, indent: usize) -> String {
         let Some(&(size, is_cut)) = self.dims.get(dim) else {
-            return self.formatter.format(&self.values, start);
+            return self.element(start);
         };
         let rest = &self.dims[dim + 1..];
         if rest.is_empty() {
@@ -219,9 +238,10 @@ impl Contents {
 
     fn write_vector(&self, size: usize, is_cut: bool, start: usize, indent: usize) -> String {
         let width = self.opts.linewidth.saturating_sub(indent);
-        let per_line = (width / (self.formatter.max_width + 2)).max(1);
+        let extra = self.imag.as_ref().map_or(0, |(_, fmt)| fmt.max_width + 1);
+        let per_line = (width / (self.formatter.max_width + 2 + extra)).max(1);
         let mut data: Vec<String> =
-            (start..start + size).map(|i| self.formatter.format(&self.values, i)).collect();
+            (start..start + size).map(|i| self.element(i)).collect();
         if is_cut {
             let dots = if self.opts.edgeitems == 0 { "..." } else { " ..." };
             data.insert(size / 2, dots.to_owned());
@@ -258,10 +278,6 @@ fn add_suffixes(text: String, suffixes: &[String], indent: usize, linewidth: usi
 pub fn tensor_str(tensor: &Tensor, class: &str, contents: Option<&str>) -> Result<String> {
     let _no_grad = AutoGradMode::new(false);
     let opts = get_printoptions();
-    torch_check_value!(
-        !tensor.is_complex(),
-        "printing complex tensors is not implemented in torch2rust yet"
-    );
     let indent = class.len() + 1;
     let dtype = tensor.dtype();
     let mut suffixes = Vec::new();
@@ -269,7 +285,7 @@ pub fn tensor_str(tensor: &Tensor, class: &str, contents: Option<&str>) -> Resul
         suffixes.push(format!("device='{}'", tensor.device()));
     }
     let size = || format!("size={}", tuple(&tensor.sizes()));
-    let is_default = dtype == get_default_dtype();
+    let is_default = dtype == get_default_dtype() || dtype == get_default_complex_dtype();
     let dtype_suffix = format!("dtype=torch.{}", dtype.name());
     let own_contents = if tensor.is_meta() || tensor.numel() == 0 {
         if tensor.is_meta() || tensor.dim() != 1 {

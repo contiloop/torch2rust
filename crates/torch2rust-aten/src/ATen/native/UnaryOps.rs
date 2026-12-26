@@ -138,3 +138,36 @@ pub(crate) fn empty_out(options: TensorOptions) -> Result<Tensor> {
     let TensorOptions { dtype_opt: dtype, layout_opt: layout, device_opt: device, .. } = options;
     ops::empty::call(&[0], dtype, layout, device, None, None)
 }
+
+pub fn _neg_view(x: &Tensor) -> Result<Tensor> {
+    let view = ops::alias::call(x)?;
+    view.as_impl().update_meta(|meta| meta.set_neg(!meta.is_neg()));
+    Ok(view)
+}
+
+pub fn real(x: &Tensor) -> Result<Tensor> {
+    if !x.is_complex() { return Ok(x.shallow_clone()); }
+    let physical = if x.is_conj() { ops::_conj::call(x)? } else { x.shallow_clone() };
+    ops::select::call(&ops::view_as_real::call(&physical)?, -1, 0)
+}
+
+pub fn imag(x: &Tensor) -> Result<Tensor> {
+    torch_check!(x.is_complex(), "imag is not implemented for tensors with non-complex dtypes.");
+    let components = if x.is_conj() {
+        ops::_neg_view::call(&ops::view_as_real::call(&ops::_conj::call(x)?)?)?
+    } else { ops::view_as_real::call(x)? };
+    ops::select::call(&components, -1, 1)
+}
+
+pub fn resolve_conj(x: &Tensor) -> Result<Tensor> {
+    if x.is_conj() { ops::clone::call(x, None) } else { Ok(x.shallow_clone()) }
+}
+
+pub fn resolve_neg(x: &Tensor) -> Result<Tensor> {
+    if x.is_neg() { ops::clone::call(x, None) } else { Ok(x.shallow_clone()) }
+}
+
+pub fn isreal(x: &Tensor) -> Result<Tensor> {
+    if x.is_complex() { ops::imag::call(x)?.try_eq_scalar(0) }
+    else { ops::ones_like::call(x, Some(ScalarType::Bool), None, None, None, None) }
+}

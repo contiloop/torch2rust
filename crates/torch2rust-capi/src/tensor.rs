@@ -188,7 +188,7 @@ pub unsafe extern "C" fn t2r_tensor_to_data(
                 return Ok(());
             }
             let _guard = no_grad();
-            let tensor = tensor.try_cpu()?.try_contiguous()?;
+            let tensor = tensor.try_cpu()?.try_resolve_conj()?.try_resolve_neg()?.try_contiguous()?;
             bytes(&tensor)?.try_with_data(|source: &[u8]| {
                 // SAFETY: the memory has `data_size` bytes, as many as the elements, and is no tensor.
                 std::ptr::copy(source.as_ptr(), data.cast(), source.len());

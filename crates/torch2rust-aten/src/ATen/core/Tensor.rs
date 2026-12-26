@@ -149,6 +149,9 @@ impl Tensor {
         if !meta.device().is_cpu() {
             return self.try_to(DeviceType::CPU)?.try_to_vec();
         }
+        if meta.is_conj() || meta.is_neg() {
+            return self.try_clone()?.try_to_vec();
+        }
         let operands = KernelOperands::from_metas([(meta, Access::Read)]);
         let locked = operands.lock()?;
         locked.to_vec(0)
@@ -337,9 +340,7 @@ impl Tensor {
         self.dtype().is_floating_type()
     }
 
-    pub fn is_complex(&self) -> bool {
-        self.dtype().is_complex_type()
-    }
+
 
     /// Whether both are the same tensor, and not only equal or views of the same memory.
     pub fn is_same(&self, other: &Tensor) -> bool {
@@ -563,6 +564,8 @@ pub fn suggest_memory_format(meta: &TensorMeta) -> MemoryFormat {
 
 fn check_direct_access<T: Element>(meta: &TensorMeta) -> Result<()> {
     check_type::<T>(meta)?;
+    torch_check!(!meta.is_conj(), "call resolve_conj() before accessing the data directly");
+    torch_check!(!meta.is_neg(), "call resolve_neg() before accessing the data directly");
     if !meta.device().is_cpu() {
         return Err(torch_error!(
             Runtime,

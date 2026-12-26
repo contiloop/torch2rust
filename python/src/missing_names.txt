@@ -284,10 +284,8 @@ member torch.Tensor.int_repr
 member torch.Tensor.inverse
 member torch.Tensor.ipu Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.is_coalesced
-member torch.Tensor.is_conj
 member torch.Tensor.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 member torch.Tensor.is_inference
-member torch.Tensor.is_neg
 member torch.Tensor.is_nonzero
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
@@ -295,7 +293,6 @@ member torch.Tensor.is_shared
 member torch.Tensor.isinf
 member torch.Tensor.isneginf
 member torch.Tensor.isposinf
-member torch.Tensor.isreal
 member torch.Tensor.istft
 member torch.Tensor.kron
 member torch.Tensor.kthvalue
@@ -399,8 +396,6 @@ member torch.Tensor.resize
 member torch.Tensor.resize_as
 member torch.Tensor.resize_as_
 member torch.Tensor.resize_as_sparse_
-member torch.Tensor.resolve_conj
-member torch.Tensor.resolve_neg
 member torch.Tensor.rot90
 member torch.Tensor.row_indices
 member torch.Tensor.scatter_reduce
@@ -1006,7 +1001,6 @@ name torch.i0
 name torch.i0_
 name torch.igamma
 name torch.igammac
-name torch.imag
 name torch.import_ir_module Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.import_ir_module_from_buffer Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.index_copy
@@ -1026,11 +1020,9 @@ name torch.is_autocast_cpu_enabled
 name torch.is_autocast_enabled
 name torch.is_autocast_ipu_enabled Support for this hardware backend comes after 0.2.0.
 name torch.is_autocast_xla_enabled Support for this hardware backend comes after 0.2.0.
-name torch.is_conj
 name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.is_inference
-name torch.is_neg
 name torch.is_nonzero
 name torch.is_same_size
 name torch.is_signed
@@ -1039,7 +1031,6 @@ name torch.isin
 name torch.isinf
 name torch.isneginf
 name torch.isposinf
-name torch.isreal
 name torch.istft
 module torch.jit Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.kaiser_window
@@ -1910,14 +1901,11 @@ name torch.random.fork_rng
 name torch.random.thread_safe_generator
 name torch.range
 name torch.ravel
-name torch.real
 name torch.remainder
 name torch.renorm
 name torch.repeat_interleave
 name torch.resize_as_
 name torch.resize_as_sparse_
-name torch.resolve_conj
-name torch.resolve_neg
 name torch.result_type
 class torch.return_types.SequenceKey
 name torch.return_types.all_return_types
@@ -2220,9 +2208,7 @@ name torch.vander
 name torch.var_mean
 name torch.vdot
 module torch.version
-name torch.view_as_complex
 name torch.view_as_complex_copy
-name torch.view_as_real
 name torch.view_as_real_copy
 name torch.view_copy
 name torch.vmap Compilation, TorchScript and program transformations come after 0.2.0.

@@ -20,7 +20,6 @@ can_cast
 chalf
 complex
 data
-is_complex
 is_contiguous
 is_floating_point
 is_set_to

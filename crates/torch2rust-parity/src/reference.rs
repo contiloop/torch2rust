@@ -67,7 +67,14 @@ impl Backend for ReferenceCpu {
     fn copy(&self, iterator: &mut TensorIterator, _non_blocking: bool) -> Result<()> {
         let (to, from) = (iterator.dtype(0), iterator.dtype(1));
         let locked = iterator.lock()?;
-        copy_elements(&locked, to, from);
+        let conj = iterator.meta(0).is_conj() != iterator.meta(1).is_conj();
+        let neg = iterator.meta(0).is_neg() != iterator.meta(1).is_neg();
+        each(&locked, |ptrs| {
+            let mut value = load(ptrs[1], from);
+            if conj { value = value.conj(); }
+            if neg { value = value.negate().unwrap(); }
+            store(ptrs[0], to, value);
+        });
         Ok(())
     }
 

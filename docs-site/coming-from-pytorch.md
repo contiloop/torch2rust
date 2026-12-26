@@ -66,6 +66,9 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
+  torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
+
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 

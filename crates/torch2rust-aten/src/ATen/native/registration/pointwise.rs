@@ -63,6 +63,14 @@ kernel_family! { pointwise
     }
     CompositeImplicitAutogradKernels {
         conj: unary_ops::conj,
+        real: unary_ops::real,
+        imag: unary_ops::imag,
+        resolve_conj: unary_ops::resolve_conj,
+        resolve_neg: unary_ops::resolve_neg,
+        is_complex: |x| Ok(x.dtype().is_complex_type()),
+        is_neg: |x| Ok(x.meta().is_neg()),
+        is_conj: |x| Ok(x.meta().is_conj()),
+        isreal: unary_ops::isreal,
         isclose: tensor_compare::isclose,
         isfinite: tensor_compare::isfinite,
         log_sigmoid: activation::log_sigmoid,

@@ -97,7 +97,13 @@ pub fn tensor_to_numpy<'py>(
             ));
         }
     }
-    let tensor = without_gil(py, || ops::detach::call(tensor)?.try_to(DeviceType::CPU))?;
+    let tensor = without_gil(py, || {
+        let x = ops::detach::call(tensor)?.try_to(DeviceType::CPU)?;
+        if !force && (x.is_conj() || x.is_neg()) {
+            return Err(torch2rust_c10::torch_error!(Runtime, "Call resolve_conj() or resolve_neg() before numpy()"));
+        }
+        x.try_resolve_conj()?.try_resolve_neg()
+    })?;
     let known = TYPES.iter().find(|(dtype, _)| *dtype == tensor.dtype());
     let (_, name) = known.ok_or_else(|| {
         PyTypeError::new_err(format!("Got unsupported ScalarType {}", tensor.dtype()))
