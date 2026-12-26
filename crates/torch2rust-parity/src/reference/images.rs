@@ -93,12 +93,50 @@ pub fn convolution_backward(
     let (grad, x, w) = (numbers(grad_output)?, numbers(input)?, numbers(weight)?);
     if let Some(out) = grads.input {
         let mut result = vec![0.0; x.len()];
-        each_product(params, grad_output, input, weight, |i, j, k| result[j] += grad[i] * w[k]);
+        if input.dtype().is_reduced_floating_type() {
+            // The GEMM stores one value per patch, then col2im folds them
+            // in kernel order. Each write rounds to the destination dtype.
+            let area = (weight.sizes()[2] * weight.sizes()[3]) as usize;
+            let mut patches = vec![0f32; area * x.len()];
+            each_product(params, grad_output, input, weight, |i, j, k| {
+                patches[j * area + k % area] += grad[i] as f32 * w[k] as f32;
+            });
+            let round = |x| {
+                if input.dtype() == torch2rust_c10::ScalarType::Half {
+                    torch2rust_c10::f16::from_f32(x).to_f32()
+                } else {
+                    torch2rust_c10::bf16::from_f32(x).to_f32()
+                }
+            };
+            for (dst, patch) in result.iter_mut().zip(patches.chunks_exact(area)) {
+                *dst = patch.iter().fold(0f32, |sum, &v| round(sum + round(v))) as f64;
+            }
+        } else {
+            each_product(params, grad_output, input, weight, |i, j, k| result[j] += grad[i] * w[k]);
+        }
         write_numbers(out, &result)?;
     }
     if let Some(out) = grads.weight {
         let mut result = vec![0.0; w.len()];
-        each_product(params, grad_output, input, weight, |i, j, k| result[k] += grad[i] * x[j]);
+        if input.dtype().is_reduced_floating_type() {
+            let mut image = 0;
+            let size = input.sizes()[1..].iter().product::<i64>() as usize;
+            each_product(params, grad_output, input, weight, |i, j, k| {
+                if j / size != image {
+                    image = j / size;
+                    for value in &mut result {
+                        *value = if input.dtype() == torch2rust_c10::ScalarType::Half {
+                            torch2rust_c10::f16::from_f32(*value as f32).to_f32()
+                        } else {
+                            torch2rust_c10::bf16::from_f32(*value as f32).to_f32()
+                        } as f64;
+                    }
+                }
+                result[k] += grad[i] * x[j];
+            });
+        } else {
+            each_product(params, grad_output, input, weight, |i, j, k| result[k] += grad[i] * x[j]);
+        }
         write_numbers(out, &result)?;
     }
     if let Some(out) = grads.bias {

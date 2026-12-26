@@ -349,6 +349,7 @@ impl<T: Float> Kernel for PackPositions<'_, T> {
 
 /// Adds rows of numbers, one for each place, to the pixels of the patches.
 struct AddPatches<'a, T> {
+    dtype: torch2rust_c10::ScalarType,
     patches: &'a Patches<'a>,
     /// The patch at the position 0.
     first: *mut T,
@@ -363,7 +364,7 @@ impl<T: Float + Real> Kernel for AddPatches<'_, T> {
 
     #[inline(always)]
     fn run<I: Isa>(self) {
-        let AddPatches { patches, first, positions, places, from } = self;
+        let AddPatches { dtype, patches, first, positions, places, from } = self;
         let stride = patches.shape.stride[1];
         let runs: Vec<Run> = runs(positions.clone(), patches.shape.output[1]).collect();
         for (i, offset) in patches.offsets[places].iter().enumerate() {
@@ -373,7 +374,15 @@ impl<T: Float + Real> Kernel for AddPatches<'_, T> {
                 let from = from.wrapping_add(run.offset);
                 // SAFETY: `backward_input` vouches for the patches and the rows.
                 unsafe {
-                    if stride == 1 {
+                    if dtype.is_reduced_floating_type() {
+                        // The original writes the product to fgrad_input, then
+                        // Unfold2d adds each overlapping patch in storage precision.
+                        use super::cpu::opmath::round;
+                        for i in 0..run.len {
+                            let dst = to.add(i * stride);
+                            *dst = round(*dst + round(*from.add(i), dtype), dtype);
+                        }
+                    } else if stride == 1 {
                         let both = [to.cast_const(), from];
                         map(to, both, run.len, inlined!(|[a, b]: [T::Vec<I>; 2]| a + b));
                     } else {
@@ -504,6 +513,7 @@ fn forward<T: Float>(
 
 /// Adds `weightᵀ * grad_output` to the pixels.
 fn backward_input<T: Float + Real>(
+    dtype: torch2rust_c10::ScalarType,
     shape: &Shape,
     grad: Memory,
     weight: Memory,
@@ -578,6 +588,7 @@ fn backward_input<T: Float + Real>(
             }
             if !is_direct {
                 with_isa(AddPatches {
+                    dtype,
                     patches: &patches,
                     first: sums,
                     positions: first..first + n,
@@ -744,7 +755,8 @@ impl<T: Float> WeightGradient<'_, T> {
 const MAX_LANES: usize = 64;
 
 /// `Σ grad_output * patchesᵀ`
-fn backward_weight<T: Float>(
+fn backward_weight<T: Float + Real>(
+    dtype: torch2rust_c10::ScalarType,
     shape: &Shape,
     grad: Memory,
     input: Memory,
@@ -772,7 +784,11 @@ fn backward_weight<T: Float>(
     // operands have.
     let activations =
         shape.images() * (shape.outputs * shape.positions()).max(shape.inputs * shape.area());
-    if shape.groups < PARTS && segments >= PARTS && PARTS * len <= activations.max(1 << 20) {
+    if !dtype.is_reduced_floating_type()
+        && shape.groups < PARTS
+        && segments >= PARTS
+        && PARTS * len <= activations.max(1 << 20)
+    {
         let mut sums = Buffer::<T>::new(PARTS * len)?;
         let sums = Memory(SharedPtr::new(sums.as_mut_ptr().cast()));
         gradient.kernel.for_each_task(work, PARTS, |part| {
@@ -814,7 +830,21 @@ fn backward_weight<T: Float>(
         // SAFETY: the operands are locked, and these rows of the output belong to this task.
         unsafe {
             to.write_bytes(0, outputs.len() * places);
-            gradient.add(group, 0..segments, outputs, to)
+            if dtype.is_reduced_floating_type() {
+                // slow_conv2d_backward_weight_frame writes the running
+                // gradient once per image, with beta=1.
+                let per_image = shape.output[0] * pieces;
+                for image in 0..shape.batch {
+                    let first = image * per_image;
+                    gradient.add(group, first..first + per_image, outputs.clone(), to)?;
+                    for i in 0..outputs.len() * places {
+                        *to.add(i) = super::cpu::opmath::round(*to.add(i), dtype);
+                    }
+                }
+                Ok(())
+            } else {
+                gradient.add(group, 0..segments, outputs, to)
+            }
         }
     })
 }
@@ -858,6 +888,36 @@ impl<T: Real> Kernel for WideSum<'_, T> {
     }
 }
 
+/// Visits the contributions to each output in channel and kernel order.
+/// The integer kernels use wrapping arithmetic in both directions.
+fn integer_products(shape: &Shape, mut visit: impl FnMut(usize, usize, usize)) {
+    let [height, width] = shape.image;
+    for image in 0..shape.images() {
+        for channel in 0..shape.outputs {
+            let filter = (image % shape.groups) * shape.outputs + channel;
+            for pos in 0..shape.positions() {
+                let row = pos / shape.output[1] * shape.stride[0];
+                let col = pos % shape.output[1] * shape.stride[1];
+                let out = (image * shape.outputs + channel) * shape.positions() + pos;
+                for c in 0..shape.inputs {
+                    for ky in 0..shape.kernel[0] {
+                        let y = (row + ky * shape.dilation[0]).wrapping_sub(shape.padding[0]);
+                        if y >= height { continue; }
+                        for kx in 0..shape.kernel[1] {
+                            let x = (col + kx * shape.dilation[1]).wrapping_sub(shape.padding[1]);
+                            if x >= width { continue; }
+                            let input = (image * shape.inputs + c) * shape.area() + y * width + x;
+                            let weight = (filter * shape.inputs + c) * shape.kernel_area()
+                                + ky * shape.kernel[1] + kx;
+                            visit(out, input, weight);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn convolution_kernel(
     params: &Conv2dParams,
     input: &Tensor,
@@ -869,6 +929,27 @@ pub fn convolution_kernel(
     let operands = [(out, Access::Write), (input, Access::Read), (weight, Access::Read)];
     let operands =
         KernelOperands::new(operands.into_iter().chain(bias.map(|bias| (bias, Access::Read))));
+    let dtype = input.dtype();
+    if !dtype.is_floating_type() {
+        if shape.dilation != [1, 1] && dtype != torch2rust_c10::ScalarType::Long {
+            return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("slow_conv_dilated<>",dtype));
+        }
+        return torch2rust_aten::at_dispatch_integral_types!(dtype, "slow_conv2d_cpu", T => {
+            let mut locked = operands.lock()?;
+            let x = locked.slice::<T>(1)?;
+            let w = locked.slice::<T>(2)?;
+            let b = bias.map(|_| locked.slice::<T>(3)).transpose()?;
+            let mut result = vec![T::default(); shape.images() * shape.outputs * shape.positions()];
+            if let Some(b) = b {
+                for (i, value) in result.iter_mut().enumerate() {
+                    *value = b[i / shape.positions() % b.len()];
+                }
+            }
+            integer_products(&shape, |i,j,k| result[i] = result[i].wrapping_add(x[j].wrapping_mul(w[k])));
+            locked.slice_mut::<T>(0)?.copy_from_slice(&result);
+            Ok(())
+        });
+    }
     let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let [out, input, weight] = [0, 1, 2].map(|arg| Memory(locked.ptr(arg)));
     let bias = bias.map(|_| Memory(locked.ptr(3)));
@@ -894,6 +975,30 @@ pub fn convolution_backward_kernel(
     let outputs = [grads.input, grads.weight, grads.bias];
     operands.extend(outputs.into_iter().flatten().map(|grad| (grad, Access::Write)));
     let operands = KernelOperands::new(operands);
+    if input.dtype() == torch2rust_c10::ScalarType::Long && shape.dilation != [1, 1] {
+        let mut locked = operands.lock()?;
+        let grad = locked.slice::<i64>(0)?;
+        let x = locked.slice::<i64>(1)?;
+        let w = locked.slice::<i64>(2)?;
+        let mut dx = grads.input.map(|_| vec![0i64; x.len()]);
+        let mut dw = grads.weight.map(|_| vec![0i64; w.len()]);
+        integer_products(&shape, |i,j,k| {
+            if let Some(dx) = &mut dx { dx[j] = dx[j].wrapping_add(grad[i].wrapping_mul(w[k])); }
+            if let Some(dw) = &mut dw { dw[k] = dw[k].wrapping_add(grad[i].wrapping_mul(x[j])); }
+        });
+        let db = grads.bias.map(|_| {
+            let mut db = vec![0i64; shape.groups * shape.outputs];
+            for (i, &v) in grad.iter().enumerate() {
+                let channel = i / shape.positions() % db.len();
+                db[channel] = db[channel].wrapping_add(v);
+            }
+            db
+        });
+        for (index, values) in [dx,dw,db].into_iter().flatten().enumerate() {
+            locked.slice_mut::<i64>(3+index)?.copy_from_slice(&values);
+        }
+        return Ok(());
+    }
     let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let [grad_output, input, weight] = [0, 1, 2].map(|arg| Memory(locked.ptr(arg)));
     let mut next = 3..;
@@ -903,19 +1008,19 @@ pub fn convolution_backward_kernel(
     let (to_input, to_weight, to_bias) =
         (output(grads.input), output(grads.weight), output(grads.bias));
     at_dispatch_opmath!(operands.meta(0).dtype(), "convolution_backward", T => {
-        let is_depthwise = depthwise::suits(&shape);
+        let is_depthwise = !operands.meta(0).dtype().is_reduced_floating_type() && depthwise::suits(&shape);
         if let Some(out) = to_input {
             if is_depthwise {
                 depthwise::backward_input::<T>(&shape, grad_output.0, weight.0, out.0);
             } else {
-                backward_input::<T>(&shape, grad_output, weight, out)?;
+                backward_input::<T>(operands.meta(0).dtype(), &shape, grad_output, weight, out)?;
             }
         }
         if let Some(out) = to_weight {
             if is_depthwise {
                 depthwise::backward_weight::<T>(&shape, grad_output.0, input.0, out.0);
             } else {
-                backward_weight::<T>(&shape, grad_output, input, out)?;
+                backward_weight::<T>(operands.meta(0).dtype(), &shape, grad_output, input, out)?;
             }
         }
         if let Some(out) = to_bias {

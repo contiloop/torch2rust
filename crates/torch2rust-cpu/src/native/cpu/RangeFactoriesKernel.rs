@@ -6,7 +6,7 @@
 
 use super::loops::{for_each, grain};
 use super::vec::Real;
-use torch2rust_aten::{TensorIterator, at_dispatch, at_dispatch_ordinary_types};
+use torch2rust_aten::{TensorIterator, at_dispatch, at_dispatch_all_types};
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar, ScalarType, bf16, f16};
 
@@ -63,7 +63,7 @@ pub fn linspace_kernel(
         });
     }
     // The step is a fraction, and the results are cut off.
-    at_dispatch_ordinary_types!(dtype, "linspace_cpu", T => {
+    at_dispatch_all_types!(dtype, "linspace_cpu", [Half: f16, BFloat16: bf16], T => {
         let [start, end] = [start.to::<T>()?, end.to::<T>()?].map(|x| f64::from_scalar(x.into()));
         let step = (end - start) / (steps - 1) as f64;
         fill_with(iter, move |i| {

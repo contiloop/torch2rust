@@ -274,7 +274,7 @@ pub fn normal_fill_reduced<T: Element>(
     use torch2rust_c10::type_cast::Cast;
     let [mean, std] = [mean, std].map(|x| f32::from_scalar(x.into()));
     let n = data.len();
-    let rest = (n % 16 != 0).then_some(n - 16);
+    let rest = (!n.is_multiple_of(16)).then_some(n - 16);
     for start in (0..n / 16).map(|i| i * 16).chain(rest) {
         let mut block = std::array::from_fn(|_| f32::unit(generator));
         f32::normal_fill_16(&mut block, mean, std);

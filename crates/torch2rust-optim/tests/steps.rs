@@ -158,15 +158,20 @@ fn parameters_and_state_are_those_of_pytorch() {
     for device in devices() {
         let mut compared = 0;
         for case in suite.cases.iter().filter(|case| case.op == "steps") {
-            if case.args["dtype"] == "float64" && !device.is_cpu() {
+            if case.args["dtype"] != "float32" && !device.is_cpu() {
                 continue;
             }
             check(case, &data, device, Implementation { foreach: None, fused: None });
             compared += 1;
         }
         // Whatever the flags say, the result is that of the default of PyTorch.
-        for case in suite.cases.iter().filter(|case| case.op == "steps").step_by(9) {
-            if case.args["dtype"] == "float64" && !device.is_cpu() {
+        for (index, case) in suite.cases.iter().filter(|case| case.op == "steps").enumerate() {
+            if case.args["dtype"] != "float32" && !device.is_cpu() {
+                continue;
+            }
+            if index % 9 != 0
+                && !matches!(case.args["dtype"].as_str(), Some("float16" | "bfloat16"))
+            {
                 continue;
             }
             for (foreach, fused) in [(true, false), (false, true), (false, false)] {

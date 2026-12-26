@@ -16,6 +16,10 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
     if self_.numel() == 0 {
         return Ok(());
     }
+    if self_.dtype().is_barebones_unsigned_type() {
+        let name = if is_upper { "triu" } else { "tril" };
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(name, self_.dtype()));
+    }
     // The original accepts expanded outputs. Lock them through the iterator,
     // and give all overlapping rows to the same worker.
     let operands = TensorIteratorConfig::new()

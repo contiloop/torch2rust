@@ -479,6 +479,12 @@ pub fn flash_attention_for_cpu_backward(
     scale: Option<f64>,
     kernel: impl FnOnce(&AttentionBackwardInputs, &AttentionGrads) -> Result<()>,
 ) -> Result<(Tensor, Tensor, Tensor)> {
+    if query.is_cpu() && !query.dtype().is_floating_type() {
+        return Err(crate::dispatch_macros::dtype_not_implemented(
+            "flash_attention_backward",
+            query.dtype(),
+        ));
+    }
     let tensors = [query, key, value];
     check_fused_inputs(tensors, dropout_p, FLASH)?;
     let AttentionGrads { query, key, value } = attention_backward(

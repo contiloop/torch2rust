@@ -10,6 +10,7 @@ use crate::optimizer::{
     Algorithm, Entry, Optimizer, ParamState, cast, check_implementation, check_supported, option,
     optional_flag, step_from,
 };
+use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{MemoryFormat, Result, torch_check_value, torch_error};
 
@@ -218,6 +219,44 @@ impl Algorithm for AdamOpts {
         }
         for step in &state_steps {
             step.try_with_data_mut(|step: &mut [f32]| step[0] += 1.0)?;
+        }
+        // Each in-place operator rounds its output before the next one
+        // reads it in the unfused CPU algorithm.
+        if params.first().is_some_and(|x| x.is_cpu() && x.dtype().is_reduced_floating_type()) {
+            for i in 0..count {
+                let param = &params[i];
+                let mut grad = if self.maximize {
+                    ops::neg::call(&grads[i])?
+                } else {
+                    grads[i].shallow_clone()
+                };
+                if self.weight_decay != 0.0 {
+                    if self.decoupled_weight_decay {
+                        ops::mul_::call(
+                            param,
+                            &wrapped_scalar_tensor((1.0 - self.lr * self.weight_decay).into())?,
+                        )?;
+                    } else {
+                        grad = ops::add::call(&grad, param, self.weight_decay.into())?;
+                    }
+                }
+                let (avg, sq) = (&exp_avgs[i], &exp_avg_sqs[i]);
+                ops::lerp__scalar::call(avg, &grad, (1.0 - self.betas.0).into())?;
+                ops::mul_::call(sq, &wrapped_scalar_tensor(self.betas.1.into())?)?;
+                ops::addcmul_::call(sq, &grad, &grad, (1.0 - self.betas.1).into())?;
+                let variance = if let Some(max) = max_exp_avg_sqs.get(i) {
+                    ops::maximum_out::call(max, sq, max)?
+                } else {
+                    sq.shallow_clone()
+                };
+                let t = state_steps[i].try_with_data(|x: &[f32]| f64::from(x[0]))?;
+                let step = self.lr / (1.0 - self.betas.0.powf(t));
+                let correction = (1.0 - self.betas.1.powf(t)).sqrt();
+                let denom = ops::div_scalar::call(&ops::sqrt::call(&variance)?, correction.into())?;
+                ops::add__scalar::call(&denom, self.eps.into(), 1.into())?;
+                ops::addcdiv_::call(param, avg, &denom, (-step).into())?;
+            }
+            return Ok(());
         }
         let update = if self.decoupled_weight_decay {
             ops::_fused_adamw_::call

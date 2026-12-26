@@ -124,4 +124,8 @@ def cases():
         second = {"lr": 0.02, "weight_decay": 0.3, "maximize": True}
         yield steps(name, [first | {"params": [5, 0]}, second | {"params": [1, 2]}], late=late)
         yield steps(name, [first | {"params": [0, 1, 2]}], steps=1000, decay=0.999)
+    for dtype in ("float16", "bfloat16"):
+        for name in ("SGD", "Adam", "AdamW"):
+            settings = {"momentum": 0.9} if name == "SGD" else {"amsgrad": True}
+            yield steps(name, [settings | {"params": [0, 1, 2, 5], "lr": 0.01}], dtype)
     yield from errors()

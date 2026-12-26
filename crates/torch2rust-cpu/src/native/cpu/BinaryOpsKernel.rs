@@ -76,9 +76,11 @@ integers! {
 
 vec_op! {
     Add: |[a, b]| a + b;
-    AddScaled { alpha }: |self, [a, b]| V::splat(self.alpha).mul_add(b, a);
+
     Sub: |[a, b]| a - b;
     Mul: |[a, b]| a * b;
+    Scale { value }: |self, [a]| a * V::splat(self.value);
+    DivideBy { value }: |self, [a]| a / V::splat(self.value);
     Div: |[a, b]| a / b;
     DivTrunc: |[a, b]| (a / b).trunc();
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
@@ -127,6 +129,33 @@ fn div_floor_floating_vec<V: Vectorized>(a: V, b: V) -> V {
     result
 }
 
+#[derive(Clone, Copy)]
+struct AddScaled<T> {
+    alpha: T,
+}
+
+impl<T: Real> super::loops::VecOp<T, 2> for AddScaled<T> {
+    #[inline(always)]
+    fn call<V: Vectorized<Element = T>>(self, [a, b]: [V; 2]) -> V {
+        V::splat(self.alpha).mul_add(b, a)
+    }
+
+    fn reduced_tail(self, [a, b]: &[[T; 128]; 2], out: &mut [T], bfloat: bool, contiguous: bool) {
+        // ufunc/add.h uses fmadd for pairs of vectors. NEON BFloat16 and the
+        // scalar loop round the product before adding the first operand.
+        let block = if cfg!(target_arch = "aarch64") { 16 } else { 32 };
+        let start = if contiguous && !(bfloat && cfg!(target_arch = "aarch64")) {
+            out.len() / block * block
+        } else {
+            0
+        };
+        let dtype = if bfloat { ScalarType::BFloat16 } else { ScalarType::Half };
+        for i in start..out.len() {
+            out[i] = a[i] + super::opmath::round(self.alpha * b[i], dtype);
+        }
+    }
+}
+
 /// `a + alpha * b`. The original generates it from `ufunc/add.h`.
 pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
@@ -136,7 +165,7 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
     }
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "add_cpu", T => {
-            let alpha: T = alpha.to()?;
+            let alpha: T = super::opmath::round(alpha.to()?, dtype);
             if alpha == T::ONE {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Add)
             } else if alpha == -T::ONE {
@@ -157,6 +186,21 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
 }
 
 pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_reduced_floating_type()
+        && let Some(original) = iter.original_cpu_scalar(2)?
+    {
+        let value: f32 = original.to()?;
+        let locked = iter.lock()?;
+        let mut row = locked.clone();
+        row.remove_operand(2);
+        super::loops::reduced_for_each::<f32, 1>(
+            &row,
+            grain::SIMPLE,
+            Scale { value },
+            iter.common_dtype() == ScalarType::BFloat16,
+        );
+        return Ok(());
+    }
     let dtype = iter.common_dtype();
     if dtype == ScalarType::Bool {
         return binary_kernel(iter, grain::SIMPLE, |a: bool, b: bool| a & b);
@@ -180,6 +224,21 @@ pub fn div_kernel(iter: &mut TensorIterator, mode: RoundingMode) -> Result<()> {
 }
 
 pub fn div_true_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_reduced_floating_type()
+        && let Some(original) = iter.original_cpu_scalar(2)?
+    {
+        let value: f32 = original.to()?;
+        let locked = iter.lock()?;
+        let mut row = locked.clone();
+        row.remove_operand(2);
+        super::loops::reduced_for_each::<f32, 1>(
+            &row,
+            grain::SIMPLE,
+            DivideBy { value },
+            iter.common_dtype() == ScalarType::BFloat16,
+        );
+        return Ok(());
+    }
     at_dispatch_opmath!(iter.common_dtype(), "div_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, Div)
     })

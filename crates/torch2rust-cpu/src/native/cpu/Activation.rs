@@ -132,12 +132,13 @@ pub fn log_sigmoid_cpu_kernel(iter: &mut TensorIterator) -> Result<()> {
         super::loops::reduced_for_each::<f32, 1>(&input, grain::FUNCTION, LogSigmoidBuffer, bfloat);
         let mut result = locked.clone();
         result.remove_operand(1);
-        return Ok(super::loops::reduced_for_each::<f32, 1>(
+        super::loops::reduced_for_each::<f32, 1>(
             &result,
             grain::FUNCTION,
             LogSigmoidDirect,
             bfloat,
-        ));
+        );
+        return Ok(());
     }
     at_dispatch_opmath!(iter.dtype(2), "log_sigmoid_cpu", T => {
         let locked = iter.lock()?;

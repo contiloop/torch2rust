@@ -135,7 +135,8 @@ kernel_family! { pointwise
         },
         cos_out: |iter, _, _| elementwise(iter, real(f64::cos)),
         div_out: |iter, _, _, _| {
-            elementwise(iter, |x| Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(x[1])))
+            let value = iter.original_cpu_scalar(2)?;
+            elementwise(iter, |x| Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(value.unwrap_or(x[1]))))
         },
         div_out_mode: |iter, _, _, mode, _| {
             let mode = RoundingMode::parse(mode)?;
@@ -212,7 +213,10 @@ kernel_family! { pointwise
                 Ok(())
             })
         },
-        mul_out: |iter, _, _, _| elementwise(iter, |x| mul(x[0], x[1])),
+        mul_out: |iter, _, _, _| {
+            let value = iter.original_cpu_scalar(2)?;
+            elementwise(iter, |x| mul(x[0], value.unwrap_or(x[1])))
+        },
         ne_scalar_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a != b)),
         ne_tensor_out: |iter, _, _, _| elementwise(iter, compare(|a, b| a != b)),
         neg_out: |iter, _, _| elementwise(iter, |x| mul(Scalar::Long(-1), x[0])),

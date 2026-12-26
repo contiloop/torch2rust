@@ -98,6 +98,37 @@ pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Re
     let operands = KernelOperands::new(tensors);
     let (rows, width) = (out.try_size(0)? as usize, out.try_size(1)? as usize);
     let count = indices.numel() as usize;
+    if !grad.dtype().is_floating_type() {
+        use torch2rust_c10::type_cast::Cast;
+        use torch2rust_c10::Scalar;
+        let dtype = grad.dtype();
+        let mut locked = operands.lock()?;
+        // SAFETY: the checked indices are contiguous and locked for the whole read.
+        let places = unsafe { read_places(locked.ptr(2), indices.dtype(), count, rows, padding_idx) };
+        if places.iter().all(Option::is_none) {
+            return Ok(());
+        }
+        return torch2rust_aten::at_dispatch_integral_types!(dtype, "add_stub", [Bool: bool], T => {
+            let values = locked.to_vec::<T>(1)?;
+            let result = locked.slice_mut::<T>(0)?;
+            let mut counts = vec![0usize; rows];
+            if scale_grad_by_freq {
+                places.iter().flatten().for_each(|&row| counts[row] += 1);
+            }
+            for (i, place) in places.into_iter().enumerate() {
+                let Some(row) = place else { continue };
+                // The original casts 1 / frequency to the table dtype.
+                if counts[row] > 1 && dtype != ScalarType::Bool { continue; }
+                for j in 0..width {
+                    let dst = &mut result[row * width + j];
+                    let a = i64::from_scalar((*dst).into());
+                    let b = i64::from_scalar(values[i * width + j].into());
+                    *dst = T::from_scalar(Scalar::Long(a.wrapping_add(b)));
+                }
+            }
+            Ok(())
+        });
+    }
     at_dispatch_opmath!(grad.dtype(), "embedding_dense_backward_cpu", T => {
         let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let (to, from) = (locked.ptr(0), locked.ptr(1));

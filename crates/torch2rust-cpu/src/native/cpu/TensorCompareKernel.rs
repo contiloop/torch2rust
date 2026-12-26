@@ -9,7 +9,7 @@ use super::loops::{binary_kernel, cpu_kernel_vec, grain, ternary_kernel, unary_k
 use super::reduce_ops_kernel::best_of_lines;
 use crate::vec_op;
 use torch2rust_aten::{
-    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types_and_bool,
+    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types,
     at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{Access, Result, Scalar};
@@ -58,7 +58,6 @@ pub fn clamp_scalar_kernel_impl(
 }
 
 /// `clamp` with tensors. The inputs of the iterator are the tensor and then the limits that are there.
-#[allow(clippy::bool_comparison, reason = "`bool` is one of several types")]
 pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
@@ -68,7 +67,14 @@ pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool
             _ => cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ClampMax),
         });
     }
-    at_dispatch_all_types_and_bool!(dtype, "clamp_cpu", T => match (has_min, has_max) {
+    // With one tensor bound the original dispatches to maximum/minimum,
+    // which also accept boolean inputs.
+    if dtype == torch2rust_c10::ScalarType::Bool && has_min != has_max {
+        return binary_kernel(iter, grain::SIMPLE, move |x: bool, bound: bool| {
+            if has_min { x | bound } else { x & bound }
+        });
+    }
+    at_dispatch_all_types!(dtype, "clamp_cpu", T => match (has_min, has_max) {
         (true, true) => ternary_kernel(iter, grain::SIMPLE, |x: T, min: T, max: T| {
             let x = if x < min { min } else { x };
             if max < x { max } else { x }

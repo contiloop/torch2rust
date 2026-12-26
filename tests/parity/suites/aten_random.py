@@ -55,6 +55,11 @@ def cases():
             draw = lambda d=dtype, a=low, b=high: empty(300, d).random_(a, b)
             yield Case(f"random_from_to {args}", "random_from_to", seeded(7, draw), args=args)
 
+    for dtype in ["uint16", "uint32", "uint64"]:
+        args = {"dtype": dtype, "from": 0, "to": 1000}
+        draw = lambda d=dtype: empty(300, d).random_(0, 1000)
+        yield Case(f"random_from_to {args}", "random_from_to", seeded(7, draw), args=args)
+
     for p in [0.0, 0.3, 0.5, 1.0]:
         draw = lambda p=p: empty(500, "float32").bernoulli_(p)
         yield Case(f"bernoulli {p}", "bernoulli", seeded(7, draw), args={"p": p})

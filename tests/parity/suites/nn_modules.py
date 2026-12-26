@@ -526,3 +526,16 @@ def cases():
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
     for family in families + [transformers, convolutions, poolings, batch_norms]:
         yield from family()
+    # CPU only until the MPS kernels compute on reduced floats.
+    for dtype in (torch.float16, torch.bfloat16):
+        for name, options, shape in [
+            ("Linear", {"in_features": 17, "out_features": 5, "bias": True}, (3, 17)),
+            ("ReLU", {}, (3, 17)),
+            ("GELU", {"approximate": "none"}, (3, 17)),
+            ("Softmax", {"dim": 1}, (3, 17)),
+            ("LayerNorm", {"normalized_shape": [17]}, (3, 17)),
+            ("Conv2d", {"in_channels": 2, "out_channels": 3, "kernel_size": [3, 3]}, (1, 2, 5, 7)),
+        ]:
+            result = case("module", name, options, {"input": normal(*shape, dtype=dtype)}, ["input"])
+            result.args["only_on"] = "cpu"
+            yield result

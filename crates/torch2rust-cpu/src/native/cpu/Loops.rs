@@ -189,6 +189,16 @@ pub trait VecOp<T: Real, const N: usize>: Copy + Send + Sync {
     /// time in one vector.
     const IS_LONG: bool = false;
 
+    /// Override when the original rounds intermediate results outside its vector loop.
+    fn reduced_tail(
+        self,
+        _inputs: &[[T; 128]; N],
+        _out: &mut [T],
+        _bfloat: bool,
+        _contiguous: bool,
+    ) {
+    }
+
     /// Mark it `#[inline(always)]`.
     fn call<V: Vectorized<Element = T>>(self, x: [V; N]) -> V;
 }
@@ -601,6 +611,12 @@ pub(super) fn reduced_for_each<T: Real, const N: usize>(
                     }
                 }
                 with_isa(ReducedTile { op, inputs: &inputs, output: &mut output, len: n });
+                op.reduced_tail(
+                    &inputs,
+                    &mut output[..n],
+                    bfloat,
+                    strides[..=N].iter().all(|&s| s == 2 || s == 0),
+                );
                 for i in 0..n {
                     values[i] = output[i].to_f64() as f32;
                 }

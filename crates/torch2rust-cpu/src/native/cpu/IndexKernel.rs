@@ -53,7 +53,9 @@ fn cpu_index_rows(
     // an alias reached only after adding the index offset.
     let grain_size = if iter.meta(0).storage()?.is_alias_of(iter.meta(1).storage()?) {
         usize::MAX
-    } else { grain_size };
+    } else {
+        grain_size
+    };
     let count = locked.ntensors();
     for_each(&locked, grain_size, &|ptrs, strides, size0, size1| {
         let (inner, outer) = strides.split_at(count);
@@ -225,6 +227,9 @@ pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()
 /// Copies elements to an output that is walked through backwards in some dimensions. The third operand
 /// only shaped the loops.
 pub fn flip_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(0).is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("flip", iter.dtype(0)));
+    }
     let size = iter.dtype(0).element_size();
     let mut locked = iter.lock()?;
     locked.nest_mut().remove_operand(2);

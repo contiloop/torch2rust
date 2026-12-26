@@ -731,6 +731,16 @@ fn write_numbers(tensor: &Tensor, values: &[f64]) -> Result<()> {
 fn norm_kernel(inputs: &NormInputs, out: &Tensor, mean: &Tensor, rstd: &Tensor) -> Result<()> {
     let NormInputs { input, weight, bias, groups, eps } = *inputs;
     let Groups { n, c, hxw, group } = groups;
+    let widen = |t: &Tensor| {
+        if t.dtype().is_reduced_floating_type() {
+            ops::to_dtype::call(t, ScalarType::Float, false, false, None)
+        } else {
+            Ok(t.clone())
+        }
+    };
+    let input = &widen(input)?;
+    let (w, b) = (weight.map(widen).transpose()?, bias.map(widen).transpose()?);
+    let (weight, bias) = (w.as_ref(), b.as_ref());
     let results = if hxw == 1 && group == 1 {
         let rows = ops::view::call(input, &[n, c])?;
         let flat = |x: Option<&Tensor>| x.map(|x| ops::view::call(x, &[c])).transpose();
@@ -838,14 +848,30 @@ fn attention_backward_kernel(
         let slopes: Vec<f64> =
             (0..key_len).map(|j| places(j).map(|(y, x)| dy[y] * v[x]).sum()).collect();
         let row_scores = &scores[row * key_len..][..key_len];
-        let row_scores: Vec<f64> = row_scores.iter().map(|x| (x - sums[row]).exp()).collect();
+        let reduced = inputs.query.dtype().is_reduced_floating_type();
+        let row_scores: Vec<f64> = row_scores
+            .iter()
+            .map(|x| {
+                if reduced {
+                    (*x as f32 - sums[row] as f32).exp() as f64
+                } else {
+                    (x - sums[row]).exp()
+                }
+            })
+            .collect();
         let mean: f64 = (0..width).map(|e| dy[row * width + e] * out[row * width + e]).sum();
         for j in 0..key_len {
-            let slope = row_scores[j] * (slopes[j] - mean) * inputs.scale;
+            let stored = |x| f64::from_scalar(in_type(Scalar::Double(x), inputs.query.dtype()));
+            let product = if reduced {
+                (row_scores[j] as f32 * (slopes[j] as f32 - mean as f32)) as f64
+            } else {
+                row_scores[j] * (slopes[j] - mean)
+            };
+            let slope = stored(product) * inputs.scale;
             for (y, x) in places(j) {
                 dq[y] += slope * k[x];
                 dk[x] += slope * q[y];
-                dv[x] += row_scores[j] * dy[y];
+                dv[x] += stored(row_scores[j]) * dy[y];
             }
         }
     }

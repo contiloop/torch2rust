@@ -29,7 +29,17 @@ def case(op, lists, options, dtype="float32", fails=False, **tensors):
     def run(*values):
         given = dict(zip(inputs, values))
         arguments = [[given[f"{name}.{i}"] for i in range(count)] for name, count in lists.items()]
-        getattr(torch, op)(*arguments, **options, **{name: given[name] for name in tensors})
+        extra = {name: given[name] for name in tensors}
+        if op == "_fused_sgd_" and dtype in ("float16", "bfloat16"):
+            # For p=g=1, lr=1/2, an exact step gives 1/2. On NEON a row of
+            # eight ones stays unchanged: FusedSGDKernel.cpp omits the store
+            # in the vector loop. Its float loads at lines 60-61 also read
+            # past a reduced momentum buffer. Use the double kernel and
+            # round once, including for the gradients after unscaling.
+            wide = [[x.double() for x in group] for group in arguments]
+            torch._fused_sgd_(*wide, **options, **extra)
+            return [x.to(getattr(torch, dtype)) for group in wide for x in group]
+        getattr(torch, op)(*arguments, **options, **extra)
         return [tensor for tensors in arguments for tensor in tensors]
 
     args = {"lists": list(lists.items()), "options": options, "tensors": list(tensors)}
@@ -39,7 +49,7 @@ def case(op, lists, options, dtype="float32", fails=False, **tensors):
 def cases():
     scales = [{}, {"grad_scale": 4.0}, {"grad_scale": 4.0, "found_inf": 0.0}, {"grad_scale": 4.0, "found_inf": 1.0}]
     everything = len(SIZES)
-    for dtype, scale, is_tensor in itertools.product(["float32", "float64"], scales, [False, True]):
+    for dtype, scale, is_tensor in itertools.product(["float32", "float64", "float16", "bfloat16"], scales, [False, True]):
         lr = {"lr": 0.1}
         numbers, tensors = ({}, scale | lr) if is_tensor else (lr, scale)
         for momentum, first in [(0.0, False), (0.9, True), (0.9, False)]:
