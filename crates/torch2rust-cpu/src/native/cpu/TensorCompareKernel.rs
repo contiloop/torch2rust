@@ -116,7 +116,8 @@ fn best_kernel(
     let line = (strides[dim] as isize, sizes[dim] as usize);
     let [values, indices, from] = [0, 1, 2].map(|arg| locked.ptr(arg));
     at_dispatch_all_types_and_bool!(operands.meta(2).dtype(), name, T => {
-        lines.parallel_for_each(grain::SIMPLE / line.1, |run| {
+        let grain_size = if super::loops::independent(&operands, 2) { grain::SIMPLE / line.1 } else { usize::MAX };
+        lines.parallel_for_each(grain_size, |run| {
             let values = values.get().cast::<T>().wrapping_offset(run.offsets[0]);
             let indices = indices.get().cast::<i64>().wrapping_offset(run.offsets[1]);
             // SAFETY: the operands are locked, the lines lie inside them, and each line has its own

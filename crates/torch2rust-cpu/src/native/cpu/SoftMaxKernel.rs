@@ -321,7 +321,8 @@ fn kernel<const N: usize, const OPERANDS: usize>(
     let lines = Lines::new(&sizes, dim, std::array::from_fn(|arg| &*strides[arg]));
     let ptrs: [_; OPERANDS] = std::array::from_fn(|arg| locked.ptr(arg));
     at_dispatch_floating_types!(operands.meta(0).dtype(), name, T => {
-        lines.parallel_for_each(grain::FUNCTION / len, |run| {
+        let grain_size = if super::loops::independent(&operands, 1) { grain::FUNCTION / len } else { usize::MAX };
+        lines.parallel_for_each(grain_size, |run| {
             with_isa(Loops::<T, N, OPERANDS> {
                 function,
                 out: ptrs[0].get().cast(),

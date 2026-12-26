@@ -490,7 +490,8 @@ fn arg_kernel(iter: &mut TensorIterator, is_max: bool, name: &str) -> Result<()>
         let strides: Vec<i64> = nest.strides(1).iter().map(in_elements).collect();
         let outs: Vec<i64> = nest.strides(0).iter().map(|stride| stride / 8).collect();
         let lines = Lines::new(nest.shape(), 0, [&outs, &strides]);
-        lines.parallel_for_each(grain::SIMPLE / len, |run| {
+        let grain_size = if super::loops::independent_results(nest) { grain::SIMPLE / len } else { usize::MAX };
+        lines.parallel_for_each(grain_size, |run| {
             let out = out.get().cast::<i64>().wrapping_offset(run.offsets[0]);
             // SAFETY: as above. Every line has its own result.
             unsafe {
@@ -559,7 +560,8 @@ fn cum_kernel<T: Stored, Sum: Copy + Send + Sync>(
     let len = sizes[dim] as usize;
     let steps = [to[dim] as isize, from[dim] as isize];
     let ptrs = [locked.ptr(0), locked.ptr(1)];
-    lines.parallel_for_each(grain::DIVISION / len, |run| {
+    let grain_size = if super::loops::independent(&operands, 1) { grain::DIVISION / len } else { usize::MAX };
+    lines.parallel_for_each(grain_size, |run| {
         let out = ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
         let from = ptrs[1].get().cast_const().cast::<T::Memory>().wrapping_offset(run.offsets[1]);
         let step = |sum: Sum, line: usize, i: usize| {
@@ -571,6 +573,14 @@ fn cum_kernel<T: Stored, Sum: Copy + Send + Sync>(
                 sum
             }
         };
+        if grain_size == usize::MAX {
+            // Writes from two lines can reach the same address. Complete each
+            // line before starting the next one, as in the serial CPU kernel.
+            for line in 0..run.count {
+                (0..len).fold(start, |sum, i| step(sum, line, i));
+            }
+            return;
+        }
         if run.strides == [1, 1] && steps != [1, 1] {
             // Lines next to each other are added together, a row at a time.
             for first in (0..run.count).step_by(COLUMNS) {

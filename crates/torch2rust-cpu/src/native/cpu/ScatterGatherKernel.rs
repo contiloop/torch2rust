@@ -129,7 +129,7 @@ fn with_operands(
         len: sizes[dim] as usize,
         bound: indexed_sizes[dim],
         dim,
-        is_apart: !(1..locked.len()).any(|arg| {
+        is_apart: operands.meta(if matches!(access, Access::Write) { 0 } else { 2 }).is_non_overlapping_and_dense() && !(1..locked.len()).any(|arg| {
             may_overlap(operands.meta(0), operands.meta(arg))
                 || (arg == 2 && may_overlap(operands.meta(1), operands.meta(2)))
         }),

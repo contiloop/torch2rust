@@ -25,7 +25,7 @@ use super::vec::{Isa, Kernel, MAX_SIZE, Real, Vectorized, with_isa};
 use crate::engine::parallel::available_threads;
 use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
-use torch2rust_aten::{LoopNest, TensorIterator};
+use torch2rust_aten::{KernelOperands, LoopNest, TensorIterator};
 use torch2rust_c10::{Element, Result, TensorMeta, bf16, f16};
 
 /// How many elements are worth a thread. The original has one number, 32768, because opening a
@@ -47,6 +47,53 @@ pub mod grain {
 /// The body of a kernel for two loops, with the arguments of [`LoopNest::serial_for_each`].
 pub type Loop2d<'a> = dyn Fn(&[*mut u8], &[i64], i64, i64) + Sync + 'a;
 
+/// Each stride must start a new block beyond the span of all faster dimensions.
+/// A layout that fails this sufficient test may still be valid. Run it on one thread.
+/// Reduction axes have one result shared by the whole axis, handled by its owning worker.
+fn separate(sizes: &[i64], strides: &[i64], width: i64, reduction: bool) -> bool {
+    if let [size] = sizes {
+        return *size <= 1 || strides[0].abs() >= width || (reduction && strides[0] == 0);
+    }
+    let mut span = width;
+    let mut previous = 0;
+    let mut remaining =
+        sizes.iter().zip(strides).filter(|(n, s)| **n > 1 && (!reduction || **s != 0)).count();
+    while remaining > 0 {
+        let next = sizes
+            .iter()
+            .zip(strides)
+            .filter(|(n, s)| **n > 1 && s.abs() > previous)
+            .min_by_key(|(_, s)| s.abs());
+        let Some((&size, &stride)) = next else { return false };
+        previous = stride.abs();
+        if previous < span {
+            return false;
+        }
+        span += (size - 1) * previous;
+        remaining -= 1;
+    }
+    true
+}
+
+pub fn separate_elements(out: &TensorMeta) -> bool {
+    out.is_non_overlapping_and_dense() || separate(out.sizes(), out.strides(), 1, false)
+}
+
+/// Outputs are the first operands in a line kernel. Each line must own all its writes.
+pub fn independent(operands: &KernelOperands, outputs: usize) -> bool {
+    (0..outputs).all(|i| {
+        let out = operands.meta(i);
+        separate_elements(out)
+            && (i + 1..operands.len()).all(|j| !may_overlap(out, operands.meta(j)))
+    })
+}
+
+pub fn independent_results(nest: &LoopNest) -> bool {
+    !is_entangled(nest)
+        && (0..nest.noutputs())
+            .all(|i| separate(nest.shape(), nest.strides(i), nest.element_size(i), true))
+}
+
 /// Whether an output may share places with another operand in any other way than being the same. The
 /// checks of the iterator let such operands pass if one of them has gaps, as in the original. Then only
 /// one thread may work, because another one could read a place while it is written.
@@ -60,7 +107,9 @@ fn is_entangled(nest: &LoopNest) -> bool {
         (start + low, start + high + nest.element_size(arg))
     };
     let is_same = |a: usize, b: usize| {
-        nest.data_ptr(a) == nest.data_ptr(b) && nest.strides(a) == nest.strides(b)
+        nest.data_ptr(a) == nest.data_ptr(b)
+            && nest.strides(a) == nest.strides(b)
+            && nest.element_size(a) == nest.element_size(b)
     };
     (0..nest.noutputs()).any(|out| {
         let own = range(out);
@@ -122,7 +171,11 @@ fn for_each_in_steps(
             }
         });
     }
-    if numel as usize <= grain_size || available_threads() == 1 {
+    if numel as usize <= grain_size
+        || available_threads() == 1
+        || (0..nest.noutputs())
+            .any(|i| !separate(nest.shape(), nest.strides(i), nest.element_size(i), false))
+    {
         return nest.serial_for_each(0..numel, body);
     }
     parallel_for_balanced(0..numel as usize, grain_size, |range| {
@@ -716,4 +769,19 @@ kernels! {
     unary_kernel, unary_for_each, UnaryLoop(A a 1), 1;
     binary_kernel, binary_for_each, BinaryLoop(A a 1, B b 2), 2;
     ternary_kernel, ternary_for_each, TernaryLoop(A a 1, B b 2, C c 3), 3;
+}
+
+#[cfg(test)]
+mod overlap_tests {
+    use super::*;
+
+    #[test]
+    fn only_disjoint_output_blocks_can_run_in_parallel() {
+        assert!(!separate(&[100_000], &[0], 4, false));
+        assert!(!separate(&[257, 129], &[4, 4], 4, false));
+        assert!(!separate(&[257, 129], &[8, 12], 4, false));
+        assert!(separate(&[257, 129], &[-4, 1028], 4, false));
+        assert!(separate(&[257, 129], &[0, 4], 4, true));
+        assert!(!separate(&[257, 129, 3], &[0, 4, 4], 4, true));
+    }
 }

@@ -49,6 +49,11 @@ fn cpu_index_rows(
 ) -> Result<()> {
     let failure = Failure::default();
     let locked = iter.lock()?;
+    // The iterator hides the indexed dimensions. Its byte range cannot see
+    // an alias reached only after adding the index offset.
+    let grain_size = if iter.meta(0).storage()?.is_alias_of(iter.meta(1).storage()?) {
+        usize::MAX
+    } else { grain_size };
     let count = locked.ntensors();
     for_each(&locked, grain_size, &|ptrs, strides, size0, size1| {
         let (inner, outer) = strides.split_at(count);

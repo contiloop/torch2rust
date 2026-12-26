@@ -93,3 +93,36 @@ def copies():
         yield call("linspace", start=-3, end=100, steps=1001, dtype=dtype) if dtype != torch.uint8 else call("linspace", start=3, end=250, steps=1001, dtype=dtype)
     yield call("arange.start_step", start=0.1, end=5000, step=0.3, dtype=torch.float32)
     yield call("eye.m", n=50, m=70)
+
+
+def overlapping_outputs():
+    # Every output exceeds the parallel threshold. Read PyTorch's serial result,
+    # since its writes to repeated indices have no specified order in parallel.
+    rows, cols = 257, 129
+    x = torch.ones(rows, cols)
+    index = torch.zeros_like(x, dtype=torch.long)
+    repeated = torch.zeros(rows, dtype=torch.long)
+    for out in (torch.zeros(1).expand_as(x), torch.zeros(rows + cols).as_strided(x.shape, (1, 1))):
+        yield call("fill_.Scalar", self=out, value=3)
+        yield call("zero_", self=out)
+        yield call("copy_", self=out, src=x)
+        yield call("masked_fill_.Scalar", self=out, mask=x.bool(), value=2)
+        yield call("threshold_backward.grad_input", grad_output=x, self=x, threshold=0, grad_input=out)
+        yield call("index.Tensor_out", self=x, indices=[repeated], out=out)
+        yield call("index_select.out", self=x, dim=0, index=repeated, out=out)
+        yield call("gather.out", self=x, dim=0, index=index, out=out)
+        yield call("scatter_.src", self=out, dim=0, index=index, src=x)
+        yield call("scatter_add_", self=out, dim=0, index=index, src=x)
+        yield call("index_add_", self=out, dim=0, index=repeated, source=x, alpha=1)
+        for accumulate in (False, True):
+            yield call("index_put_", self=out, indices=[repeated], values=x, accumulate=accumulate)
+        yield call("cumsum.out", self=x, dim=1, out=out)
+        yield call("sum.IntList_out", self=torch.zeros(rows, cols, 2), dim=[2], out=out)
+        yield call("flip", self=out, dims=[0, 1])
+        yield call("tril.out", self=torch.zeros_like(x), diagonal=0, out=out)
+        yield call("triu.out", self=torch.zeros_like(x), diagonal=0, out=out)
+        yield call("sort.values_stable", self=x, stable=True, dim=1, descending=False, values=out, indices=torch.empty_like(index))
+        # PyTorch 2.12.1's private _softmax.out writes a contiguous buffer
+        # through this strided view and segfaults. Its public wrapper uses a temporary.
+        yield call("softmax.int_out", self=x, dim=1, dtype=None, out=out)
+        yield call("mm.out", self=torch.ones(rows, 4), mat2=torch.ones(4, cols), out=out)

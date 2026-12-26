@@ -5,7 +5,7 @@
 
 use super::cpu::binary_ops_kernel::{Integer, truth};
 use super::cpu::lines::{Lines, nonempty};
-use super::cpu::loops::{Stored, grain, may_overlap};
+use super::cpu::loops::{Stored, grain, independent};
 use crate::dispatch_by_size;
 use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
@@ -95,7 +95,7 @@ pub fn index_select_out_cpu_(self_: &Tensor, dim: i64, index: &Tensor, out: &Ten
                 }
             });
         };
-        if may_overlap(operands.meta(0), operands.meta(1)) {
+        if !independent(&operands, 1) {
             // The checks let operands with gaps pass. The original copies slice by slice.
             (0..index.len()).for_each(|i| copy_slices(i..i + 1, 0..count));
         } else if count >= index.len() && !lines.is_one_run() {
@@ -128,7 +128,7 @@ pub fn index_add_cpu_(
     let lines = Lines::new(&sizes, dim, [&to_strides, &from_strides]);
     let steps = (to_strides[dim] as isize, from_strides[dim] as isize);
     let ptrs = (locked.ptr(0), locked.ptr(1));
-    let is_apart = !may_overlap(operands.meta(0), operands.meta(1));
+    let is_apart = independent(&operands, 1);
     macro_rules! add {
         ($T:ty, $f:expr) => {
             add_slices::<$T>(&lines, &index, steps, ptrs, is_apart, $f)

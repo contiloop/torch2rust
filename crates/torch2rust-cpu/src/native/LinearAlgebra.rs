@@ -101,6 +101,13 @@ fn product(
     if a.numel() == 0 {
         return scale(beta, out);
     }
+    // MatMut requires distinct addresses even for a non-dense output.
+    // A stride-zero view is rejected by copy_, as by the original.
+    if !super::cpu::loops::separate_elements(&out.meta()) {
+        let temporary = ops::clone::call(out, Some(MemoryFormat::Contiguous))?;
+        product(a, b, beta, alpha, &temporary, name)?;
+        return ops::copy_::call(out, &temporary, false).map(|_| ());
+    }
     let (a, b) = (apart_from(out, a)?, apart_from(out, b)?);
     let operands = [(out, Access::Write), (&a, Access::Read), (&b, Access::Read)];
     let operands = KernelOperands::new(operands);
@@ -116,7 +123,7 @@ fn product(
     at_dispatch_all_types!(operands.meta(0).dtype(), name, T => {
         let (alpha, beta): (T, T) = (alpha.to()?, beta.to()?);
         // SAFETY: `locked` lives until the end of this block. The output shares no memory with the
-        // others, and locking has checked that its elements lie apart.
+        // others, and the layout check above proves its elements lie apart.
         unsafe {
             let [c, a, b] = [
                 matrix::<T>(&locked, 0, is_vector),

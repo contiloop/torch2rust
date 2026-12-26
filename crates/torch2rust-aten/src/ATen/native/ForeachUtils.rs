@@ -72,7 +72,8 @@ pub fn with_fused_operands(
         let entry = KernelOperands::new(tensors.clone());
         let first = entry.meta(0);
         let mut is_line = first.is_non_overlapping_and_dense();
-        for other in (1..lists.len()).map(|arg| entry.meta(arg)) {
+        for arg in 1..lists.len() {
+            let other = entry.meta(arg);
             torch_check!(
                 other.sizes() == first.sizes() && other.dtype() == first.dtype(),
                 "a parameter, its gradient and its state must have the same size and type, but got \
@@ -89,7 +90,7 @@ pub fn with_fused_operands(
                 first.device(),
                 other.device()
             );
-            is_line &= share_strides(first, other) && !are_shifted(first, other);
+            is_line &= share_strides(first, other) && !(0..arg).any(|i| are_shifted(entry.meta(i), other));
         }
         if is_line {
             operands.push(entry);

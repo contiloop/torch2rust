@@ -182,6 +182,7 @@ pub fn reduce_nest<T: Stored>(nest: &LoopNest, identity: T, fold: impl Fold<T>) 
     fill_output(nest, identity);
     if numel > grain::SIMPLE
         && available_threads() > 1
+        && super::loops::independent_results(nest)
         && let Some(dim) = largest(&mut (0..nest.ndim()).filter(|dim| !is_reduced(dim)))
     {
         let size = nest.shape()[dim] as usize;
@@ -482,7 +483,12 @@ pub fn foreach_reduced_elt(nest: &LoopNest, f: impl Fn(&LoopNest) + Sync) {
     }
     let reduced = nest.num_reduce_dims();
     let elements = nest.numel() as usize / results.max(1);
-    parallel_for_balanced(0..results, grain::SIMPLE.div_ceil(elements.max(1)), |range| {
+    let grain_size = if super::loops::independent_results(nest) {
+        grain::SIMPLE.div_ceil(elements.max(1))
+    } else {
+        usize::MAX
+    };
+    parallel_for_balanced(0..results, grain_size, |range| {
         for index in range {
             let mut rest = index as i64;
             let places: DimVector = nest.shape()[reduced..]
