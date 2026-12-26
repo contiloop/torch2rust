@@ -72,7 +72,8 @@ pub fn roll(self_: &Tensor, shifts: &[i64], dims: &[i64]) -> Result<Tensor> {
     let mut result = self_.shallow_clone();
     for (shift, dim) in shifts.iter().zip(dims) {
         if self_.numel() == 0 {
-            return ops::clone::call(self_, None);
+            let format = self_.device().is_cuda().then_some(MemoryFormat::Contiguous);
+            return ops::clone::call(self_, format);
         }
         let size = result.try_size(*dim)?;
         let start = (size - shift).rem_euclid(size);
@@ -81,6 +82,12 @@ pub fn roll(self_: &Tensor, shifts: &[i64], dims: &[i64]) -> Result<Tensor> {
             ops::narrow::call(&result, *dim, 0, start)?,
         ];
         result = ops::cat::call(&parts, *dim)?;
+        // CUDA roll always allocates in row-major order, even for singleton axes.
+        if self_.device().is_cuda()
+            && result.strides() != torch2rust_c10::strides::contiguous_strides(&result.sizes())?
+        {
+            result = ops::clone::call(&result, Some(MemoryFormat::Contiguous))?;
+        }
     }
     Ok(result)
 }
