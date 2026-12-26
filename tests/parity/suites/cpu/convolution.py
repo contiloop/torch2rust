@@ -100,3 +100,11 @@ def poolings():
         yield call("max_pool2d", self=whole(3, 20, 21, dtype=dtype), kernel_size=[3, 3], padding=[1, 1])
     x = torch.full((1, 4, 4), -INF)
     yield call("max_pool2d_with_indices", self=x, kernel_size=[2, 2])
+
+
+def integer_pooling():
+    for dtype in [torch.int64, torch.int32, torch.int16, torch.int8, torch.uint8, torch.uint16, torch.uint32, torch.uint64, torch.bool]:
+        x = torch.arange(-105, 105).reshape(2, 3, 5, 7).to(dtype)
+        yield call("avg_pool2d", self=x, kernel_size=[2, 2])
+        yield call("avg_pool2d_backward", grad_output=x[:, :, :2, :3], self=x, kernel_size=[2, 2], stride=[2, 2], padding=[0, 0], ceil_mode=False, count_include_pad=True, divisor_override=None)
+        yield call("_adaptive_avg_pool2d", self=x, output_size=[2, 3])

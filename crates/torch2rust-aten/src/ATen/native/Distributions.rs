@@ -24,28 +24,6 @@ fn fill(self_: &Tensor, kernel: impl FnOnce(&mut TensorIterator) -> Result<()>) 
     Ok(self_.shallow_clone())
 }
 
-/// The digits of a floating point type, and its largest number.
-fn float_limits(dtype: ScalarType) -> Option<(u32, f64)> {
-    match dtype {
-        ScalarType::Half => Some((11, f64::from(f16::MAX))),
-        ScalarType::BFloat16 => Some((8, f64::from(bf16::MAX))),
-        ScalarType::Float => Some((24, f64::from(f32::MAX))),
-        ScalarType::Double => Some((53, f64::MAX)),
-        _ => None,
-    }
-}
-
-/// The range of an integer type.
-fn integer_limits(dtype: ScalarType) -> Option<(i64, i64)> {
-    match dtype {
-        ScalarType::Bool => Some((0, 1)),
-        ScalarType::Byte => Some((0, u8::MAX.into())),
-        ScalarType::Int => Some((i32::MIN.into(), i32::MAX.into())),
-        ScalarType::Long => Some((i64::MIN, i64::MAX)),
-        _ => None,
-    }
-}
-
 /// An integer as an element of the type, and back.
 fn round_trip(value: i64, dtype: ScalarType) -> Result<i64> {
     let types = "random_from_to";
@@ -73,9 +51,9 @@ fn update_to(to: i64, dtype: ScalarType, digits: u32) -> Result<i64> {
 }
 
 fn check_in_range(value: i64, name: &str, dtype: ScalarType) -> Result<()> {
-    let fits = match (float_limits(dtype), integer_limits(dtype)) {
+    let fits = match (dtype.float_limits(), dtype.integer_limits()) {
         (Some((_, max)), _) => (value as f64).abs() <= max,
-        (_, Some((min, max))) => (min..=max).contains(&value),
+        (_, Some((min, max))) => value >= min && i128::from(value) <= i128::from(max),
         _ => true,
     };
     torch_check!(fits, "{name} is out of bounds for {dtype}");
@@ -102,7 +80,7 @@ pub fn random__from(
     kernel: impl FnOnce(&mut TensorIterator, RandomRange, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     let dtype = self_.dtype();
-    let floating = float_limits(dtype);
+    let floating = dtype.float_limits();
     let mut base = from;
     let last = match to {
         Some(mut to) => {
@@ -134,7 +112,7 @@ pub fn random__from(
             );
             return fill(self_, |iter| kernel(iter, RandomRange::Full, generator));
         }
-        None => match (floating, integer_limits(dtype)) {
+        None => match (floating, dtype.integer_limits()) {
             (Some((digits, _)), _) => {
                 base = update_from(from, dtype, digits)?;
                 let last = 1 << digits;
@@ -145,7 +123,7 @@ pub fn random__from(
                 );
                 last
             }
-            (_, Some((_, max))) => max,
+            (_, Some((_, max))) => max as i64,
             _ => {
                 return Err(crate::dispatch_macros::dtype_not_implemented("random_", dtype));
             }
@@ -204,7 +182,7 @@ pub fn uniform_(
     kernel: impl FnOnce(&mut TensorIterator, f64, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     let dtype = self_.dtype();
-    let Some((_, max)) = float_limits(dtype) else {
+    let Some((_, max)) = dtype.float_limits() else {
         return Err(crate::dispatch_macros::dtype_not_implemented("check_uniform_bounds", dtype));
     };
     torch_check!(from.abs() <= max, "from is out of bounds for {dtype}");

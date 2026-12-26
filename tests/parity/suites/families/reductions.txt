@@ -7,3 +7,4 @@ cpu 50 softmaxes
 cpu 80 sorting
 gpu 20 reductions
 gpu 30 softmaxes
+cpu 200 reduced_sums

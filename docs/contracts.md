@@ -8,6 +8,8 @@ All packages have the same version.
 - **Reference:** names, arguments, defaults, shapes, strides, types and kinds of errors are those of PyTorch 2.12.1.
 - **Result:** for `float32` within 1e-5 on the CPU and 1e-4 on a GPU, times the size of the number if that is above 1. Not
   equal bit by bit.
+- **Reduced floats on CPU.** Comparisons use an absolute tolerance of 1e-5 and a relative tolerance of 1e-3
+  for `float16` or 1.6e-2 for `bfloat16`. The CPU additions do not extend `mps` or enable complex computation.
 - **Devices:** `cpu`, `mps` (Apple processor and macOS 15), `cuda` (off, never tested on hardware). A lacking operator is an
   error.
 - **Missing parts:** an operator without a kernel is a `NotImplementedError` with its name.

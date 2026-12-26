@@ -119,6 +119,7 @@ class Shared(Numbers):
             "none": x[:0],
             "integers": x.to(torch.int64),
             "half": x.to(torch.bfloat16),
+            **{name: x[:, :8].to(getattr(torch, name)) for name in ("float16", "int8", "int16", "uint16", "uint32", "uint64")},
             "parameter": torch.nn.Parameter(x[:1]),
             # A copy, because an array with the memory of `x` ends a worker of PyTorch on Linux: sending `x`
             # moves its elements to shared memory, and the array still points to where they were.

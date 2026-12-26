@@ -150,6 +150,16 @@ class Group:
         return str(value) if isinstance(value, float) and not math.isfinite(value) else value
 
     def case(self, name):
+        if not name.startswith("overlapping_outputs "):
+            return self.run_case(name)
+        threads = torch.get_num_threads()
+        try:
+            torch.set_num_threads(1)
+            return self.run_case(name)
+        finally:
+            torch.set_num_threads(threads)
+
+    def run_case(self, name):
         records, outputs = [], []
         for call in self.calls:
             arguments = {n.removesuffix("_"): self.describe(v) for n, v in call.arguments.items()}

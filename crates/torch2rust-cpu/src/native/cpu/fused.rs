@@ -91,7 +91,7 @@ pub fn update_parameter<T: Real, const N: usize>(
     update: impl Update<T, N>,
 ) -> Result<()> {
     let numel = operands.meta(0).numel() as usize;
-    let locked = operands.lock()?;
+    let locked = super::opmath::MathOperands::lock(operands)?;
     let starts: [_; N] = from_fn(|arg| locked.ptr(arg));
     let grad_scale = grad_scale.map(T::from_f64);
     let update_range = |begin: usize, len: usize| {

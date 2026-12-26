@@ -4,11 +4,11 @@
 //! `torch2rust-aten`.
 
 use super::cpu::lines::Lines;
-use super::cpu::loops::grain;
+use super::cpu::loops::{grain, may_overlap, separate_elements};
 use crate::dispatch_by_size;
 use crate::engine::parallel_for_balanced;
-use torch2rust_aten::{KernelOperands, Tensor};
-use torch2rust_c10::{Access, DimVector, Result};
+use torch2rust_aten::{Tensor, TensorIteratorConfig};
+use torch2rust_c10::{DimVector, Result};
 
 /// Copies the triangle of each matrix that lies on one side of a diagonal, which belongs to it, and
 /// sets the rest to zero (`compute_triu_tril`).
@@ -16,7 +16,18 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
     if self_.numel() == 0 {
         return Ok(());
     }
-    let operands = KernelOperands::new([(out, Access::Write), (self_, Access::Read)]);
+    if self_.dtype().is_barebones_unsigned_type() {
+        let name = if is_upper { "triu" } else { "tril" };
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(name, self_.dtype()));
+    }
+    // The original accepts expanded outputs. Lock them through the iterator,
+    // and give all overlapping rows to the same worker.
+    let operands = TensorIteratorConfig::new()
+        .check_mem_overlap(false)
+        .resize_outputs(false)
+        .add_output(out)
+        .add_const_input(self_)
+        .build()?;
     let locked = operands.lock()?;
     let (to, from) = (operands.meta(0), operands.meta(1));
     let batch = to.sizes().len() - 2;
@@ -29,12 +40,14 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
     let lines = Lines::new(&sizes, batch, [&to_batch, &from_batch]);
     let step = |strides: &[i64]| [strides[batch] as isize, strides[batch + 1] as isize];
     let (to_steps, from_steps) = (step(to.strides()), step(from.strides()));
-    let is_same = locked.ptr(0) == locked.ptr(1);
-    let ptrs = (locked.ptr(0), locked.ptr(1));
+    let is_same = locked.data_ptr(0) == locked.data_ptr(1) && to.strides() == from.strides();
+    let ptrs = (locked.data_ptr(0), locked.data_ptr(1));
     dispatch_by_size!(to.itemsize(), T => {
         // The rows of all matrices are divided among the threads.
         let height = rows as usize;
-        let grain_size = grain::SIMPLE.div_ceil(columns as usize);
+        let grain_size = if separate_elements(to) && (is_same || !may_overlap(to, from)) {
+            grain::SIMPLE.div_ceil(columns as usize)
+        } else { usize::MAX };
         parallel_for_balanced(0..lines.count() * height, grain_size, |range| {
             for matrix in range.start / height..range.end.div_ceil(height) {
                 let first = matrix * height;

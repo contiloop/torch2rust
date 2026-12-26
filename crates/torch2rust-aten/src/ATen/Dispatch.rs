@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/Dispatch.h (missing: complex and quantized and small types, selective build)
+//   partial aten/src/ATen/Dispatch.h (missing: complex and quantized and sub-byte types, selective build)
 //   merged  aten/src/ATen/Dispatch.cpp
 //   replaced aten/src/ATen/Dispatch_v2.h
 
@@ -12,7 +12,12 @@
 //!
 //! `T` is a type name in the last argument, which returns a `Result`. For a type that is not among
 //! those in the name of the macro, the result is a `NotImplemented` error with the name of the
-//! kernel, as in the original. `float16` and `bfloat16` can be stored, but not computed with.
+//! kernel, as in the original.
+//!
+//! `all_types` covers byte, signed integers, float and double. Append a list of extra
+//! types as in `at_dispatch_all_types!(dtype, "op", [Half: f16, BFloat16: bf16], T => ...)`.
+//! `ordinary_types` adds both reduced floats and bool. Only `stored_types` includes
+//! the three wide unsigned types. Use it for copy, fill, sort and equality.
 
 use torch2rust_c10::{Error, ScalarType, torch_error};
 
@@ -40,57 +45,72 @@ macro_rules! at_dispatch {
 #[macro_export]
 macro_rules! at_dispatch_floating_types {
     ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
-        $crate::at_dispatch!($dtype, $kernel, [Float: f32, Double: f64], $T => $body)
+        $crate::at_dispatch_floating_types!($dtype, $kernel, [], $T => $body)
+    };
+    ($dtype:expr, $kernel:expr, [$($name:ident: $rust:ty),* $(,)?], $T:ident => $body:expr) => {
+        $crate::at_dispatch!($dtype, $kernel, [Float: f32, Double: f64, $($name: $rust),*], $T => $body)
     };
 }
 
 #[macro_export]
 macro_rules! at_dispatch_integral_types {
     ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
-        $crate::at_dispatch!($dtype, $kernel, [Byte: u8, Int: i32, Long: i64], $T => $body)
+        $crate::at_dispatch_integral_types!($dtype, $kernel, [], $T => $body)
+    };
+    ($dtype:expr, $kernel:expr, [$($name:ident: $rust:ty),* $(,)?], $T:ident => $body:expr) => {
+        $crate::at_dispatch!($dtype, $kernel, [Byte: u8, Char: i8, Short: i16, Int: i32, Long: i64, $($name: $rust),*], $T => $body)
     };
 }
 
 #[macro_export]
 macro_rules! at_dispatch_all_types {
     ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
-        $crate::at_dispatch!(
-            $dtype, $kernel, [Byte: u8, Int: i32, Long: i64, Float: f32, Double: f64], $T => $body
-        )
+        $crate::at_dispatch_all_types!($dtype, $kernel, [], $T => $body)
+    };
+    ($dtype:expr, $kernel:expr, [$($name:ident: $rust:ty),* $(,)?], $T:ident => $body:expr) => {
+        $crate::at_dispatch!($dtype, $kernel, [Byte: u8, Char: i8, Short: i16, Int: i32, Long: i64, Float: f32, Double: f64, $($name: $rust),*], $T => $body)
     };
 }
 
-/// Every type that torch2rust computes with.
 #[macro_export]
 macro_rules! at_dispatch_all_types_and_bool {
     ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
-        $crate::at_dispatch!(
-            $dtype,
-            $kernel,
-            [Byte: u8, Int: i32, Long: i64, Float: f32, Double: f64, Bool: bool],
-            $T => $body
-        )
+        $crate::at_dispatch_all_types!($dtype, $kernel, [Bool: bool], $T => $body)
     };
 }
 
-/// Every type that a tensor can have, for kernels that only move or convert elements.
+#[macro_export]
+macro_rules! at_dispatch_real_types {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch_floating_types!($dtype, $kernel, [Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16], $T => $body)
+    };
+}
+
+#[macro_export]
+macro_rules! at_dispatch_ordinary_types {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch_all_types!($dtype, $kernel, [Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16], $T => $body)
+    };
+}
+
 #[macro_export]
 macro_rules! at_dispatch_stored_types {
     ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
-        $crate::at_dispatch!(
-            $dtype,
-            $kernel,
-            [
-                Byte: u8,
-                Int: i32,
-                Long: i64,
-                Float: f32,
-                Double: f64,
-                Bool: bool,
-                Half: ::torch2rust_c10::f16,
-                BFloat16: ::torch2rust_c10::bf16,
-            ],
-            $T => $body
-        )
+        $crate::at_dispatch_all_types!($dtype, $kernel, [Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16, UInt16: u16, UInt32: u32, UInt64: u64], $T => $body)
     };
+}
+
+/// The arithmetic type for a real kernel that widens its own loads and narrows its stores.
+/// Never use this type to dereference the original storage.
+#[macro_export]
+macro_rules! at_dispatch_opmath {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {{
+        let dtype = $dtype;
+        let math = match dtype {
+            ::torch2rust_c10::ScalarType::Half | ::torch2rust_c10::ScalarType::BFloat16 =>
+                ::torch2rust_c10::ScalarType::Float,
+            other => other,
+        };
+        $crate::at_dispatch_floating_types!(math, $kernel, $T => $body)
+    }};
 }

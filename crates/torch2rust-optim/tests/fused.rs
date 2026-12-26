@@ -94,7 +94,12 @@ fn the_operators_are_those_of_pytorch() {
     let suite = Suite::load("optim_fused");
     for device in devices() {
         for case in &suite.cases {
-            if !device.is_cpu() && case.inputs.values().any(|input| input.dtype == "float64") {
+            if !device.is_cpu()
+                && case
+                    .inputs
+                    .values()
+                    .any(|input| matches!(input.dtype.as_str(), "float64" | "float16" | "bfloat16"))
+            {
                 continue;
             }
             let results = run(case, device);
@@ -161,7 +166,7 @@ fn tensors_that_do_not_belong_together_are_refused() {
     let double = ones([2]).to(torch2rust_c10::ScalarType::Double);
     assert_eq!(kind(sgd(&ones([2]), &double)), ErrorKind::Runtime);
     let half = ones([2]).to(torch2rust_c10::ScalarType::Half);
-    assert_eq!(kind(sgd(&half, &half)), ErrorKind::NotImplemented);
+    sgd(&half, &half).unwrap();
     if let [_, gpu] = devices()[..] {
         assert_eq!(kind(sgd(&ones([2]), &ones([2]).to(gpu))), ErrorKind::Runtime);
     }

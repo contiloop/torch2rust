@@ -5,13 +5,13 @@
 
 use super::cpu::binary_ops_kernel::{Integer, truth};
 use super::cpu::lines::{Lines, nonempty};
-use super::cpu::loops::{Stored, grain, may_overlap};
+use super::cpu::loops::{Stored, grain, independent};
 use crate::dispatch_by_size;
 use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{
     KernelOperands, Tensor, TensorIteratorConfig, at_dispatch_floating_types,
-    at_dispatch_integral_types, at_dispatch_stored_types,
+    at_dispatch_integral_types, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{
     Access, Result, Scalar, ScalarType, SharedPtr, TensorMeta, bf16, f16, torch_check_index,
@@ -43,6 +43,9 @@ unsafe fn read_index(ptr: SharedPtr, meta: &TensorMeta, bound: i64) -> Result<Ve
 
 /// Copies the slices of the input that the index names to the output, one after the other.
 pub fn index_select_out_cpu_(self_: &Tensor, dim: i64, index: &Tensor, out: &Tensor) -> Result<()> {
+    if self_.dtype().is_barebones_unsigned_type() && self_.dim() <= 1 {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("index_select", self_.dtype()));
+    }
     let operands = [(out, Access::Write), (self_, Access::Read), (index, Access::Read)];
     let operands = KernelOperands::new(operands);
     let locked = operands.lock()?;
@@ -95,7 +98,7 @@ pub fn index_select_out_cpu_(self_: &Tensor, dim: i64, index: &Tensor, out: &Ten
                 }
             });
         };
-        if may_overlap(operands.meta(0), operands.meta(1)) {
+        if !independent(&operands, 1) {
             // The checks let operands with gaps pass. The original copies slice by slice.
             (0..index.len()).for_each(|i| copy_slices(i..i + 1, 0..count));
         } else if count >= index.len() && !lines.is_one_run() {
@@ -128,7 +131,7 @@ pub fn index_add_cpu_(
     let lines = Lines::new(&sizes, dim, [&to_strides, &from_strides]);
     let steps = (to_strides[dim] as isize, from_strides[dim] as isize);
     let ptrs = (locked.ptr(0), locked.ptr(1));
-    let is_apart = !may_overlap(operands.meta(0), operands.meta(1));
+    let is_apart = independent(&operands, 1);
     macro_rules! add {
         ($T:ty, $f:expr) => {
             add_slices::<$T>(&lines, &index, steps, ptrs, is_apart, $f)
@@ -216,7 +219,7 @@ fn for_each_nonzero(self_: &Tensor, mut f: impl FnMut(i64)) -> Result<()> {
     let config = TensorIteratorConfig::new().enforce_linear_iteration(true).add_const_input(self_);
     let iter = config.build()?;
     let locked = iter.lock()?;
-    at_dispatch_stored_types!(iter.dtype(0), "nonzero_cpu", T => {
+    at_dispatch_ordinary_types!(iter.dtype(0), "nonzero_cpu", T => {
         type Memory = <T as Stored>::Memory;
         let mut number = 0;
         locked.serial_for_each(0..locked.numel(), |ptrs, strides, size0, size1| {

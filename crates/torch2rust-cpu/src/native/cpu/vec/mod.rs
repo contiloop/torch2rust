@@ -41,6 +41,7 @@
 mod elementary;
 pub mod functional;
 mod portable;
+pub(crate) mod reduced;
 #[cfg(target_arch = "x86_64")]
 mod twice;
 #[cfg(target_arch = "aarch64")]

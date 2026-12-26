@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/SumKernel.cpp (missing: nansum_kernel_impl, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/SumKernel.cpp (missing: nansum_kernel_impl, complex numbers)
 
 //! Sums.
 //!
@@ -220,6 +220,11 @@ pub fn sum_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
     if dtype.is_integral_type(false) {
         return at_dispatch_integral_types!(dtype, "sum_cpu", T => {
             reduce(iter, 0, FoldSingle { identity: 0, f: <T as Integer>::wrapping_add })
+        });
+    }
+    if dtype.is_reduced_floating_type() {
+        return super::reduce_ops_kernel::reduced_rows(iter, |row| {
+            super::reduce::reduce_nest::<f32>(row, 0.0, CascadeSum(Identity))
         });
     }
     at_dispatch_floating_types!(dtype, "sum_cpu", T => {

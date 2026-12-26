@@ -449,6 +449,9 @@ pub fn eye_m_out(n: i64, m: i64, out: &Tensor) -> Result<Tensor> {
     torch_check!(m >= 0, "m must be greater or equal to 0, got {m}");
     ops::resize_::call(out, &[n, m], None)?;
     ops::zero_::call(out)?;
+    if out.is_cpu() && out.dtype().is_barebones_unsigned_type() {
+        return Err(crate::dispatch_macros::dtype_not_implemented("eye", out.dtype()));
+    }
     ops::fill__scalar::call(&ops::diagonal::call(out, 0, 0, 1)?, Scalar::Long(1))?;
     Ok(out.shallow_clone())
 }

@@ -13,8 +13,8 @@ use super::lines::{Lines, Run, nonempty};
 use super::loops::grain;
 use super::vec::functional::{self, inlined, map, map_reduce, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
-use torch2rust_c10::{Access, Result};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
+use torch2rust_c10::{Access, Result, ScalarType};
 
 /// Lines that are computed together.
 const COLUMNS: usize = 256;
@@ -37,6 +37,7 @@ use Function::*;
 /// The operands of a run, of which the first is the output.
 struct Loops<T, const N: usize, const OPERANDS: usize> {
     function: Function,
+    dtype: ScalarType,
     out: *mut T,
     from: [*const T; N],
     /// The strides along the dimension.
@@ -50,7 +51,7 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
 
     #[inline(always)]
     fn run<I: Isa>(self) {
-        let Loops { function, out, from, steps, len, run } = self;
+        let Loops { function, dtype, out, from, steps, len, run } = self;
         let first = |line: isize| {
             let at = |arg: usize| run.offsets[arg] + line * run.strides[arg];
             let inputs = std::array::from_fn(|i| from[i].wrapping_offset(at(i + 1)));
@@ -61,7 +62,7 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
             if steps == [1; OPERANDS] {
                 for line in 0..run.count as isize {
                     let (out, from) = first(line);
-                    one_line::<T::LongVec<I>, N>(function, out, from, len);
+                    one_line::<T::LongVec<I>, N>(function, dtype, out, from, len);
                 }
             } else if run.strides == [1; OPERANDS] {
                 for line in (0..run.count).step_by(COLUMNS) {
@@ -83,7 +84,7 @@ impl<T: Real, const N: usize, const OPERANDS: usize> Kernel for Loops<T, N, OPER
                     }
                     let (result, inputs) = buffers.split_at_mut(len);
                     let inputs = std::array::from_fn(|i| inputs[i * len..].as_ptr());
-                    one_line::<T::LongVec<I>, N>(function, result.as_mut_ptr(), inputs, len);
+                    one_line::<T::LongVec<I>, N>(function, dtype, result.as_mut_ptr(), inputs, len);
                     for (i, value) in result.iter().enumerate() {
                         out.wrapping_offset(i as isize * steps[0]).write(*value);
                     }
@@ -135,6 +136,7 @@ unsafe fn wide_sum<V: Vectorized, const N: usize>(
 #[inline(always)]
 unsafe fn one_line<V: Vectorized, const N: usize>(
     function: Function,
+    dtype: ScalarType,
     out: *mut V::Element,
     from: [*const V::Element; N],
     len: usize,
@@ -171,7 +173,14 @@ unsafe fn one_line<V: Vectorized, const N: usize>(
                         inlined!(|sum, [x]| sum + (x - max).exp()),
                         add,
                     );
-                    let total = V::splat(total.sum()).log();
+                    // LogSoftmaxKernelImpl stores the row sum and its logarithm
+                    // in scalar_t, even though the reduction itself is wider.
+                    let total = if dtype.is_reduced_floating_type() {
+                        let sum = super::opmath::round(total.sum(), dtype);
+                        V::splat(super::opmath::round(V::splat(sum).log().first(), dtype))
+                    } else {
+                        V::splat(total.sum()).log()
+                    };
                     map(out, x, len, inlined!(|[x]: [V; 1]| x - max - total));
                 }
             }
@@ -312,7 +321,7 @@ fn kernel<const N: usize, const OPERANDS: usize>(
     let tensors = [(out, Access::Write)].into_iter();
     let operands =
         KernelOperands::new(tensors.chain(inputs.into_iter().map(|input| (input, Access::Read))));
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let dim = dim as usize;
     let strides: [_; OPERANDS] = std::array::from_fn(|arg| nonempty(operands.meta(arg)).1);
     let (sizes, _) = nonempty(operands.meta(0));
@@ -320,10 +329,12 @@ fn kernel<const N: usize, const OPERANDS: usize>(
     let steps = std::array::from_fn(|arg| strides[arg][dim] as isize);
     let lines = Lines::new(&sizes, dim, std::array::from_fn(|arg| &*strides[arg]));
     let ptrs: [_; OPERANDS] = std::array::from_fn(|arg| locked.ptr(arg));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), name, T => {
-        lines.parallel_for_each(grain::FUNCTION / len, |run| {
+    at_dispatch_opmath!(operands.meta(0).dtype(), name, T => {
+        let grain_size = if super::loops::independent(&operands, 1) { grain::FUNCTION / len } else { usize::MAX };
+        lines.parallel_for_each(grain_size, |run| {
             with_isa(Loops::<T, N, OPERANDS> {
                 function,
+                dtype: operands.meta(0).dtype(),
                 out: ptrs[0].get().cast(),
                 from: std::array::from_fn(|i| ptrs[i + 1].get().cast_const().cast()),
                 steps,

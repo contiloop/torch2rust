@@ -68,8 +68,13 @@ pub fn binary_cross_entropy_with_logits_target_backward(
 
 /// The sum over all dimensions but that of the channels, with or without the others of length 1.
 fn sum_exclude_dim1(tensor: &Tensor, keepdim: bool) -> Result<Tensor> {
-    let dims: DimVector = (0..tensor.dim()).filter(|dim| *dim != 1).collect();
-    sum_dims(tensor, &dims, keepdim)
+    // Each sum in FunctionsManual writes a tensor of the input type.
+    let mut result = sum_dims(tensor, &[0], keepdim)?;
+    let first = if keepdim { 2 } else { 1 };
+    for dim in (first..result.dim()).rev() {
+        result = sum_dims(&result, &[dim], keepdim)?;
+    }
+    Ok(result)
 }
 
 /// A tensor with one element for each channel, so that it broadcasts with one of `rank` dimensions.
@@ -122,53 +127,81 @@ pub fn batchnorm_double_backward(
         statistic(running_var)?.try_add_scalar(eps)?.try_pow(-0.5)?
     };
     let invvar = invstd.try_pow(2)?;
+    let expand = |x: &Tensor| ops::expand::call(&per_channel(x)?, &input.sizes(), false);
     let gamma_expanded = match gamma {
-        Some(gamma) => per_channel(gamma)?,
+        Some(gamma) => expand(gamma)?,
         None => scalar_like(1.0, input)?,
     };
     // Without `gamma`, nothing depends on it.
-    let gg_g = gg_g.filter(|_| gamma.is_some()).map(per_channel).transpose()?;
+    let gg_g = gg_g.filter(|_| gamma.is_some()).map(expand).transpose()?;
 
     // The gradient of the input that the first backward pass computes from a gradient of the output.
-    let first_back_grad_input = |g_o: &Tensor| {
-        let projection = sum(&g_o.try_mul(&input_sub_mu)?)?;
-        let slope = input_sub_mu.try_mul(&invvar)?.try_mul(&projection)?;
-        let centered = g_o.try_mul_scalar(m)?.try_sub(&sum(g_o)?)?.try_sub(&slope)?;
-        invstd.try_div_scalar(m)?.try_mul(&centered)
+    let first_back_grad_input = |g_o: &Tensor, scale: &Tensor| {
+        let scale = scale.try_div_scalar(m)?;
+        let centered = g_o.try_mul_scalar(m)?.try_sub(&sum(g_o)?)?;
+        // FunctionsManual.cpp multiplies two expressions. The Linux wheel
+        // evaluates the right operand first, the macOS wheel the left one.
+        // Creation order determines which contribution reaches input_sub_mu
+        // first in the next backward pass. Half additions are not associative.
+        let slope = || input_sub_mu.try_mul(&invvar);
+        let projection = || sum(&g_o.try_mul(&input_sub_mu)?);
+        let (slope, projection) = if cfg!(target_os = "linux") && input.dtype().is_reduced_floating_type() {
+            let p = projection()?;
+            (slope()?, p)
+        } else {
+            (slope()?, projection()?)
+        };
+        let slope = slope.try_mul(&projection)?;
+        scale.try_mul(&centered.try_sub(&slope)?)
     };
 
+    // Keep the same shared intermediates as batchnorm_double_backward:
+    // their gradients are accumulated before the backward of their producer.
+    let cube = invstd.try_pow(3)?;
+    let weighted = input_sub_mu.try_mul(&cube)?;
+    let g_o_inmu_sum = sum(&g_o.try_mul(&input_sub_mu)?)?;
+    let g_o_sum = sum(g_o)?;
     let mut g_i = None;
     if let Some(gg_i) = gg_i.filter(|_| training) {
-        let cube = invstd.try_pow(3)?;
-        let g_o_inmu_sum = sum(&g_o.try_mul(&input_sub_mu)?)?;
-        let g_o_sum = sum(g_o)?;
         let gg_i_sum = sum(gg_i)?;
         let gg_i_inmu_sum = sum(&gg_i.try_mul(&input_sub_mu)?)?;
+        // The C++ mul_.Scalar overload casts its scalar to the tensor dtype
+        // (533 * 0.05 gives 26.640625 in half, versus 26.65625 for mul.Tensor).
         let all_sub = gg_i_sum
             .try_mul(&g_o_sum)?
             .try_div_scalar(m)?
             .try_sub(&sum(&g_o.try_mul(gg_i)?)?)?
             .try_add(
-                &invvar.try_mul(&g_o_inmu_sum)?.try_mul(&gg_i_inmu_sum)?.try_mul_scalar(3.0 / m)?,
+                &ops::mul__scalar::call(
+                    &invvar.try_mul(&g_o_inmu_sum)?.try_mul(&gg_i_inmu_sum)?,
+                    (3.0 / m).into(),
+                )?,
             )?;
         // What an element adds because the mean and the variance depend on it.
         let term = |weight: &Tensor, tensor: &Tensor, sum: &Tensor| {
             let factor = weight.try_mul(&cube)?.try_div_scalar(m)?;
             factor.try_mul(&sum.try_div_scalar(m)?.try_sub(tensor)?)
         };
-        let g_i_0t = input_sub_mu.try_mul(&cube)?.try_mul(&all_sub)?.try_div_scalar(m)?;
+        let g_i_0t = weighted.try_mul(&all_sub)?.try_div_scalar(m)?;
         let g_i_1t = term(&gg_i_inmu_sum, g_o, &g_o_sum)?;
         let g_i_2t = term(&g_o_inmu_sum, gg_i, &gg_i_sum)?;
         g_i = Some(gamma_expanded.try_mul(&g_i_0t.try_add(&g_i_1t)?.try_add(&g_i_2t)?)?);
     }
     if let Some(gg_g) = &gg_g {
-        let slope = if training { first_back_grad_input(g_o)? } else { invstd.try_mul(g_o)? };
-        g_i = add(g_i, gg_g.try_mul(&slope)?)?;
+        let term = if training {
+            let t0 = g_o.try_mul(&invstd)?;
+            let t1 = invstd.try_mul(&g_o_sum)?.try_div_scalar(-m)?;
+            let t2 = weighted.try_mul(&sum(&g_o.try_mul(&input_sub_mu)?)?)?.try_div_scalar(-m)?;
+            gg_g.try_mul(&t0.try_add(&t1)?.try_add(&t2)?)?
+        } else {
+            gg_g.try_mul(&invstd)?.try_mul(g_o)?
+        };
+        g_i = add(g_i, term)?;
     }
 
     let g_g = match gg_i.filter(|_| gamma.is_some()) {
         Some(gg_i) if training => {
-            Some(sum_exclude_dim1(&gg_i.try_mul(&first_back_grad_input(g_o)?)?, false)?)
+            Some(sum_exclude_dim1(&gg_i.try_mul(&first_back_grad_input(g_o, &invstd)?)?, false)?)
         }
         Some(gg_i) => Some(sum_exclude_dim1(&gg_i.try_mul(g_o)?.try_mul(&invstd)?, false)?),
         None => None,
@@ -176,8 +209,11 @@ pub fn batchnorm_double_backward(
 
     let mut gg_o = None;
     if let Some(gg_i) = gg_i {
-        let slope = if training { first_back_grad_input(gg_i)? } else { gg_i.try_mul(&invstd)? };
-        gg_o = Some(slope.try_mul(&gamma_expanded)?);
+        gg_o = Some(if training {
+            first_back_grad_input(gg_i, &gamma_expanded.try_mul(&invstd)?)?
+        } else {
+            gg_i.try_mul(&invstd)?.try_mul(&gamma_expanded)?
+        });
     }
     if let Some(gg_g) = &gg_g {
         gg_o = add(gg_o, gg_g.try_mul(&input_sub_mu)?.try_mul(&invstd)?)?;
@@ -304,51 +340,55 @@ pub fn infinitely_differentiable_native_group_norm_backward(
     let sizes = x.sizes();
     let rows = |x: &Tensor| ops::reshape::call(x, &[n, group, channels, hxw]);
     let statistic = |x: &Tensor| ops::reshape::call(x, &[n, group, 1, 1]);
-    let centered = rows(x)?.try_sub(&statistic(mean)?)?;
+    let input = rows(x)?;
+    let mean = statistic(mean)?;
     let rstd = statistic(rstd)?;
-    let normal = centered.try_mul(&rstd)?;
-    let dy = dy.map(rows).transpose()?;
     let [needs_input, needs_gamma, needs_beta] = grad_input_mask;
-
-    let mut dx = None;
-    if needs_input && let Some(dy) = &dy {
-        let slope = match gamma {
-            Some(gamma) => dy.try_mul(&ops::reshape::call(gamma, &[1, group, channels, 1])?)?,
-            None => dy.shallow_clone(),
-        };
-        let average = |x: &Tensor| sum_dims(x, &[2, 3], true)?.try_div_scalar(length);
-        let along = average(&slope.try_mul(&normal)?)?;
-        let rest = slope.try_sub(&average(&slope)?)?.try_sub(&normal.try_mul(&along)?)?;
-        dx = Some(rest.try_mul(&rstd)?);
+    // Both branches share this node. Its gradient accumulates before
+    // differentiating the cube, as in FunctionsManual.
+    let cube = rstd.try_mul(&rstd)?.try_mul(&rstd)?;
+    let dvar = drstd.map(|d| cube.try_mul_scalar(-0.5)?.try_mul(&statistic(d)?)).transpose()?;
+    let (mut dx, mut dgamma, mut dbeta) = (None, None, None);
+    if let Some(dy) = dy {
+        // FunctionsManual sums each channel before multiplying by gamma.
+        // Reassociating these products changes where reduced gradients round.
+        let dy = rows(dy)?;
+        let ds = sum_dims(&dy.try_mul(&input)?, &[3], true)?;
+        let db = sum_dims(&dy, &[3], true)?;
+        if needs_input {
+            let scale =
+                gamma.map(|g| ops::reshape::call(g, &[1, group, channels, 1])).transpose()?;
+            let scaled = |x: &Tensor| match &scale {
+                Some(g) => x.try_mul(g),
+                None => Ok(x.clone()),
+            };
+            let a = scaled(&rstd)?;
+            let b = sum_dims(&scaled(&ds)?, &[2], true)?;
+            let c = sum_dims(&scaled(&db)?, &[2], true)?;
+            let b = c.try_mul(&mean)?.try_sub(&b)?.try_mul(&cube)?.try_mul_scalar(1.0 / length)?;
+            let c = b
+                .try_neg()?
+                .try_mul(&mean)?
+                .try_sub(&c.try_mul(&rstd)?.try_mul_scalar(1.0 / length)?)?;
+            dx = Some(a.try_mul(&dy)?.try_add(&b.try_mul(&input)?)?.try_add(&c)?);
+        }
+        let shape = gamma.map_or(DimVector::from_elem(c, 1), |gamma| gamma.sizes());
+        let batch_sum = |x: &Tensor| ops::reshape::call(&sum_dims(x, &[0], false)?, &shape);
+        if needs_gamma {
+            dgamma = Some(batch_sum(&ds.try_sub(&db.try_mul(&mean)?)?.try_mul(&rstd)?)?);
+        }
+        if needs_beta {
+            dbeta = Some(batch_sum(&db)?);
+        }
     }
-    if needs_input && let (Some(dmean), Some(drstd)) = (dmean, drstd) {
+    if needs_input && let (Some(dmean), Some(dvar)) = (dmean, dvar) {
         // The gradient of the inverse deviation, as one of the variance and then of the input.
-        let cube = rstd.try_mul(&rstd)?.try_mul(&rstd)?;
-        let dvar = cube.try_mul(&statistic(drstd)?)?.try_mul_scalar(-0.5)?;
+        let centered = input.try_sub(&ops::mean_dim::call(&input, Some(&[2, 3]), true, None)?)?;
         let from_variance = dvar.try_mul_scalar(2.0 / length)?.try_mul(&centered)?;
         let from_mean = statistic(dmean)?.try_div_scalar(length)?;
         dx = add_grads(dx, Some(from_variance.try_add(&from_mean)?))?;
     }
     let dx = dx.map(|dx| ops::reshape::call(&dx, &sizes)).transpose()?;
-
-    // Adds the elements of each channel, then multiplies by a factor of its row, and adds the batch.
-    let per_channel = |x: &Tensor, factor: Option<&Tensor>| {
-        let mut sum = sum_dims(x, &[3], true)?;
-        if let Some(factor) = factor {
-            sum = sum.try_mul(factor)?;
-        }
-        let shape = gamma.map_or(DimVector::from_elem(c, 1), |gamma| gamma.sizes());
-        ops::reshape::call(&sum_dims(&sum, &[0], false)?, &shape)
-    };
-    let (mut dgamma, mut dbeta) = (None, None);
-    if let Some(dy) = &dy {
-        if needs_gamma {
-            dgamma = Some(per_channel(&dy.try_mul(&centered)?, Some(&rstd))?);
-        }
-        if needs_beta {
-            dbeta = Some(per_channel(dy, None)?);
-        }
-    }
     Ok((dx, dgamma, dbeta))
 }
 

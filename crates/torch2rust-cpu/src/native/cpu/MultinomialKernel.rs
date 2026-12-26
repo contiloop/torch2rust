@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/MultinomialKernel.cpp (missing: half precision)
+//   ported   aten/src/ATen/native/cpu/MultinomialKernel.cpp
 
 //! Draws categories with given probabilities.
 
@@ -8,8 +8,7 @@ use super::sorting_kernel::largest_places;
 use super::vec::Real;
 use torch2rust_aten::distributions_helper::UniformRealDistribution;
 use torch2rust_aten::{
-    CPUGeneratorImpl, Generator, KernelOperands, Tensor, at_dispatch_floating_types,
-    with_cpu_generator,
+    CPUGeneratorImpl, Generator, KernelOperands, Tensor, at_dispatch_opmath, with_cpu_generator,
 };
 use torch2rust_c10::{Access, Result, torch_check};
 
@@ -36,7 +35,7 @@ pub fn multinomial_kernel(
     out: &Tensor,
 ) -> Result<()> {
     let operands = KernelOperands::new([(out, Access::Write), (self_, Access::Read)]);
-    let locked = operands.lock()?;
+    let locked = super::opmath::MathOperands::lock(&operands)?;
     let table = |arg: usize| {
         let (sizes, strides) = (operands.meta(arg).sizes(), operands.meta(arg).strides());
         match *sizes {
@@ -49,7 +48,7 @@ pub fn multinomial_kernel(
         }
     };
     let (out_table, table) = (table(0), table(1));
-    at_dispatch_floating_types!(operands.meta(1).dtype(), "multinomial", T => {
+    at_dispatch_opmath!(operands.meta(1).dtype(), "multinomial", T => {
         let from = locked.ptr(1).get().cast_const().cast::<T>();
         let mut weights = Vec::with_capacity(table.rows * table.columns);
         for row in 0..table.rows {
@@ -66,7 +65,7 @@ pub fn multinomial_kernel(
                 let is_by_column = operands.meta(1).is_non_overlapping_and_dense()
                     && table.strides[0] < table.strides[1]
                     && table.rows > 1;
-                without_replacement(&weights, table.columns, count, is_by_column, generator)
+                without_replacement(&weights, table.columns, count, is_by_column, operands.meta(1).dtype(), generator)
             }
         })??;
         for (i, sample) in samples.into_iter().enumerate() {
@@ -121,6 +120,7 @@ fn without_replacement<T: Real>(
     categories: usize,
     count: usize,
     is_by_column: bool,
+    dtype: torch2rust_c10::ScalarType,
     generator: &mut CPUGeneratorImpl,
 ) -> Result<Vec<i64>> {
     torch_check!(
@@ -138,7 +138,8 @@ fn without_replacement<T: Real>(
     for i in 0..weights.len() {
         let place = if is_by_column { i % rows * categories + i / rows } else { i };
         let number = T::from_f64(-(-uniform.sample(generator)).ln_1p());
-        quotients[place] = weights[place] / number;
+        quotients[place] =
+            super::opmath::round(weights[place] / super::opmath::round(number, dtype), dtype);
     }
     Ok(quotients.chunks(categories).flat_map(|row| largest_places(row, count)).collect())
 }

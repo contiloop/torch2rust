@@ -115,8 +115,22 @@ fn numbers_convert_back() {
 fn support_follows_the_specification() {
     use ScalarType::*;
     for dtype in ScalarType::ALL {
-        let computes = matches!(dtype, Float | Double | Long | Int | Byte | Bool);
-        let stores = computes || matches!(dtype, Half | BFloat16);
+        let computes = matches!(
+            dtype,
+            Half | BFloat16
+                | Float
+                | Double
+                | Long
+                | Int
+                | Short
+                | Char
+                | Byte
+                | UInt16
+                | UInt32
+                | UInt64
+                | Bool
+        );
+        let stores = computes;
         let kind = |result: Result<()>| result.err().map(|error| error.kind());
         let refused = |supported: bool| (!supported).then_some(ErrorKind::NotImplemented);
         assert_eq!(kind(dtype.check_storage_supported()), refused(stores), "{dtype}");
@@ -139,4 +153,21 @@ fn default_dtype_decides_the_complex_default() {
     }
     let error = try_set_default_dtype(ScalarType::Long).unwrap_err();
     assert_eq!((error.kind(), get_default_dtype()), (ErrorKind::Type, ScalarType::Float));
+}
+
+#[test]
+fn limits_match_pytorch() {
+    let suite = Suite::load("c10_dtype");
+    for (name, pair) in case(&suite, "limits").args.as_object().unwrap() {
+        let t = dtype(name);
+        if t.is_floating_type() {
+            let (digits, max) = t.float_limits().unwrap();
+            assert_eq!(digits, pair[0].as_u64().unwrap() as u32, "{name}");
+            assert_eq!(max, pair[1].as_str().unwrap().parse::<f64>().unwrap(), "{name}");
+        } else {
+            let (min, max) = t.integer_limits().unwrap();
+            assert_eq!(min, pair[0].as_i64().unwrap(), "{name}");
+            assert_eq!(max, pair[1].as_u64().unwrap(), "{name}");
+        }
+    }
 }

@@ -21,6 +21,8 @@ t2r_status t2r_set_warning_handler(t2r_warning_handler handler, void* context)
 typedef int32_t t2r_bool
 typedef int32_t t2r_dtype
 T2R_UINT8 = 0
+T2R_INT8 = 1
+T2R_INT16 = 2
 T2R_INT32 = 3
 T2R_INT64 = 4
 T2R_FLOAT16 = 5
@@ -28,6 +30,9 @@ T2R_FLOAT32 = 6
 T2R_FLOAT64 = 7
 T2R_BOOL = 11
 T2R_BFLOAT16 = 15
+T2R_UINT16 = 27
+T2R_UINT32 = 28
+T2R_UINT64 = 29
 typedef int32_t t2r_memory_format
 T2R_CONTIGUOUS_FORMAT = 0
 T2R_PRESERVE_FORMAT = 1

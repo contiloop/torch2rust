@@ -10,7 +10,7 @@ of the kernels for activations:
 <!-- from crates/torch2rust-cpu/src/native/cpu/Activation.rs -->
 ```rust
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/Activation.cpp (missing: operators outside selection.rs, half precision)
+//   partial aten/src/ATen/native/cpu/Activation.cpp (missing: operators outside selection.rs)
 //   ported  aten/src/ATen/native/cpu/Gelu.h
 ```
 

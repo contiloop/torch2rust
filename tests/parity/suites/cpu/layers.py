@@ -132,3 +132,42 @@ def attentions():
     yield call("scaled_dot_product_attention", {"in_float64": True}, query=q, key=k, value=v, scale=0.25)
     k[0, 0, 550, 3] = NAN
     yield call("scaled_dot_product_attention", query=q, key=k, value=v, scale=0.25)
+
+
+def reduced_layers():
+    for dtype in (torch.float16, torch.bfloat16):
+        for m, n in [(3, 5), (17, 65)]:
+            x = real(m, n, dtype=dtype)
+            y = real(m, n, dtype=dtype)
+            w = real(n, dtype=dtype)
+            yield call("mm", self=x, mat2=y.t())
+            yield call("addmm", self=w, mat1=x.t(), mat2=y)
+            yield call("mv", self=x, vec=w)
+            yield call("dot", self=x[0], tensor=w)
+            yield call("bmm", self=x[None], mat2=y.t()[None])
+            for dim in [0, 1]:
+                yield call("_softmax", self=x, dim=dim, half_to_float=False)
+                yield call("_log_softmax", self=x, dim=dim, half_to_float=False)
+                for name, out in [("_softmax_backward_data", x.softmax(dim)), ("_log_softmax_backward_data", x.log_softmax(dim))]:
+                    yield call(name, grad_output=y, output=out, dim=dim, input_dtype=dtype)
+            opts = dict(input=x, normalized_shape=[n], weight=w, bias=w)
+            yield call("native_layer_norm", **opts, eps=1e-5)
+            _, mean, rstd = torch.native_layer_norm(x, [n], w, w, 1e-5)
+            yield call("native_layer_norm_backward", **opts, grad_out=y, mean=mean, rstd=rstd, output_mask=[True] * 3)
+            yield call("native_batch_norm", input=x, weight=w, bias=w, running_mean=None, running_var=None, training=True, momentum=0.1, eps=1e-5)
+            yield call("native_group_norm", input=x, weight=w, bias=w, N=m, C=n, HxW=1, group=1, eps=1e-5)
+            indices = torch.arange(m) % 2
+            yield call("embedding", weight=x, indices=indices)
+            yield call("embedding_dense_backward", grad_output=y, indices=indices, num_weights=m, padding_idx=-1, scale_grad_by_freq=False)
+            yield call("nll_loss_forward", self=x, target=indices, weight=w, reduction=1, ignore_index=-100)
+            yield call("cross_entropy_loss", self=x, target=indices, weight=None, reduction=1)
+            q, k, v = (a[None, None] for a in (x, y, x))
+            yield call("scaled_dot_product_attention", query=q, key=k, value=v)
+            yield call("_scaled_dot_product_flash_attention_for_cpu", query=q, key=k, value=v)
+            out, sums = torch._scaled_dot_product_flash_attention_for_cpu(q, k, v)
+            yield call("_scaled_dot_product_flash_attention_for_cpu_backward", grad_out=k, query=q, key=k, value=v, out=out, logsumexp=sums, dropout_p=0.0, is_causal=False)
+            image = x.view(1, 1, m, n)
+            weight = real(3, 1, 3, 3, dtype=dtype)
+            yield call("conv2d", input=image, weight=weight, bias=None, padding=[1, 1])
+            yield call("avg_pool2d", self=image, kernel_size=[2, 2])
+            yield call("max_pool2d_with_indices", self=image, kernel_size=[2, 2])

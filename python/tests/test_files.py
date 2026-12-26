@@ -32,7 +32,7 @@ def contents(m):
         "size": x.shape,
         "type": m.float16,
         "device": m.device("cpu"),
-        "types": [m.tensor([1], dtype=getattr(m, t)) for t in ("int64", "int32", "uint8", "bool", "float16", "bfloat16")],
+        "types": [m.tensor([1], dtype=getattr(m, t)) for t in ("int64", "int32", "int16", "int8", "uint8", "uint16", "uint32", "uint64", "bool", "float16", "bfloat16")],
         "empty": m.empty(0, 3),
         "number": m.tensor(1.5),
         5: "five",

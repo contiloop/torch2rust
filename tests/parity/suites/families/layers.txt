@@ -14,3 +14,4 @@ gpu 90 normalizations
 gpu 100 embeddings
 gpu 110 attentions
 gpu 140 batch_norms
+cpu 210 reduced_layers

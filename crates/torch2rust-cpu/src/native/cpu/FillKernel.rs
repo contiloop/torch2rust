@@ -8,14 +8,13 @@ use super::loops::{for_each, grain};
 use super::vec::{Isa, Kernel, with_isa};
 use std::mem::MaybeUninit;
 use torch2rust_aten::{LoopNest, TensorIterator, at_dispatch_stored_types};
-use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar};
 
 pub fn fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
     at_dispatch_stored_types!(dtype, "fill_cpu", T => {
-        // Half precision becomes infinite instead of failing, as in the original.
-        let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
+        // The one-element shortcut in scalar_fill permits finite overflow.
+        let value = value.to::<T>()?;
         let locked = iter.lock()?;
         fill_nest::<T>(&locked, value);
         Ok(())

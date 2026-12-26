@@ -49,7 +49,10 @@ kernel_family! { shapes
         eye_out: tensor_factories::eye_out,
         fill_: fill::fill_,
         fill__scalar: |self_, value| {
-            fill::fill__scalar(self_, value, |iter, value| elementwise(iter, |_| value))
+            fill::fill__scalar(self_, value, |iter, value| {
+                at_dispatch_stored_types!(iter.dtype(0), "fill_cpu", T => value.to::<T>().map(|_| ()))?;
+                elementwise(iter, |_| value)
+            })
         },
         flip: |self_, dims| {
             tensor_transformations::flip(self_, dims, |iter| elementwise(iter, |x| x[0]))

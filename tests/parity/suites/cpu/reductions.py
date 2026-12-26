@@ -113,3 +113,17 @@ def sorting():
     x = torch.randperm(6000, generator=G).view(60, 100).t()
     yield call("sort.stable", self=x, stable=True, dim=0, descending=True)
     yield call("topk", self=x, k=7, dim=1, largest=False, sorted=True)
+
+
+def reduced_sums():
+    for dtype in (torch.float16, torch.bfloat16):
+        million = torch.full((1_000_003,), 2**-10, dtype=dtype)
+        yield call("sum", self=million)
+        yield call("cumsum", self=million, dim=0)
+        for x in (torch.arange(17 * 33).reshape(17, 33) % 7, torch.ones(3, 5)):
+            for a in (x.to(dtype), x.to(dtype).t()):
+                for dim in (0, 1):
+                    for name in ("sum.dim_IntList", "mean.dim", "amax", "amin"):
+                        yield call(name, self=a, dim=[dim], keepdim=False)
+                    for name in ("cumsum", "cumprod", "argmax", "argmin"):
+                        yield call(name, self=a, dim=dim)

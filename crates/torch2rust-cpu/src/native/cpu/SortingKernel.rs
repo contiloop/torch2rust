@@ -88,6 +88,11 @@ macro_rules! integer_keys {
 integer_keys! {
     bool, u8, 0;
     u8, u8, 0;
+    i8, u8, 1 << 7;
+    i16, u16, 1 << 15;
+    u16, u16, 0;
+    u32, u32, 0;
+    u64, u64, 0;
     i32, u32, 1 << 31;
     i64, u64, 1 << 63;
 }
@@ -245,6 +250,7 @@ struct Operands {
     /// The values, the indices and the input.
     ptrs: [SharedPtr; 3],
     lines: Lines<3>,
+    independent: bool,
     steps: [isize; 3],
     /// The length of the input along the dimension.
     len: usize,
@@ -261,7 +267,8 @@ impl Operands {
 
     /// Sorts every line, or finds the first elements of its order.
     fn run_packed<T: Key, P: Packed>(&self, is_descending: bool, top: Option<(usize, bool)>) {
-        self.lines.parallel_for_each(grain::FUNCTION / self.len, |run: Run<3>| {
+        let grain_size = if self.independent { grain::FUNCTION / self.len } else { usize::MAX };
+        self.lines.parallel_for_each(grain_size, |run: Run<3>| {
             let mut buffer = Line::<T, P>::new(is_descending);
             let [values, indices, from] = [0, 1, 2].map(|arg| self.ptrs[arg].get());
             for line in 0..run.count as isize {
@@ -301,6 +308,7 @@ fn kernel(
     let (sizes, _) = nonempty(operands.meta(2));
     let strides = [0, 1, 2].map(|arg| nonempty(operands.meta(arg)).1);
     let loops = Operands {
+        independent: super::loops::independent(&operands, 2),
         ptrs: [0, 1, 2].map(|arg| locked.ptr(arg)),
         lines: Lines::new(&sizes, dim, strides.each_ref().map(|strides| &**strides)),
         steps: strides.each_ref().map(|strides| strides[dim] as isize),
@@ -333,6 +341,9 @@ pub fn topk_kernel(
     values: &Tensor,
     indices: &Tensor,
 ) -> Result<()> {
+    if self_.dtype().is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("topk_cpu", self_.dtype()));
+    }
     kernel(self_, dim, largest, Some((k as usize, sorted)), values, indices)
 }
 

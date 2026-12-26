@@ -11,7 +11,7 @@ use super::vec::{Isa, Kernel, with_isa};
 use crate::dispatch_by_size;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_stored_types,
+    at_dispatch_ordinary_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16, torch_error};
@@ -49,6 +49,13 @@ fn cpu_index_rows(
 ) -> Result<()> {
     let failure = Failure::default();
     let locked = iter.lock()?;
+    // The iterator hides the indexed dimensions. Its byte range cannot see
+    // an alias reached only after adding the index offset.
+    let grain_size = if iter.meta(0).storage()?.is_alias_of(iter.meta(1).storage()?) {
+        usize::MAX
+    } else {
+        grain_size
+    };
     let count = locked.ntensors();
     for_each(&locked, grain_size, &|ptrs, strides, size0, size1| {
         let (inner, outer) = strides.split_at(count);
@@ -124,6 +131,9 @@ pub fn index_put_kernel(
     // Two elements can go to the same place.
     let serial = usize::MAX;
     let dtype = iter.dtype(0);
+    if dtype.is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("index_put", dtype));
+    }
     if !accumulate {
         return dispatch_by_size!(dtype.element_size(), T => {
             cpu_index_kernel(iter, sizes, strides, serial, |to, from, offset| {
@@ -180,7 +190,7 @@ impl<M: Copy> Kernel for FillWhere<'_, M> {
 /// Sets the elements where the mask, the second operand, is true.
 pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
-    at_dispatch_stored_types!(dtype, "masked_fill", T => {
+    at_dispatch_ordinary_types!(dtype, "masked_fill", T => {
         let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
         let locked = iter.lock()?;
         for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {
@@ -217,6 +227,9 @@ pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()
 /// Copies elements to an output that is walked through backwards in some dimensions. The third operand
 /// only shaped the loops.
 pub fn flip_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(0).is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("flip", iter.dtype(0)));
+    }
     let size = iter.dtype(0).element_size();
     let mut locked = iter.lock()?;
     locked.nest_mut().remove_operand(2);

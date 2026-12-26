@@ -912,7 +912,6 @@ name torch.feature_alpha_dropout_
 name torch.feature_dropout
 name torch.feature_dropout_
 module torch.fft
-class torch.finfo
 name torch.fix
 name torch.fix_
 name torch.fliplr
@@ -1007,7 +1006,6 @@ name torch.i0
 name torch.i0_
 name torch.igamma
 name torch.igammac
-class torch.iinfo
 name torch.imag
 name torch.import_ir_module Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.import_ir_module_from_buffer Compilation, TorchScript and program transformations come after 0.2.0.

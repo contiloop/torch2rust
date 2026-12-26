@@ -110,8 +110,6 @@ def same(run, works=False, **options):
     if works and wrong is not None:
         raise wrong
     if wrong is None and error is not None:
-        if isinstance(error, NotImplementedError) and "not implemented for 'Half'" in str(error):
-            return expected, None  # Half precision can be stored, but no kernel computes with it yet.
         raise error
     assert kind(wrong) == kind(error), f"{wrong!r} in PyTorch, but {error!r} and {actual!r} here"
     if wrong is None:

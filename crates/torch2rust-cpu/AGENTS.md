@@ -21,3 +21,10 @@ Register kernels by family in `src/native/registration/`.
 
 **Tests:** `aten_ops.rs` and `cpu_ops.rs` compare with PyTorch on each instruction set of the machine and with 1, 2, 3 and 8
 threads. `gemm.rs` puts guard pages around the matrices. Speed: the suites `matmul`, `ops`, `parallel`.
+
+**Element types.** Match the dispatch list in the upstream kernel.
+`at_dispatch_all_types!` covers signed integers, uint8, float32 and float64.
+Append `[Half: f16, BFloat16: bf16]` before `T =>` to add the two reduced types.
+`at_dispatch_ordinary_types!` adds those and bool. `at_dispatch_stored_types!` also has uint16 through uint64.
+`at_dispatch_opmath!` chooses the arithmetic type. Use it with `cpu_kernel_vec` or `MathOperands`,
+which widen the storage first. Never use the arithmetic type to read the original reduced storage.

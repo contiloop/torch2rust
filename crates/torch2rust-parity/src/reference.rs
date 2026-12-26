@@ -619,6 +619,21 @@ fn random(
 }
 
 fn normal(self_: &Tensor, mean: f64, std: f64, generator: Option<&Generator>) -> Result<()> {
+    if self_.dtype().is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(self_.dtype(), "normal_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let mut values: Vec<T> = vec![T::from_scalar(Scalar::Long(0)); self_.numel() as usize];
+            with_cpu_generator(generator, |generator| {
+                if values.len() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
+                    let [mean, std] = [mean, std].map(|x| T::from_scalar(Scalar::Double(x)));
+                    torch2rust_aten::distributions_helper::normal_fill_reduced(&mut values, mean, std, generator);
+                } else {
+                    let normal = NormalDistribution::<f64>::new(mean, std);
+                    values.fill_with(|| T::from_scalar(Scalar::Double(normal.sample(generator))));
+                }
+            })?;
+            write(self_, &values.into_iter().map(Into::into).collect::<Vec<_>>())
+        });
+    }
     at_dispatch_floating_types!(self_.dtype(), "normal_", T => {
         let mut values: Vec<T> = vec![T::from_scalar(Scalar::Long(0)); self_.numel() as usize];
         with_cpu_generator(generator, |generator| {
@@ -640,6 +655,12 @@ fn uniform(
     to: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
+    if iter.dtype(0).is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(iter.dtype(0), "uniform_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let sample = torch2rust_aten::distributions_helper::uniform_reduced::<T>(from, to)?;
+            draw(iter, generator, |g| sample(g).into())
+        });
+    }
     at_dispatch_floating_types!(iter.dtype(0), "uniform_", T => {
         let [from, to] = [from, to].map(|x| T::from_scalar(Scalar::Double(x)));
         let distribution = UniformRealDistribution::new(from, to)?;
@@ -661,7 +682,7 @@ fn bernoulli_tensor(iter: &mut TensorIterator, generator: Option<&Generator>) ->
             });
         })
     }
-    at_dispatch_floating_types!(iter.dtype(1), "bernoulli_tensor", T => draw_with::<T>(iter, generator))
+    torch2rust_aten::at_dispatch_opmath!(iter.dtype(1), "bernoulli_tensor", T => draw_with::<T>(iter, generator))
 }
 
 /// Moves the address of the source by the indices, which are the last operands of the iterator.
@@ -710,6 +731,16 @@ fn write_numbers(tensor: &Tensor, values: &[f64]) -> Result<()> {
 fn norm_kernel(inputs: &NormInputs, out: &Tensor, mean: &Tensor, rstd: &Tensor) -> Result<()> {
     let NormInputs { input, weight, bias, groups, eps } = *inputs;
     let Groups { n, c, hxw, group } = groups;
+    let widen = |t: &Tensor| {
+        if t.dtype().is_reduced_floating_type() {
+            ops::to_dtype::call(t, ScalarType::Float, false, false, None)
+        } else {
+            Ok(t.clone())
+        }
+    };
+    let input = &widen(input)?;
+    let (w, b) = (weight.map(widen).transpose()?, bias.map(widen).transpose()?);
+    let (weight, bias) = (w.as_ref(), b.as_ref());
     let results = if hxw == 1 && group == 1 {
         let rows = ops::view::call(input, &[n, c])?;
         let flat = |x: Option<&Tensor>| x.map(|x| ops::view::call(x, &[c])).transpose();
@@ -817,14 +848,30 @@ fn attention_backward_kernel(
         let slopes: Vec<f64> =
             (0..key_len).map(|j| places(j).map(|(y, x)| dy[y] * v[x]).sum()).collect();
         let row_scores = &scores[row * key_len..][..key_len];
-        let row_scores: Vec<f64> = row_scores.iter().map(|x| (x - sums[row]).exp()).collect();
+        let reduced = inputs.query.dtype().is_reduced_floating_type();
+        let row_scores: Vec<f64> = row_scores
+            .iter()
+            .map(|x| {
+                if reduced {
+                    (*x as f32 - sums[row] as f32).exp() as f64
+                } else {
+                    (x - sums[row]).exp()
+                }
+            })
+            .collect();
         let mean: f64 = (0..width).map(|e| dy[row * width + e] * out[row * width + e]).sum();
         for j in 0..key_len {
-            let slope = row_scores[j] * (slopes[j] - mean) * inputs.scale;
+            let stored = |x| f64::from_scalar(in_type(Scalar::Double(x), inputs.query.dtype()));
+            let product = if reduced {
+                (row_scores[j] as f32 * (slopes[j] as f32 - mean as f32)) as f64
+            } else {
+                row_scores[j] * (slopes[j] - mean)
+            };
+            let slope = stored(product) * inputs.scale;
             for (y, x) in places(j) {
                 dq[y] += slope * k[x];
                 dk[x] += slope * q[y];
-                dv[x] += row_scores[j] * dy[y];
+                dv[x] += stored(row_scores[j]) * dy[y];
             }
         }
     }

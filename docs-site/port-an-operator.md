@@ -84,12 +84,16 @@ The formula is written once, for vectors of any length. `long` marks one that ca
     Silu: long |[x]| x / ((-x).exp() + V::one());
 ```
 
-The kernel chooses the data type and runs the formula over all elements, on several threads if there are enough:
+The kernel chooses the arithmetic type. For half and bfloat16, `cpu_kernel_vec` widens each tile to
+float32 before applying the formula and rounds it on store. Kernels that need several operands locked
+throughout the computation can use `MathOperands`. For operations on storage values, select the
+original kernel's dispatch set in `Dispatch.rs`. The CPU table `CPU_TYPES` in
+`tests/parity/suites/cpu/core.py` includes the types for which PyTorch raises an error.
 
 <!-- from crates/torch2rust-cpu/src/native/cpu/Activation.rs -->
 ```rust
 pub fn silu_kernel(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_floating_types!(iter.dtype(0), "silu_cpu", T => {
+    at_dispatch_opmath!(iter.dtype(0), "silu_cpu", T => {
         cpu_kernel_vec::<T, 1>(iter, grain::FUNCTION, Silu)
     })
 }
