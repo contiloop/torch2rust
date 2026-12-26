@@ -120,7 +120,7 @@ kernel_family! { shapes
         t_copy: |x| tensor_shape::view_copy_of(crate::ops::t::call(x)?),
         transpose_copy: |x, a, b| tensor_shape::view_copy_of(crate::ops::transpose::call(x, a, b)?),
         unsqueeze_copy: |x, dim| tensor_shape::view_copy_of(crate::ops::unsqueeze::call(x, dim)?),
-        unfold_copy: |x, dim, size, step| tensor_shape::view_copy_of(crate::ops::unfold::call(x, dim, size, step)?),
+        unfold_copy: |x, dim, size, step| tensor_shape::view_copy_of(tensor_shape::unfold(x, dim, size, step)?),
         split_copy: |x, size, dim| tensor_shape::copies(crate::ops::split::call(x, size, dim)?),
         split_copy_tensor_out: |x, size, dim, out| tensor_shape::copies_out(crate::ops::split::call(x, size, dim)?, out),
         split_with_sizes_copy: |x, sizes, dim| tensor_shape::copies(crate::ops::split_with_sizes::call(x, sizes, dim)?),

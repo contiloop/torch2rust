@@ -97,9 +97,15 @@ fn no_two_operators_share_a_name() {
 }
 
 #[test]
-fn only_the_method_to_is_written_by_hand() {
+fn metadata_and_to_methods_are_written_by_hand() {
     let code = stage1().aten().unwrap();
-    assert_eq!(HAND_WRITTEN_METHODS, ["to"]);
+    assert_eq!(
+        HAND_WRITTEN_METHODS,
+        ["dim", "numel", "storage_offset", "size", "stride", "is_same_size", "to"]
+    );
+    for name in HAND_WRITTEN_METHODS {
+        assert!(!code.contains(&format!("pub fn {name}(&self")), "{name}");
+    }
     for name in ["to", "try_to", "to_device", "to_dtype"] {
         assert!(!code.contains(&format!("pub fn {name}(&self")), "{name}");
     }

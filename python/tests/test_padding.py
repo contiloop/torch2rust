@@ -68,3 +68,22 @@ def test_padding_types(device, dtype):
                 run(torch2rust, mode)
         else:
             assert run(torch2rust, mode) == expected, mode
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("mode", ["replicate", "reflect"])
+def test_mps_corner_gradients(dtype, mode):
+    if not all(m.mps.is_available() for m in (torch, torch2rust)):
+        pytest.skip("MPS unavailable")
+    # Each corner receives several contributions. Metal rounds after summing
+    # them all, so narrowing each axis separately changes the answer.
+    from suites.aten_ops import pattern
+    values = pattern(2 * 7**3, getattr(torch, dtype), 19).reshape(2, 7, 7, 7)
+
+    def run(m):
+        x = m.ones(2, 4, 4, 4, dtype=getattr(m, dtype), device="mps", requires_grad=True)
+        y = m.nn.functional.pad(x, (1, 2) * 3, mode)
+        y.backward(m.tensor(values.tolist(), dtype=x.dtype, device="mps"))
+        return x.grad.cpu().tolist()
+
+    assert run(torch2rust) == run(torch)

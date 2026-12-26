@@ -316,6 +316,10 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             def record(call):
+                if on_mps:
+                    from suites.gpu_aten_ops import device_dispatch
+                    if device_dispatch(call):
+                        return gradients(call, store, device="mps")
                 if on_mps and any(t["dtype"] in ("float16", "bfloat16") for _, t in tensors(call["args"])):
                     from suites.gpu_aten_ops import aborts_on_mps
 

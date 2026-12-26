@@ -210,7 +210,16 @@ pub fn backward<const N: usize, const MODE: i64>(
             input.suggest_memory_format(),
         );
     }
-    let mut g = grad.shallow_clone();
+    // MPS accumulates the entire border in float before narrowing. Rounding
+    // between axes changes the gradient at corners of half-precision images.
+    let dtype = if grad.device().is_mps()
+        && matches!(grad.dtype(), ScalarType::Half | ScalarType::BFloat16)
+    {
+        ScalarType::Float
+    } else {
+        grad.dtype()
+    };
+    let mut g = grad.try_to(dtype)?;
     for (i, p) in pad.as_chunks::<2>().0.iter().enumerate().rev() {
         let d = input.dim() - 1 - i as i64;
         let size = input.try_size(d)?;
@@ -244,7 +253,7 @@ pub fn backward<const N: usize, const MODE: i64>(
         }
         g = next;
     }
-    ops::contiguous::call(&g, input.suggest_memory_format())
+    ops::contiguous::call(&g.try_to(grad.dtype())?, input.suggest_memory_format())
 }
 
 pub fn backward_out<const N: usize, const MODE: i64>(

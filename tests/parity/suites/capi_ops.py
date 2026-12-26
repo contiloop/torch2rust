@@ -125,6 +125,17 @@ def without_ordinary_calls():
 
 
 def others():
+    x = T([2, 3])
+    yield on_cpu("view_copy.dtype", self=x, dtype=dtype("int32"))
+    for op, args, shapes in [
+        ("split_copy.Tensor_out", {"split_size": 2}, [[2, 2], [2, 1]]),
+        ("split_with_sizes_copy.out", {"split_sizes": [2, 1]}, [[2, 2], [2, 1]]),
+        ("unbind_copy.int_out", {}, [[2], [2], [2]]),
+    ]:
+        yield on_cpu(op, self=x, dim=1, out=[T(s) for s in shapes], **args) | {
+            "changes": [f"out.{i}" for i in range(len(shapes))]
+        }
+
     for name in ["float32", "int64", "bool"]:
         yield on_cpu("_local_scalar_dense", self=T([1, 1], name))
         yield on_cpu("_local_scalar_dense", self=T([2], name))
@@ -175,6 +186,9 @@ def values(cases):
             continue
         on_meta = json.dumps(original["args"])
         again = {"op": op, "device": "cpu", "args": json.loads(on_meta.replace('"device": "meta"', '"device": "cpu"'))}
+        # Retain the shape, layout and alias checks for uninitialized storage.
+        if name in ("empty_permuted", "new_empty_strided"):
+            again["without_values"] = True
         if name.rstrip("_").removesuffix("_like") in DRAWING:
             again["draws"] = True
         if name == "topk":  # Which of several equal elements it finds is not defined.
