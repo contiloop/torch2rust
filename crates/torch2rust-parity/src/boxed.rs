@@ -264,7 +264,8 @@ impl FromJson for Tensor {
         let storage = torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "make", T => {
             Ok(storage::<T>(&values))
         })?;
-        let storage = storage.try_to(arguments.device)?;
+        let storage =
+            if value["host"] == true { storage } else { storage.try_to(arguments.device)? };
         let offset = Some(if count == 0 { 0 } else { offset });
         // A view of a tensor that nobody else has; `detach` makes it a tensor of its own.
         let tensor = ops::as_strided::call(&storage, &size, &stride, offset)?;

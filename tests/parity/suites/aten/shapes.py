@@ -551,7 +551,9 @@ def matrix_views():
         for n in (0, 1, 2):
             yield call("diff", "cpu", self=x, n=n, dim=-1, prepend=None, append=None)
     yield call("fill_diagonal_", "cpu", self=T([7, 2]), fill_value=2, wrap=True)
-    yield call("_reshape_from_tensor", "cpu", self=T([2, 3]), shape=V([3, 2]))
+    # _reshape_from_tensor reads its shape through a host accessor. Giving
+    # that argument CUDA memory crashes PyTorch 2.12.1 in the accessor.
+    yield call("_reshape_from_tensor", "cpu", self=T([2, 3]), shape=V([3, 2]) | {"host": True})
     yield call("diff", "cpu", self=T([2, 3], "bool"), n=1, dim=1, prepend=None, append=None)
     yield call("diff.out", "cpu", self=T([2, 3]), n=1, dim=1, prepend=T([2, 1]), append=None, out=T([2, 3]))
     yield call("flatten_dense_tensors", "cpu", tensors=[T([2, 3]), T([2])])

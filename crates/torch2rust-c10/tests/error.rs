@@ -9,7 +9,7 @@ use torch2rust_c10::{
 
 /// The table of the specification (R23). It is repeated here because the numbers are part of the
 /// C interface and must not change.
-const TABLE: [(ErrorKind, i32, &str); 12] = [
+const TABLE: [(ErrorKind, i32, &str); 13] = [
     (ErrorKind::Runtime, 1, "RuntimeError"),
     (ErrorKind::Index, 2, "IndexError"),
     (ErrorKind::Value, 3, "ValueError"),
@@ -22,6 +22,7 @@ const TABLE: [(ErrorKind, i32, &str); 12] = [
     (ErrorKind::Io, 10, "OSError"),
     (ErrorKind::Unpickling, 11, "pickle.UnpicklingError"),
     (ErrorKind::Internal, 12, "RuntimeError"),
+    (ErrorKind::Accelerator, 13, "AcceleratorError"),
 ];
 
 #[test]
@@ -33,7 +34,7 @@ fn kinds_have_the_numbers_and_names_of_the_specification() {
         assert_eq!(kind.name(), format!("{expected:?}"));
     }
     assert_eq!(ErrorKind::from_code(0), None, "0 is success");
-    assert_eq!(ErrorKind::from_code(13), None);
+    assert_eq!(ErrorKind::from_code(14), None);
 }
 
 #[test]

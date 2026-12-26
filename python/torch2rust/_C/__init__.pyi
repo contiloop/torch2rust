@@ -57,6 +57,7 @@ _Index: TypeAlias = SupportsIndex | _bool | _int | slice | EllipsisType | Tensor
     _bool | _int | slice | EllipsisType | Tensor | None]
 
 __version__: str
+class AcceleratorError(RuntimeError): ...
 class OutOfMemoryError(RuntimeError): ...
 _missing_classes: list[_str]
 class NotInTorch2rust(NotImplementedError, AttributeError):

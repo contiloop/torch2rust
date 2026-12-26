@@ -43,7 +43,7 @@ NN_FILES = NN_FILES.split()
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
 SOURCES = {
     "": {
-        C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
+        C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError AcceleratorError",
         FUNCTIONS_STUB: "is_floating_point is_complex is_inference get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
         TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_device set_default_dtype set_warn_always is_warn_always_enabled",

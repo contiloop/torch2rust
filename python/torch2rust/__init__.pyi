@@ -19,6 +19,7 @@ from . import serialization as serialization
 from . import signal as signal
 from . import types as types
 from . import utils as utils
+from torch2rust._C import AcceleratorError as AcceleratorError
 from torch2rust._C import Generator as Generator
 from torch2rust._C import NotInTorch2rust as NotInTorch2rust
 from torch2rust._C import OutOfMemoryError as OutOfMemoryError
@@ -150,10 +151,12 @@ from torch2rust._C._VariableFunctions import _fused_sgd_ as _fused_sgd_
 from torch2rust._C._VariableFunctions import _index_put_impl_ as _index_put_impl_
 from torch2rust._C._VariableFunctions import _log_softmax as _log_softmax
 from torch2rust._C._VariableFunctions import _log_softmax_backward_data as _log_softmax_backward_data
+from torch2rust._C._VariableFunctions import _masked_scale as _masked_scale
 from torch2rust._C._VariableFunctions import _neg_view as _neg_view
 from torch2rust._C._VariableFunctions import _neg_view_copy as _neg_view_copy
 from torch2rust._C._VariableFunctions import _reshape_alias_copy as _reshape_alias_copy
 from torch2rust._C._VariableFunctions import _reshape_from_tensor as _reshape_from_tensor
+from torch2rust._C._VariableFunctions import _resize_output_ as _resize_output_
 from torch2rust._C._VariableFunctions import _safe_softmax as _safe_softmax
 from torch2rust._C._VariableFunctions import _scaled_dot_product_attention_math as _scaled_dot_product_attention_math
 from torch2rust._C._VariableFunctions import _scaled_dot_product_efficient_attention as _scaled_dot_product_efficient_attention

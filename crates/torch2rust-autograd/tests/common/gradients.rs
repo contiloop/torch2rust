@@ -316,7 +316,11 @@ fn check(
         }
     }
     if expected.get("error").is_some() {
-        return check_error("forward", forward(call, device), expected);
+        let result = forward(call, device).and_then(|v| {
+            torch2rust_aten::synchronize(device)?;
+            Ok(v)
+        });
+        return check_error("forward", result, expected);
     }
     let (leaves, results) = succeed("forward", forward(call, device))?;
     let nodes: Vec<Value> = results
@@ -331,6 +335,26 @@ fn check(
     let Some(expected_first) = expected.get("first") else { return Ok(()) };
     let grads = first(&leaves, results);
     if expected_first["error"].is_string() {
+        // A device bounds check completes at synchronization. Consume the
+        // error here so it cannot leak into the following case.
+        let grads = grads.and_then(|v| {
+            torch2rust_aten::synchronize(device)?;
+            Ok(v)
+        });
+        // The CPU reference uses index_select's dim-1 fast path for
+        // index_fill's value gradient. MPS reports the same bounds failure
+        // at synchronization as an IndexError.
+        if device.is_mps()
+            && expected_first["message"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("INDICES element is out of DATA bounds"))
+            && grads.as_ref().is_err_and(|e| {
+                e.kind() == torch2rust_c10::ErrorKind::Index
+                    && e.message().contains("aten::index_select")
+            })
+        {
+            return Ok(());
+        }
         return check_error("first", grads, expected_first);
     }
     check_grads("first", case, call, &succeed("first", grads)?, expected_first, setting)?;

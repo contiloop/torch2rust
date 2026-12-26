@@ -149,7 +149,14 @@ kernel_family! { shapes
         range_step: range_factories::range_step,
         range_out_: |start, end, out| crate::ops::range_out::call(start, end, 1.into(), out),
         _stack: tensor_shape::stack,
-        _stack_out: tensor_shape::stack_out,
+        _stack_out: |xs, dim, out| {
+            // PyTorch registers the direct cat_out composite for CUDA.
+            if out.device().is_cuda() {
+                crate::ops::cat_out::call(xs, dim, out)
+            } else {
+                tensor_shape::stack_out(xs, dim, out)
+            }
+        },
         _unsafe_index: tensor_advanced_indexing::unsafe_index,
         _unsafe_index_put: tensor_advanced_indexing::index_put,
         _unsafe_masked_index: tensor_advanced_indexing::unsafe_masked_index,

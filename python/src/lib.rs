@@ -182,6 +182,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // Before the first tensor, so that a process that is copied later knows what it is.
     torch2rust_cpu::engine::fork::register();
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    module.add("AcceleratorError", py.get_type::<exceptions::AcceleratorError>())?;
     module.add("OutOfMemoryError", py.get_type::<exceptions::OutOfMemoryError>())?;
     missing::init(module)?;
     dtype::init(module)?;

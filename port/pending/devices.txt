@@ -6,7 +6,6 @@ get_device
 is_pinned
 pin_memory
 record_stream
-torch.AcceleratorError
 torch.Event
 torch.Stream
 torch.Tensor.is_pinned

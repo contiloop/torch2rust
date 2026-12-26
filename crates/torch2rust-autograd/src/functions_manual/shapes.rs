@@ -315,7 +315,12 @@ pub fn block_diag_backward(
                 part = ops::narrow::call(&part, i as i64, start[i], len)?;
                 start[i] += len;
             }
-            ops::reshape::call(&part, s)
+            // Preserve PyTorch's intermediate row for a vector. The
+            // engine sums the leading singleton dimension into the leaf.
+            for _ in s.len()..2 {
+                part = ops::squeeze_dim::call(&part, -1)?;
+            }
+            Ok(part)
         })
         .collect()
 }

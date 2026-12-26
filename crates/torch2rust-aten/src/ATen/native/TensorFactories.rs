@@ -721,7 +721,9 @@ pub fn vander(x: &Tensor, n: Option<i64>, increasing: bool) -> Result<Tensor> {
         if x.is_cpu() {
             ops::copy_::call(&columns, &ops::cumprod::call(&columns, 1, None)?, false)?;
         } else {
-            let mut product = ops::clone::call(&columns, None)?;
+            // Keep the first factors attached to the original view. As on
+            // the CPU, overwriting the saved factors must invalidate backward.
+            let mut product = columns.shallow_clone();
             let mut step = 1;
             while step < count - 1 {
                 let head = ops::narrow::call(&product, 1, 0, step)?;

@@ -63,3 +63,18 @@ def test_complex_tangents():
 
     for actual, expected in zip(run(torch2rust), run(torch)):
         assert actual == pytest.approx(expected, rel=1e-7, abs=1e-7)
+
+
+@pytest.mark.parametrize("name", ["addcdiv", "addcdiv_", "addcmul", "addcmul_"])
+@pytest.mark.parametrize("value", [1., 2, 0.5])
+def test_scalar_zero_tangent_promotion(name, value):
+    def run(m):
+        fw = m.autograd.forward_ad
+        with fw.dual_level():
+            x = m.tensor(0.75)
+            t = fw.make_dual(m.tensor(2.), m.tensor(1.))
+            result = getattr(x, name)(t, m.tensor(2.), value=value)
+            tangent = fw.unpack_dual(result).tangent
+            return str(tangent.dtype), tangent.item()
+
+    assert run(torch2rust) == run(torch)

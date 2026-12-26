@@ -12,6 +12,7 @@ from . import _C
 from ._C import (
     Generator,
     NotInTorch2rust,
+    AcceleratorError,
     OutOfMemoryError,
     Size,
     Tensor,

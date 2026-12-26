@@ -563,7 +563,8 @@ pub fn nonzero_out(
     let total = if self_.numel() == 0 { 0 } else { count(self_)? };
     let shape = [total, self_.dim()];
     if resize_output(out, &shape)? {
-        ops::as_strided_::call(out, &shape, &[1, total], None)?;
+        let column_stride = if self_.device().is_cuda() { total.max(1) } else { total };
+        ops::as_strided_::call(out, &shape, &[1, column_stride], None)?;
     }
     if out.numel() != 0 {
         write(self_, out)?;
@@ -730,6 +731,9 @@ pub fn nonzero_static(input: &Tensor, size: i64, fill_value: i64) -> Result<Tens
         None,
         None,
     )?;
+    if input.device().is_cuda() {
+        ops::as_strided_::call(&out, &[size, input.dim()], &[1, size.max(1)], None)?;
+    }
     if out.numel() != 0 && !input.is_meta() {
         let indices = ops::nonzero::call(input)?;
         let n = size.min(indices.try_size(0)?);

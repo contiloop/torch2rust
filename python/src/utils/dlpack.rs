@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// DLPack C ABI: Copyright (c) 2017 -  by Contributors (Apache-2.0, see NOTICE).
+// Copyright (c) 2017 -  by Contributors
+// DLPack C ABI, Apache-2.0. See NOTICE.
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/dlpack.h (missing: exchange API, sub-byte types)
 //   partial aten/src/ATen/DLConvertor.h (missing: GPU exchange)

@@ -102,6 +102,16 @@ fn edge_sizes<const N: usize, const MODE: i64>(input: &Tensor, pad: &[i64]) -> R
     Ok(result)
 }
 
+// CUDA allocates reflection and replication outputs and their gradients
+// in contiguous order. CPU kernels also handle channels-last output directly.
+fn edge_format(input: &Tensor) -> MemoryFormat {
+    if input.device().is_cuda() {
+        MemoryFormat::Contiguous
+    } else {
+        input.suggest_memory_format()
+    }
+}
+
 pub fn edge_shape<const N: usize, const MODE: i64>(
     outputs: &mut crate::StructuredOutputs,
     input: &Tensor,
@@ -109,7 +119,7 @@ pub fn edge_shape<const N: usize, const MODE: i64>(
 ) -> Result<()> {
     let shape = edge_sizes::<N, MODE>(input, pad)?;
     let mut options = input.options();
-    options.memory_format_opt = Some(input.suggest_memory_format());
+    options.memory_format_opt = Some(edge_format(input));
     outputs.set_output_raw_strided(0, &shape, None, options)
 }
 
@@ -144,7 +154,7 @@ pub fn grad_shape<const N: usize, const MODE: i64>(
 ) -> Result<()> {
     grad_check::<N, MODE>(grad, input, pad)?;
     let mut options = input.options();
-    options.memory_format_opt = Some(input.suggest_memory_format());
+    options.memory_format_opt = Some(edge_format(input));
     outputs.set_output_raw_strided(0, &input.sizes(), None, options)
 }
 
@@ -155,7 +165,7 @@ pub fn edge_out<const MODE: i64>(input: &Tensor, pad: &[i64], out: &Tensor) -> R
 
 pub fn reflection_pad2d(input: &Tensor, pad: &[i64]) -> Result<Tensor> {
     edge_sizes::<2, 0>(input, pad)?;
-    ops::contiguous::call(&edges(input, pad, 0)?, input.suggest_memory_format())
+    ops::contiguous::call(&edges(input, pad, 0)?, edge_format(input))
 }
 
 pub fn write_out(result: Tensor, out: &Tensor) -> Result<Tensor> {
@@ -207,7 +217,7 @@ pub fn backward<const N: usize, const MODE: i64>(
         ops::scatter_add_::call(&result, 1, &places, &grad)?;
         return ops::contiguous::call(
             &ops::view::call(&result, &shape)?,
-            input.suggest_memory_format(),
+            edge_format(input),
         );
     }
     // MPS accumulates the entire border in float before narrowing. Rounding
@@ -253,7 +263,7 @@ pub fn backward<const N: usize, const MODE: i64>(
         }
         g = next;
     }
-    ops::contiguous::call(&g.try_to(grad.dtype())?, input.suggest_memory_format())
+    ops::contiguous::call(&g.try_to(grad.dtype())?, edge_format(input))
 }
 
 pub fn backward_out<const N: usize, const MODE: i64>(

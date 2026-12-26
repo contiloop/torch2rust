@@ -121,7 +121,7 @@ def make(spec, device):
             storage = torch.tensor([float(v) if v in ("inf", "-inf") else v for v in spec["value"]], dtype=dtype)
     else:
         storage = pattern(count, dtype, spec.get("period", 17))
-    tensor = storage.to(device).as_strided(size, stride, offset if count else 0)
+    tensor = storage.to("cpu" if spec.get("host") else device).as_strided(size, stride, offset if count else 0)
     # A view of a tensor that nobody else has; `detach` makes it a tensor of its own.
     return tensor.detach()
 

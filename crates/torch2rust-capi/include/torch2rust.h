@@ -111,6 +111,7 @@ typedef int32_t t2r_status;
 #define T2R_ERROR_IO 10 /* OSError */
 #define T2R_ERROR_UNPICKLING 11 /* pickle.UnpicklingError */
 #define T2R_ERROR_INTERNAL 12 /* a bug in torch2rust */
+#define T2R_ERROR_ACCELERATOR 13 /* AcceleratorError */
 
 /**
  * The message of the last error on this thread, in English and UTF-8, or an empty text if there was
