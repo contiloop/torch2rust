@@ -91,9 +91,10 @@ def test_history(m):
 
 def test_devices():
     assert repr(torch2rust.ones(2, 3, device="meta")) == repr(torch.ones(2, 3, device="meta"))
-    if torch2rust.backends.mps.is_available() and torch.backends.mps.is_available():
+    device = "cuda" if torch2rust.cuda.is_available() else "mps"
+    if device == "cuda" or (torch2rust.backends.mps.is_available() and torch.backends.mps.is_available()):
         for x in (torch.arange(6.0).reshape(2, 3) / 3, torch.arange(3)):
-            assert repr(from_torch(x).to("mps")) == repr(x.to("mps"))
+            assert repr(from_torch(x).to(device)) == repr(x.to(device))
 
 
 def test_contents(m):

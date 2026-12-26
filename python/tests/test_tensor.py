@@ -468,14 +468,15 @@ def test_copies(m):
 
 
 def test_copies_on_a_gpu(m):
-    if not torch2rust.backends.mps.is_available():
+    device = "cuda" if torch2rust.cuda.is_available() else "mps"
+    if device == "mps" and not torch2rust.backends.mps.is_available():
         pytest.skip("no GPU of Apple")
-    x = m.arange(6.0, device="mps")
+    x = m.arange(6.0, device=device)
     twin = copy.copy(x[2:])
     twin += 1
-    assert twin.device.type == "mps" and x.tolist() == [0, 1, 3, 4, 5, 6]
+    assert twin.device.type == device and x.tolist() == [0, 1, 3, 4, 5, 6]
     back = pickle.loads(pickle.dumps(x[2:]))
-    assert back.device.type == "mps" and back.tolist() == [3, 4, 5, 6] and back.storage_offset() == 2
+    assert back.device.type == device and back.tolist() == [3, 4, 5, 6] and back.storage_offset() == 2
 
 
 @pytest.mark.parametrize("name", ["float32", "int64", "bool", "bfloat16"])
@@ -579,5 +580,7 @@ def test_half_is_true_for_an_output_of_uint8(name):
 
     assert run(torch, "cpu") == 0
     assert run(torch2rust, "cpu") == 1
+    if torch2rust.cuda.is_available():
+        assert run(torch, "cuda") == run(torch2rust, "cuda")
     if torch2rust.backends.mps.is_available():
         assert run(torch, "mps") == run(torch2rust, "mps") == 1

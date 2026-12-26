@@ -83,6 +83,12 @@ def compare():
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:
+        assert has_data()
+        for module in ("torch", "torch2rust"):
+            for name in ("mnist_mlp", "mnist_cnn", "char_gpt"):
+                example(name, importlib.import_module(module))
+        return
     if len(sys.argv) == 1:
         compare()
         return

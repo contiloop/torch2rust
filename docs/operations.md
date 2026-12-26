@@ -106,6 +106,39 @@ With no argument, the command runs all three and shares a build between them.
 - GitHub's Macs offer no `mps` and no SME2. The tests skip these there, so run `verify` on a Mac as well.
 - Regenerate and commit `port/map.csv` before pushing a branch, or `verify` fails for that alone.
 
+## Prepare a run on an NVIDIA GPU
+
+Nobody has verified the experimental device on NVIDIA hardware. Keep it off outside the tests.
+Run `gh workflow run nvidia.yml --ref BRANCH` or push to `nvidia/*`. Before renting, check the green run's commit
+and download its artifact on the Mac. In a fresh folder under the checkout, run
+
+```sh
+gh run download RUN_ID -n nvidia
+shasum -a 256 -c SHA256SUMS
+../tests/nvidia/send.sh root@HOST PORT 45
+tar -xOzf results.tar.gz results/summary.json
+tar -xOzf results.tar.gz results/differences.txt
+```
+
+Use Ubuntu 22.04 x86-64 with SSH, Bash, /usr/bin/python3 (3.10), CA certificates, util-linux, NVIDIA driver access
+and 25 GB free. The runner uses glibc 2.35 for LLVM. CUDA 12.6 supports the RTX 3090 and 4090 with older drivers than
+CUDA 13 requires. Choose [560.35.05 or newer](https://docs.nvidia.com/cuda/archive/12.6.3/cuda-toolkit-release-notes/index.html)
+for PTX compilation. The separate lock in `tests/nvidia` brings PyTorch 2.12.1+cu126. The script requests only
+277,355 bytes of NVIDIA's 21,172,353-byte NVCC wheel and checks the SHA-256 of the 483,796-byte libdevice file.
+
+Set an independent deletion deadline outside the instance **before transfer**. The remote timer starts after upload,
+uses the instance's own key and survives SSH disconnects. A failed identity check stops the run. Destroy the instance
+externally at once if this happens, and confirm deletion after every run. The script reserves the last 90 seconds
+for retrieval. Reconnecting cannot extend the first deadline. Only the public archive goes over SSH.
+
+Append any of `smoke operators special gradients training python bench` or a job such as `gpu_aten_ops.binary`,
+`gpu_ops.products` or `gpu_autograd_ops.unary`. With no selection all run, measurements last. Run the same command
+to resume within one instance and commit. Each finished job has a log and an exit file, including failures. A timeout
+is 124. The summary counts calls in the three parity suites. Other checks are reported by program. Unsupported calls
+include the documented GPU exclusions and missing number types. The family logs name them. A mismatch fails the job
+and records the call. Exit 77 means no usable GPU. The workflow expects it only in `--dry` mode.
+Record real attempts, including incomplete ones, in [the run log](tracking/nvidia-runs.md).
+
 ## Measuring
 
 1. Close other programs and look at `uptime`: the load average should be below 2. Two busy cores change results by a tenth.

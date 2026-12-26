@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """What a parity suite is made of."""
 
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import torch
+
+CUDA_REFERENCE = os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1"
+TRAINING_DEVICE = torch.device("cuda" if CUDA_REFERENCE else "cpu")
 
 
 @dataclass

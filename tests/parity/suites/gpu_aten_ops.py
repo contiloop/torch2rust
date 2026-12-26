@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The calls of ``aten_ops`` with all tensors on the GPU.
 
-CUDA runs directly on PyTorch CUDA, including errors. On a Mac every call runs twice. The run on the CPU says what the result looks like and which error a call
-gives, because the operators of torch2rust share that between the devices, while the kernels of
+CUDA runs directly on PyTorch CUDA, including errors. On a Mac every call runs twice.
+The run on the CPU says what the result looks like and which error a call gives, because the operators
+of torch2rust share that between the devices, while the kernels of
 PyTorch for ``mps`` differ from its other ones in many strides and errors. The elements are those of
 the run on ``mps``.
 
@@ -37,7 +38,7 @@ ABORTS = tuple(operators.contributions("gpu_aten", "aborts_on_mps"))
 
 
 def on_gpu(value):
-    """The arguments of a call with ``float32`` instead of ``float64`` tensors, and with ``mps``
+    """The arguments of a call with ``float32`` instead of ``float64`` tensors, and with the GPU
     instead of ``meta`` where they name a device."""
     if aten_ops.is_tensor(value):
         return dict(value, dtype="float32") if value["dtype"] == "float64" else value

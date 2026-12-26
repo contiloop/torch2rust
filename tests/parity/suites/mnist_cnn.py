@@ -19,8 +19,7 @@ import sys
 from pathlib import Path
 
 import torch
-from suites import gpu_cuda
-from parity import Case
+from parity import TRAINING_DEVICE as DEVICE, Case
 from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,7 +27,6 @@ sys.path.insert(0, str(ROOT / "examples/python"))
 
 import mnist_cnn as example  # noqa: E402
 
-DEVICE = torch.device("cuda" if gpu_cuda.ENABLED else "cpu")
 SEED = 0
 STEPS = 100
 BATCH_SIZE = 64

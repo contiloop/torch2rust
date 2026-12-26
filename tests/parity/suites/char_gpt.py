@@ -15,8 +15,7 @@ import sys
 from pathlib import Path
 
 import torch
-from suites import gpu_cuda
-from parity import Case
+from parity import TRAINING_DEVICE as DEVICE, Case
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "examples/python"))
@@ -28,7 +27,6 @@ STEPS = 100
 LENGTH = 100
 # The part of the text for tests that the program uses here, so that the test in Rust stays short.
 HELD_OUT = 10_000
-DEVICE = torch.device("cuda" if gpu_cuda.ENABLED else "cpu")
 
 
 def make(text):

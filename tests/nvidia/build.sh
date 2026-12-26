@@ -8,6 +8,7 @@ git -c safe.directory="$PWD" archive HEAD | tar -x -C "$bundle"
 git -c safe.directory="$PWD" rev-parse HEAD > "$bundle/commit"
 cp "$(command -v uv)" "$bundle/tools/"
 uv pip install --python /usr/bin/python3 --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
+PYTHONPATH="$bundle/tools/cli" /usr/bin/python3 "$bundle/tools/cli/bin/vastai" destroy instance --help | grep -- '--yes'
 cargo xtask data
 cp -r data "$bundle/"
 cargo test --locked --release --no-run --features cuda \
@@ -36,7 +37,8 @@ done
 cargo xtask python --cuda
 cp -r target/python "$bundle/target-python"
 # Fix the calls on the CPU once. Only the rented GPU can supply their answers.
-uv sync --locked
+uv sync --locked --managed-python --python 3.14.11
+.venv/bin/python -m pytest -q tests/nvidia/test_jobs.py
 for suite in gpu_aten_ops gpu_ops gpu_autograd_ops; do
     .venv/bin/python tests/nvidia/prepare.py "$suite" "$bundle/calls"
 done

@@ -7,10 +7,9 @@ import warnings
 from pathlib import Path
 
 import torch
-from parity import Case
+from parity import CUDA_REFERENCE as ENABLED, Case
 from suites import aten_ops, autograd_ops
 
-ENABLED = os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1"
 DEVICE = "cuda" if ENABLED else "mps"
 
 

@@ -29,9 +29,11 @@ else
     [[ $shown == "$CONTAINER_ID" ]] && kill -0 "$guard" || { echo 'Cannot verify the instance deadline. Destroy externally now.'; exit 2; }
 fi
 unset CONTAINER_API_KEY VAST_API_KEY
+exec 9>run.lock
+flock -n 9 || { echo 'This bundle is already running'; exit 2; }
 mkdir -p results
 trap 'tar -czf results.tar.gz results' EXIT
-/usr/bin/python3 tools/cli/bin/vastai destroy instance --help | grep -q -- '--yes'
+/usr/bin/python3 tools/cli/bin/vastai destroy instance --help | grep -- '--yes'
 /usr/bin/python3 tools/cli/bin/vastai show instance --help >/dev/null
 unset PYTHONPATH
 export PATH="$PWD/tools:$PATH" CUDA_PATH="$PWD/tools"
@@ -40,7 +42,10 @@ export LD_LIBRARY_PATH="$PWD/bin:${LD_LIBRARY_PATH:-}" OMP_NUM_THREADS=2
 export PYTHONPATH="$PWD/target-python" HAS_CUDA=1
 unset TORCH2RUST_EXPERIMENTAL_CUDA
 ulimit -c 0
-if [[ ! -d bin ]]; then zstd -dc --long=29 programs.tar.zst | tar -xf -; fi
+if [[ ! -f unpacked ]]; then
+    zstd -dc --long=29 programs.tar.zst | tar -xf -
+    touch unpacked
+fi
 sha256sum -c files.sha256
 {
     date -u
@@ -52,10 +57,10 @@ sha256sum -c files.sha256
 } | tee results/machine
 /usr/bin/python3 tests/nvidia/libdevice.py
 uv --version
-uv sync --project tests/nvidia --locked --no-build --python 3.14.11 --managed-python
+timeout 480 uv sync --project tests/nvidia --locked --no-build --python 3.14.11 --managed-python
 python=tests/nvidia/.venv/bin/python
-"$python" tests/nvidia/jobs.py --check
 if (( dry )); then
+    "$python" tests/nvidia/jobs.py --check
     "$python" -m pytest -q python/tests/test_module.py -k cuda
 fi
 export TORCH2RUST_EXPERIMENTAL_CUDA=1
