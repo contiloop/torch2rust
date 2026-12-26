@@ -327,8 +327,7 @@ impl Queue {
         copy(self, &staging)
     }
 
-    /// The buffer for the last argument of a kernel that checks indices. Pass it as if it were only
-    /// read: it does not matter which of several commands writes first.
+    /// Bind this buffer for writing. Threads that detect invalid indices store their code atomically.
     pub fn index_errors(&mut self) -> Result<Arc<DataPtr>> {
         self.may_have_index_error = true;
         if let Some(memory) = &self.index_errors {

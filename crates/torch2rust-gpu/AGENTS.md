@@ -6,6 +6,8 @@
 **Does not own:** checks of arguments. It never computes on the CPU in place of a missing kernel.
 
 **Must hold**
+- Two threads never write the same place with ordinary stores. Repeated indices may select any writer,
+  but the whole element must come from that writer. Use atomic stores or serialize conflicting writes.
 - Kernels run without bounds checks. A kernel compares every index that comes from a tensor and leaves out a wrong one; the
   error appears at the next wait.
 - Memory that a waiting command uses is not given to another tensor in between.

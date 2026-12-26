@@ -32,6 +32,9 @@
 //!
 //! # Safety of kernels
 //!
+//! Two threads must never write the same place with ordinary stores. For repeated indices any writer
+//! may win, but its entire element must win. Use atomics or serialize writes, including error flags.
+//!
 //! The kernels run without bounds checks. A kernel must stay inside the elements that the command
 //! gives it. For that, the caller has checked the sizes of its tensors, which happens when their
 //! storages are locked, and kernels compare every index that comes from a tensor with the size.
