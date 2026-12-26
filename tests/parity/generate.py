@@ -113,3 +113,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1":
+        # The threads of PyTorch for the backward pass on CUDA can abort a process that ends on its own.
+        sys.stdout.flush()
+        os._exit(0)

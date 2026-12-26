@@ -32,7 +32,7 @@ use smallvec::SmallVec;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_c10::{
-    Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_check, torch_error,
+    Access, DataPtr, Device, DeviceType, Error, ErrorKind, Result, torch_check, torch_error,
 };
 
 /// Memory for a buffer of a kernel.
@@ -354,16 +354,11 @@ impl Queue {
         }
         let Some(check) = IndexCheck::from_code(u32::from_le_bytes(code)) else { return Ok(()) };
         self.stream.write(&memory, 0, &[0; 4])?;
-        let kind = if memory.device().is_cuda() {
-            torch2rust_c10::ErrorKind::Accelerator
-        } else {
-            torch2rust_c10::ErrorKind::Index
-        };
-        Err(torch2rust_c10::Error::new(kind, format!(
-            "aten::{} on the GPU got an index that is out of range. It left out the elements at such \
-             places. The error is reported when the program next waits for the GPU.",
-            check.name()
-        )))
+        Err(check.error(
+            memory.device(),
+            " It left out the elements at such places. The error is reported when the program next \
+             waits for the GPU.",
+        ))
     }
 
     #[cfg(test)]
@@ -425,6 +420,13 @@ impl IndexCheck {
 
     fn from_code(code: u32) -> Option<IndexCheck> {
         IndexCheck::ALL.get((code as usize).checked_sub(1)?).copied()
+    }
+
+    /// The error for a wrong index. In PyTorch, a kernel for CUDA stops at an assertion then.
+    pub fn error(self, device: Device, more: &str) -> Error {
+        let kind = if device.is_cuda() { ErrorKind::Accelerator } else { ErrorKind::Index };
+        let name = self.name();
+        Error::new(kind, format!("aten::{name} on the GPU got an index that is out of range.{more}"))
     }
 }
 

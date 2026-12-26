@@ -616,8 +616,7 @@ pub fn convolution_backward(
         ));
     }
     if input.device().is_cuda() && !needs_input && weight.numel() == 0 {
-        // No filter elements to differentiate. CUDA still reduces the bias
-        // over the actual batch and spatial axes of grad_output.
+        // CUDA accepts a weight without elements if nobody asks for the gradient of the input.
         let dims: Vec<_> = (0..grad_output.dim()).filter(|&d| d != 1).collect();
         let bias = || ops::sum_dim_intlist::call(grad_output, Some(&dims), false, None);
         let weight_grad = || new_result(&weight.sizes(), weight);
@@ -932,12 +931,14 @@ pub fn convolution_backward_overrideable(
     let in_format =
         |grad: Option<Tensor>| grad.map(|grad| in_memory_format(grad, format)).transpose();
     let [input_grad, weight_grad, bias_grad] = grads;
-    // With a singleton input channel the row-major filter already
-    // satisfies channels-last contiguity. CUDA keeps its original strides.
-    let weight_grad = if input.device().is_cuda() && weight.try_size(1)? == 1 {
-        weight_grad
+    // cuDNN takes the layout of this gradient from the input as the kernel got it. That is not
+    // copied if it has one channel and so both layouts at once.
+    let is_ambiguous = format == MemoryFormat::ChannelsLast && input.is_contiguous(format);
+    let weight_format = if input.device().is_cuda() && is_ambiguous {
+        input.suggest_memory_format()
     } else {
-        in_format(weight_grad)?
+        format
     };
+    let weight_grad = weight_grad.map(|grad| in_memory_format(grad, weight_format)).transpose()?;
     Ok((in_format(input_grad)?, weight_grad, bias_grad))
 }

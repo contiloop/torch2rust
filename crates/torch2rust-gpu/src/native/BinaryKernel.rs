@@ -67,6 +67,8 @@ operations! {
     IntBinary {
         DivFloor => int_div_floor(a, b),
         DivTrunc => int_div_trunc(a, b),
+        DivTruncCuda => int_div_trunc_cuda(a, b),
+        DivFloorCuda => int_div_floor_cuda(a, b),
         Pow => int_pow(a, b),
     }
 }
@@ -198,6 +200,24 @@ fn int_div_floor<I: Int>(a: I, b: I) -> I {
     let is_exact = quotient * b == a || b == zero;
     let is_below = !is_exact && ((a < zero && b > zero) || (a > zero && b < zero));
     quotient - I::cast_from(is_below)
+}
+
+/// PyTorch does not catch a division by zero, and an NVIDIA GPU gives a number of ones then.
+#[cube]
+fn int_div_trunc_cuda<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let is_zero = b == zero;
+    let divisor = select(is_zero, I::from_int(1), b);
+    select(is_zero, zero - divisor, a / divisor)
+}
+
+/// By zero, signed numbers give 0 and unsigned ones a number of ones.
+#[cube]
+fn int_div_floor_cuda<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let by_zero = int_div_trunc_cuda::<I>(a, b);
+    let by_zero = select(by_zero < zero, zero, by_zero);
+    select(b == zero, by_zero, int_div_floor::<I>(a, b))
 }
 
 /// The function of Metal needs help with negative bases.
@@ -334,8 +354,11 @@ impl Operation for Scaled {
 
 /// `a + alpha * b`. For `sub`, `alpha` is negated.
 pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
-    // The shape function has looked at the type of the output, which can be another one here.
-    alpha_check(iter.common_dtype(), alpha)?;
+    // The shape function has looked at the type of the output, which can be another one here. CUDA
+    // converts `alpha` to the type of the sum then.
+    if !iter.common_device().is_cuda() {
+        alpha_check(iter.common_dtype(), alpha)?;
+    }
     if iter.common_dtype().is_complex_type() && !alpha.equal(1.0) && !alpha.equal(-1.0) {
         return super::complex::pointwise(iter, super::complex::Op::Scaled, Some(alpha));
     }
@@ -376,6 +399,11 @@ pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Resul
 
 pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Result<()> {
     let compute = Elem::computed(iter.common_dtype(), "div")?;
+    if iter.common_device().is_cuda() && !compute.is_float() && mode != RoundingMode::True {
+        let is_floor = mode == RoundingMode::Floor;
+        let op = if is_floor { IntBinary::DivFloorCuda } else { IntBinary::DivTruncCuda };
+        return elementwise(iter, compute, op, &[]);
+    }
     match (mode, compute.is_float()) {
         (RoundingMode::True, _) => real_binary_kernel(iter, RealBinary::Div),
         (RoundingMode::Floor, true) => elementwise(iter, compute, RealBinary::DivFloor, &[]),

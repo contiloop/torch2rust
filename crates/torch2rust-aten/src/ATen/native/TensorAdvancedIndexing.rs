@@ -11,7 +11,7 @@ use crate::memory_overlap::{
 };
 use crate::native::indexing_utils::{
     AdvancedIndex, ReductionType, can_dispatch_to_masked_fill, gather_shape_check, make_info,
-    scatter_gather_dtype_check, scatter_shape_check,
+    make_linear_info, scatter_gather_dtype_check, scatter_shape_check,
 };
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
@@ -59,7 +59,20 @@ pub fn gather_out(
     if index.numel() == 0 {
         return Ok(());
     }
-    kernel(self_, maybe_wrap_dim(dim, self_.dim(), true)?, index, out)
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    check_restrided(self_, dim, index)?;
+    kernel(self_, dim, index, out)
+}
+
+/// The kernels for CUDA view the tensor in the shape of the index, with stride 0 along the indexed
+/// dimension. So a tensor without elements fails already here, unless others share its memory.
+fn check_restrided(tensor: &Tensor, dim: i64, index: &Tensor) -> Result<()> {
+    if !tensor.device().is_cuda() || tensor.dim() == 0 || tensor.try_size(dim)? != 0 {
+        return Ok(());
+    }
+    let mut strides = tensor.strides();
+    strides[dim as usize] = 0;
+    ops::as_strided::call(tensor, &index.sizes(), &strides, None).map(|_| ())
 }
 
 fn scatter_shape_with(
@@ -148,7 +161,9 @@ pub fn scatter_out(
     if index.numel() == 0 {
         return Ok(());
     }
-    kernel(out, maybe_wrap_dim(dim, self_.dim(), true)?, index)
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    check_restrided(out, dim, index)?;
+    kernel(out, dim, index)
 }
 
 /// Like [`scatter_out`], for `index_add`.
@@ -160,13 +175,21 @@ pub fn index_add_out(
     kernel: impl FnOnce(&Tensor, i64, &Tensor) -> Result<()>,
 ) -> Result<()> {
     // With one dimension, the original still finds that the index is out of range.
-    if out.device().is_cuda() && index.numel() > 0 && out.try_size(dim)? == 0 && out.dim() > 1 {
-        return Err(torch2rust_c10::torch_error!(Accelerator, "index_add: index out of range"));
-    }
     if out.dim() > 1 && out.numel() == 0 {
+        torch2rust_c10::torch_check_with!(
+            Accelerator,
+            !out.device().is_cuda() || index.numel() == 0 || out.try_size(dim)? != 0,
+            "index_add(): index out of range for dimension {dim} with size 0"
+        );
         return Ok(());
     }
-    scatter_out(self_, dim, index, out, kernel)
+    if !self_.is_same(out) {
+        ops::copy_::call(out, self_, false)?;
+    }
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    kernel(out, maybe_wrap_dim(dim, self_.dim(), true)?, index)
 }
 
 /// The original works on slices with iterators, which check that they do not overlap.
@@ -347,7 +370,11 @@ pub fn _index_put_impl_(
     for index in indices.iter().flatten() {
         assert_no_overlap(self_, index)?;
     }
-    let info = make_info(self_, indices)?;
+    // For sums, the original for CUDA sorts the indices and adds up what belongs to one place. It
+    // needs values of the right type only if there are some, and has another kind of error for
+    // indices that do not fit together.
+    let sorts = accumulate && self_.device().is_cuda();
+    let info = if sorts { make_linear_info(self_, indices)? } else { make_info(self_, indices)? };
     torch_check!(
         is_expandable_to(&values.sizes(), &info.src.sizes()),
         "shape mismatch: value tensor of shape {:?} cannot be broadcast to indexing result of shape \
@@ -355,6 +382,9 @@ pub fn _index_put_impl_(
         values.sizes(),
         info.src.sizes()
     );
+    if sorts && info.has_no_values() {
+        return Ok(self_.shallow_clone());
+    }
     torch_check!(
         values.dtype() == self_.dtype(),
         "Index put requires the source and destination dtypes match, got {} for the destination and \

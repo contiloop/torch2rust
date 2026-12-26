@@ -6,6 +6,7 @@
 //! Batch normalization.
 
 use crate::native::convolution::in_memory_format;
+use crate::scalar_ops::wrapped_scalar_tensor;
 use crate::{Tensor, ops};
 use torch2rust_c10::{
     MemoryFormat, Result, ScalarType, TensorOptions, torch_check, torch_check_value, torch_error,
@@ -351,12 +352,16 @@ pub fn native_batch_norm_out(
             }
         }
     }
-    if cuda && training && !(input.is_contiguous(MemoryFormat::Contiguous) && input.strides()[1] != 1)
-        && (!save_mean.is_contiguous(MemoryFormat::Contiguous) || !save_invstd.is_contiguous(MemoryFormat::Contiguous))
-    {
-        // The general CUDA reduction shares an iterator for both results.
-        torch_check!(save_mean.strides() == save_invstd.strides(),
-            "reduce_op(): expected both outputs to have same strides");
+    if cuda && training {
+        // An input in rows, or with its channels last, has a kernel of its own if these are dense. The
+        // reduction for all others writes both in one loop.
+        let is_dense = |x: &Tensor| x.is_contiguous(MemoryFormat::Contiguous);
+        let has_own_kernel = (is_dense(input) && input.strides()[1] != 1)
+            || (has_channels_last(input) && is_dense(save_mean) && is_dense(save_invstd));
+        torch_check!(
+            has_own_kernel || save_mean.strides() == save_invstd.strides(),
+            "reduce_op(): expected both outputs to have same strides"
+        );
     }
     if cuda && !training {
         // Evaluation returns the statistics used by the forward pass as well.
@@ -371,6 +376,11 @@ pub fn native_batch_norm_out(
         if cuda && training {
             ops::zero_::call(save_mean)?;
             ops::fill__scalar::call(save_invstd, f64::NAN.into())?;
+            // The mean of nothing is 0 here, and the variance NaN.
+            if let (Some(mean), Some(var)) = (running_mean, running_var) {
+                ops::mul_::call(mean, &wrapped_scalar_tensor((1.0 - momentum).into())?)?;
+                ops::fill__scalar::call(var, f64::NAN.into())?;
+            }
         }
         return Ok(results());
     }
@@ -387,6 +397,13 @@ pub fn native_batch_norm_out(
         ops::copy_::call(out, &target, false)?;
     }
     Ok(results())
+}
+
+/// `batch_norm_use_channels_last_kernels`
+fn has_channels_last(tensor: &Tensor) -> bool {
+    tensor.is_contiguous(MemoryFormat::ChannelsLast)
+        || tensor.is_contiguous(MemoryFormat::ChannelsLast3d)
+        || (tensor.is_contiguous(MemoryFormat::Contiguous) && tensor.strides()[1] == 1)
 }
 
 fn check_dtype(input: &Tensor, other: &Tensor) -> Result<()> {
@@ -434,17 +451,21 @@ pub fn native_batch_norm_backward(
     for tensor in [Some(mean), Some(spread), weight].into_iter().flatten() {
         check_per_channel(input, tensor)?;
     }
+    let kept = statistics_type(input);
+    for (name, tensor) in [("save_mean", mean), ("save_invstd", spread)] {
+        // Those of the evaluation come from the module, and are converted.
+        torch_check!(
+            !train || !input.device().is_cuda() || tensor.dtype() == kept,
+            "Expected {name} to have type {kept} but got {}",
+            tensor.dtype()
+        );
+    }
     let [needs_input, needs_weight, needs_bias] = output_mask;
     // CUDA has a separate channels-last reduction that always returns both
     // parameter gradients. Without affine parameters those tensors are empty.
-    let channels_last = |t: &Tensor| {
-        t.is_contiguous(MemoryFormat::ChannelsLast)
-            || t.is_contiguous(MemoryFormat::ChannelsLast3d)
-            || (t.is_contiguous(MemoryFormat::Contiguous) && t.strides()[1] == 1)
-    };
     let cuda = input.device().is_cuda();
     let paired = cuda && (train || needs_weight || needs_bias)
-        && channels_last(input) && channels_last(grad_out)
+        && has_channels_last(input) && has_channels_last(grad_out)
         && [Some(mean), Some(spread), weight].into_iter().flatten().all(|x| x.is_contiguous(MemoryFormat::Contiguous));
     if cuda && !paired && (needs_weight || needs_bias) {
         torch_check!(weight.is_some(), "tensor does not have a device");

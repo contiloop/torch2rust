@@ -58,15 +58,25 @@ pub fn adaptive_avg_pool2d_out(
         "adaptive_avg_pool2d(): Expected input to have non-zero size for non-batch dimensions, but \
          input has sizes {size:?}"
     );
+    size[rank - 2..].copy_from_slice(output_size);
+    let is_cuda = input.device().is_cuda();
+    let is_empty = size.contains(&0);
     torch_check!(
-        input.dtype() == output.dtype(),
+        input.dtype() == output.dtype() || (is_cuda && is_empty),
         "expected dtype {} for `output` but got dtype {}",
         input.dtype(),
         output.dtype()
     );
-    size[rank - 2..].copy_from_slice(output_size);
     let format = (rank == 4).then(|| input.suggest_memory_format());
-    ops::resize_::call(output, &size, format)?;
+    // On CUDA, an output of the right size keeps its strides, except that images with their channels
+    // last get one like them.
+    let keeps_strides = is_cuda
+        && *output.sizes() == *size
+        && (format != Some(MemoryFormat::ChannelsLast)
+            || output.is_contiguous(MemoryFormat::ChannelsLast));
+    if !keeps_strides {
+        ops::resize_::call(output, &size, format)?;
+    }
     if output.numel() > 0 {
         with_contiguous([input], &[output], |[input], outputs| {
             kernel(&Averages::Adaptive, input, outputs[0])
@@ -109,9 +119,13 @@ pub fn _adaptive_avg_pool2d_backward(
          {grad_size:?}"
     );
     let options = input.options();
-    let format = Some(input.suggest_memory_format());
+    let format = input.suggest_memory_format();
     let (dtype, device) = (options.dtype_opt, options.device_opt);
-    let grad_input = ops::empty::call(&size, dtype, None, device, None, format)?;
+    let grad_input = ops::empty::call(&size, dtype, None, device, None, None)?;
+    // On CUDA, a gradient that has both layouts at once stays as it is.
+    if !(input.device().is_cuda() && grad_input.is_contiguous(format)) {
+        grad_input.as_impl().update_meta(|meta| meta.empty_tensor_restride(format))?;
+    }
     if grad_input.numel() > 0 {
         with_contiguous([grad_output], &[&grad_input], |[grad_output], outputs| {
             kernel(&Averages::Adaptive, grad_output, outputs[0])
