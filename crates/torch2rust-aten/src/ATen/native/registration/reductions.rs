@@ -115,6 +115,8 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        segment_reduce: segment_reduce::segment_reduce,
+        _segment_reduce_backward: segment_reduce::backward,
         histc: histogram::histc,
         histc_out: histogram::histc_out,
         histogram: histogram::histogram,

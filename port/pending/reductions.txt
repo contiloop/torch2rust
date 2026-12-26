@@ -1,11 +1,9 @@
-_segment_reduce_backward
 index_reduce
 index_reduce_
 native_norm
 nuclear_norm
 scatter_reduce
 scatter_reduce_
-segment_reduce
 torch.Tensor.index_reduce
 torch.Tensor.index_reduce_
 torch.Tensor.scatter_reduce
@@ -14,4 +12,3 @@ torch.index_reduce
 torch.native_norm
 torch.nuclear_norm
 torch.scatter_reduce
-torch.segment_reduce

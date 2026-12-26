@@ -3,6 +3,7 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "segment_reduce" [M], |x| ops::segment_reduce::call(&x[0],"sum",Some(&Tensor::from_slice(&[2i64],[1])),None,None,0,false,None);
     "renorm" [M], |x| ops::renorm::call(&x[0],scalar(2.0),0,scalar(0.2));
     "logcumsumexp" [M], |x| ops::logcumsumexp::call(&x[0],1);
     "median" [M], |x| ops::median::call(&x[0]);

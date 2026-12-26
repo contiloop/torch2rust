@@ -3,6 +3,8 @@
 use torch2rust_aten::native::histogram;
 kernel_family! { reductions
     CpuKernels {
+        segment_reduce: torch2rust_aten::native::segment_reduce::segment_reduce,
+        _segment_reduce_backward: torch2rust_aten::native::segment_reduce::backward,
         histc: histogram::histc,
         histc_out: histogram::histc_out,
         histogram: histogram::histogram,

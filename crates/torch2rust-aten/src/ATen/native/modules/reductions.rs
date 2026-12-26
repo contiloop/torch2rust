@@ -22,3 +22,5 @@ pub mod correlation;
 pub mod summary_ops;
 #[path = "../Histogram.rs"]
 pub mod histogram;
+#[path = "../SegmentReduce.rs"]
+pub mod segment_reduce;

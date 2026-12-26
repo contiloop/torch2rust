@@ -293,3 +293,19 @@ def histograms():
         edges = [T([3], value=[0, 1, 2]), T([3], value=[0, 1, 3])]
         for name in ("histogramdd.TensorList_bins", "_histogramdd_from_bin_tensors"):
             yield call(name, "cpu", bins=edges, **args)
+
+
+def segments():
+    x = T([4, 2], value=[1, 0, 1, 3, 4, 2, 0, 1])
+    for mode in ("sum", "mean", "max", "min", "prod"):
+        for spec in (dict(lengths=T([3], "int64", value=[2, 0, 2])),
+                     dict(offsets=T([4], "int32", value=[0, 2, 2, 4]), initial=0.5)):
+            yield call("segment_reduce", "cpu", data=x, reduce=mode, **spec)
+            arguments = dict(data=x, reduce=mode, grad=T([3, 2]), output=T([3, 2]), **spec)
+            yield call("_segment_reduce_backward", "cpu", **arguments)
+        yield call("segment_reduce", "cpu", data=T([2, 3, 2]), reduce=mode, axis=-2,
+                   lengths=T([2, 2], "int64", value=[1, 2, 3, 0]))
+    for lengths in ([1, -1, 4], [3], [0, 4]):
+        yield call("segment_reduce", "cpu", data=x, reduce="sum", lengths=T([len(lengths)], "int64", value=lengths))
+    yield call("segment_reduce", "cpu", data=T([0, 2]), reduce="mean", lengths=T([2], "int64", value=[0, 0]))
+    yield call("segment_reduce", "cpu", data=x, reduce="sum", indices=T([4], "int64"))

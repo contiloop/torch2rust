@@ -14,6 +14,7 @@ bucketize searchsorted nonzero_static
 logcumsumexp _logcumsumexp
 bincount cov corrcoef quantile nanquantile renorm renorm_
 histc histogram histogramdd _histogramdd_bin_edges _histogramdd_from_bin_cts _histogramdd_from_bin_tensors
+segment_reduce _segment_reduce_backward
 ";
 pub const INTERNAL_OPERATORS: &str = "
 cumprod _safe_softmax
@@ -29,4 +30,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (78, 236, 57);
+pub const COUNTS: (usize, usize, usize) = (80, 238, 57);
