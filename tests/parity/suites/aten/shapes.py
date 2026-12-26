@@ -666,3 +666,18 @@ def scatter_geometry():
         tensors = [T([2, 3, 2]), T([2, 4])]
         yield call("_chunk_cat", "cpu", tensors=tensors, dim=1, num_chunks=chunks)
         yield call("_chunk_cat.out", "cpu", tensors=tensors, dim=1, num_chunks=chunks, out=T([0]))
+
+
+def windows():
+    for kind in ("hann", "hamming", "blackman", "bartlett", "kaiser"):
+        name = kind + "_window"
+        for length in (-1, 0, 1, 7, 16):
+            yield call(name, "cpu", window_length=length)
+            yield call(name + ".periodic", "cpu", window_length=length, periodic=False, dtype=dtype("float64"))
+        yield call(name, "cpu", window_length=4, dtype=dtype("int32"))
+    yield call("hamming_window.periodic_alpha", "cpu", window_length=6, periodic=True, alpha=0.4)
+    yield call("hamming_window.periodic_alpha_beta", "cpu", window_length=6, periodic=False, alpha=0.42, beta=0.36)
+    yield call("kaiser_window.beta", "cpu", window_length=6, periodic=False, beta=5.)
+    for n in (-1, 0, 1, 4, None):
+        for increasing in (True, False):
+            yield call("vander", "cpu", x=T([4]), N=n, increasing=increasing)

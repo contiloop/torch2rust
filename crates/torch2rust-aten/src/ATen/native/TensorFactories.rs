@@ -616,3 +616,122 @@ pub fn triangle_indices<const UPPER: bool>(
     }
     indices.try_to(dtype)
 }
+
+pub enum Window {
+    Bartlett,
+    Blackman,
+    Hamming(f64, f64),
+    Kaiser(f64),
+}
+
+// I0(x) = sum (x^2/4)^k / (k!)^2. Horner evaluation avoids factorials.
+// Stop beyond the peak when the next term is below double precision.
+fn i0_squared(square: &Tensor, beta: f64) -> Result<Tensor> {
+    let mut sum = ops::ones_like::call(square, None, None, None, None, None)?;
+    let mut term = 1.0;
+    let mut bound = 1.0;
+    let mut terms = 0;
+    while terms < 1024 {
+        terms += 1;
+        term *= (beta / (2.0 * terms as f64)).powi(2);
+        if term <= f64::EPSILON * bound || !term.is_finite() {
+            break;
+        }
+        bound += term;
+    }
+    for k in (1..=terms).rev() {
+        sum = sum.try_mul(square)?.try_div_scalar(4.0 * (k as f64).powi(2))?.try_add_scalar(1.0)?;
+    }
+    Ok(sum)
+}
+
+pub fn window(
+    length: i64,
+    periodic: bool,
+    kind: Window,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin: Option<bool>,
+) -> Result<Tensor> {
+    use std::f64::consts::PI;
+    let dtype = dtype.unwrap_or_else(get_default_dtype);
+    torch_check!(length >= 0, "window length must be non-negative, got {length}");
+    torch_check!(
+        dtype.is_floating_type() || dtype.is_complex_type(),
+        "window functions expect floating point data types"
+    );
+    if length <= 1 {
+        return ops::ones::call(&[length], Some(dtype), layout, device, pin);
+    }
+    let size = length
+        .checked_add(i64::from(periodic))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "window length overflow"))?;
+    let width = (size - 1) as f64;
+    let compute = if matches!(kind, Window::Kaiser(_)) && dtype.is_reduced_floating_type() {
+        ScalarType::Float
+    } else {
+        dtype
+    };
+    let n = ops::arange::call(size.into(), Some(compute), layout, device, pin)?;
+    let values = match kind {
+        Window::Bartlett => {
+            let window = n.try_mul_scalar(2.0 / width)?;
+            let mid = (size - 1) / 2 + 1;
+            let tail = ops::narrow::call(&window, 0, mid, size - mid)?;
+            ops::copy_::call(&tail, &tail.try_neg()?.try_add_scalar(2.0)?, false)?;
+            window
+        }
+        Window::Blackman => {
+            let phase = n.try_mul_scalar(PI / width)?;
+            let high = phase.try_mul_scalar(4.0)?.try_cos()?.try_mul_scalar(0.08)?;
+            let low = phase.try_mul_scalar(2.0)?.try_cos()?.try_mul_scalar(0.5)?;
+            high.try_sub(&low)?.try_add_scalar(0.42)?
+        }
+        Window::Hamming(alpha, beta) => n
+            .try_mul_scalar(2.0 * PI / width)?
+            .try_cos()?
+            .try_mul_scalar(-beta)?
+            .try_add_scalar(alpha)?,
+        Window::Kaiser(beta) => {
+            let t = n.try_mul_scalar(2.0 / width)?.try_sub_scalar(1.0)?;
+            let radius = t.try_square()?.try_neg()?.try_add_scalar(1.0)?.try_clamp_min(0.0)?;
+            let squared = radius.try_mul_scalar(beta * beta)?;
+            let peak =
+                ops::full::call(&[], (beta * beta).into(), Some(compute), layout, device, pin)?;
+            i0_squared(&squared, beta)?.try_div(&i0_squared(&peak, beta)?)?.try_to(dtype)?
+        }
+    };
+    if periodic { ops::narrow::call(&values, 0, 0, length) } else { Ok(values) }
+}
+
+pub fn vander(x: &Tensor, n: Option<i64>, increasing: bool) -> Result<Tensor> {
+    torch_check!(x.dim() == 1, "x must be a one-dimensional tensor.");
+    let count = n.unwrap_or(x.numel());
+    torch_check!(count >= 0, "N must be non-negative.");
+    let dtype = if x.dtype().is_integral_type(true) { ScalarType::Long } else { x.dtype() };
+    let out =
+        ops::empty::call(&[x.numel(), count], Some(dtype), None, Some(x.device()), None, None)?;
+    if count > 0 {
+        ops::fill__scalar::call(&ops::select::call(&out, 1, 0)?, 1.into())?;
+    }
+    if count > 1 {
+        let columns = ops::narrow::call(&out, 1, 1, count - 1)?;
+        ops::copy_::call(&columns, &ops::unsqueeze::call(x, 1)?, false)?;
+        if x.is_cpu() {
+            ops::copy_::call(&columns, &ops::cumprod::call(&columns, 1, None)?, false)?;
+        } else {
+            let mut product = ops::clone::call(&columns, None)?;
+            let mut step = 1;
+            while step < count - 1 {
+                let head = ops::narrow::call(&product, 1, 0, step)?;
+                let tail = ops::narrow::call(&product, 1, step, count - 1 - step)?;
+                let prev = ops::narrow::call(&product, 1, 0, count - 1 - step)?;
+                product = ops::cat::call(&[head, tail.try_mul(&prev)?], 1)?;
+                step = step.saturating_mul(2);
+            }
+            ops::copy_::call(&columns, &product, false)?;
+        }
+    }
+    if increasing { Ok(out) } else { ops::flip::call(&out, &[1]) }
+}

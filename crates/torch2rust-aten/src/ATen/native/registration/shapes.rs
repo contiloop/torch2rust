@@ -26,6 +26,7 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        vander: tensor_factories::vander,
         repeat_interleave_self_int: repeat::repeat_interleave_int,
         repeat_interleave_self_tensor: repeat::repeat_interleave_tensor,
         take_along_dim: tensor_advanced_indexing::take_along_dim,
@@ -121,6 +122,19 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        hann_window: |n, t, l, d, pin| tensor_factories::window(n, true, tensor_factories::Window::Hamming(0.5, 0.5), t, l, d, pin),
+        hann_window_periodic: |n, p, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Hamming(0.5, 0.5), t, l, d, pin),
+        hamming_window: |n, t, l, d, pin| tensor_factories::window(n, true, tensor_factories::Window::Hamming(0.54, 0.46), t, l, d, pin),
+        hamming_window_periodic: |n, p, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Hamming(0.54, 0.46), t, l, d, pin),
+        blackman_window: |n, t, l, d, pin| tensor_factories::window(n, true, tensor_factories::Window::Blackman, t, l, d, pin),
+        blackman_window_periodic: |n, p, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Blackman, t, l, d, pin),
+        bartlett_window: |n, t, l, d, pin| tensor_factories::window(n, true, tensor_factories::Window::Bartlett, t, l, d, pin),
+        bartlett_window_periodic: |n, p, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Bartlett, t, l, d, pin),
+        kaiser_window: |n, t, l, d, pin| tensor_factories::window(n, true, tensor_factories::Window::Kaiser(12.0), t, l, d, pin),
+        kaiser_window_periodic: |n, p, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Kaiser(12.0), t, l, d, pin),
+        hamming_window_periodic_alpha: |n, p, a, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Hamming(a, 0.46), t, l, d, pin),
+        hamming_window_periodic_alpha_beta: |n, p, a, b, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Hamming(a, b), t, l, d, pin),
+        kaiser_window_beta: |n, p, b, t, l, d, pin| tensor_factories::window(n, p, tensor_factories::Window::Kaiser(b), t, l, d, pin),
         _chunk_cat: |xs, d, n| tensor_shape::chunk_cat(xs, d, n, None),
         _chunk_cat_out: |xs, d, n, out| tensor_shape::chunk_cat(xs, d, n, Some(out)),
         as_strided_scatter: tensor_shape::as_strided_scatter,

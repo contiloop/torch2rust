@@ -57,6 +57,7 @@ SOURCES = {
     "_VariableFunctions": {FUNCTIONS_STUB: "*"},
     "_nn": {TORCH / "_C/_nn.pyi": "*"},
     "_linalg": {},
+    "_windows": {TORCH / "signal/windows/windows.py": "*"},
     "_functional": {TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors block_diag cartesian_prod unravel_index"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},

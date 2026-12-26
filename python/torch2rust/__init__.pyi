@@ -16,6 +16,7 @@ from . import random as random
 from . import return_types as return_types
 from . import safetensors as safetensors
 from . import serialization as serialization
+from . import signal as signal
 from . import types as types
 from . import utils as utils
 from torch2rust._C import Generator as Generator
@@ -191,9 +192,11 @@ from torch2rust._C._VariableFunctions import as_strided_scatter as as_strided_sc
 from torch2rust._C._VariableFunctions import as_tensor as as_tensor
 from torch2rust._C._VariableFunctions import asarray as asarray
 from torch2rust._C._VariableFunctions import baddbmm as baddbmm
+from torch2rust._C._VariableFunctions import bartlett_window as bartlett_window
 from torch2rust._C._VariableFunctions import batch_norm as batch_norm
 from torch2rust._C._VariableFunctions import bernoulli as bernoulli
 from torch2rust._C._VariableFunctions import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
+from torch2rust._C._VariableFunctions import blackman_window as blackman_window
 from torch2rust._C._VariableFunctions import bmm as bmm
 from torch2rust._C._VariableFunctions import broadcast_to as broadcast_to
 from torch2rust._C._VariableFunctions import cat as cat
@@ -267,6 +270,8 @@ from torch2rust._C._VariableFunctions import ge as ge
 from torch2rust._C._VariableFunctions import ger as ger
 from torch2rust._C._VariableFunctions import group_norm as group_norm
 from torch2rust._C._VariableFunctions import gt as gt
+from torch2rust._C._VariableFunctions import hamming_window as hamming_window
+from torch2rust._C._VariableFunctions import hann_window as hann_window
 from torch2rust._C._VariableFunctions import hsplit as hsplit
 from torch2rust._C._VariableFunctions import hstack as hstack
 from torch2rust._C._VariableFunctions import imag as imag
@@ -285,6 +290,7 @@ from torch2rust._C._VariableFunctions import isclose as isclose
 from torch2rust._C._VariableFunctions import isfinite as isfinite
 from torch2rust._C._VariableFunctions import isnan as isnan
 from torch2rust._C._VariableFunctions import isreal as isreal
+from torch2rust._C._VariableFunctions import kaiser_window as kaiser_window
 from torch2rust._C._VariableFunctions import layer_norm as layer_norm
 from torch2rust._C._VariableFunctions import le as le
 from torch2rust._C._VariableFunctions import lerp as lerp
@@ -420,6 +426,7 @@ from torch2rust._C._VariableFunctions import unsafe_split as unsafe_split
 from torch2rust._C._VariableFunctions import unsafe_split_with_sizes as unsafe_split_with_sizes
 from torch2rust._C._VariableFunctions import unsqueeze as unsqueeze
 from torch2rust._C._VariableFunctions import unsqueeze_copy as unsqueeze_copy
+from torch2rust._C._VariableFunctions import vander as vander
 from torch2rust._C._VariableFunctions import var as var
 from torch2rust._C._VariableFunctions import view_as_complex as view_as_complex
 from torch2rust._C._VariableFunctions import view_as_complex_copy as view_as_complex_copy

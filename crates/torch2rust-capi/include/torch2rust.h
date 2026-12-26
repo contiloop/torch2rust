@@ -2007,6 +2007,28 @@ t2r_status t2r_baddbmm_dtype_out(
     t2r_scalar beta, t2r_scalar alpha, t2r_tensor* out);
 
 /**
+ * bartlett_window(int window_length, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_bartlett_window(
+    int64_t window_length, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * bartlett_window.periodic(int window_length, bool periodic, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_bartlett_window_periodic(
+    int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
  * batch_norm(Tensor input, Tensor? weight, Tensor? bias, Tensor? running_mean,
  *     Tensor? running_var, bool training, float momentum, float eps, bool cudnn_enabled) -> Tensor
  *
@@ -2064,6 +2086,28 @@ t2r_status t2r_bernoulli_p(
 t2r_status t2r_binary_cross_entropy_with_logits(
     const t2r_tensor* self, const t2r_tensor* target, const t2r_tensor* weight,
     const t2r_tensor* pos_weight, t2r_reduction reduction, t2r_tensor** result);
+
+/**
+ * blackman_window(int window_length, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_blackman_window(
+    int64_t window_length, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * blackman_window.periodic(int window_length, bool periodic, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_blackman_window_periodic(
+    int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
 
 /**
  * block_diag(Tensor[] tensors) -> Tensor
@@ -3337,6 +3381,76 @@ t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * hamming_window(int window_length, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hamming_window(
+    int64_t window_length, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * hamming_window.periodic(int window_length, bool periodic, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hamming_window_periodic(
+    int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * hamming_window.periodic_alpha(int window_length, bool periodic, float alpha, *,
+ *     ScalarType? dtype=None, Layout? layout=None, Device? device=None,
+ *     bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hamming_window_periodic_alpha(
+    int64_t window_length, t2r_bool periodic, double alpha, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * hamming_window.periodic_alpha_beta(int window_length, bool periodic, float alpha, float beta, *,
+ *     ScalarType? dtype=None, Layout? layout=None, Device? device=None,
+ *     bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hamming_window_periodic_alpha_beta(
+    int64_t window_length, t2r_bool periodic, double alpha, double beta, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * hann_window(int window_length, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hann_window(
+    int64_t window_length, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * hann_window.periodic(int window_length, bool periodic, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_hann_window_periodic(
+    int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
  * hsplit.int(Tensor(a -> *) self, int sections) -> Tensor(a)[]
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_list_free().
@@ -3587,6 +3701,40 @@ t2r_status t2r_isreal(const t2r_tensor* self, t2r_tensor** result);
 
 /** item(Tensor self) -> Scalar */
 t2r_status t2r_item(const t2r_tensor* self, t2r_scalar* result);
+
+/**
+ * kaiser_window(int window_length, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_kaiser_window(
+    int64_t window_length, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * kaiser_window.periodic(int window_length, bool periodic, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_kaiser_window_periodic(
+    int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * kaiser_window.beta(int window_length, bool periodic, float beta, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_kaiser_window_beta(
+    int64_t window_length, t2r_bool periodic, double beta, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
 
 /**
  * l1_loss(Tensor self, Tensor target, int reduction=Mean) -> Tensor
@@ -7071,6 +7219,14 @@ t2r_status t2r_unsqueeze_(t2r_tensor* self, int64_t dim);
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_unsqueeze_copy(const t2r_tensor* self, int64_t dim, t2r_tensor** result);
+
+/**
+ * vander(Tensor x, int? N=None, bool increasing=False) -> Tensor
+ *
+ * `N` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_vander(
+    const t2r_tensor* x, const int64_t* n, t2r_bool increasing, t2r_tensor** result);
 
 /**
  * var(Tensor self, bool unbiased=True) -> Tensor

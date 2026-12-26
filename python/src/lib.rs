@@ -94,6 +94,7 @@ mod storage;
 #[path = "TypeInfo.rs"]
 mod type_info;
 mod utils;
+mod windows;
 
 use autograd::python_variable;
 use binding::{Binding, Place};
@@ -232,6 +233,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
+    windows::init(module)?;
     utils::tensor_numpy::init(&functions)?;
     utils::dlpack::init(&functions)?;
     nn::init(module)?;

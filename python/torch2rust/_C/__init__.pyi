@@ -17,6 +17,7 @@ from torch2rust import return_types
 from . import _VariableFunctions as _VariableFunctions
 from . import _nn as _nn
 from . import _linalg as _linalg
+from . import _windows as _windows
 from . import _functional as _functional
 from . import _autograd as _autograd
 from . import _return_types as _return_types

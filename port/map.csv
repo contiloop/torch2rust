@@ -7313,9 +7313,9 @@ torch/random.py,partial,crates/torch2rust-aten/src/random.rs,fork_rng thread_saf
 torch/return_types.py,todo,,
 torch/script.h,todo,,
 torch/serialization.py,partial,crates/torch2rust-serialize/src/torch/serialization.rs,files before the zip format weights_only=False pickle_module mmap skip_data functions as map_location register_package safe_globals the settings of torch.utils.serialization.config other devices than cpu and mps and cuda
-torch/signal/__init__.py,todo,,
-torch/signal/windows/__init__.py,todo,,
-torch/signal/windows/windows.py,todo,,
+torch/signal/__init__.py,ported,python/src/windows.rs,
+torch/signal/windows/__init__.py,ported,python/src/windows.rs,
+torch/signal/windows/windows.py,partial,python/src/windows.rs,documentation helpers
 torch/sparse/__init__.py,todo,,
 torch/sparse/_semi_structured_conversions.py,todo,,
 torch/sparse/_semi_structured_ops.py,todo,,
