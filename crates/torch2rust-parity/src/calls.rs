@@ -181,8 +181,13 @@ impl Setting for AtenOps {
                     argument("other", "dtype"),
                     argument("self", "dtype"),
                 ];
-                (is_float(argument("self", "dtype")) || is_float(argument("src", "dtype")))
+                let input = if op.starts_with("copy") { "src" } else { "self" };
+                let in_range = argument(input, "value").as_array().is_some_and(|values| {
+                    values.iter().all(|v| v.as_f64().is_some_and(|x| (0.0..=255.0).contains(&x)))
+                });
+                is_float(argument(input, "dtype"))
                     && to.iter().any(|dtype| dtype == "uint8")
+                    && !in_range
             }
             _ => false,
         }
