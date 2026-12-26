@@ -6174,8 +6174,8 @@ torch/csrc/utils/tensor_list.cpp,todo,,
 torch/csrc/utils/tensor_list.h,todo,,
 torch/csrc/utils/tensor_memoryformats.cpp,merged,python/src/MemoryFormat.rs,
 torch/csrc/utils/tensor_memoryformats.h,merged,python/src/MemoryFormat.rs,
-torch/csrc/utils/tensor_new.cpp,partial,python/src/utils/tensor_new.rs,sparse tensors storages asarray frombuffer functorch DLPack
-torch/csrc/utils/tensor_new.h,partial,python/src/utils/tensor_new.rs,sparse tensors storages asarray frombuffer functorch DLPack
+torch/csrc/utils/tensor_new.cpp,partial,python/src/utils/tensor_new.rs,sparse tensors storages functorch
+torch/csrc/utils/tensor_new.h,partial,python/src/utils/tensor_new.rs,sparse tensors storages functorch
 torch/csrc/utils/tensor_numpy.cpp,partial,python/src/utils/tensor_numpy.rs,__cuda_array_interface__ DLPack
 torch/csrc/utils/tensor_numpy.h,ported,python/src/utils/tensor_numpy.rs,
 torch/csrc/utils/tensor_qschemes.cpp,todo,,
