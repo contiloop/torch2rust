@@ -521,3 +521,20 @@ def view_copies():
     yield call("diag", "cpu", self=T([3]), diagonal=2)
     yield call("view_as_complex_copy", "cpu", self=T([3, 2]))
     yield call("view_as_real_copy", "cpu", self=T([3], "complex64"))
+
+
+def shape_factories():
+    for size, order in [([], []), ([2, 3], [1, 0]), ([2, 0, 3], [2, 0, 1]), ([2, 3], [0, 0]), ([2], [-1])]:
+        yield call("empty_permuted", "cpu", True, size=size, physical_layout=order)
+    for kind in ("int64", "float32", "bool"):
+        x = T([2, 3], kind)
+        yield call("new_full", "cpu", self=x, size=[3, 2], fill_value=2)
+        yield call("new_ones", "cpu", self=x, size=[3], dtype=dtype("float64"))
+        yield call("new_empty_strided", "cpu", True, self=x, size=[2, 3], stride=[1, 4])
+        yield call("is_same_size", "cpu", self=x, other=T([2, 3]))
+        yield call("is_same_size", "cpu", self=x, other=T([3, 2]))
+        for name in ("dim", "numel", "storage_offset"):
+            yield call(name, "cpu", self=x)
+        for name in ("size.int", "stride.int"):
+            for dim in (-1, 0, 2):
+                yield call(name, "cpu", self=x, dim=dim)

@@ -23,6 +23,11 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        dim: |x| Ok(x.dim()),
+        numel: |x| Ok(x.numel()),
+        storage_offset: |x| Ok(x.storage_offset()),
+        size: crate::Tensor::try_size,
+        stride: crate::Tensor::try_stride,
         diag: tensor_shape::diag,
         diag_out: tensor_shape::diag_out,
         diagflat: |x, offset| crate::ops::diag::call(&crate::ops::reshape::call(x, &[-1])?, offset),
@@ -92,6 +97,11 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        empty_permuted: tensor_factories::empty_permuted,
+        new_empty_strided: tensor_factories::new_empty_strided,
+        new_full: tensor_factories::new_full,
+        new_ones: |x, size, dtype, layout, device, pin| tensor_factories::new_full(x, size, torch2rust_c10::Scalar::Long(1), dtype, layout, device, pin),
+        is_same_size: |x, y| Ok(x.is_same_size(y)),
         view_copy: |x, size| tensor_shape::view_copy_of(crate::ops::reshape::call(x, size)?),
         _reshape_copy: |x, size| tensor_shape::view_copy_of(crate::ops::reshape::call(x, size)?),
         view_copy_dtype: |x, dtype| tensor_shape::view_copy_of(crate::ops::view_dtype::call(x, dtype)?),

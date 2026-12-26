@@ -26,8 +26,6 @@ is_signed
 lift
 lift_fresh
 lift_fresh_copy
-new_full
-new_ones
 promote_types
 result_type
 set_
@@ -51,8 +49,6 @@ torch.Tag
 torch.Tensor.chalf
 torch.Tensor.is_set_to
 torch.Tensor.new
-torch.Tensor.new_full
-torch.Tensor.new_ones
 torch.Tensor.set_
 torch.Tensor.type
 torch.Tensor.type_as

@@ -2829,6 +2829,18 @@ t2r_status t2r_empty_like(
     t2r_tensor** result);
 
 /**
+ * empty_permuted(SymInt[] size, int[] physical_layout, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_empty_permuted(
+    const int64_t* size, size_t size_len, const int64_t* physical_layout,
+    size_t physical_layout_len, const t2r_dtype* dtype, const t2r_layout* layout,
+    const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
  * empty_strided(SymInt[] size, SymInt[] stride, *, ScalarType? dtype=None, Layout? layout=None,
  *     Device? device=None, bool? pin_memory=None) -> Tensor
  *
@@ -4370,6 +4382,42 @@ t2r_status t2r__neg_view_copy(const t2r_tensor* self, t2r_tensor** result);
  * t2r_tensor_free().
  */
 t2r_status t2r_new_empty(
+    const t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_dtype* dtype,
+    const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
+    t2r_tensor** result);
+
+/**
+ * new_empty_strided(Tensor self, SymInt[] size, SymInt[] stride, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_new_empty_strided(
+    const t2r_tensor* self, const int64_t* size, size_t size_len, const int64_t* stride,
+    size_t stride_len, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device,
+    const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * new_full(Tensor self, SymInt[] size, Scalar fill_value, *, ScalarType? dtype=None,
+ *     Layout? layout=None, Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_new_full(
+    const t2r_tensor* self, const int64_t* size, size_t size_len, t2r_scalar fill_value,
+    const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device,
+    const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * new_ones(Tensor self, SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_new_ones(
     const t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_dtype* dtype,
     const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
     t2r_tensor** result);

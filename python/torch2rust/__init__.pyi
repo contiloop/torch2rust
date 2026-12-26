@@ -227,6 +227,7 @@ from torch2rust._C._VariableFunctions import dstack as dstack
 from torch2rust._C._VariableFunctions import embedding as embedding
 from torch2rust._C._VariableFunctions import empty as empty
 from torch2rust._C._VariableFunctions import empty_like as empty_like
+from torch2rust._C._VariableFunctions import empty_permuted as empty_permuted
 from torch2rust._C._VariableFunctions import empty_strided as empty_strided
 from torch2rust._C._VariableFunctions import eq as eq
 from torch2rust._C._VariableFunctions import equal as equal
@@ -260,6 +261,7 @@ from torch2rust._C._VariableFunctions import index_select as index_select
 from torch2rust._C._VariableFunctions import is_complex as is_complex
 from torch2rust._C._VariableFunctions import is_conj as is_conj
 from torch2rust._C._VariableFunctions import is_neg as is_neg
+from torch2rust._C._VariableFunctions import is_same_size as is_same_size
 from torch2rust._C._VariableFunctions import isclose as isclose
 from torch2rust._C._VariableFunctions import isfinite as isfinite
 from torch2rust._C._VariableFunctions import isnan as isnan

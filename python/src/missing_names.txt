@@ -332,9 +332,6 @@ member torch.Tensor.nansum
 member torch.Tensor.negative
 member torch.Tensor.negative_
 member torch.Tensor.new
-member torch.Tensor.new_empty_strided
-member torch.Tensor.new_full
-member torch.Tensor.new_ones
 member torch.Tensor.nextafter
 member torch.Tensor.nextafter_
 member torch.Tensor.not_equal
@@ -795,7 +792,6 @@ name torch.dsmm
 name torch.eig
 name torch.embedding_bag
 name torch.embedding_renorm_
-name torch.empty_permuted
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.erf
 name torch.erf_
@@ -921,7 +917,6 @@ name torch.is_autocast_xla_enabled Support for this hardware backend comes after
 name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.is_nonzero
-name torch.is_same_size
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
 name torch.isin

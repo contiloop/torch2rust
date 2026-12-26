@@ -507,3 +507,57 @@ pub fn complex_out(
         .run(kernel)?;
     Ok(out.shallow_clone())
 }
+
+pub fn empty_permuted(
+    size: &[i64],
+    layout_order: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin: Option<bool>,
+) -> Result<Tensor> {
+    torch_check!(
+        size.len() == layout_order.len(),
+        "Number of dimensions in size does not match the length of the physical_layout"
+    );
+    let mut inverse = vec![-1; size.len()];
+    let mut physical = Vec::with_capacity(size.len());
+    for (position, &axis) in layout_order.iter().enumerate() {
+        torch_check!(
+            (0..size.len() as i64).contains(&axis),
+            "Dimension out of range, got {axis} at index {position}"
+        );
+        let axis = axis as usize;
+        torch_check!(inverse[axis] == -1, "Duplicate dim not allowed");
+        inverse[axis] = position as i64;
+        physical.push(size[axis]);
+    }
+    let storage = ops::empty::call(&physical, dtype, layout, device, pin, None)?;
+    ops::permute::call(&storage, &inverse)
+}
+
+pub fn new_empty_strided(
+    input: &Tensor,
+    size: &[i64],
+    stride: &[i64],
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin: Option<bool>,
+) -> Result<Tensor> {
+    let opts = input.options().merge_in(options(dtype, layout, device, pin));
+    ops::empty_strided::call(size, stride, opts.dtype_opt, opts.layout_opt, opts.device_opt, pin)
+}
+
+pub fn new_full(
+    input: &Tensor,
+    size: &[i64],
+    value: Scalar,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin: Option<bool>,
+) -> Result<Tensor> {
+    let result = new_empty(input, size, dtype, layout, device, pin)?;
+    ops::fill__scalar::call(&result, value)
+}

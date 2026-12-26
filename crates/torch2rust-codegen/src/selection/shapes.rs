@@ -18,6 +18,7 @@ diagonal_copy expand_copy permute_copy select_copy slice_copy
 squeeze_copy unsqueeze_copy t_copy transpose_copy unfold_copy
 narrow_copy unbind_copy split_copy split_with_sizes_copy diag
 diag_embed diagflat view_as_real_copy view_as_complex_copy
+empty_permuted new_empty_strided new_ones new_full is_same_size dim numel storage_offset size stride
 constant_pad_nd pad _pad_circular _pad_enum
 reflection_pad1d reflection_pad1d_backward
 reflection_pad2d reflection_pad2d_backward
@@ -32,8 +33,8 @@ split_with_sizes slice_backward _index_put_impl_ index_add index_add_
 ";
 pub const WITHOUT_GPU_KERNEL: &[&str] = &["unfold"];
 pub const FROM_EVERY_BACKEND: &[&str] = &[];
-pub const HAND_WRITTEN_METHODS: &[&str] = &[];
+pub const HAND_WRITTEN_METHODS: &[&str] = &["dim","numel","storage_offset","size","stride","is_same_size"];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (143, 254, 26);
+pub const COUNTS: (usize, usize, usize) = (153, 266, 28);
