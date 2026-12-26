@@ -84,6 +84,9 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Attention with a misaligned value tensor on CUDA.** PyTorch 2.12.1 reports a misaligned
+  address for some float32 views that begin seven elements into storage. An aligned clone
+  with the same values works. torch2rust accepts both layouts.
 - **Unreduced spatial NLL loss on CUDA.** PyTorch 2.12.1 leaves the additional scalar
   `total_weight` unwritten in `nll_loss2d_forward`. torch2rust returns zero, like the CPU
   and the equivalent CUDA `nll_loss_forward` on flattened pixels.

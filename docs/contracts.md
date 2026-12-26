@@ -46,6 +46,7 @@ the interpreter's warning filters, including conversion to exceptions.
 | `Io` | 10 | `OSError`, `FileNotFoundError` | the system could not read or write |
 | `Unpickling` | 11 | `pickle.UnpicklingError` | a name in a `.pt` file that is not allowed, an old format |
 | `Internal` | 12 | `RuntimeError` | a panic, which is a bug of torch2rust |
+| `Accelerator` | 13 | `torch2rust.AcceleratorError` | an execution error on CUDA, including a device-side index check |
 
 0 is success in C. A number never gets another meaning.
 

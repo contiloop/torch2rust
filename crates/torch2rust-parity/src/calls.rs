@@ -313,7 +313,7 @@ fn run_with(call: &Value, device: Device, call_operator: &CallOperator) -> Optio
     Some(match described {
         Ok::<Vec<Value>, _>(results) => json!({"results": results}),
         Err(error) => {
-            json!({"error": error.kind().python_name(), "message": error.message()})
+            json!({"error": error.kind().python_class_name(), "message": error.message()})
         }
     })
 }
@@ -420,7 +420,7 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             continue;
         };
         if let Err(error) = setting.synchronize() {
-            actual = json!({"error": error.kind().python_name(), "message": error.message()});
+            actual = json!({"error": error.kind().python_class_name(), "message": error.message()});
         }
         if let Some(what) = difference(call, &actual, expected, setting) {
             if setting.accepts(call, &actual, expected) {

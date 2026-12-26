@@ -79,6 +79,7 @@ fn nll_sum<G: Numeric, F: Float>(
     ignore_index: i64,
     #[comptime] has_weight: bool,
     #[comptime] is_mean: bool,
+    #[comptime] single: bool,
     #[define(G)] _g: ElemType,
     #[define(F)] _f: ElemType,
 ) {
@@ -112,7 +113,13 @@ fn nll_sum<G: Numeric, F: Float>(
     let loss = sum_of_group::<F>(loss, &mut losses);
     let sum = sum_of_group::<F>(sum, &mut weights);
     if UNIT_POS == 0 {
-        out[CUBE_POS_X as usize] = if is_mean { loss / sum } else { loss };
+        // An ignored scalar target returns zero on CUDA. A zero class
+        // weight for a valid target still gives NaN for the mean.
+        let mut ignored = false;
+        if comptime![single] {
+            ignored = i64::cast_from(target[0]) == ignore_index;
+        }
+        out[CUBE_POS_X as usize] = if is_mean && !ignored { loss / sum } else { loss };
         total[CUBE_POS_X as usize] = sum;
     }
 }
@@ -307,6 +314,7 @@ enum Nll {
         log_softmax: bool,
     },
     Sum {
+        single: bool,
         elem: Elem,
         target: Elem,
         rank: u8,
@@ -383,7 +391,7 @@ impl Kernel for Nll {
                     elem.ty(),
                 ))
             }
-            Nll::Sum { elem, target: class, rank, has_weight, is_mean } => {
+            Nll::Sum { elem, target: class, rank, has_weight, is_mean, single } => {
                 let rank = usize::from(*rank);
                 Box::new(nll_sum::NllSum::new(
                     target.settings([UNITS, 1, 1]),
@@ -405,6 +413,7 @@ impl Kernel for Nll {
                     (),
                     *has_weight,
                     *is_mean,
+                    *single,
                     class.ty(),
                     elem.ty(),
                 ))
@@ -457,7 +466,7 @@ impl Kernel for Nll {
 /// be too slow, and long rows have a kernel that shares them among threads.
 fn join_cross_entropy(softmax: Half, sum: Half) -> Option<Pair> {
     let kernel = sum.kernel.as_any().downcast_ref::<Nll>()?;
-    let &Nll::Sum { elem: Elem::F32, target, rank: 1, has_weight, is_mean } = kernel else {
+    let &Nll::Sum { elem: Elem::F32, target, rank: 1, has_weight, is_mean, single: false } = kernel else {
         return None;
     };
     let &[rows, classes, class_stride, code, _, input_stride, target_stride] = sum.words else {
@@ -640,7 +649,7 @@ pub(crate) fn nll_kernel(
         return super::copy::fill_zero(&mut queue, total, elem.nbytes());
     }
     let kernel =
-        Nll::Sum { elem, target: class, rank, has_weight, is_mean: is_mean && !is_divided };
+        Nll::Sum { elem, target: class, rank, has_weight, is_mean: is_mean && !is_divided, single: device.is_cuda() && input.dim() == 1 };
     let (losses, sums): ((&DataPtr, usize), (&DataPtr, usize)) = match &between {
         Some((losses, sums)) => ((losses, 0), (sums, 0)),
         None => (out, total),

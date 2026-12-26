@@ -10,6 +10,7 @@ from math import e, inf, nan, pi
 
 from . import _C
 from ._C import (
+    AcceleratorError,
     Generator,
     NotInTorch2rust,
     OutOfMemoryError,

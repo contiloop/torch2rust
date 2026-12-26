@@ -6,7 +6,7 @@ It is switched off until a program calls ``enable_experimental`` or gets the env
 """
 
 from .. import _C
-from .._C import OutOfMemoryError
+from .._C import AcceleratorError, OutOfMemoryError
 from .._C._cuda import (
     current_device,
     Stream,

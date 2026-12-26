@@ -159,6 +159,7 @@ fn threads_can_share_the_gpu() {
 #[test]
 fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
     let Some(_turn) = turn() else { return };
+    let expected = if GPU.is_cuda() { ErrorKind::Accelerator } else { ErrorKind::Index };
     let index = |values: &[i64]| Tensor::from_slice(values, [values.len() as i64]).to(GPU);
     // The rows are parts of a larger tensor, so that wrong accesses would be visible.
     let all = ops::zeros::call(&[3, 4], Some(ScalarType::Float), None, Some(GPU), None).unwrap();
@@ -192,7 +193,7 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
             // The call itself succeeds, because the GPU has not looked at the index yet.
             call(&index(&[2, wrong, 2])).unwrap();
             let error = backend::try_synchronize().unwrap_err();
-            assert_eq!(error.kind(), ErrorKind::Index, "{error}");
+            assert_eq!(error.kind(), expected, "{error}");
             assert!(error.message().contains(name), "{error}");
             // It is reported once.
             backend::synchronize();
@@ -207,12 +208,12 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
         backend::try_synchronize()
     };
     nll(&[0, -100, 3]).unwrap();
-    assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), ErrorKind::Index);
+    assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), expected);
     // A number that the CPU needs reports the error as well.
     call_and_drop(ops::gather::call(&row, 0, &index(&[9]), false));
     assert_eq!(
         ops::item::call(&ops::sum::call(&all, None).unwrap()).unwrap_err().kind(),
-        ErrorKind::Index
+        expected
     );
 }
 
@@ -519,4 +520,39 @@ fn waiting_ends_while_others_send_commands() {
         }
         is_done.store(true, Ordering::Relaxed);
     });
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_devices_have_separate_storage_queues_and_seeds() {
+    let Some(_turn) = turn() else { return };
+    if backend::device_count() < 2 {
+        println!("skipped, because fewer than two CUDA devices are visible");
+        return;
+    }
+    let other = Device::new(DeviceType::CUDA, 1);
+    let initial = backend::current_device();
+    let states = backend::get_rng_state_all();
+    backend::set_device(0);
+    backend::manual_seed(73);
+    let host = numbers(&[4, 5], CPU);
+    let x = host.to(GPU);
+    let used = used_bytes();
+    backend::set_device(1);
+    backend::manual_seed(89);
+    let before = used_bytes();
+    let y = x.to(other);
+    assert_eq!(y.device(), other);
+    assert!(used_bytes() > before);
+    let z = y.try_add(&y).unwrap();
+    assert_eq!(backend::initial_seed(), 89);
+    assert_eq!(x.try_add(&y).unwrap_err().kind(), ErrorKind::Runtime);
+    backend::set_device(0);
+    assert_eq!(backend::initial_seed(), 73);
+    assert_eq!(used_bytes(), used);
+    let back = z.to(GPU);
+    assert_eq!(back.device(), GPU);
+    assert_eq!(back.to_vec::<f32>(), host.try_add(&host).unwrap().to_vec::<f32>());
+    backend::set_rng_state_all(&states);
+    backend::set_device(initial);
 }

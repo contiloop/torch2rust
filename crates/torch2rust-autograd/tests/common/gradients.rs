@@ -225,9 +225,9 @@ fn check_error<T>(
     let expected = &record["error"];
     match result {
         Ok(_) => Err(Wrong::new(format!("{stage}: no {expected}"))),
-        Err(error) if error.kind().python_name() == expected.as_str().unwrap() => Ok(()),
+        Err(error) if error.kind().python_class_name() == expected.as_str().unwrap() => Ok(()),
         Err(error) => {
-            let what = format!("{stage}: {} instead of {expected}", error.kind().python_name());
+            let what = format!("{stage}: {} instead of {expected}", error.kind().python_class_name());
             Err(Wrong { what, error: Some(error) })
         }
     }
@@ -235,7 +235,7 @@ fn check_error<T>(
 
 fn succeed<T>(stage: &str, result: Result<T>) -> std::result::Result<T, Wrong> {
     result.map_err(|error| Wrong {
-        what: format!("{stage}: unexpected {}", error.kind().python_name()),
+        what: format!("{stage}: unexpected {}", error.kind().python_class_name()),
         error: Some(error),
     })
 }

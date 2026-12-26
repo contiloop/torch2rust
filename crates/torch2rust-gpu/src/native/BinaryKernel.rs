@@ -386,6 +386,10 @@ pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Resu
 }
 
 pub(crate) fn pow_kernel(iter: &TensorIterator) -> Result<()> {
+    torch2rust_c10::torch_check_not_implemented!(
+        !(iter.common_device().is_cuda() && iter.common_dtype() == torch2rust_c10::ScalarType::Bool),
+        "pow_cuda not implemented for Bool"
+    );
     if iter.common_dtype().is_complex_type() {
         return super::complex::pointwise(iter, super::complex::Op::Pow, None);
     }

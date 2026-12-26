@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial c10/util/Exception.h (missing: Backtrace, Error::add_context, BufferError, LinAlgError, SyntaxError, AcceleratorError, DistError)
+//   partial c10/util/Exception.h (missing: Backtrace, Error::add_context, BufferError, LinAlgError, SyntaxError, DistError)
 //   partial c10/util/Exception.cpp (missing: Error::what, GetExceptionString)
 //   merged  torch/headeronly/util/Exception.h
 
@@ -58,9 +58,16 @@ error_kinds! {
     Unpickling = 11, "pickle.UnpicklingError";
     /// A panic that was caught at the edge to C or Python.
     Internal = 12, "RuntimeError";
+    /// A failure reported by an accelerator while executing an operator.
+    Accelerator = 13, "torch2rust.AcceleratorError";
 }
 
 impl ErrorKind {
+    /// The unqualified name returned by Python's type(error).__name__.
+    pub fn python_class_name(self) -> &'static str {
+        self.python_name().rsplit('.').next().expect("an exception has a name")
+    }
+
     /// The status code of the C interface.
     pub const fn code(self) -> i32 {
         self as i32

@@ -33,16 +33,16 @@ def logical_values(call, result):
     if "results" not in result:
         return result
     op, args = call["op"], call["args"]
-    if op == "nll_loss2d_forward" and args["reduction"] == 0:
+    if op in ("nll_loss2d_forward", "nll_loss2d_forward.output") and args["reduction"] == 0:
         # NLLLoss2d.cu returns without writing total_weight. Passing 12 and 42
         # to the out variant returns 12 and 42 respectively. The equivalent
         # CUDA row loss initializes it, as does LossNLL2d.cpp. Check only that
         # scalar by this path, keeping the spatial loss and both layouts.
         x = aten_ops.convert(args["self"], "cuda")
         target = aten_ops.convert(args["target"], "cuda")
-        weight = aten_ops.convert(args["weight"], "cuda")
+        weight = aten_ops.convert(args.get("weight"), "cuda")
         rows = x.movedim(1, -1).reshape(target.numel(), x.size(1))
-        _, total = torch.ops.aten.nll_loss_forward(rows, target.flatten(), weight, 0, args["ignore_index"])
+        _, total = torch.ops.aten.nll_loss_forward(rows, target.flatten(), weight, 0, args.get("ignore_index", -100))
         result["results"][1]["values"] = aten_ops.describe(total, [], True)["values"]
         return result
     if op == "native_group_norm_backward":
@@ -97,7 +97,17 @@ def worker(pipe, gradients):
             return [offset + len(arrays), list(grad.stride())]
 
         try:
-            if gradients:
+            if (not gradients and call["op"] == "scaled_dot_product_attention"
+                    and call["args"]["value"]["dtype"] == "float32" and call["args"]["value"]["offset"] % 4):
+                # PyTorch 2.12.1's efficient CUDA kernel faults on a value
+                # pointer shifted by seven floats. A clone keeps every
+                # logical element, the layout and dtype but aligns the base.
+                # Our Rust call still uses the original unaligned storage.
+                args = {k: aten_ops.convert(v, "cuda") for k, v in call["args"].items()}
+                args["value"] = args["value"].clone()
+                output = torch.ops.aten.scaled_dot_product_attention(**args)
+                result = {"results": [aten_ops.describe(output, list(aten_ops.flat_tensors(args)), True)]}
+            elif gradients:
                 result = autograd_ops.gradients(call, store, device="cuda")
             else:
                 # This flag asks describe() for elements. The execution device is the second argument.

@@ -386,6 +386,13 @@ macro_rules! min_max_all {
                 self_.device() == out.device(),
                 "input and output must be on the same device"
             );
+            if self_.device().is_cuda() {
+                torch_check!(
+                    self_.dtype() == out.dtype(),
+                    "{}_all: provided dtype must match dtype of result. Got {} and {}.",
+                    stringify!($name), out.dtype(), self_.dtype()
+                );
+            }
             torch_check!(
                 can_cast(self_.dtype(), out.dtype()),
                 "result type {} can't be cast to the desired output type {}",

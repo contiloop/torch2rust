@@ -160,6 +160,9 @@ pub fn index_add_out(
     kernel: impl FnOnce(&Tensor, i64, &Tensor) -> Result<()>,
 ) -> Result<()> {
     // With one dimension, the original still finds that the index is out of range.
+    if out.device().is_cuda() && index.numel() > 0 && out.try_size(dim)? == 0 && out.dim() > 1 {
+        return Err(torch2rust_c10::torch_error!(Accelerator, "index_add: index out of range"));
+    }
     if out.dim() > 1 && out.numel() == 0 {
         return Ok(());
     }
@@ -392,6 +395,12 @@ pub fn index_select_out(
         "index_select(): Index to scalar can have only 1 value, got {} value(s)",
         index.numel()
     );
+    if self_.device().is_cuda() {
+        torch2rust_c10::torch_check_not_implemented!(
+            matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
+            "index_select_out_cuda_impl not implemented for {}", index.dtype()
+        );
+    }
     torch_check!(
         matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
         "index_select(): Expected dtype int32 or int64 for index"
@@ -550,7 +559,10 @@ pub fn nonzero_out(
     let total = if self_.numel() == 0 { 0 } else { count(self_)? };
     let shape = [total, self_.dim()];
     if resize_output(out, &shape)? {
-        ops::as_strided_::call(out, &shape, &[1, total], None)?;
+        // CUDA transposes a contiguous [rank, count] allocation. Empty
+        // dimensions contribute one to its strides, including for unbind.
+        let stride = if self_.device().is_cuda() { total.max(1) } else { total };
+        ops::as_strided_::call(out, &shape, &[1, stride], None)?;
     }
     if out.numel() != 0 {
         write(self_, out)?;

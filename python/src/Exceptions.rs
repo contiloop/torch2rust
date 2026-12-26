@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/Exceptions.h (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
-//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.h (missing: LinAlgError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, the errors of torch.distributed)
 
 //! Errors on their way from Rust to Python and back. This is the only place where a kind of error
 //! becomes an exception.
@@ -22,6 +22,13 @@ create_exception!(
     OutOfMemoryError,
     PyRuntimeError,
     "Raised when a device is out of memory"
+);
+
+create_exception!(
+    torch2rust,
+    AcceleratorError,
+    PyRuntimeError,
+    "Raised when a device reports an execution error"
 );
 
 /// Exceptions of Python that travel through Rust code, for example from a hook through `backward`. An
