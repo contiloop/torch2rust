@@ -58,3 +58,24 @@ def outputs(device, shape, out):
 
 def randperm():
     yield call("randperm.out", "cpu", True, n=R.choice([4, 0, -1]), out=T([0], R.choice(["int64", "int32", "uint8"])))
+
+
+def distributions():
+    for name, args in [
+        ("exponential_", {"lambd": 1.25}),
+        ("cauchy_", {"median": -0.5, "sigma": 2.0}),
+        ("geometric_", {"p": 0.25}),
+        ("log_normal_", {"mean": 0.25, "std": 0.5}),
+    ]:
+        for kind in ["float16", "bfloat16", "float32", "float64", "int64", "bool", "complex64"]:
+            yield call(name, "cpu", True, self=T([3], kind), **args)
+        for size in [[], [0]]:
+            yield call(name, "cpu", True, self=T(size), **args)
+        yield call(name, "cpu", True, self=T([2]), **(args | {list(args)[-1]: 0.0}))
+    for size in [[], [0], [2, 3]]:
+        a = T(size)
+        yield call("randint_like", "cpu", True, self=a, high=9)
+        yield call("randint_like.low_dtype", "cpu", True, self=a, low=-2, high=8, dtype=dtype("int64"))
+        yield call("randint_like.Tensor", "cpu", True, self=a, high=T([], "int64", value=[7])) | {"device_reference": True}
+    yield call("randint_like.Tensor", "cpu", True, self=T([4]), high=T([1], "int64", value=[7])) | {"device_reference": True}
+    yield call("normal_functional", "cpu", True, self=T([3, 7], "float32", "permuted"), mean=0.5, std=1.5)

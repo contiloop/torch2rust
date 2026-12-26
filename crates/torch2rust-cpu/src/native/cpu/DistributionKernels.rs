@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/DistributionKernels.cpp (missing: cauchy_kernel, exponential_kernel, geometric_kernel, log_normal_kernel, the paths through MKL)
+//   partial aten/src/ATen/native/cpu/DistributionKernels.cpp (missing: the paths through MKL)
 //   merged  aten/src/ATen/native/cpu/DistributionTemplates.h
 
 //! Fills tensors with random numbers.
@@ -307,5 +307,28 @@ pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()
             unsafe { place.write(T::from_scalar(Scalar::Long(value))) };
         }
         Ok(())
+    })
+}
+
+pub fn sample_kernel(iter: &mut TensorIterator, law: torch2rust_aten::native::distributions::Distribution, generator: Option<&Generator>) -> Result<()> {
+    use torch2rust_aten::native::distributions::Distribution::*;
+    at_dispatch_ordinary_types!(iter.dtype(0), "sample", T => {
+        let cast = |x| T::from_scalar(Scalar::Double(x));
+        match law {
+            Cauchy(median,sigma) => fill_from_units(iter,generator,0f64,|u| cast(f64::affine((std::f64::consts::PI*(u-0.5)).tan(),sigma,median))),
+            Exponential(lambda) => fill_from_units(iter,generator,0f64,|u| cast((-1./lambda)*(-u).ln_1p())),
+            Geometric(p) => {
+                let log = (-p).ln_1p();
+                fill_from_units(iter,generator,0f64,|u| {
+                    let v = (u.ln()/log).ceil();
+                    if T::SCALAR_TYPE.is_integral_type(false) { T::from_scalar(Scalar::Long(v as i64)) } else { cast(v) }
+                })
+            }
+            LogNormal(mean,std) => {
+                // Even contiguous tensors of 16 or more use the generator's cached double.
+                let normal = NormalDistribution::<f64>::new(mean,std);
+                fill_from(iter,generator,|g| cast(normal.sample(g).exp()))
+            }
+        }
     })
 }

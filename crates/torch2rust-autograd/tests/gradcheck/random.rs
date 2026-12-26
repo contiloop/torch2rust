@@ -15,4 +15,8 @@ pub(super) const NOT_CHECKED: &[&str] = &[
     "RandomBackward1",
     "RandomBackward2",
     "UniformBackward0",
+    "CauchyBackward0",
+    "ExponentialBackward0",
+    "GeometricBackward0",
+    "LogNormalBackward0",
 ];

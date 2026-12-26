@@ -2,6 +2,10 @@
 
 kernel_family! { random
     CpuKernels {
+        exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, random::sample_kernel),
+        geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, random::sample_kernel),
+        cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, random::sample_kernel),
+        log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, random::sample_kernel),
         // Random numbers.
         random_: |a, generator| distributions::random_(a, generator, random::random_kernel),
         random__from: |a, from, to, generator| {

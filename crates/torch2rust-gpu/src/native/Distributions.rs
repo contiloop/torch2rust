@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: cauchy, exponential, gamma, geometric, log_normal, multinomial)
-//   partial aten/src/ATen/native/mps/kernels/Distributions.metal (missing: cauchy, exponential, gamma, geometric, log_normal)
+//   partial aten/src/ATen/native/mps/operations/Distributions.mm (missing: gamma, multinomial)
+//   partial aten/src/ATen/native/mps/kernels/Distributions.metal (missing: gamma)
 //   replaced aten/src/ATen/native/cuda/DistributionBernoulli.cu
 //   replaced aten/src/ATen/native/cuda/DistributionNormal.cu
 //   replaced aten/src/ATen/native/cuda/DistributionRandomKernel.cu
@@ -74,6 +74,10 @@ enum Distribution {
     Uniform,
     /// With the mean `a` and the standard deviation `b`.
     Normal,
+    LogNormal,
+    Exponential,
+    Geometric,
+    Cauchy,
     /// 1 with the probability `a`, else 0.
     Bernoulli,
     /// 1 with the probability in a tensor.
@@ -108,6 +112,16 @@ fn write_real<E: Numeric, P: Numeric, F: Float>(
             E::cast_from(select(F::cast_from(E::cast_from(y)) >= b, a, y))
         } else if comptime![distribution == Distribution::Normal] {
             E::cast_from(a + b * x)
+        } else if comptime![distribution == Distribution::LogNormal] {
+            E::cast_from((a+b*x).exp())
+        } else if comptime![distribution == Distribution::Cauchy] {
+            let angle = (x - F::new(0.5_f32)) * F::new(std::f32::consts::PI);
+            E::cast_from(a + b * (angle.sin()/angle.cos()))
+        } else if comptime![distribution == Distribution::Exponential] {
+            let u = select(x == F::new(0_f32), F::new(5.960_464_5e-8_f32), x);
+            E::cast_from(-u.ln()/a)
+        } else if comptime![distribution == Distribution::Geometric] {
+            E::cast_from(((-x).log1p()/(-a).log1p()).floor()+F::from_int(1))
         } else if comptime![distribution == Distribution::Bernoulli] {
             E::cast_from(x < a)
         } else {
@@ -155,7 +169,7 @@ fn random_real<E: Numeric, P: Numeric, F: Float>(
         values[2] = F::cast_from(fraction(y));
         values[3] = F::cast_from(fraction(z));
         }
-        if comptime![distribution == Distribution::Normal] {
+        if comptime![distribution == Distribution::Normal || distribution == Distribution::LogNormal] {
             // Box-Muller: two uniform numbers are the angle and the distance of a random point.
             #[unroll]
             for pair in 0..2u32 {
@@ -356,6 +370,17 @@ fn real(
         .real(float, a)
         .real(float, b);
     queue(device)?.push(command)
+}
+
+pub(crate) fn sample_kernel(iter: &mut TensorIterator, law: torch2rust_aten::native::distributions::Distribution, generator: Option<&Generator>) -> Result<()> {
+    use torch2rust_aten::native::distributions::Distribution::*;
+    let (kind, params) = match law {
+        LogNormal(m,s) => (Distribution::LogNormal,(m,s)),
+        Exponential(rate) => (Distribution::Exponential,(rate,0.)),
+        Geometric(p) => (Distribution::Geometric,(p,0.)),
+        Cauchy(m,s) => (Distribution::Cauchy,(m,s)),
+    };
+    real(iter, kind, params, generator)
 }
 
 pub(crate) fn uniform_kernel(

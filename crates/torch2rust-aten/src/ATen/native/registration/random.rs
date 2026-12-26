@@ -13,6 +13,7 @@ kernel_family! { random
     CompositeExplicitAutogradKernels {
         bernoulli: distributions::bernoulli,
         bernoulli_p: distributions::bernoulli_p,
+        normal_functional: |x, mean, std, g| crate::ops::normal_::call(&crate::ops::clone::call(x, None)?, mean, std, g),
         normal_float_float: tensor_factories::normal_float_float,
         normal_float_float_out: tensor_factories::normal_float_float_out,
         rand: tensor_factories::rand,
@@ -20,6 +21,12 @@ kernel_family! { random
         rand_like: tensor_factories::rand_like,
         rand_like_generator: tensor_factories::rand_like_generator,
         rand_out: tensor_factories::rand_out,
+        randint_like: |x, h, t, l, d, p, m| tensor_factories::randint_like(x, 0, h, None, t, l, d, p, m),
+        randint_like_generator: |x, h, g, t, l, d, p, m| tensor_factories::randint_like(x, 0, h, g, t, l, d, p, m),
+        randint_like_low_dtype: |x, lo, h, t, l, d, p, m| tensor_factories::randint_like(x, lo, h, None, t, l, d, p, m),
+        randint_like_low_generator_dtype: tensor_factories::randint_like,
+        randint_like_tensor: |x, h, t, l, d, p, m| tensor_factories::randint_like_tensor_generator(x, h, None, t, l, d, p, m),
+        randint_like_tensor_generator: tensor_factories::randint_like_tensor_generator,
         randint: tensor_factories::randint,
         randint_generator: tensor_factories::randint_generator,
         randint_generator_out: tensor_factories::randint_generator_out,
@@ -37,6 +44,10 @@ kernel_family! { random
         randperm_out: tensor_factories::randperm_out,
     }
     MetaKernels {
+        exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, |_,_,_| Ok(())),
+        geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, |_,_,_| Ok(())),
+        cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, |_,_,_| Ok(())),
+        log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, |_,_,_| Ok(())),
         bernoulli_: |self_, p, generator| random::bernoulli_(self_, p, generator, |_, _| Ok(())),
         bernoulli__float: |self_, p, generator| {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))

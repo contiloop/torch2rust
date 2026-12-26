@@ -79,3 +79,20 @@ def cases():
         yield torch.get_rng_state()
 
     yield Case("states", "states", seeded(5, lambda: list(states())), args={"seed": 5})
+
+    for name, params in [
+        ("exponential_", (1.25,)),
+        ("geometric_", (0.25,)),
+        ("cauchy_", (-0.5, 2.0)),
+        ("log_normal_", (0.25, 0.5)),
+    ]:
+        for dtype in DTYPES[:-1] if name == "geometric_" else FLOATS:
+            for count, step in [(1, 1), (15, 2), (16, 1), (33, 2), (321, 1)]:
+                def sample(name=name, params=params, dtype=dtype, count=count, step=step):
+                    gen = torch.Generator().manual_seed(7)
+                    x = empty(count * step, dtype)[::step]
+                    getattr(x, name)(*params, generator=gen)
+                    return [x.contiguous(), gen.get_state(), torch.randn(3, generator=gen)]
+
+                args = {"dtype": dtype, "count": count, "step": step, "name": name, "params": params}
+                yield Case(f"fill {args}", "fill", sample, args=args)

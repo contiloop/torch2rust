@@ -5,6 +5,10 @@ mod distribution_kernels;
 
 kernel_family! { random
     GpuKernels {
+        exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, distribution_kernels::sample_kernel),
+        geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, distribution_kernels::sample_kernel),
+        cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, distribution_kernels::sample_kernel),
+        log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, distribution_kernels::sample_kernel),
         bernoulli_out: distributions::bernoulli_out,
         normal: distributions::normal_tensor_float,
         normal_float_tensor: distributions::normal_float_tensor,

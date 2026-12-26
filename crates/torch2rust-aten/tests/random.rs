@@ -330,3 +330,32 @@ fn a_shared_generator_is_locked_for_each_draw() {
     expected.sort();
     assert_eq!(blocks, expected);
 }
+
+#[test]
+fn fills_and_following_draws() {
+    let suite = suite();
+    for case in cases(&suite, "fill") {
+        let g = generator(SEED);
+        let [n, step] = ["count", "step"].map(|k| case.args[k].as_i64().unwrap());
+        let x = ops::slice::call(&empty(n * step, dtype(case)), 0, None, None, step).unwrap();
+        let params = &case.args["params"];
+        let a = params[0].as_f64().unwrap();
+        let b = || params[1].as_f64().unwrap();
+        match case.args["name"].as_str().unwrap() {
+            "exponential_" => ops::exponential_::call(&x, a, Some(&g)),
+            "geometric_" => ops::geometric_::call(&x, a, Some(&g)),
+            "cauchy_" => ops::cauchy_::call(&x, a, b(), Some(&g)),
+            "log_normal_" => ops::log_normal_::call(&x, a, b(), Some(&g)),
+            name => panic!("{name}"),
+        }
+        .unwrap();
+        check(case, &x.contiguous());
+        assert!(
+            meaningful(&state(&g)) == meaningful(&case.outputs[1].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(&g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[2]);
+    }
+}

@@ -520,3 +520,53 @@ fn waiting_ends_while_others_send_commands() {
         is_done.store(true, Ordering::Relaxed);
     });
 }
+
+#[test]
+fn transformed_draws_repeat_and_match_their_cdfs() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 65537;
+    // Dvoretzky-Kiefer-Wolfowitz and a union bound over four distributions.
+    let limit = ((8.0e12_f64).ln() / (2.0 * N as f64)).sqrt();
+    for kind in 0..4 {
+        let sample = || {
+            let g = generator(19);
+            let x = empty(N, ScalarType::Float);
+            match kind {
+                0 => ops::exponential_::call(&x, 2., Some(&g)),
+                1 => ops::cauchy_::call(&x, 1., 2., Some(&g)),
+                2 => ops::geometric_::call(&x, 0.25, Some(&g)),
+                _ => ops::log_normal_::call(&x, 1., 0.5, Some(&g)),
+            }
+            .unwrap()
+            .to_vec::<f32>()
+        };
+        let values = sample();
+        assert!(values == sample());
+        let check = |x: f64, expected: f64| {
+            let observed = values.iter().filter(|v| f64::from(**v) <= x).count() as f64 / N as f64;
+            assert!(
+                (observed - expected).abs() <= limit,
+                "distribution {kind} at {x}: {observed} vs {expected}"
+            );
+        };
+        for i in 1..20 {
+            let p = f64::from(i) / 20.;
+            match kind {
+                0 => check(-(-p).ln_1p() / 2., p),
+                1 => check(1. + 2. * (std::f64::consts::PI * (p - 0.5)).tan(), p),
+                2 => check(f64::from(i), 1. - 0.75_f64.powi(i)),
+                _ => {
+                    // Integrate the standard normal density by its Taylor series on [-2,2].
+                    let z = (p - 0.5) * 4.;
+                    let mut term = z;
+                    let mut integral = z;
+                    for k in 1..24 {
+                        term *= -z * z / (2. * f64::from(k));
+                        integral += term / f64::from(2 * k + 1);
+                    }
+                    check((1. + 0.5 * z).exp(), 0.5 + integral / std::f64::consts::TAU.sqrt());
+                }
+            }
+        }
+    }
+}
