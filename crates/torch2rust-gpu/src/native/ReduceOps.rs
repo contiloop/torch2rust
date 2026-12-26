@@ -629,6 +629,9 @@ impl<'a> Reduction<'a> {
             (Combine::Min, Elem::F32 | Elem::F64) => f64::INFINITY.into(),
             (Combine::Max, Elem::I64) => i64::MIN.into(),
             (Combine::Min, Elem::I64) => i64::MAX.into(),
+            (Combine::Min, Elem::U16) => u16::MAX.into(),
+            (Combine::Min, Elem::U32) => u32::MAX.into(),
+            (Combine::Min, Elem::U64) => Scalar::Long(-1),
             (Combine::Max, Elem::I8) => i64::from(i8::MIN).into(),
             (Combine::Min, Elem::I8) => i64::from(i8::MAX).into(),
             (Combine::Max, Elem::I16) => i64::from(i16::MIN).into(),
@@ -740,8 +743,8 @@ fn reduce(
     change: impl FnOnce(&mut Reduction),
 ) -> Result<()> {
     let (map, combine, finish) = steps;
-    let input = Elem::computed(iter.dtype(1), combine.name())?;
-    let out = Elem::computed(iter.dtype(0), combine.name())?;
+    let input = Elem::reduction(iter.common_device(), iter.dtype(1), combine.name())?;
+    let out = Elem::reduction(iter.common_device(), iter.dtype(0), combine.name())?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let a = Operand { memory: memory(1)?, elem: input };
@@ -868,12 +871,12 @@ fn reduce_pair(
     let [a, b, out] = [0, 1, 2].map(|arg| operands.meta(arg));
     let operand = |meta: &TensorMeta| -> Result<Operand> {
         let memory = locked.guard().data_ptr(meta.storage()?)?;
-        Ok(Operand { memory, elem: Elem::computed(meta.dtype(), name)? })
+        Ok(Operand { memory, elem: Elem::reduction(meta.device(), meta.dtype(), name)? })
     };
     let mut dims = Dims::select(&[a, b], a.sizes(), &[0]);
     let start = out.storage_offset() as usize * out.itemsize();
     dims.walks.push(Walk { start, strides: Numbers::from_elem(0, 1) });
-    let state = Elem::computed(a.dtype(), name)?;
+    let state = Elem::reduction(a.device(), a.dtype(), name)?;
     let mut reduction = Reduction::new(
         [operand(a)?, operand(b)?, operand(out)?],
         dims,
@@ -903,7 +906,7 @@ pub(crate) fn extremum_all_kernel(input: &Tensor, out: &Tensor, is_max: bool) ->
 
 /// Whether two tensors have equal elements everywhere. Waits for the answer.
 pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
-    let elems = [0, 1].map(|arg| Elem::computed(iter.dtype(arg), "equal"));
+    let elems = [0, 1].map(|arg| Elem::stored(iter.dtype(arg), "equal"));
     let [a, b] = elems;
     let (a, b) = (a?, b?);
     let device = iter.common_device();
@@ -921,7 +924,7 @@ pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
         ];
         let mut reduction =
             Reduction::new(operands, dims, Map::IsDifferent, Combine::Max, Finish::Nothing);
-        reduction.state = Elem::computed(iter.common_dtype(), "equal")?;
+        reduction.state = Elem::stored(iter.common_dtype(), "equal")?.opmath();
         reduction.run(device)?;
     }
     let mut is_different = [0];

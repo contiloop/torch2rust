@@ -1,8 +1,8 @@
 # NVIDIA GPUs, an experiment
 
-**Nobody has run this on an NVIDIA GPU yet, so results can be wrong.** The kernels for the GPU of a Mac are also compiled
-for CUDA. They were checked on a Mac, and a test translates all of them to PTX, the assembly language of NVIDIA. That
-says nothing about their results there.
+**CUDA remains experimental and off by default.** Part of the suite ran on an RTX 3090. The new kernels, device
+selection and cross-device copies still need testing on NVIDIA hardware. The PTX checks on GitHub compile the
+kernels without executing them.
 
 ## Switching it on
 
@@ -31,16 +31,23 @@ The first use of the device prints a warning.
 
 ## What differs from PyTorch
 
-- Only the first GPU is used.
-- There is no `float64` on the device. Calls that need it are a `NotImplementedError`.
-- As on `mps`, half precision can be stored but not computed with, and random numbers are not those of PyTorch.
+- Each visible GPU has a queue, allocator and random generator. Indices follow `CUDA_VISIBLE_DEVICES`.
+  `cuda` selects the current device of the thread. Use `with torch.cuda.device(1):` to select one temporarily.
+  Cross-device copies transfer bytes through host memory. Computation stays on the GPU.
+- CUDA supports double precision. Half precision reductions accumulate in float32. Random numbers repeat
+  with the same seed but differ from PyTorch's.
+- Streams on a device share its queue. A stream query waits for that queue, and recording an event waits
+  for completion. Event timing uses a host clock and includes host work between recordings. The same timing
+  limitation applies to MPS events. Nonzero priorities and interprocess events are unsupported.
+- `memory_stats()` reports current and peak allocated bytes and current reserved bytes. The process memory
+  limit applies to live allocations managed by torch2rust. The driver and CubeCL can reserve additional memory.
 - One tensor can have at most a quarter of the memory of the GPU.
 - It is slower than it could be: no kernel uses the matrix units of these GPUs, and commands are not joined.
 
 ## Trying it
 
 This compares calls with PyTorch on the same NVIDIA GPU. The second Python environment uses the CUDA 12.6 wheel.
-The usual environment stays on the CPU. The experiment is still unverified on NVIDIA hardware.
+The usual environment stays on the CPU. The new functionality awaits a hardware run.
 
 ```sh
 git clone https://github.com/contiloop/torch2rust && cd torch2rust

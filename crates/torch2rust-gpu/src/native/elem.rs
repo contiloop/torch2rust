@@ -86,6 +86,25 @@ impl Elem {
         }
     }
 
+    /// Equality accepts bare unsigned integers on both devices. Metal also
+    /// provides ordered comparisons, dot products and reductions on these types.
+    pub fn comparison(
+        device: Device,
+        dtype: ScalarType,
+        name: &str,
+        equality: bool,
+    ) -> Result<Self> {
+        if equality || device.is_mps() {
+            Self::stored(dtype, name)
+        } else {
+            Self::computed(dtype, name)
+        }
+    }
+
+    pub fn reduction(device: Device, dtype: ScalarType, name: &str) -> Result<Self> {
+        Self::comparison(device, dtype, name, false)
+    }
+
     /// Preserve the storage type for strides and bindings. Widen only intermediate values.
     pub fn opmath(self) -> Self {
         match self {

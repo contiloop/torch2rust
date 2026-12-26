@@ -38,7 +38,7 @@
 //!
 //! # Kernels for GPUs of NVIDIA
 //!
-//! `cuda` gets the same kernels, but nobody can run them there yet. So keep to these rules, some of which a
+//! `cuda` gets the same kernels, with limited hardware coverage. So keep to these rules, some of which a
 //! Mac does not enforce. The tests in `recorder` look at every kernel and command that the suites cause.
 //!
 //! - A command has at most [`MAX_GROUPS`] groups in the second and in the third direction.

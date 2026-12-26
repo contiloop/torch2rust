@@ -301,6 +301,9 @@ impl Round<'_> {
             .dims(&values.1.strides)
             .dims(&self.places.1.strides);
         queue.push(match (self.elem.opmath(), self.is_max) {
+            (Elem::U16, false) => command.i64(u16::MAX.into()),
+            (Elem::U32, false) => command.i64(u32::MAX.into()),
+            (Elem::U64, false) => command.i64(-1),
             (Elem::I8, true) => command.i64(i8::MIN.into()),
             (Elem::I8, false) => command.i64(i8::MAX.into()),
             (Elem::I16, true) => command.i64(i16::MIN.into()),
@@ -385,7 +388,7 @@ fn run(
 
 /// `argmax` and `argmin`. The iterator has one reduced dimension.
 pub(crate) fn arg_kernel(iter: &TensorIterator, is_max: bool) -> Result<()> {
-    let elem = Elem::computed(iter.dtype(1), if is_max { "argmax" } else { "argmin" })?;
+    let elem = Elem::reduction(iter.common_device(), iter.dtype(1), if is_max { "argmax" } else { "argmin" })?;
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     let memory = [memory(1)?, memory(0)?];
@@ -407,7 +410,7 @@ pub(crate) fn extremum_dim_kernel(
     indices: &Tensor,
     is_max: bool,
 ) -> Result<()> {
-    let elem = Elem::computed(self_.dtype(), if is_max { "max" } else { "min" })?;
+    let elem = Elem::reduction(self_.device(), self_.dtype(), if is_max { "max" } else { "min" })?;
     let operands = KernelOperands::new([
         (self_, Access::Read),
         (indices, Access::Write),

@@ -275,7 +275,12 @@ fn tanh_backward<F: Float>(grad: F, y: F) -> F {
 }
 
 pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
-    let compute = Elem::computed(iter.common_dtype(), &format!("{op:?}"))?;
+    let name = format!("{op:?}");
+    let compute = match op {
+        Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge =>
+            Elem::comparison(iter.common_device(), iter.common_dtype(), &name, matches!(op, Binary::Eq | Binary::Ne))?,
+        _ => Elem::computed(iter.common_dtype(), &name)?,
+    };
     elementwise(iter, compute, op, &[])
 }
 

@@ -63,6 +63,9 @@ def same_values(a, b):
 
 
 def run_call(call):
+    # The CPU lacks several unsigned kernels that PyTorch provides on Metal.
+    if call.get("device_reference") and HAS_MPS:
+        return aten_ops.run_on(dict(call, device="cpu"), "mps")
     arguments = {name: on_cpu(value) for name, value in call["args"].items()}
     cpu = aten_ops.run_on(dict(call, args=arguments, device="cpu"), "cpu")
     if "not implemented for" in cpu.get("message", ""):

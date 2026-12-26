@@ -9,7 +9,7 @@
 //!
 //! Between two tensors on the GPU, a kernel copies and converts. Between the devices, bytes are
 //! copied without changing their type, and the GPU does the rest: it converts, and it follows the
-//! strides. Only `float64`, which the GPU does not have, is converted on the CPU.
+//! strides. Metal cannot store doubles, so a CPU double is converted before transfer.
 
 use super::elem::Elem;
 use super::loops::{Operand, Operation, V, elementwise, run};

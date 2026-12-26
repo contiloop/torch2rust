@@ -108,7 +108,7 @@ With no argument, the command runs all three and shares a build between them.
 
 ## Prepare a run on an NVIDIA GPU
 
-Nobody has verified the experimental device on NVIDIA hardware. Keep it off outside the tests.
+Only part of the experimental backend has run on NVIDIA hardware. Keep it off outside the tests.
 Run `gh workflow run nvidia.yml --ref BRANCH` or push to `nvidia/*`. Before renting, check the green run's commit
 and download its artifact on the Mac. In a fresh folder under the checkout, run
 
