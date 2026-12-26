@@ -332,3 +332,24 @@ pub fn linalg_vector_norm_jvp(
 ) -> Result<Tensor> {
     norm_jvp(x, t, Some(p), y, dims.unwrap_or_default(), keep)
 }
+
+pub fn logsumexp_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    result: &Tensor,
+    dim: &[i64],
+    keep: bool,
+) -> Result<Tensor> {
+    let restore = |v: &Tensor| restore_reduced_dims(v, dim, keep || x.dim() == 0);
+    restore(grad)?.try_mul(&conj(&x.try_sub(&restore(result)?)?.try_exp()?)?)
+}
+
+pub fn nansum_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    keep: bool,
+) -> Result<Tensor> {
+    sum_backward(grad, &x.sizes(), dims, keep)?
+        .try_mul(&ops::logical_not::call(&ops::isnan::call(x)?)?)
+}

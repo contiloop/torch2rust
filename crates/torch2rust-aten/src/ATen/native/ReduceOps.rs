@@ -801,8 +801,11 @@ pub fn gradient(x: &Tensor, dims: &[i64], steps: &[Spacing], order: i64) -> Resu
 }
 
 pub fn sum_to_size(x: &Tensor, size: &[i64]) -> Result<Tensor> {
-    torch_check!(crate::expand_utils::is_expandable_to(size, &x.sizes()),
-        "size {size:?} is not expandable to size {:?}.", x.sizes());
+    torch_check!(
+        crate::expand_utils::is_expandable_to(size, &x.sizes()),
+        "size {size:?} is not expandable to size {:?}.",
+        x.sizes()
+    );
     if size.is_empty() { ops::sum::call(x, None) } else { crate::expand_utils::sum_to(x, size) }
 }
 
@@ -819,4 +822,107 @@ pub fn is_nonzero(x: &Tensor) -> Result<bool> {
         Scalar::ComplexDouble(z) => z.re != 0.0 || z.im != 0.0,
         value => !value.equal(0i64),
     })
+}
+
+pub fn count_nonzero(x: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    let mask = if x.dtype() == ScalarType::Bool { x.shallow_clone() } else { x.try_ne_scalar(0)? };
+    ops::sum_dim_intlist::call(&mask, Some(dims), false, None)
+}
+
+fn without_nan(x: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {
+    torch_check!(
+        !x.device().is_cpu() || !x.is_complex(),
+        "nansum on CPU does not support complex inputs"
+    );
+    if x.dtype().is_integral_type(true) {
+        return Ok(x.shallow_clone());
+    }
+    let x = ops::to_dtype::call(x, dtype.unwrap_or(x.dtype()), false, false, None)?;
+    torch2rust_c10::torch_check_not_implemented!(
+        x.is_floating_point() || (x.is_complex() && !x.device().is_cpu()),
+        "nansum not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    ops::masked_fill_scalar::call(&x, &ops::isnan::call(&x)?, 0.into())
+}
+
+pub fn nansum(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+) -> Result<Tensor> {
+    ops::sum_dim_intlist::call(&without_nan(x, dtype)?, dim, keep, dtype)
+}
+
+pub fn nansum_out(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    ops::sum_intlist_out::call(&without_nan(x, dtype.or(Some(out.dtype())))?, dim, keep, dtype, out)
+}
+
+fn nanmean_factor(x: &Tensor, dim: Option<&[i64]>, keep: bool) -> Result<Tensor> {
+    torch_check!(
+        x.is_floating_point() || x.is_complex(),
+        "nanmean(): expected input to have floating point or complex dtype but got {}",
+        x.dtype()
+    );
+    let valid = ops::logical_not::call(&ops::isnan::call(x)?)?;
+    ops::sum_dim_intlist::call(&valid, dim, keep, None)
+}
+
+pub fn nanmean(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+) -> Result<Tensor> {
+    let count = nanmean_factor(x, dim, keep)?;
+    ops::div::call(&ops::nansum::call(x, dim, keep, dtype)?, &count)
+}
+
+pub fn nanmean_out(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let count = nanmean_factor(x, dim, keep)?;
+    ops::nansum_out::call(x, dim, keep, dtype, out)?;
+    ops::div_::call(out, &count)
+}
+
+fn logsumexp_dtype(x: &Tensor) -> ScalarType {
+    if x.dtype().is_integral_type(true) { torch2rust_c10::get_default_dtype() } else { x.dtype() }
+}
+
+pub fn logsumexp(x: &Tensor, dims: &[i64], keep: bool) -> Result<Tensor> {
+    let out = ops::empty::call(&[0], Some(logsumexp_dtype(x)), None, Some(x.device()), None, None)?;
+    logsumexp_out(x, dims, keep, &out)
+}
+
+pub fn logsumexp_out(x: &Tensor, dims: &[i64], keep: bool, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.is_floating_point() || out.is_complex(),
+        "logsumexp(): Expected floating point type for result tensor, but got: {}",
+        out.dtype()
+    );
+    let x = ops::to_dtype::call(x, logsumexp_dtype(x), false, false, None)?;
+    if x.numel() == 0 {
+        ops::sum_intlist_out::call(&x.try_exp()?, Some(dims), keep, None, out)?;
+        return ops::log_::call(out);
+    }
+    let max = ops::amax::call(&ops::real::call(&x)?, dims, true)?;
+    let infinite = ops::abs::call(&max)?.try_eq_scalar(f64::INFINITY)?;
+    let shift = ops::masked_fill_scalar::call(&max, &infinite, 0.into())?;
+    let terms = x.try_sub(&shift)?.try_exp()?;
+    ops::sum_intlist_out::call(&terms, Some(dims), keep, None, out)?;
+    let shift = if keep { shift } else { ops::squeeze_dims::call(&shift, dims)? };
+    ops::add_::call(&ops::log_::call(out)?, &shift, 1.into())
 }

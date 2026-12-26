@@ -114,3 +114,14 @@ def reduction_helpers():
         x = T([2, 3, 4])
         yield call("frobenius_norm.dim", "cpu", self=x, dim=dims)
         yield call("frobenius_norm.out", "cpu", self=x, dim=dims, keepdim=True, out=T([0]))
+
+
+def sums_with_dims():
+    for shape, dims in (([], [0]), ([0, 3], [0]), ([2, 3, 4], [0, -1]), ([2, 3], [1, 1])):
+        x = T(shape)
+        for name in ("logsumexp", "special_logsumexp", "nansum", "nanmean"):
+            yield call(name, "cpu", self=x, dim=dims)
+            yield call(name + ".out", "cpu", self=x, dim=dims, keepdim=True, out=T([0]))
+        yield call("count_nonzero.dim_IntList", "cpu", self=x, dim=dims)
+        yield call("count_nonzero", "cpu", self=x)
+        yield call("dist", "cpu", self=x, other=T([]), p=2)

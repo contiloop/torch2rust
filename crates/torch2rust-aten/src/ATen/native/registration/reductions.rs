@@ -30,6 +30,10 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        special_logsumexp: crate::ops::logsumexp::call,
+        special_logsumexp_out: crate::ops::logsumexp_out::call,
+        nanmean: reduce_ops::nanmean,
+        nanmean_out: reduce_ops::nanmean_out,
         argwhere: crate::ops::nonzero::call,
         is_nonzero: reduce_ops::is_nonzero,
         sum_to_size: reduce_ops::sum_to_size,
@@ -52,6 +56,10 @@ kernel_family! { reductions
         var_out: reduce_ops::var_out,
     }
     CompositeExplicitAutogradKernels {
+        dist: |x,y,p| crate::ops::norm::call(&x.try_sub(y)?,p),
+        logsumexp: reduce_ops::logsumexp,
+        logsumexp_out: reduce_ops::logsumexp_out,
+        count_nonzero: |x,d| reduce_ops::count_nonzero(x,d.as_slice()),
         _is_all_true: |x| reduce_ops::is_true(x,true),
         _is_any_true: |x| reduce_ops::is_true(x,false),
         _safe_softmax: attention::_safe_softmax,
@@ -70,6 +78,9 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        count_nonzero_dim_intlist: reduce_ops::count_nonzero,
+        nansum: reduce_ops::nansum,
+        nansum_out: reduce_ops::nansum_out,
         max: |self_| reduce_ops::max(self_, |_, _| Ok(())),
         max_unary_out: |self_, out| reduce_ops::max_unary_out(self_, out, |_, _| Ok(())),
         min: |self_| reduce_ops::min(self_, |_, _| Ok(())),

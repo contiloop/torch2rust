@@ -3,6 +3,9 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "logsumexp" [M], |x| ops::logsumexp::call(&x[0], &[1], false);
+    "nansum" [M], |x| ops::nansum::call(&x[0], Some(&[1]), false, None);
+    "dist" [M, M], |x| ops::dist::call(&x[0], &x[1], scalar(2.0));
     "sum" [M], |x| x[0].try_sum();
     "sum over a dimension" [M], |x| ops::sum_dim_intlist::call(&x[0], Some(&[-1]), false, None);
     "mean" [M], |x| x[0].try_mean();

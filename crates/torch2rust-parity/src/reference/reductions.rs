@@ -2,6 +2,9 @@
 
 kernel_family! { reductions
     CpuKernels {
+        count_nonzero_dim_intlist: torch2rust_aten::native::reduce_ops::count_nonzero,
+        nansum: torch2rust_aten::native::reduce_ops::nansum,
+        nansum_out: torch2rust_aten::native::reduce_ops::nansum_out,
         _log_softmax_backward_data_out: |grad, output, dim, _, out| {
             soft_max::softmax_backward_out(grad, output, dim, out, |grad, output, dim, out| {
                 along_pairs(grad, output, dim, out, |grad, output| {

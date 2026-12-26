@@ -7,6 +7,9 @@ mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        count_nonzero_dim_intlist: torch2rust_aten::native::reduce_ops::count_nonzero,
+        nansum: torch2rust_aten::native::reduce_ops::nansum,
+        nansum_out: torch2rust_aten::native::reduce_ops::nansum_out,
         sort_values_stable: |x, stable, dim, descending, values, indices| {
             aten::sorting::sort_stable_out(x,stable,dim,descending,values,indices,|x,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
         },

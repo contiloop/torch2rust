@@ -14,3 +14,4 @@ gpu 992 merge_sort
 gpu 993 tree_products
 aten 995 order_aliases
 aten 996 reduction_helpers
+aten 997 sums_with_dims

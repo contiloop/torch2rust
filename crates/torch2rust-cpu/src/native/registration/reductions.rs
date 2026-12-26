@@ -2,6 +2,9 @@
 
 kernel_family! { reductions
     CpuKernels {
+        count_nonzero_dim_intlist: torch2rust_aten::native::reduce_ops::count_nonzero,
+        nansum: torch2rust_aten::native::reduce_ops::nansum,
+        nansum_out: torch2rust_aten::native::reduce_ops::nansum_out,
         _softmax_out: |a, dim, half_to_float, out| {
             soft_max::softmax_out(a, dim, half_to_float, out, softmax_kernel)
         },
