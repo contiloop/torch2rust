@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import torch
+from suites import gpu_cuda
 from parity import Case
 from torch.utils.data import DataLoader
 
@@ -24,11 +25,11 @@ SEED = 0
 STEPS = 100
 BATCH_SIZE = 64
 EPOCHS = 3
-CPU = torch.device("cpu")
+DEVICE = torch.device("cuda" if gpu_cuda.ENABLED else "cpu")
 
 
 def make():
-    model = example.Net(128)
+    model = example.Net(128).to(DEVICE)
     return model, torch.optim.SGD(model.parameters(), lr=0.1)
 
 
@@ -39,7 +40,7 @@ def steps(train_data):
     batches = torch.randperm(len(train_data))[: STEPS * BATCH_SIZE].reshape(STEPS, BATCH_SIZE)
     grads, losses = [], []
     for images, labels in DataLoader(train_data, batch_sampler=batches.tolist()):
-        losses.append(example.train_step(model, optimizer, images, labels))
+        losses.append(example.train_step(model, optimizer, images.to(DEVICE), labels.to(DEVICE)))
         grads = grads or [param.grad.clone() for param in model.parameters()]
     return [*params, batches, *grads, torch.stack(losses)]
 
@@ -51,8 +52,8 @@ def epochs(train_data, test_data):
     model, optimizer = make()
     results = []
     for _ in range(EPOCHS):
-        loss = example.train(model, optimizer, train_loader, CPU)
-        results.append([loss, example.test(model, test_loader, CPU)])
+        loss = example.train(model, optimizer, train_loader, DEVICE)
+        results.append([loss, example.test(model, test_loader, DEVICE)])
     return torch.tensor(results, dtype=torch.float64)
 
 

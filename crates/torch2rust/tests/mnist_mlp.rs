@@ -32,7 +32,7 @@ fn read(part: &str) -> TensorDataset<2> {
 }
 
 fn folder() -> PathBuf {
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/mnist").into()
+    torch2rust_parity::root().join("data/mnist")
 }
 
 /// The suite, or `None` without the data. The tests take turns, because they set the default seed and
@@ -55,6 +55,9 @@ fn case<'a>(suite: &'a Suite, name: &str) -> &'a Case {
 
 /// The CPU, and the GPU if this machine has one. PyTorch computes on the CPU for both.
 fn devices() -> Vec<(Device, Tolerance)> {
+    if torch::cuda::is_available() {
+        return vec![(torch::device("cuda"), Tolerance::gpu("float32"))];
+    }
     let mut devices = vec![(torch::device("cpu"), Tolerance::cpu("float32"))];
     if torch::mps::is_available() {
         devices.push((torch::device("mps"), Tolerance::gpu("float32")));

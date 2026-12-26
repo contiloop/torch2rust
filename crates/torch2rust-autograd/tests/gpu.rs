@@ -47,7 +47,11 @@ struct Gpu;
 
 impl Setting for Gpu {
     fn device(&self) -> Device {
-        Device::new(DeviceType::MPS, 0)
+        if torch2rust_gpu::cuda::is_available() {
+            torch2rust_gpu::cuda::CUDA
+        } else {
+            Device::new(DeviceType::MPS, 0)
+        }
     }
 
     fn known_difference(&self, call: &Value, expected: &Value) -> Option<&'static str> {
@@ -85,7 +89,9 @@ impl Setting for Gpu {
 
     fn accepts(&self, call: &Value, error: &Error) -> bool {
         let is_missing = error.kind() == ErrorKind::NotImplemented && is_left_to_cpu(call);
-        let is_float64 = error.kind() == ErrorKind::Type && error.message().contains("float64");
+        let is_float64 = error.kind()
+            == (if self.device().is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type })
+            && error.message().contains("float64");
         is_missing || (is_float64 && call["args"].to_string().contains("float64"))
     }
 
@@ -100,7 +106,7 @@ fn turn() -> Option<MutexGuard<'static, ()>> {
     torch2rust_autograd::register();
     torch2rust_cpu::register();
     torch2rust_gpu::register();
-    if !torch2rust_gpu::mps::is_available() {
+    if !Gpu.device().is_cuda() && !torch2rust_gpu::mps::is_available() {
         println!("skipped, because this machine has no GPU for torch2rust");
         return None;
     }
@@ -145,12 +151,12 @@ fn group_norm_of_a_frozen_input() {
 #[test]
 fn a_random_mask_applies_to_the_gradient() {
     let Some(_turn) = turn() else { return };
-    let mps = Device::new(DeviceType::MPS, 0);
+    let gpu = Gpu.device();
     let values: Vec<f32> = (1..=2000).map(|i| i as f32 / 64.0).collect();
     let weights: Vec<f32> = (1..=2000).map(|i| (i % 13) as f32 - 6.0).collect();
-    let weight = Tensor::from_slice(&weights, [40, 50]).to(mps);
+    let weight = Tensor::from_slice(&weights, [40, 50]).to(gpu);
     for is_inplace in [false, true] {
-        let x = Tensor::from_slice(&values, [40, 50]).to(mps).requires_grad_();
+        let x = Tensor::from_slice(&values, [40, 50]).to(gpu).requires_grad_();
         let y = if is_inplace {
             ops::dropout_::call(&x.clone(), 0.25, true)
         } else {
@@ -212,7 +218,7 @@ fn numbers(sizes: &[i64], seed: usize) -> Tensor {
 #[test]
 fn long_attention_agrees_with_the_cpu() {
     let Some(_turn) = turn() else { return };
-    let gpu = Device::new(DeviceType::MPS, 0);
+    let gpu = Gpu.device();
     let shapes = [
         (2, 3, 33, 40, 8),
         (2, 4, 64, 64, 32),

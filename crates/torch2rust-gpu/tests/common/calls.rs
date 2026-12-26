@@ -3,9 +3,6 @@
 //! What counts as right for the calls of `gpu_aten_ops` and `gpu_ops`. See
 //! `tests/parity/suites/gpu_aten_ops.py`. Only the tests that make these calls include this file.
 
-#[path = "on_cuda.rs"]
-mod on_cuda;
-
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use torch2rust_c10::Device;
@@ -120,11 +117,15 @@ impl Setting for Gpu {
         if is_float64 && call["args"].to_string().contains("float64") {
             return true;
         }
+        // CPU and MPS exceptions below cannot excuse a disagreement with CUDA itself.
+        if self.0.is_cuda() {
+            return false;
+        }
         // The reference found the index before it wrote anything.
         let message = expected["message"].as_str().unwrap_or("");
         // Whether the kernels of PyTorch for GPUs return something else than the CPU. A machine without `mps`
         // cannot tell.
-        let differs_on_gpus = self.0.is_cuda() || expected["results"][0]["mps"] == "differs";
+        let differs_on_gpus = expected["results"][0]["mps"] == "differs";
         if actual["error"] == "IndexError" && message.contains("out of bounds") {
             return true;
         }
@@ -227,11 +228,7 @@ pub fn turn() -> parking_lot::MutexGuard<'static, ()> {
 
 /// Makes the calls of a family on a GPU and compares the results.
 pub fn compare_on(device: Device, case: &Case) {
-    if device.is_cuda() {
-        compare(&on_cuda::on_cuda(case), &Gpu(device));
-    } else {
-        compare(case, &Gpu(device));
-    }
+    compare(case, &Gpu(device));
 }
 
 /// Defines a test for each family of a suite. `$gpu` returns the device, or `None` to skip the test.

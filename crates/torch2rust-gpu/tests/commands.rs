@@ -6,12 +6,21 @@
 
 mod common;
 
-use common::{MPS, has_gpu};
+#[cfg(not(feature = "cuda"))]
+use common::MPS as GPU;
 use parking_lot::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::{Generator, GeneratorOpts, Tensor, ops};
 use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, Scalar, ScalarType};
-use torch2rust_gpu::mps;
+#[cfg(feature = "cuda")]
+use torch2rust_gpu::cuda::{
+    self as backend, CUDA as GPU, memory_allocated as used_bytes, memory_reserved as reserved_bytes,
+};
+#[cfg(not(feature = "cuda"))]
+use torch2rust_gpu::mps::{
+    self as backend, current_allocated_memory as used_bytes,
+    driver_allocated_memory as reserved_bytes,
+};
 
 const CPU: Device = Device::new(DeviceType::CPU, -1);
 
@@ -20,7 +29,7 @@ const CPU: Device = Device::new(DeviceType::CPU, -1);
 fn turn() -> Option<MutexGuard<'static, ()>> {
     static TURN: Mutex<()> = Mutex::new(());
     let turn = TURN.lock();
-    has_gpu().then_some(turn)
+    common::gpu().map(|_| turn)
 }
 
 fn numbers(sizes: &[i64], device: Device) -> Tensor {
@@ -30,10 +39,10 @@ fn numbers(sizes: &[i64], device: Device) -> Tensor {
 }
 
 fn assert_same(program: impl Fn(Device) -> Result<Vec<Tensor>>) {
-    let (gpu, cpu) = (program(MPS).unwrap(), program(CPU).unwrap());
+    let (gpu, cpu) = (program(GPU).unwrap(), program(CPU).unwrap());
     assert_eq!(gpu.len(), cpu.len());
     for (i, (gpu, cpu)) in gpu.iter().zip(&cpu).enumerate() {
-        assert_eq!((gpu.device(), gpu.sizes()), (MPS, cpu.sizes()));
+        assert_eq!((gpu.device(), gpu.sizes()), (GPU, cpu.sizes()));
         let [a, b] = [gpu, cpu].map(|x| x.to(ScalarType::Float).to_vec::<f32>());
         let is_close = |(a, b): (&f32, &f32)| a == b || (a - b).abs() <= 1e-4 + 1e-4 * b.abs();
         assert!(a.iter().zip(&b).all(is_close), "result {i} differs:\n{a:?}\n{b:?}");
@@ -130,7 +139,7 @@ fn threads_can_share_the_gpu() {
         }
         Ok(y)
     };
-    let shared = numbers(&[1000], MPS);
+    let shared = numbers(&[1000], GPU);
     std::thread::scope(|scope| {
         for thread in 0..8 {
             let shared = &shared;
@@ -150,9 +159,9 @@ fn threads_can_share_the_gpu() {
 #[test]
 fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
     let Some(_turn) = turn() else { return };
-    let index = |values: &[i64]| Tensor::from_slice(values, [values.len() as i64]).to(MPS);
+    let index = |values: &[i64]| Tensor::from_slice(values, [values.len() as i64]).to(GPU);
     // The rows are parts of a larger tensor, so that wrong accesses would be visible.
-    let all = ops::zeros::call(&[3, 4], Some(ScalarType::Float), None, Some(MPS), None).unwrap();
+    let all = ops::zeros::call(&[3, 4], Some(ScalarType::Float), None, Some(GPU), None).unwrap();
     let row = ops::select::call(&all, 0, 1).unwrap();
     let ones =
         ops::ones_like::call(&index(&[0; 3]).to(ScalarType::Float), None, None, None, None, None);
@@ -182,20 +191,20 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
             ops::zero_::call(&all).unwrap();
             // The call itself succeeds, because the GPU has not looked at the index yet.
             call(&index(&[2, wrong, 2])).unwrap();
-            let error = mps::try_synchronize().unwrap_err();
+            let error = backend::try_synchronize().unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Index, "{error}");
             assert!(error.message().contains(name), "{error}");
             // It is reported once.
-            mps::synchronize();
+            backend::synchronize();
             let elements = all.to_vec::<f32>();
             let is_zero = |(i, x): (usize, &f32)| i == 6 || *x == 0.0;
             assert!(elements.iter().enumerate().all(is_zero), "{name} {wrong}: {elements:?}");
         }
     }
-    let input = numbers(&[3, 4], MPS);
+    let input = numbers(&[3, 4], GPU);
     let nll = |target: &[i64]| {
         ops::nll_loss::call(&input, &index(target), None, 1, -100).unwrap();
-        mps::try_synchronize()
+        backend::try_synchronize()
     };
     nll(&[0, -100, 3]).unwrap();
     assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), ErrorKind::Index);
@@ -211,8 +220,8 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
 #[test]
 fn an_index_into_nothing_is_an_error_at_once() {
     let Some(_turn) = turn() else { return };
-    let index = Tensor::from_slice(&[0i64], [1]).to(MPS);
-    let (nothing, one) = (numbers(&[0], MPS), numbers(&[1], MPS));
+    let index = Tensor::from_slice(&[0i64], [1]).to(GPU);
+    let (nothing, one) = (numbers(&[0], GPU), numbers(&[1], GPU));
     let calls = [
         ("gather", ops::gather::call(&nothing, 0, &index, false)),
         ("scatter", ops::scatter::call(&nothing, 0, &index, &one)),
@@ -225,7 +234,7 @@ fn an_index_into_nothing_is_an_error_at_once() {
         assert_eq!(error.kind(), ErrorKind::Index, "{name}: {error}");
         assert!(error.message().contains("out of range"), "{name}: {error}");
     }
-    mps::synchronize();
+    backend::synchronize();
 }
 
 /// CUDA starts 65,535 groups in one direction at most, each for 32 rows. The numbers are small enough for the
@@ -235,8 +244,8 @@ fn a_product_can_have_more_rows_than_a_command_has_groups() {
     let Some(_turn) = turn() else { return };
     let rows = 65_535 * 32 + 100;
     let column: Vec<i32> = (0..rows).map(|i| i % 1000 - 500).collect();
-    let a = Tensor::from_slice(&column, [rows.into(), 1]).to(MPS);
-    let b = Tensor::from_slice(&[1i32, 2, 3, 4, 5, 6, 7, 8], [1, 8]).to(MPS);
+    let a = Tensor::from_slice(&column, [rows.into(), 1]).to(GPU);
+    let b = Tensor::from_slice(&[1i32, 2, 3, 4, 5, 6, 7, 8], [1, 8]).to(GPU);
     let product = ops::mm::call(&a, &b).unwrap().to_vec::<i32>();
     let expected = column.iter().flat_map(|x| (1..=8).map(move |y| x * y));
     assert_eq!(product.len(), column.len() * 8);
@@ -250,18 +259,25 @@ fn call_and_drop(result: Result<Tensor>) {
 #[test]
 fn what_the_gpu_cannot_do_is_an_error() {
     let Some(_turn) = turn() else { return };
-    let x = numbers(&[4], MPS);
+    let x = numbers(&[4], GPU);
     let doubles = Tensor::from_slice(&[1f64], [1]);
-    for result in [x.try_to(ScalarType::Double), doubles.try_to(MPS)] {
+    for result in [x.try_to(ScalarType::Double), doubles.try_to(GPU)] {
         let error = result.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Type);
+        assert_eq!(
+            error.kind(),
+            if GPU.is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type }
+        );
         assert!(error.message().contains("float64"), "{error}");
     }
     // Nothing runs on the CPU instead without a word.
     let error = ops::cumsum::call(&x, 0, None).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
     let message = error.message();
-    assert!(message.contains("aten::cumsum") && message.contains("mps"), "{message}");
+    assert!(
+        message.contains("aten::cumsum")
+            && message.contains(if GPU.is_cuda() { "cuda" } else { "mps" }),
+        "{message}"
+    );
     // Half precision is stored and converted, but not computed with.
     for dtype in [ScalarType::Half, ScalarType::BFloat16] {
         let half = x.to(dtype);
@@ -276,44 +292,45 @@ fn what_the_gpu_cannot_do_is_an_error() {
 #[test]
 fn memory_is_kept_until_the_cache_is_emptied() {
     let Some(_turn) = turn() else { return };
-    mps::synchronize();
-    mps::empty_cache();
-    let (used, reserved) = (mps::current_allocated_memory(), mps::driver_allocated_memory());
+    backend::synchronize();
+    backend::empty_cache();
+    let (used, reserved) = (used_bytes(), reserved_bytes());
     let nbytes = 64 << 20;
     let empty = || {
         let sizes = [nbytes / 4];
-        ops::empty::call(&sizes, Some(ScalarType::Float), None, Some(MPS), None, None).unwrap()
+        ops::empty::call(&sizes, Some(ScalarType::Float), None, Some(GPU), None, None).unwrap()
     };
     let x = empty();
-    assert!(mps::current_allocated_memory() >= used + nbytes as usize);
-    let with_x = mps::driver_allocated_memory();
+    assert!(used_bytes() >= used + nbytes as usize);
+    let with_x = reserved_bytes();
     assert!(with_x >= reserved + nbytes as usize);
     ops::fill__scalar::call(&x, 1.into()).unwrap();
     drop(x);
-    assert_eq!(mps::current_allocated_memory(), used);
-    assert_eq!(mps::driver_allocated_memory(), with_x);
+    assert_eq!(used_bytes(), used);
+    assert_eq!(reserved_bytes(), with_x);
     let y = empty();
-    let with_y = mps::driver_allocated_memory();
+    let with_y = reserved_bytes();
     drop(y);
-    mps::empty_cache();
+    backend::empty_cache();
     // The pools of CubeCL decide themselves what they reuse and how much they give back.
-    if !cfg!(feature = "metal-native") {
-        assert_eq!((with_y, mps::driver_allocated_memory()), (with_x, reserved));
+    if !cfg!(any(feature = "metal-native", feature = "cuda")) {
+        assert_eq!((with_y, reserved_bytes()), (with_x, reserved));
     }
-    assert!(mps::recommended_max_memory() > 1 << 30);
+    #[cfg(not(feature = "cuda"))]
+    assert!(torch2rust_gpu::mps::recommended_max_memory() > 1 << 30);
 
     let too_large = 1i64 << 42;
     let result =
-        ops::empty::call(&[too_large], Some(ScalarType::Byte), None, Some(MPS), None, None);
+        ops::empty::call(&[too_large], Some(ScalarType::Byte), None, Some(GPU), None, None);
     assert_eq!(result.unwrap_err().kind(), ErrorKind::OutOfMemory);
 }
 
 fn generator(seed: u64) -> Generator {
-    Generator::new_opts(GeneratorOpts { device: MPS }).manual_seed(seed)
+    Generator::new_opts(GeneratorOpts { device: GPU }).manual_seed(seed)
 }
 
 fn empty(count: i64, dtype: ScalarType) -> Tensor {
-    ops::empty::call(&[count], Some(dtype), None, Some(MPS), None, None).unwrap()
+    ops::empty::call(&[count], Some(dtype), None, Some(GPU), None, None).unwrap()
 }
 
 #[test]
@@ -324,22 +341,22 @@ fn a_seed_gives_the_same_numbers_again() {
         ops::uniform_::call(&x, 0.0, 1.0, None).unwrap();
         x.to_vec::<f32>()
     };
-    mps::manual_seed(5);
+    backend::manual_seed(5);
     let first = draw();
-    let state = mps::get_rng_state();
+    let state = backend::get_rng_state();
     assert_eq!((state.device(), state.dtype()), (Device::from(DeviceType::CPU), ScalarType::Byte));
     let second = draw();
     assert_ne!(first, second);
-    mps::set_rng_state(&state);
+    backend::set_rng_state(&state);
     assert_eq!(draw(), second);
     torch2rust_aten::manual_seed(5);
     assert_eq!(draw(), first);
-    mps::manual_seed(6);
+    backend::manual_seed(6);
     assert_ne!(draw(), first);
-    assert_ne!(mps::seed(), mps::seed());
+    assert_ne!(backend::seed(), backend::seed());
 
     let too_short = Tensor::from_slice(&[0u8; 5], [5]);
-    assert!(mps::try_set_rng_state(&too_short).is_err());
+    assert!(backend::try_set_rng_state(&too_short).is_err());
     let x = empty(3, ScalarType::Float);
     let cpu = Generator::new();
     assert_eq!(
@@ -399,7 +416,7 @@ fn random_numbers_have_the_right_distribution() {
     assert!(values.iter().all(|x| *x == 0.0 || *x == 1.0));
     assert!((moments(&values).0 - 0.3).abs() < 2.5 * error);
     let p = ops::expand::call(
-        &Tensor::from_slice(&[0.0f32, 0.8, 1.0], [3, 1]).to(MPS),
+        &Tensor::from_slice(&[0.0f32, 0.8, 1.0], [3, 1]).to(GPU),
         &[3, 9999],
         false,
     );
@@ -425,7 +442,7 @@ fn permutations_have_every_number_once() {
     let Some(_turn) = turn() else { return };
     let own = generator(4);
     let options = |n: i64| {
-        ops::randperm_generator::call(n, Some(&own), Some(ScalarType::Long), None, Some(MPS), None)
+        ops::randperm_generator::call(n, Some(&own), Some(ScalarType::Long), None, Some(GPU), None)
     };
     for n in [0, 1, 2, 3, 255, 256, 257, 1000, 60_000] {
         let values = options(n).unwrap().to_vec::<i64>();
@@ -448,13 +465,13 @@ fn waiting_ends_while_others_send_commands() {
     let is_done = AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let x = numbers(&[100], MPS);
+            let x = numbers(&[100], GPU);
             while !is_done.load(Ordering::Relaxed) {
                 ops::add__scalar::call(&x, 1.into(), Scalar::Long(1)).unwrap();
             }
         });
         for _ in 0..100 {
-            mps::synchronize();
+            backend::synchronize();
         }
         is_done.store(true, Ordering::Relaxed);
     });

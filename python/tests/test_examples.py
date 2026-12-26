@@ -16,6 +16,8 @@ from examples import example, network, optimizer_of
 
 HERE = Path(__file__).resolve().parent
 DEVICES = ["cpu"] + ["mps"] * (torch.backends.mps.is_available() and torch2rust.backends.mps.is_available())
+if torch2rust.cuda.is_available() and torch.cuda.is_available():
+    DEVICES.append("cuda")
 # As in the tests of the examples in Rust.
 LOSS_TOLERANCE = 1e-3
 
@@ -75,8 +77,8 @@ def losses_of(name, device, steps, images, text, double):
 def test_first_steps(name, steps, double, device, images, text):
     """With Adam, the losses of a network with convolutions drift apart in ``float32`` after a few steps, also
     between the devices of PyTorch (``tests/parity/suites/mnist_cnn.py`` has the numbers)."""
-    if double and device == "mps":
-        pytest.skip("mps has no float64")
+    if double and device != "cpu":
+        pytest.skip(f"{device} has no float64 in torch2rust")
     expected, actual = losses_of(name, device, steps, images, text, double)
     assert len(expected) == steps
     np.testing.assert_allclose(actual, expected, rtol=LOSS_TOLERANCE)

@@ -24,7 +24,7 @@ const ACCURACY_TOLERANCE: f64 = 0.5;
 const NAMES: [&str; 4] = ["hidden.weight", "hidden.bias", "output.weight", "output.bias"];
 
 fn data() -> Option<String> {
-    let folder = format!("{CRATE}/../../data/mnist");
+    let folder = torch2rust_parity::root().join("data/mnist").display().to_string();
     if PathBuf::from(&folder).join("train-images-idx3-ubyte").exists() {
         return Some(folder);
     }
@@ -36,6 +36,9 @@ fn data() -> Option<String> {
 
 /// The CPU, and the GPU if this machine has one. PyTorch computes on the CPU for both.
 fn devices() -> Vec<(&'static str, Tolerance)> {
+    if torch2rust::cuda::is_available() {
+        return vec![("cuda", Tolerance::gpu("float32"))];
+    }
     let mut devices = vec![("cpu", Tolerance::cpu("float32"))];
     if torch2rust::mps::is_available() {
         devices.push(("mps", Tolerance::gpu("float32")));

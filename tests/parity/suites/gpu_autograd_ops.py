@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The calls of ``autograd_ops`` for a GPU, which has no ``float64``, and some that only a GPU needs.
 
-The reference runs on the CPU, because PyTorch 2.12.1 writes wrong elements for some of these calls on
+CUDA uses PyTorch CUDA for both backward passes. On a Mac the reference runs on the CPU, because PyTorch 2.12.1 writes wrong elements for some of these calls on
 ``mps``; see ``gpu_aten_ops``. Attention consists of other operators, as on ``mps``, instead of the kernel
 of the CPU, which has no second derivative.
 
@@ -10,9 +10,11 @@ the node and where the gradient is, with which type. The others are the gradient
 only an empty list.
 """
 
+import os
+
 import torch
 from parity import Case
-from suites import autograd_ops, gpu_aten_ops, operators
+from suites import autograd_ops, gpu_aten_ops, gpu_cuda, operators
 from suites.aten_ops import T
 from suites.gpu_autograd import core
 
@@ -33,6 +35,12 @@ def only_here():
 
 def cases():
     torch.backends.cuda.enable_flash_sdp(False)  # The switch is the same for the CPU.
-    yield from autograd_ops.cases(on_gpu)
-    yield autograd_ops.family("only_here", only_here())
+    if os.environ.get("TORCH2RUST_TEST_FAMILY") != "moves":
+        if prepared := gpu_cuda.prepared("gpu_autograd_ops"):
+            yield prepared
+            return
+        for family in autograd_ops.cases(on_gpu):
+            yield gpu_cuda.case(family.name, family.args["calls"], True) if gpu_cuda.ENABLED else family
+        extra = autograd_ops.family("only_here", only_here())
+        yield gpu_cuda.case(extra.name, extra.args["calls"], True) if gpu_cuda.ENABLED else extra
     yield Case("moves", "to", core.moves, args={"moves": core.MOVES})

@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: BSD-3-Clause
+set -euo pipefail
+export RUSTFLAGS="--remap-path-prefix=$PWD=/torch2rust --remap-path-prefix=$CARGO_HOME/registry/src=/cargo"
+bundle=target/nvidia
+mkdir -p "$bundle"/{bin,tools}
+git archive HEAD | tar -x -C "$bundle"
+git rev-parse HEAD > "$bundle/commit"
+cp "$(command -v uv)" "$bundle/tools/"
+uv pip install --python /usr/bin/python3 --target "$bundle/tools/cli" --only-binary :all: --require-hashes -r tests/nvidia/cli.txt
+cargo xtask data
+cp -r data "$bundle/"
+cargo test --locked --release --no-run --features cuda \
+    -p torch2rust-gpu -p torch2rust-autograd -p torch2rust -p torch2rust-capi \
+    --test cuda_switch --test commands --test ops --test special_values --test without_matrix_blocks \
+    --test gpu --test gpu_convolutions --test first_use --test cuda \
+    --test mnist_cnn --test mnist_mlp --test char_gpt --message-format=json > target/programs.json
+python3 - <<'PY'
+import json, shutil
+for line in open("target/programs.json"):
+    item = json.loads(line)
+    if item.get("executable") and item["target"]["kind"] == ["test"]:
+        name = item["target"]["name"]
+        package = item["manifest_path"].split("/")[-2]
+        if name == "ops" and package != "torch2rust-gpu":
+            continue
+        if package == "torch2rust-capi":
+            name = "c_" + name
+        shutil.copy(item["executable"], "target/nvidia/bin/" + name)
+PY
+cp target/release/deps/libtorch2rust_c.so "$bundle/bin/"
+for source in examples/c/mnist_mlp.c crates/torch2rust-capi/tests/programs/mnist_steps.c; do
+    cc -std=c11 -O2 -Icrates/torch2rust-capi/include "$source" -L"$bundle/bin" -ltorch2rust_c -lm -pthread \
+        -o "$bundle/bin/$(basename "$source" .c).exe"
+done
+cargo xtask python --cuda
+cp -r target/python "$bundle/target-python"
+# Fix the calls on the CPU once. Only the rented GPU can supply their answers.
+uv sync --locked
+for suite in gpu_aten_ops gpu_ops gpu_autograd_ops; do
+    .venv/bin/python tests/nvidia/prepare.py "$suite" "$bundle/calls"
+done
+# Compress the similar LLVM copies together. A gzip wrapper keeps the bootstrap usable on plain Ubuntu.
+(cd "$bundle" && tar -cf - bin target-python | zstd --long=29 -5 -o programs.tar.zst)
+cp /usr/bin/zstd "$bundle/tools/"
+(cd "$bundle" && sha256sum bin/* target-python/torch2rust/*.so tools/{uv,zstd} programs.tar.zst | tee files.sha256)
+tar -C "$bundle" --exclude=./bin --exclude=./target-python -czf nvidia.tar.gz .
+stat -c '%n %s bytes' nvidia.tar.gz
+sha256sum nvidia.tar.gz | tee SHA256SUMS

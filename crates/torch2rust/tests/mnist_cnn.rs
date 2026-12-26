@@ -36,7 +36,7 @@ fn read(part: &str) -> TensorDataset<2> {
 }
 
 fn folder() -> PathBuf {
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/mnist").into()
+    torch2rust_parity::root().join("data/mnist")
 }
 
 fn has_data() -> bool {
@@ -50,6 +50,9 @@ fn has_data() -> bool {
 }
 
 fn devices() -> Vec<Device> {
+    if torch::cuda::is_available() {
+        return vec![torch::device("cuda")];
+    }
     let mut devices = vec![torch::device("cpu")];
     if torch::mps::is_available() {
         devices.push(torch::device("mps"));
@@ -83,6 +86,9 @@ fn the_first_steps_follow_pytorch() {
     let loader = DataLoader::new(read("train"), opts);
 
     let mut runs = vec![(torch::device("cpu"), torch::float64, Tolerance::cpu("float64"))];
+    if torch::cuda::is_available() {
+        runs.clear();
+    }
     for device in devices() {
         let is_cpu = device.is_cpu();
         let tolerance = if is_cpu { Tolerance::cpu } else { Tolerance::gpu };

@@ -8,7 +8,7 @@ sizes here lie on both sides of these limits. See ``gpu_aten_ops`` for what coun
 
 import random
 
-from suites import aten_ops, gpu_aten_ops, operators
+from suites import aten_ops, gpu_aten_ops, gpu_cuda, operators
 
 from suites.aten_ops import V, call, dtype, strides_of
 
@@ -42,6 +42,9 @@ def indices(size, below, unique=False):
 
 
 def cases():
+    if prepared := gpu_cuda.prepared("gpu_ops"):
+        yield prepared
+        return
     for make in operators.makers("gpu"):
         calls = list(make())
         for item in calls:

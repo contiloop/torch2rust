@@ -34,6 +34,14 @@ fn has_sanitizers() -> bool {
 
 /// Compiles a program for the dynamic library in the folder of the tests.
 pub fn compile(compiler: &str, options: &[&str], source: &Path, program: &Path) {
+    if let Some(folder) = std::env::var_os("TORCH2RUST_TEST_BIN") {
+        std::fs::copy(
+            Path::new(&folder).join(source.file_stem().unwrap()).with_extension("exe"),
+            program,
+        )
+        .unwrap();
+        return;
+    }
     let folder = libraries();
     let folder = folder.to_str().unwrap();
     let mut command = Command::new(compiler);
@@ -56,14 +64,17 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
     let command = |start: &[&str]| {
         let start = [start, &[program.to_str().unwrap()]].concat();
         let mut command = Command::new(start[0]);
-        command.args(&start[1..]).env_remove("TORCH2RUST_EXPERIMENTAL_CUDA");
+        command.args(&start[1..]);
+        if !arguments.contains(&"cuda") {
+            command.env_remove("TORCH2RUST_EXPERIMENTAL_CUDA");
+        }
         command.args(arguments.iter().map(|argument| argument.replace("FOLDER", &files)));
         command
     };
     let is_linux = cfg!(target_os = "linux");
     let mut printed = Vec::new();
     // With AddressSanitizer, Metal needs seconds for each kernel. The code in C is the same on both devices.
-    if has_sanitizers() && !arguments.contains(&"mps") {
+    if !arguments.contains(&"cuda") && has_sanitizers() && !arguments.contains(&"mps") {
         let options = [&["-std=c11"], SANITIZERS].concat();
         compile("clang", &options, &source(&format!("{name}.c")), &program);
         // A program asks for more memory than there is, and wants NULL as from the system.

@@ -5,24 +5,25 @@ the seed 0. PyTorch needs more than a minute for them, so they are not in the su
 # Depends on examples/python/mnist_cnn.py examples/python/mnist_mlp.py tests/parity/suites/mnist_cnn.py
 
 import torch
+from suites import gpu_cuda
 from parity import Case
 from suites.mnist_cnn import BATCH_SIZE, ROOT, SEED, example
 from torch.utils.data import DataLoader
 
 EPOCHS = 3
-CPU = torch.device("cpu")
+DEVICE = torch.device("cuda" if gpu_cuda.ENABLED else "cpu")
 
 
 def epochs(train_data, test_data):
     torch.manual_seed(SEED)
     train_loader = DataLoader(train_data, BATCH_SIZE, shuffle=True)
     test_loader = DataLoader(test_data, 1000)
-    model = example.Net()
+    model = example.Net().to(DEVICE)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     results = []
     for _ in range(EPOCHS):
-        loss = example.train(model, optimizer, train_loader, CPU)
-        results.append([loss, example.test(model, test_loader, CPU)])
+        loss = example.train(model, optimizer, train_loader, DEVICE)
+        results.append([loss, example.test(model, test_loader, DEVICE)])
     return torch.tensor(results, dtype=torch.float64)
 
 

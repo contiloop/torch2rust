@@ -63,6 +63,8 @@ def compare():
         devices.append("mps")
     else:
         print("skipped: there is no device mps")
+    if torch2rust.cuda.is_available() and torch.cuda.is_available():
+        devices = ["cuda"]
     failed = []
     for name in ("mnist_mlp", "mnist_cnn"):
         for device in devices:
