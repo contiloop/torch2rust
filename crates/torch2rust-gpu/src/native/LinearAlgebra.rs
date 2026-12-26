@@ -321,7 +321,7 @@ fn multiply_tile(
                     value += beta * old[old_place as usize];
                 }
                 let place = start + y * out_row + x * out_column;
-                out[place as usize] = finish(value, old, old_place, limit, kind.last);
+                out[place as usize] = finish::<f32>(value, old, old_place, limit, kind.last);
             }
         }
     }
@@ -574,7 +574,7 @@ struct Element {
 impl Kernel for Element {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
-        let scalar = || number(if self.kind.is_float { Elem::F32 } else { Elem::I64 }.ty());
+        let scalar = || number(self.elem.scalar().ty());
         let settings = target.settings([SIDE * SIDE, 1, 1]);
         /// Both kernels have the same arguments.
         macro_rules! build {
@@ -846,7 +846,7 @@ impl<'a> Product<'a> {
             _ => Division::Blocks,
         };
         let kind =
-            ElementKind { division, is_float: self.elem.is_float(), has_old: self.old.is_some() };
+            ElementKind { division, is_float: self.elem.opmath() == Elem::F32, has_old: self.old.is_some() };
         let kernel = Element { kind, elem: self.elem };
         let count = |size: i64| (size as u32).div_ceil(SIDE);
         let groups = match division {
@@ -860,7 +860,9 @@ impl<'a> Product<'a> {
             .dims(&[self.b.row, self.b.column, self.b.matrix])
             .dims(&[old.row, old.column, old.matrix])
             .dims(&[self.out.row, self.out.column, self.out.matrix]);
-        queue.push(if self.elem.is_float() {
+        queue.push(if self.elem == Elem::F64 {
+            command.f64(self.alpha.to()?).f64(beta.to()?)
+        } else if self.elem.is_float() {
             command.f32(self.alpha.to::<f64>()? as f32).f32(beta.to::<f64>()? as f32)
         } else {
             command.i64(self.alpha.to()?).i64(beta.to()?)

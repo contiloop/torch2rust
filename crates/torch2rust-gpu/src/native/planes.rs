@@ -29,6 +29,11 @@ fn meet() {
 
 #[cube]
 pub(super) fn sum_of_plane(value: f32) -> f32 {
+    sum_typed::<f32>(value)
+}
+
+#[cube]
+pub(super) fn sum_typed<F: Float>(value: F) -> F {
     meet();
     plane_sum(value)
 }

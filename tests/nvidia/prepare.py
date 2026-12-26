@@ -2,12 +2,14 @@
 """Keep CPU case selection (including gradient sampling) off the rental."""
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "parity"))
+os.environ["TORCH2RUST_PREPARE_CUDA"] = "1"
 suite, destination = sys.argv[1:]
 folder = Path(destination) / suite
 folder.mkdir(parents=True, exist_ok=True)

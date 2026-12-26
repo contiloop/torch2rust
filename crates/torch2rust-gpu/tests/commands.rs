@@ -270,11 +270,12 @@ fn what_the_gpu_cannot_do_is_an_error() {
     let x = numbers(&[4], GPU);
     let doubles = Tensor::from_slice(&[1f64], [1]);
     for result in [x.try_to(ScalarType::Double), doubles.try_to(GPU)] {
+        if GPU.is_cuda() {
+            assert_eq!(result.unwrap().dtype(), ScalarType::Double);
+            continue;
+        }
         let error = result.unwrap_err();
-        assert_eq!(
-            error.kind(),
-            if GPU.is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type }
-        );
+        assert_eq!(error.kind(), ErrorKind::Type);
         assert!(error.message().contains("float64"), "{error}");
     }
     // Nothing runs on the CPU instead without a word.

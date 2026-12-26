@@ -11,6 +11,8 @@ from parity import CUDA_REFERENCE as ENABLED, Case
 from suites import aten_ops, autograd_ops
 
 DEVICE = "cuda" if ENABLED else "mps"
+# The bundle prepares arguments without touching a driver.
+HAS_DOUBLE = ENABLED or os.environ.get("TORCH2RUST_PREPARE_CUDA") == "1"
 
 
 def prepared(suite):
@@ -76,7 +78,10 @@ def worker(pipe, gradients):
         def store(grad):
             if grad is None:
                 return None
-            arrays.append(grad.detach().cpu().contiguous().numpy())
+            host = grad.detach().cpu().contiguous()
+            # NumPy has no bfloat16. Preserve its bits across the worker pipe.
+            bf16 = host.dtype == torch.bfloat16
+            arrays.append(((host.view(torch.uint16) if bf16 else host).numpy(), bf16))
             return [offset + len(arrays), list(grad.stride())]
 
         try:
@@ -114,7 +119,9 @@ def case(name, calls, gradients=False):
                 except (EOFError, ConnectionError) as error:
                     raise RuntimeError(f"CUDA reference crashed on {call}") from error
                 records.append(result)
-                outputs.extend(torch.from_numpy(array) for array in arrays)
+                for array, bf16 in arrays:
+                    value = torch.from_numpy(array)
+                    outputs.append(value.view(torch.bfloat16) if bf16 else value)
                 if restart:
                     process.join()
                     process = None

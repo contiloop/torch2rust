@@ -15,7 +15,7 @@
 use super::dims::{Dims, offset_of};
 use super::elem::{Elem, is_nan};
 use super::loops::UNITS;
-use super::planes::{max_of_plane, sum_of_plane};
+use super::planes::{max_of_plane, sum_of_plane, sum_typed};
 use super::reduce_ops::AT_ONCE;
 use crate::command::{Command, Kernel, Target, buffer, numbers};
 use crate::joining::{Half, PairRule};
@@ -96,7 +96,7 @@ impl SoftmaxKind {
 /// What an element adds to the sum of its line. The input is `x`, or the gradient `x` and the output
 /// `y`. `max` is the largest element, which keeps the exponential function finite.
 #[cube]
-fn summand(x: f32, y: f32, max: f32, #[comptime] kind: SoftmaxKind) -> f32 {
+fn summand<F: Float>(x: F, y: F, max: F, #[comptime] kind: SoftmaxKind) -> F {
     if comptime![kind == SoftmaxKind::Backward] {
         x * y
     } else if comptime![kind == SoftmaxKind::LogBackward] {
@@ -108,7 +108,7 @@ fn summand(x: f32, y: f32, max: f32, #[comptime] kind: SoftmaxKind) -> f32 {
 
 /// `scale` is the inverse of the sum for `softmax` and its logarithm for `log_softmax`.
 #[cube]
-fn softmax_result(x: f32, y: f32, max: f32, scale: f32, #[comptime] kind: SoftmaxKind) -> f32 {
+fn softmax_result<F: Float>(x: F, y: F, max: F, scale: F, #[comptime] kind: SoftmaxKind) -> F {
     if comptime![kind == SoftmaxKind::Backward] {
         (x - scale) * y
     } else if comptime![kind == SoftmaxKind::LogBackward] {
@@ -121,7 +121,7 @@ fn softmax_result(x: f32, y: f32, max: f32, scale: f32, #[comptime] kind: Softma
 }
 
 #[cube]
-fn scale_of(sum: f32, #[comptime] kind: SoftmaxKind) -> f32 {
+fn scale_of<F: Float>(sum: F, #[comptime] kind: SoftmaxKind) -> F {
     if comptime![kind == SoftmaxKind::Softmax] {
         sum.recip()
     } else if comptime![kind == SoftmaxKind::LogSoftmax] {
@@ -133,16 +133,16 @@ fn scale_of(sum: f32, #[comptime] kind: SoftmaxKind) -> f32 {
 
 /// `max`, with NaN if there is one, so that the whole line becomes NaN.
 #[cube]
-fn larger(a: f32, b: f32) -> f32 {
-    select(a > b || is_nan::<f32>(a), a, b)
+fn larger<F: Float>(a: F, b: F) -> F {
+    select(a > b || is_nan::<F>(a), a, b)
 }
 
 /// One thread for each line.
 #[cube(launch_unchecked)]
-fn softmax_line(
-    x: &[f32],
-    y: &[f32],
-    out: &mut [f32],
+fn softmax_line<F: Float>(
+    x: &[F],
+    y: &[F],
+    out: &mut [F],
     lines: u32,
     length: u32,
     x_stride: u32,
@@ -153,29 +153,30 @@ fn softmax_line(
     y_strides: Sequence<u32>,
     out_strides: Sequence<u32>,
     #[comptime] kind: SoftmaxKind,
+    #[define(F)] _f: ElemType,
 ) {
     let line = ABSOLUTE_POS_X;
     if line < lines {
         let x_start = offset_of(line, &sizes, &x_strides);
         let y_start = offset_of(line, &sizes, &y_strides);
         let out_start = offset_of(line, &sizes, &out_strides);
-        let mut max = f32::NEG_INFINITY.runtime();
+        let mut max = F::new(f32::NEG_INFINITY);
         if comptime![!kind.is_backward()] {
             for i in 0..length {
-                max = larger(max, x[(x_start + i * x_stride) as usize]);
+                max = larger::<F>(max, x[(x_start + i * x_stride) as usize]);
             }
         }
-        let mut sum = 0.0f32;
+        let mut sum = F::from_int(0);
         for i in 0..length {
             let (a, b) =
                 (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
-            sum += summand(a, b, max, kind);
+            sum += summand::<F>(a, b, max, kind);
         }
-        let scale = scale_of(sum, kind);
+        let scale = scale_of::<F>(sum, kind);
         for i in 0..length {
             let (a, b) =
                 (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
-            out[(out_start + i * out_stride) as usize] = softmax_result(a, b, max, scale, kind);
+            out[(out_start + i * out_stride) as usize] = softmax_result::<F>(a, b, max, scale, kind);
         }
     }
 }
@@ -230,7 +231,7 @@ fn softmax_plane(
                 ys.push(y[(y_start + element * y_stride) as usize]);
             } else {
                 ys.push(a);
-                max = larger(max, select(is_there, a, f32::NEG_INFINITY));
+                max = larger::<f32>(max, select(is_there, a, f32::NEG_INFINITY));
             }
         }
         if comptime![!kind.is_backward()] {
@@ -240,15 +241,15 @@ fn softmax_plane(
         #[unroll]
         for i in 0..kept {
             let k = i as usize;
-            sum += select(exist[k], summand(xs[k], ys[k], max, kind), 0.0f32);
+            sum += select(exist[k], summand::<f32>(xs[k], ys[k], max, kind), 0.0f32);
         }
-        let scale = scale_of(sum_of_plane(sum), kind);
+        let scale = scale_of::<f32>(sum_of_plane(sum), kind);
         #[unroll]
         for i in 0..kept {
             let k = i as usize;
             if exist[k] {
                 let place = out_start + (lane + i * PLANE_UNITS) * out_stride;
-                out[place as usize] = softmax_result(xs[k], ys[k], max, scale, kind);
+                out[place as usize] = softmax_result::<f32>(xs[k], ys[k], max, scale, kind);
             }
         }
     }
@@ -280,14 +281,14 @@ fn softmax_group(
     if comptime![!kind.is_backward()] {
         let mut i = UNIT_POS;
         while i < length {
-            max = larger(max, x[(x_start + i * x_stride) as usize]);
+            max = larger::<f32>(max, x[(x_start + i * x_stride) as usize]);
             i += SHARED_UNITS;
         }
         max = largest_of_plane(max);
         shared[PLANE_POS as usize] = max;
         sync_cube();
         for plane in 0..planes {
-            max = larger(max, shared[plane as usize]);
+            max = larger::<f32>(max, shared[plane as usize]);
         }
         sync_cube();
     }
@@ -295,7 +296,7 @@ fn softmax_group(
     let mut i = UNIT_POS;
     while i < length {
         let (a, b) = (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
-        sum += summand(a, b, max, kind);
+        sum += summand::<f32>(a, b, max, kind);
         i += SHARED_UNITS;
     }
     shared[PLANE_POS as usize] = sum_of_plane(sum);
@@ -304,11 +305,11 @@ fn softmax_group(
     for plane in 0..planes {
         sum += shared[plane as usize];
     }
-    let scale = scale_of(sum, kind);
+    let scale = scale_of::<f32>(sum, kind);
     let mut i = UNIT_POS;
     while i < length {
         let (a, b) = (x[(x_start + i * x_stride) as usize], y[(y_start + i * y_stride) as usize]);
-        out[(out_start + i * out_stride) as usize] = softmax_result(a, b, max, scale, kind);
+        out[(out_start + i * out_stride) as usize] = softmax_result::<f32>(a, b, max, scale, kind);
         i += SHARED_UNITS;
     }
 }
@@ -325,18 +326,18 @@ pub(super) fn log_softmax_row(
     let kind = comptime!(SoftmaxKind::LogSoftmax);
     let mut max = f32::NEG_INFINITY.runtime();
     for i in 0..length {
-        max = larger(max, x[(start + i) as usize]);
+        max = larger::<f32>(max, x[(start + i) as usize]);
     }
     let mut sum = 0.0f32;
     for i in 0..length {
         let x = x[(start + i) as usize];
-        sum += summand(x, x, max, kind);
+        sum += summand::<f32>(x, x, max, kind);
     }
-    let scale = scale_of(sum, kind);
+    let scale = scale_of::<f32>(sum, kind);
     let mut picked = 0.0f32;
     for i in 0..length {
         let x = x[(start + i) as usize];
-        let result = softmax_result(x, x, max, scale, kind);
+        let result = softmax_result::<f32>(x, x, max, scale, kind);
         out[(start + i) as usize] = result;
         if i == class {
             picked = result;
@@ -363,6 +364,7 @@ pub(super) fn softmax_rows(command: Half, kind: SoftmaxKind) -> Option<(u32, u32
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Softmax {
+    elem: Elem,
     kind: SoftmaxKind,
     way: LineWay,
     rank: u8,
@@ -400,7 +402,7 @@ impl Kernel for Softmax {
         }
         match self.way {
             LineWay::Thread => {
-                build!(softmax_line::SoftmaxLine::new, UNITS, [(), (), (), (), ()])
+                build!(softmax_line::SoftmaxLine::new, UNITS, [(), (), (), (), ()], self.elem.ty())
             }
             LineWay::Plane { kept } => {
                 build!(softmax_plane::SoftmaxPlane::new, UNITS, [(), (), (), (), ()], kept)
@@ -433,7 +435,8 @@ fn softmax_along(x: &Tensor, y: &Tensor, dim: i64, out: &Tensor, kind: SoftmaxKi
         softmax_along(&opmath::input(x)?, &opmath::input(y)?, dim, &outputs.output(out)?, kind)?;
         return outputs.finish();
     }
-    Elem::floating(x.dtype(), "softmax")?;
+    let elem = Elem::real(x.dtype(), "softmax")?;
+    torch_check!(x.dtype() == y.dtype() && x.dtype() == out.dtype(), "softmax tensors must have matching dtypes");
     let operands =
         KernelOperands::new([(x, Access::Read), (y, Access::Read), (out, Access::Write)]);
     let locked = operands.lock()?;
@@ -443,8 +446,8 @@ fn softmax_along(x: &Tensor, y: &Tensor, dim: i64, out: &Tensor, kind: SoftmaxKi
     let lines = Dims::select(&metas, sizes, &others).simplify();
     torch_check!(lines.fits_32_bits(), "a tensor is too large for softmax on the GPU");
     let (count, length) = (lines.numel(), sizes[dim]);
-    let way = LineWay::new(length);
-    let kernel = Softmax { kind, way, rank: lines.rank() as u8 };
+    let way = if elem == Elem::F64 { LineWay::Thread } else { LineWay::new(length) };
+    let kernel = Softmax { elem, kind, way, rank: lines.rank() as u8 };
     let groups = way.groups(count as u32);
     let memory = |arg: usize| locked.guard().data_ptr(metas[arg].storage()?);
     let mut command = Command::new(&kernel, [groups, 1, 1])
@@ -510,59 +513,61 @@ fn place_in_images(index: u32, channel: u32, channels: u32, length: u32) -> u32 
 
 /// The mean of a part of a channel, and the sum of the squared distances from it.
 #[cube(launch_unchecked)]
-fn batch_statistics(
-    input: &[f32],
-    out: &mut [f32],
+fn batch_statistics<F: Float>(
+    input: &[F],
+    out: &mut [F],
     channels: u32,
     length: u32,
     count: u32,
     parts: u32,
     #[comptime] planes: u32,
+    #[define(F)] _f: ElemType,
 ) {
+
     let (channel, part) = (CUBE_POS_X / parts, CUBE_POS_X % parts);
     let (first, end) = part_of_channel(part, count);
     // Every thread keeps the mean of what it has seen (Welford). Large means then cost no digits.
-    let mut seen = 0.0f32;
-    let mut mean = 0.0f32;
-    let mut squares = 0.0f32;
+    let mut seen = F::from_int(0);
+    let mut mean = F::from_int(0);
+    let mut squares = F::from_int(0);
     // After an infinity, the mean is NaN, but this is still infinite.
-    let mut sum = 0.0f32;
+    let mut sum = F::from_int(0);
     let mut index = first + UNIT_POS;
     while index < end {
         let x = input[place_in_images(index, channel, channels, length) as usize];
         let distance = x - mean;
-        seen += 1.0f32;
+        seen += F::from_int(1);
         mean += distance / seen;
         squares += distance * (x - mean);
         sum += x;
         index += SHARED_UNITS;
     }
-    let plane_seen = sum_of_plane(seen);
-    let plane_mean = sum_of_plane(seen * mean) / max(plane_seen, 1.0f32);
+    let plane_seen = sum_typed::<F>(seen);
+    let plane_mean = sum_typed::<F>(seen * mean) / max(plane_seen, F::from_int(1));
     let distance = mean - plane_mean;
-    let mut shared = Shared::<[f32]>::new_slice(comptime!((4 * planes) as usize));
+    let mut shared = Shared::<[F]>::new_slice(comptime!((4 * planes) as usize));
     let place = 4 * PLANE_POS;
     shared[place as usize] = plane_seen;
     shared[(place + 1) as usize] = plane_mean;
-    shared[(place + 2) as usize] = sum_of_plane(squares + seen * distance * distance);
-    shared[(place + 3) as usize] = sum_of_plane(sum);
+    shared[(place + 2) as usize] = sum_typed::<F>(squares + seen * distance * distance);
+    shared[(place + 3) as usize] = sum_typed::<F>(sum);
     sync_cube();
     if UNIT_POS == 0 {
-        let count = f32::cast_from(end - first);
-        let mut mean = 0.0f32;
-        let mut sum = 0.0f32;
+        let count = F::cast_from(end - first);
+        let mut mean = F::from_int(0);
+        let mut sum = F::from_int(0);
         for plane in 0..SHARED_UNITS / PLANE_DIM {
             mean += shared[(4 * plane) as usize] * shared[(4 * plane + 1) as usize];
             sum += shared[(4 * plane + 3) as usize];
         }
         mean /= count;
-        let mut squares = 0.0f32;
+        let mut squares = F::from_int(0);
         for plane in 0..SHARED_UNITS / PLANE_DIM {
             let distance = shared[(4 * plane + 1) as usize] - mean;
             squares += shared[(4 * plane + 2) as usize]
                 + shared[(4 * plane) as usize] * distance * distance;
         }
-        out[(2 * CUBE_POS_X) as usize] = select(is_nan::<f32>(mean), sum / count, mean);
+        out[(2 * CUBE_POS_X) as usize] = select(is_nan::<F>(mean), sum / count, mean);
         out[(2 * CUBE_POS_X + 1) as usize] = squares;
     }
 }
@@ -570,6 +575,7 @@ fn batch_statistics(
 /// What a batch norm has besides its input, when a kernel is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct BatchNormKind {
+    elem: Elem,
     mean_type: Elem,
     training: bool,
     has_weight: bool,
@@ -580,41 +586,46 @@ struct BatchNormKind {
 
 /// Puts the parts of [`batch_statistics`] together, and updates the running statistics.
 #[cube(launch_unchecked)]
-fn finish_statistics(
-    from: &[f32],
-    mean_out: &mut [f32],
-    invstd_out: &mut [f32],
-    running_mean: &mut [f32],
-    running_var: &mut [f32],
+fn finish_statistics<F: Float>(
+    from: &[F],
+    mean_out: &mut [F],
+    invstd_out: &mut [F],
+    running_mean: &mut [F],
+    running_var: &mut [F],
     channels: u32,
     count: u32,
     parts: u32,
     strides: Sequence<u32>,
-    eps: f32,
-    momentum: f32,
-    rest: f32,
+    eps: InputScalar,
+    momentum: InputScalar,
+    rest: InputScalar,
     #[comptime] kind: BatchNormKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let eps = eps.get::<F>();
+    let momentum = momentum.get::<F>();
+    let rest = rest.get::<F>();
+
     let channel = ABSOLUTE_POS_X;
     if channel < channels {
         let start = 2 * channel * parts;
-        let total = f32::cast_from(count);
-        let mut mean = 0.0f32;
+        let total = F::cast_from(count);
+        let mut mean = F::from_int(0);
         for part in 0..parts {
             let (first, end) = part_of_channel(part, count);
-            mean += from[(start + 2 * part) as usize] * (f32::cast_from(end - first) / total);
+            mean += from[(start + 2 * part) as usize] * (F::cast_from(end - first) / total);
         }
-        let mut squares = 0.0f32;
+        let mut squares = F::from_int(0);
         for part in 0..parts {
             let (first, end) = part_of_channel(part, count);
             let distance = from[(start + 2 * part) as usize] - mean;
             squares += from[(start + 2 * part + 1) as usize]
-                + f32::cast_from(end - first) * distance * distance;
+                + F::cast_from(end - first) * distance * distance;
         }
         let var = squares / total + eps;
         mean_out[(channel * strides[0]) as usize] = mean;
         invstd_out[(channel * strides[1]) as usize] =
-            select(var == 0.0f32, 0.0f32, var.sqrt().recip());
+            select(var == F::from_int(0), F::from_int(0), var.sqrt().recip());
         if kind.has_running_mean {
             let place = (channel * strides[2]) as usize;
             running_mean[place] = momentum * mean + rest * running_mean[place];
@@ -622,7 +633,7 @@ fn finish_statistics(
         if kind.has_running_var {
             let place = (channel * strides[3]) as usize;
             // Without a degree of freedom, this is NaN.
-            let new = squares / f32::cast_from(count - 1);
+            let new = squares / F::cast_from(count - 1);
             running_var[place] = momentum * new + rest * running_var[place];
         }
     }
@@ -630,41 +641,44 @@ fn finish_statistics(
 
 /// `1 / sqrt(var + eps)` for a channel, which `spread` has in training. In evaluation it has the variance.
 #[cube]
-fn invstd_of(spread: f32, eps: f32, #[comptime] training: bool) -> f32 {
+fn invstd_of<F: Float>(spread: F, eps: F, #[comptime] training: bool) -> F {
     if training { spread } else { (spread + eps).sqrt().recip() }
 }
 
 /// `out = (x - mean) * invstd * weight + bias`
 #[cube(launch_unchecked)]
-fn normalize(
-    input: &[f32],
-    mean: &[f32],
-    spread: &[f32],
-    weight: &[f32],
-    bias: &[f32],
-    out: &mut [f32],
+fn normalize<F: Float>(
+    input: &[F],
+    mean: &[F],
+    spread: &[F],
+    weight: &[F],
+    bias: &[F],
+    out: &mut [F],
     count: u32,
     channels: u32,
     length: u32,
     strides: Sequence<u32>,
-    eps: f32,
+    eps: InputScalar,
     #[comptime] kind: BatchNormKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let eps = eps.get::<F>();
+
     let index = ABSOLUTE_POS_X;
     if index < count {
         let channel = index / length % channels;
         let spread = spread[(channel * strides[1]) as usize];
-        let mut factor = invstd_of(spread, eps, kind.training);
+        let mut factor = invstd_of::<F>(spread, eps, kind.training);
         if kind.has_weight {
             factor *= weight[(channel * strides[2]) as usize];
         }
         // MPS normalizes with the saved mean, rounded after the reduction.
         let mut center = mean[(channel * strides[0]) as usize];
         if comptime!(kind.mean_type == Elem::F16) {
-            center = f32::cast_from(torch2rust_c10::f16::cast_from(center));
+            center = F::cast_from(torch2rust_c10::f16::cast_from(center));
         }
         if comptime!(kind.mean_type == Elem::BF16) {
-            center = f32::cast_from(torch2rust_c10::bf16::cast_from(center));
+            center = F::cast_from(torch2rust_c10::bf16::cast_from(center));
         }
         let mut result = (input[index as usize] - center) * factor;
         if kind.has_bias {
@@ -676,23 +690,25 @@ fn normalize(
 
 /// The sum of the gradient over a part of a channel, and that of its product with `x - mean`.
 #[cube(launch_unchecked)]
-fn gradient_sums(
-    grad: &[f32],
-    input: &[f32],
-    mean: &[f32],
-    out: &mut [f32],
+fn gradient_sums<F: Float>(
+    grad: &[F],
+    input: &[F],
+    mean: &[F],
+    out: &mut [F],
     channels: u32,
     length: u32,
     count: u32,
     parts: u32,
     mean_stride: u32,
     #[comptime] planes: u32,
+    #[define(F)] _f: ElemType,
 ) {
+
     let (channel, part) = (CUBE_POS_X / parts, CUBE_POS_X % parts);
     let (first, end) = part_of_channel(part, count);
     let mean = mean[(channel * mean_stride) as usize];
-    let mut sum = 0.0f32;
-    let mut product = 0.0f32;
+    let mut sum = F::from_int(0);
+    let mut product = F::from_int(0);
     let mut index = first + UNIT_POS;
     while index < end {
         let place = place_in_images(index, channel, channels, length) as usize;
@@ -701,13 +717,13 @@ fn gradient_sums(
         product += value * (input[place] - mean);
         index += SHARED_UNITS;
     }
-    let mut shared = Shared::<[f32]>::new_slice(comptime!((2 * planes) as usize));
-    shared[(2 * PLANE_POS) as usize] = sum_of_plane(sum);
-    shared[(2 * PLANE_POS + 1) as usize] = sum_of_plane(product);
+    let mut shared = Shared::<[F]>::new_slice(comptime!((2 * planes) as usize));
+    shared[(2 * PLANE_POS) as usize] = sum_typed::<F>(sum);
+    shared[(2 * PLANE_POS + 1) as usize] = sum_typed::<F>(product);
     sync_cube();
     if UNIT_POS == 0 {
-        let mut sum = 0.0f32;
-        let mut product = 0.0f32;
+        let mut sum = F::from_int(0);
+        let mut product = F::from_int(0);
         for plane in 0..SHARED_UNITS / PLANE_DIM {
             sum += shared[(2 * plane) as usize];
             product += shared[(2 * plane + 1) as usize];
@@ -720,6 +736,7 @@ fn gradient_sums(
 /// Which gradients of the channels somebody wants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GradientKind {
+    elem: Elem,
     training: bool,
     has_grad_weight: bool,
     has_grad_bias: bool,
@@ -728,30 +745,33 @@ struct GradientKind {
 /// Puts the parts of [`gradient_sums`] together. `out` gets the mean of the gradient and the slope that
 /// [`batch_norm_backward`] needs, for each channel.
 #[cube(launch_unchecked)]
-fn finish_gradient(
-    from: &[f32],
-    spread: &[f32],
-    out: &mut [f32],
-    grad_weight: &mut [f32],
-    grad_bias: &mut [f32],
+fn finish_gradient<F: Float>(
+    from: &[F],
+    spread: &[F],
+    out: &mut [F],
+    grad_weight: &mut [F],
+    grad_bias: &mut [F],
     channels: u32,
     count: u32,
     parts: u32,
     strides: Sequence<u32>,
-    eps: f32,
+    eps: InputScalar,
     #[comptime] kind: GradientKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let eps = eps.get::<F>();
+
     let channel = ABSOLUTE_POS_X;
     if channel < channels {
-        let mut sum = 0.0f32;
-        let mut product = 0.0f32;
+        let mut sum = F::from_int(0);
+        let mut product = F::from_int(0);
         for part in 0..parts {
             let place = 2 * (channel * parts + part);
             sum += from[place as usize];
             product += from[(place + 1) as usize];
         }
-        let invstd = invstd_of(spread[(channel * strides[0]) as usize], eps, kind.training);
-        let total = f32::cast_from(count);
+        let invstd = invstd_of::<F>(spread[(channel * strides[0]) as usize], eps, kind.training);
+        let total = F::cast_from(count);
         out[(2 * channel) as usize] = sum / total;
         out[(2 * channel + 1) as usize] = product * invstd * invstd / total;
         if kind.has_grad_weight {
@@ -765,26 +785,29 @@ fn finish_gradient(
 
 /// `(grad - grad_mean - (x - mean) * slope) * invstd * weight`, or without the means in evaluation.
 #[cube(launch_unchecked)]
-fn batch_norm_backward(
-    grad: &[f32],
-    input: &[f32],
-    mean: &[f32],
-    spread: &[f32],
-    weight: &[f32],
-    sums: &[f32],
-    out: &mut [f32],
+fn batch_norm_backward<F: Float>(
+    grad: &[F],
+    input: &[F],
+    mean: &[F],
+    spread: &[F],
+    weight: &[F],
+    sums: &[F],
+    out: &mut [F],
     count: u32,
     channels: u32,
     length: u32,
     strides: Sequence<u32>,
-    eps: f32,
+    eps: InputScalar,
     #[comptime] training: bool,
     #[comptime] has_weight: bool,
+    #[define(F)] _f: ElemType,
 ) {
+    let eps = eps.get::<F>();
+
     let index = ABSOLUTE_POS_X;
     if index < count {
         let channel = index / length % channels;
-        let mut factor = invstd_of(spread[(channel * strides[1]) as usize], eps, training);
+        let mut factor = invstd_of::<F>(spread[(channel * strides[1]) as usize], eps, training);
         if has_weight {
             factor *= weight[(channel * strides[2]) as usize];
         }
@@ -801,12 +824,12 @@ fn batch_norm_backward(
 /// The kernels of batch norm.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum BatchNormKernel {
-    Statistics,
+    Statistics(Elem),
     FinishStatistics(BatchNormKind),
     Normalize(BatchNormKind),
-    GradientSums,
+    GradientSums(Elem),
     FinishGradient(GradientKind),
-    Backward { training: bool, has_weight: bool },
+    Backward { elem: Elem, training: bool, has_weight: bool },
 }
 
 impl Kernel for BatchNormKernel {
@@ -818,7 +841,7 @@ impl Kernel for BatchNormKernel {
         let single = target.settings([UNITS, 1, 1]);
         let b = buffer;
         match *self {
-            BatchNormKernel::Statistics => Box::new(batch_statistics::BatchStatistics::new(
+            BatchNormKernel::Statistics(elem) => Box::new(batch_statistics::BatchStatistics::new(
                 shared,
                 device,
                 properties,
@@ -829,7 +852,8 @@ impl Kernel for BatchNormKernel {
                 (),
                 (),
                 planes,
-            )),
+                    elem.ty(),
+                )),
             BatchNormKernel::FinishStatistics(kind) => {
                 Box::new(finish_statistics::FinishStatistics::new(
                     single,
@@ -844,10 +868,11 @@ impl Kernel for BatchNormKernel {
                     (),
                     (),
                     numbers(4),
-                    (),
-                    (),
-                    (),
+                    crate::command::number(kind.elem.ty()),
+                    crate::command::number(kind.elem.ty()),
+                    crate::command::number(kind.elem.ty()),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
             BatchNormKernel::Normalize(kind) => Box::new(normalize::Normalize::new(
@@ -864,10 +889,11 @@ impl Kernel for BatchNormKernel {
                 (),
                 (),
                 numbers(4),
-                (),
+                    crate::command::number(kind.elem.ty()),
                 kind,
-            )),
-            BatchNormKernel::GradientSums => Box::new(gradient_sums::GradientSums::new(
+                    kind.elem.ty(),
+                )),
+            BatchNormKernel::GradientSums(elem) => Box::new(gradient_sums::GradientSums::new(
                 shared,
                 device,
                 properties,
@@ -881,7 +907,8 @@ impl Kernel for BatchNormKernel {
                 (),
                 (),
                 planes,
-            )),
+                    elem.ty(),
+                )),
             BatchNormKernel::FinishGradient(kind) => {
                 Box::new(finish_gradient::FinishGradient::new(
                     single,
@@ -896,11 +923,12 @@ impl Kernel for BatchNormKernel {
                     (),
                     (),
                     numbers(3),
-                    (),
+                    crate::command::number(kind.elem.ty()),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
-            BatchNormKernel::Backward { training, has_weight } => {
+            BatchNormKernel::Backward { elem, training, has_weight } => {
                 Box::new(batch_norm_backward::BatchNormBackward::new(
                     single,
                     device,
@@ -916,9 +944,10 @@ impl Kernel for BatchNormKernel {
                     (),
                     (),
                     numbers(3),
-                    (),
+                    crate::command::number(elem.ty()),
                     training,
                     has_weight,
+                    elem.ty(),
                 ))
             }
         }
@@ -998,11 +1027,12 @@ pub(crate) fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
 }
 
 fn batch_norm_float(args: &BatchNorm, mean_type: Elem) -> Result<()> {
-    Elem::floating(args.input.dtype(), "batch_norm")?;
+    let elem = Elem::real(args.input.dtype(), "batch_norm")?;
     let shape = BatchShape::new(args.input)?;
     let parts = args.training.as_ref().map(|_| shape.pairs(args.input, shape.parts)).transpose()?;
     let given = args.per_channel;
     let kind = BatchNormKind {
+        elem,
         mean_type,
         training: args.training.is_some(),
         has_weight: given.weight.is_some(),
@@ -1036,7 +1066,8 @@ fn batch_norm_float(args: &BatchNorm, mean_type: Elem) -> Result<()> {
     let mut queue = queue(args.input.device())?;
     if let Some(statistics) = &args.training {
         let groups = [(shape.channels * shape.parts) as u32, 1, 1];
-        let command = Command::new(&BatchNormKernel::Statistics, groups)
+        let kernel = BatchNormKernel::Statistics(elem);
+        let command = Command::new(&kernel, groups)
             .read(memory(0)?, start(0), u32::MAX)
             .write(memory(8)?, start(8), u32::MAX)
             .dims(&[shape.channels, shape.length, shape.count, shape.parts]);
@@ -1050,9 +1081,9 @@ fn batch_norm_float(args: &BatchNorm, mean_type: Elem) -> Result<()> {
             .write(memory(7)?, start(7), u32::MAX)
             .dims(&[shape.channels, shape.count, shape.parts])
             .dims(&[4, 5, 6, 7].map(stride))
-            .f32(args.eps as f32)
-            .f32(statistics.momentum as f32)
-            .f32((1.0 - statistics.momentum) as f32);
+            .real(elem, args.eps)
+            .real(elem, statistics.momentum)
+            .real(elem, 1.0 - statistics.momentum);
         queue.push(command)?;
     }
     let kernel = BatchNormKernel::Normalize(kind);
@@ -1065,7 +1096,7 @@ fn batch_norm_float(args: &BatchNorm, mean_type: Elem) -> Result<()> {
         .write(memory(1)?, start(1), u32::MAX)
         .dims(&[shape.elements(), shape.channels, shape.length])
         .dims(&[4, 5, 2, 3].map(stride))
-        .f32(args.eps as f32);
+        .real(elem, args.eps);
     queue.push(command)
 }
 
@@ -1086,9 +1117,10 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
         })?;
         return outputs.finish();
     }
-    Elem::floating(args.input.dtype(), "batch_norm_backward")?;
+    let elem = Elem::real(args.input.dtype(), "batch_norm_backward")?;
     let shape = BatchShape::new(args.input)?;
     let kind = GradientKind {
+        elem,
         training: args.training,
         has_grad_weight: args.grad_weight.is_some(),
         has_grad_bias: args.grad_bias.is_some(),
@@ -1122,7 +1154,8 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
     let mut queue = queue(args.input.device())?;
     if has_sums {
         let groups = [(shape.channels * shape.parts) as u32, 1, 1];
-        let command = Command::new(&BatchNormKernel::GradientSums, groups)
+        let kernel = BatchNormKernel::GradientSums(elem);
+        let command = Command::new(&kernel, groups)
             .read(memory(0)?, start(0), u32::MAX)
             .read(memory(1)?, start(1), u32::MAX)
             .read(memory(2)?, start(2), u32::MAX)
@@ -1145,14 +1178,14 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
         let command = command
             .dims(&[shape.channels, shape.count, shape.parts])
             .dims(&[3, 8, 9].map(stride))
-            .f32(args.eps as f32);
+            .real(elem, args.eps);
         queue.push(command)?;
     }
     if args.grad_input.is_none() {
         return Ok(());
     }
     let kernel =
-        BatchNormKernel::Backward { training: args.training, has_weight: args.weight.is_some() };
+        BatchNormKernel::Backward { elem, training: args.training, has_weight: args.weight.is_some() };
     let command = Command::new(&kernel, groups_for(shape.elements()))
         .read(memory(0)?, start(0), u32::MAX)
         .read(memory(1)?, start(1), u32::MAX)
@@ -1163,7 +1196,7 @@ pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()>
         .write(memory(7)?, start(7), u32::MAX)
         .dims(&[shape.elements(), shape.channels, shape.length])
         .dims(&[2, 3, 4].map(stride))
-        .f32(args.eps as f32);
+        .real(elem, args.eps);
     queue.push(command)
 }
 
@@ -1187,15 +1220,15 @@ const MAX_KEPT_ROW: i64 = 256;
 
 /// The sums of two numbers over all threads of a group.
 #[cube]
-fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -> (f32, f32) {
-    let mut a = sum_of_plane(a);
-    let mut b = sum_of_plane(b);
+fn sum_over_group<F: Float>(a: F, b: F, shared: &mut [F], #[comptime] planes: u32) -> (F, F) {
+    let mut a = sum_typed::<F>(a);
+    let mut b = sum_typed::<F>(b);
     if comptime![planes > 1] {
         shared[PLANE_POS as usize] = a;
         shared[(planes + PLANE_POS) as usize] = b;
         sync_cube();
-        a = 0.0f32;
-        b = 0.0f32;
+        a = F::from_int(0);
+        b = F::from_int(0);
         #[unroll]
         for plane in 0..planes {
             a += shared[plane as usize];
@@ -1209,6 +1242,7 @@ fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -
 /// What is fixed when a kernel for rows is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RowKind {
+    elem: Elem,
     intermediate: Elem,
     /// The threads for a row, and the planes that they form at most.
     units: u32,
@@ -1222,11 +1256,11 @@ struct RowKind {
 }
 
 #[cube]
-fn saved(value: f32, #[comptime] elem: Elem) -> f32 {
+fn saved<F: Float>(value: F, #[comptime] elem: Elem) -> F {
     if comptime!(elem == Elem::F16) {
-        f32::cast_from(torch2rust_c10::f16::cast_from(value))
+        F::cast_from(torch2rust_c10::f16::cast_from(value))
     } else if comptime!(elem == Elem::BF16) {
-        f32::cast_from(torch2rust_c10::bf16::cast_from(value))
+        F::cast_from(torch2rust_c10::bf16::cast_from(value))
     } else {
         value
     }
@@ -1235,13 +1269,13 @@ fn saved(value: f32, #[comptime] elem: Elem) -> f32 {
 // The MPS layer norm graph stores 1/N and the two per-row gradient
 // coefficients in the input type. Each sum itself is computed in float32.
 #[cube]
-fn row_gradient(slope: f32, centered: f32, scale: f32, sum: f32, along: f32, count: f32, #[comptime] elem: Elem) -> f32 {
+fn row_gradient<F: Float>(slope: F, centered: F, scale: F, sum: F, along: F, count: F, #[comptime] elem: Elem) -> F {
     if comptime!(elem == Elem::F32) {
         (slope - sum / count - (along / count) * (centered * scale)) * scale
     } else {
-        let reciprocal = saved(count.recip(), elem);
-        let factor = saved(along * (scale * scale), elem);
-        let shift = saved((reciprocal * sum) * scale, elem);
+        let reciprocal = saved::<F>(count.recip(), elem);
+        let factor = saved::<F>(along * (scale * scale), elem);
+        let shift = saved::<F>((reciprocal * sum) * scale, elem);
         slope * scale - (reciprocal * centered) * factor - shift
     }
 }
@@ -1266,14 +1300,14 @@ fn own_row(#[comptime] kind: RowKind) -> (u32, u32) {
 
 /// The elements of a short row that belong to this thread, and whether they exist.
 #[cube]
-fn load_row(
-    from: &[f32],
+fn load_row<F: Float>(
+    from: &[F],
     start: u32,
     lane: u32,
     length: u32,
     #[comptime] kind: RowKind,
-) -> (Sequence<f32>, Sequence<bool>) {
-    let mut values = Sequence::<f32>::new();
+) -> (Sequence<F>, Sequence<bool>) {
+    let mut values = Sequence::<F>::new();
     let mut exist = Sequence::<bool>::new();
     #[unroll]
     for i in 0..kind.kept {
@@ -1289,43 +1323,46 @@ fn load_row(
 
 /// Normalizes a short row.
 #[cube(launch_unchecked)]
-fn normalize_short_row(
-    x: &[f32],
-    weight: &[f32],
-    bias: &[f32],
-    y: &mut [f32],
-    mean: &mut [f32],
-    rstd: &mut [f32],
+fn normalize_short_row<F: Float>(
+    x: &[F],
+    weight: &[F],
+    bias: &[F],
+    y: &mut [F],
+    mean: &mut [F],
+    rstd: &mut [F],
     length: u32,
     group: u32,
     channels: u32,
     hxw: u32,
     rows: u32,
-    eps: f32,
+    eps: InputScalar,
     #[comptime] kind: RowKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let eps = eps.get::<F>();
+
     let (row, lane) = own_row(kind);
     if row < rows {
         let start = row * length;
-        let count = f32::cast_from(length);
-        let (values, exist) = load_row(x, start, lane, length, kind);
-        let mut sum = 0.0f32;
+        let count = F::cast_from(length);
+        let (values, exist) = load_row::<F>(x, start, lane, length, kind);
+        let mut sum = F::from_int(0);
         #[unroll]
         for i in 0..kind.kept {
-            sum += select(exist[i as usize], values[i as usize], 0.0f32);
+            sum += select(exist[i as usize], values[i as usize], F::from_int(0));
         }
         // The same steps as in `normalize_row`.
-        let near = sum_of_plane(sum) / count;
-        let mut sum = 0.0f32;
-        let mut squares = 0.0f32;
+        let near = sum_typed::<F>(sum) / count;
+        let mut sum = F::from_int(0);
+        let mut squares = F::from_int(0);
         #[unroll]
         for i in 0..kind.kept {
-            let distance = select(exist[i as usize], values[i as usize] - near, 0.0f32);
+            let distance = select(exist[i as usize], values[i as usize] - near, F::from_int(0));
             sum += distance;
             squares += distance * distance;
         }
-        let rest = sum_of_plane(sum) / count;
-        let variance = max(sum_of_plane(squares) / count - rest * rest, 0.0f32);
+        let rest = sum_typed::<F>(sum) / count;
+        let variance = max(sum_typed::<F>(squares) / count - rest * rest, F::from_int(0));
         let scale = (variance + eps).sqrt().recip();
         #[unroll]
         for i in 0..kind.kept {
@@ -1351,31 +1388,33 @@ fn normalize_short_row(
 
 /// The gradient of the input in a short row.
 #[cube(launch_unchecked)]
-fn normalize_short_row_backward(
-    dy: &[f32],
-    x: &[f32],
-    weight: &[f32],
-    mean: &[f32],
-    rstd: &[f32],
-    dx: &mut [f32],
+fn normalize_short_row_backward<F: Float>(
+    dy: &[F],
+    x: &[F],
+    weight: &[F],
+    mean: &[F],
+    rstd: &[F],
+    dx: &mut [F],
     length: u32,
     group: u32,
     channels: u32,
     hxw: u32,
     rows: u32,
     #[comptime] kind: RowKind,
+    #[define(F)] _f: ElemType,
 ) {
+
     let (row, lane) = own_row(kind);
     if row < rows {
         let start = row * length;
-        let count = f32::cast_from(length);
-        let (values, exist) = load_row(x, start, lane, length, kind);
-        let (grads, _) = load_row(dy, start, lane, length, kind);
+        let count = F::cast_from(length);
+        let (values, exist) = load_row::<F>(x, start, lane, length, kind);
+        let (grads, _) = load_row::<F>(dy, start, lane, length, kind);
         let (mean, scale) = (mean[row as usize], rstd[row as usize]);
-        let mut slopes = Sequence::<f32>::new();
-        let mut centered = Sequence::<f32>::new();
-        let mut sum = 0.0f32;
-        let mut along = 0.0f32;
+        let mut slopes = Sequence::<F>::new();
+        let mut centered = Sequence::<F>::new();
+        let mut sum = F::from_int(0);
+        let mut along = F::from_int(0);
         #[unroll]
         for i in 0..kind.kept {
             let is_there = exist[i as usize];
@@ -1384,21 +1423,21 @@ fn normalize_short_row_backward(
                 let element = select(is_there, lane + i * kind.units, 0u32);
                 slope *= weight[channel_of(row, element, group, channels, hxw) as usize];
             }
-            let slope = select(is_there, slope, 0.0f32);
-            let normal = select(is_there, (values[i as usize] - mean) * scale, 0.0f32);
+            let slope = select(is_there, slope, F::from_int(0));
+            let normal = select(is_there, (values[i as usize] - mean) * scale, F::from_int(0));
             sum += slope;
             along += slope * normal;
             slopes.push(slope);
             centered.push(values[i as usize] - mean);
         }
-        let sum = sum_of_plane(sum);
-        let along = sum_of_plane(along);
+        let sum = sum_typed::<F>(sum);
+        let along = sum_typed::<F>(along);
         #[unroll]
         for i in 0..kind.kept {
             if exist[i as usize] {
                 let slope = slopes[i as usize];
                 let place = start + lane + i * kind.units;
-                dx[place as usize] = row_gradient(slope, centered[i as usize], scale, sum, along, count, kind.intermediate);
+                dx[place as usize] = row_gradient::<F>(slope, centered[i as usize], scale, sum, along, count, kind.intermediate);
             }
         }
     }
@@ -1406,36 +1445,39 @@ fn normalize_short_row_backward(
 
 /// Normalizes the row with the number of the group.
 #[cube(launch_unchecked)]
-fn normalize_row(
-    x: &[f32],
-    weight: &[f32],
-    bias: &[f32],
-    y: &mut [f32],
-    mean: &mut [f32],
-    rstd: &mut [f32],
+fn normalize_row<F: Float>(
+    x: &[F],
+    weight: &[F],
+    bias: &[F],
+    y: &mut [F],
+    mean: &mut [F],
+    rstd: &mut [F],
     length: u32,
     group: u32,
     channels: u32,
     hxw: u32,
-    eps: f32,
+    eps: InputScalar,
     #[comptime] kind: RowKind,
+    #[define(F)] _f: ElemType,
 ) {
-    let mut shared = Shared::<[f32]>::new_slice(comptime![(2 * kind.planes) as usize]);
+    let eps = eps.get::<F>();
+
+    let mut shared = Shared::<[F]>::new_slice(comptime![(2 * kind.planes) as usize]);
     let row = CUBE_POS_X;
     let start = row * length;
-    let count = f32::cast_from(length);
+    let count = F::cast_from(length);
 
-    let mut sum = 0.0f32;
+    let mut sum = F::from_int(0);
     let mut i = UNIT_POS;
     while i < length {
         sum += x[(start + i) as usize];
         i += kind.units;
     }
-    let (sum, _) = sum_over_group(sum, 0.0f32, &mut shared, kind.planes);
+    let (sum, _) = sum_over_group::<F>(sum, F::from_int(0), &mut shared, kind.planes);
     let near = sum / count;
     // The distances from a number near the mean are small, so their sums are exact enough to correct it.
-    let mut sum = 0.0f32;
-    let mut squares = 0.0f32;
+    let mut sum = F::from_int(0);
+    let mut squares = F::from_int(0);
     let mut i = UNIT_POS;
     while i < length {
         let distance = x[(start + i) as usize] - near;
@@ -1443,9 +1485,9 @@ fn normalize_row(
         squares += distance * distance;
         i += kind.units;
     }
-    let (sum, squares) = sum_over_group(sum, squares, &mut shared, kind.planes);
+    let (sum, squares) = sum_over_group::<F>(sum, squares, &mut shared, kind.planes);
     let rest = sum / count;
-    let variance = max(squares / count - rest * rest, 0.0f32);
+    let variance = max(squares / count - rest * rest, F::from_int(0));
     let scale = (variance + eps).sqrt().recip();
 
     let mut i = UNIT_POS;
@@ -1469,27 +1511,29 @@ fn normalize_row(
 
 /// The gradient of the input in the row with the number of the group.
 #[cube(launch_unchecked)]
-fn normalize_row_backward(
-    dy: &[f32],
-    x: &[f32],
-    weight: &[f32],
-    mean: &[f32],
-    rstd: &[f32],
-    dx: &mut [f32],
+fn normalize_row_backward<F: Float>(
+    dy: &[F],
+    x: &[F],
+    weight: &[F],
+    mean: &[F],
+    rstd: &[F],
+    dx: &mut [F],
     length: u32,
     group: u32,
     channels: u32,
     hxw: u32,
     #[comptime] kind: RowKind,
+    #[define(F)] _f: ElemType,
 ) {
-    let mut shared = Shared::<[f32]>::new_slice(comptime![(2 * kind.planes) as usize]);
+
+    let mut shared = Shared::<[F]>::new_slice(comptime![(2 * kind.planes) as usize]);
     let row = CUBE_POS_X;
     let start = row * length;
-    let count = f32::cast_from(length);
+    let count = F::cast_from(length);
     let (mean, scale) = (mean[row as usize], rstd[row as usize]);
 
-    let mut sum = 0.0f32;
-    let mut along = 0.0f32;
+    let mut sum = F::from_int(0);
+    let mut along = F::from_int(0);
     let mut i = UNIT_POS;
     while i < length {
         let mut slope = dy[(start + i) as usize];
@@ -1500,7 +1544,7 @@ fn normalize_row_backward(
         along += slope * ((x[(start + i) as usize] - mean) * scale);
         i += kind.units;
     }
-    let (sum, along) = sum_over_group(sum, along, &mut shared, kind.planes);
+    let (sum, along) = sum_over_group::<F>(sum, along, &mut shared, kind.planes);
 
     let mut i = UNIT_POS;
     while i < length {
@@ -1509,7 +1553,7 @@ fn normalize_row_backward(
             slope *= weight[channel_of(row, i, group, channels, hxw) as usize];
         }
         let centered = x[(start + i) as usize] - mean;
-        dx[(start + i) as usize] = row_gradient(slope, centered, scale, sum, along, count, kind.intermediate);
+        dx[(start + i) as usize] = row_gradient::<F>(slope, centered, scale, sum, along, count, kind.intermediate);
         i += kind.units;
     }
 }
@@ -1517,6 +1561,7 @@ fn normalize_row_backward(
 /// What is fixed when the kernel for the gradients of the parameters is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ChannelKind {
+    elem: Elem,
     /// How many neighbouring channels a group computes, and how many threads share each.
     columns: u32,
     slices: u32,
@@ -1530,27 +1575,29 @@ struct ChannelKind {
 /// Neighbouring threads should read neighbours in memory. These are different channels if each has one
 /// element in a row, and elements of the same channel otherwise.
 #[cube(launch_unchecked)]
-fn normalize_parameters_backward(
-    dy: &[f32],
-    x: &[f32],
-    mean: &[f32],
-    rstd: &[f32],
-    dweight: &mut [f32],
-    dbias: &mut [f32],
+fn normalize_parameters_backward<F: Float>(
+    dy: &[F],
+    x: &[F],
+    mean: &[F],
+    rstd: &[F],
+    dweight: &mut [F],
+    dbias: &mut [F],
     n: u32,
     c: u32,
     hxw: u32,
     group: u32,
     #[comptime] kind: ChannelKind,
+    #[define(F)] _f: ElemType,
 ) {
+
     let size = comptime![(kind.columns * kind.slices) as usize];
-    let mut weights = Shared::<[f32]>::new_slice(size);
-    let mut biases = Shared::<[f32]>::new_slice(size);
+    let mut weights = Shared::<[F]>::new_slice(size);
+    let mut biases = Shared::<[F]>::new_slice(size);
     let column = UNIT_POS % kind.columns;
     let slice = UNIT_POS / kind.columns;
     let channel = CUBE_POS_X * kind.columns + column;
-    let mut weight_sum = 0.0f32;
-    let mut bias_sum = 0.0f32;
+    let mut weight_sum = F::from_int(0);
+    let mut bias_sum = F::from_int(0);
     if channel < c {
         let own_group = channel / (c / group);
         let mut element = slice;
@@ -1558,8 +1605,8 @@ fn normalize_parameters_backward(
             // Each row has one element of the channel. The loads for several rows start at once, because a
             // thread waits long for each.
             while element + (AT_ONCE - 1) * kind.slices < n {
-                let mut slopes = Sequence::<f32>::new();
-                let mut factors = Sequence::<f32>::new();
+                let mut slopes = Sequence::<F>::new();
+                let mut factors = Sequence::<F>::new();
                 #[unroll]
                 for i in 0..AT_ONCE {
                     let batch = element + i * kind.slices;
@@ -1602,8 +1649,10 @@ fn normalize_parameters_backward(
         left /= 2;
         if slice < left {
             let other = (UNIT_POS + left * kind.columns) as usize;
-            weights[UNIT_POS as usize] += weights[other];
-            biases[UNIT_POS as usize] += biases[other];
+            let part = weights[other];
+            weights[UNIT_POS as usize] += part;
+            let part = biases[other];
+            biases[UNIT_POS as usize] += part;
         }
         sync_cube();
     }
@@ -1650,8 +1699,9 @@ impl Kernel for Normalize {
                     (),
                     (),
                     (),
-                    (),
+                    crate::command::number(kind.elem.ty()),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
             Normalize::InputBackward(kind) if kind.kept > 0 => {
@@ -1672,6 +1722,7 @@ impl Kernel for Normalize {
                     (),
                     (),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
             Normalize::Forward(kind) => {
@@ -1690,8 +1741,9 @@ impl Kernel for Normalize {
                     (),
                     (),
                     (),
-                    (),
+                    crate::command::number(kind.elem.ty()),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
             Normalize::InputBackward(kind) => {
@@ -1711,6 +1763,7 @@ impl Kernel for Normalize {
                     (),
                     (),
                     kind,
+                    kind.elem.ty(),
                 ))
             }
             Normalize::ParametersBackward(kind) => {
@@ -1729,6 +1782,7 @@ impl Kernel for Normalize {
                     (),
                     (),
                     *kind,
+                    kind.elem.ty(),
                 ))
             }
         }
@@ -1736,7 +1790,7 @@ impl Kernel for Normalize {
 }
 
 impl RowKind {
-    fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> RowKind {
+    fn new(elem: Elem, groups: &Groups, has_weight: bool, has_bias: bool) -> RowKind {
         let length = groups.row_len();
         let units = ROW_UNITS[usize::from(length >= MIN_LONG_ROW)];
         let (rows, kept) = if length <= MAX_KEPT_ROW {
@@ -1745,7 +1799,7 @@ impl RowKind {
         } else {
             (1, 0)
         };
-        RowKind { units, planes: 0, rows, kept, has_weight, has_bias, intermediate: Elem::F32 }
+        RowKind { elem, units, planes: 0, rows, kept, has_weight, has_bias, intermediate: Elem::F32 }
     }
 
     /// The groups for so many rows, and the numbers that the kernels need for the sizes.
@@ -1760,22 +1814,22 @@ impl RowKind {
 }
 
 impl ChannelKind {
-    fn new(groups: &Groups, has_weight: bool, has_bias: bool) -> ChannelKind {
+    fn new(elem: Elem, groups: &Groups, has_weight: bool, has_bias: bool) -> ChannelKind {
         // So many threads share the elements of a channel that each has some.
         let slices = |most: i64| (groups.n * groups.hxw / 4).clamp(1, most) as u64;
         let (columns, slices) = if groups.hxw == 1 { (32, slices(32)) } else { (1, slices(256)) };
         let slices = if slices.is_power_of_two() { slices } else { slices.next_power_of_two() / 2 };
-        ChannelKind { columns, slices: slices as u32, has_weight, has_bias }
+        ChannelKind { elem, columns, slices: slices as u32, has_weight, has_bias }
     }
 }
 
-fn check_input(input: &Tensor) -> Result<()> {
-    Elem::floating(input.dtype(), "GroupNormKernelImpl")?;
+fn check_input(input: &Tensor) -> Result<Elem> {
+    let elem = Elem::real(input.dtype(), "GroupNormKernelImpl")?;
     torch_check!(
         input.numel() <= u32::MAX.into(),
         "a tensor is too large to be normalized on the GPU"
     );
-    Ok(())
+    Ok(elem)
 }
 
 /// `native_layer_norm` and `native_group_norm`.
@@ -1797,8 +1851,8 @@ pub(crate) fn norm_kernel(
         return outputs.finish();
     }
     let NormInputs { input, weight, bias, groups, eps } = inputs;
-    check_input(input)?;
-    let kind = RowKind::new(groups, weight.is_some(), bias.is_some());
+    let elem = check_input(input)?;
+    let kind = RowKind::new(elem, groups, weight.is_some(), bias.is_some());
     let kernel = Normalize::Forward(kind);
     // A missing operand is the input again, which the kernel does not read then.
     let read = [input, weight.unwrap_or(input), bias.unwrap_or(input)];
@@ -1818,7 +1872,7 @@ pub(crate) fn norm_kernel(
             command.write(memory, start, u32::MAX)
         };
     }
-    queue(input.device())?.push(command.dims(&numbers).f32(*eps as f32))
+    queue(input.device())?.push(command.dims(&numbers).real(elem, *eps))
 }
 
 /// `native_layer_norm_backward` and `native_group_norm_backward`.
@@ -1848,18 +1902,18 @@ pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrad
 
 fn norm_backward_float(inputs: &NormBackwardInputs, grads: &NormGrads, intermediate: Elem) -> Result<()> {
     let NormBackwardInputs { grad_out, input, mean, rstd, weight, groups } = *inputs;
-    check_input(input)?;
+    let elem = check_input(input)?;
     let NormGrads { input: dx, weight: dweight, bias: dbias } = grads;
     let mut commands = Vec::with_capacity(2);
     if let Some(dx) = dx {
-        let mut kind = RowKind::new(&groups, weight.is_some(), false);
+        let mut kind = RowKind::new(elem, &groups, weight.is_some(), false);
         kind.intermediate = intermediate;
         let read = vec![grad_out, input, weight.unwrap_or(input), mean, rstd];
         let (count, sizes) = kind.numbers(&groups);
         commands.push((Normalize::InputBackward(kind), count, read, vec![dx], sizes));
     }
     if let Some(any) = dweight.as_ref().or(dbias.as_ref()) {
-        let kind = ChannelKind::new(&groups, dweight.is_some(), dbias.is_some());
+        let kind = ChannelKind::new(elem, &groups, dweight.is_some(), dbias.is_some());
         let count = i64::from((groups.c as u32).div_ceil(kind.columns));
         let write = vec![dweight.as_ref().unwrap_or(any), dbias.as_ref().unwrap_or(any)];
         let sizes = vec![groups.n, groups.c, groups.hxw, groups.group];

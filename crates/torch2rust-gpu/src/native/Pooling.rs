@@ -205,7 +205,7 @@ fn max_pool_backward(
                         }
                     }
                     let place = image * height * width + pixel;
-                    out[place as usize] = finish(sum, old, place, limit, kind.last);
+                    out[place as usize] = finish::<f32>(sum, old, place, limit, kind.last);
                 }
             }
         }
@@ -271,14 +271,16 @@ fn windows_over(
 }
 
 #[cube(launch_unchecked)]
-fn mean_pool(
-    input: &[f32],
-    out: &mut [f32],
+fn mean_pool<F: Float>(
+    input: &[F],
+    out: &mut [F],
     count: u32,
     shape: Sequence<u32>,
-    divisor: f32,
+    divisor: InputScalar,
     #[comptime] kind: MeanKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let divisor = divisor.get::<F>();
     let index = ABSOLUTE_POS_X;
     if index < count {
         let (x, rest) = (index % shape[OUTPUT + 1], index / shape[OUTPUT + 1]);
@@ -287,18 +289,18 @@ fn mean_pool(
         let start = image * shape[INPUT] * width;
         let (top, bottom, height) = window(y, &shape, 0usize, kind);
         let (left, right, length) = window(x, &shape, 1usize, kind);
-        let mut sum = 0.0f32;
+        let mut sum = F::from_int(0);
         for row in top..bottom {
             for column in left..right {
                 sum += input[(start + row * width + column) as usize];
             }
         }
-        let mut mean = 0.0f32;
+        let mut mean = F::from_int(0);
         if top < bottom && left < right {
             if kind.has_divisor {
                 mean = sum / divisor;
             } else {
-                mean = sum / f32::cast_from(height * length);
+                mean = sum / F::cast_from(height * length);
             }
         }
         out[index as usize] = mean;
@@ -306,14 +308,16 @@ fn mean_pool(
 }
 
 #[cube(launch_unchecked)]
-fn mean_pool_backward(
-    grad: &[f32],
-    out: &mut [f32],
+fn mean_pool_backward<F: Float>(
+    grad: &[F],
+    out: &mut [F],
     count: u32,
     shape: Sequence<u32>,
-    divisor: f32,
+    divisor: InputScalar,
     #[comptime] kind: MeanKind,
+    #[define(F)] _f: ElemType,
 ) {
+    let divisor = divisor.get::<F>();
     let index = ABSOLUTE_POS_X;
     if index < count {
         let (column, rest) = (index % shape[INPUT + 1], index / shape[INPUT + 1]);
@@ -322,7 +326,7 @@ fn mean_pool_backward(
         let start = image * shape[OUTPUT] * width;
         let (top, bottom) = windows_over(row, &shape, 0usize, kind);
         let (left, right) = windows_over(column, &shape, 1usize, kind);
-        let mut sum = 0.0f32;
+        let mut sum = F::from_int(0);
         for y in top..bottom {
             let (_, _, height) = window(y, &shape, 0usize, kind);
             for x in left..right {
@@ -331,7 +335,7 @@ fn mean_pool_backward(
                     sum += value / divisor;
                 } else {
                     let (_, _, length) = window(x, &shape, 1usize, kind);
-                    sum += value / f32::cast_from(height * length);
+                    sum += value / F::cast_from(height * length);
                 }
             }
         }
@@ -389,6 +393,7 @@ impl Kernel for MaxPoolBackward {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct MeanPool {
+    elem: Elem,
     kind: MeanKind,
     is_backward: bool,
 }
@@ -407,8 +412,8 @@ impl Kernel for MeanPool {
                 to,
                 (),
                 shape,
-                (),
-                self.kind,
+                crate::command::number(self.elem.ty()),
+                self.kind, self.elem.ty(),
             ))
         } else {
             Box::new(mean_pool::MeanPool::new(
@@ -419,8 +424,8 @@ impl Kernel for MeanPool {
                 to,
                 (),
                 shape,
-                (),
-                self.kind,
+                crate::command::number(self.elem.ty()),
+                self.kind, self.elem.ty(),
             ))
         }
     }
@@ -650,7 +655,7 @@ fn mean(averages: &Averages, images: &Tensor, means: &Tensor, is_backward: bool)
         return outputs.finish();
     }
     let name = if is_backward { "avg_pool2d_backward" } else { "avg_pool2d" };
-    Elem::floating(images.dtype(), name)?;
+    let elem = Elem::real(images.dtype(), name)?;
     let (from, to) = if is_backward { (means, images) } else { (images, means) };
     let operands = KernelOperands::new([(from, Access::Read), (to, Access::Write)]);
     let locked = operands.lock()?;
@@ -676,12 +681,14 @@ fn mean(averages: &Averages, images: &Tensor, means: &Tensor, is_backward: bool)
     let memory = |arg: usize| locked.guard().data_ptr(metas[arg].storage()?);
     let start = |arg: usize| metas[arg].storage_offset() as usize * metas[arg].itemsize();
     let count = metas[1].numel() as u32;
-    let kernel = MeanPool { kind, is_backward };
+    let kernel = MeanPool { elem, kind, is_backward };
     let command = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
         .read(memory(0)?, start(0), u32::MAX)
         .write(memory(1)?, start(1), u32::MAX)
         .u32(count);
-    let command = add_shape(command, input, output, &params).f32(divisor.unwrap_or(1) as f32);
+    let command = add_shape(command, input, output, &params);
+    let divisor = divisor.unwrap_or(1);
+    let command = if elem == Elem::F64 { command.f64(divisor as f64) } else { command.f32(divisor as f32) };
     queue(images.device())?.push(command)
 }
 

@@ -184,6 +184,6 @@ pub fn register() {
         #[cfg(feature = "cuda")]
         torch2rust_c10::set_allocator(DeviceType::CUDA, &cuda::ALLOCATOR, 0);
         // Without the feature, every operator finds out that there is no device, and says why.
-        register_backend(&CUDA, || native::kernels_without_float64().register(DispatchKey::CUDA));
+        register_backend(&CUDA, || native::kernels().register(DispatchKey::CUDA));
     });
 }

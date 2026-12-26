@@ -97,8 +97,8 @@ impl Setting for Gpu {
 
     fn accepts(&self, call: &Value, error: &Error) -> bool {
         let is_missing = error.kind() == ErrorKind::NotImplemented && is_left_to_cpu(call);
-        let is_float64 = error.kind()
-            == (if self.device().is_cuda() { ErrorKind::NotImplemented } else { ErrorKind::Type })
+        let is_float64 = self.device().is_mps()
+            && error.kind() == ErrorKind::Type
             && error.message().contains("float64");
         is_missing || (is_float64 && call["args"].to_string().contains("float64"))
     }
@@ -135,7 +135,8 @@ fn every_gradient_is_compared() {
                 continue;
             }
             let arguments = compared_arguments(call, expected);
-            let is_compared = !call["args"].to_string().contains("float64")
+            let is_compared = (Gpu.device().is_cuda()
+                || !call["args"].to_string().contains("float64"))
                 && Gpu.known_difference(call, expected).is_none()
                 && known_difference(call, expected).is_none();
             if is_compared {

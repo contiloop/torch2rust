@@ -81,14 +81,20 @@ enum Distribution {
 }
 
 #[cube]
-fn write_real<E: Numeric, P: Numeric>(
+fn double_fraction<F: Float>(high: u32, low: u32) -> F {
+    let bits = (u64::cast_from(high) << 21u64) | u64::cast_from(low >> 11u32);
+    F::cast_from(bits) / F::cast_from(1u64 << 53u64)
+}
+
+#[cube]
+fn write_real<E: Numeric, P: Numeric, F: Float>(
     out: &mut [E],
     probabilities: &[P],
     position: u32,
     count: u32,
-    x: f32,
-    a: f32,
-    b: f32,
+    x: F,
+    a: F,
+    b: F,
     sizes: &Sequence<u32>,
     out_strides: &Sequence<u32>,
     p_strides: &Sequence<u32>,
@@ -99,14 +105,14 @@ fn write_real<E: Numeric, P: Numeric>(
         let result = if comptime![distribution == Distribution::Uniform] {
             let y = a + (b - a) * x;
             // Rounding can reach the upper bound.
-            E::cast_from(select(f32::cast_from(E::cast_from(y)) >= b, a, y))
+            E::cast_from(select(F::cast_from(E::cast_from(y)) >= b, a, y))
         } else if comptime![distribution == Distribution::Normal] {
             E::cast_from(a + b * x)
         } else if comptime![distribution == Distribution::Bernoulli] {
             E::cast_from(x < a)
         } else {
             let p = probabilities[offset_of(position, sizes, p_strides) as usize];
-            E::cast_from(x < f32::cast_from(p))
+            E::cast_from(x < F::cast_from(p))
         };
         out[place as usize] = result;
     }
@@ -114,7 +120,7 @@ fn write_real<E: Numeric, P: Numeric>(
 
 /// Each thread writes four elements.
 #[cube(launch_unchecked)]
-fn random_real<E: Numeric, P: Numeric>(
+fn random_real<E: Numeric, P: Numeric, F: Float>(
     out: &mut [E],
     probabilities: &[P],
     words: Sequence<u32>,
@@ -122,35 +128,47 @@ fn random_real<E: Numeric, P: Numeric>(
     sizes: Sequence<u32>,
     out_strides: Sequence<u32>,
     p_strides: Sequence<u32>,
-    a: f32,
-    b: f32,
+    a: InputScalar,
+    b: InputScalar,
+    #[comptime] wide: bool,
     #[comptime] distribution: Distribution,
     #[define(E)] _e: ElemType,
     #[define(P)] _p: ElemType,
+    #[define(F)] _f: ElemType,
 ) {
     let thread = ABSOLUTE_POS_X;
     let first = thread * 4;
     if first < count {
-        let (w, x, y, z) = random_words(&words, thread);
-        let mut values = Array::<f32>::new(4usize);
-        values[0] = fraction(w);
-        values[1] = fraction(x);
-        values[2] = fraction(y);
-        values[3] = fraction(z);
+        let (a, b) = (a.get::<F>(), b.get::<F>());
+        let (w, x, y, z) = random_words(&words, if wide { thread * 2 } else { thread });
+        let mut values = Array::<F>::new(4usize);
+        if wide {
+            // Two independent counters give 53 bits per double without reusing a word.
+            let extra = random_words(&words, thread * 2 + 1);
+            values[0] = double_fraction::<F>(w, extra.0);
+            values[1] = double_fraction::<F>(x, extra.1);
+            values[2] = double_fraction::<F>(y, extra.2);
+            values[3] = double_fraction::<F>(z, extra.3);
+        } else {
+            values[0] = F::cast_from(fraction(w));
+        values[1] = F::cast_from(fraction(x));
+        values[2] = F::cast_from(fraction(y));
+        values[3] = F::cast_from(fraction(z));
+        }
         if comptime![distribution == Distribution::Normal] {
             // Box-Muller: two uniform numbers are the angle and the distance of a random point.
             #[unroll]
             for pair in 0..2u32 {
                 let i = comptime!(2 * pair as usize);
-                let distance = (-2.0f32 * (1.0f32 - values[i]).ln()).sqrt();
-                let angle = 6.283_185_5f32 * values[i + 1];
+                let distance = (F::from_int(-2) * (F::from_int(1) - values[i]).ln()).sqrt();
+                let angle = F::new(6.283_185_5f32) * values[i + 1];
                 values[i] = distance * angle.cos();
                 values[i + 1] = distance * angle.sin();
             }
         }
         #[unroll]
         for i in 0..4u32 {
-            write_real::<E, P>(
+            write_real::<E, P, F>(
                 out,
                 probabilities,
                 first + i,
@@ -240,7 +258,7 @@ fn random_permutation<E: Numeric>(
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Random {
-    Real { elem: Elem, probability: Elem, rank: u8, distribution: Distribution },
+    Real { elem: Elem, probability: Elem, float: Elem, rank: u8, distribution: Distribution },
     Integer { elem: Elem, rank: u8, is_full: bool },
     Permutation { elem: Elem },
 }
@@ -250,7 +268,7 @@ impl Kernel for Random {
         let (device, properties) = target.properties();
         let settings = target.settings([UNITS, 1, 1]);
         match self {
-            Random::Real { elem, probability, rank, distribution } => Box::new(random_real::RandomReal::new(
+            Random::Real { elem, probability, float, rank, distribution } => Box::new(random_real::RandomReal::new(
                 settings,
                 device,
                 properties,
@@ -261,11 +279,13 @@ impl Kernel for Random {
                 numbers((*rank).into()),
                 numbers((*rank).into()),
                 numbers((*rank).into()),
-                (),
-                (),
+                crate::command::number(float.ty()),
+                crate::command::number(float.ty()),
+                *float == Elem::F64,
                 *distribution,
                 elem.ty(),
                 probability.ty(),
+                float.ty(),
             )),
             Random::Integer { elem, rank, is_full } => {
                 Box::new(random_integer::RandomInteger::new(
@@ -316,9 +336,11 @@ fn real(
     let count = dims.numel() as u32;
     let device = iter.common_device();
     let threads = count.div_ceil(4);
-    let counters = Counters::take(generator, device, threads.into())?;
     let probability = if iter.ntensors() > 1 { Elem::real(iter.dtype(1), "bernoulli_")? } else { elem };
-    let kernel = Random::Real { elem, probability, rank: dims.rank() as u8, distribution };
+    let wide = elem == Elem::F64 || probability == Elem::F64;
+    let float = if wide { Elem::F64 } else { Elem::F32 };
+    let counters = Counters::take(generator, device, u64::from(threads) * if wide { 2 } else { 1 })?;
+    let kernel = Random::Real { elem, probability, float, rank: dims.rank() as u8, distribution };
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     // Without a tensor of probabilities, the argument is not used.
@@ -331,8 +353,8 @@ fn real(
         .dims(&dims.sizes)
         .dims(&dims.walks[0].strides)
         .dims(&dims.walks[p].strides)
-        .f32(a as f32)
-        .f32(b as f32);
+        .real(float, a)
+        .real(float, b);
     queue(device)?.push(command)
 }
 
@@ -387,6 +409,11 @@ pub(crate) fn random_kernel(
             let range = match iter.dtype(0) {
                 ScalarType::Bool => 2,
                 ScalarType::Byte => 1 << 8,
+                ScalarType::Char => 1 << 7,
+                ScalarType::Short => 1 << 15,
+                ScalarType::Half => (1 << 11) + 1,
+                ScalarType::BFloat16 => (1 << 8) + 1,
+                ScalarType::Double => (1 << 53) + 1,
                 ScalarType::Int => 1 << 31,
                 ScalarType::Long => 1 << 63,
                 // All integers that `f32` holds without a gap.

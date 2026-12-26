@@ -344,7 +344,7 @@ impl Kernel for Put {
     fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);
-        let value = number(if self.passing.is_float() { Elem::F32 } else { Elem::I64 }.ty());
+        let value = number(self.passing.scalar().ty());
         let units = if self.kind.method.is_in_turn() { 1 } else { UNITS };
         let settings = target.settings([units, 1, 1]);
         /// The three kernels have the same arguments except for the types at the end.
@@ -523,6 +523,7 @@ impl<'a> Places<'a> {
             let command = self.add_numbers(command, 1, 0);
             let value = value.unwrap_or(Scalar::Long(1));
             queue.push(match kernel.passing {
+                Elem::F64 => command.f64(f64::from_scalar(value)),
                 Elem::F32 => command.f32(f32::from_scalar(value)),
                 Elem::Bool => command.i64(bool::from_scalar(value).into()),
                 _ => command.i64(i64::from_scalar(value)),

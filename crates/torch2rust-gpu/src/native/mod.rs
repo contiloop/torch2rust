@@ -9,7 +9,7 @@
 #[path = "Copy.rs"]
 pub(crate) mod copy;
 mod dims;
-mod elem;
+pub(crate) mod elem;
 mod last_step;
 #[path = "Loops.rs"]
 pub(crate) mod loops;
@@ -46,7 +46,7 @@ use torch2rust_aten::native::{
     tensor_compare, tensor_factories, tensor_shape, tensor_transformations,
 };
 use torch2rust_aten::{KernelOperands, Tensor};
-use torch2rust_c10::{Result, Scalar, ScalarType, get_default_dtype};
+use torch2rust_c10::{Result, Scalar};
 use unary_ops::{Real, Unary, real_kernel, unary_kernel};
 
 /// The kernels of optimizers.
@@ -69,26 +69,6 @@ impl FusedKernels for Fused {
 /// The kernels of the operators that work the same way for `mps` and `cuda`.
 pub(crate) fn kernels() -> GpuKernels {
     kernel_table!(GpuKernels)
-}
-
-/// The kernels for `cuda`. The original has `float64` there, but none of these kernels does, so already the
-/// operators that every new tensor comes from refuse it.
-pub(crate) fn kernels_without_float64() -> GpuKernels {
-    fn check(dtype: Option<ScalarType>, name: &str) -> Result<()> {
-        let dtype = dtype.unwrap_or_else(get_default_dtype);
-        if dtype == ScalarType::Double { Err(elem::no_float64_on_cuda(name)) } else { Ok(()) }
-    }
-    GpuKernels {
-        empty: |size, dtype, layout, device, pin_memory, format| {
-            check(dtype, "empty")?;
-            tensor_factories::empty(size, dtype, layout, device, pin_memory, format)
-        },
-        empty_strided: |size, stride, dtype, layout, device, pin_memory| {
-            check(dtype, "empty_strided")?;
-            tensor_factories::empty_strided(size, stride, dtype, layout, device, pin_memory)
-        },
-        ..kernels()
-    }
 }
 
 /// The argument `reduce` of `scatter`.

@@ -934,7 +934,7 @@ struct Shape {
 
 impl Shape {
     fn new(inputs: &AttentionInputs) -> Result<Shape> {
-        Elem::floating(inputs.query.dtype(), "scaled_dot_product_attention")?;
+        Elem::real(inputs.query.dtype(), "scaled_dot_product_attention")?;
         let (sizes, key_sizes) = (inputs.query.sizes(), inputs.key.sizes());
         let scores = sizes[2].saturating_mul(key_sizes[2]);
         torch_check!(

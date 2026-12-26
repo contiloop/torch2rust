@@ -184,6 +184,11 @@ fn use_fused_kernel(
     enable_gqa: bool,
 ) -> Result<bool> {
     let device = query.device();
+    // Keep the widened scores and probabilities on the graph. Saving only a
+    // rounded half output loses information needed for the key gradient.
+    if device.is_mps() && query.dtype().is_reduced_floating_type() {
+        return Ok(false);
+    }
     if device.is_meta() || dropout_p > 0.0 || [query, key, value].iter().any(|x| x.dim() != 4) {
         return Ok(false);
     }

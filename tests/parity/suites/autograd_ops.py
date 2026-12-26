@@ -63,7 +63,7 @@ def is_wanted(call):
 
 def weight(output, period):
     values = aten_ops.pattern(output.numel(), output.dtype, period).reshape(output.shape)
-    return values.to(output.device) if output.is_cuda else values
+    return values.to(output.device)
 
 
 def forward(call, wants_grad, device="cpu"):
@@ -133,7 +133,7 @@ def gradients(call, store, device="cpu"):
         # SiLU in bfloat16 gives -0.00140380859375 without the graph and
         # -0.0013580322265625 with it (shape [2,1,4], element 3). The
         # differentiable formula stores sigmoid and each product separately.
-        if device == "cpu" and any(x.dtype in (torch.half, torch.bfloat16) for x in leaves.values()):
+        if any(x.dtype in (torch.half, torch.bfloat16) for x in leaves.values()):
             record["graph_first"] = {name: store(grad) for name, grad in zip(leaves, first)}
         roots = [grad for grad in first if grad is not None and grad.requires_grad]
         second = [None] * len(leaves)
@@ -187,7 +187,7 @@ def choose(calls):
 
 
 def reduced_calls(calls):
-    """One small CPU gradient graph per overload and reduced type."""
+    """One small gradient graph per overload and reduced type."""
     import copy
 
     seen = set()
@@ -209,7 +209,7 @@ def reduced_calls(calls):
                 yield reduced
 
 
-def family(name, calls, *, reduced=False):
+def family(name, calls, *, reduced=False, on_mps=False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calls = list(choose(calls))
@@ -228,7 +228,28 @@ def family(name, calls, *, reduced=False):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            records = json.dumps([gradients(call, store) for call in calls]).encode()
+            def record(call):
+                if on_mps and any(t["dtype"] in ("float16", "bfloat16") for _, t in tensors(call["args"])):
+                    from suites.gpu_aten_ops import aborts_on_mps
+
+                    # The graph uses the shared ATen decomposition. Keep its node names
+                    # even where MPS has a fused forward (linear and max_pool2d).
+                    cpu = gradients(call, lambda _: None)
+                    args = call["args"]
+                    # The derivative of an embedding w.r.t. its padding row is zero.
+                    # MPS counts all six padding indices when scaling by frequency.
+                    padding = (call["op"] == "embedding" and args.get("scale_grad_by_freq")
+                               and args.get("indices", {}).get("value")
+                               and all(i == args.get("padding_idx") for i in args["indices"]["value"]))
+                    if not padding and not aborts_on_mps(call):
+                        result = gradients(call, store, device="mps")
+                        if result is not None and "error" not in result:
+                            if cpu is not None and "outputs" in cpu:
+                                result["outputs"] = cpu["outputs"]
+                            return result
+                return gradients(call, store)
+
+            records = json.dumps([record(call) for call in calls]).encode()
         return [torch.frombuffer(bytearray(records), dtype=torch.uint8), *outputs]
 
     return Case(name, "calls", run, args={"calls": calls})
@@ -245,21 +266,21 @@ def more():
 
 
 def cases(change=None):
-    # The GPU generators supply a device conversion and keep their existing types.
-    cpu = change is None
-    if cpu:
+    # Choose the same small reduced graphs before backend-specific execution.
+    on_mps = change is not None and torch.backends.mps.is_available()
+    if change is None:
         change = lambda call: call
     everything = []
     for make in operators.makers("aten"):
         name = make.__name__
         calls = [change(call) for call in make()]
         everything += calls
-        yield family(name, calls, reduced=cpu)
-    yield family("more", map(change, more()), reduced=cpu)
+        yield family(name, calls, reduced=True, on_mps=on_mps)
+    yield family("more", map(change, more()), reduced=True, on_mps=on_mps)
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]))
     for make in operators.makers("late"):
         name = make.__name__
-        yield family(name, [change(call) for call in make()], reduced=cpu)
+        yield family(name, [change(call) for call in make()], reduced=True, on_mps=on_mps)

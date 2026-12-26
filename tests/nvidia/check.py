@@ -38,7 +38,7 @@ else:
     else:
         print("Multi-GPU copies skipped, only one CUDA device visible")
     for dtype in ("bool", "uint8", "int8", "int16", "int32", "int64", "uint16", "uint32", "uint64",
-                  "float16", "bfloat16", "float32"):
+                  "float16", "bfloat16", "float32", "float64"):
         def copy(module):
             x = module.arange(12).reshape(3, 4).to(getattr(module, dtype))
             return x.t().to("cuda").cpu().tolist()

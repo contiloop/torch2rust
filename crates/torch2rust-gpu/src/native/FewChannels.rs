@@ -117,7 +117,7 @@ fn convolve_runs(
                     }
                 }
                 let place = start + x;
-                out[place as usize] = finish(sum, old, place, limit, kind.last);
+                out[place as usize] = finish::<f32>(sum, old, place, limit, kind.last);
             }
         }
     }

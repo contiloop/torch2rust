@@ -379,9 +379,23 @@ impl<'a> Command<'a> {
         self.bind(memory, offset, count, Access::Write)
     }
 
+    pub fn real(self, elem: crate::native::elem::Elem, value: f64) -> Self {
+        if elem == crate::native::elem::Elem::F64 {
+            self.f64(value)
+        } else {
+            self.f32(value as f32)
+        }
+    }
+
     pub fn f32(mut self, value: f32) -> Self {
         self.floats.push(value);
         self
+    }
+
+    /// Float64 and int64 are consecutive in CubeCL's sorted scalar table.
+    /// Supply all doubles before any integer of the same width.
+    pub fn f64(self, value: f64) -> Self {
+        self.i64(value.to_bits() as i64)
     }
 
     pub fn i64(mut self, value: i64) -> Self {
@@ -462,6 +476,10 @@ mod tests {
             for i in 0..floats {
                 command = command.f32(i as f32 + 0.5);
                 builder.scalars.push(i as f32 + 0.5);
+            }
+            for value in [1.00000000001_f64, -2.5] {
+                command = command.f64(value);
+                builder.scalars.push(value);
             }
             for i in 0..longs {
                 command = command.i64(-7 - i);

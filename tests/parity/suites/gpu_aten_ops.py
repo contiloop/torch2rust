@@ -41,7 +41,7 @@ def on_gpu(value):
     """The arguments of a call with ``float32`` instead of ``float64`` tensors, and with the GPU
     instead of ``meta`` where they name a device."""
     if aten_ops.is_tensor(value):
-        return dict(value, dtype="float32") if value["dtype"] == "float64" else value
+        return dict(value, dtype="float32") if value["dtype"] == "float64" and not gpu_cuda.HAS_DOUBLE else value
     if isinstance(value, list):
         return [on_gpu(item) for item in value]
     return {"device": gpu_cuda.DEVICE} if value == {"device": "meta"} else value

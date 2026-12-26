@@ -117,11 +117,9 @@ impl Setting for Gpu {
 
     fn accepts(&self, call: &Value, actual: &Value, expected: &Value) -> bool {
         let op = call["op"].as_str().unwrap();
-        // PyTorch says the same on `mps`, and has the type on `cuda`, where torch2rust lacks it. The reference
-        // ran on the CPU, which has it as well, or found another mistake in the call first.
-        let kind = if self.0.is_cuda() { "NotImplementedError" } else { "TypeError" };
-        let is_float64 =
-            actual["error"] == kind && actual["message"].as_str().unwrap().contains("float64");
+        let is_float64 = self.0.is_mps()
+            && actual["error"] == "TypeError"
+            && actual["message"].as_str().unwrap().contains("float64");
         if is_float64 && call["args"].to_string().contains("float64") {
             return true;
         }

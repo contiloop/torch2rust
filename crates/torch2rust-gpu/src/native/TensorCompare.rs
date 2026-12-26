@@ -219,7 +219,7 @@ impl Kernel for ArgReduce {
         let (device, properties) = target.properties();
         let rank = usize::from(self.rank);
         let u32_type = ElemType::UInt(cubecl::ir::UIntKind::U32);
-        let worst = number(if self.elem.is_float() { Elem::F32 } else { Elem::I64 }.ty());
+        let worst = number(self.elem.scalar().ty());
         Box::new(arg_reduce::ArgReduce::new(
             target.settings([UNITS, 1, 1]),
             device,
@@ -305,6 +305,8 @@ impl Round<'_> {
             (Elem::I8, false) => command.i64(i8::MAX.into()),
             (Elem::I16, true) => command.i64(i16::MIN.into()),
             (Elem::I16, false) => command.i64(i16::MAX.into()),
+            (Elem::F64, true) => command.f64(f64::NEG_INFINITY),
+            (Elem::F64, false) => command.f64(f64::INFINITY),
             (Elem::F32, true) => command.f32(f32::NEG_INFINITY),
             (Elem::F32, false) => command.f32(f32::INFINITY),
             (Elem::I64, true) => command.i64(i64::MIN),
