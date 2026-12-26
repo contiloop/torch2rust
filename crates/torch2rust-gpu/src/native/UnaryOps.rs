@@ -61,6 +61,7 @@ operations! {
         Floor => floor(x),
         Log => log(x),
         Logit => logit(x,eps),
+        MetalLogit => metal_logit(x,eps),
         NanToNum => nan_to_num(x,nan,pos,neg),
         Log1p => log1p(x),
         Reciprocal => reciprocal(x),
@@ -517,9 +518,15 @@ fn nan_to_num<F: Float>(x: F, nan: F, pos: F, neg: F) -> F {
 }
 pub(crate) fn logit_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
     let elem = Elem::real(it.common_dtype(), "logit")?;
-    elementwise(it, elem, Real::Logit, &[eps.unwrap_or(-1.).into()])
+    let op = if it.device(0).is_mps() && eps.is_some() { Real::MetalLogit } else { Real::Logit };
+    elementwise(it, elem, op, &[eps.unwrap_or(-1.).into()])
 }
 pub(crate) fn nan_to_num_kernel(it: &mut TensorIterator, values: [f64; 3]) -> Result<()> {
     let elem = Elem::real(it.dtype(1), "nan_to_num")?;
     elementwise(it, elem, Real::NanToNum, &values.map(Scalar::Double))
+}
+
+#[cube]
+fn metal_logit<F: Float>(x: F, eps: F) -> F {
+    logit::<F>(select(crate::native::elem::is_nan::<F>(x), eps, x), eps)
 }

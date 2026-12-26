@@ -282,3 +282,18 @@ def gamma_functions():
             yield call(name, self=b, other=a)
         yield call("special_zeta.self_scalar", self=2., other=a)
         yield call("special_zeta.other_scalar", self=b, other=1.5)
+
+
+@with_own_numbers(399)
+def pointwise_misc():
+    for dtype in COMPUTED:
+        a = T([2, 3], dtype, "stepped")
+        b = T([3], dtype, value=[0, 1, 2])
+        for inv in (False, True):
+            yield call("isin.Tensor_Tensor", elements=a, test_elements=b, invert=inv)
+            yield call("isin.Tensor_Scalar", elements=a, test_element=1, invert=inv)
+            yield call("isin.Scalar_Tensor", element=1, test_elements=b, invert=inv)
+        yield call("frexp.Tensor", self=a)
+        yield call("hash_tensor", self=a, dim=[1], keepdim=True)
+        yield call("hash_tensor", self=a, mode=1)
+    yield call("_rowwise_prune", "cpu", weight=T([3, 2]), mask=T([3], "bool", value=[1, 0, 1]), compressed_indices_dtype={"dtype": "int64"})

@@ -2836,6 +2836,13 @@ t2r_status t2r_complex_out(const t2r_tensor* real, const t2r_tensor* imag, t2r_t
 t2r_status t2r_conj(const t2r_tensor* self, t2r_tensor** result);
 
 /**
+ * _conj_copy(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__conj_copy(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * conj_physical(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -3923,6 +3930,21 @@ t2r_status t2r_frac_(t2r_tensor* self);
 t2r_status t2r_frac_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * frexp.Tensor(Tensor self) -> (Tensor mantissa, Tensor exponent)
+ *
+ * Free `mantissa` and `exponent` with t2r_tensor_free().
+ */
+t2r_status t2r_frexp(const t2r_tensor* self, t2r_tensor** mantissa, t2r_tensor** exponent);
+
+/**
+ * frexp.Tensor_out(Tensor self, *, Tensor(a!) mantissa,
+ *     Tensor(b!) exponent) -> (Tensor(a!) mantissa, Tensor(b!) exponent)
+ *
+ * Changes `mantissa` and `exponent`.
+ */
+t2r_status t2r_frexp_tensor_out(const t2r_tensor* self, t2r_tensor* mantissa, t2r_tensor* exponent);
+
+/**
  * full(SymInt[] size, Scalar fill_value, *, ScalarType? dtype=None, Layout? layout=None,
  *     Device? device=None, bool? pin_memory=None) -> Tensor
  *
@@ -4209,6 +4231,25 @@ t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * hash_tensor(Tensor self, int[1] dim=[], *, bool keepdim=False, int mode=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_hash_tensor(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, int64_t mode,
+    t2r_tensor** result);
+
+/**
+ * hash_tensor.out(Tensor self, int[1] dim=[], *, bool keepdim=False, int mode=0,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_hash_tensor_out(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, int64_t mode,
+    t2r_tensor* out);
+
+/**
  * heaviside.out(Tensor self, Tensor values, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -4481,6 +4522,66 @@ t2r_status t2r_isclose(
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_isfinite(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * isin.Tensor_Tensor_out(Tensor elements, Tensor test_elements, *, bool assume_unique=False,
+ *     bool invert=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_isin_tensor_tensor_out(
+    const t2r_tensor* elements, const t2r_tensor* test_elements, t2r_bool assume_unique,
+    t2r_bool invert, t2r_tensor* out);
+
+/**
+ * isin.Tensor_Tensor(Tensor elements, Tensor test_elements, *, bool assume_unique=False,
+ *     bool invert=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_isin(
+    const t2r_tensor* elements, const t2r_tensor* test_elements, t2r_bool assume_unique,
+    t2r_bool invert, t2r_tensor** result);
+
+/**
+ * isin.Tensor_Scalar_out(Tensor elements, Scalar test_element, *, bool assume_unique=False,
+ *     bool invert=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_isin_tensor_scalar_out(
+    const t2r_tensor* elements, t2r_scalar test_element, t2r_bool assume_unique, t2r_bool invert,
+    t2r_tensor* out);
+
+/**
+ * isin.Tensor_Scalar(Tensor elements, Scalar test_element, *, bool assume_unique=False,
+ *     bool invert=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_isin_tensor_scalar(
+    const t2r_tensor* elements, t2r_scalar test_element, t2r_bool assume_unique, t2r_bool invert,
+    t2r_tensor** result);
+
+/**
+ * isin.Scalar_Tensor_out(Scalar element, Tensor test_elements, *, bool assume_unique=False,
+ *     bool invert=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_isin_scalar_tensor_out(
+    t2r_scalar element, const t2r_tensor* test_elements, t2r_bool assume_unique, t2r_bool invert,
+    t2r_tensor* out);
+
+/**
+ * isin.Scalar_Tensor(Scalar element, Tensor test_elements, *, bool assume_unique=False,
+ *     bool invert=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_isin_scalar_tensor(
+    t2r_scalar element, const t2r_tensor* test_elements, t2r_bool assume_unique, t2r_bool invert,
+    t2r_tensor** result);
 
 /**
  * isinf(Tensor self) -> Tensor
@@ -6772,6 +6873,16 @@ t2r_status t2r_round__decimals(t2r_tensor* self, int64_t decimals);
  * Changes `out`.
  */
 t2r_status t2r_round_decimals_out(const t2r_tensor* self, int64_t decimals, t2r_tensor* out);
+
+/**
+ * _rowwise_prune(Tensor weight, Tensor mask, ScalarType compressed_indices_dtype) -> (Tensor,
+ *     Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r__rowwise_prune(
+    const t2r_tensor* weight, const t2r_tensor* mask, t2r_dtype compressed_indices_dtype,
+    t2r_tensor** result0, t2r_tensor** result1);
 
 /**
  * __rshift__.Scalar(Tensor self, Scalar other) -> Tensor

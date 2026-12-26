@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+_conj_copy _rowwise_prune frexp isin hash_tensor
 digamma digamma_ lgamma lgamma_ mvlgamma mvlgamma_ polygamma polygamma_ igamma igamma_ igammac igammac_ i0 i0_ special_digamma special_psi special_gammaln special_polygamma special_multigammaln special_gammainc special_gammaincc special_i0 special_i0e special_i1 special_i1e special_zeta
 copysign copysign_ ldexp ldexp_ nan_to_num nan_to_num_ logaddexp logaddexp2 logit logit_ float_power float_power_ nextafter nextafter_ xlogy xlogy_ special_xlogy special_xlog1py special_logit
 erf erf_ erfc erfc_ erfinv erfinv_ special_erf special_erfc special_erfinv special_erfcx special_expit special_expm1 special_exp2 special_sinc special_log1p special_ndtr special_ndtri special_log_ndtr special_entr special_round special_chebyshev_polynomial_t special_chebyshev_polynomial_u special_chebyshev_polynomial_v special_chebyshev_polynomial_w special_hermite_polynomial_h special_hermite_polynomial_he special_laguerre_polynomial_l special_legendre_polynomial_p special_shifted_chebyshev_polynomial_t special_shifted_chebyshev_polynomial_u special_shifted_chebyshev_polynomial_v special_shifted_chebyshev_polynomial_w
@@ -28,4 +29,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (306, 672, 0);
+pub const COUNTS: (usize, usize, usize) = (311, 684, 0);

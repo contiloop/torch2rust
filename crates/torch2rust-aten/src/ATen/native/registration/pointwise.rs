@@ -2,6 +2,11 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        hash_tensor_out: reduce_ops::hash_shape,
+        isin_tensor_tensor_out: tensor_compare::isin_shape,
+        isin_tensor_scalar_out: tensor_compare::isin_ts_shape,
+        isin_scalar_tensor_out: tensor_compare::isin_st_shape,
+
         digamma_out: unary_float_op_shape,
         lgamma_out: unary_float_op_shape,
         i0_out: unary_float_op_shape,
@@ -137,6 +142,8 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        _rowwise_prune: rowwise_prune::rowwise_prune,
+
         special_digamma: crate::ops::digamma::call,
         special_digamma_out: crate::ops::digamma_out::call,
         special_psi: crate::ops::digamma::call,
@@ -326,6 +333,9 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        frexp: unary_ops::frexp,
+        _conj_copy: |x|crate::ops::clone::call(&crate::ops::_conj::call(x)?,None),
+
         mvlgamma: unary_ops::mvlgamma,
         mvlgamma_: |a,p|crate::ops::mvlgamma_out::call(a,p,a),
         polygamma_: |a,n|crate::ops::polygamma_out::call(n,a,a),
@@ -469,6 +479,8 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        frexp_tensor_out: unary_ops::frexp_out,
+
         mvlgamma_out: unary_ops::mvlgamma_out,
 
         logit: unary_ops::logit,

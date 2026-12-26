@@ -933,6 +933,8 @@ def python_stub(module, places):
             lines += [f"from . import {name} as {name}"] if is_child else []
         elif name == "MappingProxyType" and value is types.MappingProxyType:
             lines.append("from types import MappingProxyType as MappingProxyType")
+        elif name == "multi_dim_common" and isinstance(value, dict):
+            lines.append("multi_dim_common: dict[str, str]")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

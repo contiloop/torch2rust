@@ -799,3 +799,68 @@ pub fn gradient(x: &Tensor, dims: &[i64], steps: &[Spacing], order: i64) -> Resu
         ops::cat::call(&[start,center,end],d)
     }).collect()
 }
+
+pub fn hash_shape(
+    outputs: &mut StructuredOutputs,
+    a: &Tensor,
+    dim: &[i64],
+    keepdim: bool,
+    _mode: i64,
+) -> Result<()> {
+    torch_check!(
+        outputs.maybe_get_output(0).is_none_or(|o| o.dtype() == ScalarType::UInt64),
+        "Expected result to be of dtype uint64"
+    );
+    if a.numel() == 0 {
+        super::reduce_ops_utils::zero_numel_check_dim_list(a, dim, "hash_tensor")?;
+    }
+    super::reduce_ops_utils::resize_reduction(
+        outputs,
+        a,
+        Some(dim),
+        keepdim,
+        ScalarType::UInt64,
+        false,
+    )
+}
+
+/// The XOR reduction uses the IEEE double representation for all floating
+/// types and sign extends integers. Keep every intermediate on the device.
+pub fn hash_out(a: &Tensor, dim: &[i64], _keepdim: bool, mode: i64, out: &Tensor) -> Result<()> {
+    torch_check!(mode == 0, "Unknown hash_tensor mode: {mode}");
+    torch2rust_c10::torch_check_not_implemented!(!a.device().is_mps(), "hash_tensor on mps");
+    if a.numel() == 0 {
+        out.try_zero_()?;
+        return Ok(());
+    }
+    torch2rust_c10::torch_check_not_implemented!(
+        !a.is_complex() && !a.dtype().is_barebones_unsigned_type(),
+        "xor_sum for {}",
+        a.dtype()
+    );
+    let mask = super::reduce_ops_utils::make_dim_mask(Some(dim), a.dim(), false)?;
+    let mut x = if a.is_floating_point() {
+        ops::to_dtype::call(&a.try_resolve_neg()?, ScalarType::Double, false, false, None)?
+            .try_view_dtype(ScalarType::Long)?
+    } else {
+        ops::to_dtype::call(&a.try_resolve_neg()?, ScalarType::Long, false, false, None)?
+    };
+    for axis in 0..a.dim() {
+        if !mask.has(axis as usize) {
+            continue;
+        }
+        while x.size(axis) > 1 {
+            let n = x.size(axis);
+            let h = n / 2;
+            let pair = x.try_narrow(axis, 0, h)?.try_bitwise_xor(&x.try_narrow(axis, h, h)?)?;
+            x = if n % 2 == 0 {
+                pair
+            } else {
+                ops::cat::call(&[pair, x.try_narrow(axis, n - 1, 1)?], axis)?
+            };
+        }
+    }
+    let value = x.try_reshape(&out.sizes()[..])?.try_view_dtype(ScalarType::UInt64)?;
+    ops::copy_::call(out, &value, false)?;
+    Ok(())
+}

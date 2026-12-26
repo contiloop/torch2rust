@@ -47,5 +47,30 @@ from .._C._special import (
 )
 
 
+# Argument descriptions exported by torch.special from torch/_torch_docs.py.
+multi_dim_common = {'input': 'input (Tensor): the input tensor.',
+ 'generator': 'generator (:class:`torch.Generator`, optional): a pseudorandom number generator for sampling',
+ 'out': 'out (Tensor, optional): the output tensor.',
+ 'memory_format': 'memory_format (:class:`torch.memory_format`, optional): the desired memory format of\n'
+                  '        returned tensor. Default: ``torch.preserve_format``.',
+ 'dtype': 'dtype (:class:`torch.dtype`, optional): the desired data type of returned tensor.\n'
+          '        If specified, the input tensor is casted to :attr:`dtype` before the operation\n'
+          '        is performed. This is useful for preventing data type overflows. Default: None.',
+ 'keepdim': 'keepdim (bool): whether the output tensor has :attr:`dim` retained or not.',
+ 'opt_keepdim': '\n'
+                '    keepdim (bool, optional): whether the output tensor has :attr:`dim` retained or not. '
+                'Default: ``False``.\n',
+ 'dim': 'dim (int or tuple of ints): the dimension or dimensions to reduce.',
+ 'keepdim_details': '\n'
+                    'If :attr:`keepdim` is ``True``, the output tensor is of the same size\n'
+                    'as :attr:`input` except in the dimension(s) :attr:`dim` where it is of size 1.\n'
+                    'Otherwise, :attr:`dim` is squeezed (see :func:`torch.squeeze`), resulting in the\n'
+                    'output tensor having 1 (or ``len(dim)``) fewer dimension(s).\n',
+ 'opt_dim': '\n    dim (int or tuple of ints, optional): the dimension or dimensions to reduce.\n',
+ 'opt_dim_all_reduce': '\n'
+                       '    dim (int or tuple of ints, optional): the dimension or dimensions to reduce.\n'
+                       '        If ``None``, all dimensions are reduced.\n'}
+
+
 def __getattr__(name):
     raise _C._missing_attribute(__name__, name)

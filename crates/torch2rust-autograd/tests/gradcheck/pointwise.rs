@@ -115,6 +115,11 @@ const ELEMENTWISE: &[Case] = cases! {
     "igammac" [M], |x|ops::igammac::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
     "zeta tensor" [M], |x|ops::special_zeta::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
     "zeta" [M], |x|ops::special_zeta_self_scalar::call(scalar(2.),&x[0]);
+    "conjugate copy" [&[3,2]], |x|{
+        let z=ops::view_as_complex::call(&x[0])?;
+        ops::view_as_real::call(&ops::_conj_copy::call(&z)?)
+    };
+    "frexp" [M], |x|Ok(ops::frexp::call(&x[0])?.0);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);

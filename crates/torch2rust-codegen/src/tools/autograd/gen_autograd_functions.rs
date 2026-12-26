@@ -83,6 +83,10 @@ pub fn write_node(
 
     w.line("");
     w.doc(format!("Computes the gradients of `{}`.", info.func.func));
+    // View-copy nodes retain PyTorch's public name, including the _copy suffix.
+    if op.ends_with("_copy") {
+        w.line("#[allow(non_camel_case_types)]");
+    }
     w.line(format!("pub struct {op} {{"));
     w.line("pub base: NodeBase,");
     if !variables.is_empty() {

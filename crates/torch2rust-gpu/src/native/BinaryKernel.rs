@@ -1040,6 +1040,7 @@ pub(crate) fn math_kernel(it: &TensorIterator, op: RealBinary) -> Result<()> {
         (RealBinary::CopySign, Elem::F64) => RealBinary::CopySign64,
         (RealBinary::NextAfter, Elem::F64) => RealBinary::NextAfter64,
         (RealBinary::NextAfter, Elem::F16) => RealBinary::NextHalf,
+        (RealBinary::NextAfter, Elem::BF16) if it.device(0).is_mps() => RealBinary::NextAfter,
         (RealBinary::NextAfter, Elem::BF16) => RealBinary::NextBfloat,
         _ => op,
     };

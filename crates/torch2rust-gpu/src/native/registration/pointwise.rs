@@ -15,6 +15,12 @@ mod unary_ops;
 mod gamma;
 kernel_family! { pointwise
     GpuKernels {
+        hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
+        isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
+        isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,
+        isin_scalar_tensor_out: torch2rust_aten::native::tensor_compare::isin_st,
+        frexp_tensor_out: torch2rust_aten::native::unary_ops::frexp_out,
+
         mvlgamma_out: aten::unary_ops::mvlgamma_out,
         digamma_out: |it,_,_| gamma::unary(it,gamma::Op::Digamma,0),
         lgamma_out: |it,_,_| gamma::unary(it,gamma::Op::Lgamma,0),

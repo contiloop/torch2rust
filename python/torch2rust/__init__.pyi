@@ -139,6 +139,7 @@ from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
 from torch2rust._C._VariableFunctions import _conj as _conj
+from torch2rust._C._VariableFunctions import _conj_copy as _conj_copy
 from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
@@ -149,6 +150,7 @@ from torch2rust._C._VariableFunctions import _index_put_impl_ as _index_put_impl
 from torch2rust._C._VariableFunctions import _log_softmax as _log_softmax
 from torch2rust._C._VariableFunctions import _log_softmax_backward_data as _log_softmax_backward_data
 from torch2rust._C._VariableFunctions import _neg_view as _neg_view
+from torch2rust._C._VariableFunctions import _rowwise_prune as _rowwise_prune
 from torch2rust._C._VariableFunctions import _safe_softmax as _safe_softmax
 from torch2rust._C._VariableFunctions import _scaled_dot_product_attention_math as _scaled_dot_product_attention_math
 from torch2rust._C._VariableFunctions import _scaled_dot_product_efficient_attention as _scaled_dot_product_efficient_attention
@@ -284,6 +286,7 @@ from torch2rust._C._VariableFunctions import fmin as fmin
 from torch2rust._C._VariableFunctions import fmod as fmod
 from torch2rust._C._VariableFunctions import frac as frac
 from torch2rust._C._VariableFunctions import frac_ as frac_
+from torch2rust._C._VariableFunctions import frexp as frexp
 from torch2rust._C._VariableFunctions import from_numpy as from_numpy
 from torch2rust._C._VariableFunctions import full as full
 from torch2rust._C._VariableFunctions import full_like as full_like
@@ -296,6 +299,7 @@ from torch2rust._C._VariableFunctions import greater as greater
 from torch2rust._C._VariableFunctions import greater_equal as greater_equal
 from torch2rust._C._VariableFunctions import group_norm as group_norm
 from torch2rust._C._VariableFunctions import gt as gt
+from torch2rust._C._VariableFunctions import hash_tensor as hash_tensor
 from torch2rust._C._VariableFunctions import heaviside as heaviside
 from torch2rust._C._VariableFunctions import hypot as hypot
 from torch2rust._C._VariableFunctions import i0 as i0
@@ -312,6 +316,7 @@ from torch2rust._C._VariableFunctions import is_conj as is_conj
 from torch2rust._C._VariableFunctions import is_neg as is_neg
 from torch2rust._C._VariableFunctions import isclose as isclose
 from torch2rust._C._VariableFunctions import isfinite as isfinite
+from torch2rust._C._VariableFunctions import isin as isin
 from torch2rust._C._VariableFunctions import isinf as isinf
 from torch2rust._C._VariableFunctions import isnan as isnan
 from torch2rust._C._VariableFunctions import isneginf as isneginf

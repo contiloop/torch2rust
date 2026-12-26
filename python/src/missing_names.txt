@@ -165,13 +165,11 @@ member torch.Tensor.exponential_
 member torch.Tensor.fill_diagonal_
 member torch.Tensor.fliplr
 member torch.Tensor.flipud
-member torch.Tensor.frexp
 member torch.Tensor.geometric_
 member torch.Tensor.geqrf
 member torch.Tensor.grad_dtype
 member torch.Tensor.hardshrink
 member torch.Tensor.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.hash_tensor
 member torch.Tensor.histc
 member torch.Tensor.histogram
 member torch.Tensor.hsplit
@@ -673,7 +671,6 @@ module torch.fft
 name torch.fliplr
 name torch.flipud
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.frexp
 name torch.frobenius_norm
 name torch.from_dlpack
 name torch.from_file
@@ -731,7 +728,6 @@ name torch.has_lapack
 name torch.has_mkl
 name torch.has_openmp
 name torch.has_spectral
-name torch.hash_tensor
 name torch.hinge_embedding_loss
 name torch.histc
 name torch.histogram
@@ -763,7 +759,6 @@ name torch.is_nonzero
 name torch.is_same_size
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
-name torch.isin
 name torch.istft
 module torch.jit Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.kaiser_window
@@ -1601,8 +1596,6 @@ class torch.return_types.cummax
 class torch.return_types.cummax_out
 class torch.return_types.cummin
 class torch.return_types.cummin_out
-class torch.return_types.frexp
-class torch.return_types.frexp_out
 class torch.return_types.geqrf
 class torch.return_types.geqrf_out
 class torch.return_types.histogram
@@ -1753,7 +1746,6 @@ name torch.special.modified_bessel_i0
 name torch.special.modified_bessel_i1
 name torch.special.modified_bessel_k0
 name torch.special.modified_bessel_k1
-name torch.special.multi_dim_common
 name torch.special.scaled_modified_bessel_k0
 name torch.special.scaled_modified_bessel_k1
 name torch.special.softmax

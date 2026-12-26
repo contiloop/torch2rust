@@ -246,3 +246,20 @@ def test_gamma_functions(dtype, device):
     compare(lambda m: m.special.multigammaln(x(m), 2))
     for name in ("gammainc", "gammaincc", "zeta"):
         compare(lambda m: getattr(m.special, name)(x(m) + 1, x(m)))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS + ["int32", "int64", "bool"])
+def test_membership_hash_and_frexp(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects double precision")
+
+    def x(m):
+        return m.tensor([[0, -1, 1], [2, 3, -2]], device=device, dtype=getattr(m, dtype)).t()
+
+    compare(lambda m: m.isin(x(m), x(m)[0], invert=True))
+    compare(lambda m: m.isin(x(m), 1))
+    compare(lambda m: m.isin(2, x(m)))
+    compare(lambda m: m.hash_tensor(x(m), dim=[1]))
+    for index in (0, 1):
+        compare(lambda m: m.frexp(x(m))[index])

@@ -751,7 +751,7 @@ aten/src/ATen/native/ReplicationPadding.cpp,todo,,
 aten/src/ATen/native/Resize.cpp,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes resize_as_sparse_
 aten/src/ATen/native/Resize.h,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes checkSetStorage
 aten/src/ATen/native/ResizeCommon.h,todo,,
-aten/src/ATen/native/RowwisePrune.cpp,todo,,
+aten/src/ATen/native/RowwisePrune.cpp,ported,crates/torch2rust-aten/src/ATen/native/RowwisePrune.rs,
 aten/src/ATen/native/Scalar.cpp,ported,crates/torch2rust-aten/src/ATen/native/Scalar.rs,
 aten/src/ATen/native/ScaledBlas.cpp,todo,,
 aten/src/ATen/native/ScaledBlasUtils.cpp,todo,,

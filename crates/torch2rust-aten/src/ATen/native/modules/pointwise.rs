@@ -10,6 +10,8 @@ pub mod lerp;
 pub mod pointwise_ops;
 #[path = "../Pow.rs"]
 pub mod pow;
+#[path = "../RowwisePrune.rs"]
+pub mod rowwise_prune;
 #[path = "../TensorCompare.rs"]
 pub mod tensor_compare;
 #[path = "../UnaryOps.rs"]

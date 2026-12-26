@@ -386,3 +386,43 @@ pub fn mvlgamma_out(a: &Tensor, p: i64, out: &Tensor) -> Result<Tensor> {
     super::resize::resize_output(out, &value.sizes())?;
     ops::copy_::call(out, &value, false)
 }
+
+pub fn frexp(x: &Tensor) -> Result<(Tensor, Tensor)> {
+    let m = ops::empty_like::call(x, None, None, None, None, None)?;
+    let e = ops::empty_like::call(x, Some(ScalarType::Int), None, None, None, None)?;
+    ops::frexp_tensor_out::call(x, &m, &e)
+}
+
+pub fn frexp_out(x: &Tensor, m: &Tensor, e: &Tensor) -> Result<(Tensor, Tensor)> {
+    torch_check_not_implemented!(!x.device().is_mps(), "frexp on mps");
+    torch_check!(x.is_floating_point(), "torch.frexp() only supports floating-point dtypes");
+    torch_check!(
+        m.dtype() == x.dtype(),
+        "torch.frexp() expects mantissa to have dtype {}",
+        x.dtype()
+    );
+    torch_check!(e.dtype() == ScalarType::Int, "torch.frexp() expects exponent to have int dtype");
+    let shape = x.sizes();
+    super::resize::resize_output(m, &shape)?;
+    super::resize::resize_output(e, &shape)?;
+    if !x.is_meta() {
+        // Widening to double is exact. Normalize subnormal doubles before
+        // replacing the exponent field with the bias for [0.5, 1).
+        let x = ops::to_dtype::call(&x.try_resolve_neg()?, ScalarType::Double, false, false, None)?;
+        let sub = x.try_abs()?.try_lt_scalar(f64::MIN_POSITIVE)?;
+        let normalized = ops::where_self::call(&sub, &x.try_mul_scalar(2f64.powi(54))?, &x)?;
+        let bits = normalized.try_view_dtype(ScalarType::Long)?;
+        let field = bits.try_bitwise_right_shift_tensor_scalar(52)?.try_bitwise_and_scalar(2047)?;
+        let finite = field.try_ne_scalar(2047)?.try_logical_and(&field.try_ne_scalar(0)?)?;
+        let exp = field.try_sub_scalar(1022)?.try_sub(&sub.try_mul_scalar(54)?)?;
+        let exp = ops::where_scalarother::call(&finite, &exp, 0.into())?;
+        let fraction = bits
+            .try_bitwise_and_scalar(!(2047i64 << 52))?
+            .try_bitwise_or_scalar(1022i64 << 52)?
+            .try_view_dtype(ScalarType::Double)?;
+        let fraction = ops::where_self::call(&finite, &fraction, &x)?;
+        ops::copy_::call(m, &fraction, false)?;
+        ops::copy_::call(e, &exp, false)?;
+    }
+    Ok((m.shallow_clone(), e.shallow_clone()))
+}

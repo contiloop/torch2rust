@@ -39,6 +39,12 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
+        isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
+        isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,
+        isin_scalar_tensor_out: torch2rust_aten::native::tensor_compare::isin_st,
+        frexp_tensor_out: torch2rust_aten::native::unary_ops::frexp_out,
+
         mvlgamma_out: unary_ops::mvlgamma_out,
         digamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Digamma",x,0.0))),
         lgamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Lgamma",x,0.0))),

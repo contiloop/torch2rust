@@ -347,3 +347,105 @@ pub fn boolean_shape(
         .declare_static_dtype(ScalarType::Bool)
         .build_structured(outputs)
 }
+
+fn check_membership(dtype: ScalarType) -> Result<()> {
+    torch_check!(
+        !matches!(dtype, ScalarType::Bool | ScalarType::ComplexFloat | ScalarType::ComplexDouble),
+        "Unsupported input type encountered for isin(): {dtype}"
+    );
+    Ok(())
+}
+
+pub fn isin_shape(
+    outputs: &mut StructuredOutputs,
+    a: &Tensor,
+    b: &Tensor,
+    _unique: bool,
+    _invert: bool,
+) -> Result<()> {
+    check_membership(a.dtype())?;
+    check_membership(b.dtype())?;
+    outputs.set_output_raw_strided(
+        0,
+        &a.sizes(),
+        None,
+        super::reduce_ops_utils::with_dtype(a, ScalarType::Bool),
+    )
+}
+pub fn isin_ts_shape(
+    outputs: &mut StructuredOutputs,
+    a: &Tensor,
+    b: Scalar,
+    _unique: bool,
+    _invert: bool,
+) -> Result<()> {
+    check_membership(a.dtype())?;
+    check_membership(b.scalar_type())?;
+    outputs.set_output_raw_strided(
+        0,
+        &a.sizes(),
+        None,
+        super::reduce_ops_utils::with_dtype(a, ScalarType::Bool),
+    )
+}
+pub fn isin_st_shape(
+    outputs: &mut StructuredOutputs,
+    a: Scalar,
+    b: &Tensor,
+    _unique: bool,
+    _invert: bool,
+) -> Result<()> {
+    check_membership(a.scalar_type())?;
+    check_membership(b.dtype())?;
+    outputs.set_output_raw_strided(
+        0,
+        &[],
+        None,
+        super::reduce_ops_utils::with_dtype(b, ScalarType::Bool),
+    )
+}
+
+/// Tile the membership comparison so a large set does not allocate the full
+/// Cartesian product. Delay the write to out until every input has been read.
+pub fn isin(a: &Tensor, b: &Tensor, _unique: bool, invert: bool, out: &Tensor) -> Result<()> {
+    let values = a.try_reshape([-1, 1])?;
+    let tests = b.try_reshape([-1])?;
+    let found =
+        ops::zeros::call(&[a.numel()], Some(ScalarType::Bool), None, Some(a.device()), None)?;
+    let mut start = 0;
+    while start < a.numel() {
+        let m = (a.numel() - start).min(4096);
+        let chunk = values.try_narrow(0, start, m)?;
+        let result = found.try_narrow(0, start, m)?;
+        let mut test = 0;
+        while test < b.numel() {
+            let n = (b.numel() - test).min(1024);
+            let matches = chunk.try_eq(&tests.try_narrow(0, test, n)?)?.try_any_dim(1)?;
+            result.try_logical_or_(&matches)?;
+            test += n;
+        }
+        start += m;
+    }
+    if invert {
+        found.try_logical_not_()?;
+    }
+    ops::copy_::call(out, &found.try_reshape(&a.sizes()[..])?, false)?;
+    Ok(())
+}
+pub fn isin_ts(a: &Tensor, b: Scalar, _unique: bool, invert: bool, out: &Tensor) -> Result<()> {
+    if invert {
+        ops::ne_scalar_out::call(a, b, out)?;
+    } else {
+        ops::eq_scalar_out::call(a, b, out)?;
+    }
+    Ok(())
+}
+pub fn isin_st(a: Scalar, b: &Tensor, _unique: bool, invert: bool, out: &Tensor) -> Result<()> {
+    let values = if b.is_cpu() { b.try_view([-1])? } else { b.shallow_clone() };
+    let found = values.try_eq_scalar(a)?.try_any()?;
+    if invert {
+        found.try_logical_not_()?;
+    }
+    ops::copy_::call(out, &found, false)?;
+    Ok(())
+}

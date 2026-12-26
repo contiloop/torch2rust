@@ -42,3 +42,4 @@ from torch2rust._C._special import special_sinc as sinc
 from torch2rust._C._special import special_xlog1py as xlog1py
 from torch2rust._C._special import special_xlogy as xlogy
 from torch2rust._C._special import special_zeta as zeta
+multi_dim_common: dict[str, str]
