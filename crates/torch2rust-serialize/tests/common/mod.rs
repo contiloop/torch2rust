@@ -108,7 +108,8 @@ impl Folder {
     pub fn new() -> Folder {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let number = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("torch2rust-serialize-{}-{number}", std::process::id());
+        // Keep the socket in tests/files.rs below the Unix path limit in long worktrees.
+        let name = format!("t2rs-{}-{number}", std::process::id());
         let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::create_dir_all(&path).unwrap();
         Folder(path)
