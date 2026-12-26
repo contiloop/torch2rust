@@ -34,6 +34,8 @@ operations! {
         GeluTanhBackward => gelu_tanh_backward(grad, x),
         LeakyRelu => leaky_relu(x, slope),
         LeakyReluBackward => leaky_relu_backward(x, grad, slope),
+        LogSigmoid => log_sigmoid_cuda(x),
+        LogSigmoidBackwardCuda => log_sigmoid_backward_cuda(x, grad),
         LogSigmoidBackward => log_sigmoid_backward(x, rest, grad),
         MseLossBackward => mse_loss_backward(x, target, grad, norm),
         Silu => silu(x),
@@ -138,6 +140,17 @@ fn log_sigmoid<F: Float>(x: F, rest: F) -> F {
     clamp_max(x, F::new(0.0_f32)) - rest.log1p()
 }
 
+// CUDA leaves the auxiliary buffer untouched, including in the out variant.
+#[cube]
+fn log_sigmoid_cuda<F: Float>(x: F) -> F {
+    log_sigmoid::<F>(x, decay::<F>(x))
+}
+
+#[cube]
+fn log_sigmoid_backward_cuda<F: Float>(x: F, grad: F) -> F {
+    log_sigmoid_backward::<F>(x, decay::<F>(x), grad)
+}
+
 impl Operation for LogSigmoid {
     fn expand(&self, scope: &Scope, x: &[V]) -> SmallVec<[V; 2]> {
         let rest = decay::expand::<T>(scope, x[0]);
@@ -167,6 +180,11 @@ pub(crate) fn activation_kernel(
     op: Activation,
     constants: &[Scalar],
 ) -> Result<()> {
+    let op = if op == Activation::LogSigmoidBackward && iter.common_device().is_cuda() {
+        Activation::LogSigmoidBackwardCuda
+    } else {
+        op
+    };
     if op == Activation::Silu && iter.common_dtype().is_complex_type() {
         return super::complex::pointwise(iter, super::complex::Op::Silu, None);
     }
@@ -204,5 +222,8 @@ pub(crate) fn threshold_backward_kernel(iter: &TensorIterator, threshold: Scalar
 }
 
 pub(crate) fn log_sigmoid_kernel(iter: &TensorIterator) -> Result<()> {
+    if iter.common_device().is_cuda() {
+        return activation_kernel(iter, Activation::LogSigmoid, &[]);
+    }
     elementwise(iter, Elem::real(iter.common_dtype(), "log_sigmoid")?, LogSigmoid, &[])
 }

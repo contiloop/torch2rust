@@ -135,6 +135,14 @@ pub fn log_sigmoid_forward_out(
     buffer: &Tensor,
     kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
 ) -> Result<(Tensor, Tensor)> {
+    if self_.device().is_cuda() {
+        TensorIteratorConfig::new()
+            .add_output(output)
+            .add_const_input(self_)
+            .build()?
+            .run(kernel)?;
+        return Ok((output.shallow_clone(), buffer.shallow_clone()));
+    }
     resize_output(output, &self_.sizes())?;
     resize_output(buffer, &self_.sizes())?;
     // Also a buffer that has the right shape becomes contiguous.
@@ -150,6 +158,10 @@ pub fn log_sigmoid_forward_out(
 
 /// `log_sigmoid_forward` for every backend.
 pub fn log_sigmoid_forward(self_: &Tensor) -> Result<(Tensor, Tensor)> {
+    if self_.device().is_cuda() {
+        let result = ops::empty_like::call(self_, None, None, None, None, None)?;
+        return ops::log_sigmoid_forward_output::call(self_, &result, &empty_out(self_.options())?);
+    }
     let format = Some(MemoryFormat::Contiguous);
     let empty = || ops::empty_like::call(self_, None, None, None, None, format);
     ops::log_sigmoid_forward_output::call(self_, &empty()?, &empty()?)
@@ -164,13 +176,9 @@ pub fn log_sigmoid_backward_out(
     grad_input: &Tensor,
     kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
 ) -> Result<Tensor> {
-    TensorIteratorConfig::new()
-        .add_output(grad_input)
-        .add_const_input(self_)
-        .add_const_input(buffer)
-        .add_const_input(grad_output)
-        .build()?
-        .run(kernel)?;
+    let iter = TensorIteratorConfig::new().add_output(grad_input).add_const_input(self_);
+    let iter = if self_.device().is_cuda() { iter } else { iter.add_const_input(buffer) };
+    iter.add_const_input(grad_output).build()?.run(kernel)?;
     Ok(grad_input.shallow_clone())
 }
 
