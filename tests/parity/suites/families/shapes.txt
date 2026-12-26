@@ -11,3 +11,4 @@ gpu 60 indexing
 gpu 70 shapes
 gpu 80 copies
 cpu 170 overlapping_outputs
+cpu 180 integer_types

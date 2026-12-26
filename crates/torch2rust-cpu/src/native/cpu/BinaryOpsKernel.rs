@@ -10,7 +10,7 @@ use crate::vec_op;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::native::binary_ops::RoundingMode;
 use torch2rust_aten::{
-    TensorIterator, at_dispatch_all_types_and_bool, at_dispatch_floating_types,
+    TensorIterator, at_dispatch_ordinary_types, at_dispatch_stored_types, at_dispatch_floating_types,
     at_dispatch_integral_types,
 };
 use torch2rust_c10::type_cast::Cast;
@@ -68,6 +68,8 @@ macro_rules! integers {
 
 integers! {
     u8 |_| false;
+    i8 |x| x < 0;
+    i16 |x| x < 0;
     i32 |x| x < 0;
     i64 |x| x < 0;
 }
@@ -164,7 +166,7 @@ pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
             cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Mul)
         });
     }
-    at_dispatch_integral_types!(dtype, "mul_cpu", T => {
+    at_dispatch_integral_types!(dtype, "mul_cpu", [UInt16: u16, UInt32: u32, UInt64: u64], T => {
         binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.wrapping_mul(b))
     })
 }
@@ -235,11 +237,11 @@ fn div_floor_kernel(iter: &mut TensorIterator) -> Result<()> {
 /// Comparisons and logic. The output is `bool`, or of the type of the inputs if the caller gave one
 /// of another type.
 macro_rules! comparisons {
-    ($($kernel:ident, $name:literal: |$a:ident, $b:ident| $holds:expr;)*) => { $(
+    ($($kernel:ident, $dispatch:ident, $name:literal: |$a:ident, $b:ident| $holds:expr;)*) => { $(
         #[allow(clippy::bool_comparison, reason = "`bool` is one of several types")]
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
             let is_bool = iter.dtype(0) == ScalarType::Bool;
-            at_dispatch_all_types_and_bool!(iter.common_dtype(), $name, T => {
+            $dispatch!(iter.common_dtype(), $name, T => {
                 if is_bool {
                     return binary_kernel(iter, grain::SIMPLE, |$a: T, $b: T| $holds);
                 }
@@ -250,14 +252,14 @@ macro_rules! comparisons {
 }
 
 comparisons! {
-    eq_kernel, "eq_cpu": |a, b| a == b;
-    ne_kernel, "ne_cpu": |a, b| a != b;
-    lt_kernel, "lt_cpu": |a, b| a < b;
-    le_kernel, "le_cpu": |a, b| a <= b;
-    gt_kernel, "gt_cpu": |a, b| a > b;
-    ge_kernel, "ge_cpu": |a, b| a >= b;
-    logical_and_kernel, "logical_and_cpu": |a, b| truth(a) & truth(b);
-    logical_or_kernel, "logical_or_cpu": |a, b| truth(a) | truth(b);
+    eq_kernel, at_dispatch_stored_types, "eq_cpu": |a, b| a == b;
+    ne_kernel, at_dispatch_stored_types, "ne_cpu": |a, b| a != b;
+    lt_kernel, at_dispatch_ordinary_types, "lt_cpu": |a, b| a < b;
+    le_kernel, at_dispatch_ordinary_types, "le_cpu": |a, b| a <= b;
+    gt_kernel, at_dispatch_ordinary_types, "gt_cpu": |a, b| a > b;
+    ge_kernel, at_dispatch_ordinary_types, "ge_cpu": |a, b| a >= b;
+    logical_and_kernel, at_dispatch_ordinary_types, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_or_kernel, at_dispatch_ordinary_types, "logical_or_cpu": |a, b| truth(a) | truth(b);
 }
 
 /// Whether a number is not zero.

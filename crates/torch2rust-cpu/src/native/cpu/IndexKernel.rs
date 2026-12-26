@@ -11,7 +11,7 @@ use super::vec::{Isa, Kernel, with_isa};
 use crate::dispatch_by_size;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_stored_types,
+    at_dispatch_ordinary_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType, bf16, f16, torch_error};
@@ -129,6 +129,9 @@ pub fn index_put_kernel(
     // Two elements can go to the same place.
     let serial = usize::MAX;
     let dtype = iter.dtype(0);
+    if dtype.is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("index_put", dtype));
+    }
     if !accumulate {
         return dispatch_by_size!(dtype.element_size(), T => {
             cpu_index_kernel(iter, sizes, strides, serial, |to, from, offset| {
@@ -185,7 +188,7 @@ impl<M: Copy> Kernel for FillWhere<'_, M> {
 /// Sets the elements where the mask, the second operand, is true.
 pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
-    at_dispatch_stored_types!(dtype, "masked_fill", T => {
+    at_dispatch_ordinary_types!(dtype, "masked_fill", T => {
         let value = if dtype.is_reduced_floating_type() { T::from_scalar(value) } else { value.to()? };
         let locked = iter.lock()?;
         for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {

@@ -20,7 +20,7 @@ use torch2rust_aten::distributions_helper::{
 use torch2rust_aten::native::distributions::RandomRange;
 use torch2rust_aten::{
     CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Tensor, TensorIterator,
-    TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_stored_types, with_cpu_generator,
+    TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_ordinary_types, with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedPtr};
@@ -111,7 +111,10 @@ pub fn random_kernel(
     range: RandomRange,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    at_dispatch_stored_types!(iter.dtype(0), "random_kernel_cpu", T => match range {
+    if matches!(range, RandomRange::OfType) && iter.dtype(0).is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("random_kernel_cpu", iter.dtype(0)));
+    }
+    torch2rust_aten::at_dispatch_stored_types!(iter.dtype(0), "random_kernel_cpu", T => match range {
         RandomRange::FromTo { range, base } => {
             let distribution = UniformIntFromToDistribution::new(range, base);
             fill_from::<T>(iter, generator, |generator| distribution.sample(generator))
@@ -223,7 +226,7 @@ pub fn bernoulli_scalar_kernel(
     generator: Option<&Generator>,
 ) -> Result<()> {
     let distribution = BernoulliDistribution::new(p);
-    at_dispatch_stored_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
+    at_dispatch_ordinary_types!(iter.dtype(0), "bernoulli_scalar_cpu_", T => {
         let [no, yes] = [false, true].map(|value| T::from_scalar(Scalar::Bool(value)));
         fill_from_units::<T, f64>(iter, generator, 0.0, |unit| {
             if distribution.holds(unit) { yes } else { no }
@@ -240,7 +243,7 @@ pub fn bernoulli_tensor_kernel(
         iter: &TensorIterator,
         generator: Option<&Generator>,
     ) -> Result<()> {
-        at_dispatch_stored_types!(iter.dtype(0), "bernoulli_tensor_cpu_self_", T => {
+        at_dispatch_ordinary_types!(iter.dtype(0), "bernoulli_tensor_cpu_self_", T => {
             let locked = iter.lock()?;
             with_cpu_generator(generator, |generator| {
                 cpu_serial_kernel(&locked, |place| {
@@ -268,7 +271,7 @@ pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()
     let operands = KernelOperands::new([(out, Access::Write)]);
     let locked = operands.lock()?;
     let stride = operands.meta(0).strides().first().map_or(1, |stride| *stride as isize);
-    at_dispatch_stored_types!(operands.meta(0).dtype(), "randperm", T => {
+    at_dispatch_ordinary_types!(operands.meta(0).dtype(), "randperm", T => {
         for (i, value) in order.into_iter().enumerate() {
             let place = locked.ptr(0).get().cast::<T>().wrapping_offset(i as isize * stride);
             // SAFETY: the output is locked and has `n` elements.

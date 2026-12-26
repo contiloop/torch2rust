@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/CopyKernel.cpp (missing: complex and quantized and small types, neg_kernel for lazy negation)
+//   partial aten/src/ATen/native/cpu/CopyKernel.cpp (missing: complex and quantized and sub-byte types, neg_kernel for lazy negation)
 //   ported  aten/src/ATen/native/cpu/CopyKernel.h
 
 //! Copies elements and converts their type.
@@ -82,6 +82,19 @@ macro_rules! conversions {
 }
 
 conversions! {
+    i8 => i8 i16 u16 u32 u64 u8 i32 i64 f32 f64 bool f16 bf16: |x, T| convert(x);
+    i16 => i8 i16 u16 u32 u64 u8 i32 i64 f32 f64 bool f16 bf16: |x, T| convert(x);
+    u16 => i8 i16 u16 u32 u64 u8 i32 i64 f32 f64 bool f16 bf16: |x, T| convert(x);
+    u32 => i8 i16 u16 u32 u64 u8 i32 i64 f32 f64 bool f16 bf16: |x, T| convert(x);
+    u64 => i8 i16 u16 u32 u64 u8 i32 i64 f32 f64 bool f16 bf16: |x, T| convert(x);
+    u8 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    i32 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    i64 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    f32 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    f64 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    bool => i8 i16 u16 u32 u64: |x, T| convert(x);
+    f16 => i8 i16 u16 u32 u64: |x, T| convert(x);
+    bf16 => i8 i16 u16 u32 u64: |x, T| convert(x);
     u8 => u8 i32 i64 f32 f64: |x, T| x as T;
     i32 => u8 i32 i64 f32 f64: |x, T| x as T;
     i64 => u8 i32 i64 f32 f64: |x, T| x as T;
@@ -150,6 +163,11 @@ mod tests {
         macro_rules! check_all {
             ($($From:ty)*) => { $(
                 check::<$From, u8>(&numbers);
+                check::<$From, i8>(&numbers);
+                check::<$From, i16>(&numbers);
+                check::<$From, u16>(&numbers);
+                check::<$From, u32>(&numbers);
+                check::<$From, u64>(&numbers);
                 check::<$From, i32>(&numbers);
                 check::<$From, i64>(&numbers);
                 check::<$From, f32>(&numbers);
@@ -159,6 +177,6 @@ mod tests {
                 check::<$From, bf16>(&numbers);
             )* };
         }
-        check_all!(u8 i32 i64 f32 f64 bool f16 bf16);
+        check_all!(u8 i8 i16 u16 u32 u64 i32 i64 f32 f64 bool f16 bf16);
     }
 }

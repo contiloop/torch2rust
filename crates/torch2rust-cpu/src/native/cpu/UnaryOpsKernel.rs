@@ -14,7 +14,7 @@ use super::vec::Real;
 use crate::vec_op;
 use torch2rust_aten::{
     TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_stored_types,
+    at_dispatch_ordinary_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType};
@@ -127,11 +127,11 @@ pub fn round_decimals_kernel(iter: &mut TensorIterator, decimals: i64) -> Result
 /// The output can have another type than the input.
 pub fn logical_not_kernel(iter: &mut TensorIterator) -> Result<()> {
     let out = iter.dtype(0);
-    at_dispatch_stored_types!(iter.dtype(1), "logical_not_cpu", T => {
+    at_dispatch_ordinary_types!(iter.dtype(1), "logical_not_cpu", T => {
         if out == ScalarType::Bool {
             return unary_kernel(iter, grain::SIMPLE, |x: T| !truth(x));
         }
-        at_dispatch_stored_types!(out, "logical_not_cpu", Out => {
+        at_dispatch_ordinary_types!(out, "logical_not_cpu", Out => {
             unary_kernel(iter, grain::SIMPLE, |x: T| Out::from_scalar(Scalar::Bool(!truth(x))))
         })
     })

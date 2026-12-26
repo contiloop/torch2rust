@@ -6,7 +6,7 @@
 
 use super::loops::{for_each, grain};
 use super::vec::Real;
-use torch2rust_aten::{TensorIterator, at_dispatch, at_dispatch_stored_types};
+use torch2rust_aten::{TensorIterator, at_dispatch, at_dispatch_ordinary_types};
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar, ScalarType, bf16, f16};
 
@@ -29,7 +29,7 @@ pub fn arange_kernel(iter: &mut TensorIterator, start: Scalar, step: Scalar) -> 
     let dtype = iter.dtype(0);
     if dtype.is_integral_type(false) {
         let (start, step): (i64, i64) = (start.to()?, step.to()?);
-        return at_dispatch!(dtype, "arange_cpu", [Byte: u8, Int: i32, Long: i64], T => {
+        return at_dispatch!(dtype, "arange_cpu", [Byte: u8, Char: i8, Short: i16, Int: i32, Long: i64], T => {
             fill_with(iter, move |i| start.wrapping_add(step.wrapping_mul(i)) as T)
         });
     }
@@ -63,7 +63,7 @@ pub fn linspace_kernel(
         });
     }
     // The step is a fraction, and the results are cut off.
-    at_dispatch_stored_types!(dtype, "linspace_cpu", T => {
+    at_dispatch_ordinary_types!(dtype, "linspace_cpu", T => {
         let [start, end] = [start.to::<T>()?, end.to::<T>()?].map(|x| f64::from_scalar(x.into()));
         let step = (end - start) / (steps - 1) as f64;
         fill_with(iter, move |i| {

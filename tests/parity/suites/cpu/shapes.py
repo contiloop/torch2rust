@@ -131,3 +131,37 @@ def overlapping_outputs():
         # through this strided view and segfaults. Its public wrapper uses a temporary.
         yield call("softmax.int_out", self=x, dim=1, dtype=None, out=out)
         yield call("mm.out", self=torch.ones(rows, 4), mat2=torch.ones(4, cols), out=out)
+
+
+def integer_types():
+    # Keep this independent of G so existing families retain their inputs.
+    signed = (torch.int8, torch.int16, torch.int32, torch.int64)
+    unsigned = (torch.uint8, torch.uint16, torch.uint32, torch.uint64)
+    for dtype in (*signed, *unsigned):
+        info = torch.iinfo(dtype)
+        edge = torch.tensor([info.min, info.max, 0, 1], dtype=dtype)
+        yield call("sort.stable", self=edge, stable=True, dim=0, descending=False)
+        for target in (*signed, *unsigned, torch.bool, torch.float16, torch.bfloat16, *FLOATS):
+            yield call("to.dtype", self=edge, dtype=target)
+        for n in (3, 131):
+            a = torch.arange(n * 2) % 7
+            a[0] = 10  # A unique maximum makes the index of topk defined.
+            a = a.to(dtype)
+            for x in (a[:n], a[::2]):
+                y = torch.ones_like(x)
+                index = torch.arange(n) % 3
+                for name in ("add", "sub", "mul", "eq", "ne", "lt", "gt", "div"):
+                    yield call(name + ".Tensor", self=x, other=y)
+                for name in ("abs", "neg", "sign", "logical_not", "nonzero", "sum", "prod", "max", "min"):
+                    yield call(name, self=x)
+                yield call("cumsum", self=x, dim=0)
+                yield call("where.self", condition=x.bool(), self=x, other=y)
+                yield call("index_select", self=x, dim=0, index=index)
+                yield call("gather", self=x, dim=0, index=index)
+                yield call("index.Tensor", self=x, indices=[index])
+                yield call("index_put_", self=x, indices=[index], values=y, accumulate=False)
+                yield call("scatter_.src", self=x, dim=0, index=index, src=y)
+                yield call("scatter_add_", self=x, dim=0, index=index, src=y)
+                yield call("masked_fill_.Scalar", self=x, mask=x.bool(), value=2)
+                yield call("topk", self=x, k=1, dim=0, largest=True, sorted=True)
+                yield call("mm", self=x[:, None], mat2=y[None, :3])

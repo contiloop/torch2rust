@@ -132,7 +132,10 @@ impl FromJson for Scalar {
             Value::String(text) => Scalar::Double(text.parse().expect("an infinity")),
             _ => match value.as_i64() {
                 Some(value) => Scalar::Long(value),
-                None => Scalar::Double(value.as_f64().expect("a number")),
+                None => value
+                    .as_u64()
+                    .map(Scalar::from)
+                    .unwrap_or_else(|| Scalar::Double(value.as_f64().expect("a number"))),
             },
         })
     }

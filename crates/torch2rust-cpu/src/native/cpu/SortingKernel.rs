@@ -88,6 +88,11 @@ macro_rules! integer_keys {
 integer_keys! {
     bool, u8, 0;
     u8, u8, 0;
+    i8, u8, 1 << 7;
+    i16, u16, 1 << 15;
+    u16, u16, 0;
+    u32, u32, 0;
+    u64, u64, 0;
     i32, u32, 1 << 31;
     i64, u64, 1 << 63;
 }
@@ -336,6 +341,9 @@ pub fn topk_kernel(
     values: &Tensor,
     indices: &Tensor,
 ) -> Result<()> {
+    if self_.dtype().is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("topk_cpu", self_.dtype()));
+    }
     kernel(self_, dim, largest, Some((k as usize, sorted)), values, indices)
 }
 

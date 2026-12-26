@@ -11,7 +11,7 @@ use crate::dispatch_by_size;
 use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::{
     KernelOperands, Tensor, at_dispatch, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_stored_types,
+    at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{
     Access, DimVector, Element, Result, Scalar, ScalarType, SharedPtr, bf16, f16, torch_error,
@@ -110,6 +110,9 @@ fn with_operands(
     other: Option<(&Tensor, Access)>,
     kernel: impl FnOnce(&Operands, ScalarType) -> Result<()>,
 ) -> Result<()> {
+    if indexed.dtype().is_barebones_unsigned_type() {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("scatter_gather_tensor_cpu", indexed.dtype()));
+    }
     let tensors = [(indexed, access), (index, Access::Read)].into_iter().chain(other);
     let operands = KernelOperands::new(tensors);
     let locked = operands.lock()?;
@@ -261,7 +264,7 @@ pub fn scatter_fill_cpu_kernel(
 ) -> Result<()> {
     let dtype = out.dtype();
     with_operands((out, Access::Write), dim, index, None, |operands, index| {
-        at_dispatch_stored_types!(dtype, "scatter_gather_scalar_cpu", T => {
+        at_dispatch_ordinary_types!(dtype, "scatter_gather_scalar_cpu", T => {
             let value: T = number(value)?;
             with_index!(operands, index, T, |to: *mut T, _| {
                 // SAFETY: as in `scatter_cpu_kernel`.

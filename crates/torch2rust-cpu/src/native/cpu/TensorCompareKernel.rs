@@ -10,7 +10,7 @@ use super::reduce_ops_kernel::best_of_lines;
 use crate::vec_op;
 use torch2rust_aten::{
     KernelOperands, Tensor, TensorIterator, at_dispatch_all_types_and_bool,
-    at_dispatch_floating_types, at_dispatch_integral_types, at_dispatch_stored_types,
+    at_dispatch_floating_types, at_dispatch_integral_types, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{Access, Result, Scalar};
 
@@ -82,7 +82,7 @@ pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool
 
 /// Elements of the second input where the first one, a `bool`, is true, and of the third elsewhere.
 pub fn where_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_stored_types!(iter.dtype(0), "where_cpu", T => {
+    at_dispatch_ordinary_types!(iter.dtype(0), "where_cpu", T => {
         ternary_kernel(iter, grain::SIMPLE, |condition: bool, a: T, b: T| {
             if condition { a } else { b }
         })
