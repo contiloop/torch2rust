@@ -43,3 +43,21 @@ def elementwise():
         yield call("where.self", condition=T(a, "bool", layout), self=T(b), other=T(a))
     for a, b in itertools.product(LAYOUTS, LAYOUTS):
         yield call("add_.Tensor", self=T([70, 90], layout=a), other=T([70, 90], layout=b))
+
+
+def complex_device():
+    from suites import gpu_cuda
+    types = ["complex32", "complex64"]
+    if gpu_cuda.HAS_DOUBLE:
+        types.append("complex128")
+    for dtype in types:
+        x = T([2, 2], dtype) | {"value": [[1, 2], [3, -4], [2, -1], [-1, 1]]}
+        y = T([2, 2], dtype) | {"value": [[2, -1], [1, 3], [0, 1], [2, 1]]}
+        for op in ("abs", "angle", "neg", "sgn", "exp", "log", "log1p", "sqrt", "rsqrt",
+                   "reciprocal", "sin", "cos", "tanh", "sigmoid", "square", "sum", "mean",
+                   "prod", "conj_physical"):
+            yield call(op, self=x) | {"device_reference": True}
+        for op in ("add.Tensor", "sub.Tensor", "mul.Tensor", "div.Tensor", "eq.Tensor", "ne.Tensor"):
+            yield call(op, self=x, other=y) | {"device_reference": True}
+        yield call("mm", self=x, mat2=y) | {"device_reference": True}
+        yield call("where.self", condition=T([2], "bool"), self=x, other=y) | {"device_reference": True}

@@ -13,6 +13,11 @@ mod tensor_compare_kernels;
 
 kernel_family! { pointwise
     GpuKernels {
+        angle: aten::unary_ops::angle,
+        angle_out: |x,out| aten::unary_ops::angle_out(x,out,|iter|complex::pointwise(iter,complex::Op::Angle,None)),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|iter|complex::pointwise(iter,complex::Op::Complex,None)),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,|iter|complex::pointwise(iter,complex::Op::Polar,None)),
+        conj_physical_out: aten::unary_ops::conj_physical_out,
         abs_out: |self_, out| {
             aten::unary_ops::abs_out(self_, out, |iter| unary_ops::abs_kernel(iter))
         },
@@ -151,7 +156,7 @@ kernel_family! { pointwise
         silu_backward_grad_input: |iter, _, _, _| {
             activation_kernel(iter, Activation::SiluBackward, &[])
         },
-        silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
+        silu_out: |iter, _, _| if iter.dtype(0).is_complex_type() { complex::pointwise(iter,complex::Op::Silu,None) } else { activation_kernel(iter, Activation::Silu, &[]) },
         sin_out: |iter, _, _| real_kernel(iter, Real::Sin),
         sqrt_out: |iter, _, _| real_kernel(iter, Real::Sqrt),
         sub_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha.negate()?),
@@ -173,7 +178,13 @@ kernel_family! { pointwise
             })
         },
         equal: |self_, other| {
-            aten::reduce_ops::equal(self_, other, |iter| reduce_ops::equal_kernel(iter))
+            aten::reduce_ops::equal(self_, other, |iter| {
+                if iter.common_dtype().is_complex_type() {
+                    use torch2rust_aten::ops;
+                    let equal=ops::eq::call(self_,other)?;
+                    ops::item::call(&ops::all::call(&equal)?)?.to()
+                } else {reduce_ops::equal_kernel(iter)}
+            })
         },
     }
 }

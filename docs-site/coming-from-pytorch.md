@@ -14,7 +14,7 @@ torch2rust follows PyTorch 2.12.1. This page lists where it does not.
 Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
 result if that is above 1.
 
-## Complex tensors on the CPU
+## Complex tensors
 
 A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
 the imaginary part of `x` with the opposite sign. Call `resolve_conj()` or `resolve_neg()` when you need a
@@ -23,6 +23,8 @@ copy with the transformation applied. NumPy can share `complex64` and `complex12
 A real loss can backpropagate through complex operations. For a complex result, supply a gradient of the same
 shape, for example `z.backward(torch.ones_like(z))`. Adam and AdamW keep separate moments for the real and
 imaginary components. As in PyTorch, many CPU operators reject `complex32`, including matrix multiplication.
+MPS supports matrix multiplication with `complex32` and `complex64`. CUDA remains off by default and
+complex arithmetic on NVIDIA hardware has not been verified.
 
 ## What is missing
 
@@ -31,7 +33,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
-- **Numbers:** complex tensors on GPUs, quantized and sparse tensors
+- **Numbers:** quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
@@ -82,6 +84,8 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Negative views on MPS.** PyTorch 2.12.1 can lose the negative bit when copying a view on MPS.
+  For example, cloning a negative view of `1+2j` returns `1+2j`. We preserve its logical value `-1-2j`.
 - **Complex sign with infinities.** On x86 the vector loop divides each component by the magnitude.
   The scalar loop uses complex division, where multiplying infinity by zero produces an extra NaN.
   As in PyTorch, a vector block and its scalar remainder can differ for the same input.

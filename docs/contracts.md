@@ -12,7 +12,8 @@ All packages have the same version.
   for `float16` or 1.6e-2 for `bfloat16`. Supported types depend on the operator and device.
 - **Complex numbers on CPU.** `complex32` uses relative tolerance 1e-3 and absolute tolerance 1e-5. For `complex64`
   they are 1.3e-6 and 1e-5, and for `complex128` both are 1e-7. Operator support for `complex32` is limited.
-  Complex arithmetic remains unavailable on GPUs.
+  On GPUs both tolerances are 1e-4 for `complex64`. The other complex tolerances are unchanged.
+  MPS rejects `complex128`. CUDA is experimental, off by default, and complex kernels await hardware tests.
 - **Devices:** `cpu`, `mps` (Apple processor and macOS 15), `cuda` (off, limited hardware testing). A lacking operator is an
   error.
 - **Missing parts:** an operator without a kernel is a `NotImplementedError` with its name.

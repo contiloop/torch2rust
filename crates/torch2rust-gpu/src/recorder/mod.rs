@@ -430,10 +430,13 @@ fn record_all() -> Vec<Recorded> {
                     // The Mac suite has no doubles. Replay the same shapes on the
                     // CUDA recorder, leaving integer indices and masks alone.
                     let text = case.args["calls"].to_string();
-                    if text.contains("\"float32\"") {
-                        case.args["calls"] =
-                            serde_json::from_str(&text.replace("\"float32\"", "\"float64\""))
-                                .unwrap();
+                    if text.contains("\"float32\"") || text.contains("\"complex64\"") {
+                        case.args["calls"] = serde_json::from_str(
+                            &text
+                                .replace("\"float32\"", "\"float64\"")
+                                .replace("\"complex64\"", "\"complex128\""),
+                        )
+                        .unwrap();
                         compare(&case, &OnlyCalls);
                     }
                 }

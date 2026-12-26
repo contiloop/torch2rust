@@ -50,6 +50,10 @@ pub(crate) type V = NativeExpand<T>;
 
 /// What happens to one element. Equal values are the same program.
 pub(crate) trait Operation: Debug + Clone + Eq + Hash + Send + Sync + 'static {
+    fn joinable(&self) -> bool {
+        true
+    }
+
     /// Whether the old elements of the outputs come before the inputs.
     fn reads_outputs(&self) -> bool {
         false
@@ -215,7 +219,7 @@ impl<O: Operation> Kernel for Elementwise<O> {
     }
 
     fn loops(&self) -> Option<&dyn LoopKernel> {
-        Some(self)
+        self.operation.joinable().then_some(self)
     }
 
     fn pair_rule(&self) -> Option<PairRule> {

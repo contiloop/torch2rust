@@ -1036,3 +1036,18 @@ mod random {
         assert!(joined > 1000);
     }
 }
+
+#[test]
+fn complex_views_and_arithmetic_keep_both_components() {
+    let Some(_turn) = turn() else { return };
+    for dtype in [ScalarType::Half, ScalarType::Float] {
+        let x = ops::view_as_complex::call(&numbers(&[33, 2]).to(dtype)).unwrap();
+        let chain = || {
+            let view = ops::_neg_view::call(&ops::conj::call(&x)?)?;
+            let product = ops::mul::call(&view, &x)?;
+            let result = ops::exp::call(&ops::add::call(&product, &x, ONE)?)?;
+            Ok(vec![ops::view_as_real::call(&result)?])
+        };
+        assert_eq!(compare(chain)[1], 0);
+    }
+}

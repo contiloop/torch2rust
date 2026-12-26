@@ -12,7 +12,7 @@ pub const INTERNAL_OPERATORS: &str = "
 empty_strided resize_ alias _unsafe_view _reshape_alias new_empty nonzero nonzero_numpy diagonal
 split_with_sizes slice_backward _index_put_impl_ index_add index_add_
 ";
-pub const WITHOUT_GPU_KERNEL: &[&str] = &["unfold", "view_as_real", "view_as_complex"];
+pub const WITHOUT_GPU_KERNEL: &[&str] = &["unfold"];
 pub const FROM_EVERY_BACKEND: &[&str] = &[];
 pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 

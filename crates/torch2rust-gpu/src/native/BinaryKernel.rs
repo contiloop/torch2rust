@@ -275,6 +275,11 @@ fn tanh_backward<F: Float>(grad: F, y: F) -> F {
 }
 
 pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
+    use super::complex::{Op,pointwise};
+    if iter.common_dtype().is_complex_type() {
+        let op=match op {Binary::LogicalAnd=>Op::LogicalAnd,Binary::LogicalOr=>Op::LogicalOr,Binary::Add=>Op::Add,Binary::Sub=>Op::Sub,Binary::Mul=>Op::Mul,Binary::Eq=>Op::Eq,Binary::Ne=>Op::Ne,_=>return Err(torch2rust_c10::torch_error!(NotImplemented,"{op:?} for complex on {}",iter.device(0)))};
+        return pointwise(iter,op,None);
+    }
     let name = format!("{op:?}");
     let compute = match op {
         Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge =>
@@ -301,6 +306,9 @@ impl Operation for Scaled {
 pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
     // The shape function has looked at the type of the output, which can be another one here.
     alpha_check(iter.common_dtype(), alpha)?;
+    if iter.common_dtype().is_complex_type() && !alpha.equal(1.0) && !alpha.equal(-1.0) {
+        return super::complex::pointwise(iter,super::complex::Op::Scaled,Some(alpha));
+    }
     if alpha.equal(1.0) {
         binary_kernel(iter, Binary::Add)
     } else if alpha.equal(-1.0) {
@@ -316,6 +324,14 @@ pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
 }
 
 pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Result<()> {
+    use super::complex::{Op,pointwise};
+    if iter.common_dtype().is_complex_type() {
+        let operation=match op {
+            RealBinary::Div=>Op::Div,RealBinary::TanhBackward=>Op::TanhBackward,RealBinary::SigmoidBackward=>Op::SigmoidBackward,
+            _=>return Err(torch2rust_c10::torch_error!(NotImplemented,"{op:?} for complex on {}",iter.device(0)))
+        };
+        return pointwise(iter,operation,None);
+    }
     let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
@@ -332,6 +348,7 @@ pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Resu
 }
 
 pub(crate) fn pow_kernel(iter: &TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {return super::complex::pointwise(iter,super::complex::Op::Pow,None);}
     let compute = Elem::computed(iter.common_dtype(), "pow")?;
     if compute.is_float() {
         elementwise(iter, compute, RealBinary::Pow, &[])
@@ -342,6 +359,11 @@ pub(crate) fn pow_kernel(iter: &TensorIterator) -> Result<()> {
 
 pub(crate) fn pow_scalar_kernel(iter: &TensorIterator, exponent: Scalar) -> Result<()> {
     use super::unary_ops::Real;
+    if iter.common_dtype().is_complex_type() {
+        use super::complex::{Op,pointwise};
+        if exponent.equal(2.0) {return pointwise(iter,Op::Square,None);}
+        return pointwise(iter,Op::Pow,Some(exponent));
+    }
     let compute = Elem::computed(iter.common_dtype(), "pow")?;
     if !compute.is_float() {
         let exponent = checked(exponent, iter.common_dtype())?;

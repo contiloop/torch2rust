@@ -479,8 +479,11 @@ fn raw_type(elem: Elem) -> ElemType {
 }
 
 /// A tensor whose elements are named by indices, the tensor on the other side, and the indices.
+#[derive(Clone)]
 pub(crate) struct Places<'a> {
     pub check: IndexCheck,
+    complex: bool,
+    component: bool,
     pub elem: Elem,
     pub index: Elem,
     /// Whether negative indices count from the end.
@@ -508,6 +511,20 @@ pub(crate) enum Update {
 const IN_TURN: i64 = 1 << 16;
 
 impl<'a> Places<'a> {
+    /// Both passes use identical index order. Replacement either elects the
+    /// same position twice or processes positions in order in a single thread.
+    fn part(&self, imag: bool) -> Self {
+        let mut p=self.clone();
+        p.complex=false;
+        p.component=true;
+        for walk in &mut p.dims.walks[..2] {
+            if imag {walk.start+=p.elem.nbytes();}
+            for stride in &mut walk.strides { *stride *= 2; }
+        }
+        for step in &mut p.steps { *step *= 2; }
+        p
+    }
+
     fn check_size(&self) -> Result<()> {
         torch_check!(
             self.dims.fits_32_bits()
@@ -532,6 +549,10 @@ impl<'a> Places<'a> {
 
     /// Copies the named elements of the first tensor to the second.
     pub fn take(&self, device: Device) -> Result<()> {
+        if self.complex {
+            self.part(false).take(device)?;
+            return self.part(true).take(device);
+        }
         self.check_size()?;
         let kernel = Take {
             elem: raw_type(self.elem),
@@ -593,9 +614,23 @@ impl<'a> Places<'a> {
     /// `value`, or are `value` if there is no second one.
     pub fn put(&self, device: Device, update: Update, value: Option<Scalar>) -> Result<()> {
         self.check_size()?;
+        if self.complex {
+            torch_check!(update!=Update::Multiply, "complex scatter multiply is unavailable on {device}");
+            let (real,imag)=if self.has_other {
+                torch_check!(!matches!(value,Some(Scalar::ComplexDouble(z)) if z.im!=0.0),"complex index_add alpha is unavailable on {device}");
+                (value,value)
+            } else {
+                match value {
+                    Some(Scalar::ComplexDouble(z))=>(Some(Scalar::Double(z.re)),Some(Scalar::Double(z.im))),
+                    other=>(other,Some(Scalar::Long(0))),
+                }
+            };
+            self.part(false).put(device,update,real)?;
+            return self.part(true).put(device,update,imag);
+        }
         let has_values = self.has_other;
         let method = match (update, self.elem) {
-            (Update::Replace, Elem::F32 | Elem::I32 | Elem::U32) => Method::Replace,
+            (Update::Replace, Elem::F32 | Elem::I32 | Elem::U32) if !self.component => Method::Replace,
             (Update::Replace, _) => Method::ReplaceInTurn,
             (Update::Multiply, _) => Method::MultiplyInTurn,
             (Update::Add, Elem::F32 | Elem::I32) => Method::Add,
@@ -727,7 +762,8 @@ fn along_dim(
     let memory = |meta: &TensorMeta| locked.guard().data_ptr(meta.storage()?);
     let places = Places {
         check,
-        elem: Elem::stored(indexed.dtype(), check.name())?,
+        complex: indexed.dtype().is_complex_type(), component:false,
+        elem: Elem::stored(indexed.dtype().to_real_value_type(), check.name())?,
         index: Elem::stored(index.dtype(), check.name())?,
         wraps: false,
         dims: Dims {
@@ -831,7 +867,7 @@ fn with_indices(
     if iter.numel() == 0 {
         return Ok(());
     }
-    let elem = Elem::stored(iter.dtype(0), check.name())?;
+    let elem = Elem::stored(iter.dtype(0).to_real_value_type(), check.name())?;
     let locked = iter.lock()?;
     let mut memory = SmallVec::new();
     for arg in 0..iter.ntensors() {
@@ -841,6 +877,7 @@ fn with_indices(
     memory.swap(0, indexed);
     dims.walks.swap(0, indexed);
     body(&Places {
+        complex: iter.dtype(0).is_complex_type(), component:false,
         check,
         elem,
         index: Elem::I64,
@@ -849,7 +886,7 @@ fn with_indices(
         memory,
         has_other: true,
         lengths: sizes.iter().copied().collect(),
-        steps: strides.iter().map(|stride| stride / elem.nbytes() as i64).collect(),
+        steps: strides.iter().map(|stride| stride / iter.dtype(0).element_size() as i64).collect(),
     })
 }
 

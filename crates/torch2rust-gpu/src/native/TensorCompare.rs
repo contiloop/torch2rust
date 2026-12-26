@@ -74,6 +74,8 @@ pub(crate) fn clamp_kernel(
 }
 
 pub(crate) fn where_kernel(iter: &TensorIterator) -> Result<()> {
+    use super::complex::{Op,pointwise};
+    if iter.dtype(0).is_complex_type() {return pointwise(iter,Op::Where,None);}
     let elem = Elem::stored(iter.dtype(0), "where")?;
     elementwise(iter, passing_type(elem), Compare::Where, &[])
 }

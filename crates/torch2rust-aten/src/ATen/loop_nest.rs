@@ -255,6 +255,17 @@ impl LoopNest {
         Ok(())
     }
 
+    /// Replace an interleaved pair by its two components, keeping the byte strides.
+    /// The caller supplies the component size because a staging buffer may have a
+    /// different dtype from the original iterator operand.
+    pub fn split_components(&mut self, arg: usize, size: i64) {
+        self.operands[arg].element_size = size;
+        let mut imag = self.operands[arg].clone();
+        imag.ptr = imag.ptr.byte_offset(size);
+        self.operands.insert(arg + 1, imag);
+        self.num_outputs += usize::from(arg < self.num_outputs);
+    }
+
     /// Takes an operand out of the loops.
     pub fn remove_operand(&mut self, arg: usize) {
         self.operands.remove(arg);
