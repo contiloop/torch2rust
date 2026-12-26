@@ -70,7 +70,7 @@ macro_rules! arithmetic {
                 let (a, b, c, d) = (self.re, self.im, other.re, other.im);
                 if c.abs() >= d.abs() {
                     if c == 0.0 && d == 0.0 {
-                        return Self::new(a / c.abs(), b / d.abs());
+                        return Self::new(a / c, b / c);
                     }
                     let ratio = d / c;
                     let scale = 1.0 / (c + d * ratio);

@@ -10,6 +10,12 @@ pub type Z = Complex<f64>;
 pub const ONE: Z = Z::new(1., 0.);
 
 pub fn exp(x: Z) -> Z {
+    if x.re == f64::NEG_INFINITY && !x.im.is_finite() {
+        return Z::default();
+    }
+    if x.re == f64::INFINITY && !x.im.is_finite() {
+        return Z::new(f64::INFINITY, f64::NAN);
+    }
     let r = x.re.exp();
     if x.im == 0. {
         return Z::new(r, x.im);
@@ -21,6 +27,9 @@ pub fn exp(x: Z) -> Z {
 pub fn sqrt(x: Z) -> Z {
     if x.im.is_infinite() {
         return Z::new(f64::INFINITY, x.im);
+    }
+    if x.re.is_nan() {
+        return Z::new(f64::NAN, f64::NAN);
     }
     if x.im == 0. {
         return if x.re < 0. {
@@ -78,8 +87,17 @@ pub fn function(iter: &TensorIterator, op: &str) -> Result<()> {
                 },
                 b.atan2(1. + a),
             ),
+            // On the axes the vanishing factor stays zero even for an infinite
+            // hyperbolic function. Multiplying the two would manufacture a NaN.
+            "Sin" if b == 0. => Z::new(a.sin(), b),
+            "Sin" if a == 0. => Z::new(a, b.sinh()),
+            "Sin" if b.is_infinite() && !a.is_finite() => Z::new(f64::NAN, b),
             "Sin" => Z::new(a.sin() * b.cosh(), a.cos() * b.sinh()),
+            "Cos" if b == 0. => Z::new(a.cos(), -b),
+            "Cos" if a == 0. => Z::new(b.cosh(), -a),
+            "Cos" if b.is_infinite() && !a.is_finite() => Z::new(f64::INFINITY, f64::NAN),
             "Cos" => Z::new(a.cos() * b.cosh(), -a.sin() * b.sinh()),
+            "Tanh" if b == 0. || a.is_infinite() => Z::new(a.tanh(), 0.0f64.copysign(b)),
             "Tanh" => {
                 let t = (-2. * a.abs()).exp();
                 let denom = 1. + t * t + 2. * t * (2. * b).cos();
@@ -123,7 +141,7 @@ pub fn sgn(iter: &TensorIterator) -> Result<()> {
         unary_kernel(iter,grain::FUNCTION,|v:T| {
             let z:Z=convert(v);
             let r=z.re.hypot(z.im);
-            if r==0. {v} else {convert::<T,_>(Z::new(z.re/r,z.im/r))}
+            if r==0. {T::default()} else {convert::<T,_>(z / Z::new(r,0.))}
         })
     })
 }

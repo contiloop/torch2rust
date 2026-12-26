@@ -226,3 +226,17 @@ def test_inplace_view_backward(mode):
 
 def test_complex_linspace():
     compare(lambda m: m.linspace(1 + 1j, 2 - 3j, 17), "complex64")
+
+
+@pytest.mark.parametrize("op", ["abs", "sgn", "angle", "exp", "log", "sqrt", "sin", "cos", "tanh", "reciprocal"])
+def test_nonfinite_components(op):
+    inf, nan = float("inf"), float("nan")
+    numbers = [complex(a, b) for a, b in [(0, inf), (inf, 0), (-inf, 0), (inf, 1), (nan, 0), (0, nan),
+                                            (1, nan), (nan, inf), (inf, nan), (1, inf)]]
+
+    def run(m):
+        x = m.tensor(numbers, dtype=m.complex128)
+        y = getattr(m, op)(x)
+        return m.view_as_real(y) if y.is_complex() else y
+
+    compare(run, "complex128")
