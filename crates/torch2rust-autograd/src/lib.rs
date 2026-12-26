@@ -15,7 +15,7 @@
 //!
 //! # Adding an operator
 //!
-//! Add its name to `selection.rs` of `torch2rust-codegen`. If its formula in `derivatives.yaml` calls
+//! Add its name to its family in `src/selection/` of `torch2rust-codegen`. If its formula in `derivatives.yaml` calls
 //! a function that is not in [`functions_manual`] yet, the compiler names it with its signature.
 //! `tests/parity/suites/autograd_ops.py` compares the gradients of all calls in `aten_ops` with
 //! PyTorch, so calls of the operator there test its formula too.

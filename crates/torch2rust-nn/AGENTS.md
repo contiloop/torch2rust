@@ -16,5 +16,7 @@ corresponds to `torch/nn`.
 **Patterns:** `#[derive(Module)]`, `#[module(version = 2)]`, `extra_repr`, `Forward<Input>` with `try_forward`; `forward`
 comes with it.
 
+The files in `src/functional/` group functions by operator family.
+
 **Tests:** add the options of a layer to `tests/parity/suites/nn_modules.py`. It compares outputs, gradients, `repr` and
 errors on the CPU and on `mps`. `nn_state_dict.py` has whole models and wrong files.

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-3-Clause
+aten 80 views
+aten 90 concatenations
+aten 100 indexing
+aten 140 factories
+aten 160 backwards
+metadata 180 overlaps
+cpu 70 indexing
+cpu 90 copies
+gpu 60 indexing
+gpu 70 shapes
+gpu 80 copies

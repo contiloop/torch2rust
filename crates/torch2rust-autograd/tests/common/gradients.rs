@@ -417,10 +417,8 @@ macro_rules! gradient_tests {
     ($suite:literal, $register:expr, $setting:expr,
         families [$($more:ident)*], others [$($other:literal)*]
     ) => {
-        $crate::gradient_tests! { @families $suite, $register, $setting, [$($other)*],
-            binary unary clamps ternary reductions matrices einsums views concatenations indexing
-            softmaxes losses sorting factories conversions backwards others more variants
-            normalizations embeddings attentions convolutions poolings batch_norms $($more)*
+        torch2rust_parity::suite_cases! { autograd, $crate::gradient_tests,
+            @families $suite, $register, $setting, [$($other)*], more variants $($more)*
         }
     };
     (@families $suite:literal, $register:expr, $setting:expr, [$($other:literal)*],

@@ -14,4 +14,7 @@ autograd.
 - The plain loops are simple enough to be right by reading. They must not share code with the kernels that they check.
 - Calls that draw random numbers run one at a time.
 
+Add reference kernels in `src/reference/<family>.rs`. The suites and the Rust tests read the same case names from
+`tests/parity/suites/families/<family>.txt`. Cache dependencies include each family module.
+
 **Tests:** a mistake here makes everything green. After a change, break a kernel on purpose and see that a test fails.

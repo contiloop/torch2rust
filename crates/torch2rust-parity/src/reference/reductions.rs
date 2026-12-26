@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { reductions
+    CpuKernels {
+        _log_softmax_backward_data_out: |grad, output, dim, _, out| {
+            soft_max::softmax_backward_out(grad, output, dim, out, |grad, output, dim, out| {
+                along_pairs(grad, output, dim, out, |grad, output| {
+                    let sum: f64 = grad.iter().sum();
+                    grad.iter().zip(output).map(|(grad, y)| grad - y.exp() * sum).collect()
+                })
+            })
+        },
+        _softmax_backward_data_out: |grad, output, dim, _, out| {
+            soft_max::softmax_backward_out(grad, output, dim, out, |grad, output, dim, out| {
+                along_pairs(grad, output, dim, out, |grad, output| {
+                    let sum: f64 = grad.iter().zip(output).map(|(grad, y)| grad * y).sum();
+                    grad.iter().zip(output).map(|(grad, y)| (grad - sum) * y).collect()
+                })
+            })
+        },
+        all_dims_out: |self_, dim, keepdim, out| {
+            reduce_ops::all_any_out(self_, dim, keepdim, out, true, |iter| {
+                reduce(iter, true.into(), |a, b| (truth(a) && truth(b)).into())
+            })
+        },
+        amax_out: |self_, dim, keepdim, out| {
+            reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_list(iter, |x| best(x, |a, b| a > b).1)
+            })
+        },
+        amin_out: |self_, dim, keepdim, out| {
+            reduce_ops::amax_amin_out(self_, dim, keepdim, out, |iter| {
+                reduce_list(iter, |x| best(x, |a, b| a < b).1)
+            })
+        },
+        any_dims_out: |self_, dim, keepdim, out| {
+            reduce_ops::all_any_out(self_, dim, keepdim, out, false, |iter| {
+                reduce(iter, false.into(), |a, b| (truth(a) || truth(b)).into())
+            })
+        },
+        argmax_out: |self_, dim, keepdim, out| {
+            reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                reduce_list(iter, |x| Scalar::Long(best(x, |a, b| a > b).0 as i64))
+            })
+        },
+        argmin_out: |self_, dim, keepdim, out| {
+            reduce_ops::argmax_argmin_out(self_, dim, keepdim, out, |iter| {
+                reduce_list(iter, |x| Scalar::Long(best(x, |a, b| a < b).0 as i64))
+            })
+        },
+        linalg_vector_norm_out: |self_, order, dim, keepdim, _, out| {
+            linear_algebra::linalg_vector_norm_out(self_, order, dim, keepdim, out, vector_norm)
+        },
+        max_dim_max: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim: i64, _: bool, values: &Tensor, indices: &Tensor| {
+                select_along(x, dim, values, indices, |line| vec![best(line, |a, b| a > b).0])
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
+        min_dim_min: |self_, dim, keepdim, values, indices| {
+            let kernel = |x: &Tensor, dim: i64, _: bool, values: &Tensor, indices: &Tensor| {
+                select_along(x, dim, values, indices, |line| vec![best(line, |a, b| a < b).0])
+            };
+            tensor_compare::minmax_out(self_, dim, keepdim, values, indices, kernel)
+        },
+        norm_dtype_out: |self_, p, dim, keepdim, dtype, out| {
+            reduce_ops::norm_out(self_, p, dim, keepdim, Some(dtype), out)
+        },
+        norm_out: |self_, p, dim, keepdim, out| {
+            reduce_ops::norm_out(self_, p, dim, keepdim, None, out)
+        },
+        prod_int_out: |self_, dim, keepdim, _, out| {
+            reduce_ops::prod_out(self_, dim, keepdim, out, |iter| {
+                reduce(iter, Scalar::Long(1), mul)
+            })
+        },
+        sort_values_stable: |self_, stable, dim, descending, values, indices| {
+            let kernel = |x: &Tensor,
+                          dim: i64,
+                          descending: bool,
+                          _: bool,
+                          values: &Tensor,
+                          indices: &Tensor| {
+                select_along(x, dim, values, indices, |line| sorted_places(line, descending))
+            };
+            sorting::sort_stable_out(self_, stable, dim, descending, values, indices, kernel)
+        },
+        topk_values: |self_, k, dim, largest, sorted, values, indices| {
+            let kernel = |x: &Tensor,
+                          k: i64,
+                          dim: i64,
+                          largest: bool,
+                          _: bool,
+                          values: &Tensor,
+                          indices: &Tensor| {
+                select_along(x, dim, values, indices, |line| {
+                    let mut places = sorted_places(line, largest);
+                    places.truncate(k as usize);
+                    places
+                })
+            };
+            sorting::topk_out(self_, k, dim, largest, sorted, values, indices, kernel)
+        },
+        _log_softmax_out: |self_, dim, half_to_float, out| {
+            soft_max::softmax_out(self_, dim, half_to_float, out, |x, dim, out| {
+                along(x, dim, out, log_softmax)
+            })
+        },
+        _softmax_out: |self_, dim, half_to_float, out| {
+            soft_max::softmax_out(self_, dim, half_to_float, out, |x, dim, out| {
+                along(x, dim, out, |line| log_softmax(line).into_iter().map(f64::exp).collect())
+            })
+        },
+        all_all_out: |self_, out| {
+            reduce_ops::all_any_out(self_, None, false, out, true, |iter| {
+                reduce(iter, true.into(), |a, b| (truth(a) && truth(b)).into())
+            })
+        },
+        all_out: |self_, dim, keepdim, out| {
+            reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, true, |iter| {
+                reduce(iter, true.into(), |a, b| (truth(a) && truth(b)).into())
+            })
+        },
+        any_all_out: |self_, out| {
+            reduce_ops::all_any_out(self_, None, false, out, false, |iter| {
+                reduce(iter, false.into(), |a, b| (truth(a) || truth(b)).into())
+            })
+        },
+        any_out: |self_, dim, keepdim, out| {
+            reduce_ops::all_any_out(self_, Some(&[dim]), keepdim, out, false, |iter| {
+                reduce(iter, false.into(), |a, b| (truth(a) || truth(b)).into())
+            })
+        },
+        cumprod_out: |self_, dim, _, out| {
+            reduce_ops::cum_op_out(self_, dim, out, |x, dim, out| {
+                along(x, dim, out, running(|a, b| a * b))
+            })
+        },
+        cumsum_out: |self_, dim, _, out| {
+            reduce_ops::cum_op_out(self_, dim, out, |x, dim, out| {
+                along(x, dim, out, running(|a, b| a + b))
+            })
+        },
+        max: |self_| reduce_ops::max(self_, |x, out| select_all(x, out, |a, b| a >= b)),
+        max_unary_out: |self_, out| {
+            reduce_ops::max_unary_out(self_, out, |x, out| select_all(x, out, |a, b| a >= b))
+        },
+        mean_out: |self_, dim, keepdim, _, out| reduce_ops::mean_out(self_, dim, keepdim, out),
+        min: |self_| reduce_ops::min(self_, |x, out| select_all(x, out, |a, b| a <= b)),
+        min_unary_out: |self_, out| {
+            reduce_ops::min_unary_out(self_, out, |x, out| select_all(x, out, |a, b| a <= b))
+        },
+        prod: |self_, dtype| {
+            reduce_ops::prod(self_, dtype, |iter| reduce(iter, Scalar::Long(1), mul))
+        },
+        std_correction: |self_, dim, correction, keepdim| {
+            reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                variance(iter, correction, true)
+            })
+        },
+        std_correction_out: |self_, dim, correction, keepdim, out| {
+            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+                variance(iter, correction, true)
+            })
+        },
+        sum_intlist_out: |self_, dim, keepdim, _, out| {
+            reduce_ops::sum_out(self_, dim, keepdim, out, |iter| reduce(iter, Scalar::Long(0), add))
+        },
+        var_correction: |self_, dim, correction, keepdim| {
+            reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+                variance(iter, correction, false)
+            })
+        },
+        var_correction_out: |self_, dim, correction, keepdim, out| {
+            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+                variance(iter, correction, false)
+            })
+        },
+    }
+}

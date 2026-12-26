@@ -27,9 +27,13 @@ import warnings
 
 import torch
 from parity import Case
-from suites import aten_ops
+from suites import aten_ops, operators
+
+# Depends on tests/parity/suites/gpu_aten
 
 HAS_MPS = torch.backends.mps.is_available()
+CRASHES = tuple(operators.contributions("gpu_aten", "crashes"))
+ABORTS = tuple(operators.contributions("gpu_aten", "aborts_on_mps"))
 
 
 def on_gpu(value):
@@ -87,36 +91,8 @@ def run_call(call):
     return cpu
 
 
-def crashes(call):
-    """``tril`` and ``triu`` on the CPU find the matrices of a batch by the stride of one dimension only.
-    With several batch dimensions that are not contiguous, they write outside the memory."""
-    tensors = [value for value in call["args"].values() if aten_ops.is_tensor(value)]
-    is_scattered = any(len(t["size"]) > 3 and t["stride"] != aten_ops.strides_of(t["size"]) for t in tensors)
-    return call["op"].startswith(("tril", "triu")) and is_scattered
-
-
 def aborts_on_mps(call):
-    """Whether an assertion of Apple's libraries ends the process instead of an exception. This happens to
-
-    - ``scaled_dot_product_attention`` with both kinds of masks, or with keys and values that have different
-      numbers of heads,
-    - ``native_batch_norm.out`` with an output of another size, which PyTorch does not change on ``mps``, and
-    - some gradients of convolutions and means with a single channel or with repeated elements, which PyTorch
-      gives to MPSGraph in the wrong layout."""
-    op, arguments = call["op"], call["args"]
-    if op == "scaled_dot_product_attention":
-        has_both = arguments.get("is_causal") and arguments.get("attn_mask") is not None
-        heads = [arguments[name]["size"][-3:-2] for name in ("key", "value")]
-        return has_both or heads[0] != heads[1]
-    if op == "native_batch_norm.out":
-        return arguments["out"]["size"] != arguments["input"]["size"]
-    if op == "avg_pool2d_backward":
-        size, stride = arguments["self"]["size"], arguments["self"]["stride"]
-        return 0 in arguments["grad_output"]["stride"] and stride != aten_ops.strides_of(size)
-    if op == "convolution_backward":
-        size, stride = arguments["grad_output"]["size"], arguments["grad_output"]["stride"]
-        return size[1:2] == [1] and stride != aten_ops.strides_of(size)
-    return False
+    return any(aborts(call) for aborts in ABORTS)
 
 
 def family(name, calls):
@@ -131,7 +107,7 @@ def family(name, calls):
 
 def cases():
     for case in aten_ops.cases():
-        calls = [call for call in copy.deepcopy(case.args["calls"]) if not crashes(call)]
+        calls = [call for call in copy.deepcopy(case.args["calls"]) if not any(crashes(call) for crashes in CRASHES)]
         for call in calls:
             call.pop("device")
             call["args"] = {name: on_gpu(value) for name, value in call["args"].items()}

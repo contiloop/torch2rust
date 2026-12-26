@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#[path = "../Normalization.rs"]
+mod normalization;
+#[path = "../Attention.rs"]
+mod attention_kernels;
+#[path = "../Loss.rs"]
+mod loss_kernels;
+
+kernel_family! { layers
+    GpuKernels {
+        mse_loss_backward: aten::loss::mse_loss_backward,
+        mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
+            aten::loss::mse_loss_backward_out(
+                grad_output,
+                self_,
+                target,
+                reduction,
+                grad_input,
+                |iter, norm| activation_kernel(iter, Activation::MseLossBackward, &[norm.into()]),
+            )
+        },
+        mse_loss_out: |iter, self_, target, reduction, out| {
+            aten::loss::mse_loss_out(iter, self_, target, reduction, out, |iter| {
+                real_binary_kernel(iter, RealBinary::SquaredDifference)
+            })
+        },
+        nll_loss2d_backward: aten::loss_nll2d::nll_loss2d_backward,
+        nll_loss2d_backward_grad_input: |grad_output,
+                                         self_,
+                                         target,
+                                         weight,
+                                         reduction,
+                                         ignore_index,
+                                         total_weight,
+                                         grad_input| {
+            aten::loss_nll2d::nll_loss2d_backward_out(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+                grad_input,
+                loss_kernels::nll_backward_kernel,
+            )
+        },
+        nll_loss2d_forward: aten::loss_nll2d::nll_loss2d_forward,
+        nll_loss2d_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            aten::loss_nll2d::nll_loss2d_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                loss_kernels::nll_kernel,
+            )
+        },
+        nll_loss_backward_grad_input: |grad_output,
+                                       self_,
+                                       target,
+                                       weight,
+                                       reduction,
+                                       ignore_index,
+                                       total_weight,
+                                       grad_input| {
+            let inputs = aten::loss_nll::nll_loss_backward_inputs(
+                grad_output,
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                total_weight,
+            )?;
+            loss_kernels::nll_gradient_kernel(&inputs, grad_output, total_weight, grad_input)
+        },
+        nll_loss_forward_output: |self_, target, weight, reduction, ignore_index, out, total| {
+            aten::loss_nll::nll_loss_forward_out(
+                self_,
+                target,
+                weight,
+                reduction,
+                ignore_index,
+                out,
+                total,
+                loss_kernels::nll_kernel,
+            )
+        },
+        native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
+            let kernel = normalization::batch_norm_kernel;
+            aten::normalization::native_batch_norm(
+                x, weight, bias, mean, var, training, momentum, eps, kernel,
+            )
+        },
+        native_batch_norm_out: |x, w, b, mean, var, training, momentum, eps, out, m, i| {
+            let kernel = normalization::batch_norm_kernel;
+            aten::normalization::native_batch_norm_out(
+                x, w, b, mean, var, training, momentum, eps, out, m, i, kernel,
+            )
+        },
+        native_batch_norm_backward: |grad, x, w, mean, var, m, i, train, eps, mask| {
+            let kernel = normalization::batch_norm_backward_kernel;
+            aten::normalization::native_batch_norm_backward(
+                grad, x, w, mean, var, m, i, train, eps, mask, kernel,
+            )
+        },
+        _scaled_dot_product_efficient_attention:
+            |query, key, value, bias, needs_sums, p, causal, scale| {
+                attention::efficient_attention(
+                    query,
+                    key,
+                    value,
+                    bias,
+                    needs_sums,
+                    p,
+                    causal,
+                    scale,
+                    attention_kernels::attention_kernel,
+                )
+            },
+        _scaled_dot_product_efficient_attention_backward:
+            |grad, query, key, value, bias, out, sums, _, _, p, mask, causal, scale| {
+                attention::efficient_attention_backward(
+                    grad,
+                    query,
+                    key,
+                    value,
+                    bias,
+                    out,
+                    sums,
+                    p,
+                    mask,
+                    causal,
+                    scale,
+                    attention_kernels::attention_backward_kernel,
+                )
+            },
+        embedding_dense_backward: |grad, indices, num_weights, padding_idx, by_freq| {
+            aten::embedding::embedding_dense_backward(
+                grad,
+                indices,
+                num_weights,
+                padding_idx,
+                by_freq,
+                aten::embedding::add_rows,
+            )
+        },
+        native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
+        },
+        native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
+            aten::group_norm::native_group_norm_backward(
+                grad,
+                input,
+                mean,
+                rstd,
+                weight,
+                n,
+                c,
+                hxw,
+                group,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
+        native_layer_norm: |input, shape, weight, bias, eps| {
+            let kernel = normalization::norm_kernel;
+            aten::layer_norm::native_layer_norm(input, shape, weight, bias, eps, kernel)
+        },
+        native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {
+            aten::layer_norm::native_layer_norm_backward(
+                grad,
+                input,
+                shape,
+                mean,
+                rstd,
+                weight,
+                bias,
+                mask,
+                normalization::norm_backward_kernel,
+            )
+        },
+    }
+}

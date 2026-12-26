@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: BSD-3-Clause
+aten 50 reductions
+aten 110 softmaxes
+aten 130 sorting
+cpu 40 reductions
+cpu 50 softmaxes
+cpu 80 sorting
+gpu 20 reductions
+gpu 30 softmaxes

@@ -1,7 +1,7 @@
 # torch2rust-autograd
 
 **Owns:** nodes, the engine, saved values, accumulation, changes of views in place, `no_grad`, `inference_mode`, hooks, and the
-formulas that `derivatives.yaml` calls by name (`FunctionsManual.rs`). It corresponds to `torch/csrc/autograd`.
+formulas that `derivatives.yaml` calls by name (`FunctionsManual.rs` includes each family from `src/functions_manual/`). It corresponds to `torch/csrc/autograd`.
 
 **Does not own:** formulas that the yaml spells out, which codegen writes, or any kernel.
 
@@ -16,6 +16,5 @@ formulas that `derivatives.yaml` calls by name (`FunctionsManual.rs`). It corres
 **Patterns:** port a function of `FunctionsManual.cpp` under its name in snake_case; the compiler shows the signature.
 Several threads may go back through a shared part of the graph, so nodes have a mutex.
 
-**Tests:** `ops.rs` and `cpu.rs` compare first and second derivatives with PyTorch, `gpu.rs` on `mps`. `gradcheck.rs` adds
-numeric derivatives. `programs.rs` runs thousands of random programs with views, changes in place, hooks and errors, and
+**Tests:** `ops.rs` and `cpu.rs` compare first and second derivatives with PyTorch, `gpu.rs` on `mps`. `tests/gradcheck/` has the numerical checks by family. `programs.rs` runs thousands of random programs with views, changes in place, hooks and errors, and
 checks for leaks. `coverage.rs` fails if a formula is compared with nothing.

@@ -19,6 +19,8 @@
 **Patterns:** a `#[cube]` function, a small structure with `Kernel`, a `Command`, `queue(device)?.push(command)`. Elementwise
 operators are lines in `operations!`. Look up CubeCL in its source under `~/.cargo/registry/src`, version 0.11.4.
 
+Register kernels by family in `src/native/registration/`.
+
 **Tests:** need a Mac with macOS 15; elsewhere they are skipped. `ops.rs` compares with PyTorch, `joining.rs` joined with
 separate runs, `special_values.rs` infinity and NaN, `without_matrix_blocks.rs` the kernels that `cuda` gets. With
 `--features metal-native`, `mps` runs through the stream of `cuda`. Do not build the feature `cuda` on a Mac: a dependency

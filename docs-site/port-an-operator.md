@@ -5,8 +5,16 @@ look at every step. Yours will need the same ones, and some kinds of operators f
 
 ## 1. Choose the operator
 
-Its name goes into the list `OPERATORS` in `crates/torch2rust-codegen/src/selection.rs`. That adds all of its forms:
+Choose a family once. Use its file at every step, alongside the files named after the PyTorch originals and the
+generated files. The families are `pointwise`, `reductions`, `shapes`, `random`, `linalg`, `fft`, `convolution`, `layers`,
+`optim`, `sparse`, `amp` and `core`. For example, activations belong to `pointwise`, softmax to `reductions`, indexing to
+`shapes`, dropout to `random`, pooling to `convolution`, and normalization and losses to `layers`.
+
+The name of `silu` goes into the list `OPERATORS` in `crates/torch2rust-codegen/src/selection/pointwise.rs`. That adds all of its forms:
 `silu`, `silu_` and `silu.out`. Now `cargo check` fails and names what is missing.
+
+The same file lists internal dependencies, GPU exceptions, operators that every backend must provide and methods
+written by hand. Update its test counts for public names, overloads and overloads with named dimensions.
 
 PyTorch's own definition says what kind of operator it is:
 
@@ -22,10 +30,10 @@ the kernel.
 
 ## 2. Write the test
 
-The calls go into `tests/parity/suites/aten_ops.py`, a Python program for the real PyTorch. The gradient of `silu` is an
+The calls go into `tests/parity/suites/aten/pointwise.py`, a Python program for the real PyTorch. The gradient of `silu` is an
 operator of its own and has its own call:
 
-<!-- from tests/parity/suites/aten_ops.py -->
+<!-- from tests/parity/suites/aten/pointwise.py -->
 ```python
         yield call("silu_backward", grad_output=a, self=b)
 ```
@@ -34,24 +42,35 @@ Cover different shapes and data types, tensors without elements, views, broadcas
 every crate and of the Python package take their calls from here, and `autograd_ops.py` tests the gradients of the same
 calls.
 
+Add cases to an existing generator where possible. Larger CPU and GPU inputs go in `cpu/pointwise.py` and
+`gpu/pointwise.py` under `tests/parity/suites`. For a new generator, add one line to `families/pointwise.txt` in that
+folder. The three columns give the group, draw order and function name. Use `aten` for shared calls, `metadata` for
+shape tests without gradients, `late` for shared calls after the gradient variants, or `cpu` and `gpu` for backend
+tests. The order preserves the inputs drawn from seeded generators. Rust reads the same files to make the tests.
+A change to a family module invalidates cached results for the suite and the suites that import it.
+
 ## 3. The shape
 
 The first part is in `torch2rust-aten`. For an operator that computes each element from the one at the same place, it exists
-already. The table in `crates/torch2rust-aten/src/ATen/native/registration.rs` names it:
+already. The table in `crates/torch2rust-aten/src/ATen/native/registration/pointwise.rs` names it:
 
-<!-- from crates/torch2rust-aten/src/ATen/native/registration.rs -->
+<!-- from crates/torch2rust-aten/src/ATen/native/registration/pointwise.rs -->
 ```rust
         silu_backward_grad_input: binary_ops::binary_op_shape,
         silu_out: unary_op_shape,
 ```
 
-The tests of this crate use a backend with plain loops, `crates/torch2rust-parity/src/reference.rs`, so add the operator
+The tests of this crate use a backend with plain loops, `crates/torch2rust-parity/src/reference/pointwise.rs`, so add the operator
 there as well:
 
-<!-- from crates/torch2rust-parity/src/reference.rs -->
+<!-- from crates/torch2rust-parity/src/reference/pointwise.rs -->
 ```rust
         silu_out: |iter, _, _| elementwise(iter, real(|x| x * sigmoid(x))),
 ```
+
+If you port a new source file, declare its module in the family file under `native/modules/` or
+`native/cpu/modules/`. GPU module declarations go in `native/registration/`. The paths start with `../` because
+the original files stay in their native folders. Put any new imports in the family file that uses them.
 
 An operator that consists of others needs no kernel. Its function is in the file with the name of the original, under
 `crates/torch2rust-aten/src/ATen/native`.
@@ -76,9 +95,9 @@ pub fn silu_kernel(iter: &mut TensorIterator) -> Result<()> {
 }
 ```
 
-`crates/torch2rust-cpu/src/native/registration.rs` connects it with the operator:
+`crates/torch2rust-cpu/src/native/registration/pointwise.rs` connects it with the operator:
 
-<!-- from crates/torch2rust-cpu/src/native/registration.rs -->
+<!-- from crates/torch2rust-cpu/src/native/registration/pointwise.rs -->
 ```rust
         silu_out: |iter, _, _| silu_kernel(iter),
 ```
@@ -98,14 +117,14 @@ fn silu<F: Float>(x: F) -> F {
 }
 ```
 
-The table is in `crates/torch2rust-gpu/src/native/mod.rs`:
+The table is in `crates/torch2rust-gpu/src/native/registration/pointwise.rs`:
 
-<!-- from crates/torch2rust-gpu/src/native/mod.rs -->
+<!-- from crates/torch2rust-gpu/src/native/registration/pointwise.rs -->
 ```rust
         silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
 ```
 
-If the operator gets no kernel for the GPU, add it to `WITHOUT_GPU_KERNEL` in `selection.rs`.
+If the operator gets no kernel for the GPU, add it to `WITHOUT_GPU_KERNEL` in `selection/pointwise.rs`.
 
 ## 6. The gradient
 
@@ -118,15 +137,20 @@ If the operator gets no kernel for the GPU, add it to `WITHOUT_GPU_KERNEL` in `s
 ```
 
 If it calls a function that does not exist here yet, the compiler says so. Port that function to
-`crates/torch2rust-autograd/src/FunctionsManual.rs`:
+`crates/torch2rust-autograd/src/functions_manual/pointwise.rs`:
 
-<!-- from crates/torch2rust-autograd/src/FunctionsManual.rs -->
+<!-- from crates/torch2rust-autograd/src/functions_manual/pointwise.rs -->
 ```rust
 pub fn infinitely_differentiable_silu_backward(
     grad_output: &Tensor,
     input: &Tensor,
 ) -> Result<Tensor> {
 ```
+
+For a new gradient node, add a numerical check in `crates/torch2rust-autograd/tests/gradcheck/pointwise.rs`.
+Additional gradient inputs go in `tests/parity/suites/autograd/pointwise.py` (`more` for an independent generator
+or `for_pair` for a pair of inputs), and GPU-only ones in `gpu_autograd/pointwise.py` (`only_here`). Replace
+`pointwise` with your family throughout.
 
 ## 7. The names
 
@@ -142,7 +166,8 @@ export PYTHONPATH="$PWD/target/python-debug"
 ```
 
 The layer `nn.SiLU` is written by hand, in `crates/torch2rust-nn/src/modules/activation.rs`, with its function in
-`functional.rs`. The bindings for it are in `python/src/nn` and `crates/torch2rust-capi/src/layers.rs`.
+`crates/torch2rust-nn/src/functional/pointwise.rs`. The bindings for it are in
+`python/src/nn/functional/pointwise.rs` and `crates/torch2rust-capi/src/layers.rs`.
 
 ## 8. The last steps
 

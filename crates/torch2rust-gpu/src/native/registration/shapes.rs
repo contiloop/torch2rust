@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#[path = "../RangeFactories.rs"]
+mod range_factories;
+#[path = "../Indexing.rs"]
+mod indexing_kernels;
+#[path = "../Nonzero.rs"]
+mod nonzero;
+#[path = "../Shape.rs"]
+mod shape;
+
+kernel_family! { shapes
+    GpuKernels {
+        _reshape_alias: tensor_shape::_reshape_alias,
+        arange_start_out: |start, end, step, out| {
+            aten::range_factories::arange_start_out(start, end, step, out, |iter| {
+                range_factories::arange_kernel(iter, start, step)
+            })
+        },
+        as_strided: tensor_shape::as_strided,
+        empty: tensor_factories::empty,
+        empty_strided: tensor_factories::empty_strided,
+        eye_m_out: tensor_factories::eye_m_out,
+        eye_out: tensor_factories::eye_out,
+        fill_: fill::fill_,
+        fill__scalar: |self_, value| {
+            fill::fill__scalar(self_, value, |iter, value| {
+                pointwise_kernels::fill_kernel(iter, value)
+            })
+        },
+        flip: |self_, dims| {
+            tensor_transformations::flip(self_, dims, |iter| {
+                // The third operand only marks dimensions.
+                iter.nest_mut().remove_operand(2);
+                copy::copy_kernel(iter)
+            })
+        },
+        index_select: indexing::index_select,
+        linspace_out: |start, end, steps, out| {
+            aten::range_factories::linspace_out(start, end, steps, out, |iter| {
+                range_factories::linspace_kernel(iter, start, end, steps)
+            })
+        },
+        resize_: resize::resize_,
+        roll: tensor_transformations::roll,
+        view: tensor_shape::view,
+        zero_: fill::zero_,
+        _index_put_impl_: |self_, indices, values, accumulate, _unsafe| {
+            indexing::_index_put_impl_(
+                self_,
+                indices,
+                values,
+                accumulate,
+                |iter, sizes, strides, accumulate| {
+                    indexing_kernels::index_put_kernel(iter, sizes, strides, accumulate)
+                },
+            )
+        },
+        cat_out: |tensors, dim, _, _, _, _, _, out| shape::cat_kernel(tensors, dim, out),
+        gather_out: |self_, dim, index, _, out| {
+            indexing::gather_out(self_, dim, index, out, indexing_kernels::gather_kernel)
+        },
+        index_add_out: |self_, dim, index, source, alpha, out| {
+            indexing::index_add_out(self_, dim, index, out, |out, dim, index| {
+                indexing_kernels::index_add_kernel(out, dim, index, source, alpha)
+            })
+        },
+        index_select_out: |self_, dim, index, out| {
+            indexing::index_select_out(
+                self_,
+                dim,
+                index,
+                out,
+                indexing_kernels::index_select_kernel,
+            )
+        },
+        index_tensor_out: |iter, _, sizes, strides, _| {
+            indexing_kernels::index_kernel(iter, sizes, strides)
+        },
+        scatter_add_out: |self_, dim, index, src, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), Update::Add)
+            })
+        },
+        scatter_reduce_out: |self_, dim, index, src, reduce, out| {
+            let update = reduction(reduce)?;
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), update)
+            })
+        },
+        scatter_src_out: |self_, dim, index, src, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Ok(src), Update::Replace)
+            })
+        },
+        scatter_value_out: |self_, dim, index, value, out| {
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Err(value), Update::Replace)
+            })
+        },
+        scatter_value_reduce_out: |self_, dim, index, value, reduce, out| {
+            let update = reduction(reduce)?;
+            indexing::scatter_out(self_, dim, index, out, |out, dim, index| {
+                scatter_kernel(out, dim, index, Err(value), update)
+            })
+        },
+        tril_out: |self_, k, out| shape::triangle_kernel(self_, k, out, false),
+        triu_out: |self_, k, out| shape::triangle_kernel(self_, k, out, true),
+        nonzero: indexing::nonzero,
+        nonzero_out: nonzero::nonzero_out,
+        unfold_backward: aten::unfold_backward::unfold_backward,
+    }
+}

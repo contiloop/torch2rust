@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { shapes
+    CpuKernels {
+        index_tensor_out: |iter, _, sizes, strides, _| index_kernel(iter, sizes, strides),
+        _index_put_impl_: |a, indices, values, accumulate, _unsafe| {
+            indexing::_index_put_impl_(a, indices, values, accumulate, index_put_kernel)
+        },
+        index_select: indexing::index_select,
+        index_select_out: |a, dim, index, out| {
+            indexing::index_select_out(a, dim, index, out, slices::index_select_out_cpu_)
+        },
+        index_add_out: |a, dim, index, source, alpha, out| {
+            indexing::index_add_out(a, dim, index, out, |out, dim, index| {
+                slices::index_add_cpu_(out, dim, index, source, alpha)
+            })
+        },
+        gather_out: |a, dim, index, _, out| {
+            indexing::gather_out(a, dim, index, out, gather_cpu_kernel)
+        },
+        scatter_src_out: |a, dim, index, src, out| {
+            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+                scatter_cpu_kernel(out, dim, index, src)
+            })
+        },
+        scatter_value_out: |a, dim, index, value, out| {
+            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+                scatter_fill_cpu_kernel(out, dim, index, value)
+            })
+        },
+        scatter_reduce_out: |a, dim, index, src, reduce, out| {
+            let reduction = ReductionType::parse(reduce)?;
+            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+                scatter_reduce_cpu_kernel(out, dim, index, src, reduction)
+            })
+        },
+        scatter_value_reduce_out: |a, dim, index, value, reduce, out| {
+            let reduction = ReductionType::parse(reduce)?;
+            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+                scatter_scalar_reduce_cpu_kernel(out, dim, index, value, reduction)
+            })
+        },
+        scatter_add_out: |a, dim, index, src, out| {
+            indexing::scatter_out(a, dim, index, out, |out, dim, index| {
+                scatter_reduce_cpu_kernel(out, dim, index, src, ReductionType::Sum)
+            })
+        },
+        nonzero: indexing::nonzero,
+        nonzero_out: |a, out| {
+            indexing::nonzero_out(a, out, slices::count_nonzero_impl, slices::nonzero_out_cpu)
+        },
+        tril_out: |a, diagonal, out| triu_tril_cpu(a, diagonal, out, false),
+        triu_out: |a, diagonal, out| triu_tril_cpu(a, diagonal, out, true),
+        flip: |a, dims| tensor_transformations::flip(a, dims, flip_kernel),
+        roll: tensor_transformations::roll,
+        cat_out: |tensors, dim, _, all_contiguous, all_same_dtype, _, format, out| {
+            let is_simple = is_simple(all_contiguous, all_same_dtype, format);
+            cat_out_cpu(tensors, dim, is_simple, out)
+        },
+        unfold_backward: unfold_backward::unfold_backward,
+
+        // New tensors and numbers.
+        empty: tensor_factories::empty,
+        empty_strided: tensor_factories::empty_strided,
+        fill_: fill::fill_,
+        fill__scalar: |a, value| fill::fill__scalar(a, value, fill_kernel),
+        zero_: fill::zero_,
+        eye_out: tensor_factories::eye_out,
+        eye_m_out: tensor_factories::eye_m_out,
+        arange_start_out: |start, end, step, out| {
+            range_factories::arange_start_out(start, end, step, out, |iter| {
+                arange_kernel(iter, start, step)
+            })
+        },
+        linspace_out: |start, end, steps, out| {
+            range_factories::linspace_out(start, end, steps, out, |iter| {
+                linspace_kernel(iter, start, end, steps)
+            })
+        },
+        // Views and other operators that touch no element.
+        as_strided: tensor_shape::as_strided,
+        view: tensor_shape::view,
+        _reshape_alias: tensor_shape::_reshape_alias,
+        unfold: tensor_shape::unfold,
+        resize_: resize::resize_,
+    }
+}

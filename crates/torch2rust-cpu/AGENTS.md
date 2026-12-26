@@ -17,5 +17,7 @@
 dimension, `vec::with_isa` for loops of one's own. `loops::grain` says from which size threads pay. Block sizes are in
 `src/gemm/tuning.rs` with the processor on which they were measured.
 
+Register kernels by family in `src/native/registration/`.
+
 **Tests:** `aten_ops.rs` and `cpu_ops.rs` compare with PyTorch on each instruction set of the machine and with 1, 2, 3 and 8
 threads. `gemm.rs` puts guard pages around the matrices. Speed: the suites `matmul`, `ops`, `parallel`.

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: BSD-3-Clause
+aten 120 losses
+late 190 normalizations
+late 200 embeddings
+late 210 attentions
+late 240 batch_norms
+cpu 60 losses
+cpu 110 normalizations
+cpu 120 embeddings
+cpu 130 attentions
+cpu 160 batch_norms
+gpu 40 losses
+gpu 90 normalizations
+gpu 100 embeddings
+gpu 110 attentions
+gpu 140 batch_norms

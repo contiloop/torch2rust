@@ -10,6 +10,8 @@
 //! [`reference`] is a CPU backend with plain loops. [`tensors`] turns the data of a suite into tensors.
 
 #[cfg(feature = "operators")]
+include!(concat!(env!("OUT_DIR"), "/suite_cases.rs"));
+#[cfg(feature = "operators")]
 pub mod boxed;
 #[cfg(feature = "operators")]
 pub mod calls;
@@ -142,7 +144,19 @@ fn suites_of(parity: &Path, name: &str) -> Vec<PathBuf> {
     let imported = imports.flat_map(|names| names.split(", "));
     let mut files: Vec<PathBuf> = imported.flat_map(|name| suites_of(parity, name)).collect();
     let others = text.lines().filter_map(|line| line.strip_prefix("# Depends on "));
-    files.extend(others.map(|other| parity.join("../..").join(other)));
+    for other in others {
+        let source = parity.join("../..").join(other);
+        if source.is_dir() {
+            // The directory timestamp catches a removed module. Ignore compiled Python caches.
+            for entry in std::fs::read_dir(&source).expect("the suite folder exists") {
+                let path = entry.unwrap().path();
+                if path.is_file() {
+                    files.push(path);
+                }
+            }
+        }
+        files.push(source);
+    }
     files.push(path);
     files
 }
@@ -297,11 +311,19 @@ mod tests {
     #[test]
     fn a_suite_depends_on_those_it_imports() {
         let parity = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity");
-        let files = suites_of(&parity, "gpu_aten_ops");
-        assert_eq!(
-            files,
-            ["aten_ops", "gpu_aten_ops"].map(|name| parity.join(format!("suites/{name}.py")))
-        );
+        for (suite, dependency) in [
+            ("gpu_aten_ops", "aten/pointwise.py"),
+            ("gpu_aten_ops", "gpu_aten/shapes.py"),
+            ("gpu_autograd_ops", "autograd/layers.py"),
+            ("gpu_autograd_ops", "gpu_autograd/random.py"),
+            ("cpu_ops", "cpu/reductions.py"),
+            ("gpu_ops", "gpu/convolution.py"),
+            ("capi_ops", "families/linalg.txt"),
+        ] {
+            let files = suites_of(&parity, suite);
+            assert!(files.iter().any(|path| path.ends_with(dependency)), "{suite}: {dependency}");
+            assert!(files.iter().all(|file| file.exists()), "{files:?}");
+        }
         let files = suites_of(&parity, "mnist_mlp");
         assert_eq!(files.len(), 2);
         assert!(files.iter().all(|file| file.exists()), "{files:?}");

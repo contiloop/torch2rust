@@ -59,7 +59,7 @@ Each rule has a check, or says what breaks.
 | version of Rust for work on the repository | `rust-toolchain.toml` |
 | oldest Rust for users | `rust-version` in `Cargo.toml` |
 | version and commit of PyTorch, and which files count | `xtask/src/upstream.rs` |
-| operators that exist | `OPERATORS` in `crates/torch2rust-codegen/src/selection.rs` |
+| operators that exist | `OPERATORS` in each family file under `crates/torch2rust-codegen/src/selection/` |
 | declarations of the C interface | the Rust functions; `torch2rust.h` and `abi.txt` in `crates/torch2rust-capi` are written from them |
 | numbers in the README | `benches/RESULTS.md` |
 

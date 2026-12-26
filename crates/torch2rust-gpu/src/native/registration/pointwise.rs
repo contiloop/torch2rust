@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#[path = "../Activation.rs"]
+mod activation;
+#[path = "../UnaryOps.rs"]
+mod unary_ops;
+#[path = "../BinaryKernel.rs"]
+mod binary_kernels;
+#[path = "../PointwiseOpsKernel.rs"]
+mod pointwise_kernels;
+#[path = "../TensorCompare.rs"]
+mod tensor_compare_kernels;
+
+kernel_family! { pointwise
+    GpuKernels {
+        abs_out: |self_, out| {
+            aten::unary_ops::abs_out(self_, out, |iter| unary_ops::abs_kernel(iter))
+        },
+        add_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha),
+        addcdiv_out: |iter, _, _, _, value, _| pointwise_kernels::addcdiv_kernel(iter, value),
+        addcmul_out: |iter, _, _, _, value, _| pointwise_kernels::addcmul_kernel(iter, value),
+        ceil_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Ceil)
+            })
+        },
+        clamp_max_out: |iter, _, max, out| {
+            tensor_compare::clamp_out(iter, None, Some(max), out, |iter, _, _| {
+                clamp_kernel(iter, &[in_type(max, iter)?], false, true)
+            })
+        },
+        clamp_max_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Minimum),
+        clamp_min_out: |iter, _, min, out| {
+            tensor_compare::clamp_out(iter, Some(min), None, out, |iter, _, _| {
+                clamp_kernel(iter, &[in_type(min, iter)?], true, false)
+            })
+        },
+        clamp_min_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Maximum),
+        clamp_out: |iter, _, min, max, out| {
+            tensor_compare::clamp_out(iter, min, max, out, |iter, min, max| {
+                let limits = min.into_iter().chain(max).map(|limit| in_type(limit, iter));
+                let limits = limits.collect::<torch2rust_c10::Result<Vec<_>>>()?;
+                clamp_kernel(iter, &limits, min.is_some(), max.is_some())
+            })
+        },
+        clamp_tensor_out: |iter, _, min, max, _| {
+            clamp_kernel(iter, &[], min.is_some(), max.is_some())
+        },
+        cos_out: |iter, _, _| real_kernel(iter, Real::Cos),
+        div_out: |iter, _, _, _| real_binary_kernel(iter, RealBinary::Div),
+        div_out_mode: |iter, _, _, mode, _| {
+            binary_kernels::div_mode_kernel(iter, aten::binary_ops::RoundingMode::parse(mode)?)
+        },
+        eq_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Eq),
+        eq_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Eq),
+        exp_out: |iter, _, _| real_kernel(iter, Real::Exp),
+        floor_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Floor)
+            })
+        },
+        ge_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Ge),
+        ge_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Ge),
+        gelu_backward_grad_input: |iter, _, _, approximate, _| {
+            activation::gelu_backward_kernel(iter, approximate)
+        },
+        gelu_out: |iter, _, approximate, _| activation::gelu_kernel(iter, approximate),
+        gt_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Gt),
+        gt_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Gt),
+        isnan: tensor_compare::isnan,
+        le_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Le),
+        le_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Le),
+        leaky_relu_backward_grad_input: |iter, _, _, slope, _, _| {
+            activation_kernel(iter, Activation::LeakyReluBackward, &[slope])
+        },
+        leaky_relu_out: |iter, _, slope, _| {
+            activation_kernel(iter, Activation::LeakyRelu, &[slope])
+        },
+        lerp_scalar_out: |iter, _, _, weight, _| pointwise_kernels::lerp_kernel(iter, Some(weight)),
+        lerp_tensor_out: |iter, _, _, _, _| pointwise_kernels::lerp_kernel(iter, None),
+        log1p_out: |iter, _, _| real_kernel(iter, Real::Log1p),
+        log_out: |iter, _, _| real_kernel(iter, Real::Log),
+        log_sigmoid_backward: aten::activation::log_sigmoid_backward,
+        log_sigmoid_backward_grad_input: |grad_output, self_, buffer, grad_input| {
+            aten::activation::log_sigmoid_backward_out(
+                grad_output,
+                self_,
+                buffer,
+                grad_input,
+                |iter| activation_kernel(iter, Activation::LogSigmoidBackward, &[]),
+            )
+        },
+        log_sigmoid_forward: aten::activation::log_sigmoid_forward,
+        log_sigmoid_forward_output: |self_, output, buffer| {
+            aten::activation::log_sigmoid_forward_out(self_, output, buffer, |iter| {
+                activation::log_sigmoid_kernel(iter)
+            })
+        },
+        logical_and_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalAnd)
+            })
+        },
+        logical_not_out: |self_, out| {
+            aten::unary_ops::logical_not_out(self_, out, |iter| {
+                unary_kernel(iter, Unary::LogicalNot)
+            })
+        },
+        logical_or_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalOr)
+            })
+        },
+        lt_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Lt),
+        lt_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Lt),
+        masked_fill_: indexing::masked_fill_,
+        masked_fill__scalar: |self_, mask, value| {
+            indexing::masked_fill__scalar(self_, mask, value, |iter, value| {
+                pointwise_kernels::masked_fill_kernel(iter, value)
+            })
+        },
+        maximum_out: |iter, _, _, _| binary_kernel(iter, Binary::Maximum),
+        minimum_out: |iter, _, _, _| binary_kernel(iter, Binary::Minimum),
+        mul_out: |iter, _, _, _| binary_kernel(iter, Binary::Mul),
+        ne_scalar_out: |iter, _, _, _| binary_kernel(iter, Binary::Ne),
+        ne_tensor_out: |iter, _, _, _| binary_kernel(iter, Binary::Ne),
+        neg_out: |iter, _, _| unary_kernel(iter, Unary::Neg),
+        pow_scalar_out: binary_kernels::pow_scalar_out,
+        pow_tensor_scalar_out: |iter, self_, exponent, out| {
+            aten::pow::pow_tensor_scalar_out(iter, self_, exponent, out, |iter, exponent| {
+                binary_kernels::pow_scalar_kernel(iter, exponent)
+            })
+        },
+        pow_tensor_tensor_out: |iter, _, _, _| binary_kernels::pow_kernel(iter),
+        reciprocal_out: |iter, _, _| real_kernel(iter, Real::Reciprocal),
+        relu: aten::activation::relu,
+        relu_: aten::activation::relu_,
+        round_decimals_out: |iter, _, decimals, _| unary_ops::round_decimals_kernel(iter, decimals),
+        round_out: |iter, self_, out| {
+            aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
+                real_kernel(iter, Real::Round)
+            })
+        },
+        rsqrt_out: |iter, _, _| real_kernel(iter, Real::Rsqrt),
+        sgn_out: |iter, _, _| unary_kernel(iter, Unary::Sign),
+        sigmoid_backward_grad_input: |iter, _, _, _| {
+            real_binary_kernel(iter, RealBinary::SigmoidBackward)
+        },
+        sigmoid_out: |iter, _, _| real_kernel(iter, Real::Sigmoid),
+        sign_out: |iter, _, _| unary_kernel(iter, Unary::Sign),
+        silu_backward_grad_input: |iter, _, _, _| {
+            activation_kernel(iter, Activation::SiluBackward, &[])
+        },
+        silu_out: |iter, _, _| activation_kernel(iter, Activation::Silu, &[]),
+        sin_out: |iter, _, _| real_kernel(iter, Real::Sin),
+        sqrt_out: |iter, _, _| real_kernel(iter, Real::Sqrt),
+        sub_out: |iter, _, _, alpha, _| binary_kernels::add_kernel(iter, alpha.negate()?),
+        tanh_backward_grad_input: |iter, _, _, _| {
+            real_binary_kernel(iter, RealBinary::TanhBackward)
+        },
+        tanh_out: |iter, _, _| real_kernel(iter, Real::Tanh),
+        threshold_backward_grad_input: |iter, _, _, threshold, _| {
+            activation::threshold_backward_kernel(iter, threshold)
+        },
+        where_self: |condition, self_, other| {
+            tensor_compare::where_self(condition, self_, other, |iter| {
+                tensor_compare_kernels::where_kernel(iter)
+            })
+        },
+        where_self_out: |condition, self_, other, out| {
+            tensor_compare::where_self_out(condition, self_, other, out, |iter| {
+                tensor_compare_kernels::where_kernel(iter)
+            })
+        },
+        equal: |self_, other| {
+            aten::reduce_ops::equal(self_, other, |iter| reduce_ops::equal_kernel(iter))
+        },
+    }
+}

@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+import itertools
+from suites.gpu_ops import LAYOUTS, SIZES, T, call, dtype
+
+
+def reductions():
+    lines = [*itertools.product([*SIZES, 100_003], LAYOUTS), (1_100_000, LAYOUTS[0])]
+    for n, layout in lines:
+        x = T([n], layout=layout)
+        yield call("sum", self=x)
+        yield call("amax", self=x, dim=[0])
+        yield call("argmax", self=x, dim=0)
+        yield call("min.dim", self=x, dim=0)
+        yield call("std.correction", self=x, dim=[0], correction=1)
+        yield call("linalg_vector_norm", self=x, ord=2)
+        yield call("sum", self=T([n], "int64", layout))
+        yield call("any", self=T([n], "bool", layout))
+        yield call("max", self=T([n], "int32", layout))
+        yield call("dot", self=x, tensor=T([n]))
+        yield call("equal", self=x, other=T([n], layout=layout))
+    shape = [64, 130, 70]
+    all_dims = [[0], [1], [2], [0, 1], [0, 2], [1, 2], [0, 1, 2]]
+    for dims, layout in itertools.product(all_dims, LAYOUTS):
+        x = T(shape, layout=layout)
+        yield call("sum.dim_IntList", self=x, dim=dims)
+        yield call("mean.dim", self=x, dim=dims, keepdim=True)
+        yield call("amin", self=x, dim=dims)
+        yield call("var.correction", self=x, dim=dims, correction=0)
+        yield call("linalg_vector_norm", self=x, ord=3, dim=dims)
+    for size, dim in itertools.product([[3, 600, 5], [5000, 6], [2, 40_000]], [0, 1, -1]):
+        for layout in LAYOUTS:
+            yield call("max.dim", self=T(size, layout=layout), dim=dim)
+            yield call("argmin", self=T(size, "int64", layout), dim=dim)
+            yield call("sum.dim_IntList", self=T(size, layout=layout), dim=[dim])
+    # A plane works on a row, or a thread of it on a column. This lies on both sides of the limits for that: the
+    # length and the number of the rows, the same for columns, and how much a group combines for each.
+    rows = [(64, 63), (64, 64), (63, 64), (4096, 64), (4097, 127), (4097, 128), (64, 4097), (64, 16_384), (64, 16_385)]
+    columns = [(511, 32), (512, 32), (512, 31), (4096, 33), (4097, 33), (513, 4096), (513, 4097)]
+    for size, dim in [(size, 1) for size in rows] + [(size, 0) for size in columns]:
+        x = T(size)
+        yield call("sum.dim_IntList", self=x, dim=[dim])
+        yield call("amax", self=x, dim=[dim])
+        yield call("var.correction", self=x, dim=[dim], correction=1)
+        yield call("sum.dim_IntList", self=T(size, "int64"), dim=[dim])
+        yield call("sum.dim_IntList", self=T(size, layout="stepped"), dim=[dim])
+
+
+def softmaxes():
+    for length, layout in itertools.product([1, 10, 31, 32, 100, 256, 257, 5000], LAYOUTS):
+        for name in ["softmax.int", "log_softmax.int"]:
+            yield call(name, self=T([9, length], layout=layout), dim=1)
+            yield call(name, self=T([length, 9], layout=layout), dim=0)
+        a, b = T([9, length], layout=layout), T([9, length])
+        for name in ["_softmax_backward_data", "_log_softmax_backward_data"]:
+            yield call(name, grad_output=a, output=b, dim=1, input_dtype=dtype("float32"))
+    yield call("softmax.int", self=T([3000, 10]), dim=1)
+    yield call("softmax.int", self=T([4, 60, 50]), dim=1)

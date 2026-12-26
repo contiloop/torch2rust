@@ -10,18 +10,8 @@ mod common;
 use calls::families;
 use torch2rust_parity::Suite;
 
-families! {
-    crate::common::gpu, gpu_aten_ops,
-    binary unary clamps ternary reductions matrices einsums views concatenations indexing softmaxes
-    losses sorting factories conversions backwards others
-    overlaps normalizations embeddings attentions convolutions poolings batch_norms variants computed
-}
-
-families! {
-    crate::common::gpu, gpu_ops,
-    elementwise reductions softmaxes losses products indexing shapes copies
-    normalizations embeddings attentions convolutions poolings batch_norms
-}
+torch2rust_parity::suite_cases! { aten, families, crate::common::gpu, gpu_aten_ops, variants computed }
+torch2rust_parity::suite_cases! { gpu, families, crate::common::gpu, gpu_ops, }
 
 #[test]
 fn every_family_has_a_test() {

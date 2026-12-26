@@ -43,8 +43,10 @@ def promised():
         if place.split(".")[0] in ("nn", "optim", "utils"):
             continue
         yield from ((place, name) for name in names.split())
-    operators = (ROOT / "crates/torch2rust-codegen/src/selection.rs").read_text()
-    operators = re.search(r'pub const OPERATORS: &str = "(.*?)";', operators, re.S).group(1).split()
+    folder = ROOT / "crates/torch2rust-codegen/src/selection"
+    operators = []
+    for path in sorted(folder.glob("*.rs")):
+        operators.extend(re.search(r'pub const OPERATORS: &str = "(.*?)";', path.read_text(), re.S).group(1).split())
     for name in operators:
         yield "", name
         yield "Tensor", name

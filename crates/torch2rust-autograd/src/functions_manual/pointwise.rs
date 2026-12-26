@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+// ---------------------------------------------------------------------------------------------------
+// Elementwise operators
+
+pub fn mul_tensor_backward(grad: &Tensor, other: &Tensor, self_st: ScalarType) -> Result<Tensor> {
+    handle_r_to_c(self_st, &ops::mul::call(grad, &conj(other)?)?)
+}
+
+pub fn mul_tensor_backward_scalar(
+    grad: &Tensor,
+    other: Scalar,
+    self_st: ScalarType,
+) -> Result<Tensor> {
+    handle_r_to_c(self_st, &ops::mul_scalar::call(grad, other.conj())?)
+}
+
+/// The gradient of a quotient that is rounded.
+fn rounded(grad: &Tensor, dtype: ScalarType) -> Result<Tensor> {
+    ops::zeros_like::call(grad, Some(dtype), None, None, None, None)
+}
+
+pub fn div_tensor_self_backward(
+    grad: &Tensor,
+    other: &Tensor,
+    self_st: ScalarType,
+    rounding_mode: Option<&str>,
+) -> Result<Tensor> {
+    if rounding_mode.is_some() {
+        return rounded(grad, self_st);
+    }
+    handle_r_to_c(self_st, &ops::div::call(grad, &conj(other)?)?)
+}
+
+pub fn div_tensor_self_backward_scalar(
+    grad: &Tensor,
+    other: Scalar,
+    self_st: ScalarType,
+    rounding_mode: Option<&str>,
+) -> Result<Tensor> {
+    if rounding_mode.is_some() {
+        return rounded(grad, self_st);
+    }
+    handle_r_to_c(self_st, &ops::div_scalar::call(grad, other.conj())?)
+}
+
+pub fn div_tensor_other_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    other: &Tensor,
+    rounding_mode: Option<&str>,
+) -> Result<Tensor> {
+    if rounding_mode.is_some() {
+        return rounded(grad, other.dtype());
+    }
+    let quotient = self_.try_div(other)?.try_div(other)?;
+    handle_r_to_c(other.dtype(), &grad.try_neg()?.try_mul(&conj(&quotient)?)?)
+}
+
+pub fn pow_backward(grad: &Tensor, self_: &Tensor, exponent: Scalar) -> Result<Tensor> {
+    if exponent.equal(0.0) {
+        return zeros_like(self_);
+    }
+    let exponent: f64 = exponent.to()?;
+    let slope = self_.try_pow(exponent - 1.0)?.try_mul_scalar(exponent)?;
+    handle_r_to_c(self_.dtype(), &grad.try_mul(&conj(&slope)?)?)
+}
+
+pub fn pow_backward_self(grad: &Tensor, self_: &Tensor, exponent: &Tensor) -> Result<Tensor> {
+    let slope = exponent.try_mul(&self_.try_pow_tensor_tensor(&exponent.try_sub_scalar(1)?)?)?;
+    let result = grad.try_mul(&conj(&slope)?)?;
+    let is_constant = exponent.try_eq_scalar(0.0)?;
+    let result = ops::where_self::call(&is_constant, &scalar_like(0.0, grad)?, &result)?;
+    handle_r_to_c(self_.dtype(), &result)
+}
+
+/// At a base of 0, the derivative is 0 for exponents from 0 on, and minus infinity below.
+pub fn pow_backward_exponent(
+    grad: &Tensor,
+    self_: &Tensor,
+    exponent: &Tensor,
+    result: &Tensor,
+) -> Result<Tensor> {
+    let is_zero = self_.try_eq_scalar(0)?.try_logical_and(&exponent.try_ge_scalar(0)?)?;
+    let base = self_.try_to(promote_types(self_.dtype(), exponent.dtype())?)?;
+    let slope = conj(&result.try_mul(&base.try_log()?)?)?;
+    let slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
+    handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
+}
+
+pub fn pow_backward_exponent_scalar(
+    grad: &Tensor,
+    base: Scalar,
+    exponent: &Tensor,
+    result: &Tensor,
+) -> Result<Tensor> {
+    let mut slope = conj(&result.try_mul_scalar(base.log()?)?)?;
+    if base.equal(0.0) {
+        let is_zero = exponent.try_ge_scalar(0)?;
+        slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
+    }
+    handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
+}
+
+pub fn sgn_backward(_x: &Tensor, _gx: &Tensor, sgn: &Tensor) -> Result<Tensor> {
+    zeros_like(sgn)
+}
+
+pub fn log1p_backward(grad: &Tensor, self_: &Tensor) -> Result<Tensor> {
+    grad.try_div(&conj(&self_.try_add_scalar(1)?)?)
+}
+
+/// At a limit itself, the gradient passes.
+pub fn clamp_backward(
+    grad: &Tensor,
+    self_: &Tensor,
+    min: Option<Scalar>,
+    max: Option<Scalar>,
+) -> Result<Tensor> {
+    let is_inside = match (min, max) {
+        (Some(min), Some(max)) => {
+            self_.try_ge_scalar(min)?.try_logical_and_(&self_.try_le_scalar(max)?)?
+        }
+        (Some(min), None) => self_.try_ge_scalar(min)?,
+        (None, Some(max)) => self_.try_le_scalar(max)?,
+        (None, None) => return Ok(grad.shallow_clone()),
+    };
+    grad_where(&is_inside, grad)
+}
+
+pub fn clamp_backward_tensor(
+    grad: &Tensor,
+    self_: &Tensor,
+    min: Option<&Tensor>,
+    max: Option<&Tensor>,
+) -> Result<Tensor> {
+    let is_inside = match (min, max) {
+        // The original writes to the first condition, which fails if only the second is broadcast.
+        (Some(min), Some(max)) => self_.try_ge(min)?.try_logical_and(&self_.try_le(max)?)?,
+        (Some(min), None) => self_.try_ge(min)?,
+        (None, Some(max)) => self_.try_le(max)?,
+        (None, None) => return Ok(grad.shallow_clone()),
+    };
+    grad_where(&is_inside, grad)
+}
+
+/// The gradients of the limits. If the lower one is above the upper one, the latter gets it all.
+pub fn clamp_backward_min_max(
+    grad: &Tensor,
+    self_: &Tensor,
+    min: Option<&Tensor>,
+    max: Option<&Tensor>,
+    grad_input_mask: [bool; 2],
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let [needs_min, needs_max] = grad_input_mask;
+    let min_grad = match min.filter(|_| needs_min) {
+        None => None,
+        Some(min) => {
+            let mut is_below = self_.try_lt(min)?;
+            if let Some(max) = max {
+                is_below = is_below.try_logical_and(&min.try_lt(max)?)?;
+            }
+            Some(grad_where(&is_below, grad)?)
+        }
+    };
+    let max_grad = match max.filter(|_| needs_max) {
+        None => None,
+        Some(max) => {
+            let mut is_above = self_.try_gt(max)?;
+            if let Some(min) = min {
+                is_above = is_above.try_logical_or(&max.try_lt(min)?)?;
+            }
+            Some(grad_where(&is_above, grad)?)
+        }
+    };
+    Ok((min_grad, max_grad))
+}
+
+pub fn masked_fill_backward(grad: &Tensor, mask: &Tensor) -> Result<Tensor> {
+    ops::where_scalarother::call(mask, grad, Scalar::Long(0))?.try_sum()
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Activations
+
+pub fn infinitely_differentiable_silu_backward(
+    grad_output: &Tensor,
+    input: &Tensor,
+) -> Result<Tensor> {
+    let sigmoid = input.try_sigmoid()?;
+    let rest = input.try_mul(&sigmoid.try_neg()?.try_add_scalar(1.0)?)?.try_add_scalar(1.0)?;
+    grad_output.try_mul(&sigmoid)?.try_mul(&rest)
+}
+
+pub fn gelu_double_backward(
+    ggi: &Tensor,
+    go: &Tensor,
+    input: &Tensor,
+    approximate: &str,
+) -> Result<Tensor> {
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI, SQRT_2};
+    let square = input.try_mul(input)?;
+    let slope = if approximate == "tanh" {
+        const BETA: f64 = SQRT_2 * FRAC_2_SQRT_PI * 0.5;
+        const KAPPA: f64 = 0.044715;
+        let inner = input.try_pow(3)?.try_mul_scalar(KAPPA)?.try_add(input)?;
+        let tanh_inner = inner.try_mul_scalar(BETA)?.try_tanh()?;
+        let f = input.try_mul_scalar(0.5)?;
+        // The square of `1 / cosh(inner)`, for which there is no operator here.
+        let g = tanh_inner.try_mul(&tanh_inner)?.try_neg()?.try_add_scalar(1)?;
+        let h = square.try_mul_scalar(3.0 * KAPPA)?.try_add_scalar(1)?.try_mul_scalar(BETA)?;
+        let f_prime_gh = g.try_mul(&h)?.try_mul_scalar(0.5)?;
+        let g_prime = g.try_mul(&tanh_inner)?.try_mul(&h)?.try_mul_scalar(-2.0)?;
+        let g_prime_fh = f.try_mul(&h)?.try_mul(&g_prime)?;
+        let h_prime = input.try_mul_scalar(6.0 * KAPPA * BETA)?;
+        let h_prime_fg = f.try_mul(&g)?.try_mul(&h_prime)?;
+        f_prime_gh.try_mul_scalar(2)?.try_add(&g_prime_fh)?.try_add(&h_prime_fg)?
+    } else {
+        const BETA: f64 = FRAC_2_SQRT_PI * FRAC_1_SQRT_2 * 0.5;
+        let pdf = square.try_mul_scalar(-0.5)?.try_exp()?.try_mul_scalar(BETA)?;
+        pdf.try_mul_scalar(2)?.try_sub(&square.try_mul(&pdf)?)?
+    };
+    ggi.try_mul(go)?.try_mul(&slope)
+}
+
+pub fn log_sigmoid_double_backward(grad: &Tensor, input: &Tensor) -> Result<Tensor> {
+    let z = input.try_sigmoid()?;
+    grad.try_mul(&z.try_sub_scalar(1)?)?.try_mul(&z)
+}

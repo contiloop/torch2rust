@@ -17,6 +17,8 @@
 **Patterns:** `binding!` with PyTorch's signature for functions by hand; codegen writes the others. After a new name: build, run
 `tools/missing_names.py`, build again, run `tools/stubs.py`.
 
+Bindings written by hand go in the family files under `src/functional/` or `src/nn/functional/`.
+
 **Tests:** `cargo xtask python --debug`, then `PYTHONPATH="$PWD/target/python-debug" .venv/bin/python -m pytest python/tests`. They run
 each call with both packages. `test_workers.py` covers `fork`, `spawn` and `forkserver`; run it several times after a change of
 locks or threads. `examples.py` runs the example programs with only their imports changed.

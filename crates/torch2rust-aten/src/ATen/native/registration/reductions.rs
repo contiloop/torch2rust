@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+kernel_family! { reductions
+    ShapeFunctions {
+        _log_softmax_backward_data_out: soft_max::log_softmax_backward_data_shape,
+        _log_softmax_out: soft_max::softmax_shape,
+        _softmax_backward_data_out: soft_max::softmax_backward_data_shape,
+        _softmax_out: soft_max::softmax_shape,
+        all_all_out: reduce_ops::all_any_all_shape,
+        all_dims_out: reduce_ops::all_any_dims_shape,
+        all_out: reduce_ops::all_any_dim_shape,
+        amax_out: reduce_ops::amax_amin_shape,
+        amin_out: reduce_ops::amax_amin_shape,
+        any_all_out: reduce_ops::all_any_all_shape,
+        any_dims_out: reduce_ops::all_any_dims_shape,
+        any_out: reduce_ops::all_any_dim_shape,
+        argmax_out: reduce_ops::argmax_argmin_shape,
+        argmin_out: reduce_ops::argmax_argmin_shape,
+        cumprod_out: reduce_ops::cum_op_shape,
+        cumsum_out: reduce_ops::cum_op_shape,
+        linalg_vector_norm_out: linear_algebra::linalg_vector_norm_shape,
+        max_dim_max: tensor_compare::max_dim_shape,
+        mean_out: reduce_ops::mean_shape,
+        min_dim_min: tensor_compare::min_dim_shape,
+        norm_dtype_out: reduce_ops::norm_dtype_shape,
+        norm_out: reduce_ops::norm_shape,
+        prod_int_out: reduce_ops::prod_shape,
+        sort_values_stable: sorting::sort_stable_shape,
+        sum_intlist_out: reduce_ops::sum_shape,
+        topk_values: sorting::topk_shape,
+    }
+    CompositeImplicitAutogradKernels {
+        cumprod_backward: reduce_ops::cumprod_backward,
+        log_softmax: soft_max::log_softmax,
+        softmax: soft_max::softmax,
+        std: reduce_ops::std,
+        std_dim: reduce_ops::std_dim,
+        std_out: reduce_ops::std_out,
+        value_selecting_reduction_backward: reduce_ops::value_selecting_reduction_backward,
+        var: reduce_ops::var,
+        var_dim: reduce_ops::var_dim,
+        var_out: reduce_ops::var_out,
+    }
+    CompositeExplicitAutogradKernels {
+        _safe_softmax: attention::_safe_softmax,
+        all_dims: reduce_ops::all_dims,
+        all_dims_out: reduce_ops::all_dims_out,
+        any_dims: reduce_ops::any_dims,
+        any_dims_out: reduce_ops::any_dims_out,
+        log_softmax_int_out: soft_max::log_softmax_int_out,
+        mean: reduce_ops::mean,
+        mean_dtype_out: reduce_ops::mean_dtype_out,
+        norm: reduce_ops::norm,
+        norm_scalaropt_dtype: reduce_ops::norm_scalaropt_dtype,
+        softmax_int_out: soft_max::softmax_int_out,
+        sort: sorting::sort,
+        sort_values: sorting::sort_values,
+        sum: reduce_ops::sum,
+    }
+    MetaKernels {
+        max: |self_| reduce_ops::max(self_, |_, _| Ok(())),
+        max_unary_out: |self_, out| reduce_ops::max_unary_out(self_, out, |_, _| Ok(())),
+        min: |self_| reduce_ops::min(self_, |_, _| Ok(())),
+        min_unary_out: |self_, out| reduce_ops::min_unary_out(self_, out, |_, _| Ok(())),
+        prod: |self_, dtype| reduce_ops::prod(self_, dtype, |_| Ok(())),
+        std_correction: |self_, dim, correction, keepdim| {
+            reduce_ops::std_var(self_, dim, correction, keepdim, |_, _| Ok(()))
+        },
+        std_correction_out: |self_, dim, correction, keepdim, out| {
+            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |_, _| Ok(()))
+        },
+        var_correction: |self_, dim, correction, keepdim| {
+            reduce_ops::std_var(self_, dim, correction, keepdim, |_, _| Ok(()))
+        },
+        var_correction_out: |self_, dim, correction, keepdim, out| {
+            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |_, _| Ok(()))
+        },
+    }
+}

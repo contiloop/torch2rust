@@ -16,63 +16,24 @@
 //! In each case the operands are locked first, by [`torch2rust_aten::TensorIterator::lock`] or
 //! [`torch2rust_aten::KernelOperands`].
 
-#[path = "Activation.rs"]
-pub mod activation;
-#[path = "AvgPoolKernel.rs"]
-pub mod avg_pool_kernel;
-pub mod batch_norm_kernel;
-#[path = "BinaryOpsKernel.rs"]
-pub mod binary_ops_kernel;
-#[path = "CopyKernel.rs"]
-pub mod copy_kernel;
-#[path = "DepthwiseConvKernel.rs"]
-pub mod depthwise_conv_kernel;
-#[path = "DistributionKernels.rs"]
-pub mod distribution_kernels;
-#[path = "FillKernel.rs"]
-pub mod fill_kernel;
-#[path = "FlashAttentionKernel.rs"]
-pub mod flash_attention_kernel;
 pub mod fused;
-#[path = "FusedAdamKernel.rs"]
-pub mod fused_adam_kernel;
-#[path = "FusedSGDKernel.rs"]
-pub mod fused_sgd_kernel;
-pub mod group_norm_kernel;
-#[path = "IndexKernel.rs"]
-pub mod index_kernel;
-#[path = "LerpKernel.rs"]
-pub mod lerp_kernel;
 pub mod lines;
 #[path = "Loops.rs"]
 pub mod loops;
-#[path = "MaxPoolKernel.rs"]
-pub mod max_pool_kernel;
-#[path = "MultinomialKernel.rs"]
-pub mod multinomial_kernel;
-#[path = "PointwiseOpsKernel.rs"]
-pub mod pointwise_ops_kernel;
-#[path = "PowKernel.rs"]
-pub mod pow_kernel;
-#[path = "RangeFactoriesKernel.rs"]
-pub mod range_factories_kernel;
 #[path = "Reduce.rs"]
 pub mod reduce;
-#[path = "ReduceAllOpsKernel.rs"]
-pub mod reduce_all_ops_kernel;
-#[path = "ReduceOpsKernel.rs"]
-pub mod reduce_ops_kernel;
-#[path = "ScatterGatherKernel.rs"]
-pub mod scatter_gather_kernel;
-#[path = "SoftMaxKernel.rs"]
-pub mod soft_max_kernel;
-#[path = "SortingKernel.rs"]
-pub mod sorting_kernel;
-#[path = "SumKernel.rs"]
-pub mod sum_kernel;
-#[path = "TensorCompareKernel.rs"]
-pub mod tensor_compare_kernel;
 pub(crate) mod transpose;
-#[path = "UnaryOpsKernel.rs"]
-pub mod unary_ops_kernel;
 pub mod vec;
+
+include!("modules/pointwise.rs");
+include!("modules/reductions.rs");
+include!("modules/shapes.rs");
+include!("modules/random.rs");
+include!("modules/linalg.rs");
+include!("modules/fft.rs");
+include!("modules/convolution.rs");
+include!("modules/layers.rs");
+include!("modules/optim.rs");
+include!("modules/sparse.rs");
+include!("modules/amp.rs");
+include!("modules/core.rs");

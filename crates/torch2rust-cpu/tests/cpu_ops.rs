@@ -199,10 +199,7 @@ macro_rules! families {
     };
 }
 
-families! {
-    unary binary ternary reductions softmaxes losses indexing sorting copies matrices
-    normalizations embeddings attentions convolutions poolings batch_norms
-}
+torch2rust_parity::suite_cases! { cpu, families, }
 
 #[test]
 fn every_family_has_a_test() {
