@@ -93,6 +93,7 @@ from . import (  # noqa: E402
     mps,
     nn,
     optim,
+    quasirandom,
     random,
     return_types,
     safetensors,

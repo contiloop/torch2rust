@@ -1,11 +1,3 @@
-_philox_key_fold_in
-_philox_key_split
-_philox_normal_
-_philox_uniform_
-_sobol_engine_draw
-_sobol_engine_ff_
-_sobol_engine_initialize_state_
-_sobol_engine_scramble_
 torch.nn.init.Tensor
 torch.nn.init.constant
 torch.nn.init.dirac
@@ -23,6 +15,5 @@ torch.nn.init.trunc_normal_
 torch.nn.init.uniform
 torch.nn.init.xavier_normal
 torch.nn.init.xavier_uniform
-torch.quasirandom
 torch.random.fork_rng
 torch.random.thread_safe_generator

@@ -142,3 +142,14 @@ def cases():
             return [out, noise, gen.get_state(), torch.randn(3, generator=gen)]
 
         yield Case(f"rrelu {dtype}", "rrelu", sample_rrelu, args={"dtype": dtype})
+
+    def sample_sobol():
+        s1 = torch.quasirandom.SobolEngine(dimension=5, scramble=False)
+        d1 = s1.draw(4, dtype=torch.float32)
+        s1.fast_forward(3)
+        d2 = s1.draw(2, dtype=torch.float64)
+        s2 = torch.quasirandom.SobolEngine(dimension=4, scramble=True, seed=19)
+        d3 = s2.draw(5, dtype=torch.float32)
+        return [d1, d2, d3]
+
+    yield Case("sobol", "sobol", sample_sobol, args={})

@@ -713,3 +713,31 @@ fn rrelu_and_fused_dropout_on_gpu() {
     assert_eq!(v1, m2.to_vec::<f32>());
     assert!(v1.iter().all(|&v| v > 0.0 && v <= 1.0));
 }
+
+#[test]
+fn philox_stateless_ops_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    let key = Tensor::from_slice(&[42_u64, 0_u64], [2]).to(GPU);
+    let split = ops::_philox_key_split::call(&key, 3).unwrap();
+    assert_eq!(split.sizes().as_slice(), &[3, 2]);
+    let split2 = ops::_philox_key_split::call(&key, 3).unwrap();
+    assert_eq!(split.to_vec::<u64>(), split2.to_vec::<u64>());
+    let folded = ops::_philox_key_fold_in::call(&key, 7).unwrap();
+    assert_eq!(folded.sizes().as_slice(), &[2]);
+    assert_ne!(folded.to_vec::<u64>(), key.to_vec::<u64>());
+
+    let u1 = ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let u2 = ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    ops::_philox_uniform_::call(&u1, &key, -1.0, 3.0).unwrap();
+    ops::_philox_uniform_::call(&u2, &key, -1.0, 3.0).unwrap();
+    let vals = u1.to_vec::<f32>();
+    assert_eq!(vals, u2.to_vec::<f32>());
+    assert!(vals.iter().all(|&v| (-1.0..=3.0).contains(&v)));
+
+    let n = ops::empty::call(&[3, 256], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let batch_key = ops::unsqueeze::call(&split, 1).unwrap();
+    ops::_philox_normal_::call(&n, &batch_key, 2.0, 0.5).unwrap();
+    let nvals = n.to_vec::<f32>();
+    let mean = nvals.iter().map(|&v| f64::from(v)).sum::<f64>() / nvals.len() as f64;
+    assert!((mean - 2.0).abs() < 0.15, "philox_normal mean={mean}");
+}

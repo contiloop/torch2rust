@@ -10,6 +10,7 @@
 //   replaced aten/src/ATen/native/cuda/Distributions.cpp
 //   replaced aten/src/ATen/native/cuda/Distributions.cu
 //   replaced aten/src/ATen/native/cuda/PhiloxDistribution.cu
+//   replaced aten/src/ATen/native/cuda/PhiloxKeySplit.cu
 //   replaced aten/src/ATen/native/cuda/MultinomialKernel.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cu
 //   replaced aten/src/ATen/native/cuda/Randperm.cuh
@@ -1964,4 +1965,390 @@ pub(crate) fn fill_mem_eff_dropout_mask_kernel(
         queue(device)?.push(command)?;
     }
     Ok(self_.shallow_clone())
+}
+
+#[cube]
+fn stateless_philox_4x32(seed: u64, offset: u64) -> (u32, u32, u32, u32) {
+    let mut a = u32::cast_from(offset);
+    let mut b = u32::cast_from(offset >> 32u64);
+    let mut c = 0u32;
+    let mut d = 0u32;
+    let mut key_a = u32::cast_from(seed);
+    let mut key_b = u32::cast_from(seed >> 32u64);
+    #[unroll]
+    for _ in 0..10 {
+        let low_a = a * PHILOX_M_0;
+        let high_a = a.mul_hi(PHILOX_M_0.runtime());
+        let low_c = c * PHILOX_M_1;
+        let high_c = c.mul_hi(PHILOX_M_1.runtime());
+        a = high_c ^ b ^ key_a;
+        c = high_a ^ d ^ key_b;
+        b = low_c;
+        d = low_a;
+        key_a += PHILOX_W_0;
+        key_b += PHILOX_W_1;
+    }
+    (a, b, c, d)
+}
+
+#[cube(launch_unchecked)]
+fn philox_key_split_cube(input: &[u64], output: &mut [u64], num_keys: u32, num_splits: u32) {
+    let tid = ABSOLUTE_POS_X;
+    let total = num_keys * num_splits;
+    if tid < total {
+        let split_idx = tid / num_keys;
+        let key_idx = tid % num_keys;
+        let seed = input[(key_idx * 2u32) as usize];
+        let offset = input[(key_idx * 2u32 + 1u32) as usize];
+        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + u64::cast_from(split_idx));
+        let out = (split_idx * num_keys + key_idx) * 2u32;
+        output[out as usize] = u64::cast_from(rx) | (u64::cast_from(ry) << 32u64);
+        output[(out + 1u32) as usize] = u64::cast_from(rz) | (u64::cast_from(rw) << 32u64);
+    }
+}
+
+#[cube(launch_unchecked)]
+fn philox_key_fold_in_cube(input: &[u64], output: &mut [u64], num_keys: u32, data: u64) {
+    let idx = ABSOLUTE_POS_X;
+    if idx < num_keys {
+        let seed = input[(idx * 2u32) as usize];
+        let offset = input[(idx * 2u32 + 1u32) as usize];
+        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + data);
+        output[(idx * 2u32) as usize] = u64::cast_from(rx) | (u64::cast_from(ry) << 32u64);
+        output[(idx * 2u32 + 1u32) as usize] = u64::cast_from(rz) | (u64::cast_from(rw) << 32u64);
+    }
+}
+
+#[cube(launch_unchecked)]
+fn philox_dist_cube<E: Numeric, F: Float>(
+    output: &mut [E],
+    keys: &[u64],
+    num_keys: u32,
+    elems_per_key: u32,
+    a: InputScalar,
+    b: InputScalar,
+    #[comptime] wide: bool,
+    #[comptime] normal: bool,
+    #[define(E)] _e: ElemType,
+    #[define(F)] _f: ElemType,
+) {
+    let epc = if comptime![wide] { 2u32 } else { 4u32 };
+    let chunks_per_key = (elems_per_key + epc - 1u32) / epc;
+    let total = num_keys * chunks_per_key;
+    let tid = ABSOLUTE_POS_X;
+    if tid < total {
+        let key_idx = tid / chunks_per_key;
+        let chunk = tid % chunks_per_key;
+        let seed = keys[(key_idx * 2u32) as usize];
+        let offset = keys[(key_idx * 2u32 + 1u32) as usize];
+        let (rx, ry, rz, rw) = stateless_philox_4x32(seed, offset + u64::cast_from(chunk));
+        let p0 = a.get::<F>();
+        let p1 = b.get::<F>();
+        let base = key_idx * elems_per_key + chunk * epc;
+        if comptime![wide] {
+            let (v0, v1) = if comptime![normal] {
+                let m = F::new(2.328_306_4e-10_f32);
+                let u1 = F::cast_from(rx) * m + F::cast_from(ry) * m * m + m * m * F::new(0.5_f32);
+                let u2 = F::cast_from(rz) * m + F::cast_from(rw) * m * m + m * m * F::new(0.5_f32);
+                let r = (F::new(-2.0_f32) * u1.ln()).sqrt();
+                let theta = F::new(std::f32::consts::TAU) * u2;
+                (p0 + p1 * r * theta.cos(), p0 + p1 * r * theta.sin())
+            } else {
+                let u0 = double_fraction::<F>(rx, ry);
+                let u1 = double_fraction::<F>(rz, rw);
+                (p0 + (p1 - p0) * u0, p0 + (p1 - p0) * u1)
+            };
+            if chunk * 2u32 < elems_per_key {
+                output[base as usize] = E::cast_from(v0);
+            }
+            if chunk * 2u32 + 1u32 < elems_per_key {
+                output[(base + 1u32) as usize] = E::cast_from(v1);
+            }
+        } else {
+            let (v0, v1, v2, v3) = if comptime![normal] {
+                let m = F::new(2.328_306_4e-10_f32);
+                let u1 = F::cast_from(rx) * m + m * F::new(0.5_f32);
+                let u2 = F::cast_from(ry) * m + m * F::new(0.5_f32);
+                let u3 = F::cast_from(rz) * m + m * F::new(0.5_f32);
+                let u4 = F::cast_from(rw) * m + m * F::new(0.5_f32);
+                let r1 = (F::new(-2.0_f32) * u1.ln()).sqrt();
+                let r2 = (F::new(-2.0_f32) * u3.ln()).sqrt();
+                let t1 = F::new(std::f32::consts::TAU) * u2;
+                let t2 = F::new(std::f32::consts::TAU) * u4;
+                (
+                    p0 + p1 * r1 * t1.cos(),
+                    p0 + p1 * r1 * t1.sin(),
+                    p0 + p1 * r2 * t2.cos(),
+                    p0 + p1 * r2 * t2.sin(),
+                )
+            } else {
+                let u0 = F::cast_from(fraction(rx));
+                let u1 = F::cast_from(fraction(ry));
+                let u2 = F::cast_from(fraction(rz));
+                let u3 = F::cast_from(fraction(rw));
+                let range = p1 - p0;
+                (p0 + range * u0, p0 + range * u1, p0 + range * u2, p0 + range * u3)
+            };
+            if chunk * 4u32 < elems_per_key {
+                output[base as usize] = E::cast_from(v0);
+            }
+            if chunk * 4u32 + 1u32 < elems_per_key {
+                output[(base + 1u32) as usize] = E::cast_from(v1);
+            }
+            if chunk * 4u32 + 2u32 < elems_per_key {
+                output[(base + 2u32) as usize] = E::cast_from(v2);
+            }
+            if chunk * 4u32 + 3u32 < elems_per_key {
+                output[(base + 3u32) as usize] = E::cast_from(v3);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum PhiloxOp {
+    KeySplit,
+    KeyFoldIn,
+    Dist { elem: Elem, float: Elem, normal: bool },
+}
+
+impl Kernel for PhiloxOp {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        let settings = target.settings([UNITS, 1, 1]);
+        match self {
+            PhiloxOp::KeySplit => Box::new(philox_key_split_cube::PhiloxKeySplitCube::new(
+                settings,
+                device,
+                properties,
+                buffer(),
+                buffer(),
+                (),
+                (),
+            )),
+            PhiloxOp::KeyFoldIn => Box::new(philox_key_fold_in_cube::PhiloxKeyFoldInCube::new(
+                settings,
+                device,
+                properties,
+                buffer(),
+                buffer(),
+                (),
+                (),
+            )),
+            PhiloxOp::Dist { elem, float, normal } => {
+                Box::new(philox_dist_cube::PhiloxDistCube::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    (),
+                    (),
+                    crate::command::number(float.ty()),
+                    crate::command::number(float.ty()),
+                    *float == Elem::F64,
+                    *normal,
+                    elem.ty(),
+                    float.ty(),
+                ))
+            }
+        }
+    }
+}
+
+pub(crate) fn philox_key_split_kernel(key: &Tensor, num_splits: i64) -> Result<Tensor> {
+    torch_check!(
+        key.dim() >= 1 && key.size(-1) == 2,
+        "_philox_key_split: key must have shape (*batch, 2), got shape {:?}",
+        key.sizes()
+    );
+    torch_check!(
+        key.dtype() == ScalarType::UInt64,
+        "_philox_key_split: key must have dtype uint64, got {}",
+        key.dtype()
+    );
+    torch_check!(num_splits > 0, "_philox_key_split: num_splits must be positive, got {num_splits}");
+    let mut output_sizes = vec![num_splits];
+    output_sizes.extend_from_slice(&key.sizes());
+    let output = torch2rust_aten::ops::empty::call(
+        &output_sizes,
+        Some(key.dtype()),
+        None,
+        Some(key.device()),
+        None,
+        None,
+    )?;
+    let num_keys = key.numel() / 2;
+    if num_keys == 0 {
+        return Ok(output);
+    }
+    let key_contig =
+        torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
+    let total = (num_keys * num_splits) as u32;
+    let device = key.device();
+    let operands = KernelOperands::new([(&key_contig, Access::Read), (&output, Access::Write)]);
+    let locked = operands.lock()?;
+    let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
+    let command = Command::new(&PhiloxOp::KeySplit, [total.div_ceil(UNITS), 1, 1])
+        .read(ptr(0)?, 0, u32::MAX)
+        .write(ptr(1)?, 0, u32::MAX)
+        .u32(num_keys as u32)
+        .u32(num_splits as u32);
+    queue(device)?.push(command)?;
+    Ok(output)
+}
+
+pub(crate) fn philox_key_fold_in_kernel(key: &Tensor, data: i64) -> Result<Tensor> {
+    torch_check!(
+        key.dim() >= 1 && key.size(-1) == 2,
+        "_philox_key_fold_in: key must have shape (*batch, 2), got shape {:?}",
+        key.sizes()
+    );
+    torch_check!(
+        key.dtype() == ScalarType::UInt64,
+        "_philox_key_fold_in: key must have dtype uint64, got {}",
+        key.dtype()
+    );
+    let output = torch2rust_aten::ops::empty_like::call(key, None, None, None, None, None)?;
+    let num_keys = key.numel() / 2;
+    if num_keys == 0 {
+        return Ok(output);
+    }
+    let key_contig =
+        torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
+    let device = key.device();
+    let operands = KernelOperands::new([(&key_contig, Access::Read), (&output, Access::Write)]);
+    let locked = operands.lock()?;
+    let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
+    let command = Command::new(&PhiloxOp::KeyFoldIn, [(num_keys as u32).div_ceil(UNITS), 1, 1])
+        .read(ptr(0)?, 0, u32::MAX)
+        .write(ptr(1)?, 0, u32::MAX)
+        .u32(num_keys as u32)
+        .i64(data);
+    queue(device)?.push(command)?;
+    Ok(output)
+}
+
+fn philox_distribution_gpu(
+    op_name: &str,
+    self_: &Tensor,
+    key: &Tensor,
+    p0: f64,
+    p1: f64,
+    normal: bool,
+) -> Result<Tensor> {
+    torch_check!(
+        self_.is_floating_point(),
+        "{op_name}: self must be a floating point tensor, got {}",
+        self_.dtype()
+    );
+    torch_check!(
+        key.dtype() == ScalarType::UInt64,
+        "{op_name}: key must have dtype uint64, got {}",
+        key.dtype()
+    );
+    torch_check!(
+        self_.device() == key.device(),
+        "{op_name}: self and key must be on the same device, got {} and {}",
+        self_.device(),
+        key.device()
+    );
+    torch_check!(
+        key.dim() >= 1 && key.size(-1) == 2,
+        "{op_name}: key must have shape (2,) or (*batch, 2), got shape {:?}",
+        key.sizes()
+    );
+    let (num_keys, elems_per_key, keys_flat) = if key.dim() == 1 {
+        let kc =
+            torch2rust_aten::ops::clone::call(key, Some(torch2rust_c10::MemoryFormat::Contiguous))?;
+        (1_i64, self_.numel(), kc)
+    } else {
+        torch_check!(
+            key.dim() == self_.dim() + 1,
+            "{op_name}: batched key must have ndim == output ndim + 1, got key shape {:?} with output shape {:?}",
+            key.sizes(),
+            self_.sizes()
+        );
+        let self_sizes = self_.sizes();
+        let key_sizes = key.sizes();
+        let mut elems_per_key = 1_i64;
+        let mut key_dims = self_sizes.len();
+        for i in (0..self_sizes.len()).rev() {
+            if key_sizes[i] != 1 {
+                break;
+            }
+            elems_per_key *= self_sizes[i];
+            key_dims -= 1;
+        }
+        let mut target_key_shape = self_sizes[..key_dims].to_vec();
+        for _ in key_dims..self_sizes.len() {
+            target_key_shape.push(1);
+        }
+        target_key_shape.push(2);
+        let expanded = torch2rust_aten::ops::expand::call(key, &target_key_shape, false)?;
+        let kc = torch2rust_aten::ops::clone::call(
+            &expanded,
+            Some(torch2rust_c10::MemoryFormat::Contiguous),
+        )?;
+        let num_keys = if elems_per_key == 0 { 0 } else { self_.numel() / elems_per_key };
+        (num_keys, elems_per_key, kc)
+    };
+    if self_.numel() == 0 {
+        return Ok(self_.shallow_clone());
+    }
+    let dtype = self_.dtype();
+    let elem = Elem::real(dtype, op_name)?;
+    let float = if dtype == ScalarType::Double { Elem::F64 } else { Elem::F32 };
+    let epc = if float == Elem::F64 { 2_i64 } else { 4_i64 };
+    let chunks_per_key = (elems_per_key + epc - 1) / epc;
+    let total = (num_keys * chunks_per_key) as u32;
+    let out = if self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
+        self_.shallow_clone()
+    } else {
+        torch2rust_aten::ops::empty_like::call(
+            self_,
+            None,
+            None,
+            None,
+            None,
+            Some(torch2rust_c10::MemoryFormat::Contiguous),
+        )?
+    };
+    {
+        let device = self_.device();
+        let operands = KernelOperands::new([(&out, Access::Write), (&keys_flat, Access::Read)]);
+        let locked = operands.lock()?;
+        let ptr = |n| locked.guard().data_ptr(operands.meta(n).storage()?);
+        let kernel = PhiloxOp::Dist { elem, float, normal };
+        let command = Command::new(&kernel, [total.div_ceil(UNITS), 1, 1])
+            .write(ptr(0)?, 0, u32::MAX)
+            .read(ptr(1)?, 0, u32::MAX)
+            .u32(num_keys as u32)
+            .u32(elems_per_key as u32)
+            .real(float, p0)
+            .real(float, p1);
+        queue(device)?.push(command)?;
+    }
+    if !self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
+        torch2rust_aten::ops::copy_::call(self_, &out, false)?;
+    }
+    Ok(self_.shallow_clone())
+}
+
+pub(crate) fn philox_uniform_kernel(
+    self_: &Tensor,
+    key: &Tensor,
+    low: f64,
+    high: f64,
+) -> Result<Tensor> {
+    philox_distribution_gpu("_philox_uniform_", self_, key, low, high, false)
+}
+
+pub(crate) fn philox_normal_kernel(
+    self_: &Tensor,
+    key: &Tensor,
+    mean: f64,
+    std: f64,
+) -> Result<Tensor> {
+    philox_distribution_gpu("_philox_normal_", self_, key, mean, std, true)
 }
