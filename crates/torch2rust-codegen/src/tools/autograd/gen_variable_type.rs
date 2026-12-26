@@ -594,7 +594,11 @@ pub fn write_kernel(
         w.line(format!("let has_forward = {condition};"));
         if kind == SchemaKind::Out || forward.is_empty() {
             w.line(format!("if has_forward {{ forward_ad::unsupported(\"{name}\")?; }}"));
-        } else if is_inplace && forward.iter().any(|d| d.required_inputs_primal.contains("self")) {
+        } else if is_inplace
+            && forward.iter().any(|d| {
+                d.required_inputs_primal.contains("self") || d.formula.contains("original_self_p")
+            })
+        {
             w.line("let saved_primal = if has_forward { let _guard = forward_ad::disable(); Some(ops::clone::call(self_, None)?) } else { None };");
         }
     }
@@ -676,7 +680,12 @@ pub fn write_kernel(
         if !forward.is_empty() {
             w.line("if has_forward {");
             w.line("let _guard = forward_ad::disable();");
-            if is_inplace && forward.iter().any(|d| d.required_inputs_primal.contains("self")) {
+            if is_inplace
+                && forward.iter().any(|d| {
+                    d.required_inputs_primal.contains("self")
+                        || d.formula.contains("original_self_p")
+                })
+            {
                 w.line("let original_self = defined(saved_primal.as_ref())?;");
             }
             for d in forward {
@@ -914,6 +923,7 @@ pub(super) fn translate_forward<'d>(
         let tangent = format!("{name}_t");
         names.insert(&tangent, Value::new(&tangent, ty.clone(), Form::Place));
     }
+    names.insert("original_self_p", Value::new("original_self", Ty::Tensor, Form::Borrowed));
     names.insert("original_self_t", Value::new("original_self_t", Ty::Tensor, Form::Place));
     if f.func.name.name.inplace {
         names.insert("result", Value::new("self_", Ty::Tensor, Form::Borrowed));

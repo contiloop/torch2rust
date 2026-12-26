@@ -83,6 +83,10 @@ pub fn write_node(
 
     w.line("");
     w.doc(format!("Computes the gradients of `{}`.", info.func.func));
+    // View-copy nodes retain PyTorch's public name, including the _copy suffix.
+    if op.ends_with("_copy") {
+        w.line("#[allow(non_camel_case_types)]");
+    }
     w.line(format!("pub struct {op} {{"));
     w.line("pub base: NodeBase,");
     if !variables.is_empty() {
@@ -143,7 +147,13 @@ pub fn write_node(
         w.line("}");
     }
     w.line("");
-    w.line("fn apply(self: Arc<Self>, grads: VariableList) -> Result<VariableList> {");
+    // Some in-place operators only raise the error specified in derivatives.yaml.
+    let arg = if info.derivatives.iter().all(|d| d.formula.starts_with("not_implemented(")) {
+        "_grads"
+    } else {
+        "grads"
+    };
+    w.line(format!("fn apply(self: Arc<Self>, {arg}: VariableList) -> Result<VariableList> {{"));
     write_apply(w, definitions, info, &variables)?;
     w.line("}");
     w.line("}");

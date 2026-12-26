@@ -101,6 +101,27 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // _conj_copy only accepts complex inputs and refuses autograd on
+        // its complex output. test_conjugate_copy checks the actual error.
+        "_conj_copy: self",
+        // derivatives.yaml defines no derivative for the shape parameter
+        // of either incomplete gamma function or the order of zeta.
+        "igamma: self",
+        "igamma_: self",
+        "igammac_: self",
+        "igammac: self",
+        "special_zeta: self",
+        "special_zeta.other_scalar: self",
+        // PyTorch defines these in-place derivatives solely to raise an error.
+        // test_inplace_inverse_hyperbolic compares that error on both implementations.
+        // Both derivatives intentionally raise, checked by test_nextafter_backward.
+        "nextafter_: self",
+        "nextafter_: other",
+        "nextafter: self",
+        "nextafter: other",
+        "acosh_: self",
+        "asinh_: self",
+        "atanh_: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",

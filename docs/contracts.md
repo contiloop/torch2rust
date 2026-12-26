@@ -57,6 +57,10 @@ the interpreter's warning filters, including conversion to exceptions.
   `kind()` and `message()`.
 - **Overloads:** one form has the plain name. The others add the name of the overload in `native_functions.yaml`:
   `sum`, `sum_dim_intlist`. A number in place of a second tensor adds `_scalar`.
+- **Division and remainder.** `a.floor_divide(&b)` rounds down. `&a % &b`, `&a % n` and `n % &b` use
+  `remainder`. Use `fmod` for the remainder after rounding the quotient toward zero. An integer divisor
+  of zero on the CPU gives a `Runtime` error when computing an integer quotient or remainder.
+- **Special functions.** The `special` module has the functions of `torch.special`.
 - **Complex elements.** Use `Complex<f16>`, `Complex<f32>` or `Complex<f64>` with `Tensor::from_slice`.
 - **Handles:** `shallow_clone()` is the same tensor again, `clone()` copies the numbers.
 - **Memory:** `with_data` and `with_data_mut` give a slice of a contiguous CPU tensor of the matching type. Another type is

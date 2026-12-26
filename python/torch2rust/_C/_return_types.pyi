@@ -18,6 +18,23 @@ from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
 @final
+class frexp(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('mantissa', 'exponent')
+
+    @property
+    def mantissa(self) -> Tensor:
+        ...
+
+    @property
+    def exponent(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class max(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
@@ -120,6 +137,23 @@ class _scaled_dot_product_flash_attention_for_cpu(tuple[Tensor, Tensor]):
 
     @property
     def logsumexp(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class frexp_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('mantissa', 'exponent')
+
+    @property
+    def mantissa(self) -> Tensor:
+        ...
+
+    @property
+    def exponent(self) -> Tensor:
         ...
 
     def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:

@@ -12,7 +12,8 @@ pub mod bindings;
 use crate::tools::autograd::gen_python_functions::{Module, PythonFunction, python_functions};
 use crate::{Codegen, DEPRECATED, Result};
 
-pub(crate) const MODULES: [Module; 4] = [Module::Tensor, Module::Torch, Module::Nn, Module::Linalg];
+pub(crate) const MODULES: [Module; 5] =
+    [Module::Tensor, Module::Torch, Module::Nn, Module::Linalg, Module::Special];
 
 impl Codegen<'_> {
     /// The code of the bindings.

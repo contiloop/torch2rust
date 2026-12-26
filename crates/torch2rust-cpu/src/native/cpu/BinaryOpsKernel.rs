@@ -82,8 +82,14 @@ vec_op! {
     Scale { value }: |self, [a]| a * V::splat(self.value);
     DivideBy { value }: |self, [a]| a / V::splat(self.value);
     Div: |[a, b]| a / b;
+    Fmod: long |[a,b]| a.map2(b, modulo::<_,false>);
+    Remainder: long |[a,b]| a.map2(b, modulo::<_,true>);
     DivTrunc: |[a, b]| (a / b).trunc();
     DivFloor: long |[a, b]| div_floor_floating_vec(a, b);
+    Fmax: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.maximum(b)));
+    Fmin: |[a,b]| V::select(a.isnan(),b,V::select(b.isnan(),a,a.minimum(b)));
+    Atan2: long |[a,b]| a.map2(b,atan2_value);
+    Hypot: long |[a,b]| a.map2(b,hypot);
     Maximum: |[a, b]| a.maximum(b);
     Minimum: |[a, b]| a.minimum(b);
     SquaredDifference: |[a, b]| {
@@ -302,6 +308,29 @@ fn divide<T: Integer>(iter: &TensorIterator, f: impl Fn(T, T) -> T + Sync) -> Re
     Ok(())
 }
 
+fn modulo<T: Real, const FLOOR: bool>(a: T, b: T) -> T {
+    let b = b.to_f64();
+    let r = a.to_f64() % b;
+    T::from_f64(if FLOOR && r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r })
+}
+
+pub fn remainder_kernel(iter: &mut TensorIterator, floor: bool) -> Result<()> {
+    let dtype = iter.common_dtype();
+    let name = if floor { "remainder_cpu" } else { "fmod_cpu" };
+    if dtype.is_integral_type(false) {
+        return at_dispatch_integral_types!(dtype,name,T=>{
+            divide(iter, |a:T,b:T| {
+                let r=a.wrapping_rem(b);
+                if floor && r!=T::ZERO && r.is_negative()!=b.is_negative(){r.wrapping_add(b)}else{r}
+            })
+        });
+    }
+    at_dispatch_opmath!(dtype,name,T=>{
+        if floor {cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Remainder)}
+        else {cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Fmod)}
+    })
+}
+
 fn div_trunc_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_integral_type(false) {
@@ -363,6 +392,7 @@ comparisons! {
     gt_kernel, at_dispatch_ordinary_types, "gt_cpu": |a, b| a > b;
     ge_kernel, at_dispatch_ordinary_types, "ge_cpu": |a, b| a >= b;
     logical_and_kernel, at_dispatch_ordinary_and_complex, "logical_and_cpu": |a, b| truth(a) & truth(b);
+    logical_xor_kernel, at_dispatch_ordinary_and_complex, "logical_xor_cpu": |a, b| truth(a) ^ truth(b);
     logical_or_kernel, at_dispatch_ordinary_and_complex, "logical_or_cpu": |a, b| truth(a) | truth(b);
 }
 
@@ -392,6 +422,8 @@ macro_rules! extremes {
 }
 
 extremes! {
+    fmax_kernel, "fmax_cpu", Fmax, max, |a: bool, b: bool| a | b;
+    fmin_kernel, "fmin_cpu", Fmin, min, |a: bool, b: bool| a & b;
     maximum_kernel, "maximum_cpu", Maximum, max, |a: bool, b: bool| a | b;
     minimum_kernel, "minimum_cpu", Minimum, min, |a: bool, b: bool| a & b;
 }
@@ -414,4 +446,250 @@ floating_kernels! {
     mse_kernel, "mse_cpu", SquaredDifference;
     sigmoid_backward_kernel, "sigmoid_backward_cpu", SigmoidBackward;
     tanh_backward_kernel, "tanh_backward_cpu", TanhBackward;
+}
+
+#[derive(Clone, Copy)]
+pub enum Polynomial {
+    ChebyshevT,
+    ChebyshevU,
+    ChebyshevV,
+    ChebyshevW,
+    HermiteH,
+    HermiteHe,
+    LaguerreL,
+    LegendreP,
+    ShiftedChebyshevT,
+    ShiftedChebyshevU,
+    ShiftedChebyshevV,
+    ShiftedChebyshevW,
+}
+macro_rules! bitwise {
+    ($($kernel:ident $op:tt;)*) => {$(
+        pub fn $kernel(iter:&mut TensorIterator)->Result<()> {
+            at_dispatch_integral_types!(iter.common_dtype(),stringify!($kernel),
+                [Bool:bool,UInt16:u16,UInt32:u32,UInt64:u64],T=>{
+                binary_kernel(iter,grain::SIMPLE,|a:T,b:T|a $op b)
+            })
+        }
+    )*};
+}
+bitwise! {
+    bitwise_and_kernel &;
+    bitwise_or_kernel |;
+    bitwise_xor_kernel ^;
+}
+
+pub fn shift_kernel(iter: &mut TensorIterator, left: bool) -> Result<()> {
+    at_dispatch_integral_types!(iter.common_dtype(),"shift_cpu",T=>{
+        binary_kernel(iter,grain::SIMPLE,|a:T,b:T|{
+            let shift=b as u64;
+            if shift>=u64::from(T::BITS) {
+                if !left && Integer::is_negative(a) { !0 } else {0}
+            } else if left { a<<b } else { a>>b }
+        })
+    })
+}
+
+pub fn heaviside_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_ordinary_types!(iter.common_dtype(),"heaviside_cpu",T=>{
+        binary_kernel(iter,grain::SIMPLE,|a:T,b:T|{
+            let zero=T::from_scalar(Scalar::Long(0));
+            if a==zero {b} else {T::from_scalar(Scalar::Bool(a.gt(&zero)))}
+        })
+    })
+}
+
+pub fn gcd_kernel(iter: &mut TensorIterator, lcm: bool) -> Result<()> {
+    at_dispatch_integral_types!(iter.common_dtype(),"gcd_cpu",T=>{
+        binary_kernel(iter,grain::DIVISION,|a:T,b:T|{
+            let (mut x,mut y)=(Integer::to_i64(a).unsigned_abs(),Integer::to_i64(b).unsigned_abs());
+            let (u,v)=(x,y);
+            while y!=0 {(x,y)=(y,x%y);}
+            if lcm && x!=0 {
+                let product=(u/x).wrapping_mul(v) as T;
+                if Integer::is_negative(product){product.wrapping_neg()}else{product}
+            } else {x as T}
+        })
+    })
+}
+
+fn atan2_value<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().atan2(b.to_f64()))
+}
+
+pub fn atan2_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(iter.common_dtype(),"atan2_cpu",T=>{
+        cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Atan2)
+    })
+}
+
+fn hypot<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().hypot(b.to_f64()))
+}
+
+pub fn hypot_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(iter.common_dtype(),"hypot_cpu",T=>{
+        cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,Hypot)
+    })
+}
+
+fn polynomial(mut x: f64, order: f64, kind: Polynomial, double: bool) -> f64 {
+    use Polynomial::*;
+    if !order.is_finite() || order.trunc() < 0. {
+        return 0.;
+    }
+    let n = order as i64;
+    if n == 0 {
+        return 1.;
+    }
+    if matches!(kind, HermiteH | HermiteHe) && n > if double { 512 } else { 128 } {
+        return f64::NAN;
+    }
+    if matches!(kind, ShiftedChebyshevT | ShiftedChebyshevU | ShiftedChebyshevV | ShiftedChebyshevW)
+    {
+        x = 2. * x - 1.;
+    }
+    let mut prev = 1.;
+    let mut val = match kind {
+        HermiteH | ChebyshevU | ShiftedChebyshevU => 2. * x,
+        ChebyshevV | ShiftedChebyshevV => 2. * x - 1.,
+        ChebyshevW | ShiftedChebyshevW => 2. * x + 1.,
+        LaguerreL => 1. - x,
+        _ => x,
+    };
+    if matches!(kind, ChebyshevT | ShiftedChebyshevT) && x.abs() <= 1. && n > 6 {
+        return (n as f64 * x.acos()).cos();
+    }
+    for i in 1..n {
+        let k = i as f64;
+        let next = match kind {
+            HermiteH => 2. * (x * val - k * prev),
+            HermiteHe => x * val - k * prev,
+            LaguerreL => ((2. * k + 1. - x) * val - k * prev) / (k + 1.),
+            LegendreP => ((2. * k + 1.) * x * val - k * prev) / (k + 1.),
+            _ => 2. * x * val - prev,
+        };
+        (prev, val) = (val, next);
+        if val.is_nan() {
+            break;
+        }
+    }
+    val
+}
+
+pub fn polynomial_kernel(it: &mut TensorIterator, kind: Polynomial) -> Result<()> {
+    torch2rust_aten::at_dispatch_floating_types!(it.common_dtype(),"polynomial_cpu",T=>{
+        binary_kernel(it,grain::FUNCTION,|x:T,n:T|T::from_f64(polynomial(Real::to_f64(x),Real::to_f64(n),kind,size_of::<T>()==8)))
+    })
+}
+
+fn logadd<T: Real, const TWO: bool>(a: T, b: T) -> T {
+    let (a, b) = (a.to_f64(), b.to_f64());
+    if a == b && !a.is_finite() {
+        return T::from_f64(a);
+    }
+    let delta = -(a - b).abs();
+    T::from_f64(
+        a.max(b)
+            + if TWO {
+                delta.exp2().ln_1p() * std::f64::consts::LOG2_E
+            } else {
+                delta.exp().ln_1p()
+            },
+    )
+}
+
+fn xlog<T: Real, const ONE: bool>(a: T, b: T) -> T {
+    let (a, b) = (a.to_f64(), b.to_f64());
+    T::from_f64(if b.is_nan() {
+        b
+    } else if a == 0. {
+        0.
+    } else {
+        a * if ONE { b.ln_1p() } else { b.ln() }
+    })
+}
+fn copy_sign<T: Real>(a: T, b: T) -> T {
+    T::from_f64(a.to_f64().copysign(b.to_f64()))
+}
+vec_op! {
+    CopySign: |[a,b]| a.map2(b,copy_sign);
+    LogAdd: long |[a,b]| a.map2(b,logadd::<_,false>);
+    LogAdd2: long |[a,b]| a.map2(b,logadd::<_,true>);
+    Xlog: long |[a,b]| a.map2(b,xlog::<_,false>);
+    Xlog1p: long |[a,b]| a.map2(b,xlog::<_,true>);
+    LogitBackward {eps}: |self,[g,x]|{
+        let lo=V::splat(self.eps);
+        let hi=V::one()-lo;
+        let ratio=g/(x*(V::one()-x));
+        if self.eps.to_f64()<0.0 {
+            let nan=V::splat(V::Element::from_f64(f64::NAN));
+            V::select(x.lt(V::zero()),nan,V::select(V::one().lt(x),nan,ratio))
+        }else{
+            V::select(x.lt(lo),V::zero(),V::select(hi.lt(x),V::zero(),ratio))
+        }
+    };
+}
+pub fn logit_backward_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    at_dispatch_opmath!(it.common_dtype(),"logit_backward_cpu",T=>{
+        cpu_kernel_vec::<T,2>(it,grain::DIVISION,LogitBackward{eps:T::from_f64(eps.unwrap_or(-1.))})
+    })
+}
+macro_rules! real_binary_ops{
+    ($($f:ident,$op:ident;)*)=>{$(
+        pub fn $f(it:&mut TensorIterator)->Result<()>{
+            at_dispatch_opmath!(it.common_dtype(),stringify!($f),T=>{
+                cpu_kernel_vec::<T,2>(it,grain::FUNCTION,$op)
+            })
+        }
+    )*};
+}
+real_binary_ops! {
+    copysign_kernel,CopySign;
+    xlogy_opmath_kernel,Xlog;
+    xlog1py_kernel,Xlog1p;
+    logaddexp2_kernel,LogAdd2;
+    logaddexp_real_kernel,LogAdd;
+}
+pub fn logaddexp_kernel(it: &mut TensorIterator) -> Result<()> {
+    if it.common_dtype().is_complex_type() {
+        use super::complex_kernel::{ONE, binary, exp};
+        return binary(it, "logaddexp_cpu", |a, b| {
+            let (high, low) = if a.re > b.re { (a, b) } else { (b, a) };
+            high + (ONE + exp(low - high)).ln()
+        });
+    }
+    logaddexp_real_kernel(it)
+}
+
+pub fn nextafter_kernel(it: &mut TensorIterator) -> Result<()> {
+    use torch2rust_c10::{bf16, f16};
+    torch2rust_aten::at_dispatch_floating_types!(it.common_dtype(),"nextafter_cpu",[Half:f16,BFloat16:bf16],T=>{
+        binary_kernel(it,grain::SIMPLE,|a:T,b:T|{
+            let zero=T::from_scalar(0.0.into());
+            if a.is_nan()||b.is_nan(){return T::NAN;}
+            if a==b{return b;}
+            if a==zero{return T::from_bits((b.to_bits() & (-zero).to_bits())|1);}
+            let bits=a.to_bits();
+            T::from_bits(if (a<b)==(a>zero){bits+1}else{bits-1})
+        })
+    })
+}
+
+// The upstream scalar Half overload rounds log(y) before multiplying.
+// In particular, xlogy is also used to compute its own forward tangent.
+pub fn xlogy_kernel(it: &mut TensorIterator) -> Result<()> {
+    if it.common_dtype() == ScalarType::Half {
+        use torch2rust_c10::f16;
+        return binary_kernel(it, grain::FUNCTION, |x: f16, y: f16| {
+            if y.is_nan() {
+                y
+            } else if x == f16::ZERO {
+                f16::ZERO
+            } else {
+                x * f16::from_f32(y.to_f32().ln())
+            }
+        });
+    }
+    xlogy_opmath_kernel(it)
 }

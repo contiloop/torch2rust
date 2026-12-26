@@ -39,7 +39,7 @@
 //! closures, such as `std::array::from_fn`.
 
 pub(crate) mod complex;
-mod elementary;
+pub(super) mod elementary;
 pub mod functional;
 mod portable;
 pub(crate) mod reduced;

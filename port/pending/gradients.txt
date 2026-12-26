@@ -12,7 +12,6 @@ detach_copy
 gradient
 is_inference
 is_leaf
-logit_backward
 masked_scatter_backward
 masked_select_backward
 output_nr

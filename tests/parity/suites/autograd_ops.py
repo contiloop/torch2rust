@@ -316,6 +316,10 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             def record(call):
+                # float_power always produces double precision. The MPS
+                # exception must be measured on the device even for float32 inputs.
+                if on_mps and call["op"].split(".")[0] in ("float_power", "float_power_"):
+                    return gradients(call, store, device="mps")
                 if on_mps and any(t["dtype"] in ("float16", "bfloat16") for _, t in tensors(call["args"])):
                     from suites.gpu_aten_ops import aborts_on_mps
 
