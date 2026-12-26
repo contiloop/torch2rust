@@ -20,7 +20,7 @@ use torch2rust_nn::{
     L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax,
     MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
     MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
-    Padding, PaddingMode, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh,
+    Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh,
     TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
     TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
     TransformerEncoderOpts, layer,
@@ -227,7 +227,7 @@ macro_rules! any_modules {
 }
 
 any_modules! {
-    Identity ReLU SiLU LeakyReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
+    Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     BatchNorm2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
@@ -246,6 +246,12 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             let default = LeakyReLUOpts::default();
             let negative_slope = options.number("negative_slope", default.negative_slope);
             Box::new(LeakyReLU::new_opts(LeakyReLUOpts { negative_slope, inplace }))
+        }
+        "RReLU" => {
+            let default = RReLUOpts::default();
+            let lower = options.number("lower", default.lower);
+            let upper = options.number("upper", default.upper);
+            Box::new(RReLU::new_opts(RReLUOpts { lower, upper, inplace }))
         }
         "GELU" => {
             let approximate = options.text("approximate", GELUOpts::default().approximate);
@@ -451,6 +457,13 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
         "leaky_relu" => {
             let negative_slope = options.number("negative_slope", 0.01);
             F::try_leaky_relu_opts(x, F::LeakyReluOpts { negative_slope, inplace })
+        }
+        "rrelu" => {
+            let default = F::RReLUOpts::default();
+            let lower = options.number("lower", default.lower);
+            let upper = options.number("upper", default.upper);
+            let training = options.flag("training", default.training);
+            F::try_rrelu_opts(x, F::RReLUOpts { lower, upper, training, inplace })
         }
         "gelu" => {
             let approximate = options.text("approximate", "none");
@@ -783,6 +796,8 @@ fn has_dropout(args: &Value) -> bool {
         | "feature_alpha_dropout"
         | "Dropout"
         | "dropout" => return true,
+        "RReLU" => return args["training"] != false,
+        "rrelu" => return args["options"]["training"] == true,
         "MultiheadAttention" => MultiheadAttentionOpts::default().dropout,
         "TransformerEncoder" | "TransformerEncoderLayer" => {
             TransformerEncoderLayerOpts::default().dropout

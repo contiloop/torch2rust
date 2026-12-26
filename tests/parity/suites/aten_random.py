@@ -132,3 +132,13 @@ def cases():
             return [out, gen.get_state(), torch.randn(3, generator=gen)]
 
         yield Case(f"sample_dirichlet {dtype}", "sample_dirichlet", sample_dirichlet, args={"dtype": dtype})
+
+    for dtype in ["float32", "float64", "bfloat16"]:
+        def sample_rrelu(dtype=dtype):
+            gen = torch.Generator().manual_seed(7)
+            x = torch.tensor([-2.0, 0.0, 1.5, -0.5, 3.0, -4.0], dtype=getattr(torch, dtype))
+            noise = torch.empty_like(x)
+            out = torch.ops.aten.rrelu_with_noise(x, noise, 0.1, 0.3, True, gen)
+            return [out, noise, gen.get_state(), torch.randn(3, generator=gen)]
+
+        yield Case(f"rrelu {dtype}", "rrelu", sample_rrelu, args={"dtype": dtype})

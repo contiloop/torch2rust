@@ -684,3 +684,32 @@ fn poisson_binomial_gamma_dirichlet_on_gpu() {
         assert!((actual - expected).abs() < bound(var), "dirichlet[{i}] mean={actual}");
     }
 }
+
+#[test]
+fn rrelu_and_fused_dropout_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 8192;
+    let neg = ops::full::call(&[N], (-2.0_f32).into(), Some(ScalarType::Float), None, Some(GPU), None).unwrap();
+    let draw = || ops::rrelu::call(&neg, 0.1.into(), 0.3.into(), true, Some(&generator(61))).unwrap().to_vec::<f32>();
+    let values = draw();
+    assert_eq!(values, draw());
+    assert!(values.iter().all(|&v| (-0.6..=-0.2).contains(&v)));
+    let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+    assert!((mean - (-0.4)).abs() < 0.02, "rrelu mean={mean}");
+
+    let ones = ops::ones::call(&[N], Some(ScalarType::Float), None, Some(GPU), None).unwrap();
+    let (out, mask) = ops::_fused_dropout::call(&ones, 0.6, Some(&generator(67))).unwrap();
+    let (out2, mask2) = ops::_fused_dropout::call(&ones, 0.6, Some(&generator(67))).unwrap();
+    assert_eq!(out.to_vec::<f32>(), out2.to_vec::<f32>());
+    assert_eq!(mask.to_vec::<u8>(), mask2.to_vec::<u8>());
+    let kept = mask.to_vec::<u8>().iter().filter(|&&b| b != 0).count() as f64 / N as f64;
+    assert!((kept - 0.6).abs() < 0.04, "fused_dropout kept={kept}");
+
+    let m1 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let m2 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    ops::_fill_mem_eff_dropout_mask_::call(&m1, 0.2, 123, 4).unwrap();
+    ops::_fill_mem_eff_dropout_mask_::call(&m2, 0.2, 123, 4).unwrap();
+    let v1 = m1.to_vec::<f32>();
+    assert_eq!(v1, m2.to_vec::<f32>());
+    assert!(v1.iter().all(|&v| v > 0.0 && v <= 1.0));
+}

@@ -131,3 +131,15 @@ def dropout_variants():
             yield call("native_dropout", "cpu", input=T(size), p=p, train=train) | {"draws": True}
     yield call("native_dropout_backward", "cpu", grad_output=T([2, 3]), mask=T([2, 3], "bool"), scale=1.5)
     yield call("native_dropout_backward", "cpu", grad_output=T([2, 3]), mask=T([2, 3], "float32"), scale=1.5)
+    for training in [False, True]:
+        for size in [[2, 3], [0], []]:
+            yield call("rrelu", "cpu", self=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
+            yield call("rrelu_", "cpu", self=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
+            yield call("rrelu_with_noise", "cpu", self=T(size), noise=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
+            yield call("rrelu_with_noise_", "cpu", self=T(size), noise=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
+    yield call("rrelu", "cpu", self=T([2, 3]), lower=0.5, upper=0.1, training=True)
+    yield call("rrelu_with_noise.out", "cpu", self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=False, out=T([0]))
+    yield call("rrelu_with_noise_backward", "cpu", grad_output=T([2, 3]), self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=True, self_is_result=False)
+    yield call("rrelu_with_noise_backward", "cpu", grad_output=T([2, 3]), self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=False, self_is_result=False)
+    yield call("_fused_dropout", "cpu", self=T([2, 3]), p=0.7) | {"draws": True}
+    yield call("_fill_mem_eff_dropout_mask_", "cpu", self=T([1, 2, 3, 4]), dropout_p=0.2, seed=7, offset=0) | {"draws": True}

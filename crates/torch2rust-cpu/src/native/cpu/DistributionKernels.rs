@@ -348,9 +348,9 @@ pub fn poisson_kernel(iter: &mut TensorIterator, generator: Option<&Generator>) 
                 }
                 // SAFETY: the operands are locked, and the loops stay inside them.
                 unsafe {
-                    let rate = T::read(*place(1).cast::<T::Memory>()).to_f64();
+                    let rate = Scalar::from(*place(1).cast::<T>()).to::<f64>().unwrap();
                     match torch2rust_aten::native::distributions::sample_poisson(rate, g) {
-                        Ok(v) => place(0).cast::<T::Memory>().write(T::from_f64(v as f64).store()),
+                        Ok(v) => place(0).cast::<T>().write(T::from_scalar(Scalar::Double(v as f64))),
                         Err(e) => error = Some(e),
                     }
                 }
@@ -431,7 +431,7 @@ pub fn sample_dirichlet_kernel(
         Some(alpha.device()),
         None,
     )?;
-    let mut iter1 = TensorIteratorConfig::new()
+    let iter1 = TensorIteratorConfig::new()
         .add_output(&gamma)
         .add_const_input(alpha)
         .check_all_same_dtype(false)
@@ -452,7 +452,7 @@ pub fn sample_dirichlet_kernel(
         }
         let gamma_sum = torch2rust_aten::ops::sum_dim_intlist::call(&gamma, Some(&[-1]), true, None)?;
         let gamma_sum = torch2rust_aten::ops::expand::call(&gamma_sum, &alpha.sizes(), false)?;
-        let mut iter2 = TensorIteratorConfig::new()
+        let iter2 = TensorIteratorConfig::new()
             .add_output(ret)
             .add_const_input(&gamma)
             .add_const_input(&gamma_sum)
@@ -495,4 +495,93 @@ pub fn dirichlet_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
         });
         Ok(())
     })
+}
+
+pub fn rrelu_with_noise_kernel(
+    self_: &Tensor,
+    noise: &Tensor,
+    lower: f64,
+    upper: f64,
+    generator: Option<&Generator>,
+    output: &Tensor,
+) -> Result<()> {
+    let input = if self_.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous)
+        && !self_.is_same(output)
+        && !self_.is_same(noise)
+    {
+        self_.shallow_clone()
+    } else {
+        torch2rust_aten::ops::clone::call(self_, Some(MemoryFormat::Contiguous))?
+    };
+    let tmp_out = if output.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
+        output.shallow_clone()
+    } else {
+        torch2rust_aten::ops::empty_like::call(
+            output,
+            None,
+            None,
+            None,
+            None,
+            Some(MemoryFormat::Contiguous),
+        )?
+    };
+    let tmp_noise = if noise.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous)
+        && !noise.is_same(&tmp_out)
+    {
+        noise.shallow_clone()
+    } else {
+        torch2rust_aten::ops::empty_like::call(
+            noise,
+            None,
+            None,
+            None,
+            None,
+            Some(MemoryFormat::Contiguous),
+        )?
+    };
+    let n = input.numel() as usize;
+    let is_f64 = input.dtype() == torch2rust_c10::ScalarType::Double;
+    let (lo, hi) =
+        if is_f64 { (lower, upper) } else { (f64::from(lower as f32), f64::from(upper as f32)) };
+    let uniform = UniformRealDistribution::<f64>::new(lo, hi)?;
+    let operands = KernelOperands::new([
+        (&input, Access::Read),
+        (&tmp_out, Access::Write),
+        (&tmp_noise, Access::Write),
+    ]);
+    let locked = operands.lock()?;
+    let in_ptr = locked.ptr(0).get();
+    let out_ptr = locked.ptr(1).get();
+    let noise_ptr = locked.ptr(2).get();
+    torch2rust_aten::at_dispatch!(
+        input.dtype(),
+        "rrelu_with_noise_out_cpu",
+        [Float: f32, Double: f64, BFloat16: torch2rust_c10::bf16],
+        T => {
+            with_cpu_generator(generator, |g| {
+                for i in 0..n {
+                    // SAFETY: all three buffers are contiguous, distinct, and locked with `n` elements.
+                    unsafe {
+                        let x = Scalar::from(*in_ptr.cast::<T>().add(i)).to::<f64>().unwrap();
+                        if x <= 0.0 {
+                            let r = if is_f64 { uniform.sample(g) } else { f64::from(uniform.sample(g) as f32) };
+                            out_ptr.cast::<T>().add(i).write(T::from_scalar(Scalar::Double(x * r)));
+                            noise_ptr.cast::<T>().add(i).write(T::from_scalar(Scalar::Double(r)));
+                        } else {
+                            out_ptr.cast::<T>().add(i).write(T::from_scalar(Scalar::Double(x)));
+                            noise_ptr.cast::<T>().add(i).write(T::from_scalar(Scalar::Double(1.0)));
+                        }
+                    }
+                }
+            })
+        }
+    )?;
+    drop(locked);
+    if !output.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) {
+        torch2rust_aten::ops::copy_::call(output, &tmp_out, false)?;
+    }
+    if !noise.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) || noise.is_same(&tmp_out) {
+        torch2rust_aten::ops::copy_::call(noise, &tmp_noise, false)?;
+    }
+    Ok(())
 }

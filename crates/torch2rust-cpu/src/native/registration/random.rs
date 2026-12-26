@@ -14,6 +14,9 @@ kernel_family! { random
         _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, random::standard_gamma_grad_kernel),
         _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, random::sample_dirichlet_kernel),
         _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, random::dirichlet_grad_kernel),
+        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, false, random::rrelu_with_noise_kernel),
+        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, false, random::rrelu_with_noise_kernel),
+        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, false, random::rrelu_with_noise_kernel),
         // Random numbers.
         random_: |a, generator| distributions::random_(a, generator, random::random_kernel),
         random__from: |a, from, to, generator| {

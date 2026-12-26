@@ -41,6 +41,7 @@ options! {
     nn::ReLUOpts { inplace }
     nn::SiLUOpts { inplace }
     nn::LeakyReLUOpts { negative_slope, inplace }
+    nn::RReLUOpts { lower, upper, inplace }
     nn::MultiheadAttentionOpts {
         dropout, bias, add_bias_kv, add_zero_attn, kdim, vdim, batch_first
     } + device, dtype
@@ -84,6 +85,7 @@ fields! {
     SiLU { inplace }
     GELU { approximate }
     LeakyReLU { negative_slope, inplace }
+    RReLU { lower, upper, inplace, training }
     Softmax { dim }
     LogSoftmax { dim }
     L1Loss { reduction }
@@ -529,6 +531,11 @@ fn init_leaky_relu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     finish(r, move || Ok(nn::LeakyReLU::new_opts(opts)))
 }
 
+fn init_rrelu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = Options::read(r, 0)?;
+    finish(r, move || Ok(nn::RReLU::new_opts(opts)))
+}
+
 fn gelu_signature() -> String {
     format!("__init__(PyObject* approximate='{}')", nn::GELUOpts::default().approximate)
 }
@@ -896,6 +903,14 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
         "LeakyReLU",
         module,
         "`x` where it is positive, and `negative_slope * x` elsewhere.\n",
+        methods,
+    )?;
+    let mut methods = layer!(nn::RReLU);
+    methods.push(init!("", nn::RReLUOpts, init_rrelu));
+    file.add(
+        "RReLU",
+        module,
+        "Randomized leaky ReLU.\n",
         methods,
     )?;
     let methods =

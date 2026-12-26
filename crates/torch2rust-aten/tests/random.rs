@@ -420,4 +420,21 @@ fn poisson_binomial_gamma_dirichlet_and_following_draws() {
         check(case, &out);
         check_state_and_next(case, &g);
     }
+
+    for case in cases(&suite, "rrelu") {
+        let g = generator(SEED);
+        let dt = dtype(case);
+        let x = Tensor::from_slice(&[-2.0_f64, 0.0, 1.5, -0.5, 3.0, -4.0], [6]).try_to(dt).unwrap();
+        let noise = empty(6, dt);
+        let out = ops::rrelu_with_noise::call(&x, &noise, 0.1.into(), 0.3.into(), true, Some(&g)).unwrap();
+        check(case, &out);
+        check_bytes(case, &bytes(&noise), &case.outputs[1]);
+        assert!(
+            meaningful(&state(&g)) == meaningful(&case.outputs[2].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(&g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[3]);
+    }
 }

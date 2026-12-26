@@ -12,6 +12,8 @@ kernel_family! { random
         alpha_dropout_: dropout::apply::<false, true, true>,
         feature_alpha_dropout: dropout::apply::<true, true, false>,
         feature_alpha_dropout_: dropout::apply::<true, true, true>,
+        rrelu: activation::rrelu,
+        rrelu_: activation::rrelu_,
         rand_generator_out: tensor_factories::rand_generator_out,
         randn_generator_out: tensor_factories::randn_generator_out,
         randn_out: tensor_factories::randn_out,
@@ -19,6 +21,7 @@ kernel_family! { random
     CompositeExplicitAutogradKernels {
         bernoulli: distributions::bernoulli,
         bernoulli_p: distributions::bernoulli_p,
+        rrelu_with_noise_backward: activation::rrelu_with_noise_backward,
         normal_functional: |x, mean, std, g| crate::ops::normal_::call(&crate::ops::clone::call(x, None)?, mean, std, g),
         normal_float_float: tensor_factories::normal_float_float,
         normal_float_float_out: tensor_factories::normal_float_float_out,
@@ -62,6 +65,9 @@ kernel_family! { random
         _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, true, |_| Ok(())),
         _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, true, |_, _, _| Ok(())),
         _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, |_| Ok(())),
+        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, true, |_, _, _, _, _, _| Ok(())),
+        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, true, |_, _, _, _, _, _| Ok(())),
+        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, true, |_, _, _, _, _, _| Ok(())),
         bernoulli_: |self_, p, generator| random::bernoulli_(self_, p, generator, |_, _| Ok(())),
         bernoulli__float: |self_, p, generator| {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))

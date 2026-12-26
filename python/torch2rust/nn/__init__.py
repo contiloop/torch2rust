@@ -38,6 +38,7 @@ from .modules import (
     NLLLoss,
     ParameterList,
     ReLU,
+    RReLU,
     Sequential,
     Sigmoid,
     SiLU,

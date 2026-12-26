@@ -26,6 +26,7 @@ from .._C._nn_functional import (
     multi_head_attention_forward,
     nll_loss,
     relu,
+    rrelu,
     sigmoid,
     silu,
     softmax,

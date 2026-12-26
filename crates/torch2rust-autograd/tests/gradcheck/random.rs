@@ -8,6 +8,14 @@ const DROPOUT: &[Case] = cases! {
         let mask=ops::gt_scalar::call(&x[0],scalar(1.013))?;
         ops::native_dropout_backward::call(&x[0],&mask,1.5)
     };
+    "rrelu_with_noise_eval" [M], |x| {
+        let noise = ops::empty_like::call(&x[0], None, None, None, None, None)?;
+        ops::rrelu_with_noise::call(&x[0], &noise, scalar(0.125), scalar(0.3333333333333333), false, None)
+    };
+    "rrelu_with_noise_backward" [M], |x| {
+        let noise = ops::full_like::call(&x[0], scalar(0.2), None, None, None, None, None)?;
+        ops::rrelu_with_noise_backward::call(&x[0], &x[0], &noise, scalar(0.125), scalar(0.3333333333333333), true, false)
+    };
 };
 
 tests! { dropout DROPOUT }

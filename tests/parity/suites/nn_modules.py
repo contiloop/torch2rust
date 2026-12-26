@@ -146,6 +146,10 @@ def activations():
     slopes = [{}, {"negative_slope": 0.2}, {"negative_slope": 0.3, "inplace": True}, {"negative_slope": -1.0}]
     yield from unary("module", "LeakyReLU", slopes)
     yield from unary("functional", "leaky_relu", slopes)
+    for training in [False, True]:
+        yield case("module", "RReLU", {}, {"input": normal(2, 3)}, ["input"], training=training)
+        yield case("module", "RReLU", {"lower": 0.1, "upper": 0.3, "inplace": True}, {"input": normal(2, 3)}, ["input"], training=training)
+        yield case("functional", "rrelu", {"lower": 0.1, "upper": 0.3, "training": training}, {"input": normal(2, 3)}, ["input"])
     yield from unary("module", "GELU", [{}, {"approximate": "tanh"}, {"approximate": "other"}])
     yield from unary("functional", "gelu", [{}, {"approximate": "tanh"}])
     for name in ["Sigmoid", "Tanh"]:

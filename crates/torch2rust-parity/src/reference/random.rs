@@ -14,6 +14,9 @@ kernel_family! { random
         _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, false, standard_gamma_grad_ref),
         _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, false, sample_dirichlet_ref),
         _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, dirichlet_grad_ref),
+        rrelu_with_noise: |x, n, lo, hi, tr, g| activation::rrelu_with_noise(x, n, lo, hi, tr, g, false, rrelu_with_noise_ref),
+        rrelu_with_noise_: |x, n, lo, hi, tr, g| activation::rrelu_with_noise_(x, n, lo, hi, tr, g, false, rrelu_with_noise_ref),
+        rrelu_with_noise_out: |x, n, lo, hi, tr, g, out| activation::rrelu_with_noise_out(x, n, lo, hi, tr, g, out, false, rrelu_with_noise_ref),
         bernoulli_: |self_, p, generator| {
             distributions::bernoulli_(self_, p, generator, bernoulli_tensor)
         },
@@ -201,4 +204,36 @@ fn dirichlet_grad_ref(iter: &mut TensorIterator) -> Result<()> {
         store(ptrs[0], dtype, Scalar::Double(distributions::dirichlet_grad_one(x, a, t)));
     });
     Ok(())
+}
+
+fn rrelu_with_noise_ref(
+    input: &Tensor,
+    noise: &Tensor,
+    lower: f64,
+    upper: f64,
+    generator: Option<&Generator>,
+    output: &Tensor,
+) -> Result<()> {
+    let input = input.contiguous();
+    let values = read(&input)?;
+    let is_f64 = input.dtype() == ScalarType::Double;
+    let (lo, hi) = if is_f64 { (lower, upper) } else { (f64::from(lower as f32), f64::from(upper as f32)) };
+    let uniform = UniformRealDistribution::<f64>::new(lo, hi)?;
+    let mut out_vals = Vec::with_capacity(values.len());
+    let mut noise_vals = Vec::with_capacity(values.len());
+    with_cpu_generator(generator, |g| {
+        for v in values {
+            let x = v.to::<f64>().unwrap();
+            if x <= 0.0 {
+                let r = if is_f64 { uniform.sample(g) } else { f64::from(uniform.sample(g) as f32) };
+                out_vals.push(Scalar::Double(x * r));
+                noise_vals.push(Scalar::Double(r));
+            } else {
+                out_vals.push(Scalar::Double(x));
+                noise_vals.push(Scalar::Double(1.0));
+            }
+        }
+    })?;
+    write(output, &out_vals)?;
+    write(noise, &noise_vals)
 }

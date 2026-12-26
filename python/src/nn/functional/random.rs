@@ -3,6 +3,7 @@
 options! {
     AlphaDropoutOpts { p, training, inplace }
     DropoutOpts { p, training, inplace }
+    RReLUOpts { lower, upper, training, inplace }
 }
 
 with_options! {
@@ -11,6 +12,7 @@ with_options! {
     dropout3d: try_dropout3d_opts;
     alpha_dropout: try_alpha_dropout_opts;
     feature_alpha_dropout: try_feature_alpha_dropout_opts;
+    rrelu: try_rrelu_opts;
 
     dropout: try_dropout_opts;
 }
@@ -45,6 +47,12 @@ fn random_bindings() -> Vec<&'static Binding> {
             c"feature_alpha_dropout",
             || signature_with::<AlphaDropoutOpts>("feature_alpha_dropout(Tensor input"),
             feature_alpha_dropout
+        ),
+        binding!(
+            Torch,
+            c"rrelu",
+            || signature_with::<RReLUOpts>("rrelu(Tensor input"),
+            rrelu
         ),
         binding!(
             Torch,

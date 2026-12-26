@@ -35,8 +35,8 @@ pub mod utils;
 
 pub use modules::activation::{
     GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
-    Softmax, Tanh,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
+    SiLUOpts, Sigmoid, Softmax, Tanh,
 };
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNormOpts};
 pub use modules::container::{

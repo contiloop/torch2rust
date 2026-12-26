@@ -106,3 +106,30 @@ functions! {
         if inplace { ops::feature_alpha_dropout_::call(input,p,training) } else { ops::feature_alpha_dropout::call(input,p,training) }
     }
 }
+
+/// Optional arguments of [`rrelu`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RReLUOpts {
+    pub lower: f64,
+    pub upper: f64,
+    pub training: bool,
+    pub inplace: bool,
+}
+
+impl Default for RReLUOpts {
+    fn default() -> Self {
+        Self { lower: 1.0 / 8.0, upper: 1.0 / 3.0, training: false, inplace: false }
+    }
+}
+
+functions! {
+    /// Randomized leaky ReLU.
+    fn rrelu, try_rrelu, rrelu_opts, try_rrelu_opts(input: &Tensor; opts: RReLUOpts) {
+        let RReLUOpts { lower, upper, training, inplace } = opts;
+        if inplace {
+            ops::rrelu_::call(input, lower.into(), upper.into(), training, None)
+        } else {
+            ops::rrelu::call(input, lower.into(), upper.into(), training, None)
+        }
+    }
+}

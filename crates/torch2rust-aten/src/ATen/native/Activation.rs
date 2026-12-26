@@ -183,3 +183,115 @@ pub fn log_sigmoid_backward(
     let grad_input = ops::empty_like::call(grad_output, None, None, None, None, None)?;
     ops::log_sigmoid_backward_grad_input::call(grad_output, self_, buffer, &grad_input)
 }
+
+pub fn rrelu(
+    self_: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    generator: Option<&crate::Generator>,
+) -> Result<Tensor> {
+    let lo = lower.to::<f64>()?;
+    let hi = upper.to::<f64>()?;
+    torch_check!(lo.is_finite(), "rrelu: lower bound must be finite, got {lo}");
+    torch_check!(hi.is_finite(), "rrelu: upper bound must be finite, got {hi}");
+    torch_check!(lo <= hi, "Lower bound should be less than or equal to the upper bound");
+    let noise = ops::empty_like::call(self_, None, None, None, None, Some(MemoryFormat::Contiguous))?;
+    ops::rrelu_with_noise::call(self_, &noise, lower, upper, training, generator)
+}
+
+pub fn rrelu_(
+    self_: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    generator: Option<&crate::Generator>,
+) -> Result<Tensor> {
+    let lo = lower.to::<f64>()?;
+    let hi = upper.to::<f64>()?;
+    torch_check!(lo <= hi, "Lower bound should be less than or equal to the upper bound");
+    let noise = ops::empty_like::call(self_, None, None, None, None, Some(MemoryFormat::Contiguous))?;
+    ops::rrelu_with_noise_::call(self_, &noise, lower, upper, training, generator)
+}
+
+pub fn rrelu_with_noise_backward(
+    grad_output: &Tensor,
+    self_or_result: &Tensor,
+    noise: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    is_result: bool,
+) -> Result<Tensor> {
+    if training {
+        ops::mul::call(noise, grad_output)
+    } else {
+        let mid = (lower.to::<f64>()? + upper.to::<f64>()?) / 2.0;
+        ops::leaky_relu_backward::call(grad_output, self_or_result, mid.into(), is_result)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rrelu_with_noise_out(
+    self_: &Tensor,
+    noise: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    generator: Option<&crate::Generator>,
+    output: &Tensor,
+    allow_half: bool,
+    kernel: impl FnOnce(&Tensor, &Tensor, f64, f64, Option<&crate::Generator>, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(
+        self_.sizes() == noise.sizes(),
+        "noise tensor shape must match self tensor shape. Got self.shape = {:?} noise.shape = {:?}",
+        self_.sizes(),
+        noise.sizes()
+    );
+    resize_output(output, &self_.sizes())?;
+    if !training {
+        let mid = (lower.to::<f64>()? + upper.to::<f64>()?) / 2.0;
+        return ops::leaky_relu_out::call(self_, mid.into(), output);
+    }
+    let dtype = self_.dtype();
+    torch2rust_c10::torch_check_not_implemented!(
+        matches!(dtype, ScalarType::Float | ScalarType::Double | ScalarType::BFloat16)
+            || (allow_half && dtype == ScalarType::Half),
+        "\"rrelu_with_noise\" not implemented for '{dtype}'"
+    );
+    if self_.numel() != 0 {
+        let lo = lower.to::<f64>()?;
+        let hi = upper.to::<f64>()?;
+        torch_check!(lo <= hi, "uniform expects from <= to, but found {lo} > {hi}");
+        kernel(self_, noise, lo, hi, generator, output)?;
+    }
+    Ok(output.shallow_clone())
+}
+
+pub fn rrelu_with_noise(
+    self_: &Tensor,
+    noise: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    generator: Option<&crate::Generator>,
+    allow_half: bool,
+    kernel: impl FnOnce(&Tensor, &Tensor, f64, f64, Option<&crate::Generator>, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    let output = ops::empty_like::call(self_, None, None, None, None, Some(MemoryFormat::Contiguous))?;
+    rrelu_with_noise_out(self_, noise, lower, upper, training, generator, &output, allow_half, kernel)
+}
+
+pub fn rrelu_with_noise_(
+    self_: &Tensor,
+    noise: &Tensor,
+    lower: Scalar,
+    upper: Scalar,
+    training: bool,
+    generator: Option<&crate::Generator>,
+    allow_half: bool,
+    kernel: impl FnOnce(&Tensor, &Tensor, f64, f64, Option<&crate::Generator>, &Tensor) -> Result<()>,
+) -> Result<Tensor> {
+    rrelu_with_noise_out(self_, noise, lower, upper, training, generator, self_, allow_half, kernel)
+}

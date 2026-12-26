@@ -108,6 +108,10 @@ impl Setting for Gpu {
             {
                 expected.get("error").is_none()
             }
+            "rrelu" | "rrelu_with_noise" if call["args"]["training"] == true => {
+                expected.get("error").is_none()
+            }
+            "_fused_dropout" | "_fill_mem_eff_dropout_mask" => expected.get("error").is_none(),
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
                 expected.get("error").is_none()
