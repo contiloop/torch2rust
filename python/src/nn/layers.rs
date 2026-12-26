@@ -73,6 +73,12 @@ fields! {
         num_embeddings, embedding_dim, padding_idx, max_norm, norm_type, scale_grad_by_freq, weight
     }
     Dropout { p, inplace, training }
+    Dropout1d { p, inplace, training }
+    Dropout2d { p, inplace, training }
+    Dropout3d { p, inplace, training }
+    AlphaDropout { p, inplace, training }
+    FeatureAlphaDropout { p, inplace, training }
+
     Flatten { start_dim, end_dim }
     ReLU { inplace }
     SiLU { inplace }
@@ -814,6 +820,18 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let doc = "Sets elements to zero with the probability `p` during training, and divides the others by `1 - \
                p`.\n";
     dropout.add("Dropout", &base, doc, methods)?;
+    macro_rules! add_dropout {
+        ($layer:ident, $doc:literal) => {{
+            let mut methods = layer!(nn::$layer);
+            methods.push(init!("", nn::DropoutOpts, init_dropout));
+            dropout.add(stringify!($layer), &base, $doc, methods)?;
+        }};
+    }
+    add_dropout!(Dropout1d, "Drops whole channels of a sequence.");
+    add_dropout!(Dropout2d, "Drops whole channels of an image.");
+    add_dropout!(Dropout3d, "Drops whole channels of a volume.");
+    add_dropout!(AlphaDropout, "Applies alpha dropout during training.");
+    add_dropout!(FeatureAlphaDropout, "Applies alpha dropout to whole channels during training.");
 
     let mut methods = layer!(nn::Flatten);
     methods.push(init!("", nn::FlattenOpts, init_flatten));

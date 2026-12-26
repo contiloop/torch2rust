@@ -5,6 +5,8 @@ mod distribution_kernels;
 
 kernel_family! { random
     GpuKernels {
+        native_dropout: torch2rust_aten::native::dropout::native_dropout,
+        native_dropout_backward: torch2rust_aten::native::dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, distribution_kernels::sample_kernel),
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, distribution_kernels::sample_kernel),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, distribution_kernels::sample_kernel),

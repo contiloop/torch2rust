@@ -4,8 +4,14 @@ kernel_family! { random
     ShapeFunctions {
     }
     CompositeImplicitAutogradKernels {
-        dropout: dropout::dropout,
-        dropout_: dropout::dropout_,
+        dropout: dropout::apply::<false, false, false>,
+        dropout_: dropout::apply::<false, false, true>,
+        feature_dropout: dropout::apply::<true, false, false>,
+        feature_dropout_: dropout::apply::<true, false, true>,
+        alpha_dropout: dropout::apply::<false, true, false>,
+        alpha_dropout_: dropout::apply::<false, true, true>,
+        feature_alpha_dropout: dropout::apply::<true, true, false>,
+        feature_alpha_dropout_: dropout::apply::<true, true, true>,
         rand_generator_out: tensor_factories::rand_generator_out,
         randn_generator_out: tensor_factories::randn_generator_out,
         randn_out: tensor_factories::randn_out,
@@ -44,6 +50,8 @@ kernel_family! { random
         randperm_out: tensor_factories::randperm_out,
     }
     MetaKernels {
+        native_dropout: dropout::native_dropout,
+        native_dropout_backward: dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, |_,_,_| Ok(())),
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, |_,_,_| Ok(())),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, |_,_,_| Ok(())),

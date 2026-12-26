@@ -509,19 +509,40 @@ pub fn complex_out(
 }
 
 pub fn randint_like(
-    self_: &Tensor, low: i64, high: i64, generator: Option<&Generator>,
-    dtype: Option<ScalarType>, layout: Option<Layout>, device: Option<Device>,
-    pin_memory: Option<bool>, memory_format: Option<MemoryFormat>,
+    self_: &Tensor,
+    low: i64,
+    high: i64,
+    generator: Option<&Generator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
 ) -> Result<Tensor> {
     let result = ops::empty_like::call(self_, dtype, layout, device, pin_memory, memory_format)?;
     ops::random__from::call(&result, low, Some(high), generator)
 }
 
 pub fn randint_like_tensor_generator(
-    self_: &Tensor, high: &Tensor, generator: Option<&Generator>,
-    dtype: Option<ScalarType>, layout: Option<Layout>, device: Option<Device>,
-    pin_memory: Option<bool>, memory_format: Option<MemoryFormat>,
+    self_: &Tensor,
+    high: &Tensor,
+    generator: Option<&Generator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
 ) -> Result<Tensor> {
     torch_check!(high.dim() == 0 && high.is_cpu(), "high must be a scalar tensor and on CPU");
-    randint_like(self_, 0, ops::item::call(high)?.to()?, generator, dtype, layout, device, pin_memory, memory_format)
+    randint_like(
+        self_,
+        0,
+        ops::item::call(high)?.to()?,
+        generator,
+        dtype,
+        layout,
+        device,
+        pin_memory,
+        memory_format,
+    )
 }

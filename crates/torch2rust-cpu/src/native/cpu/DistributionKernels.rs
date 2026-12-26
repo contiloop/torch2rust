@@ -310,7 +310,11 @@ pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()
     })
 }
 
-pub fn sample_kernel(iter: &mut TensorIterator, law: torch2rust_aten::native::distributions::Distribution, generator: Option<&Generator>) -> Result<()> {
+pub fn sample_kernel(
+    iter: &mut TensorIterator,
+    law: torch2rust_aten::native::distributions::Distribution,
+    generator: Option<&Generator>,
+) -> Result<()> {
     use torch2rust_aten::native::distributions::Distribution::*;
     at_dispatch_ordinary_types!(iter.dtype(0), "sample", T => {
         let cast = |x| T::from_scalar(Scalar::Double(x));

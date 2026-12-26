@@ -92,6 +92,12 @@ impl Setting for Gpu {
             return true;
         }
         match name.trim_end_matches('_') {
+            "native_dropout" | "alpha_dropout" | "feature_dropout" | "feature_alpha_dropout"
+                if call["args"]["train"] != false
+                    && call["args"]["p"].as_f64().is_some_and(|p| p > 0. && p < 1.) =>
+            {
+                expected.get("error").is_none()
+            }
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
                 expected.get("error").is_none()

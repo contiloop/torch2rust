@@ -79,3 +79,16 @@ def distributions():
         yield call("randint_like.Tensor", "cpu", True, self=a, high=T([], "int64", value=[7])) | {"device_reference": True}
     yield call("randint_like.Tensor", "cpu", True, self=T([4]), high=T([1], "int64", value=[7])) | {"device_reference": True}
     yield call("normal_functional", "cpu", True, self=T([3, 7], "float32", "permuted"), mean=0.5, std=1.5)
+
+
+def dropout_variants():
+    for name in ["feature_dropout", "alpha_dropout", "feature_alpha_dropout"]:
+        for size, p, train in [([2, 3, 4], 0.25, True), ([2], 0.3, True), ([], 0.0, True),
+                               ([2, 0], 0.5, True), ([2, 3], 1.0, True), ([3], 0.5, False), ([1], -0.1, False)]:
+            for inplace in [False, True]:
+                arg = {"self" if inplace else "input": T(size)}
+                yield call(name + ("_" if inplace else ""), "cpu", p=p, train=train, **arg) | {"draws": True}
+    for train in [None, True, False]:
+        for size, p in [([2, 3], 0.25), ([3], 1.0), ([0], 0.5), ([], 0.0)]:
+            yield call("native_dropout", "cpu", input=T(size), p=p, train=train) | {"draws": True}
+    yield call("native_dropout_backward", "cpu", grad_output=T([2, 3]), mask=T([2, 3], "bool"), scale=1.5)

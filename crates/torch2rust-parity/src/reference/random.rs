@@ -2,6 +2,8 @@
 
 kernel_family! { random
     CpuKernels {
+        native_dropout: torch2rust_aten::native::dropout::native_dropout,
+        native_dropout_backward: torch2rust_aten::native::dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, sample_distribution),
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, sample_distribution),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, sample_distribution),
@@ -54,12 +56,18 @@ kernel_family! { random
     }
 }
 
-fn sample_distribution(iter: &mut TensorIterator, law: distributions::Distribution, generator: Option<&Generator>) -> Result<()> {
+fn sample_distribution(
+    iter: &mut TensorIterator,
+    law: distributions::Distribution,
+    generator: Option<&Generator>,
+) -> Result<()> {
     use distributions::Distribution::*;
-    draw(iter, generator, |g| Scalar::Double(match law {
-        Exponential(rate) => (-1. / rate) * (-f64::unit(g)).ln_1p(),
-        Cauchy(m,s) => f64::affine((std::f64::consts::PI*(f64::unit(g)-0.5)).tan(),s,m),
-        Geometric(p) => (f64::unit(g).ln()/(-p).ln_1p()).ceil(),
-        LogNormal(m,s) => NormalDistribution::<f64>::new(m,s).sample(g).exp(),
-    }))
+    draw(iter, generator, |g| {
+        Scalar::Double(match law {
+            Exponential(rate) => (-1. / rate) * (-f64::unit(g)).ln_1p(),
+            Cauchy(m, s) => f64::affine((std::f64::consts::PI * (f64::unit(g) - 0.5)).tan(), s, m),
+            Geometric(p) => (f64::unit(g).ln() / (-p).ln_1p()).ceil(),
+            LogNormal(m, s) => NormalDistribution::<f64>::new(m, s).sample(g).exp(),
+        })
+    })
 }

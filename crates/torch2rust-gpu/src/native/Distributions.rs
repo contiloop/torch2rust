@@ -113,15 +113,15 @@ fn write_real<E: Numeric, P: Numeric, F: Float>(
         } else if comptime![distribution == Distribution::Normal] {
             E::cast_from(a + b * x)
         } else if comptime![distribution == Distribution::LogNormal] {
-            E::cast_from((a+b*x).exp())
+            E::cast_from((a + b * x).exp())
         } else if comptime![distribution == Distribution::Cauchy] {
             let angle = (x - F::new(0.5_f32)) * F::new(std::f32::consts::PI);
-            E::cast_from(a + b * (angle.sin()/angle.cos()))
+            E::cast_from(a + b * (angle.sin() / angle.cos()))
         } else if comptime![distribution == Distribution::Exponential] {
             let u = select(x == F::new(0_f32), F::new(5.960_464_5e-8_f32), x);
-            E::cast_from(-u.ln()/a)
+            E::cast_from(-u.ln() / a)
         } else if comptime![distribution == Distribution::Geometric] {
-            E::cast_from(((-x).log1p()/(-a).log1p()).floor()+F::from_int(1))
+            E::cast_from(((-x).log1p() / (-a).log1p()).floor() + F::from_int(1))
         } else if comptime![distribution == Distribution::Bernoulli] {
             E::cast_from(x < a)
         } else {
@@ -165,11 +165,13 @@ fn random_real<E: Numeric, P: Numeric, F: Float>(
             values[3] = double_fraction::<F>(z, extra.3);
         } else {
             values[0] = F::cast_from(fraction(w));
-        values[1] = F::cast_from(fraction(x));
-        values[2] = F::cast_from(fraction(y));
-        values[3] = F::cast_from(fraction(z));
+            values[1] = F::cast_from(fraction(x));
+            values[2] = F::cast_from(fraction(y));
+            values[3] = F::cast_from(fraction(z));
         }
-        if comptime![distribution == Distribution::Normal || distribution == Distribution::LogNormal] {
+        if comptime![
+            distribution == Distribution::Normal || distribution == Distribution::LogNormal
+        ] {
             // Box-Muller: two uniform numbers are the angle and the distance of a random point.
             #[unroll]
             for pair in 0..2u32 {
@@ -282,25 +284,27 @@ impl Kernel for Random {
         let (device, properties) = target.properties();
         let settings = target.settings([UNITS, 1, 1]);
         match self {
-            Random::Real { elem, probability, float, rank, distribution } => Box::new(random_real::RandomReal::new(
-                settings,
-                device,
-                properties,
-                buffer(),
-                buffer(),
-                numbers(4),
-                (),
-                numbers((*rank).into()),
-                numbers((*rank).into()),
-                numbers((*rank).into()),
-                crate::command::number(float.ty()),
-                crate::command::number(float.ty()),
-                *float == Elem::F64,
-                *distribution,
-                elem.ty(),
-                probability.ty(),
-                float.ty(),
-            )),
+            Random::Real { elem, probability, float, rank, distribution } => {
+                Box::new(random_real::RandomReal::new(
+                    settings,
+                    device,
+                    properties,
+                    buffer(),
+                    buffer(),
+                    numbers(4),
+                    (),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    numbers((*rank).into()),
+                    crate::command::number(float.ty()),
+                    crate::command::number(float.ty()),
+                    *float == Elem::F64,
+                    *distribution,
+                    elem.ty(),
+                    probability.ty(),
+                    float.ty(),
+                ))
+            }
             Random::Integer { elem, rank, is_full } => {
                 Box::new(random_integer::RandomInteger::new(
                     settings,
@@ -350,10 +354,12 @@ fn real(
     let count = dims.numel() as u32;
     let device = iter.common_device();
     let threads = count.div_ceil(4);
-    let probability = if iter.ntensors() > 1 { Elem::real(iter.dtype(1), "bernoulli_")? } else { elem };
+    let probability =
+        if iter.ntensors() > 1 { Elem::real(iter.dtype(1), "bernoulli_")? } else { elem };
     let wide = elem == Elem::F64 || probability == Elem::F64;
     let float = if wide { Elem::F64 } else { Elem::F32 };
-    let counters = Counters::take(generator, device, u64::from(threads) * if wide { 2 } else { 1 })?;
+    let counters =
+        Counters::take(generator, device, u64::from(threads) * if wide { 2 } else { 1 })?;
     let kernel = Random::Real { elem, probability, float, rank: dims.rank() as u8, distribution };
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
@@ -372,13 +378,17 @@ fn real(
     queue(device)?.push(command)
 }
 
-pub(crate) fn sample_kernel(iter: &mut TensorIterator, law: torch2rust_aten::native::distributions::Distribution, generator: Option<&Generator>) -> Result<()> {
+pub(crate) fn sample_kernel(
+    iter: &mut TensorIterator,
+    law: torch2rust_aten::native::distributions::Distribution,
+    generator: Option<&Generator>,
+) -> Result<()> {
     use torch2rust_aten::native::distributions::Distribution::*;
     let (kind, params) = match law {
-        LogNormal(m,s) => (Distribution::LogNormal,(m,s)),
-        Exponential(rate) => (Distribution::Exponential,(rate,0.)),
-        Geometric(p) => (Distribution::Geometric,(p,0.)),
-        Cauchy(m,s) => (Distribution::Cauchy,(m,s)),
+        LogNormal(m, s) => (Distribution::LogNormal, (m, s)),
+        Exponential(rate) => (Distribution::Exponential, (rate, 0.)),
+        Geometric(p) => (Distribution::Geometric, (p, 0.)),
+        Cauchy(m, s) => (Distribution::Cauchy, (m, s)),
     };
     real(iter, kind, params, generator)
 }

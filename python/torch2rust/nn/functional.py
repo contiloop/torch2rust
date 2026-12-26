@@ -9,6 +9,12 @@ from .._C._nn_functional import (
     binary_cross_entropy_with_logits,
     cross_entropy,
     dropout,
+    dropout1d,
+    dropout2d,
+    dropout3d,
+    alpha_dropout,
+    feature_alpha_dropout,
+
     embedding,
     group_norm,
     l1_loss,

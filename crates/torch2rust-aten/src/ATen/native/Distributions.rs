@@ -436,7 +436,10 @@ pub enum Distribution {
     LogNormal(f64, f64),
 }
 
-pub fn sample_(x: &Tensor, law: Distribution, generator: Option<&Generator>,
+pub fn sample_(
+    x: &Tensor,
+    law: Distribution,
+    generator: Option<&Generator>,
     kernel: impl FnOnce(&mut TensorIterator, Distribution, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     use Distribution::*;
@@ -444,17 +447,37 @@ pub fn sample_(x: &Tensor, law: Distribution, generator: Option<&Generator>,
     match law {
         Cauchy(_, sigma) => {
             torch_check!(sigma > 0., "cauchy_ expects sigma > 0.0, but found sigma={sigma}");
-            torch_check!(dtype.is_floating_type(), "Cauchy distribution requires a floating point dtype, got {dtype}");
+            torch_check!(
+                dtype.is_floating_type(),
+                "Cauchy distribution requires a floating point dtype, got {dtype}"
+            );
         }
-        Exponential(lambda) => torch_check!(lambda > 0., "exponential_ expects lambda > 0.0, but found lambda={lambda}"),
-        Geometric(p) => torch_check!(p > 0. && p < 1., "geometric_ expects p to be in (0, 1), but got p={p}"),
-        LogNormal(_, std) => torch_check!(std > 0., "log_normal_ expects std > 0.0, but found std={std}"),
+        Exponential(lambda) => torch_check!(
+            lambda > 0.,
+            "exponential_ expects lambda > 0.0, but found lambda={lambda}"
+        ),
+        Geometric(p) => {
+            torch_check!(p > 0. && p < 1., "geometric_ expects p to be in (0, 1), but got p={p}")
+        }
+        LogNormal(_, std) => {
+            torch_check!(std > 0., "log_normal_ expects std > 0.0, but found std={std}")
+        }
     }
     fill(x, |iter| {
         match law {
-            Exponential(_) => torch_check!(dtype.is_floating_type(), "Exponential distribution requires a floating point dtype, got {dtype}"),
-            Geometric(_) => torch_check_not_implemented!(dtype.is_floating_type() || (dtype.is_integral_type(false) && !dtype.is_barebones_unsigned_type()), "geometric_ not implemented for {dtype}"),
-            LogNormal(..) => torch_check_not_implemented!(dtype.is_floating_type(), "log_normal_ not implemented for {dtype}"),
+            Exponential(_) => torch_check!(
+                dtype.is_floating_type(),
+                "Exponential distribution requires a floating point dtype, got {dtype}"
+            ),
+            Geometric(_) => torch_check_not_implemented!(
+                dtype.is_floating_type()
+                    || (dtype.is_integral_type(false) && !dtype.is_barebones_unsigned_type()),
+                "geometric_ not implemented for {dtype}"
+            ),
+            LogNormal(..) => torch_check_not_implemented!(
+                dtype.is_floating_type(),
+                "log_normal_ not implemented for {dtype}"
+            ),
             Cauchy(..) => {}
         }
         kernel(iter, law, generator)

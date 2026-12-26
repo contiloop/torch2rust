@@ -2,6 +2,8 @@
 
 kernel_family! { random
     CpuKernels {
+        native_dropout: torch2rust_aten::native::dropout::native_dropout,
+        native_dropout_backward: torch2rust_aten::native::dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, random::sample_kernel),
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, random::sample_kernel),
         cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, random::sample_kernel),

@@ -3,6 +3,7 @@
 pub const OPERATORS: &str = "
 rand randn randint randint_like randperm rand_like randn_like uniform_ normal_ bernoulli_ dropout multinomial
 bernoulli dropout_ normal normal_functional exponential_ geometric_ cauchy_ log_normal_
+native_dropout native_dropout_backward feature_dropout feature_dropout_ alpha_dropout alpha_dropout_ feature_alpha_dropout feature_alpha_dropout_
 ";
 pub const INTERNAL_OPERATORS: &str = "
 random_
@@ -13,4 +14,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (20, 58, 4);
+pub const COUNTS: (usize, usize, usize) = (28, 66, 4);

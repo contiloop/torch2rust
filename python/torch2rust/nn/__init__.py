@@ -13,6 +13,12 @@ from .modules import (
     Conv2d,
     CrossEntropyLoss,
     Dropout,
+    Dropout1d,
+    Dropout2d,
+    Dropout3d,
+    AlphaDropout,
+    FeatureAlphaDropout,
+
     Embedding,
     Flatten,
     GELU,

@@ -12,15 +12,16 @@ use torch2rust_autograd::no_grad;
 use torch2rust_c10::{Device, Result, ScalarType};
 use torch2rust_nn::functional as F;
 use torch2rust_nn::{
-    AdaptiveAvgPool2d, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss, BCEWithLogitsLossOpts,
-    BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d, Conv2dOpts,
-    CrossEntropyLoss, CrossEntropyLossOpts, Dropout, DropoutOpts, Embedding,
-    EmbeddingFromPretrainedOpts, EmbeddingOpts, Flatten, FlattenOpts, Forward, GELU, GELUOpts,
-    GroupNorm, GroupNormOpts, Identity, L1Loss, L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU,
-    LeakyReLUOpts, Linear, LinearOpts, LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts,
-    Module, MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss,
-    NLLLossOpts, OutputSize, Padding, PaddingMode, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size,
-    Softmax, Tanh, TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
+    AdaptiveAvgPool2d, AlphaDropout, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss,
+    BCEWithLogitsLossOpts, BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d,
+    Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d, Dropout2d, Dropout3d,
+    DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts, FeatureAlphaDropout,
+    Flatten, FlattenOpts, Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts, Identity, L1Loss,
+    L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax,
+    MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
+    Padding, PaddingMode, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh,
+    TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
     TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
     TransformerEncoderOpts, layer,
 };
@@ -226,7 +227,7 @@ macro_rules! any_modules {
 }
 
 any_modules! {
-    Identity ReLU SiLU LeakyReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout
+    Identity ReLU SiLU LeakyReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     BatchNorm2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
@@ -325,6 +326,26 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             opts.end_dim = options.integer("end_dim").unwrap_or(opts.end_dim);
             Box::new(Flatten::new_opts(opts))
         }
+        "Dropout1d" => Box::new(Dropout1d::try_new_opts(DropoutOpts {
+            p: options.number("p", DropoutOpts::default().p),
+            inplace,
+        })?),
+        "Dropout2d" => Box::new(Dropout2d::try_new_opts(DropoutOpts {
+            p: options.number("p", DropoutOpts::default().p),
+            inplace,
+        })?),
+        "Dropout3d" => Box::new(Dropout3d::try_new_opts(DropoutOpts {
+            p: options.number("p", DropoutOpts::default().p),
+            inplace,
+        })?),
+        "AlphaDropout" => Box::new(AlphaDropout::try_new_opts(DropoutOpts {
+            p: options.number("p", DropoutOpts::default().p),
+            inplace,
+        })?),
+        "FeatureAlphaDropout" => Box::new(FeatureAlphaDropout::try_new_opts(DropoutOpts {
+            p: options.number("p", DropoutOpts::default().p),
+            inplace,
+        })?),
         "Dropout" => {
             let p = options.number("p", DropoutOpts::default().p);
             Box::new(Dropout::try_new_opts(DropoutOpts { p, inplace })?)
@@ -441,6 +462,36 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
         "log_softmax" => F::try_log_softmax_opts(x, dim, F::SoftmaxOpts { dtype }),
         "linear" => {
             F::try_linear_opts(x, &inputs[1], F::LinearOpts { bias: options.tensor("bias") })
+        }
+        "dropout1d" => {
+            let default = F::DropoutOpts::default();
+            let training = options.flag("training", default.training);
+            let p = options.number("p", default.p);
+            F::try_dropout1d_opts(x, F::DropoutOpts { p, training, inplace })
+        }
+        "dropout2d" => {
+            let default = F::DropoutOpts::default();
+            let training = options.flag("training", default.training);
+            let p = options.number("p", default.p);
+            F::try_dropout2d_opts(x, F::DropoutOpts { p, training, inplace })
+        }
+        "dropout3d" => {
+            let default = F::DropoutOpts::default();
+            let training = options.flag("training", default.training);
+            let p = options.number("p", default.p);
+            F::try_dropout3d_opts(x, F::DropoutOpts { p, training, inplace })
+        }
+        "alpha_dropout" => {
+            let default = F::AlphaDropoutOpts::default();
+            let training = options.flag("training", default.training);
+            let p = options.number("p", default.p);
+            F::try_alpha_dropout_opts(x, F::AlphaDropoutOpts { p, training, inplace })
+        }
+        "feature_alpha_dropout" => {
+            let default = F::AlphaDropoutOpts::default();
+            let training = options.flag("training", default.training);
+            let p = options.number("p", default.p);
+            F::try_feature_alpha_dropout_opts(x, F::AlphaDropoutOpts { p, training, inplace })
         }
         "dropout" => {
             let default = F::DropoutOpts::default();
@@ -720,7 +771,18 @@ fn has_text_of_pytorch(args: &Value) -> bool {
 /// Whether the module or function leaves out random elements.
 fn has_dropout(args: &Value) -> bool {
     let default = match text(args, "name") {
-        "Dropout" | "dropout" => return true,
+        "Dropout1d"
+        | "Dropout2d"
+        | "Dropout3d"
+        | "AlphaDropout"
+        | "FeatureAlphaDropout"
+        | "dropout1d"
+        | "dropout2d"
+        | "dropout3d"
+        | "alpha_dropout"
+        | "feature_alpha_dropout"
+        | "Dropout"
+        | "dropout" => return true,
         "MultiheadAttention" => MultiheadAttentionOpts::default().dropout,
         "TransformerEncoder" | "TransformerEncoderLayer" => {
             TransformerEncoderLayerOpts::default().dropout
