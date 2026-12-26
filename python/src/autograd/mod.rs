@@ -4,6 +4,7 @@
 
 mod _contextlib;
 mod forward_ad;
+mod graph;
 mod init;
 pub mod properties;
 pub mod python_cpp_function;
@@ -23,6 +24,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let functions = crate::add_module(module, "_autograd")?;
     forward_ad::init(&functions)?;
+    graph::init(&functions)?;
     python_function::init(&functions)?;
     for binding in init::autograd_bindings() {
         functions.add(binding.name(), binding.function(py, "torch2rust.autograd")?)?;

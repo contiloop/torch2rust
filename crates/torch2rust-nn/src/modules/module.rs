@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/module.py (missing: hooks for all modules, backward hooks that are not full, to_empty, share_memory, compile, type, and in Rust what only the Python package has: hooks, extra state, get_submodule, set_submodule, get_parameter, get_buffer, assign of load_state_dict, the shortcuts of to)
+//   partial torch/nn/modules/module.py (missing: to_empty, share_memory, compile, type, and in Rust what only the Python package has: hooks with multiple inputs or outputs, extra state, get_submodule, set_submodule, get_parameter, get_buffer, assign of load_state_dict, the shortcuts of to)
 //   merged  torch/csrc/api/include/torch/nn/module.h
 //   merged  torch/csrc/api/include/torch/nn/cloneable.h
 //   merged  torch/csrc/api/include/torch/nn/pimpl.h
@@ -1109,4 +1109,94 @@ pub fn repr_of_lines(name: &str, lines: &[String]) -> String {
         return format!("{name}()");
     }
     format!("{name}(\n  {}\n)", lines.join("\n  "))
+}
+
+/// A module with tensor input and output, with hooks around each application.
+/// A field of this type in a derived module keeps the original state-dict path.
+pub struct Hooked<M> {
+    pub inner: M,
+    forward: HookList,
+    backward: HookList,
+}
+
+type Hooks = parking_lot::Mutex<Vec<Option<torch2rust_aten::TensorHook>>>;
+type HookList = Arc<Hooks>;
+
+/// Calling remove more than once has no effect. Hooks already captured by a
+/// backward graph belong to that call, as with a module in Python.
+pub struct HookHandle {
+    list: std::sync::Weak<Hooks>,
+    index: usize,
+}
+impl HookHandle {
+    pub fn remove(&self) {
+        if let Some(list) = self.list.upgrade() {
+            let removed = list.lock()[self.index].take();
+            drop(removed);
+        }
+    }
+}
+
+impl<M> Hooked<M> {
+    pub fn new(inner: M) -> Self {
+        Self { inner, forward: Default::default(), backward: Default::default() }
+    }
+    fn add(list: &HookList, hook: torch2rust_aten::TensorHook) -> HookHandle {
+        let mut hooks = list.lock();
+        let index = hooks.len();
+        hooks.push(Some(hook));
+        HookHandle { list: Arc::downgrade(list), index }
+    }
+    pub fn register_forward_hook(&self, hook: torch2rust_aten::TensorHook) -> HookHandle {
+        Self::add(&self.forward, hook)
+    }
+    pub fn register_backward_hook(&self, hook: torch2rust_aten::TensorHook) -> HookHandle {
+        Self::add(&self.backward, hook)
+    }
+}
+impl<M: Module> Module for Hooked<M> {
+    fn module_name(&self) -> &str {
+        self.inner.module_name()
+    }
+    fn as_module(&self) -> &dyn Module {
+        self.inner.as_module()
+    }
+    fn visit_members<'a>(&'a self, visit: &mut dyn FnMut(&str, Member<'a>)) {
+        self.inner.visit_members(visit)
+    }
+    fn version(&self) -> i64 {
+        self.inner.version()
+    }
+    fn upgrade_state(&self, state: &mut Dict, version: Option<i64>) -> Result<()> {
+        self.inner.upgrade_state(state, version)
+    }
+}
+impl<M> Forward<&Tensor> for Hooked<M>
+where
+    for<'a> M: Forward<&'a Tensor, Output = Tensor>,
+{
+    type Output = Tensor;
+    fn try_forward(&self, x: &Tensor) -> Result<Tensor> {
+        let backward = self.backward.lock().clone();
+        let input = if x.requires_grad()
+            && torch2rust_autograd::is_grad_enabled()
+            && backward.iter().any(Option::is_some)
+        {
+            let view = x.try_alias()?;
+            for hook in backward.into_iter().flatten() {
+                view.try_register_hook(hook)?;
+            }
+            view
+        } else {
+            x.shallow_clone()
+        };
+        let mut result = self.inner.try_forward(&input)?;
+        let hooks = self.forward.lock().clone();
+        for hook in hooks.into_iter().flatten() {
+            if let Some(new) = hook(&result)? {
+                result = new;
+            }
+        }
+        Ok(result)
+    }
 }

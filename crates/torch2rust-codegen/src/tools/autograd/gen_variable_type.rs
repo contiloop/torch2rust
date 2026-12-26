@@ -743,15 +743,15 @@ pub fn write_kernel(
         let saved: Vec<&Save> = plan.saves.iter().filter(|save| save.is_output).collect();
         if !saved.is_empty() {
             w.line("if let Some(grad_fn) = &grad_fn {");
-            w.line("let mut saved = grad_fn.saved.lock();");
             for save in saved {
                 let field = variable(&save.attribute.name);
                 if is_inplace {
                     ensure!(field == "result", "{name} saves {field}, but changes self");
-                    w.line("saved.result = SavedVariable::new_inplace_output(self_)?;");
+                    w.line("let output_saved = SavedVariable::new_inplace_output(self_)?;");
                 } else {
-                    w.line(format!("saved.{field} = SavedVariable::new(Some(&{field}), true)?;"));
+                    w.line(format!("let output_saved = SavedVariable::new(Some(&{field}), true)?;"));
                 }
+                w.line(format!("grad_fn.saved.lock().{field} = output_saved;"));
             }
             w.line("}");
         }

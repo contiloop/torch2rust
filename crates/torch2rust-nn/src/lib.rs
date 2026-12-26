@@ -51,8 +51,8 @@ pub use modules::loss::{
     L1LossOpts, MSELoss, MSELossOpts, NLLLoss, NLLLossOpts,
 };
 pub use modules::module::{
-    Forward, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField, NamedOpts,
-    StateDictOpts, Training,
+    Forward, HookHandle, Hooked, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField,
+    NamedOpts, StateDictOpts, Training,
 };
 pub use modules::normalization::{GroupNorm, GroupNormOpts, LayerNorm, LayerNormOpts};
 pub use modules::pooling::{AdaptiveAvgPool2d, AvgPool2d, AvgPool2dOpts, MaxPool2d, MaxPool2dOpts};

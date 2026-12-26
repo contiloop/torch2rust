@@ -4328,7 +4328,7 @@ torch/autograd/function.py,partial,python/src/autograd/python_function.rs,Nested
 torch/autograd/functional.py,todo,,
 torch/autograd/grad_mode.py,partial,crates/torch2rust-autograd/src/grad_mode.rs,set_multithreading_enabled _force_original_view_tracking _unsafe_preserve_version_counter
 torch/autograd/gradcheck.py,todo,,
-torch/autograd/graph.py,todo,,
+torch/autograd/graph.py,partial,python/src/autograd/graph.rs,logging multi-grad hooks graph task inspection
 torch/autograd/profiler.py,todo,,
 torch/autograd/profiler_legacy.py,todo,,
 torch/autograd/profiler_util.py,todo,,
@@ -4708,8 +4708,8 @@ torch/csrc/autograd/python_linalg_functions.h,todo,,
 torch/csrc/autograd/python_nested_functions.h,todo,,
 torch/csrc/autograd/python_nested_functions_manual.cpp,todo,,
 torch/csrc/autograd/python_nn_functions.h,todo,,
-torch/csrc/autograd/python_saved_variable_hooks.cpp,todo,,
-torch/csrc/autograd/python_saved_variable_hooks.h,todo,,
+torch/csrc/autograd/python_saved_variable_hooks.cpp,partial,python/src/autograd/graph.rs,tracing
+torch/csrc/autograd/python_saved_variable_hooks.h,ported,python/src/autograd/graph.rs,
 torch/csrc/autograd/python_sparse_functions.h,todo,,
 torch/csrc/autograd/python_special_functions.h,todo,,
 torch/csrc/autograd/python_torch_functions.h,todo,,
@@ -4722,7 +4722,7 @@ torch/csrc/autograd/record_function_ops.cpp,todo,,
 torch/csrc/autograd/record_function_ops.h,todo,,
 torch/csrc/autograd/saved_variable.cpp,partial,crates/torch2rust-autograd/src/saved_variable.rs,hooks
 torch/csrc/autograd/saved_variable.h,partial,crates/torch2rust-autograd/src/saved_variable.rs,hooks
-torch/csrc/autograd/saved_variable_hooks.h,todo,,
+torch/csrc/autograd/saved_variable_hooks.h,ported,crates/torch2rust-autograd/src/saved_variable_hooks.rs,
 torch/csrc/autograd/symbolic.h,todo,,
 torch/csrc/autograd/utils/error_messages.h,merged,crates/torch2rust-autograd/src/variable.rs,
 torch/csrc/autograd/utils/grad_layout_contract.h,ported,crates/torch2rust-autograd/src/utils/grad_layout_contract.rs,
@@ -7054,7 +7054,7 @@ torch/nn/modules/instancenorm.py,todo,,
 torch/nn/modules/lazy.py,todo,,
 torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bilinear LazyLinear
 torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d PoissonNLLLoss GaussianNLLLoss KLDivLoss BCELoss HingeEmbeddingLoss MultiLabelMarginLoss SmoothL1Loss HuberLoss SoftMarginLoss MultiLabelSoftMarginLoss CosineEmbeddingLoss MarginRankingLoss MultiMarginLoss TripletMarginLoss TripletMarginWithDistanceLoss CTCLoss
-torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,hooks for all modules backward hooks that are not full to_empty share_memory compile type and in Rust what only the Python package has: hooks extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
+torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
 torch/nn/modules/padding.py,todo,,
 torch/nn/modules/pixelshuffle.py,todo,,

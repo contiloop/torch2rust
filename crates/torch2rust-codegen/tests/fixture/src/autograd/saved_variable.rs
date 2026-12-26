@@ -10,7 +10,7 @@ use torch2rust_c10::{DimVector, Result, TensorOptions, torch_check, torch_error}
 
 /// A tensor with the version that it had when it was saved. The default stands for an undefined
 /// tensor.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SavedVariable {
     saved: Option<(Tensor, u32)>,
     is_released: bool,
@@ -66,7 +66,7 @@ impl SavedVariable {
 }
 
 /// A list of tensors, some of which may be missing.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SavedVariableList(Vec<SavedVariable>);
 
 impl SavedVariableList {

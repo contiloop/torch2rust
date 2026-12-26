@@ -105,12 +105,18 @@ impl ViewInfo {
     }
 }
 
+/// Receives the leaf after its gradient has been accumulated.
+pub trait PostAccumulateHook: Any + Send + Sync {
+    fn call(&self, leaf: &Tensor) -> Result<()>;
+}
+
 /// The history and the gradient of a tensor.
 ///
 /// What operators ask of every argument is atomic; the rest is behind a lock, which is held only
 /// inside the functions of this file. While the lock of a view is held, that of its base may be
 /// taken, but never the other way round.
 pub struct AutogradMeta {
+    pub post_accumulate: std::sync::OnceLock<Arc<dyn PostAccumulateHook>>,
     pub(crate) forward: std::sync::OnceLock<crate::forward_ad::Slot>,
     pub(crate) zero_tangent: AtomicBool,
     pub(crate) forward_boundary: AtomicBool,
@@ -145,6 +151,7 @@ impl AutogradMeta {
             (state.grad_fn, state.output_nr) = (Some(function), input_nr);
         }
         AutogradMeta {
+            post_accumulate: Default::default(),
             forward: Default::default(),
             zero_tangent: AtomicBool::new(false),
             forward_boundary: AtomicBool::new(false),
@@ -241,7 +248,7 @@ pub fn autograd_meta(tensor: &Tensor) -> Option<&AutogradMeta> {
 }
 
 /// The metadata of a tensor, made if there is none.
-pub(crate) fn materialize_autograd_meta(tensor: &Tensor) -> &AutogradMeta {
+pub fn materialize_autograd_meta(tensor: &Tensor) -> &AutogradMeta {
     downcast(tensor.as_impl().autograd_meta_or_init(|| ConcreteAutogradMetaFactory.make()))
 }
 

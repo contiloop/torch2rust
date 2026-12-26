@@ -68,6 +68,7 @@ impl ExecInfo {
 
 /// The part that nodes ask for while they are applied.
 pub(crate) struct CurrentTask {
+    pub multi: RefCell<MultiState>,
     /// The nodes on the way to the wanted inputs, or `None` when every node runs.
     pub exec_info: Option<RefCell<NodeMap<ExecInfo>>>,
 }
@@ -219,4 +220,79 @@ pub(crate) fn init_to_execute(
         }
     }
     exec_info
+}
+
+/// Buffers for multi-tensor hooks live for exactly one backward pass, including
+/// error paths and nested calls. No callback runs while the buffers are borrowed.
+#[derive(Default)]
+pub(crate) struct MultiState {
+    reachable: NodeMap<()>,
+    buffers: HashMap<usize, (usize, VariableList)>,
+}
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+static WATCHERS: AtomicUsize = AtomicUsize::new(0);
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+impl MultiState {
+    pub(crate) fn new(root: &Arc<dyn Node>, waiting: &NodeMap<Waiting>) -> Self {
+        let mut state = Self::default();
+        if WATCHERS.load(Ordering::Acquire) > 0 {
+            state.reachable.extend(waiting.keys().map(|id| (*id, ())));
+            state.reachable.insert(NodeId::of(root), ());
+        }
+        state
+    }
+}
+pub struct MultiHook {
+    id: usize,
+    tensors: Vec<std::sync::Weak<torch2rust_c10::TensorImpl>>,
+    any: bool,
+}
+impl Drop for MultiHook {
+    fn drop(&mut self) {
+        WATCHERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+impl MultiHook {
+    pub fn new(tensors: &[torch2rust_aten::Tensor], any: bool) -> Self {
+        WATCHERS.fetch_add(1, Ordering::AcqRel);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            tensors: tensors.iter().map(|t| Arc::downgrade(t.as_impl())).collect(),
+            any,
+        }
+    }
+    pub fn receive(
+        &self,
+        i: usize,
+        g: &torch2rust_aten::Tensor,
+    ) -> torch2rust_c10::Result<Option<VariableList>> {
+        use torch2rust_aten::Tensor;
+        let Some(task) = CURRENT.with_borrow(Clone::clone) else { return Ok(None) };
+        if !task.multi.borrow().buffers.contains_key(&self.id) {
+            let mut count = 0;
+            for weak in &self.tensors {
+                if let Some(t) = weak.upgrade()
+                    && let Some(edge) = crate::gradient_edge(&Tensor::from_impl(t))?
+                    && task.multi.borrow().reachable.contains_key(&NodeId::of(&edge.function))
+                    && is_needed_by_current_task(&edge.function)
+                {
+                    count += 1;
+                }
+            }
+            task.multi.borrow_mut().buffers.insert(
+                self.id,
+                (if self.any { 1 } else { count }, vec![None; self.tensors.len()]),
+            );
+        }
+        let mut state = task.multi.borrow_mut();
+        let (left, slots) = state.buffers.get_mut(&self.id).expect("initialized above");
+        if *left == 0 {
+            return Ok(None);
+        }
+        slots[i] = Some(g.shallow_clone());
+        *left -= 1;
+        Ok((*left == 0).then(|| std::mem::take(slots)))
+    }
 }

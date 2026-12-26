@@ -115,8 +115,6 @@ torch.optim.optimizer.Optimizer.profile_hook_step
 torch.optim.optimizer.RemovableHandle
 torch.optim.optimizer.StateDict
 torch.optim.optimizer.TensorListList
-torch.optim.optimizer.register_optimizer_step_post_hook
-torch.optim.optimizer.register_optimizer_step_pre_hook
 torch.optim.radam
 torch.optim.rmsprop
 torch.optim.rprop

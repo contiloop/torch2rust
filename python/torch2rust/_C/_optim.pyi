@@ -23,7 +23,13 @@ _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[t
 _StateDict: TypeAlias = dict[_str, Any]
 _PreHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], tuple[tuple[Any, ...], dict[_str, Any]] | None]
 _PostHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], None]
+GlobalOptimizerPreHook: TypeAlias = _PreHook
+GlobalOptimizerPostHook: TypeAlias = _PostHook
 
+def register_optimizer_step_pre_hook(hook: GlobalOptimizerPreHook) -> RemovableHandle:
+    ...
+def register_optimizer_step_post_hook(hook: GlobalOptimizerPostHook) -> RemovableHandle:
+    ...
 class Optimizer:
     _optimizer_step_pre_hooks: dict[_int, _PreHook]
     _optimizer_step_post_hooks: dict[_int, _PostHook]

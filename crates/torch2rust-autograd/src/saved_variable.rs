@@ -22,9 +22,10 @@ use torch2rust_c10::{Error, GradMode, Result, torch_check, torch_error, torch_in
 /// the history that the tensor had at that moment. The original often saves the tensor itself. If that
 /// is changed in place later and its new value depends on the operator, it owns the node that owns it,
 /// and neither is ever freed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SavedVariable {
     data: Option<Tensor>,
+    unpack_hook: Option<crate::saved_variable_hooks::Unpack>,
     tangent: Option<forward_ad::Slot>,
     version: u32,
     history: History,
@@ -38,7 +39,7 @@ fn copy_of(tensor: &Tensor) -> Tensor {
 }
 
 /// How to connect the saved tensor with the graph again.
-#[derive(Default)]
+#[derive(Clone, Default)]
 enum History {
     #[default]
     None,
@@ -96,7 +97,9 @@ impl SavedVariable {
         );
         let version = tensor.as_impl().current_version()?;
         let tangent = forward_ad::save(tensor)?;
-        Ok(SavedVariable { data: Some(save(tensor)), tangent, version, history, is_defined: true })
+        let unpack_hook = crate::saved_variable_hooks::pack(tensor)?;
+        let data = unpack_hook.is_none().then(|| save(tensor));
+        Ok(SavedVariable { data, unpack_hook, tangent, version, history, is_defined: true })
     }
 
     /// The tensor, unless it changed. `node` is the node that saved it, if it is one of its outputs.
@@ -104,7 +107,8 @@ impl SavedVariable {
         if !self.is_defined {
             return Ok(None);
         }
-        let data = self.data.as_ref().ok_or_else(|| {
+        let unpacked = self.unpack_hook.as_ref().map(|hook| hook()).transpose()?;
+        let data = self.data.as_ref().or(unpacked.as_ref()).ok_or_else(|| {
             torch_error!(
                 Runtime,
                 "Trying to backward through the graph a second time (or directly access saved \
@@ -115,12 +119,14 @@ impl SavedVariable {
             )
         })?;
         torch_check!(
-            !(matches!(self.history, History::Input(_)) && variable::is_input_detached(data)),
+            unpacked.is_some()
+                || !(matches!(self.history, History::Input(_))
+                    && variable::is_input_detached(data)),
             "Trying to use a saved tensor that has been detached in-place, i.e. with .detach_(). This \
              is not supported, please use out-of-place `.detach()` instead"
         );
         let current = data.as_impl().current_version()?;
-        if current != self.version {
+        if unpacked.is_none() && current != self.version {
             return Err(self.changed(data, current, node));
         }
         let tangent =
@@ -140,7 +146,9 @@ impl SavedVariable {
                 data.shallow_clone()
             }));
         }
-        if let Some(leaf) = self.leaf() {
+        if unpacked.is_none()
+            && let Some(leaf) = self.leaf()
+        {
             return Ok(Some(leaf));
         }
         let variable = restored()?;
@@ -195,6 +203,7 @@ impl SavedVariable {
     /// Gives back the memory. From now on `unpack` fails, unless the tensor was undefined.
     pub fn reset_data(&mut self) {
         self.data = None;
+        self.unpack_hook = None;
         self.tangent = None;
         self.release_history();
     }
@@ -213,7 +222,7 @@ impl Drop for SavedVariable {
 }
 
 /// A list of tensors, some of which may be missing.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SavedVariableList(Vec<SavedVariable>);
 
 impl SavedVariableList {

@@ -140,6 +140,10 @@ impl Node for AccumulateGrad {
                 variable.strides()
             );
         }
+        drop(_alone);
+        if let Some(hook) = meta.post_accumulate.get() {
+            hook.call(&variable)?;
+        }
         Ok(Vec::new())
     }
 

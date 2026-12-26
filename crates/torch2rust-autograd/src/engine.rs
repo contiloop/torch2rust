@@ -123,12 +123,14 @@ fn run(
     let exec_info = (!outputs.is_empty()).then(|| {
         RefCell::new(init_to_execute(&graph_root, outputs, accumulate_grad, min_topological_nr))
     });
+    let waiting = compute_dependencies(&graph_root, min_topological_nr);
+    let multi = RefCell::new(crate::graph_task::MultiState::new(&graph_root, &waiting));
     let mut task = GraphTask {
         keep_graph,
-        waiting: compute_dependencies(&graph_root, min_topological_nr),
+        waiting,
         ready: ReadyQueue::default(),
         captured: vec![None; if accumulate_grad { 0 } else { outputs.len() }],
-        current: Rc::new(CurrentTask { exec_info }),
+        current: Rc::new(CurrentTask { exec_info, multi }),
     };
     let _task = GraphTaskGuard::new(task.current.clone());
     let _grad_mode = AutoGradMode::new(create_graph);
@@ -211,10 +213,18 @@ impl GraphTask {
         mut inputs: VariableList,
     ) -> Result<VariableList> {
         call_tensor_pre_hooks(&**node, &mut inputs)?;
+        let callbacks = node.base().callbacks.get();
+        if let Some(hooks) = callbacks {
+            hooks.pre(&mut inputs)?;
+        }
+        let original = callbacks.filter(|h| h.has_post()).map(|_| inputs.clone());
         if !self.keep_graph {
             node.will_release_variables();
         }
         let mut outputs = node.clone().apply(inputs)?;
+        if let (Some(hooks), Some(original)) = (callbacks, original) {
+            hooks.post(&mut outputs, &original)?;
+        }
         let edges = node.base().next_edges();
         validate_outputs(edges.iter().map(Option::as_ref), &mut outputs, &|message| {
             torch_error!(Runtime, "Function {} returned an {message}", node.name())

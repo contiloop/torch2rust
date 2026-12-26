@@ -35,9 +35,11 @@ pub mod functions;
 pub mod functions_manual;
 pub mod grad_mode;
 mod graph_task;
+pub use graph_task::MultiHook;
 mod input_buffer;
 mod input_metadata;
 mod saved_variable;
+pub mod saved_variable_hooks;
 mod utils;
 mod variable;
 #[path = "VariableTypeManual.rs"]
@@ -69,7 +71,7 @@ pub use autograd::{
 };
 pub use cpp_hook::TensorPreHook;
 pub use edge::{Edge, EdgeList};
-pub use function::{IndexRange, Node, NodeBase, VariableList};
+pub use function::{IndexRange, Node, NodeBase, NodeHooksInterface, VariableList};
 pub use functions::utils::{compute_requires_grad, set_history};
 pub use grad_mode::{
     enable_grad, inference_mode, is_grad_enabled, is_inference_mode_enabled, no_grad,
@@ -78,8 +80,8 @@ pub use grad_mode::{
 pub use input_metadata::InputMetadata;
 pub use saved_variable::{SavedVariable, SavedVariableList};
 pub use variable::{
-    AutogradMeta, CreationMeta, NodeHandle, ViewInfo, clear_hooks, grad_fn, gradient_edge,
-    has_hook, owns_history, view_info,
+    AutogradMeta, CreationMeta, NodeHandle, PostAccumulateHook, ViewInfo, clear_hooks, grad_fn,
+    gradient_edge, has_hook, materialize_autograd_meta, owns_history, view_info,
 };
 pub use zero_grad::ZeroGradOpts;
 

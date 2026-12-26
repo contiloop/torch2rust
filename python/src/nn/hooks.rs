@@ -137,12 +137,14 @@ struct HookedCall<'a, 'py> {
 
 impl<'py> HookedCall<'_, 'py> {
     fn hooks(&self, name: &str) -> PyResult<Vec<(u64, Bound<'py, PyAny>)>> {
-        let hooks = entries(&place(self.module, name)?)?;
+        let mut hooks = entries(&super::global_hooks::hooks(self.module.py(), name)?)?;
+        hooks.extend(entries(&place(self.module, name)?)?);
         hooks.into_iter().map(|(id, hook)| Ok((id.extract()?, hook))).collect()
     }
 
     fn is_marked(&self, name: &str, id: u64) -> PyResult<bool> {
-        self.module.getattr(name)?.contains(id)
+        Ok(self.module.getattr(name)?.contains(id)?
+            || super::global_hooks::hooks(self.module.py(), name)?.contains(id)?)
     }
 
     fn result(&self) -> Object<'py> {
@@ -182,8 +184,15 @@ impl<'py> HookedCall<'_, 'py> {
                 };
             }
         }
-        let backward_hooks: Vec<_> =
-            self.hooks("_backward_hooks")?.into_iter().map(|h| h.1).collect();
+        let mut legacy = super::global_hooks::values(py, "_legacy_backward_hooks")?;
+        let full = self.module.getattr("_is_full_backward_hook")?;
+        let backward_hooks: Vec<_> = if !full.is_none() && !full.is_truthy()? {
+            legacy
+                .extend(entries(&place(self.module, "_backward_hooks")?)?.into_iter().map(|h| h.1));
+            super::global_hooks::values(py, "_backward_hooks")?
+        } else {
+            self.hooks("_backward_hooks")?.into_iter().map(|h| h.1).collect()
+        };
         let pre_hooks: Vec<_> =
             self.hooks("_backward_pre_hooks")?.into_iter().map(|h| h.1).collect();
         let mut backward = None;
@@ -201,6 +210,27 @@ impl<'py> HookedCall<'_, 'py> {
             self.call_forward_hook(id, &hook)?;
         }
         let result = self.result();
+        if !legacy.is_empty() {
+            let mut first = result.clone();
+            while !is_tensor(&first) {
+                first = if first.is_instance_of::<PyDict>() {
+                    first
+                        .call_method0("values")?
+                        .try_iter()?
+                        .find_map(|v| v.ok().filter(is_tensor))
+                        .ok_or_else(|| PyRuntimeError::new_err("no Tensor in module outputs"))?
+                } else {
+                    first.get_item(0)?
+                };
+            }
+            let node = first.getattr("grad_fn")?;
+            if !node.is_none() {
+                for hook in legacy {
+                    let wrapped = Bound::new(py, WrappedHook::new(hook, Some(self.module))?)?;
+                    node.call_method1("register_hook", (wrapped,))?;
+                }
+            }
+        }
         let Some(backward) = backward else { return Ok(result) };
         if !is_tensor(&result) && !result.is_instance_of::<PyTuple>() {
             warn(

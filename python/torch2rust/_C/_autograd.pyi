@@ -41,6 +41,30 @@ def enter_dual_level() -> _int:
     ...
 def exit_dual_level(*, level: _int | None=None) -> None:
     ...
+class saved_tensors_hooks(AbstractContextManager[None]):
+
+    def __init__(self, pack_hook: Callable[[Tensor], Any], unpack_hook: Callable[[Any], Tensor]) -> None:
+        ...
+class disable_saved_tensors_hooks(AbstractContextManager[None]):
+
+    def __init__(self, error_message: _str) -> None:
+        ...
+class save_on_cpu(AbstractContextManager[None]):
+
+    def __init__(self, pin_memory: _bool=False, device_type: _str='cuda') -> None:
+        ...
+class allow_mutation_on_saved_tensors(AbstractContextManager[Any]):
+    ...
+class GradientEdge(NamedTuple):
+    node: Any
+    output_nr: _int
+    ownership_token: Any = None
+def register_multi_grad_hook(tensors: Sequence[Tensor], fn: Callable[..., Any], *, mode: _str='all') -> Any:
+    ...
+def get_gradient_edge(tensor: Tensor) -> GradientEdge:
+    ...
+def increment_version(tensor: Tensor | Iterable[Tensor]) -> None:
+    ...
 class FunctionCtx:
     needs_input_grad: tuple[_bool, ...]
     saved_tensors: tuple[Tensor, ...]

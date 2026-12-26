@@ -71,7 +71,7 @@ fn as_list<'py>(value: &Bound<'py, PyAny>) -> Vec<Bound<'py, PyAny>> {
         vec![value.clone()]
     }
 }
-fn slots(values: Vec<Bound<'_, PyAny>>, strict: bool) -> PyResult<VariableList> {
+pub(super) fn slots(values: Vec<Bound<'_, PyAny>>, strict: bool) -> PyResult<VariableList> {
     values
         .into_iter()
         .map(|v| match as_tensor(&v) {
@@ -89,7 +89,7 @@ pub(super) struct PythonFunction {
     once: bool,
 }
 
-fn callback<T>(f: impl FnOnce(Python<'_>) -> PyResult<T>) -> Result<T> {
+pub(super) fn callback<T>(f: impl FnOnce(Python<'_>) -> PyResult<T>) -> Result<T> {
     call_python(|py| f(py).map_err(from_python)).unwrap_or_else(|| {
         Err(torch2rust_c10::torch_error!(Runtime, "Python interpreter has shut down"))
     })

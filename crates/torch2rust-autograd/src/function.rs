@@ -53,6 +53,14 @@ pub trait Node: Any + Send + Sync {
     }
 }
 
+/// Language-specific state and callbacks of a graph node. The engine invokes
+/// these with no node lock held and validates the gradients they return.
+pub trait NodeHooksInterface: Any + Send + Sync {
+    fn pre(&self, values: &mut VariableList) -> Result<()>;
+    fn post(&self, values: &mut VariableList, inputs: &VariableList) -> Result<()>;
+    fn has_post(&self) -> bool;
+}
+
 /// The part that every node has: its place in the graph and its hooks.
 pub struct NodeBase {
     sequence_nr: u64,
@@ -60,6 +68,7 @@ pub struct NodeBase {
     next_edges: EdgeList,
     /// Set once, when the operator has computed its outputs. An undefined output is `None`.
     input_metadata: OnceLock<SmallVec<[Option<InputMetadata>; 1]>>,
+    pub callbacks: OnceLock<Arc<dyn NodeHooksInterface>>,
     has_hooks: AtomicBool,
     hooks: Mutex<Option<Box<NodeHooks>>>,
     pyobj_slot: PyObjectSlot,
@@ -83,6 +92,7 @@ impl NodeBase {
             topological_nr: below.max().unwrap_or(0),
             next_edges,
             input_metadata: OnceLock::new(),
+            callbacks: OnceLock::new(),
             has_hooks: AtomicBool::new(false),
             hooks: Mutex::new(None),
             pyobj_slot: PyObjectSlot::default(),

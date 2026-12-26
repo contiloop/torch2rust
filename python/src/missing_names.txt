@@ -378,7 +378,6 @@ member torch.Tensor.rad2deg_
 member torch.Tensor.ravel
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.register_post_accumulate_grad_hook
 member torch.Tensor.reinforce
 member torch.Tensor.remainder
 member torch.Tensor.remainder_
@@ -587,20 +586,8 @@ module torch.autograd.functional
 class torch.autograd.grad_mode.set_multithreading_enabled
 module torch.autograd.gradcheck
 name torch.autograd.gradgradcheck
-class torch.autograd.graph.GradientEdge
-member torch.autograd.graph.Node.metadata
-member torch.autograd.graph.Node.register_hook
-member torch.autograd.graph.Node.register_prehook
-class torch.autograd.graph.RemovableHandle
 class torch.autograd.graph.TorchDispatchMode Operator interception by tensor subclasses comes after 0.2.0.
 class torch.autograd.graph.Variable
-name torch.autograd.graph.allow_mutation_on_saved_tensors
-name torch.autograd.graph.disable_saved_tensors_hooks
-name torch.autograd.graph.get_gradient_edge
-name torch.autograd.graph.increment_version
-name torch.autograd.graph.register_multi_grad_hook
-class torch.autograd.graph.save_on_cpu
-class torch.autograd.graph.saved_tensors_hooks
 name torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch
 name torch.autograd.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.autograd.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
@@ -1240,7 +1227,6 @@ member torch.nn.Module.T_destination
 member torch.nn.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
 member torch.nn.Module.ipu Support for this hardware backend comes after 0.2.0.
 member torch.nn.Module.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.Module.register_backward_hook
 member torch.nn.Module.share_memory
 member torch.nn.Module.to_empty
 member torch.nn.Module.type
@@ -1253,7 +1239,6 @@ member torch.nn.MultiheadAttention.compile Compilation, TorchScript and program 
 member torch.nn.MultiheadAttention.ipu Support for this hardware backend comes after 0.2.0.
 member torch.nn.MultiheadAttention.merge_masks
 member torch.nn.MultiheadAttention.mtia Support for this hardware backend comes after 0.2.0.
-member torch.nn.MultiheadAttention.register_backward_hook
 member torch.nn.MultiheadAttention.share_memory
 member torch.nn.MultiheadAttention.to_empty
 member torch.nn.MultiheadAttention.type
@@ -1685,14 +1670,6 @@ class torch.nn.modules.module.Tensor
 class torch.nn.modules.module.device
 class torch.nn.modules.module.dtype
 name torch.nn.modules.module.is_traceable_wrapper_subclass
-name torch.nn.modules.module.register_module_backward_hook
-name torch.nn.modules.module.register_module_buffer_registration_hook
-name torch.nn.modules.module.register_module_forward_hook
-name torch.nn.modules.module.register_module_forward_pre_hook
-name torch.nn.modules.module.register_module_full_backward_hook
-name torch.nn.modules.module.register_module_full_backward_pre_hook
-name torch.nn.modules.module.register_module_module_registration_hook
-name torch.nn.modules.module.register_module_parameter_registration_hook
 class torch.nn.modules.normalization.CrossMapLRN2d
 class torch.nn.modules.normalization.LocalResponseNorm
 class torch.nn.modules.normalization.Module
@@ -1823,8 +1800,6 @@ name torch.optim.optimizer.Kwargs
 class torch.optim.optimizer.RemovableHandle
 name torch.optim.optimizer.StateDict
 name torch.optim.optimizer.TensorListList
-name torch.optim.optimizer.register_optimizer_step_post_hook
-name torch.optim.optimizer.register_optimizer_step_pre_hook
 module torch.optim.radam
 module torch.optim.rmsprop
 module torch.optim.rprop

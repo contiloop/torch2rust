@@ -269,7 +269,10 @@ pub fn with_hooks<'py>(
 ) -> PyResult<Object<'py>> {
     let py = slf.py();
     let mut all = PyTuple::new(py, [slf.clone()])?.add(args)?.cast_into::<PyTuple>()?;
-    for hook in hooks_of(slf, "_optimizer_step_pre_hooks")? {
+    let before = "_optimizer_step_pre_hooks";
+    for hook in
+        crate::nn::global_hooks::values(py, before)?.into_iter().chain(hooks_of(slf, before)?)
+    {
         let changed = hook.call1((slf, &all, &kwargs))?;
         if changed.is_none() {
             continue;
@@ -283,7 +286,9 @@ pub fn with_hooks<'py>(
         (all, kwargs) = changed;
     }
     let result = step(&all, &kwargs)?;
-    for hook in hooks_of(slf, "_optimizer_step_post_hooks")? {
+    let after = "_optimizer_step_post_hooks";
+    for hook in hooks_of(slf, after)?.into_iter().chain(crate::nn::global_hooks::values(py, after)?)
+    {
         hook.call1((slf, &all, &kwargs))?;
     }
     Ok(result)

@@ -481,6 +481,9 @@ fn split<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     crate::functional::split(r, tensor, 0)
 }
 
+fn register_post_accumulate_grad_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    super::graph::post_accumulate(r.py(), r.self_tensor(), &r.required(0)?)
+}
 fn register_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     python_hook::register_hook(r.self_object(), r.self_tensor(), &r.required(0)?)
 }
@@ -603,6 +606,12 @@ pub fn bindings() -> Vec<&'static Binding> {
             c"__reduce_ex__",
             ["__reduce_ex__(PyObject* proto)"],
             crate::serialization::reduce_ex
+        ),
+        binding!(
+            Tensor,
+            c"register_post_accumulate_grad_hook",
+            ["register_post_accumulate_grad_hook(PyObject* hook)"],
+            register_post_accumulate_grad_hook
         ),
         binding!(Tensor, c"register_hook", ["register_hook(PyObject* hook)"], register_hook),
         binding!(Tensor, c"__array__", ["__array__(PyObject* dtype=None)"], array),

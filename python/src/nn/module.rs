@@ -268,6 +268,7 @@ fn register_buffer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
             typename(&tensor)?
         )));
     }
+    let tensor = super::global_hooks::replace("_buffer_registration_hooks", slf, &name, tensor)?;
     buffers.set_item(&name, tensor)?;
     let hidden = slf.getattr(intern!(py, "_non_persistent_buffers_set"))?;
     hidden.call_method1(if is_persistent { "discard" } else { "add" }, (name,))?;
@@ -301,6 +302,12 @@ fn register_parameter<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
                  the forward() method."
             )));
         }
+        let param = super::global_hooks::replace(
+            "_parameter_registration_hooks",
+            slf,
+            &name,
+            param.to_owned(),
+        )?;
         parameters.set_item(name, param)?;
     } else {
         parameters.set_item(name, py.None())?;
@@ -318,7 +325,9 @@ fn add_module<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     }
     let modules = place(slf, "_modules")?;
     check_name(slf, "module", &name, &modules)?;
-    modules.set_item(name, module.map_or_else(|| none(py), |module| Ok(module.to_owned()))?)?;
+    let value = module.map_or_else(|| none(py), |module| Ok(module.to_owned()))?;
+    let value = super::global_hooks::replace("_module_registration_hooks", slf, &name, value)?;
+    modules.set_item(name, value)?;
     none(py)
 }
 
@@ -409,6 +418,8 @@ fn set_attribute<'py>(
     if is_module(value) {
         let modules = modules.ok_or_else(|| before_init("module"))?;
         remove(["_parameters", "_buffers"])?;
+        let value =
+            super::global_hooks::replace("_module_registration_hooks", slf, name, value.clone())?;
         modules.set_item(name, value)?;
         return none(py);
     }
@@ -418,6 +429,8 @@ fn set_attribute<'py>(
         if !value.is_none() {
             return Err(refuse("child module", "torch.nn.Module or None expected")?);
         }
+        let value =
+            super::global_hooks::replace("_module_registration_hooks", slf, name, value.clone())?;
         modules.set_item(name, value)?;
         return none(py);
     }
@@ -876,12 +889,14 @@ fn call<'py>(slf: &Bound<'py, PyAny>, call: CallArguments<'_, 'py>) -> PyResult<
         intern!(py, "_forward_hooks"),
         intern!(py, "_forward_pre_hooks"),
     ] {
+        let global = super::global_hooks::active(py, hooks.to_str()?)?
+            || super::global_hooks::active(py, "_legacy_backward_hooks")?;
         let hooks = match dict.get_item(hooks)? {
             Some(hooks) => hooks,
             // A module whose `__init__` has not called that of `Module`.
             None => slf.getattr(hooks)?,
         };
-        if hooks.is_truthy()? {
+        if global || hooks.is_truthy()? {
             let (args, kwargs) = pack(call)?;
             return hooks::call_with_hooks(slf, args, kwargs.unwrap_or_else(|| PyDict::new(py)));
         }
@@ -930,7 +945,24 @@ fn register_full_backward_pre_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Obj
     register_hook(r, "_backward_pre_hooks", Some(1), &[])
 }
 
+fn register_backward_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let module = r.self_object();
+    if module.getattr("_is_full_backward_hook")?.is_truthy()? {
+        return Err(PyRuntimeError::new_err(
+            "Cannot use both regular backward hooks and full backward hooks on a single Module.",
+        ));
+    }
+    module.setattr("_is_full_backward_hook", false)?;
+    register_hook(r, "_backward_hooks", None, &[])
+}
+
 fn register_full_backward_hook<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let flag = r.self_object().getattr("_is_full_backward_hook")?;
+    if !flag.is_none() && !flag.is_truthy()? {
+        return Err(PyRuntimeError::new_err(
+            "Cannot use both regular backward hooks and full backward hooks on a single Module.",
+        ));
+    }
     r.self_object().setattr("_is_full_backward_hook", true)?;
     register_hook(r, "_backward_hooks", Some(1), &[])
 }
@@ -1596,6 +1628,12 @@ fn bindings() -> Vec<&'static Binding> {
             ["register_full_backward_pre_hook(PyObject* hook, PyObject* prepend=False)"],
             register_full_backward_pre_hook,
             "Calls `hook(module, grad_output)` before the backward pass goes through the module."
+        ),
+        binding!(
+            Class,
+            c"register_backward_hook",
+            ["register_backward_hook(PyObject* hook)"],
+            register_backward_hook
         ),
         binding!(
             Class,

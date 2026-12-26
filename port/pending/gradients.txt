@@ -19,7 +19,6 @@ output_nr
 retain_grad
 retains_grad
 torch.Tensor.grad_dtype
-torch.Tensor.register_post_accumulate_grad_hook
 torch.Tensor.reinforce
 torch.Tensor.volatile
 torch.autograd.DeviceType
@@ -59,18 +58,6 @@ torch.autograd.grad_mode.no_grad.clone
 torch.autograd.grad_mode.set_grad_enabled.clone
 torch.autograd.grad_mode.set_multithreading_enabled
 torch.autograd.gradcheck
-torch.autograd.graph.GradientEdge
-torch.autograd.graph.Node.metadata
-torch.autograd.graph.Node.register_hook
-torch.autograd.graph.Node.register_prehook
-torch.autograd.graph.RemovableHandle
-torch.autograd.graph.allow_mutation_on_saved_tensors
-torch.autograd.graph.disable_saved_tensors_hooks
-torch.autograd.graph.get_gradient_edge
-torch.autograd.graph.increment_version
-torch.autograd.graph.register_multi_grad_hook
-torch.autograd.graph.save_on_cpu
-torch.autograd.graph.saved_tensors_hooks
 torch.autograd.graph.set_warn_on_accumulate_grad_stream_mismatch
 torch.autograd.is_multithreading_enabled
 torch.autograd.is_tensor_like
