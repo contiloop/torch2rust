@@ -104,6 +104,7 @@ from torch2rust._C import quint4x2 as quint4x2
 from torch2rust._C import quint8 as quint8
 from torch2rust._C import save as save
 from torch2rust._C import seed as seed
+from torch2rust._C import set_default_device as set_default_device
 from torch2rust._C import set_default_dtype as set_default_dtype
 from torch2rust._C import set_grad_enabled as set_grad_enabled
 from torch2rust._C import set_num_threads as set_num_threads

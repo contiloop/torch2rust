@@ -13,7 +13,6 @@ torch.Tensor.is_pinned
 torch.Tensor.pin_memory
 torch.Tensor.record_stream
 torch.accelerator.memory.empty_host_cache
-torch.accelerator.memory.reset_accumulated_memory_stats
 torch.backends.cpu
 torch.backends.cuda.allow_fp16_bf16_reduction_math_sdp
 torch.backends.cuda.can_use_cudnn_attention
@@ -93,7 +92,6 @@ torch.cuda.memory.max_memory_cached
 torch.cuda.memory.max_memory_reserved
 torch.cuda.memory.memory_snapshot
 torch.cuda.memory.reset_accumulated_host_memory_stats
-torch.cuda.memory.reset_accumulated_memory_stats
 torch.cuda.memory.reset_peak_host_memory_stats
 torch.cuda.memory.use_mem_pool
 torch.cuda.memory_usage
@@ -112,5 +110,4 @@ torch.has_mkl
 torch.has_openmp
 torch.has_spectral
 torch.init_num_threads
-torch.set_default_device
 torch.set_num_interop_threads

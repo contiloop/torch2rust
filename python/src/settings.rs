@@ -194,9 +194,41 @@ fn get_device(input: &Bound<'_, PyAny>) -> PyResult<i64> {
     let device = tensor_argument("get_device", input)?.device();
     Ok(if device.is_cpu() { -1 } else { i64::from(device.index()).max(0) })
 }
+thread_local! {
+    static DEFAULT_DEVICE: std::cell::Cell<Option<torch2rust::Device>> = const { std::cell::Cell::new(None) };
+}
+
+/// Only factories on PyTorch's device-context list inherit this value.
+/// Like-factories and conversions inherit the source tensor's device.
+pub(crate) fn factory_device(name: &str) -> Option<torch2rust::Device> {
+    match name {
+        "empty" | "empty_strided" | "ones" | "zeros" | "arange" | "eye" | "full" | "linspace"
+        | "rand" | "randn" | "randint" | "randperm" | "tensor" | "as_tensor" | "scalar_tensor" => {
+            DEFAULT_DEVICE.get()
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction(signature=(device,))]
+fn set_default_device(device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    DEFAULT_DEVICE.set(device.map(crate::device::unpack_device).transpose()?);
+    Ok(())
+}
+
 #[pyfunction]
 fn get_default_device(py: Python<'_>) -> PyResult<Bound<'_, crate::device::PyDevice>> {
-    crate::device::wrap_device(py, torch2rust::DeviceType::CPU.into())
+    let mut device = DEFAULT_DEVICE.get().unwrap_or(torch2rust::DeviceType::CPU.into());
+    if !device.has_index() {
+        if device.is_mps() {
+            device = torch2rust::mps::MPS;
+        }
+        if device.is_cuda() {
+            let index = without_gil(py, torch2rust::cuda::try_current_device)?;
+            device = torch2rust::Device::new(torch2rust::DeviceType::CUDA, index as i8);
+        }
+    }
+    crate::device::wrap_device(py, device)
 }
 #[pyfunction(signature=(device=None))]
 fn get_device_module<'py>(
@@ -226,6 +258,7 @@ fn get_device_module<'py>(
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(get_device, module)?)?;
     module.add_function(wrap_pyfunction!(get_default_device, module)?)?;
+    module.add_function(wrap_pyfunction!(set_default_device, module)?)?;
     module.add_function(wrap_pyfunction!(get_device_module, module)?)?;
     let is_tensor: Object<'_> = wrap_pyfunction!(is_tensor_, module)?.into_any();
     module.add("is_tensor", is_tensor)?;

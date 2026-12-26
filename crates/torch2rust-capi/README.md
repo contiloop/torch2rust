@@ -35,7 +35,7 @@ On macOS:
 
 ```sh
 cc -std=c11 -O2 -Iinclude example/mnist_mlp.c lib/libtorch2rust_c.a -framework Metal \
-    -framework Foundation -framework CoreFoundation -lobjc -liconv -o mnist_mlp_static
+    -framework Foundation -framework CoreFoundation -framework IOKit -lobjc -liconv -o mnist_mlp_static
 ./mnist_mlp_static --epochs 1
 ```
 

@@ -42,7 +42,7 @@ from .._C._cuda import (
     max_memory_allocated,
     memory_allocated,
     memory_reserved,
-    reset_peak_memory_stats,
+    reset_peak_memory_stats, reset_accumulated_memory_stats,
     seed,
     seed_all,
     set_device,

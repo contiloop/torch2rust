@@ -1143,6 +1143,9 @@ fn item_as_int(py: Python<'_>, tensor: &Tensor) -> PyResult<i64> {
 
 /// A type that an argument can have in Rust.
 pub trait FromArgument: Sized {
+    fn omitted(_args: &PythonArgs) -> Option<Self> {
+        None
+    }
     fn from_argument(args: &PythonArgs, i: usize) -> PyResult<Self>;
 }
 
@@ -1276,10 +1279,13 @@ impl FromArgument for MemoryFormat {
 }
 
 impl FromArgument for Device {
+    fn omitted(args: &PythonArgs) -> Option<Self> {
+        crate::settings::factory_device(args.signature.name)
+    }
     fn from_argument(args: &PythonArgs, i: usize) -> PyResult<Device> {
         match args.object(i) {
             Some(object) => unpack_device(&object),
-            None => Ok(torch2rust::DeviceType::CPU.into()),
+            None => Ok(Self::omitted(args).unwrap_or(torch2rust::DeviceType::CPU.into())),
         }
     }
 }
@@ -1295,7 +1301,7 @@ impl FromArgument for Generator {
 impl<T: FromArgument> FromArgument for Option<T> {
     fn from_argument(args: &PythonArgs, i: usize) -> PyResult<Option<T>> {
         if args.is_none(i) && matches!(args.param(i).default_value, "" | "None") {
-            return Ok(None);
+            return Ok(T::omitted(args));
         }
         T::from_argument(args, i).map(Some)
     }

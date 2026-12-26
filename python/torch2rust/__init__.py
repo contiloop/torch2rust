@@ -48,6 +48,7 @@ from ._C import (
     save,
     seed,
     set_default_dtype,
+    set_default_device,
     set_warn_always,
     set_grad_enabled,
     set_num_threads,

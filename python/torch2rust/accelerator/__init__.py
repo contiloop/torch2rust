@@ -10,7 +10,7 @@ from .._C._accelerator import set_device_index as set_device_idx
 from . import memory
 from .memory import (
     empty_cache, get_memory_info, max_memory_allocated, max_memory_reserved, memory_allocated,
-    memory_reserved, memory_stats, reset_peak_memory_stats,
+    memory_reserved, memory_stats, reset_peak_memory_stats, reset_accumulated_memory_stats,
 )
 
 

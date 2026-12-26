@@ -69,6 +69,7 @@ NOT_YET = {
 # Types whose name in Python is a word in lower case.
 RENAMED = {
     "mps.allocator_stats": "accelerator.memory_stats",
+    "mps.reset_accumulated_memory_stats": "accelerator.reset_accumulated_memory_stats",
     "mps.reset_peak_memory_stats": "accelerator.reset_peak_memory_stats",
     "mps.get_name": "backends.mps.get_name",
     "mps.get_core_count": "backends.mps.get_core_count",

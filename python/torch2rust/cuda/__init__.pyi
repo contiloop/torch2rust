@@ -38,6 +38,7 @@ from torch2rust._C._cuda import memory_reserved as memory_reserved
 from torch2rust._C._cuda import memory_stats as memory_stats
 from torch2rust._C._cuda import memory_stats_as_nested_dict as memory_stats_as_nested_dict
 from torch2rust._C._cuda import memory_summary as memory_summary
+from torch2rust._C._cuda import reset_accumulated_memory_stats as reset_accumulated_memory_stats
 from torch2rust._C._cuda import reset_peak_memory_stats as reset_max_memory_allocated
 from torch2rust._C._cuda import reset_peak_memory_stats as reset_max_memory_cached
 from torch2rust._C._cuda import reset_peak_memory_stats as reset_peak_memory_stats

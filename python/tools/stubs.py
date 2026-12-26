@@ -46,7 +46,7 @@ SOURCES = {
         C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
         FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
-        TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_dtype set_warn_always is_warn_always_enabled",
+        TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_device set_default_dtype set_warn_always is_warn_always_enabled",
         TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
         TORCH / "_tensor_str.py": "get_printoptions set_printoptions",
         TORCH / "serialization.py": "load",
@@ -87,7 +87,7 @@ ALIASES = {
     "_accelerator": """
 from collections import OrderedDict
 _device_t: TypeAlias = Device
-class Stream(Protocol):
+class _Stream(Protocol):
     @property
     def device(self) -> _device: ...
     def synchronize(self) -> None: ...
@@ -793,6 +793,8 @@ def native_stub(place):
         else:
             # PyTorch has written these in Python, so they have one signature, with types.
             lines += function_lines(name, sources.get(name, []), None if place in ALIASES else value)
+    if place == "_accelerator":
+        lines = [re.sub(r"\bStream\b", "_Stream", line) for line in lines]
     needs = ["Device", "DeviceLikeType", "FileLike", "Number", "_TensorOrOptionalTensors", "_TensorOrTensors", "_size"]
     names = ", ".join(needs)
     aliases = "_device: TypeAlias = device\n_dtype: TypeAlias = dtype\n_layout: TypeAlias = layout\n"

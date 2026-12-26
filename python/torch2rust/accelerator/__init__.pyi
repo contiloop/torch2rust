@@ -16,6 +16,7 @@ from torch2rust._C._accelerator import max_memory_reserved as max_memory_reserve
 from torch2rust._C._accelerator import memory_allocated as memory_allocated
 from torch2rust._C._accelerator import memory_reserved as memory_reserved
 from torch2rust._C._accelerator import memory_stats as memory_stats
+from torch2rust._C._accelerator import reset_accumulated_memory_stats as reset_accumulated_memory_stats
 from torch2rust._C._accelerator import reset_peak_memory_stats as reset_peak_memory_stats
 from torch2rust._C._accelerator import set_device_index as set_device_idx
 from torch2rust._C._accelerator import set_device_index as set_device_index

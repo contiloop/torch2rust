@@ -64,7 +64,7 @@ struct Stream;
 #[pymethods]
 impl Stream {
     #[new]
-    #[pyo3(signature=(priority=-1))]
+    #[pyo3(signature=(priority=-1), text_signature="(priority=-1)")]
     fn new(priority: i32) -> Self {
         let _ = priority;
         Self

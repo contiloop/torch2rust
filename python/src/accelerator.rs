@@ -92,13 +92,13 @@ impl DeviceIndex {
         }
         Ok(())
     }
+    #[pyo3(signature = (*exc_info))]
     fn __exit__(
         &mut self,
         py: Python<'_>,
-        _ty: &Bound<'_, PyAny>,
-        _value: &Bound<'_, PyAny>,
-        _tb: &Bound<'_, PyAny>,
+        exc_info: &Bound<'_, pyo3::types::PyTuple>,
     ) -> PyResult<()> {
+        let _ = exc_info;
         if let Some(old) = self.previous.pop()
             && !cfg!(target_os = "macos")
         {
@@ -230,6 +230,23 @@ counter!(memory_reserved, "reserved_bytes.all.current");
 counter!(max_memory_reserved, "reserved_bytes.all.peak");
 
 #[pyfunction(signature=(device_index=None, /))]
+fn reset_accumulated_memory_stats(
+    py: Python<'_>,
+    device_index: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let idx = checked(py, device_index)?;
+    if cfg!(target_os = "macos") {
+        without_gil(py, || {
+            mps::reset_accumulated_memory_stats();
+            Ok(())
+        })
+    } else {
+        py.import("torch2rust.cuda")?.call_method1("reset_accumulated_memory_stats", (idx,))?;
+        Ok(())
+    }
+}
+
+#[pyfunction(signature=(device_index=None, /))]
 fn reset_peak_memory_stats(
     py: Python<'_>,
     device_index: Option<&Bound<'_, PyAny>>,
@@ -279,6 +296,7 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
         memory_reserved,
         max_memory_reserved,
         reset_peak_memory_stats,
+        reset_accumulated_memory_stats,
         get_memory_info
     );
     Ok(())

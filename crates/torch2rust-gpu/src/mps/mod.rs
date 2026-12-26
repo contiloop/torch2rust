@@ -280,9 +280,11 @@ pub type Event = crate::event::Event;
 pub fn allocator_stats() -> std::collections::BTreeMap<&'static str, usize> {
     #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
     {
-        let [allocated, peak, reserved, peak_reserved] = ALLOCATOR.stats();
+        let [allocated, peak, reserved, peak_reserved, total, freed] = ALLOCATOR.stats();
         std::collections::BTreeMap::from([
             ("allocated_bytes.all.current", allocated),
+            ("allocated_bytes.all.allocated", total),
+            ("allocated_bytes.all.freed", freed),
             ("allocated_bytes.all.peak", peak),
             ("reserved_bytes.all.current", reserved),
             ("reserved_bytes.all.peak", peak_reserved),
@@ -293,12 +295,24 @@ pub fn allocator_stats() -> std::collections::BTreeMap<&'static str, usize> {
         let Some(device) = driver::device() else { return Default::default() };
         std::collections::BTreeMap::from([
             ("allocated_bytes.all.current", device.allocated_memory()),
+            ("allocated_bytes.all.allocated", device.allocated_totals().0),
+            ("allocated_bytes.all.freed", device.allocated_totals().1),
             ("allocated_bytes.all.peak", device.max_allocated_memory()),
             ("reserved_bytes.all.current", device.reserved_memory()),
         ])
     }
     #[cfg(not(target_os = "macos"))]
     Default::default()
+}
+
+/// Reset cumulative counts without changing live allocations or peaks.
+pub fn reset_accumulated_memory_stats() {
+    #[cfg(all(target_os = "macos", not(feature = "metal-native")))]
+    ALLOCATOR.reset_totals();
+    #[cfg(all(target_os = "macos", feature = "metal-native"))]
+    if let Some(device) = driver::device() {
+        device.reset_totals();
+    }
 }
 
 /// Start measuring high-water marks from the current allocation.

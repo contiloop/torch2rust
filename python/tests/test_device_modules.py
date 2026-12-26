@@ -70,3 +70,39 @@ def test_mps_allocator_peaks():
     assert a.memory_allocated() == before
     a.reset_peak_memory_stats()
     assert a.max_memory_allocated() == before
+
+
+@pytest.mark.parametrize("device", ["meta", "mps"])
+def test_default_device(device):
+    if device == "mps" and not torch2rust.mps.is_available():
+        pytest.skip("MPS unavailable")
+
+    def run(m):
+        cpu = m.ones(3, device="cpu")
+        try:
+            m.set_default_device(device)
+            return [str(m.get_default_device()), str(m.zeros(3).device),
+                    str(m.tensor([2]).device), str(m.empty_like(cpu).device),
+                    str(m.ones(2, device="cpu").device)]
+        finally:
+            m.set_default_device(None)
+
+    assert run(torch2rust) == run(torch)
+
+
+def test_allocator_accumulated_bytes():
+    if not torch2rust.mps.is_available():
+        pytest.skip("MPS unavailable")
+    a = torch2rust.accelerator
+    a.empty_cache()
+    a.reset_accumulated_memory_stats()
+    before = a.memory_allocated()
+    x = torch2rust.empty(2048, device="mps")
+    delta = a.memory_allocated() - before
+    assert a.memory_stats()["allocated_bytes.all.allocated"] == delta
+    del x
+    a.empty_cache()
+    assert a.memory_stats()["allocated_bytes.all.freed"] == delta
+    a.reset_accumulated_memory_stats()
+    assert a.memory_allocated() == before
+    assert a.memory_stats()["allocated_bytes.all.allocated"] == 0

@@ -183,6 +183,16 @@ fn max_memory_allocated(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> Py
 
 #[pyfunction]
 #[pyo3(signature = (device=None))]
+fn reset_accumulated_memory_stats(
+    py: Python<'_>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let _restore = select(device)?;
+    run(py, cuda::reset_accumulated_memory_stats)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
 fn reset_peak_memory_stats(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
     let _restore = select(device)?;
     run(py, cuda::reset_peak_memory_stats)
@@ -295,6 +305,7 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(memory_allocated, &module)?)?;
     module.add_function(wrap_pyfunction!(max_memory_allocated, &module)?)?;
     module.add_function(wrap_pyfunction!(reset_peak_memory_stats, &module)?)?;
+    module.add_function(wrap_pyfunction!(reset_accumulated_memory_stats, &module)?)?;
     module.add_function(wrap_pyfunction!(memory_reserved, &module)?)?;
     module.add_function(wrap_pyfunction!(manual_seed, &module)?)?;
     module.add_function(wrap_pyfunction!(manual_seed_all, &module)?)?;
