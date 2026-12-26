@@ -133,7 +133,8 @@ externally at once if this happens, and confirm deletion after every run. The sc
 for retrieval. Reconnecting cannot extend the first deadline. Only the public archive goes over SSH.
 
 Append any of `smoke operators special gradients training python bench` or a job such as `gpu_aten_ops.binary`,
-`gpu_ops.products` or `gpu_autograd_ops.unary`. With no selection all run, measurements last. Run the same command
+`gpu_ops.products` or `gpu_autograd_ops.unary`. Up to ten families run together, each with a 600 second limit and the same overall
+deadline. With no selection all run, measurements last and alone. Run the same command
 to resume within one instance and commit. Each finished job has a log and an exit file, including failures. A timeout
 is 124. The summary counts calls in the three parity suites. Other checks are reported by program. Unsupported calls
 include the documented GPU exclusions and missing number types. The family logs name them. A mismatch fails the job
