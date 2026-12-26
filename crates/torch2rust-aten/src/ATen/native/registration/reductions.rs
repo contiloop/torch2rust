@@ -31,6 +31,8 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        cov: correlation::cov,
+        corrcoef: correlation::corrcoef,
         trapezoid: |y,x,d| integration::samples(y,x,d,false),
         trapezoid_dx: |y,dx,d| integration::uniform(y,dx,d,false),
         cumulative_trapezoid: |y,x,d| integration::samples(y,x,d,true),
@@ -69,6 +71,8 @@ kernel_family! { reductions
         var_out: reduce_ops::var_out,
     }
     CompositeExplicitAutogradKernels {
+        logcumsumexp: crate::ops::_logcumsumexp::call,
+        logcumsumexp_out: crate::ops::_logcumsumexp_out::call,
         median_dim: |x,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Median(false)),
         nanmedian_dim: |x,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Median(true)),
         kthvalue: |x,n,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Kth(n)),
@@ -99,6 +103,9 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        bincount: |_,_,_| Err(no_data("bincount")),
+        _logcumsumexp: reduce_ops::logcumsumexp,
+        _logcumsumexp_out: reduce_ops::logcumsumexp_out,
         nonzero_static: indexing::nonzero_static,
         nonzero_static_out: indexing::nonzero_static_out,
         bucketize: bucketization::bucketize,

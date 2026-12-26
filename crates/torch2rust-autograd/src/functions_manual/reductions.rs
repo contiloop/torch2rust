@@ -434,3 +434,32 @@ pub fn aminmax_backward(
         (None, None) => zeros_like(x),
     }
 }
+
+pub fn logcumsumexp_backward(grad: &Tensor, x: &Tensor, y: &Tensor, dim: i64) -> Result<Tensor> {
+    if grad.dim() == 0 || grad.numel() == 0 {
+        return Ok(grad.shallow_clone());
+    }
+    let weighted = |log_grad: &Tensor| {
+        let rev = ops::flip::call(&log_grad.try_sub(y)?, &[dim])?;
+        let acc = ops::logcumsumexp::call(&rev, dim)?;
+        ops::flip::call(&acc, &[dim])?.try_add(x)?.try_exp()
+    };
+    if grad.is_complex() {
+        return conj(&weighted(&conj(grad)?.try_log()?)?);
+    }
+    let floor = -grad.dtype().float_limits().expect("floating gradient").1;
+    let magnitude = grad.try_abs()?.try_log()?;
+    let part =
+        |mask: &Tensor| weighted(&ops::where_scalarother::call(mask, &magnitude, floor.into())?);
+    part(&grad.try_gt_scalar(0)?)?.try_sub(&part(&grad.try_lt_scalar(0)?)?)
+}
+
+pub fn logcumsumexp_jvp(x: &Tensor, t: &Tensor, dim: i64) -> Result<Tensor> {
+    let exp = if x.is_complex() {
+        x.try_exp()?
+    } else {
+        x.try_sub(&ops::max_dim::call(x, dim, true)?.0)?.try_exp()?
+    };
+    let denominator = ops::cumsum::call(&exp, dim, None)?.try_add_scalar(1e-13)?;
+    ops::cumsum::call(&exp.try_mul(t)?, dim, None)?.try_div(&denominator)
+}

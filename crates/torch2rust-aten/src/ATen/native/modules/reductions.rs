@@ -16,3 +16,7 @@ pub mod weight_norm;
 pub mod unique;
 #[path = "../Bucketization.rs"]
 pub mod bucketization;
+#[path = "../Correlation.rs"]
+pub mod correlation;
+#[path = "../SummaryOps.rs"]
+pub mod summary_ops;

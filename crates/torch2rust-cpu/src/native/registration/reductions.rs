@@ -2,6 +2,9 @@
 
 kernel_family! { reductions
     CpuKernels {
+        bincount: torch2rust_aten::native::summary_ops::bincount,
+        _logcumsumexp: torch2rust_aten::native::reduce_ops::logcumsumexp,
+        _logcumsumexp_out: torch2rust_aten::native::reduce_ops::logcumsumexp_out,
         nonzero_static: torch2rust_aten::native::tensor_advanced_indexing::nonzero_static,
         nonzero_static_out: torch2rust_aten::native::tensor_advanced_indexing::nonzero_static_out,
         bucketize: torch2rust_aten::native::bucketization::bucketize,

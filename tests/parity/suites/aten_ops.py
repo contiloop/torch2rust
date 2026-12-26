@@ -369,6 +369,10 @@ def variants(calls):
             if len(result) != len(outs) or "size" not in result[0]:
                 continue
             given = {out: out_for(r["size"], [r["dtype"], r["dtype"], R.choice(COMPUTED)]) for out, r in zip(outs, result)}
+            # PyTorch 2.12.1 casts the output pointer to the input type in cpu_cum_base_kernel.
+            # A narrower output corrupts the heap. Test rejection in Rust alone (aten/tests/ops.rs).
+            if name == "_logcumsumexp" and given["out"]["dtype"] != arguments["self"]["dtype"]:
+                continue
             yield dict(original, op=f"{name}.{other}", args=arguments | given)
         inplace = getattr(torch.ops.aten, name + "_", None)
         for other in inplace.overloads() if inplace and "self" in arguments else []:

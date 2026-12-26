@@ -1087,3 +1087,53 @@ pub fn deprecated_aminmax_dim(x: &Tensor, dim: i64, keep: bool) -> Result<(Tenso
     warn_aminmax!();
     ops::aminmax::call(x, Some(dim), keep)
 }
+
+pub fn logcumsumexp(x: &Tensor, dim: i64) -> Result<Tensor> {
+    let out = ops::empty::call(&x.sizes(), Some(x.dtype()), None, Some(x.device()), None, None)?;
+    logcumsumexp_out(x, dim, &out)
+}
+
+pub fn logcumsumexp_out(x: &Tensor, dim: i64, out: &Tensor) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, x.dim(), true)?;
+    torch_check!(
+        x.dtype() == out.dtype() && x.device() == out.device(),
+        "logcumsumexp: expected matching type and device"
+    );
+    resize_output(out, &x.sizes())?;
+    if x.dim() == 0 || x.numel() == 0 {
+        return ops::copy_::call(out, x, false);
+    }
+    torch2rust_c10::torch_check_not_implemented!(
+        x.is_floating_point() || (x.is_complex() && x.dtype() != ScalarType::ComplexHalf),
+        "logcumsumexp not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    let n = x.try_size(dim)?;
+    let mut y = if x.dtype().is_reduced_floating_type() {
+        x.try_to(ScalarType::Float)?
+    } else {
+        x.shallow_clone()
+    };
+    // Each round doubles the prefix length. Subtract the larger real part
+    // before exponentiating so neither operand overflows.
+    let mut span = 1;
+    while span < n {
+        let a = ops::narrow::call(&y, dim, 0, n - span)?;
+        let b = ops::narrow::call(&y, dim, span, n - span)?;
+        let hi = ops::maximum::call(&ops::real::call(&a)?, &ops::real::call(&b)?)?;
+        let merged = if x.is_complex() {
+            let scale = ops::where_scalarother::call(&ops::isfinite::call(&hi)?, &hi, 0.into())?;
+            let u = a.try_sub(&scale)?.try_exp()?;
+            let v = b.try_sub(&scale)?.try_exp()?;
+            u.try_add(&v)?.try_log()?.try_add(&scale)?
+        } else {
+            let lo = ops::minimum::call(&a, &b)?;
+            let value = hi.try_add(&lo.try_sub(&hi)?.try_exp()?.try_log1p()?)?;
+            ops::where_self::call(&ops::isfinite::call(&hi)?, &value, &hi)?
+        };
+        y = ops::cat::call(&[ops::narrow::call(&y, dim, 0, span)?, merged], dim)?;
+        span = span.saturating_mul(2);
+    }
+    ops::copy_::call(out, &y, false)
+}

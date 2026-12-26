@@ -218,3 +218,23 @@ def fixed_nonzero():
             x = T(shape)
             yield call("nonzero_static", "cpu", self=x, size=n, fill_value=5)
             yield call("nonzero_static.out", "cpu", self=x, size=n, out=T([0], "int64"))
+
+
+def log_scan():
+    for x in (T([]), T([0]), T([3, 4]), T([2, 3], "int64"), T([4], value=[-900, -800, 800, 900])):
+        for name in ("logcumsumexp", "_logcumsumexp"):
+            yield call(name, "cpu", self=x, dim=-1)
+            yield call(name + ".out", "cpu", self=x, dim=0, out=T([0], x["dtype"]))
+
+
+def weighted_statistics():
+    for size in ([], [4], [2, 4], [2, 3, 4]):
+        x = T(size)
+        yield call("corrcoef", "cpu", self=x)
+        yield call("cov", "cpu", self=x, correction=0)
+        yield call("cov", "cpu", self=x, fweights=T([4], "int64", value=[1, 2, 0, 3]))
+        yield call("cov", "cpu", self=x, aweights=T([4], value=[0.5, 1.5, 2.0, 3.0]))
+    for values in ([], [3, 1, 0, 1], [2, -1]):
+        x = T([len(values)], "int64", value=values)
+        yield call("bincount", "cpu", self=x, minlength=2)
+        yield call("bincount", "cpu", self=x, weights=T([len(values)]))

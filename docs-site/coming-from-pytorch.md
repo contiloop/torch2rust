@@ -78,6 +78,7 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- PyTorch 2.12.1 on CPU can write past the end of `_logcumsumexp.out` when the output has a narrower element type than the input. torch2rust rejects a mismatched type before resizing or writing the output.
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
 
