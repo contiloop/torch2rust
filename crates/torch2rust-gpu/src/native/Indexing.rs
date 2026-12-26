@@ -37,7 +37,6 @@ use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
     Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_index,
-    torch_check_not_implemented,
 };
 
 /// Where the indices of element `position` lead, relative to its place without them, and whether they
@@ -478,18 +477,11 @@ impl<'a> Places<'a> {
         let has_values = self.has_other;
         let method = match (update, self.elem) {
             (Update::Replace, _) => Method::Replace,
-            (_, Elem::F16 | Elem::BF16) => {
-                torch_check_not_implemented!(
-                    false,
-                    "\"scatter\" with a reduction is not implemented for half precision on the GPU"
-                );
-                unreachable!()
-            }
             (Update::Multiply, _) => Method::MultiplyInTurn,
             (Update::Add, Elem::F32 | Elem::I32) => Method::Add,
             (Update::Add, Elem::I64) => Method::AddLong,
             (Update::Add, Elem::Bool) => Method::Or,
-            (Update::Add, Elem::U8) => Method::AddInTurn,
+            (Update::Add, _) => Method::AddInTurn,
         };
         let is_moved = method == Method::Replace && has_values;
         let kernel = Put {

@@ -557,6 +557,12 @@ pub(crate) fn max_pool2d_backward_kernel(
     indices: &Tensor,
     grad_input: &Tensor,
 ) -> Result<()> {
+    if grad_input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        max_pool2d_backward_kernel(params, &opmath::input(grad_output)?, indices, &outputs.output(grad_input)?)?;
+        return outputs.finish();
+    }
     let Pool2dParams { kernel, stride, dilation, .. } = *params;
     let is_small = |dim: usize| kernel[dim] <= 2 * stride[dim] && stride[dim] <= MAX_STRIDE;
     let is_float = grad_input.dtype() == ScalarType::Float;
@@ -633,6 +639,16 @@ pub(super) fn add_last_step(pooling: Half, step: LastStep) -> Option<Pair> {
 /// Runs a kernel for means. `images` and `means` have the sizes of the input and the output of the pooling,
 /// and the command writes one of them.
 fn mean(averages: &Averages, images: &Tensor, means: &Tensor, is_backward: bool) -> Result<()> {
+    if images.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        if is_backward {
+            mean(averages, &outputs.output(images)?, &opmath::input(means)?, true)?;
+        } else {
+            mean(averages, &opmath::input(images)?, &outputs.output(means)?, false)?;
+        }
+        return outputs.finish();
+    }
     let name = if is_backward { "avg_pool2d_backward" } else { "avg_pool2d" };
     Elem::floating(images.dtype(), name)?;
     let (from, to) = if is_backward { (means, images) } else { (images, means) };

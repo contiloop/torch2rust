@@ -1597,6 +1597,13 @@ pub(crate) fn convolution_kernel(
     bias: Option<&Tensor>,
     out: &Tensor,
 ) -> Result<()> {
+    if input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        convolution_kernel(params, &opmath::input(input)?, &opmath::input(weight)?,
+        opmath::optional(bias)?.as_ref(), &outputs.output(out)?)?;
+        return outputs.finish();
+    }
     Elem::floating(input.dtype(), "convolution")?;
     convolve(&Shape::new(params, input, weight, out), false, input, weight, bias, out)
 }
@@ -1608,6 +1615,17 @@ pub(crate) fn convolution_backward_kernel(
     weight: &Tensor,
     grads: &ConvolutionGrads,
 ) -> Result<()> {
+    if input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        convolution_backward_kernel(params, &opmath::input(grad_output)?, &opmath::input(input)?, &opmath::input(weight)?,
+            &ConvolutionGrads {
+                input: outputs.optional(grads.input)?.as_ref(),
+                weight: outputs.optional(grads.weight)?.as_ref(),
+                bias: outputs.optional(grads.bias)?.as_ref(),
+            })?;
+        return outputs.finish();
+    }
     Elem::floating(input.dtype(), "convolution_backward")?;
     let shape = Shape::new(params, input, weight, grad_output);
     let mut bias = grads.bias;

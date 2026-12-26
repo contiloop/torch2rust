@@ -5,6 +5,10 @@ from suites.gpu_ops import LAYOUTS, T, V, call, indices
 
 
 def losses():
+    for dtype in ("float16", "bfloat16"):
+        args = dict(self=T([5, 7], dtype), target=V([0, 2, 5, 3, 1]), weight=None, reduction=1, ignore_index=-100)
+        yield call("nll_loss_forward", **args)
+        yield call("nll_loss_backward", grad_output=V(1.0, dtype), total_weight=V(5.0, dtype), **args)
     shapes = [[1, 3], [64, 10], [1025, 7], [3, 5, 40, 50]]
     shapes = list(itertools.product(shapes, LAYOUTS)) + [([33_000, 3], LAYOUTS[0]), ([2, 3, 130, 130], LAYOUTS[0])]
     for (size, layout), reduction in itertools.product(shapes, [0, 1, 2]):
@@ -22,6 +26,10 @@ def losses():
 
 
 def batch_norms():
+    for dtype in ("float16", "bfloat16"):
+        x = T([2, 3, 4, 5], dtype)
+        yield call("native_batch_norm", input=x, running_mean=None, running_var=None, weight=None, bias=None,
+                   training=True, momentum=0.1, eps=1e-5)
     # The parts of a channel have 8192 elements.
     for size in [(2, 3), (64, 100), (7, 3, 5), (5, 33, 9, 11), (4, 5, 64, 65), (3, 2, 100, 90)]:
         x, one = T(size), T([size[1]])
@@ -33,6 +41,12 @@ def batch_norms():
 
 
 def normalizations():
+    for dtype in ("float16", "bfloat16"):
+        x = T([2, 4, 5], dtype)
+        yield call("native_layer_norm", input=x, normalized_shape=[5], weight=None, bias=None, eps=1e-5)
+        yield call("native_group_norm", input=x, N=2, C=4, HxW=5, group=2, weight=None, bias=None, eps=1e-5)
+        yield call("native_layer_norm_backward", grad_out=x, input=x, normalized_shape=[5], weight=None, bias=None,
+                   mean=T([2, 4, 1], dtype), rstd=T([2, 4, 1], dtype), output_mask=[True, False, False])
     # Up to 511 elements, a plane has a row, and 8 planes from then on. Up to 256 elements, a group has 32 rows.
     sizes = [(3, 1), (7, 31), (90, 128), (5, 511), (4, 512), (2, 5000), (3000, 10), (31, 33), (32, 65), (33, 256), (33, 257)]
     for (rows, length), layout in itertools.product(sizes, LAYOUTS):
@@ -65,6 +79,9 @@ def embeddings():
 
 
 def attentions():
+    for dtype in ("float16", "bfloat16"):
+        x = T([1, 2, 9, 8], dtype)
+        yield call("scaled_dot_product_attention", query=x, key=x, value=x)
     # Tiles have 32 places. The sizes are on both sides of that, and of the widths that have other kernels.
     shapes = [(2, 3, 33, 40, 8), (2, 4, 64, 64, 32), (1, 2, 65, 63, 5), (1, 1, 130, 300, 64), (1, 2, 1, 100, 96), (2, 1, 31, 32, 128),
               (1, 2, 70, 90, 128), (1, 1, 40, 50, 168), (1, 1, 40, 50, 200), (1, 1, 35, 33, 169)]  # fmt: skip

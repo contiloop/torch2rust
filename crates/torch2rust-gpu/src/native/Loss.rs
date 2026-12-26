@@ -505,6 +505,16 @@ pub(crate) fn nll_kernel(
     out: &Tensor,
     total_weight: &Tensor,
 ) -> Result<()> {
+    if inputs.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        nll_kernel(&NllLossInputs {
+            input: opmath::input(&inputs.input)?,
+            weight: opmath::optional(inputs.weight.as_ref())?,
+            ..*inputs
+        }, &outputs.output(out)?, &outputs.output(total_weight)?)?;
+        return outputs.finish();
+    }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
     Elem::floating(input.dtype(), "nll_loss")?;
     // A single row without a batch has one loss in any case.
@@ -616,6 +626,16 @@ pub(crate) fn nll_gradient_kernel(
     total_weight: &Tensor,
     grad_input: &Tensor,
 ) -> Result<()> {
+    if inputs.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        nll_gradient_kernel(&NllLossInputs {
+            input: opmath::input(&inputs.input)?,
+            weight: opmath::optional(inputs.weight.as_ref())?,
+            ..*inputs
+        }, &opmath::input(grad_output)?, &opmath::input(total_weight)?, &outputs.output(grad_input)?)?;
+        return outputs.finish();
+    }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
     Elem::floating(input.dtype(), "nll_loss_backward")?;
     let is_simple = grad_input.dim() == 2
@@ -678,6 +698,16 @@ pub(crate) fn nll_backward_kernel(
     total_weight: &Tensor,
     grad_input: &Tensor,
 ) -> Result<()> {
+    if inputs.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        nll_backward_kernel(&NllLossInputs {
+            input: opmath::input(&inputs.input)?,
+            weight: opmath::optional(inputs.weight.as_ref())?,
+            ..*inputs
+        }, &opmath::input(grad_output)?, &opmath::input(total_weight)?, &outputs.updated(Some(grad_input))?.expect("given gradient"))?;
+        return outputs.finish();
+    }
     let NllLossInputs { input, target, weight, reduction, ignore_index } = inputs;
     Elem::floating(input.dtype(), "nll_loss_backward")?;
     let is_reduced = *reduction != Reduction::None;

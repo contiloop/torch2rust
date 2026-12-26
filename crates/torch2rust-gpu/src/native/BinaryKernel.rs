@@ -279,6 +279,19 @@ pub(crate) fn binary_kernel(iter: &TensorIterator, op: Binary) -> Result<()> {
     elementwise(iter, compute, op, &[])
 }
 
+// The MPS scalar-alpha kernel rounds the product before the addition.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Scaled(Elem);
+
+impl super::loops::Operation for Scaled {
+    fn expand(&self, scope: &cubecl::ir::Scope, x: &[super::loops::V]) -> smallvec::SmallVec<[super::loops::V; 2]> {
+        use super::loops::{T, round_to_storage};
+        let product = mul::expand::<T>(scope, x[1], x[2]);
+        let rounded = round_to_storage::expand(scope, product, self.0);
+        smallvec::smallvec![add::expand::<T>(scope, x[0], rounded)]
+    }
+}
+
 /// `a + alpha * b`. For `sub`, `alpha` is negated.
 pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
     // The shape function has looked at the type of the output, which can be another one here.
@@ -290,12 +303,15 @@ pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
     } else {
         let compute = Elem::computed(iter.common_dtype(), "add")?;
         let alpha = checked(alpha, iter.common_dtype())?;
+        if iter.common_device().is_mps() && compute != compute.opmath() {
+            return elementwise(iter, compute, Scaled(compute), &[alpha]);
+        }
         elementwise(iter, compute, Binary::AddScaled, &[alpha])
     }
 }
 
 pub(crate) fn real_binary_kernel(iter: &TensorIterator, op: RealBinary) -> Result<()> {
-    let compute = Elem::floating(iter.common_dtype(), &format!("{op:?}"))?;
+    let compute = Elem::real(iter.common_dtype(), &format!("{op:?}"))?;
     elementwise(iter, compute, op, &[])
 }
 

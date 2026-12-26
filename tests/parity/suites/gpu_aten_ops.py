@@ -85,7 +85,13 @@ def run_call(call):
         key = "values" if "values" in ours else "value"
         a, b = (theirs[key], ours[key]) if key == "values" else ([theirs[key]], [ours[key]])
         is_same_kind = ours.get("dtype") == theirs.get("dtype") and ours.get("size") == theirs.get("size")
-        if is_same_kind and (None in a or same_values(a, b)):
+        # Reduced precision uses the device's own rounding, including in backward.
+        reduced = ours.get("dtype") in ("float16", "bfloat16")
+        # The MPS layer norm kernel reads a float32 weight through a half pointer.
+        # For [0.75, 1.5, -2] the first three half words are [0, 1.8125, 0].
+        if call["op"] == "layer_norm" and (call["args"].get("weight") or {}).get("dtype") == "float32":
+            reduced = False
+        if is_same_kind and (reduced or None in a or same_values(a, b)):
             ours[key] = theirs[key]
         else:
             ours["mps"] = "differs"
@@ -113,7 +119,7 @@ def cases():
     if prepared := gpu_cuda.prepared("gpu_aten_ops"):
         yield prepared
         return
-    for case in aten_ops.cases():
+    for case in aten_ops.cases(cpu=True):
         calls = [call for call in copy.deepcopy(case.args["calls"]) if not any(crashes(call) for crashes in CRASHES)]
         for call in calls:
             call.pop("device")

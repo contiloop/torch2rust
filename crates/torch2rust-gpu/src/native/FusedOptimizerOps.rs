@@ -212,7 +212,7 @@ fn run_line(
     numbers: &[f64],
 ) -> Result<()> {
     let param = operands.meta(0);
-    let compute = Elem::floating(param.dtype(), "fused optimizers")?;
+    let compute = Elem::real(param.dtype(), "fused optimizers")?;
     let locked = operands.lock()?;
     let line = order.clone().map(|arg| (locked.ptr(arg), compute.nbytes() as i64));
     let nest = LoopNest::line(line, num_outputs, param.numel());
@@ -224,7 +224,7 @@ fn run_line(
     let elems: SmallVec<[Elem; 5]> = SmallVec::from_elem(compute, memory.len());
     let numbers: SmallVec<[Scalar; 7]> = numbers.iter().map(|x| Scalar::Double(*x)).collect();
     let mut queue = queue(param.device())?;
-    run(&mut queue, &nest, &elems, &memory, compute, operation, &numbers)
+    run(&mut queue, &nest, &elems, &memory, compute.opmath(), operation, &numbers)
 }
 
 /// Sends the commands for all parameters together.

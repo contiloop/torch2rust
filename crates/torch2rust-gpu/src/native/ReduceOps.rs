@@ -564,7 +564,7 @@ impl<'a> Reduction<'a> {
             map,
             combine,
             finish,
-            state: a.elem,
+            state: a.elem.opmath(),
             a,
             b,
             out,
@@ -618,6 +618,10 @@ impl<'a> Reduction<'a> {
             (Combine::Min, Elem::F32) => f64::INFINITY.into(),
             (Combine::Max, Elem::I64) => i64::MIN.into(),
             (Combine::Min, Elem::I64) => i64::MAX.into(),
+            (Combine::Max, Elem::I8) => i64::from(i8::MIN).into(),
+            (Combine::Min, Elem::I8) => i64::from(i8::MAX).into(),
+            (Combine::Max, Elem::I16) => i64::from(i16::MIN).into(),
+            (Combine::Min, Elem::I16) => i64::from(i16::MAX).into(),
             (Combine::Max, Elem::I32) => i32::MIN.into(),
             (Combine::Min, Elem::I32) => i32::MAX.into(),
             (Combine::Max, _) => Scalar::Long(0),
@@ -784,7 +788,7 @@ pub(crate) fn norm_kernel(iter: &TensorIterator, order: f64) -> Result<()> {
 
 /// The variance, or its square root: the mean first, and then the squared distances from it.
 pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bool) -> Result<()> {
-    let elem = Elem::floating(iter.common_dtype(), "std")?;
+    let elem = Elem::real(iter.common_dtype(), "std")?;
     let device = iter.common_device();
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
@@ -796,6 +800,7 @@ pub(crate) fn variance_kernel(iter: &TensorIterator, correction: f64, is_std: bo
     let is_reduced = |dim: usize| out_walk.strides[dim] == 0;
     let count: i64 =
         (0..dims.rank()).filter(|dim| !is_reduced(*dim)).map(|dim| dims.sizes[dim]).product();
+    let elem = elem.opmath();
     let mean = get_allocator(device.device_type())?.allocate(count as usize * elem.nbytes())?;
     let mean = Operand { memory: &mean, elem };
     let mut step = 1;
@@ -860,7 +865,7 @@ fn reduce_pair(
         combine,
         Finish::Nothing,
     );
-    reduction.state = state;
+    reduction.state = state.opmath();
     reduction.run(a.device())
 }
 

@@ -396,8 +396,7 @@ def cases(*, cpu=False):
     everything = []
     for make_calls in operators.makers("aten", "metadata", "late"):
         calls = list(make_calls())
-        # gpu_aten_ops reuses these families. Keep its dtype set until the
-        # GPU has kernels for the extra integer types.
+        # Backends with storage kernels compare conversions for all real types.
         if cpu and make_calls.__name__ == "conversions":
             from suites.aten.core import numeric_conversions
 

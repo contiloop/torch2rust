@@ -317,7 +317,7 @@ impl<K: Steps> CubeKernel for Built<K> {
             .collect();
         let mut numbers: Vec<Vec<V>> = Vec::new();
         for (step, _) in &steps {
-            builder.register_type::<T>(step.compute().ty());
+            builder.register_type::<T>(step.compute().opmath().ty());
             let operands = step.operands().iter();
             let operands = operands.filter(|operand| operand.layout == Layout::Number);
             numbers.push(operands.map(|_| number(&mut builder, step.compute())).collect());
@@ -335,7 +335,7 @@ impl<K: Steps> CubeKernel for Built<K> {
             // The newest element for each place, in the type that it has in memory.
             let mut elements: Vec<Option<NativeExpand<M>>> = vec![None; places.len()];
             for ((step, step_places), numbers) in steps.iter().zip(&numbers) {
-                scope.register_type::<T>(step.compute().ty());
+                scope.register_type::<T>(step.compute().opmath().ty());
                 let mut numbers = numbers.iter().copied();
                 let first = if step.reads_outputs() { 0 } else { step.outputs() };
                 let mut values: Vec<V> = Vec::new();
@@ -365,6 +365,12 @@ impl<K: Steps> CubeKernel for Built<K> {
                 for (arg, result) in results.into_iter().enumerate() {
                     let elem = step.operands()[arg].elem;
                     scope.register_type::<M>(elem.ty());
+                    // An out tensor can be wider than the operator's result.
+                    let result = if elem != step.compute() {
+                        round_to_storage::expand(scope, result, step.compute())
+                    } else {
+                        result
+                    };
                     let wraps = elem == Elem::U8 && step.compute().is_float();
                     let element = encode::expand(scope, result, elem == Elem::Bool, wraps);
                     elements[usize::from(step_places[arg])] = Some(element);
@@ -462,6 +468,17 @@ fn decode(value: M, #[comptime] is_bool: bool) -> T {
 #[cube]
 fn separate(value: T, is_inside: bool, #[comptime] number: i64) -> T {
     select(is_inside, value, T::from_int(number))
+}
+
+#[cube]
+pub(super) fn round_to_storage(value: T, #[comptime] elem: Elem) -> T {
+    if comptime!(elem == Elem::F16) {
+        T::cast_from(torch2rust_c10::f16::cast_from(value))
+    } else if comptime!(elem == Elem::BF16) {
+        T::cast_from(torch2rust_c10::bf16::cast_from(value))
+    } else {
+        value
+    }
 }
 
 #[cube]

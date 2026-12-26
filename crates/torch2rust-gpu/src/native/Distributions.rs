@@ -81,9 +81,9 @@ enum Distribution {
 }
 
 #[cube]
-fn write_real<E: Numeric>(
+fn write_real<E: Numeric, P: Numeric>(
     out: &mut [E],
-    probabilities: &[f32],
+    probabilities: &[P],
     position: u32,
     count: u32,
     x: f32,
@@ -99,14 +99,14 @@ fn write_real<E: Numeric>(
         let result = if comptime![distribution == Distribution::Uniform] {
             let y = a + (b - a) * x;
             // Rounding can reach the upper bound.
-            E::cast_from(select(y >= b, a, y))
+            E::cast_from(select(f32::cast_from(E::cast_from(y)) >= b, a, y))
         } else if comptime![distribution == Distribution::Normal] {
             E::cast_from(a + b * x)
         } else if comptime![distribution == Distribution::Bernoulli] {
             E::cast_from(x < a)
         } else {
             let p = probabilities[offset_of(position, sizes, p_strides) as usize];
-            E::cast_from(x < p)
+            E::cast_from(x < f32::cast_from(p))
         };
         out[place as usize] = result;
     }
@@ -114,9 +114,9 @@ fn write_real<E: Numeric>(
 
 /// Each thread writes four elements.
 #[cube(launch_unchecked)]
-fn random_real<E: Numeric>(
+fn random_real<E: Numeric, P: Numeric>(
     out: &mut [E],
-    probabilities: &[f32],
+    probabilities: &[P],
     words: Sequence<u32>,
     count: u32,
     sizes: Sequence<u32>,
@@ -126,6 +126,7 @@ fn random_real<E: Numeric>(
     b: f32,
     #[comptime] distribution: Distribution,
     #[define(E)] _e: ElemType,
+    #[define(P)] _p: ElemType,
 ) {
     let thread = ABSOLUTE_POS_X;
     let first = thread * 4;
@@ -149,7 +150,7 @@ fn random_real<E: Numeric>(
         }
         #[unroll]
         for i in 0..4u32 {
-            write_real::<E>(
+            write_real::<E, P>(
                 out,
                 probabilities,
                 first + i,
@@ -239,7 +240,7 @@ fn random_permutation<E: Numeric>(
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Random {
-    Real { elem: Elem, rank: u8, distribution: Distribution },
+    Real { elem: Elem, probability: Elem, rank: u8, distribution: Distribution },
     Integer { elem: Elem, rank: u8, is_full: bool },
     Permutation { elem: Elem },
 }
@@ -249,7 +250,7 @@ impl Kernel for Random {
         let (device, properties) = target.properties();
         let settings = target.settings([UNITS, 1, 1]);
         match self {
-            Random::Real { elem, rank, distribution } => Box::new(random_real::RandomReal::new(
+            Random::Real { elem, probability, rank, distribution } => Box::new(random_real::RandomReal::new(
                 settings,
                 device,
                 properties,
@@ -264,6 +265,7 @@ impl Kernel for Random {
                 (),
                 *distribution,
                 elem.ty(),
+                probability.ty(),
             )),
             Random::Integer { elem, rank, is_full } => {
                 Box::new(random_integer::RandomInteger::new(
@@ -315,7 +317,8 @@ fn real(
     let device = iter.common_device();
     let threads = count.div_ceil(4);
     let counters = Counters::take(generator, device, threads.into())?;
-    let kernel = Random::Real { elem, rank: dims.rank() as u8, distribution };
+    let probability = if iter.ntensors() > 1 { Elem::real(iter.dtype(1), "bernoulli_")? } else { elem };
+    let kernel = Random::Real { elem, probability, rank: dims.rank() as u8, distribution };
     let locked = iter.lock()?;
     let memory = |arg: usize| locked.guard().data_ptr(iter.meta(arg).storage()?);
     // Without a tensor of probabilities, the argument is not used.
@@ -339,7 +342,7 @@ pub(crate) fn uniform_kernel(
     to: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    Elem::floating(iter.dtype(0), "uniform_")?;
+    Elem::real(iter.dtype(0), "uniform_")?;
     real(iter, Distribution::Uniform, (from, to), generator)
 }
 
@@ -349,7 +352,7 @@ pub(crate) fn normal_kernel(
     std: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    Elem::floating(self_.dtype(), "normal_")?;
+    Elem::real(self_.dtype(), "normal_")?;
     let iter = torch2rust_aten::TensorIteratorConfig::nullary_op(self_).build()?;
     real(&iter, Distribution::Normal, (mean, std), generator)
 }
@@ -366,7 +369,7 @@ pub(crate) fn bernoulli_tensor_kernel(
     iter: &TensorIterator,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    Elem::floating(iter.dtype(1), "bernoulli_")?;
+    Elem::real(iter.dtype(1), "bernoulli_")?;
     real(iter, Distribution::BernoulliTensor, (0.0, 0.0), generator)
 }
 

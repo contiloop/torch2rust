@@ -422,7 +422,7 @@ const SIDE: u32 = 32;
 
 /// Every tensor has three strides, to the next row, column and matrix.
 #[cube(launch_unchecked)]
-fn multiply_element<E: Numeric>(
+fn multiply_element<E: Numeric, S: Numeric>(
     a: &[E],
     b: &[E],
     old: &[E],
@@ -446,6 +446,7 @@ fn multiply_element<E: Numeric>(
     beta: InputScalar,
     #[comptime] kind: ElementKind,
     #[define(E)] _e: ElemType,
+    #[define(S)] _s: ElemType,
 ) {
     let (y, x) = (UNIT_POS / SIDE, UNIT_POS % SIDE);
     let (row, column) = (CUBE_POS_Y * SIDE + y, CUBE_POS_X * SIDE + x);
@@ -454,7 +455,7 @@ fn multiply_element<E: Numeric>(
     let mut a_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
     let mut b_block = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
 
-    let mut sum = E::from_int(0);
+    let mut sum = S::from_int(0);
     let mut start = 0u32;
     while start < k {
         sync_cube();
@@ -470,26 +471,26 @@ fn multiply_element<E: Numeric>(
         if row < m && column < n {
             for step in 0..clamp_max(k - start, SIDE) {
                 let (a, b) = (y * SIDE + step, step * SIDE + x);
-                sum = add_product::<E>(a_block[a as usize], b_block[b as usize], sum, kind);
+                sum = add_product::<S>(S::cast_from(a_block[a as usize]), S::cast_from(b_block[b as usize]), sum, kind);
             }
         }
         start += SIDE;
     }
     if row < m && column < n {
-        let mut value = alpha.get::<E>() * sum;
+        let mut value = alpha.get::<S>() * sum;
         if kind.has_old {
             let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
-            value += beta.get::<E>() * old[place as usize];
+            value += beta.get::<S>() * S::cast_from(old[place as usize]);
         }
         let place = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
-        out[place as usize] = value;
+        out[place as usize] = E::cast_from(value);
     }
 }
 
 /// For outputs with few rows or columns. A group computes 32 elements, each with 32 threads, which
 /// take turns along the inner dimension.
 #[cube(launch_unchecked)]
-fn multiply_narrow<E: Numeric>(
+fn multiply_narrow<E: Numeric, S: Numeric>(
     a: &[E],
     b: &[E],
     old: &[E],
@@ -513,6 +514,7 @@ fn multiply_narrow<E: Numeric>(
     beta: InputScalar,
     #[comptime] kind: ElementKind,
     #[define(E)] _e: ElemType,
+    #[define(S)] _s: ElemType,
 ) {
     let mut own = UNIT_POS % SIDE;
     let mut lane = UNIT_POS / SIDE;
@@ -525,14 +527,14 @@ fn multiply_narrow<E: Numeric>(
     let column = element - row * n;
     let is_inside = row < m;
 
-    let mut sums = Shared::<[E]>::new_slice((SIDE * SIDE) as usize);
-    let mut sum = E::from_int(0);
+    let mut sums = Shared::<[S]>::new_slice((SIDE * SIDE) as usize);
+    let mut sum = S::from_int(0);
     if is_inside {
         let mut a_place = CUBE_POS_Z * a_matrix + row * a_row + lane * a_step;
         let mut b_place = CUBE_POS_Z * b_matrix + column * b_column + lane * b_step;
         let mut step = lane;
         while step < k {
-            sum = add_product::<E>(a[a_place as usize], b[b_place as usize], sum, kind);
+            sum = add_product::<S>(S::cast_from(a[a_place as usize]), S::cast_from(b[b_place as usize]), sum, kind);
             a_place += SIDE * a_step;
             b_place += SIDE * b_step;
             step += SIDE;
@@ -544,13 +546,13 @@ fn multiply_narrow<E: Numeric>(
         for other in 1..SIDE {
             sum += sums[(own * SIDE + other) as usize];
         }
-        let mut value = alpha.get::<E>() * sum;
+        let mut value = alpha.get::<S>() * sum;
         if kind.has_old {
             let place = CUBE_POS_Z * old_matrix + row * old_row + column * old_column;
-            value += beta.get::<E>() * old[place as usize];
+            value += beta.get::<S>() * S::cast_from(old[place as usize]);
         }
         let place = CUBE_POS_Z * out_matrix + row * out_row + column * out_column;
-        out[place as usize] = value;
+        out[place as usize] = E::cast_from(value);
     }
 }
 
@@ -604,6 +606,7 @@ impl Kernel for Element {
                     scalar(),
                     self.kind,
                     self.elem.ty(),
+                    self.elem.opmath().ty(),
                 ))
             };
         }
@@ -993,8 +996,7 @@ pub(crate) fn multiply(
 }
 
 /// The variants of the operators above for which the caller names the type of the result. Only those
-/// for `float16` and `bfloat16` can have another one than their inputs, and those are not computed on
-/// GPUs here.
+/// for `float16` and `bfloat16` can have another one than their inputs.
 pub(crate) fn multiply_as(
     old: Option<(&Tensor, Scalar)>,
     a: &Tensor,
@@ -1040,7 +1042,13 @@ pub(crate) fn multiply_as(
             &new
         }
     };
-    multiply(old, a, b, alpha, out)?;
+    if is_half && (out_dtype != a.dtype() || old.is_some_and(|(x, _)| x.dtype() != a.dtype())) {
+        let addend = old.map(|(x, beta)| x.try_to(ScalarType::Float).map(|v| (v, beta))).transpose()?;
+        let old = addend.as_ref().map(|(x, beta)| (x, *beta));
+        multiply(old, &a.try_to(ScalarType::Float)?, &b.try_to(ScalarType::Float)?, alpha, out)?;
+    } else {
+        multiply(old, a, b, alpha, out)?;
+    }
     Ok(out.shallow_clone())
 }
 

@@ -13,6 +13,7 @@ mod elem;
 mod last_step;
 #[path = "Loops.rs"]
 pub(crate) mod loops;
+mod opmath;
 mod planes;
 
 use torch2rust_aten::{kernel_family, kernel_table};

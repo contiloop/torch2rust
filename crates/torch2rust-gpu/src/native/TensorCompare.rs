@@ -300,7 +300,11 @@ impl Round<'_> {
             .dims(&self.input.1.strides)
             .dims(&values.1.strides)
             .dims(&self.places.1.strides);
-        queue.push(match (self.elem, self.is_max) {
+        queue.push(match (self.elem.opmath(), self.is_max) {
+            (Elem::I8, true) => command.i64(i8::MIN.into()),
+            (Elem::I8, false) => command.i64(i8::MAX.into()),
+            (Elem::I16, true) => command.i64(i16::MIN.into()),
+            (Elem::I16, false) => command.i64(i16::MAX.into()),
             (Elem::F32, true) => command.f32(f32::NEG_INFINITY),
             (Elem::F32, false) => command.f32(f32::INFINITY),
             (Elem::I64, true) => command.i64(i64::MIN),

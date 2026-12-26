@@ -37,6 +37,11 @@ pub(crate) enum Elem {
     BF16,
     I64,
     I32,
+    I16,
+    I8,
+    U64,
+    U32,
+    U16,
     U8,
     /// One byte. Memory that was never written can hold any value, and all but 0 mean true.
     Bool,
@@ -51,6 +56,11 @@ impl Elem {
             ScalarType::BFloat16 => Elem::BF16,
             ScalarType::Long => Elem::I64,
             ScalarType::Int => Elem::I32,
+            ScalarType::Char => Elem::I8,
+            ScalarType::Short => Elem::I16,
+            ScalarType::UInt16 => Elem::U16,
+            ScalarType::UInt32 => Elem::U32,
+            ScalarType::UInt64 => Elem::U64,
             ScalarType::Byte => Elem::U8,
             ScalarType::Bool => Elem::Bool,
             ScalarType::Double => return Err(no_float64(name)),
@@ -63,15 +73,30 @@ impl Elem {
         })
     }
 
-    /// A type that kernels compute with. The types with half precision can only be stored and
-    /// converted.
+    /// The usual arithmetic set. Wide unsigned types have separate dispatch in PyTorch.
     pub fn computed(dtype: ScalarType, name: &str) -> Result<Elem> {
-        match Elem::stored(dtype, name) {
-            Ok(Elem::F16 | Elem::BF16) => Err(torch_error!(
+        let elem = Self::stored(dtype, name)?;
+        match elem {
+            Self::U16 | Self::U32 | Self::U64 => Err(torch_error!(
                 NotImplemented,
                 "\"{name}\" not implemented for '{dtype}' on the GPU"
             )),
-            elem => elem,
+            _ => Ok(elem),
+        }
+    }
+
+    /// Preserve the storage type for strides and bindings. Widen only intermediate values.
+    pub fn opmath(self) -> Self {
+        match self {
+            Self::F16 | Self::BF16 => Self::F32,
+            other => other,
+        }
+    }
+
+    pub fn real(dtype: ScalarType, name: &str) -> Result<Self> {
+        match dtype {
+            ScalarType::Half | ScalarType::BFloat16 => Self::stored(dtype, name),
+            _ => Self::floating(dtype, name),
         }
     }
 
@@ -95,16 +120,21 @@ impl Elem {
             Elem::BF16 => ElemType::Float(FloatKind::BF16),
             Elem::I64 => ElemType::Int(IntKind::I64),
             Elem::I32 => ElemType::Int(IntKind::I32),
+            Elem::I8 => ElemType::Int(IntKind::I8),
+            Elem::I16 => ElemType::Int(IntKind::I16),
+            Elem::U16 => ElemType::UInt(UIntKind::U16),
+            Elem::U32 => ElemType::UInt(UIntKind::U32),
+            Elem::U64 => ElemType::UInt(UIntKind::U64),
             Elem::U8 | Elem::Bool => ElemType::UInt(UIntKind::U8),
         }
     }
 
     pub fn nbytes(self) -> usize {
         match self {
-            Elem::I64 => 8,
-            Elem::F32 | Elem::I32 => 4,
-            Elem::F16 | Elem::BF16 => 2,
-            Elem::U8 | Elem::Bool => 1,
+            Elem::I64 | Elem::U64 => 8,
+            Elem::F32 | Elem::I32 | Elem::U32 => 4,
+            Elem::F16 | Elem::BF16 | Elem::I16 | Elem::U16 => 2,
+            Elem::U8 | Elem::Bool | Elem::I8 => 1,
         }
     }
 

@@ -56,6 +56,13 @@ CONVOLUTIONS = [
 
 
 def convolutions():
+    for dtype in ("float16", "bfloat16"):
+        x, w = T([2, 3, 8, 9], dtype), T([4, 3, 3, 3], dtype)
+        yield call("conv2d", input=x, weight=w, padding=[1, 1])
+        yield call("convolution_backward", grad_output=T([2, 4, 8, 9], dtype), input=x, weight=w, bias_sizes=[4],
+                   stride=[1, 1], padding=[1, 1], dilation=[1, 1], transposed=False, output_padding=[0, 0],
+                   groups=1, output_mask=[True, True, True])
+        yield call("avg_pool2d", self=x, kernel_size=[2, 2], stride=[2, 2])
     for n, c, o, groups, kernel, image, more in CONVOLUTIONS:
         settings = {"stride": 1, "padding": 0, "dilation": 1} | more
         options = {name: [value, value] if isinstance(value, int) else list(value) for name, value in settings.items()}

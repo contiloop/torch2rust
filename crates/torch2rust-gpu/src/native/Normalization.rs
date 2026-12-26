@@ -417,6 +417,22 @@ impl Kernel for Softmax {
 
 /// Runs a kernel on the lines along a dimension. `y` is the input again if there is only one.
 fn softmax_along(x: &Tensor, y: &Tensor, dim: i64, out: &Tensor, kind: SoftmaxKind) -> Result<()> {
+    if x.device().is_mps() && x.dtype().is_reduced_floating_type() && kind == SoftmaxKind::Backward {
+        // The MPS reduction writes a result in the input type between the two products.
+        let grad = super::opmath::input(x)?;
+        let probability = super::opmath::input(y)?;
+        let product = ops::mul::call(&grad, &probability)?;
+        let sum = ops::sum_dim_intlist::call(&product, Some(&[dim]), true, None)?;
+        let rounded = super::opmath::input(&sum.try_to(x.dtype())?)?;
+        let difference = ops::sub::call(&grad, &rounded, 1.into())?;
+        return ops::copy_::call(out, &ops::mul::call(&difference, &probability)?, false).map(drop);
+    }
+    if [x, y, out].iter().any(|t| t.dtype().is_reduced_floating_type()) {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        softmax_along(&opmath::input(x)?, &opmath::input(y)?, dim, &outputs.output(out)?, kind)?;
+        return outputs.finish();
+    }
     Elem::floating(x.dtype(), "softmax")?;
     let operands =
         KernelOperands::new([(x, Access::Read), (y, Access::Read), (out, Access::Write)]);
@@ -554,6 +570,7 @@ fn batch_statistics(
 /// What a batch norm has besides its input, when a kernel is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct BatchNormKind {
+    mean_type: Elem,
     training: bool,
     has_weight: bool,
     has_bias: bool,
@@ -641,7 +658,15 @@ fn normalize(
         if kind.has_weight {
             factor *= weight[(channel * strides[2]) as usize];
         }
-        let mut result = (input[index as usize] - mean[(channel * strides[0]) as usize]) * factor;
+        // MPS normalizes with the saved mean, rounded after the reduction.
+        let mut center = mean[(channel * strides[0]) as usize];
+        if comptime!(kind.mean_type == Elem::F16) {
+            center = f32::cast_from(torch2rust_c10::f16::cast_from(center));
+        }
+        if comptime!(kind.mean_type == Elem::BF16) {
+            center = f32::cast_from(torch2rust_c10::bf16::cast_from(center));
+        }
+        let mut result = (input[index as usize] - center) * factor;
         if kind.has_bias {
             result += bias[(channel * strides[3]) as usize];
         }
@@ -936,11 +961,49 @@ fn groups_for(count: i64) -> [u32; 3] {
 }
 
 pub(crate) fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
+    if args.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        use torch2rust_aten::native::normalization::{BatchStatistics, PerChannel};
+        let per = args.per_channel;
+        let mut running = |t| if args.training.is_some() { outputs.updated(t) } else { opmath::optional(t) };
+        let running_mean = running(per.running_mean)?;
+        let running_var = running(per.running_var)?;
+        let mean = outputs.optional(args.training.as_ref().map(|s| s.mean))?;
+        let invstd = outputs.optional(args.training.as_ref().map(|s| s.invstd))?;
+        let mean_type = if args.input.device().is_mps() {
+            Elem::real(args.input.dtype(), "batch_norm")?
+        } else {
+            Elem::F32
+        };
+        batch_norm_float(&BatchNorm {
+            input: &opmath::input(args.input)?,
+            output: &outputs.output(args.output)?,
+            per_channel: PerChannel {
+                weight: opmath::optional(per.weight)?.as_ref(),
+                bias: opmath::optional(per.bias)?.as_ref(),
+                running_mean: running_mean.as_ref(),
+                running_var: running_var.as_ref(),
+            },
+            training: args.training.as_ref().map(|s| BatchStatistics {
+                mean: mean.as_ref().expect("training has a mean"),
+                invstd: invstd.as_ref().expect("training has an inverse deviation"),
+                momentum: s.momentum,
+            }),
+            eps: args.eps,
+        }, mean_type)?;
+        return outputs.finish();
+    }
+    batch_norm_float(args, Elem::F32)
+}
+
+fn batch_norm_float(args: &BatchNorm, mean_type: Elem) -> Result<()> {
     Elem::floating(args.input.dtype(), "batch_norm")?;
     let shape = BatchShape::new(args.input)?;
     let parts = args.training.as_ref().map(|_| shape.pairs(args.input, shape.parts)).transpose()?;
     let given = args.per_channel;
     let kind = BatchNormKind {
+        mean_type,
         training: args.training.is_some(),
         has_weight: given.weight.is_some(),
         has_bias: given.bias.is_some(),
@@ -1007,6 +1070,22 @@ pub(crate) fn batch_norm_kernel(args: &BatchNorm) -> Result<()> {
 }
 
 pub(crate) fn batch_norm_backward_kernel(args: &BatchNormBackward) -> Result<()> {
+    if args.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        batch_norm_backward_kernel(&BatchNormBackward {
+            input: &opmath::input(args.input)?,
+            grad_output: &opmath::input(args.grad_output)?,
+            weight: opmath::optional(args.weight)?.as_ref(),
+            statistics: [&opmath::input(args.statistics[0])?, &opmath::input(args.statistics[1])?],
+            grad_input: outputs.optional(args.grad_input)?.as_ref(),
+            grad_weight: outputs.optional(args.grad_weight)?.as_ref(),
+            grad_bias: outputs.optional(args.grad_bias)?.as_ref(),
+            training: args.training,
+            eps: args.eps,
+        })?;
+        return outputs.finish();
+    }
     Elem::floating(args.input.dtype(), "batch_norm_backward")?;
     let shape = BatchShape::new(args.input)?;
     let kind = GradientKind {
@@ -1130,6 +1209,7 @@ fn sum_over_group(a: f32, b: f32, shared: &mut [f32], #[comptime] planes: u32) -
 /// What is fixed when a kernel for rows is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RowKind {
+    intermediate: Elem,
     /// The threads for a row, and the planes that they form at most.
     units: u32,
     planes: u32,
@@ -1139,6 +1219,31 @@ struct RowKind {
     kept: u32,
     has_weight: bool,
     has_bias: bool,
+}
+
+#[cube]
+fn saved(value: f32, #[comptime] elem: Elem) -> f32 {
+    if comptime!(elem == Elem::F16) {
+        f32::cast_from(torch2rust_c10::f16::cast_from(value))
+    } else if comptime!(elem == Elem::BF16) {
+        f32::cast_from(torch2rust_c10::bf16::cast_from(value))
+    } else {
+        value
+    }
+}
+
+// The MPS layer norm graph stores 1/N and the two per-row gradient
+// coefficients in the input type. Each sum itself is computed in float32.
+#[cube]
+fn row_gradient(slope: f32, centered: f32, scale: f32, sum: f32, along: f32, count: f32, #[comptime] elem: Elem) -> f32 {
+    if comptime!(elem == Elem::F32) {
+        (slope - sum / count - (along / count) * (centered * scale)) * scale
+    } else {
+        let reciprocal = saved(count.recip(), elem);
+        let factor = saved(along * (scale * scale), elem);
+        let shift = saved((reciprocal * sum) * scale, elem);
+        slope * scale - (reciprocal * centered) * factor - shift
+    }
 }
 
 /// The number of the channel of an element of a row.
@@ -1268,7 +1373,7 @@ fn normalize_short_row_backward(
         let (grads, _) = load_row(dy, start, lane, length, kind);
         let (mean, scale) = (mean[row as usize], rstd[row as usize]);
         let mut slopes = Sequence::<f32>::new();
-        let mut normals = Sequence::<f32>::new();
+        let mut centered = Sequence::<f32>::new();
         let mut sum = 0.0f32;
         let mut along = 0.0f32;
         #[unroll]
@@ -1284,16 +1389,16 @@ fn normalize_short_row_backward(
             sum += slope;
             along += slope * normal;
             slopes.push(slope);
-            normals.push(normal);
+            centered.push(values[i as usize] - mean);
         }
-        let average = sum_of_plane(sum) / count;
-        let along = sum_of_plane(along) / count;
+        let sum = sum_of_plane(sum);
+        let along = sum_of_plane(along);
         #[unroll]
         for i in 0..kind.kept {
             if exist[i as usize] {
-                let (slope, normal) = (slopes[i as usize], normals[i as usize]);
+                let slope = slopes[i as usize];
                 let place = start + lane + i * kind.units;
-                dx[place as usize] = (slope - average - along * normal) * scale;
+                dx[place as usize] = row_gradient(slope, centered[i as usize], scale, sum, along, count, kind.intermediate);
             }
         }
     }
@@ -1396,8 +1501,6 @@ fn normalize_row_backward(
         i += kind.units;
     }
     let (sum, along) = sum_over_group(sum, along, &mut shared, kind.planes);
-    let average = sum / count;
-    let along = along / count;
 
     let mut i = UNIT_POS;
     while i < length {
@@ -1405,8 +1508,8 @@ fn normalize_row_backward(
         if comptime![kind.has_weight] {
             slope *= weight[channel_of(row, i, group, channels, hxw) as usize];
         }
-        let normal = (x[(start + i) as usize] - mean) * scale;
-        dx[(start + i) as usize] = (slope - average - along * normal) * scale;
+        let centered = x[(start + i) as usize] - mean;
+        dx[(start + i) as usize] = row_gradient(slope, centered, scale, sum, along, count, kind.intermediate);
         i += kind.units;
     }
 }
@@ -1642,7 +1745,7 @@ impl RowKind {
         } else {
             (1, 0)
         };
-        RowKind { units, planes: 0, rows, kept, has_weight, has_bias }
+        RowKind { units, planes: 0, rows, kept, has_weight, has_bias, intermediate: Elem::F32 }
     }
 
     /// The groups for so many rows, and the numbers that the kernels need for the sizes.
@@ -1682,6 +1785,17 @@ pub(crate) fn norm_kernel(
     mean: &Tensor,
     rstd: &Tensor,
 ) -> Result<()> {
+    if inputs.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        norm_kernel(&NormInputs {
+            input: &opmath::input(inputs.input)?,
+            weight: opmath::optional(inputs.weight)?.as_ref(),
+            bias: opmath::optional(inputs.bias)?.as_ref(),
+            ..*inputs
+        }, &outputs.output(out)?, &outputs.output(mean)?, &outputs.output(rstd)?)?;
+        return outputs.finish();
+    }
     let NormInputs { input, weight, bias, groups, eps } = inputs;
     check_input(input)?;
     let kind = RowKind::new(groups, weight.is_some(), bias.is_some());
@@ -1708,13 +1822,38 @@ pub(crate) fn norm_kernel(
 }
 
 /// `native_layer_norm_backward` and `native_group_norm_backward`.
-pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrads) -> Result<()> {
+pub(crate) fn norm_backward_kernel(inputs: &NormBackwardInputs, grads: &NormGrads, layer: bool) -> Result<()> {
+    if inputs.input.dtype().is_reduced_floating_type() {
+        use super::opmath::{self, Outputs};
+        let mut outputs = Outputs::default();
+        let intermediate = if layer && inputs.input.device().is_mps() {
+            Elem::real(inputs.input.dtype(), "native_layer_norm_backward")?
+        } else { Elem::F32 };
+        norm_backward_float(&NormBackwardInputs {
+            input: &opmath::input(inputs.input)?,
+            weight: opmath::optional(inputs.weight)?.as_ref(),
+            grad_out: &opmath::input(inputs.grad_out)?,
+            mean: &opmath::input(inputs.mean)?,
+            rstd: &opmath::input(inputs.rstd)?,
+            ..*inputs
+        }, &NormGrads {
+            input: outputs.optional(grads.input.as_ref())?,
+            weight: outputs.optional(grads.weight.as_ref())?,
+            bias: outputs.optional(grads.bias.as_ref())?,
+        }, intermediate)?;
+        return outputs.finish();
+    }
+    norm_backward_float(inputs, grads, Elem::F32)
+}
+
+fn norm_backward_float(inputs: &NormBackwardInputs, grads: &NormGrads, intermediate: Elem) -> Result<()> {
     let NormBackwardInputs { grad_out, input, mean, rstd, weight, groups } = *inputs;
     check_input(input)?;
     let NormGrads { input: dx, weight: dweight, bias: dbias } = grads;
     let mut commands = Vec::with_capacity(2);
     if let Some(dx) = dx {
-        let kind = RowKind::new(&groups, weight.is_some(), false);
+        let mut kind = RowKind::new(&groups, weight.is_some(), false);
+        kind.intermediate = intermediate;
         let read = vec![grad_out, input, weight.unwrap_or(input), mean, rstd];
         let (count, sizes) = kind.numbers(&groups);
         commands.push((Normalize::InputBackward(kind), count, read, vec![dx], sizes));

@@ -157,8 +157,13 @@ fn parameters_and_state_are_those_of_pytorch() {
     let data = Data { first, slopes };
     for device in devices() {
         let mut compared = 0;
+        let reduced = (!device.is_cpu()).then(|| Suite::load("gpu_optim_steps"));
+        let reference = |case: &Case| {
+            reduced.as_ref().and_then(|gpu| gpu.cases.iter().find(|other| other.name == case.name))
+        };
         for case in suite.cases.iter().filter(|case| case.op == "steps") {
-            if case.args["dtype"] != "float32" && !device.is_cpu() {
+            let case = reference(case).unwrap_or(case);
+            if case.args["dtype"] == "float64" && !device.is_cpu() {
                 continue;
             }
             check(case, &data, device, Implementation { foreach: None, fused: None });
@@ -166,7 +171,7 @@ fn parameters_and_state_are_those_of_pytorch() {
         }
         // Whatever the flags say, the result is that of the default of PyTorch.
         for (index, case) in suite.cases.iter().filter(|case| case.op == "steps").enumerate() {
-            if case.args["dtype"] != "float32" && !device.is_cpu() {
+            if case.args["dtype"] == "float64" && !device.is_cpu() {
                 continue;
             }
             if index % 9 != 0
@@ -174,6 +179,7 @@ fn parameters_and_state_are_those_of_pytorch() {
             {
                 continue;
             }
+            let case = reference(case).unwrap_or(case);
             for (foreach, fused) in [(true, false), (false, true), (false, false)] {
                 let implementation = Implementation { foreach: Some(foreach), fused: Some(fused) };
                 check(case, &data, device, implementation);

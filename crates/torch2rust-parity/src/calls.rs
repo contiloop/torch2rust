@@ -227,6 +227,8 @@ fn number(value: Scalar) -> Value {
     match value {
         Scalar::Bool(value) => json!(value),
         Scalar::Long(value) => json!(value),
+        // describe() converts integer tensors to int64 before serializing them.
+        Scalar::UInt64(value) => json!(value as i64),
         Scalar::Double(value) if value.is_finite() => json!(value),
         Scalar::Double(value) => json!(value.to_string()),
         other => panic!("no operator returns {other:?}"),

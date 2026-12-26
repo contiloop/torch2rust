@@ -208,7 +208,15 @@ fn types_and_devices_that_do_not_exist_are_reported() {
     assert_eq!(error(x.try_to((DEVICE, ScalarType::Double))).kind(), ErrorKind::Type);
     let empty = |dtype, device| ops::empty::call(&[1], Some(dtype), None, Some(device), None, None);
     assert_eq!(error(empty(ScalarType::Double, DEVICE)).kind(), ErrorKind::Type);
-    assert_eq!(error(empty(ScalarType::Short, DEVICE)).kind(), ErrorKind::NotImplemented);
+    for dtype in [
+        ScalarType::Char,
+        ScalarType::Short,
+        ScalarType::UInt16,
+        ScalarType::UInt32,
+        ScalarType::UInt64,
+    ] {
+        assert_eq!(empty(dtype, DEVICE).unwrap().dtype(), dtype);
+    }
     let second = Device::new(DeviceType::MPS, 1);
     assert_eq!(error(empty(ScalarType::Float, second)).kind(), ErrorKind::Runtime);
     assert_eq!(error(x.try_to(second)).kind(), ErrorKind::Runtime);
