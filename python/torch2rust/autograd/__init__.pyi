@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from . import forward_ad as forward_ad
 from . import grad_mode as grad_mode
 from . import graph as graph
 from torch2rust._C import enable_grad as enable_grad

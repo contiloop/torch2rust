@@ -23,8 +23,11 @@
 
 pub mod autograd;
 mod cpp_hook;
+mod decompositions_for_jvp;
 mod edge;
 mod engine;
+#[path = "forward_grad.rs"]
+pub mod forward_ad;
 mod function;
 pub mod functions;
 #[path = "FunctionsManual.rs"]
@@ -47,6 +50,7 @@ mod zero_grad;
 ///
 /// The generated code finds everything that it does not define itself by the names here.
 pub mod generated {
+    use crate::forward_ad;
     use crate::function::{Node, NodeBase, VariableList};
     use crate::functions::basic_ops::{NotImplemented, TypeAndSize};
     use crate::functions_manual;

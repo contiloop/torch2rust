@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial tools/autograd/gen_variable_type.py (missing: forward mode, in-place _foreach functions, checks of TensorImpl and Storage in debug builds)
+//   partial tools/autograd/gen_variable_type.py (missing: in-place _foreach functions, checks of TensorImpl and Storage in debug builds)
 //   replaced tools/autograd/templates/VariableType.cpp
 //   replaced tools/autograd/templates/VariableType.h
 
@@ -569,6 +569,35 @@ pub fn write_kernel(
         write_node_creation(w, definitions, operator, plan)?;
     }
 
+    let forward = plan.info.map_or(&[][..], |info| info.forward_derivatives.as_slice());
+    if plan.requires_derivative {
+        let relevant: Vec<_> = plan
+            .differentiable_inputs
+            .iter()
+            .filter(|(input, _)| {
+                kind == SchemaKind::Out
+                    || forward.is_empty()
+                    || forward.iter().any(|d| {
+                        d.required_inputs_fw_grad.is_empty()
+                            || d.required_inputs_fw_grad.contains(input)
+                    })
+            })
+            .cloned()
+            .collect();
+        let mut condition = format!("forward_ad::any({})", tensors(&relevant));
+        if let Some([extra]) =
+            plan.info.and_then(|info| info.output_differentiability_conditions.as_deref())
+        {
+            let mut translator = Translator::new(definitions, scope(f));
+            condition = format!("{condition} && {}", translator.translate_condition(extra)?);
+        }
+        w.line(format!("let has_forward = {condition};"));
+        if kind == SchemaKind::Out || forward.is_empty() {
+            w.line(format!("if has_forward {{ forward_ad::unsupported(\"{name}\")?; }}"));
+        } else if is_inplace && forward.iter().any(|d| d.required_inputs_primal.contains("self")) {
+            w.line("let saved_primal = if has_forward { let _guard = forward_ad::disable(); Some(ops::clone::call(self_, None)?) } else { None };");
+        }
+    }
     let mut arguments = vec!["keys & AFTER_AUTOGRAD_KEYSET".to_owned()];
     arguments.extend(operator.arguments());
     let redispatch = format!("ops::{}::redispatch", operator.rust_name);
@@ -643,6 +672,73 @@ pub fn write_kernel(
             } else {
                 w.line(format!("throw_error_for_complex_autograd(&{name}, \"{base_name}\")?;"));
             }
+        }
+        if !forward.is_empty() {
+            w.line("if has_forward {");
+            w.line("let _guard = forward_ad::disable();");
+            if is_inplace && forward.iter().any(|d| d.required_inputs_primal.contains("self")) {
+                w.line("let original_self = defined(saved_primal.as_ref())?;");
+            }
+            for d in forward {
+                let (value, translator) =
+                    translate_forward(definitions, f, &plan.args_with_derivatives, d)?;
+                let [out] = d.var_names.as_slice() else {
+                    return Err(Error::new(format!("unsupported forward outputs for {name}")));
+                };
+                let output = if is_inplace { "self_".to_owned() } else { variable(out) };
+                let target = if is_inplace { output.clone() } else { format!("&{output}") };
+                let optional = is_optional && !is_inplace;
+                let mut conditions = Vec::new();
+                if optional {
+                    conditions.push(format!("let Some({output}) = &{output}"));
+                }
+                if forward.len() > 1 {
+                    let inputs: Vec<_> = plan
+                        .differentiable_inputs
+                        .iter()
+                        .filter(|(input, _)| d.required_inputs_fw_grad.contains(input))
+                        .cloned()
+                        .collect();
+                    conditions.push(format!("forward_ad::any_defined({})", tensors(&inputs)));
+                }
+                if conditions.is_empty() {
+                    w.line("{");
+                } else {
+                    w.line(format!("if {} {{", conditions.join(" && ")));
+                }
+                for (input, ty) in &plan.args_with_derivatives {
+                    let t = format!("{input}_t");
+                    if !translator.variables.contains(&t) {
+                        continue;
+                    }
+                    let arg = variable(input);
+                    let expr = match ty {
+                        Ty::Tensor => format!("forward_ad::tangent_or_zero({arg})?"),
+                        Ty::Optional(_) => {
+                            format!("{arg}.map(forward_ad::tangent_or_zero).transpose()?")
+                        }
+                        Ty::List(_) => format!(
+                            "{arg}.iter().map(forward_ad::tangent_or_zero).collect::<Result<Vec<_>>>()?"
+                        ),
+                        _ => {
+                            return Err(Error::new(format!("unsupported tangent {ty} for {name}")));
+                        }
+                    };
+                    w.line(format!("let {t} = {expr};"));
+                }
+                if translator.variables.contains("original_self_t") {
+                    w.line("let original_self_t = ops::clone::call(&self_t, None)?;");
+                }
+                w.line(format!("let tangent = {};", value.own()));
+                if value.ty == Ty::Tensor.list() {
+                    w.line(format!("forward_ad::set_list(&{output}, tangent)?;"));
+                } else {
+                    let target = if optional { &output } else { &target };
+                    w.line(format!("forward_ad::set({target}, tangent, {is_inplace})?;"));
+                }
+                w.line("}");
+            }
+            w.line("}");
         }
         let saved: Vec<&Save> = plan.saves.iter().filter(|save| save.is_output).collect();
         if !saved.is_empty() {
@@ -797,4 +893,41 @@ fn guard(indices: &[usize]) -> String {
     let conditions: Vec<String> =
         indices.iter().map(|i| format!("base.should_compute_output({i})")).collect();
     conditions.join(" || ")
+}
+
+pub(super) fn translate_forward<'d>(
+    definitions: &'d Definitions<'d>,
+    f: &NativeFunction,
+    inputs: &[(String, Ty)],
+    d: &ForwardDerivative,
+) -> Result<(Value, Translator<'d>)> {
+    let mut names = scope(f);
+    for (name, ty) in inputs {
+        let primal = if name == "self" && f.func.name.name.inplace {
+            "original_self".to_owned()
+        } else {
+            variable(name)
+        };
+        names.insert(&format!("{name}_p"), Value::new(primal, ty.clone(), Form::Borrowed));
+        let tangent = format!("{name}_t");
+        names.insert(&tangent, Value::new(&tangent, ty.clone(), Form::Place));
+    }
+    names.insert("original_self_t", Value::new("original_self_t", Ty::Tensor, Form::Place));
+    if f.func.name.name.inplace {
+        names.insert("result", Value::new("self_", Ty::Tensor, Form::Borrowed));
+    } else {
+        for (name, r) in cpp::return_names(f).iter().zip(&f.func.returns) {
+            let form = if crate::rust::types::return_type(&f.func).contains(&Ty::Tensor.optional())
+                && d.var_names.contains(name)
+            {
+                Form::Borrowed
+            } else {
+                Form::Place
+            };
+            names.insert(name, Value::new(variable(name), Ty::from_schema(&r.type_), form));
+        }
+    }
+    let mut translator = Translator::new(definitions, names);
+    let value = translator.translate(&d.formula)?;
+    Ok((value, translator))
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/variable.h (missing: names, forward gradients, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, make_variable)
-//   partial torch/csrc/autograd/variable.cpp (missing: names, forward gradients, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, basic_autograd_not_implemented_fallback)
+//   partial torch/csrc/autograd/variable.h (missing: names, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, make_variable)
+//   partial torch/csrc/autograd/variable.cpp (missing: names, grad_dtype, post_acc_grad_hooks, IN_CUSTOM_FUNCTION, reverse view functions, basic_autograd_not_implemented_fallback)
 //   merged  torch/csrc/autograd/utils/error_messages.h
 
 //! What autograd attaches to a tensor, and views that are changed in place.
@@ -111,6 +111,9 @@ impl ViewInfo {
 /// inside the functions of this file. While the lock of a view is held, that of its base may be
 /// taken, but never the other way round.
 pub struct AutogradMeta {
+    pub(crate) forward: std::sync::OnceLock<crate::forward_ad::Slot>,
+    pub(crate) zero_tangent: AtomicBool,
+    pub(crate) forward_boundary: AtomicBool,
     /// Whether a leaf wants a gradient.
     requires_grad: AtomicBool,
     has_grad_fn: AtomicBool,
@@ -142,6 +145,9 @@ impl AutogradMeta {
             (state.grad_fn, state.output_nr) = (Some(function), input_nr);
         }
         AutogradMeta {
+            forward: Default::default(),
+            zero_tangent: AtomicBool::new(false),
+            forward_boundary: AtomicBool::new(false),
             requires_grad: AtomicBool::new(false),
             has_grad_fn,
             state: Mutex::new(state),

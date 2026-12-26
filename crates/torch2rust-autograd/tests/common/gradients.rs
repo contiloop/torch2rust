@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use torch2rust_aten::{Tensor, ops};
-use torch2rust_autograd::{BackwardOpts, GradOpts, try_backward_opts, try_grad_opts};
+use torch2rust_autograd::{BackwardOpts, GradOpts, forward_ad, try_backward_opts, try_grad_opts};
 use torch2rust_c10::{Device, DeviceType, Error, Result};
 use torch2rust_parity::boxed::{Arguments, IValue, pattern};
 use torch2rust_parity::calls::{call_operator, gives_nan_for_a_causal_mask, has_mixed_types};
@@ -122,6 +122,10 @@ type Leaves = BTreeMap<String, Tensor>;
 /// Makes the call with leaves as its arguments. Returns the leaves and the results. The operator must
 /// exist.
 fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
+    evaluate(call, device, false)
+}
+
+fn evaluate(call: &Value, device: Device, dual: bool) -> Result<(Leaves, Vec<Tensor>)> {
     let name = call["op"].as_str().unwrap();
     let is_inplace = name.split('.').next().unwrap().ends_with('_');
     let wanted: Vec<&str> = call["requires_grad"]
@@ -138,6 +142,9 @@ fn forward(call: &Value, device: Device) -> Result<(Leaves, Vec<Tensor>)> {
         }
         if !wanted.contains(&argument) {
             return Ok(tensor);
+        }
+        if dual {
+            return forward_ad::try_make_dual(&tensor, &weight(&tensor, 29));
         }
         let leaf = ops::requires_grad_::call(&tensor, true)?;
         leaves.borrow_mut().insert(argument.to_owned(), leaf.shallow_clone());
@@ -280,6 +287,39 @@ fn check(
     setting: &dyn Setting,
 ) -> std::result::Result<(), Wrong> {
     let device = setting.device();
+    if let Some(reference) = expected.get("tangents") {
+        static LEVEL: Mutex<()> = Mutex::new(());
+        let _turn = LEVEL.lock().unwrap_or_else(PoisonError::into_inner);
+        let _level = forward_ad::dual_level();
+        let result = evaluate(call, device, true);
+        if reference.is_object() {
+            check_error("forward AD", result, reference)?;
+        } else {
+            let (_, outputs) = succeed("forward AD", result)?;
+            let refs = reference.as_array().unwrap();
+            if refs.len() != outputs.len() {
+                return Err(Wrong::new("forward AD: different output count"));
+            }
+            for (i, (output, index)) in outputs.iter().zip(refs).enumerate() {
+                let (_, tangent) = succeed("unpack", forward_ad::try_unpack_dual(output))?;
+                match (tangent, index.as_array()) {
+                    (None, None) => {}
+                    (Some(t), Some(slot)) => {
+                        let expected = &case.outputs[slot[0].as_u64().unwrap() as usize];
+                        data(&t)
+                            .check(expected, setting.tolerance(call, &expected.dtype))
+                            .map_err(|e| Wrong::new(format!("forward AD output {i}: {e}")))?;
+                    }
+                    (Some(_), None) => {
+                        return Err(Wrong::new(format!("forward AD output {i}: expected None")));
+                    }
+                    (None, Some(_)) => {
+                        return Err(Wrong::new(format!("forward AD output {i}: missing tangent")));
+                    }
+                }
+            }
+        }
+    }
     if expected.get("error").is_some() {
         return check_error("forward", forward(call, device), expected);
     }

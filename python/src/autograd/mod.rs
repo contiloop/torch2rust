@@ -3,6 +3,7 @@
 //! `torch/csrc/autograd`: tensors with their gradients.
 
 mod _contextlib;
+mod forward_ad;
 mod init;
 pub mod properties;
 pub mod python_cpp_function;
@@ -20,6 +21,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_hook::init(module)?;
     let py = module.py();
     let functions = crate::add_module(module, "_autograd")?;
+    forward_ad::init(&functions)?;
     for binding in init::autograd_bindings() {
         functions.add(binding.name(), binding.function(py, "torch2rust.autograd")?)?;
     }

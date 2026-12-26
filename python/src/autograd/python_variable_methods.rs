@@ -212,6 +212,11 @@ fn is_floating_point<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_floating_point().into_object(r.py())
 }
 
+fn is_inference<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let t = r.self_tensor();
+    without_gil(r.py(), || Ok(t.as_impl().is_inference()))?.into_object(r.py())
+}
+
 fn is_complex<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.self_tensor().is_complex().into_object(r.py())
 }
@@ -659,6 +664,7 @@ pub fn bindings() -> Vec<&'static Binding> {
             ["is_contiguous(*, MemoryFormat memory_format=contiguous_format)"],
             is_contiguous
         ),
+        binding!(Tensor, c"is_inference", ["is_inference()"], is_inference),
         binding!(Tensor, c"is_complex", ["is_complex()"], is_complex),
         binding!(Tensor, c"is_floating_point", ["is_floating_point()"], is_floating_point),
         binding!(Tensor, c"is_same_size", ["is_same_size(Tensor other)"], is_same_size),

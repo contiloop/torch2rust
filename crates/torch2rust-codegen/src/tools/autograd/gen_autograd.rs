@@ -59,6 +59,16 @@ pub fn find_undefined_arguments(
         for derivative in &info.derivatives {
             found.extend(translate(definitions, info, derivative)?.1.undefined_arguments);
         }
+        for derivative in &info.forward_derivatives {
+            if let Ok((_, translator)) = gen_variable_type::translate_forward(
+                definitions,
+                &info.func,
+                &info.args_with_derivatives,
+                derivative,
+            ) {
+                found.extend(translator.undefined_arguments);
+            }
+        }
     }
     for (function, parameter) in found {
         let parameter = &mut definitions.manual[function].parameters[parameter];
@@ -88,6 +98,17 @@ fn find_calls(
     let mut translators =
         vec![gen_variable_type::translate_expressions(definitions, function.func, &plan)?];
     if let Some(info) = plan.info {
+        for derivative in &info.forward_derivatives {
+            translators.push(
+                gen_variable_type::translate_forward(
+                    definitions,
+                    function.func,
+                    &plan.args_with_derivatives,
+                    derivative,
+                )?
+                .1,
+            );
+        }
         for derivative in &info.derivatives {
             translators.push(translate(definitions, info, derivative)?.1);
         }
@@ -170,7 +191,7 @@ pub fn write(
     w.line("");
     w.doc("The kernels that record the backward graph.");
     w.line("#[allow(non_snake_case, clippy::too_many_arguments, clippy::type_complexity)]");
-    w.line("mod variable_type {");
+    w.line("pub(crate) mod variable_type {");
     w.line("use super::*;");
     for (operator, plan) in &plans {
         gen_variable_type::write_kernel(w, definitions, operator, plan)?;

@@ -80,6 +80,7 @@ from torch2rust._C import int7 as int7
 from torch2rust._C import int8 as int8
 from torch2rust._C import is_floating_point as is_floating_point
 from torch2rust._C import is_grad_enabled as is_grad_enabled
+from torch2rust._C import is_inference as is_inference
 from torch2rust._C import is_inference_mode_enabled as is_inference_mode_enabled
 from torch2rust._C import is_storage as is_storage
 from torch2rust._C import is_tensor as is_tensor

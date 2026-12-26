@@ -44,7 +44,7 @@ NN_FILES = NN_FILES.split()
 SOURCES = {
     "": {
         C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
-        FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
+        FUNCTIONS_STUB: "is_floating_point is_complex is_inference get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
         TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype set_warn_always is_warn_always_enabled",
         TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
@@ -122,6 +122,20 @@ _collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
 
 # What PyTorch has no type for, or what has another type here.
 WRITTEN = {
+    "_autograd": """
+class UnpackedDualTensor(NamedTuple):
+    primal: Tensor
+    tangent: Tensor | None
+class dual_level(AbstractContextManager[_int]):
+    def clone(self) -> Self: ...
+    def __call__(self, function: Callable[..., Any]) -> Callable[..., Any]: ...
+    def __enter__(self) -> _int: ...
+    def __exit__(self, *args: Any) -> None: ...
+def enter_dual_level() -> _int: ...
+def exit_dual_level(*, level: _int | None = None) -> None: ...
+def make_dual(tensor: Tensor, tangent: Tensor, *, level: _int | None = None) -> Tensor: ...
+def unpack_dual(tensor: Tensor, *, level: _int | None = None) -> UnpackedDualTensor: ...
+""",
     "": """
 __version__: str
 default_generator: Generator

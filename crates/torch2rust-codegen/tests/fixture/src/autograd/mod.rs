@@ -3,6 +3,7 @@
 //! What `torch2rust-autograd` provides around the generated code.
 
 pub mod engine;
+pub mod forward_ad;
 pub mod function;
 pub mod functions_manual;
 pub mod kernels;
@@ -12,6 +13,7 @@ pub mod variable_type_utils;
 
 /// The generated code finds everything that it does not define itself by the names here.
 mod generated {
+    use super::forward_ad;
     use super::function::{Node, NodeBase, NotImplemented, VariableList};
     use super::functions_manual;
     use super::saved_variable::{SavedVariable, SavedVariableList, TypeAndSize};

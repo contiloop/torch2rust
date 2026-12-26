@@ -34,6 +34,7 @@ pub struct View {
 
 #[derive(Default)]
 pub struct AutogradMeta {
+    pub(super) tangent: Mutex<Option<Tensor>>,
     requires_grad: AtomicBool,
     grad: Mutex<Option<Arc<TensorImpl>>>,
     grad_fn: Mutex<Option<Edge>>,

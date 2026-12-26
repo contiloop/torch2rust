@@ -33,6 +33,7 @@ from ._C import (
     is_floating_point,
     is_grad_enabled,
     is_warn_always_enabled,
+    is_inference,
     is_inference_mode_enabled,
     is_storage,
     is_tensor,

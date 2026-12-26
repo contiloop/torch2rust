@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/saved_variable.h (missing: hooks, forward gradients)
-//   partial torch/csrc/autograd/saved_variable.cpp (missing: hooks, forward gradients)
+//   partial torch/csrc/autograd/saved_variable.h (missing: hooks)
+//   partial torch/csrc/autograd/saved_variable.cpp (missing: hooks)
 
 //! Tensors that a node keeps for the backward pass.
 
 use crate::edge::Edge;
+use crate::forward_ad;
 use crate::function::{Node, release_node};
 use crate::functions::accumulate_grad::AccumulateGrad;
 use crate::variable::{self, gradient_edge, is_leaf, set_gradient_edge, view_info};
@@ -24,6 +25,7 @@ use torch2rust_c10::{Error, GradMode, Result, torch_check, torch_error, torch_in
 #[derive(Default)]
 pub struct SavedVariable {
     data: Option<Tensor>,
+    tangent: Option<forward_ad::Slot>,
     version: u32,
     history: History,
     is_defined: bool,
@@ -93,7 +95,8 @@ impl SavedVariable {
              `inference_mode()`."
         );
         let version = tensor.as_impl().current_version()?;
-        Ok(SavedVariable { data: Some(save(tensor)), version, history, is_defined: true })
+        let tangent = forward_ad::save(tensor)?;
+        Ok(SavedVariable { data: Some(save(tensor)), tangent, version, history, is_defined: true })
     }
 
     /// The tensor, unless it changed. `node` is the node that saved it, if it is one of its outputs.
@@ -120,14 +123,27 @@ impl SavedVariable {
         if current != self.version {
             return Err(self.changed(data, current, node));
         }
+        let tangent =
+            self.tangent.as_ref().and_then(|slot| slot.lock().as_ref().map(Tensor::shallow_clone));
+        let restored = || -> Result<Tensor> {
+            let value = copy_of(data);
+            if let Some(t) = tangent {
+                forward_ad::set(&value, t, false)?;
+            }
+            Ok(value)
+        };
         // Only the graph of a second derivative needs the history.
         if matches!(self.history, History::None) || !GradMode::is_enabled() {
-            return Ok(Some(data.shallow_clone()));
+            return Ok(Some(if self.tangent.is_some() {
+                restored()?
+            } else {
+                data.shallow_clone()
+            }));
         }
         if let Some(leaf) = self.leaf() {
             return Ok(Some(leaf));
         }
-        let variable = copy_of(data);
+        let variable = restored()?;
         if matches!(self.history, History::LeadsNowhere) {
             variable.as_impl().set_requires_grad(true)?;
             return Ok(Some(variable));
@@ -179,6 +195,7 @@ impl SavedVariable {
     /// Gives back the memory. From now on `unpack` fails, unless the tensor was undefined.
     pub fn reset_data(&mut self) {
         self.data = None;
+        self.tangent = None;
         self.release_history();
     }
 

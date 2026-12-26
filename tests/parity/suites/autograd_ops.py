@@ -66,7 +66,7 @@ def weight(output, period):
     return values.to(output.device) if output.is_cuda else values
 
 
-def forward(call, wants_grad, device="cpu"):
+def forward(call, wants_grad, device="cpu", *, dual=False):
     """The leaves by name, and the results."""
     name, _, overload = call["op"].partition(".")
     function = getattr(getattr(torch.ops.aten, name), overload or "default")
@@ -74,6 +74,8 @@ def forward(call, wants_grad, device="cpu"):
 
     def make(name, spec):
         tensor = aten_ops.make(spec, "cpu" if name == "tensor_indices_or_sections" else device)
+        if dual and name in call["requires_grad"]:
+            return torch.autograd.forward_ad.make_dual(tensor, weight(tensor, 29))
         if wants_grad and name in call["requires_grad"]:
             leaves[name] = tensor.requires_grad_()
             if call["op"].partition(".")[0].endswith("_") and name == "self":
@@ -245,7 +247,54 @@ def reduced_calls(calls):
                 yield reduced
 
 
-def family(name, calls, *, reduced=False):
+def reduced_loss_tangent(call, original):
+    """Keep the rounding of log_softmax, then check the NLL reduction with exact products.
+
+    PyTorch adds in the input dtype. In the half cases the exact sums are -905/128 and
+    -8921/206848 (after division). PyTorch returns -7.0625 and -0.043304443359375,
+    whereas accumulating in double gives the nearest halves -7.0703125 and -0.043121337890625.
+    """
+    from fractions import Fraction
+
+    args = call["args"]
+    x, labels, w = (aten_ops.make(args[k], "cpu") for k in ("self", "target", "weight"))
+    tangent = weight(x, 29)
+    if call["op"] == "cross_entropy_loss":
+        dual = torch.autograd.forward_ad.make_dual(x, tangent)
+        tangent = torch.autograd.forward_ad.unpack_dual(dual.log_softmax(1)).tangent
+    rows = tangent.movedim(1, -1).reshape(-1, x.size(1))
+    loss, total = Fraction(), Fraction()
+    for row, label in zip(rows, labels.flatten().tolist()):
+        if label != args.get("ignore_index", -100):
+            factor = Fraction(w[label].item())
+            loss -= factor * Fraction(row[label].item())
+            total += factor
+    exact = loss / total if args["reduction"] == 1 else loss
+    reference = torch.nn.functional.nll_loss(
+        tangent.double(), labels, w.double(), reduction="mean" if args["reduction"] == 1 else "sum"
+    ).to(x.dtype)
+    assert abs(Fraction(reference.item()) - exact) <= abs(Fraction(original.item()) - exact)
+    return reference
+
+
+def tangents(call, store):
+    with torch.autograd.forward_ad.dual_level():
+        try:
+            _, results = forward(call, False, dual=True)
+            values = [torch.autograd.forward_ad.unpack_dual(y).tangent for y in results]
+        except Exception as error:  # noqa: BLE001
+            return failure(error)
+        args = call["args"]
+        if (call["op"] in ("cross_entropy_loss", "nll_loss2d")
+                and args["self"]["dtype"] in ("float16", "bfloat16")
+                and args.get("weight") is not None and args.get("label_smoothing", 0) == 0
+                and args.get("reduction") in (1, 2) and call["requires_grad"] == ["self", "weight"]
+                and args["target"]["dtype"] == "int64"):
+            values[0] = reduced_loss_tangent(call, values[0])
+        return [store(value) for value in values]
+
+
+def family(name, calls, *, reduced=False, forward_ad=False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calls = list(choose(calls))
@@ -266,7 +315,11 @@ def family(name, calls, *, reduced=False):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            records = json.dumps([gradients(call, store) for call in calls]).encode()
+            records = [gradients(call, store) for call in calls]
+            if reduced or forward_ad:
+                for call, record in zip(calls, records):
+                    record["tangents"] = tangents(call, store)
+            records = json.dumps(records).encode()
         return [torch.frombuffer(bytearray(records), dtype=torch.uint8), *outputs]
 
     return Case(name, "calls", run, args={"calls": calls})
@@ -297,7 +350,7 @@ def cases(change=None):
     # In place, as far as the families do not make these calls themselves.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]))
+        yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), forward_ad=cpu)
     for make in operators.makers("late"):
         name = make.__name__
         yield family(name, [change(call) for call in make()], reduced=cpu)

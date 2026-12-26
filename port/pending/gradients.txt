@@ -19,14 +19,12 @@ output_nr
 retain_grad
 retains_grad
 torch.Tensor.grad_dtype
-torch.Tensor.is_inference
 torch.Tensor.register_post_accumulate_grad_hook
 torch.Tensor.reinforce
 torch.Tensor.volatile
 torch.autograd.DeviceType
 torch.autograd.SavedTensor
 torch.autograd.anomaly_mode
-torch.autograd.forward_ad
 torch.autograd.function
 torch.autograd.functional
 torch.autograd.grad_mode.enable_grad.clone
@@ -56,5 +54,4 @@ torch.detach_copy
 torch.gradient
 torch.is_anomaly_check_nan_enabled
 torch.is_anomaly_enabled
-torch.is_inference
 torch.set_anomaly_enabled

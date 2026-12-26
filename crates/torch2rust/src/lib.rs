@@ -263,6 +263,7 @@ pub use torch2rust_serialize::{
 /// assert_eq!(x.grad().unwrap().to_vec::<f32>(), [3.0; 3]);
 /// ```
 pub mod autograd {
+    pub use torch2rust_autograd::forward_ad;
     #[doc(inline)]
     pub use torch2rust_autograd::{
         BackwardOpts, GradOpts, backward, backward_opts, enable_grad, grad, grad_opts,

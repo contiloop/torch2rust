@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/VariableTypeManual.cpp (missing: _fw_primal, _make_dual, resize_as_, forward gradients, allCPUTypes, allCUDATypes)
+//   partial torch/csrc/autograd/VariableTypeManual.cpp (missing: _fw_primal, _make_dual, resize_as_, allCPUTypes, allCUDATypes)
 
 //! The kernels of autograd that are written by hand.
 
+use crate::forward_ad;
 use crate::function::{Node, NodeBase};
 use crate::functions::tensor::CopyBackwards;
 use crate::functions::utils::is_differentiable_type;
@@ -35,6 +36,7 @@ pub(crate) const AD_INPLACE_OR_VIEW: ManualADInplaceOrViewKernels = ManualADInpl
 
 /// Registers what the original does not write by hand. It replaces the generated kernels.
 pub(crate) fn register_more() {
+    crate::decompositions_for_jvp::register();
     ops::_scaled_dot_product_efficient_attention_backward::OP.register(
         DispatchKey::Autograd,
         KernelFunction::Keyed(autograd::_scaled_dot_product_efficient_attention_backward),
@@ -118,6 +120,14 @@ mod autograd {
             let grad_fn: Arc<dyn Node> = Arc::new(grad_fn);
             rebase_history([Some(self_)], &grad_fn)?;
         }
+        if forward_ad::any([Some(self_), Some(src)]) && is_differentiable_type(self_.dtype()) {
+            let _guard = forward_ad::disable();
+            let t = match forward_ad::get(src)? {
+                Some(t) => t.try_expand_as(self_)?.try_clone()?,
+                None => ops::zeros_like::call(self_, None, None, None, None, None)?,
+            };
+            forward_ad::set(self_, t, true)?;
+        }
         Ok(self_.shallow_clone())
     }
 
@@ -127,6 +137,10 @@ mod autograd {
         size: &[i64],
         memory_format: Option<MemoryFormat>,
     ) -> Result<Tensor> {
+        torch_check!(
+            !forward_ad::any([Some(self_)]),
+            "cannot resize variables that has a forward grad"
+        );
         torch_check!(!self_.requires_grad(), "cannot resize variables that require grad");
         let _guard = ExcludeDispatchKeyGuard::new(AUTOGRAD_DISPATCH_KEYSET);
         ops::resize_::redispatch(keys & AFTER_AUTOGRAD_KEYSET, self_, size, memory_format)
@@ -143,6 +157,7 @@ mod autograd {
             "Can't detach views in-place. Use detach() instead."
         );
         detach_in_place(self_)?;
+        forward_ad::clear(self_);
         Ok(self_.shallow_clone())
     }
 }

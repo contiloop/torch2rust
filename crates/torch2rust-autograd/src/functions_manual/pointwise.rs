@@ -267,3 +267,23 @@ pub fn log_sigmoid_double_backward(grad: &Tensor, input: &Tensor) -> Result<Tens
     let z = input.try_sigmoid()?;
     grad.try_mul(&z.try_sub_scalar(1)?)?.try_mul(&z)
 }
+
+pub fn clamp_jvp(
+    x: &Tensor,
+    dx: &Tensor,
+    lo: Option<&Tensor>,
+    dlo: Option<&Tensor>,
+    hi: Option<&Tensor>,
+    dhi: Option<&Tensor>,
+) -> Result<Tensor> {
+    use ops::where_self::call as choose;
+    match (lo.zip(dlo), hi.zip(dhi)) {
+        (Some((a, da)), Some((b, db))) => {
+            let inside = choose(&x.try_gt(b)?, db, dx)?;
+            choose(&a.try_gt(b)?, db, &choose(&x.try_lt(a)?, da, &inside)?)
+        }
+        (Some((a, da)), None) => choose(&x.try_gt(a)?, dx, da),
+        (None, Some((b, db))) => choose(&x.try_lt(b)?, dx, db),
+        (None, None) => Ok(dx.shallow_clone()),
+    }
+}

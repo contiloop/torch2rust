@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls, forward mode)
-//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls, forward mode)
+//   partial torch/csrc/autograd/FunctionsManual.h (missing: every function that no operator of stage 1 calls)
+//   partial torch/csrc/autograd/FunctionsManual.cpp (missing: every function that no operator of stage 1 calls)
 
 //! The formulas that are too long for `derivatives.yaml`.
 //!

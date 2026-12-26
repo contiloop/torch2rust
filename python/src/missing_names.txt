@@ -282,7 +282,6 @@ member torch.Tensor.inverse
 member torch.Tensor.ipu Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.is_coalesced
 member torch.Tensor.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.Tensor.is_inference
 member torch.Tensor.is_nonzero
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
@@ -580,7 +579,6 @@ class torch.autograd.SavedTensor
 class torch.autograd.Variable
 module torch.autograd.anomaly_mode
 class torch.autograd.detect_anomaly
-module torch.autograd.forward_ad
 module torch.autograd.function
 module torch.autograd.functional
 class torch.autograd.grad_mode.set_multithreading_enabled
@@ -1014,7 +1012,6 @@ name torch.is_autocast_ipu_enabled Support for this hardware backend comes after
 name torch.is_autocast_xla_enabled Support for this hardware backend comes after 0.2.0.
 name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.is_inference
 name torch.is_nonzero
 name torch.is_same_size
 name torch.is_signed

@@ -17,6 +17,30 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+class UnpackedDualTensor(NamedTuple):
+    primal: Tensor
+    tangent: Tensor | None
+class dual_level(AbstractContextManager[_int]):
+
+    def clone(self) -> Self:
+        ...
+
+    def __call__(self, function: Callable[..., Any]) -> Callable[..., Any]:
+        ...
+
+    def __enter__(self) -> _int:
+        ...
+
+    def __exit__(self, *args: Any) -> None:
+        ...
+def make_dual(tensor: Tensor, tangent: Tensor, *, level: _int | None=None) -> Tensor:
+    ...
+def unpack_dual(tensor: Tensor, *, level: _int | None=None) -> UnpackedDualTensor:
+    ...
+def enter_dual_level() -> _int:
+    ...
+def exit_dual_level(*, level: _int | None=None) -> None:
+    ...
 def backward(tensors: _TensorOrTensors, grad_tensors: _TensorOrOptionalTensors | None=None, retain_graph: _bool | None=None, create_graph: _bool=False, grad_variables: _TensorOrOptionalTensors | None=None, inputs: _TensorOrTensors | None=None) -> None:
     ...
 def grad(outputs: _TensorOrTensors, inputs: _TensorOrTensors, grad_outputs: _TensorOrOptionalTensors | None=None, retain_graph: _bool | None=None, create_graph: _bool=False, only_inputs: _bool=True, allow_unused: _bool | None=None, is_grads_batched: _bool=False, materialize_grads: _bool=False) -> tuple[Tensor, ...]:
