@@ -2,9 +2,19 @@
 
 #[path = "../ReduceOps.rs"]
 mod reduce_ops;
+#[path = "../Sort.rs"]
+mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        sort_values_stable: |x, stable, dim, descending, values, indices| {
+            aten::sorting::sort_stable_out(x,stable,dim,descending,values,indices,|x,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
+        },
+        topk_values: |x,k,dim,largest,sorted,values,indices| {
+            aten::sorting::topk_out(x,k,dim,largest,sorted,values,indices,|x,_,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
+        },
+        cumsum_out: |a, dim, _, out| aten::reduce_ops::cum_op_out(a, dim, out, |x, d, y| reduce_ops::scan(x,d,y,false)),
+        cumprod_out: |a, dim, _, out| aten::reduce_ops::cum_op_out(a, dim, out, |x, d, y| reduce_ops::scan(x,d,y,true)),
         prod: |a,dtype| aten::reduce_ops::prod(a,dtype,reduce_ops::prod_kernel),
         prod_int_out: |a,dim,keepdim,_,out| aten::reduce_ops::prod_out(a,dim,keepdim,out,reduce_ops::prod_kernel),
         all_all_out: |self_, out| {

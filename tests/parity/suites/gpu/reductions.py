@@ -69,3 +69,28 @@ def windows():
         yield call("unfold", self=x, dimension=-2, size=size, step=step)
         grad = T([2, (11 - size) // step + 1, 3, size], layout="stepped")
         yield call("unfold_backward", grad_in=grad, input_sizes=[2, 11, 3], dim=-2, size=size, step=step)
+
+
+def prefix_scans():
+    for length in (1, 2, 3, 32, 513):
+        for layout in LAYOUTS:
+            x = T([length, 3], layout=layout)
+            yield call("cumsum", self=x, dim=0)
+            yield call("cumprod", self=x, dim=-1)
+    for storage in ("int32", "int64", "float16", "bfloat16"):
+        yield call("cumsum", self=T([1_000_000], storage), dim=0)
+
+
+def merge_sort():
+    for length in (1, 2, 3, 33, 1025):
+        for layout in LAYOUTS:
+            x = T([3, length], "float32", layout)
+            yield call("sort.stable", self=x, dim=1, stable=True, descending=True)
+            yield call("sort.stable", self=x, dim=0, stable=True)
+    yield call("sort.stable", self=T([1_000_000]), dim=0, stable=True)
+
+
+def tree_products():
+    for storage in ("float32", "float16", "bfloat16", "int64"):
+        yield call("prod", self=T([1_000_000], storage))
+        yield call("prod.dim_int", self=T([65, 513], storage, "stepped"), dim=1)

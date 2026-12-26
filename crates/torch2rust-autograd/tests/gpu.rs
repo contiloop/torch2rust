@@ -18,12 +18,7 @@ use torch2rust_parity::{Suite, Tolerance};
 
 /// Operators that the requirements leave to the CPU, and one that is for the CPU by name.
 const NOT_ON_GPU: &[&str] = &[
-    "cumprod",
-    "cumsum",
     "multinomial",
-    "prod",
-    "sort",
-    "topk",
     "_scaled_dot_product_flash_attention_for_cpu",
 ];
 
