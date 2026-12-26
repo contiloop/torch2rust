@@ -122,6 +122,14 @@ pub(crate) fn lock_metas<'a>(
             Access::Read => guard.read_ptr(storage)?.cast_mut(),
             Access::Write => guard.write_ptr(storage)?,
         };
+        // A dtype view can require stricter alignment than the original imported array.
+        if storage.is_external() && !meta.is_empty() && meta.device().is_cpu() {
+            torch_check!(
+                start.addr().is_multiple_of(meta.dtype().to_real_value_type().element_size()),
+                "the memory is not aligned for {}",
+                meta.dtype()
+            );
+        }
         let offset = meta.storage_offset() * meta.itemsize() as i64;
         entries.push((meta, SharedPtr::new(start).byte_offset(offset)));
     }

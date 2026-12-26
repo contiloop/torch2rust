@@ -496,6 +496,10 @@ pub fn linalg_vector_norm_out(
     out: &Tensor,
     kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
 ) -> Result<()> {
+    if self_.is_complex() {
+        let absolute = self_.try_to(out.dtype().to_complex_type()?)?.try_abs()?;
+        return linalg_vector_norm_out(&absolute, ord, dim, keepdim, out, kernel);
+    }
     let order: f64 = ord.to()?;
     let mut iter = make_reduction(self_, out, dim, keepdim, out.dtype())?;
     if iter.numel() == 0 {

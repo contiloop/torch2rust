@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/UnaryOps.h (missing: kernels of unselected operators)
-//   partial aten/src/ATen/native/UnaryOps.cpp (missing: operators outside selection.rs, complex paths)
+//   partial aten/src/ATen/native/UnaryOps.cpp (missing: operators outside selection.rs)
 
 //! Elementwise operators with one input.
 
@@ -68,11 +68,15 @@ pub fn integer_no_op_out(
 }
 
 pub fn abs(self_: &Tensor) -> Result<Tensor> {
-    let out = empty_out(self_.options())?;
+    let out = empty_out(TensorOptions {
+        dtype_opt: Some(self_.dtype().to_real_value_type()),
+        ..self_.options()
+    })?;
     ops::abs_out::call(self_, &out)
 }
 
 pub fn abs_(self_: &Tensor) -> Result<Tensor> {
+    torch_check!(!self_.is_complex(), "In-place abs is not supported for complex tensors.");
     ops::abs_out::call(self_, self_)
 }
 
@@ -82,6 +86,9 @@ pub fn abs_out(
     out: &Tensor,
     kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
 ) -> Result<Tensor> {
+    if self_.is_complex() {
+        return real_output(self_, out, kernel);
+    }
     TensorIteratorConfig::unary_op(Some(out), self_).build()?.run(kernel)?;
     Ok(out.shallow_clone())
 }
@@ -137,4 +144,113 @@ pub fn _conj(self_: &Tensor) -> Result<Tensor> {
 pub(crate) fn empty_out(options: TensorOptions) -> Result<Tensor> {
     let TensorOptions { dtype_opt: dtype, layout_opt: layout, device_opt: device, .. } = options;
     ops::empty::call(&[0], dtype, layout, device, None, None)
+}
+
+pub fn _neg_view(x: &Tensor) -> Result<Tensor> {
+    let view = ops::alias::call(x)?;
+    view.as_impl().update_meta(|meta| meta.set_neg(!meta.is_neg()));
+    Ok(view)
+}
+
+pub fn real(x: &Tensor) -> Result<Tensor> {
+    if !x.is_complex() {
+        return Ok(x.shallow_clone());
+    }
+    let physical = if x.is_conj() { ops::_conj::call(x)? } else { x.shallow_clone() };
+    ops::select::call(&ops::view_as_real::call(&physical)?, -1, 0)
+}
+
+pub fn imag(x: &Tensor) -> Result<Tensor> {
+    torch_check!(x.is_complex(), "imag is not implemented for tensors with non-complex dtypes.");
+    let components = if x.is_conj() {
+        ops::_neg_view::call(&ops::view_as_real::call(&ops::_conj::call(x)?)?)?
+    } else {
+        ops::view_as_real::call(x)?
+    };
+    ops::select::call(&components, -1, 1)
+}
+
+pub fn resolve_conj(x: &Tensor) -> Result<Tensor> {
+    if x.is_conj() { ops::clone::call(x, None) } else { Ok(x.shallow_clone()) }
+}
+
+pub fn resolve_neg(x: &Tensor) -> Result<Tensor> {
+    if x.is_neg() { ops::clone::call(x, None) } else { Ok(x.shallow_clone()) }
+}
+
+pub fn isreal(x: &Tensor) -> Result<Tensor> {
+    if x.is_complex() {
+        ops::imag::call(x)?.try_eq_scalar(0)
+    } else {
+        ops::ones_like::call(x, Some(ScalarType::Bool), None, None, None, None)
+    }
+}
+
+fn real_output(
+    x: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    let dtype = if x.dtype().is_integral_type(true) {
+        torch2rust_c10::get_default_dtype()
+    } else {
+        x.dtype().to_real_value_type()
+    };
+    torch_check!(
+        torch2rust_c10::can_cast(dtype, out.dtype()),
+        "result cannot be cast to the output type"
+    );
+    let tmp;
+    let dest = if out.dtype() == dtype {
+        out
+    } else {
+        tmp = empty_out(TensorOptions { dtype_opt: Some(dtype), ..x.options() })?;
+        &tmp
+    };
+    TensorIteratorConfig::new()
+        .check_all_same_dtype(false)
+        .add_output(dest)
+        .add_const_input(x)
+        .build()?
+        .run(kernel)?;
+    if !dest.is_same(out) {
+        crate::native::resize::resize_output(out, &dest.sizes())?;
+        ops::copy_::call(out, dest, false)?;
+    }
+    Ok(out.shallow_clone())
+}
+
+pub fn angle(x: &Tensor) -> Result<Tensor> {
+    let dtype = if x.dtype().is_integral_type(true) {
+        torch2rust_c10::get_default_dtype()
+    } else {
+        x.dtype().to_real_value_type()
+    };
+    let out = empty_out(TensorOptions { dtype_opt: Some(dtype), ..x.options() })?;
+    ops::angle_out::call(x, &out)
+}
+
+pub fn angle_out(
+    x: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    if x.dtype().is_integral_type(true) {
+        return real_output(&x.try_to(torch2rust_c10::get_default_dtype())?, out, kernel);
+    }
+    real_output(x, out, kernel)
+}
+
+pub fn conj_physical(x: &Tensor) -> Result<Tensor> {
+    if x.is_complex() { ops::_conj_physical::call(x) } else { Ok(x.shallow_clone()) }
+}
+
+pub fn _conj_physical(x: &Tensor) -> Result<Tensor> {
+    let resolved = resolve_neg(x)?;
+    ops::clone::call(&conj(&resolved)?, None)
+}
+
+pub fn conj_physical_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
+    crate::native::resize::resize_output(out, &x.sizes())?;
+    ops::copy_::call(out, &conj(x)?, false)
 }

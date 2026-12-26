@@ -111,13 +111,13 @@ impl DataPtr {
     /// Memory of somebody else. `release` is called once, when torch2rust no longer needs it, on
     /// whichever thread that happens.
     ///
-    /// The lock of the storage does not protect this memory, because its owner does not take part
-    /// in the lock.
+    /// All tensors using the same storage share its reader-writer lock.
     ///
     /// # Safety
     /// Until `release` is called, `data` points to `nbytes` initialized bytes. While an operation
     /// of torch2rust reads the memory, nothing writes to it, and while one writes to it, nothing
-    /// else uses it. That includes operations of torch2rust on other threads.
+    /// else uses it. The caller must enforce this for direct access and for any other storage
+    /// that borrows overlapping bytes, since each storage has its own lock.
     pub unsafe fn external(
         data: *mut u8,
         nbytes: usize,

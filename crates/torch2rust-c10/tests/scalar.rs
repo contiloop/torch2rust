@@ -48,6 +48,9 @@ fn encode_as(scalar: Scalar, dtype: ScalarType) -> Result<Vec<u8>> {
         ScalarType::BFloat16 => bytes(scalar, bf16::to_le_bytes),
         ScalarType::Float => bytes(scalar, f32::to_le_bytes),
         ScalarType::Double => bytes(scalar, f64::to_le_bytes),
+        ScalarType::ComplexHalf => scalar
+            .to::<Complex<f16>>()
+            .map(|z| [z.re.to_le_bytes(), z.im.to_le_bytes()].concat().repeat(2)),
         ScalarType::ComplexFloat => scalar
             .to::<Complex<f32>>()
             .map(|z| [z.re.to_le_bytes(), z.im.to_le_bytes()].concat().repeat(2)),
@@ -61,6 +64,7 @@ fn encode_as(scalar: Scalar, dtype: ScalarType) -> Result<Vec<u8>> {
 /// The comparison tool reads no complex numbers, so look at them as pairs of reals.
 fn as_real(tensor: &TensorData) -> TensorData {
     let (dtype, shape) = match tensor.dtype.as_str() {
+        "complex32" => ("float16", vec![4]),
         "complex64" => ("float32", vec![4]),
         "complex128" => ("float64", vec![4]),
         other => (other, tensor.shape.clone()),
@@ -104,6 +108,7 @@ fn conversions_match_pytorch() {
     assert!(wrong.is_empty(), "{} conversions differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+type Complex32 = Complex<f16>;
 type Complex64 = Complex<f32>;
 type Complex128 = Complex<f64>;
 
@@ -111,7 +116,7 @@ type Complex128 = Complex<f64>;
 macro_rules! for_each_element {
     ($call:ident $(, $argument:ident)*) => {
         $call!($($argument,)* u8, i8, i16, i32, i64, u16, u32, u64, bool, f16, bf16, f32, f64,
-            Complex64, Complex128)
+            Complex32, Complex64, Complex128)
     };
 }
 

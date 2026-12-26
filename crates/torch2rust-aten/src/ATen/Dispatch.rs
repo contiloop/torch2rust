@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/Dispatch.h (missing: complex and quantized and sub-byte types, selective build)
+//   partial aten/src/ATen/Dispatch.h (missing: quantized and sub-byte types, selective build)
 //   merged  aten/src/ATen/Dispatch.cpp
 //   replaced aten/src/ATen/Dispatch_v2.h
 
@@ -100,6 +100,20 @@ macro_rules! at_dispatch_stored_types {
     };
 }
 
+/// Storage kernels that also handle complex numbers, including complex half.
+#[macro_export]
+macro_rules! at_dispatch_stored_and_complex {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch_all_types!($dtype, $kernel, [
+            Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16,
+            UInt16: u16, UInt32: u32, UInt64: u64,
+            ComplexHalf: ::torch2rust_c10::Complex<::torch2rust_c10::f16>,
+            ComplexFloat: ::torch2rust_c10::Complex<f32>,
+            ComplexDouble: ::torch2rust_c10::Complex<f64>
+        ], $T => $body)
+    };
+}
+
 /// The arithmetic type for a real kernel that widens its own loads and narrows its stores.
 /// Never use this type to dereference the original storage.
 #[macro_export]
@@ -113,4 +127,26 @@ macro_rules! at_dispatch_opmath {
         };
         $crate::at_dispatch_floating_types!(math, $kernel, $T => $body)
     }};
+}
+
+#[macro_export]
+macro_rules! at_dispatch_complex_types {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch!($dtype, $kernel, [
+            ComplexFloat: ::torch2rust_c10::Complex<f32>,
+            ComplexDouble: ::torch2rust_c10::Complex<f64>
+        ], $T => $body)
+    };
+}
+
+#[macro_export]
+macro_rules! at_dispatch_ordinary_and_complex {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {
+        $crate::at_dispatch_all_types!($dtype, $kernel, [
+            Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16,
+            ComplexHalf: ::torch2rust_c10::Complex<::torch2rust_c10::f16>,
+            ComplexFloat: ::torch2rust_c10::Complex<f32>,
+            ComplexDouble: ::torch2rust_c10::Complex<f64>
+        ], $T => $body)
+    };
 }

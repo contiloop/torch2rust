@@ -6,7 +6,7 @@
 //! Numbers as tensors.
 
 use crate::Tensor;
-use crate::at_dispatch_stored_types;
+use crate::at_dispatch_stored_and_complex;
 use crate::empty_tensor::empty_cpu;
 use crate::native::scalar::local_scalar_dense_cpu;
 use crate::operands::KernelOperands;
@@ -24,10 +24,10 @@ pub fn scalar_tensor_static(value: Scalar, dtype: ScalarType) -> Result<Tensor> 
 pub fn scalar_fill(tensor: &Tensor, value: Scalar) -> Result<()> {
     let operands = KernelOperands::new([(tensor, Access::Write)]);
     let mut locked = operands.lock()?;
-    at_dispatch_stored_types!(operands.meta(0).dtype(), "fill_out", T => {
+    at_dispatch_stored_and_complex!(operands.meta(0).dtype(), "fill_out", T => {
         // The types with half precision become infinite instead of failing, as in `torch.tensor`.
         let is_half = T::SCALAR_TYPE.is_reduced_floating_type();
-        locked.slice_mut::<T>(0)?.fill(if is_half { T::from_scalar(value) } else { value.to()? });
+        locked.slice_mut::<T>(0)?.fill(if is_half { T::from_scalar(value.try_to_double()?.into()) } else { value.to()? });
         Ok(())
     })
 }
@@ -41,7 +41,7 @@ pub(crate) fn convert_number(tensor: &Tensor, dtype: ScalarType) -> Result<Tenso
 fn number_of_type(value: Scalar, dtype: ScalarType) -> Result<Tensor> {
     let result = empty_cpu(&[], Some(dtype), None)?;
     let operands = KernelOperands::new([(&result, Access::Write)]);
-    at_dispatch_stored_types!(dtype, "copy_", T => {
+    at_dispatch_stored_and_complex!(dtype, "copy_", T => {
         operands.lock()?.slice_mut::<T>(0)?.fill(T::from_scalar(value));
         Ok(())
     })?;
@@ -64,7 +64,7 @@ pub fn wrapped_scalar_tensor(value: Scalar) -> Result<Tensor> {
 pub(crate) fn wrapped_scalar_tensor_for(value: Scalar, other: &Tensor) -> Result<Tensor> {
     let dtype = other.dtype();
     let decides = matches!(dtype, ScalarType::Float | ScalarType::Double);
-    if !decides || matches!(value, Scalar::Bool(_)) {
+    if !decides || value.is_complex() || matches!(value, Scalar::Bool(_)) {
         return wrapped_scalar_tensor(value);
     }
     let tensor = number_of_type(value, dtype)?;

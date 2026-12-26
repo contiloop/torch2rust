@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/UnaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, the paths through MKL)
+//   partial aten/src/ATen/native/cpu/UnaryOpsKernel.cpp (missing: operators outside selection.rs, the paths through MKL)
 //   replaced aten/src/ATen/cpu/vml.h
 
 //! Functions of one operand.
@@ -46,6 +46,9 @@ vec_op! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $grain:ident, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
+            if iter.dtype(1).is_complex_type() && !matches!(stringify!($Op), "Ceil" | "Floor" | "Round") {
+                return super::complex_kernel::function(iter,stringify!($Op));
+            }
             at_dispatch_opmath!(iter.dtype(0), $name, T => {
                 cpu_kernel_vec::<T, 1>(iter, grain::$grain, $Op)
             })
@@ -70,6 +73,9 @@ floating_kernels! {
 }
 
 pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1).is_complex_type() {
+        return super::complex_kernel::magnitude(iter, false);
+    }
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "abs_cpu", T => {
@@ -83,6 +89,11 @@ pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
 }
 
 pub fn neg_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(1).is_complex_type() {
+        use torch2rust_c10::{Complex, f16};
+        return torch2rust_aten::at_dispatch!(iter.dtype(1),"neg_cpu",[ComplexHalf: Complex<f16>,ComplexFloat: Complex<f32>,ComplexDouble: Complex<f64>],T =>
+        unary_kernel(iter,grain::SIMPLE,|z:T| Complex::new(-z.re,-z.im)));
+    }
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "neg_cpu", T => {
@@ -126,6 +137,12 @@ pub fn round_decimals_kernel(iter: &mut TensorIterator, decimals: i64) -> Result
 /// The output can have another type than the input.
 pub fn logical_not_kernel(iter: &mut TensorIterator) -> Result<()> {
     let out = iter.dtype(0);
+    if iter.dtype(1).is_complex_type() {
+        return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(1),"logical_not_cpu",T => {
+            torch2rust_aten::at_dispatch_ordinary_and_complex!(out,"logical_not_cpu",Out =>
+                unary_kernel(iter, grain::SIMPLE, |x:T| Out::from_scalar(Scalar::Bool(!truth(x)))))
+        });
+    }
     at_dispatch_ordinary_types!(iter.dtype(1), "logical_not_cpu", T => {
         if out == ScalarType::Bool {
             return unary_kernel(iter, grain::SIMPLE, |x: T| !truth(x));

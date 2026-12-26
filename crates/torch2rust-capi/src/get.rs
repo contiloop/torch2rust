@@ -174,6 +174,11 @@ pub fn scalar(value: t2r_scalar, name: &str) -> Result<Scalar> {
     let dtype = dtype(value.dtype, name)?;
     if dtype == ScalarType::Bool {
         Ok(Scalar::Bool(value.as_int != 0))
+    } else if dtype.is_complex_type() {
+        Ok(Scalar::ComplexDouble(torch2rust::Complex::new(
+            value.as_float,
+            f64::from_bits(value.as_int as u64),
+        )))
     } else if dtype == ScalarType::UInt64 {
         Ok(Scalar::from(value.as_int as u64))
     } else if dtype.is_integral_type(false) {

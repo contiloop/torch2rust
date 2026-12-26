@@ -5,7 +5,7 @@
 //! The value of a tensor with one element.
 
 use crate::operands::KernelOperands;
-use crate::{Tensor, at_dispatch_stored_types, ops};
+use crate::{Tensor, at_dispatch_stored_and_complex, ops};
 use torch2rust_c10::{Access, Result, Scalar, ScalarType, torch_check};
 
 pub fn item(self_: &Tensor) -> Result<Scalar> {
@@ -27,7 +27,7 @@ pub fn local_scalar_dense_cpu(self_: &Tensor) -> Result<Scalar> {
         // A byte that is no `bool` counts as true.
         return Ok(Scalar::Bool(locked.guard().slice::<u8>(storage, offset, 1)?[0] != 0));
     }
-    at_dispatch_stored_types!(meta.dtype(), "_local_scalar_dense_cpu", T => {
+    at_dispatch_stored_and_complex!(meta.dtype(), "_local_scalar_dense_cpu", T => {
         Ok(locked.guard().slice::<T>(storage, offset, 1)?[0].into())
     })
 }

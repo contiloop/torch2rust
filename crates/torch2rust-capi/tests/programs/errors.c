@@ -83,11 +83,19 @@ static void pointers(void) {
     t2r_tensor_free(x);
 }
 
+static void experimental_type(const char* category, const char* message, void* context) {
+    EXPECT(strcmp(category, "UserWarning") == 0);
+    EXPECT(strstr(message, "ComplexHalf support is experimental") == message);
+    ++*(int*)context;
+}
+
 static void numbers(void) {
+    int warnings = 0;
+    OK(t2r_set_warning_handler(experimental_type, &warnings));
     t2r_tensor *x = floats((const float[]){1, 2, 3, 4}, 2, 2), *result = NULL;
     for (t2r_dtype dtype = -3; dtype < 60; ++dtype) {
         t2r_status status = t2r_to(x, NULL, &dtype, 0, 0, NULL, &result);
-        t2r_bool is_there = (dtype >= T2R_UINT8 && dtype <= T2R_FLOAT64) ||
+        t2r_bool is_there = (dtype >= T2R_UINT8 && dtype <= T2R_COMPLEX128) ||
                             dtype == T2R_BOOL || dtype == T2R_BFLOAT16 ||
                             (dtype >= T2R_UINT16 && dtype <= T2R_UINT64);
         /* A type of PyTorch that torch2rust does not have yet, or none at all. */
@@ -95,6 +103,8 @@ static void numbers(void) {
         EXPECT(status == (is_there ? T2R_OK : is_known ? T2R_ERROR_NOT_IMPLEMENTED : T2R_ERROR_TYPE));
         t2r_tensor_free(result);
     }
+    OK(t2r_set_warning_handler(NULL, NULL));
+    EXPECT(warnings == 1);
     FAILS(T2R_ERROR_TYPE, "no kind of device",
           t2r_to(x, &(t2r_device){99, 0}, NULL, 0, 0, NULL, &result));
     FAILS(T2R_ERROR_RUNTIME, "index 1000",

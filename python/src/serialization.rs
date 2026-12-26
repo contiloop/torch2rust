@@ -44,6 +44,7 @@ fn attributes<'py>(object: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyD
 /// the storage, so a small view of a large tensor makes a large pickle, and `copy.copy` takes the storage itself.
 pub fn reduce_ex<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, object, tensor) = (r.py(), r.self_object(), r.self_tensor());
+    let tensor = without_gil(py, || tensor.try_resolve_conj()?.try_resolve_neg())?;
     let meta = tensor.meta();
     let arguments = (
         object.get_type(),

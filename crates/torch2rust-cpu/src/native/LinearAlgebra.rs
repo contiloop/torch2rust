@@ -53,7 +53,11 @@ fn copy_row(row: &Tensor, beta: Scalar, out: &Tensor) -> Result<bool> {
 ///
 /// # Safety
 /// The matrix is used only while the operands are locked.
-unsafe fn matrix<'a, T>(locked: &crate::native::cpu::opmath::MathOperands<'_>, arg: usize, is_vector: bool) -> MatRef<'a, T> {
+unsafe fn matrix<'a, T>(
+    locked: &crate::native::cpu::opmath::MathOperands<'_>,
+    arg: usize,
+    is_vector: bool,
+) -> MatRef<'a, T> {
     let meta = locked.meta(arg);
     let (sizes, strides) = (meta.sizes(), meta.strides());
     let rank = sizes.len();
@@ -117,6 +121,9 @@ fn product(
     for arg in [1, 2] {
         let own = operands.meta(arg).dtype();
         torch_check!(own == dtype, "expected scalar type {dtype} but found {own}");
+    }
+    if dtype.is_complex_type() {
+        return complex_product(&locked, alpha, beta, false);
     }
     let is_vector = operands.meta(2).dim() == 1;
     let is_batch = operands.meta(0).dim() == 3;
@@ -212,6 +219,9 @@ pub fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
     let operands = [(out, Access::Write), (a, Access::Read), (b, Access::Read)];
     let operands = KernelOperands::new(operands);
     let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
+    if operands.meta(0).dtype().is_complex_type() {
+        return complex_product(&locked, 1.into(), 0.into(), true);
+    }
     at_dispatch_all_types!(crate::native::cpu::opmath::dtype(operands.meta(0).dtype()), "dot", T => {
         // SAFETY: as in `product`. The output is a new tensor with one element.
         unsafe {
@@ -219,5 +229,62 @@ pub fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
             let c = MatMut::from_raw(locked.ptr(0).get().cast::<T>(), 1, 1, 1, 1);
             gemm(<T as Numeric>::ONE, a.t(), b, <T as Numeric>::ZERO, c)
         }
+    })
+}
+
+/// Multiply real and imaginary planes with the same ISA-specific GEMM as real tensors.
+/// The two outputs stay private until the last product so a complex beta can mix them.
+fn complex_product(
+    locked: &crate::native::cpu::opmath::MathOperands<'_>,
+    alpha: Scalar,
+    beta: Scalar,
+    dot: bool,
+) -> Result<()> {
+    use torch2rust_c10::Complex;
+    let dtype = locked.meta(0).dtype();
+    torch_check!(
+        dtype == locked.meta(1).dtype() && dtype == locked.meta(2).dtype(),
+        "expected matching matrix dtypes"
+    );
+    let batch = locked.meta(0).dim() == 3;
+    let vector = locked.meta(2).dim() == 1;
+    let batches = if batch { locked.meta(0).sizes()[0] } else { 1 };
+    torch2rust_aten::at_dispatch_floating_types!(dtype.to_real_value_type(), "addmm_impl_cpu_", F => {
+        type Z = Complex<F>;
+        let (alpha,beta):(Z,Z) = (alpha.to()?, beta.to()?);
+        for k in 0..batches {
+            let start = |arg:usize| if batch { (k * locked.meta(arg).strides()[0]) as isize } else { 0 };
+            let plane = |arg:usize, component:usize| {
+                // SAFETY: both components belong to the same locked, read-only input.
+                let m = unsafe { matrix::<Z>(locked,arg, dot || (arg==2 && vector)) };
+                let m = if dot && arg==1 {m.t()} else {m};
+                let ptr=m.as_ptr().wrapping_offset(start(arg)).cast::<F>().wrapping_add(component);
+                // SAFETY: the two adjacent components of each element double its strides in F.
+                unsafe { MatRef::from_raw(ptr,m.rows(),m.columns(),m.row_stride().wrapping_mul(2),m.column_stride().wrapping_mul(2)) }
+            };
+            let (ar,ai,br,bi)=(plane(1,0),plane(1,1),plane(2,0),plane(2,1));
+            let (rows,cols)=(ar.rows(),br.columns());
+            let mut re=vec![0.0;rows*cols];
+            let mut im=vec![0.0;rows*cols];
+            let part=|a,b,sign,old,dest:&mut [F]| gemm(sign,a,b,old,MatMut::new(dest,rows,cols,cols,1)?);
+            part(ar,br,1.,0.,&mut re)?;
+            part(ai,bi,-1.,1.,&mut re)?;
+            part(ar,bi,1.,0.,&mut im)?;
+            part(ai,br,1.,1.,&mut im)?;
+            let dst=locked.ptr(0).get().cast::<Z>().wrapping_offset(start(0));
+            let strides=locked.meta(0).strides();
+            let (rs,cs)=if dot {(0,0)} else if vector {(strides[0],0)} else {(strides[strides.len()-2],strides[strides.len()-1])};
+            for i in 0..rows {
+                for j in 0..cols {
+                    let index=i*cols+j;
+                    let z=Z::new(re[index],im[index]);
+                    let z=if alpha == Z::new(1.,0.) {z} else {alpha*z};
+                    let p=dst.wrapping_offset((i as i64*rs+j as i64*cs) as isize);
+                    // SAFETY: product ensured distinct output elements and no aliases. Dot has one output.
+                    unsafe {p.write(if beta==Z::default(){z}else{z+beta*p.read()})};
+                }
+            }
+        }
+        Ok(())
     })
 }

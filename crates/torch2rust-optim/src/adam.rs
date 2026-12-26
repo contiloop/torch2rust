@@ -217,6 +217,15 @@ impl Algorithm for AdamOpts {
             }
             state_steps.push(state.step.shallow_clone());
         }
+        // Preserve complex state in state_dict. The optimizer treats its components independently.
+        for list in [&mut params, &mut grads, &mut exp_avgs, &mut exp_avg_sqs, &mut max_exp_avg_sqs]
+        {
+            for tensor in list {
+                if tensor.is_complex() {
+                    *tensor = ops::view_as_real::call(tensor)?;
+                }
+            }
+        }
         for step in &state_steps {
             step.try_with_data_mut(|step: &mut [f32]| step[0] += 1.0)?;
         }

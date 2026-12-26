@@ -72,6 +72,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -158,6 +159,9 @@ typedef int32_t t2r_dtype;
 #define T2R_FLOAT16 5
 #define T2R_FLOAT32 6
 #define T2R_FLOAT64 7
+#define T2R_COMPLEX32 8
+#define T2R_COMPLEX64 9
+#define T2R_COMPLEX128 10
 #define T2R_BOOL 11
 #define T2R_BFLOAT16 15
 #define T2R_UINT16 27
@@ -192,6 +196,18 @@ typedef struct t2r_device {
     int32_t index;
 } t2r_device;
 
+/** One T2R_COMPLEX64 tensor element in memory. */
+typedef struct t2r_complex64 {
+    float re;
+    float im;
+} t2r_complex64;
+
+/** One T2R_COMPLEX128 tensor element in memory. */
+typedef struct t2r_complex128 {
+    double re;
+    double im;
+} t2r_complex128;
+
 /**
  * A number whose type is known only when the program runs. t2r_scalar_int(), t2r_scalar_float() and
  * t2r_scalar_bool() make one. The type matters: a tensor of integers plus 1 has integers, and plus
@@ -199,8 +215,9 @@ typedef struct t2r_device {
  */
 typedef struct t2r_scalar {
     /**
-     * T2R_INT64, T2R_UINT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function
-     * reads. In a result, both have the number.
+     * T2R_INT64, T2R_UINT64, T2R_FLOAT64, T2R_BOOL or T2R_COMPLEX128. Use t2r_scalar_complex() and
+     * t2r_scalar_as_complex() for complex numbers. The real component is in as_float and the
+     * imaginary component occupies the bits of as_int.
      */
     t2r_dtype dtype;
     /** The number, without its fraction. For T2R_UINT64 cast this field to uint64_t. */
@@ -225,6 +242,24 @@ static inline t2r_scalar t2r_scalar_float(double value) {
     scalar.as_int = 0;
     scalar.as_float = value;
     return scalar;
+}
+
+/** A complex number for an argument. Keep the scalar layout used by ABI version 1. */
+static inline t2r_scalar t2r_scalar_complex(double re, double im) {
+    t2r_scalar scalar;
+    scalar.dtype = T2R_COMPLEX128;
+    scalar.as_float = re;
+    memcpy(&scalar.as_int, &im, sizeof im);
+    return scalar;
+}
+
+/** Both components of a complex scalar returned by t2r_item(). */
+static inline t2r_complex128 t2r_scalar_as_complex(t2r_scalar scalar) {
+    t2r_complex128 result;
+    result.re = scalar.as_float;
+    result.im = 0.0;
+    if (scalar.dtype == T2R_COMPLEX128) memcpy(&result.im, &scalar.as_int, sizeof result.im);
+    return result;
 }
 
 /** A truth value for an argument. */
@@ -285,8 +320,8 @@ typedef void (*t2r_release)(void* context);
  * The memory has to be aligned for its type and to stay until torch2rust calls `release`, which can
  * be NULL. That happens once, on any thread, when the last tensor with this memory is gone. What
  * t2r_tensor_backward() needs of it counts as well. If this function fails, it does not call
- * `release`. torch2rust cannot protect the memory: the program must not write to it while a
- * function uses it.
+ * `release`. Calls through this storage share a lock. The program must coordinate direct accesses
+ * and separate calls to t2r_tensor_from_blob over the same bytes whenever any access writes.
  *
  * Free `result` with t2r_tensor_free().
  */
@@ -1614,6 +1649,20 @@ t2r_status t2r_amin_out(
     const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out);
 
 /**
+ * angle(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_angle(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * angle.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_angle_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * any.dim(Tensor self, int dim, bool keepdim=False) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2107,11 +2156,46 @@ t2r_status t2r_clone(
     const t2r_tensor* self, const t2r_memory_format* memory_format, t2r_tensor** result);
 
 /**
+ * complex(Tensor real, Tensor imag) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_complex(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor** result);
+
+/**
+ * complex.out(Tensor real, Tensor imag, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_complex_out(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor* out);
+
+/**
  * conj(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_conj(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * conj_physical(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_conj_physical(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * conj_physical.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_conj_physical_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * conj_physical_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_conj_physical_(t2r_tensor* self);
 
 /**
  * contiguous(Tensor(a) self, *, MemoryFormat memory_format=contiguous_format) -> Tensor(a)
@@ -2865,6 +2949,13 @@ t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * imag(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_imag(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * index.Tensor(Tensor self, Tensor?[] indices) -> Tensor
  *
  * A tensor in `indices` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -2944,6 +3035,15 @@ t2r_status t2r_index_select_out(
 t2r_status t2r_index_select(
     const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_tensor** result);
 
+/** is_complex(Tensor self) -> bool */
+t2r_status t2r_is_complex(const t2r_tensor* self, t2r_bool* result);
+
+/** is_conj(Tensor self) -> bool */
+t2r_status t2r_is_conj(const t2r_tensor* self, t2r_bool* result);
+
+/** is_neg(Tensor self) -> bool */
+t2r_status t2r_is_neg(const t2r_tensor* self, t2r_bool* result);
+
 /**
  * isclose(Tensor self, Tensor other, float rtol=1e-05, float atol=1e-08,
  *     bool equal_nan=False) -> Tensor
@@ -2967,6 +3067,13 @@ t2r_status t2r_isfinite(const t2r_tensor* self, t2r_tensor** result);
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_isnan(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * isreal(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_isreal(const t2r_tensor* self, t2r_tensor** result);
 
 /** item(Tensor self) -> Scalar */
 t2r_status t2r_item(const t2r_tensor* self, t2r_scalar* result);
@@ -3870,6 +3977,13 @@ t2r_status t2r_neg_(t2r_tensor* self);
 t2r_status t2r_neg_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * _neg_view(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__neg_view(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * new_empty(Tensor self, SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None,
  *     Device? device=None, bool? pin_memory=None) -> Tensor
  *
@@ -4129,6 +4243,20 @@ t2r_status t2r_outer_out(const t2r_tensor* self, const t2r_tensor* vec2, t2r_ten
  */
 t2r_status t2r_permute(
     const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result);
+
+/**
+ * polar(Tensor abs, Tensor angle) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_polar(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor** result);
+
+/**
+ * polar.out(Tensor abs, Tensor angle, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_polar_out(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor* out);
 
 /**
  * pow.Tensor_Tensor_out(Tensor self, Tensor exponent, *, Tensor(a!) out) -> Tensor(a!)
@@ -4481,6 +4609,13 @@ t2r_status t2r_randperm_out(int64_t n, t2r_tensor* out);
 t2r_status t2r_randperm_generator_out(int64_t n, t2r_generator* generator, t2r_tensor* out);
 
 /**
+ * real(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_real(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * reciprocal(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4545,6 +4680,20 @@ t2r_status t2r_reshape(
  */
 t2r_status t2r_resize_(
     t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_memory_format* memory_format);
+
+/**
+ * resolve_conj(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_resolve_conj(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * resolve_neg(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_resolve_neg(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * roll(Tensor self, SymInt[1] shifts, int[1] dims=[]) -> Tensor
@@ -4789,6 +4938,13 @@ t2r_status t2r_select(const t2r_tensor* self, int64_t dim, int64_t index, t2r_te
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_sgn(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * sgn_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_sgn_(t2r_tensor* self);
 
 /**
  * sgn.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
@@ -5450,6 +5606,20 @@ t2r_status t2r_view(
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_view_dtype(const t2r_tensor* self, t2r_dtype dtype, t2r_tensor** result);
+
+/**
+ * view_as_complex(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_view_as_complex(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * view_as_real(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_view_as_real(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * where.self(Tensor condition, Tensor self, Tensor other) -> Tensor

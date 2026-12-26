@@ -182,6 +182,11 @@ pub fn uniform_(
     kernel: impl FnOnce(&mut TensorIterator, f64, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     let dtype = self_.dtype();
+    if self_.is_complex() {
+        let parts = ops::view_as_real::call(self_)?;
+        ops::uniform_::call(&parts, from, to, generator)?;
+        return Ok(self_.shallow_clone());
+    }
     let Some((_, max)) = dtype.float_limits() else {
         return Err(crate::dispatch_macros::dtype_not_implemented("check_uniform_bounds", dtype));
     };
@@ -224,6 +229,10 @@ pub fn normal_(
     kernel: impl FnOnce(&Tensor, f64, f64, Option<&Generator>) -> Result<()>,
 ) -> Result<Tensor> {
     check_std(std)?;
+    if self_.is_complex() {
+        kernel(&ops::view_as_real::call(self_)?, mean, std / std::f64::consts::SQRT_2, generator)?;
+        return Ok(self_.shallow_clone());
+    }
     if self_.numel() != 0 {
         kernel(self_, mean, std, generator)?;
     }

@@ -11,7 +11,7 @@ use crate::dispatch_by_size;
 use torch2rust_aten::native::indexing_utils::ReductionType;
 use torch2rust_aten::{
     KernelOperands, Tensor, at_dispatch, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_ordinary_types,
+    at_dispatch_ordinary_and_complex,
 };
 use torch2rust_c10::{
     Access, DimVector, Element, Result, Scalar, ScalarType, SharedPtr, bf16, f16, torch_error,
@@ -111,7 +111,10 @@ fn with_operands(
     kernel: impl FnOnce(&Operands, ScalarType) -> Result<()>,
 ) -> Result<()> {
     if indexed.dtype().is_barebones_unsigned_type() {
-        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("scatter_gather_tensor_cpu", indexed.dtype()));
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "scatter_gather_tensor_cpu",
+            indexed.dtype(),
+        ));
     }
     let tensors = [(indexed, access), (index, Access::Read)].into_iter().chain(other);
     let operands = KernelOperands::new(tensors);
@@ -132,10 +135,13 @@ fn with_operands(
         len: sizes[dim] as usize,
         bound: indexed_sizes[dim],
         dim,
-        is_apart: operands.meta(if matches!(access, Access::Write) { 0 } else { 2 }).is_non_overlapping_and_dense() && !(1..locked.len()).any(|arg| {
-            may_overlap(operands.meta(0), operands.meta(arg))
-                || (arg == 2 && may_overlap(operands.meta(1), operands.meta(2)))
-        }),
+        is_apart: operands
+            .meta(if matches!(access, Access::Write) { 0 } else { 2 })
+            .is_non_overlapping_and_dense()
+            && !(1..locked.len()).any(|arg| {
+                may_overlap(operands.meta(0), operands.meta(arg))
+                    || (arg == 2 && may_overlap(operands.meta(1), operands.meta(2)))
+            }),
     };
     kernel(&loops, operands.meta(1).dtype())
 }
@@ -149,6 +155,12 @@ macro_rules! with_index {
 }
 
 pub fn gather_cpu_kernel(self_: &Tensor, dim: i64, index: &Tensor, out: &Tensor) -> Result<()> {
+    if self_.dtype() == ScalarType::ComplexHalf {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "gather",
+            self_.dtype(),
+        ));
+    }
     let (size, out) = (self_.itemsize(), Some((out, Access::Write)));
     with_operands((self_, Access::Read), dim, index, out, |operands, dtype| {
         dispatch_by_size!(size, T => with_index!(operands, dtype, T, |from, to| {
@@ -160,6 +172,12 @@ pub fn gather_cpu_kernel(self_: &Tensor, dim: i64, index: &Tensor, out: &Tensor)
 }
 
 pub fn scatter_cpu_kernel(out: &Tensor, dim: i64, index: &Tensor, src: &Tensor) -> Result<()> {
+    if out.dtype() == ScalarType::ComplexHalf {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "scatter",
+            out.dtype(),
+        ));
+    }
     let (size, src) = (out.itemsize(), Some((src, Access::Read)));
     with_operands((out, Access::Write), dim, index, src, |operands, dtype| {
         dispatch_by_size!(size, T => with_index!(operands, dtype, T, |to, from| {
@@ -197,6 +215,14 @@ macro_rules! with_reduction {
                     ReductionType::Prod => bf16::from_f32(a.to_f32() * b.to_f32()),
                 };
                 $body
+            }
+            (dtype, reduction) if dtype.is_complex_type() => {
+                torch2rust_aten::at_dispatch_complex_types!(dtype, "scatter_gather_tensor_cpu", $T => {
+                    let $f = move |a:$T,b:$T| match reduction {
+                        ReductionType::Sum=>a+b,ReductionType::Prod=>a*b,
+                    };
+                    $body
+                })
             }
             (dtype, ReductionType::Sum) if dtype.is_floating_type() => {
                 at_dispatch_floating_types!(dtype, "scatter_gather_tensor_cpu", $T => {
@@ -263,8 +289,11 @@ pub fn scatter_fill_cpu_kernel(
     value: Scalar,
 ) -> Result<()> {
     let dtype = out.dtype();
+    if dtype == ScalarType::ComplexHalf {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("scatter", dtype));
+    }
     with_operands((out, Access::Write), dim, index, None, |operands, index| {
-        at_dispatch_ordinary_types!(dtype, "scatter_gather_scalar_cpu", T => {
+        at_dispatch_ordinary_and_complex!(dtype, "scatter_gather_scalar_cpu", T => {
             let value: T = number(value)?;
             with_index!(operands, index, T, |to: *mut T, _| {
                 // SAFETY: as in `scatter_cpu_kernel`.
@@ -282,6 +311,9 @@ pub fn scatter_scalar_reduce_cpu_kernel(
     reduction: ReductionType,
 ) -> Result<()> {
     let dtype = out.dtype();
+    if dtype == ScalarType::ComplexHalf {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("scatter", dtype));
+    }
     with_operands((out, Access::Write), dim, index, None, |operands, index| {
         with_reduction!(dtype, reduction, T, f => {
             let value: T = number(value)?;

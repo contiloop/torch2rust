@@ -35,8 +35,8 @@ kernel_family! { pointwise
         log_out: unary_float_op_shape,
         lt_scalar_out: comparison_scalar_shape,
         lt_tensor_out: comparison_op_shape,
-        maximum_out: binary_ops::binary_op_shape,
-        minimum_out: binary_ops::binary_op_shape,
+        maximum_out: binary_ops::extrema_shape,
+        minimum_out: binary_ops::extrema_shape,
         mul_out: binary_ops::binary_op_shape,
         ne_scalar_out: comparison_scalar_shape,
         ne_tensor_out: comparison_op_shape,
@@ -62,7 +62,16 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        conj_physical: unary_ops::conj_physical,
         conj: unary_ops::conj,
+        real: unary_ops::real,
+        imag: unary_ops::imag,
+        resolve_conj: unary_ops::resolve_conj,
+        resolve_neg: unary_ops::resolve_neg,
+        is_complex: |x| Ok(x.dtype().is_complex_type()),
+        is_neg: |x| Ok(x.meta().is_neg()),
+        is_conj: |x| Ok(x.meta().is_conj()),
+        isreal: unary_ops::isreal,
         isclose: tensor_compare::isclose,
         isfinite: tensor_compare::isfinite,
         log_sigmoid: activation::log_sigmoid,
@@ -81,6 +90,10 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        complex: tensor_factories::complex,
+        polar: tensor_factories::polar,
+        _conj_physical: unary_ops::_conj_physical,
+        conj_physical_: |x| unary_ops::conj_physical_out(x,x),
         _conj: unary_ops::_conj,
         abs: unary_ops::abs,
         abs_: unary_ops::abs_,
@@ -105,6 +118,11 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        angle: unary_ops::angle,
+        angle_out: |x,out| unary_ops::angle_out(x,out,|_|Ok(())),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|_|Ok(())),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,|_|Ok(())),
+        conj_physical_out: unary_ops::conj_physical_out,
         abs_out: |self_, out| unary_ops::abs_out(self_, out, |_| Ok(())),
         equal: |_, _| Err(no_data("equal")),
         isnan: tensor_compare::isnan,

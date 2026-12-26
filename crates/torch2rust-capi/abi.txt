@@ -28,6 +28,9 @@ T2R_INT64 = 4
 T2R_FLOAT16 = 5
 T2R_FLOAT32 = 6
 T2R_FLOAT64 = 7
+T2R_COMPLEX32 = 8
+T2R_COMPLEX64 = 9
+T2R_COMPLEX128 = 10
 T2R_BOOL = 11
 T2R_BFLOAT16 = 15
 T2R_UINT16 = 27
@@ -46,6 +49,8 @@ T2R_DEVICE_CUDA = 1
 T2R_DEVICE_MPS = 13
 T2R_DEVICE_META = 14
 struct t2r_device { t2r_device_type type; int32_t index; }
+struct t2r_complex64 { float re; float im; }
+struct t2r_complex128 { double re; double im; }
 struct t2r_scalar { t2r_dtype dtype; int64_t as_int; double as_float; }
 typedef int64_t t2r_reduction
 T2R_REDUCTION_NONE = 0
@@ -230,6 +235,8 @@ t2r_status t2r_amax(const t2r_tensor* self, const int64_t* dim, size_t dim_len, 
 t2r_status t2r_amax_out(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out)
 t2r_status t2r_amin(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_amin_out(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out)
+t2r_status t2r_angle(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_angle_out(const t2r_tensor* self, t2r_tensor* out)
 t2r_status t2r_any_dim(const t2r_tensor* self, int64_t dim, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_any_dims(const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor** result)
 t2r_status t2r_any_out(const t2r_tensor* self, int64_t dim, t2r_bool keepdim, t2r_tensor* out)
@@ -290,7 +297,12 @@ t2r_status t2r_clamp_min__tensor(t2r_tensor* self, const t2r_tensor* min)
 t2r_status t2r_clamp_min_out(const t2r_tensor* self, t2r_scalar min, t2r_tensor* out)
 t2r_status t2r_clamp_min_tensor_out(const t2r_tensor* self, const t2r_tensor* min, t2r_tensor* out)
 t2r_status t2r_clone(const t2r_tensor* self, const t2r_memory_format* memory_format, t2r_tensor** result)
+t2r_status t2r_complex(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor** result)
+t2r_status t2r_complex_out(const t2r_tensor* real, const t2r_tensor* imag, t2r_tensor* out)
 t2r_status t2r_conj(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_conj_physical(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_conj_physical_out(const t2r_tensor* self, t2r_tensor* out)
+t2r_status t2r_conj_physical_(t2r_tensor* self)
 t2r_status t2r_contiguous(const t2r_tensor* self, t2r_memory_format memory_format, t2r_tensor** result)
 t2r_status t2r_conv1d(const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias, const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len, const int64_t* dilation, size_t dilation_len, int64_t groups, t2r_tensor** result)
 t2r_status t2r_conv1d_padding(const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias, const int64_t* stride, size_t stride_len, const char* padding, const int64_t* dilation, size_t dilation_len, int64_t groups, t2r_tensor** result)
@@ -382,6 +394,7 @@ t2r_status t2r_gt_tensor_out(const t2r_tensor* self, const t2r_tensor* other, t2
 t2r_status t2r_gt(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result)
 t2r_status t2r_gt__scalar(t2r_tensor* self, t2r_scalar other)
 t2r_status t2r_gt_(t2r_tensor* self, const t2r_tensor* other)
+t2r_status t2r_imag(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_index(const t2r_tensor* self, t2r_tensor* const* indices, size_t indices_len, t2r_tensor** result)
 t2r_status t2r_index_tensor_out(const t2r_tensor* self, t2r_tensor* const* indices, size_t indices_len, t2r_tensor* out)
 t2r_status t2r_index_add_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source, t2r_scalar alpha, t2r_tensor* out)
@@ -391,9 +404,13 @@ t2r_status t2r_index_put_(t2r_tensor* self, t2r_tensor* const* indices, size_t i
 t2r_status t2r_index_put(const t2r_tensor* self, t2r_tensor* const* indices, size_t indices_len, const t2r_tensor* values, t2r_bool accumulate, t2r_tensor** result)
 t2r_status t2r_index_select_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_tensor* out)
 t2r_status t2r_index_select(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_tensor** result)
+t2r_status t2r_is_complex(const t2r_tensor* self, t2r_bool* result)
+t2r_status t2r_is_conj(const t2r_tensor* self, t2r_bool* result)
+t2r_status t2r_is_neg(const t2r_tensor* self, t2r_bool* result)
 t2r_status t2r_isclose(const t2r_tensor* self, const t2r_tensor* other, double rtol, double atol, t2r_bool equal_nan, t2r_tensor** result)
 t2r_status t2r_isfinite(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_isnan(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_isreal(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_item(const t2r_tensor* self, t2r_scalar* result)
 t2r_status t2r_l1_loss(const t2r_tensor* self, const t2r_tensor* target, t2r_reduction reduction, t2r_tensor** result)
 t2r_status t2r_layer_norm(const t2r_tensor* input, const int64_t* normalized_shape, size_t normalized_shape_len, const t2r_tensor* weight, const t2r_tensor* bias, double eps, t2r_bool cudnn_enable, t2r_tensor** result)
@@ -509,6 +526,7 @@ t2r_status t2r_ne_(t2r_tensor* self, const t2r_tensor* other)
 t2r_status t2r_neg(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_neg_(t2r_tensor* self)
 t2r_status t2r_neg_out(const t2r_tensor* self, t2r_tensor* out)
+t2r_status t2r__neg_view(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_new_empty(const t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result)
 t2r_status t2r_new_zeros(const t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result)
 t2r_status t2r_nll_loss_out(const t2r_tensor* self, const t2r_tensor* target, const t2r_tensor* weight, t2r_reduction reduction, int64_t ignore_index, t2r_tensor* out)
@@ -538,6 +556,8 @@ t2r_status t2r_ones_like(const t2r_tensor* self, const t2r_dtype* dtype, const t
 t2r_status t2r_outer(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor** result)
 t2r_status t2r_outer_out(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor* out)
 t2r_status t2r_permute(const t2r_tensor* self, const int64_t* dims, size_t dims_len, t2r_tensor** result)
+t2r_status t2r_polar(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor** result)
+t2r_status t2r_polar_out(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor* out)
 t2r_status t2r_pow_tensor_tensor_out(const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor* out)
 t2r_status t2r_pow_tensor_tensor(const t2r_tensor* self, const t2r_tensor* exponent, t2r_tensor** result)
 t2r_status t2r_pow_scalar_out(t2r_scalar self, const t2r_tensor* exponent, t2r_tensor* out)
@@ -576,6 +596,7 @@ t2r_status t2r_randperm(int64_t n, const t2r_dtype* dtype, const t2r_layout* lay
 t2r_status t2r_randperm_generator(int64_t n, t2r_generator* generator, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result)
 t2r_status t2r_randperm_out(int64_t n, t2r_tensor* out)
 t2r_status t2r_randperm_generator_out(int64_t n, t2r_generator* generator, t2r_tensor* out)
+t2r_status t2r_real(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_reciprocal(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_reciprocal_(t2r_tensor* self)
 t2r_status t2r_reciprocal_out(const t2r_tensor* self, t2r_tensor* out)
@@ -585,6 +606,8 @@ t2r_status t2r_repeat(const t2r_tensor* self, const int64_t* repeats, size_t rep
 t2r_status t2r_requires_grad_(t2r_tensor* self, t2r_bool requires_grad)
 t2r_status t2r_reshape(const t2r_tensor* self, const int64_t* shape, size_t shape_len, t2r_tensor** result)
 t2r_status t2r_resize_(t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_memory_format* memory_format)
+t2r_status t2r_resolve_conj(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_resolve_neg(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_roll(const t2r_tensor* self, const int64_t* shifts, size_t shifts_len, const int64_t* dims, size_t dims_len, t2r_tensor** result)
 t2r_status t2r_round(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_round_(t2r_tensor* self)
@@ -614,6 +637,7 @@ t2r_status t2r_scatter_add_(t2r_tensor* self, int64_t dim, const t2r_tensor* ind
 t2r_status t2r_scatter_add_out(const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src, t2r_tensor* out)
 t2r_status t2r_select(const t2r_tensor* self, int64_t dim, int64_t index, t2r_tensor** result)
 t2r_status t2r_sgn(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_sgn_(t2r_tensor* self)
 t2r_status t2r_sgn_out(const t2r_tensor* self, t2r_tensor* out)
 t2r_status t2r_sigmoid(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_sigmoid_(t2r_tensor* self)
@@ -697,6 +721,8 @@ t2r_status t2r_var_out(const t2r_tensor* self, const int64_t* dim, size_t dim_le
 t2r_status t2r_var_correction_out(const t2r_tensor* self, const int64_t* dim, size_t dim_len, const t2r_scalar* correction, t2r_bool keepdim, t2r_tensor* out)
 t2r_status t2r_view(const t2r_tensor* self, const int64_t* size, size_t size_len, t2r_tensor** result)
 t2r_status t2r_view_dtype(const t2r_tensor* self, t2r_dtype dtype, t2r_tensor** result)
+t2r_status t2r_view_as_complex(const t2r_tensor* self, t2r_tensor** result)
+t2r_status t2r_view_as_real(const t2r_tensor* self, t2r_tensor** result)
 t2r_status t2r_where_self(const t2r_tensor* condition, const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result)
 t2r_status t2r_where_self_out(const t2r_tensor* condition, const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out)
 t2r_status t2r_where_scalarself(const t2r_tensor* condition, t2r_scalar self, const t2r_tensor* other, t2r_tensor** result)

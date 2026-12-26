@@ -49,7 +49,8 @@ fn run(case: &Case, call: &Value) -> (Vec<Tensor>, Result<Vec<Tensor>>) {
         };
         results.into_iter().filter_map(tensor).collect()
     });
-    let arguments = arguments.tensors.borrow().iter().map(|(_, tensor)| tensor.clone()).collect();
+    let arguments =
+        arguments.tensors.borrow().iter().map(|(_, tensor)| tensor.shallow_clone()).collect();
     (arguments, results)
 }
 

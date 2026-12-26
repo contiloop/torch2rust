@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial  aten/src/ATen/native/Convolution.cpp (missing: transposed and 3d convolutions, complex numbers, cuDNN settings)
+//   partial  aten/src/ATen/native/Convolution.cpp (missing: transposed and 3d convolutions, cuDNN settings)
 //   partial  aten/src/ATen/native/ConvUtils.h (missing: conv_input_size, conv_weight_size, what belongs to other libraries)
 //   replaced aten/src/ATen/native/utils/ParamUtils.h
 
@@ -235,6 +235,28 @@ fn unbatchify(output: Tensor, is_batched: bool) -> Result<Tensor> {
     if is_batched { Ok(output) } else { ops::squeeze_dim::call(&output, 0) }
 }
 
+/// Gauss's three real convolutions. All component operations remain visible to autograd.
+fn complex_convolution(
+    x: &Tensor,
+    w: &Tensor,
+    bias: Option<&Tensor>,
+    conv: impl Fn(&Tensor, &Tensor, Option<&Tensor>) -> Result<Tensor>,
+) -> Result<Tensor> {
+    check_input_same_type_as_parameters(x, w, bias)?;
+    let parts = |t: &Tensor| -> Result<_> {
+        let t = t.try_resolve_conj()?;
+        Ok((ops::real::call(&t)?, ops::imag::call(&t)?))
+    };
+    let (xr, xi) = parts(x)?;
+    let (wr, wi) = parts(w)?;
+    let b = bias.map(parts).transpose()?;
+    let a = conv(&xr, &wr, b.as_ref().map(|v| &v.0))?;
+    let d = conv(&xi, &wi, None)?;
+    let sum = b.as_ref().map(|(r, i)| r.try_add(i)).transpose()?;
+    let c = conv(&xr.try_add(&xi)?, &wr.try_add(&wi)?, sum.as_ref())?;
+    ops::complex::call(&a.try_sub(&d)?, &c.try_sub(&a)?.try_sub(&d)?)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn conv_nd(
     name: &str,
@@ -251,6 +273,12 @@ fn conv_nd(
         check_bias_type(input, bias, bias.dtype() == input.dtype())?;
     }
     let (input, is_batched) = batchify(input, dims, name)?;
+    if input.is_complex() {
+        let y = complex_convolution(&input, weight, bias, |x, w, b| {
+            ops::convolution::call(x, w, b, stride, padding, dilation, false, &[0], groups)
+        })?;
+        return unbatchify(y, is_batched);
+    }
     let output = ops::convolution::call(
         &input,
         weight,
@@ -361,6 +389,11 @@ pub fn _convolution_mode(
     dilation: &[i64],
     groups: i64,
 ) -> Result<Tensor> {
+    if input.is_complex() {
+        return complex_convolution(input, weight, bias, |x, w, b| {
+            _convolution_mode(x, w, b, stride, padding, dilation, groups)
+        });
+    }
     match padding {
         "same" => convolution_same(input, weight, bias, stride, dilation, groups),
         "valid" => {

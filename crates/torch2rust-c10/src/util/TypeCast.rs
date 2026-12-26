@@ -156,6 +156,12 @@ macro_rules! cast_to_float {
         impl Cast for Complex<$to> {
             #[inline]
             fn from_scalar(value: Scalar) -> Complex<$to> {
+                // ComplexHalf is constructed from complex<float>, even on ARM.
+                let value = if <$to as Element>::SCALAR_TYPE == crate::ScalarType::Half {
+                    Scalar::from(Complex::<f32>::from_scalar(value))
+                } else {
+                    value
+                };
                 match value {
                     Scalar::ComplexDouble(value) => {
                         Complex::new($from_float(value.re), $from_float(value.im))

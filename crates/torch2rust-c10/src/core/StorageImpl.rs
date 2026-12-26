@@ -82,10 +82,11 @@ impl StorageImpl {
     /// Whoever hands the address of the memory to somebody else forbids that it moves. Memory without
     /// an allocator can never move.
     pub fn set_resizable(&self, resizable: bool) {
-        self.resizable.store(resizable && self.allocator.is_some(), Ordering::Release);
+        self.resizable
+            .store(resizable && self.allocator.is_some() && !self.is_external, Ordering::Release);
     }
 
-    /// Whether the memory belongs to somebody else, such as NumPy. The lock does not protect it.
+    /// Whether the memory belongs to somebody else, such as NumPy. Access through this storage is locked.
     pub fn is_external(&self) -> bool {
         self.is_external
     }

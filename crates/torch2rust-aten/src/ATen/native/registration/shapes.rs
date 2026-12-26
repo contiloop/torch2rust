@@ -35,6 +35,7 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        _neg_view: unary_ops::_neg_view,
         _unsafe_view: tensor_shape::_unsafe_view,
         alias: tensor_shape::alias,
         arange: range_factories::arange,
@@ -107,6 +108,8 @@ kernel_family! { shapes
         arange_start_out: |start, end, step, out| {
             range_factories::arange_start_out(start, end, step, out, |_| Ok(()))
         },
+        view_as_real: complex_helper::view_as_real,
+        view_as_complex: complex_helper::view_as_complex,
         as_strided: tensor_shape::as_strided,
         empty: tensor_factories::empty,
         empty_strided: tensor_factories::empty_strided,

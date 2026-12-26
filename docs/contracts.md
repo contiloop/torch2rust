@@ -9,11 +9,16 @@ All packages have the same version.
 - **Result:** for `float32` within 1e-5 on the CPU and 1e-4 on a GPU, times the size of the number if that is above 1. Not
   equal bit by bit.
 - **Reduced floats on CPU.** Comparisons use an absolute tolerance of 1e-5 and a relative tolerance of 1e-3
-  for `float16` or 1.6e-2 for `bfloat16`. The CPU additions do not extend `mps` or enable complex computation.
+  for `float16` or 1.6e-2 for `bfloat16`. These additions apply to the CPU.
+- **Complex numbers on CPU.** `complex32` uses relative tolerance 1e-3 and absolute tolerance 1e-5. For `complex64`
+  they are 1.3e-6 and 1e-5, and for `complex128` both are 1e-7. Operator support for `complex32` is limited.
+  Complex arithmetic remains unavailable on GPUs.
 - **Devices:** `cpu`, `mps` (Apple processor and macOS 15), `cuda` (off, never tested on hardware). A lacking operator is an
   error.
 - **Missing parts:** an operator without a kernel is a `NotImplementedError` with its name.
-- **Threads:** every object can be used by several threads. The order of two writes is open.
+- **Threads:** every object can be used by several threads. Writes through one storage are exclusive, including
+  writes to borrowed memory. If any access writes, the caller must coordinate direct NumPy or C access and calls
+  through separate storages over the same bytes.
 - **Systems:** macOS 14 on Apple processors, Linux on x86-64 with glibc 2.28, both and later. Elsewhere it may compile from
   source and then uses plain kernels.
 
@@ -51,9 +56,11 @@ the interpreter's warning filters, including conversion to exceptions.
   `kind()` and `message()`.
 - **Overloads:** one form has the plain name. The others add the name of the overload in `native_functions.yaml`:
   `sum`, `sum_dim_intlist`. A number in place of a second tensor adds `_scalar`.
+- **Complex elements.** Use `Complex<f16>`, `Complex<f32>` or `Complex<f64>` with `Tensor::from_slice`.
 - **Handles:** `shallow_clone()` is the same tensor again, `clone()` copies the numbers.
 - **Memory:** `with_data` and `with_data_mut` give a slice of a contiguous CPU tensor of the matching type. Another type is
-  a `Type` error, and a tensor on a GPU or with gaps a `Runtime` error.
+  a `Type` error, and a tensor on a GPU, with gaps, or with an unresolved conjugate or negative flag gives a `Runtime` error.
+  Call `resolve_conj()` or `resolve_neg()` first. The resolved copy has its own storage. `to_vec` and `item` read logical values.
 - **Models:** a structure with `#[derive(Module)]` and an implementation of `Forward<Input>`.
 - **Oldest Rust:** `rust-version` in `Cargo.toml`, 1.95.
 - The crates `torch2rust-*` are parts without a promise. Programs use only `torch2rust`.
@@ -64,7 +71,7 @@ the interpreter's warning filters, including conversion to exceptions.
 - **Missing names** raise an error that is a `NotImplementedError` and an `AttributeError`, so `hasattr` is `False`.
   Python makes an `ImportError` of it in `from torch2rust.nn import LSTM`.
 - **One wheel** for each system works on Python 3.10 and later. NumPy is optional.
-- `from_numpy` and `.numpy()` share memory, and changes from outside are not locked.
+- `from_numpy` and `.numpy()` share memory. The thread rules above apply.
 - Long computations give up the lock of the interpreter.
 - A tensor of PyTorch in a function of torch2rust is a `TypeError`, and the other way round as well. Packages that import PyTorch, such as torchvision, still use PyTorch;
   NumPy arrays go between them.
@@ -79,6 +86,8 @@ the interpreter's warning filters, including conversion to exceptions.
   NULL can be freed. No function takes over an argument.
 - **Names:** `t2r_` and the name of the operator in Rust. All arguments are given; NULL stands for one that Python would
   leave out, where the header allows it.
+- **Complex numbers.** `t2r_complex64` and `t2r_complex128` store `re` followed by `im`. Use `t2r_scalar_complex`
+  and `t2r_scalar_as_complex` for scalar arguments and results. `t2r_tensor_to_data` copies logical values.
 - **Versions:** a program needs the library with the `T2R_ABI_VERSION` of its header. `t2r_abi_version()` tells the one of
   the library. The number rises whenever a declaration changes or disappears. New functions do not raise it.
 - Not in C: `.pt` files, the state of optimizers, `nn.init`, clipping of gradients, hooks, the `DataLoader`.
@@ -87,7 +96,11 @@ the interpreter's warning filters, including conversion to exceptions.
 
 | | reads | writes | refuses |
 | --- | --- | --- | --- |
-| `.pt` | what `torch.save` of 1.6 or later wrote from tensors, numbers, texts, lists, tuples, dictionaries | what `torch.load(weights_only=True)` opens | code, own classes, sets, bytes, complex numbers, compressed archives, older formats |
+| `.pt` | what `torch.save` of 1.6 or later wrote from tensors, numbers, texts, lists, tuples, dictionaries | what `torch.load(weights_only=True)` opens | code, own classes, sets, bytes, standalone complex scalars, compressed archives, older formats |
 | safetensors | the format of the package `safetensors` | the same bytes as the package | sizes that do not fit the file |
+
+A `.pt` archive preserves complex tensors of all three precisions and their conjugate and negative flags.
+Safetensors supports `complex64`. NumPy shares `complex64` and `complex128` memory. Resolve lazy flags before
+sharing an array or use `.numpy(force=True)` to allow a copy.
 
 `map_location` takes a name, a device or pairs of them. A function is not supported.

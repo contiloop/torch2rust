@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/TensorFactories.h (missing: get_tril_size, ZeroTensorAllocator, complex checks)
+//   partial aten/src/ATen/native/TensorFactories.h (missing: get_tril_size, ZeroTensorAllocator)
 //   partial aten/src/ATen/native/TensorFactories.cpp (missing: operators outside selection.rs, names, sparse layouts)
 
 //! New tensors.
@@ -449,7 +449,9 @@ pub fn eye_m_out(n: i64, m: i64, out: &Tensor) -> Result<Tensor> {
     torch_check!(m >= 0, "m must be greater or equal to 0, got {m}");
     ops::resize_::call(out, &[n, m], None)?;
     ops::zero_::call(out)?;
-    if out.is_cpu() && out.dtype().is_barebones_unsigned_type() {
+    if out.is_cpu()
+        && (out.dtype().is_barebones_unsigned_type() || out.dtype() == ScalarType::ComplexHalf)
+    {
         return Err(crate::dispatch_macros::dtype_not_implemented("eye", out.dtype()));
     }
     ops::fill__scalar::call(&ops::diagonal::call(out, 0, 0, 1)?, Scalar::Long(1))?;
@@ -463,4 +465,45 @@ pub fn eye_out(n: i64, out: &Tensor) -> Result<Tensor> {
 pub fn clone(self_: &Tensor, memory_format: Option<MemoryFormat>) -> Result<Tensor> {
     let result = ops::empty_like::call(self_, None, None, None, None, memory_format)?;
     ops::copy_::call(&result, self_, false)
+}
+
+fn complex_dtype(a: &Tensor, b: &Tensor) -> Result<ScalarType> {
+    torch_check!(
+        matches!(a.dtype(), ScalarType::Half | ScalarType::Float | ScalarType::Double)
+            && a.dtype() == b.dtype(),
+        "Expected both inputs to be Half, Float or Double tensors of the same type"
+    );
+    a.dtype().to_complex_type()
+}
+
+pub fn complex(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    let out =
+        ops::empty::call(&[0], Some(complex_dtype(a, b)?), None, Some(a.device()), None, None)?;
+    ops::complex_out::call(a, b, &out)
+}
+
+pub fn polar(a: &Tensor, b: &Tensor) -> Result<Tensor> {
+    let out =
+        ops::empty::call(&[0], Some(complex_dtype(a, b)?), None, Some(a.device()), None, None)?;
+    ops::polar_out::call(a, b, &out)
+}
+
+pub fn complex_out(
+    a: &Tensor,
+    b: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&mut crate::TensorIterator) -> Result<()>,
+) -> Result<Tensor> {
+    torch_check!(
+        out.dtype() == complex_dtype(a, b)?,
+        "Expected complex output matching the input precision"
+    );
+    crate::TensorIteratorConfig::new()
+        .add_output(out)
+        .add_const_input(a)
+        .add_const_input(b)
+        .check_all_same_dtype(false)
+        .build()?
+        .run(kernel)?;
+    Ok(out.shallow_clone())
 }

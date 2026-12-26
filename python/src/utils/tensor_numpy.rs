@@ -97,7 +97,16 @@ pub fn tensor_to_numpy<'py>(
             ));
         }
     }
-    let tensor = without_gil(py, || ops::detach::call(tensor)?.try_to(DeviceType::CPU))?;
+    let tensor = without_gil(py, || {
+        let x = ops::detach::call(tensor)?.try_to(DeviceType::CPU)?;
+        if !force && (x.is_conj() || x.is_neg()) {
+            return Err(torch2rust_c10::torch_error!(
+                Runtime,
+                "Call resolve_conj() or resolve_neg() before numpy()"
+            ));
+        }
+        x.try_resolve_conj()?.try_resolve_neg()
+    })?;
     let known = TYPES.iter().find(|(dtype, _)| *dtype == tensor.dtype());
     let (_, name) = known.ok_or_else(|| {
         PyTypeError::new_err(format!("Got unsupported ScalarType {}", tensor.dtype()))
@@ -178,7 +187,7 @@ pub fn tensor_from_numpy(object: &Bound<'_, PyAny>) -> PyResult<Tensor> {
     let is_empty = sizes.contains(&0);
     let extent: i64 = sizes.iter().zip(&strides).map(|(size, stride)| (size - 1) * stride).sum();
     let nbytes = if is_empty { 0 } else { (extent as usize + 1) * size };
-    if !is_empty && data % size.min(align_of::<u64>()) != 0 {
+    if !is_empty && !data.is_multiple_of(dtype.to_real_value_type().element_size()) {
         return Err(PyValueError::new_err(
             "given numpy array is not aligned. Copy the numpy array to reallocate the memory.",
         ));

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/RangeFactoriesKernel.cpp (missing: complex numbers)
+//   ported  aten/src/ATen/native/cpu/RangeFactoriesKernel.cpp
 
 //! Numbers at equal distances.
 
@@ -48,6 +48,14 @@ pub fn linspace_kernel(
     end: Scalar,
     steps: i64,
 ) -> Result<()> {
+    if iter.dtype(0).is_complex_type() {
+        use torch2rust_c10::{Complex, convert};
+        let (a, b): (Complex<f64>, Complex<f64>) = (start.to()?, end.to()?);
+        let step = (b - a) / Complex::new((steps - 1) as f64, 0.);
+        return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"linspace_cpu",T =>
+        fill_with(iter,|i| convert::<T,_>(if i<steps/2 {a+step*Complex::new(i as f64,0.)}
+            else {b-step*Complex::new((steps-i-1) as f64,0.)})));
+    }
     let dtype = iter.dtype(0);
     if matches!(dtype, ScalarType::Float | ScalarType::Double) {
         return at_dispatch!(dtype, "linspace_cpu", [Float: f32, Double: f64], T => {

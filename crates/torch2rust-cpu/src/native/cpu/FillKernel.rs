@@ -7,12 +7,18 @@
 use super::loops::{for_each, grain};
 use super::vec::{Isa, Kernel, with_isa};
 use std::mem::MaybeUninit;
-use torch2rust_aten::{LoopNest, TensorIterator, at_dispatch_stored_types};
-use torch2rust_c10::{Element, Result, Scalar};
+use torch2rust_aten::{LoopNest, TensorIterator, at_dispatch_stored_and_complex};
+use torch2rust_c10::{Complex, Element, Result, Scalar, ScalarType, convert, f16};
 
 pub fn fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()> {
     let dtype = iter.dtype(0);
-    at_dispatch_stored_types!(dtype, "fill_cpu", T => {
+    if dtype == ScalarType::ComplexHalf {
+        let value = value.to::<Complex<f32>>()?;
+        let locked = iter.lock()?;
+        fill_nest::<Complex<f16>>(&locked, convert(value));
+        return Ok(());
+    }
+    at_dispatch_stored_and_complex!(dtype, "fill_cpu", T => {
         // The one-element shortcut in scalar_fill permits finite overflow.
         let value = value.to::<T>()?;
         let locked = iter.lock()?;

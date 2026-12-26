@@ -48,8 +48,8 @@ All files come from commit `4e82815`, which has the tag `v0.1.0`.
 
 1. **What new users miss first:** `//` and `%`, `optim.lr_scheduler`, `F.pad`, `F.interpolate`, `F.normalize`, mixed
    precision.
-2. **The rest of the operators** (1,289 names), all `nn` modules and optimizers, computing in `float16` and `bfloat16`,
-   complex numbers, linear algebra, FFT, sparse tensors, `autograd.Function`, hooks for all modules, Windows.
+2. **The rest of the operators** (1,289 names), all `nn` modules and optimizers, extended GPU number types,
+   linear algebra, FFT, sparse tensors, `autograd.Function`, hooks for all modules, Windows.
 3. **The compiler:** `torch.fx`, `torch.export`, functorch, `torch.compile`. How to port the part that reads Python bytecode
    is a decision for the maintainer when this stage begins.
 4. **Distributed training.**

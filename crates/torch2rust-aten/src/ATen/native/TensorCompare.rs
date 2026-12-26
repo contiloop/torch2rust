@@ -159,6 +159,12 @@ pub fn isnan(self_: &Tensor) -> Result<Tensor> {
 }
 
 pub fn isfinite(self_: &Tensor) -> Result<Tensor> {
+    if self_.is_complex() {
+        return ops::logical_and::call(
+            &ops::real::call(self_)?.try_isfinite()?,
+            &ops::imag::call(self_)?.try_isfinite()?,
+        );
+    }
     if self_.dtype().is_integral_type(true) {
         let dtype = Some(ScalarType::Bool);
         return ops::ones_like::call(self_, dtype, None, None, None, None);
@@ -184,7 +190,7 @@ pub fn isclose(
     torch_check!(rtol >= 0.0, "rtol must be greater than or equal to zero, but got {rtol}");
     torch_check!(atol >= 0.0, "atol must be greater than or equal to zero, but got {atol}");
     let close = ops::eq::call(self_, other)?;
-    if equal_nan && self_.is_floating_point() {
+    if equal_nan && (self_.is_floating_point() || self_.is_complex()) {
         let both = ops::logical_and::call(&ops::isnan::call(self_)?, &ops::isnan::call(other)?)?;
         ops::logical_or_::call(&close, &both)?;
     }

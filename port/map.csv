@@ -17,7 +17,7 @@ aten/src/ATen/CachedTensorUtils.cpp,todo,,
 aten/src/ATen/CachedTensorUtils.h,todo,,
 aten/src/ATen/CollapseDims.h,todo,,
 aten/src/ATen/Config.h.in,todo,,
-aten/src/ATen/ConjugateFallback.cpp,todo,,
+aten/src/ATen/ConjugateFallback.cpp,merged,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,
 aten/src/ATen/Context.cpp,merged,crates/torch2rust-aten/src/ATen/Context.rs,
 aten/src/ATen/Context.h,partial,crates/torch2rust-aten/src/ATen/Context.rs,deterministic algorithms settings of outside libraries float precision versions of outside libraries
 aten/src/ATen/DLConvertor.cpp,todo,,
@@ -31,7 +31,7 @@ aten/src/ATen/DeviceGuard.h,todo,,
 aten/src/ATen/DimVector.h,todo,,
 aten/src/ATen/Dimname.h,todo,,
 aten/src/ATen/Dispatch.cpp,merged,crates/torch2rust-aten/src/ATen/Dispatch.rs,
-aten/src/ATen/Dispatch.h,partial,crates/torch2rust-aten/src/ATen/Dispatch.rs,complex and quantized and sub-byte types selective build
+aten/src/ATen/Dispatch.h,partial,crates/torch2rust-aten/src/ATen/Dispatch.rs,quantized and sub-byte types selective build
 aten/src/ATen/Dispatch_v2.h,replaced,crates/torch2rust-aten/src/ATen/Dispatch.rs,
 aten/src/ATen/DynamicLibrary.cpp,todo,,
 aten/src/ATen/DynamicLibrary.h,todo,,
@@ -630,17 +630,17 @@ aten/src/ATen/native/CanUse32BitIndexMath.h,todo,,
 aten/src/ATen/native/ChanelShuffle.cpp,todo,,
 aten/src/ATen/native/Col2Im.cpp,todo,,
 aten/src/ATen/native/ComparisonUtils.cpp,todo,,
-aten/src/ATen/native/ComplexHelper.h,todo,,
+aten/src/ATen/native/ComplexHelper.h,ported,crates/torch2rust-aten/src/ATen/native/ComplexHelper.rs,
 aten/src/ATen/native/CompositeRandomAccessor.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
 aten/src/ATen/native/CompositeRandomAccessorCommon.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
 aten/src/ATen/native/Constraints.cpp,todo,,
 aten/src/ATen/native/ConvUtils.h,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,conv_input_size conv_weight_size what belongs to other libraries
-aten/src/ATen/native/Convolution.cpp,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,transposed and 3d convolutions complex numbers cuDNN settings
+aten/src/ATen/native/Convolution.cpp,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,transposed and 3d convolutions cuDNN settings
 aten/src/ATen/native/ConvolutionMM2d.cpp,ported,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
 aten/src/ATen/native/ConvolutionMM3d.cpp,todo,,
 aten/src/ATen/native/ConvolutionMM3d.h,todo,,
 aten/src/ATen/native/ConvolutionTBC.cpp,todo,,
-aten/src/ATen/native/Copy.cpp,partial,crates/torch2rust-aten/src/ATen/native/Copy.rs,quantized and complex and Vulkan and Metal paths copy_ignoring_overlaps
+aten/src/ATen/native/Copy.cpp,partial,crates/torch2rust-aten/src/ATen/native/Copy.rs,quantized and Vulkan and Metal paths copy_ignoring_overlaps
 aten/src/ATen/native/Copy.h,ported,crates/torch2rust-aten/src/ATen/native/Copy.rs,
 aten/src/ATen/native/Correlation.cpp,todo,,
 aten/src/ATen/native/Cross.cpp,todo,,
@@ -703,8 +703,8 @@ aten/src/ATen/native/LossMultiMargin.cpp,todo,,
 aten/src/ATen/native/LossNLL.cpp,ported,crates/torch2rust-aten/src/ATen/native/LossNLL.rs,
 aten/src/ATen/native/LossNLL2d.cpp,ported,crates/torch2rust-aten/src/ATen/native/LossNLL2d.rs,
 aten/src/ATen/native/Math.h,todo,,
-aten/src/ATen/native/MathBitFallThroughLists.h,todo,,
-aten/src/ATen/native/MathBitsFallback.h,todo,,
+aten/src/ATen/native/MathBitFallThroughLists.h,merged,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,
+aten/src/ATen/native/MathBitsFallback.h,partial,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,operators outside selection
 aten/src/ATen/native/MaxPooling.cpp,todo,,
 aten/src/ATen/native/MaxPooling.h,todo,,
 aten/src/ATen/native/MaxUnpooling.cpp,todo,,
@@ -715,7 +715,7 @@ aten/src/ATen/native/NaiveConvolutionTranspose2d.cpp,todo,,
 aten/src/ATen/native/NaiveConvolutionTranspose3d.cpp,todo,,
 aten/src/ATen/native/NaiveDilatedConvolution.cpp,partial,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,3d convolutions
 aten/src/ATen/native/NamedTensor.cpp,todo,,
-aten/src/ATen/native/NegateFallback.cpp,todo,,
+aten/src/ATen/native/NegateFallback.cpp,merged,crates/torch2rust-codegen/src/rust/MathBitsFallback.rs,
 aten/src/ATen/native/NonEmptyUtils.h,todo,,
 aten/src/ATen/native/NonSymbolicBC.h,todo,,
 aten/src/ATen/native/Normalization.cpp,partial,crates/torch2rust-aten/src/ATen/native/Normalization.rs,renorm instance_norm batch_norm_update_stats the operators for other libraries and for the new names of batch_norm half precision
@@ -740,7 +740,7 @@ aten/src/ATen/native/RangeFactories.h,ported,crates/torch2rust-aten/src/ATen/nat
 aten/src/ATen/native/RangeUtils.h,merged,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/ReduceAllOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,_aminmax_all
 aten/src/ATen/native/ReduceAllOps.h,ported,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,
-aten/src/ATen/native/ReduceOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,operators outside selection.rs complex paths std_var_all_cpu
+aten/src/ATen/native/ReduceOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,operators outside selection.rs std_var_all_cpu
 aten/src/ATen/native/ReduceOps.h,ported,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,
 aten/src/ATen/native/ReduceOpsUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ReduceOpsUtils.rs,upper_bound lower_bound restride_dim _dimreduce_setup _dimreduce_return_trivial integer_upcast zero_numel_tensor_resize
 aten/src/ATen/native/ReductionType.h,merged,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,
@@ -778,11 +778,11 @@ aten/src/ATen/native/TensorAdvancedIndexing.h,partial,crates/torch2rust-aten/src
 aten/src/ATen/native/TensorAdvancedIndexingUtils.h,merged,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,
 aten/src/ATen/native/TensorCompare.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorCompare.rs,operators outside selection.rs mode_out
 aten/src/ATen/native/TensorCompare.h,partial,crates/torch2rust-aten/src/ATen/native/TensorCompare.rs,get_clamp_limits
-aten/src/ATen/native/TensorConversions.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorConversions.rs,operators outside selection.rs sparse layouts to for complex
+aten/src/ATen/native/TensorConversions.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorConversions.rs,operators outside selection.rs sparse layouts
 aten/src/ATen/native/TensorConversions.h,ported,crates/torch2rust-aten/src/ATen/native/TensorConversions.rs,
 aten/src/ATen/native/TensorDimApply.h,todo,,
 aten/src/ATen/native/TensorFactories.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorFactories.rs,operators outside selection.rs names sparse layouts
-aten/src/ATen/native/TensorFactories.h,partial,crates/torch2rust-aten/src/ATen/native/TensorFactories.rs,get_tril_size ZeroTensorAllocator complex checks
+aten/src/ATen/native/TensorFactories.h,partial,crates/torch2rust-aten/src/ATen/native/TensorFactories.rs,get_tril_size ZeroTensorAllocator
 aten/src/ATen/native/TensorIterator.h,todo,,
 aten/src/ATen/native/TensorIteratorDynamicCasting.h,todo,,
 aten/src/ATen/native/TensorIteratorReduce.cpp,replaced,crates/torch2rust-cpu/src/native/cpu/Reduce.rs,
@@ -799,7 +799,7 @@ aten/src/ATen/native/TriangularOps.cpp,partial,crates/torch2rust-aten/src/ATen/n
 aten/src/ATen/native/TriangularOpsUtils.h,todo,,
 aten/src/ATen/native/TypeProperties.cpp,partial,crates/torch2rust-aten/src/ATen/native/TypeProperties.rs,is_quantized is_sparse is_nested is_neg is_conj _has_compatible_shallow_copy_type type_as
 aten/src/ATen/native/TypeProperties.h,ported,crates/torch2rust-aten/src/ATen/native/TypeProperties.rs,
-aten/src/ATen/native/UnaryOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/UnaryOps.rs,operators outside selection.rs complex paths
+aten/src/ATen/native/UnaryOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/UnaryOps.rs,operators outside selection.rs
 aten/src/ATen/native/UnaryOps.h,partial,crates/torch2rust-aten/src/ATen/native/UnaryOps.rs,kernels of unselected operators
 aten/src/ATen/native/Unfold2d.cpp,replaced,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
 aten/src/ATen/native/Unfold2d.h,replaced,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
@@ -838,14 +838,14 @@ aten/src/ATen/native/cpu/AdaptiveMaxPoolKernel.cpp,todo,,
 aten/src/ATen/native/cpu/AmpGradScalerKernels.cpp,todo,,
 aten/src/ATen/native/cpu/AtomicAddFloat.h,todo,,
 aten/src/ATen/native/cpu/AvgPoolKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/AvgPoolKernel.rs,3d pooling loops for channels last
-aten/src/ATen/native/cpu/BinaryOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/BinaryOpsKernel.rs,operators outside selection.rs complex numbers
+aten/src/ATen/native/cpu/BinaryOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/BinaryOpsKernel.rs,operators outside selection.rs
 aten/src/ATen/native/cpu/BlasKernel.cpp,partial,crates/torch2rust-cpu/src/gemm/CPUBlas.rs,gemm_core_<Half> gemm_core_<BFloat16> gemm_core_<complex> cpublas_gemm_no_downcast_impl axpy<bool>
 aten/src/ATen/native/cpu/CatKernel.cpp,todo,,
 aten/src/ATen/native/cpu/CatKernel.h,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.cpp,todo,,
 aten/src/ATen/native/cpu/ChannelShuffleKernel.h,todo,,
-aten/src/ATen/native/cpu/ComplexKernel.cpp,todo,,
-aten/src/ATen/native/cpu/CopyKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,complex and quantized and sub-byte types neg_kernel for lazy negation
+aten/src/ATen/native/cpu/ComplexKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/ComplexKernel.rs,vectorized polar
+aten/src/ATen/native/cpu/CopyKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,quantized and sub-byte types
 aten/src/ATen/native/cpu/CopyKernel.h,ported,crates/torch2rust-cpu/src/native/cpu/CopyKernel.rs,
 aten/src/ATen/native/cpu/CrossKernel.cpp,todo,,
 aten/src/ATen/native/cpu/DepthwiseConvKernel.cpp,replaced,crates/torch2rust-cpu/src/native/cpu/DepthwiseConvKernel.rs,
@@ -868,7 +868,7 @@ aten/src/ATen/native/cpu/IndexKernel.cpp,partial,crates/torch2rust-cpu/src/nativ
 aten/src/ATen/native/cpu/IndexKernelUtils.h,merged,crates/torch2rust-cpu/src/native/cpu/IndexKernel.rs,
 aten/src/ATen/native/cpu/Intrinsics.h,todo,,
 aten/src/ATen/native/cpu/IsContiguous.h,merged,crates/torch2rust-cpu/src/native/cpu/Loops.rs,
-aten/src/ATen/native/cpu/LerpKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/LerpKernel.rs,complex numbers
+aten/src/ATen/native/cpu/LerpKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/LerpKernel.rs,
 aten/src/ATen/native/cpu/LinearAlgebraKernel.cpp,todo,,
 aten/src/ATen/native/cpu/LogAddExp.h,todo,,
 aten/src/ATen/native/cpu/LogSoftmaxKernelImpl.h,merged,crates/torch2rust-cpu/src/native/cpu/SoftMaxKernel.rs,
@@ -882,12 +882,12 @@ aten/src/ATen/native/cpu/NativeMultiheadAttnKernel.cpp,todo,,
 aten/src/ATen/native/cpu/PaddingKernel.cpp,todo,,
 aten/src/ATen/native/cpu/PixelShuffleKernel.cpp,todo,,
 aten/src/ATen/native/cpu/PixelShuffleKernel.h,todo,,
-aten/src/ATen/native/cpu/PointwiseOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/PointwiseOpsKernel.rs,smooth_l1_backward_cpu_kernel huber_backward_cpu_kernel complex numbers
-aten/src/ATen/native/cpu/PowKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/PowKernel.rs,complex numbers
-aten/src/ATen/native/cpu/RangeFactoriesKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/RangeFactoriesKernel.rs,complex numbers
+aten/src/ATen/native/cpu/PointwiseOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/PointwiseOpsKernel.rs,smooth_l1_backward_cpu_kernel huber_backward_cpu_kernel
+aten/src/ATen/native/cpu/PowKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/PowKernel.rs,
+aten/src/ATen/native/cpu/RangeFactoriesKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/RangeFactoriesKernel.rs,
 aten/src/ATen/native/cpu/Reduce.h,replaced,crates/torch2rust-cpu/src/native/cpu/Reduce.rs,
 aten/src/ATen/native/cpu/ReduceAllOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/ReduceAllOpsKernel.rs,aminmax_allreduce_kernel
-aten/src/ATen/native/cpu/ReduceOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/ReduceOpsKernel.rs,logcumsumexp_cpu_kernel xor_sum_kernel_impl powsum_kernel_tensor_iterator_impl complex numbers
+aten/src/ATen/native/cpu/ReduceOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/ReduceOpsKernel.rs,logcumsumexp_cpu_kernel xor_sum_kernel_impl powsum_kernel_tensor_iterator_impl
 aten/src/ATen/native/cpu/ReduceUtils.h,replaced,crates/torch2rust-cpu/src/native/cpu/Reduce.rs,
 aten/src/ATen/native/cpu/ReducedPrecisionFloatGemvFastPathKernel.cpp,todo,,
 aten/src/ATen/native/cpu/ReducedPrecisionFloatGemvFastPathKernel.h,todo,,
@@ -904,9 +904,9 @@ aten/src/ATen/native/cpu/SpmmReduceKernel.cpp,todo,,
 aten/src/ATen/native/cpu/SpmmReduceKernel.h,todo,,
 aten/src/ATen/native/cpu/StackKernel.cpp,todo,,
 aten/src/ATen/native/cpu/StackKernel.h,todo,,
-aten/src/ATen/native/cpu/SumKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/SumKernel.rs,nansum_kernel_impl complex numbers
-aten/src/ATen/native/cpu/TensorCompareKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/TensorCompareKernel.rs,aminmax_kernel isposinf_kernel_impl isneginf_kernel_impl mode_kernel_impl isin_default_kernel_cpu complex numbers
-aten/src/ATen/native/cpu/UnaryOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/UnaryOpsKernel.rs,operators outside selection.rs complex numbers the paths through MKL
+aten/src/ATen/native/cpu/SumKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/SumKernel.rs,nansum_kernel_impl
+aten/src/ATen/native/cpu/TensorCompareKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/TensorCompareKernel.rs,aminmax_kernel isposinf_kernel_impl isneginf_kernel_impl mode_kernel_impl isin_default_kernel_cpu
+aten/src/ATen/native/cpu/UnaryOpsKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/UnaryOpsKernel.rs,operators outside selection.rs the paths through MKL
 aten/src/ATen/native/cpu/Unfold2d.cpp,replaced,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
 aten/src/ATen/native/cpu/UnfoldBackwardKernel.cpp,todo,,
 aten/src/ATen/native/cpu/UpSampleKernel.cpp,todo,,
@@ -4124,7 +4124,7 @@ torch/_subclasses/meta_utils.py,todo,,
 torch/_subclasses/schema_check_mode.py,todo,,
 torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load resize stft istft lu unique names sparse tensors dim_order __dlpack__ register_post_accumulate_grad_hook
 torch/_tensor_docs.py,todo,,
-torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,complex sparse quantized nested named and functorch tensors forward gradients
+torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,sparse quantized nested named and functorch tensors forward gradients
 torch/_thread_safe_fork.py,todo,,
 torch/_torch_docs.py,todo,,
 torch/_utils.py,partial,crates/torch2rust-serialize/src/torch/_utils.rs,_type _to _rebuild_tensor of files before the zip format _rebuild_sparse_tensor _rebuild_nested_tensor _rebuild_device_tensor_from_cpu_tensor _rebuild_device_tensor_from_numpy _rebuild_meta_tensor_no_storage _rebuild_wrapper_subclass _rebuild_qtensor _rebuild_parameter_with_state conjugate and negative bits flattening of tensors devices classproperty render_call _element_size memory snapshots
@@ -4669,7 +4669,7 @@ torch/csrc/autograd/functions/comm.cpp,todo,,
 torch/csrc/autograd/functions/comm.h,todo,,
 torch/csrc/autograd/functions/init.cpp,todo,,
 torch/csrc/autograd/functions/pybind.h,todo,,
-torch/csrc/autograd/functions/tensor.cpp,partial,crates/torch2rust-autograd/src/functions/tensor.rs,complex numbers compiled autograd
+torch/csrc/autograd/functions/tensor.cpp,partial,crates/torch2rust-autograd/src/functions/tensor.rs,compiled autograd
 torch/csrc/autograd/functions/tensor.h,partial,crates/torch2rust-autograd/src/functions/tensor.rs,compiled autograd
 torch/csrc/autograd/functions/utils.cpp,partial,crates/torch2rust-autograd/src/functions/utils.rs,wrap_outputs
 torch/csrc/autograd/functions/utils.h,partial,crates/torch2rust-autograd/src/functions/utils.rs,wrap_outputs

@@ -2,6 +2,18 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        angle: unary_ops::angle,
+        angle_out: |x,out| unary_ops::angle_out(x,out, |it| elementwise(it,|v| {
+            let z=v[0].to::<torch2rust_c10::Complex<f64>>().unwrap();
+            Scalar::Double(z.im.atan2(z.re))
+        })),
+        complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|it| elementwise(it, |v|
+            Scalar::from(torch2rust_c10::Complex::new(v[0].to_double(),v[1].to_double())))),
+        polar_out: |a,b,out| tensor_factories::complex_out(a,b,out,|it| elementwise(it, |v| {
+            let (s,c)=v[1].to_double().sin_cos();
+            Scalar::from(torch2rust_c10::Complex::new(v[0].to_double()*c,v[0].to_double()*s))
+        })),
+        conj_physical_out: unary_ops::conj_physical_out,
         addcdiv_out: |iter, _, _, _, value, _| {
             let value = f64::from_scalar(value);
             elementwise(iter, reals(|[x, a, b]| x + value * a / b))
@@ -83,7 +95,13 @@ kernel_family! { pointwise
             })
         },
         rsqrt_out: |iter, _, _| elementwise(iter, real(|x| 1.0 / x.sqrt())),
-        sgn_out: |iter, _, _| elementwise(iter, real(sign)),
+        sgn_out: |iter, _, _| elementwise(iter, |x| match x[0] {
+            Scalar::ComplexDouble(z) => {
+                let r = z.re.hypot(z.im);
+                if r==0.0 { x[0] } else { Complex::new(z.re/r,z.im/r).into() }
+            }
+            v => sign(f64::from_scalar(v)).into()
+        }),
         sigmoid_backward_grad_input: |iter, _, _, _| {
             elementwise(iter, reals(|[grad, y]| grad * (1.0 - y) * y))
         },
@@ -109,6 +127,7 @@ kernel_family! { pointwise
                     "abs is not for bool"
                 );
                 elementwise(iter, |x| {
+                    if let Scalar::ComplexDouble(z)=x[0] {return z.re.hypot(z.im).into();}
                     arithmetic(x[0], x[0], |x, _| x.abs(), |x, _| x.wrapping_abs())
                 })
             })
@@ -136,7 +155,12 @@ kernel_family! { pointwise
         cos_out: |iter, _, _| elementwise(iter, real(f64::cos)),
         div_out: |iter, _, _, _| {
             let value = iter.original_cpu_scalar(2)?;
-            elementwise(iter, |x| Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(value.unwrap_or(x[1]))))
+            elementwise(iter, |x| {
+                let other=value.unwrap_or(x[1]);
+                if x[0].is_complex() || other.is_complex() {
+                    (Complex::from_scalar(x[0])/Complex::from_scalar(other)).into()
+                } else { Scalar::Double(f64::from_scalar(x[0]) / f64::from_scalar(other)) }
+            })
         },
         div_out_mode: |iter, _, _, mode, _| {
             let mode = RoundingMode::parse(mode)?;
@@ -203,7 +227,7 @@ kernel_family! { pointwise
             indexing::masked_fill__scalar(self_, mask, value, |iter, value| {
                 let dtype = iter.dtype(0);
                 // The kernel of the original checks the number even if no element changes.
-                at_dispatch_stored_types!(dtype, "masked_fill", T => value.to::<T>().map(|_| ()))?;
+                torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "masked_fill", T => value.to::<T>().map(|_| ()))?;
                 let locked = iter.lock()?;
                 each(&locked, |places| {
                     if truth(load(places[1], ScalarType::Bool)) {

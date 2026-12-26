@@ -67,7 +67,18 @@ impl Backend for ReferenceCpu {
     fn copy(&self, iterator: &mut TensorIterator, _non_blocking: bool) -> Result<()> {
         let (to, from) = (iterator.dtype(0), iterator.dtype(1));
         let locked = iterator.lock()?;
-        copy_elements(&locked, to, from);
+        let conj = iterator.meta(0).is_conj() != iterator.meta(1).is_conj();
+        let neg = iterator.meta(0).is_neg() != iterator.meta(1).is_neg();
+        each(&locked, |ptrs| {
+            let mut value = load(ptrs[1], from);
+            if conj {
+                value = value.conj();
+            }
+            if neg {
+                value = value.negate().unwrap();
+            }
+            store(ptrs[0], to, value);
+        });
         Ok(())
     }
 
@@ -96,7 +107,7 @@ fn load(place: *const u8, dtype: ScalarType) -> Scalar {
         // SAFETY: as below.
         return Scalar::Bool(unsafe { place.read() } != 0);
     }
-    at_dispatch_stored_types!(dtype, "load", T => {
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "load", T => {
         // SAFETY: every caller passes the address of an element of this type in a storage that is
         // locked by the running kernel. Elements are aligned and initialized.
         Ok(unsafe { place.cast::<T>().read() }.into())
@@ -105,7 +116,7 @@ fn load(place: *const u8, dtype: ScalarType) -> Scalar {
 }
 
 fn store(place: *mut u8, dtype: ScalarType, value: Scalar) {
-    at_dispatch_stored_types!(dtype, "store", T => {
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "store", T => {
         // SAFETY: as in `load`, and the storage is locked for writing.
         unsafe { place.cast::<T>().write(T::from_scalar(value)) };
         Ok(())
@@ -199,11 +210,19 @@ fn arithmetic(
     }
 }
 
+type Complex = torch2rust_c10::Complex<f64>;
+
 fn add(a: Scalar, b: Scalar) -> Scalar {
+    if a.is_complex() || b.is_complex() {
+        return (Complex::from_scalar(a) + Complex::from_scalar(b)).into();
+    }
     arithmetic(a, b, |a, b| a + b, i64::wrapping_add)
 }
 
 fn mul(a: Scalar, b: Scalar) -> Scalar {
+    if a.is_complex() || b.is_complex() {
+        return (Complex::from_scalar(a) * Complex::from_scalar(b)).into();
+    }
     arithmetic(a, b, |a, b| a * b, i64::wrapping_mul)
 }
 
@@ -224,7 +243,7 @@ fn clamp(x: Scalar, min: Option<Scalar>, max: Option<Scalar>) -> Scalar {
 
 /// The number in the type of the elements, which can wrap around.
 fn in_type(value: Scalar, dtype: ScalarType) -> Scalar {
-    at_dispatch_stored_types!(dtype, "in_type", T => Ok(T::from_scalar(value).into())).unwrap()
+    torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "in_type", T => Ok(T::from_scalar(value).into())).unwrap()
 }
 
 fn clamp_kernel(iter: &mut TensorIterator, min: Option<Scalar>, max: Option<Scalar>) -> Result<()> {

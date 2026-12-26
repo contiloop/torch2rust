@@ -31,7 +31,7 @@ fn formulas() -> BTreeSet<String> {
 
 /// The arguments that got a gradient in the suite.
 fn compared() -> BTreeSet<String> {
-    let mut result = BTreeSet::new();
+    let mut result = complex_gradients();
     for case in Suite::load("autograd_ops").cases {
         let records: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
         for (call, record) in case.args["calls"].as_array().unwrap().iter().zip(&records) {
@@ -51,8 +51,6 @@ fn every_formula_is_compared_with_pytorch() {
     let (formulas, compared) = (formulas(), compared());
     println!("{} formulas", formulas.len());
     let expected = [
-        // No operator makes a complex tensor yet, and a real one is its own conjugate.
-        "_conj: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",
@@ -76,4 +74,54 @@ fn every_formula_is_compared_with_pytorch() {
     let missing: Vec<_> =
         formulas.difference(&compared).filter(|x| !expected.contains(&x.as_str())).collect();
     assert!(missing.is_empty(), "{} are missing: {missing:#?}", missing.len());
+}
+
+/// Check the formulas with independent real and imaginary cotangents. The same cases
+/// contribute to coverage only after their gradients have passed.
+fn complex_gradients() -> BTreeSet<String> {
+    use torch2rust_aten::{Tensor, ops};
+    use torch2rust_parity::{
+        Tolerance,
+        tensors::{assert_close, tensor},
+    };
+    torch2rust_cpu::register();
+    torch2rust_autograd::register();
+    let mut checked = BTreeSet::new();
+    for case in Suite::load("complex_grad").cases {
+        let x = tensor(&case.inputs["x"]).requires_grad_();
+        let z = ops::view_as_complex::call(&x).unwrap();
+        let result = match case.op.as_str() {
+            "_conj" => z._conj(),
+            "_neg_view" => z._neg_view(),
+            "_conj_physical" => z._conj_physical(),
+            "conj_physical_" => z.clone().conj_physical_(),
+            "sgn_" => z.clone().sgn_(),
+            "sgn" => z.sgn(),
+            "angle" => z.angle(),
+            "view_as_real" => ops::view_as_real::call(&z).unwrap(),
+            "view_as_complex" => z,
+            "complex" => ops::complex::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
+            "polar" => ops::polar::call(&x.select(1, 0), &x.select(1, 1)).unwrap(),
+            other => panic!("{other}"),
+        };
+        let result = if result.is_complex() {
+            ops::view_as_real::call(&result.resolve_conj().resolve_neg()).unwrap()
+        } else {
+            result
+        };
+        let n = result.numel();
+        let weights: Vec<_> = (0..n).map(|i| i as f64 / n as f64 + 0.5).collect();
+        let weights = Tensor::from_slice(&weights, &result.sizes()[..]);
+        result.mul(&weights).sum().backward();
+        assert_close(&case.name, &x.grad().unwrap(), &case.grads["x"], Tolerance::cpu("float64"));
+        let args: &[&str] = match case.op.as_str() {
+            "complex" => &["real", "imag"],
+            "polar" => &["abs", "angle"],
+            _ => &["self"],
+        };
+        for arg in args {
+            checked.insert(format!("{}: {arg}", case.op));
+        }
+    }
+    checked
 }

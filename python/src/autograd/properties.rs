@@ -111,7 +111,7 @@ static PROPERTIES: &[Property] = &[
     }),
     read(c"itemsize", |object, tensor| tensor.itemsize().into_object(object.py())),
     write(c"real", get_real, set_real),
-    read(c"imag", get_imag),
+    write(c"imag", get_imag, set_imag),
 ];
 
 fn no<'py>(object: &Bound<'py, PyAny>, _: &Tensor) -> PyResult<Object<'py>> {
@@ -154,7 +154,7 @@ fn matrix_h<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object
     }
 }
 
-/// The transposed matrices. For complex numbers, `H` and `mH` would conjugate them as well.
+/// The transposed matrices. For complex numbers, `H` and `mH` conjugate them as well.
 fn adjoint<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor, name: &str) -> PyResult<Object<'py>> {
     let n = tensor.dim();
     if n == 0 {
@@ -173,6 +173,9 @@ fn adjoint<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor, name: &str) -> PyRe
             }
             Ok(())
         })?;
+        if tensor.is_complex() && name != "mT" {
+            return without_gil(object.py(), || tensor.try_conj())?.into_object(object.py());
+        }
         return Ok(object.clone());
     }
     if n == 1 {
@@ -180,10 +183,11 @@ fn adjoint<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor, name: &str) -> PyRe
             "tensor.{name} is only supported on matrices or batches of matrices. Got 1-D tensor."
         )));
     }
-    if tensor.is_complex() && name != "mT" {
-        return Err(crate::missing::NotInTorch2rust::error("conj of complex numbers"));
-    }
-    without_gil(object.py(), || tensor.try_transpose(-2, -1))?.into_object(object.py())
+    without_gil(object.py(), || {
+        let t = tensor.try_transpose(-2, -1)?;
+        if name == "mT" { Ok(t) } else { t.try_conj() }
+    })?
+    .into_object(object.py())
 }
 
 fn get_grad_fn<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
@@ -276,10 +280,11 @@ fn set_requires_grad(
 }
 
 fn get_real<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
-    if tensor.is_complex() {
-        return Err(crate::missing::NotInTorch2rust::error("real of complex numbers"));
-    }
-    Ok(object.clone())
+    without_gil(object.py(), || torch2rust_aten::ops::real::call(tensor))?.into_object(object.py())
+}
+
+fn get_imag<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
+    without_gil(object.py(), || torch2rust_aten::ops::imag::call(tensor))?.into_object(object.py())
 }
 
 fn set_real(
@@ -287,19 +292,27 @@ fn set_real(
     tensor: &Tensor,
     value: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
-    let py = object.py();
-    get_real(object, tensor)?;
-    let value = value.ok_or_else(|| PyRuntimeError::new_err("real cannot be deleted"))?;
-    let value = value_to_tensor(py, tensor, value)?;
-    without_gil(py, || torch2rust_aten::ops::copy_::call(tensor, &value, false).map(drop))
+    let target = without_gil(object.py(), || torch2rust_aten::ops::real::call(tensor))?;
+    set_component(object.py(), &target, value)
 }
 
-fn get_imag<'py>(_: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
-    Err(if tensor.is_complex() {
-        crate::missing::NotInTorch2rust::error("imag of complex numbers")
-    } else {
-        PyRuntimeError::new_err("imag is not implemented for tensors with non-complex dtypes.")
-    })
+fn set_imag(
+    object: &Bound<'_, PyAny>,
+    tensor: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let target = without_gil(object.py(), || torch2rust_aten::ops::imag::call(tensor))?;
+    set_component(object.py(), &target, value)
+}
+
+fn set_component(
+    py: Python<'_>,
+    target: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let value = value.ok_or_else(|| PyRuntimeError::new_err("component cannot be deleted"))?;
+    let value = value_to_tensor(py, target, value)?;
+    without_gil(py, || torch2rust_aten::ops::copy_::call(target, &value, false).map(drop))
 }
 
 /// Lets the class of the object take the place of the property (`handle_torch_function_getter`).

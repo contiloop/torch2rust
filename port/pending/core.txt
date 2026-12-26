@@ -18,9 +18,7 @@ _version
 alias_copy
 can_cast
 chalf
-complex
 data
-is_complex
 is_contiguous
 is_floating_point
 is_set_to
@@ -61,7 +59,6 @@ torch.Tensor.type_as
 torch.alias_copy
 torch.asarray
 torch.classproperty
-torch.complex
 torch.functional.Tensor
 torch.functional.boolean_dispatch
 torch.functional.overload

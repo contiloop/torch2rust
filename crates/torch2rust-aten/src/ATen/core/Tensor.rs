@@ -149,6 +149,9 @@ impl Tensor {
         if !meta.device().is_cpu() {
             return self.try_to(DeviceType::CPU)?.try_to_vec();
         }
+        if meta.is_conj() || meta.is_neg() {
+            return self.try_clone()?.try_to_vec();
+        }
         let operands = KernelOperands::from_metas([(meta, Access::Read)]);
         let locked = operands.lock()?;
         locked.to_vec(0)
@@ -195,6 +198,7 @@ impl Tensor {
     fn write_data<T: Element, R>(&self, write: impl FnOnce(&mut [T]) -> R) -> Result<R> {
         let operands = KernelOperands::new([(self, Access::Write)]);
         let mut locked = operands.lock_for_user()?;
+        check_direct_access::<T>(locked.meta(0))?;
         Ok(write(locked.slice_mut(0)?))
     }
 
@@ -333,12 +337,26 @@ impl Tensor {
         self.device().is_meta()
     }
 
-    pub fn is_floating_point(&self) -> bool {
-        self.dtype().is_floating_type()
+    /// The real component, sharing storage with this tensor.
+    pub fn real(&self) -> Tensor {
+        crate::functions::real(self)
     }
 
-    pub fn is_complex(&self) -> bool {
-        self.dtype().is_complex_type()
+    pub fn try_real(&self) -> Result<Tensor> {
+        crate::ops::real::call(self)
+    }
+
+    /// The imaginary component of a complex tensor.
+    pub fn imag(&self) -> Tensor {
+        crate::functions::imag(self)
+    }
+
+    pub fn try_imag(&self) -> Result<Tensor> {
+        crate::ops::imag::call(self)
+    }
+
+    pub fn is_floating_point(&self) -> bool {
+        self.dtype().is_floating_type()
     }
 
     /// Whether both are the same tensor, and not only equal or views of the same memory.
@@ -563,6 +581,8 @@ pub fn suggest_memory_format(meta: &TensorMeta) -> MemoryFormat {
 
 fn check_direct_access<T: Element>(meta: &TensorMeta) -> Result<()> {
     check_type::<T>(meta)?;
+    torch_check!(!meta.is_conj(), "call resolve_conj() before accessing the data directly");
+    torch_check!(!meta.is_neg(), "call resolve_neg() before accessing the data directly");
     if !meta.device().is_cpu() {
         return Err(torch_error!(
             Runtime,

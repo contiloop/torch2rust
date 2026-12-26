@@ -119,6 +119,8 @@ class Shared(Numbers):
             "none": x[:0],
             "integers": x.to(torch.int64),
             "half": x.to(torch.bfloat16),
+            "complex": torch.complex(x, -x),
+            "complex_double": torch.complex(x[:, :8].double(), x[:, :8].double()),
             **{name: x[:, :8].to(getattr(torch, name)) for name in ("float16", "int8", "int16", "uint16", "uint32", "uint64")},
             "parameter": torch.nn.Parameter(x[:1]),
             # A copy, because an array with the memory of `x` ends a worker of PyTorch on Linux: sending `x`
@@ -342,7 +344,9 @@ def contents():
     (batch, other), results = list(chosen), []
     for name, value in batch.items():
         if isinstance(value, torch.Tensor):
-            results.append([name, list(value.shape), str(value.dtype), type(value).__name__, value.requires_grad, value.double().sum().item()])
+            values = torch.view_as_real(value) if value.is_complex() else value
+            total = values.double().sum(dim=(0, 1)).tolist() if value.is_complex() else values.double().sum().item()
+            results.append([name, list(value.shape), str(value.dtype), type(value).__name__, value.requires_grad, total])
         elif isinstance(value, np.ndarray):
             results.append([name, list(value.shape), str(value.dtype), float(value.sum(dtype=np.float64))])
         else:

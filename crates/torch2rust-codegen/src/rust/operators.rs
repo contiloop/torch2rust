@@ -134,6 +134,7 @@ fn write_operator(w: &mut Writer, operator: &Operator) -> Result<()> {
     let mut with_keys = vec!["keys: DispatchKeySet".to_owned()];
     with_keys.extend(declarations);
     w.call("pub fn redispatch", &with_keys, &format!(" -> Result<{result}> {{"));
+    super::math_bits_fallback::write(w, operator);
     w.line("match OP.lookup(keys)? {");
     w.call("KernelFunction::Unkeyed(kernel) => kernel", &arguments, ",");
     w.call("KernelFunction::Keyed(kernel) => kernel", &all, ",");

@@ -165,7 +165,7 @@
 //!
 //! This is the first stage of the port. Transposed convolutions and those over three dimensions are
 //! missing. An embedding has no sparse gradients, and of the transformer there is the encoder, with which a
-//! language model like GPT can be built, but no decoder. Learning rate schedulers, complex and quantized
+//! language model like GPT can be built, but no decoder. Learning rate schedulers, GPU complex arithmetic, quantized
 //! numbers and distributed training are missing as well. An operator that has a name here but no
 //! computation returns an error of the kind [`ErrorKind::NotImplemented`].
 //!
@@ -219,7 +219,7 @@ pub use torch2rust_aten::{
 };
 #[doc(inline)]
 pub use torch2rust_c10::{
-    Device, DeviceType, Element, Error, ErrorKind, Layout, MemoryFormat, Result, Scalar,
+    Complex, Device, DeviceType, Element, Error, ErrorKind, Layout, MemoryFormat, Result, Scalar,
     ScalarType, bf16, can_cast, f16, get_default_dtype, promote_types, set_default_dtype,
     try_set_default_dtype,
 };

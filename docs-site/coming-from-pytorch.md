@@ -14,6 +14,16 @@ torch2rust follows PyTorch 2.12.1. This page lists where it does not.
 Results are not equal bit by bit. For `float32`, the tests allow 1e-5 on the CPU and 1e-4 on a GPU, times the size of the
 result if that is above 1.
 
+## Complex tensors on the CPU
+
+A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
+the imaginary part of `x` with the opposite sign. Call `resolve_conj()` or `resolve_neg()` when you need a
+copy with the transformation applied. NumPy can share `complex64` and `complex128` arrays. It has no `complex32`.
+
+A real loss can backpropagate through complex operations. For a complex result, supply a gradient of the same
+shape, for example `z.backward(torch.ones_like(z))`. Adam and AdamW keep separate moments for the real and
+imaginary components. As in PyTorch, many CPU operators reject `complex32`, including matrix multiplication.
+
 ## What is missing
 
 A missing name is a `NotImplementedError` that says so. Python turns it into an `ImportError` in
@@ -21,7 +31,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
-- **Numbers:** complex, quantized and sparse tensors
+- **Numbers:** complex tensors on GPUs, quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
@@ -66,9 +76,15 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
+  torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
+
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **Complex sign with infinities.** On x86 the vector loop divides each component by the magnitude.
+  The scalar loop uses complex division, where multiplying infinity by zero produces an extra NaN.
+  As in PyTorch, a vector block and its scalar remainder can differ for the same input.
 - **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
   in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
 - **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,

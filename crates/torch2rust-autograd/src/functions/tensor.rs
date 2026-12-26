@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/csrc/autograd/functions/tensor.h (missing: compiled autograd)
-//   partial torch/csrc/autograd/functions/tensor.cpp (missing: complex numbers, compiled autograd)
+//   partial torch/csrc/autograd/functions/tensor.cpp (missing: compiled autograd)
 
 //! The nodes of `copy_` and of views that are changed in place.
 
@@ -52,6 +52,13 @@ impl Node for CopyBackwards {
 /// `grad.to(options)`.
 pub(crate) fn to_options(tensor: &Tensor, options: TensorOptions) -> Result<Tensor> {
     let TensorOptions { dtype_opt, layout_opt, device_opt, pinned_memory_opt, .. } = options;
+    let projected;
+    let tensor = if tensor.is_complex() && dtype_opt.is_some_and(|t| !t.is_complex_type()) {
+        projected = ops::real::call(tensor)?;
+        &projected
+    } else {
+        tensor
+    };
     ops::to::call(
         tensor,
         dtype_opt,

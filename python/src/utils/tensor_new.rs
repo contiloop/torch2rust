@@ -190,6 +190,15 @@ fn from_sequence(data: &Bound<'_, PyAny>, sizes: &[i64], dtype: ScalarType) -> P
     }
     // As in C, a number that is too large for a type of floating point becomes infinite.
     match dtype {
+        ScalarType::ComplexHalf => store!(torch2rust::Complex<torch2rust::f16>, |v: &_| Ok(
+            torch2rust_c10::type_cast::Cast::from_scalar(unpack_scalar(v)?)
+        )),
+        ScalarType::ComplexFloat => store!(torch2rust::Complex<f32>, |v: &_| Ok(
+            torch2rust_c10::type_cast::Cast::from_scalar(unpack_scalar(v)?)
+        )),
+        ScalarType::ComplexDouble => store!(torch2rust::Complex<f64>, |v: &_| Ok(
+            torch2rust_c10::type_cast::Cast::from_scalar(unpack_scalar(v)?)
+        )),
         ScalarType::Float => store!(f32, |object: &_| Ok(unpack_double(object)? as f32)),
         ScalarType::Double => store!(f64, unpack_double),
         ScalarType::Half => {

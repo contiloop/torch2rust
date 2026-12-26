@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/ReduceOps.h
-//   partial aten/src/ATen/native/ReduceOps.cpp (missing: operators outside selection.rs, complex paths, std_var_all_cpu)
+//   partial aten/src/ATen/native/ReduceOps.cpp (missing: operators outside selection.rs, std_var_all_cpu)
 //   ported  aten/src/ATen/native/ReduceAllOps.h
 //   partial aten/src/ATen/native/ReduceAllOps.cpp (missing: _aminmax_all)
 
@@ -471,6 +471,15 @@ pub fn std_var_out(
     out: &Tensor,
     kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
 ) -> Result<Tensor> {
+    if self_.is_complex() {
+        let variance = |x: &Tensor| ops::var_correction::call(x, dim, correction, keepdim);
+        let re = variance(&ops::real::call(self_)?)?;
+        let im = variance(&ops::imag::call(self_)?)?;
+        let sum = re.try_add(&im)?;
+        let result = if name == "std" { sum.try_sqrt()? } else { sum };
+        resize_output(out, &result.sizes())?;
+        return ops::copy_::call(out, &result, false);
+    }
     torch_check!(
         self_.is_floating_point(),
         "std and var only support floating point and complex dtypes"
@@ -503,7 +512,7 @@ pub fn std_var(
     keepdim: bool,
     kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
 ) -> Result<Tensor> {
-    let out = empty_out(self_.options())?;
+    let out = empty_out(with_dtype(self_, self_.dtype().to_real_value_type()))?;
     std_var_out(name, self_, dim, correction, keepdim, &out, kernel)
 }
 
@@ -672,6 +681,8 @@ pub fn cumprod_backward(
     if input.numel() <= 1 || input.try_size(maybe_wrap_dim(dim, input.dim(), true)?)? == 1 {
         return Ok(grad.shallow_clone());
     }
+    let input = &ops::conj::call(input)?;
+    let output = &ops::conj::call(output)?;
     let sum_from_here = |outputs: &Tensor| {
         let weighted = ops::flip::call(&ops::mul::call(outputs, grad)?, &[dim])?;
         ops::flip::call(&ops::cumsum::call(&weighted, dim, None)?, &[dim])

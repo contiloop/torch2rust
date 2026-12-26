@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/LerpKernel.cpp (missing: complex numbers)
+//   ported  aten/src/ATen/native/cpu/LerpKernel.cpp
 
 //! Linear interpolation.
 
@@ -28,6 +28,10 @@ vec_op! {
 }
 
 pub fn lerp_scalar_kernel(iter: &mut TensorIterator, weight: Scalar) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {
+        let w: super::complex_kernel::Z = weight.to()?;
+        return super::complex_kernel::binary(iter, "lerp", |x, y| x + w * (y - x));
+    }
     at_dispatch_opmath!(iter.common_dtype(), "lerp_kernel_scalar", T => {
         let weight: T = weight.to()?;
         if weight.abs() < 0.5 {
@@ -38,6 +42,10 @@ pub fn lerp_scalar_kernel(iter: &mut TensorIterator, weight: Scalar) -> Result<(
 }
 
 pub fn lerp_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype().is_complex_type() {
+        return torch2rust_aten::at_dispatch_complex_types!(iter.common_dtype(),"lerp",T =>
+        super::loops::ternary_kernel(iter,grain::SIMPLE,|x:T,y:T,w:T|x+w*(y-x)));
+    }
     at_dispatch_opmath!(iter.common_dtype(), "lerp_kernel_tensor", T => {
         cpu_kernel_vec::<T, 3>(iter, grain::SIMPLE, Lerp)
     })

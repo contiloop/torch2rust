@@ -6,6 +6,7 @@ import subprocess
 import sys
 import warnings
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -42,6 +43,19 @@ def test_memory_is_shared(m):
     assert m.empty(0, 3).numpy().shape == (0, 3) and m.tensor(2.5).numpy().shape == ()
     assert m.from_numpy(np.empty((0, 2))).shape == (0, 2)
     assert m.from_numpy(np.array(3.5)).item() == 3.5
+
+
+def test_threads_write_through_one_borrowed_storage():
+    array = np.zeros(32768, dtype=np.float32)
+    tensor = torch2rust.from_numpy(array)
+
+    def increment(view):
+        for _ in range(32):
+            view.add_(1)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(increment, [tensor.view(-1) for _ in range(4)]))
+    assert np.all(array == 4 * 32)
 
 
 def test_views_of_arrays():
@@ -178,3 +192,48 @@ def test_tensors_of_pytorch_need_a_conversion(mix):
     # The error leaves nothing behind.
     assert (x + torch2rust.from_numpy(y.numpy())).tolist() == [2.0, 2.0]
     assert isinstance(torch2rust.Tensor.__torch_function__(torch2rust.sin, (torch2rust.Tensor,), (x,)), torch2rust.Tensor)
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_complex_views_and_numpy(dtype):
+    array = np.array([[1 + 3j, 4 - 2j]], dtype=dtype)
+    x = torch2rust.from_numpy(array)
+    y = x.conj()
+    assert y.is_conj() and y.imag.is_neg()
+    with pytest.raises(RuntimeError):
+        y.numpy()
+    with pytest.raises(RuntimeError):
+        y.imag.numpy()
+    np.testing.assert_array_equal(y.numpy(force=True), array.conj())
+    assert x.H.tolist() == array.conj().T.tolist()
+    y.imag.fill_(2)
+    np.testing.assert_array_equal(array.imag, -2)
+    assert x.tolist() == array.tolist()
+    assert x[0, 1].item() == array[0, 1]
+
+
+@pytest.mark.parametrize("dtype", ["complex32", "complex64", "complex128"])
+def test_complex_numbers(dtype):
+    import pickle
+
+    def run(m):
+        x = m.tensor([1 + 2j, -3.5 - 4j], dtype=getattr(m, dtype))
+        view = x.conj()
+        # PyTorch cannot unpickle its own complex32 UntypedStorage. Compare the
+        # round trip with the logical values of its view in that case.
+        if m is torch2rust or dtype != "complex32":
+            view = pickle.loads(pickle.dumps(view))
+        return str(x), x.tolist(), x[1].item(), view.tolist()
+
+    assert run(torch2rust) == run(torch)
+
+
+def test_complex_storage_only_needs_component_alignment():
+    # NumPy may place the first pair four bytes from the start of an allocation.
+    components = np.arange(33, dtype=np.float32)[1:]
+    array = components.view(np.complex64)
+    x = torch2rust.from_numpy(array)
+    assert x.data_ptr() == array.ctypes.data
+    assert x.clone().tolist() == array.tolist()
+    assert x.flip([0]).tolist() == array[::-1].tolist()
+    assert torch2rust.view_as_complex(torch2rust.from_numpy(components).view(-1, 2)).tolist() == array.tolist()

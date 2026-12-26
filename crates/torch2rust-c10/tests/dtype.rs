@@ -129,6 +129,9 @@ fn support_follows_the_specification() {
                 | UInt32
                 | UInt64
                 | Bool
+                | ComplexHalf
+                | ComplexFloat
+                | ComplexDouble
         );
         let stores = computes;
         let kind = |result: Result<()>| result.err().map(|error| error.kind());

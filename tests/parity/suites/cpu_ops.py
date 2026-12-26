@@ -142,6 +142,10 @@ class Group:
     def describe(self, value):
         if isinstance(value, torch.Tensor):
             view = {"size": list(value.shape), "stride": list(value.stride()), "offset": value.storage_offset()}
+            if value.is_conj():
+                view["conj"] = True
+            if value.is_neg():
+                view["neg"] = True
             return {"shares": self.names[storage_key(value)], "dtype": str(value.dtype).removeprefix("torch."), **view}
         if isinstance(value, torch.dtype):
             return {"dtype": str(value).removeprefix("torch.")}
@@ -171,7 +175,10 @@ class Group:
             def replace(tensor):
                 own = self.names[storage_key(tensor)]
                 storage = storages.setdefault(own, self.storages[own].clone())
-                return storage.as_strided(tensor.shape, tensor.stride(), tensor.storage_offset()).detach()
+                view = storage.as_strided(tensor.shape, tensor.stride(), tensor.storage_offset()).detach()
+                if tensor.is_conj():
+                    view = view.conj()
+                return torch._neg_view(view) if tensor.is_neg() else view
 
             try:
                 results = [r.contiguous().clone() for r in call.run(replace)]

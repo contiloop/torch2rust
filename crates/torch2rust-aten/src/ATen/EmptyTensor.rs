@@ -116,7 +116,10 @@ pub(crate) fn check_dtype(dtype: ScalarType, device: Device) -> Result<()> {
         !(device.is_mps() || device.is_cuda())
             || !matches!(
                 dtype,
-                ScalarType::Char
+                ScalarType::ComplexHalf
+                    | ScalarType::ComplexFloat
+                    | ScalarType::ComplexDouble
+                    | ScalarType::Char
                     | ScalarType::Short
                     | ScalarType::UInt16
                     | ScalarType::UInt32
@@ -140,6 +143,11 @@ fn new_tensor(
     sizes: &[i64],
     strides: &[i64],
 ) -> Result<Tensor> {
+    if dtype == ScalarType::ComplexHalf {
+        torch2rust_c10::torch_warn_once!(
+            "ComplexHalf support is experimental and many operators don't support it yet."
+        );
+    }
     let storage = Storage::allocate(nbytes, allocator_for(device)?, true)?;
     let key = compute_dispatch_key(Some(dtype), None, Some(device))?;
     let mut tensor = TensorImpl::new(storage, DispatchKeySet::from(key), dtype);

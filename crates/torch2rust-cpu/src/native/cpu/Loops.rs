@@ -674,7 +674,8 @@ macro_rules! stored {
     )* };
 }
 
-stored!(u8 i8 i16 u16 u32 u64 i32 i64 f16 bf16 f32 f64);
+stored!(u8 i8 i16 u16 u32 u64 i32 i64 f16 bf16 f32 f64
+    torch2rust_c10::Complex<f16> torch2rust_c10::Complex<f32> torch2rust_c10::Complex<f64>);
 
 impl Stored for bool {
     type Memory = u8;
@@ -685,8 +686,8 @@ impl Stored for bool {
     }
 }
 
-/// Runs code for the unsigned integer with as many bytes as an element has. Kernels that only move
-/// elements need no others.
+/// Select a word of the element size. A borrowed pair is aligned only for its components.
+/// For example a complex64 view may start four bytes into an array of float32.
 #[macro_export]
 macro_rules! dispatch_by_size {
     ($size:expr, $T:ident => $body:expr) => {
@@ -700,11 +701,16 @@ macro_rules! dispatch_by_size {
                 $body
             }
             4 => {
-                type $T = u32;
+                type $T = ::torch2rust_c10::Complex<::torch2rust_c10::f16>;
                 $body
             }
             8 => {
-                type $T = u64;
+                type $T = ::torch2rust_c10::Complex<f32>;
+                $body
+            }
+            // Borrowed complex128 needs only eight-byte alignment.
+            16 => {
+                type $T = ::torch2rust_c10::Complex<f64>;
                 $body
             }
             other => unreachable!("no element has {other} bytes"),

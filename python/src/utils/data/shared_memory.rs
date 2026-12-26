@@ -174,7 +174,11 @@ pub fn shared_tensor(size: &[i64], dtype: ScalarType) -> torch2rust::Result<Opti
 /// yet, its elements are copied.
 pub fn segment_of(tensor: &Tensor) -> torch2rust::Result<Option<OwnedFd>> {
     let find = |tensor: &Tensor| -> torch2rust::Result<Option<OwnedFd>> {
-        if tensor.storage_offset() != 0 || !tensor.is_contiguous(MemoryFormat::Contiguous) {
+        if tensor.is_conj()
+            || tensor.is_neg()
+            || tensor.storage_offset() != 0
+            || !tensor.is_contiguous(MemoryFormat::Contiguous)
+        {
             return Ok(None);
         }
         let storage = tensor.try_storage()?;

@@ -37,7 +37,11 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
 - CPU tensors support `float16`, `bfloat16`, `float32`, `float64`, signed and unsigned 8, 16, 32 and 64 bit
   integers and `bool`. Each kernel follows its PyTorch dispatch set. Few operators accept wide unsigned integers.
   Reduced floats normally use float32 arithmetic and round on store. Sums keep at least float32 precision.
-  Complex computation and these additional CPU kernels on `mps` remain unavailable.
+  The CPU also stores `complex32`, `complex64` and `complex128`. Each complex number stores its real component first.
+  A conjugate or negative view shares storage and the version counter. Kernels consume logical values and a write
+  through a view applies the inverse transformation. GPUs do not support these complex types.
+- A complex output needs an explicit complex gradient. For a real loss, gradients use the conjugate Wirtinger
+  convention. A real input receives the real component of its gradient.
 - Mixed types follow PyTorch's promotion. A plain number does not widen a tensor of the same kind.
 - Tensors on different devices in one call are a `RuntimeError`, except a tensor with one number and no dimension on the
   CPU, as in PyTorch.
@@ -51,7 +55,8 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
 - Commands on a GPU may be joined only if no program can see the difference: a middle result must have no owner left, and
   a tensor with a hook or `retain_grad` is never joined. Results, errors and version numbers stay the same.
 - Several threads may use one tensor. Reads run together, a write runs alone. Which of two writes comes first is open, but
-  a half-written element is never seen. Memory shared with NumPy or C has no such protection when the other side writes.
+  a half-written element is never seen. This holds for all views of one storage, including memory borrowed from NumPy or C.
+  The caller must coordinate direct access and access through separate storages over the same bytes.
 - Another thread may give a tensor other data (`x.data = y`, `module.to(..)`, `resize_`) while an operator uses it. The
   operator uses the tensor from before the change or from after it, never a mixture. It is a `RuntimeError` only if the
   operator has already written to an argument, or if the changes go on for a second.

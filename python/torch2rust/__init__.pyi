@@ -78,7 +78,6 @@ from torch2rust._C import int64 as int64
 from torch2rust._C import int64 as long
 from torch2rust._C import int7 as int7
 from torch2rust._C import int8 as int8
-from torch2rust._C import is_complex as is_complex
 from torch2rust._C import is_floating_point as is_floating_point
 from torch2rust._C import is_grad_enabled as is_grad_enabled
 from torch2rust._C import is_inference_mode_enabled as is_inference_mode_enabled
@@ -128,6 +127,7 @@ from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
 from torch2rust._C._VariableFunctions import _conj as _conj
+from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
@@ -136,6 +136,7 @@ from torch2rust._C._VariableFunctions import _fused_sgd_ as _fused_sgd_
 from torch2rust._C._VariableFunctions import _index_put_impl_ as _index_put_impl_
 from torch2rust._C._VariableFunctions import _log_softmax as _log_softmax
 from torch2rust._C._VariableFunctions import _log_softmax_backward_data as _log_softmax_backward_data
+from torch2rust._C._VariableFunctions import _neg_view as _neg_view
 from torch2rust._C._VariableFunctions import _safe_softmax as _safe_softmax
 from torch2rust._C._VariableFunctions import _scaled_dot_product_attention_math as _scaled_dot_product_attention_math
 from torch2rust._C._VariableFunctions import _scaled_dot_product_efficient_attention as _scaled_dot_product_efficient_attention
@@ -154,6 +155,7 @@ from torch2rust._C._VariableFunctions import all as all
 from torch2rust._C._VariableFunctions import allclose as allclose
 from torch2rust._C._VariableFunctions import amax as amax
 from torch2rust._C._VariableFunctions import amin as amin
+from torch2rust._C._VariableFunctions import angle as angle
 from torch2rust._C._VariableFunctions import any as any
 from torch2rust._C._VariableFunctions import arange as arange
 from torch2rust._C._VariableFunctions import argmax as argmax
@@ -177,7 +179,10 @@ from torch2rust._C._VariableFunctions import clamp_max_ as clamp_max_
 from torch2rust._C._VariableFunctions import clamp_min as clamp_min
 from torch2rust._C._VariableFunctions import clamp_min_ as clamp_min_
 from torch2rust._C._VariableFunctions import clone as clone
+from torch2rust._C._VariableFunctions import complex as complex
 from torch2rust._C._VariableFunctions import conj as conj
+from torch2rust._C._VariableFunctions import conj_physical as conj_physical
+from torch2rust._C._VariableFunctions import conj_physical_ as conj_physical_
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import convolution as convolution
@@ -215,13 +220,18 @@ from torch2rust._C._VariableFunctions import ge as ge
 from torch2rust._C._VariableFunctions import ger as ger
 from torch2rust._C._VariableFunctions import group_norm as group_norm
 from torch2rust._C._VariableFunctions import gt as gt
+from torch2rust._C._VariableFunctions import imag as imag
 from torch2rust._C._VariableFunctions import index_add as index_add
 from torch2rust._C._VariableFunctions import index_put as index_put
 from torch2rust._C._VariableFunctions import index_put_ as index_put_
 from torch2rust._C._VariableFunctions import index_select as index_select
+from torch2rust._C._VariableFunctions import is_complex as is_complex
+from torch2rust._C._VariableFunctions import is_conj as is_conj
+from torch2rust._C._VariableFunctions import is_neg as is_neg
 from torch2rust._C._VariableFunctions import isclose as isclose
 from torch2rust._C._VariableFunctions import isfinite as isfinite
 from torch2rust._C._VariableFunctions import isnan as isnan
+from torch2rust._C._VariableFunctions import isreal as isreal
 from torch2rust._C._VariableFunctions import layer_norm as layer_norm
 from torch2rust._C._VariableFunctions import le as le
 from torch2rust._C._VariableFunctions import lerp as lerp
@@ -262,6 +272,7 @@ from torch2rust._C._VariableFunctions import ones as ones
 from torch2rust._C._VariableFunctions import ones_like as ones_like
 from torch2rust._C._VariableFunctions import outer as outer
 from torch2rust._C._VariableFunctions import permute as permute
+from torch2rust._C._VariableFunctions import polar as polar
 from torch2rust._C._VariableFunctions import pow as pow
 from torch2rust._C._VariableFunctions import prod as prod
 from torch2rust._C._VariableFunctions import rand as rand
@@ -270,11 +281,14 @@ from torch2rust._C._VariableFunctions import randint as randint
 from torch2rust._C._VariableFunctions import randn as randn
 from torch2rust._C._VariableFunctions import randn_like as randn_like
 from torch2rust._C._VariableFunctions import randperm as randperm
+from torch2rust._C._VariableFunctions import real as real
 from torch2rust._C._VariableFunctions import reciprocal as reciprocal
 from torch2rust._C._VariableFunctions import reciprocal_ as reciprocal_
 from torch2rust._C._VariableFunctions import relu as relu
 from torch2rust._C._VariableFunctions import relu_ as relu_
 from torch2rust._C._VariableFunctions import reshape as reshape
+from torch2rust._C._VariableFunctions import resolve_conj as resolve_conj
+from torch2rust._C._VariableFunctions import resolve_neg as resolve_neg
 from torch2rust._C._VariableFunctions import roll as roll
 from torch2rust._C._VariableFunctions import round as round
 from torch2rust._C._VariableFunctions import round_ as round_
@@ -314,6 +328,8 @@ from torch2rust._C._VariableFunctions import triu as triu
 from torch2rust._C._VariableFunctions import unbind as unbind
 from torch2rust._C._VariableFunctions import unsqueeze as unsqueeze
 from torch2rust._C._VariableFunctions import var as var
+from torch2rust._C._VariableFunctions import view_as_complex as view_as_complex
+from torch2rust._C._VariableFunctions import view_as_real as view_as_real
 from torch2rust._C._VariableFunctions import where as where
 from torch2rust._C._VariableFunctions import zero_ as zero_
 from torch2rust._C._VariableFunctions import zeros as zeros

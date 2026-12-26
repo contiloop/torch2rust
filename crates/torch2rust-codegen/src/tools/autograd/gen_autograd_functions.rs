@@ -169,7 +169,10 @@ fn write_apply(
         for (attribute, is_output) in variables {
             let name = variable(&attribute.name);
             let node = if *is_output { "Some(&node)" } else { "None" };
-            w.line(format!("let {name} = saved.{name}.unpack({node})?;"));
+            // torchgen saves the inputs named real and imag because their names also
+            // occur as functions. Unpacking still has to check their version counters.
+            let binding = if info.name == "complex" { "_" } else { &name };
+            w.line(format!("let {binding} = saved.{name}.unpack({node})?;"));
         }
         w.line("drop(saved);");
     }

@@ -280,7 +280,7 @@ fn to_converts_types_and_devices() {
 }
 
 #[test]
-fn reduced_precision_and_integer_storage() {
+fn reduced_precision_integer_and_complex_storage() {
     let x = arange(&[2]).to(ScalarType::Half);
     assert_eq!(x.to(ScalarType::Float).to_vec::<f32>(), [0.0, 1.0]);
     assert!(x.view([2, 1]).is_alias_of(&x));
@@ -290,15 +290,14 @@ fn reduced_precision_and_integer_storage() {
         ScalarType::UInt16,
         ScalarType::UInt32,
         ScalarType::UInt64,
+        ScalarType::ComplexHalf,
+        ScalarType::ComplexFloat,
+        ScalarType::ComplexDouble,
     ] {
         assert_eq!(
             ops::empty::call(&[2], Some(dtype), None, None, None, None).unwrap().dtype(),
             dtype
         );
-    }
-    for dtype in [ScalarType::ComplexHalf, ScalarType::ComplexFloat, ScalarType::ComplexDouble] {
-        let created = ops::empty::call(&[2], Some(dtype), None, None, None, None);
-        assert_eq!(kind(created), ErrorKind::NotImplemented);
     }
 }
 

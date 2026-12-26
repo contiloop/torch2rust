@@ -31,6 +31,8 @@ kernel_family! { shapes
                 elementwise(iter, |_| add(start, mul(Scalar::Long(i.replace(i.get() + 1)), step)))
             })
         },
+        view_as_real: torch2rust_aten::native::complex_helper::view_as_real,
+        view_as_complex: torch2rust_aten::native::complex_helper::view_as_complex,
         as_strided: tensor_shape::as_strided,
         cat_out: |tensors, dim, _, _, _, _, _, out| {
             let mut start = 0;
@@ -50,7 +52,7 @@ kernel_family! { shapes
         fill_: fill::fill_,
         fill__scalar: |self_, value| {
             fill::fill__scalar(self_, value, |iter, value| {
-                at_dispatch_stored_types!(iter.dtype(0), "fill_cpu", T => value.to::<T>().map(|_| ()))?;
+                torch2rust_aten::at_dispatch_stored_and_complex!(iter.dtype(0), "fill_cpu", T => value.to::<T>().map(|_| ()))?;
                 elementwise(iter, |_| value)
             })
         },

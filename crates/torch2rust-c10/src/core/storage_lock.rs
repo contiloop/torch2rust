@@ -102,8 +102,6 @@ struct Entry<'a> {
 }
 
 enum Lock<'a> {
-    /// Also for writing to outside memory. The lock then only keeps the pointer in place, and
-    /// everybody who uses such a storage shares it.
     Shared(RwLockReadGuard<'a, DataPtr>),
     Exclusive(RwLockWriteGuard<'a, DataPtr>),
 }
@@ -135,8 +133,9 @@ fn address(storage: &StorageImpl) -> usize {
 /// Locks storages for one kernel call.
 ///
 /// A storage may appear several times; it is locked once, for writing if any use writes. Readers of
-/// a storage run at the same time, a writer runs alone. Outside memory
-/// ([`StorageImpl::is_external`]) is not protected: everybody gets it at once.
+/// a storage run at the same time, a writer runs alone. This includes borrowed
+/// memory. Direct access by its owner and separate storages over the same bytes need coordination
+/// by the caller.
 ///
 /// Fails with a `Runtime` error, and holds nothing, when this thread already holds one of the
 /// storages, or when it would wait forever (see the module documentation).
@@ -174,7 +173,7 @@ pub fn lock_storages<'a>(
     for (storage, access) in uses {
         let may_deadlock = highest_held.is_some_and(|highest| address(storage) < highest);
         let lock = &storage.data_ptr;
-        let lock = if access == Access::Write && !storage.is_external() {
+        let lock = if access == Access::Write {
             match lock.try_write() {
                 Some(guard) => Lock::Exclusive(guard),
                 None => Lock::Exclusive(wait_for(
@@ -363,7 +362,7 @@ impl StorageGuard<'_> {
                 storage.nbytes.store(nbytes, Ordering::Relaxed);
                 Ok(std::mem::replace(&mut **old, data_ptr))
             }
-            Lock::Shared(_) => Err(torch_error!(Runtime, "outside memory cannot be replaced")),
+            Lock::Shared(_) => unreachable!("find_writable requires exclusive access"),
         }
     }
 
@@ -376,7 +375,7 @@ impl StorageGuard<'_> {
     ) -> Result<&[T]> {
         let data = self.element_ptr::<T>(self.find(storage)?, offset, len)?;
         // SAFETY: `element_ptr` returned a valid pointer to `len` elements of `T`. The guard holds
-        // the lock, or the owner of outside memory promised not to write to it meanwhile, and a
+        // the lock, the owner of borrowed memory excludes conflicting access, and a
         // mutable slice from this guard would borrow it mutably.
         Ok(unsafe { std::slice::from_raw_parts(data, len) })
     }
@@ -390,7 +389,7 @@ impl StorageGuard<'_> {
     ) -> Result<&mut [T]> {
         let data = self.element_ptr::<T>(self.find_writable(storage)?, offset, len)?;
         // SAFETY: `element_ptr` returned a valid pointer to `len` elements of `T`, and it was made
-        // from a mutable one. The guard holds the write lock, or the owner of outside memory
+        // from a mutable one. The guard holds the write lock and the owner of borrowed memory
         // promised that nobody else uses it meanwhile. This thread cannot get a second guard for
         // the storage, and other slices from this guard end before it is borrowed mutably.
         Ok(unsafe { std::slice::from_raw_parts_mut(data.cast_mut(), len) })

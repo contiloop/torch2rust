@@ -38,6 +38,7 @@
 //! closures too, which `functional::inlined` marks, and for functions of the standard library that take
 //! closures, such as `std::array::from_fn`.
 
+pub(crate) mod complex;
 mod elementary;
 pub mod functional;
 mod portable;

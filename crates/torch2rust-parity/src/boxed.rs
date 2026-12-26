@@ -200,7 +200,9 @@ pub fn pattern(i: usize, dtype: ScalarType, period: usize) -> Scalar {
     match dtype {
         ScalarType::Bool => Scalar::Bool(base % 2 == 0),
         ScalarType::Byte => Scalar::Long(base % 256),
-        dtype if dtype.is_integral_type(false) => Scalar::Long(base - half),
+        dtype if dtype.is_integral_type(false) || dtype.is_complex_type() => {
+            Scalar::Long(base - half)
+        }
         _ => Scalar::Double((base - half) as f64 / (half as f64 / 2.0)),
     }
 }
@@ -222,7 +224,13 @@ impl FromJson for Tensor {
         if let Some(owner) = value.get("shares").and_then(Value::as_str) {
             let owner = arguments.tensors.borrow().iter().find(|(name, _)| name == owner).cloned();
             let (_, owner) = owner.expect("an argument that comes earlier");
-            let tensor = ops::as_strided::call(&owner, &size, &stride, Some(offset))?;
+            let mut tensor = ops::as_strided::call(&owner, &size, &stride, Some(offset))?;
+            if value["conj"] == true {
+                tensor = ops::conj::call(&tensor)?;
+            }
+            if value["neg"] == true {
+                tensor = ops::_neg_view::call(&tensor)?;
+            }
             arguments.tensors.borrow_mut().push((name.to_owned(), tensor.shallow_clone()));
             return Ok(tensor);
         }
@@ -243,7 +251,7 @@ impl FromJson for Tensor {
                 (0..count as usize).map(|i| pattern(i, dtype, period)).collect()
             }
         };
-        let storage = torch2rust_aten::at_dispatch_stored_types!(dtype, "make", T => {
+        let storage = torch2rust_aten::at_dispatch_stored_and_complex!(dtype, "make", T => {
             Ok(storage::<T>(&values))
         })?;
         let storage = storage.try_to(arguments.device)?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/Copy.h
-//   partial aten/src/ATen/native/Copy.cpp (missing: quantized and complex and Vulkan and Metal paths, copy_ignoring_overlaps)
+//   partial aten/src/ATen/native/Copy.cpp (missing: quantized and Vulkan and Metal paths, copy_ignoring_overlaps)
 
 //! Copies elements between tensors, types and devices.
 
@@ -35,7 +35,9 @@ pub fn copy_(self_: &Tensor, src: &Tensor, non_blocking: bool) -> Result<Tensor>
         && to.storage_offset() == from.storage_offset()
         && to.strides() == from.strides()
         && to.sizes() == from.sizes()
-        && to.dtype() == from.dtype();
+        && to.dtype() == from.dtype()
+        && to.is_conj() == from.is_conj()
+        && to.is_neg() == from.is_neg();
     if is_same_data {
         return Ok(self_.shallow_clone());
     }
@@ -47,6 +49,14 @@ pub fn copy_(self_: &Tensor, src: &Tensor, non_blocking: bool) -> Result<Tensor>
         .add_const_input(src)
         .build()?;
     if iter.numel() > 0 {
+        if from.dtype().is_complex_type()
+            && !to.dtype().is_complex_type()
+            && to.dtype() != torch2rust_c10::ScalarType::Bool
+        {
+            torch2rust_c10::torch_warn_once!(
+                "Casting complex values to real discards the imaginary part"
+            );
+        }
         let device = if from.device().is_cpu() { to.device() } else { from.device() };
         get_backend(device.device_type())?.copy(&mut iter, non_blocking)?;
     }

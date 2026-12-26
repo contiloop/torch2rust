@@ -80,10 +80,10 @@ pub fn triu_tril_cpu(self_: &Tensor, diagonal: i64, out: &Tensor, is_upper: bool
                             }
                             if to_steps[1] == 1 {
                                 let start = to.wrapping_offset(cleared.start);
-                                std::slice::from_raw_parts_mut(start, cleared.len()).fill(0);
+                                std::slice::from_raw_parts_mut(start, cleared.len()).fill(T::default());
                             } else {
                                 for column in cleared {
-                                    *to.wrapping_offset(column * to_steps[1]) = 0;
+                                    *to.wrapping_offset(column * to_steps[1]) = T::default();
                                 }
                             }
                         }
