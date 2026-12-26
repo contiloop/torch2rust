@@ -128,7 +128,6 @@ member torch.Tensor.adjoint
 member torch.Tensor.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.aminmax
-member torch.Tensor.apply_
 member torch.Tensor.argsort
 member torch.Tensor.argwhere
 member torch.Tensor.as_strided_scatter
@@ -230,8 +229,6 @@ member torch.Tensor.logsumexp
 member torch.Tensor.lstsq
 member torch.Tensor.lu
 member torch.Tensor.lu_solve
-member torch.Tensor.map2_
-member torch.Tensor.map_
 member torch.Tensor.masked_scatter
 member torch.Tensor.masked_scatter_
 member torch.Tensor.masked_select

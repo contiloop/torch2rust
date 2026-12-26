@@ -91,7 +91,6 @@ special_spherical_bessel_j0
 special_xlog1py
 special_xlogy
 special_zeta
-torch.Tensor.apply_
 torch.Tensor.copysign
 torch.Tensor.copysign_
 torch.Tensor.digamma
@@ -120,8 +119,6 @@ torch.Tensor.logaddexp
 torch.Tensor.logaddexp2
 torch.Tensor.logit
 torch.Tensor.logit_
-torch.Tensor.map2_
-torch.Tensor.map_
 torch.Tensor.mvlgamma
 torch.Tensor.mvlgamma_
 torch.Tensor.nan_to_num
