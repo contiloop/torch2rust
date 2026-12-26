@@ -236,7 +236,11 @@ pub fn classify_kernel(iter: &mut TensorIterator, inf: Option<f64>) -> Result<()
 // The half kernel rounds the root to storage precision before taking the reciprocal.
 // The distinction is visible in the forward derivative of asinh at -1.25.
 pub fn rsqrt_kernel(iter: &mut TensorIterator) -> Result<()> {
-    if iter.dtype(1) == ScalarType::Half && cfg!(target_arch = "aarch64") {
+    // For x86, a vectorized pair of 16 half lanes instead uses float32.
+    let scalar = cfg!(target_arch = "aarch64")
+        || iter.shape().first().copied().unwrap_or(1) < 32
+        || iter.strides(1).first().is_some_and(|&stride| stride != 2);
+    if iter.dtype(1) == ScalarType::Half && scalar {
         use torch2rust_c10::f16;
         return unary_kernel(iter, grain::DIVISION, |x: f16| {
             f16::ONE / f16::from_f32(x.to_f32().sqrt())

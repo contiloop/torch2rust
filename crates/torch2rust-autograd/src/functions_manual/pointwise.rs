@@ -299,7 +299,15 @@ pub fn sinc_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
     let pi = std::f64::consts::PI;
     let t = x.try_mul_scalar(pi)?;
     let denom = x.try_mul(x)?.try_mul_scalar(pi)?;
-    let numerator = t.try_mul(&t.try_cos()?)?.try_sub(&t.try_sin()?)?;
+    // GCC evaluates the right operand of the subtraction first. Matching
+    // that node order keeps the three half-precision contributions to t's
+    // gradient in the same order as PyTorch's second backward pass.
+    let numerator = if cfg!(target_env = "gnu") {
+        let sin = t.try_sin()?;
+        t.try_mul(&t.try_cos()?)?.try_sub(&sin)?
+    } else {
+        t.try_mul(&t.try_cos()?)?.try_sub(&t.try_sin()?)?
+    };
     let value = grad.try_mul(&conj(&numerator.try_div(&denom)?)?)?;
     ops::where_scalarself::call(&denom.try_eq_scalar(0.0)?, 0.0.into(), &value)
 }

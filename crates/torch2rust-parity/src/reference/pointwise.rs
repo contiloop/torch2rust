@@ -251,8 +251,9 @@ kernel_family! { pointwise
         },
         rsqrt_out: |it,_,_| {
             let dtype=it.dtype(1);
+            let scalar=cfg!(target_arch="aarch64") || it.shape().first().copied().unwrap_or(1)<32 || it.strides(1).first().is_some_and(|&stride|stride!=2);
             elementwise(it,real(|x|{
-                let root=if cfg!(target_arch="aarch64") && dtype==ScalarType::Half { in_type(x.sqrt().into(),dtype).to_double() }else{x.sqrt()};
+                let root=if dtype==ScalarType::Half && scalar { in_type(x.sqrt().into(),dtype).to_double() }else{x.sqrt()};
                 1.0/root
             }))
         },
