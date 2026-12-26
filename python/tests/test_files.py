@@ -226,3 +226,24 @@ def test_plain_pickles_do_not_share(m):
 
 def test_numpy_values():
     same(lambda m: m.tensor(np.arange(3)).numpy().sum().item())
+
+
+@pytest.mark.parametrize("dtype", ["complex32", "complex64", "complex128"])
+@pytest.mark.parametrize("writer,reader", [(torch, torch2rust), (torch2rust, torch)])
+def test_complex_archive(dtype, writer, reader, tmp_path):
+    x = writer.tensor([1 + 2j, -3j], dtype=getattr(writer, dtype))
+    path = tmp_path / "complex.pt"
+    writer.save([x, x.conj(), writer._neg_view(x)], path)
+    a, b, c = reader.load(path, weights_only=True)
+    assert a.tolist() == x.tolist()
+    assert b.is_conj() and b.tolist() == x.conj().tolist()
+    assert c.is_neg() and c.tolist() == (-x).tolist()
+    assert a.untyped_storage() == b.untyped_storage() == c.untyped_storage()
+
+
+def test_complex_safetensors():
+    x = torch.tensor([1 - 2j, 3j])
+    data = safetensors.torch.save({"z": x})
+    assert torch2rust.safetensors.load(data)["z"].tolist() == x.tolist()
+    ours = torch2rust.tensor(x.tolist()).conj()
+    assert torch2rust.safetensors.save({"z": ours}) == safetensors.torch.save({"z": x.conj().resolve_conj()})

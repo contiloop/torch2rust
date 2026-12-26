@@ -385,8 +385,15 @@ fn tolist<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
             list!(f64, |t: &Tensor| t.try_cpu()?.try_to(ScalarType::Double))
         }
         dtype if dtype.is_complex_type() => {
-            let values = without_gil(py, || ops::detach::call(tensor)?.try_to(ScalarType::ComplexDouble)?.try_to_vec::<torch2rust::Complex<f64>>())?;
-            let objects: Vec<_> = values.iter().map(|z| pyo3::types::PyComplex::from_doubles(py, z.re, z.im)).collect();
+            let values = without_gil(py, || {
+                ops::detach::call(tensor)?
+                    .try_to(ScalarType::ComplexDouble)?
+                    .try_to_vec::<torch2rust::Complex<f64>>()
+            })?;
+            let objects: Vec<_> = values
+                .iter()
+                .map(|z| pyo3::types::PyComplex::from_doubles(py, z.re, z.im))
+                .collect();
             nested_list(py, &objects, &sizes)
         }
         _ => Err(NotInTorch2rust::error("Tensor.tolist of this type")),

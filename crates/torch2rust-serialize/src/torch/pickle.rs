@@ -394,17 +394,13 @@ impl Pickler {
             "torch2rust cannot save a tensor on the device {}, because it has no elements",
             meta.device()
         );
-        torch_check_not_implemented!(
-            !meta.is_conj() && !meta.is_neg(),
-            "torch2rust cannot save a tensor whose elements are conjugated or negated later"
-        );
         let storage = meta.storage()?;
         let nbytes = storage.nbytes();
         // Such a file could not be loaded.
         meta.check_storage_bounds(nbytes)?;
 
         // PyTorch has no typed storage classes for the wide unsigned types.
-        let untyped = meta.dtype().is_barebones_unsigned_type();
+        let untyped = use_bytes(meta.dtype());
         self.save_global(
             "torch._utils",
             if untyped { "_rebuild_tensor_v3" } else { "_rebuild_tensor_v2" },
@@ -419,6 +415,17 @@ impl Pickler {
         self.save_empty_ordered_dict()?;
         if untyped {
             self.save_global("torch", meta.dtype().name())?;
+        }
+        if meta.is_conj() || meta.is_neg() {
+            self.data.push(EMPTY_DICT);
+            self.memorize()?;
+            for (name, set) in [("neg", meta.is_neg()), ("conj", meta.is_conj())] {
+                if set {
+                    self.save_constant(name)?;
+                    self.save_bool(true);
+                    self.data.push(SETITEM);
+                }
+            }
         }
         self.data.push(TUPLE);
         self.memorize()?;
@@ -472,7 +479,7 @@ impl Pickler {
 
         self.data.push(MARK);
         self.save_constant("storage")?;
-        let bytes = dtype.is_barebones_unsigned_type();
+        let bytes = use_bytes(dtype);
         if bytes {
             self.save_global("torch.storage", "UntypedStorage")?;
         } else {
@@ -492,4 +499,8 @@ impl Pickler {
 fn location_tag(storage: &Storage) -> String {
     let device = storage.device();
     if device.is_cuda() { device.to_string() } else { device.device_type().to_string() }
+}
+
+fn use_bytes(dtype: ScalarType) -> bool {
+    dtype.is_barebones_unsigned_type() || dtype == ScalarType::ComplexHalf
 }

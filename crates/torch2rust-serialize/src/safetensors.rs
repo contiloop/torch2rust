@@ -236,7 +236,7 @@ fn prepare(tensors: &Dict, metadata: &Metadata) -> Result<Prepared> {
     for (place, name, tensor) in entries {
         let sizes = tensor.sizes();
         let nbytes = sizes.iter().product::<i64>() as usize * tensor.itemsize();
-        sized.push((tensor.shallow_clone(), nbytes));
+        sized.push((tensor.try_resolve_conj()?.try_resolve_neg()?, nbytes));
         let start = end;
         end += nbytes as u64;
         let info = TensorInfo {

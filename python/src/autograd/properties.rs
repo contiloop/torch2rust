@@ -186,7 +186,8 @@ fn adjoint<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor, name: &str) -> PyRe
     without_gil(object.py(), || {
         let t = tensor.try_transpose(-2, -1)?;
         if name == "mT" { Ok(t) } else { t.try_conj() }
-    })?.into_object(object.py())
+    })?
+    .into_object(object.py())
 }
 
 fn get_grad_fn<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
@@ -286,17 +287,29 @@ fn get_imag<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object
     without_gil(object.py(), || torch2rust_aten::ops::imag::call(tensor))?.into_object(object.py())
 }
 
-fn set_real(object: &Bound<'_, PyAny>, tensor: &Tensor, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+fn set_real(
+    object: &Bound<'_, PyAny>,
+    tensor: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
     let target = without_gil(object.py(), || torch2rust_aten::ops::real::call(tensor))?;
     set_component(object.py(), &target, value)
 }
 
-fn set_imag(object: &Bound<'_, PyAny>, tensor: &Tensor, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+fn set_imag(
+    object: &Bound<'_, PyAny>,
+    tensor: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
     let target = without_gil(object.py(), || torch2rust_aten::ops::imag::call(tensor))?;
     set_component(object.py(), &target, value)
 }
 
-fn set_component(py: Python<'_>, target: &Tensor, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+fn set_component(
+    py: Python<'_>,
+    target: &Tensor,
+    value: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
     let value = value.ok_or_else(|| PyRuntimeError::new_err("component cannot be deleted"))?;
     let value = value_to_tensor(py, target, value)?;
     without_gil(py, || torch2rust_aten::ops::copy_::call(target, &value, false).map(drop))

@@ -507,10 +507,10 @@ impl<'a> Machine<'a> {
                     metadata @ ..,
                 ],
             ) if metadata.len() <= 1 => {
-                self.check_empty(hooks, metadata)?;
+                self.check_empty(hooks, &[])?;
                 let (size, stride) = (self.ints(size)?, self.ints(stride)?);
                 rebuild_tensor_v2(storage, *offset, &size, &stride, *requires_grad)
-                    .map(Object::Tensor)
+                    .and_then(|tensor| self.tensor_metadata(tensor, metadata))
             }
             (
                 Global::RebuildTensorV3,
@@ -525,10 +525,10 @@ impl<'a> Machine<'a> {
                     metadata @ ..,
                 ],
             ) if metadata.len() <= 1 => {
-                self.check_empty(hooks, metadata)?;
+                self.check_empty(hooks, &[])?;
                 let (size, stride) = (self.ints(size)?, self.ints(stride)?);
                 rebuild_tensor_v3(&storage.storage, *offset, &size, &stride, *requires_grad, *dtype)
-                    .map(Object::Tensor)
+                    .and_then(|tensor| self.tensor_metadata(tensor, metadata))
             }
             (
                 Global::RebuildParameter,
@@ -557,6 +557,35 @@ impl<'a> Machine<'a> {
             other => Err(failed(format_args!("Expected an integer, but got {}.", other.kind()))),
         };
         items.iter().map(int).collect()
+    }
+
+    /// Only boolean math bits can change the interpretation of these storage bytes.
+    fn tensor_metadata(&self, tensor: Tensor, metadata: &[Object]) -> Result<Object> {
+        match metadata {
+            [] | [Object::None] => (),
+            [Object::Dict(index)] => {
+                let entries = &self.dicts[*index].entries;
+                check!(entries.len() <= 2, "Invalid tensor metadata");
+                let (mut conj, mut neg) = (None, None);
+                for (key, value) in entries {
+                    let (Object::String(name), Object::Bool(flag)) = (key, value) else {
+                        return Err(failed("Invalid tensor metadata"));
+                    };
+                    let bit = match name.as_ref() {
+                        "conj" if tensor.dtype().is_complex_type() => &mut conj,
+                        "neg" => &mut neg,
+                        _ => return Err(failed("Unsupported tensor metadata")),
+                    };
+                    check!(bit.replace(*flag).is_none(), "Duplicate tensor metadata");
+                }
+                tensor.as_impl().update_meta(|m| {
+                    m.set_neg(neg.unwrap_or(false));
+                    m.set_conj(conj.unwrap_or(false))
+                })?;
+            }
+            _ => return Err(failed("Invalid tensor metadata")),
+        }
+        Ok(Object::Tensor(tensor))
     }
 
     /// PyTorch never saves hooks, and it saves metadata only for tensors that are conjugated or negated

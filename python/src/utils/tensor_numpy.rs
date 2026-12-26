@@ -100,7 +100,10 @@ pub fn tensor_to_numpy<'py>(
     let tensor = without_gil(py, || {
         let x = ops::detach::call(tensor)?.try_to(DeviceType::CPU)?;
         if !force && (x.is_conj() || x.is_neg()) {
-            return Err(torch2rust_c10::torch_error!(Runtime, "Call resolve_conj() or resolve_neg() before numpy()"));
+            return Err(torch2rust_c10::torch_error!(
+                Runtime,
+                "Call resolve_conj() or resolve_neg() before numpy()"
+            ));
         }
         x.try_resolve_conj()?.try_resolve_neg()
     })?;
