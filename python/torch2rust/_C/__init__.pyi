@@ -1351,6 +1351,26 @@ def _cuda_is_built() -> _bool:
     ...
 def _mps_is_built() -> _bool:
     ...
+@final
+class finfo:
+    def __new__(cls, type: _dtype=...) -> Self:
+        ...
+    bits: _int
+    dtype: _str
+    eps: _float
+    max: _float
+    min: _float
+    resolution: _float
+    smallest_normal: _float
+    tiny: _float
+@final
+class iinfo:
+    def __new__(cls, type: _dtype) -> Self:
+        ...
+    bits: _int
+    dtype: _str
+    max: _int
+    min: _int
 def _rebuild_storage(bytes: bytes, device: _str) -> UntypedStorage:
     ...
 def _rebuild_tensor(cls: type[_S], storage: UntypedStorage, dtype: _str, storage_offset: _int, size: tuple[_int, ...], stride: tuple[_int, ...], requires_grad: _bool, state: Any) -> _S:

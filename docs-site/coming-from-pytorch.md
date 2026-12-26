@@ -21,7 +21,7 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
-- **Numbers:** computing with half precision, and complex, quantized and sparse tensors
+- **Numbers:** complex, quantized and sparse tensors
 - **Operators:** `//` and `%`, `median`, `unique`, `meshgrid`, `trunc`, and of `torch.linalg` everything but
   `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
@@ -42,8 +42,9 @@ In Rust, the `DataLoader` has no `IterableDataset`, `timeout`, `worker_init_fn`,
 **Nothing moves to the CPU without telling you.** An operator that `mps` lacks is an error. PyTorch can compute it on
 the CPU instead, if `PYTORCH_ENABLE_MPS_FALLBACK=1` is set.
 
-**Half precision is only stored.** `float16` and `bfloat16` tensors can be made, loaded, moved and converted. Computing
-with them is a `NotImplementedError`.
+**CPU number types.** CPU kernels compute with `float16` and `bfloat16`. Support for `uint16`, `uint32` and
+`uint64` depends on the operator, as in PyTorch. These additions do not extend the kernels on `mps`.
+NumPy shares the memory of the supported real types except `bfloat16`, which it lacks.
 
 **Files cannot run code.** There is no `weights_only=False`, and files from before PyTorch 1.6 are refused.
 [Saving and loading](saving-and-loading.md) says why.
@@ -68,6 +69,12 @@ in PyTorch they end the process on `mps`.
 In these cases PyTorch gives a wrong result, or two of its own paths disagree. torch2rust computes what the documentation
 of the operator or the other path says:
 
+- **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
+  in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
+- **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,
+  but Python's `pickle.loads` looks for a dtype on untyped storage. Here both round trips preserve the dtype.
+- **Fused SGD on the CPU in float16 and bfloat16.** PyTorch 2.12.1 leaves full vectors of parameters
+  unchanged and can read past the momentum buffer. Here every element gets the update specified by SGD.
 - **Negative numbers to `uint8`.** C++ does not define this conversion. On some processors, PyTorch gives 255 for -1.0 in a
   short tensor and 0 in a long one. Here the number always wraps around, on every device:
 

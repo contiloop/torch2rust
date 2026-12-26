@@ -45,6 +45,7 @@ from torch2rust._C import default_generator as default_generator
 from torch2rust._C import device as device
 from torch2rust._C import dtype as dtype
 from torch2rust._C import enable_grad as enable_grad
+from torch2rust._C import finfo as finfo
 from torch2rust._C import float16 as float16
 from torch2rust._C import float16 as half
 from torch2rust._C import float32 as float
@@ -60,6 +61,7 @@ from torch2rust._C import float8_e8m0fnu as float8_e8m0fnu
 from torch2rust._C import get_default_dtype as get_default_dtype
 from torch2rust._C import get_num_threads as get_num_threads
 from torch2rust._C import get_rng_state as get_rng_state
+from torch2rust._C import iinfo as iinfo
 from torch2rust._C import inference_mode as inference_mode
 from torch2rust._C import initial_seed as initial_seed
 from torch2rust._C import int1 as int1

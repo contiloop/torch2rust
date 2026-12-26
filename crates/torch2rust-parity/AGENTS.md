@@ -18,3 +18,7 @@ Add reference kernels in `src/reference/<family>.rs`. The suites and the Rust te
 `tests/parity/suites/families/<family>.txt`. Cache dependencies include each family module.
 
 **Tests:** a mistake here makes everything green. After a change, break a kernel on purpose and see that a test fails.
+
+CPU-only cases for added types go in `tests/parity/suites/cpu`, with a `cpu` entry in the family's text file.
+Include unsupported calls so the comparison checks their exception type. Use `Tolerance::cpu` for tensor results
+and `cpu_tolerance` for individual numbers. The latter keeps the existing additional cap.

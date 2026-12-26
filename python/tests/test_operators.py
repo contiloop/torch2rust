@@ -125,8 +125,6 @@ def is_known_difference(call, wrong, error):
         return True
 
     types = {str(v["dtype"]) for v in args.values() if aten_ops.is_tensor(v)}
-    if isinstance(error, NotImplementedError) and "not implemented for" in str(error) and "float16" in json.dumps(args):
-        return True  # Half precision can be stored, but no kernel computes with it.
     if "conv" in op and isinstance(error, RuntimeError) and len(types) > 1:
         return True  # PyTorch checks the type of the bias on some paths only.
     if op == "native_batch_norm.out":  # PyTorch gives wrong numbers.

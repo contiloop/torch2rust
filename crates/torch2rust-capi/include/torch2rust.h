@@ -137,6 +137,8 @@ typedef int32_t t2r_bool;
 /** The type of the elements of a tensor (torch.dtype). */
 typedef int32_t t2r_dtype;
 #define T2R_UINT8 0
+#define T2R_INT8 1
+#define T2R_INT16 2
 #define T2R_INT32 3
 #define T2R_INT64 4
 #define T2R_FLOAT16 5
@@ -144,6 +146,9 @@ typedef int32_t t2r_dtype;
 #define T2R_FLOAT64 7
 #define T2R_BOOL 11
 #define T2R_BFLOAT16 15
+#define T2R_UINT16 27
+#define T2R_UINT32 28
+#define T2R_UINT64 29
 
 /** The order of the elements in memory (torch.memory_format). */
 typedef int32_t t2r_memory_format;
@@ -180,11 +185,11 @@ typedef struct t2r_device {
  */
 typedef struct t2r_scalar {
     /**
-     * T2R_INT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function reads. In a
-     * result, both have the number.
+     * T2R_INT64, T2R_UINT64, T2R_FLOAT64 or T2R_BOOL. It says which of the next two a function
+     * reads. In a result, both have the number.
      */
     t2r_dtype dtype;
-    /** The number, without its fraction. */
+    /** The number, without its fraction. For T2R_UINT64 cast this field to uint64_t. */
     int64_t as_int;
     /** The number. */
     double as_float;

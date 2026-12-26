@@ -13,7 +13,7 @@ import torch
 import torch2rust
 from compare import same
 
-TYPES = ["float32", "float64", "float16", "int64", "int32", "uint8", "bool"]
+TYPES = ["float32", "float64", "float16", "int64", "int32", "int16", "int8", "uint8", "uint16", "uint32", "uint64", "bool"]
 
 
 @pytest.mark.parametrize("name", TYPES)

@@ -43,7 +43,7 @@ NN_FILES = NN_FILES.split()
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
 SOURCES = {
     "": {
-        C_STUB: "dtype layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
+        C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
         FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
         TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype",
@@ -531,6 +531,9 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    # TypeInfo.cpp calls the keyword type. The upstream stub spells it dtype.
+    "finfo": "def __new__(cls, type: _dtype = ...) -> Self: ...",
+    "iinfo": "def __new__(cls, type: _dtype) -> Self: ...",
     "TensorBase": """
 name: _str | None
 is_xla: _bool

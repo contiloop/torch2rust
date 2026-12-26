@@ -166,6 +166,27 @@ def test_random_numbers_are_those_of_pytorch():
     same(numbers, works=True)
 
 
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32", "float64", "int8", "int16",
+                                   "int32", "int64", "uint8", "uint16", "uint32", "uint64", "bool"])
+@pytest.mark.parametrize("name", ["rand", "randn", "randint", "uniform_", "normal_", "bernoulli_", "random_"])
+def test_random_dtypes(dtype, name):
+    def numbers(m):
+        d = getattr(m, dtype)
+        m.manual_seed(123)
+        values = []
+        for n in (3, 35):
+            if name == "randint":
+                result = m.randint(0, 2, (n,), dtype=d)
+            elif name.endswith("_"):
+                result = getattr(m.empty(n, dtype=d), name)()
+            else:
+                result = getattr(m, name)(n, dtype=d)
+            values.append(result)
+        return values, m.get_rng_state()
+
+    same(numbers)
+
+
 def test_generators():
     def numbers(m):
         g = m.Generator()

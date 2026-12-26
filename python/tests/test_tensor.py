@@ -584,3 +584,40 @@ def test_half_is_true_for_an_output_of_uint8(name):
         assert run(torch, "cuda") == run(torch2rust, "cuda")
     if torch2rust.backends.mps.is_available():
         assert run(torch, "mps") == run(torch2rust, "mps") == 1
+
+
+@pytest.mark.parametrize("name", ["float16", "bfloat16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"])
+def test_numeric_limits(name):
+    def limits(m):
+        dtype = getattr(m, name)
+        info = m.finfo(dtype) if dtype.is_floating_point else m.iinfo(dtype)
+        attrs = ["min", "max", "bits", "dtype"]
+        if dtype.is_floating_point:
+            attrs += ["resolution", "eps", "tiny", "smallest_normal"]
+        return repr(info), [getattr(info, attr) for attr in attrs]
+
+    assert limits(torch2rust) == limits(torch)
+    if not getattr(torch, name).is_floating_point:
+        info = torch.iinfo(getattr(torch, name))
+        for m in (torch, torch2rust):
+            x = m.tensor([info.min, info.max], dtype=getattr(m, name))
+            assert x[0].item() == info.min
+            assert x[1].item() == info.max
+            # PyTorch 2.12.1 pickle.loads looks for dtype on UntypedStorage
+            # for wide unsigned integers. Compare with the original tensor.
+            if m is torch2rust:
+                assert pickle.loads(pickle.dumps(x)).tolist() == torch.tensor([info.min, info.max], dtype=getattr(torch, name)).tolist()
+            assert str(x).replace("torch2rust.", "torch.") == str(torch.tensor([info.min, info.max], dtype=getattr(torch, name)))
+
+
+@pytest.mark.parametrize("name", ["float16", "bfloat16"])
+def test_default_half(name):
+    def default(m):
+        old = m.get_default_dtype()
+        try:
+            m.set_default_dtype(getattr(m, name))
+            return m.tensor([1.0]).dtype, m.finfo().dtype
+        finally:
+            m.set_default_dtype(old)
+
+    same(default)

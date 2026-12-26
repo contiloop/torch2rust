@@ -34,8 +34,10 @@ What a tensor library compatible with PyTorch must do. Where nothing is said, Py
 
 ## Types and devices
 
-- `float32`, `float64`, `int64`, `int32`, `uint8` and `bool` are stored and computed. `float16` and `bfloat16` are stored,
-  converted and exchanged with files; computing with them is currently a `NotImplementedError`.
+- CPU tensors support `float16`, `bfloat16`, `float32`, `float64`, signed and unsigned 8, 16, 32 and 64 bit
+  integers and `bool`. Each kernel follows its PyTorch dispatch set. Few operators accept wide unsigned integers.
+  Reduced floats normally use float32 arithmetic and round on store. Sums keep at least float32 precision.
+  Complex computation and these additional CPU kernels on `mps` remain unavailable.
 - Mixed types follow PyTorch's promotion. A plain number does not widen a tensor of the same kind.
 - Tensors on different devices in one call are a `RuntimeError`, except a tensor with one number and no dimension on the
   CPU, as in PyTorch.

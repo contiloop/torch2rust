@@ -89,6 +89,8 @@ mod settings;
 mod size;
 #[path = "Storage.rs"]
 mod storage;
+#[path = "TypeInfo.rs"]
+mod type_info;
 mod utils;
 
 use autograd::python_variable;
@@ -193,6 +195,8 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     autograd::init(module)?;
     random::init(module)?;
     settings::init(module)?;
+    module.add_class::<type_info::FloatInfo>()?;
+    module.add_class::<type_info::IntegerInfo>()?;
     serialization::init(module)?;
     files::init(module)?;
     for name in [
