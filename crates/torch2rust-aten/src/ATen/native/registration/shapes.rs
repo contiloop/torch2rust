@@ -268,6 +268,11 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        _resize_output_: |x, shape, device| {
+            torch2rust_c10::torch_check!(x.device()==device, "out Tensor doesn't have the correct device set");
+            resize::resize_output(x,shape)?;
+            Ok(x.shallow_clone())
+        },
         repeat_interleave: crate::native::repeat::repeat_interleave,
         tril_indices: tensor_factories::triangle_indices::<false>,
         triu_indices: tensor_factories::triangle_indices::<true>,

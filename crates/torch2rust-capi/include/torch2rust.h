@@ -4295,6 +4295,14 @@ t2r_status t2r_masked_fill(
     const t2r_tensor* self, const t2r_tensor* mask, const t2r_tensor* value, t2r_tensor** result);
 
 /**
+ * _masked_scale(Tensor self, Tensor mask, float scale) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__masked_scale(
+    const t2r_tensor* self, const t2r_tensor* mask, double scale, t2r_tensor** result);
+
+/**
  * masked_scatter_(Tensor(a!) self, Tensor mask, Tensor source) -> Tensor(a!)
  *
  * Changes `self`.
@@ -5959,6 +5967,14 @@ t2r_status t2r_resize_(
  */
 t2r_status t2r_resize_as_(
     t2r_tensor* self, const t2r_tensor* the_template, const t2r_memory_format* memory_format);
+
+/**
+ * _resize_output_(Tensor(a!) self, SymInt[] size, Device device) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r__resize_output_(
+    t2r_tensor* self, const int64_t* size, size_t size_len, const t2r_device* device);
 
 /**
  * resolve_conj(Tensor(a) self) -> Tensor(a)

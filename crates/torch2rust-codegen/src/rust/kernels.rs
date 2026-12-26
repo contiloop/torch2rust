@@ -84,6 +84,14 @@ impl KernelSet {
         let base = operator.f.func.name.name.to_string();
         let is_exempt = operator.is_unsupported()
             || (self.target == Target::Gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+        // Some schemas are defined solely to resize the outputs of a meta kernel.
+        if self.target == Target::Meta
+            && !is_exempt
+            && operator.kernels.len() == 1
+            && operator.kernels.contains(&DispatchKey::Meta)
+        {
+            return Some(DispatchKey::Meta);
+        }
         if FROM_EVERY_BACKEND.contains(&base.as_str()) {
             let is_backend_key =
                 |key: &&DispatchKey| matches!(key, DispatchKey::CPU | DispatchKey::CUDA);

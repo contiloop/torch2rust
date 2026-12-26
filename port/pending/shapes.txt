@@ -1,6 +1,4 @@
 _copy_from_and_resize
-_masked_scale
-_resize_output_
 nested_to_padded_tensor
 to_padded_tensor
 torch.Tensor.index

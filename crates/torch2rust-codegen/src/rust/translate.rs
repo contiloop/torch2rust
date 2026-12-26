@@ -789,10 +789,10 @@ impl<'a> Translator<'a> {
             // rejects them. Keep the negative positions in a separate half of
             // the mask so index_select still sees an out-of-bounds index.
             let code = format!(
-                "{{ let g = {grad}; let d = {dim}; let index = {index}; \
+                "{{ let g = {grad}; let d = {dim}; \
                 let n = if g.dim() == 0 {{ 1 }} else {{ g.try_size(d)? }}; \
                 let flags = ops::zeros::call(&[n.saturating_mul(2)], Some(ScalarType::Bool), None, Some(g.device()), None)?; \
-                ops::index_fill_::call(&flags, 0, index, Scalar::Bool(true))?; \
+                ops::index_fill_::call(&flags, 0, {index}, Scalar::Bool(true))?; \
                 let unique = ops::reshape::call(&ops::nonzero::call(&flags)?, &[-1])?; \
                 ops::sum::call(&ops::index_select::call(g, d, &unique)?, None)? }}"
             );

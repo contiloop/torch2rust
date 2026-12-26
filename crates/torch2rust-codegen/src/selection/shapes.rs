@@ -28,6 +28,7 @@ _unsafe_index _unsafe_index_put _unsafe_masked_index _unsafe_masked_index_put_ac
 as_strided_scatter _chunk_cat repeat_interleave take_along_dim
 hann_window hamming_window blackman_window bartlett_window kaiser_window vander
 range logspace tril_indices triu_indices
+_resize_output_ _masked_scale
 constant_pad_nd pad _pad_circular _pad_enum
 reflection_pad1d reflection_pad1d_backward
 reflection_pad2d reflection_pad2d_backward
@@ -46,4 +47,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &["dim","numel","storage_offset","size
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (200, 349, 34);
+pub const COUNTS: (usize, usize, usize) = (202, 351, 34);

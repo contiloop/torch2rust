@@ -125,6 +125,8 @@ def without_ordinary_calls():
 
 
 def others():
+    yield call("_resize_output_", "meta", True, self=T([0]), size=[2, 3], device={"device": "meta"})
+    yield on_cpu("_masked_scale", self=T([2, 3]), mask=T([2, 3], "uint8"), scale=0.5)
     x = T([2, 3])
     yield on_cpu("view_copy.dtype", self=x, dtype=dtype("int32"))
     for op, args, shapes in [

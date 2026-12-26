@@ -13,6 +13,13 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        _masked_scale: |x, mask, scale| {
+            use torch2rust_c10::ScalarType;
+            torch2rust_c10::torch_check!(mask.dtype()==ScalarType::Byte, "mask should be torch.uint8 dtype");
+            torch2rust_c10::torch_check_not_implemented!(x.dtype().is_floating_type(), "masked_scale requires a floating point input");
+            let dtype = if x.dtype().is_reduced_floating_type() {ScalarType::Float} else {x.dtype()};
+            x.try_to(dtype)?.try_mul(mask)?.try_mul_scalar(scale)?.try_to(x.dtype())
+        },
         _chunk_cat: |xs, d, n| tensor_shape::chunk_cat(xs, d, n, None),
         _chunk_cat_out: |xs, d, n, out| tensor_shape::chunk_cat(xs, d, n, Some(out)),
         repeat_interleave: torch2rust_aten::native::repeat::repeat_interleave,
