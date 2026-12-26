@@ -669,9 +669,14 @@ fn a_safetensors_header_cannot_name_too_much() {
         let result = load_tensors(&file(&header, b""));
         assert!(result.is_ok() || kind(result) == ErrorKind::Value, "{shape}");
     }
-    // A type that PyTorch has and torch2rust does not.
-    let other = r#"{"a":{"dtype":"C64","shape":[1],"data_offsets":[0,8]}}"#;
-    assert_eq!(kind(load_tensors(&file(other, &[0; 8]))), ErrorKind::NotImplemented);
+    let complex = r#"{"a":{"dtype":"C64","shape":[1],"data_offsets":[0,8]}}"#;
+    assert_eq!(
+        load_tensors(&file(complex, &[0; 8])).unwrap()["a"].to_tensor().dtype(),
+        ScalarType::ComplexFloat
+    );
+    assert_eq!(kind(load_tensors(&file(complex, &[0; 7]))), ErrorKind::Value);
+    let other = r#"{"a":{"dtype":"F8_E5M2","shape":[1],"data_offsets":[0,1]}}"#;
+    assert_eq!(kind(load_tensors(&file(other, &[0]))), ErrorKind::NotImplemented);
     let many: Vec<String> = (0..20000)
         .map(|i| format!(r#""{i}":{{"dtype":"BOOL","shape":[0],"data_offsets":[0,0]}}"#))
         .collect();

@@ -151,7 +151,15 @@ pub fn linspace(
     pin_memory: Option<bool>,
 ) -> Result<Tensor> {
     torch_check!(steps >= 0, "number of steps must be non-negative");
-    let dtype = Some(dtype.unwrap_or_else(get_default_dtype));
+    let complex = start.is_complex() || end.is_complex();
+    let dtype = dtype.unwrap_or_else(|| {
+        if complex { torch2rust_c10::get_default_complex_dtype() } else { get_default_dtype() }
+    });
+    torch_check!(
+        !complex || dtype.is_complex_type(),
+        "torch.linspace(): inferred dtype is complex but requested dtype is not"
+    );
+    let dtype = Some(dtype);
     let result = ops::empty::call(&[steps], dtype, layout, device, pin_memory, None)?;
     ops::linspace_out::call(start, end, steps, &result)
 }

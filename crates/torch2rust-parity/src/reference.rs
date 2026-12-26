@@ -210,11 +210,19 @@ fn arithmetic(
     }
 }
 
+type Complex = torch2rust_c10::Complex<f64>;
+
 fn add(a: Scalar, b: Scalar) -> Scalar {
+    if a.is_complex() || b.is_complex() {
+        return (Complex::from_scalar(a) + Complex::from_scalar(b)).into();
+    }
     arithmetic(a, b, |a, b| a + b, i64::wrapping_add)
 }
 
 fn mul(a: Scalar, b: Scalar) -> Scalar {
+    if a.is_complex() || b.is_complex() {
+        return (Complex::from_scalar(a) * Complex::from_scalar(b)).into();
+    }
     arithmetic(a, b, |a, b| a * b, i64::wrapping_mul)
 }
 

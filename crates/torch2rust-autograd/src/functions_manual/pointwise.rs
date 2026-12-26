@@ -61,8 +61,11 @@ pub fn pow_backward(grad: &Tensor, self_: &Tensor, exponent: Scalar) -> Result<T
     if exponent.equal(0.0) {
         return zeros_like(self_);
     }
-    let exponent: f64 = exponent.to()?;
-    let slope = self_.try_pow(exponent - 1.0)?.try_mul_scalar(exponent)?;
+    let previous = match exponent {
+        Scalar::ComplexDouble(z) => Scalar::from(torch2rust_c10::Complex::new(z.re - 1.0, z.im)),
+        _ => Scalar::Double(exponent.try_to_double()? - 1.0),
+    };
+    let slope = self_.try_pow(previous)?.try_mul_scalar(exponent)?;
     handle_r_to_c(self_.dtype(), &grad.try_mul(&conj(&slope)?)?)
 }
 
@@ -74,6 +77,13 @@ pub fn pow_backward_self(grad: &Tensor, self_: &Tensor, exponent: &Tensor) -> Re
     handle_r_to_c(self_.dtype(), &result)
 }
 
+fn nonnegative_real(x: &Tensor) -> Result<Tensor> {
+    if !x.is_complex() {
+        return x.try_ge_scalar(0);
+    }
+    ops::imag::call(x)?.try_eq_scalar(0)?.try_logical_and(&ops::real::call(x)?.try_ge_scalar(0)?)
+}
+
 /// At a base of 0, the derivative is 0 for exponents from 0 on, and minus infinity below.
 pub fn pow_backward_exponent(
     grad: &Tensor,
@@ -81,7 +91,7 @@ pub fn pow_backward_exponent(
     exponent: &Tensor,
     result: &Tensor,
 ) -> Result<Tensor> {
-    let is_zero = self_.try_eq_scalar(0)?.try_logical_and(&exponent.try_ge_scalar(0)?)?;
+    let is_zero = self_.try_eq_scalar(0)?.try_logical_and(&nonnegative_real(exponent)?)?;
     let base = self_.try_to(promote_types(self_.dtype(), exponent.dtype())?)?;
     let slope = conj(&result.try_mul(&base.try_log()?)?)?;
     let slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
@@ -94,32 +104,46 @@ pub fn pow_backward_exponent_scalar(
     exponent: &Tensor,
     result: &Tensor,
 ) -> Result<Tensor> {
+    let base = if exponent.is_complex() && !base.is_complex() {
+        Scalar::ComplexDouble(base.to()?)
+    } else {
+        base
+    };
     let mut slope = conj(&result.try_mul_scalar(base.log()?)?)?;
     if base.equal(0.0) {
-        let is_zero = exponent.try_ge_scalar(0)?;
+        let is_zero = nonnegative_real(exponent)?;
         slope = ops::where_self::call(&is_zero, &scalar_like(0.0, grad)?, &slope)?;
     }
     handle_r_to_c(exponent.dtype(), &grad.try_mul(&slope)?)
 }
 
-pub fn angle_backward(grad:&Tensor,x:&Tensor) -> Result<Tensor> {
-    if !x.is_complex() {return zeros_like(x);}
-    let slope=grad.try_mul(x)?.try_div(&x.try_abs()?.try_square()?)?.try_mul_scalar(torch2rust_c10::Complex::new(0f64,1.))?;
-    grad_where(&x.try_ne_scalar(0)?,&slope)
+pub fn angle_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    if !x.is_complex() {
+        return zeros_like(x);
+    }
+    let slope = grad
+        .try_mul(x)?
+        .try_div(&x.try_abs()?.try_square()?)?
+        .try_mul_scalar(torch2rust_c10::Complex::new(0f64, 1.))?;
+    grad_where(&x.try_ne_scalar(0)?, &slope)
 }
 
-pub fn polar_backward(grad:&Tensor,result:&Tensor) -> Result<(Option<Tensor>,Option<Tensor>)> {
-    let g=conj(grad)?;
-    let radius=ops::real::call(&g.try_mul(&result.try_sgn()?)?)?;
-    let phase=ops::real::call(&g.try_mul(&result.try_mul_scalar(torch2rust_c10::Complex::new(0f64,1.))?)?)?;
-    Ok((Some(radius),Some(phase)))
+pub fn polar_backward(grad: &Tensor, result: &Tensor) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let g = conj(grad)?;
+    let radius = ops::real::call(&g.try_mul(&result.try_sgn()?)?)?;
+    let phase = ops::real::call(
+        &g.try_mul(&result.try_mul_scalar(torch2rust_c10::Complex::new(0f64, 1.))?)?,
+    )?;
+    Ok((Some(radius), Some(phase)))
 }
 
 pub fn sgn_backward(x: &Tensor, gx: &Tensor, sgn: &Tensor) -> Result<Tensor> {
-    if !x.is_complex() {return zeros_like(sgn);}
-    let magnitude=x.try_abs()?;
-    let numerator=gx.try_sub(&sgn.try_mul(sgn)?.try_mul(&conj(gx)?)?)?;
-    grad_where(&magnitude.try_ne_scalar(0)?,&numerator.try_div(&magnitude.try_mul_scalar(2)?)?)
+    if !x.is_complex() {
+        return zeros_like(sgn);
+    }
+    let magnitude = x.try_abs()?;
+    let numerator = gx.try_sub(&sgn.try_mul(sgn)?.try_mul(&conj(gx)?)?)?;
+    grad_where(&magnitude.try_ne_scalar(0)?, &numerator.try_div(&magnitude.try_mul_scalar(2)?)?)
 }
 
 pub fn log1p_backward(grad: &Tensor, self_: &Tensor) -> Result<Tensor> {

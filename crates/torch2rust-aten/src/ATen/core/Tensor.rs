@@ -336,6 +336,24 @@ impl Tensor {
         self.device().is_meta()
     }
 
+    /// The real component, sharing storage with this tensor.
+    pub fn real(&self) -> Tensor {
+        crate::functions::real(self)
+    }
+
+    pub fn try_real(&self) -> Result<Tensor> {
+        crate::ops::real::call(self)
+    }
+
+    /// The imaginary component of a complex tensor.
+    pub fn imag(&self) -> Tensor {
+        crate::functions::imag(self)
+    }
+
+    pub fn try_imag(&self) -> Result<Tensor> {
+        crate::ops::imag::call(self)
+    }
+
     pub fn is_floating_point(&self) -> bool {
         self.dtype().is_floating_type()
     }

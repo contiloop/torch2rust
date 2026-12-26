@@ -53,7 +53,11 @@ fn copy_row(row: &Tensor, beta: Scalar, out: &Tensor) -> Result<bool> {
 ///
 /// # Safety
 /// The matrix is used only while the operands are locked.
-unsafe fn matrix<'a, T>(locked: &crate::native::cpu::opmath::MathOperands<'_>, arg: usize, is_vector: bool) -> MatRef<'a, T> {
+unsafe fn matrix<'a, T>(
+    locked: &crate::native::cpu::opmath::MathOperands<'_>,
+    arg: usize,
+    is_vector: bool,
+) -> MatRef<'a, T> {
     let meta = locked.meta(arg);
     let (sizes, strides) = (meta.sizes(), meta.strides());
     let rank = sizes.len();
@@ -118,7 +122,9 @@ fn product(
         let own = operands.meta(arg).dtype();
         torch_check!(own == dtype, "expected scalar type {dtype} but found {own}");
     }
-    if dtype.is_complex_type() {return complex_product(&locked,alpha,beta,false);}
+    if dtype.is_complex_type() {
+        return complex_product(&locked, alpha, beta, false);
+    }
     let is_vector = operands.meta(2).dim() == 1;
     let is_batch = operands.meta(0).dim() == 3;
     at_dispatch_all_types!(crate::native::cpu::opmath::dtype(operands.meta(0).dtype()), name, T => {
@@ -213,7 +219,9 @@ pub fn dot_kernel(a: &Tensor, b: &Tensor, out: &Tensor) -> Result<()> {
     let operands = [(out, Access::Write), (a, Access::Read), (b, Access::Read)];
     let operands = KernelOperands::new(operands);
     let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
-    if operands.meta(0).dtype().is_complex_type() {return complex_product(&locked,1.into(),0.into(),true);}
+    if operands.meta(0).dtype().is_complex_type() {
+        return complex_product(&locked, 1.into(), 0.into(), true);
+    }
     at_dispatch_all_types!(crate::native::cpu::opmath::dtype(operands.meta(0).dtype()), "dot", T => {
         // SAFETY: as in `product`. The output is a new tensor with one element.
         unsafe {
@@ -234,7 +242,10 @@ fn complex_product(
 ) -> Result<()> {
     use torch2rust_c10::Complex;
     let dtype = locked.meta(0).dtype();
-    torch_check!(dtype == locked.meta(1).dtype() && dtype == locked.meta(2).dtype(), "expected matching matrix dtypes");
+    torch_check!(
+        dtype == locked.meta(1).dtype() && dtype == locked.meta(2).dtype(),
+        "expected matching matrix dtypes"
+    );
     let batch = locked.meta(0).dim() == 3;
     let vector = locked.meta(2).dim() == 1;
     let batches = if batch { locked.meta(0).sizes()[0] } else { 1 };

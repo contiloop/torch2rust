@@ -78,6 +78,19 @@ def result_types():
 
 def without_ordinary_calls():
     """``values`` finds no calls for these."""
+    for real, complex_type in [("float16", "complex32"), ("float32", "complex64"), ("float64", "complex128")]:
+        z = T([2, 3], complex_type)
+        x = T([2, 3], real)
+        for name in ("angle", "conj_physical", "conj_physical_", "imag", "is_complex", "is_conj", "is_neg",
+                     "isreal", "_neg_view", "real", "resolve_conj", "resolve_neg", "view_as_real"):
+            yield call(name, "cpu", True, self=z)
+        yield call("view_as_complex", "cpu", True, self=T([2, 3, 2], real))
+        yield call("angle.out", "cpu", True, self=z, out=x)
+        yield call("conj_physical.out", "cpu", True, self=z, out=z)
+        for extra in ({}, {"out": z}):
+            suffix = ".out" if extra else ""
+            yield call("complex" + suffix, "cpu", True, real=x, imag=x, **extra)
+            yield call("polar" + suffix, "cpu", True, abs=x, angle=x, **extra)
     a, b, c = T([2, 3], "float64"), T([3, 4], "float64"), T([2, 4], "float64")
     batches = {"batch1": T([5, 2, 3], "float64"), "batch2": T([5, 3, 4], "float64")}
     yield on_cpu("addmm.out", self=c, mat1=a, mat2=b, beta=2, alpha=3, out=c)

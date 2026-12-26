@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/SumKernel.cpp (missing: nansum_kernel_impl, complex numbers)
+//   partial aten/src/ATen/native/cpu/SumKernel.cpp (missing: nansum_kernel_impl)
 
 //! Sums.
 //!
@@ -212,13 +212,71 @@ unsafe fn row_sum<T: Real, V: Vectorized<Element = T>, M: VecOp<T, 1>>(
     sums[0].sum()
 }
 
+/// A complex row is a matrix with two columns. Sum real and imaginary columns
+/// independently with the same cascade and vector instructions as a real tensor.
+#[derive(Clone, Copy)]
+pub(super) struct ComplexSum;
+
+impl<T: Real + Stored<Memory = T>> Fold<torch2rust_c10::Complex<T>> for ComplexSum
+where
+    torch2rust_c10::Complex<T>: Stored<Memory = torch2rust_c10::Complex<T>>,
+{
+    #[inline(always)]
+    fn combine(
+        self,
+        a: torch2rust_c10::Complex<T>,
+        b: torch2rust_c10::Complex<T>,
+    ) -> torch2rust_c10::Complex<T> {
+        torch2rust_c10::Complex::new(a.re + b.re, a.im + b.im)
+    }
+
+    #[inline(always)]
+    unsafe fn row<I: Isa>(
+        self,
+        from: *const torch2rust_c10::Complex<T>,
+        len: usize,
+    ) -> torch2rust_c10::Complex<T> {
+        let mut result = [T::ZERO; 2];
+        // SAFETY: a row of len complex elements has len pairs of T without padding.
+        unsafe {
+            CascadeSum(Identity).columns::<I>(
+                result.as_mut_ptr(),
+                from.cast(),
+                (2 * size_of::<T>()) as isize,
+                len,
+                2,
+            );
+        }
+        torch2rust_c10::Complex::new(result[0], result[1])
+    }
+
+    #[inline(always)]
+    unsafe fn columns<I: Isa>(
+        self,
+        out: *mut torch2rust_c10::Complex<T>,
+        from: *const torch2rust_c10::Complex<T>,
+        stride: isize,
+        rows: usize,
+        columns: usize,
+    ) {
+        // SAFETY: twice as many component columns span the same bytes. Stride is in bytes.
+        unsafe {
+            CascadeSum(Identity).columns::<I>(
+                out.cast::<T>(),
+                from.cast(),
+                stride,
+                rows,
+                2 * columns,
+            );
+        }
+    }
+}
+
 pub fn sum_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
     if iter.dtype(0).is_complex_type() {
- return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"sum_kernel_impl",T => {
- let identity = T::new(0.0,0.);
- let locked = iter.lock()?;
- super::reduce::reduce_nest::<T>(&locked,identity,FoldSingle {identity,f: |a:T,b:T| a + b});
-Ok(()) }); }
+        return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"sum_cpu",T =>
+            reduce::<T>(iter,T::default(),ComplexSum));
+    }
     let dtype = iter.dtype(0);
     if dtype == ScalarType::Bool {
         return reduce(iter, false, FoldSingle { identity: false, f: |a: bool, b: bool| a | b });

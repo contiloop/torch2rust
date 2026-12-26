@@ -99,14 +99,34 @@ pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Re
     let (rows, width) = (out.try_size(0)? as usize, out.try_size(1)? as usize);
     let count = indices.numel() as usize;
     if !grad.dtype().is_floating_type() {
-        use torch2rust_c10::type_cast::Cast;
         use torch2rust_c10::Scalar;
+        use torch2rust_c10::type_cast::Cast;
         let dtype = grad.dtype();
         let mut locked = operands.lock()?;
         // SAFETY: the checked indices are contiguous and locked for the whole read.
-        let places = unsafe { read_places(locked.ptr(2), indices.dtype(), count, rows, padding_idx) };
+        let places =
+            unsafe { read_places(locked.ptr(2), indices.dtype(), count, rows, padding_idx) };
         if places.iter().all(Option::is_none) {
             return Ok(());
+        }
+        if dtype.is_complex_type() {
+            use torch2rust_c10::{Complex, convert, f16};
+            return torch2rust_aten::at_dispatch!(dtype,"add_stub",[ComplexHalf:Complex<f16>,ComplexFloat:Complex<f32>,ComplexDouble:Complex<f64>],T => {
+                let values=locked.to_vec::<T>(1)?;
+                let result=locked.slice_mut::<T>(0)?;
+                let mut counts=vec![0usize;rows];
+                if scale_grad_by_freq { places.iter().flatten().for_each(|&r| counts[r]+=1); }
+                for (source, row) in places.into_iter().enumerate() {
+                    let Some(row)=row else {continue};
+                    let scale=1.0/counts[row].max(1) as f64;
+                    for j in 0..width {
+                        let dst=&mut result[row*width+j];
+                        let z:Complex<f64>=convert(values[source*width+j]);
+                        *dst=convert(convert::<Complex<f64>,_>(*dst)+Complex::new(z.re*scale,z.im*scale));
+                    }
+                }
+                Ok(())
+            });
         }
         return torch2rust_aten::at_dispatch_integral_types!(dtype, "add_stub", [Bool: bool], T => {
             let values = locked.to_vec::<T>(1)?;

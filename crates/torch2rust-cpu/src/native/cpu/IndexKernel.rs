@@ -159,6 +159,9 @@ pub fn index_put_kernel(
         ScalarType::BFloat16 => {
             add!(bf16, |a: bf16, b: bf16| bf16::from_f32(a.to_f32() + b.to_f32()))
         }
+        dtype if dtype.is_complex_type() => {
+            torch2rust_aten::at_dispatch_complex_types!(dtype,"index_put",T => add!(T,|a:T,b:T| a+b))
+        }
         dtype if dtype.is_floating_type() => {
             at_dispatch_floating_types!(dtype, "index_put", T => add!(T, |a: T, b: T| a + b))
         }
@@ -227,7 +230,7 @@ pub fn masked_fill_kernel(iter: &mut TensorIterator, value: Scalar) -> Result<()
 /// Copies elements to an output that is walked through backwards in some dimensions. The third operand
 /// only shaped the loops.
 pub fn flip_kernel(iter: &mut TensorIterator) -> Result<()> {
-    if iter.dtype(0).is_barebones_unsigned_type() {
+    if iter.dtype(0).is_barebones_unsigned_type() || iter.dtype(0) == ScalarType::ComplexHalf {
         return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("flip", iter.dtype(0)));
     }
     let size = iter.dtype(0).element_size();

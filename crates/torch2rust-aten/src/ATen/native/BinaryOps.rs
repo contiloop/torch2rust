@@ -223,3 +223,15 @@ pub fn min_other(self_: &Tensor, other: &Tensor) -> Result<Tensor> {
 pub fn min_out(self_: &Tensor, other: &Tensor, out: &Tensor) -> Result<Tensor> {
     ops::minimum_out::call(self_, other, out)
 }
+
+pub fn extrema_shape(
+    outputs: &mut StructuredOutputs,
+    a: &Tensor,
+    b: &Tensor,
+) -> Result<TensorIterator> {
+    torch_check!(
+        !a.is_complex() && !b.is_complex(),
+        "maximum and minimum do not support complex tensors"
+    );
+    binary_op_shape(outputs, a, b)
+}

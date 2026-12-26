@@ -216,17 +216,17 @@ impl Tolerance {
     /// The defaults of `torch.testing.assert_close`.
     pub fn cpu(dtype: &str) -> Tolerance {
         match dtype {
-            "float64" => Tolerance { rtol: 1e-7, atol: 1e-7 },
-            "float32" => Tolerance { rtol: 1.3e-6, atol: 1e-5 },
+            "float64" | "complex128" => Tolerance { rtol: 1e-7, atol: 1e-7 },
+            "float32" | "complex64" => Tolerance { rtol: 1.3e-6, atol: 1e-5 },
             "bfloat16" => Tolerance { rtol: 1.6e-2, atol: 1e-5 },
-            "float16" => Tolerance { rtol: 1e-3, atol: 1e-5 },
+            "float16" | "complex32" => Tolerance { rtol: 1e-3, atol: 1e-5 },
             _ => Tolerance::EXACT,
         }
     }
 
     pub fn gpu(dtype: &str) -> Tolerance {
         match dtype {
-            "float32" => Tolerance { rtol: 1e-4, atol: 1e-4 },
+            "float32" | "complex64" => Tolerance { rtol: 1e-4, atol: 1e-4 },
             other => Tolerance::cpu(other),
         }
     }
@@ -236,15 +236,19 @@ impl Tolerance {
 /// most this part of the number, or of 1 if it is smaller.
 pub fn cpu_tolerance(dtype: &str, expected: f64) -> f64 {
     let part = match dtype {
-        "float16" => 1e-3,
+        "float16" | "complex32" => 1e-3,
         "bfloat16" => 1e-2,
-        "float32" => 1e-5,
+        "float32" | "complex64" => 1e-5,
         _ => 1e-9,
     };
     let Tolerance { rtol, atol } = Tolerance::cpu(dtype);
     let size = expected.abs();
     let most = part * size.max(1.0);
-    if dtype.contains("float") { most.min(atol + rtol * size) } else { 0.0 }
+    if dtype.contains("float") || dtype.starts_with("complex") {
+        most.min(atol + rtol * size)
+    } else {
+        0.0
+    }
 }
 
 impl TensorData {
@@ -254,12 +258,12 @@ impl TensorData {
             bytes.as_chunks::<N>().0.iter().map(|chunk| convert(*chunk)).collect()
         }
         match self.dtype.as_str() {
-            "float64" => read(&self.bytes, f64::from_le_bytes),
-            "float32" => read(&self.bytes, |b| f32::from_le_bytes(b).into()),
+            "float64" | "complex128" => read(&self.bytes, f64::from_le_bytes),
+            "float32" | "complex64" => read(&self.bytes, |b| f32::from_le_bytes(b).into()),
             "bfloat16" => {
                 read(&self.bytes, |b| f32::from_bits(u32::from(u16::from_le_bytes(b)) << 16).into())
             }
-            "float16" => read(&self.bytes, |b| half_to_f64(u16::from_le_bytes(b))),
+            "float16" | "complex32" => read(&self.bytes, |b| half_to_f64(u16::from_le_bytes(b))),
             "int8" => read(&self.bytes, |b| i8::from_le_bytes(b).into()),
             "int16" => read(&self.bytes, |b| i16::from_le_bytes(b).into()),
             "uint16" => read(&self.bytes, |b| u16::from_le_bytes(b).into()),

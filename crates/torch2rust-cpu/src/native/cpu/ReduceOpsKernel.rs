@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/ReduceOpsKernel.cpp (missing: logcumsumexp_cpu_kernel, xor_sum_kernel_impl, powsum_kernel_tensor_iterator_impl, complex numbers)
+//   partial aten/src/ATen/native/cpu/ReduceOpsKernel.cpp (missing: logcumsumexp_cpu_kernel, xor_sum_kernel_impl, powsum_kernel_tensor_iterator_impl)
 //   partial aten/src/ATen/native/SharedReduceOps.h (missing: NanSumOps, powsum, reductions of complex numbers)
 
 //! Operators that combine the elements of dimensions.
@@ -89,14 +89,15 @@ pub(super) fn reduced_rows(iter: &TensorIterator, f: impl Fn(&LoopNest) + Sync) 
 /// The mean of `count` elements for each result.
 pub fn mean_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
     if iter.dtype(0).is_complex_type() {
- return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"mean_kernel_impl",T => {
+        return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"mean_kernel_impl",T => {
  let identity = T::new(0.0,0.);
  let locked = iter.lock()?;
- super::reduce::reduce_nest::<T>(&locked,identity,FoldSingle {identity,f: |a:T,b:T| a + b});
+ super::reduce::reduce_nest::<T>(&locked,identity,super::sum_kernel::ComplexSum);
  let n=locked.numel()/locked.num_output_elements();
  let scale: T = torch2rust_c10::convert(n);
  finish::<T>(&locked,|v| T::new(v.re/scale.re,v.im/scale.re));
-Ok(()) }); }
+Ok(()) });
+    }
     if iter.dtype(0).is_reduced_floating_type() {
         return reduced_rows(iter, |row| {
             reduce_nest::<f32>(row, 0.0, CascadeSum(Identity));
@@ -123,11 +124,12 @@ fn finish<T: Copy>(nest: &LoopNest, f: impl Fn(T) -> T) {
 
 pub fn prod_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
     if iter.dtype(0).is_complex_type() {
- return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"prod_kernel_impl",T => {
+        return torch2rust_aten::at_dispatch_complex_types!(iter.dtype(0),"prod_kernel_impl",T => {
  let identity = T::new(1.0,0.);
  let locked = iter.lock()?;
  super::reduce::reduce_nest::<T>(&locked,identity,FoldSingle {identity,f: |a:T,b:T| a * b});
-Ok(()) }); }
+Ok(()) });
+    }
     let dtype = iter.dtype(0);
     if dtype == ScalarType::Bool {
         return reduce(iter, true, FoldSingle { identity: true, f: |a: bool, b: bool| a & b });
@@ -708,7 +710,12 @@ pub fn var_kernel(iter: &mut TensorIterator, correction: f64) -> Result<()> {
 
 /// Whether the elements of two operands are equal, which NaN never is (`cpu_equal`).
 pub fn equal_kernel(iter: &mut TensorIterator) -> Result<bool> {
-    if iter.common_dtype() == ScalarType::ComplexHalf { return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("equal_cpu",ScalarType::ComplexHalf)); }
+    if iter.common_dtype() == ScalarType::ComplexHalf {
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "equal_cpu",
+            ScalarType::ComplexHalf,
+        ));
+    }
     let locked = iter.lock()?;
     at_dispatch_stored_and_complex!(iter.common_dtype(), "equal_cpu", T => {
         type Memory = <T as Stored>::Memory;

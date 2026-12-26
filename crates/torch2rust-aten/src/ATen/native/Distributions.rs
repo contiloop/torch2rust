@@ -184,7 +184,7 @@ pub fn uniform_(
     let dtype = self_.dtype();
     if self_.is_complex() {
         let parts = ops::view_as_real::call(self_)?;
-        ops::uniform_::call(&parts,from,to,generator)?;
+        ops::uniform_::call(&parts, from, to, generator)?;
         return Ok(self_.shallow_clone());
     }
     let Some((_, max)) = dtype.float_limits() else {

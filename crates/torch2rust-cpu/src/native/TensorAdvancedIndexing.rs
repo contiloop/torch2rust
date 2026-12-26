@@ -11,7 +11,7 @@ use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
 use torch2rust_aten::{
     KernelOperands, Tensor, TensorIteratorConfig, at_dispatch_floating_types,
-    at_dispatch_integral_types, at_dispatch_ordinary_types,
+    at_dispatch_integral_types, at_dispatch_ordinary_and_complex,
 };
 use torch2rust_c10::{
     Access, Result, Scalar, ScalarType, SharedPtr, TensorMeta, bf16, f16, torch_check_index,
@@ -44,7 +44,10 @@ unsafe fn read_index(ptr: SharedPtr, meta: &TensorMeta, bound: i64) -> Result<Ve
 /// Copies the slices of the input that the index names to the output, one after the other.
 pub fn index_select_out_cpu_(self_: &Tensor, dim: i64, index: &Tensor, out: &Tensor) -> Result<()> {
     if self_.dtype().is_barebones_unsigned_type() && self_.dim() <= 1 {
-        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("index_select", self_.dtype()));
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "index_select",
+            self_.dtype(),
+        ));
     }
     let operands = [(out, Access::Write), (self_, Access::Read), (index, Access::Read)];
     let operands = KernelOperands::new(operands);
@@ -151,6 +154,14 @@ pub fn index_add_cpu_(
             let alpha: f32 = alpha.to()?;
             add!(bf16, |a: bf16, b: bf16| bf16::from_f32(a.to_f32() + alpha * b.to_f32()));
         }
+        dtype if dtype.is_complex_type() => {
+            use torch2rust_c10::{Complex, convert};
+            let k: Complex<f64> = alpha.to()?;
+            return torch2rust_aten::at_dispatch!(dtype,"index_add_",[ComplexHalf:Complex<f16>,ComplexFloat:Complex<f32>,ComplexDouble:Complex<f64>],T => {
+                add!(T, |a:T,b:T| convert::<T,_>(convert::<Complex<f64>,_>(a)+k*convert::<Complex<f64>,_>(b)));
+                Ok(())
+            });
+        }
         dtype if dtype.is_floating_type() => {
             return at_dispatch_floating_types!(dtype, "index_add_", T => {
                 let alpha: T = alpha.to()?;
@@ -219,7 +230,7 @@ fn for_each_nonzero(self_: &Tensor, mut f: impl FnMut(i64)) -> Result<()> {
     let config = TensorIteratorConfig::new().enforce_linear_iteration(true).add_const_input(self_);
     let iter = config.build()?;
     let locked = iter.lock()?;
-    at_dispatch_ordinary_types!(iter.dtype(0), "nonzero_cpu", T => {
+    at_dispatch_ordinary_and_complex!(iter.dtype(0), "nonzero_cpu", T => {
         type Memory = <T as Stored>::Memory;
         let mut number = 0;
         locked.serial_for_each(0..locked.numel(), |ptrs, strides, size0, size1| {

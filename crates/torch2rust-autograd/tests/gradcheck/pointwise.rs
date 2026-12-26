@@ -3,6 +3,21 @@
 use super::*;
 
 const ELEMENTWISE: &[Case] = cases! {
+    "view_as_complex, conj, view_as_real" [&[3,2]], |x| {
+        let z=ops::view_as_complex::call(&x[0])?.try_conj()?;
+        ops::view_as_real::call(&z.try_resolve_conj()?)
+    };
+    "negative view" [M], |x| ops::_neg_view::call(&x[0])?.try_resolve_neg();
+    "complex and conjugate" [M,M], |x| {
+        let z=ops::complex::call(&x[0],&x[1])?;
+        ops::view_as_real::call(&ops::_conj_physical::call(&z)?)
+    };
+    "conjugate in place" [M,M], |x| {
+        let z=ops::complex::call(&x[0],&x[1])?;
+        ops::view_as_real::call(&ops::conj_physical_::call(&z)?)
+    };
+    "angle" [&[3,2]], |x| ops::view_as_complex::call(&x[0])?.try_angle();
+    "polar" [M,M], |x| ops::view_as_real::call(&ops::polar::call(&x[0],&x[1])?);
     "add" [M, &[3]], |x| x[0].try_add(&x[1]);
     "add_scalar" [M], |x| x[0].try_add_scalar(1.5);
     "sub" [M, &[2, 1]], |x| x[0].try_sub(&x[1]);
@@ -90,7 +105,4 @@ const ELEMENTWISE: &[Case] = cases! {
 
 tests! { elementwise ELEMENTWISE }
 
-pub(super) const NOT_CHECKED: &[&str] = &[
-    // For complex numbers only.
-    "ConjBackward0",
-];
+pub(super) const NOT_CHECKED: &[&str] = &[];

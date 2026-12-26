@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu, complex numbers)
+//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu)
 
 //! `clamp`, `where`, and the largest or smallest element along a dimension.
 
@@ -9,8 +9,8 @@ use super::loops::{binary_kernel, cpu_kernel_vec, grain, ternary_kernel, unary_k
 use super::reduce_ops_kernel::best_of_lines;
 use crate::vec_op;
 use torch2rust_aten::{
-    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types,
-    at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
+    KernelOperands, Tensor, TensorIterator, at_dispatch_all_types, at_dispatch_integral_types,
+    at_dispatch_opmath, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{Access, Result, Scalar};
 
@@ -70,9 +70,13 @@ pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool
     // With one tensor bound the original dispatches to maximum/minimum,
     // which also accept boolean inputs.
     if dtype == torch2rust_c10::ScalarType::Bool && has_min != has_max {
-        return binary_kernel(iter, grain::SIMPLE, move |x: bool, bound: bool| {
-            if has_min { x | bound } else { x & bound }
-        });
+        return binary_kernel(
+            iter,
+            grain::SIMPLE,
+            move |x: bool, bound: bool| {
+                if has_min { x | bound } else { x & bound }
+            },
+        );
     }
     at_dispatch_all_types!(dtype, "clamp_cpu", T => match (has_min, has_max) {
         (true, true) => ternary_kernel(iter, grain::SIMPLE, |x: T, min: T, max: T| {

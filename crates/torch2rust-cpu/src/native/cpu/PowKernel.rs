@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/PowKernel.cpp (missing: complex numbers)
+//   ported  aten/src/ATen/native/cpu/PowKernel.cpp
 
 //! Powers.
 
@@ -45,7 +45,9 @@ fn powi<T: Integer>(base: T, exponent: T) -> T {
 }
 
 pub fn pow_tensor_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
-    if iter.common_dtype().is_complex_type() {return super::complex_kernel::binary(iter,"pow",super::complex_kernel::pow);}
+    if iter.common_dtype().is_complex_type() {
+        return super::complex_kernel::binary(iter, "pow", super::complex_kernel::pow);
+    }
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
         return at_dispatch_opmath!(dtype, "pow", T => {
@@ -58,7 +60,10 @@ pub fn pow_tensor_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
 }
 
 pub fn pow_tensor_scalar_kernel(iter: &mut TensorIterator, exponent: Scalar) -> Result<()> {
-    if iter.common_dtype().is_complex_type() {let y=exponent.to()?; return super::complex_kernel::unary(iter,"pow",|x|super::complex_kernel::pow(x,y));}
+    if iter.common_dtype().is_complex_type() {
+        let y = exponent.to()?;
+        return super::complex_kernel::unary(iter, "pow", |x| super::complex_kernel::pow(x, y));
+    }
     let dtype = iter.common_dtype();
     if !dtype.is_floating_type() {
         return at_dispatch_integral_types!(dtype, "pow", T => {

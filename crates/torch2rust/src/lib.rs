@@ -165,7 +165,7 @@
 //!
 //! This is the first stage of the port. Transposed convolutions and those over three dimensions are
 //! missing. An embedding has no sparse gradients, and of the transformer there is the encoder, with which a
-//! language model like GPT can be built, but no decoder. Learning rate schedulers, complex and quantized
+//! language model like GPT can be built, but no decoder. Learning rate schedulers, GPU complex arithmetic, quantized
 //! numbers and distributed training are missing as well. An operator that has a name here but no
 //! computation returns an error of the kind [`ErrorKind::NotImplemented`].
 //!

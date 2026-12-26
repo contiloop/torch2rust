@@ -160,7 +160,10 @@ pub fn isnan(self_: &Tensor) -> Result<Tensor> {
 
 pub fn isfinite(self_: &Tensor) -> Result<Tensor> {
     if self_.is_complex() {
-        return ops::logical_and::call(&ops::real::call(self_)?.try_isfinite()?, &ops::imag::call(self_)?.try_isfinite()?);
+        return ops::logical_and::call(
+            &ops::real::call(self_)?.try_isfinite()?,
+            &ops::imag::call(self_)?.try_isfinite()?,
+        );
     }
     if self_.dtype().is_integral_type(true) {
         let dtype = Some(ScalarType::Bool);

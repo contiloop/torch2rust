@@ -52,7 +52,7 @@ kernel_family! { shapes
         fill_: fill::fill_,
         fill__scalar: |self_, value| {
             fill::fill__scalar(self_, value, |iter, value| {
-                at_dispatch_stored_types!(iter.dtype(0), "fill_cpu", T => value.to::<T>().map(|_| ()))?;
+                torch2rust_aten::at_dispatch_stored_and_complex!(iter.dtype(0), "fill_cpu", T => value.to::<T>().map(|_| ()))?;
                 elementwise(iter, |_| value)
             })
         },

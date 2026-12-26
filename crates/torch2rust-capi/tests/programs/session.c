@@ -18,9 +18,9 @@ static void tensors(void) {
     OK(t2r_tensor_from_data(&z, sizeof z, NULL, 0, T2R_COMPLEX64, &complex_number));
     t2r_scalar packed;
     OK(t2r_item(complex_number, &packed));
-    t2r_complex128 parts = t2r_scalar_as_complex(packed);
-    EXPECT(parts.re == z.re && parts.im == z.im);
-    OK(t2r_fill__scalar(complex_number, t2r_scalar_complex(parts.im, parts.re)));
+    t2r_complex128 components = t2r_scalar_as_complex(packed);
+    EXPECT(components.re == z.re && components.im == z.im);
+    OK(t2r_fill__scalar(complex_number, t2r_scalar_complex(components.im, components.re)));
     t2r_complex64 swapped;
     OK(t2r_tensor_to_data(complex_number, T2R_COMPLEX64, &swapped, sizeof swapped));
     EXPECT(swapped.re == z.im && swapped.im == z.re);

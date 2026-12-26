@@ -566,8 +566,7 @@ fn saved_variables(
             );
             formula = replace_ident(&formula, name, &view);
         }
-        // A qualified function such as at::real(grad) does not read the input named real.
-        if has_ident(&formula.replace(&format!("at::{name}("), "("), name) {
+        if has_ident(&formula, name) {
             saved.push(SavedAttribute { name: name.clone(), ty: ty.clone(), expr: name.clone() });
         }
     }

@@ -119,8 +119,9 @@ def test_missing_names():
 
 
 def test_a_type_that_is_missing_is_named():
-    with pytest.raises(NotImplementedError, match="complex64"):
-        torch2rust.tensor([1j])
+    assert torch2rust.tensor([1j]).item() == torch.tensor([1j]).item()
+    with pytest.raises(NotImplementedError, match="float8_e5m2"):
+        torch2rust.empty(1, dtype=torch2rust.float8_e5m2)
     with pytest.raises(NotImplementedError, match="sum"):
         torch2rust.ones(2).sum(dim="N")
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/Copy.h
-//   partial aten/src/ATen/native/Copy.cpp (missing: quantized and complex and Vulkan and Metal paths, copy_ignoring_overlaps)
+//   partial aten/src/ATen/native/Copy.cpp (missing: quantized and Vulkan and Metal paths, copy_ignoring_overlaps)
 
 //! Copies elements between tensors, types and devices.
 

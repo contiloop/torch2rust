@@ -94,5 +94,6 @@ fn unsupported_types_are_reported_when_a_tensor_is_made() {
         ops::empty::call(&[1], Some(dtype), None, Some(DeviceType::Meta.into()), None, None)
     };
     assert!(empty(ScalarType::Half).is_ok());
-    assert_eq!(error(empty(ScalarType::ComplexFloat)).kind(), ErrorKind::NotImplemented);
+    assert!(empty(ScalarType::ComplexFloat).is_ok());
+    assert_eq!(error(empty(ScalarType::Float8_e5m2)).kind(), ErrorKind::NotImplemented);
 }

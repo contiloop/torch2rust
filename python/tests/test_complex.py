@@ -116,3 +116,113 @@ def test_layers(dtype, op):
         return m.cat([y.flatten(), x.grad.flatten(), w.grad.flatten()])
 
     compare(run, dtype)
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+@pytest.mark.parametrize("op", ["abs", "add", "mul", "conj_physical", "sum"])
+@pytest.mark.parametrize("n", [1, 17, 1031])
+def test_vector_rows(dtype, op, n):
+    def run(m):
+        z = m.tensor([complex(i % 3 - 1, i % 5 - 2) for i in range(n)], dtype=getattr(m, dtype))
+        if op in ("add", "mul"):
+            return getattr(m, op)(z, z.conj())
+        return getattr(m, op)(z)
+
+    compare(run, dtype)
+
+
+@pytest.mark.parametrize("dtype,large", [("complex64", 1e37), ("complex128", 1e300)])
+@pytest.mark.parametrize("op", ["div", "abs", "isfinite", "isnan"])
+def test_special_values(dtype, large, op):
+    def run(m):
+        z = m.tensor([complex(large, -large), 0j, complex(float("inf"), 1), complex(1, float("nan"))], dtype=getattr(m, dtype))
+        return z / z if op == "div" else getattr(m, op)(z)
+
+    compare(run, dtype)
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+@pytest.mark.parametrize("op", ["cumprod", "cumsum", "sum", "prod", "mean", "tanh", "sigmoid", "pow", "var", "std", "norm", "scalar"])
+def test_other_gradients(dtype, op):
+    def run(m):
+        x = sample(m, dtype, "plain").requires_grad_()
+        if op in ("cumprod", "cumsum"):
+            y = getattr(m, op)(x, 1)
+        elif op == "pow":
+            y = x**x
+        elif op == "scalar":
+            y = (x + 0.3j) * (2 - 1j)
+        elif op == "norm":
+            y = m.linalg.vector_norm(x)
+        else:
+            y = getattr(m, op)(x)
+        y.backward(m.ones_like(y))
+        return x.grad
+
+    compare(run, dtype)
+
+
+def test_implicit_gradient_and_real_projection():
+    for m in (torch, torch2rust):
+        z = m.tensor(1 + 3j, requires_grad=True)
+        with pytest.raises(RuntimeError):
+            z.backward()
+
+    def run(m):
+        x = m.tensor([1.5, -0.25], dtype=m.float64, requires_grad=True)
+        z = x * (1 + 2j)
+        z.backward(m.tensor([2 + 1j, 0.5 - 3j], dtype=z.dtype))
+        return x.grad
+
+    compare(run, "complex128")
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_module_conversion(dtype):
+    def run(m):
+        layer = m.nn.Linear(2, 2)
+        layer.weight.data.copy_(m.tensor([[1.0, 2.0], [3.0, 4.0]]))
+        layer.bias.data.zero_()
+        parameter = layer.weight
+        layer.to(getattr(m, dtype))
+        assert layer.weight is parameter
+        return layer(sample(m, dtype, "conj"))
+
+    compare(run, dtype)
+
+
+@pytest.mark.parametrize("view", ["neg", "conj", "both"])
+def test_writing_an_overlapping_view(view):
+    def run(m):
+        x = sample(m, "complex64", view)
+        x.add_(x.conj())
+        x[0].copy_(x[1].conj())
+        return x
+
+    compare(run, "complex64")
+
+
+@pytest.mark.parametrize("mode", ["real", "imag", "conj", "neg", "view_as_real", "view_as_complex"])
+def test_inplace_view_backward(mode):
+    def run(m):
+        x = sample(m, "complex128", "plain").requires_grad_()
+        y = x * 2
+        if mode == "neg":
+            view = m._neg_view(y)
+        elif mode == "view_as_real":
+            view = m.view_as_real(y)
+        elif mode == "view_as_complex":
+            view = m.view_as_complex(m.view_as_real(y))
+        elif mode == "conj":
+            view = y.conj()
+        else:
+            view = getattr(y, mode)
+        view.mul_(3)
+        y.abs().sum().backward()
+        return x.grad
+
+    compare(run, "complex128")
+
+
+def test_complex_linspace():
+    compare(lambda m: m.linspace(1 + 1j, 2 - 3j, 17), "complex64")

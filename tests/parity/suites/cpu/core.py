@@ -9,17 +9,26 @@ REDUCED = (torch.float16, torch.bfloat16)
 SMALL_SIGNED = (torch.int8, torch.int16)
 WIDE_UNSIGNED = (torch.uint16, torch.uint32, torch.uint64)
 CPU_TYPES = (*REDUCED, torch.float32, torch.float64, *SMALL_SIGNED, torch.int32, torch.int64,
-             torch.uint8, *WIDE_UNSIGNED, torch.bool)
+             torch.uint8, *WIDE_UNSIGNED, torch.bool, torch.complex32, torch.complex64, torch.complex128)
 
 
 def numeric_types():
     # Make the values without consuming the shared generator. A short row,
     # a vector loop with a remainder, and a view with gaps in both dimensions.
     for dtype in CPU_TYPES:
-        for n, step in [(3, 1), (67, 1), (67, 2)]:
+        layouts = [(3, 1, ""), (67, 1, ""), (67, 2, "")]
+        if dtype.is_complex:
+            layouts += [(3, 1, flag) for flag in ("conj", "neg", "both")]
+        for n, step, flag in layouts:
             raw = torch.arange(3 * n * step).view(3, -1)
             x = (raw % 5 + 1).to(dtype)[:, ::step]
             y = (raw % 3 + 1).to(dtype)[:, ::step]
+            if flag:
+                x.imag.copy_(y.real)
+                if flag in ("conj", "both"):
+                    x = x.conj()
+                if flag in ("neg", "both"):
+                    x = torch._neg_view(x)
             for name in ("add", "sub", "mul", "div", "eq", "ne", "lt", "le", "gt", "ge"):
                 yield call(name + ".Tensor", self=x, other=y)
             for name in ("maximum", "minimum", "logical_and", "logical_or"):

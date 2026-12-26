@@ -17,6 +17,13 @@ pub fn copy_kernel(iter: &mut TensorIterator) -> Result<()> {
     let locked = iter.lock()?;
     let conj = to.is_complex_type() && iter.meta(0).is_conj() != iter.meta(1).is_conj();
     let neg = iter.meta(0).is_neg() != iter.meta(1).is_neg();
+    if conj
+        && !neg
+        && from == to
+        && super::vec::complex::rows(&locked, to, super::vec::complex::Op::Conj)
+    {
+        return Ok(());
+    }
     if conj && neg && to == from && to == ScalarType::ComplexHalf {
         return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("neg_conj_cpu", to));
     }
