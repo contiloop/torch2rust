@@ -10,7 +10,8 @@ use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 use torch2rust::nn::init::{
-    self, FanMode, KaimingOpts, Nonlinearity, NormalOpts, UniformOpts, XavierOpts,
+    self, DiracOpts, FanMode, KaimingOpts, Nonlinearity, NormalOpts, SparseOpts, TruncNormalOpts,
+    UniformOpts, XavierOpts,
 };
 use torch2rust::nn::utils::{self, ClipGradNormOpts};
 use torch2rust::{Generator, Tensor};
@@ -87,6 +88,9 @@ initializers! {
     kaiming_normal_: try_kaiming_normal__opts(
         KaimingOpts { a: f64, mode: String, nonlinearity: String }
     );
+    trunc_normal_: try_trunc_normal__opts(
+        TruncNormalOpts { mean: f64, std: f64, a: f64, b: f64 }
+    );
 }
 
 fn signature(name: &str, options: &[(&str, String)]) -> String {
@@ -133,6 +137,38 @@ fn ones_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn zeros_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let tensor = r.tensor(0)?;
     r.call(|| init::try_zeros_(&tensor))
+}
+
+fn eye_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let tensor = r.tensor(0)?;
+    r.call(|| init::try_eye_(&tensor))
+}
+
+fn dirac_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let tensor = r.tensor(0)?;
+    let groups: i64 = Optional::read(r, 1, DiracOpts::default().groups)?;
+    r.call(|| init::try_dirac__opts(&tensor, DiracOpts { groups }))
+}
+
+fn sparse_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let tensor = r.tensor(0)?;
+    let sparsity: f64 = r.get(1)?;
+    let std: f64 = Optional::read(r, 2, SparseOpts::default().std)?;
+    let generator: Option<Generator> = r.get(3)?;
+    r.call(|| init::try_sparse__opts(&tensor, sparsity, SparseOpts { std, generator: generator.as_ref() }))
+}
+
+fn trunc_normal_signature() -> String {
+    let opts = TruncNormalOpts::default();
+    signature(
+        "trunc_normal_",
+        &[
+            ("mean", default_of(opts.mean)),
+            ("std", default_of(opts.std)),
+            ("a", default_of(opts.a)),
+            ("b", default_of(opts.b)),
+        ],
+    )
 }
 
 fn calculate_gain<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -228,6 +264,34 @@ fn bindings() -> Vec<&'static Binding> {
             ["zeros_(Tensor tensor)"],
             zeros_,
             "Fills the tensor with zeros."
+        ),
+        binding!(
+            Torch,
+            c"eye_",
+            ["eye_(Tensor tensor)"],
+            eye_,
+            "Fills the 2-dimensional tensor with the identity matrix."
+        ),
+        binding!(
+            Torch,
+            c"dirac_",
+            ["dirac_(Tensor tensor, int64_t groups=1)"],
+            dirac_,
+            "Fills the 3-, 4-, or 5-dimensional tensor with the Dirac delta function."
+        ),
+        binding!(
+            Torch,
+            c"sparse_",
+            ["sparse_(Tensor tensor, double sparsity, double std=0.01, Generator? generator=None)"],
+            sparse_,
+            "Fills the 2-dimensional tensor as a sparse matrix."
+        ),
+        binding!(
+            Torch,
+            c"trunc_normal_",
+            trunc_normal_signature,
+            trunc_normal_,
+            "Fills the tensor from a truncated normal distribution."
         ),
         binding!(
             Torch,
