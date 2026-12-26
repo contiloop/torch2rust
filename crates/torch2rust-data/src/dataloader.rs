@@ -226,6 +226,32 @@ impl Iterator for Indices {
     }
 }
 
+#[doc(hidden)]
+pub fn check_worker_number_rationality(num_workers: usize) {
+    if num_workers == 0 {
+        return;
+    }
+    let suggestion = if let Ok(cores) = std::thread::available_parallelism() {
+        if num_workers <= cores.get() {
+            return;
+        }
+        let note =
+            if cfg!(target_os = "linux") { "" } else { " (`cpuset` is not taken into account)" };
+        format!(
+            "Our suggested max number of worker in current system is {cores}{note}, which is smaller \
+             than what this DataLoader is going to create."
+        )
+    } else {
+        "DataLoader is not able to compute a suggested max number of worker in current system."
+            .to_owned()
+    };
+    torch2rust_c10::torch_warn!(
+        "This DataLoader will create {num_workers} worker processes in total. {suggestion} Please be \
+         aware that excessive worker creation might get DataLoader running slow or even freeze, lower \
+         the worker number to avoid potential slowness/freeze if necessary."
+    );
+}
+
 impl<D: Dataset, C: CollateFn<D::Item>> DataLoader<D, C> {
     #[track_caller]
     pub fn new(dataset: D, opts: DataLoaderOpts<C>) -> DataLoader<D, C> {
@@ -260,6 +286,7 @@ impl<D: Dataset, C: CollateFn<D::Item>> DataLoader<D, C> {
         };
         let fetcher =
             MapDatasetFetcher { dataset: Arc::new(dataset), collate_fn: Arc::new(collate_fn) };
+        check_worker_number_rationality(num_workers);
         Ok(DataLoader { fetcher, index_sampler, batch_size, drop_last, num_workers, generator })
     }
 
@@ -323,6 +350,7 @@ impl<D: Dataset + 'static, C: CollateFn<D::Item>> DataLoader<D, C> {
         Ok(TryIter(if self.num_workers == 0 {
             Source::SingleThread { fetcher: self.fetcher.clone(), indices }
         } else {
+            check_worker_number_rationality(self.num_workers);
             Source::Workers(Workers::start(&self.fetcher, indices, self.num_workers, base_seed)?)
         }))
     }

@@ -366,7 +366,17 @@ impl Tensor {
 
     /// The gradient that `backward` accumulated in this leaf.
     pub fn grad(&self) -> Option<Tensor> {
-        self.0.grad().map(Tensor)
+        let grad = self.0.grad().map(Tensor);
+        if grad.is_none() && self.requires_grad() && !self.retains_grad() && !self.is_leaf() {
+            torch2rust_c10::torch_warn!(
+                "The .grad attribute of a Tensor that is not a leaf Tensor is being accessed. Its .grad \
+             attribute won't be populated during autograd.backward(). If you indeed want the .grad \
+             field to be populated for a non-leaf Tensor, use .retain_grad() on the non-leaf Tensor. \
+             If you access the non-leaf Tensor by mistake, make sure you access the leaf Tensor \
+             instead. See github.com/pytorch/pytorch/pull/30531 for more information."
+            );
+        }
+        grad
     }
 
     /// Replaces the gradient; `None` removes it.

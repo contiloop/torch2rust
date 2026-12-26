@@ -241,6 +241,12 @@ pub fn where_self_out(
     };
     let (self_, other) = (convert(self_, dtype)?, convert(other, dtype)?);
     let is_byte = condition.dtype() == ScalarType::Byte;
+    if is_byte {
+        torch2rust_c10::torch_warn_once!(
+            "where received a uint8 condition tensor. This behavior is deprecated and will be removed \
+             in a future version of PyTorch. Use a boolean condition instead."
+        );
+    }
     let condition = convert(condition, if is_byte { ScalarType::Bool } else { condition.dtype() })?;
     torch_check!(
         condition.dtype() == ScalarType::Bool,

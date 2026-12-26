@@ -740,7 +740,7 @@ aten/src/ATen/native/RangeFactories.h,ported,crates/torch2rust-aten/src/ATen/nat
 aten/src/ATen/native/RangeUtils.h,merged,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/ReduceAllOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,_aminmax_all
 aten/src/ATen/native/ReduceAllOps.h,ported,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,
-aten/src/ATen/native/ReduceOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,operators outside selection.rs complex paths std_var_all_cpu warnings about degrees of freedom
+aten/src/ATen/native/ReduceOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,operators outside selection.rs complex paths std_var_all_cpu
 aten/src/ATen/native/ReduceOps.h,ported,crates/torch2rust-aten/src/ATen/native/ReduceOps.rs,
 aten/src/ATen/native/ReduceOpsUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ReduceOpsUtils.rs,upper_bound lower_bound restride_dim _dimreduce_setup _dimreduce_return_trivial integer_upcast zero_numel_tensor_resize
 aten/src/ATen/native/ReductionType.h,merged,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,
@@ -748,7 +748,7 @@ aten/src/ATen/native/ReflectionPad.cpp,todo,,
 aten/src/ATen/native/Repeat.cpp,todo,,
 aten/src/ATen/native/Repeat.h,todo,,
 aten/src/ATen/native/ReplicationPadding.cpp,todo,,
-aten/src/ATen/native/Resize.cpp,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes resize_as_sparse_ warnings about outputs with elements
+aten/src/ATen/native/Resize.cpp,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes resize_as_sparse_
 aten/src/ATen/native/Resize.h,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes checkSetStorage
 aten/src/ATen/native/ResizeCommon.h,todo,,
 aten/src/ATen/native/RowwisePrune.cpp,todo,,
@@ -2839,8 +2839,8 @@ c10/util/DimVector.h,partial,crates/torch2rust-c10/src/util/DimVector.rs,SymDimV
 c10/util/DynamicCounter.cpp,todo,,
 c10/util/DynamicCounter.h,todo,,
 c10/util/Enumerate.h,todo,,
-c10/util/Exception.cpp,partial,crates/torch2rust-c10/src/util/Exception.rs,Error::what Warning WarningHandler warn GetExceptionString
-c10/util/Exception.h,partial,crates/torch2rust-c10/src/util/Exception.rs,Backtrace Error::add_context Warning WarningHandler BufferError LinAlgError SyntaxError AcceleratorError DistError
+c10/util/Exception.cpp,partial,crates/torch2rust-c10/src/util/Exception.rs,Error::what GetExceptionString
+c10/util/Exception.h,partial,crates/torch2rust-c10/src/util/Exception.rs,Backtrace Error::add_context BufferError LinAlgError SyntaxError AcceleratorError DistError
 c10/util/ExclusivelyOwned.h,todo,,
 c10/util/ExclusivelyOwnedTensorTraits.h,todo,,
 c10/util/FbcodeMaps.h,todo,,
@@ -4381,8 +4381,8 @@ torch/csrc/DynamicTypes.cpp,todo,,
 torch/csrc/DynamicTypes.h,todo,,
 torch/csrc/Event.cpp,todo,,
 torch/csrc/Event.h,todo,,
-torch/csrc/Exceptions.cpp,partial,python/src/Exceptions.rs,PyWarningHandler LinAlgError AcceleratorError the errors of torch.distributed
-torch/csrc/Exceptions.h,partial,python/src/Exceptions.rs,PyWarningHandler LinAlgError AcceleratorError the errors of torch.distributed
+torch/csrc/Exceptions.cpp,partial,python/src/Exceptions.rs,LinAlgError AcceleratorError the errors of torch.distributed
+torch/csrc/Exceptions.h,partial,python/src/Exceptions.rs,LinAlgError AcceleratorError the errors of torch.distributed
 torch/csrc/Export.h,todo,,
 torch/csrc/Generator.cpp,ported,python/src/Generator.rs,
 torch/csrc/Generator.h,ported,python/src/Generator.rs,
@@ -7565,7 +7565,7 @@ torch/utils/data/datapipes/utils/__init__.py,todo,,
 torch/utils/data/datapipes/utils/common.py,todo,,
 torch/utils/data/datapipes/utils/decoder.py,todo,,
 torch/utils/data/datapipes/utils/snapshot.py,todo,,
-torch/utils/data/dataset.py,partial,crates/torch2rust-data/src/dataset.rs,StackDataset ConcatDataset ChainDataset and in Rust IterableDataset and the warning of random_split about empty parts
+torch/utils/data/dataset.py,partial,crates/torch2rust-data/src/dataset.rs,StackDataset ConcatDataset ChainDataset and in Rust IterableDataset
 torch/utils/data/distributed.py,todo,,
 torch/utils/data/graph.py,todo,,
 torch/utils/data/graph_settings.py,todo,,

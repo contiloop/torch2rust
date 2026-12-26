@@ -50,6 +50,12 @@ impl FromStr for Reduction {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Reduction> {
+        if name == "elementwise_mean" {
+            torch2rust_c10::torch_warn!(
+                "reduction='elementwise_mean' is deprecated. Please use reduction='mean' instead."
+            );
+            return Ok(Reduction::Mean);
+        }
         const ALL: [Reduction; 3] = [Reduction::None, Reduction::Mean, Reduction::Sum];
         let known = ALL.into_iter().find(|reduction| reduction.name() == name);
         known.ok_or_else(|| torch_error!(Value, "{name} is not a valid value for reduction"))

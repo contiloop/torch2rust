@@ -18,7 +18,7 @@ use crate::settings::typename;
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs};
 use pyo3::exceptions::{
     PyAttributeError, PyException, PyFutureWarning, PyKeyError, PyNotImplementedError,
-    PyRuntimeError, PyTypeError, PyUserWarning, PyValueError,
+    PyRuntimeError, PyTypeError, PyValueError,
 };
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -763,19 +763,13 @@ fn convert_with<'py>(
     opts: ToOpts,
 ) -> PyResult<Object<'py>> {
     let py = slf.py();
-    let conversion = Conversion::try_new(target, opts).or_raise()?;
+    let conversion = without_gil(py, || Conversion::try_new(target, opts))?;
     slf.call_method1(intern!(py, "_apply"), (Bound::new(py, Converter(conversion))?,))
 }
 
 /// `Module.to`.
 fn to<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (target, opts) = crate::autograd::python_variable_methods::parse_to(r)?;
-    if target.dtype.is_some_and(ScalarType::is_complex_type) {
-        let message = "Complex modules are a new feature under active development whose design may \
-                       change, and some modules might not work as expected when using complex tensors as \
-                       parameters or buffers.";
-        warn(r.self_object(), &r.py().get_type::<PyUserWarning>(), message)?;
-    }
     // The last argument copies even if nothing changes, which modules never do.
     convert_with(r.self_object(), target, ToOpts { copy: false, ..opts })
 }

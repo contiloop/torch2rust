@@ -57,3 +57,19 @@ break a program, and `t2r_abi_version()` tells which one the library has.
 
 C has the operators, automatic differentiation, the layers with `Sequential`, the losses, the optimizers and files in
 the format safetensors. It has no `DataLoader` and does not read `.pt` files.
+
+## Warnings
+
+By default the library writes the category and message to standard error, for example
+`UserWarning: Initializing zero-element tensors is a no-op`. Some warnings appear once per process.
+Use `t2r_set_warning_handler(callback, context)` to receive warnings on the calling thread.
+
+```c
+static void callback(const char* category, const char* message, void* context) {
+    fprintf((FILE*)context, "%s: %s\n", category, message);
+}
+```
+
+The strings last for the callback. Calls from several threads can overlap. Keep the callback and context
+alive until you replace them and all calls that could use them have returned. Passing
+`t2r_set_warning_handler(NULL, NULL)` restores the default.

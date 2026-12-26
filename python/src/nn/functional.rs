@@ -11,9 +11,9 @@ use crate::nn::settings::{Optional, Options, Setting, default_of, options, signa
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
+use torch2rust::ScalarType;
 use torch2rust::nn::functional::{self, *};
 use torch2rust::nn::{OutputSize, Reduction, Size};
-use torch2rust::{ScalarType, Tensor};
 use torch2rust_c10::DimVector;
 
 macro_rules! with_options {

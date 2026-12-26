@@ -499,6 +499,15 @@ impl Conversion {
             "nn.Module.to only accepts floating point or complex dtypes, but got desired dtype={}",
             target.dtype.map_or("", ScalarType::name)
         );
+        if target.dtype.is_some_and(ScalarType::is_complex_type) {
+            torch2rust_c10::torch_warn!(
+                "Complex modules are a new feature under active development whose design may change, \
+                 and some modules might not work as expected when using complex tensors as parameters \
+                 or buffers. Please file an issue at \
+                 https://github.com/pytorch/pytorch/issues/new?template=bug-report.yml if a complex \
+                 module does not work as expected."
+            );
+        }
         Ok(Conversion { target, opts })
     }
 
@@ -1013,6 +1022,14 @@ pub fn fit_entry(
 /// Copies the tensor from [`fit_entry`], or returns why that is not possible.
 #[doc(hidden)]
 pub fn copy_entry(key: &str, tensor: &Tensor, input: &Tensor) -> std::result::Result<(), String> {
+    if tensor.is_meta() && !input.is_meta() {
+        torch2rust_c10::torch_warn!(
+            "for {key}: copying from a non-meta parameter in the checkpoint to a meta parameter in \
+             the current model, which is a no-op. (Did you mean to pass `assign=True` to assign items \
+             in the state dictionary to their corresponding key in the module instead of copying them \
+             in place?)"
+        );
+    }
     let _guard = no_grad();
     ops::copy_::call(tensor, input, false).map(|_| ()).map_err(|error: Error| {
         format!(

@@ -71,16 +71,16 @@ kernel_family! { reductions
             linear_algebra::linalg_vector_norm_out(a, order, dim, keepdim, out, kernel)
         },
         std_correction: |a, dim, correction, keepdim| {
-            reduce_ops::std_var(a, dim, correction, keepdim, std_kernel)
+            reduce_ops::std_var("std", a, dim, correction, keepdim, std_kernel)
         },
         std_correction_out: |a, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(a, dim, correction, keepdim, out, std_kernel)
+            reduce_ops::std_var_out("std", a, dim, correction, keepdim, out, std_kernel)
         },
         var_correction: |a, dim, correction, keepdim| {
-            reduce_ops::std_var(a, dim, correction, keepdim, var_kernel)
+            reduce_ops::std_var("var", a, dim, correction, keepdim, var_kernel)
         },
         var_correction_out: |a, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(a, dim, correction, keepdim, out, var_kernel)
+            reduce_ops::std_var_out("var", a, dim, correction, keepdim, out, var_kernel)
         },
         cumsum_out: |a, dim, _, out| reduce_ops::cum_op_out(a, dim, out, cumsum_cpu_kernel),
         cumprod_out: |a, dim, _, out| reduce_ops::cum_op_out(a, dim, out, cumprod_cpu_kernel),

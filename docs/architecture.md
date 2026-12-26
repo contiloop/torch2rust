@@ -79,6 +79,13 @@ wait in one queue for each device, where chains whose middle results nobody can 
 sent in groups of up to 16, and all of them when the program reads a number or synchronizes. An index out of range or a
 failure on the GPU therefore appears at the next wait.
 
+## Warnings
+
+c10 buffers warnings for an operator on the calling thread. A retry discards only its own messages. CPU tasks
+return pending warnings to that thread before the pool call ends. The outermost scope releases its buffer before
+calling user code so that handlers can run operators or replace themselves. C extends this scope across handle
+locks. Python collects the messages while detached and applies warning filters after regaining the interpreter.
+
 ## Python
 
 The native module `torch2rust._C` has all code. The files in `python/torch2rust` only say where a name is. A call goes

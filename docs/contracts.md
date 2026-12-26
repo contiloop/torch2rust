@@ -15,6 +15,13 @@ All packages have the same version.
 - **Systems:** macOS 14 on Apple processors, Linux on x86-64 with glibc 2.28, both and later. Elsewhere it may compile from
   source and then uses plain kernels.
 
+## Warnings
+
+Rust and C print the category and message to standard error by default. A process handler can replace this,
+and a Rust thread can override it. Handlers run on the caller after locks are released, including on failure.
+Once-only sites are shared by all threads. `set_warn_always(true)` makes them report every time. Python uses
+the interpreter's warning filters, including conversion to exceptions.
+
 ## Errors
 
 | kind in Rust | status in C | exception in Python | when |

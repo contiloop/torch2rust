@@ -119,6 +119,20 @@ typedef int32_t t2r_status;
  */
 const char* t2r_last_error(void);
 
+/**
+ * Receives a category (UserWarning or DeprecationWarning), message and the caller's context. Both
+ * UTF-8 strings belong to the library and are valid only during the callback.
+ */
+typedef void (*t2r_warning_handler)(const char* category, const char* message, void* context);
+
+/**
+ * Sets the process warning handler. NULL restores standard error. The callback may call the
+ * library. Calls on different threads can invoke it concurrently. The caller owns the callback and
+ * context and must keep both valid until replacement and completion of all calls that could use
+ * them.
+ */
+t2r_status t2r_set_warning_handler(t2r_warning_handler handler, void* context);
+
 /*==================================================================================================
  * Numbers, data types and devices
  *

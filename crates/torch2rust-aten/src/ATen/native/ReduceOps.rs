@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   ported  aten/src/ATen/native/ReduceOps.h
-//   partial aten/src/ATen/native/ReduceOps.cpp (missing: operators outside selection.rs, complex paths, std_var_all_cpu, warnings about degrees of freedom)
+//   partial aten/src/ATen/native/ReduceOps.cpp (missing: operators outside selection.rs, complex paths, std_var_all_cpu)
 //   ported  aten/src/ATen/native/ReduceAllOps.h
 //   partial aten/src/ATen/native/ReduceAllOps.cpp (missing: _aminmax_all)
 
@@ -463,6 +463,7 @@ pub fn norm_out(
 /// `std.correction_out` or `var.correction_out` with the kernel of a backend, which gets the
 /// iterator and the correction. It computes the variance or its square root.
 pub fn std_var_out(
+    name: &str,
     self_: &Tensor,
     dim: Option<&[i64]>,
     correction: Option<Scalar>,
@@ -482,12 +483,20 @@ pub fn std_var_out(
         self_.dtype(),
         out.dtype()
     );
+    let count = self_.numel().checked_div(out.numel()).unwrap_or(0);
+    if count as f64 <= correction {
+        torch2rust_c10::torch_warn!(
+            "{name}(): degrees of freedom is <= 0. Correction should be strictly less than the \
+             reduction factor (input numel divided by output numel)."
+        );
+    }
     reduce_or_fill(iter, out, Scalar::Double(f64::NAN), |iter| kernel(iter, correction))?;
     Ok(out.shallow_clone())
 }
 
 /// `std.correction` or `var.correction` with the kernel of a backend. See [`std_var_out`].
 pub fn std_var(
+    name: &str,
     self_: &Tensor,
     dim: Option<&[i64]>,
     correction: Option<Scalar>,
@@ -495,7 +504,7 @@ pub fn std_var(
     kernel: impl FnOnce(&mut TensorIterator, f64) -> Result<()>,
 ) -> Result<Tensor> {
     let out = empty_out(self_.options())?;
-    std_var_out(self_, dim, correction, keepdim, &out, kernel)
+    std_var_out(name, self_, dim, correction, keepdim, &out, kernel)
 }
 
 pub fn sum(self_: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {

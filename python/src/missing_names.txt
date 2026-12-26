@@ -1037,7 +1037,6 @@ name torch.is_nonzero
 name torch.is_same_size
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
-name torch.is_warn_always_enabled
 name torch.isin
 name torch.isinf
 name torch.isneginf
@@ -2060,7 +2059,6 @@ name torch.set_float32_matmul_precision
 name torch.set_flush_denormal
 member torch.set_grad_enabled.clone
 name torch.set_num_interop_threads
-name torch.set_warn_always
 module torch.signal
 name torch.signbit
 name torch.sinc

@@ -4,7 +4,7 @@
 
 use crate::binding::{Binding, Object, binding};
 use crate::class::KnownClass;
-use crate::exceptions::{warn, without_gil};
+use crate::exceptions::without_gil;
 use crate::missing::NotInTorch2rust;
 use crate::python_variable::as_tensor;
 use crate::utils::data::sampler::read_generator;
@@ -207,18 +207,11 @@ fn random_split<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     };
     let generator = r.object(2).map(|generator| read_generator(&generator)).transpose()?.flatten();
     let length = Length(dataset.len()?);
-    let is_fraction = matches!(lengths, SplitLengths::Fractions(_));
     let parts = without_gil(py, || {
         try_random_split_opts(length, lengths, RandomSplitOpts { generator: generator.as_ref() })
     })?;
     let mut subsets = Vec::new();
-    for (i, part) in parts.into_iter().enumerate() {
-        if is_fraction && part.indices.is_empty() {
-            let message = format!(
-                "Length of split at index {i} is 0. This might result in an empty dataset."
-            );
-            warn(py, &message)?;
-        }
+    for part in parts {
         subsets.push(SUBSET.get(py).call1((&dataset, part.indices))?);
     }
     Ok(PyList::new(py, subsets)?.into_any())

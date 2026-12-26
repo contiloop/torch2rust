@@ -153,6 +153,25 @@ pub fn random__from(
     };
     check_in_range(base, "from", dtype)?;
     check_in_range(last, "to - 1", dtype)?;
+    if let Some((digits, _)) = floating {
+        let limit = 1_i64 << digits;
+        let ty = match dtype {
+            ScalarType::Half => "c10::Half",
+            ScalarType::BFloat16 => "c10::BFloat16",
+            ScalarType::Float => "float",
+            _ => "double",
+        };
+        for (name, value) in [("from", base), ("to - 1", last)] {
+            if !(-limit..=limit).contains(&value) {
+                torch2rust_c10::torch_warn!(
+                    "{name} is out of bounds [-(2^{digits}), 2^{digits}]. Due to precision \
+                     limitations {ty} can support discrete uniform distribution only within this \
+                     range. This warning will become an error in version 1.7 release, please fix the \
+                     code in advance"
+                );
+            }
+        }
+    }
     let range = (last as u64).wrapping_sub(base as u64).wrapping_add(1);
     fill(self_, |iter| kernel(iter, RandomRange::FromTo { range, base }, generator))
 }

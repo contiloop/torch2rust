@@ -52,6 +52,16 @@ pub(crate) fn execute(
         torch_error!(Runtime, "{message}")
     })?;
     torch_check_value!(accumulate_grad || !outputs.is_empty(), "grad requires non-empty inputs.");
+    let _warnings = torch2rust_c10::warnings::defer();
+    if create_graph && accumulate_grad {
+        torch2rust_c10::torch_warn_once!(
+            "Using backward() with create_graph=True will create a reference cycle between the \
+             parameter and its gradient which can cause a memory leak. We recommend using \
+             autograd.grad when creating the graph to avoid this. If you have to use this function, \
+             make sure to reset the .grad fields of your parameters to None after use to break the \
+             cycle and avoid the leak."
+        );
+    }
     let run = || run(root_edges, inputs, keep_graph, create_graph, accumulate_grad, outputs);
     if DEPTH.get() < MAX_DEPTH {
         return run();
@@ -61,9 +71,14 @@ pub(crate) fn execute(
         let thread = scope.spawn(move || {
             AutogradState::set_tls_state(state);
             let _keys = ForceDispatchKeyGuard::new(keys);
-            run()
+            torch2rust_c10::warnings::collect(run)
         });
-        thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        let (result, pending) =
+            thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        for warning in pending {
+            warning.submit();
+        }
+        result
     })
 }
 

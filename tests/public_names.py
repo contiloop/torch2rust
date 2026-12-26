@@ -27,6 +27,7 @@ DOCS = ROOT / "target/doc/torch2rust"
 
 PROMISED = {
     "": "Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
+    "set_warn_always is_warn_always_enabled "
     "no_grad enable_grad set_grad_enabled inference_mode is_grad_enabled is_inference_mode_enabled "
     "save load set_printoptions set_num_threads get_num_threads get_default_dtype set_default_dtype promote_types can_cast "
     "float16 bfloat16 float32 float64 uint8 int32 int64 bool",
@@ -75,6 +76,8 @@ RENAMED = {
 
 # What Python does without, by the reason why Rust needs it.
 ONLY_IN_RUST = {
+    "Rust callbacks receive warnings": "Warning WarningHandler WarningCategory set_warning_handler "
+    "set_thread_warning_handler torch_warn torch_warn_once",
     "errors are values": "Error ErrorKind Result",
     "exceptions, numbers and values from files have one type for each kind": "Scalar IValue Dict DictKey "
     "DeviceType Element f16 bf16",

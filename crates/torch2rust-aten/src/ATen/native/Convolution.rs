@@ -342,6 +342,12 @@ fn convolution_same(
         // Never less than zero.
         difference.push(after - before);
     }
+    if difference.iter().any(|&n| n != 0) {
+        torch2rust_c10::torch_warn_once!(
+            "Using padding='same' with even kernel lengths and odd dilation may require a zero-padded \
+             copy of the input be created"
+        );
+    }
     let input = pad_right(input, &difference)?;
     ops::convolution::call(&input, weight, bias, stride, &left, &dilation, false, &[0], groups)
 }

@@ -154,12 +154,12 @@ kernel_family! { reductions
             reduce_ops::prod(self_, dtype, |iter| reduce(iter, Scalar::Long(1), mul))
         },
         std_correction: |self_, dim, correction, keepdim| {
-            reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+            reduce_ops::std_var("std", self_, dim, correction, keepdim, |iter, correction| {
                 variance(iter, correction, true)
             })
         },
         std_correction_out: |self_, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+            reduce_ops::std_var_out("std", self_, dim, correction, keepdim, out, |iter, correction| {
                 variance(iter, correction, true)
             })
         },
@@ -167,12 +167,12 @@ kernel_family! { reductions
             reduce_ops::sum_out(self_, dim, keepdim, out, |iter| reduce(iter, Scalar::Long(0), add))
         },
         var_correction: |self_, dim, correction, keepdim| {
-            reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+            reduce_ops::std_var("var", self_, dim, correction, keepdim, |iter, correction| {
                 variance(iter, correction, false)
             })
         },
         var_correction_out: |self_, dim, correction, keepdim, out| {
-            reduce_ops::std_var_out(self_, dim, correction, keepdim, out, |iter, correction| {
+            reduce_ops::std_var_out("var", self_, dim, correction, keepdim, out, |iter, correction| {
                 variance(iter, correction, false)
             })
         },

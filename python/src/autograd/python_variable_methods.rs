@@ -7,7 +7,7 @@
 
 use crate::autograd::python_hook;
 use crate::binding::{Binding, Object, binding};
-use crate::exceptions::{OrRaise, warn, without_gil};
+use crate::exceptions::{OrRaise, without_gil};
 use crate::missing::{NotInTorch2rust, is_missing_member};
 use crate::python_variable::{is_exact_tensor, tensor_class, tensor_of, wrap, wrap_with_class};
 use crate::size::size_object;
@@ -20,7 +20,6 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple, PyType};
 use pyo3::{IntoPyObjectExt, ffi};
-use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust::{
     BackwardOpts, Device, DeviceType, MemoryFormat, Scalar, ScalarType, Tensor, ToOpts,
 };
@@ -42,16 +41,14 @@ fn number<T: Element + Send>(object: &Bound<'_, PyAny>) -> PyResult<T> {
 }
 
 fn maybe_warn_requires_grad(object: &Bound<'_, PyAny>) -> PyResult<()> {
-    static WARNED: AtomicBool = AtomicBool::new(false);
-    if tensor_of(object).requires_grad()
-        && torch2rust::is_grad_enabled()
-        && !WARNED.swap(true, Ordering::Relaxed)
-    {
-        warn(
-            object.py(),
-            "Converting a tensor with requires_grad=True to a scalar may lead to unexpected \
-             behavior.\nConsider using tensor.detach() first.",
-        )?;
+    if tensor_of(object).requires_grad() && torch2rust::is_grad_enabled() {
+        without_gil(object.py(), || {
+            torch2rust_c10::torch_warn_once!(
+                "Converting a tensor with requires_grad=True to a scalar may lead to unexpected \
+             behavior.\nConsider using tensor.detach() first."
+            );
+            Ok(())
+        })?;
     }
     Ok(())
 }

@@ -350,3 +350,9 @@ pub mod backends {
         }
     }
 }
+
+pub use torch2rust_c10::warnings::{
+    Warning, WarningCategory, WarningHandler, is_warn_always_enabled, set_thread_warning_handler,
+    set_warn_always, set_warning_handler,
+};
+pub use torch2rust_c10::{torch_warn, torch_warn_once};

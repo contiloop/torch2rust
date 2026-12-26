@@ -9,7 +9,7 @@ use crate::autograd::python_hook;
 use crate::binding::{FAILED, Object, guarded};
 use crate::device::wrap_device;
 use crate::dtype::wrap_dtype;
-use crate::exceptions::{OrRaise, warn, without_gil};
+use crate::exceptions::{OrRaise, without_gil};
 use crate::layout::wrap_layout;
 use crate::python_variable::{as_tensor, tensor_class, tensor_of, wrap};
 use crate::size::size_object;
@@ -24,7 +24,6 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust::{Layout, Tensor};
 use torch2rust_c10::torch_error;
 
@@ -62,7 +61,11 @@ static PROPERTIES: &[Property] = &[
     }),
     read(c"retains_grad", |object, tensor| tensor.retains_grad().into_object(object.py())),
     write(c"data", |object, tensor| wrap(object.py(), tensor.try_data().or_raise()?), set_data),
-    write(c"_grad", |object, tensor| tensor.grad().into_object(object.py()), set_grad),
+    write(
+        c"_grad",
+        |object, tensor| tensor.as_impl().grad().map(Tensor::from_impl).into_object(object.py()),
+        set_grad,
+    ),
     write(c"grad", get_grad, set_grad),
     read(c"_base", |object, tensor| {
         let base = tensor.is_view().then(|| tensor.try_base().or_raise()).transpose()?;
@@ -115,24 +118,24 @@ fn no<'py>(object: &Bound<'py, PyAny>, _: &Tensor) -> PyResult<Object<'py>> {
     false.into_object(object.py())
 }
 
-/// `TORCH_WARN_ONCE`.
-fn warn_once(py: Python<'_>, warned: &AtomicBool, message: &str) -> PyResult<()> {
-    if warned.swap(true, Ordering::Relaxed) { Ok(()) } else { warn(py, message) }
-}
-
 fn numpy_t<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
-    static WARNED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
     let (py, n) = (object.py(), tensor.dim());
     if n == 0 {
         let message = "Tensor.T is deprecated on 0-D tensors. This function is the identity in \
                        these cases.";
-        warn_once(py, &WARNED[0], message)?;
+        without_gil(py, || {
+            torch2rust_c10::torch_warn_once!("{message}");
+            Ok(())
+        })?;
     } else if n != 2 {
         let message = "The use of `x.T` on tensors of dimension other than 2 to reverse their \
                        shape is deprecated and it will throw an error in a future release. Consider \
                        `x.mT` to transpose batches of matrices or `x.permute(*torch.arange(x.ndim - \
                        1, -1, -1))` to reverse the dimensions of a tensor.";
-        warn_once(py, &WARNED[1], message)?;
+        without_gil(py, || {
+            torch2rust_c10::torch_warn_once!("{message}");
+            Ok(())
+        })?;
     }
     let dims: Vec<i64> = (0..n).rev().collect();
     without_gil(py, || tensor.try_permute(&dims[..]))?.into_object(py)
@@ -140,8 +143,7 @@ fn numpy_t<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<
 
 fn matrix_h<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
     match tensor.dim() {
-        0 => Ok(object.clone()),
-        2 => adjoint(object, tensor, "H"),
+        0 | 2 => adjoint(object, tensor, "H"),
         n => {
             let more =
                 if n > 2 { " For batches of matrices, consider using tensor.mH" } else { "" };
@@ -156,6 +158,21 @@ fn matrix_h<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object
 fn adjoint<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor, name: &str) -> PyResult<Object<'py>> {
     let n = tensor.dim();
     if n == 0 {
+        without_gil(object.py(), || {
+            match name {
+                "mT" => torch2rust_c10::torch_warn_once!(
+                    "Tensor.mT is deprecated on 0-D tensors. This function is the identity in these \
+                     cases."
+                ),
+                "mH" => torch2rust_c10::torch_warn_once!(
+                    "Tensor.mH is deprecated on 0-D tensors. Consider using x.conj()."
+                ),
+                _ => torch2rust_c10::torch_warn_once!(
+                    "Tensor.H is deprecated on 0-D tensors. Consider using x.conj()."
+                ),
+            }
+            Ok(())
+        })?;
         return Ok(object.clone());
     }
     if n == 1 {
@@ -210,21 +227,7 @@ fn set_data(
 
 fn get_grad<'py>(object: &Bound<'py, PyAny>, tensor: &Tensor) -> PyResult<Object<'py>> {
     let py = object.py();
-    let grad = tensor.grad();
-    if grad.is_none()
-        && tensor.requires_grad()
-        && !tensor.retains_grad()
-        && !without_gil(py, || Ok(tensor.is_leaf()))?
-    {
-        warn(
-            py,
-            "The .grad attribute of a Tensor that is not a leaf Tensor is being accessed. Its .grad \
-             attribute won't be populated during autograd.backward(). If you indeed want the .grad \
-             field to be populated for a non-leaf Tensor, use .retain_grad() on the non-leaf Tensor. \
-             If you access the non-leaf Tensor by mistake, make sure you access the leaf Tensor \
-             instead. See github.com/pytorch/pytorch/pull/30531 for more information.",
-        )?;
-    }
+    let grad = without_gil(py, || Ok(tensor.grad()))?;
     grad.into_object(py)
 }
 

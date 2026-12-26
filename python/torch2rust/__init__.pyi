@@ -82,6 +82,7 @@ from torch2rust._C import is_grad_enabled as is_grad_enabled
 from torch2rust._C import is_inference_mode_enabled as is_inference_mode_enabled
 from torch2rust._C import is_storage as is_storage
 from torch2rust._C import is_tensor as is_tensor
+from torch2rust._C import is_warn_always_enabled as is_warn_always_enabled
 from torch2rust._C import jagged as jagged
 from torch2rust._C import layout as layout
 from torch2rust._C import load as load
@@ -102,6 +103,7 @@ from torch2rust._C import set_grad_enabled as set_grad_enabled
 from torch2rust._C import set_num_threads as set_num_threads
 from torch2rust._C import set_printoptions as set_printoptions
 from torch2rust._C import set_rng_state as set_rng_state
+from torch2rust._C import set_warn_always as set_warn_always
 from torch2rust._C import sparse_bsc as sparse_bsc
 from torch2rust._C import sparse_bsr as sparse_bsr
 from torch2rust._C import sparse_coo as sparse_coo

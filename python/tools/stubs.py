@@ -46,7 +46,7 @@ SOURCES = {
         C_STUB: "dtype layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError",
         FUNCTIONS_STUB: "is_floating_point is_complex get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
-        TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype",
+        TORCH / "__init__.py": "is_tensor is_storage typename set_default_dtype set_warn_always is_warn_always_enabled",
         TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
         TORCH / "_tensor_str.py": "get_printoptions set_printoptions",
         TORCH / "serialization.py": "load",
@@ -278,6 +278,7 @@ RENAMED = {
     "_TypeGuard": "TypeGuard",
     "_Node": "Node",
     "Dict": "dict",
+    "builtins.bool": "_bool",
     "bool": "_bool",
     "int": "_int",
     "float": "_float",

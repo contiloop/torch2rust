@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/Exceptions.h (missing: PyWarningHandler, LinAlgError, AcceleratorError, the errors of torch.distributed)
-//   partial torch/csrc/Exceptions.cpp (missing: PyWarningHandler, LinAlgError, AcceleratorError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.h (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, AcceleratorError, the errors of torch.distributed)
 
 //! Errors on their way from Rust to Python and back. This is the only place where a kind of error
 //! becomes an exception.
@@ -97,7 +97,24 @@ impl<T> OrRaise<T> for Result<T> {
 /// has that of the interpreter, because the owner of our lock may need the interpreter to go on.
 #[inline]
 pub fn without_gil<T: Send>(py: Python<'_>, run: impl FnOnce() -> Result<T> + Send) -> PyResult<T> {
-    match detached(py, || catch_unwind(AssertUnwindSafe(run))) {
+    let (result, pending) =
+        detached(py, || torch2rust_c10::warnings::collect(|| catch_unwind(AssertUnwindSafe(run))));
+    for warning in pending.into_iter().filter_map(torch2rust_c10::warnings::Pending::commit) {
+        let issued = match warning.category {
+            torch2rust::WarningCategory::UserWarning => warn(py, &warning.message),
+            torch2rust::WarningCategory::DeprecationWarning => PyErr::warn(
+                py,
+                &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(),
+                &CString::new(warning.message)?,
+                1,
+            ),
+        };
+        // Preserve the original failure if a filter also raised an exception.
+        if matches!(result, Ok(Ok(_))) {
+            issued?;
+        }
+    }
+    match result {
         Ok(result) => result.map_err(to_python),
         Err(panic) => Err(from_panic(panic)),
     }

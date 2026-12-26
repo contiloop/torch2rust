@@ -131,8 +131,9 @@ pub fn with_arguments<'t, R>(
     note: impl Fn(&mut Arguments<'t, '_>),
     operator: impl Fn() -> Result<R>,
 ) -> Result<R> {
+    let warnings = crate::warnings::defer();
     match run(&note, &operator) {
-        (_, true) => run_again(note, operator),
+        (_, true) => run_again(note, operator, &warnings),
         (result, false) => result,
     }
 }
@@ -145,9 +146,11 @@ const PATIENCE: Duration = Duration::from_secs(1);
 fn run_again<'t, R>(
     note: impl Fn(&mut Arguments<'t, '_>),
     operator: impl Fn() -> Result<R>,
+    warnings: &crate::warnings::Scope,
 ) -> Result<R> {
     let start = Instant::now();
     loop {
+        warnings.retry();
         let (result, must_repeat) = run(&note, &operator);
         if !must_repeat || start.elapsed() > PATIENCE {
             return result;

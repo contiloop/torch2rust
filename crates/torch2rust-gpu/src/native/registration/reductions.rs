@@ -79,12 +79,13 @@ kernel_family! { reductions
             aten::reduce_ops::norm_out(self_, p, dim, keepdim, None, out)
         },
         std_correction: |self_, dim, correction, keepdim| {
-            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+            aten::reduce_ops::std_var("std", self_, dim, correction, keepdim, |iter, correction| {
                 reduce_ops::variance_kernel(iter, correction, true)
             })
         },
         std_correction_out: |self_, dim, correction, keepdim, out| {
             aten::reduce_ops::std_var_out(
+                "std",
                 self_,
                 dim,
                 correction,
@@ -97,12 +98,13 @@ kernel_family! { reductions
             aten::reduce_ops::sum_out(self_, dim, keepdim, out, |iter| reduce_ops::sum_kernel(iter))
         },
         var_correction: |self_, dim, correction, keepdim| {
-            aten::reduce_ops::std_var(self_, dim, correction, keepdim, |iter, correction| {
+            aten::reduce_ops::std_var("var", self_, dim, correction, keepdim, |iter, correction| {
                 reduce_ops::variance_kernel(iter, correction, false)
             })
         },
         var_correction_out: |self_, dim, correction, keepdim, out| {
             aten::reduce_ops::std_var_out(
+                "var",
                 self_,
                 dim,
                 correction,

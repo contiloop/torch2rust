@@ -11,7 +11,7 @@ use crate::give::Outputs;
 use parking_lot::Mutex;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CString, c_char};
+use std::ffi::{CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::sync::Once;
 use torch2rust::{Error, ErrorKind, Result};
@@ -43,6 +43,48 @@ pub extern "C" fn t2r_last_error() -> *const c_char {
     LAST_ERROR.try_with(|error| error.borrow().as_ptr()).unwrap_or(c"".as_ptr())
 }
 
+/// Receives a category (UserWarning or DeprecationWarning), message and the caller's context.
+/// Both UTF-8 strings belong to the library and are valid only during the callback.
+pub type t2r_warning_handler = Option<
+    unsafe extern "C" fn(category: *const c_char, message: *const c_char, context: *mut c_void),
+>;
+
+/// Sets the process warning handler. NULL restores standard error. The callback may call the library.
+/// Calls on different threads can invoke it concurrently. The caller owns the callback and context
+/// and must keep both valid until replacement and completion of all calls that could use them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_set_warning_handler(
+    handler: t2r_warning_handler,
+    context: *mut c_void,
+) -> t2r_status {
+    let address = context.expose_provenance();
+    let callback = handler.map(|handler| {
+        std::sync::Arc::new(move |warning: &torch2rust::Warning| {
+            let category = match warning.category {
+                torch2rust::WarningCategory::UserWarning => c"UserWarning",
+                torch2rust::WarningCategory::DeprecationWarning => c"DeprecationWarning",
+            };
+            let message = CString::new(warning.message.replace('\0', "�")).unwrap();
+            // SAFETY: both strings live through the call. The caller guarantees the lifetime
+            // and thread safety of the callback and context, which we only pass back.
+            unsafe {
+                handler(
+                    category.as_ptr(),
+                    message.as_ptr(),
+                    std::ptr::with_exposed_provenance_mut(address),
+                )
+            };
+        }) as torch2rust::WarningHandler
+    });
+    // SAFETY: there are no output pointers.
+    unsafe {
+        returning((), || {
+            torch2rust::set_warning_handler(callback);
+            Ok(())
+        })
+    }
+}
+
 /// Runs the body of a function and hands its value to the outputs, which stay NULL or 0 if it fails.
 ///
 /// # Safety
@@ -56,7 +98,10 @@ pub unsafe fn returning<V, O: Outputs<V>>(
     unsafe { outputs.clear() };
     let result = inside(|| {
         outputs.check()?;
-        let value = body()?;
+        let value = {
+            let _warnings = torch2rust_c10::warnings::defer();
+            body()?
+        };
         // SAFETY: as above, and `check` has found that none is NULL.
         unsafe { outputs.write(value) }
     });

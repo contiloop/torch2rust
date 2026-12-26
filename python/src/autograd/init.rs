@@ -55,9 +55,17 @@ fn optional_tensors(object: &Bound<'_, PyAny>) -> PyResult<Vec<Option<Tensor>>> 
 }
 
 fn backward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    if !r.is_none(4) {
+        PyErr::warn(
+            r.py(),
+            &r.py().get_type::<pyo3::exceptions::PyFutureWarning>(),
+            c"`grad_variables` is deprecated. Use `grad_tensors` instead.",
+            1,
+        )?;
+    }
     if !r.is_none(4) && !r.is_none(1) {
         return Err(PyRuntimeError::new_err(
-            "`grad_variables` and `grad_tensors` (deprecated) arguments both passed to `backward()`. \
+            "`grad_tensors` and `grad_variables` (deprecated) arguments both passed to `backward()`. \
              Please only use `grad_tensors`.",
         ));
     }
@@ -79,6 +87,15 @@ fn grad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     }
     let outputs = tensors(&r.required(0)?)?;
     let inputs = tensors(&r.required(1)?)?;
+    if !r.get::<bool>(5)? {
+        PyErr::warn(
+            r.py(),
+            &r.py().get_type::<pyo3::exceptions::PyFutureWarning>(),
+            c"only_inputs argument is deprecated and is ignored now (defaults to True). To accumulate \
+             gradient for other parts of the graph, please use torch.autograd.backward.",
+            1,
+        )?;
+    }
     let gradients = r.object(2).map(|g| optional_tensors(&g)).transpose()?;
     let (retain_graph, create_graph) = (r.get(3)?, r.get(4)?);
     let (allow_unused, materialize_grads) = (r.get(6)?, r.get(8)?);

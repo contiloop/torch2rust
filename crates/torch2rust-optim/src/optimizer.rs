@@ -308,9 +308,12 @@ impl<A: Algorithm> Optimizer<A> {
         let address = |param: &Tensor| Arc::as_ptr(param.as_impl());
         let mut own = HashSet::new();
         for param in &group.params {
-            // PyTorch warns that this will be an error, and updates the parameter twice until then.
+            let unique = own.insert(address(param));
+            if !unique {
+                warn_duplicate();
+            }
             torch_check_value!(
-                own.insert(address(param)),
+                unique,
                 "optimizer contains a parameter group with duplicate parameters"
             );
         }
@@ -529,4 +532,12 @@ pub(crate) fn step_from(value: &IValue) -> Result<Tensor> {
         IValue::Tensor(step) => step.try_to((torch2rust_c10::DeviceType::CPU, ScalarType::Float)),
         number => Tensor::try_from_slice(&[number.try_to_double()? as f32], []),
     }
+}
+
+#[doc(hidden)]
+pub fn warn_duplicate() {
+    torch2rust_c10::torch_warn!(
+        "optimizer contains a parameter group with duplicate parameters; in future, this will cause \
+         an error; see github.com/pytorch/pytorch/issues/40967 for more information"
+    );
 }
