@@ -109,6 +109,7 @@ fn rust_name(function: &PythonFunction) -> String {
         Module::Torch => "torch",
         Module::Nn => "nn",
         Module::Linalg => "linalg",
+        Module::Special => "special",
     };
     format!("{place}_{}", function.name)
 }

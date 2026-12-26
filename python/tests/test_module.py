@@ -503,8 +503,10 @@ def test_all_reachable_missing_names():
 
 
 def test_inherited_missing_members_keep_the_defining_error():
-    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.Tensor\.erf yet"):
-        torch2rust.nn.Parameter.erf
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.Tensor\.align_as"):
+        torch2rust.nn.Parameter.align_as
     with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.Module\.compile.*TorchScript"):
         torch2rust.nn.Linear.compile
-    assert not hasattr(torch2rust.nn.Buffer, "erf")
+    assert not hasattr(torch2rust.nn.Buffer, "align_as")
+    assert torch2rust.nn.Parameter.erf is torch2rust.Tensor.erf
+    assert torch2rust.nn.Buffer.erf is torch2rust.Tensor.erf

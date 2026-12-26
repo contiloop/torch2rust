@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/TensorCompare.mm (missing: isin, isneginf, isposinf, nan_to_num)
+//   partial aten/src/ATen/native/mps/operations/TensorCompare.mm (missing: isin, nan_to_num)
 //   replaced aten/src/ATen/native/mps/kernels/TensorCompare.h
 //   replaced aten/src/ATen/native/mps/kernels/TensorCompare.metal
 //   replaced aten/src/ATen/native/cuda/ReduceArgMaxKernel.cu
 //   replaced aten/src/ATen/native/cuda/ReduceArgMinKernel.cu
 //   partial aten/src/ATen/native/cuda/TensorCompare.cpp (missing: isin)
-//   partial aten/src/ATen/native/cuda/TensorCompare.cu (missing: isneginf, isposinf)
+//   replaced aten/src/ATen/native/cuda/TensorCompare.cu
 
 //! Limits, choices, and the largest and smallest elements.
 

@@ -168,6 +168,9 @@ def promised_operators():
     for path in sorted(folder.glob("*.rs")):
         names.extend(re.search(r'pub const OPERATORS: &str = "(.*?)";', path.read_text(), re.S).group(1).split())
     for name in names:
+        if name.startswith("special_"):
+            yield "special", name.removeprefix("special_"), True
+            continue
         public = not name.startswith("_")
         yield "", name, public and hasattr(torch, name) and hasattr(torch._C._VariableFunctions, name)
         yield "Tensor", name, public and hasattr(torch.Tensor, name)

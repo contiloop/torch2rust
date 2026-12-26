@@ -335,6 +335,7 @@ impl<'a> Translator<'a> {
         }
         Ok(match expr {
             Expr::Int(value) => Value::new(value.to_string(), Ty::Int, Form::Owned),
+            Expr::Float(value) if *value == std::f64::consts::LN_2 => constant("M_LN2")?,
             Expr::Float(value) => Value::new(format!("{value:?}"), Ty::Float, Form::Owned),
             Expr::Bool(value) => Value::constant(*value),
             Expr::Str(value) => Value::new(format!("{value:?}"), Ty::Str, Form::Borrowed),

@@ -2,17 +2,134 @@
 
 #[path = "../Activation.rs"]
 mod activation;
-#[path = "../UnaryOps.rs"]
-mod unary_ops;
 #[path = "../BinaryKernel.rs"]
 mod binary_kernels;
 #[path = "../PointwiseOpsKernel.rs"]
 mod pointwise_kernels;
 #[path = "../TensorCompare.rs"]
 mod tensor_compare_kernels;
+#[path = "../UnaryOps.rs"]
+mod unary_ops;
+
+#[path = "../UnarySpecialOpsKernel.rs"]
+mod bessel;
+#[path = "../UnaryGammaKernels.rs"]
+mod gamma;
 
 kernel_family! { pointwise
     GpuKernels {
+        special_airy_ai_out: |it,_,_|bessel::run(it,bessel::Op::AiryAi),
+        special_bessel_j0_out: |it,_,_|bessel::run(it,bessel::Op::BesselJ0),
+        special_bessel_j1_out: |it,_,_|bessel::run(it,bessel::Op::BesselJ1),
+        special_bessel_y0_out: |it,_,_|bessel::run(it,bessel::Op::BesselY0),
+        special_bessel_y1_out: |it,_,_|bessel::run(it,bessel::Op::BesselY1),
+        special_modified_bessel_i0_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselI0),
+        special_modified_bessel_i1_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselI1),
+        special_modified_bessel_k0_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselK0),
+        special_modified_bessel_k1_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselK1),
+        special_scaled_modified_bessel_k0_out: |it,_,_|bessel::run(it,bessel::Op::ScaledModifiedBesselK0),
+        special_scaled_modified_bessel_k1_out: |it,_,_|bessel::run(it,bessel::Op::ScaledModifiedBesselK1),
+        special_spherical_bessel_j0_out: |it,_,_|bessel::run(it,bessel::Op::SphericalBesselJ0),
+
+        hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
+        isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
+        isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,
+        isin_scalar_tensor_out: torch2rust_aten::native::tensor_compare::isin_st,
+        frexp_tensor_out: torch2rust_aten::native::unary_ops::frexp_out,
+
+        mvlgamma_out: aten::unary_ops::mvlgamma_out,
+        digamma_out: |it,_,_| gamma::unary(it,gamma::Op::Digamma,0),
+        lgamma_out: |it,_,_| gamma::unary(it,gamma::Op::Lgamma,0),
+        i0_out: |it,_,_| gamma::unary(it,gamma::Op::I0,0),
+        special_i0e_out: |it,_,_| gamma::unary(it,gamma::Op::I0e,0),
+        special_i1_out: |it,_,_| gamma::unary(it,gamma::Op::I1,0),
+        special_i1e_out: |it,_,_| gamma::unary(it,gamma::Op::I1e,0),
+        igamma_out: |it,_,_,_| gamma::binary(it,gamma::Op::Igamma),
+        igammac_out: |it,_,_,_| gamma::binary(it,gamma::Op::Igammac),
+        special_zeta_out: |it,_,_,_| gamma::binary(it,gamma::Op::Zeta),
+        polygamma_out: |it,n,_,_| gamma::unary(it,gamma::Op::Polygamma,n),
+
+        logit: aten::unary_ops::logit,
+        logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
+        logit_out: |a,e,o|aten::unary_ops::logit_out(a,e,o,unary_ops::logit_kernel),
+        nan_to_num_out: |a,n,p,m,o|aten::unary_ops::nan_to_num_out(a,n,p,m,o,unary_ops::nan_to_num_kernel),
+        copysign_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::CopySign),
+        logaddexp_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::LogAddExp),
+        logaddexp2_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::LogAddExp2),
+        xlogy_outtensor: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::Xlogy),
+        special_xlog1py_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::Xlog1py),
+        nextafter_out: |it,_,_,_| binary_kernels::math_kernel(it,RealBinary::NextAfter),
+        logit_backward_grad_input: |it,_,_,eps,_|binary_kernels::logit_backward_kernel(it,eps),
+
+        erf_out: |it,_,_| unary_ops::special(it,Real::Erf),
+        erfc_out: |it,_,_| unary_ops::special(it,Real::Erfc),
+        erfinv_out: |it,_,_| unary_ops::special(it,Real::Erfinv),
+        special_entr_out: |it,_,_| unary_ops::special(it,Real::Entr),
+        special_ndtri_out: |it,_,_| unary_ops::special(it,Real::Ndtri),
+        special_log_ndtr_out: |it,_,_| unary_ops::special(it,Real::LogNdtr),
+        special_erfcx_out: |it,_,_| unary_ops::special(it,Real::Erfcx),
+        special_chebyshev_polynomial_t_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevT),
+        special_chebyshev_polynomial_u_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevU),
+        special_chebyshev_polynomial_v_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevV),
+        special_chebyshev_polynomial_w_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ChebyshevW),
+        special_hermite_polynomial_h_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::HermiteH),
+        special_hermite_polynomial_he_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::HermiteHe),
+        special_laguerre_polynomial_l_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::LaguerreL),
+        special_legendre_polynomial_p_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::LegendreP),
+        special_shifted_chebyshev_polynomial_t_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevT),
+        special_shifted_chebyshev_polynomial_u_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevU),
+        special_shifted_chebyshev_polynomial_v_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevV),
+        special_shifted_chebyshev_polynomial_w_out: |it,_,_,_| binary_kernels::polynomial_kernel(it,binary_kernels::Polynomial::ShiftedChebyshevW),
+
+        acos_out: |it,_,_| real_kernel(it,Real::Acos),
+        asin_out: |it,_,_| real_kernel(it,Real::Asin),
+        atan_out: |it,_,_| real_kernel(it,Real::Atan),
+        acosh_out: |it,_,_| real_kernel(it,Real::Acosh),
+        asinh_out: |it,_,_| real_kernel(it,Real::Asinh),
+        atanh_out: |it,_,_| real_kernel(it,Real::Atanh),
+        sinh_out: |it,_,_| real_kernel(it,Real::Sinh),
+        cosh_out: |it,_,_| real_kernel(it,Real::Cosh),
+        tan_out: |it,_,_| real_kernel(it,Real::Tan),
+        exp2_out: |it,_,_| real_kernel(it,Real::Exp2),
+        expm1_out: |it,_,_| real_kernel(it,Real::Expm1),
+        log2_out: |it,_,_| real_kernel(it,Real::Log2),
+        log10_out: |it,_,_| real_kernel(it,Real::Log10),
+        sinc_out: |it,_,_| real_kernel(it,Real::Sinc),
+        atan2_out: |it,_,_,_| real_binary_kernel(it,RealBinary::Atan2),
+        fmax_out: |it,_,_,_| binary_kernel(it,Binary::Fmax),
+        fmin_out: |it,_,_,_| binary_kernel(it,Binary::Fmin),
+        gcd_out: |it,_,_,_| binary_kernels::gcd_kernel(it,false),
+        lcm_out: |it,_,_,_| binary_kernels::gcd_kernel(it,true),
+        heaviside_out: |it,_,_,_| binary_kernel(it,Binary::Heaviside),
+        hypot_out: |it,_,_,_| real_binary_kernel(it,RealBinary::Hypot),
+        signbit_out: |it,_,_| unary_ops::classify(it,None),
+        isposinf_out: |it,_,_| unary_ops::classify(it,Some(true)),
+        isneginf_out: |it,_,_| unary_ops::classify(it,Some(false)),
+        __lshift__: torch2rust_aten::ops::bitwise_left_shift::call,
+        __lshift___scalar: torch2rust_aten::ops::bitwise_left_shift_tensor_scalar::call,
+        __ilshift__: torch2rust_aten::ops::bitwise_left_shift_::call,
+        __ilshift___scalar: torch2rust_aten::ops::bitwise_left_shift__tensor_scalar::call,
+        __rshift__: torch2rust_aten::ops::bitwise_right_shift::call,
+        __rshift___scalar: torch2rust_aten::ops::bitwise_right_shift_tensor_scalar::call,
+        __irshift__: torch2rust_aten::ops::bitwise_right_shift_::call,
+        __irshift___scalar: torch2rust_aten::ops::bitwise_right_shift__tensor_scalar::call,
+        bitwise_and_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::And),
+        bitwise_or_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Or),
+        bitwise_xor_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Xor),
+        bitwise_left_shift_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::LeftShift),
+        bitwise_right_shift_tensor_out: |iter,_,_,_| binary_kernels::bits(iter,binary_kernels::Bits::RightShift),
+        bitwise_not_out: |iter,_,_| binary_kernels::bits(iter,binary_kernels::Bits::Not),
+
+        frac_out: |iter,_,_| real_kernel(iter,Real::Frac),
+        trunc_out: |iter,a,out| aten::unary_ops::integer_no_op_out(iter,a,out,|iter| real_kernel(iter,Real::Trunc)),
+        remainder_tensor_out: |iter,_,_,_| binary_kernels::remainder_kernel(iter,true),
+        fmod_tensor_out: |iter,_,_,_| binary_kernels::remainder_kernel(iter,false),
+        floor_divide: aten::binary_ops::floor_divide,
+        floor_divide_: aten::binary_ops::floor_divide_,
+        floor_divide_out: aten::binary_ops::floor_divide_out,
+        remainder_scalar_tensor: aten::binary_ops::remainder_scalar_tensor,
+        rsub: aten::binary_ops::rsub,
+
         angle: aten::unary_ops::angle,
         angle_out: |x,out| aten::unary_ops::angle_out(x,out,|iter|complex::pointwise(iter,complex::Op::Angle,None)),
         complex_out: |a,b,out| tensor_factories::complex_out(a,b,out,|iter|complex::pointwise(iter,complex::Op::Complex,None)),
@@ -111,6 +228,11 @@ kernel_family! { pointwise
                 unary_kernel(iter, Unary::LogicalNot)
             })
         },
+        logical_xor_out: |self_, other, out| {
+            aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
+                binary_kernel(iter, Binary::LogicalXor)
+            })
+        },
         logical_or_out: |self_, other, out| {
             aten::binary_ops::comparison_op_out(self_, other, out, |iter| {
                 binary_kernel(iter, Binary::LogicalOr)
@@ -140,7 +262,13 @@ kernel_family! { pointwise
         reciprocal_out: |iter, _, _| real_kernel(iter, Real::Reciprocal),
         relu: aten::activation::relu,
         relu_: aten::activation::relu_,
-        round_decimals_out: |iter, _, decimals, _| unary_ops::round_decimals_kernel(iter, decimals),
+        round_decimals_out: |iter, a, decimals, out| {
+            if decimals == 0 {
+                aten::unary_ops::integer_no_op_out(iter, a, out, |it| real_kernel(it, Real::Round))
+            } else {
+                unary_ops::round_decimals_kernel(iter, decimals)
+            }
+        },
         round_out: |iter, self_, out| {
             aten::unary_ops::integer_no_op_out(iter, self_, out, |iter| {
                 real_kernel(iter, Real::Round)

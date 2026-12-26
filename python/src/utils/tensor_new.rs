@@ -175,7 +175,11 @@ fn unpack_bool(object: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 /// A tensor on the CPU with the numbers of nested sequences.
-fn from_sequence(data: &Bound<'_, PyAny>, sizes: &[i64], dtype: ScalarType) -> PyResult<Tensor> {
+pub(super) fn from_sequence(
+    data: &Bound<'_, PyAny>,
+    sizes: &[i64],
+    dtype: ScalarType,
+) -> PyResult<Tensor> {
     dtype.check_storage_supported().or_raise()?;
     let py = data.py();
     let capacity = sizes.iter().product::<i64>() as usize;

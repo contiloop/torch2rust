@@ -5,6 +5,14 @@ from suites.gpu_ops import LAYOUTS, SIZES, T, call
 
 
 def elementwise():
+    for dtype in ("uint8", "int8", "int16", "int32", "int64"):
+        x = T([3, 33], dtype, "stepped")
+        for op in ("fmod.Tensor", "remainder.Tensor"):
+            yield call(op, self=x, other=T([3, 1], dtype) | {"value": [2, 3, 7]})
+    for dtype in ("float16", "bfloat16"):
+        a = T([4], dtype) | {"value": [1.5, -2.0, 2.0, -0.5]}
+        b = T([4], dtype) | {"value": [1.0, 1.0, -2.0, -0.25]}
+        yield call("nextafter", self=a, other=b) | {"device_reference": True}
     for dtype in ("float16", "bfloat16", "int8", "int16"):
         x = T([3, 33], dtype, "stepped")
         yield call("add.Tensor", self=x, other=T([33], dtype))
