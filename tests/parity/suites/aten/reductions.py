@@ -153,3 +153,18 @@ def paired_extrema():
         yield call("aminmax.out", "cpu", self=x, dim=dim, min=T([0]), max=T([0]))
         yield call("_aminmax", "cpu", self=x)
         yield call("_aminmax.dim", "cpu", self=x, dim=dim)
+
+
+def order_statistics():
+    for shape in ([], [0], [2, 0, 3], [2, 3], [2, 4]):
+        x = T(shape)
+        for name in ("median", "nanmedian"):
+            yield call(name, "cpu", self=x)
+            yield call(name + ".dim", "cpu", self=x, dim=-1)
+            yield call(name + ".dim_values", "cpu", self=x, dim=-1, keepdim=True, values=T([0]), indices=T([0], "int64"))
+        for name, extra in (("kthvalue", {"k": 1}), ("mode", {})):
+            yield call(name, "cpu", self=x, dim=-1, **extra)
+            yield call(name + ".values", "cpu", self=x, dim=-1, keepdim=True, values=T([0]), indices=T([0], "int64"), **extra)
+    for name in ("median.dim", "nanmedian.dim", "mode"):
+        yield call(name, "cpu", self=T([6], value=[2, 1, 2, 5, 1, 6]), dim=0)
+    yield call("kthvalue", "cpu", self=T([3]), k=4)

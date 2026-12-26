@@ -62,6 +62,10 @@ kernel_family! { reductions
         var_out: reduce_ops::var_out,
     }
     CompositeExplicitAutogradKernels {
+        median_dim: |x,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Median(false)),
+        nanmedian_dim: |x,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Median(true)),
+        kthvalue: |x,n,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Kth(n)),
+        mode_values: |x,d,k,v,i| sorting::select_out(x,d,k,sorting::Statistic::Mode,v,i),
         cummax: |x,d| reduce_ops::cumextreme(x,d,true),
         cummin: |x,d| reduce_ops::cumextreme(x,d,false),
         cummax_out: |x,d,v,i| reduce_ops::cumextreme_out(x,d,v,i,true),
@@ -88,6 +92,12 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        median: |x| sorting::median_all(x,false),
+        nanmedian: |x| sorting::median_all(x,true),
+        median_dim_values: |x,d,k,v,i| sorting::select_out(x,d,k,sorting::Statistic::Median(false),v,i),
+        nanmedian_dim_values: |x,d,k,v,i| sorting::select_out(x,d,k,sorting::Statistic::Median(true),v,i),
+        kthvalue_values: |x,n,d,k,v,i| sorting::select_out(x,d,k,sorting::Statistic::Kth(n),v,i),
+        mode: |x,d,k| sorting::select_stat(x,d,k,sorting::Statistic::Mode),
         _aminmax: reduce_ops::deprecated_aminmax,
         _aminmax_dim: reduce_ops::deprecated_aminmax_dim,
         std_mean_correction: |x,d,c,k| reduce_ops::paired_stats(x,d,c,k,true),

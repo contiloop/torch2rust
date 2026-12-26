@@ -3,6 +3,12 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "median" [M], |x| ops::median::call(&x[0]);
+    "nanmedian" [M], |x| ops::nanmedian::call(&x[0]);
+    "median.dim" [M], |x| ops::median_dim::call(&x[0],1,false).map(|pair| pair.0);
+    "nanmedian.dim" [M], |x| ops::nanmedian_dim::call(&x[0],1,false).map(|pair| pair.0);
+    "kthvalue" [M], |x| ops::kthvalue::call(&x[0],1,1,false).map(|pair| pair.0);
+    "mode" [M], |x| ops::mode::call(&x[0],1,false).map(|pair| pair.0);
     "aminmax" [M], |x| ops::aminmax::call(&x[0],Some(1),false).map(|pair| pair.0);
     "std_mean" [M], |x| ops::std_mean::call(&x[0],true).map(|pair| pair.0);
     "var_mean" [M], |x| ops::var_mean::call(&x[0],true).map(|pair| pair.0);

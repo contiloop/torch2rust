@@ -7,6 +7,12 @@ mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        median: |x| torch2rust_aten::native::sorting::median_all(x,false),
+        nanmedian: |x| torch2rust_aten::native::sorting::median_all(x,true),
+        median_dim_values: |x,d,k,v,i| torch2rust_aten::native::sorting::select_out(x,d,k,torch2rust_aten::native::sorting::Statistic::Median(false),v,i),
+        nanmedian_dim_values: |x,d,k,v,i| torch2rust_aten::native::sorting::select_out(x,d,k,torch2rust_aten::native::sorting::Statistic::Median(true),v,i),
+        kthvalue_values: |x,n,d,k,v,i| torch2rust_aten::native::sorting::select_out(x,d,k,torch2rust_aten::native::sorting::Statistic::Kth(n),v,i),
+        mode: |x,d,k| torch2rust_aten::native::sorting::select_stat(x,d,k,torch2rust_aten::native::sorting::Statistic::Mode),
         aminmax_out: torch2rust_aten::native::reduce_ops::aminmax_out,
         _aminmax: torch2rust_aten::native::reduce_ops::deprecated_aminmax,
         _aminmax_dim: torch2rust_aten::native::reduce_ops::deprecated_aminmax_dim,

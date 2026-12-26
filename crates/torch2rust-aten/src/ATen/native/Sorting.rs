@@ -133,3 +133,141 @@ pub fn msort_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
         ops::empty::call(&[0], Some(ScalarType::Long), None, Some(x.device()), None, None)?;
     Ok(sort_values(x, 0, false, out, &indices)?.0)
 }
+
+#[derive(Clone, Copy)]
+pub enum Statistic {
+    Kth(i64),
+    Median(bool),
+    Mode,
+}
+
+pub fn median_all(x: &Tensor, ignore_nan: bool) -> Result<Tensor> {
+    if x.numel() == 0 {
+        let nan = ops::full::call(
+            &[],
+            f64::NAN.into(),
+            Some(ScalarType::Float),
+            None,
+            Some(x.device()),
+            None,
+        )?;
+        return nan.try_to(x.dtype());
+    }
+    let flat = ops::reshape::call(x, &[-1])?;
+    Ok(select_stat(&flat, 0, false, Statistic::Median(ignore_nan))?.0)
+}
+
+pub fn select_stat(x: &Tensor, dim: i64, keep: bool, kind: Statistic) -> Result<(Tensor, Tensor)> {
+    let empty = |dtype| ops::empty::call(&[0], Some(dtype), None, Some(x.device()), None, None);
+    select_out(x, dim, keep, kind, &empty(x.dtype())?, &empty(ScalarType::Long)?)
+}
+
+/// In a sorted line the length of the run ending at a position is its
+/// distance from the most recent change plus one. The first largest length
+/// picks the smallest mode, at the last position of its run.
+fn mode_position(sorted: &Tensor, dim: i64, n: i64) -> Result<Tensor> {
+    let left = ops::narrow::call(sorted, dim, 0, n - 1)?;
+    let right = ops::narrow::call(sorted, dim, 1, n - 1)?;
+    let changed = left.try_ne(&right)?;
+    let mut shape = DimVector::from_elem(1, sorted.dim() as usize);
+    shape[dim as usize] = n;
+    let range =
+        ops::arange::call(n.into(), Some(ScalarType::Long), None, Some(sorted.device()), None)?;
+    let positions = ops::view::call(&range, &shape)?;
+    let starts = ops::where_scalarother::call(
+        &changed,
+        &ops::narrow::call(&positions, dim, 1, n - 1)?,
+        0.into(),
+    )?;
+    let mut first = sorted.sizes();
+    first[dim as usize] = 1;
+    let zero = ops::zeros::call(&first, Some(ScalarType::Long), None, Some(sorted.device()), None)?;
+    let starts = ops::cat::call(&[zero, starts], dim)?;
+    let latest = ops::cummax::call(&starts, dim)?.0;
+    ops::argmax::call(&positions.try_sub(&latest)?, Some(dim), true)
+}
+
+pub fn select_out(
+    x: &Tensor,
+    dim: i64,
+    keep: bool,
+    kind: Statistic,
+    values: &Tensor,
+    indices: &Tensor,
+) -> Result<(Tensor, Tensor)> {
+    use super::reduce_ops_utils::zero_numel_check_dims;
+    use super::resize::resize_output;
+    let dim = maybe_wrap_dim(dim, x.dim(), true)?;
+    let name = match kind {
+        Statistic::Kth(_) => "kthvalue",
+        Statistic::Median(true) => "nanmedian",
+        Statistic::Median(false) => "median",
+        Statistic::Mode => "mode",
+    };
+    zero_numel_check_dims(x, dim, name)?;
+    let n = x.sizes().get(dim as usize).copied().unwrap_or(1);
+    if let Statistic::Kth(k) = kind {
+        torch_check!(
+            (1..=n).contains(&k),
+            "kthvalue(): selected number k out of range for dimension {dim}"
+        );
+        crate::memory_overlap::assert_no_overlap(values, x)?;
+    }
+    torch_check!(
+        values.dtype() == x.dtype()
+            && indices.dtype() == ScalarType::Long
+            && values.device() == x.device()
+            && indices.device() == x.device(),
+        "invalid output type or device for {name}"
+    );
+    torch2rust_c10::torch_check_not_implemented!(
+        !x.is_complex()
+            && !x.dtype().is_barebones_unsigned_type()
+            && (matches!(kind, Statistic::Mode) || x.dtype() != ScalarType::Bool),
+        "{name} not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    let (v, i) = if x.dim() == 0 {
+        (
+            x.shallow_clone(),
+            ops::zeros::call(&[], Some(ScalarType::Long), None, Some(x.device()), None)?,
+        )
+    } else {
+        let (sorted, order) = ops::sort_stable::call(x, Some(true), dim, false)?;
+        let position = match kind {
+            Statistic::Mode => Some(mode_position(&sorted, dim, n)?),
+            Statistic::Median(ignore) if x.is_floating_point() => {
+                let valid = ops::logical_not::call(&ops::isnan::call(&sorted)?)?;
+                let count = ops::sum_dim_intlist::call(&valid, Some(&[dim]), true, None)?;
+                Some(if ignore {
+                    ops::clamp_min::call(&count.try_sub_scalar(1)?, 0.into())?
+                        .try_div_scalar_mode(2, Some("floor"))?
+                } else {
+                    ops::where_scalarself::call(
+                        &count.try_eq_scalar(n)?,
+                        ((n - 1) / 2).into(),
+                        &count,
+                    )?
+                })
+            }
+            _ => None,
+        };
+        let take = |source: &Tensor| {
+            let result = match &position {
+                Some(index) => ops::gather::call(source, dim, index, false)?,
+                None => {
+                    let rank = if let Statistic::Kth(k) = kind { k - 1 } else { (n - 1) / 2 };
+                    ops::narrow::call(source, dim, rank, 1)?
+                }
+            };
+            if keep { Ok(result) } else { ops::squeeze_dim::call(&result, dim) }
+        };
+        (take(&sorted)?, take(&order)?)
+    };
+    for (dst, src) in [(values, &v), (indices, &i)] {
+        resize_output(dst, &src.sizes())?;
+        ops::copy_::call(dst, src, false)?;
+    }
+    Ok((values.shallow_clone(), indices.shallow_clone()))
+}
