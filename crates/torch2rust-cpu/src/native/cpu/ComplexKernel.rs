@@ -82,7 +82,13 @@ pub fn function(iter: &TensorIterator, op: &str) -> Result<()> {
             "Expm1" => {
                 Z::new(a.exp_m1() * b.cos() - 2. * (b / 2.).sin().powi(2), a.exp() * b.sin())
             }
-            "Log2" => x.ln() * Z::new(std::f64::consts::LOG2_E, 0.),
+            // macOS uses complex multiplication for the change of base, so
+            // log2(0+0j) has a NaN imaginary part. Linux scales each part.
+            "Log2" if cfg!(target_os = "macos") => x.ln() * Z::new(std::f64::consts::LOG2_E, 0.),
+            "Log2" => {
+                let y=x.ln();
+                Z::new(y.re*std::f64::consts::LOG2_E,y.im*std::f64::consts::LOG2_E)
+            }
             "Log10" => {
                 let y=x.ln();
                 Z::new(y.re*std::f64::consts::LOG10_E,y.im*std::f64::consts::LOG10_E)
