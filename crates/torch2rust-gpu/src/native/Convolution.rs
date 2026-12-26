@@ -941,7 +941,8 @@ fn weight_gradient_each(
         }
         // A part can contain hundreds of rows. Keep the low bits across rows, especially
         // when gradients of different images nearly cancel.
-        let mut sum = (0.0f32, 0.0f32);
+        let mut sum = 0.0f32;
+        let mut lost = 0.0f32;
         for row in first..end {
             let y = row % shape[OUTPUT_HEIGHT];
             let image = row / shape[OUTPUT_HEIGHT] * shape[GROUPS] + group;
@@ -960,10 +961,12 @@ fn weight_gradient_each(
                         );
                     }
                 }
-                sum = winograd::add_exactly(sum, (row_sum, 0.0f32));
+                let next = winograd::add_exactly((sum, lost), (row_sum, 0.0f32));
+                sum = next.0;
+                lost = next.1;
             }
         }
-        out[index as usize] = winograd::round_sum(sum);
+        out[index as usize] = winograd::round_sum((sum, lost));
     }
 }
 
