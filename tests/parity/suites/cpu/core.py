@@ -26,7 +26,7 @@ def numeric_types():
                 yield call(name, self=x, other=y)
             for name in ("abs", "neg", "sign", "square", "ceil", "floor", "round", "sqrt", "rsqrt", "exp",
                          "log", "log1p", "sin", "cos", "tanh", "reciprocal", "sigmoid", "relu", "silu", "gelu",
-                         "logical_not", "sum", "prod", "mean", "max", "min", "any", "all"):
+                         "logical_not", "nonzero", "sum", "prod", "mean", "max", "min", "any", "all"):
                 yield call(name, self=x)
             yield call("clamp", self=x, min=1, max=3)
             yield call("where.self", condition=y.bool(), self=x, other=y)
@@ -174,9 +174,9 @@ def layer_types(dtype):
     yield call("all.dim", self=x, dim=0)
     yield call("lerp.Scalar", self=x, end=grad, weight=0.5)
     yield call("max_pool2d", self=image, kernel_size=[2, 2])
+    values = dict(query=image, key=image, value=image)
+    yield call("_scaled_dot_product_flash_attention_for_cpu", **values)
     if not dtype.is_floating_point:
         # Floating versions use real saved statistics in reduced_layers and attentions.
-        values = dict(query=image, key=image, value=image)
-        yield call("_scaled_dot_product_flash_attention_for_cpu", **values)
         yield call("_scaled_dot_product_flash_attention_for_cpu_backward", **values, grad_out=image,
                    out=image, logsumexp=torch.ones(1, 1, 3), dropout_p=0., is_causal=False)

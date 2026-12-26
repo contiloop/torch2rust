@@ -621,3 +621,14 @@ def test_default_half(name):
             m.set_default_dtype(old)
 
     same(default)
+
+
+@pytest.mark.parametrize("size", [1, 8, 129])
+@pytest.mark.parametrize("value", [-65537.0, -129.0, -1.5, 65536.0, 65537.0])
+def test_uint16_cast(value, size):
+    # Some vector paths clamp negatives to zero. Truncation followed by keeping
+    # the low 16 bits agrees with the scalar path, including at both boundaries.
+    expected = torch.tensor([value], dtype=torch.float32).to(torch.uint16).item()
+    assert expected == int(value) % (1 << 16)
+    tensor = torch2rust.tensor([value] * size, dtype=torch2rust.float32)
+    assert tensor.to(torch2rust.uint16).tolist() == [expected] * size

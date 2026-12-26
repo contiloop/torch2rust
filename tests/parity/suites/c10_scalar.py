@@ -43,13 +43,13 @@ def casts():
     negative = [-1.0, -1.5, -100.0]
     for source in DTYPES:
         for target in DTYPES:
-            wraps = target.is_signed or target == torch.uint8
+            wraps = target.is_signed or target in (torch.uint8, torch.uint16)
             keeps_sign = source.is_signed or source.is_complex
             numbers = values + (negative if wraps and keeps_sign else [])
             tensor = torch.tensor(numbers, dtype=torch.float64).to(source)
 
             # One element at a time: the copy kernel converts longer tensors with vector
-            # instructions, which turn negative numbers into 0 instead of wrapping for uint8.
+            # instructions, which turn negative numbers into 0 instead of wrapping for uint8 and uint16.
             def cast(self, target=target):
                 return torch.cat([element.to(target) for element in self.split(1)])
 

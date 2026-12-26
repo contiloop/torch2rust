@@ -93,7 +93,7 @@ cast_to_integer! {
     i16, via i32;
     i32, via i32;
     i64, via i64;
-    u16, via u32;
+    u16, via i32;
     u32, via u32;
     u64, via u64;
 }

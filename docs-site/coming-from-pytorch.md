@@ -75,8 +75,9 @@ of the operator or the other path says:
   but Python's `pickle.loads` looks for a dtype on untyped storage. Here both round trips preserve the dtype.
 - **Fused SGD on the CPU in float16 and bfloat16.** PyTorch 2.12.1 leaves full vectors of parameters
   unchanged and can read past the momentum buffer. Here every element gets the update specified by SGD.
-- **Negative numbers to `uint8`.** C++ does not define this conversion. On some processors, PyTorch gives 255 for -1.0 in a
-  short tensor and 0 in a long one. Here the number always wraps around, on every device:
+- **Negative numbers to `uint8` and `uint16`.** On some processors, PyTorch converts -1.0 to 255 or 65535
+  in a short tensor and to 0 in a long one. Here both conversions follow the scalar path and keep the low
+  bits of the truncated integer. Only the CPU supports `uint16` here.
 
   ```python
   import torch2rust as torch
