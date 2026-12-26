@@ -39,6 +39,19 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        special_airy_ai_out: |it,_,_|elementwise(it,real(|x|reference_bessel("airy_ai",x))),
+        special_bessel_j0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_j0",x))),
+        special_bessel_j1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_j1",x))),
+        special_bessel_y0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_y0",x))),
+        special_bessel_y1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_y1",x))),
+        special_modified_bessel_i0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("modified_bessel_i0",x))),
+        special_modified_bessel_i1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("modified_bessel_i1",x))),
+        special_modified_bessel_k0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("modified_bessel_k0",x))),
+        special_modified_bessel_k1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("modified_bessel_k1",x))),
+        special_scaled_modified_bessel_k0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("scaled_modified_bessel_k0",x))),
+        special_scaled_modified_bessel_k1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("scaled_modified_bessel_k1",x))),
+        special_spherical_bessel_j0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("spherical_bessel_j0",x))),
+
         hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
         isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
         isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,
@@ -571,4 +584,71 @@ fn reference_gamma(op: &str, x: f64, y: f64) -> f64 {
         }
         _ => unreachable!(),
     }
+}
+
+fn reference_bessel(name: &str, x: f64) -> f64 {
+    use std::f64::consts::PI;
+    if name == "spherical_bessel_j0" {
+        return if x == 0. { 1. } else { x.sin() / x };
+    }
+    if name == "airy_ai" {
+        // Power series of y''=x*y with the Airy initial conditions.
+        let mut a = 0.355_028_053_887_817_2;
+        let mut b = -0.258_819_403_792_806_8 * x;
+        for k in (1..30).rev() {
+            let n = f64::from(k * 3);
+            a = 0.355_028_053_887_817_2 + a * x.powi(3) / (n * (n - 1.));
+            b = -0.258_819_403_792_806_8 * x + b * x.powi(3) / (n * (n + 1.));
+        }
+        return a + b;
+    }
+    let first = name.ends_with('1');
+    if name.contains("bessel_i") {
+        return reference_gamma(if first { "I1" } else { "I0" }, x, 0.);
+    }
+    if name.contains("bessel_k") {
+        if x == 0. {
+            return f64::INFINITY;
+        }
+        if x < 0. {
+            return f64::NAN;
+        }
+        let shift = if name.starts_with("scaled") { 1. } else { 0. };
+        return (0..512)
+            .map(|i| {
+                let c = ((f64::from(i) + 0.5) / 32.).cosh();
+                (x * (shift - c)).exp() * if first { c } else { 1. }
+            })
+            .sum::<f64>()
+            / 32.;
+    }
+    let mut j0 = 1.;
+    let mut j1 = 0.;
+    let mut harmonic = 0.;
+    let mut correction = 0.;
+    let mut derivative = 0.;
+    let mut term = 1.;
+    for i in 1..50 {
+        let k = f64::from(i);
+        term *= -x * x / (4. * k * k);
+        j0 += term;
+        j1 -= 2. * k * term / x;
+        harmonic += 1. / k;
+        correction -= term * harmonic;
+        derivative -= 2. * k * term * harmonic / x;
+    }
+    if name.contains("bessel_j") {
+        return if first && x != 0. {
+            j1
+        } else if first {
+            0.
+        } else {
+            j0
+        };
+    }
+    if x == 0. {
+        return f64::NEG_INFINITY;
+    }
+    let c = (x / 2.).ln() - reference_gamma("Digamma", 1., 0.);
+    2. / PI * if first { c * j1 - j0 / x - derivative } else { c * j0 + correction }
 }

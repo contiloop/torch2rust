@@ -37,7 +37,6 @@ PROMISED = {
     "Generator": "manual_seed seed initial_seed get_state set_state device clone_state",
     "autograd": "backward grad no_grad enable_grad set_grad_enabled inference_mode",
     "linalg": "vector_norm",
-    "special": "erf erfc erfinv erfcx expit expm1 exp2 sinc log1p ndtr ndtri log_ndtr entr round chebyshev_polynomial_t chebyshev_polynomial_u chebyshev_polynomial_v chebyshev_polynomial_w hermite_polynomial_h hermite_polynomial_he laguerre_polynomial_l legendre_polynomial_p shifted_chebyshev_polynomial_t shifted_chebyshev_polynomial_u shifted_chebyshev_polynomial_v shifted_chebyshev_polynomial_w",
     "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten Linear Dropout ReLU GELU "
     "SiLU Sigmoid Tanh LeakyReLU Softmax LogSoftmax CrossEntropyLoss NLLLoss MSELoss BCEWithLogitsLoss L1Loss "
     "LayerNorm GroupNorm Embedding MultiheadAttention TransformerEncoderLayer TransformerEncoder "
@@ -169,6 +168,9 @@ def promised_operators():
     for path in sorted(folder.glob("*.rs")):
         names.extend(re.search(r'pub const OPERATORS: &str = "(.*?)";', path.read_text(), re.S).group(1).split())
     for name in names:
+        if name.startswith("special_"):
+            yield "special", name.removeprefix("special_"), True
+            continue
         public = not name.startswith("_")
         yield "", name, public and hasattr(torch, name) and hasattr(torch._C._VariableFunctions, name)
         yield "Tensor", name, public and hasattr(torch.Tensor, name)

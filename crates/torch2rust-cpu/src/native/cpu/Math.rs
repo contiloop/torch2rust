@@ -185,6 +185,10 @@ pub fn bessel_i(x: f64, first: bool, scaled: bool) -> f64 {
     y
 }
 
+fn converted<T: Into<f64>>(x: T) -> f64 {
+    x.into()
+}
+
 use super::loops::{binary_kernel, grain, unary_kernel};
 use torch2rust_aten::{TensorIterator, at_dispatch_floating_types};
 use torch2rust_c10::type_cast::Cast;
@@ -206,7 +210,7 @@ pub enum Op {
 pub fn unary(it: &mut TensorIterator, op: Op, order: i64) -> Result<()> {
     at_dispatch_floating_types!(it.dtype(0),"special_cpu",[Half:f16,BFloat16:bf16],T=>{
         unary_kernel(it,grain::FUNCTION,|x:T|{
-            let v=f64::from(x);
+            let v=converted(x);
             let y=match op{
                 Op::Digamma=>digamma(v),Op::Lgamma=>lgamma(v),Op::Polygamma=>polygamma(order,v),
                 Op::I0|Op::I1|Op::I0e|Op::I1e=>bessel_i(v,matches!(op,Op::I1|Op::I1e),matches!(op,Op::I0e|Op::I1e)),
@@ -219,10 +223,118 @@ pub fn unary(it: &mut TensorIterator, op: Op, order: i64) -> Result<()> {
 pub fn binary(it: &mut TensorIterator, op: Op) -> Result<()> {
     if matches!(op, Op::Zeta) {
         return at_dispatch_floating_types!(it.common_dtype(),"zeta_cpu",T=>{
-            binary_kernel(it,grain::FUNCTION,|a:T,b:T|zeta(a as f64,b as f64) as T)
+            binary_kernel(it,grain::FUNCTION,|a:T,b:T|T::from_scalar(zeta(converted(a),converted(b)).into()))
         });
     }
     at_dispatch_floating_types!(it.common_dtype(),"igamma_cpu",[Half:f16,BFloat16:bf16],T=>{
-        binary_kernel(it,grain::FUNCTION,|a:T,b:T|T::from_scalar(igamma(f64::from(a),f64::from(b),matches!(op,Op::Igammac)).into()))
+        binary_kernel(it,grain::FUNCTION,|a:T,b:T|T::from_scalar(igamma(converted(a),converted(b),matches!(op,Op::Igammac)).into()))
+    })
+}
+
+use torch2rust_aten::native::math::*;
+
+fn horner(x: f64, coef: &[f64]) -> f64 {
+    coef.iter().fold(0., |v, c| v * x + c)
+}
+fn chebyshev(x: f64, coef: &[f64]) -> f64 {
+    let (mut a, mut b, mut c) = (0., 0., 0.);
+    for v in coef {
+        (a, b, c) = (v + x * a - b, a, b);
+    }
+    (a - c) * 0.5
+}
+
+pub fn airy(x: f64) -> f64 {
+    if !x.is_finite() {
+        return f64::NAN;
+    }
+    if x > 103.892 {
+        return 0.;
+    }
+    let t = 2. * x.abs() * x.abs().sqrt() / 3.;
+    let z = 1. / t;
+    let scale = 1. / (PI * x.abs().sqrt()).sqrt();
+    if x < -2.09 {
+        let w = z * z;
+        let (s, c) = (t + PI / 4.).sin_cos();
+        return scale
+            * (s * (1. + w * horner(w, AI_AFN) / horner(w, AI_AFD))
+                - c * z * horner(w, AI_AGN) / horner(w, AI_AGD));
+    }
+    if x >= 2.09 {
+        return scale * 0.5 * horner(z, AI_AN) / horner(z, AI_AD) * (-t).exp();
+    }
+    let mut u = 0.355_028_053_887_817_2;
+    let mut v = -0.258_819_403_792_806_8 * x;
+    let mut sum = u + v;
+    for k in 1..20 {
+        let n = f64::from(3 * k);
+        u *= x * x * x / (n * (n - 1.));
+        v *= x * x * x / (n * (n + 1.));
+        sum += u + v;
+    }
+    sum
+}
+
+pub fn bessel_jy(x: f64, first: bool, y: bool) -> f64 {
+    if x < 0. {
+        if y {
+            return f64::NAN;
+        }
+        return if first { -bessel_jy(-x, true, false) } else { bessel_jy(-x, false, false) };
+    }
+    if x <= 5. {
+        let t = x * x;
+        let j = if first {
+            x * (t - 14.681_970_642_123_893) * (t - 49.218_456_321_694_6) * horner(t, J1_RP)
+                / horner(t, J1_RQ)
+        } else {
+            (t - 5.783_185_962_946_784) * (t - 30.471_262_343_662_087) * horner(t, J0_RP)
+                / horner(t, J0_RQ)
+        };
+        if !y {
+            return j;
+        }
+        if x == 0. {
+            return f64::NEG_INFINITY;
+        }
+        return if first {
+            x * horner(t, Y1_YP) / horner(t, Y1_YQ) + 2. / PI * (j * x.ln() - 1. / x)
+        } else {
+            horner(t, Y0_YP) / horner(t, Y0_YQ) + 2. / PI * x.ln() * j
+        };
+    }
+    let (pp, pq, qp, qq) =
+        if first { (J1_PP, J1_PQ, J1_QP, J1_QQ) } else { (J0_PP, J0_PQ, J0_QP, J0_QQ) };
+    let t = 25. / (x * x);
+    let p = horner(t, pp) / horner(t, pq);
+    let q = 5. / x * horner(t, qp) / horner(t, qq);
+    let (s, c) = (x - if first { 3. * PI / 4. } else { PI / 4. }).sin_cos();
+    (if y { p * s + q * c } else { p * c - q * s }) * (2. / PI / x).sqrt()
+}
+pub fn bessel_k(x: f64, first: bool, scaled: bool) -> f64 {
+    if x < 0. {
+        return f64::NAN;
+    }
+    if x == 0. {
+        return f64::INFINITY;
+    }
+    if x <= 2. {
+        let log = (x * 0.5).ln() * bessel_i(x, first, false);
+        let value = if first {
+            chebyshev(x * x - 2., K1_A) / x + log
+        } else {
+            chebyshev(x * x - 2., K0_A) - log
+        };
+        if scaled { value * x.exp() } else { value }
+    } else {
+        let result = chebyshev(8. / x - 2., if first { K1_B } else { K0_B }) / x.sqrt();
+        if scaled { result } else { result * (-x).exp() }
+    }
+}
+
+pub fn bessel(it: &mut TensorIterator, f: fn(f64) -> f64) -> Result<()> {
+    at_dispatch_floating_types!(it.dtype(0),"bessel_cpu",T=>{
+        unary_kernel(it,grain::FUNCTION,|x:T|T::from_scalar(f(converted(x)).into()))
     })
 }

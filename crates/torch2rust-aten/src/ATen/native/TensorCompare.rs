@@ -399,7 +399,7 @@ pub fn isin_st_shape(
     check_membership(b.dtype())?;
     outputs.set_output_raw_strided(
         0,
-        &[],
+        if b.is_meta() { &[0] } else { &[] },
         None,
         super::reduce_ops_utils::with_dtype(b, ScalarType::Bool),
     )

@@ -2,6 +2,19 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        special_airy_ai_out: |it,_,_|super::cpu::math::bessel(it,super::cpu::math::airy),
+        special_bessel_j0_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_jy(x,false,false)),
+        special_bessel_j1_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_jy(x,true,false)),
+        special_bessel_y0_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_jy(x,false,true)),
+        special_bessel_y1_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_jy(x,true,true)),
+        special_modified_bessel_i0_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_i(x,false,false)),
+        special_modified_bessel_i1_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_i(x,true,false)),
+        special_modified_bessel_k0_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_k(x,false,false)),
+        special_modified_bessel_k1_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_k(x,true,false)),
+        special_scaled_modified_bessel_k0_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_k(x,false,true)),
+        special_scaled_modified_bessel_k1_out: |it,_,_|super::cpu::math::bessel(it,|x|super::cpu::math::bessel_k(x,true,true)),
+        special_spherical_bessel_j0_out: |it,_,_|super::cpu::math::bessel(it,|x|if x==0.0{1.0}else{x.sin()/x}),
+
         hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
         isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
         isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,

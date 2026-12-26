@@ -108,6 +108,7 @@ operations! {
     IntBinary {
         Gcd => gcd(a,b),
         Lcm => lcm(a,b),
+        BoolRemainder => bool_remainder(a,b),
         Fmod => int_fmod(a,b),
         Remainder => int_remainder(a,b),
         MetalFloor => metal_int_floor(a,b),
@@ -247,6 +248,11 @@ fn remainder<F: Float>(a: F, b: F) -> F {
     let r = a % b;
     let z = F::new(0.0_f32);
     select((r < z && b > z) || (r > z && b < z), r + b, r)
+}
+
+#[cube]
+fn bool_remainder<I: Int>(_a: I, _b: I) -> I {
+    I::from_int(0)
 }
 
 #[cube]
@@ -514,6 +520,9 @@ fn division_type(iter: &TensorIterator, name: &str) -> Result<Elem> {
 
 pub(crate) fn remainder_kernel(iter: &TensorIterator, floor: bool) -> Result<()> {
     let compute = division_type(iter, if floor { "remainder" } else { "fmod" })?;
+    if compute == Elem::Bool {
+        return elementwise(iter, compute, IntBinary::BoolRemainder, &[]);
+    }
     if compute.is_float() {
         elementwise(
             iter,

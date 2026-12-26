@@ -2,6 +2,19 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        special_airy_ai_out: unary_float_op_shape,
+        special_bessel_j0_out: unary_float_op_shape,
+        special_bessel_j1_out: unary_float_op_shape,
+        special_bessel_y0_out: unary_float_op_shape,
+        special_bessel_y1_out: unary_float_op_shape,
+        special_modified_bessel_i0_out: unary_float_op_shape,
+        special_modified_bessel_i1_out: unary_float_op_shape,
+        special_modified_bessel_k0_out: unary_float_op_shape,
+        special_modified_bessel_k1_out: unary_float_op_shape,
+        special_scaled_modified_bessel_k0_out: unary_float_op_shape,
+        special_scaled_modified_bessel_k1_out: unary_float_op_shape,
+        special_spherical_bessel_j0_out: unary_float_op_shape,
+
         hash_tensor_out: reduce_ops::hash_shape,
         isin_tensor_tensor_out: tensor_compare::isin_shape,
         isin_tensor_scalar_out: tensor_compare::isin_ts_shape,
@@ -93,7 +106,7 @@ kernel_family! { pointwise
         clamp_out: tensor_compare::clamp_shape,
         clamp_tensor_out: tensor_compare::clamp_tensor_shape,
         cos_out: unary_float_op_shape,
-        div_out: binary_ops::binary_float_op_shape,
+        div_out: binary_ops::div_true_shape,
         div_out_mode: binary_ops::div_mode_shape,
         eq_scalar_out: comparison_scalar_shape,
         eq_tensor_out: comparison_op_shape,

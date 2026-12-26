@@ -21,6 +21,9 @@ In Rust use `a.floor_divide(&b)` and `&a % &b`. On the CPU an integer divisor of
 `RuntimeError` for these operations. As in PyTorch, use `div(..., rounding_mode="floor")` when a backward
 pass needs a zero gradient for the quotient.
 
+`torch.special` includes error functions, gamma functions, Bessel functions and orthogonal polynomials.
+On MPS, `airy_ai` runs on the GPU even when PyTorch lacks a Metal kernel. The comparison uses PyTorch on the CPU.
+
 ## Complex tensors
 
 A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes

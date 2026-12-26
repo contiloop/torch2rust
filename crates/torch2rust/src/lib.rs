@@ -278,6 +278,26 @@ pub mod autograd {
 
 /// Special functions (`torch.special`).
 pub mod special {
+    pub use torch2rust_aten::functions::{
+        special_airy_ai as airy_ai, special_bessel_j0 as bessel_j0, special_bessel_j1 as bessel_j1,
+        special_bessel_y0 as bessel_y0, special_bessel_y1 as bessel_y1,
+        special_modified_bessel_i0 as modified_bessel_i0,
+        special_modified_bessel_i1 as modified_bessel_i1,
+        special_modified_bessel_k0 as modified_bessel_k0,
+        special_modified_bessel_k1 as modified_bessel_k1,
+        special_scaled_modified_bessel_k0 as scaled_modified_bessel_k0,
+        special_scaled_modified_bessel_k1 as scaled_modified_bessel_k1,
+        special_spherical_bessel_j0 as spherical_bessel_j0, try_special_airy_ai as try_airy_ai,
+        try_special_bessel_j0 as try_bessel_j0, try_special_bessel_j1 as try_bessel_j1,
+        try_special_bessel_y0 as try_bessel_y0, try_special_bessel_y1 as try_bessel_y1,
+        try_special_modified_bessel_i0 as try_modified_bessel_i0,
+        try_special_modified_bessel_i1 as try_modified_bessel_i1,
+        try_special_modified_bessel_k0 as try_modified_bessel_k0,
+        try_special_modified_bessel_k1 as try_modified_bessel_k1,
+        try_special_scaled_modified_bessel_k0 as try_scaled_modified_bessel_k0,
+        try_special_scaled_modified_bessel_k1 as try_scaled_modified_bessel_k1,
+        try_special_spherical_bessel_j0 as try_spherical_bessel_j0,
+    };
     #[doc(inline)]
     pub use torch2rust_aten::functions::{
         special_chebyshev_polynomial_t as chebyshev_polynomial_t,

@@ -297,3 +297,14 @@ def pointwise_misc():
         yield call("hash_tensor", self=a, dim=[1], keepdim=True)
         yield call("hash_tensor", self=a, mode=1)
     yield call("_rowwise_prune", "cpu", weight=T([3, 2]), mask=T([3], "bool", value=[1, 0, 1]), compressed_indices_dtype={"dtype": "int64"})
+
+
+@with_own_numbers(400)
+def bessel():
+    for dtype in FLOATS:
+        x = T([2, 3], dtype, value=[0.1, 0.5, 1.0, 1.5, 2.0, 3.0])
+        yield call("special_airy_ai", x=x)
+        for op in ("bessel_j0", "bessel_j1", "bessel_y0", "bessel_y1", "modified_bessel_i0", "modified_bessel_i1",
+                   "modified_bessel_k0", "modified_bessel_k1", "scaled_modified_bessel_k0", "scaled_modified_bessel_k1",
+                   "spherical_bessel_j0"):
+            yield call("special_" + op, self=x)

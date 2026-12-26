@@ -16,3 +16,6 @@ pub mod rowwise_prune;
 pub mod tensor_compare;
 #[path = "../UnaryOps.rs"]
 pub mod unary_ops;
+
+#[path = "../Math.rs"]
+pub mod math;

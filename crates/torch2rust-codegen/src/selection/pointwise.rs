@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+special_airy_ai special_bessel_j0 special_bessel_j1 special_bessel_y0 special_bessel_y1 special_modified_bessel_i0 special_modified_bessel_i1 special_modified_bessel_k0 special_modified_bessel_k1 special_scaled_modified_bessel_k0 special_scaled_modified_bessel_k1 special_spherical_bessel_j0
 _conj_copy _rowwise_prune frexp isin hash_tensor
 digamma digamma_ lgamma lgamma_ mvlgamma mvlgamma_ polygamma polygamma_ igamma igamma_ igammac igammac_ i0 i0_ special_digamma special_psi special_gammaln special_polygamma special_multigammaln special_gammainc special_gammaincc special_i0 special_i0e special_i1 special_i1e special_zeta
 copysign copysign_ ldexp ldexp_ nan_to_num nan_to_num_ logaddexp logaddexp2 logit logit_ float_power float_power_ nextafter nextafter_ xlogy xlogy_ special_xlogy special_xlog1py special_logit
@@ -29,4 +30,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (311, 684, 0);
+pub const COUNTS: (usize, usize, usize) = (323, 708, 0);

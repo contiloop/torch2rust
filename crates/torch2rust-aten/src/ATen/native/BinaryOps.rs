@@ -110,6 +110,21 @@ impl RoundingMode {
     }
 }
 
+pub fn div_true_shape(
+    outputs: &mut StructuredOutputs,
+    self_: &Tensor,
+    other: &Tensor,
+) -> Result<TensorIterator> {
+    torch_check!(
+        !(self_.device().is_mps()
+            && self_.dtype().is_barebones_unsigned_type()
+            && self_.dtype() == other.dtype()),
+        "div does not support {} on mps",
+        self_.dtype()
+    );
+    binary_float_op_shape(outputs, self_, other)
+}
+
 pub fn div_mode_shape(
     outputs: &mut StructuredOutputs,
     self_: &Tensor,
@@ -117,7 +132,7 @@ pub fn div_mode_shape(
     rounding_mode: Option<&str>,
 ) -> Result<TensorIterator> {
     match RoundingMode::parse(rounding_mode)? {
-        RoundingMode::True => binary_float_op_shape(outputs, self_, other),
+        RoundingMode::True => div_true_shape(outputs, self_, other),
         RoundingMode::Trunc | RoundingMode::Floor => binary_op_shape(outputs, self_, other),
     }
 }
@@ -300,6 +315,37 @@ pub fn heaviside_shape(
 }
 
 pub fn ldexp(a: &Tensor, b: &Tensor, out: Option<&Tensor>) -> Result<Tensor> {
+    if a.is_floating_point() && b.dtype().is_integral_type(true) {
+        // A single pow(2, exponent) can overflow even when the scaled
+        // mantissa is finite. Three normal factors cover the full range,
+        // including the distance between the smallest subnormal and MAX.
+        let (ty, integer, bias, shift) = if a.dtype() == ScalarType::Double {
+            (ScalarType::Double, ScalarType::Long, 1023i64, 52i64)
+        } else {
+            (ScalarType::Float, ScalarType::Int, 127, 23)
+        };
+        let mut x = ops::to_dtype::call(a, ty, false, false, None)?;
+        let mut n = ops::to_dtype::call(b, ScalarType::Int, false, false, None)?;
+        for _ in 0..3 {
+            let part = n.try_clamp_min(1 - bias)?.try_clamp_max(bias)?;
+            n = n.try_sub(&part)?;
+            let encoded =
+                ops::to_dtype::call(&part.try_add_scalar(bias)?, integer, false, false, None)?;
+            let factor = encoded.try_bitwise_left_shift_tensor_scalar(shift)?.try_view_dtype(ty)?;
+            x = x.try_mul(&factor)?;
+        }
+        let x = ops::to_dtype::call(&x, a.dtype(), false, false, None)?;
+        if let Some(out) = out {
+            torch_check!(
+                !out.dtype().is_integral_type(true),
+                "ldexp can't be cast to the desired output type {}",
+                out.dtype()
+            );
+            super::resize::resize_output(out, &x.sizes())?;
+            return ops::copy_::call(out, &x, false);
+        }
+        return Ok(x);
+    }
     let x = if a.dtype().is_integral_type(true) || a.dtype() == ScalarType::Float {
         ops::pow_scalar::call(2.0.into(), b)?
     } else {

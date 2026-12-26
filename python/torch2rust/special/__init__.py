@@ -3,6 +3,18 @@
 
 from .. import Tensor, _C
 from .._C._special import (
+    special_airy_ai as airy_ai,
+    special_bessel_j0 as bessel_j0,
+    special_bessel_j1 as bessel_j1,
+    special_bessel_y0 as bessel_y0,
+    special_bessel_y1 as bessel_y1,
+    special_modified_bessel_i0 as modified_bessel_i0,
+    special_modified_bessel_i1 as modified_bessel_i1,
+    special_modified_bessel_k0 as modified_bessel_k0,
+    special_modified_bessel_k1 as modified_bessel_k1,
+    special_scaled_modified_bessel_k0 as scaled_modified_bessel_k0,
+    special_scaled_modified_bessel_k1 as scaled_modified_bessel_k1,
+    special_spherical_bessel_j0 as spherical_bessel_j0,
     special_digamma as digamma,
     special_psi as psi,
     special_gammaln as gammaln,

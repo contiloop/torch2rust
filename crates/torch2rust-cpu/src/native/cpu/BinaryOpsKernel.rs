@@ -494,7 +494,7 @@ pub fn heaviside_kernel(iter: &mut TensorIterator) -> Result<()> {
     at_dispatch_ordinary_types!(iter.common_dtype(),"heaviside_cpu",T=>{
         binary_kernel(iter,grain::SIMPLE,|a:T,b:T|{
             let zero=T::from_scalar(Scalar::Long(0));
-            if a==zero {b} else {T::from_scalar(Scalar::Bool(a>zero))}
+            if a==zero {b} else {T::from_scalar(Scalar::Bool(a.gt(&zero)))}
         })
     })
 }
@@ -502,7 +502,7 @@ pub fn heaviside_kernel(iter: &mut TensorIterator) -> Result<()> {
 pub fn gcd_kernel(iter: &mut TensorIterator, lcm: bool) -> Result<()> {
     at_dispatch_integral_types!(iter.common_dtype(),"gcd_cpu",T=>{
         binary_kernel(iter,grain::DIVISION,|a:T,b:T|{
-            let (mut x,mut y)=(i64::from(a).unsigned_abs(),i64::from(b).unsigned_abs());
+            let (mut x,mut y)=(Integer::to_i64(a).unsigned_abs(),Integer::to_i64(b).unsigned_abs());
             let (u,v)=(x,y);
             while y!=0 {(x,y)=(y,x%y);}
             if lcm && x!=0 {
@@ -579,7 +579,7 @@ fn polynomial(mut x: f64, order: f64, kind: Polynomial, double: bool) -> f64 {
 
 pub fn polynomial_kernel(it: &mut TensorIterator, kind: Polynomial) -> Result<()> {
     torch2rust_aten::at_dispatch_floating_types!(it.common_dtype(),"polynomial_cpu",T=>{
-        binary_kernel(it,grain::FUNCTION,|x:T,n:T|polynomial(x as f64,n as f64,kind,size_of::<T>()==8) as T)
+        binary_kernel(it,grain::FUNCTION,|x:T,n:T|T::from_f64(polynomial(Real::to_f64(x),Real::to_f64(n),kind,size_of::<T>()==8)))
     })
 }
 

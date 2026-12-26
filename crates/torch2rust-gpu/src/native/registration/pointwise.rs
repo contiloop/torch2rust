@@ -11,10 +11,26 @@ mod tensor_compare_kernels;
 #[path = "../UnaryOps.rs"]
 mod unary_ops;
 
+#[path = "../UnarySpecialOpsKernel.rs"]
+mod bessel;
 #[path = "../UnaryGammaKernels.rs"]
 mod gamma;
+
 kernel_family! { pointwise
     GpuKernels {
+        special_airy_ai_out: |it,_,_|bessel::run(it,bessel::Op::AiryAi),
+        special_bessel_j0_out: |it,_,_|bessel::run(it,bessel::Op::BesselJ0),
+        special_bessel_j1_out: |it,_,_|bessel::run(it,bessel::Op::BesselJ1),
+        special_bessel_y0_out: |it,_,_|bessel::run(it,bessel::Op::BesselY0),
+        special_bessel_y1_out: |it,_,_|bessel::run(it,bessel::Op::BesselY1),
+        special_modified_bessel_i0_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselI0),
+        special_modified_bessel_i1_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselI1),
+        special_modified_bessel_k0_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselK0),
+        special_modified_bessel_k1_out: |it,_,_|bessel::run(it,bessel::Op::ModifiedBesselK1),
+        special_scaled_modified_bessel_k0_out: |it,_,_|bessel::run(it,bessel::Op::ScaledModifiedBesselK0),
+        special_scaled_modified_bessel_k1_out: |it,_,_|bessel::run(it,bessel::Op::ScaledModifiedBesselK1),
+        special_spherical_bessel_j0_out: |it,_,_|bessel::run(it,bessel::Op::SphericalBesselJ0),
+
         hash_tensor_out: torch2rust_aten::native::reduce_ops::hash_out,
         isin_tensor_tensor_out: torch2rust_aten::native::tensor_compare::isin,
         isin_tensor_scalar_out: torch2rust_aten::native::tensor_compare::isin_ts,

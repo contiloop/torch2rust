@@ -7344,6 +7344,76 @@ t2r_status t2r_sort_stable(
     t2r_tensor** values, t2r_tensor** indices);
 
 /**
+ * special_airy_ai(Tensor x) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_airy_ai(const t2r_tensor* x, t2r_tensor** result);
+
+/**
+ * special_airy_ai.out(Tensor x, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_airy_ai_out(const t2r_tensor* x, t2r_tensor* out);
+
+/**
+ * special_bessel_j0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_bessel_j0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_bessel_j0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_bessel_j0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_bessel_j1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_bessel_j1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_bessel_j1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_bessel_j1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_bessel_y0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_bessel_y0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_bessel_y0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_bessel_y0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_bessel_y1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_bessel_y1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_bessel_y1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_bessel_y1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * special_chebyshev_polynomial_t(Tensor x, Tensor n) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7998,6 +8068,62 @@ t2r_status t2r_special_logit(const t2r_tensor* self, const double* eps, t2r_tens
 t2r_status t2r_special_logit_out(const t2r_tensor* self, const double* eps, t2r_tensor* out);
 
 /**
+ * special_modified_bessel_i0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_modified_bessel_i0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_modified_bessel_i0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_modified_bessel_i0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_modified_bessel_i1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_modified_bessel_i1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_modified_bessel_i1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_modified_bessel_i1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_modified_bessel_k0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_modified_bessel_k0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_modified_bessel_k0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_modified_bessel_k0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_modified_bessel_k1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_modified_bessel_k1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_modified_bessel_k1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_modified_bessel_k1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * special_multigammaln(Tensor self, int p) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -8080,6 +8206,34 @@ t2r_status t2r_special_round(const t2r_tensor* self, int64_t decimals, t2r_tenso
  * Changes `out`.
  */
 t2r_status t2r_special_round_out(const t2r_tensor* self, int64_t decimals, t2r_tensor* out);
+
+/**
+ * special_scaled_modified_bessel_k0(Tensor x) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_scaled_modified_bessel_k0(const t2r_tensor* x, t2r_tensor** result);
+
+/**
+ * special_scaled_modified_bessel_k0.out(Tensor x, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_scaled_modified_bessel_k0_out(const t2r_tensor* x, t2r_tensor* out);
+
+/**
+ * special_scaled_modified_bessel_k1(Tensor x) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_scaled_modified_bessel_k1(const t2r_tensor* x, t2r_tensor** result);
+
+/**
+ * special_scaled_modified_bessel_k1.out(Tensor x, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_scaled_modified_bessel_k1_out(const t2r_tensor* x, t2r_tensor* out);
 
 /**
  * special_shifted_chebyshev_polynomial_t(Tensor x, Tensor n) -> Tensor
@@ -8294,6 +8448,20 @@ t2r_status t2r_special_sinc(const t2r_tensor* self, t2r_tensor** result);
  * Changes `out`.
  */
 t2r_status t2r_special_sinc_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_spherical_bessel_j0(Tensor x) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_spherical_bessel_j0(const t2r_tensor* x, t2r_tensor** result);
+
+/**
+ * special_spherical_bessel_j0.out(Tensor x, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_spherical_bessel_j0_out(const t2r_tensor* x, t2r_tensor* out);
 
 /**
  * special_xlog1py(Tensor self, Tensor other) -> Tensor

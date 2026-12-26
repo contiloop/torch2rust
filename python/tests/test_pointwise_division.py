@@ -75,14 +75,19 @@ def test_signed_division(dtype, device):
     compare(lambda m: divmod(tensor(m), 2))
 
 
-def test_cpu_zero_divisors():
-    types = INTEGERS + FLOATS + ["uint16", "uint32", "uint64", "bool"]
+@pytest.mark.parametrize("device", DEVICES)
+def test_zero_divisors(device):
+    types = INTEGERS + FLOATS + ["uint16", "uint32", "uint64", "bool", "complex32", "complex64", "complex128"]
+    if device == "mps":
+        types = [t for t in types if t not in ("float64", "complex128")]
     for left in types:
         for right in types:
-            for op in ("floor_divide", "remainder", "fmod"):
+            for op in ("floor_divide", "remainder", "fmod", "floor", "trunc", None):
                 def run(m):
-                    a = m.tensor([1], dtype=getattr(m, left))
-                    b = m.tensor([0], dtype=getattr(m, right))
+                    a = m.tensor([1], dtype=getattr(m, left), device=device)
+                    b = m.tensor([0], dtype=getattr(m, right), device=device)
+                    if op in ("floor", "trunc", None):
+                        return m.div(a, b, rounding_mode=op)
                     return getattr(m, op)(a, b)
                 compare(run)
 
@@ -263,3 +268,37 @@ def test_membership_hash_and_frexp(dtype, device):
     compare(lambda m: m.hash_tensor(x(m), dim=[1]))
     for index in (0, 1):
         compare(lambda m: m.frexp(x(m))[index])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS)
+def test_bessel(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects double precision")
+    values = [-2., -0.5, 0., 0.5, 1., 2., 3., 5., 5.5, 8., 12., 17.]
+    for name in ("airy_ai", "bessel_j0", "bessel_j1", "bessel_y0", "bessel_y1", "modified_bessel_i0", "modified_bessel_i1",
+                 "modified_bessel_k0", "modified_bessel_k1", "scaled_modified_bessel_k0", "scaled_modified_bessel_k1",
+                 "spherical_bessel_j0"):
+        reference = None
+        if device == "mps" and (name == "airy_ai" or (name == "bessel_j0" and dtype in ("float16", "bfloat16"))):
+            # PyTorch has no MPS airy_ai. Its half-precision J0 loses
+            # accuracy near roots. At 5.5, mpmath at 68 digits gives
+            # -0.006843869417819197, MPS half -0.0067634583 and bfloat16
+            # -0.005432129. The errors exceed 1.68e-5 and 1.20e-4 respectively.
+            def reference():
+                a = torch.tensor(values, dtype=getattr(torch, dtype))
+                return getattr(torch.special, name)(a.double()).to(a.dtype).to(device)
+
+        compare(lambda m: getattr(m.special, name)(m.tensor(values, dtype=getattr(m, dtype), device=device)),
+                reference=reference)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_ldexp_extreme_integer_exponents(device):
+    def run(m, where):
+        x = m.tensor([0.0, 1.0, 0.125, 1e34, 1e-34], device=where)
+        n = m.tensor([200, 0, 128, -190, 150], dtype=m.int32, device=where)
+        return m.ldexp(x, n)
+
+    # The PyTorch MPS path raises an internal assertion on integral exponents.
+    compare(lambda m: run(m, device), reference=lambda: run(torch, "cpu").to(device))

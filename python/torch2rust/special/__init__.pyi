@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C import Tensor as Tensor
+from torch2rust._C._special import special_airy_ai as airy_ai
+from torch2rust._C._special import special_bessel_j0 as bessel_j0
+from torch2rust._C._special import special_bessel_j1 as bessel_j1
+from torch2rust._C._special import special_bessel_y0 as bessel_y0
+from torch2rust._C._special import special_bessel_y1 as bessel_y1
 from torch2rust._C._special import special_chebyshev_polynomial_t as chebyshev_polynomial_t
 from torch2rust._C._special import special_chebyshev_polynomial_u as chebyshev_polynomial_u
 from torch2rust._C._special import special_chebyshev_polynomial_v as chebyshev_polynomial_v
@@ -28,17 +33,24 @@ from torch2rust._C._special import special_legendre_polynomial_p as legendre_pol
 from torch2rust._C._special import special_log1p as log1p
 from torch2rust._C._special import special_log_ndtr as log_ndtr
 from torch2rust._C._special import special_logit as logit
+from torch2rust._C._special import special_modified_bessel_i0 as modified_bessel_i0
+from torch2rust._C._special import special_modified_bessel_i1 as modified_bessel_i1
+from torch2rust._C._special import special_modified_bessel_k0 as modified_bessel_k0
+from torch2rust._C._special import special_modified_bessel_k1 as modified_bessel_k1
 from torch2rust._C._special import special_multigammaln as multigammaln
 from torch2rust._C._special import special_ndtr as ndtr
 from torch2rust._C._special import special_ndtri as ndtri
 from torch2rust._C._special import special_polygamma as polygamma
 from torch2rust._C._special import special_psi as psi
 from torch2rust._C._special import special_round as round
+from torch2rust._C._special import special_scaled_modified_bessel_k0 as scaled_modified_bessel_k0
+from torch2rust._C._special import special_scaled_modified_bessel_k1 as scaled_modified_bessel_k1
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_t as shifted_chebyshev_polynomial_t
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_u as shifted_chebyshev_polynomial_u
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_v as shifted_chebyshev_polynomial_v
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_w as shifted_chebyshev_polynomial_w
 from torch2rust._C._special import special_sinc as sinc
+from torch2rust._C._special import special_spherical_bessel_j0 as spherical_bessel_j0
 from torch2rust._C._special import special_xlog1py as xlog1py
 from torch2rust._C._special import special_xlogy as xlogy
 from torch2rust._C._special import special_zeta as zeta
