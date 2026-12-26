@@ -426,7 +426,10 @@ impl IndexCheck {
     pub fn error(self, device: Device, more: &str) -> Error {
         let kind = if device.is_cuda() { ErrorKind::Accelerator } else { ErrorKind::Index };
         let name = self.name();
-        Error::new(kind, format!("aten::{name} on the GPU got an index that is out of range.{more}"))
+        Error::new(
+            kind,
+            format!("aten::{name} on the GPU got an index that is out of range.{more}"),
+        )
     }
 }
 

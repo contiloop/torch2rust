@@ -231,7 +231,8 @@ fn check_error<T>(
         Ok(_) => Err(Wrong::new(format!("{stage}: no {expected}"))),
         Err(error) if error.kind().python_class_name() == expected.as_str().unwrap() => Ok(()),
         Err(error) => {
-            let what = format!("{stage}: {} instead of {expected}", error.kind().python_class_name());
+            let what =
+                format!("{stage}: {} instead of {expected}", error.kind().python_class_name());
             Err(Wrong { what, error: Some(error) })
         }
     }

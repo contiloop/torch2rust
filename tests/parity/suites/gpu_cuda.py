@@ -140,23 +140,26 @@ def exact_gradients(call, result, arrays, first):
         return
     stages, kinds = {"first": "first", "graph_first": "first"}, ()
     if "conv" in op:
-        # cuDNN is up to 2e-2 away from the exact sums. In a reduced type, the first gradient is
-        # rounded before the second one starts.
+        # cuDNN is up to 2e-2 away from the exact sums. In a reduced type, the gradients of a backward
+        # pass come from several operators, each of which rounds, so exact sums say nothing about them.
+        if is_reduced(call) and "backward" in op:
+            return
         kinds = (*REDUCED, "float32")
-        if not is_reduced(call):
-            stages["second"] = "second"
+        stages["second"] = "second"
     elif op == "scaled_dot_product_attention" and is_reduced(call):
         # See ROUNDS_IN_BETWEEN.
         kinds = REDUCED
     elif op in ("tanh", "tanh_") and is_reduced(call):
-        # TanhBackward rounds the square of the result, and then the difference from 1, which can have
-        # few digits.
-        for stage in stages:
-            if stage in result:
-                dtype = getattr(torch, args["self"]["dtype"])
-                output = torch.tanh(aten_ops.convert(args["self"], "cuda"))
-                grad = autograd_ops.weight(output, 19).double() * (1 - output.double().square())
-                arrays[result[stage]["self"][0] - first - 1] = as_array(grad.to(dtype))
+        # TanhBackward rounds the square of the result, and then the difference from 1. Where that is
+        # 0.07, the first error alone is up to 3e-3 of it.
+        output = torch.tanh(aten_ops.convert(args["self"], "cuda"))
+        y = output.double()
+        grad = autograd_ops.weight(output, 19) * (1 - y.square())
+        second = autograd_ops.weight(output, 23) * -2 * y * grad
+        for stage, value in (("first", grad), ("graph_first", grad), ("second", second)):
+            place = (result.get(stage) or {}).get("self")
+            if place:
+                arrays[place[0] - first - 1] = as_array(value.to(output.dtype))
         return
     elif op.startswith("avg_pool2d"):
         # See READS_WITHOUT_STRIDES.
@@ -295,7 +298,7 @@ def worker(pipe, gradients):
             reason = fault(call, str(error))
             pipe.send(({"skipped": reason} if reason else autograd_ops.failure(error), [], True))
             return
-        if reason := fault(call):
+        if reason := fault(call, result.get("message", "")):
             result = {"skipped": reason}
         pipe.send((result, arrays, False))
 

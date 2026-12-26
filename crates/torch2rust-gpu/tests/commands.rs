@@ -211,10 +211,7 @@ fn an_index_outside_a_tensor_is_an_error_and_touches_nothing() {
     assert_eq!(nll(&[0, 4, 1]).unwrap_err().kind(), expected);
     // A number that the CPU needs reports the error as well.
     call_and_drop(ops::gather::call(&row, 0, &index(&[9]), false));
-    assert_eq!(
-        ops::item::call(&ops::sum::call(&all, None).unwrap()).unwrap_err().kind(),
-        expected
-    );
+    assert_eq!(ops::item::call(&ops::sum::call(&all, None).unwrap()).unwrap_err().kind(), expected);
 }
 
 /// There is no memory to give to a kernel, so the call itself finds the error.
@@ -232,8 +229,15 @@ fn an_index_into_nothing_is_an_error_at_once() {
     ];
     for (name, result) in calls {
         let error = result.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Index, "{name}: {error}");
-        assert!(error.message().contains("out of range"), "{name}: {error}");
+        // PyTorch for CUDA views the tensor in the shape of the index for the first three, which needs
+        // memory that it does not have.
+        let (kind, text) = match (GPU.is_cuda(), name) {
+            (true, "gather" | "scatter" | "scatter_add") => (ErrorKind::Runtime, "out of bounds"),
+            (true, _) => (ErrorKind::Accelerator, "out of range"),
+            (false, _) => (ErrorKind::Index, "out of range"),
+        };
+        assert_eq!(error.kind(), kind, "{name}: {error}");
+        assert!(error.message().contains(text), "{name}: {error}");
     }
     backend::synchronize();
 }
