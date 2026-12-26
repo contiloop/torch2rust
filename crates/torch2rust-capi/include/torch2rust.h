@@ -3472,6 +3472,36 @@ t2r_status t2r_index_put(
     const t2r_tensor* values, t2r_bool accumulate, t2r_tensor** result);
 
 /**
+ * index_reduce.out(Tensor self, int dim, Tensor index, Tensor source, str reduce, *,
+ *     bool include_self=True, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `reduce` is "add" or "multiply". Changes `out`.
+ */
+t2r_status t2r_index_reduce_out(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source,
+    const char* reduce, t2r_bool include_self, t2r_tensor* out);
+
+/**
+ * index_reduce_(Tensor(a!) self, int dim, Tensor index, Tensor source, str reduce, *,
+ *     bool include_self=True) -> Tensor(a!)
+ *
+ * `reduce` is "add" or "multiply". Changes `self`.
+ */
+t2r_status t2r_index_reduce_(
+    t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source,
+    const char* reduce, t2r_bool include_self);
+
+/**
+ * index_reduce(Tensor self, int dim, Tensor index, Tensor source, str reduce, *,
+ *     bool include_self=True) -> Tensor
+ *
+ * `reduce` is "add" or "multiply". Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_index_reduce(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* source,
+    const char* reduce, t2r_bool include_self, t2r_tensor** result);
+
+/**
  * index_select.out(Tensor self, int dim, Tensor index, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -5858,6 +5888,36 @@ t2r_status t2r_scatter_add_(
 t2r_status t2r_scatter_add_out(
     const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src,
     t2r_tensor* out);
+
+/**
+ * scatter_reduce.two(Tensor self, int dim, Tensor index, Tensor src, str reduce, *,
+ *     bool include_self=True) -> Tensor
+ *
+ * `reduce` is "add" or "multiply". Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_scatter_reduce(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src,
+    const char* reduce, t2r_bool include_self, t2r_tensor** result);
+
+/**
+ * scatter_reduce_.two(Tensor(a!) self, int dim, Tensor index, Tensor src, str reduce, *,
+ *     bool include_self=True) -> Tensor(a!)
+ *
+ * `reduce` is "add" or "multiply". Changes `self`.
+ */
+t2r_status t2r_scatter_reduce_(
+    t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src,
+    const char* reduce, t2r_bool include_self);
+
+/**
+ * scatter_reduce.two_out(Tensor self, int dim, Tensor index, Tensor src, str reduce, *,
+ *     bool include_self=True, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `reduce` is "add" or "multiply". Changes `out`.
+ */
+t2r_status t2r_scatter_reduce_two_out(
+    const t2r_tensor* self, int64_t dim, const t2r_tensor* index, const t2r_tensor* src,
+    const char* reduce, t2r_bool include_self, t2r_tensor* out);
 
 /**
  * select.int(Tensor(a) self, int dim, SymInt index) -> Tensor(a)

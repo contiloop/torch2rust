@@ -875,3 +875,151 @@ pub fn index_fill_tensor_(
     let number = if value.is_meta() { Scalar::Long(0) } else { ops::item::call(value)? };
     index_fill_(input, dim, index, number)
 }
+
+pub fn scatter_reduce_two_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    _include: bool,
+) -> Result<()> {
+    torch_check!(
+        matches!(reduce, "sum" | "prod" | "mean" | "amax" | "amin"),
+        "reduce argument must be either sum, prod, mean, amax or amin, got {reduce}"
+    );
+    scatter_shape_with(outputs, input, dim, index, Some(src), None)
+}
+
+pub fn index_reduce_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    reduce: &str,
+    _include: bool,
+) -> Result<ops::index_reduce_out::Precomputed> {
+    torch_check!(
+        matches!(reduce, "prod" | "mean" | "amax" | "amin"),
+        "reduce argument must be either prod, mean, amax or amin, got {reduce}"
+    );
+    let shape = index_add_shape(outputs, input, dim, index, source, Scalar::Long(1))?;
+    Ok(ops::index_reduce_out::Precomputed { dim: shape.dim })
+}
+
+pub fn expanded_indices(index: &Tensor, dim: i64, source: &Tensor) -> Result<Tensor> {
+    let index = index.try_to(ScalarType::Long)?;
+    if source.dim() == 0 {
+        return ops::reshape::call(&index, &[]);
+    }
+    let dim = maybe_wrap_dim(dim, source.dim(), true)?;
+    let mut shape = vec![1; source.dim() as usize];
+    shape[dim as usize] = index.numel();
+    ops::expand::call(&ops::reshape::call(&index, &shape)?, &source.sizes(), false)
+}
+
+pub fn index_reduce_out(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    source: &Tensor,
+    reduce: &str,
+    include: bool,
+    out: &Tensor,
+) -> Result<()> {
+    torch2rust_c10::torch_warn_once!(
+        "index_reduce() is in beta and the API may change at any time."
+    );
+    torch2rust_c10::torch_check_not_implemented!(
+        !input.is_complex() && input.dtype() != ScalarType::Bool,
+        "index_reduce not implemented for {}",
+        input.dtype()
+    );
+    let indices = expanded_indices(index, dim, source)?;
+    scatter_reduce_two(input, dim, &indices, source, reduce, include, out)
+}
+
+// Every slice perpendicular to dim has at most one update for each destination.
+// Process slices in index order, so repeated indices have one writer even on
+// devices which cannot atomically multiply a whole element.
+pub fn scatter_reduce_two(
+    input: &Tensor,
+    dim: i64,
+    index: &Tensor,
+    src: &Tensor,
+    reduce: &str,
+    include: bool,
+    out: &Tensor,
+) -> Result<()> {
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    let dtype = input.dtype();
+    if !input.is_same(out) {
+        ops::copy_::call(out, input, false)?;
+    }
+    if index.numel() == 0 {
+        return Ok(());
+    }
+    torch2rust_c10::torch_check_not_implemented!(
+        !(input.is_complex() && matches!(reduce, "amax" | "amin")),
+        "scatter_reduce {reduce} not implemented for {dtype}"
+    );
+    if !include {
+        let initial = match reduce {
+            "prod" => Scalar::Long(1),
+            "amax" | "amin" => {
+                let high = reduce == "amin";
+                if dtype == ScalarType::Bool {
+                    Scalar::Bool(high)
+                } else if let Some((a, b)) = dtype.integer_limits() {
+                    if high { Scalar::from(b) } else { Scalar::Long(a) }
+                } else {
+                    Scalar::Double(if high { f64::INFINITY } else { f64::NEG_INFINITY })
+                }
+            }
+            _ => Scalar::Long(0),
+        };
+        ops::scatter__value::call(out, dim, index, initial)?;
+    }
+    if matches!(reduce, "sum" | "mean") {
+        ops::scatter_add_::call(out, dim, index, src)?;
+        if reduce == "mean" {
+            let count = if include {
+                ops::ones_like::call(out, None, None, None, None, None)?
+            } else {
+                ops::zeros_like::call(out, None, None, None, None, None)?
+            };
+            let ones = ops::ones_like::call(src, None, None, None, None, None)?;
+            ops::scatter_add_::call(&count, dim, index, &ones)?;
+            ops::masked_fill__scalar::call(&count, &count.try_eq_scalar(0)?, 1.into())?;
+            if dtype.is_floating_type() || dtype.is_complex_type() {
+                ops::div_::call(out, &count)?;
+            } else {
+                ops::div__tensor_mode::call(out, &count, Some("floor"))?;
+            }
+        }
+        return Ok(());
+    }
+    let vector =
+        |t: &Tensor| if t.dim() == 0 { ops::view::call(t, &[1]) } else { Ok(t.shallow_clone()) };
+    let (index, out, mut src) = (vector(index)?, vector(out)?, vector(src)?);
+    for (i, n) in index.sizes().into_iter().enumerate() {
+        if src.try_size(i as i64)? != n {
+            src = ops::narrow::call(&src, i as i64, 0, n)?;
+        }
+    }
+    for i in 0..index.try_size(dim)? {
+        let positions = ops::narrow::call(&index, dim, i, 1)?;
+        let part = ops::narrow::call(&src, dim, i, 1)?;
+        let current = ops::gather::call(&out, dim, &positions, false)?;
+        let next = match reduce {
+            "prod" => ops::mul::call(&current, &part)?,
+            "amax" => ops::maximum::call(&current, &part)?,
+            "amin" => ops::minimum::call(&current, &part)?,
+            _ => unreachable!(),
+        };
+        ops::scatter_::call(&out, dim, &positions, &next)?;
+    }
+    Ok(())
+}

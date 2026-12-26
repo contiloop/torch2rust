@@ -582,3 +582,23 @@ def indexed_updates():
             yield call(op + ".int_Tensor", "cpu", self=x, dim=1, index=index, value=T([]))
     yield call("index_copy", "cpu", self=T([]), dim=0, index=V([0]), source=T([]))
     yield call("index_fill.int_Tensor", "cpu", self=T([]), dim=0, index=V([0]), value=T([]))
+
+
+def indexed_reductions():
+    for op in ("scatter_reduce", "index_reduce"):
+        for reduce in ("sum", "prod", "amax", "amin", "mean", "invalid"):
+            for include in (True, False):
+                x = T([2, 4], value=[2, 3, 4, 5, 6, 7, 8, 9])
+                src = T([2, 3], value=[1, 2, 4, 2, 3, 4])
+                args = dict(self=x, dim=1, reduce=reduce, include_self=include)
+                if op == "scatter_reduce":
+                    args.update(index=V([[1, 1, 3], [1, 2, 2]]), src=src)
+                    names = ["scatter_reduce.two", "scatter_reduce_.two", "scatter_reduce.two_out"]
+                else:
+                    args.update(index=V([1, 1, 3]), source=src)
+                    names = ["index_reduce", "index_reduce_", "index_reduce.out"]
+                for name in names:
+                    yield call(name, "cpu", **args, **({"out": T([2, 4])} if name.endswith("out") else {}))
+    for reduce in ("sum", "mean", "prod", "amax", "amin"):
+        yield call("scatter_reduce.two", "cpu", self=T([3], "int64"), index=V([0, 0, 1]),
+                   src=T([3], "int64"), dim=0, reduce=reduce, include_self=False)

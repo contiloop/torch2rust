@@ -2,6 +2,8 @@
 
 kernel_family! { shapes
     ShapeFunctions {
+        index_reduce_out: tensor_advanced_indexing::index_reduce_shape,
+        scatter_reduce_two_out: tensor_advanced_indexing::scatter_reduce_two_shape,
         index_copy_out: tensor_advanced_indexing::index_copy_shape,
         reflection_pad1d_out: pad_nd::edge_shape::<1, 0>,
         reflection_pad1d_backward_grad_input: pad_nd::grad_shape::<1, 0>,

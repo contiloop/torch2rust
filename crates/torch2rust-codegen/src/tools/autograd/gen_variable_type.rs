@@ -734,7 +734,17 @@ pub fn write_kernel(
                     w.line(format!("forward_ad::set_list(&{output}, tangent)?;"));
                 } else {
                     let target = if optional { &output } else { &target };
+                    if value.ty == Ty::Tensor.optional() {
+                        w.line("if let Some(tangent) = tangent {");
+                    }
                     w.line(format!("forward_ad::set({target}, tangent, {is_inplace})?;"));
+                    if value.ty == Ty::Tensor.optional() {
+                        if is_inplace {
+                            w.line("} else {");
+                            w.line(r#"return Err(torch_error!(Runtime, "Expected a proper Tensor but got None (or an undefined Tensor in C++) for argument #1 'src'"));"#);
+                        }
+                        w.line("}");
+                    }
                 }
                 w.line("}");
             }

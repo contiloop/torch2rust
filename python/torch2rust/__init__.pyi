@@ -268,6 +268,7 @@ from torch2rust._C._VariableFunctions import index_copy as index_copy
 from torch2rust._C._VariableFunctions import index_fill as index_fill
 from torch2rust._C._VariableFunctions import index_put as index_put
 from torch2rust._C._VariableFunctions import index_put_ as index_put_
+from torch2rust._C._VariableFunctions import index_reduce as index_reduce
 from torch2rust._C._VariableFunctions import index_select as index_select
 from torch2rust._C._VariableFunctions import is_complex as is_complex
 from torch2rust._C._VariableFunctions import is_conj as is_conj
@@ -352,6 +353,7 @@ from torch2rust._C._VariableFunctions import rsqrt_ as rsqrt_
 from torch2rust._C._VariableFunctions import scalar_tensor as scalar_tensor
 from torch2rust._C._VariableFunctions import scatter as scatter
 from torch2rust._C._VariableFunctions import scatter_add as scatter_add
+from torch2rust._C._VariableFunctions import scatter_reduce as scatter_reduce
 from torch2rust._C._VariableFunctions import select as select
 from torch2rust._C._VariableFunctions import select_copy as select_copy
 from torch2rust._C._VariableFunctions import select_scatter as select_scatter

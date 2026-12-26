@@ -39,8 +39,6 @@ frobenius_norm
 histc
 histogram
 histogramdd
-index_reduce
-index_reduce_
 is_nonzero
 kthvalue.values
 logcumsumexp.out
@@ -60,8 +58,6 @@ nuclear_norm
 quantile
 renorm
 renorm_
-scatter_reduce
-scatter_reduce_
 searchsorted
 segment_reduce
 special_logsumexp
@@ -80,8 +76,6 @@ torch.Tensor.cumprod_
 torch.Tensor.dist
 torch.Tensor.histc
 torch.Tensor.histogram
-torch.Tensor.index_reduce
-torch.Tensor.index_reduce_
 torch.Tensor.is_nonzero
 torch.Tensor.kthvalue
 torch.Tensor.logcumsumexp
@@ -96,8 +90,6 @@ torch.Tensor.nansum
 torch.Tensor.quantile
 torch.Tensor.renorm
 torch.Tensor.renorm_
-torch.Tensor.scatter_reduce
-torch.Tensor.scatter_reduce_
 torch.Tensor.sum_to_size
 torch.Tensor.unique
 torch.Tensor.unique_consecutive
@@ -116,7 +108,6 @@ torch.frobenius_norm
 torch.histc
 torch.histogram
 torch.histogramdd
-torch.index_reduce
 torch.is_nonzero
 torch.kthvalue
 torch.logcumsumexp
@@ -150,7 +141,6 @@ torch.return_types.mode
 torch.return_types.mode_out
 torch.return_types.nanmedian
 torch.return_types.nanmedian_out
-torch.scatter_reduce
 torch.searchsorted
 torch.segment_reduce
 torch.special.logsumexp

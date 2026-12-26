@@ -103,6 +103,8 @@ const VIEWS: &[Case] = cases! {
 };
 
 const PLACES: &[Case] = cases! {
+    "scatter_reduce" [M, &[2, 2]], |x| ops::scatter_reduce::call(&x[0], 1, &index(&[1,1,0,1],&[2,2]), &x[1], "mean", true);
+    "index_reduce" [M, &[2, 2]], |x| ops::index_reduce::call(&x[0], 1, &index(&[1,1],&[2]), &x[1], "prod", true);
     "index_copy" [M, &[2, 2]], |x| ops::index_copy::call(&x[0], 1, &index(&[2, 0], &[2]), &x[1]);
     "index_fill" [M], |x| ops::index_fill::call(&x[0], 1, &index(&[1, 2], &[2]), scalar(1.0));
     "index_fill tensor" [M, &[]], |x| ops::index_fill_int_tensor::call(&x[0], 1, &index(&[1, 1], &[2]), &x[1]);

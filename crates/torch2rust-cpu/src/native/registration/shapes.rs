@@ -4,6 +4,8 @@ use torch2rust_aten::native::pad_nd;
 
 kernel_family! { shapes
     CpuKernels {
+        index_reduce_out: indexing::index_reduce_out,
+        scatter_reduce_two_out: indexing::scatter_reduce_two,
         index_fill_: indexing::index_fill_,
         index_fill__int_tensor: indexing::index_fill_tensor_,
         index_copy_out: indexing::index_copy_out,

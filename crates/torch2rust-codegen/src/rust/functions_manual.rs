@@ -44,7 +44,7 @@ const OVERLOADS: &[(&str, &[&str])] = &[
 ];
 
 /// Functions that return an undefined tensor for some arguments, which the declaration does not say.
-const MAYBE_UNDEFINED: &[&str] = &["linalg_vector_norm_backward", "norm_backward"];
+const MAYBE_UNDEFINED: &[&str] = &["linalg_vector_norm_backward", "norm_backward", "scatter_reduce_jvp"];
 
 impl ManualFunction {
     /// Reads all declarations of the header.
