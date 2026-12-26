@@ -116,3 +116,20 @@ pub fn sort_values(
 ) -> Result<(Tensor, Tensor)> {
     ops::sort_values_stable::call(self_, Some(false), dim, descending, values, indices)
 }
+
+pub fn argsort_out(
+    x: &Tensor,
+    stable: bool,
+    dim: i64,
+    descending: bool,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let values = ops::empty::call(&[0], Some(x.dtype()), None, Some(x.device()), None, None)?;
+    Ok(ops::sort_values_stable::call(x, Some(stable), dim, descending, &values, out)?.1)
+}
+
+pub fn msort_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
+    let indices =
+        ops::empty::call(&[0], Some(ScalarType::Long), None, Some(x.device()), None, None)?;
+    Ok(sort_values(x, 0, false, out, &indices)?.0)
+}

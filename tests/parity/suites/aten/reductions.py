@@ -85,3 +85,32 @@ def norms(a, size):
 ON_CPU = """_log_softmax_backward_data _softmax_backward_data all.dim all.dims amax amin any.dim any.dims argmax argmin
 cumprod cumsum linalg_vector_norm max.dim mean.dim min.dim norm.ScalarOpt_dim norm.ScalarOpt_dim_dtype
 prod.dim_int sort.stable std.correction sum.dim_IntList topk var.correction""".split()
+
+
+def order_aliases():
+    for shape in ([], [0], [2, 3], [2, 0, 3]):
+        x = T(shape)
+        yield call("argsort", "cpu", self=x, dim=-1)
+        yield call("argsort.stable", "cpu", self=x, stable=True, dim=0, descending=True)
+        yield call("argsort.stable_out", "cpu", self=x, stable=True, out=T(shape, "int64"))
+        yield call("msort", "cpu", self=x)
+        yield call("msort.out", "cpu", self=x, out=T(shape))
+        yield call("cumprod_", "cpu", self=x, dim=-1)
+    x = T([7], value=[3.0, 0.0, -0.0, 3.0, 2.0, 3.0, 2.0])
+    yield call("argsort.stable", "cpu", self=x, stable=True)
+
+
+def reduction_helpers():
+    for shape in ([], [0], [1], [2, 3]):
+        x = T(shape)
+        yield call("argwhere", "cpu", self=x)
+        yield call("is_nonzero", "cpu", self=x)
+        for size in ([], [1], shape, [7]):
+            yield call("sum_to_size", "cpu", self=x, size=size)
+        for name in ("_is_all_true", "_is_any_true"):
+            yield call(name, "cpu", self=T(shape, "bool"))
+            yield call(name, "cpu", self=x)
+    for dims in ([0], [1, 0], [0, 1, 2], [1, 1]):
+        x = T([2, 3, 4])
+        yield call("frobenius_norm.dim", "cpu", self=x, dim=dims)
+        yield call("frobenius_norm.out", "cpu", self=x, dim=dims, keepdim=True, out=T([0]))

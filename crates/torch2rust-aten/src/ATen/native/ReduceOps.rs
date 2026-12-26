@@ -799,3 +799,24 @@ pub fn gradient(x: &Tensor, dims: &[i64], steps: &[Spacing], order: i64) -> Resu
         ops::cat::call(&[start,center,end],d)
     }).collect()
 }
+
+pub fn sum_to_size(x: &Tensor, size: &[i64]) -> Result<Tensor> {
+    torch_check!(crate::expand_utils::is_expandable_to(size, &x.sizes()),
+        "size {size:?} is not expandable to size {:?}.", x.sizes());
+    if size.is_empty() { ops::sum::call(x, None) } else { crate::expand_utils::sum_to(x, size) }
+}
+
+pub fn is_true(x: &Tensor, all: bool) -> Result<Tensor> {
+    torch_check!(x.dtype() == ScalarType::Bool, "expected a boolean tensor");
+    if all { ops::all::call(x) } else { ops::any::call(x) }
+}
+
+pub fn is_nonzero(x: &Tensor) -> Result<bool> {
+    torch_check!(x.numel() > 0, "Boolean value of Tensor with no values is ambiguous");
+    torch_check!(x.numel() == 1, "Boolean value of Tensor with more than one value is ambiguous");
+    Ok(match ops::item::call(x)? {
+        Scalar::Bool(b) => b,
+        Scalar::ComplexDouble(z) => z.re != 0.0 || z.im != 0.0,
+        value => !value.equal(0i64),
+    })
+}

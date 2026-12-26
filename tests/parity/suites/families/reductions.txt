@@ -12,3 +12,5 @@ gpu 990 windows
 gpu 991 prefix_scans
 gpu 992 merge_sort
 gpu 993 tree_products
+aten 995 order_aliases
+aten 996 reduction_helpers

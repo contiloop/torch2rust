@@ -30,6 +30,16 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        argwhere: crate::ops::nonzero::call,
+        is_nonzero: reduce_ops::is_nonzero,
+        sum_to_size: reduce_ops::sum_to_size,
+        frobenius_norm: linear_algebra::frobenius_norm,
+        frobenius_norm_out: linear_algebra::frobenius_norm_out,
+        argsort: |x, dim, descending| Ok(sorting::sort(x,dim,descending)?.1),
+        argsort_stable: |x,stable,dim,descending| Ok(crate::ops::sort_stable::call(x,Some(stable),dim,descending)?.1),
+        argsort_stable_out: sorting::argsort_out,
+        msort: |x| Ok(sorting::sort(x,0,false)?.0),
+        msort_out: sorting::msort_out,
         cumprod_backward: reduce_ops::cumprod_backward,
         log_softmax: soft_max::log_softmax,
         softmax: soft_max::softmax,
@@ -42,6 +52,8 @@ kernel_family! { reductions
         var_out: reduce_ops::var_out,
     }
     CompositeExplicitAutogradKernels {
+        _is_all_true: |x| reduce_ops::is_true(x,true),
+        _is_any_true: |x| reduce_ops::is_true(x,false),
         _safe_softmax: attention::_safe_softmax,
         all_dims: reduce_ops::all_dims,
         all_dims_out: reduce_ops::all_dims_out,

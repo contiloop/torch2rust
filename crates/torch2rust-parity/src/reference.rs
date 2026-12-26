@@ -461,7 +461,15 @@ fn select_along(
 fn sorted_places(line: &[Scalar], descending: bool) -> Vec<usize> {
     let mut places: Vec<usize> = (0..line.len()).collect();
     places.sort_by(|a, b| {
-        let order = f64::from_scalar(line[*a]).total_cmp(&f64::from_scalar(line[*b]));
+        let order = match (line[*a], line[*b]) {
+            (Scalar::Long(a), Scalar::Long(b)) => a.cmp(&b),
+            (Scalar::UInt64(a), Scalar::UInt64(b)) => a.cmp(&b),
+            (a, b) => {
+                let (a, b) = (f64::from_scalar(a), f64::from_scalar(b));
+                // Signed zeros compare equal. All NaNs form one final group.
+                a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+            }
+        };
         if descending { order.reverse() } else { order }
     });
     places
