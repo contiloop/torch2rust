@@ -3159,6 +3159,27 @@ t2r_status t2r_diagonal(
     const t2r_tensor* self, int64_t offset, int64_t dim1, int64_t dim2, t2r_tensor** result);
 
 /**
+ * digamma_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_digamma_(t2r_tensor* self);
+
+/**
+ * digamma.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_digamma_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * digamma(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_digamma(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * div.Tensor(Tensor self, Tensor other) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4230,6 +4251,27 @@ t2r_status t2r_hypot(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor
 t2r_status t2r_hypot_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * i0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_i0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * i0_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_i0_(t2r_tensor* self);
+
+/**
+ * i0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_i0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * __iand__.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
  *
  * Changes `self`.
@@ -4242,6 +4284,48 @@ t2r_status t2r___iand___scalar(t2r_tensor* self, t2r_scalar other);
  * Changes `self`.
  */
 t2r_status t2r___iand__(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * igamma.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_igamma_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * igamma(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_igamma(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * igamma_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_igamma_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * igammac.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_igammac_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * igammac(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_igammac(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * igammac_(Tensor(a!) self, Tensor other) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_igammac_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
  * __ilshift__.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
@@ -4719,6 +4803,27 @@ t2r_status t2r_less_equal__scalar(t2r_tensor* self, t2r_scalar other);
  * Changes `self`.
  */
 t2r_status t2r_less_equal_(t2r_tensor* self, const t2r_tensor* other);
+
+/**
+ * lgamma.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_lgamma_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * lgamma_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_lgamma_(t2r_tensor* self);
+
+/**
+ * lgamma(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_lgamma(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * linalg_vector_norm(Tensor self, Scalar ord=2, int[1]? dim=None, bool keepdim=False, *,
@@ -5522,6 +5627,27 @@ t2r_status t2r_mv(const t2r_tensor* self, const t2r_tensor* vec, t2r_tensor** re
 t2r_status t2r_mv_out(const t2r_tensor* self, const t2r_tensor* vec, t2r_tensor* out);
 
 /**
+ * mvlgamma.out(Tensor self, int p, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_mvlgamma_out(const t2r_tensor* self, int64_t p, t2r_tensor* out);
+
+/**
+ * mvlgamma(Tensor self, int p) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_mvlgamma(const t2r_tensor* self, int64_t p, t2r_tensor** result);
+
+/**
+ * mvlgamma_(Tensor(a!) self, int p) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_mvlgamma_(t2r_tensor* self, int64_t p);
+
+/**
  * nan_to_num(Tensor self, float? nan=None, float? posinf=None, float? neginf=None) -> Tensor
  *
  * `nan`, `posinf` and `neginf` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -6058,6 +6184,27 @@ t2r_status t2r_polar(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor*
  * Changes `out`.
  */
 t2r_status t2r_polar_out(const t2r_tensor* abs, const t2r_tensor* angle, t2r_tensor* out);
+
+/**
+ * polygamma.out(int n, Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_polygamma_out(int64_t n, const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * polygamma(int n, Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_polygamma(int64_t n, const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * polygamma_(Tensor(a!) self, int n) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_polygamma_(t2r_tensor* self, int64_t n);
 
 /**
  * positive(Tensor(a) self) -> Tensor(a)
@@ -7278,6 +7425,20 @@ t2r_status t2r_special_chebyshev_polynomial_w_n_scalar_out(
     const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
 
 /**
+ * special_digamma(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_digamma(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_digamma.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_digamma_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * special_entr(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7390,6 +7551,52 @@ t2r_status t2r_special_expm1(const t2r_tensor* self, t2r_tensor** result);
 t2r_status t2r_special_expm1_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * special_gammainc.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_gammainc_out(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_gammainc(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_gammainc(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_gammaincc.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_gammaincc_out(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_gammaincc(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_gammaincc(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_gammaln(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_gammaln(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_gammaln.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_gammaln_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * special_hermite_polynomial_h(Tensor x, Tensor n) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7484,6 +7691,62 @@ t2r_status t2r_special_hermite_polynomial_he_x_scalar_out(
  */
 t2r_status t2r_special_hermite_polynomial_he_n_scalar_out(
     const t2r_tensor* x, t2r_scalar n, t2r_tensor* out);
+
+/**
+ * special_i0(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_i0(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_i0.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_i0_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_i0e(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_i0e(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_i0e.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_i0e_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_i1(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_i1(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_i1.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_i1_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_i1e(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_i1e(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_i1e.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_i1e_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * special_laguerre_polynomial_l(Tensor x, Tensor n) -> Tensor
@@ -7624,6 +7887,20 @@ t2r_status t2r_special_logit(const t2r_tensor* self, const double* eps, t2r_tens
 t2r_status t2r_special_logit_out(const t2r_tensor* self, const double* eps, t2r_tensor* out);
 
 /**
+ * special_multigammaln(Tensor self, int p) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_multigammaln(const t2r_tensor* self, int64_t p, t2r_tensor** result);
+
+/**
+ * special_multigammaln.out(Tensor self, int p, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_multigammaln_out(const t2r_tensor* self, int64_t p, t2r_tensor* out);
+
+/**
  * special_ndtr(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7650,6 +7927,34 @@ t2r_status t2r_special_ndtri(const t2r_tensor* self, t2r_tensor** result);
  * Changes `out`.
  */
 t2r_status t2r_special_ndtri_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_polygamma(int n, Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_polygamma(int64_t n, const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_polygamma.out(int n, Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_polygamma_out(int64_t n, const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * special_psi(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_psi(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * special_psi.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_psi_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
  * special_round(Tensor self, *, int decimals=0) -> Tensor
@@ -7971,6 +8276,52 @@ t2r_status t2r_special_xlogy_self_scalar_out(
  * Changes `out`.
  */
 t2r_status t2r_special_xlogy_other_scalar_out(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
+
+/**
+ * special_zeta(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_zeta(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_zeta.self_scalar(Scalar self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_zeta_self_scalar(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * special_zeta.other_scalar(Tensor self, Scalar other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_special_zeta_other_scalar(
+    const t2r_tensor* self, t2r_scalar other, t2r_tensor** result);
+
+/**
+ * special_zeta.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_zeta_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_zeta.self_scalar_out(Scalar self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_zeta_self_scalar_out(
+    t2r_scalar self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * special_zeta.other_scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_special_zeta_other_scalar_out(
     const t2r_tensor* self, t2r_scalar other, t2r_tensor* out);
 
 /**

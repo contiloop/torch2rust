@@ -318,6 +318,17 @@ pub mod special {
         try_special_sinc as try_sinc,
     };
     pub use torch2rust_aten::functions::{
+        special_digamma as digamma, special_gammainc as gammainc, special_gammaincc as gammaincc,
+        special_gammaln as gammaln, special_i0 as i0, special_i0e as i0e, special_i1 as i1,
+        special_i1e as i1e, special_multigammaln as multigammaln, special_polygamma as polygamma,
+        special_psi as psi, special_zeta as zeta, try_special_digamma as try_digamma,
+        try_special_gammainc as try_gammainc, try_special_gammaincc as try_gammaincc,
+        try_special_gammaln as try_gammaln, try_special_i0 as try_i0, try_special_i0e as try_i0e,
+        try_special_i1 as try_i1, try_special_i1e as try_i1e,
+        try_special_multigammaln as try_multigammaln, try_special_polygamma as try_polygamma,
+        try_special_psi as try_psi, try_special_zeta as try_zeta,
+    };
+    pub use torch2rust_aten::functions::{
         special_logit as logit, special_logit_opts as logit_opts, special_round_opts as round_opts,
         special_xlog1py as xlog1py, special_xlogy as xlogy, try_special_logit as try_logit,
         try_special_logit_opts as try_logit_opts, try_special_round_opts as try_round_opts,

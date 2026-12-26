@@ -334,3 +334,37 @@ pub fn infinitely_differentiable_logit_backward(
     let outside = if eps.is_some() { 0. } else { f64::NAN };
     ops::where_scalarother::call(&mask, &grad.try_div(&denom)?, outside.into())
 }
+
+pub fn mvlgamma_backward(grad: &Tensor, x: &Tensor, p: i64) -> Result<Tensor> {
+    let args = torch2rust_aten::native::unary_ops::mvlgamma_args(x, p)?;
+    grad.try_mul(&sum_dims(&args.try_digamma()?, &[-1], false)?)
+}
+fn bessel_i1_backward(grad: &Tensor, x: &Tensor, result: &Tensor, scaled: bool) -> Result<Tensor> {
+    let eps = match x.dtype() {
+        ScalarType::Float => f64::from(f32::EPSILON),
+        ScalarType::Double => f64::EPSILON,
+        _ => {
+            return Err(torch2rust_c10::torch_error!(
+                NotImplemented,
+                "i1 backward for {}",
+                x.dtype()
+            ));
+        }
+    };
+    let mask = x.try_abs()?.try_gt_scalar(eps)?;
+    let safe = ops::where_scalarother::call(&mask, x, eps.into())?;
+    let inv = safe.try_reciprocal()?;
+    let (base, factor) = if scaled {
+        (ops::special_i0e::call(&safe)?, inv.try_add(&safe.try_sgn()?)?)
+    } else {
+        (safe.try_i0()?, inv)
+    };
+    let slope = base.try_sub(&result.try_mul(&factor)?)?;
+    grad.try_mul(&ops::where_scalarother::call(&mask, &slope, 0.5.into())?)
+}
+pub fn i1_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor> {
+    bessel_i1_backward(grad, x, result, false)
+}
+pub fn i1e_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor> {
+    bessel_i1_backward(grad, x, result, true)
+}

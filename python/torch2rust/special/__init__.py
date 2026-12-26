@@ -3,6 +3,18 @@
 
 from .. import Tensor, _C
 from .._C._special import (
+    special_digamma as digamma,
+    special_psi as psi,
+    special_gammaln as gammaln,
+    special_polygamma as polygamma,
+    special_multigammaln as multigammaln,
+    special_gammainc as gammainc,
+    special_gammaincc as gammaincc,
+    special_i0 as i0,
+    special_i0e as i0e,
+    special_i1 as i1,
+    special_i1e as i1e,
+    special_zeta as zeta,
     special_chebyshev_polynomial_t as chebyshev_polynomial_t,
     special_chebyshev_polynomial_u as chebyshev_polynomial_u,
     special_chebyshev_polynomial_v as chebyshev_polynomial_v,

@@ -2,6 +2,17 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        digamma_out: unary_float_op_shape,
+        lgamma_out: unary_float_op_shape,
+        i0_out: unary_float_op_shape,
+        special_i0e_out: unary_float_op_shape,
+        special_i1_out: unary_float_op_shape,
+        special_i1e_out: unary_float_op_shape,
+        polygamma_out: unary_ops::polygamma_shape,
+        igamma_out: binary_ops::binary_op_shape,
+        igammac_out: binary_ops::binary_op_shape,
+        special_zeta_out: binary_ops::binary_float_op_shape,
+
         copysign_out: binary_ops::binary_float_op_shape,
         nextafter_out: binary_ops::binary_op_shape,
         logaddexp_out: binary_ops::binary_op_shape,
@@ -126,6 +137,23 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        special_digamma: crate::ops::digamma::call,
+        special_digamma_out: crate::ops::digamma_out::call,
+        special_psi: crate::ops::digamma::call,
+        special_psi_out: crate::ops::digamma_out::call,
+        special_gammaln: crate::ops::lgamma::call,
+        special_gammaln_out: crate::ops::lgamma_out::call,
+        special_polygamma: crate::ops::polygamma::call,
+        special_polygamma_out: crate::ops::polygamma_out::call,
+        special_multigammaln: crate::ops::mvlgamma::call,
+        special_multigammaln_out: crate::ops::mvlgamma_out::call,
+        special_gammainc: crate::ops::igamma::call,
+        special_gammainc_out: crate::ops::igamma_out::call,
+        special_gammaincc: crate::ops::igammac::call,
+        special_gammaincc_out: crate::ops::igammac_out::call,
+        special_i0: crate::ops::i0::call,
+        special_i0_out: crate::ops::i0_out::call,
+
         float_power: |a,b|pow::float_power_tt(a,b,None),
         float_power_scalar: |a,b|pow::float_power_st(a,b,None),
         float_power_tensor_scalar: |a,b|pow::float_power_ts(a,b,None),
@@ -298,6 +326,14 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        mvlgamma: unary_ops::mvlgamma,
+        mvlgamma_: |a,p|crate::ops::mvlgamma_out::call(a,p,a),
+        polygamma_: |a,n|crate::ops::polygamma_out::call(n,a,a),
+        special_zeta_self_scalar: |x,d| crate::ops::special_zeta::call(&crate::scalar_ops::wrapped_scalar_tensor_for(x,d)?,d),
+        special_zeta_self_scalar_out: |x,d,out| crate::ops::special_zeta_out::call(&crate::scalar_ops::wrapped_scalar_tensor_for(x,d)?,d,out),
+        special_zeta_other_scalar: |x,d| crate::ops::special_zeta::call(x,&crate::scalar_ops::wrapped_scalar_tensor_for(d,x)?),
+        special_zeta_other_scalar_out: |x,d,out| crate::ops::special_zeta_out::call(x,&crate::scalar_ops::wrapped_scalar_tensor_for(d,x)?,out),
+
         ldexp: |a,b|binary_ops::ldexp(a,b,None),
         ldexp_: |a,b|binary_ops::ldexp(a,b,Some(a)),
         ldexp_out: |a,b,o|binary_ops::ldexp(a,b,Some(o)),
@@ -433,6 +469,8 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        mvlgamma_out: unary_ops::mvlgamma_out,
+
         logit: unary_ops::logit,
         logit_: |a,e| crate::ops::logit_out::call(a,e,a),
         logit_out: |a,e,o|unary_ops::logit_out(a,e,o,|_,_|Ok(())),

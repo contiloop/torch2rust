@@ -102,6 +102,19 @@ const ELEMENTWISE: &[Case] = cases! {
     "xlog1py" [M,M], |x|ops::special_xlog1py::call(&x[0],&x[1]);
     "xlog1py number" [M], |x|ops::special_xlog1py_self_scalar::call(scalar(1.5),&x[0]);
     "xlog1py scalar" [M], |x|ops::special_xlog1py_other_scalar::call(&x[0],scalar(1.5));
+    "digamma" [M], |x|ops::digamma::call(&x[0]);
+    "lgamma" [M], |x|ops::lgamma::call(&x[0]);
+    "i0" [M], |x|ops::i0::call(&x[0]);
+    "special_i0e" [M], |x|ops::special_i0e::call(&x[0]);
+    "special_i1" [M], |x|ops::special_i1::call(&x[0]);
+    "special_i1e" [M], |x|ops::special_i1e::call(&x[0]);
+    "polygamma" [M], |x|ops::polygamma::call(2,&x[0]);
+    "polygamma_" [M], |x|on_copy(&x[0],|a|ops::polygamma_::call(a,1));
+    "mvlgamma" [M], |x|ops::mvlgamma::call(&x[0].try_add_scalar(1.)?,2);
+    "igamma" [M], |x|ops::igamma::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
+    "igammac" [M], |x|ops::igammac::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
+    "zeta tensor" [M], |x|ops::special_zeta::call(&Tensor::from_slice(&[2.0f64], [1]),&x[0]);
+    "zeta" [M], |x|ops::special_zeta_self_scalar::call(scalar(2.),&x[0]);
     "floor" [M], |x| ops::floor::call(&x[0]);
     "ceil" [M], |x| ops::ceil::call(&x[0]);
     "round" [M], |x| ops::round::call(&x[0].try_add_scalar(0.21)?);
@@ -155,5 +168,10 @@ tests! { elementwise ELEMENTWISE }
 
 // These nodes only raise the in-place derivative error in derivatives.yaml.
 // test_inplace_inverse_hyperbolic checks the errors against PyTorch.
-pub(super) const NOT_CHECKED: &[&str] =
-    &["NextafterBackward0", "AcoshBackward1", "AsinhBackward1", "AtanhBackward1"];
+pub(super) const NOT_CHECKED: &[&str] = &[
+    "SpecialZetaBackward2",
+    "NextafterBackward0",
+    "AcoshBackward1",
+    "AsinhBackward1",
+    "AtanhBackward1",
+];

@@ -245,6 +245,7 @@ from torch2rust._C._VariableFunctions import deg2rad_ as deg2rad_
 from torch2rust._C._VariableFunctions import detach as detach
 from torch2rust._C._VariableFunctions import detach_ as detach_
 from torch2rust._C._VariableFunctions import diagonal as diagonal
+from torch2rust._C._VariableFunctions import digamma as digamma
 from torch2rust._C._VariableFunctions import div as div
 from torch2rust._C._VariableFunctions import divide as divide
 from torch2rust._C._VariableFunctions import dot as dot
@@ -297,6 +298,10 @@ from torch2rust._C._VariableFunctions import group_norm as group_norm
 from torch2rust._C._VariableFunctions import gt as gt
 from torch2rust._C._VariableFunctions import heaviside as heaviside
 from torch2rust._C._VariableFunctions import hypot as hypot
+from torch2rust._C._VariableFunctions import i0 as i0
+from torch2rust._C._VariableFunctions import i0_ as i0_
+from torch2rust._C._VariableFunctions import igamma as igamma
+from torch2rust._C._VariableFunctions import igammac as igammac
 from torch2rust._C._VariableFunctions import imag as imag
 from torch2rust._C._VariableFunctions import index_add as index_add
 from torch2rust._C._VariableFunctions import index_put as index_put
@@ -321,6 +326,7 @@ from torch2rust._C._VariableFunctions import le as le
 from torch2rust._C._VariableFunctions import lerp as lerp
 from torch2rust._C._VariableFunctions import less as less
 from torch2rust._C._VariableFunctions import less_equal as less_equal
+from torch2rust._C._VariableFunctions import lgamma as lgamma
 from torch2rust._C._VariableFunctions import linspace as linspace
 from torch2rust._C._VariableFunctions import log as log
 from torch2rust._C._VariableFunctions import log10 as log10
@@ -354,6 +360,7 @@ from torch2rust._C._VariableFunctions import mul as mul
 from torch2rust._C._VariableFunctions import multinomial as multinomial
 from torch2rust._C._VariableFunctions import multiply as multiply
 from torch2rust._C._VariableFunctions import mv as mv
+from torch2rust._C._VariableFunctions import mvlgamma as mvlgamma
 from torch2rust._C._VariableFunctions import nan_to_num as nan_to_num
 from torch2rust._C._VariableFunctions import nan_to_num_ as nan_to_num_
 from torch2rust._C._VariableFunctions import narrow as narrow
@@ -375,6 +382,7 @@ from torch2rust._C._VariableFunctions import ones_like as ones_like
 from torch2rust._C._VariableFunctions import outer as outer
 from torch2rust._C._VariableFunctions import permute as permute
 from torch2rust._C._VariableFunctions import polar as polar
+from torch2rust._C._VariableFunctions import polygamma as polygamma
 from torch2rust._C._VariableFunctions import positive as positive
 from torch2rust._C._VariableFunctions import pow as pow
 from torch2rust._C._VariableFunctions import prod as prod

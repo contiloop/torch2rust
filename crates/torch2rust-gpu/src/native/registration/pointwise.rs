@@ -11,8 +11,22 @@ mod tensor_compare_kernels;
 #[path = "../UnaryOps.rs"]
 mod unary_ops;
 
+#[path = "../UnaryGammaKernels.rs"]
+mod gamma;
 kernel_family! { pointwise
     GpuKernels {
+        mvlgamma_out: aten::unary_ops::mvlgamma_out,
+        digamma_out: |it,_,_| gamma::unary(it,gamma::Op::Digamma,0),
+        lgamma_out: |it,_,_| gamma::unary(it,gamma::Op::Lgamma,0),
+        i0_out: |it,_,_| gamma::unary(it,gamma::Op::I0,0),
+        special_i0e_out: |it,_,_| gamma::unary(it,gamma::Op::I0e,0),
+        special_i1_out: |it,_,_| gamma::unary(it,gamma::Op::I1,0),
+        special_i1e_out: |it,_,_| gamma::unary(it,gamma::Op::I1e,0),
+        igamma_out: |it,_,_,_| gamma::binary(it,gamma::Op::Igamma),
+        igammac_out: |it,_,_,_| gamma::binary(it,gamma::Op::Igammac),
+        special_zeta_out: |it,_,_,_| gamma::binary(it,gamma::Op::Zeta),
+        polygamma_out: |it,n,_,_| gamma::unary(it,gamma::Op::Polygamma,n),
+
         logit: aten::unary_ops::logit,
         logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
         logit_out: |a,e,o|aten::unary_ops::logit_out(a,e,o,unary_ops::logit_kernel),

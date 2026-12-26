@@ -2,6 +2,18 @@
 
 kernel_family! { pointwise
     CpuKernels {
+        mvlgamma_out: unary_ops::mvlgamma_out,
+        digamma_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::Digamma,0),
+        lgamma_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::Lgamma,0),
+        i0_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::I0,0),
+        special_i0e_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::I0e,0),
+        special_i1_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::I1,0),
+        special_i1e_out: |it,_,_| super::cpu::math::unary(it,super::cpu::math::Op::I1e,0),
+        igamma_out: |it,_,_,_| super::cpu::math::binary(it,super::cpu::math::Op::Igamma),
+        igammac_out: |it,_,_,_| super::cpu::math::binary(it,super::cpu::math::Op::Igammac),
+        special_zeta_out: |it,_,_,_| super::cpu::math::binary(it,super::cpu::math::Op::Zeta),
+        polygamma_out: |it,n,_,_| super::cpu::math::unary(it,super::cpu::math::Op::Polygamma,n),
+
         logit: unary_ops::logit,
         logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
         logit_out: |a,e,o|unary_ops::logit_out(a,e,o,logit_kernel),

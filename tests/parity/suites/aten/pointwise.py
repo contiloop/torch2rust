@@ -262,3 +262,23 @@ def pointwise_logs():
             yield call("logit", self=a, eps=eps)
             yield call("special_logit", self=a, eps=eps)
             yield call("logit_backward", grad_output=a, self=a, eps=eps)
+
+
+@with_own_numbers(398)
+def gamma_functions():
+    for dtype in FLOATS:
+        a = T([2, 3], dtype, value=[0.75, 1.25, 1.75, 2.25, 3.25, 6.5])
+        b = T([3], dtype, value=[1.5, 2.5, 3.5])
+        for name in ("lgamma", "digamma", "special_gammaln", "special_psi", "special_digamma", "i0", "special_i0",
+                     "special_i0e", "special_i1", "special_i1e"):
+            yield call(name, self=a)
+        for name in ("polygamma", "special_polygamma"):
+            for n in (-1, 0, 1, 2, 3):
+                yield call(name, n=n, self=a)
+        yield call("polygamma_", self=a, n=1)
+        for name in ("mvlgamma", "special_multigammaln"):
+            yield call(name, self=a, p=2)
+        for name in ("igamma", "igammac", "special_gammainc", "special_gammaincc", "special_zeta"):
+            yield call(name, self=b, other=a)
+        yield call("special_zeta.self_scalar", self=2., other=a)
+        yield call("special_zeta.other_scalar", self=b, other=1.5)

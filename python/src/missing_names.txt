@@ -157,8 +157,6 @@ member torch.Tensor.diag_embed
 member torch.Tensor.diagflat
 member torch.Tensor.diagonal_scatter
 member torch.Tensor.diff
-member torch.Tensor.digamma
-member torch.Tensor.digamma_
 member torch.Tensor.dim_order
 member torch.Tensor.dist
 member torch.Tensor.dsplit
@@ -177,12 +175,6 @@ member torch.Tensor.hash_tensor
 member torch.Tensor.histc
 member torch.Tensor.histogram
 member torch.Tensor.hsplit
-member torch.Tensor.i0
-member torch.Tensor.i0_
-member torch.Tensor.igamma
-member torch.Tensor.igamma_
-member torch.Tensor.igammac
-member torch.Tensor.igammac_
 member torch.Tensor.index
 member torch.Tensor.index_copy
 member torch.Tensor.index_copy_
@@ -204,8 +196,6 @@ member torch.Tensor.is_shared
 member torch.Tensor.istft
 member torch.Tensor.kron
 member torch.Tensor.kthvalue
-member torch.Tensor.lgamma
-member torch.Tensor.lgamma_
 member torch.Tensor.log_normal_
 member torch.Tensor.logcumsumexp
 member torch.Tensor.logdet
@@ -224,8 +214,6 @@ member torch.Tensor.module_load
 member torch.Tensor.moveaxis
 member torch.Tensor.msort
 member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
-member torch.Tensor.mvlgamma
-member torch.Tensor.mvlgamma_
 member torch.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.nanmean
 member torch.Tensor.nanmedian
@@ -241,8 +229,6 @@ member torch.Tensor.orgqr
 member torch.Tensor.ormqr
 member torch.Tensor.pin_memory
 member torch.Tensor.pinverse
-member torch.Tensor.polygamma
-member torch.Tensor.polygamma_
 member torch.Tensor.prelu
 member torch.Tensor.put
 member torch.Tensor.put_
@@ -657,7 +643,6 @@ name torch.diagflat
 name torch.diagonal_copy
 name torch.diagonal_scatter
 name torch.diff
-name torch.digamma
 name torch.dist
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.distributions
@@ -756,10 +741,6 @@ name torch.hsplit
 name torch.hspmm
 name torch.hstack
 module torch.hub Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.i0
-name torch.i0_
-name torch.igamma
-name torch.igammac
 name torch.import_ir_module Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.import_ir_module_from_buffer Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.index_copy
@@ -790,7 +771,6 @@ name torch.kl_div
 name torch.kron
 name torch.kthvalue
 name torch.legacy_contiguous_format
-name torch.lgamma
 module torch.library Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.linalg.LinAlgError
 name torch.linalg.cholesky
@@ -880,7 +860,6 @@ module torch.mps.profiler Profiling, deployment and auxiliary development tools 
 name torch.msort
 module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.mvlgamma
 name torch.nanmean
 name torch.nanmedian
 name torch.nanquantile
@@ -1576,7 +1555,6 @@ name torch.pixel_shuffle
 name torch.pixel_unshuffle
 name torch.poisson
 name torch.poisson_nll_loss
-name torch.polygamma
 name torch.prelu
 name torch.prepare_multiprocessing_environment Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -1769,14 +1747,6 @@ name torch.special.bessel_j1
 name torch.special.bessel_y0
 name torch.special.bessel_y1
 name torch.special.common_args
-name torch.special.digamma
-name torch.special.gammainc
-name torch.special.gammaincc
-name torch.special.gammaln
-name torch.special.i0
-name torch.special.i0e
-name torch.special.i1
-name torch.special.i1e
 name torch.special.log_softmax
 name torch.special.logsumexp
 name torch.special.modified_bessel_i0
@@ -1784,14 +1754,10 @@ name torch.special.modified_bessel_i1
 name torch.special.modified_bessel_k0
 name torch.special.modified_bessel_k1
 name torch.special.multi_dim_common
-name torch.special.multigammaln
-name torch.special.polygamma
-name torch.special.psi
 name torch.special.scaled_modified_bessel_k0
 name torch.special.scaled_modified_bessel_k1
 name torch.special.softmax
 name torch.special.spherical_bessel_j0
-name torch.special.zeta
 name torch.split_copy
 name torch.split_with_sizes_copy
 name torch.spmm

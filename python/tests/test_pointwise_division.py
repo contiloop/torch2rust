@@ -228,3 +228,21 @@ def test_nextafter_backward():
         return a.grad
 
     compare(run)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", FLOATS)
+def test_gamma_functions(dtype, device):
+    if device == "mps" and dtype == "float64":
+        pytest.skip("MPS rejects double precision")
+
+    def x(m):
+        return m.tensor([0.75, 1.25, 1.75, 2.25, 3.25, 6.5], dtype=getattr(m, dtype), device=device)
+
+    for name in "digamma gammaln psi i0 i0e i1 i1e".split():
+        compare(lambda m: getattr(m.special, name)(x(m)))
+    for n in (0, 1, 2, 3):
+        compare(lambda m: m.special.polygamma(n, x(m)))
+    compare(lambda m: m.special.multigammaln(x(m), 2))
+    for name in ("gammainc", "gammaincc", "zeta"):
+        compare(lambda m: getattr(m.special, name)(x(m) + 1, x(m)))

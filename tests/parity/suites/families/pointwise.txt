@@ -16,3 +16,4 @@ aten 1020 pointwise_extrema
 aten 1030 transcendental
 aten 1040 special_functions
 aten 1050 pointwise_logs
+aten 1060 gamma_functions

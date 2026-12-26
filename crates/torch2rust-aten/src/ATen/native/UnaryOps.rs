@@ -346,3 +346,43 @@ pub fn logit_out(
     TensorIteratorConfig::unary_float_op(Some(out), a).build()?.run(|it| kernel(it, eps))?;
     Ok(out.shallow_clone())
 }
+
+pub fn polygamma_shape(o: &mut StructuredOutputs, n: i64, a: &Tensor) -> Result<TensorIterator> {
+    torch_check!(n >= 0, "polygamma(n, x) does not support negative n.");
+    unary_float_op_shape(o, a)
+}
+pub fn mvlgamma_args(a: &Tensor, p: i64) -> Result<Tensor> {
+    torch_check!(p >= 1, "p has to be greater than or equal to 1");
+    torch_check!(a.dtype() != ScalarType::Bool, "The input tensor may not be a boolean tensor.");
+    let dtype = if a.dtype().is_integral_type(true) {
+        torch2rust_c10::get_default_dtype()
+    } else {
+        a.dtype()
+    };
+    let shifts = ops::arange_start_step::call(
+        (0.5 - 0.5 * p as f64).into(),
+        0.5.into(),
+        0.5.into(),
+        Some(dtype),
+        None,
+        Some(a.device()),
+        None,
+    )?;
+    shifts.try_add(&a.try_unsqueeze(-1)?)
+}
+pub fn mvlgamma(a: &Tensor, p: i64) -> Result<Tensor> {
+    let terms = ops::lgamma::call(&mvlgamma_args(a, p)?)?;
+    let sum = ops::sum_dim_intlist::call(&terms, Some(&[-1]), false, None)?;
+    sum.try_add_scalar((p as f64) * (p - 1) as f64 * std::f64::consts::PI.ln() * 0.25)
+}
+pub fn mvlgamma_out(a: &Tensor, p: i64, out: &Tensor) -> Result<Tensor> {
+    torch_check!(a.device() == out.device(), "Expected tensors to be on the same device");
+    let value = mvlgamma(a, p)?;
+    torch_check!(
+        torch2rust_c10::can_cast(value.dtype(), out.dtype()),
+        "mvlgamma result cannot be cast to {}",
+        out.dtype()
+    );
+    super::resize::resize_output(out, &value.sizes())?;
+    ops::copy_::call(out, &value, false)
+}

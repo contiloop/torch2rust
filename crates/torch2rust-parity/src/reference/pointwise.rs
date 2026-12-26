@@ -39,6 +39,18 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        mvlgamma_out: unary_ops::mvlgamma_out,
+        digamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Digamma",x,0.0))),
+        lgamma_out: |it,_,_| elementwise(it,real(|x|reference_gamma("Lgamma",x,0.0))),
+        i0_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I0",x,0.0))),
+        special_i0e_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I0e",x,0.0))),
+        special_i1_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I1",x,0.0))),
+        special_i1e_out: |it,_,_| elementwise(it,real(|x|reference_gamma("I1e",x,0.0))),
+        igamma_out: |it,_,_,_| elementwise(it,reals(|[a,b]|reference_gamma("Igamma",a,b))),
+        igammac_out: |it,_,_,_| elementwise(it,reals(|[a,b]|reference_gamma("Igammac",a,b))),
+        special_zeta_out: |it,_,_,_| elementwise(it,reals(|[a,b]|reference_gamma("Zeta",a,b))),
+        polygamma_out: |it,n,_,_| elementwise(it,real(|x|reference_gamma("Polygamma",x,n as f64))),
+
         logit: unary_ops::logit,
         logit_: |a,e| torch2rust_aten::ops::logit_out::call(a,e,a),
         logit_out: |a,e,o|unary_ops::logit_out(a,e,o,reference_logit),
@@ -503,4 +515,54 @@ fn reference_nan_to_num(it: &mut TensorIterator, [nan, pos, neg]: [f64; 3]) -> R
             }
         }),
     )
+}
+
+fn reference_gamma(op: &str, x: f64, y: f64) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    match op {
+        "I0" | "I0e" | "I1" | "I1e" => {
+            // Midpoint quadrature of the integral over [0,pi].
+            let scaled = op.ends_with('e');
+            let first = op.starts_with("I1");
+            (0..128)
+                .map(|i| {
+                    let c = ((f64::from(i) + 0.5) * PI / 128.).cos();
+                    (x * c - if scaled { x.abs() } else { 0. }).exp() * if first { c } else { 1. }
+                })
+                .sum::<f64>()
+                / 128.
+        }
+        "Digamma" | "Polygamma" if y == 0. => {
+            let v = x + 64.;
+            v.ln()
+                - 0.5 / v
+                - 1. / (12. * v * v)
+                - (0..64).map(|i| 1. / (x + f64::from(i))).sum::<f64>()
+        }
+        "Polygamma" => {
+            let factorial = (1..=y as i32).map(f64::from).product::<f64>();
+            let sign = if y % 2. == 0. { -1. } else { 1. };
+            sign * factorial * reference_gamma("Zeta", y + 1., x)
+        }
+        "Zeta" => {
+            let v = y + 128.;
+            (0..128).map(|i| (y + f64::from(i)).powf(-x)).sum::<f64>()
+                + v.powf(-x) * (v / (x - 1.) + 0.5 + x / (12. * v))
+        }
+        "Lgamma" => {
+            let v = x + 64.;
+            (v - 0.5) * v.ln() - v + TAU.ln() * 0.5 + 1. / (12. * v)
+                - 1. / (360. * v.powi(3))
+                - (0..64).map(|i| (x + f64::from(i)).abs().ln()).sum::<f64>()
+        }
+        "Igamma" | "Igammac" => {
+            let mut sum = 1.;
+            for i in (1..=100).rev() {
+                sum = 1. + sum * y / (x + f64::from(i));
+            }
+            let p = sum * (x * y.ln() - y - reference_gamma("Lgamma", x + 1., 0.)).exp();
+            if op == "Igamma" { p } else { 1. - p }
+        }
+        _ => unreachable!(),
+    }
 }
