@@ -136,3 +136,16 @@ def test_grad_through_edge(lib):
     z = y * y
     actual, = lib.autograd.grad(z.sum(), edge)
     assert actual.tolist() == (2 * y).tolist()
+
+
+def test_legacy_module_hook():
+    def run(lib):
+        layer = lib.nn.ReLU()
+        observed = []
+        def hook(module, inputs, outputs):
+            observed.append((inputs[0].tolist(), outputs[0].tolist()))
+        with layer.register_backward_hook(hook):
+            x = lib.tensor([-1., 2.], requires_grad=True)
+            layer(x).sum().backward()
+        return observed
+    assert run(torch2rust) == run(torch)

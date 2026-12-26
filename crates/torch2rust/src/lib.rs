@@ -189,6 +189,8 @@ mod documentation {
     struct Readme;
     #[doc = include_str!("../../../docs-site/getting-started-rust.md")]
     struct GettingStarted;
+    #[doc = include_str!("../../../docs-site/custom-gradients.md")]
+    struct CustomGradients;
     #[doc = include_str!("../../../docs-site/saving-and-loading.md")]
     struct SavingAndLoading;
 }
