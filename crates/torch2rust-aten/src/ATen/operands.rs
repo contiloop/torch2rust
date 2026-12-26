@@ -82,6 +82,10 @@ impl KernelOperands {
         &self.entries[index].0
     }
 
+    pub fn access(&self, index: usize) -> Access {
+        self.entries[index].1
+    }
+
     /// Locks the memory of all operands and checks their bounds. An operand that is written must not
     /// be one whose elements share memory, such as the result of `expand`.
     pub fn lock(&self) -> Result<LockedOperands<'_>> {

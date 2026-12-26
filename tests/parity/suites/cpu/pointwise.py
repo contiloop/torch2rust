@@ -135,3 +135,22 @@ def ternary():
         yield call("addcmul", self=view, tensor1=x, tensor2=x[:, :1], value=0.5)
         yield call("where.self", condition=view > 0, self=view, other=x)
     yield call("masked_fill_.Scalar", self=x[:, ::3], mask=x[:, ::3] > 0, value=1)
+
+
+def reduced_pointwise():
+    for dtype in (torch.float16, torch.bfloat16):
+        tiny = torch.finfo(dtype).tiny
+        edge = torch.tensor([0., -0., tiny, tiny / 2, 2**-24, 2**-133, float("inf"), -float("inf"), float("nan")], dtype=dtype)
+        for x in (edge, torch.linspace(-1, 1, 263).to(dtype), torch.linspace(-1, 1, 526).to(dtype)[::2]):
+            for name in ("abs", "neg", "sign", "ceil", "floor", "round", "sigmoid", "exp", "log", "log1p",
+                         "sin", "cos", "tanh", "sqrt", "rsqrt", "reciprocal", "silu", "gelu", "relu"):
+                yield call(name, self=x)
+            y = torch.full_like(x, 0.5)
+            for name in ("add.Tensor", "sub.Tensor", "mul.Tensor", "div.Tensor", "maximum", "minimum", "eq.Tensor", "lt.Tensor"):
+                yield call(name, self=x, other=y)
+            yield call("clamp", self=x, min=-0.5, max=0.5)
+            yield call("leaky_relu", self=x, negative_slope=0.25)
+            yield call("addcmul", self=x, tensor1=y, tensor2=y, value=2)
+            yield call("addcdiv", self=x, tensor1=y, tensor2=y, value=2)
+            yield call("lerp.Scalar", self=x, end=y, weight=0.25)
+            yield call("pow.Tensor_Scalar", self=x, exponent=2)

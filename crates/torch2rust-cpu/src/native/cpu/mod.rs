@@ -20,6 +20,7 @@ pub mod fused;
 pub mod lines;
 #[path = "Loops.rs"]
 pub mod loops;
+pub(crate) mod opmath;
 #[path = "Reduce.rs"]
 pub mod reduce;
 pub(crate) mod transpose;

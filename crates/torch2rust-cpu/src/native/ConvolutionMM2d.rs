@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/ConvolutionMM2d.cpp (missing: half precision)
+//   ported   aten/src/ATen/native/ConvolutionMM2d.cpp
 //   partial aten/src/ATen/native/NaiveDilatedConvolution.cpp (missing: 3d convolutions)
 //   replaced aten/src/ATen/native/DilatedConvolutionUtils.h
 //   replaced aten/src/ATen/native/Unfold2d.cpp
@@ -37,7 +37,7 @@ use crate::gemm::{Float, MatRef};
 use crate::native::cpu::vec::Real;
 use std::ops::Range;
 use torch2rust_aten::native::convolution::{Conv2dParams, ConvolutionGrads};
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result, SharedPtr};
 
 /// The sizes of a convolution, all of which are at least 1.
@@ -869,10 +869,10 @@ pub fn convolution_kernel(
     let operands = [(out, Access::Write), (input, Access::Read), (weight, Access::Read)];
     let operands =
         KernelOperands::new(operands.into_iter().chain(bias.map(|bias| (bias, Access::Read))));
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let [out, input, weight] = [0, 1, 2].map(|arg| Memory(locked.ptr(arg)));
     let bias = bias.map(|_| Memory(locked.ptr(3)));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), "convolution", T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), "convolution", T => {
         if depthwise::suits(&shape) {
             depthwise::forward::<T>(&shape, input.0, weight.0, bias.map(|bias| bias.0), out.0);
             return Ok(());
@@ -894,7 +894,7 @@ pub fn convolution_backward_kernel(
     let outputs = [grads.input, grads.weight, grads.bias];
     operands.extend(outputs.into_iter().flatten().map(|grad| (grad, Access::Write)));
     let operands = KernelOperands::new(operands);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let [grad_output, input, weight] = [0, 1, 2].map(|arg| Memory(locked.ptr(arg)));
     let mut next = 3..;
     let mut output = |grad: Option<&Tensor>| {
@@ -902,7 +902,7 @@ pub fn convolution_backward_kernel(
     };
     let (to_input, to_weight, to_bias) =
         (output(grads.input), output(grads.weight), output(grads.bias));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), "convolution_backward", T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), "convolution_backward", T => {
         let is_depthwise = depthwise::suits(&shape);
         if let Some(out) = to_input {
             if is_depthwise {

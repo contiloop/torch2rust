@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/ReduceOpsKernel.cpp (missing: logcumsumexp_cpu_kernel, xor_sum_kernel_impl, powsum_kernel_tensor_iterator_impl, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/ReduceOpsKernel.cpp (missing: logcumsumexp_cpu_kernel, xor_sum_kernel_impl, powsum_kernel_tensor_iterator_impl, complex numbers)
 //   partial aten/src/ATen/native/SharedReduceOps.h (missing: NanSumOps, powsum, reductions of complex numbers)
 
 //! Operators that combine the elements of dimensions.
@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::{
     KernelOperands, LoopNest, Tensor, TensorIterator, at_dispatch_all_types,
-    at_dispatch_all_types_and_bool, at_dispatch_floating_types, at_dispatch_integral_types,
+    at_dispatch_floating_types, at_dispatch_integral_types, at_dispatch_stored_types,
 };
 use torch2rust_c10::{Access, Result, Scalar, ScalarType, SharedPtr};
 
@@ -39,8 +39,61 @@ vec_op! {
     PowerOfAbs { order }: long |self, [x]| x.abs().pow(V::splat(self.order));
 }
 
+/// One float row per worker, including the accumulator. Only the final
+/// result goes through the reduced format, even for a multi-part sum.
+pub(super) fn reduced_rows(iter: &TensorIterator, f: impl Fn(&LoopNest) + Sync) -> Result<()> {
+    let bf = iter.dtype(1) == ScalarType::BFloat16;
+    let locked = iter.lock()?;
+    foreach_reduced_elt(&locked, |row| {
+        let mut values = vec![0.0f32; row.numel() as usize];
+        let mut offset = 0;
+        row.serial_for_each(0..row.numel(), |ptrs, strides, n, m| {
+            for j in 0..m {
+                let src = ptrs[1].wrapping_offset((j * strides[3]) as isize);
+                let dst = &mut values[offset..offset + n as usize];
+                if strides[1] == 2 {
+                    // SAFETY: the locked iterator supplies a contiguous row of n reduced values.
+                    let bytes =
+                        unsafe { std::slice::from_raw_parts(src.cast::<u16>(), n as usize) };
+                    super::vec::reduced::widen(bytes, dst, bf);
+                } else {
+                    for (i, y) in dst.iter_mut().enumerate() {
+                        // SAFETY: i lies inside this locked row.
+                        let bits = unsafe {
+                            src.offset(i as isize * strides[1] as isize).cast::<u16>().read()
+                        };
+                        *y = if bf {
+                            f32::from_bits(u32::from(bits) << 16)
+                        } else {
+                            torch2rust_c10::f16::from_bits(bits).to_f32()
+                        };
+                    }
+                }
+                offset += n as usize;
+            }
+        });
+        let mut value = [0.0f32];
+        let out = SharedPtr::new(value.as_mut_ptr().cast());
+        let input = SharedPtr::new(values.as_mut_ptr().cast());
+        let mut line = LoopNest::line([(out, 4), (input, 4)], 1, row.numel());
+        line.set_operand(0, out, &[0]);
+        f(&line);
+        let mut bits = [0u16];
+        super::vec::reduced::narrow(&value, &mut bits, bf);
+        // SAFETY: each locked row has one writable result.
+        unsafe { row.data_ptr(0).get().cast::<u16>().write(bits[0]) };
+    });
+    Ok(())
+}
+
 /// The mean of `count` elements for each result.
 pub fn mean_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
+    if iter.dtype(0).is_reduced_floating_type() {
+        return reduced_rows(iter, |row| {
+            reduce_nest::<f32>(row, 0.0, CascadeSum(Identity));
+            finish::<f32>(row, |sum| sum / row.numel() as f32);
+        });
+    }
     at_dispatch_floating_types!(iter.dtype(0), "mean_cpu", T => {
         let locked = iter.lock()?;
         reduce_nest::<T>(&locked, 0.0, CascadeSum(Identity));
@@ -69,32 +122,24 @@ pub fn prod_kernel_impl(iter: &mut TensorIterator) -> Result<()> {
             reduce(iter, 1, FoldSingle { identity: 1, f: <T as Integer>::wrapping_mul })
         });
     }
+    if dtype.is_reduced_floating_type() {
+        return reduced_rows(iter, |row| {
+            reduce_nest::<f32>(row, 1.0, FoldVec { identity: 1.0, op: Mul })
+        });
+    }
     at_dispatch_floating_types!(dtype, "prod_out_cpu", T => {
         reduce::<T>(iter, 1.0, FoldVec { identity: 1.0, op: Mul })
     })
 }
 
 pub fn norm_kernel_tensor_iterator_impl(iter: &mut TensorIterator, order: f64) -> Result<()> {
+    if iter.dtype(1).is_reduced_floating_type() {
+        return reduced_rows(iter, |row| norm_row::<f32>(row, order));
+    }
     at_dispatch_floating_types!(iter.dtype(1), "norm_cpu", T => {
         let locked = iter.lock()?;
         let nest: &LoopNest = &locked;
-        if order == 0.0 {
-            reduce_nest::<T>(nest, 0.0, CascadeSum(IsNotZero));
-        } else if order == 1.0 {
-            reduce_nest::<T>(nest, 0.0, CascadeSum(Abs));
-        } else if order == 2.0 {
-            reduce_nest::<T>(nest, 0.0, CascadeSum(Square));
-            finish(nest, T::sqrt);
-        } else if order == f64::INFINITY {
-            reduce_nest::<T>(nest, 0.0, FoldVec { identity: 0.0, op: MaximumOfAbs });
-        } else if order == f64::NEG_INFINITY {
-            let identity = T::INFINITY;
-            reduce_nest::<T>(nest, identity, FoldVec { identity, op: MinimumOfAbs });
-        } else {
-            let order = <T as Real>::from_f64(order);
-            reduce_nest::<T>(nest, 0.0, CascadeSum(PowerOfAbs { order }));
-            finish(nest, |sum| Real::powf(sum, T::ONE / order));
-        }
+        norm_row::<T>(nest, order);
         Ok(())
     })
 }
@@ -141,6 +186,12 @@ pub fn with_extreme<W: WithExtreme>(
         } else {
             f.run(T::MAX, FoldSingle { identity: T::MAX, f: <T as Ord>::min })
         }));
+    }
+    if dtype.is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(dtype, name, [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let identity = if is_max { T::NEG_INFINITY } else { T::INFINITY };
+            Ok(f.run(identity, FoldSingle { identity, f: move |a: T, b: T| if is_better(b, a, is_max) { b } else { a } }))
+        });
     }
     at_dispatch_floating_types!(dtype, name, T => Ok(if is_max {
         let identity = -T::INFINITY;
@@ -241,34 +292,13 @@ pub fn std_var_kernel_impl(
     correction: f64,
     take_sqrt: bool,
 ) -> Result<()> {
+    if iter.dtype(1).is_reduced_floating_type() {
+        return reduced_rows(iter, |row| std_row::<f32>(row, correction, take_sqrt));
+    }
     at_dispatch_floating_types!(iter.dtype(1), "std_cpu", T => {
         let locked = iter.lock()?;
         foreach_reduced_elt(&locked, |nest| {
-            let count = nest.numel() as f64;
-            let moments = |center: f64| {
-                let dim = largest_dim(nest);
-                let partial = Mutex::new(vec![[0.0; 2]; num_parts(nest, dim)]);
-                for_each_part(nest, dim, |index, part| {
-                    let mut total = [0.0; 2];
-                    part.serial_for_each(0..part.numel(), |ptrs, strides, size0, size1| {
-                        for j in 0..size1 {
-                            let from = ptrs[1].wrapping_offset((j * strides[3]) as isize).cast();
-                            let (stride, len) = (strides[1] as isize, size0 as usize);
-                            let row = with_isa(Moments::<T> { from, stride, len, center });
-                            total = [total[0] + row[0], total[1] + row[1]];
-                        }
-                    });
-                    partial.lock().expect("no part panics")[index] = total;
-                });
-                let partial = partial.into_inner().expect("no part panics");
-                partial.into_iter().fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
-            };
-            let mean = moments(0.0)[0] / count;
-            let [rest, squares] = moments(mean);
-            let variance = (squares - rest * rest / count) / (count - correction).max(0.0);
-            let result = if take_sqrt { variance.sqrt() } else { variance };
-            // SAFETY: this is a result, which is locked for writing.
-            unsafe { nest.data_ptr(0).get().cast::<T>().write(<T as Real>::from_f64(result)) };
+        std_row::<T>(nest, correction, take_sqrt);
         });
         Ok(())
     })
@@ -470,7 +500,7 @@ pub unsafe fn best_of_lines<T: Stored + PartialOrd, const N: usize>(
 }
 
 fn arg_kernel(iter: &mut TensorIterator, is_max: bool, name: &str) -> Result<()> {
-    at_dispatch_all_types!(iter.dtype(1), name, T => {
+    at_dispatch_all_types!(iter.dtype(1), name, [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
         let locked = iter.lock()?;
         let nest: &LoopNest = &locked;
         let (out, from) = (nest.data_ptr(0), nest.data_ptr(1));
@@ -560,7 +590,8 @@ fn cum_kernel<T: Stored, Sum: Copy + Send + Sync>(
     let len = sizes[dim] as usize;
     let steps = [to[dim] as isize, from[dim] as isize];
     let ptrs = [locked.ptr(0), locked.ptr(1)];
-    let grain_size = if super::loops::independent(&operands, 1) { grain::DIVISION / len } else { usize::MAX };
+    let grain_size =
+        if super::loops::independent(&operands, 1) { grain::DIVISION / len } else { usize::MAX };
     lines.parallel_for_each(grain_size, |run| {
         let out = ptrs[0].get().cast::<T>().wrapping_offset(run.offsets[0]);
         let from = ptrs[1].get().cast_const().cast::<T::Memory>().wrapping_offset(run.offsets[1]);
@@ -614,6 +645,14 @@ macro_rules! cum_kernels {
     ($($kernel:ident, $name:literal, $start:literal, $integer:ident, |$a:ident, $b:ident| $f:expr;)*) => { $(
         pub fn $kernel(self_: &Tensor, dim: i64, out: &Tensor) -> Result<()> {
             let dtype = self_.dtype();
+            if dtype.is_reduced_floating_type() {
+                return torch2rust_aten::at_dispatch!(dtype, $name, [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+                    cum_kernel(self_, dim, out, $start as f32, |$a: f32, x: T| {
+                        let $b = x.to_f32();
+                        $f
+                    }, T::from_f32)
+                });
+            }
             if dtype.is_floating_type() {
                 return at_dispatch_floating_types!(dtype, $name, T => {
                     let f = |$a: f64, x: T| {
@@ -646,7 +685,7 @@ pub fn var_kernel(iter: &mut TensorIterator, correction: f64) -> Result<()> {
 /// Whether the elements of two operands are equal, which NaN never is (`cpu_equal`).
 pub fn equal_kernel(iter: &mut TensorIterator) -> Result<bool> {
     let locked = iter.lock()?;
-    at_dispatch_all_types_and_bool!(iter.common_dtype(), "equal_cpu", T => {
+    at_dispatch_stored_types!(iter.common_dtype(), "equal_cpu", T => {
         type Memory = <T as Stored>::Memory;
         let differs = AtomicBool::new(false);
         for_each(&locked, grain::SIMPLE, &|ptrs, strides, size0, size1| {
@@ -671,4 +710,52 @@ pub fn equal_kernel(iter: &mut TensorIterator) -> Result<bool> {
         });
         Ok(!differs.into_inner())
     })
+}
+
+fn norm_row<T: Real + Stored<Memory = T>>(nest: &LoopNest, order: f64) {
+    if order == 0.0 {
+        reduce_nest::<T>(nest, T::ZERO, CascadeSum(IsNotZero));
+    } else if order == 1.0 {
+        reduce_nest::<T>(nest, T::ZERO, CascadeSum(Abs));
+    } else if order == 2.0 {
+        reduce_nest::<T>(nest, T::ZERO, CascadeSum(Square));
+        finish(nest, T::sqrt);
+    } else if order == f64::INFINITY {
+        reduce_nest::<T>(nest, T::ZERO, FoldVec { identity: T::ZERO, op: MaximumOfAbs });
+    } else if order == f64::NEG_INFINITY {
+        let identity = T::INFINITY;
+        reduce_nest::<T>(nest, identity, FoldVec { identity, op: MinimumOfAbs });
+    } else {
+        let order = <T as Real>::from_f64(order);
+        reduce_nest::<T>(nest, T::ZERO, CascadeSum(PowerOfAbs { order }));
+        finish(nest, |sum| Real::powf(sum, T::ONE / order));
+    }
+}
+
+fn std_row<T: Real>(nest: &LoopNest, correction: f64, take_sqrt: bool) {
+    let count = nest.numel() as f64;
+    let moments = |center: f64| {
+        let dim = largest_dim(nest);
+        let partial = Mutex::new(vec![[0.0; 2]; num_parts(nest, dim)]);
+        for_each_part(nest, dim, |index, part| {
+            let mut total = [0.0; 2];
+            part.serial_for_each(0..part.numel(), |ptrs, strides, size0, size1| {
+                for j in 0..size1 {
+                    let from = ptrs[1].wrapping_offset((j * strides[3]) as isize).cast();
+                    let (stride, len) = (strides[1] as isize, size0 as usize);
+                    let row = with_isa(Moments::<T> { from, stride, len, center });
+                    total = [total[0] + row[0], total[1] + row[1]];
+                }
+            });
+            partial.lock().expect("no part panics")[index] = total;
+        });
+        let partial = partial.into_inner().expect("no part panics");
+        partial.into_iter().fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
+    };
+    let mean = moments(0.0)[0] / count;
+    let [rest, squares] = moments(mean);
+    let variance = (squares - rest * rest / count) / (count - correction).max(0.0);
+    let result = if take_sqrt { variance.sqrt() } else { variance };
+    // SAFETY: this is a result, which is locked for writing.
+    unsafe { nest.data_ptr(0).get().cast::<T>().write(<T as Real>::from_f64(result)) };
 }

@@ -99,3 +99,18 @@ macro_rules! at_dispatch_stored_types {
         $crate::at_dispatch_all_types!($dtype, $kernel, [Bool: bool, Half: ::torch2rust_c10::f16, BFloat16: ::torch2rust_c10::bf16, UInt16: u16, UInt32: u32, UInt64: u64], $T => $body)
     };
 }
+
+/// The arithmetic type for a real kernel that widens its own loads and narrows its stores.
+/// Never use this type to dereference the original storage.
+#[macro_export]
+macro_rules! at_dispatch_opmath {
+    ($dtype:expr, $kernel:expr, $T:ident => $body:expr) => {{
+        let dtype = $dtype;
+        let math = match dtype {
+            ::torch2rust_c10::ScalarType::Half | ::torch2rust_c10::ScalarType::BFloat16 =>
+                ::torch2rust_c10::ScalarType::Float,
+            other => other,
+        };
+        $crate::at_dispatch_floating_types!(math, $kernel, $T => $body)
+    }};
+}

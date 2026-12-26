@@ -383,9 +383,14 @@ fn check_fused_inputs([query, key, value]: [&Tensor; 3], dropout_p: f64, name: &
 
 /// A new tensor with these sizes, seen with its second and third dimension exchanged.
 fn empty_transposed(sizes: &[i64], like: &Tensor) -> Result<Tensor> {
+    let dtype = if sizes.len() == 3 && like.is_cpu() && like.dtype().is_reduced_floating_type() {
+        ScalarType::Float
+    } else {
+        like.dtype()
+    };
     let mut sizes = DimVector::from_slice(sizes);
     sizes.swap(1, 2);
-    let (dtype, device) = (Some(like.dtype()), Some(like.device()));
+    let (dtype, device) = (Some(dtype), Some(like.device()));
     ops::transpose::call(&ops::empty::call(&sizes, dtype, None, device, None, None)?, 1, 2)
 }
 
@@ -436,8 +441,14 @@ fn attention_backward(
     );
     let dtype = query.dtype();
     torch_check!(
-        [grad_out, out, logsumexp].iter().all(|x| x.dtype() == dtype),
-        "{name}: the gradient, the output and the sums should have the data type of the query"
+        [grad_out, out].iter().all(|x| x.dtype() == dtype)
+            && logsumexp.dtype()
+                == if query.is_cpu() && dtype.is_reduced_floating_type() {
+                    ScalarType::Float
+                } else {
+                    dtype
+                },
+        "{name}: the gradient and output must match the query and the sums must use its accumulation type"
     );
     let mask = expand_mask(attn_mask, query, key, name)?;
     let scale = calculate_scale(query, scale)?;

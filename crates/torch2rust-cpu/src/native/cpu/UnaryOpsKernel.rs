@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/UnaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, half precision, the paths through MKL)
+//   partial aten/src/ATen/native/cpu/UnaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, the paths through MKL)
 //   replaced aten/src/ATen/cpu/vml.h
 
 //! Functions of one operand.
@@ -13,8 +13,7 @@ use super::loops::{cpu_kernel_vec, grain, unary_kernel};
 use super::vec::Real;
 use crate::vec_op;
 use torch2rust_aten::{
-    TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types,
-    at_dispatch_ordinary_types,
+    TensorIterator, at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Result, Scalar, ScalarType};
@@ -47,7 +46,7 @@ vec_op! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $grain:ident, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
-            at_dispatch_floating_types!(iter.dtype(0), $name, T => {
+            at_dispatch_opmath!(iter.dtype(0), $name, T => {
                 cpu_kernel_vec::<T, 1>(iter, grain::$grain, $Op)
             })
         }
@@ -73,7 +72,7 @@ floating_kernels! {
 pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "abs_cpu", T => {
+        return at_dispatch_opmath!(dtype, "abs_cpu", T => {
             cpu_kernel_vec::<T, 1>(iter, grain::SIMPLE, Abs)
         });
     }
@@ -86,7 +85,7 @@ pub fn abs_kernel(iter: &mut TensorIterator) -> Result<()> {
 pub fn neg_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.dtype(0);
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "neg_cpu", T => {
+        return at_dispatch_opmath!(dtype, "neg_cpu", T => {
             cpu_kernel_vec::<T, 1>(iter, grain::SIMPLE, Neg)
         });
     }
@@ -102,7 +101,7 @@ pub fn sign_kernel(iter: &mut TensorIterator) -> Result<()> {
         return unary_kernel(iter, grain::SIMPLE, |x: bool| x);
     }
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "sign_cpu", T => {
+        return at_dispatch_opmath!(dtype, "sign_cpu", T => {
             cpu_kernel_vec::<T, 1>(iter, grain::SIMPLE, Sign)
         });
     }
@@ -114,7 +113,7 @@ pub fn sign_kernel(iter: &mut TensorIterator) -> Result<()> {
 }
 
 pub fn round_decimals_kernel(iter: &mut TensorIterator, decimals: i64) -> Result<()> {
-    at_dispatch_floating_types!(iter.dtype(0), "round_cpu", T => {
+    at_dispatch_opmath!(iter.dtype(0), "round_cpu", T => {
         let scale = 10f64.powi(decimals.unsigned_abs().min(400) as i32);
         let scale = <T as Real>::from_f64(scale);
         if decimals < 0 {

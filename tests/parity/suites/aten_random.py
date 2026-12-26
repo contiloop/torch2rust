@@ -5,7 +5,8 @@ import torch
 from parity import Case
 
 SEEDS = [0, 1, 42, 67280421310721, 2**63 + 11]
-DTYPES = ["float32", "float64", "int64", "int32", "uint8", "bool"]
+FLOATS = ["float32", "float64", "float16", "bfloat16"]
+DTYPES = [*FLOATS, "int8", "int16", "int64", "int32", "uint8", "bool"]
 
 
 def seeded(seed, draw):
@@ -26,7 +27,7 @@ def cases():
         draw = lambda: empty(1500, "int64").random_(-(2**63), None)
         yield Case(f"engine {seed}", "engine", seeded(seed, draw), args={"seed": seed})
 
-    for dtype in ["float32", "float64"]:
+    for dtype in FLOATS:
         for low, high in [(0.0, 1.0), (-3.0, 5.0), (0.1, 0.3)]:
             args = {"dtype": dtype, "from": low, "to": high}
             draw = lambda d=dtype, a=low, b=high: empty(500, d).uniform_(a, b)
@@ -42,6 +43,8 @@ def cases():
         draw = lambda d=dtype: empty(300, d).random_()
         yield Case(f"random {dtype}", "random", seeded(7, draw), args={"dtype": dtype})
         for low, high in [(0, 1), (0, 200), (-5, 9), (0, 2**27), (0, 2**28), (0, 2**29 + 3), (-(2**60), 2**61), (3, None)]:
+            if dtype in ("float16", "bfloat16", "int8", "int16") and high is not None and high > 127:
+                continue
             if dtype in ("uint8", "bool") and (low < 0 or high is None or high > 200):
                 continue
             if dtype == "bool" and high != 1:
@@ -55,7 +58,7 @@ def cases():
     for p in [0.0, 0.3, 0.5, 1.0]:
         draw = lambda p=p: empty(500, "float32").bernoulli_(p)
         yield Case(f"bernoulli {p}", "bernoulli", seeded(7, draw), args={"p": p})
-    for dtype in ["float32", "float64"]:
+    for dtype in FLOATS:
         probabilities = torch.arange(500, dtype=getattr(torch, dtype)) / 499
         draw = lambda p=probabilities: torch.bernoulli(p)
         yield Case(f"bernoulli {dtype}", "bernoulli_tensor", seeded(7, draw), args={"dtype": dtype})

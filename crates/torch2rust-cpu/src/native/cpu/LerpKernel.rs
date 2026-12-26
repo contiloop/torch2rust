@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/LerpKernel.cpp (missing: complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/LerpKernel.cpp (missing: complex numbers)
 
 //! Linear interpolation.
 
 use super::loops::{cpu_kernel_vec, grain};
 use super::vec::Real;
 use crate::vec_op;
-use torch2rust_aten::{TensorIterator, at_dispatch_floating_types};
+use torch2rust_aten::{TensorIterator, at_dispatch_opmath};
 use torch2rust_c10::{Result, Scalar};
 
 vec_op! {
@@ -28,7 +28,7 @@ vec_op! {
 }
 
 pub fn lerp_scalar_kernel(iter: &mut TensorIterator, weight: Scalar) -> Result<()> {
-    at_dispatch_floating_types!(iter.common_dtype(), "lerp_kernel_scalar", T => {
+    at_dispatch_opmath!(iter.common_dtype(), "lerp_kernel_scalar", T => {
         let weight: T = weight.to()?;
         if weight.abs() < 0.5 {
             return cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, LerpFromStart { weight });
@@ -38,7 +38,7 @@ pub fn lerp_scalar_kernel(iter: &mut TensorIterator, weight: Scalar) -> Result<(
 }
 
 pub fn lerp_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_floating_types!(iter.common_dtype(), "lerp_kernel_tensor", T => {
+    at_dispatch_opmath!(iter.common_dtype(), "lerp_kernel_tensor", T => {
         cpu_kernel_vec::<T, 3>(iter, grain::SIMPLE, Lerp)
     })
 }

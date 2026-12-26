@@ -3,8 +3,8 @@
 //! Makes the operator calls of a suite such as `aten_ops` and compares the results with those of
 //! PyTorch.
 
+use crate::Case;
 use crate::boxed::{Arguments, IValue, call_boxed};
-use crate::{Case, Tolerance};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -139,7 +139,7 @@ pub fn gives_nan_for_a_causal_mask(call: &Value) -> bool {
 /// The calls of `aten_ops` on the CPU and on tensors without memory.
 pub struct AtenOps {
     /// Whether the kernels compute with every type, as those of [`crate::reference`] do. Those of
-    /// PyTorch do not, and here none computes with half precision.
+    /// PyTorch accept a different set for each operator.
     pub has_all_types: bool,
 }
 
@@ -171,10 +171,6 @@ impl Setting for AtenOps {
             }
             // The original fails to copy its result into an output that cannot be viewed as a matrix.
             "linear.out" | "matmul.out" => message.contains("must match the size of tensor b"),
-            // Half precision can be stored, but not computed with.
-            "uniform_" => {
-                argument("self", "dtype").as_str().is_some_and(|dtype| dtype.contains("16"))
-            }
             // C++ does not define this conversion for negative numbers. In one tensor, the original lets
             // some of them wrap and turns others into 0. `torch2rust-c10` lets all of them wrap.
             "to.dtype" | "copy_" | "copy_.default" | "copy" | "to.other" => {
@@ -193,9 +189,7 @@ impl Setting for AtenOps {
     }
 
     fn accepts(&self, call: &Value, actual: &Value, _expected: &Value) -> bool {
-        let is_half = actual["error"] == "NotImplementedError"
-            && call["args"].to_string().contains("float16");
-        (!self.has_all_types && is_half) || refuses_mixed_convolution(call, actual)
+        refuses_mixed_convolution(call, actual)
     }
 }
 
@@ -313,20 +307,7 @@ fn run_with(call: &Value, device: Device, call_operator: &CallOperator) -> Optio
     })
 }
 
-/// The tolerance of the CPU for a result of the type: that of the requirements ([`Tolerance::cpu`]), and at
-/// most this part of the number, or of 1 if it is smaller.
-pub fn cpu_tolerance(dtype: &str, expected: f64) -> f64 {
-    let part = match dtype {
-        "float16" => 1e-3,
-        "bfloat16" => 1e-2,
-        "float32" => 1e-5,
-        _ => 1e-9,
-    };
-    let Tolerance { rtol, atol } = Tolerance::cpu(dtype);
-    let size = expected.abs();
-    let most = part * size.max(1.0);
-    if dtype.contains("float") { most.min(atol + rtol * size) } else { 0.0 }
-}
+pub use crate::cpu_tolerance;
 
 fn is_close(actual: &Value, expected: &Value, tolerance: impl Fn(f64) -> f64) -> bool {
     if actual == expected {

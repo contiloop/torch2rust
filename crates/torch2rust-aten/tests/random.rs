@@ -61,6 +61,14 @@ fn bytes(tensor: &Tensor) -> Vec<u8> {
 
 fn to_bytes(value: torch2rust_c10::Scalar, dtype: ScalarType) -> Vec<u8> {
     match dtype {
+        ScalarType::Half => {
+            value.to::<torch2rust_c10::f16>().unwrap().to_bits().to_le_bytes().to_vec()
+        }
+        ScalarType::BFloat16 => {
+            value.to::<torch2rust_c10::bf16>().unwrap().to_bits().to_le_bytes().to_vec()
+        }
+        ScalarType::Char => value.to::<i8>().unwrap().to_le_bytes().to_vec(),
+        ScalarType::Short => value.to::<i16>().unwrap().to_le_bytes().to_vec(),
         ScalarType::Float => value.to::<f32>().unwrap().to_le_bytes().to_vec(),
         ScalarType::Double => value.to::<f64>().unwrap().to_le_bytes().to_vec(),
         ScalarType::Long => value.to::<i64>().unwrap().to_le_bytes().to_vec(),
@@ -175,7 +183,14 @@ fn bernoulli() {
     }
     for case in cases(&suite, "bernoulli_tensor") {
         let numbers: Vec<f64> = (0..500).map(f64::from).collect();
-        let p = if dtype(case) == ScalarType::Float {
+        let p = if dtype(case).is_reduced_floating_type() {
+            let rounded = Tensor::from_vec(numbers, [500])
+                .try_to(dtype(case))
+                .unwrap()
+                .try_to(ScalarType::Double)
+                .unwrap();
+            ops::div_scalar::call(&rounded, 499.0.into()).unwrap().try_to(dtype(case)).unwrap()
+        } else if dtype(case) == ScalarType::Float {
             Tensor::from_vec(numbers.into_iter().map(|x| x as f32 / 499.0).collect(), [500])
         } else {
             Tensor::from_vec(numbers.into_iter().map(|x| x / 499.0).collect(), [500])

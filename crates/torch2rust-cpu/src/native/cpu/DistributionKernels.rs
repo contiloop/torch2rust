@@ -20,7 +20,8 @@ use torch2rust_aten::distributions_helper::{
 use torch2rust_aten::native::distributions::RandomRange;
 use torch2rust_aten::{
     CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Tensor, TensorIterator,
-    TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_ordinary_types, with_cpu_generator,
+    TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_ordinary_types,
+    with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedPtr};
@@ -112,7 +113,10 @@ pub fn random_kernel(
     generator: Option<&Generator>,
 ) -> Result<()> {
     if matches!(range, RandomRange::OfType) && iter.dtype(0).is_barebones_unsigned_type() {
-        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("random_kernel_cpu", iter.dtype(0)));
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "random_kernel_cpu",
+            iter.dtype(0),
+        ));
     }
     torch2rust_aten::at_dispatch_stored_types!(iter.dtype(0), "random_kernel_cpu", T => match range {
         RandomRange::FromTo { range, base } => {
@@ -130,6 +134,12 @@ pub fn uniform_kernel(
     to: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
+    if iter.dtype(0).is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(iter.dtype(0), "uniform_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let sample = torch2rust_aten::distributions_helper::uniform_reduced::<T>(from, to)?;
+            fill_from(iter, generator, sample)
+        });
+    }
     at_dispatch_floating_types!(iter.dtype(0), "uniform_kernel_cpu", T => {
         let distribution = UniformRealDistribution::new(from as T, to as T)?;
         fill_from_units::<T, T>(iter, generator, 0.0, |unit| distribution.below(unit))
@@ -205,6 +215,22 @@ pub fn normal_kernel(
     std: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
+    if self_.dtype().is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(self_.dtype(), "normal_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            if self_.numel() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
+                let operands = KernelOperands::new([(self_, Access::Write)]);
+                let mut locked = operands.lock()?;
+                let data = locked.slice_mut::<T>(0)?;
+                let [mean, std] = [mean, std].map(|x| T::from_scalar(Scalar::Double(x)));
+                return with_cpu_generator(generator, |g| {
+                    torch2rust_aten::distributions_helper::normal_fill_reduced(data, mean, std, g);
+                });
+            }
+            let iter = TensorIteratorConfig::nullary_op(self_).build()?;
+            let normal = NormalDistribution::<f64>::new(mean, std);
+            fill_from::<T>(&iter, generator, |g| T::from_scalar(Scalar::Double(normal.sample(g))))
+        });
+    }
     at_dispatch_floating_types!(self_.dtype(), "normal_kernel_cpu", T => {
         if self_.numel() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
             let operands = KernelOperands::new([(self_, Access::Write)]);
@@ -239,7 +265,7 @@ pub fn bernoulli_tensor_kernel(
     iter: &mut TensorIterator,
     generator: Option<&Generator>,
 ) -> Result<()> {
-    fn draw<P: Real + Stored + PartialOrd>(
+    fn draw<P: Stored, U: Real + PartialOrd>(
         iter: &TensorIterator,
         generator: Option<&Generator>,
     ) -> Result<()> {
@@ -250,15 +276,18 @@ pub fn bernoulli_tensor_kernel(
                     // SAFETY: the operands are locked, and the loops stay inside them.
                     unsafe {
                         let p = P::read(*place(1).cast::<P::Memory>());
-                        let value = BernoulliDistribution::new(p).sample(generator);
+                        let value = BernoulliDistribution::new(U::from_scalar(p.into())).sample(generator);
                         place(0).cast::<T>().write(T::from_scalar(Scalar::Bool(value)));
                     }
                 });
             })
         })
     }
-    at_dispatch_floating_types!(iter.dtype(1), "bernoulli_tensor_cpu_p_", P => {
-        draw::<P>(iter, generator)
+    if iter.dtype(1) == torch2rust_c10::ScalarType::Double {
+        return draw::<f64, f64>(iter, generator);
+    }
+    torch2rust_aten::at_dispatch_real_types!(iter.dtype(1), "bernoulli_tensor_cpu_p_", P => {
+        draw::<P, f32>(iter, generator)
     })
 }
 

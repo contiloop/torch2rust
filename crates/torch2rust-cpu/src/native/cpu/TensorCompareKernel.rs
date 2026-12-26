@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/TensorCompareKernel.cpp (missing: aminmax_kernel, isposinf_kernel_impl, isneginf_kernel_impl, mode_kernel_impl, isin_default_kernel_cpu, complex numbers)
 
 //! `clamp`, `where`, and the largest or smallest element along a dimension.
 
@@ -10,7 +10,7 @@ use super::reduce_ops_kernel::best_of_lines;
 use crate::vec_op;
 use torch2rust_aten::{
     KernelOperands, Tensor, TensorIterator, at_dispatch_all_types_and_bool,
-    at_dispatch_floating_types, at_dispatch_integral_types, at_dispatch_ordinary_types,
+    at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
 };
 use torch2rust_c10::{Access, Result, Scalar};
 
@@ -34,7 +34,7 @@ pub fn clamp_scalar_kernel_impl(
 ) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "clamp_scalar_cpu", T => {
+        return at_dispatch_opmath!(dtype, "clamp_scalar_cpu", T => {
             let limit = |limit: Option<Scalar>| limit.map(|limit| limit.to::<T>()).transpose();
             match (limit(min)?, limit(max)?) {
                 (Some(min), Some(max)) => {
@@ -62,7 +62,7 @@ pub fn clamp_scalar_kernel_impl(
 pub fn clamp_kernel_impl(iter: &mut TensorIterator, has_min: bool, has_max: bool) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "clamp_cpu", T => match (has_min, has_max) {
+        return at_dispatch_opmath!(dtype, "clamp_cpu", T => match (has_min, has_max) {
             (true, true) => cpu_kernel_vec::<T, 3>(iter, grain::SIMPLE, Clamp),
             (true, false) => cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ClampMin),
             _ => cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, ClampMax),
@@ -115,7 +115,7 @@ fn best_kernel(
     let lines = Lines::new(&sizes, dim, [&value_strides, &index_strides, &strides]);
     let line = (strides[dim] as isize, sizes[dim] as usize);
     let [values, indices, from] = [0, 1, 2].map(|arg| locked.ptr(arg));
-    at_dispatch_all_types_and_bool!(operands.meta(2).dtype(), name, T => {
+    at_dispatch_ordinary_types!(operands.meta(2).dtype(), name, T => {
         let grain_size = if super::loops::independent(&operands, 2) { grain::SIMPLE / line.1 } else { usize::MAX };
         lines.parallel_for_each(grain_size, |run| {
             let values = values.get().cast::<T>().wrapping_offset(run.offsets[0]);

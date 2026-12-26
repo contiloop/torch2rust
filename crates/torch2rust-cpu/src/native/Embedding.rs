@@ -9,11 +9,12 @@ use super::cpu::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{get_num_threads, parallel_for};
 use std::ops::Range;
 use torch2rust_aten::native::embedding::EmbeddingGrads;
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result, ScalarType, SharedPtr};
 
 /// Adds a part of the rows of a matrix to the rows of a table that `places` names.
 struct AddRows<'a, T> {
+    dtype: ScalarType,
     from: SharedPtr,
     to: SharedPtr,
     width: usize,
@@ -31,7 +32,7 @@ impl<T: Real> Kernel for AddRows<'_, T> {
 
     #[inline(always)]
     fn run<I: Isa>(self) {
-        let AddRows { from, to, width, places, scales, rows, columns } = self;
+        let AddRows { dtype, from, to, width, places, scales, rows, columns } = self;
         let at = |start: SharedPtr, row: usize| {
             start.get().cast::<T>().wrapping_add(row * width + columns.start)
         };
@@ -54,6 +55,11 @@ impl<T: Real> Kernel for AddRows<'_, T> {
                     }
                     None => {
                         map(to, both, columns.len(), inlined!(|[sum, x]: [T::Vec<I>; 2]| sum + x))
+                    }
+                }
+                if dtype.is_reduced_floating_type() {
+                    for i in 0..columns.len() {
+                        *to.add(i) = super::cpu::opmath::round(*to.add(i), dtype);
                     }
                 }
             }
@@ -92,8 +98,8 @@ pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Re
     let operands = KernelOperands::new(tensors);
     let (rows, width) = (out.try_size(0)? as usize, out.try_size(1)? as usize);
     let count = indices.numel() as usize;
-    at_dispatch_floating_types!(grad.dtype(), "embedding_dense_backward_cpu", T => {
-        let locked = operands.lock()?;
+    at_dispatch_opmath!(grad.dtype(), "embedding_dense_backward_cpu", T => {
+        let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let (to, from) = (locked.ptr(0), locked.ptr(1));
         // SAFETY: the operand is locked and contiguous, and has this type and so many elements.
         let places =
@@ -106,7 +112,7 @@ pub fn embedding_dense_backward_cpu(inputs: &EmbeddingGrads, out: &Tensor) -> Re
         });
         let (places, scales) = (&places[..], scales.as_deref());
         let add = |rows, columns| {
-            with_isa(AddRows::<T> { from, to, width, places, scales, rows, columns });
+            with_isa(AddRows::<T> { dtype: operands.meta(1).dtype(), from, to, width, places, scales, rows, columns });
         };
         // Some rows occur much more often than others, so the columns are divided if there are enough. No
         // cache line should belong to two threads. It has 128 bytes on Apple's processors.

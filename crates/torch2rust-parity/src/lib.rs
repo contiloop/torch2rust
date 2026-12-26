@@ -209,6 +209,21 @@ impl Tolerance {
     }
 }
 
+/// The tolerance of the CPU for a result of the type: that of the requirements ([`Tolerance::cpu`]), and at
+/// most this part of the number, or of 1 if it is smaller.
+pub fn cpu_tolerance(dtype: &str, expected: f64) -> f64 {
+    let part = match dtype {
+        "float16" => 1e-3,
+        "bfloat16" => 1e-2,
+        "float32" => 1e-5,
+        _ => 1e-9,
+    };
+    let Tolerance { rtol, atol } = Tolerance::cpu(dtype);
+    let size = expected.abs();
+    let most = part * size.max(1.0);
+    if dtype.contains("float") { most.min(atol + rtol * size) } else { 0.0 }
+}
+
 impl TensorData {
     /// The elements as `f64`. Integers beyond 2^53 lose precision; compare their bytes instead.
     pub fn to_f64(&self) -> Vec<f64> {

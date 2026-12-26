@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/ReduceAllOpsKernel.cpp (missing: aminmax_allreduce_kernel, half precision)
+//   partial aten/src/ATen/native/cpu/ReduceAllOpsKernel.cpp (missing: aminmax_allreduce_kernel)
 
 //! The largest and the smallest of all elements.
 

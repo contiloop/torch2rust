@@ -13,7 +13,7 @@ use super::lines::{Lines, Run, nonempty};
 use super::loops::grain;
 use super::vec::functional::{self, inlined, map, map_reduce, reduce_all};
 use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result};
 
 /// Lines that are computed together.
@@ -312,7 +312,7 @@ fn kernel<const N: usize, const OPERANDS: usize>(
     let tensors = [(out, Access::Write)].into_iter();
     let operands =
         KernelOperands::new(tensors.chain(inputs.into_iter().map(|input| (input, Access::Read))));
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let dim = dim as usize;
     let strides: [_; OPERANDS] = std::array::from_fn(|arg| nonempty(operands.meta(arg)).1);
     let (sizes, _) = nonempty(operands.meta(0));
@@ -320,7 +320,7 @@ fn kernel<const N: usize, const OPERANDS: usize>(
     let steps = std::array::from_fn(|arg| strides[arg][dim] as isize);
     let lines = Lines::new(&sizes, dim, std::array::from_fn(|arg| &*strides[arg]));
     let ptrs: [_; OPERANDS] = std::array::from_fn(|arg| locked.ptr(arg));
-    at_dispatch_floating_types!(operands.meta(0).dtype(), name, T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), name, T => {
         let grain_size = if super::loops::independent(&operands, 1) { grain::FUNCTION / len } else { usize::MAX };
         lines.parallel_for_each(grain_size, |run| {
             with_isa(Loops::<T, N, OPERANDS> {

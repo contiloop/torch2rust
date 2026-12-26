@@ -619,6 +619,21 @@ fn random(
 }
 
 fn normal(self_: &Tensor, mean: f64, std: f64, generator: Option<&Generator>) -> Result<()> {
+    if self_.dtype().is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(self_.dtype(), "normal_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let mut values: Vec<T> = vec![T::from_scalar(Scalar::Long(0)); self_.numel() as usize];
+            with_cpu_generator(generator, |generator| {
+                if values.len() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
+                    let [mean, std] = [mean, std].map(|x| T::from_scalar(Scalar::Double(x)));
+                    torch2rust_aten::distributions_helper::normal_fill_reduced(&mut values, mean, std, generator);
+                } else {
+                    let normal = NormalDistribution::<f64>::new(mean, std);
+                    values.fill_with(|| T::from_scalar(Scalar::Double(normal.sample(generator))));
+                }
+            })?;
+            write(self_, &values.into_iter().map(Into::into).collect::<Vec<_>>())
+        });
+    }
     at_dispatch_floating_types!(self_.dtype(), "normal_", T => {
         let mut values: Vec<T> = vec![T::from_scalar(Scalar::Long(0)); self_.numel() as usize];
         with_cpu_generator(generator, |generator| {
@@ -640,6 +655,12 @@ fn uniform(
     to: f64,
     generator: Option<&Generator>,
 ) -> Result<()> {
+    if iter.dtype(0).is_reduced_floating_type() {
+        return torch2rust_aten::at_dispatch!(iter.dtype(0), "uniform_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+            let sample = torch2rust_aten::distributions_helper::uniform_reduced::<T>(from, to)?;
+            draw(iter, generator, |g| sample(g).into())
+        });
+    }
     at_dispatch_floating_types!(iter.dtype(0), "uniform_", T => {
         let [from, to] = [from, to].map(|x| T::from_scalar(Scalar::Double(x)));
         let distribution = UniformRealDistribution::new(from, to)?;
@@ -661,7 +682,7 @@ fn bernoulli_tensor(iter: &mut TensorIterator, generator: Option<&Generator>) ->
             });
         })
     }
-    at_dispatch_floating_types!(iter.dtype(1), "bernoulli_tensor", T => draw_with::<T>(iter, generator))
+    torch2rust_aten::at_dispatch_opmath!(iter.dtype(1), "bernoulli_tensor", T => draw_with::<T>(iter, generator))
 }
 
 /// Moves the address of the source by the indices, which are the last operands of the iterator.

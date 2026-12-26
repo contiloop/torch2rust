@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/PowKernel.cpp (missing: complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/PowKernel.cpp (missing: complex numbers)
 
 //! Powers.
 
@@ -9,7 +9,7 @@ use super::loops::{binary_kernel, cpu_kernel_vec, grain, unary_kernel};
 use super::unary_ops_kernel::{reciprocal_kernel, rsqrt_kernel, sqrt_kernel};
 use super::vec::Real;
 use crate::vec_op;
-use torch2rust_aten::{TensorIterator, at_dispatch_floating_types, at_dispatch_integral_types};
+use torch2rust_aten::{TensorIterator, at_dispatch_integral_types, at_dispatch_opmath};
 use torch2rust_c10::{Result, Scalar};
 
 vec_op! {
@@ -47,7 +47,7 @@ fn powi<T: Integer>(base: T, exponent: T) -> T {
 pub fn pow_tensor_tensor_kernel(iter: &mut TensorIterator) -> Result<()> {
     let dtype = iter.common_dtype();
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "pow", T => {
+        return at_dispatch_opmath!(dtype, "pow", T => {
             cpu_kernel_vec::<T, 2>(iter, grain::POWER, Pow)
         });
     }
@@ -64,7 +64,7 @@ pub fn pow_tensor_scalar_kernel(iter: &mut TensorIterator, exponent: Scalar) -> 
             unary_kernel(iter, grain::DIVISION, move |base: T| powi(base, exponent))
         });
     }
-    at_dispatch_floating_types!(dtype, "pow", T => {
+    at_dispatch_opmath!(dtype, "pow", T => {
         let exponent: f64 = exponent.to()?;
         if exponent == 0.5 {
             sqrt_kernel(iter)

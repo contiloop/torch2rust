@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/MaxPoolKernel.cpp (missing: 3d pooling, half precision, loops for channels last)
+//   partial aten/src/ATen/native/cpu/MaxPoolKernel.cpp (missing: 3d pooling, loops for channels last)
 
 //! The largest element in each window of an image.
 
@@ -10,7 +10,7 @@ use crate::engine::parallel_for;
 use std::ops::Range;
 use std::sync::atomic::{AtomicI64, Ordering};
 use torch2rust_aten::native::pool::Pool2dParams;
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_all_types, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_all_types, at_dispatch_opmath};
 use torch2rust_c10::{Access, Element, Result, SharedPtr, TensorMeta, torch_check};
 
 /// The number of images, whatever dimensions they are in, and the height and the width of one.
@@ -246,7 +246,7 @@ pub fn max_pool2d_kernel_impl(
         (out, Access::Write),
         (indices, Access::Write),
     ]);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let (_, input) = images(operands.meta(0));
     let (count, output) = images(operands.meta(1));
     let windows = |dim: usize| -> Vec<(usize, usize)> {
@@ -256,7 +256,7 @@ pub fn max_pool2d_kernel_impl(
     let (kernel, stride) = (params.kernel.map(|size| size as usize), params.stride[1] as usize);
     let images = Images { count, input, output, rows: windows(0), columns: windows(1), dilation };
     let ptrs = [0, 1, 2].map(|arg| locked.ptr(arg));
-    let dtype = operands.meta(0).dtype();
+    let dtype = super::opmath::dtype(operands.meta(0).dtype());
     // `Whole` counts the places in a window with 32 bits.
     let is_small = u32::try_from(kernel[0] * dilation[0] * input[1]).is_ok();
     if dtype.is_floating_type() && is_small {
@@ -265,7 +265,7 @@ pub fn max_pool2d_kernel_impl(
         let is_whole = |window: &(usize, usize)| window.1 == kernel[1];
         let first = images.columns.iter().position(is_whole).unwrap_or(output[1]);
         let count = images.columns[first..].iter().take_while(|window| is_whole(window)).count();
-        return at_dispatch_floating_types!(dtype, "max_pool2d", T => {
+        return at_dispatch_opmath!(dtype, "max_pool2d", T => {
             images.for_each::<T>(ptrs, first..first + count, stride, with_isa);
             Ok(())
         });
@@ -286,14 +286,14 @@ pub fn max_pool2d_backward_kernel_impl(
         (indices, Access::Read),
         (grad_input, Access::Write),
     ]);
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let (_, [height, width]) = images(operands.meta(0));
     let (count, [in_height, in_width]) = images(operands.meta(2));
     let (area, in_area) = (height * width, in_height * in_width);
     let ptrs = [0, 1, 2].map(|arg| locked.ptr(arg));
     // An index outside of its image.
     let wrong = AtomicI64::new(0);
-    at_dispatch_floating_types!(operands.meta(0).dtype(), "max_pool2d_backward", T => {
+    at_dispatch_opmath!(operands.meta(0).dtype(), "max_pool2d_backward", T => {
         let add = |range: Range<usize>| {
             for image in range {
                 // SAFETY: the operands are locked and contiguous, and this image belongs to this thread.

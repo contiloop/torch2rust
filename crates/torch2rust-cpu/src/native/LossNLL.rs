@@ -12,7 +12,7 @@ use super::cpu::vec::Real;
 use crate::engine::parallel_for_balanced;
 use torch2rust_aten::native::loss_nll::NllLossInputs;
 use torch2rust_aten::{
-    KernelOperands, LockedOperands, Reduction, Tensor, at_dispatch, at_dispatch_floating_types,
+    KernelOperands, Reduction, Tensor, at_dispatch, at_dispatch_opmath,
 };
 use torch2rust_c10::{Access, Error, Result, SharedPtr, TensorMeta, torch_error};
 
@@ -41,7 +41,7 @@ impl<'a> Places<'a> {
     /// the caller.
     fn new(
         inputs: &'a NllLossInputs<'a>,
-        locked: &LockedOperands<'_>,
+        locked: &crate::native::cpu::opmath::MathOperands<'_>,
         [input, target]: [usize; 2],
     ) -> Places<'a> {
         let (meta, target_meta) = (locked.meta(input), locked.meta(target));
@@ -127,7 +127,7 @@ fn out_of_bounds(class: i64) -> Error {
 /// Runs code for the types of the input and of the target.
 macro_rules! with_types {
     ($inputs:expr, $name:literal, $T:ident, $Target:ident => $body:expr) => {
-        at_dispatch_floating_types!($inputs.input.dtype(), $name, $T => {
+        at_dispatch_opmath!($inputs.input.dtype(), $name, $T => {
             at_dispatch!($inputs.target.dtype(), $name, [Long: i64, Byte: u8], $Target => $body)
         })
     };
@@ -146,7 +146,7 @@ pub fn nll_loss_out_frame(
     ];
     let weight = inputs.weight.as_ref().map(|weight| (weight, Access::Read));
     let operands = KernelOperands::new(tensors.into_iter().chain(weight));
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let places = Places::new(inputs, &locked, [2, 3]);
     // The strides of the losses, which have no classes. A row without a batch has one loss.
     let output_strides = [0, 1, 2].map(|dim| stride(operands.meta(0), dim));
@@ -215,7 +215,7 @@ pub fn nll_loss_backward_out_frame(
     ];
     let weight = inputs.weight.as_ref().map(|weight| (weight, Access::Read));
     let operands = KernelOperands::new(tensors.into_iter().chain(weight));
-    let locked = operands.lock()?;
+    let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
     let places = Places::new(inputs, &locked, [0, 3]);
     let grad_strides = [0, 1, 2].map(|dim| stride(operands.meta(1), dim));
     let is_per_place = inputs.reduction == Reduction::None && operands.meta(0).dim() > 1;

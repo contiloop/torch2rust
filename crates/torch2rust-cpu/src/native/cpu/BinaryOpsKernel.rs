@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/BinaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers, half precision)
+//   partial aten/src/ATen/native/cpu/BinaryOpsKernel.cpp (missing: operators outside selection.rs, complex numbers)
 
 //! Arithmetic, comparison and logic with two operands.
 
@@ -10,8 +10,8 @@ use crate::vec_op;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::native::binary_ops::RoundingMode;
 use torch2rust_aten::{
-    TensorIterator, at_dispatch_ordinary_types, at_dispatch_stored_types, at_dispatch_floating_types,
-    at_dispatch_integral_types,
+    TensorIterator, at_dispatch_integral_types, at_dispatch_opmath, at_dispatch_ordinary_types,
+    at_dispatch_stored_types,
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{Element, Result, Scalar, ScalarType, torch_error};
@@ -135,7 +135,7 @@ pub fn add_kernel(iter: &mut TensorIterator, alpha: Scalar) -> Result<()> {
         return binary_kernel(iter, grain::SIMPLE, move |a: bool, b: bool| a | (alpha & b));
     }
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "add_cpu", T => {
+        return at_dispatch_opmath!(dtype, "add_cpu", T => {
             let alpha: T = alpha.to()?;
             if alpha == T::ONE {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Add)
@@ -162,7 +162,7 @@ pub fn mul_kernel(iter: &mut TensorIterator) -> Result<()> {
         return binary_kernel(iter, grain::SIMPLE, |a: bool, b: bool| a & b);
     }
     if dtype.is_floating_type() {
-        return at_dispatch_floating_types!(dtype, "mul_cpu", T => {
+        return at_dispatch_opmath!(dtype, "mul_cpu", T => {
             cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, Mul)
         });
     }
@@ -180,7 +180,7 @@ pub fn div_kernel(iter: &mut TensorIterator, mode: RoundingMode) -> Result<()> {
 }
 
 pub fn div_true_kernel(iter: &mut TensorIterator) -> Result<()> {
-    at_dispatch_floating_types!(iter.common_dtype(), "div_cpu", T => {
+    at_dispatch_opmath!(iter.common_dtype(), "div_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, Div)
     })
 }
@@ -208,7 +208,7 @@ fn div_trunc_kernel(iter: &mut TensorIterator) -> Result<()> {
             divide(iter, <T as Integer>::wrapping_div)
         });
     }
-    at_dispatch_floating_types!(dtype, "div_trunc_cpu", T => {
+    at_dispatch_opmath!(dtype, "div_trunc_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::DIVISION, DivTrunc)
     })
 }
@@ -229,7 +229,7 @@ fn div_floor_kernel(iter: &mut TensorIterator) -> Result<()> {
             divide(iter, div_floor_integer::<T>)
         });
     }
-    at_dispatch_floating_types!(dtype, "div_floor_cpu", T => {
+    at_dispatch_opmath!(dtype, "div_floor_cpu", T => {
         cpu_kernel_vec::<T, 2>(iter, grain::FUNCTION, DivFloor)
     })
 }
@@ -280,7 +280,7 @@ macro_rules! extremes {
                     binary_kernel(iter, grain::SIMPLE, |a: T, b: T| a.$of_integers(b))
                 });
             }
-            at_dispatch_floating_types!(dtype, $name, T => {
+            at_dispatch_opmath!(dtype, $name, T => {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
             })
         }
@@ -295,7 +295,7 @@ extremes! {
 macro_rules! floating_kernels {
     ($($kernel:ident, $name:literal, $Op:ident;)*) => { $(
         pub fn $kernel(iter: &mut TensorIterator) -> Result<()> {
-            at_dispatch_floating_types!(iter.dtype(0), $name, T => {
+            at_dispatch_opmath!(iter.dtype(0), $name, T => {
                 cpu_kernel_vec::<T, 2>(iter, grain::SIMPLE, $Op)
             })
         }

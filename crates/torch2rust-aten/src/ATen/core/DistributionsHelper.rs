@@ -262,3 +262,37 @@ pub fn randperm(n: usize, generator: &mut CPUGeneratorImpl) -> Vec<i64> {
     }
     result
 }
+
+/// Reduced floats draw exactly 16 uniforms per block, including the
+/// overlapping final block. The unused tail consumes no random numbers.
+pub fn normal_fill_reduced<T: Element>(
+    data: &mut [T],
+    mean: T,
+    std: T,
+    generator: &mut CPUGeneratorImpl,
+) {
+    use torch2rust_c10::type_cast::Cast;
+    let [mean, std] = [mean, std].map(|x| f32::from_scalar(x.into()));
+    let n = data.len();
+    let rest = (n % 16 != 0).then_some(n - 16);
+    for start in (0..n / 16).map(|i| i * 16).chain(rest) {
+        let mut block = std::array::from_fn(|_| f32::unit(generator));
+        f32::normal_fill_16(&mut block, mean, std);
+        for (out, value) in data[start..].iter_mut().zip(block) {
+            *out = T::from_scalar(value.into());
+        }
+    }
+}
+
+/// Rounding to half or bfloat16 may land on the excluded upper endpoint.
+pub fn uniform_reduced<T: Element + PartialEq>(
+    from: f64,
+    to: f64,
+) -> Result<impl Fn(&mut CPUGeneratorImpl) -> T> {
+    let distribution = UniformRealDistribution::new(from as f32, to as f32)?;
+    let [lo, hi] = [from, to].map(|x| T::from_scalar(Scalar::Double(x)));
+    Ok(move |g: &mut CPUGeneratorImpl| {
+        let value = T::from_scalar(distribution.sample(g).into());
+        if value == hi { lo } else { value }
+    })
+}

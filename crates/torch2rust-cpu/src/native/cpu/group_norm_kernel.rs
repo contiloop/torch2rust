@@ -15,7 +15,7 @@ use super::vec::{Isa, Kernel, Real, Vectorized, with_isa};
 use crate::engine::{parallel_for, parallel_for_balanced};
 use std::ops::Range;
 use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
-use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_floating_types};
+use torch2rust_aten::{KernelOperands, Tensor, at_dispatch_opmath};
 use torch2rust_c10::{Access, Result, SharedPtr};
 
 /// Numbers that are added in their own type before the sum goes on in `f64`. So the error does not grow
@@ -219,7 +219,7 @@ impl<T: Real> Kernel for Forward<T> {
 
 /// Which operand is where. A missing one has no place.
 fn places<T>(
-    locked: &torch2rust_aten::LockedOperands,
+    locked: &crate::native::cpu::opmath::MathOperands,
     present: impl IntoIterator<Item = bool>,
     first: usize,
 ) -> Vec<Option<Place<T>>> {
@@ -247,8 +247,8 @@ pub fn norm_kernel(
     tensors.extend([weight, bias].into_iter().flatten().map(|tensor| (*tensor, Access::Read)));
     let operands = KernelOperands::new(tensors);
     let rows = Rows::new(groups);
-    at_dispatch_floating_types!(input.dtype(), name, T => {
-        let locked = operands.lock()?;
+    at_dispatch_opmath!(input.dtype(), name, T => {
+        let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let [y, mean, rstd, x] = std::array::from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
         let parameters = places::<T>(&locked, [weight.is_some(), bias.is_some()], 4);
         let (weight, bias) = (parameters[0], parameters[1]);
@@ -261,6 +261,7 @@ pub fn norm_kernel(
 
 /// Computes the gradient of the input for some rows, and adds those of the parameters to two buffers.
 struct Backward<T> {
+    dtype: torch2rust_c10::ScalarType,
     dy: Place<T>,
     x: Place<T>,
     mean: Place<T>,
@@ -290,8 +291,10 @@ impl<T: Real> Kernel for Backward<T> {
             let mut partial = vec![T::ZERO; if sums.is_some() { 2 * channels } else { 0 }];
             let own = Place(partial.as_mut_ptr());
             let own = [own, Place(own.at(channels))];
-            for start in range.clone().step_by(CHUNK_ROWS) {
-                for row in start..range.end.min(start + CHUNK_ROWS) {
+            let chunk =
+                if self.dtype.is_reduced_floating_type() { range.len().max(1) } else { CHUNK_ROWS };
+            for start in range.clone().step_by(chunk) {
+                for row in start..range.end.min(start + chunk) {
                     self.elements::<T::Vec<I>>(row, own);
                 }
                 for (sums, partial) in sums.iter().flatten().zip(partial.chunks_mut(channels)) {
@@ -326,6 +329,13 @@ impl<T: Real> Backward<T> {
                     inlined!(|[sum, dy, x]: [V; 3]| dy.mul_add((x - mean) * scale, sum)),
                 );
                 map(dbias, [dbias.cast_const(), dy], len, inlined!(|[sum, dy]: [V; 2]| sum + dy));
+                if self.dtype.is_reduced_floating_type() {
+                    for ptr in [dweight, dbias] {
+                        for i in 0..len {
+                            *ptr.add(i) = super::opmath::round(*ptr.add(i), self.dtype);
+                        }
+                    }
+                }
             }
             let Some(dx) = dx else { return };
             let dx = dx.at(start);
@@ -444,15 +454,19 @@ pub fn norm_backward_kernel(
     tensors.extend(results.into_iter().flatten().map(|grad| (grad, Access::Write)));
     let operands = KernelOperands::new(tensors);
     let (rows, channels) = (Rows::new(groups), groups.c as usize);
-    at_dispatch_floating_types!(input.dtype(), name, T => {
-        let locked = operands.lock()?;
+    at_dispatch_opmath!(input.dtype(), name, T => {
+        let locked = crate::native::cpu::opmath::MathOperands::lock(&operands)?;
         let [dy, x, mean, rstd] = std::array::from_fn(|arg| Place::<T>::new(locked.ptr(arg)));
         let present = [weight.is_some()].into_iter().chain(results.map(|grad| grad.is_some()));
         let more = places::<T>(&locked, present, 4);
         let (weight, dx) = (more[0], more[1]);
         let (dweight, dbias) = (more[2], more[3]);
         let has_sums = dweight.is_some() || dbias.is_some();
-        let per_block = rows_per_block(&rows, channels);
+        // PyTorch stores a reduced partial gradient per worker. Use
+        // the eight partitions of the reference CPU even on one thread.
+        let per_block = if input.dtype().is_reduced_floating_type() && rows.hxw == 1 {
+            rows.count.div_ceil(8).max(1)
+        } else { rows_per_block(&rows, channels) };
         let blocks = rows.count.div_ceil(per_block);
         // The sums of the weights of each block, and then those of the biases.
         let mut buffer = vec![0f64; if has_sums { 2 * blocks * channels } else { 0 }];
@@ -462,7 +476,7 @@ pub fn norm_backward_kernel(
                 let range = block * per_block..rows.count.min((block + 1) * per_block);
                 let own = [block, blocks + block].map(|i| Place(buffer.at(i * channels)));
                 let sums = has_sums.then_some(own);
-                with_isa(Backward { dy, x, mean, rstd, weight, dx, sums, rows, range });
+                with_isa(Backward { dtype: operands.meta(1).dtype(), dy, x, mean, rstd, weight, dx, sums, rows, range });
             }
         });
         for (to, first) in [(dweight, 0), (dbias, blocks)] {

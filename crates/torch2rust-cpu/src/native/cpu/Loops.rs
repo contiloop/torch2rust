@@ -531,10 +531,87 @@ pub fn cpu_kernel_vec<T: Real, const N: usize>(
     grain_size: usize,
     op: impl VecOp<T, N>,
 ) -> Result<()> {
-    debug_assert!((0..iter.ntensors()).all(|arg| iter.dtype(arg) == T::SCALAR_TYPE));
     let locked = iter.lock()?;
+    if iter.dtype(0).is_reduced_floating_type() {
+        assert!((0..iter.ntensors()).all(|arg| iter.dtype(arg) == iter.dtype(0)));
+        reduced_for_each::<T, N>(
+            &locked,
+            grain_size,
+            op,
+            iter.dtype(0) == torch2rust_c10::ScalarType::BFloat16,
+        );
+        return Ok(());
+    }
+    debug_assert!((0..iter.ntensors()).all(|arg| iter.dtype(arg) == T::SCALAR_TYPE));
     vectorized_for_each::<T, N>(&locked, grain_size, op);
     Ok(())
+}
+
+struct ReducedTile<'a, T, Op, const N: usize> {
+    op: Op,
+    inputs: &'a [[T; 128]; N],
+    output: &'a mut [T; 128],
+    len: usize,
+}
+
+impl<T: Real, Op: VecOp<T, N>, const N: usize> Kernel for ReducedTile<'_, T, Op, N> {
+    type Output = ();
+    #[inline(always)]
+    fn run<I: Isa>(self) {
+        let from = from_fn(|i| self.inputs[i].as_ptr());
+        // SAFETY: the disjoint tile arrays hold at least len elements.
+        unsafe {
+            vectorized_loop::<T, N, I>(self.op, self.output.as_mut_ptr(), from, [1; N], self.len)
+        }
+    }
+}
+
+/// Keep one tile per input in the arithmetic type. Read all inputs before
+/// writing a tile so in-place operations work with the same code.
+pub(super) fn reduced_for_each<T: Real, const N: usize>(
+    nest: &LoopNest,
+    grain_size: usize,
+    op: impl VecOp<T, N>,
+    bfloat: bool,
+) {
+    use super::vec::reduced::{narrow, widen};
+    assert_eq!(T::SCALAR_TYPE, torch2rust_c10::ScalarType::Float);
+    assert_eq!(nest.ntensors(), N + 1);
+    for_each(nest, grain_size, &|ptrs, strides, width, height| {
+        const BLOCK: usize = 128;
+        let mut words = [0u16; BLOCK];
+        let mut values = [0f32; BLOCK];
+        let mut inputs = [[T::ZERO; BLOCK]; N];
+        let mut output = [T::ZERO; BLOCK];
+        for j in 0..height {
+            let place = |arg: usize, i: usize| {
+                let bytes = j * strides[N + 1 + arg] + i as i64 * strides[arg];
+                ptrs[arg].wrapping_byte_offset(bytes as isize).cast::<u16>()
+            };
+            for start in (0..width as usize).step_by(BLOCK) {
+                let n = BLOCK.min(width as usize - start);
+                for (arg, input) in inputs.iter_mut().enumerate() {
+                    for (i, word) in words[..n].iter_mut().enumerate() {
+                        // SAFETY: the input is a locked 16-bit row, and start+i is in it.
+                        *word = unsafe { place(arg + 1, start + i).read() };
+                    }
+                    widen(&words[..n], &mut values[..n], bfloat);
+                    for i in 0..n {
+                        input[i] = T::from_f64(values[i].into());
+                    }
+                }
+                with_isa(ReducedTile { op, inputs: &inputs, output: &mut output, len: n });
+                for i in 0..n {
+                    values[i] = output[i].to_f64() as f32;
+                }
+                narrow(&values[..n], &mut words[..n], bfloat);
+                for (i, word) in words[..n].iter().enumerate() {
+                    // SAFETY: the locked output has these elements, and overlapping rows run serially.
+                    unsafe { place(0, start + i).write(*word) };
+                }
+            }
+        }
+    });
 }
 
 /// [`cpu_kernel_vec`] for loops whose memory is locked already.
