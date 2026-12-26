@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/cuda/__init__.py (missing: streams and events, device properties, ipc_collect, the queries of nvidia-smi)
+//   partial torch/cuda/__init__.py (missing: external streams, ipc_collect, the queries of nvidia-smi)
 //   ported  torch/cuda/random.py
-//   partial torch/cuda/memory.py (missing: memory_stats, max_memory_reserved, limits, snapshots, the pinned memory of the host)
+//   partial torch/cuda/memory.py (missing: complete allocator statistics, snapshots, the pinned memory of the host)
 
 //! GPUs of NVIDIA (`torch.cuda`), an experiment.
 //!
-//! **Nobody has run this on such a GPU yet**, so results can be wrong. The kernels are those of `mps`, and
+//! **Only part of the suite has run on hardware**, so results can be wrong. The kernels are those of `mps`, and
 //! CubeCL compiles them for CUDA. They were checked on the GPU of a Mac, also through the same command stream,
 //! and a test translates each of them to PTX, the assembly language of NVIDIA. That says nothing about their
 //! results there.
@@ -40,8 +40,7 @@
 //! # What differs from PyTorch
 //!
 //! - Device indices follow the order the driver exposes through `CUDA_VISIBLE_DEVICES`.
-//! - `float64` does not exist on the device. An operator that would create or read it is an error of the kind
-//!   `NotImplemented`. Half precision reductions accumulate in float32.
+//! - CUDA has double precision. Half precision reductions accumulate in float32.
 //! - Random numbers have the distributions of PyTorch but not its values.
 //! - One tensor can have a quarter of the memory of the GPU at most.
 //! - Nothing here uses the special units for matrices of these GPUs, and commands are not joined as they are
@@ -178,7 +177,7 @@ pub(crate) fn check() -> Result<()> {
     torch_check_with!(
         Assertion,
         is_enabled(),
-        "the device 'cuda' of torch2rust is an experiment that was never tested on a real GPU, so it is \
+        "the device 'cuda' of torch2rust is an experiment with limited hardware testing, so it is \
          switched off. To try it, set the environment variable {SWITCH}=1, or call enable_experimental() of \
          the module cuda."
     );
@@ -192,8 +191,8 @@ fn device_at(index: usize) -> Result<&'static CudaDevice> {
     let start = || {
         let device = device::start(index)?;
         eprintln!(
-            "warning: The device 'cuda' of torch2rust is an experiment. It was never tested on a real NVIDIA \
-             GPU, so results can be wrong. Please report what you find: {}/issues",
+            "warning: The device 'cuda' of torch2rust is an experiment. Its hardware tests are incomplete on NVIDIA \
+             GPUs, so results can be wrong. Please report what you find: {}/issues",
             env!("CARGO_PKG_REPOSITORY")
         );
         Ok(device)
@@ -427,4 +426,181 @@ pub fn try_set_rng_state_all(states: &[Tensor]) -> Result<()> {
         crate::CUDA.default_generator(indexed(index))?.try_set_state(state)?;
     }
     Ok(())
+}
+
+/// Information reported by the NVIDIA driver for the selected visible device.
+#[derive(Debug, Clone)]
+pub struct DeviceProperties {
+    pub name: String,
+    pub major: i32,
+    pub minor: i32,
+    pub multi_processor_count: i32,
+    pub total_memory: usize,
+}
+
+pub fn get_device_properties() -> DeviceProperties {
+    try_get_device_properties().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_device_properties() -> Result<DeviceProperties> {
+    device::properties(try_current_device()?)
+}
+
+pub fn get_device_capability() -> (i32, i32) {
+    try_get_device_capability().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_device_capability() -> Result<(i32, i32)> {
+    let properties = try_get_device_properties()?;
+    Ok((properties.major, properties.minor))
+}
+
+pub fn is_bf16_supported(including_emulation: bool) -> bool {
+    try_get_device_capability().is_ok_and(|(major, _)| major >= 8 || including_emulation)
+}
+
+pub fn is_tf32_supported() -> bool {
+    is_bf16_supported(false)
+}
+
+/// Free and total bytes in the current driver's context.
+pub fn mem_get_info() -> (usize, usize) {
+    try_mem_get_info().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_mem_get_info() -> Result<(usize, usize)> {
+    try_init()?;
+    device::memory_info(CURRENT.get())
+}
+
+static FRACTIONS: [std::sync::atomic::AtomicU64; MAX_DEVICES] =
+    [const { std::sync::atomic::AtomicU64::new(1.0f64.to_bits()) }; MAX_DEVICES];
+
+pub fn get_per_process_memory_fraction() -> f64 {
+    f64::from_bits(FRACTIONS[CURRENT.get()].load(Ordering::Relaxed))
+}
+
+pub fn set_per_process_memory_fraction(fraction: f64) {
+    try_set_per_process_memory_fraction(fraction).unwrap_or_else(|error| panic!("{error}"));
+}
+
+pub fn try_set_per_process_memory_fraction(fraction: f64) -> Result<()> {
+    torch2rust_c10::torch_check_value!(
+        (0.0..=1.0).contains(&fraction),
+        "Invalid fraction value: {fraction}. Allowed range: 0~1"
+    );
+    let total = try_get_device_properties()?.total_memory;
+    let index = CURRENT.get();
+    device_at(index)?.set_limit((fraction * total as f64) as usize);
+    FRACTIONS[index].store(fraction.to_bits(), Ordering::Relaxed);
+    Ok(())
+}
+
+/// Figures the CubeCL allocator can report for the current device.
+pub fn memory_stats() -> std::collections::BTreeMap<&'static str, usize> {
+    if started_device().is_none() {
+        return Default::default();
+    }
+    std::collections::BTreeMap::from([
+        ("allocated_bytes.all.current", memory_allocated()),
+        ("allocated_bytes.all.peak", max_memory_allocated()),
+        ("reserved_bytes.all.current", memory_reserved()),
+    ])
+}
+
+pub fn memory_summary() -> String {
+    format!(
+        "CUDA device {}\nAllocated: {} bytes\nPeak allocated: {} bytes\nReserved: {} bytes",
+        CURRENT.get(),
+        memory_allocated(),
+        max_memory_allocated(),
+        memory_reserved()
+    )
+}
+
+/// A logical stream on a visible GPU. Streams on the same GPU share its single
+/// ordered queue. Waiting may therefore wait for other streams as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Stream {
+    device: Device,
+    id: u64,
+}
+
+pub type Event = crate::event::Event;
+
+thread_local! {
+    static STREAMS: std::cell::Cell<[u64; MAX_DEVICES]> = const { std::cell::Cell::new([0; MAX_DEVICES]) };
+}
+
+impl Stream {
+    pub fn try_new() -> Result<Self> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        try_init()?;
+        Ok(Self { device: current(), id: NEXT.fetch_add(1, Ordering::Relaxed) })
+    }
+
+    pub fn device(self) -> Device {
+        self.device
+    }
+    pub fn id(self) -> u64 {
+        self.id
+    }
+
+    pub fn try_synchronize(self) -> Result<()> {
+        crate::stream::queue(self.device)?.synchronize()
+    }
+
+    pub fn synchronize(self) {
+        self.try_synchronize().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    pub fn try_record_event(self, event: &mut Event) -> Result<()> {
+        event.try_record(self.device)
+    }
+
+    pub fn record_event(self, event: &mut Event) {
+        self.try_record_event(event).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    pub fn wait_event(self, event: &Event) {
+        event.wait();
+    }
+
+    pub fn try_wait_stream(self, other: Self) -> Result<()> {
+        if self.device == other.device { Ok(()) } else { other.try_synchronize() }
+    }
+
+    pub fn wait_stream(self, other: Self) {
+        self.try_wait_stream(other).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+pub fn try_current_stream() -> Result<Stream> {
+    let index = try_current_device()?;
+    Ok(Stream { device: indexed(index), id: STREAMS.get()[index] })
+}
+
+pub fn current_stream() -> Stream {
+    try_current_stream().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_default_stream() -> Result<Stream> {
+    Ok(Stream { device: indexed(try_current_device()?), id: 0 })
+}
+
+pub fn default_stream() -> Stream {
+    try_default_stream().unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_set_stream(stream: Stream) -> Result<()> {
+    let index = stream.device.index() as usize;
+    try_set_device(index)?;
+    let mut ids = STREAMS.get();
+    ids[index] = stream.id;
+    STREAMS.set(ids);
+    Ok(())
+}
+
+pub fn set_stream(stream: Stream) {
+    try_set_stream(stream).unwrap_or_else(|error| panic!("{error}"));
 }

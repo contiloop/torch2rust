@@ -3,7 +3,7 @@
 //! GPU backend: kernels written in Rust with CubeCL for Metal and CUDA.
 //!
 //! [`register`] adds the devices `mps`, for Macs with Apple processors, and `cuda`. The latter is an
-//! experiment that has never run on the hardware. It needs the feature `cuda` and a switch in the program
+//! partially tested experiment. It needs the feature `cuda` and a switch in the program
 //! ([`cuda`]).
 //!
 //! # From an operator to the GPU
@@ -26,6 +26,7 @@ mod command;
 #[cfg(any(feature = "cuda", all(target_os = "macos", feature = "metal-native")))]
 mod cubecl_stream;
 pub mod cuda;
+mod event;
 mod generator;
 mod joining;
 mod memory;

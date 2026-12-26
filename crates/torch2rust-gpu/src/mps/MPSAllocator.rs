@@ -33,7 +33,11 @@ const PAGE: usize = 16 << 10;
 
 /// How much more memory than Metal recommends may be in use, as in the original
 /// (`PYTORCH_MPS_HIGH_WATERMARK_RATIO`). Beyond it, the whole machine would start to swap.
-const HIGH_WATERMARK_RATIO: f64 = 1.7;
+static HIGH_WATERMARK_RATIO: AtomicU64 = AtomicU64::new(1.7f64.to_bits());
+
+pub(super) fn set_fraction(fraction: f64) {
+    HIGH_WATERMARK_RATIO.store(fraction.to_bits(), Ordering::Relaxed);
+}
 
 /// A buffer of Metal, which has one block or many.
 #[derive(Debug)]
@@ -220,8 +224,9 @@ impl Pool {
     }
 
     fn new_slab(&mut self, device: &Device, nbytes: usize) -> Option<Arc<Slab>> {
-        let limit = device.recommended_max_memory() as f64 * HIGH_WATERMARK_RATIO;
-        if (self.reserved.checked_add(nbytes)?) as f64 > limit {
+        let ratio = f64::from_bits(HIGH_WATERMARK_RATIO.load(Ordering::Relaxed));
+        let limit = device.recommended_max_memory() as f64 * ratio;
+        if ratio != 0.0 && (self.reserved.checked_add(nbytes)?) as f64 > limit {
             return None;
         }
         let buffer = device.new_buffer(nbytes)?;

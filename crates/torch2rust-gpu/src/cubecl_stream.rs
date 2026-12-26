@@ -45,6 +45,7 @@ pub(crate) struct CubeDevice {
     client: Client,
     device: Device,
     gpu: Gpu,
+    limit: parking_lot::Mutex<usize>,
     memory: Arc<UsedMemory>,
 }
 
@@ -144,7 +145,17 @@ impl CubeDevice {
             compiled_ahead: VecDeque::new(),
             error: None,
         };
-        CubeDevice { client, device, gpu: Gpu::new(Queue::new(Box::new(stream))), memory }
+        CubeDevice {
+            client,
+            device,
+            limit: parking_lot::Mutex::new(usize::MAX),
+            gpu: Gpu::new(Queue::new(Box::new(stream))),
+            memory,
+        }
+    }
+
+    pub fn set_limit(&self, bytes: usize) {
+        *self.limit.lock() = bytes;
     }
 
     pub fn gpu(&self) -> &Gpu {
@@ -207,15 +218,28 @@ impl Allocator for CubeAllocator {
         if nbytes == 0 {
             return Ok(DataPtr::null(found.device));
         }
-        let allocate = || allocate(&found.client, found.device, &found.memory, nbytes);
+        // Serialize the admission check with the reservation. Never take a
+        // queue lock under this mutex: a command may hold the last tensor.
+        let allocate = || {
+            let limit = found.limit.lock();
+            let live = found.memory.now.load(Ordering::Relaxed);
+            if nbytes > limit.saturating_sub(live) {
+                return Err(torch_error!(
+                    OutOfMemory,
+                    "{} allocation of {nbytes} bytes exceeds the memory limit",
+                    found.device
+                ));
+            }
+            allocate(&found.client, found.device, &found.memory, nbytes).map_err(describe)
+        };
         if let Ok(memory) = allocate() {
             return Ok(memory);
         }
         found.empty_cache();
         allocate().map_err(|error| {
             // After a fault, nothing works any more, whatever its size is.
-            if error.to_string().contains("poisoned") {
-                return describe(error);
+            if error.to_string().contains("poisoned") || error.kind() == torch2rust_c10::ErrorKind::OutOfMemory {
+                return error;
             }
             torch_error!(
                 OutOfMemory,

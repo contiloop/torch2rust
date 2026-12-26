@@ -260,6 +260,22 @@ fn set_rng_state_all(py: Python<'_>, new_states: &Bound<'_, PyAny>) -> PyResult<
 
 pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let module = crate::add_module(parent, "_cuda")?;
+    module.add_function(wrap_pyfunction!(get_device_properties, &module)?)?;
+    module.add_function(wrap_pyfunction!(get_device_capability, &module)?)?;
+    module.add_function(wrap_pyfunction!(is_bf16_supported, &module)?)?;
+    module.add_function(wrap_pyfunction!(is_tf32_supported, &module)?)?;
+    module.add_function(wrap_pyfunction!(mem_get_info, &module)?)?;
+    module.add_function(wrap_pyfunction!(memory_stats, &module)?)?;
+    module.add_function(wrap_pyfunction!(memory_summary, &module)?)?;
+    module.add_function(wrap_pyfunction!(set_per_process_memory_fraction, &module)?)?;
+    module.add_function(wrap_pyfunction!(get_per_process_memory_fraction, &module)?)?;
+    module.add_function(wrap_pyfunction!(current_stream, &module)?)?;
+    module.add_function(wrap_pyfunction!(default_stream, &module)?)?;
+    module.add_function(wrap_pyfunction!(stream, &module)?)?;
+    module.add_function(wrap_pyfunction!(set_stream, &module)?)?;
+    module.add_class::<Stream>()?;
+    module.add_class::<StreamContext>()?;
+    module.add_class::<Event>()?;
     module.add_class::<DeviceContext>()?;
     module.add_class::<DeviceOf>()?;
     module.add_function(wrap_pyfunction!(get_rng_state_all, &module)?)?;
@@ -286,4 +302,274 @@ pub fn init(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(get_rng_state, &module)?)?;
     module.add_function(wrap_pyfunction!(set_rng_state, &module)?)?;
     Ok(())
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn get_device_properties<'py>(
+    py: Python<'py>,
+    device: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Object<'py>> {
+    let _restore = select(device)?;
+    let props = without_gil(py, cuda::try_get_device_properties)?;
+    let result = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+    result.setattr("name", props.name)?;
+    result.setattr("major", props.major)?;
+    result.setattr("minor", props.minor)?;
+    result.setattr("total_memory", props.total_memory)?;
+    result.setattr("multi_processor_count", props.multi_processor_count)?;
+    Ok(result)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn get_device_capability(
+    py: Python<'_>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(i32, i32)> {
+    let _restore = select(device)?;
+    without_gil(py, cuda::try_get_device_capability)
+}
+
+#[pyfunction]
+#[pyo3(signature = (including_emulation=true))]
+fn is_bf16_supported(py: Python<'_>, including_emulation: bool) -> PyResult<bool> {
+    run(py, || cuda::is_bf16_supported(including_emulation))
+}
+
+#[pyfunction]
+fn is_tf32_supported(py: Python<'_>) -> PyResult<bool> {
+    run(py, cuda::is_tf32_supported)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn mem_get_info(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<(usize, usize)> {
+    let _restore = select(device)?;
+    without_gil(py, cuda::try_mem_get_info)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn memory_stats(
+    py: Python<'_>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<std::collections::BTreeMap<&'static str, usize>> {
+    let _restore = select(device)?;
+    run(py, cuda::memory_stats)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None, abbreviated=false))]
+fn memory_summary(
+    py: Python<'_>,
+    device: Option<&Bound<'_, PyAny>>,
+    abbreviated: bool,
+) -> PyResult<String> {
+    let _restore = select(device)?;
+    let _ = abbreviated;
+    run(py, cuda::memory_summary)
+}
+
+#[pyfunction]
+#[pyo3(signature = (fraction, device=None))]
+fn set_per_process_memory_fraction(
+    py: Python<'_>,
+    fraction: &Bound<'_, PyAny>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let fraction = fraction.cast::<pyo3::types::PyFloat>()?.extract::<f64>()?;
+    let _restore = select(device)?;
+    without_gil(py, || cuda::try_set_per_process_memory_fraction(fraction))
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn get_per_process_memory_fraction(
+    py: Python<'_>,
+    device: Option<&Bound<'_, PyAny>>,
+) -> PyResult<f64> {
+    let _restore = select(device)?;
+    run(py, cuda::get_per_process_memory_fraction)
+}
+
+/// A logical stream. All streams on one device share its ordered queue.
+#[pyclass(name = "Stream", module = "torch2rust.cuda.streams", frozen, eq, hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Stream(cuda::Stream);
+
+#[pymethods]
+impl Stream {
+    #[new]
+    #[pyo3(signature = (device=None, priority=0))]
+    fn new(py: Python<'_>, device: Option<&Bound<'_, PyAny>>, priority: i32) -> PyResult<Self> {
+        if priority != 0 {
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+                "cuda Stream priorities require separate queues",
+            ));
+        }
+        let _restore = select(device)?;
+        without_gil(py, cuda::Stream::try_new).map(Self)
+    }
+
+    #[getter]
+    fn device<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, crate::device::PyDevice>> {
+        crate::device::wrap_device(py, self.0.device())
+    }
+
+    #[getter]
+    fn stream_id(&self) -> u64 {
+        self.0.id()
+    }
+
+    fn synchronize(&self, py: Python<'_>) -> PyResult<()> {
+        without_gil(py, || self.0.try_synchronize())
+    }
+
+    /// CubeCL cannot poll this queue. Wait for a completion guarantee.
+    fn query(&self, py: Python<'_>) -> PyResult<bool> {
+        self.synchronize(py)?;
+        Ok(true)
+    }
+
+    fn wait_stream(&self, py: Python<'_>, stream: &Stream) -> PyResult<()> {
+        without_gil(py, || self.0.try_wait_stream(stream.0))
+    }
+
+    fn wait_event(&self, event: &Event) {
+        self.0.wait_event(&event.marker);
+    }
+
+    #[pyo3(signature = (event=None))]
+    fn record_event<'py>(
+        &self,
+        py: Python<'py>,
+        event: Option<Bound<'py, Event>>,
+    ) -> PyResult<Bound<'py, Event>> {
+        let event = match event {
+            Some(event) => event,
+            None => Bound::new(py, Event::new(false, false, false, false)?)?,
+        };
+        event.try_borrow_mut()?.record(py, Some(self))?;
+        Ok(event)
+    }
+}
+
+#[pyclass(name = "Event", module = "torch2rust.cuda.streams")]
+struct Event {
+    marker: cuda::Event,
+}
+
+#[pymethods]
+impl Event {
+    #[new]
+    #[pyo3(signature = (enable_timing=false, blocking=false, interprocess=false, external=false))]
+    fn new(
+        enable_timing: bool,
+        blocking: bool,
+        interprocess: bool,
+        external: bool,
+    ) -> PyResult<Self> {
+        let _ = blocking;
+        if interprocess || external {
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+                "cuda Event does not support IPC or graph capture",
+            ));
+        }
+        Ok(Self { marker: cuda::Event::new(enable_timing) })
+    }
+
+    #[pyo3(signature = (stream=None))]
+    fn record(&mut self, py: Python<'_>, stream: Option<&Stream>) -> PyResult<()> {
+        let stream = stream.copied();
+        without_gil(py, || {
+            let stream = match stream {
+                Some(s) => s.0,
+                None => cuda::try_current_stream()?,
+            };
+            stream.try_record_event(&mut self.marker)
+        })
+    }
+
+    #[pyo3(signature = (stream=None))]
+    fn wait(&self, stream: Option<&Stream>) {
+        let _ = stream;
+        self.marker.wait();
+    }
+    fn synchronize(&self) {
+        self.marker.synchronize();
+    }
+    // An unrecorded CUDA event has no pending work. Recording is synchronous.
+    fn query(&self) -> bool {
+        true
+    }
+    fn elapsed_time(&self, py: Python<'_>, end_event: &Self) -> PyResult<f64> {
+        without_gil(py, || self.marker.try_elapsed_time(&end_event.marker))
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn current_stream(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<Stream> {
+    let _restore = select(device)?;
+    without_gil(py, cuda::try_current_stream).map(Stream)
+}
+
+#[pyfunction]
+#[pyo3(signature = (device=None))]
+fn default_stream(py: Python<'_>, device: Option<&Bound<'_, PyAny>>) -> PyResult<Stream> {
+    let _restore = select(device)?;
+    without_gil(py, cuda::try_default_stream).map(Stream)
+}
+
+#[pyfunction]
+fn set_stream(py: Python<'_>, stream: Option<&Stream>) -> PyResult<()> {
+    if let Some(stream) = stream {
+        without_gil(py, || cuda::try_set_stream(stream.0))?;
+    }
+    Ok(())
+}
+
+#[pyclass(name = "StreamContext", module = "torch2rust.cuda")]
+struct StreamContext {
+    target: Option<Stream>,
+    saved: Vec<(cuda::Stream, cuda::Stream)>,
+}
+
+#[pymethods]
+impl StreamContext {
+    #[new]
+    fn new(stream: Option<&Stream>) -> Self {
+        Self { target: stream.copied(), saved: Vec::new() }
+    }
+
+    fn __enter__(&mut self, py: Python<'_>) -> PyResult<()> {
+        if let Some(stream) = self.target {
+            let pair = without_gil(py, || {
+                let original = cuda::try_current_stream()?;
+                cuda::try_set_device(stream.0.device().index() as usize)?;
+                let previous = cuda::try_current_stream()?;
+                cuda::try_set_stream(stream.0)?;
+                Ok((original, previous))
+            })?;
+            self.saved.push(pair);
+        }
+        Ok(())
+    }
+
+    #[pyo3(signature = (*_args))]
+    fn __exit__(&mut self, py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<()> {
+        if let Some((original, previous)) = self.saved.pop() {
+            without_gil(py, || {
+                cuda::try_set_stream(previous)?;
+                cuda::try_set_stream(original)
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[pyfunction]
+fn stream(stream: Option<&Stream>) -> StreamContext {
+    StreamContext::new(stream)
 }

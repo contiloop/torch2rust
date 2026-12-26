@@ -179,6 +179,7 @@ mod with_the_feature {
             ("cuDevicePrimaryCtxRelease_v2", 0),
             ("cuDevicePrimaryCtxRetain", context),
             ("cuDeviceTotalMem_v2", 0),
+            ("cuMemGetInfo_v2", 0),
             ("cuDriverGetVersion", 0),
             ("cuGetErrorString", 1),
             ("cuInit", init),

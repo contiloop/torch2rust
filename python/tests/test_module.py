@@ -239,11 +239,34 @@ def test_mps():
         torch2rust.ones(2, device="mps").sort()
 
 
+def test_mps_memory_limit_and_event():
+    if not torch2rust.mps.is_available():
+        pytest.skip("no MPS device")
+    with pytest.raises(ValueError):
+        torch2rust.mps.set_per_process_memory_fraction(2.1)
+    with pytest.raises(TypeError):
+        torch2rust.mps.set_per_process_memory_fraction(1)
+    start = torch2rust.mps.Event(enable_timing=True)
+    end = torch2rust.mps.event.Event(enable_timing=True)
+    assert not start.query()
+    start.record()
+    x = torch2rust.ones(4, device="mps")
+    end.record()
+    end.synchronize()
+    assert start.query() and end.query()
+    assert start.elapsed_time(end) >= 0
+    assert x.cpu().tolist() == [1.0] * 4
+
+
 def test_cuda_device_context_without_a_gpu():
     with torch2rust.cuda.device(-1), torch2rust.cuda.device_of(torch2rust.ones(1)):
         assert not torch2rust.cuda.is_initialized() or torch2rust.cuda.is_available()
     if not torch2rust.cuda.is_available():
+        assert not torch2rust.cuda.is_bf16_supported()
+        assert torch2rust.cuda.memory_stats() == {}
         assert torch2rust.cuda.get_rng_state_all() == []
+        with torch2rust.cuda.stream(None):
+            assert torch2rust.cuda.Event().query()
         torch2rust.cuda.set_rng_state_all([])
 
 
