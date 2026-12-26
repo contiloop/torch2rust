@@ -54,3 +54,22 @@ def test_unique_backward(name):
     with pytest.raises(type(expected.value)) as actual:
         backward(torch2rust)
     assert str(actual.value) == str(expected.value)
+
+
+def test_special_logsumexp():
+    def run(m):
+        x = m.tensor([[1000.0, 999.0], [-1000.0, -1001.0]])
+        out = m.empty(0)
+        assert m.special.logsumexp(x, dim=(1,), keepdim=True, out=out) is out
+        return out.tolist()
+
+    torch.testing.assert_close(torch.tensor(run(torch2rust)), torch.tensor(run(torch)))
+
+
+@pytest.mark.parametrize("name", ["quantile", "nanquantile"])
+def test_missing_quantiles(name):
+    def run(m):
+        x = m.tensor([[float("nan"), 1, 2], [float("nan")] * 3])
+        return getattr(m, name)(x, m.tensor([0.0, 0.5, 1.0]), dim=-1).tolist()
+
+    torch.testing.assert_close(torch.tensor(run(torch2rust)), torch.tensor(run(torch)), equal_nan=True)

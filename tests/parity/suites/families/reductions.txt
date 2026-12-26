@@ -26,3 +26,4 @@ aten 1005 fixed_nonzero
 aten 1006 log_scan
 aten 1007 weighted_statistics
 aten 1008 quantiles
+aten 1009 bin_counts

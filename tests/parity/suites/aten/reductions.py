@@ -249,3 +249,15 @@ def quantiles():
             yield call(name + ".scalar_out", "cpu", self=x, q=0.25, interpolation=mode, dim=0, out=T([0]))
         yield call(name, "cpu", self=T([]), q=T([], value=[0.5]), dim=0)
         yield call(name, "cpu", self=T([0]), q=T([1]))
+        yield call(name + ".out", "cpu", self=T([3, 2]), q=T([0]), dim=1, out=T([0]))
+
+
+def bin_counts():
+    for dtype in ("uint8", "int8", "int16", "int32", "int64", "bool", "float32"):
+        x = T([5], dtype, value=[1, 0, 1, 1, 0])
+        yield call("bincount", "cpu", self=x, minlength=5)
+    x = T([5], "int32", value=[3, 2, 3, 0, 3])
+    for w in (T([5], "int32"), T([5], "float64"), T([5], "float16"), T([4])):
+        yield call("bincount", "cpu", self=x, weights=w)
+    yield call("bincount", "cpu", self=x, minlength=-1)
+    yield call("bincount", "cpu", self=T([2, 3], "int64"))

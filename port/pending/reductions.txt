@@ -34,4 +34,3 @@ torch.return_types.histogram_out
 torch.return_types.histogramdd
 torch.scatter_reduce
 torch.segment_reduce
-torch.special.logsumexp

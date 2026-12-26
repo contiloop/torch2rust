@@ -97,6 +97,7 @@ from . import (  # noqa: E402
     return_types,
     safetensors,
     serialization,
+    special,
     types,
     utils,
 )
