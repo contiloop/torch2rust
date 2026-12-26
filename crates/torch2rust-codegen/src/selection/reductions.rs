@@ -10,6 +10,7 @@ std_mean var_mean aminmax _aminmax
 kthvalue median nanmedian mode
 trapezoid trapz cumulative_trapezoid norm_except_dim
 _unique _unique2 unique_consecutive unique_dim unique_dim_consecutive
+bucketize searchsorted nonzero_static
 ";
 pub const INTERNAL_OPERATORS: &str = "
 cumprod _safe_softmax
@@ -20,4 +21,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (60, 195, 55);
+pub const COUNTS: (usize, usize, usize) = (63, 204, 55);

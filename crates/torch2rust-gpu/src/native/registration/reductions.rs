@@ -7,6 +7,15 @@ mod sort_gpu;
 
 kernel_family! { reductions
     GpuKernels {
+        nonzero_static: torch2rust_aten::native::tensor_advanced_indexing::nonzero_static,
+        nonzero_static_out: torch2rust_aten::native::tensor_advanced_indexing::nonzero_static_out,
+        bucketize: torch2rust_aten::native::bucketization::bucketize,
+        bucketize_tensor_out: torch2rust_aten::native::bucketization::bucketize_out,
+        bucketize_scalar: torch2rust_aten::native::bucketization::bucketize_scalar,
+        searchsorted: torch2rust_aten::native::bucketization::searchsorted,
+        searchsorted_tensor_out: torch2rust_aten::native::bucketization::searchsorted_out,
+        searchsorted_scalar: torch2rust_aten::native::bucketization::scalar,
+        searchsorted_scalar_out: torch2rust_aten::native::bucketization::scalar_out,
         _unique: torch2rust_aten::native::unique::unique,
         _unique2: |x,_,inv,cnt| torch2rust_aten::native::unique::groups(x,None,false,inv,cnt),
         unique_dim: |x,d,_,inv,cnt| torch2rust_aten::native::unique::groups(x,Some(d),false,inv,cnt),

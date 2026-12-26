@@ -99,6 +99,15 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        nonzero_static: indexing::nonzero_static,
+        nonzero_static_out: indexing::nonzero_static_out,
+        bucketize: bucketization::bucketize,
+        bucketize_tensor_out: bucketization::bucketize_out,
+        bucketize_scalar: bucketization::bucketize_scalar,
+        searchsorted: bucketization::searchsorted,
+        searchsorted_tensor_out: bucketization::searchsorted_out,
+        searchsorted_scalar: bucketization::scalar,
+        searchsorted_scalar_out: bucketization::scalar_out,
         _unique: |_,_,_| Err(no_data("_unique")),
         _unique2: |_,_,_,_| Err(no_data("_unique2")),
         unique_dim: |_,_,_,_,_| Err(no_data("unique_dim")),

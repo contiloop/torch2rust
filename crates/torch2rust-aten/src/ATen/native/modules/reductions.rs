@@ -14,3 +14,5 @@ pub mod integration;
 pub mod weight_norm;
 #[path = "../Unique.rs"]
 pub mod unique;
+#[path = "../Bucketization.rs"]
+pub mod bucketization;

@@ -192,3 +192,29 @@ def distinct_values():
             if x["size"]:
                 for name in ("unique_dim", "unique_dim_consecutive", "unique_consecutive"):
                     yield call(name, "cpu", dim=-1, **options)
+
+
+def binary_search():
+    for n in (0, 1, 5):
+        boundaries = T([n], value=[1, 2, 2, 3, 5][:n])
+        x = T([2, 3], value=[0, 1, 2, 3, 5, 6])
+        for right in (False, True):
+            yield call("bucketize.Tensor", "cpu", self=x, boundaries=boundaries, right=right)
+            yield call("bucketize.Scalar", "cpu", self=2, boundaries=boundaries, right=right)
+            yield call("bucketize.Tensor_out", "cpu", self=x, boundaries=boundaries, right=right, out=T([0], "int64"))
+            yield call("searchsorted.Tensor", "cpu", sorted_sequence=boundaries, self=x, right=right)
+            yield call("searchsorted.Scalar", "cpu", sorted_sequence=boundaries, self=2, right=right)
+            yield call("searchsorted.Scalar_out", "cpu", sorted_sequence=boundaries, self=2, right=right, out=T([], "int64"))
+            yield call("searchsorted.Tensor_out", "cpu", sorted_sequence=boundaries, self=x, right=right, out_int32=True, out=T([0], "int32"))
+    seq = T([2, 3], value=[2, 1, 3, 4, 5, 1])
+    sorter = T([2, 3], "int64", value=[1, 0, 2, 2, 0, 1])
+    for side in ("left", "right", "invalid"):
+        yield call("searchsorted.Tensor", "cpu", sorted_sequence=seq, self=T([2, 4]), side=side, sorter=sorter)
+
+
+def fixed_nonzero():
+    for shape in ([], [0, 2], [2, 3]):
+        for n in (-1, 0, 1, 9):
+            x = T(shape)
+            yield call("nonzero_static", "cpu", self=x, size=n, fill_value=5)
+            yield call("nonzero_static.out", "cpu", self=x, size=n, out=T([0], "int64"))

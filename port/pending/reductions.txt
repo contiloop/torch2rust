@@ -5,7 +5,6 @@ _histogramdd_from_bin_tensors
 _logcumsumexp
 _segment_reduce_backward
 bincount
-bucketize
 corrcoef
 cov
 histc
@@ -16,14 +15,12 @@ index_reduce_
 logcumsumexp.out
 nanquantile
 native_norm
-nonzero_static
 nuclear_norm
 quantile
 renorm
 renorm_
 scatter_reduce
 scatter_reduce_
-searchsorted
 segment_reduce
 torch.Tensor.bincount
 torch.Tensor.corrcoef
@@ -34,14 +31,12 @@ torch.Tensor.index_reduce
 torch.Tensor.index_reduce_
 torch.Tensor.logcumsumexp
 torch.Tensor.nanquantile
-torch.Tensor.nonzero_static
 torch.Tensor.quantile
 torch.Tensor.renorm
 torch.Tensor.renorm_
 torch.Tensor.scatter_reduce
 torch.Tensor.scatter_reduce_
 torch.bincount
-torch.bucketize
 torch.corrcoef
 torch.cov
 torch.histc
@@ -51,7 +46,6 @@ torch.index_reduce
 torch.logcumsumexp
 torch.nanquantile
 torch.native_norm
-torch.nonzero_static
 torch.nuclear_norm
 torch.quantile
 torch.renorm
@@ -59,6 +53,5 @@ torch.return_types.histogram
 torch.return_types.histogram_out
 torch.return_types.histogramdd
 torch.scatter_reduce
-torch.searchsorted
 torch.segment_reduce
 torch.special.logsumexp

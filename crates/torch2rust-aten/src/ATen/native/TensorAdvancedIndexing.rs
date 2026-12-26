@@ -325,7 +325,9 @@ pub fn _index_put_impl_(
     kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
 ) -> Result<Tensor> {
     check_index_count(self_, indices)?;
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of index_put_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[indices] = \
@@ -480,7 +482,9 @@ pub fn masked_fill__scalar(
         "masked_fill_ only supports boolean masks, but got mask with dtype {}",
         mask.dtype()
     );
-    if crate::memory_overlap::has_internal_overlap(&self_.meta()) == crate::memory_overlap::MemOverlap::Yes {
+    if crate::memory_overlap::has_internal_overlap(&self_.meta())
+        == crate::memory_overlap::MemOverlap::Yes
+    {
         torch2rust_c10::torch_warn!(
             "Use of masked_fill_ on expanded tensors is deprecated. Please clone() the tensor before \
              performing this operation. This also applies to advanced indexing e.g. tensor[mask] = \
@@ -571,4 +575,41 @@ pub fn nonzero_numpy(self_: &Tensor) -> Result<Vec<Tensor>> {
         ops::nonzero::call(self_)?
     };
     ops::unbind::call(&places, 1)
+}
+
+pub fn nonzero_static(x: &Tensor, size: i64, fill: i64) -> Result<Tensor> {
+    torch_check!(size >= 0, "nonzero_static: 'size' must be an non-negative integer");
+    let empty = |shape: &[i64]| {
+        ops::empty::call(shape, Some(ScalarType::Long), None, Some(x.device()), None, None)
+    };
+    let out = if x.device().is_cuda() {
+        ops::transpose::call(&empty(&[x.dim(), size])?, 0, 1)?
+    } else {
+        empty(&[size, x.dim()])?
+    };
+    nonzero_static_out(x, size, fill, &out)
+}
+
+pub fn nonzero_static_out(x: &Tensor, size: i64, fill: i64, out: &Tensor) -> Result<Tensor> {
+    torch_check!(size >= 0, "nonzero_static: 'size' must be an non-negative integer");
+    torch_check!(
+        out.dtype() == ScalarType::Long,
+        "nonzero_static: Expected out tensor to have scalar type Long"
+    );
+    resize_output(out, &[size, x.dim()])?;
+    assert_no_internal_overlap(&out.meta())?;
+    assert_no_overlap(out, x)?;
+    if out.numel() != 0 && !x.is_meta() {
+        let found = ops::nonzero::call(x)?;
+        let n = size.min(found.try_size(0)?);
+        ops::copy_::call(
+            &ops::narrow::call(out, 0, 0, n)?,
+            &ops::narrow::call(&found, 0, 0, n)?,
+            false,
+        )?;
+        if n < size {
+            ops::fill__scalar::call(&ops::narrow::call(out, 0, n, size - n)?, fill.into())?;
+        }
+    }
+    Ok(out.shallow_clone())
 }

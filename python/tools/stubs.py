@@ -57,7 +57,7 @@ SOURCES = {
     "_VariableFunctions": {FUNCTIONS_STUB: "*"},
     "_nn": {TORCH / "_C/_nn.pyi": "*"},
     "_linalg": {},
-    "_functional": {TORCH / "functional.py": "norm split einsum unique unique_consecutive"},
+    "_functional": {TORCH / "functional.py": "norm split einsum"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
     "_cpu": {TORCH / "cpu/__init__.py": "*"},
