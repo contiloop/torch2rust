@@ -280,6 +280,11 @@ def gamma_functions():
             yield call(name, self=a, p=2)
         for name in ("igamma", "igammac", "special_gammainc", "special_gammaincc", "special_zeta"):
             yield call(name, self=b, other=a)
+        for name in ("igamma", "igammac", "special_gammainc", "special_gammaincc", "special_zeta"):
+            yield call(name, self=a, other=b)
+        for name in ("igamma_", "igammac_"):
+            yield call(name, self=a, other=b)
+            yield call(name, self=a, other=a)
         yield call("special_zeta.self_scalar", self=2., other=a)
         yield call("special_zeta.other_scalar", self=b, other=1.5)
 

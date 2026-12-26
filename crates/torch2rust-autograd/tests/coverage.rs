@@ -107,12 +107,16 @@ fn every_formula_is_compared_with_pytorch() {
         // derivatives.yaml defines no derivative for the shape parameter
         // of either incomplete gamma function or the order of zeta.
         "igamma: self",
+        "igamma_: self",
+        "igammac_: self",
         "igammac: self",
         "special_zeta: self",
         "special_zeta.other_scalar: self",
         // PyTorch defines these in-place derivatives solely to raise an error.
         // test_inplace_inverse_hyperbolic compares that error on both implementations.
         // Both derivatives intentionally raise, checked by test_nextafter_backward.
+        "nextafter_: self",
+        "nextafter_: other",
         "nextafter: self",
         "nextafter: other",
         "acosh_: self",

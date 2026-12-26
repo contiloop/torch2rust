@@ -88,6 +88,10 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+- For an integer input of 1, the vectorized CPU `atan` in PyTorch can return the float32 below π/4.
+  torch2rust returns the nearest float32, which is just above π/4. The C test also checks the value
+  after copying it to a float64 output.
+
 - On MPS, PyTorch 2.12.1 returns π for complex `acos(1)` and a value whose sine is 2 for complex
   `asin(-2)`. torch2rust follows the principal branch used on the CPU. The inverse identities are
   checked in `python/tests/test_pointwise_division.py`. For complex `sinc(0)`, torch2rust uses the

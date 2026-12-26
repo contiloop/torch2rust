@@ -835,6 +835,14 @@ fn lcm<I: Int>(a: I, b: I) -> I {
 
 pub(crate) fn gcd_kernel(it: &TensorIterator, lcm: bool) -> Result<()> {
     let op = if lcm { IntBinary::Lcm } else { IntBinary::Gcd };
+    if lcm && it.common_dtype().is_barebones_unsigned_type() {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "lcm for {} on {}",
+            it.common_dtype(),
+            it.device(0)
+        ));
+    }
     if !it.common_dtype().is_integral_type(false) {
         return Err(torch2rust_c10::torch_error!(
             NotImplemented,

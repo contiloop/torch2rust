@@ -242,11 +242,13 @@ def test_logarithms(dtype, device):
     compare(lambda m: m.nan_to_num(args(m)[0]))
 
 
-def test_nextafter_backward():
+@pytest.mark.parametrize("inplace", [True, False])
+def test_nextafter_backward(inplace):
     def run(m):
         a = m.tensor([1.0], requires_grad=True)
         b = m.tensor([2.0], requires_grad=True)
-        m.nextafter(a, b).sum().backward()
+        y = a.clone().nextafter_(b) if inplace else m.nextafter(a, b)
+        y.sum().backward()
         return a.grad
 
     compare(run)

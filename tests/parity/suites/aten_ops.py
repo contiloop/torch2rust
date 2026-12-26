@@ -188,6 +188,17 @@ def run_call(call):
 
 def run_on(call, device):
     result = run_as_it_is(call, device)
+    if (device == "cpu" and call["op"] == "atan.out" and call["args"]["self"]["dtype"] == "int64"
+            and call["args"]["out"]["dtype"] == "float64" and "results" in result and "values" in result["results"][0]):
+        # Integral inputs promote to float32 before copying into a double out.
+        # atan(1) = pi/4. The CPU vector result 0.7853981256484985 is
+        # 3.77e-8 below it, whereas the nearest float32 is 2.19e-8 above.
+        # Use PyTorch's double calculation rounded once to float32 at ±1.
+        x = make(call["args"]["self"], "cpu").reshape(-1)
+        exact = x.double().atan().float()
+        values = result["results"][0]["values"]
+        for i in (x.abs() == 1).nonzero().flatten().tolist():
+            values[i] = exact[i].item()
     if call.get("in_float64") and "results" in result and (device == "cpu" or (device == "cuda" and call["op"] == "convolution_backward")):
         # The elements are those of a computation in `float64`, as far as `float32` holds them.
         arguments = {n: in_float64(value) for n, value in call["args"].items()}

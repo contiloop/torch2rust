@@ -81,7 +81,7 @@ def without_ordinary_calls():
     for real, complex_type in [("float16", "complex32"), ("float32", "complex64"), ("float64", "complex128")]:
         z = T([2, 3], complex_type)
         x = T([2, 3], real)
-        for name in ("angle", "conj_physical", "conj_physical_", "imag", "is_complex", "is_conj", "is_neg",
+        for name in ("angle", "_conj_copy", "conj_physical", "conj_physical_", "imag", "is_complex", "is_conj", "is_neg",
                      "isreal", "_neg_view", "real", "resolve_conj", "resolve_neg", "view_as_real"):
             yield call(name, "cpu", True, self=z)
         yield call("view_as_complex", "cpu", True, self=T([2, 3, 2], real))
