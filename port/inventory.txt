@@ -12480,7 +12480,7 @@ class torch.utils.benchmark.op_fuzzers.unary.UnaryOpFuzzer torch.utils.benchmark
 alias torch.utils.benchmark.ordered_unique torch.utils.benchmark.utils.common.ordered_unique
 alias torch.utils.benchmark.select_unit torch.utils.benchmark.utils.common.select_unit
 alias torch.utils.benchmark.set_torch_threads torch.utils.benchmark.utils.common.set_torch_threads
-alias torch.utils.benchmark.timer torch.utils.benchmark.utils.timer.timer
+alias torch.utils.benchmark.timer torch.utils.benchmark.utils.timer.timer darwin
 alias torch.utils.benchmark.trim_sigfig torch.utils.benchmark.utils.common.trim_sigfig
 alias torch.utils.benchmark.unit_to_english torch.utils.benchmark.utils.common.unit_to_english
 module torch.utils.benchmark.utils
@@ -12535,7 +12535,7 @@ class torch.utils.benchmark.utils.timer.Language : CPP PYTHON
 class torch.utils.benchmark.utils.timer.TimeitModuleType : timeit
 class torch.utils.benchmark.utils.timer.Timer : adaptive_autorange autorange blocked_autorange collect_callgrind repeat timeit
 class torch.utils.benchmark.utils.timer.TimerClass : timeit
-name torch.utils.benchmark.utils.timer.timer
+name torch.utils.benchmark.utils.timer.timer darwin
 module torch.utils.benchmark.utils.valgrind_wrapper
 module torch.utils.benchmark.utils.valgrind_wrapper.timer_interface
 name torch.utils.benchmark.utils.valgrind_wrapper.timer_interface.CALLGRIND_SINGLETON

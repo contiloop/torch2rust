@@ -125,8 +125,12 @@ def generate():
 
 # get_libc returns None on macOS. On Linux ctypes.CDLL belongs to the standard library
 # and is excluded by is_own. The wheel stubs do not describe this conditional export.
+# The benchmark's timer is a function of PyTorch only where an accelerator is available, as mps is on a Mac.
+# Elsewhere it is timeit.default_timer.
 SYSTEM_ONLY = {
     "torch.distributed.elastic.multiprocessing.redirects.libc": ("name", "darwin"),
+    "torch.utils.benchmark.timer": ("alias torch.utils.benchmark.utils.timer.timer", "darwin"),
+    "torch.utils.benchmark.utils.timer.timer": ("name", "darwin"),
 }
 
 
