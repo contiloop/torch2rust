@@ -383,3 +383,36 @@ def outputs(device, shape, out):
 
 
 ON_CPU = """tril triu""".split()
+
+
+def padding():
+    for mode in ("constant", "reflect", "replicate", "circular"):
+        for batch in (0, 2):
+            x = T([batch, 3, 4, 4], layout="channels_last")
+            yield call("pad", "cpu", self=x, pad=[1, 2, 1, 2], mode=mode, value=None)
+        for dtype_name in ("bool", "int32", "float64"):
+            yield call("pad", "cpu", self=T([2, 4], dtype_name), pad=[1, 2], mode=mode, value=None)
+    for pad in ([], [0, 0], [-1, -1], [1, -2]):
+        yield call("constant_pad_nd", "cpu", self=T([2, 4]), pad=pad, value=1.5)
+    for n in (1, 2, 3):
+        x = T([2] + [4] * n)
+        for kind in ("reflection", "replication"):
+            name = f"{kind}_pad{n}d"
+            for left, right in ((1, 2), (-1, 1)):
+                args = dict(self=x, padding=[left, right] * n)
+                grad = T([2] + [4 + left + right] * n)
+                yield call(name, "cpu", **args)
+                yield call(name + "_backward", "cpu", grad_output=grad, **args)
+                yield call(name + ".out", "cpu", out=grad, **args)
+                yield call(name + "_backward.grad_input", "cpu", grad_output=grad,
+                           grad_input=T([2] + [4] * n), **args)
+        for mode in ("constant", "reflect", "replicate", "circular"):
+            for pad in ([1, 2] * n, [-1, 1] * n):
+                yield call("pad", "cpu", self=x, pad=pad, mode=mode, value=None)
+        yield call("constant_pad_nd", "cpu", self=x, pad=[1, -1] * n, value=2)
+        yield call("_pad_circular", "cpu", self=x, pad=[1, 1] * n)
+        yield call("_pad_enum", "cpu", self=x, pad=[1, 1] * n, mode=0, value=None)
+    for pad, mode, value in [([1], "constant", None), ([4, 1], "reflect", None),
+                             ([1, 1], "replicate", 1.), ([5, 0], "circular", None),
+                             ([], "reflect", None), ([], "unknown", None)]:
+        yield call("pad", "cpu", self=T([2, 4]), pad=pad, mode=mode, value=value)

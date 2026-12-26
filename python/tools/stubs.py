@@ -37,7 +37,7 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
@@ -109,6 +109,8 @@ from torch2rust._C import Parameter, RemovableHandle
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
+_size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
+_size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
 _size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
 _size_any_t: TypeAlias = _int | tuple[_int, ...]
 _size_any_opt_t: TypeAlias = _int | None | tuple[_int | None, ...]

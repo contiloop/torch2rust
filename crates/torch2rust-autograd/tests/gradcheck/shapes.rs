@@ -3,6 +3,19 @@
 use super::*;
 
 const VIEWS: &[Case] = cases! {
+    "reflection_pad1d" [&[2, 3]], |x| ops::reflection_pad1d::call(&x[0], &[1; 2]);
+    "reflection_pad1d_backward" [&[2, 5], &[2, 3]], |x| ops::reflection_pad1d_backward::call(&x[0], &x[1], &[1; 2]);
+    "reflection_pad2d" [&[2, 3, 3]], |x| ops::reflection_pad2d::call(&x[0], &[1; 4]);
+    "reflection_pad2d_backward" [&[2, 5, 5], &[2, 3, 3]], |x| ops::reflection_pad2d_backward::call(&x[0], &x[1], &[1; 4]);
+    "reflection_pad3d" [&[2, 3, 3, 3]], |x| ops::reflection_pad3d::call(&x[0], &[1; 6]);
+    "reflection_pad3d_backward" [&[2, 5, 5, 5], &[2, 3, 3, 3]], |x| ops::reflection_pad3d_backward::call(&x[0], &x[1], &[1; 6]);
+    "replication_pad1d" [&[2, 3]], |x| ops::replication_pad1d::call(&x[0], &[1; 2]);
+    "replication_pad1d_backward" [&[2, 5], &[2, 3]], |x| ops::replication_pad1d_backward::call(&x[0], &x[1], &[1; 2]);
+    "replication_pad2d" [&[2, 3, 3]], |x| ops::replication_pad2d::call(&x[0], &[1; 4]);
+    "replication_pad2d_backward" [&[2, 5, 5], &[2, 3, 3]], |x| ops::replication_pad2d_backward::call(&x[0], &x[1], &[1; 4]);
+    "replication_pad3d" [&[2, 3, 3, 3]], |x| ops::replication_pad3d::call(&x[0], &[1; 6]);
+    "replication_pad3d_backward" [&[2, 5, 5, 5], &[2, 3, 3, 3]], |x| ops::replication_pad3d_backward::call(&x[0], &x[1], &[1; 6]);
+    "constant_pad_nd" [M], |x| ops::constant_pad_nd::call(&x[0], &[1,-1], scalar(2.0));
     "clone" [M], |x| ops::clone::call(&x[0], None);
     "fill_" [M, &[]], |x| on_copy(&x[0], |y| ops::fill_::call(y, &x[1]));
     "fill__scalar" [M], |x| on_copy(&x[0], |y| ops::fill__scalar::call(y, scalar(2.0)));

@@ -2,6 +2,14 @@
 
 kernel_family! { shapes
     ShapeFunctions {
+        reflection_pad1d_out: pad_nd::edge_shape::<1, 0>,
+        reflection_pad1d_backward_grad_input: pad_nd::grad_shape::<1, 0>,
+        reflection_pad3d_out: pad_nd::edge_shape::<3, 0>,
+        reflection_pad3d_backward_grad_input: pad_nd::grad_shape::<3, 0>,
+        replication_pad1d_out: pad_nd::edge_shape::<1, 1>,
+        replication_pad1d_backward_grad_input: pad_nd::grad_shape::<1, 1>,
+        replication_pad2d_out: pad_nd::edge_shape::<2, 1>,
+        replication_pad3d_out: pad_nd::edge_shape::<3, 1>,
         cat_out: tensor_shape::cat_shape,
         gather_out: tensor_advanced_indexing::gather_shape,
         index_add_out: tensor_advanced_indexing::index_add_shape,
@@ -15,6 +23,9 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        pad: pad_nd::pad,
+        _pad_enum: pad_nd::_pad_enum,
+        _pad_circular: pad_nd::_pad_circular,
         chunk: tensor_shape::chunk,
         contiguous: tensor_properties::contiguous,
         empty_out: tensor_factories::empty_out,
@@ -35,6 +46,7 @@ kernel_family! { shapes
             tensor_shape::tensor_split_tensor_indices_or_sections,
     }
     CompositeExplicitAutogradKernels {
+        constant_pad_nd: pad_nd::constant_pad_nd,
         _neg_view: unary_ops::_neg_view,
         _unsafe_view: tensor_shape::_unsafe_view,
         alias: tensor_shape::alias,
@@ -101,6 +113,14 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        reflection_pad2d: pad_nd::reflection_pad2d,
+        reflection_pad2d_out: pad_nd::reflection_pad2d_out,
+        reflection_pad2d_backward: pad_nd::backward::<2, 0>,
+        reflection_pad2d_backward_grad_input: pad_nd::backward_out::<2, 0>,
+        replication_pad2d_backward: pad_nd::backward::<2, 1>,
+        replication_pad2d_backward_grad_input: pad_nd::backward_out::<2, 1>,
+        replication_pad3d_backward: pad_nd::backward::<3, 1>,
+        replication_pad3d_backward_grad_input: pad_nd::backward_out::<3, 1>,
         _index_put_impl_: |self_, indices, values, accumulate, _unsafe| {
             indexing::_index_put_impl_(self_, indices, values, accumulate, |_, _, _, _| Ok(()))
         },

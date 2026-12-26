@@ -2,7 +2,24 @@
 """The layers and losses, in files with the names of those in PyTorch."""
 
 from ... import _C
-from . import activation, batchnorm, container, conv, dropout, flatten, linear, loss, module, normalization, pooling, sparse, transformer
+from .padding import (
+    ConstantPad1d,
+    ReflectionPad1d,
+    ReplicationPad1d,
+    CircularPad1d,
+    ZeroPad1d,
+    ConstantPad2d,
+    ReflectionPad2d,
+    ReplicationPad2d,
+    CircularPad2d,
+    ZeroPad2d,
+    ConstantPad3d,
+    ReflectionPad3d,
+    ReplicationPad3d,
+    CircularPad3d,
+    ZeroPad3d,
+)
+from . import activation, batchnorm, container, conv, dropout, flatten, linear, loss, module, normalization, padding, pooling, sparse, transformer
 from .activation import GELU, LeakyReLU, LogSoftmax, MultiheadAttention, ReLU, Sigmoid, SiLU, Softmax, Tanh
 from .batchnorm import BatchNorm1d, BatchNorm2d
 from .container import ModuleDict, ModuleList, ParameterList, Sequential

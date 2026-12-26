@@ -11,6 +11,7 @@ use torch2rust_aten::{BackwardOpts, Reduction, Tensor, manual_seed, ops};
 use torch2rust_autograd::no_grad;
 use torch2rust_c10::{Device, Result, ScalarType};
 use torch2rust_nn::functional as F;
+use torch2rust_nn::modules::padding::*;
 use torch2rust_nn::{
     AdaptiveAvgPool2d, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss, BCEWithLogitsLossOpts,
     BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d, Conv2dOpts,
@@ -226,6 +227,7 @@ macro_rules! any_modules {
 }
 
 any_modules! {
+    ConstantPad1d ReflectionPad1d ReplicationPad1d CircularPad1d ZeroPad1d ConstantPad2d ReflectionPad2d ReplicationPad2d CircularPad2d ZeroPad2d ConstantPad3d ReflectionPad3d ReplicationPad3d CircularPad3d ZeroPad3d
     Identity ReLU SiLU LeakyReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     BatchNorm2d;
@@ -319,6 +321,36 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             let channels = options.integer("num_features").unwrap();
             Box::new(BatchNorm2d::try_new_opts(channels, options.batch_norm())?)
         }
+        "ConstantPad1d" => Box::new(ConstantPad1d::new(
+            options.size::<2>("padding").unwrap(),
+            options.number("value", 0.0),
+        )),
+        "ReflectionPad1d" => Box::new(ReflectionPad1d::new(options.size::<2>("padding").unwrap())),
+        "ReplicationPad1d" => {
+            Box::new(ReplicationPad1d::new(options.size::<2>("padding").unwrap()))
+        }
+        "CircularPad1d" => Box::new(CircularPad1d::new(options.size::<2>("padding").unwrap())),
+        "ZeroPad1d" => Box::new(ZeroPad1d::new(options.size::<2>("padding").unwrap())),
+        "ConstantPad2d" => Box::new(ConstantPad2d::new(
+            options.size::<4>("padding").unwrap(),
+            options.number("value", 0.0),
+        )),
+        "ReflectionPad2d" => Box::new(ReflectionPad2d::new(options.size::<4>("padding").unwrap())),
+        "ReplicationPad2d" => {
+            Box::new(ReplicationPad2d::new(options.size::<4>("padding").unwrap()))
+        }
+        "CircularPad2d" => Box::new(CircularPad2d::new(options.size::<4>("padding").unwrap())),
+        "ZeroPad2d" => Box::new(ZeroPad2d::new(options.size::<4>("padding").unwrap())),
+        "ConstantPad3d" => Box::new(ConstantPad3d::new(
+            options.size::<6>("padding").unwrap(),
+            options.number("value", 0.0),
+        )),
+        "ReflectionPad3d" => Box::new(ReflectionPad3d::new(options.size::<6>("padding").unwrap())),
+        "ReplicationPad3d" => {
+            Box::new(ReplicationPad3d::new(options.size::<6>("padding").unwrap()))
+        }
+        "CircularPad3d" => Box::new(CircularPad3d::new(options.size::<6>("padding").unwrap())),
+        "ZeroPad3d" => Box::new(ZeroPad3d::new(options.size::<6>("padding").unwrap())),
         "Flatten" => {
             let mut opts = FlattenOpts::default();
             opts.start_dim = options.integer("start_dim").unwrap_or(opts.start_dim);

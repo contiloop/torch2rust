@@ -167,6 +167,13 @@ def float_to_double():
     return lambda: x.to(torch.float64)
 
 
+for mode in ("constant", "reflect", "replicate", "circular"):
+    @bench(f"pad_{mode}_8x32x64x64")
+    def pad(mode=mode):
+        x = rand(8, 32, 64, 64)
+        return lambda: torch.nn.functional.pad(x, (1, 1, 1, 1), mode)
+
+
 @bench("index_select_rows")
 def index_select_rows():
     x, index = rand(10_000, 784), torch.arange(64) * 131

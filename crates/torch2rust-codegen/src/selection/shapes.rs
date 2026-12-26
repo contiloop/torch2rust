@@ -7,6 +7,13 @@ expand_as select slice narrow split chunk unbind cat stack index index_put_ inde
 scatter_ scatter_add_ tril triu repeat movedim flip roll as_strided unfold as_strided_ copy fill
 view_as_real view_as_complex _neg_view
 index_put scatter scatter_add squeeze_ t_ transpose_ tril_ triu_ unsqueeze_
+constant_pad_nd pad _pad_circular _pad_enum
+reflection_pad1d reflection_pad1d_backward
+reflection_pad2d reflection_pad2d_backward
+reflection_pad3d reflection_pad3d_backward
+replication_pad1d replication_pad1d_backward
+replication_pad2d replication_pad2d_backward
+replication_pad3d replication_pad3d_backward
 ";
 pub const INTERNAL_OPERATORS: &str = "
 empty_strided resize_ alias _unsafe_view _reshape_alias new_empty nonzero nonzero_numpy diagonal
@@ -18,4 +25,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (64, 133, 21);
+pub const COUNTS: (usize, usize, usize) = (80, 161, 21);

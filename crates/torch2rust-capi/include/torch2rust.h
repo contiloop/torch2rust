@@ -1079,6 +1079,51 @@ t2r_status t2r_transformer_encoder_forward(
     t2r_module* module, const t2r_tensor* src, const t2r_tensor* mask,
     const t2r_tensor* src_key_padding_mask, const t2r_bool* is_causal, t2r_tensor** result);
 
+/** Makes a ConstantPad1d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_constant_pad1d_new(const int64_t padding[2], double value, t2r_module** result);
+
+/** Makes a ReflectionPad1d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_reflection_pad1d_new(const int64_t padding[2], t2r_module** result);
+
+/** Makes a ReplicationPad1d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_replication_pad1d_new(const int64_t padding[2], t2r_module** result);
+
+/** Makes a CircularPad1d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_circular_pad1d_new(const int64_t padding[2], t2r_module** result);
+
+/** Makes a ZeroPad1d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_zero_pad1d_new(const int64_t padding[2], t2r_module** result);
+
+/** Makes a ConstantPad2d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_constant_pad2d_new(const int64_t padding[4], double value, t2r_module** result);
+
+/** Makes a ReflectionPad2d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_reflection_pad2d_new(const int64_t padding[4], t2r_module** result);
+
+/** Makes a ReplicationPad2d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_replication_pad2d_new(const int64_t padding[4], t2r_module** result);
+
+/** Makes a CircularPad2d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_circular_pad2d_new(const int64_t padding[4], t2r_module** result);
+
+/** Makes a ZeroPad2d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_zero_pad2d_new(const int64_t padding[4], t2r_module** result);
+
+/** Makes a ConstantPad3d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_constant_pad3d_new(const int64_t padding[6], double value, t2r_module** result);
+
+/** Makes a ReflectionPad3d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_reflection_pad3d_new(const int64_t padding[6], t2r_module** result);
+
+/** Makes a ReplicationPad3d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_replication_pad3d_new(const int64_t padding[6], t2r_module** result);
+
+/** Makes a CircularPad3d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_circular_pad3d_new(const int64_t padding[6], t2r_module** result);
+
+/** Makes a ZeroPad3d layer. Padding pairs start at the last dimension. */
+t2r_status t2r_zero_pad3d_new(const int64_t padding[6], t2r_module** result);
+
 /*==================================================================================================
  * Losses as modules
  *
@@ -2196,6 +2241,15 @@ t2r_status t2r_conj_physical_out(const t2r_tensor* self, t2r_tensor* out);
  * Changes `self`.
  */
 t2r_status t2r_conj_physical_(t2r_tensor* self);
+
+/**
+ * constant_pad_nd(Tensor self, SymInt[] pad, Scalar value=0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_constant_pad_nd(
+    const t2r_tensor* self, const int64_t* pad, size_t pad_len, t2r_scalar value,
+    t2r_tensor** result);
 
 /**
  * contiguous(Tensor(a) self, *, MemoryFormat memory_format=contiguous_format) -> Tensor(a)
@@ -4237,6 +4291,32 @@ t2r_status t2r_outer(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor*
 t2r_status t2r_outer_out(const t2r_tensor* self, const t2r_tensor* vec2, t2r_tensor* out);
 
 /**
+ * pad(Tensor self, SymInt[] pad, str mode="constant", float? value=None) -> Tensor
+ *
+ * `value` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_pad(
+    const t2r_tensor* self, const int64_t* pad, size_t pad_len, const char* mode,
+    const double* value, t2r_tensor** result);
+
+/**
+ * _pad_circular(Tensor self, SymInt[] pad) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__pad_circular(
+    const t2r_tensor* self, const int64_t* pad, size_t pad_len, t2r_tensor** result);
+
+/**
+ * _pad_enum(Tensor self, SymInt[] pad, int mode, float? value=None) -> Tensor
+ *
+ * `value` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__pad_enum(
+    const t2r_tensor* self, const int64_t* pad, size_t pad_len, int64_t mode, const double* value,
+    t2r_tensor** result);
+
+/**
  * permute(Tensor(a) self, int[] dims) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -4637,6 +4717,111 @@ t2r_status t2r_reciprocal_(t2r_tensor* self);
 t2r_status t2r_reciprocal_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * reflection_pad1d.out(Tensor self, SymInt[2] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_reflection_pad1d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * reflection_pad1d(Tensor self, SymInt[2] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad1d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * reflection_pad1d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[2] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_reflection_pad1d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * reflection_pad1d_backward(Tensor grad_output, Tensor self, SymInt[2] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad1d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
+ * reflection_pad2d.out(Tensor self, SymInt[4] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_reflection_pad2d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * reflection_pad2d(Tensor self, SymInt[4] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad2d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * reflection_pad2d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[4] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_reflection_pad2d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * reflection_pad2d_backward(Tensor grad_output, Tensor self, SymInt[4] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad2d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
+ * reflection_pad3d.out(Tensor self, SymInt[6] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_reflection_pad3d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * reflection_pad3d(Tensor self, SymInt[6] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad3d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * reflection_pad3d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[6] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_reflection_pad3d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * reflection_pad3d_backward(Tensor grad_output, Tensor self, SymInt[6] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_reflection_pad3d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
  * relu(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4657,6 +4842,111 @@ t2r_status t2r_relu_(t2r_tensor* self);
  */
 t2r_status t2r_repeat(
     const t2r_tensor* self, const int64_t* repeats, size_t repeats_len, t2r_tensor** result);
+
+/**
+ * replication_pad1d.out(Tensor self, SymInt[2] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_replication_pad1d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * replication_pad1d(Tensor self, SymInt[2] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad1d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * replication_pad1d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[2] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_replication_pad1d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * replication_pad1d_backward(Tensor grad_output, Tensor self, SymInt[2] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad1d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
+ * replication_pad2d.out(Tensor self, SymInt[4] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_replication_pad2d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * replication_pad2d(Tensor self, SymInt[4] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad2d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * replication_pad2d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[4] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_replication_pad2d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * replication_pad2d_backward(Tensor grad_output, Tensor self, SymInt[4] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad2d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
+ * replication_pad3d.out(Tensor self, SymInt[6] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_replication_pad3d_out(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor* out);
+
+/**
+ * replication_pad3d(Tensor self, SymInt[6] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad3d(
+    const t2r_tensor* self, const int64_t* padding, size_t padding_len, t2r_tensor** result);
+
+/**
+ * replication_pad3d_backward.grad_input(Tensor grad_output, Tensor self, SymInt[6] padding, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_replication_pad3d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor* grad_input);
+
+/**
+ * replication_pad3d_backward(Tensor grad_output, Tensor self, SymInt[6] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_replication_pad3d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
 
 /**
  * requires_grad_(Tensor(a!) self, bool requires_grad=True) -> Tensor(a!)

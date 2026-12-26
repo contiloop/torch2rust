@@ -2,6 +2,23 @@
 """Neural networks: the class ``Module``, layers, losses, and the functions behind them."""
 
 from .. import _C
+from .modules.padding import (
+    ConstantPad1d,
+    ReflectionPad1d,
+    ReplicationPad1d,
+    CircularPad1d,
+    ZeroPad1d,
+    ConstantPad2d,
+    ReflectionPad2d,
+    ReplicationPad2d,
+    CircularPad2d,
+    ZeroPad2d,
+    ConstantPad3d,
+    ReflectionPad3d,
+    ReplicationPad3d,
+    CircularPad3d,
+    ZeroPad3d,
+)
 from . import functional, init, modules, parameter, utils
 from .modules import (
     AdaptiveAvgPool2d,

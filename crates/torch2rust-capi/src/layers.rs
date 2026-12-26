@@ -1260,3 +1260,231 @@ pub unsafe extern "C" fn t2r_transformer_encoder_forward(
         })
     }
 }
+
+/// Makes a ConstantPad1d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_constant_pad1d_new(
+    padding: *const [i64; 2],
+    value: f64,
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ConstantPad1d::new(padding, value)))
+        })
+    }
+}
+
+/// Makes a ReflectionPad1d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_reflection_pad1d_new(
+    padding: *const [i64; 2],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReflectionPad1d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ReplicationPad1d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_replication_pad1d_new(
+    padding: *const [i64; 2],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReplicationPad1d::new(padding)))
+        })
+    }
+}
+
+/// Makes a CircularPad1d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_circular_pad1d_new(
+    padding: *const [i64; 2],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::CircularPad1d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ZeroPad1d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_zero_pad1d_new(
+    padding: *const [i64; 2],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ZeroPad1d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ConstantPad2d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_constant_pad2d_new(
+    padding: *const [i64; 4],
+    value: f64,
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ConstantPad2d::new(padding, value)))
+        })
+    }
+}
+
+/// Makes a ReflectionPad2d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_reflection_pad2d_new(
+    padding: *const [i64; 4],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReflectionPad2d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ReplicationPad2d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_replication_pad2d_new(
+    padding: *const [i64; 4],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReplicationPad2d::new(padding)))
+        })
+    }
+}
+
+/// Makes a CircularPad2d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_circular_pad2d_new(
+    padding: *const [i64; 4],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::CircularPad2d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ZeroPad2d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_zero_pad2d_new(
+    padding: *const [i64; 4],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ZeroPad2d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ConstantPad3d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_constant_pad3d_new(
+    padding: *const [i64; 6],
+    value: f64,
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ConstantPad3d::new(padding, value)))
+        })
+    }
+}
+
+/// Makes a ReflectionPad3d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_reflection_pad3d_new(
+    padding: *const [i64; 6],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReflectionPad3d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ReplicationPad3d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_replication_pad3d_new(
+    padding: *const [i64; 6],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ReplicationPad3d::new(padding)))
+        })
+    }
+}
+
+/// Makes a CircularPad3d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_circular_pad3d_new(
+    padding: *const [i64; 6],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::CircularPad3d::new(padding)))
+        })
+    }
+}
+
+/// Makes a ZeroPad3d layer. Padding pairs start at the last dimension.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn t2r_zero_pad3d_new(
+    padding: *const [i64; 6],
+    result: *mut *mut t2r_module,
+) -> t2r_status {
+    // SAFETY: the caller keeps the rules at the beginning of the header.
+    unsafe {
+        returning(result, || {
+            let padding = *get::required(padding, "padding")?;
+            Ok(t2r_module::layer(torch2rust::nn::ZeroPad3d::new(padding)))
+        })
+    }
+}

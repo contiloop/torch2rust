@@ -74,6 +74,22 @@ fields! {
     }
     Dropout { p, inplace, training }
     Flatten { start_dim, end_dim }
+    ConstantPad1d { padding, value }
+    ReflectionPad1d { padding }
+    ReplicationPad1d { padding }
+    CircularPad1d { padding }
+    ZeroPad1d { padding, value }
+    ConstantPad2d { padding, value }
+    ReflectionPad2d { padding }
+    ReplicationPad2d { padding }
+    CircularPad2d { padding }
+    ZeroPad2d { padding, value }
+    ConstantPad3d { padding, value }
+    ReflectionPad3d { padding }
+    ReplicationPad3d { padding }
+    CircularPad3d { padding }
+    ZeroPad3d { padding, value }
+
     ReLU { inplace }
     SiLU { inplace }
     GELU { approximate }
@@ -750,6 +766,60 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
                `padding_mode` is `'zeros'`, `'reflect'`, `'replicate'` or `'circular'`.\n";
     conv.add("Conv2d", &base, doc, methods)?;
 
+    let padding = file("padding");
+    let circular_base =
+        padding.add("_CircularPadNd", module, "Base for circular padding.\n", Vec::new())?;
+    let replication_base =
+        padding.add("_ReplicationPadNd", module, "Base for replication padding.\n", Vec::new())?;
+    let reflection_base =
+        padding.add("_ReflectionPadNd", module, "Base for reflection padding.\n", Vec::new())?;
+    let constant_base =
+        padding.add("_ConstantPadNd", module, "Base for constant padding.\n", Vec::new())?;
+    macro_rules! padding_layer {
+        ($name:ident, $n:literal, $base:expr, $signature:literal $(, $value:ident)?) => {{
+            let mut methods = layer!(nn::$name);
+            fn init_pad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+                let padding = required::<[i64; $n]>(r, 0)?;
+                $(let $value: f64 = required(r, 1)?;)?
+                finish(r, move || Ok(nn::$name::new(padding $(, $value)?)))
+            }
+            methods.push(binding!(Class, c"__init__", [$signature], init_pad));
+            padding.add(stringify!($name), $base, "Pads the last dimensions of the input.\n", methods)?
+        }};
+    }
+    let constant = padding_layer!(
+        ConstantPad1d,
+        2,
+        &constant_base,
+        "__init__(PyObject* padding, double value)",
+        value
+    );
+    padding_layer!(ReflectionPad1d, 2, &reflection_base, "__init__(PyObject* padding)");
+    padding_layer!(ReplicationPad1d, 2, &replication_base, "__init__(PyObject* padding)");
+    padding_layer!(CircularPad1d, 2, &circular_base, "__init__(PyObject* padding)");
+    padding_layer!(ZeroPad1d, 2, &constant, "__init__(PyObject* padding)");
+    let constant = padding_layer!(
+        ConstantPad2d,
+        4,
+        &constant_base,
+        "__init__(PyObject* padding, double value)",
+        value
+    );
+    padding_layer!(ReflectionPad2d, 4, &reflection_base, "__init__(PyObject* padding)");
+    padding_layer!(ReplicationPad2d, 4, &replication_base, "__init__(PyObject* padding)");
+    padding_layer!(CircularPad2d, 4, &circular_base, "__init__(PyObject* padding)");
+    padding_layer!(ZeroPad2d, 4, &constant, "__init__(PyObject* padding)");
+    let constant = padding_layer!(
+        ConstantPad3d,
+        6,
+        &constant_base,
+        "__init__(PyObject* padding, double value)",
+        value
+    );
+    padding_layer!(ReflectionPad3d, 6, &reflection_base, "__init__(PyObject* padding)");
+    padding_layer!(ReplicationPad3d, 6, &replication_base, "__init__(PyObject* padding)");
+    padding_layer!(CircularPad3d, 6, &circular_base, "__init__(PyObject* padding)");
+    padding_layer!(ZeroPad3d, 6, &constant, "__init__(PyObject* padding)");
     let pooling = file("pooling");
     let base = pooling.add("_MaxPoolNd", module, "What all max poolings are.\n", Vec::new())?;
     let mut methods = layer!(nn::MaxPool2d, forward_max_pool2d);

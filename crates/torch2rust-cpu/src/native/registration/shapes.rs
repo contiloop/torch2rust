@@ -1,7 +1,25 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+use torch2rust_aten::native::pad_nd;
+
 kernel_family! { shapes
     CpuKernels {
+        reflection_pad1d_out: pad_nd::edge_out::<0>,
+        reflection_pad1d_backward_grad_input: pad_nd::grad_impl::<1, 0>,
+        reflection_pad3d_out: pad_nd::edge_out::<0>,
+        reflection_pad3d_backward_grad_input: pad_nd::grad_impl::<3, 0>,
+        replication_pad1d_out: pad_nd::edge_out::<1>,
+        replication_pad1d_backward_grad_input: pad_nd::grad_impl::<1, 1>,
+        replication_pad2d_out: pad_nd::edge_out::<1>,
+        replication_pad3d_out: pad_nd::edge_out::<1>,
+        reflection_pad2d: pad_nd::reflection_pad2d,
+        reflection_pad2d_out: pad_nd::reflection_pad2d_out,
+        reflection_pad2d_backward: pad_nd::backward::<2, 0>,
+        reflection_pad2d_backward_grad_input: pad_nd::backward_out::<2, 0>,
+        replication_pad2d_backward: pad_nd::backward::<2, 1>,
+        replication_pad2d_backward_grad_input: pad_nd::backward_out::<2, 1>,
+        replication_pad3d_backward: pad_nd::backward::<3, 1>,
+        replication_pad3d_backward_grad_input: pad_nd::backward_out::<3, 1>,
         index_tensor_out: |iter, _, sizes, strides, _| index_kernel(iter, sizes, strides),
         _index_put_impl_: |a, indices, values, accumulate, _unsafe| {
             indexing::_index_put_impl_(a, indices, values, accumulate, index_put_kernel)

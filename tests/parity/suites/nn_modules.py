@@ -161,6 +161,12 @@ def activations():
 
 
 def layers():
+    for dims in (1, 2, 3):
+        for kind in ("Constant", "Reflection", "Replication", "Circular", "Zero"):
+            options = {"padding": (1, 2) * dims}
+            if kind == "Constant":
+                options["value"] = 1.5
+            yield case("module", f"{kind}Pad{dims}d", options, {"input": normal(2, *([4] * dims))}, ["input"])
     for bias, size, dtype in itertools.product([True, False], [(3, 4), (4,), (2, 3, 4), (0, 4), (3, 5), ()], FLOATS):
         options = {"in_features": 4, "out_features": 6, "bias": bias}
         yield case("module", "Linear", options, {"input": normal(*size, dtype=dtype)}, ["input"])

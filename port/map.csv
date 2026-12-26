@@ -78,7 +78,7 @@ aten/src/ATen/NumericUtils.h,todo,,
 aten/src/ATen/OpMathType.h,todo,,
 aten/src/ATen/OpaqueTensorImpl.h,todo,,
 aten/src/ATen/PTThreadPool.h,todo,,
-aten/src/ATen/PadNd.h,todo,,
+aten/src/ATen/PadNd.h,ported,crates/torch2rust-aten/src/ATen/native/PadNd.rs,
 aten/src/ATen/Parallel-inl.h,ported,crates/torch2rust-cpu/src/engine/Parallel.rs,
 aten/src/ATen/Parallel.h,partial,crates/torch2rust-cpu/src/engine/Parallel.rs,init_num_threads get_parallel_info set_num_interop_threads get_num_interop_threads launch intraop_launch
 aten/src/ATen/ParallelCommon.cpp,partial,crates/torch2rust-cpu/src/engine/Parallel.rs,get_parallel_info
@@ -722,7 +722,7 @@ aten/src/ATen/native/Normalization.cpp,partial,crates/torch2rust-aten/src/ATen/n
 aten/src/ATen/native/Normalization.h,todo,,
 aten/src/ATen/native/Onehot.cpp,ported,crates/torch2rust-aten/src/ATen/native/Onehot.rs,
 aten/src/ATen/native/PackedSequence.cpp,todo,,
-aten/src/ATen/native/PadNd.cpp,todo,,
+aten/src/ATen/native/PadNd.cpp,partial,crates/torch2rust-aten/src/ATen/native/PadNd.rs,quantized tensors
 aten/src/ATen/native/Padding.h,todo,,
 aten/src/ATen/native/PixelShuffle.cpp,todo,,
 aten/src/ATen/native/PixelShuffle.h,todo,,
@@ -7056,7 +7056,7 @@ torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bi
 torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d PoissonNLLLoss GaussianNLLLoss KLDivLoss BCELoss HingeEmbeddingLoss MultiLabelMarginLoss SmoothL1Loss HuberLoss SoftMarginLoss MultiLabelSoftMarginLoss CosineEmbeddingLoss MarginRankingLoss MultiMarginLoss TripletMarginLoss TripletMarginWithDistanceLoss CTCLoss
 torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
-torch/nn/modules/padding.py,todo,,
+torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
 torch/nn/modules/pixelshuffle.py,todo,,
 torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,poolings over one and three dimensions MaxUnpool FractionalMaxPool LPPool AdaptiveMaxPool return_indices
 torch/nn/modules/rnn.py,todo,,

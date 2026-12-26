@@ -177,7 +177,8 @@ fn variables_never_have_the_name_of_a_keyword() {
 #[test]
 fn operators_without_a_formula_get_a_node_that_fails() {
     let code = stage1().autograd().unwrap();
-    for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_with_reduce", "scatter")] {
+    for (operator, name) in [("silu_backward", "silu_backward"), ("scatter_with_reduce", "scatter")]
+    {
         assert!(code.contains(&format!("ops::{operator}::OP.register(DispatchKey::Autograd,")));
         assert!(code.contains(&format!("NotImplemented::new(base, \"{name}\")")));
     }

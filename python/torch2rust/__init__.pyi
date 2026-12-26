@@ -194,6 +194,7 @@ from torch2rust._C._VariableFunctions import complex as complex
 from torch2rust._C._VariableFunctions import conj as conj
 from torch2rust._C._VariableFunctions import conj_physical as conj_physical
 from torch2rust._C._VariableFunctions import conj_physical_ as conj_physical_
+from torch2rust._C._VariableFunctions import constant_pad_nd as constant_pad_nd
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import convolution as convolution

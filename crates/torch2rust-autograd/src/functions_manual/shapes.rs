@@ -279,3 +279,8 @@ pub fn gather_with_keepdimed_indices(
     }
     t.try_gather(dim, &indices.try_unsqueeze(dim)?)?.try_squeeze_dim(dim)
 }
+
+pub fn constant_pad_nd_backward(grad: &Tensor, pad: &[i64]) -> Result<Tensor> {
+    let inverse: Vec<_> = pad.iter().map(|p| -p).collect();
+    ops::constant_pad_nd::call(grad, &inverse, Scalar::Long(0))
+}

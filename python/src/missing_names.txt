@@ -695,7 +695,6 @@ module torch.compiler Compilation, TorchScript and program transformations come 
 name torch.concat
 name torch.concatenate
 name torch.cond Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.constant_pad_nd
 module torch.contrib Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.conv3d
 name torch.conv_tbc
@@ -1133,12 +1132,6 @@ class torch.nn.Bilinear
 class torch.nn.CELU
 class torch.nn.CTCLoss
 class torch.nn.ChannelShuffle
-class torch.nn.CircularPad1d
-class torch.nn.CircularPad2d
-class torch.nn.CircularPad3d
-class torch.nn.ConstantPad1d
-class torch.nn.ConstantPad2d
-class torch.nn.ConstantPad3d
 class torch.nn.Container
 class torch.nn.Conv3d
 class torch.nn.ConvTranspose1d
@@ -1232,12 +1225,6 @@ class torch.nn.RNNCell
 class torch.nn.RNNCellBase
 class torch.nn.RReLU
 class torch.nn.ReLU6
-class torch.nn.ReflectionPad1d
-class torch.nn.ReflectionPad2d
-class torch.nn.ReflectionPad3d
-class torch.nn.ReplicationPad1d
-class torch.nn.ReplicationPad2d
-class torch.nn.ReplicationPad3d
 class torch.nn.SELU
 class torch.nn.SmoothL1Loss
 class torch.nn.SoftMarginLoss
@@ -1261,9 +1248,6 @@ class torch.nn.UninitializedParameter
 class torch.nn.Upsample
 class torch.nn.UpsamplingBilinear2d
 class torch.nn.UpsamplingNearest2d
-class torch.nn.ZeroPad1d
-class torch.nn.ZeroPad2d
-class torch.nn.ZeroPad3d
 module torch.nn.attention
 module torch.nn.backends
 module torch.nn.common_types
@@ -1356,7 +1340,6 @@ name torch.nn.functional.multilabel_margin_loss
 name torch.nn.functional.multilabel_soft_margin_loss
 name torch.nn.functional.native_channel_shuffle
 name torch.nn.functional.normalize
-name torch.nn.functional.pad
 name torch.nn.functional.pairwise_distance
 name torch.nn.functional.pdist
 name torch.nn.functional.pixel_shuffle
@@ -1423,12 +1406,6 @@ class torch.nn.modules.Bilinear
 class torch.nn.modules.CELU
 class torch.nn.modules.CTCLoss
 class torch.nn.modules.ChannelShuffle
-class torch.nn.modules.CircularPad1d
-class torch.nn.modules.CircularPad2d
-class torch.nn.modules.CircularPad3d
-class torch.nn.modules.ConstantPad1d
-class torch.nn.modules.ConstantPad2d
-class torch.nn.modules.ConstantPad3d
 class torch.nn.modules.Container
 class torch.nn.modules.Conv3d
 class torch.nn.modules.ConvTranspose1d
@@ -1504,12 +1481,6 @@ class torch.nn.modules.RNNCell
 class torch.nn.modules.RNNCellBase
 class torch.nn.modules.RReLU
 class torch.nn.modules.ReLU6
-class torch.nn.modules.ReflectionPad1d
-class torch.nn.modules.ReflectionPad2d
-class torch.nn.modules.ReflectionPad3d
-class torch.nn.modules.ReplicationPad1d
-class torch.nn.modules.ReplicationPad2d
-class torch.nn.modules.ReplicationPad3d
 class torch.nn.modules.SELU
 class torch.nn.modules.SmoothL1Loss
 class torch.nn.modules.SoftMarginLoss
@@ -1531,9 +1502,6 @@ class torch.nn.modules.Unfold
 class torch.nn.modules.Upsample
 class torch.nn.modules.UpsamplingBilinear2d
 class torch.nn.modules.UpsamplingNearest2d
-class torch.nn.modules.ZeroPad1d
-class torch.nn.modules.ZeroPad2d
-class torch.nn.modules.ZeroPad3d
 class torch.nn.modules.activation.CELU
 class torch.nn.modules.activation.ELU
 class torch.nn.modules.activation.GLU
@@ -1652,7 +1620,6 @@ class torch.nn.modules.normalization.Parameter
 class torch.nn.modules.normalization.RMSNorm
 class torch.nn.modules.normalization.Size
 class torch.nn.modules.normalization.Tensor
-module torch.nn.modules.padding
 module torch.nn.modules.pixelshuffle
 class torch.nn.modules.pooling.AdaptiveAvgPool1d
 class torch.nn.modules.pooling.AdaptiveAvgPool3d

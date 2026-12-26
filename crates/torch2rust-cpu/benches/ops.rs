@@ -144,6 +144,12 @@ fn main() {
     });
     b.matrix("float_to_double", [1000, 1000], |x| x.to(ScalarType::Double));
 
+    for mode in ["constant", "reflect", "replicate", "circular"] {
+        b.add(format!("pad_{mode}_8x32x64x64"), move || {
+            let x = rand(&[8, 32, 64, 64]);
+            move || ops::pad::call(&x, &[1, 1, 1, 1], mode, None).unwrap()
+        });
+    }
     b.add("index_select_rows", || {
         let (x, index) = (rand(&[10_000, 784]), places(64, 131, 10_000, &[64]));
         move || x.index_select(0, &index)
