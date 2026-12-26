@@ -5588,6 +5588,34 @@ t2r_status t2r_repeat(
     const t2r_tensor* self, const int64_t* repeats, size_t repeats_len, t2r_tensor** result);
 
 /**
+ * repeat_interleave.Tensor(Tensor repeats, *, SymInt? output_size=None) -> Tensor
+ *
+ * `output_size` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_repeat_interleave(
+    const t2r_tensor* repeats, const int64_t* output_size, t2r_tensor** result);
+
+/**
+ * repeat_interleave.self_Tensor(Tensor self, Tensor repeats, int? dim=None, *,
+ *     SymInt? output_size=None) -> Tensor
+ *
+ * `dim` and `output_size` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_repeat_interleave_self_tensor(
+    const t2r_tensor* self, const t2r_tensor* repeats, const int64_t* dim,
+    const int64_t* output_size, t2r_tensor** result);
+
+/**
+ * repeat_interleave.self_int(Tensor self, SymInt repeats, int? dim=None, *,
+ *     SymInt? output_size=None) -> Tensor
+ *
+ * `dim` and `output_size` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_repeat_interleave_self_int(
+    const t2r_tensor* self, int64_t repeats, const int64_t* dim, const int64_t* output_size,
+    t2r_tensor** result);
+
+/**
  * replication_pad1d.out(Tensor self, SymInt[2] padding, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -6675,6 +6703,22 @@ t2r_status t2r_take_out(const t2r_tensor* self, const t2r_tensor* index, t2r_ten
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_take(const t2r_tensor* self, const t2r_tensor* index, t2r_tensor** result);
+
+/**
+ * take_along_dim.out(Tensor self, Tensor indices, int? dim=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dim` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_take_along_dim_out(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* dim, t2r_tensor* out);
+
+/**
+ * take_along_dim(Tensor self, Tensor indices, int? dim=None) -> Tensor
+ *
+ * `dim` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_take_along_dim(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* dim, t2r_tensor** result);
 
 /**
  * tanh(Tensor self) -> Tensor

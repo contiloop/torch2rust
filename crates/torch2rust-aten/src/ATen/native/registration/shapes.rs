@@ -26,6 +26,10 @@ kernel_family! { shapes
         triu_out: triangular_ops::triangle_shape,
     }
     CompositeImplicitAutogradKernels {
+        repeat_interleave_self_int: repeat::repeat_interleave_int,
+        repeat_interleave_self_tensor: repeat::repeat_interleave_tensor,
+        take_along_dim: tensor_advanced_indexing::take_along_dim,
+        take_along_dim_out: tensor_advanced_indexing::take_along_dim_out,
         unsafe_chunk: tensor_shape::unsafe_chunk,
         adjoint: |x| tensor_shape::adjoint(x, "adjoint()"),
         mT: |x| tensor_shape::adjoint(x, "mT"),
@@ -247,6 +251,7 @@ kernel_family! { shapes
         zeros_out: tensor_factories::zeros_out,
     }
     MetaKernels {
+        repeat_interleave: crate::native::repeat::repeat_interleave,
         tril_indices: tensor_factories::triangle_indices::<false>,
         triu_indices: tensor_factories::triangle_indices::<true>,
         logspace_out: range_factories::logspace_out,

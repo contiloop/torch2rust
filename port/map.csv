@@ -745,8 +745,8 @@ aten/src/ATen/native/ReduceOps.h,ported,crates/torch2rust-aten/src/ATen/native/R
 aten/src/ATen/native/ReduceOpsUtils.h,partial,crates/torch2rust-aten/src/ATen/native/ReduceOpsUtils.rs,upper_bound lower_bound restride_dim _dimreduce_setup _dimreduce_return_trivial integer_upcast zero_numel_tensor_resize
 aten/src/ATen/native/ReductionType.h,merged,crates/torch2rust-aten/src/ATen/native/IndexingUtils.rs,
 aten/src/ATen/native/ReflectionPad.cpp,todo,,
-aten/src/ATen/native/Repeat.cpp,todo,,
-aten/src/ATen/native/Repeat.h,todo,,
+aten/src/ATen/native/Repeat.cpp,ported,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
+aten/src/ATen/native/Repeat.h,replaced,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
 aten/src/ATen/native/ReplicationPadding.cpp,todo,,
 aten/src/ATen/native/Resize.cpp,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes resize_as_sparse_
 aten/src/ATen/native/Resize.h,partial,crates/torch2rust-aten/src/ATen/native/Resize.rs,symbolic sizes checkSetStorage
@@ -1103,7 +1103,7 @@ aten/src/ATen/native/cuda/ReduceOps.h,replaced,crates/torch2rust-gpu/src/native/
 aten/src/ATen/native/cuda/ReduceSumProdKernel.cu,partial,crates/torch2rust-gpu/src/native/ReduceOps.rs,nansum xor_sum prod
 aten/src/ATen/native/cuda/ReflectionPad.cu,todo,,
 aten/src/ATen/native/cuda/RenormKernel.cu,todo,,
-aten/src/ATen/native/cuda/Repeat.cu,todo,,
+aten/src/ATen/native/cuda/Repeat.cu,replaced,crates/torch2rust-aten/src/ATen/native/Repeat.rs,
 aten/src/ATen/native/cuda/ReplicationPadding.cu,todo,,
 aten/src/ATen/native/cuda/Resize.cpp,todo,,
 aten/src/ATen/native/cuda/Resize.h,todo,,
@@ -4122,7 +4122,7 @@ torch/_subclasses/fake_utils.py,todo,,
 torch/_subclasses/functional_tensor.py,todo,,
 torch/_subclasses/meta_utils.py,todo,,
 torch/_subclasses/schema_check_mode.py,todo,,
-torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load resize stft istft lu unique names sparse tensors dim_order register_post_accumulate_grad_hook
+torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load stft istft lu unique names sparse tensors register_post_accumulate_grad_hook
 torch/_tensor_docs.py,todo,,
 torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,sparse quantized nested named and functorch tensors forward gradients
 torch/_thread_safe_fork.py,todo,,
@@ -6676,7 +6676,7 @@ torch/extension.h,todo,,
 torch/fft/__init__.py,todo,,
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,align_tensors cdist chain_matmul istft lu pca_lowrank stft svd_lowrank tensordot unique unique_consecutive unravel_index
+torch/functional.py,partial,python/src/functional.rs,align_tensors cdist chain_matmul istft lu pca_lowrank stft svd_lowrank tensordot unique unique_consecutive
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,

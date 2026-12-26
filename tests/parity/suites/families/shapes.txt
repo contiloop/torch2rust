@@ -23,3 +23,4 @@ aten 172 indexed_updates
 aten 173 indexed_reductions
 aten 174 split_updates
 aten 175 intervals
+aten 176 repeat_positions

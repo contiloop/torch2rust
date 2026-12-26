@@ -28,3 +28,5 @@ pub mod complex_helper;
 pub mod pad_nd;
 #[path = "../Itertools.rs"]
 pub mod itertools;
+#[path = "../Repeat.rs"]
+pub mod repeat;

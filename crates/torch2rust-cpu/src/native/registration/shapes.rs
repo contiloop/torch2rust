@@ -4,6 +4,7 @@ use torch2rust_aten::native::pad_nd;
 
 kernel_family! { shapes
     CpuKernels {
+        repeat_interleave: torch2rust_aten::native::repeat::repeat_interleave,
         tril_indices: tensor_factories::triangle_indices::<false>,
         triu_indices: tensor_factories::triangle_indices::<true>,
         logspace_out: range_factories::logspace_out,

@@ -640,3 +640,18 @@ def intervals():
         for rows, cols, offset in [(2, 4, -1), (3, 4, 1), (4, 2, 0), (0, 2, 2), (2, 2, -4), (-1, 2, 0)]:
             for dt in ("int32", "int64", "float32"):
                 yield call(name, "cpu", row=rows, col=cols, offset=offset, dtype=dtype(dt))
+
+
+def repeat_positions():
+    x = T([2, 3])
+    for counts in ([1, 0, 2], [0, 0, 0], [2], [-1, 2, 0], []):
+        for kind in ("int32", "int64"):
+            repeats = V(counts, kind)
+            yield call("repeat_interleave.Tensor", "cpu", repeats=repeats, output_size=None)
+            yield call("repeat_interleave.self_Tensor", "cpu", self=x, repeats=repeats, dim=1, output_size=None)
+    for repeats in (-1, 0, 2):
+        for dim in (0, -1, None):
+            yield call("repeat_interleave.self_int", "cpu", self=x, repeats=repeats, dim=dim, output_size=None)
+    for dim, positions in [(None, [0, 4]), (1, [[-1, 1, 3]]), (0, [[0], [1]]), (0, [1])]:
+        yield call("take_along_dim", "cpu", self=x, indices=V(positions), dim=dim)
+        yield call("take_along_dim.out", "cpu", self=x, indices=V(positions), dim=dim, out=T([0]))

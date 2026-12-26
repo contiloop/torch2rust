@@ -202,7 +202,6 @@ member torch.Tensor.dequantize
 member torch.Tensor.det
 member torch.Tensor.digamma
 member torch.Tensor.digamma_
-member torch.Tensor.dim_order
 member torch.Tensor.dist
 member torch.Tensor.divide
 member torch.Tensor.divide_
@@ -354,9 +353,6 @@ member torch.Tensor.rename Computation with quantized, nested or named tensors c
 member torch.Tensor.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.renorm
 member torch.Tensor.renorm_
-member torch.Tensor.repeat_interleave
-member torch.Tensor.resize
-member torch.Tensor.resize_as
 member torch.Tensor.resize_as_sparse_
 member torch.Tensor.row_indices
 member torch.Tensor.set_
@@ -382,7 +378,6 @@ member torch.Tensor.subtract_
 member torch.Tensor.sum_to_size
 member torch.Tensor.svd
 member torch.Tensor.symeig
-member torch.Tensor.take_along_dim
 member torch.Tensor.tan
 member torch.Tensor.tan_
 member torch.Tensor.to_dense
@@ -827,7 +822,6 @@ name torch.functional.svd_lowrank
 name torch.functional.tensordot
 name torch.functional.unique
 name torch.functional.unique_consecutive
-name torch.functional.unravel_index
 name torch.fused_moving_avg_obs_fake_quant Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.futures Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.fx Compilation, TorchScript and program transformations come after 0.2.0.
@@ -1704,7 +1698,6 @@ name torch.random.fork_rng
 name torch.random.thread_safe_generator
 name torch.remainder
 name torch.renorm
-name torch.repeat_interleave
 name torch.resize_as_sparse_
 name torch.result_type
 class torch.return_types.SequenceKey
@@ -1874,7 +1867,6 @@ name torch.sym_not Compilation, TorchScript and program transformations come aft
 name torch.sym_sqrt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.sym_sum Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.symeig
-name torch.take_along_dim
 name torch.tan
 name torch.tan_
 name torch.tensordot
@@ -1900,7 +1892,6 @@ name torch.types.py_sym_types
 name torch.unify_type_list Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.unique
 name torch.unique_consecutive
-name torch.unravel_index
 name torch.use_deterministic_algorithms
 class torch.utils.ThroughputBenchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.backcompat

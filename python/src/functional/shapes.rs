@@ -75,12 +75,20 @@ fn shapes_bindings(namespace: Namespace) -> Vec<&'static Binding> {
                 nonzero
             ),
         ],
-        Namespace::Functional => vec![binding!(
-            Torch,
-            c"split",
-            ["split(Tensor tensor, PyObject* split_size_or_sections, int64_t dim=0)"],
-            torch_split
-        )],
+        Namespace::Functional => vec![
+            binding!(
+                Torch,
+                c"unravel_index",
+                ["unravel_index(Tensor indices, PyObject* shape)"],
+                unravel_index
+            ),
+            binding!(
+                Torch,
+                c"split",
+                ["split(Tensor tensor, PyObject* split_size_or_sections, int64_t dim=0)"],
+                torch_split
+            ),
+        ],
     }
 }
 
@@ -189,4 +197,34 @@ fn block_diag<'py>(tensors: &Bound<'py, PyTuple>) -> PyResult<Object<'py>> {
     let xs = tensor_args(tensors, false)?;
     let result = crate::exceptions::without_gil(tensors.py(), || ops::block_diag::call(&xs))?;
     crate::python_variable::wrap(tensors.py(), result)
+}
+
+fn unravel_index<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let index = r.tensor(0)?;
+    let shape = r.required(1)?;
+    let dims = if check_long(&shape)? {
+        vec![unpack_index(&shape)?]
+    } else {
+        shape.extract::<Vec<i64>>()?
+    };
+    if !index.dtype().is_integral_type(false) {
+        return Err(PyTypeError::new_err("expected 'indices' to be integer dtype"));
+    }
+    if dims.iter().any(|&n| n < 0) {
+        return Err(PyValueError::new_err("'shape' cannot have negative values"));
+    }
+    r.call(|| {
+        let mut q = index.try_to(torch2rust::ScalarType::Long)?;
+        let mut coordinates = Vec::with_capacity(dims.len());
+        for &n in dims.iter().rev() {
+            let next = ops::div_scalar_mode::call(&q, n.into(), Some("floor"))?;
+            coordinates.push(q.try_sub(&next.try_mul_scalar(n)?)?);
+            q = next;
+        }
+        coordinates.reverse();
+        if coordinates.is_empty() {
+            return Ok(Vec::new());
+        }
+        ops::unbind::call(&ops::stack::call(&coordinates, -1)?, -1)
+    })
 }

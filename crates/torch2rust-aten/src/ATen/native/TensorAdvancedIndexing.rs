@@ -1087,3 +1087,48 @@ pub fn unsafe_masked_index_put_accumulate(
     let selected = ops::masked_fill_scalar::call(values, &mask.try_logical_not()?, 0.into())?;
     ops::_unsafe_index_put::call(input, &clamped, &selected, true)
 }
+
+fn take_along_args(
+    input: &Tensor,
+    index: &Tensor,
+    dim: Option<i64>,
+) -> Result<(Tensor, i64, Tensor)> {
+    torch_check!(input.device() == index.device(), "input and indices must be on the same device");
+    let Some(dim) = dim else {
+        return Ok((ops::view::call(input, &[-1])?, 0, ops::view::call(index, &[-1])?));
+    };
+    torch_check!(
+        input.dim() == index.dim(),
+        "torch.take_along_dim(): input and indices should have the same number of dimensions"
+    );
+    torch_check!(
+        index.dtype() == ScalarType::Long,
+        "torch.take_along_dim(): dtype of indices should be Long"
+    );
+    let dim = maybe_wrap_dim(dim, input.dim(), true)?;
+    let n = input.try_size(dim)?;
+    let mut shape = input.sizes();
+    shape[dim as usize] = index.try_size(dim)?;
+    let mut shape = crate::expand_utils::infer_size(&shape, &index.sizes())?;
+    let idx = ops::expand::call(index, &shape, false)?;
+    shape[dim as usize] = n;
+    let x = ops::expand::call(input, &shape, false)?;
+    let quotient = ops::div_scalar_mode::call(&idx, n.into(), Some("floor"))?;
+    let wrapped = idx.try_sub(&quotient.try_mul_scalar(n)?)?;
+    Ok((x, dim, wrapped))
+}
+
+pub fn take_along_dim(input: &Tensor, index: &Tensor, dim: Option<i64>) -> Result<Tensor> {
+    let (x, dim, idx) = take_along_args(input, index, dim)?;
+    ops::gather::call(&x, dim, &idx, false)
+}
+
+pub fn take_along_dim_out(
+    input: &Tensor,
+    index: &Tensor,
+    dim: Option<i64>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let (x, dim, idx) = take_along_args(input, index, dim)?;
+    ops::gather_out::call(&x, dim, &idx, false, out)
+}

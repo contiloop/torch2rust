@@ -63,3 +63,32 @@ def test_axis_view_change(name):
                 view.untyped_storage().data_ptr() == base.untyped_storage().data_ptr())
 
     assert run(torch2rust) == run(torch)
+
+
+def test_unravel():
+    def run(m):
+        idx = m.tensor([[-1, 0, 8], [7, 19, 25]])
+        return [(x.tolist(), x.stride(), x.storage_offset()) for x in m.unravel_index(idx, (2, 3, 4))]
+    assert run(torch2rust) == run(torch)
+
+
+def test_dim_order():
+    def run(m):
+        a = m.ones(2, 3, 4)
+        views = [a, a.transpose(0, 1), a.permute(2, 0, 1), a[:1].expand(4, 3, 4)]
+        with pytest.raises(RuntimeError):
+            a[:1].dim_order(ambiguity_check=True)
+        return [x.dim_order() for x in views]
+    assert run(torch2rust) == run(torch)
+
+
+def test_legacy_resize():
+    def run(m):
+        x = m.arange(6., requires_grad=True)
+        with pytest.warns(UserWarning, match="deprecated"):
+            y = x.resize(2, 3)
+        with pytest.warns(UserWarning, match="deprecated"):
+            z = y.t().resize_as(x)
+        z.sum().backward()
+        return y.data_ptr() == x.data_ptr(), z.data_ptr() == x.data_ptr(), z.tolist(), x.grad.tolist()
+    assert run(torch2rust) == run(torch)

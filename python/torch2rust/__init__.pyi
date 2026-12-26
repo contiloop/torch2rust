@@ -347,6 +347,7 @@ from torch2rust._C._VariableFunctions import reciprocal as reciprocal
 from torch2rust._C._VariableFunctions import reciprocal_ as reciprocal_
 from torch2rust._C._VariableFunctions import relu as relu
 from torch2rust._C._VariableFunctions import relu_ as relu_
+from torch2rust._C._VariableFunctions import repeat_interleave as repeat_interleave
 from torch2rust._C._VariableFunctions import reshape as reshape
 from torch2rust._C._VariableFunctions import resize_as_ as resize_as_
 from torch2rust._C._VariableFunctions import resolve_conj as resolve_conj
@@ -394,6 +395,7 @@ from torch2rust._C._VariableFunctions import swapdims as swapdims
 from torch2rust._C._VariableFunctions import t as t
 from torch2rust._C._VariableFunctions import t_copy as t_copy
 from torch2rust._C._VariableFunctions import take as take
+from torch2rust._C._VariableFunctions import take_along_dim as take_along_dim
 from torch2rust._C._VariableFunctions import tanh as tanh
 from torch2rust._C._VariableFunctions import tanh_ as tanh_
 from torch2rust._C._VariableFunctions import tensor as tensor
@@ -439,6 +441,7 @@ from torch2rust._C._functional import einsum as einsum
 from torch2rust._C._functional import meshgrid as meshgrid
 from torch2rust._C._functional import norm as norm
 from torch2rust._C._functional import split as split
+from torch2rust._C._functional import unravel_index as unravel_index
 from math import e as e
 from math import inf as inf
 from math import nan as nan

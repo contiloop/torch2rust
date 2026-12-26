@@ -13,6 +13,7 @@ mod shape;
 
 kernel_family! { shapes
     GpuKernels {
+        repeat_interleave: torch2rust_aten::native::repeat::repeat_interleave,
         tril_indices: aten::tensor_factories::triangle_indices::<false>,
         triu_indices: aten::tensor_factories::triangle_indices::<true>,
         logspace_out: aten::range_factories::logspace_out,
