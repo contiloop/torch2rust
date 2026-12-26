@@ -271,3 +271,53 @@ pub fn select_out(
     }
     Ok((values.shallow_clone(), indices.shallow_clone()))
 }
+
+pub fn scalar_q(x:&Tensor,q:f64)->Result<Tensor>{
+    torch_check!((0.0..=1.0).contains(&q),"quantile() q must be in the range [0, 1]");
+    ops::full::call(&[],q.into(),Some(x.dtype()),None,Some(x.device()),None)
+}
+
+pub fn quantile(x:&Tensor,q:&Tensor,dim:Option<i64>,keep:bool,mode:&str,ignore_nan:bool,out:Option<&Tensor>)->Result<Tensor>{
+    torch_check!(x.numel()>0,"quantile() input tensor must be non-empty");
+    torch_check!(q.dim()<=1,"quantile() q must be a scalar or 1D tensor");
+    torch_check!(matches!(x.dtype(),ScalarType::Float|ScalarType::Double) && x.dtype()==q.dtype() && x.device()==q.device(),"quantile() requires matching float or double inputs on one device");
+    torch_check!(matches!(mode,"linear"|"midpoint"|"lower"|"higher"|"nearest"),"quantile() invalid interpolation");
+    if x.device().is_cpu() {
+        let valid=q.try_ge_scalar(0)?.try_logical_and(&q.try_le_scalar(1)?)?;
+        torch_check!(ops::item::call(&ops::all::call(&valid)?)?.to::<bool>()?,"quantile() q values must be in the range [0, 1]");
+    }
+    let axis=maybe_wrap_dim(dim.unwrap_or(0),x.dim(),true)?;
+    let mut shape=super::reduce_ops_utils::get_reduction_shape(x,dim.as_slice(),keep,false)?;
+    let input=if dim.is_none() || x.dim()==0 {ops::reshape::call(x,&[-1])?} else {ops::movedim_int::call(x,axis,-1)?};
+    let n=input.try_size(-1)?;
+    torch_check!(n<=1<<24,"quantile() input tensor is too large");
+    shape.push(n);
+    let sorted=ops::reshape::call(&ops::sort::call(&input,-1,false)?.0,&shape)?;
+    let missing=ops::isnan::call(&sorted)?;
+    let ranks=if ignore_nan {
+        let count=ops::sum_dim_intlist::call(&ops::logical_not::call(&missing)?,Some(&[-1]),true,None)?;
+        let r=q.try_mul(&count.try_sub_scalar(1)?)?;
+        ops::masked_fill_scalar::call(&r,&r.try_lt_scalar(0)?,0.into())?
+    }else{
+        let any=ops::any_dim::call(&missing,-1,true)?;
+        shape.pop();shape.push(q.numel());
+        let r=ops::expand::call(&q.try_mul_scalar(n-1)?,&shape,false)?;
+        ops::masked_fill_scalar::call(&r,&any,(n-1).into())?
+    };
+    let ranks=match mode {"lower"=>ranks.try_floor()?,"higher"=>ranks.try_ceil()?,"nearest"=>ranks.try_round()?,_=>ranks};
+    let low=ranks.try_to(ScalarType::Long)?;
+    let mut result=ops::gather::call(&sorted,-1,&low,false)?;
+    if matches!(mode,"linear"|"midpoint") {
+        let high=ranks.try_ceil()?.try_to(ScalarType::Long)?;
+        let upper=ops::gather::call(&sorted,-1,&high,false)?;
+        let weight=if mode=="linear"{ranks.try_sub(&low)?}else{ops::full_like::call(&ranks,0.5.into(),None,None,None,None,None)?};
+        result=ops::lerp_::call(&result,&upper,&weight)?;
+    }
+    let result=if q.dim()==0 {ops::squeeze_dim::call(&result,-1)?}else{ops::movedim_int::call(&result,-1,0)?};
+    if let Some(out)=out {
+        torch_check!(out.dtype()==x.dtype() && out.device()==x.device(),"quantile() out must match input");
+        super::resize::resize_output(out,&result.sizes())?;
+        return ops::copy_::call(out,&result,false);
+    }
+    Ok(result)
+}

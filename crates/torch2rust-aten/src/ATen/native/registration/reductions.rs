@@ -31,6 +31,14 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        quantile: |x,q,d,k,m| sorting::quantile(x,q,d,k,m,false,None),
+        quantile_out: |x,q,d,k,m,o| sorting::quantile(x,q,d,k,m,false,Some(o)),
+        quantile_scalar: |x,q,d,k,m| sorting::quantile(x,&sorting::scalar_q(x,q)?,d,k,m,false,None),
+        quantile_scalar_out: |x,q,d,k,m,o| sorting::quantile(x,&sorting::scalar_q(x,q)?,d,k,m,false,Some(o)),
+        nanquantile: |x,q,d,k,m| sorting::quantile(x,q,d,k,m,true,None),
+        nanquantile_out: |x,q,d,k,m,o| sorting::quantile(x,q,d,k,m,true,Some(o)),
+        nanquantile_scalar: |x,q,d,k,m| sorting::quantile(x,&sorting::scalar_q(x,q)?,d,k,m,true,None),
+        nanquantile_scalar_out: |x,q,d,k,m,o| sorting::quantile(x,&sorting::scalar_q(x,q)?,d,k,m,true,Some(o)),
         cov: correlation::cov,
         corrcoef: correlation::corrcoef,
         trapezoid: |y,x,d| integration::samples(y,x,d,false),

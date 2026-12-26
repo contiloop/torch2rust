@@ -7,10 +7,8 @@ histogram
 histogramdd
 index_reduce
 index_reduce_
-nanquantile
 native_norm
 nuclear_norm
-quantile
 renorm
 renorm_
 scatter_reduce
@@ -20,8 +18,6 @@ torch.Tensor.histc
 torch.Tensor.histogram
 torch.Tensor.index_reduce
 torch.Tensor.index_reduce_
-torch.Tensor.nanquantile
-torch.Tensor.quantile
 torch.Tensor.renorm
 torch.Tensor.renorm_
 torch.Tensor.scatter_reduce
@@ -30,10 +26,8 @@ torch.histc
 torch.histogram
 torch.histogramdd
 torch.index_reduce
-torch.nanquantile
 torch.native_norm
 torch.nuclear_norm
-torch.quantile
 torch.renorm
 torch.return_types.histogram
 torch.return_types.histogram_out

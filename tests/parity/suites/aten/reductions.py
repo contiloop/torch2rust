@@ -238,3 +238,14 @@ def weighted_statistics():
         x = T([len(values)], "int64", value=values)
         yield call("bincount", "cpu", self=x, minlength=2)
         yield call("bincount", "cpu", self=x, weights=T([len(values)]))
+
+
+def quantiles():
+    for name in ("quantile", "nanquantile"):
+        for mode in ("linear", "lower", "higher", "nearest", "midpoint"):
+            x = T([2, 3, 4])
+            yield call(name, "cpu", self=x, q=T([2], value=[0.25, 0.8]), interpolation=mode, dim=1, keepdim=True)
+            yield call(name + ".scalar", "cpu", self=x, q=0.5, interpolation=mode)
+            yield call(name + ".scalar_out", "cpu", self=x, q=0.25, interpolation=mode, dim=0, out=T([0]))
+        yield call(name, "cpu", self=T([]), q=T([], value=[0.5]), dim=0)
+        yield call(name, "cpu", self=T([0]), q=T([1]))
