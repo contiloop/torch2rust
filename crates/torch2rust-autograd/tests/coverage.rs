@@ -77,6 +77,19 @@ fn compared(
             {
                 continue;
             }
+            // These names only dispatch on CUDA. The CPU comparison above
+            // must reproduce PyTorch's rejection of this exact operator.
+            // gpu_cuda.py requires numerical gradients for all the same
+            // arguments before the GPU family can pass.
+            if case.name == "vendor_convolutions" {
+                assert_eq!(record["error"], "NotImplementedError");
+                let message = record["message"].as_str().unwrap();
+                assert!(message.contains(&format!("'aten::{op}'")) && message.contains("'CPU'"));
+                for name in call["requires_grad"].as_array().unwrap() {
+                    rejected.insert(format!("{op}: {}", name.as_str().unwrap()));
+                }
+                continue;
+            }
             // Count an unsupported derivative only after comparing the actual
             // error with PyTorch for that argument alone. A missing case still fails.
             if matches!(

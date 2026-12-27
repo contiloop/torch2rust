@@ -194,6 +194,11 @@ mod gradcheck {
     pub(super) mod ctc;
     pub(super) mod embedding_bag;
     pub(super) mod margin;
+    pub(super) fn check_cuda_convolutions(
+        checked: &mut BTreeSet<&'static str>,
+    ) -> BTreeSet<&'static str> {
+        convolution::cuda_nodes(checked)
+    }
 
     pub(super) fn checked_linalg() -> BTreeSet<&'static str> {
         linalg::checked_special_cases()
@@ -224,6 +229,7 @@ fn every_node_is_checked() {
     checked.extend(gradcheck::embedding_bag::checked());
     checked.extend(gradcheck::ctc::checked());
     checked.extend(gradcheck::margin::checked());
+    let unavailable = gradcheck::check_cuda_convolutions(&mut checked);
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let code = codegen.autograd().unwrap();
@@ -237,6 +243,10 @@ fn every_node_is_checked() {
         let Some(node) = plan.node().filter(|_| plan.requires_derivative) else { continue };
         // Operators that consist of others have no node of their own.
         if !code.contains(&format!("pub struct {node} {{")) {
+            continue;
+        }
+        if unavailable.contains(func.name.to_string().as_str()) {
+            assert_eq!(operator.kernels, [torch2rust_codegen::torchgen::model::DispatchKey::CUDA]);
             continue;
         }
         if !checked.contains(node) && !gradcheck::not_checked(node) {

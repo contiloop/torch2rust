@@ -346,6 +346,10 @@ def tangents(call, store):
 
 
 def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
+    if name == "vendor_convolutions":
+        from suites.autograd.convolution import vendor_gradients
+
+        return vendor_gradients(calls, "mps" if on_mps else "cpu")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calls = list(choose(calls))

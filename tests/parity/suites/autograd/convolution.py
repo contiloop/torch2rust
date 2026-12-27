@@ -52,3 +52,40 @@ if __name__ == "__main__":
     Path(__file__).with_name("max_pool2d_backward_mps.json").write_text(
         json.dumps(max_pool2d_backward_mps(), indent=2) + "\n"
     )
+
+
+def vendor_gradients(calls, device):
+    """Keep CUDA calls even when the host generating the bundle has only a CPU.
+
+    PyTorch rejects the entire dispatcher call on CPU and MPS. The CUDA
+    runner takes the same descriptors and evaluates both derivative orders.
+    """
+    from parity import Case
+    from suites.autograd_ops import failure, forward
+
+    inputs = {
+        "cudnn_convolution": ["self", "weight"],
+        "cudnn_convolution_transpose": ["self", "weight"],
+        "cudnn_grid_sampler": ["self", "grid"],
+        "cudnn_grid_sampler_backward": ["self", "grid", "grad_output"],
+        "cudnn_affine_grid_generator": ["theta"],
+    }
+    chosen = [dict(op=c["op"], args=c["args"], requires_grad=inputs[c["op"]])
+              for c in calls if c["op"] in inputs]
+    assert {c["op"] for c in chosen} == inputs.keys()
+
+    def run():
+        records = []
+        for c in chosen:
+            try:
+                forward(c, True, device)
+            except NotImplementedError as error:
+                if f"aten::{c['op']}" not in str(error):
+                    raise
+                records.append(failure(error))
+            else:
+                raise AssertionError(f"Unexpected {device} dispatch for {c['op']}")
+        data = json.dumps(records).encode()
+        return [torch.frombuffer(bytearray(data), dtype=torch.uint8)]
+
+    return Case("vendor_convolutions", "calls", run, args={"calls": chosen})

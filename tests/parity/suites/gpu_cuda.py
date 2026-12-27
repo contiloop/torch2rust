@@ -382,6 +382,17 @@ def case(name, calls, gradients=False):
                     result, arrays, restart = pipe.recv()
                 except (EOFError, ConnectionError) as error:
                     raise RuntimeError(f"CUDA reference crashed on {call}") from error
+                if name == "vendor_convolutions":
+                    # A CPU-only build must not produce a passing CUDA comparison
+                    # by returning matching missing-kernel errors on both sides.
+                    if gradients:
+                        first = result.get("first", {})
+                        if "second" not in result or not all(
+                            isinstance(first.get(arg), list) for arg in call["requires_grad"]
+                        ):
+                            raise RuntimeError(f"Missing CUDA gradients for {call['op']}: {result}")
+                    elif not result.get("results"):
+                        raise RuntimeError(f"Missing CUDA result for {call['op']}: {result}")
                 records.append(result)
                 for array, bf16 in arrays:
                     value = torch.from_numpy(array)

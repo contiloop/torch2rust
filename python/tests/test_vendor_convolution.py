@@ -34,3 +34,32 @@ def test_cuda_only_names(device):
             getattr(torch, name)(*args)
         with pytest.raises(type(error.value)):
             getattr(torch2rust, name)(*actual[name])
+
+
+@pytest.mark.skipif(not (torch.cuda.is_available() and torch2rust.cuda.is_available()),
+                    reason="requires PyTorch and torch2rust CUDA")
+def test_cuda_vendor_values_and_gradients():
+    def evaluate(lib):
+        differentiable = {
+            "cudnn_convolution": (0, 1),
+            "cudnn_convolution_transpose": (0, 1),
+            "cudnn_grid_sampler": (0, 1),
+            "cudnn_affine_grid_generator": (0,),
+        }
+        for name, arguments in inputs(lib, "cuda").items():
+            # The descriptors share source tensors. Keep fused inference
+            # calls independent of the differentiation in earlier calls.
+            args = [t.detach() if isinstance(t, lib.Tensor) else t for t in arguments]
+            leaves = [args[i].requires_grad_() for i in differentiable.get(name, ())]
+            output = getattr(lib, name)(*args)
+            yield name, output
+            if leaves:
+                output.sum().backward()
+                for i, leaf in enumerate(leaves):
+                    yield f"{name} gradient {i}", leaf.grad
+
+    for (name, ref), (key, actual) in zip(evaluate(torch), evaluate(torch2rust), strict=True):
+        assert name == key and actual.device.type == "cuda"
+        assert str(actual.dtype) == str(ref.dtype)
+        torch.testing.assert_close(torch.tensor(actual.detach().cpu().tolist(), dtype=ref.dtype),
+                                   ref.detach().cpu(), msg=name)

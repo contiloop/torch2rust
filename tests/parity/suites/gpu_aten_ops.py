@@ -170,5 +170,7 @@ def cases():
         calls = [call for call in copy.deepcopy(case.args["calls"]) if not any(crashes(call) for crashes in CRASHES)]
         for call in calls:
             call.pop("device")
+            if case.name == "vendor_convolutions":
+                call["device_reference"] = True
             call["args"] = {name: on_gpu(value) for name, value in call["args"].items()}
         yield family(case.name, calls)

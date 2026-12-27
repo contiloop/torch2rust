@@ -89,3 +89,59 @@ const REARRANGEMENTS: &[Case] = cases! {
     "conv_tbc" [&[4, 2, 2], &[3, 2, 3], &[3]], |x| ops::conv_tbc::call(&x[0], &x[1], &x[2], 1);
 };
 tests! { images IMAGES, rearrangements REARRANGEMENTS }
+// These names have no CPU dispatch. Check that fact with actual calls, then
+// run finite differences on CUDA when available. The separate vendor_convolutions
+// family compares all five nodes to PyTorch CUDA, including the second pass.
+const CUDA_GRIDS_AND_CONVOLUTIONS: &[Case] = cases! {
+    "cudnn_convolution" [&[1,1,3,3], &[1,1,2,2]], |x| {
+        ops::cudnn_convolution::call(&x[0],&x[1],&[0,0],&[1,1],&[1,1],1,false,true,false)
+    };
+    "cudnn_convolution_transpose" [&[1,1,2,2], &[1,1,2,2]], |x| {
+        ops::cudnn_convolution_transpose::call(&x[0],&x[1],&[0,0],&[0,0],&[1,1],&[1,1],1,false,true,false)
+    };
+    "cudnn_affine_grid_generator" [&[1,2,3]], |x| {
+        ops::cudnn_affine_grid_generator::call(&x[0],1,1,2,3)
+    };
+    "cudnn_grid_sampler" [&[1,1,3,3], &[1,1,2,2]], |x| {
+        ops::cudnn_grid_sampler::call(&x[0],&x[1])
+    };
+    "cudnn_grid_sampler_backward" [&[1,1,3,3], &[1,1,2,2], &[1,1,1,2]], |x| {
+        let (a,b)=ops::cudnn_grid_sampler_backward::call(&x[0],&x[1],&x[2])?;
+        ops::cat::call(&[a.reshape([-1]),b.reshape([-1])],0)
+    };
+};
+
+pub(crate) fn cuda_nodes(checked: &mut BTreeSet<&'static str>) -> BTreeSet<&'static str> {
+    use torch2rust_c10::{DeviceType, ErrorKind};
+    use torch2rust_gpu::cuda;
+    register();
+    torch2rust_gpu::register();
+    let available = cuda::is_available();
+    let mut unavailable = BTreeSet::new();
+    for case in CUDA_GRIDS_AND_CONVOLUTIONS {
+        let inputs: Vec<_> = case
+            .shapes
+            .iter()
+            .enumerate()
+            .map(|(seed, shape)| (numbers(shape.iter().product(), seed), shape.to_vec()))
+            .collect();
+        let leaves: Vec<_> = inputs.iter().map(|(v, s)| leaf(v, s)).collect();
+        let error = (case.f)(&leaves).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotImplemented);
+        assert!(error.message().contains(&format!("'aten::{}'", case.name)));
+        if !available {
+            unavailable.insert(case.name);
+            continue;
+        }
+        let f = |xs: &[Tensor]| {
+            let args: Vec<_> = xs.iter().map(|x| x.to(cuda::CUDA)).collect();
+            (case.f)(&args).map(|out| out.to(DeviceType::CPU))
+        };
+        gradcheck(case.name, &f, &inputs);
+        collect_nodes(&f(&leaves).unwrap(), checked);
+    }
+    if !available {
+        println!("skipped CUDA finite differences for {unavailable:?}: no CUDA device");
+    }
+    unavailable
+}
