@@ -2,11 +2,15 @@
 
 Each entry: when it happens and what you see, what suffers, why it is not solved, what could solve it.
 
-## `cuda` was never tried on hardware
+## CUDA comparisons are incomplete
 
-- **When:** always. No machine with an NVIDIA GPU belongs to the project.
-- **Suffers:** results may be wrong, kernels may be refused by NVIDIA's assembler, speed and memory use are unknown.
-- **Why not solved:** it needs the hardware, or a user who runs the command in `docs-site/cuda.md`.
+- **When:** a program switches on experimental CUDA. The [hardware runs](nvidia-runs.md) cover only parts
+  of the code on RTX 3090 and RTX 3060 Ti cards.
+- **Suffers:** on `a09eea1` the NVIDIA comparisons found differences in padding gradients, derivatives of
+  `igamma` and `igammac`, indexing and the second derivative of `asinh`, among others.
+- **Why not solved:** the repair builds and the new operators have yet to run together on NVIDIA hardware.
+  Check the changed references against the original calls and repeat the comparisons and training before
+  deciding whether to enable CUDA by default.
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
   above 4 million. Outputs that share a part of an input's memory were not looked at.
 
