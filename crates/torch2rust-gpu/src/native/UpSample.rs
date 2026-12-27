@@ -200,7 +200,11 @@ fn cubic_tap<A: Float>(
 ) -> (u32, A) {
     let (base, t) = cubic_idx_and_t::<A>(out_idx, input, ratio, align_corners);
     let a = A::new(-0.75f32);
-    let distance = (A::cast_from(tap) - A::new(1.0f32) - t).abs();
+    // CUDA computes the complementary fraction first. Rounding 1-t before
+    // adding one can change the last coefficient after conversion to E.
+    let one = A::new(1.0f32);
+    let fraction = select(tap < 2u32, t, one - t);
+    let distance = select(tap == 0u32 || tap == 3u32, fraction + one, fraction);
     let w = select(
         tap == 0u32 || tap == 3u32,
         cubic_conv2::<A>(distance, a),
@@ -325,6 +329,17 @@ fn aa_normalized<E: Numeric, A: Float>(weight: A, total: A, #[comptime] cuda_red
 }
 
 #[cube]
+fn aa_distance<A: Float>(start: u32, tap: u32, center: A, #[comptime] cuda_reduced: bool) -> A {
+    // _compute_weights receives xmin - center as an already rounded scalar.
+    let delta = if comptime!(cuda_reduced) {
+        A::cast_from(tap) + (A::cast_from(start) - center)
+    } else {
+        A::cast_from(start + tap) - center
+    };
+    delta + A::new(0.5f32)
+}
+
+#[cube]
 fn aa_weight_for_input<E: Numeric, A: Float>(
     out_idx: u32,
     in_idx: u32,
@@ -339,8 +354,10 @@ fn aa_weight_for_input<E: Numeric, A: Float>(
     let mut target = A::new(0.0f32);
     for j in 0..xsize {
         let pos = xmin + j;
-        let w =
-            aa_filter_eval::<A>((A::cast_from(pos) - center + A::new(0.5f32)) * invscale, is_cubic);
+        let w = aa_filter_eval::<A>(
+            aa_distance::<A>(xmin, j, center, cuda_reduced) * invscale,
+            is_cubic,
+        );
         total += w;
         if pos == in_idx {
             target = w;
@@ -871,14 +888,14 @@ fn aa2d_fwd<E: Numeric, A: Float>(
         let mut total_y = A::new(0.0f32);
         for j in 0..ysize {
             total_y += aa_filter_eval::<A>(
-                (A::cast_from(ymin + j) - ycenter + A::new(0.5f32)) * inv_h,
+                aa_distance::<A>(ymin, j, ycenter, cuda_reduced) * inv_h,
                 is_cubic,
             );
         }
         let mut total_x = A::new(0.0f32);
         for i in 0..xsize {
             total_x += aa_filter_eval::<A>(
-                (A::cast_from(xmin + i) - xcenter + A::new(0.5f32)) * inv_w,
+                aa_distance::<A>(xmin, i, xcenter, cuda_reduced) * inv_w,
                 is_cubic,
             );
         }
@@ -886,7 +903,7 @@ fn aa2d_fwd<E: Numeric, A: Float>(
         if total_y != A::new(0.0f32) && total_x != A::new(0.0f32) {
             for j in 0..ysize {
                 let wy = aa_filter_eval::<A>(
-                    (A::cast_from(ymin + j) - ycenter + A::new(0.5f32)) * inv_h,
+                    aa_distance::<A>(ymin, j, ycenter, cuda_reduced) * inv_h,
                     is_cubic,
                 );
                 let wy = aa_normalized::<E, A>(wy, total_y, cuda_reduced);
@@ -894,7 +911,7 @@ fn aa2d_fwd<E: Numeric, A: Float>(
                 let mut row_acc = A::new(0.0f32);
                 for i in 0..xsize {
                     let wx = aa_filter_eval::<A>(
-                        (A::cast_from(xmin + i) - xcenter + A::new(0.5f32)) * inv_w,
+                        aa_distance::<A>(xmin, i, xcenter, cuda_reduced) * inv_w,
                         is_cubic,
                     );
                     let wx = aa_normalized::<E, A>(wx, total_x, cuda_reduced);

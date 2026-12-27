@@ -7,7 +7,7 @@ from math import floor, prod
 
 import pytest
 import torch
-from suites import aten_ops
+from suites import aten_ops, autograd_ops
 from suites.aten import convolution as aten
 from suites.gpu import convolution as gpu
 
@@ -112,3 +112,48 @@ def test_interpolation_precision(family):
         print(family.__name__, index, spec["dtype"], call["op"], exact.numel(), changed)
         checked += 1
     assert checked > 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+@pytest.mark.parametrize("family", [aten, gpu])
+def test_cuda_interpolation_repeats(family):
+    """Measure CUDA atomic order independently of Rust and the parity verdict."""
+    assert torch.__version__.split("+")[0] == "2.12.1"
+    checked = set()
+    for index, call in enumerate(family.upsamplings()):
+        name, args = call["op"], call["args"]
+        if not name.endswith("_backward") or not any(
+            mode in name for mode in ("linear1d", "bilinear2d", "bicubic2d", "trilinear3d")
+        ):
+            continue
+        spec = args["grad_output"]
+        if spec["dtype"] not in ("float16", "bfloat16"):
+            continue
+        grad = aten_ops.make(spec, "cuda")
+        assert list(grad.stride()) == spec["stride"] and grad.storage_offset() == spec["offset"]
+        op = getattr(torch.ops.aten, name)
+        kwargs = args | {"grad_output": grad}
+        results = [op.default(**kwargs) for _ in range(8)]
+        # The autograd suite uses a different gradient pattern at the root.
+        root = autograd_ops.weight(grad, 19)
+        weighted = torch.stack([op.default(**(args | {"grad_output": root})) for _ in range(8)])
+        assert weighted.isfinite().all()
+        weighted_varied = (weighted != weighted[0]).any(0).sum().item()
+        if name == "upsample_trilinear3d_backward":
+            # Exercise the same preallocated and resized gradient paths separately.
+            strided = grad.new_empty(args["input_size"]).transpose(2, 4).contiguous().transpose(2, 4)
+            for out in (grad.new_empty(0), strided):
+                stride = out.stride() if out.numel() else None
+                assert op.grad_input(**kwargs, grad_input=out) is out
+                if stride is not None:
+                    assert out.stride() == stride
+                results.append(out)
+        assert all(t.dtype == grad.dtype and list(t.shape) == args["input_size"] for t in results)
+        values = torch.stack(results)
+        assert values.isfinite().all()
+        varied = (values[:8] != values[0]).any(0).sum().item()
+        variants = (values[8:] != values[0]).any(0).sum().item()
+        print(family.__name__, index, name, spec["dtype"], args["align_corners"],
+              "repeat", varied, "weighted", weighted_varied, "grad_input", variants)
+        checked.add(name)
+    assert {"upsample_bicubic2d_backward", "upsample_trilinear3d_backward"} <= checked
