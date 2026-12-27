@@ -10,7 +10,9 @@ use crate::utils::python_numbers::unpack_double;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use torch2rust::Tensor;
-use torch2rust::optim::{AdamBuffers, AdamOpts, GradScale, SGDOpts, try_adam, try_sgd};
+use torch2rust::optim::{AdamBuffers, AdamOpts, GradScale, SGDOpts};
+use torch2rust_optim::adam::{AdamTensors, try_adam_with_tensors};
+use torch2rust_optim::sgd::try_sgd_with_lr;
 
 fn sgd<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let py = r.py();
@@ -32,12 +34,14 @@ fn sgd<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         buffers.push(buffer);
     }
     let sparse = r.get(3)?;
+    let lr = r.required(10)?;
+    let tensor_lr = as_tensor(&lr);
     let opts = SGDOpts {
         foreach: r.get(4)?,
         fused: r.get(5)?,
         weight_decay: r.get(8)?,
         momentum: r.get(9)?,
-        lr: unpack_double(&r.required(10)?)?,
+        lr: unpack_double(&lr)?,
         dampening: r.get(11)?,
         nesterov: r.get(12)?,
         maximize: r.get(13)?,
@@ -46,13 +50,14 @@ fn sgd<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let scale = r.optional_tensor(6)?;
     let inf = r.optional_tensor(7)?;
     without_gil(py, || {
-        try_sgd(
+        try_sgd_with_lr(
             &params,
             &grads,
             &mut buffers,
             opts,
             sparse,
             GradScale { grad_scale: scale.as_deref(), found_inf: inf.as_deref() },
+            tensor_lr,
         )
     })?;
     for (i, buf) in buffers.into_iter().enumerate() {
@@ -119,6 +124,8 @@ fn adam<'py, const DECOUPLED: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<
         eps: r.get(base + 5)?,
         maximize: r.get(base + 6)?,
     };
+    let tensors =
+        AdamTensors { lr: as_tensor(&rate), beta1: as_tensor(&beta1), beta2: as_tensor(&beta2) };
     let buffers = AdamBuffers {
         exp_avgs: &averages,
         exp_avg_sqs: &squares,
@@ -126,12 +133,13 @@ fn adam<'py, const DECOUPLED: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<
         state_steps: &steps,
     };
     without_gil(py, || {
-        try_adam(
+        try_adam_with_tensors(
             &params,
             &grads,
             buffers,
             opts,
             GradScale { grad_scale: scale.as_deref(), found_inf: inf.as_deref() },
+            tensors,
         )
     })?;
     Ok(py.None().into_bound(py))

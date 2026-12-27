@@ -376,6 +376,26 @@ pub fn try_adam(
     opts: AdamOpts,
     scale: crate::sgd::GradScale<'_>,
 ) -> Result<()> {
+    try_adam_with_tensors(params, grads, buffers, opts, scale, AdamTensors::default())
+}
+
+/// Tensor-valued hyperparameters retained for autograd.
+#[derive(Default, Clone, Copy)]
+pub struct AdamTensors<'a> {
+    pub lr: Option<&'a Tensor>,
+    pub beta1: Option<&'a Tensor>,
+    pub beta2: Option<&'a Tensor>,
+}
+
+#[doc(hidden)]
+pub fn try_adam_with_tensors(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: AdamBuffers<'_>,
+    opts: AdamOpts,
+    scale: crate::sgd::GradScale<'_>,
+    tensors: AdamTensors<'_>,
+) -> Result<()> {
     use crate::adaptive::{average, check_mode, gradient, one_minus, real, scale_buffer};
     let AdamBuffers { exp_avgs, exp_avg_sqs, max_exp_avg_sqs, state_steps } = buffers;
     let count = params.len();
@@ -428,6 +448,10 @@ pub fn try_adam(
         return Ok(());
     }
     scale.check_unfused()?;
+    let scalar = |value: &Tensor| ops::view::call(value, &[]);
+    let lr = tensors.lr.map(scalar).transpose()?;
+    let b1 = tensors.beta1.map(scalar).transpose()?;
+    let b2 = tensors.beta2.map(scalar).transpose()?;
     for (i, param) in params.iter().enumerate() {
         let step = &state_steps[i];
         let foreach =
@@ -438,7 +462,12 @@ pub fn try_adam(
         ops::add__scalar::call(step, 1.into(), 1.into())?;
         let p = real(param)?;
         let decay = if opts.decoupled_weight_decay && opts.weight_decay != 0.0 {
-            scale_buffer(&p, 1.0 - opts.lr * opts.weight_decay, Some(foreach))?;
+            if let Some(lr) = &lr {
+                let factor = one_minus(&ops::mul_scalar::call(lr, opts.weight_decay.into())?)?;
+                ops::mul_::call(&p, &factor)?;
+            } else {
+                scale_buffer(&p, 1.0 - opts.lr * opts.weight_decay, Some(foreach))?;
+            }
             0.0
         } else {
             opts.weight_decay
@@ -446,8 +475,24 @@ pub fn try_adam(
         let grad = gradient(param, &grads[i], opts.maximize, decay)?;
         let avg = real(&exp_avgs[i])?;
         let sq = real(&exp_avg_sqs[i])?;
-        ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
-        average(&sq, &grad, beta2, Some(foreach))?;
+        if let Some(b) = &b1 {
+            let beta = b.try_to((avg.device(), avg.dtype()))?;
+            ops::lerp_::call(&avg, &grad, &one_minus(&beta)?)?;
+        } else {
+            ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+        }
+        if let Some(b) = b2.as_ref().filter(|b| b.requires_grad()) {
+            if !opts.differentiable {
+                ops::mul_::call(&sq, b)?;
+                return Err(torch_error!(
+                    Type,
+                    "addcmul_(): argument 'value' must be Number, not Tensor"
+                ));
+            }
+            ops::lerp_::call(&sq, &ops::square::call(&grad)?, &one_minus(b)?)?;
+        } else {
+            average(&sq, &grad, beta2, Some(foreach))?;
+        }
         let variance = if opts.amsgrad {
             let max = real(&max_exp_avg_sqs[i])?;
             let old = if opts.differentiable {
@@ -461,9 +506,27 @@ pub fn try_adam(
         };
         let root = ops::sqrt::call(&variance)?;
         if opts.capturable || opts.differentiable {
-            let first = one_minus(&ops::pow_scalar::call(beta1.into(), step)?)?;
-            let second = ops::sqrt::call(&one_minus(&ops::pow_scalar::call(beta2.into(), step)?)?)?;
-            let rate = ops::mul_scalar::call(&ops::reciprocal::call(&first)?, (-opts.lr).into())?;
+            // Backward needs the exponent as it was before a later step changed it.
+            let correction = |beta: f64, tensor: Option<&Tensor>| -> Result<Tensor> {
+                let power = if let Some(b) = tensor {
+                    let count = if b.requires_grad() {
+                        ops::clone::call(step, None)?
+                    } else {
+                        step.shallow_clone()
+                    };
+                    ops::pow_tensor_tensor::call(b, &count)?
+                } else {
+                    ops::pow_scalar::call(beta.into(), step)?
+                };
+                one_minus(&power)
+            };
+            let first = correction(beta1, b1.as_ref())?;
+            let second = ops::sqrt::call(&correction(beta2, b2.as_ref())?)?;
+            let rate = if let Some(lr) = &lr {
+                ops::neg::call(&ops::div::call(lr, &first)?)?
+            } else {
+                ops::mul_scalar::call(&ops::reciprocal::call(&first)?, (-opts.lr).into())?
+            };
             let denom = if foreach {
                 let ratio = ops::div::call(&root, &second)?;
                 ops::div::call(&ops::add_scalar::call(&ratio, opts.eps.into(), 1.into())?, &rate)?
@@ -476,6 +539,14 @@ pub fn try_adam(
             let numerator = if opts.differentiable { ops::clone::call(&avg, None)? } else { avg };
             ops::addcdiv_::call(&p, &numerator, &denom, 1.into())?;
         } else {
+            if lr.as_ref().is_some_and(Tensor::requires_grad)
+                || b1.as_ref().is_some_and(Tensor::requires_grad)
+            {
+                return Err(torch_error!(
+                    Type,
+                    "addcdiv_(): argument 'value' must be Number, not Tensor"
+                ));
+            }
             let t = step.try_item()?.to::<f64>()?;
             let rate = -opts.lr / (1.0 - beta1.powf(t));
             let correction = (1.0 - beta2.powf(t)).sqrt();

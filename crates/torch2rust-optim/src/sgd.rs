@@ -273,6 +273,19 @@ pub fn try_sgd(
     has_sparse_grad: bool,
     scale: GradScale<'_>,
 ) -> Result<()> {
+    try_sgd_with_lr(params, grads, buffers, opts, has_sparse_grad, scale, None)
+}
+
+#[doc(hidden)]
+pub fn try_sgd_with_lr(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: &mut [Option<Tensor>],
+    opts: SGDOpts,
+    has_sparse_grad: bool,
+    scale: GradScale<'_>,
+    tensor_lr: Option<&Tensor>,
+) -> Result<()> {
     use torch2rust_c10::torch_error;
     if params.is_empty() {
         return Ok(());
@@ -341,7 +354,17 @@ pub fn try_sgd(
                 ops::add::call(&grad, &buf, opts.momentum.into())?
             };
         }
-        ops::add_::call(p, &grad, (-opts.lr).into())?;
+        if let Some(lr) = tensor_lr.filter(|lr| lr.requires_grad()) {
+            if foreach {
+                return Err(torch_error!(
+                    Type,
+                    "_foreach_add_() does not accept a differentiable tensor as alpha"
+                ));
+            }
+            ops::addcmul_::call(p, &grad, &ops::view::call(lr, &[])?, (-1).into())?;
+        } else {
+            ops::add_::call(p, &grad, (-opts.lr).into())?;
+        }
     }
     Ok(())
 }

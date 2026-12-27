@@ -86,3 +86,41 @@ def test_errors(name):
     import torch2rust
 
     assert errors(torch, name) == errors(torch2rust, name)
+
+
+def differentiate(m, name, requested, differentiable=True):
+    fn = function(m, name)
+    x = m.tensor([0.5, 1.0], dtype=m.float64, requires_grad=True)
+    p = x.clone()
+    g = m.tensor([0.4, -0.1], dtype=x.dtype, requires_grad=True)
+    options = dict(lr=0.04)
+    if name != "sgd":
+        options.update(beta1=0.75, beta2=0.92)
+    targets = [x, g]
+    for key in options:
+        if requested in (key, "all"):
+            options[key] = m.tensor(options[key], dtype=x.dtype, requires_grad=True)
+            targets.append(options[key])
+    if name == "sgd":
+        fn([p], [g], [None], momentum=0.0, dampening=0.0, nesterov=False, maximize=False,
+           weight_decay=0.1, **options)
+    else:
+        fn([p], [g], [m.full_like(p, 0.05)], [m.full_like(p, 0.03)], [], [m.tensor(3.0)],
+           amsgrad=False, differentiable=differentiable, weight_decay=0.1, eps=0.01, maximize=False, **options)
+    return p.detach(), m.autograd.grad(p.sum(), tuple(targets))
+
+
+@pytest.mark.parametrize("name,key", [("sgd", "lr")] + [
+    (name, key) for name in ("adam", "adamw") for key in ("lr", "beta1", "beta2", "all")
+])
+def test_hyperparameter_gradients(name, key):
+    import torch2rust
+    from compare import check
+
+    check(differentiate(torch, name, key), differentiate(torch2rust, name, key))
+    if name != "sgd" and key != "all":
+        with pytest.raises(TypeError) as ref:
+            differentiate(torch, name, key, False)
+        with pytest.raises(TypeError) as own:
+            differentiate(torch2rust, name, key, False)
+        assert str(ref.value) == str(own.value)
