@@ -22,6 +22,8 @@ from collections import OrderedDict
 from torch2rust._C import Parameter, RemovableHandle
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
+_ratio_2_t: TypeAlias = _float | tuple[_float, _float]
+_ratio_any_t: TypeAlias = _float | tuple[_float, ...]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
 _size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
 _size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]

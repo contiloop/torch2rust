@@ -18,6 +18,7 @@ from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
 from collections import OrderedDict
+from typing import SupportsFloat
 from torch2rust._C import Parameter, RemovableHandle
 _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
 _StateDict: TypeAlias = dict[_str, Any]

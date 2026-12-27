@@ -111,6 +111,8 @@ from collections import OrderedDict
 from torch2rust._C import Parameter, RemovableHandle
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
+_ratio_2_t: TypeAlias = _float | tuple[_float, _float]
+_ratio_any_t: TypeAlias = _float | tuple[_float, ...]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
 _size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
 _size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
@@ -123,6 +125,7 @@ _Destination = TypeVar("_Destination", bound=dict[_str, Any])
 """,
     "_optim": """
 from collections import OrderedDict
+from typing import SupportsFloat
 from torch2rust._C import Parameter, RemovableHandle
 _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
 _StateDict: TypeAlias = dict[_str, Any]
@@ -431,6 +434,7 @@ RENAMED = {
     "_BaseDataLoaderIter": "_SingleProcessDataLoaderIter | _MultiProcessingDataLoaderIter",
     "DType": "_dtype",
     "BroadcastingList2[int]": "_int | _size",
+    "BroadcastingList3[int]": "_int | tuple[_int | None, _int | None, _int | None]",
 }
 # These do not exist here, so no argument can have one.
 DROPPED = {"SymInt", "SymFloat", "SymBool", "torch.SymInt", "torch.SymFloat", "TypedStorage"}
@@ -1004,6 +1008,9 @@ def python_stub(module, places):
         return HEADER + IMPORTS + imports + "\n".join(lines) + "\n"
     lines = []
     for name, value in vars(module).items():
+        if name == "__all__":
+            lines.append(f"__all__ = {value!r}")
+            continue
         if name.startswith("__") and name != "__version__":
             continue
         if isinstance(value, types.ModuleType):

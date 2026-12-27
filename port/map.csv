@@ -769,7 +769,7 @@ aten/src/ATen/native/Sorting.h,todo,,
 aten/src/ATen/native/SortingUtils.h,todo,,
 aten/src/ATen/native/SparseTensorUtils.cpp,todo,,
 aten/src/ATen/native/SparseTensorUtils.h,todo,,
-aten/src/ATen/native/SpectralOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/SpectralOps.rs,stft istft _cufft_*_plan_cache_*
+aten/src/ATen/native/SpectralOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/SpectralOps.rs,_cufft_*_plan_cache_*
 aten/src/ATen/native/SpectralOpsUtils.h,ported,crates/torch2rust-aten/src/ATen/native/SpectralOps.rs,
 aten/src/ATen/native/StridedRandomAccessor.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
 aten/src/ATen/native/SummaryOps.cpp,replaced,crates/torch2rust-aten/src/ATen/native/SummaryOps.rs,

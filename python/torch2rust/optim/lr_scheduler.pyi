@@ -20,4 +20,5 @@ from torch2rust._C._optim import ReduceLROnPlateau as ReduceLROnPlateau
 from torch2rust._C._optim import SequentialLR as SequentialLR
 from torch2rust._C._optim import StepLR as StepLR
 from torch2rust._C._optim import _LRScheduler as _LRScheduler
+__all__ = ['LambdaLR', 'MultiplicativeLR', 'StepLR', 'MultiStepLR', 'ConstantLR', 'LinearLR', 'ExponentialLR', 'SequentialLR', 'CosineAnnealingLR', 'ChainedScheduler', 'ReduceLROnPlateau', 'CyclicLR', 'CosineAnnealingWarmRestarts', 'OneCycleLR', 'PolynomialLR', 'LRScheduler']
 from math import inf as inf

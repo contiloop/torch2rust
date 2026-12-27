@@ -544,6 +544,7 @@ from torch2rust._C._VariableFunctions import isnan as isnan
 from torch2rust._C._VariableFunctions import isneginf as isneginf
 from torch2rust._C._VariableFunctions import isposinf as isposinf
 from torch2rust._C._VariableFunctions import isreal as isreal
+from torch2rust._C._VariableFunctions import istft as istft
 from torch2rust._C._VariableFunctions import kaiser_window as kaiser_window
 from torch2rust._C._VariableFunctions import kron as kron
 from torch2rust._C._VariableFunctions import kthvalue as kthvalue
@@ -720,6 +721,7 @@ from torch2rust._C._VariableFunctions import squeeze_copy as squeeze_copy
 from torch2rust._C._VariableFunctions import stack as stack
 from torch2rust._C._VariableFunctions import std as std
 from torch2rust._C._VariableFunctions import std_mean as std_mean
+from torch2rust._C._VariableFunctions import stft as stft
 from torch2rust._C._VariableFunctions import sub as sub
 from torch2rust._C._VariableFunctions import subtract as subtract
 from torch2rust._C._VariableFunctions import sum as sum

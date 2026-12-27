@@ -141,7 +141,6 @@ member torch.Tensor.is_distributed Distributed training, multiprocessing and mul
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
 member torch.Tensor.is_shared
-member torch.Tensor.istft
 member torch.Tensor.lstsq
 member torch.Tensor.lu
 member torch.Tensor.module_load
@@ -172,7 +171,6 @@ member torch.Tensor.sparse_mask
 member torch.Tensor.sparse_resize_
 member torch.Tensor.sparse_resize_and_clear_
 member torch.Tensor.sspaddmm
-member torch.Tensor.stft
 member torch.Tensor.storage
 member torch.Tensor.storage_type
 member torch.Tensor.symeig
@@ -505,11 +503,9 @@ name torch.functional.handle_torch_function Operator interception by tensor subc
 name torch.functional.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.functional.has_torch_function_unary Operator interception by tensor subclasses comes after 0.2.0.
 name torch.functional.has_torch_function_variadic Operator interception by tensor subclasses comes after 0.2.0.
-name torch.functional.istft
 name torch.functional.lu
 name torch.functional.overload
 name torch.functional.pca_lowrank
-name torch.functional.stft
 name torch.functional.svd_lowrank
 name torch.functional.tensordot
 name torch.fused_moving_avg_obs_fake_quant Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -553,7 +549,6 @@ name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
-name torch.istft
 module torch.jit Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.kl_div
 name torch.legacy_contiguous_format
@@ -1290,7 +1285,6 @@ name torch.special.log_softmax
 name torch.special.softmax
 name torch.spmm
 name torch.sspaddmm
-name torch.stft
 module torch.storage
 name torch.svd_lowrank
 name torch.sym_constrain_range Compilation, TorchScript and program transformations come after 0.2.0.

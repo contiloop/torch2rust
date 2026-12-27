@@ -71,6 +71,7 @@ RENAMED = {
     # Rust distinguishes overloads by the type or name of the argument.
     "linalg.matrix_norm_scalar": "linalg.matrix_norm",
     "linalg.norm_str": "linalg.norm",
+    "nn.functional.normalize_str": "nn.functional.normalize",
     "linalg.cond_str": "linalg.cond",
     "linalg.pinv_rcond": "linalg.pinv",
     "linalg.matrix_rank_tol": "linalg.matrix_rank",
@@ -88,6 +89,9 @@ RENAMED = {
 
 # What Python does without, by the reason why Rust needs it.
 ONLY_IN_RUST = {
+    "interpolation uses typed size, mode and scale options": (
+        "nn.functional.InterpolateMode nn.functional.InterpolateSize nn.functional.ScaleFactor"
+    ),
     "a guard owns the forward level": "autograd.forward_ad.DualLevel",
     "custom functions use a trait and a separate context": "autograd.FunctionCtx autograd.apply",
     "a module wrapper owns hook registrations": "nn.Hooked nn.HookHandle",

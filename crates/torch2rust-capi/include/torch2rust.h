@@ -7637,6 +7637,19 @@ t2r_status t2r_isposinf_out(const t2r_tensor* self, t2r_tensor* out);
  */
 t2r_status t2r_isreal(const t2r_tensor* self, t2r_tensor** result);
 
+/**
+ * istft(Tensor self, int n_fft, int? hop_length=None, int? win_length=None, Tensor? window=None,
+ *     bool center=True, bool normalized=False, bool? onesided=None, int? length=None,
+ *     bool return_complex=False) -> Tensor
+ *
+ * `hop_length`, `win_length`, `window`, `onesided` and `length` can be NULL, which is None. Free
+ * `result` with t2r_tensor_free().
+ */
+t2r_status t2r_istft(
+    const t2r_tensor* self, int64_t n_fft, const int64_t* hop_length, const int64_t* win_length,
+    const t2r_tensor* window, t2r_bool center, t2r_bool normalized, const t2r_bool* onesided,
+    const int64_t* length, t2r_bool return_complex, t2r_tensor** result);
+
 /** item(Tensor self) -> Scalar */
 t2r_status t2r_item(const t2r_tensor* self, t2r_scalar* result);
 
@@ -14326,6 +14339,33 @@ t2r_status t2r_std_mean_dim(
 t2r_status t2r_std_mean_correction(
     const t2r_tensor* self, const int64_t* dim, size_t dim_len, const t2r_scalar* correction,
     t2r_bool keepdim, t2r_tensor** result0, t2r_tensor** result1);
+
+/**
+ * stft(Tensor self, int n_fft, int? hop_length=None, int? win_length=None, Tensor? window=None,
+ *     bool normalized=False, bool? onesided=None, bool? return_complex=None,
+ *     bool? align_to_window=None) -> Tensor
+ *
+ * `hop_length`, `win_length`, `window`, `onesided`, `return_complex` and `align_to_window` can be
+ * NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__stft(
+    const t2r_tensor* self, int64_t n_fft, const int64_t* hop_length, const int64_t* win_length,
+    const t2r_tensor* window, t2r_bool normalized, const t2r_bool* onesided,
+    const t2r_bool* return_complex, const t2r_bool* align_to_window, t2r_tensor** result);
+
+/**
+ * stft.center(Tensor self, int n_fft, int? hop_length=None, int? win_length=None,
+ *     Tensor? window=None, bool center=True, str pad_mode="reflect", bool normalized=False,
+ *     bool? onesided=None, bool? return_complex=None, bool? align_to_window=None) -> Tensor
+ *
+ * `hop_length`, `win_length`, `window`, `onesided`, `return_complex` and `align_to_window` can be
+ * NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_stft(
+    const t2r_tensor* self, int64_t n_fft, const int64_t* hop_length, const int64_t* win_length,
+    const t2r_tensor* window, t2r_bool center, const char* pad_mode, t2r_bool normalized,
+    const t2r_bool* onesided, const t2r_bool* return_complex, const t2r_bool* align_to_window,
+    t2r_tensor** result);
 
 /**
  * sub.out(Tensor self, Tensor other, *, Scalar alpha=1, Tensor(a!) out) -> Tensor(a!)

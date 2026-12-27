@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from torch2rust._C._VariableFunctions import istft as istft
+from torch2rust._C._VariableFunctions import stft as stft
 from torch2rust._C._functional import atleast_1d as atleast_1d
 from torch2rust._C._functional import atleast_2d as atleast_2d
 from torch2rust._C._functional import atleast_3d as atleast_3d
