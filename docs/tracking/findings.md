@@ -19,6 +19,21 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
   above 4 million.
 
+## Integration checks on the development candidate
+
+- On `efdda66`, `python/tests/test_operators.py::test_calls[short_time]` reports 72 differences in
+  complex128 STFT and ISTFT calls. Shape, dtype and other metadata agree. The largest measured
+  absolute difference was 4.19e-15 on the M4 Pro and 5.41e-15 on x86-64 Linux. The generic comparison
+  falls back to exact equality for this dtype. Keep the original cases and checks while investigating
+  the backend arithmetic. The dedicated FFT and STFT tests pass on both hosts.
+- MPS variants of `reflection_pad3d.out` and `sum.IntList_out` differ in stride and byte conversion
+  respectively. PyTorch preserved the output stride [4, 1, 8, 32] on Metal, whereas its CPU path
+  changed it to [64, 16, 4, 1]. Casting a negative float to uint8 directly on Metal also differed
+  from reducing a singleton dimension into uint8. Check the output layout and conversion separately.
+- The MPS gradient suite reported six convolution and eleven interpolation differences. The six
+  additional STFT input-conversion failures cleared in a separate hardware recheck after `0b42d4c`.
+  These measurements concern the integration candidate. CUDA has its own reference and results above.
+
 ## Large matrix products on M1 to M3
 
 - **When:** `float32` products above about 256x256 on a processor without SME2.
