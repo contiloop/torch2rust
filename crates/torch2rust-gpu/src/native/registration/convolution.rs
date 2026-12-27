@@ -11,6 +11,16 @@ use aten::up_sample::{UpsampleMode, Upsampling};
 
 kernel_family! { convolution
     GpuKernels {
+        fractional_max_pool2d_output: torch2rust_aten::native::fractional_max_pool::out::<2>,
+        fractional_max_pool2d_backward_grad_input: |g,x,_,_,i,out| {
+            torch2rust_aten::native::adaptive_max_pooling::backward::<2>(g,x,i,out)
+        },
+        fractional_max_pool3d_output: |x,kt,kh,kw,ot,oh,ow,samples,_,_,_,_,_,y,i| {
+            torch2rust_aten::native::fractional_max_pool::out::<3>(x,&[kt,kh,kw],&[ot,oh,ow],samples,y,i)
+        },
+        fractional_max_pool3d_backward: torch2rust_aten::native::fractional_max_pool::backward3,
+        fractional_max_pool3d_backward_grad_input: torch2rust_aten::native::fractional_max_pool::backward3_out,
+
         max_unpool2d: |x,i,size| torch2rust_aten::native::max_unpooling::unpool::<2>(x,i,size,&[],&[]),
         max_unpool2d_out: |x,i,size,out| torch2rust_aten::native::max_unpooling::write(torch2rust_aten::native::max_unpooling::unpool::<2>(x,i,size,&[],&[])?,out),
         max_unpool3d: torch2rust_aten::native::max_unpooling::unpool::<3>,

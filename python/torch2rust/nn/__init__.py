@@ -86,6 +86,9 @@ from .modules import (
     MaxPool1d,
     MaxPool2d,
     MaxPool3d,
+    FractionalMaxPool2d,
+    FractionalMaxPool3d,
+
     MaxUnpool1d,
     MaxUnpool2d,
     MaxUnpool3d,

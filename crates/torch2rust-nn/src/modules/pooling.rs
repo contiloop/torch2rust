@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/pooling.py (missing: FractionalMaxPool, LPPool)
+//   partial torch/nn/modules/pooling.py (missing: LPPool)
 //   merged  torch/csrc/api/include/torch/nn/modules/pooling.h
 //   merged  torch/csrc/api/include/torch/nn/options/pooling.h
 //   merged  torch/csrc/api/src/nn/modules/pooling.cpp
@@ -460,3 +460,75 @@ macro_rules! unpool_layer {
 unpool_layer!(MaxUnpool1d, 1);
 unpool_layer!(MaxUnpool2d, 2);
 unpool_layer!(MaxUnpool3d, 3);
+
+macro_rules! fractional_layer {
+    ($name:ident,$n:literal) => {
+        #[derive(Debug, Module)]
+        pub struct $name {
+            pub kernel_size: Size<$n>,
+            pub output_size: Option<Size<$n>>,
+            #[module(skip)]
+            pub output_ratio: Option<functional::ScaleFactor>,
+            pub return_indices: bool,
+            pub _random_samples: Option<crate::Buffer>,
+        }
+        impl $name {
+            pub fn new(kernel: impl Into<Size<$n>>, output: impl Into<Size<$n>>) -> Self {
+                Self::try_new_opts(kernel.into(), Some(output.into()), None, false, None)
+                    .unwrap_or_else(|e| panic!("{e}"))
+            }
+            pub fn try_new_opts(
+                kernel: Size<$n>,
+                size: Option<Size<$n>>,
+                ratio: Option<functional::ScaleFactor>,
+                return_indices: bool,
+                samples: Option<crate::Buffer>,
+            ) -> Result<Self> {
+                torch2rust_c10::torch_check_value!(
+                    size.is_some() || ratio.is_some(),
+                    "{} requires specifying either an output size, or a pooling ratio",
+                    stringify!($name)
+                );
+                torch2rust_c10::torch_check_value!(
+                    size.is_none() || ratio.is_none(),
+                    "only one of output_size and output_ratio may be specified"
+                );
+                let output_ratio = if let Some(ratio) = ratio {
+                    let values = functional::pool_ratios::<$n>(&ratio)?;
+                    torch2rust_c10::torch_check_value!(
+                        values.iter().all(|&v| v > 0.0 && v < 1.0),
+                        "output_ratio must be between 0 and 1 (got {values:?})"
+                    );
+                    Some(values.into())
+                } else {
+                    None
+                };
+                Ok(Self {
+                    kernel_size: kernel.each().into(),
+                    output_size: size.map(|v| v.each().into()),
+                    output_ratio,
+                    return_indices,
+                    _random_samples: samples,
+                })
+            }
+            pub fn try_forward_with_indices(&self, x: &Tensor) -> Result<(Tensor, Tensor)> {
+                let samples = self._random_samples.as_ref().map(crate::Buffer::get);
+                functional::try_fractional_max_pool(
+                    x,
+                    self.kernel_size,
+                    self.output_size,
+                    self.output_ratio.as_ref(),
+                    samples.as_ref(),
+                )
+            }
+        }
+        impl Forward<&Tensor> for $name {
+            type Output = Tensor;
+            fn try_forward(&self, x: &Tensor) -> Result<Tensor> {
+                self.try_forward_with_indices(x).map(|p| p.0)
+            }
+        }
+    };
+}
+fractional_layer!(FractionalMaxPool2d, 2);
+fractional_layer!(FractionalMaxPool3d, 3);

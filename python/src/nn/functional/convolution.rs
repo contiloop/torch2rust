@@ -229,8 +229,61 @@ fn max_unpool<'py, const N: usize>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'
     r.call(|| functional::try_max_unpool(&x, &i, k.each(), s.each(), p.each(), size.as_deref()))
 }
 
+fn fractional_pool<'py, const N: usize, const PAIR: bool>(
+    r: &PythonArgs<'_, 'py>,
+) -> PyResult<Object<'py>> {
+    let x = r.tensor(0)?;
+    let k = Size::<N>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
+    let size = Optional::read(r, 2, None)?;
+    let ratio: Option<functional::ScaleFactor> = Optional::read(r, 3, None)?;
+    if N == 2 && size.is_none() && matches!(ratio, Some(functional::ScaleFactor::Single(_))) {
+        return Err(pyo3::exceptions::PyTypeError::new_err("object of type 'float' has no len()"));
+    }
+    let pair = Optional::read(r, 4, false)?;
+    let samples = r.optional_tensor(5)?;
+    let run =
+        || functional::try_fractional_max_pool(&x, k, size, ratio.as_ref(), samples.as_deref());
+    if PAIR || pair { r.call(run) } else { r.call(|| run().map(|p| p.0)) }
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(
+            Torch,
+            c"fractional_max_pool3d_with_indices",
+            [
+                "fractional_max_pool3d_with_indices(Tensor input, PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"
+            ],
+            fractional_pool::<3, true>,
+            "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"fractional_max_pool3d",
+            [
+                "fractional_max_pool3d(Tensor input, PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"
+            ],
+            fractional_pool::<3, false>,
+            "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"fractional_max_pool2d_with_indices",
+            [
+                "fractional_max_pool2d_with_indices(Tensor input, PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"
+            ],
+            fractional_pool::<2, true>,
+            "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"fractional_max_pool2d",
+            [
+                "fractional_max_pool2d(Tensor input, PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"
+            ],
+            fractional_pool::<2, false>,
+            "Indexed pooling."
+        ),
         binding!(
             Torch,
             c"max_unpool3d",

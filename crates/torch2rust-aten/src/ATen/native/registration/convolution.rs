@@ -2,6 +2,9 @@
 
 kernel_family! { convolution
     ShapeFunctions {
+        fractional_max_pool2d_output: fractional_max_pool::shape::<2>,
+        fractional_max_pool2d_backward_grad_input: fractional_max_pool::backward_shape,
+        fractional_max_pool3d_output: fractional_max_pool::shape3,
         avg_pool3d_out: average_pool3d::shape,
         avg_pool3d_backward_grad_input: average_pool3d::backward_shape,
         adaptive_max_pool2d_out: adaptive_max_pooling::shape::<2>,
@@ -137,6 +140,9 @@ kernel_family! { convolution
         convolution_backward: convolution::convolution_backward,
     }
     MetaKernels {
+        fractional_max_pool3d_backward: fractional_max_pool::backward3,
+        fractional_max_pool3d_backward_grad_input: fractional_max_pool::backward3_out,
+
         max_unpool2d: |x,i,size| max_unpooling::unpool::<2>(x,i,size,&[],&[]),
         max_unpool2d_out: |x,i,size,out| max_unpooling::write(max_unpooling::unpool::<2>(x,i,size,&[],&[])?,out),
         max_unpool3d: max_unpooling::unpool::<3>,

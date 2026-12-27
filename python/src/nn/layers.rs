@@ -68,6 +68,8 @@ fields! {
     MaxUnpool1d { kernel_size, stride, padding }
     MaxUnpool2d { kernel_size, stride, padding }
     MaxUnpool3d { kernel_size, stride, padding }
+    FractionalMaxPool2d { kernel_size, output_size, output_ratio, return_indices, _random_samples }
+    FractionalMaxPool3d { kernel_size, output_size, output_ratio, return_indices, _random_samples }
     MaxPool1d { kernel_size, stride, padding, dilation, ceil_mode }
     AvgPool1d { kernel_size, stride, padding, ceil_mode, count_include_pad }
     MaxPool3d { kernel_size, stride, padding, dilation, ceil_mode }
@@ -415,6 +417,42 @@ fn forward_max_unpool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (x, i) = (r.tensor(0)?, r.tensor(1)?);
     let size: Option<Vec<i64>> = Optional::read(r, 2, None)?;
     r.call(|| layer.try_forward_size(&x, &i, size.as_deref()))
+}
+
+fn init_fractional_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let k = required(r, 0)?;
+    let size = Optional::read(r, 1, None)?;
+    let ratio = Optional::read(r, 2, None)?;
+    let pair = Optional::read(r, 3, false)?;
+    let samples = read_weight(r, 4)?;
+    finish(r, move || nn::FractionalMaxPool2d::try_new_opts(k, size, ratio, pair, samples))
+}
+fn forward_fractional_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::FractionalMaxPool2d::load(r.self_object())?;
+    let x = r.tensor(0)?;
+    if layer.return_indices {
+        r.call(|| layer.try_forward_with_indices(&x))
+    } else {
+        r.call(|| layer.try_forward(&x))
+    }
+}
+
+fn init_fractional_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let k = required(r, 0)?;
+    let size = Optional::read(r, 1, None)?;
+    let ratio = Optional::read(r, 2, None)?;
+    let pair = Optional::read(r, 3, false)?;
+    let samples = read_weight(r, 4)?;
+    finish(r, move || nn::FractionalMaxPool3d::try_new_opts(k, size, ratio, pair, samples))
+}
+fn forward_fractional_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::FractionalMaxPool3d::load(r.self_object())?;
+    let x = r.tensor(0)?;
+    if layer.return_indices {
+        r.call(|| layer.try_forward_with_indices(&x))
+    } else {
+        r.call(|| layer.try_forward(&x))
+    }
 }
 
 fn max_pool_signature() -> String {
@@ -1338,6 +1376,12 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
             binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::MaxUnpool3d>),
         ],
     )?;
+    let mut methods = layer!(nn::FractionalMaxPool2d, forward_fractional_max_pool2d);
+    methods.push(binding!(Class,c"__init__",["__init__(PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"],init_fractional_max_pool2d));
+    pooling.add("FractionalMaxPool2d", module, "Fractional maximum pooling.", methods)?;
+    let mut methods = layer!(nn::FractionalMaxPool3d, forward_fractional_max_pool3d);
+    methods.push(binding!(Class,c"__init__",["__init__(PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"],init_fractional_max_pool3d));
+    pooling.add("FractionalMaxPool3d", module, "Fractional maximum pooling.", methods)?;
     let upsampling = file("upsampling");
     let mut methods = layer!(nn::Upsample);
     methods.push(binding!(

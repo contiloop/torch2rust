@@ -33,6 +33,14 @@ const IMAGES: &[Case] = cases! {
     "conv_transpose3d" [&[1, 1, 2, 2, 2], &[1, 1, 2, 2, 2]], |x| {
         ops::conv_transpose3d::call(&x[0], &x[1], None, &[2, 1, 1], &[0], &[1, 0, 0], 1, &[1])
     };
+    "fractional_max_pool2d" [&[1, 1, 5, 5]], |x| {
+        let samples=Tensor::from_slice(&[0.25f64,0.75],[1,1,2]);
+        ops::fractional_max_pool2d::call(&x[0], &[2,2], &[3,3], &samples).map(|p|p.0)
+    };
+    "fractional_max_pool3d" [&[1, 1, 4, 4, 4]], |x| {
+        let samples=Tensor::from_slice(&[0.25f64,0.75,0.5],[1,1,3]);
+        ops::fractional_max_pool3d::call(&x[0], &[2,2,2], &[2,2,2], &samples).map(|p|p.0)
+    };
     "max_unpool2d" [&[1, 1, 2]], |x| ops::max_unpool2d::call(&x[0], &index(&[0, 3], &[1, 1, 2]), &[2, 2]);
     "max_unpool3d" [&[1, 1, 1, 2]], |x| ops::max_unpool3d::call(&x[0], &index(&[0, 7], &[1, 1, 1, 2]), &[2, 2, 2], &[2; 3], &[0; 3]);
     "max_pool1d" [&[2, 2, 5]], |x| ops::max_pool1d::call(&x[0], &[2], &[1], &[0], &[1], false);

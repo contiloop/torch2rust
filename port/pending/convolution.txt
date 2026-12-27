@@ -20,10 +20,6 @@ cudnn_convolution_relu
 cudnn_convolution_transpose
 cudnn_grid_sampler
 cudnn_grid_sampler_backward
-fractional_max_pool2d
-fractional_max_pool2d_backward
-fractional_max_pool3d
-fractional_max_pool3d_backward
 grid_sampler
 grid_sampler_2d
 grid_sampler_2d_backward
@@ -58,10 +54,6 @@ torch.nn.functional.GRID_SAMPLE_INTERPOLATION_MODES
 torch.nn.functional.GRID_SAMPLE_PADDING_MODES
 torch.nn.functional.affine_grid
 torch.nn.functional.fold
-torch.nn.functional.fractional_max_pool2d
-torch.nn.functional.fractional_max_pool2d_with_indices
-torch.nn.functional.fractional_max_pool3d
-torch.nn.functional.fractional_max_pool3d_with_indices
 torch.nn.functional.grid_sample
 torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
@@ -79,8 +71,6 @@ torch.nn.modules.conv.Tensor
 torch.nn.modules.conv.convolution_notes
 torch.nn.modules.fold
 torch.nn.modules.pixelshuffle
-torch.nn.modules.pooling.FractionalMaxPool2d
-torch.nn.modules.pooling.FractionalMaxPool3d
 torch.nn.modules.pooling.LPPool1d
 torch.nn.modules.pooling.LPPool2d
 torch.nn.modules.pooling.LPPool3d

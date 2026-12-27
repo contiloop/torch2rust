@@ -742,3 +742,54 @@ pub fn try_max_unpool<const N: usize>(
         _ => ops::max_unpool3d::call(input, indices, &size, &stride, &padding),
     }
 }
+
+pub(crate) fn pool_ratios<const N: usize>(ratio: &ScaleFactor) -> Result<[f64; N]> {
+    match ratio {
+        ScaleFactor::Single(value) => Ok([*value; N]),
+        ScaleFactor::Multiple(values) => values
+            .as_slice()
+            .try_into()
+            .map_err(|_| torch_error!(Value, "expected {N} output ratios")),
+    }
+}
+
+pub fn try_fractional_max_pool<const N: usize>(
+    x: &Tensor,
+    k: Size<N>,
+    size: Option<Size<N>>,
+    ratio: Option<&ScaleFactor>,
+    samples: Option<&Tensor>,
+) -> Result<(Tensor, Tensor)> {
+    let shape = x.sizes();
+    let rank = shape.len();
+    torch_check!(
+        (N == 2 || N == 3) && (rank == N + 1 || rank == N + 2),
+        "fractional_max_pool{N}d: invalid input shape {shape:?}"
+    );
+    let output = if let Some(size) = size {
+        size.each()
+    } else {
+        let ratio=ratio.ok_or_else(||torch_error!(Value,"fractional_max_pool{N}d requires specifying either an output_size or an output_ratio"))?;
+        let ratios = pool_ratios::<N>(ratio)?;
+        std::array::from_fn(|d| (shape[rank - N + d] as f64 * ratios[d]) as i64)
+    };
+    let generated;
+    let samples = if let Some(t) = samples {
+        t
+    } else {
+        let batch = if rank == N + 2 { shape[0] } else { 1 };
+        generated = ops::rand::call(
+            &[batch, shape[rank - N - 1], N as i64],
+            Some(x.dtype()),
+            None,
+            Some(x.device()),
+            None,
+        )?;
+        &generated
+    };
+    if N == 2 {
+        ops::fractional_max_pool2d::call(x, &k.each(), &output, samples)
+    } else {
+        ops::fractional_max_pool3d::call(x, &k.each(), &output, samples)
+    }
+}
