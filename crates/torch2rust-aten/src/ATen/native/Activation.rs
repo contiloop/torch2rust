@@ -239,13 +239,15 @@ pub fn rrelu_with_noise_backward(
     ops::leaky_relu_backward::call(grad_output, self_or_result, slope.into(), is_result)
 }
 
+type RreluTrain = fn(&Tensor, &Tensor, (f64, f64), Option<&Generator>, &Tensor) -> Result<()>;
+
 /// Fills `noise` with the factors of the elements: random ones for those that are not positive, and
 /// otherwise 1. `out` becomes the product. The numbers go to the elements in the order of the dimensions.
 #[derive(Clone, Copy)]
 pub struct RreluKernel {
     pub allow_half: bool,
     /// Gets the input, the noise, the bounds, the generator and the output.
-    pub train: fn(&Tensor, &Tensor, (f64, f64), Option<&Generator>, &Tensor) -> Result<()>,
+    pub train: RreluTrain,
 }
 
 impl RreluKernel {

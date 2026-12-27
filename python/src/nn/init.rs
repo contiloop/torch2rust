@@ -88,9 +88,7 @@ initializers! {
     kaiming_normal_: try_kaiming_normal__opts(
         KaimingOpts { a: f64, mode: String, nonlinearity: String }
     );
-    trunc_normal_: try_trunc_normal__opts(
-        TruncNormalOpts { mean: f64, std: f64, a: f64, b: f64 }
-    );
+
 }
 
 fn signature(name: &str, options: &[(&str, String)]) -> String {
@@ -147,6 +145,9 @@ fn eye_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn dirac_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let tensor = r.tensor(0)?;
     let groups: i64 = Optional::read(r, 1, DiracOpts::default().groups)?;
+    if groups == 0 && (3..=5).contains(&tensor.dim()) {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+    }
     r.call(|| init::try_dirac__opts(&tensor, DiracOpts { groups }))
 }
 
@@ -157,6 +158,25 @@ fn sparse_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let generator: Option<Generator> = r.get(3)?;
     r.call(|| {
         init::try_sparse__opts(&tensor, sparsity, SparseOpts { std, generator: generator.as_ref() })
+    })
+}
+
+fn trunc_normal_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let tensor = r.tensor(0)?;
+    let defaults = TruncNormalOpts::default();
+    let mean = Optional::read(r, 1, defaults.mean)?;
+    let std = Optional::read(r, 2, defaults.std)?;
+    let a = Optional::read(r, 3, defaults.a)?;
+    let b = Optional::read(r, 4, defaults.b)?;
+    let generator: Option<Generator> = r.get(5)?;
+    if std == 0.0 && !tensor.is_meta() {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+    }
+    r.call(|| {
+        init::try_trunc_normal__opts(
+            &tensor,
+            TruncNormalOpts { mean, std, a, b, generator: generator.as_ref() },
+        )
     })
 }
 

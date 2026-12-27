@@ -738,6 +738,7 @@ pub fn vander(x: &Tensor, n: Option<i64>, increasing: bool) -> Result<Tensor> {
     if increasing { Ok(out) } else { ops::flip::call(&out, &[1]) }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn randint_like(
     self_: &Tensor,
     low: i64,
@@ -753,6 +754,7 @@ pub fn randint_like(
     ops::random__from::call(&result, low, Some(high), generator)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn randint_like_tensor_generator(
     self_: &Tensor,
     high: &Tensor,

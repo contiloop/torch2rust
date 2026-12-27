@@ -555,13 +555,13 @@ pub const STIRLING_TAIL: &[f64] = &[
 
 /// The asymptotic series of the digamma function, from the highest power of `1 / x²` down.
 pub const DIGAMMA_SERIES: &[f64] = &[
-    8.33333333333333333333E-2,
-    -2.10927960927960927961E-2,
-    7.57575757575757575758E-3,
-    -4.16666666666666666667E-3,
-    3.96825396825396825397E-3,
-    -8.33333333333333333333E-3,
-    8.33333333333333333333E-2,
+    0.08333333333333333,
+    -0.021092796092796094,
+    0.007575757575757576,
+    -0.004166666666666667,
+    0.003968253968253968,
+    -0.008333333333333333,
+    0.08333333333333333,
 ];
 
 /// Coefficients of the rational function in `standard_gamma_grad_one`. A row belongs to a power of `u`.
@@ -875,7 +875,7 @@ macro_rules! sampled {
 
             fn digamma_one(mut x: $T) -> $T {
                 const PI: $T = std::$T::consts::PI;
-                const PSI_10: f64 = 2.25175258906672110764;
+                const PSI_10: f64 = 2.251752589066721;
                 if x == 0.0 || (x < 0.0 && x == x.floor()) {
                     return $T::INFINITY;
                 }

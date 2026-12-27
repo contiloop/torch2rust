@@ -158,9 +158,9 @@ fn dirichlet_ratio(iter: &mut TensorIterator) -> Result<()> {
         let [gamma, sum] = inputs_as::<f64, 2>(inputs);
         let ratio = gamma / sum;
         if is_double {
-            ratio.max(f64::MIN_POSITIVE).min(1.0 - f64::EPSILON / 2.0).into()
+            (1.0 - f64::EPSILON / 2.0).min(f64::MIN_POSITIVE.max(ratio)).into()
         } else {
-            (ratio as f32).max(f32::MIN_POSITIVE).min(1.0 - f32::EPSILON / 2.0).into()
+            (1.0 - f32::EPSILON / 2.0).min(f32::MIN_POSITIVE.max(ratio as f32)).into()
         }
     })
 }

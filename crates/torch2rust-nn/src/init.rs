@@ -403,7 +403,7 @@ pub fn dirac__opts(tensor: &Tensor, opts: DiracOpts) -> Tensor {
 pub fn try_dirac__opts(tensor: &Tensor, opts: DiracOpts) -> Result<Tensor> {
     let dimensions = tensor.dim();
     torch_check_value!(
-        matches!(dimensions, 3 | 4 | 5),
+        matches!(dimensions, 3..=5),
         "Only tensors with 3, 4, or 5 dimensions are supported"
     );
     let sizes = tensor.sizes();

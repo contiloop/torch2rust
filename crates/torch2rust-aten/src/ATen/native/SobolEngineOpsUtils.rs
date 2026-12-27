@@ -38,7 +38,7 @@ pub fn bitsubseq(n: i64, pos: usize, length: usize) -> i64 {
 }
 
 #[rustfmt::skip]
-pub const POLY: [u32; MAXDIM] = [
+pub static POLY: [u32; MAXDIM] = [
     1, 3, 7, 11, 13, 19, 25, 37, 41, 47, 55, 59, 61, 67, 91, 97,
     103, 109, 115, 131, 137, 143, 145, 157, 167, 171, 185, 191, 193, 203, 211, 213,
     229, 239, 241, 247, 253, 285, 299, 301, 333, 351, 355, 357, 361, 369, 391, 397,
@@ -1368,7 +1368,7 @@ pub const POLY: [u32; MAXDIM] = [
 ];
 
 #[rustfmt::skip]
-pub const INITSOBOLSTATE: [[u32; MAXDEG]; MAXDIM] = [
+pub static INITSOBOLSTATE: [[u32; MAXDEG]; MAXDIM] = [
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],

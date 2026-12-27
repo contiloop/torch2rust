@@ -162,9 +162,7 @@ pub fn _sobol_engine_initialize_state_(sobolstate: &Tensor, dimension: i64) -> R
     let tmp = ops::clone::call(sobolstate, Some(MemoryFormat::Contiguous))?;
     let ss_cols = tmp.size(1) as usize;
     tmp.try_with_data_mut::<i64, _>(|ss| {
-        for m in 0..MAXBIT {
-            ss[m] = 1;
-        }
+        ss[..MAXBIT].fill(1);
         for d in 1..dim {
             let p = i64::from(POLY[d]);
             let m = bit_length(p) - 1;
