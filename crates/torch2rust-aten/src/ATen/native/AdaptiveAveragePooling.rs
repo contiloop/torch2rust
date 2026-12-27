@@ -236,7 +236,7 @@ pub fn adaptive_avg_pool3d_backward_out(
     );
     ops::resize_::call(grad_input, &size, None)?;
     if grad_input.numel() > 0
-        && grad_input.device().is_cpu()
+        && (grad_input.device().is_cpu() || grad_input.device().is_cuda())
         && !grad_input.is_contiguous(MemoryFormat::Contiguous)
     {
         let grad = ops::contiguous::call(grad_output, MemoryFormat::Contiguous)?;

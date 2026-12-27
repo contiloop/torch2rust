@@ -783,7 +783,7 @@ pub fn bicubic_backward_out(
     out: &Tensor,
     kernel: impl FnOnce(&Tensor) -> Result<()>,
 ) -> Result<()> {
-    if grad.sizes() == out.sizes() {
+    if out.device().is_cuda() || grad.sizes() == out.sizes() {
         return kernel(out);
     }
     crate::native::pool::with_dense_writes(out, true, kernel)
@@ -799,7 +799,8 @@ pub fn bilinear_aa_out(
 ) -> Result<()> {
     let size = out.sizes();
     let stride = out.strides();
-    if size[2] == input.sizes()[2]
+    if out.device().is_cuda()
+        || size[2] == input.sizes()[2]
         || size[2] <= 1
         || out.numel() == 0
         || (0..4).any(|d| d != 2 && size[d] > 1 && stride[d] <= stride[2])
