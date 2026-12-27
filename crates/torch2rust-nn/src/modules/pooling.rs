@@ -15,6 +15,84 @@ use crate::{Module, functional};
 use torch2rust_aten::Tensor;
 use torch2rust_c10::Result;
 
+macro_rules! max_pool_layer {
+    ($(#[$doc:meta])* $layer:ident, $options:ident, $call:ident, $n:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $layer {
+            pub kernel_size: Size<$n>,
+            pub stride: Size<$n>,
+            pub padding: Size<$n>,
+            pub dilation: Size<$n>,
+            pub ceil_mode: bool,
+        }
+
+        /// Options for a maximum pooling layer.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $options {
+            /// How far the window moves for the next element of the output. `None` is the size of the window.
+            pub stride: Option<Size<$n>>,
+            /// How far the first window begins before the image.
+            pub padding: Size<$n>,
+            /// The distance between neighbours in the window.
+            pub dilation: Size<$n>,
+            /// Whether windows may end behind the image.
+            pub ceil_mode: bool,
+        }
+
+        impl Default for $options {
+            fn default() -> $options {
+                $options {
+                    stride: None,
+                    padding: Size::All(0),
+                    dilation: Size::All(1),
+                    ceil_mode: false,
+                }
+            }
+        }
+
+        impl $layer {
+            pub fn new(kernel_size: impl Into<Size<$n>>) -> $layer {
+                $layer::new_opts(kernel_size, $options::default())
+            }
+
+            pub fn new_opts(kernel_size: impl Into<Size<$n>>, opts: $options) -> $layer {
+                let kernel_size = kernel_size.into();
+                let $options { stride, padding, dilation, ceil_mode } = opts;
+                let stride = stride.unwrap_or(kernel_size);
+                $layer { kernel_size, stride, padding, dilation, ceil_mode }
+            }
+
+            fn extra_repr(&self) -> String {
+                format!(
+                    "kernel_size={}, stride={}, padding={}, dilation={}, ceil_mode={}",
+                    self.kernel_size,
+                    self.stride,
+                    self.padding,
+                    self.dilation,
+                    python_bool(self.ceil_mode)
+                )
+            }
+        }
+
+        impl Forward<&Tensor> for $layer {
+            type Output = Tensor;
+
+            fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+                let opts = functional::$options {
+                    stride: self.stride.each().into(),
+                    padding: self.padding.each().into(),
+                    dilation: self.dilation.each().into(),
+                    ceil_mode: self.ceil_mode,
+                };
+                functional::$call(input, self.kernel_size.each(), opts)
+            }
+        }
+    };
+}
+max_pool_layer!(MaxPool1d, MaxPool1dOpts, try_max_pool1d_opts, 1);
+max_pool_layer!(
 /// The largest element in each window of an image. The input has the shape `(N, C, H, W)` or `(C, H, W)`.
 ///
 /// ```
@@ -29,75 +107,75 @@ use torch2rust_c10::Result;
 /// let opts = MaxPool2dOpts { stride: Some([2, 1].into()), ..Default::default() };
 /// assert_eq!(MaxPool2d::new_opts([3, 2], opts).forward(&x).shape()[..], [20, 16, 24, 31]);
 /// ```
+MaxPool2d, MaxPool2dOpts, try_max_pool2d_opts, 2);
+
+/// Average pooling over a signal.
 #[derive(Debug, Module)]
 #[module(extra_repr)]
-pub struct MaxPool2d {
-    pub kernel_size: Size<2>,
-    pub stride: Size<2>,
-    pub padding: Size<2>,
-    pub dilation: Size<2>,
+pub struct AvgPool1d {
+    pub kernel_size: Size<1>,
+    pub stride: Size<1>,
+    pub padding: Size<1>,
     pub ceil_mode: bool,
+    pub count_include_pad: bool,
 }
 
-/// Optional arguments of [`MaxPool2d::new`].
+/// Optional arguments of [`AvgPool1d::new`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MaxPool2dOpts {
+pub struct AvgPool1dOpts {
     /// How far the window moves for the next element of the output. `None` is the size of the window.
-    pub stride: Option<Size<2>>,
+    pub stride: Option<Size<1>>,
     /// How far the first window begins before the image.
-    pub padding: Size<2>,
-    /// The distance between neighbours in the window.
-    pub dilation: Size<2>,
+    pub padding: Size<1>,
     /// Whether windows may end behind the image.
     pub ceil_mode: bool,
+    /// Whether the zeros of the padding count as elements.
+    pub count_include_pad: bool,
 }
 
-impl Default for MaxPool2dOpts {
-    fn default() -> MaxPool2dOpts {
-        MaxPool2dOpts {
+impl Default for AvgPool1dOpts {
+    fn default() -> AvgPool1dOpts {
+        AvgPool1dOpts {
             stride: None,
             padding: Size::All(0),
-            dilation: Size::All(1),
             ceil_mode: false,
+            count_include_pad: true,
         }
     }
 }
 
-impl MaxPool2d {
-    pub fn new(kernel_size: impl Into<Size<2>>) -> MaxPool2d {
-        MaxPool2d::new_opts(kernel_size, MaxPool2dOpts::default())
+impl AvgPool1d {
+    pub fn new(kernel_size: impl Into<Size<1>>) -> AvgPool1d {
+        AvgPool1d::new_opts(kernel_size, AvgPool1dOpts::default())
     }
 
-    pub fn new_opts(kernel_size: impl Into<Size<2>>, opts: MaxPool2dOpts) -> MaxPool2d {
-        let kernel_size = kernel_size.into();
-        let MaxPool2dOpts { stride, padding, dilation, ceil_mode } = opts;
-        let stride = stride.unwrap_or(kernel_size);
-        MaxPool2d { kernel_size, stride, padding, dilation, ceil_mode }
+    pub fn new_opts(kernel_size: impl Into<Size<1>>, opts: AvgPool1dOpts) -> AvgPool1d {
+        let kernel_size = Size::Each(kernel_size.into().each());
+        let AvgPool1dOpts { stride, padding, ceil_mode, count_include_pad } = opts;
+        let stride = Size::Each(stride.unwrap_or(kernel_size).each());
+        let padding = Size::Each(padding.each());
+        AvgPool1d { kernel_size, stride, padding, ceil_mode, count_include_pad }
     }
 
     fn extra_repr(&self) -> String {
         format!(
-            "kernel_size={}, stride={}, padding={}, dilation={}, ceil_mode={}",
-            self.kernel_size,
-            self.stride,
-            self.padding,
-            self.dilation,
-            python_bool(self.ceil_mode)
+            "kernel_size={}, stride={}, padding={}",
+            self.kernel_size, self.stride, self.padding
         )
     }
 }
 
-impl Forward<&Tensor> for MaxPool2d {
+impl Forward<&Tensor> for AvgPool1d {
     type Output = Tensor;
 
     fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
-        let opts = functional::MaxPool2dOpts {
+        let opts = functional::AvgPool1dOpts {
             stride: self.stride.each().into(),
             padding: self.padding.each().into(),
-            dilation: self.dilation.each().into(),
             ceil_mode: self.ceil_mode,
+            count_include_pad: self.count_include_pad,
         };
-        functional::try_max_pool2d_opts(input, self.kernel_size.each(), opts)
+        functional::try_avg_pool1d_opts(input, self.kernel_size.each(), opts)
     }
 }
 

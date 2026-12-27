@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The functions behind the layers, for models that keep no layer for them."""
 
-from .. import _C
+from .. import _C, avg_pool1d
 from .._C._nn import avg_pool2d, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (
     adaptive_avg_pool1d,
@@ -23,6 +23,9 @@ from .._C._nn_functional import (
     layer_norm,
     leaky_relu,
     log_softmax,
+    max_pool1d,
+    max_pool1d_with_indices,
+    max_pool2d_with_indices,
     max_pool2d,
     mse_loss,
     multi_head_attention_forward,

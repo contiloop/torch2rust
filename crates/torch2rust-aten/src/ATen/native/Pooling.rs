@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Pooling.cpp (missing: pooling over one and three dimensions)
+//   partial aten/src/ATen/native/Pooling.cpp (missing: adaptive maximum and three-dimensional pooling)
 
 //! Poolings that consist of others.
 
@@ -30,4 +30,68 @@ pub fn max_pool2d(
 ) -> Result<Tensor> {
     ops::max_pool2d_with_indices::call(self_, kernel_size, stride, padding, dilation, ceil_mode)
         .map(|(output, _)| output)
+}
+
+fn pool1d_args(
+    input: &Tensor,
+    kernel: &[i64],
+    stride: &[i64],
+    padding: &[i64],
+) -> Result<(i64, i64, i64)> {
+    let dim = input.dim();
+    torch_check!((2..4).contains(&dim), "Expected 2D or 3D tensor, but got {dim}D tensor");
+    let stride = if stride.is_empty() { kernel } else { stride };
+    torch_check!(
+        kernel.len() == 1 && stride.len() == 1 && padding.len() == 1,
+        "pool1d: kernel_size, stride and padding must each contain one integer"
+    );
+    Ok((kernel[0], stride[0], padding[0]))
+}
+
+pub fn avg_pool1d(
+    input: &Tensor,
+    kernel: &[i64],
+    stride: &[i64],
+    padding: &[i64],
+    ceil_mode: bool,
+    count_include_pad: bool,
+) -> Result<Tensor> {
+    let (k, s, p) = pool1d_args(input, kernel, stride, padding)?;
+    let x = ops::unsqueeze::call(input, -2)?;
+    let y =
+        ops::avg_pool2d::call(&x, &[1, k], &[1, s], &[0, p], ceil_mode, count_include_pad, None)?;
+    ops::squeeze_dim::call(&y, -2)
+}
+
+pub fn max_pool1d_with_indices(
+    input: &Tensor,
+    kernel: &[i64],
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    ceil_mode: bool,
+) -> Result<(Tensor, Tensor)> {
+    let (k, s, p) = pool1d_args(input, kernel, stride, padding)?;
+    torch_check!(dilation.len() == 1, "max_pool1d: dilation must contain one integer");
+    let x = ops::unsqueeze::call(input, -2)?;
+    let (y, i) = ops::max_pool2d_with_indices::call(
+        &x,
+        &[1, k],
+        &[1, s],
+        &[0, p],
+        &[1, dilation[0]],
+        ceil_mode,
+    )?;
+    Ok((ops::squeeze_dim::call(&y, -2)?, ops::squeeze_dim::call(&i, -2)?))
+}
+
+pub fn max_pool1d(
+    input: &Tensor,
+    kernel: &[i64],
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    ceil_mode: bool,
+) -> Result<Tensor> {
+    max_pool1d_with_indices(input, kernel, stride, padding, dilation, ceil_mode).map(|pair| pair.0)
 }

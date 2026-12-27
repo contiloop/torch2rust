@@ -8,6 +8,14 @@ pub use torch2rust_aten::functions::{
     try_max_pool2d_opts, try_max_pool2d_with_indices, try_max_pool2d_with_indices_opts,
 };
 
+pub use torch2rust_aten::options::{AvgPool1dOpts, MaxPool1dOpts, MaxPool1dWithIndicesOpts};
+
+pub use torch2rust_aten::functions::{
+    avg_pool1d, avg_pool1d_opts, max_pool1d, max_pool1d_opts, max_pool1d_with_indices,
+    max_pool1d_with_indices_opts, try_avg_pool1d, try_avg_pool1d_opts, try_max_pool1d,
+    try_max_pool1d_opts, try_max_pool1d_with_indices, try_max_pool1d_with_indices_opts,
+};
+
 // Convolutions.
 
 macro_rules! convolutions {

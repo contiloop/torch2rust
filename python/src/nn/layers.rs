@@ -62,6 +62,8 @@ fields! {
         in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
         bias
     }
+    MaxPool1d { kernel_size, stride, padding, dilation, ceil_mode }
+    AvgPool1d { kernel_size, stride, padding, ceil_mode, count_include_pad }
     MaxPool2d { kernel_size, stride, padding, dilation, ceil_mode }
     AvgPool2d { kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override }
     AdaptiveAvgPool2d { output_size }
@@ -354,6 +356,44 @@ fn max_pool_signature() -> String {
         default_of(opts.dilation),
         default_of(opts.ceil_mode)
     )
+}
+
+fn init_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = nn::MaxPool1dOpts::default();
+    let return_indices = Optional::read(r, 4, false)?;
+    let opts = nn::MaxPool1dOpts {
+        stride: Optional::read(r, 1, opts.stride)?,
+        padding: Optional::read(r, 2, opts.padding)?,
+        dilation: Optional::read(r, 3, opts.dilation)?,
+        ceil_mode: Optional::read(r, 5, opts.ceil_mode)?,
+    };
+    let size: Size<1> = required(r, 0)?;
+    finish(r, move || Ok(nn::MaxPool1d::new_opts(size, opts)))?;
+    r.self_object().setattr("return_indices", return_indices)?;
+    none(r.py())
+}
+
+/// The layer in Rust has only the first of the two results.
+fn forward_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    if !layer.getattr("return_indices")?.is_truthy()? {
+        return forward::<nn::MaxPool1d>(r);
+    }
+    let settings = PyDict::new(r.py());
+    for name in ["stride", "padding", "dilation", "ceil_mode", "return_indices"] {
+        settings.set_item(name, layer.getattr(name)?)?;
+    }
+    let function = r.py().import("torch2rust.nn.functional")?.getattr("max_pool1d")?;
+    function.call((r.required(0)?, layer.getattr("kernel_size")?), Some(&settings))
+}
+
+options! {
+    nn::AvgPool1dOpts { stride, padding, ceil_mode, count_include_pad }
+}
+
+fn init_avg_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (size, opts): (Size<1>, _) = (required(r, 0)?, Options::read(r, 1)?);
+    finish(r, move || Ok(nn::AvgPool1d::new_opts(size, opts)))
 }
 
 fn init_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -945,11 +985,19 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     padding_layer!(ZeroPad3d, 6, &constant, "__init__(PyObject* padding)");
     let pooling = file("pooling");
     let base = pooling.add("_MaxPoolNd", module, "What all max poolings are.\n", Vec::new())?;
+    let mut methods = layer!(nn::MaxPool1d, forward_max_pool1d);
+    methods.push(binding!(Class, c"__init__", max_pool_signature, init_max_pool1d, ""));
+    let doc = "The largest element of each window. `stride` is `kernel_size` if it is not given.\n";
+    pooling.add("MaxPool1d", &base, doc, methods)?;
     let mut methods = layer!(nn::MaxPool2d, forward_max_pool2d);
     methods.push(binding!(Class, c"__init__", max_pool_signature, init_max_pool2d, ""));
     let doc = "The largest element of each window. `stride` is `kernel_size` if it is not given.\n";
     pooling.add("MaxPool2d", &base, doc, methods)?;
     let base = pooling.add("_AvgPoolNd", module, "What all average poolings are.\n", Vec::new())?;
+    let mut methods = layer!(nn::AvgPool1d);
+    methods.push(init!("PyObject* kernel_size", nn::AvgPool1dOpts, init_avg_pool1d));
+    let doc = "The mean of each window. `stride` is `kernel_size` if it is not given.\n";
+    pooling.add("AvgPool1d", &base, doc, methods)?;
     let mut methods = layer!(nn::AvgPool2d);
     methods.push(init!("PyObject* kernel_size", nn::AvgPool2dOpts, init_avg_pool2d));
     let doc = "The mean of each window. `stride` is `kernel_size` if it is not given.\n";

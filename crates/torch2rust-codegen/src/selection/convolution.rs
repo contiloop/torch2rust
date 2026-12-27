@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+avg_pool1d max_pool1d max_pool1d_with_indices
 conv3d conv_transpose1d conv_transpose2d conv_transpose3d
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
 adaptive_avg_pool1d adaptive_avg_pool3d adaptive_avg_pool3d_backward
