@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Layers that make images smaller."""
 
-from ... import _C
+from ... import _C, Tensor
+from .module import Module
 from ..._C._modules import (
     AdaptiveAvgPool1d,
     AdaptiveAvgPool2d,

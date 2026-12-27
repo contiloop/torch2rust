@@ -1,6 +1,0 @@
-torch.nn.modules.conv.Module
-torch.nn.modules.conv.Parameter
-torch.nn.modules.conv.Tensor
-torch.nn.modules.conv.convolution_notes
-torch.nn.modules.pooling.Module
-torch.nn.modules.pooling.Tensor

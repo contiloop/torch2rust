@@ -72,6 +72,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         }
         functions.add(name, mapping)?;
     }
+    super::helpers::init(module, &functions)?;
     for binding in bindings() {
         let function = binding.function(module.py(), "torch2rust.nn.functional")?;
         functions.add(binding.name(), function)?;

@@ -2,6 +2,8 @@
 """Neural networks: the class ``Module``, layers, losses, and the functions behind them."""
 
 from .. import _C
+from .._C import factory_kwargs
+from . import common_types
 from .modules.padding import (
     ConstantPad1d,
     ReflectionPad1d,

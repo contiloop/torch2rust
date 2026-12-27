@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The functions behind the layers, for models that keep no layer for them."""
 
-from .. import _C, avg_pool1d, bilinear
+from .. import Tensor, _C, avg_pool1d, bilinear
 from .._C._VariableFunctions import celu_, hardshrink, prelu, selu_, threshold_
 from .._C._nn import avg_pool2d, avg_pool3d, elu_, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._VariableFunctions import channel_shuffle, native_channel_shuffle, conv_tbc, pixel_shuffle, pixel_unshuffle
@@ -11,6 +11,7 @@ from .._C._nn_functional import (
     GRID_SAMPLE_PADDING_MODES,
     affine_grid,
     grid_sample,
+    BroadcastingList1, BroadcastingList2, BroadcastingList3, ScalingType, SwizzleType, assert_int_or_pair,
     adaptive_max_pool1d,
     adaptive_max_pool1d_with_indices,
     adaptive_max_pool2d,
@@ -105,6 +106,29 @@ from .._C._nn_functional import (
 )
 from .._C._VariableFunctions import conv3d, conv_transpose1d, conv_transpose2d, conv_transpose3d
 from .._C._VariableFunctions import conv1d, conv2d, cosine_similarity, pairwise_distance, pdist, relu_, rrelu_
+
+
+reproducibility_notes = {'forward_reproducibility_note': 'This operation may behave nondeterministically when given tensors on '
+                                 'a CUDA device. See :doc:`/notes/randomness` for more information.',
+ 'backward_reproducibility_note': 'This operation may produce nondeterministic gradients when given '
+                                  'tensors on a CUDA device. See :doc:`/notes/randomness` for more '
+                                  'information.',
+ 'cudnn_reproducibility_note': 'In some circumstances when given tensors on a CUDA device and using '
+                               'CuDNN, this operator may select a nondeterministic algorithm to '
+                               'increase performance. If this is undesirable, you can try to make the '
+                               'operation deterministic (potentially at a performance cost) by setting '
+                               '``torch.backends.cudnn.deterministic = True``. See '
+                               ':doc:`/notes/randomness` for more information.'}
+
+tf32_notes = {'tf32_note': 'This operator supports :ref:`TensorFloat32<tf32_on_ampere>`.'}
+
+sparse_support_notes = {'sparse_beta_warning': '\n'
+                        '.. warning::\n'
+                        '    Sparse support is a beta feature and some layout(s)/dtype/device '
+                        'combinations may not be supported,\n'
+                        '    or may not have autograd support. If you notice missing functionality '
+                        'please\n'
+                        '    open a feature request.'}
 
 
 def __getattr__(name):

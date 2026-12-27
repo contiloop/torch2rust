@@ -78,17 +78,7 @@ torch.nn.attention.bias
 torch.nn.attention.experimental
 torch.nn.attention.varlen
 torch.nn.backends
-torch.nn.common_types
 torch.nn.cpp
-torch.nn.factory_kwargs
-torch.nn.functional.BroadcastingList1
-torch.nn.functional.ScalingType
-torch.nn.functional.SwizzleType
-torch.nn.functional.Tensor
-torch.nn.functional.assert_int_or_pair
-torch.nn.functional.reproducibility_notes
-torch.nn.functional.sparse_support_notes
-torch.nn.functional.tf32_notes
 torch.nn.grad
 torch.nn.modules.batchnorm.sync_batch_norm
 torch.nn.modules.container.Container
