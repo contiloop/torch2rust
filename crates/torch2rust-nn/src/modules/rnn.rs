@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/rnn.py (missing: sequence layers)
+//   partial torch/nn/modules/rnn.py (missing: packed sequences, serialization helpers)
 
 use crate::functional::rnn::{Mode, State, Weights};
 use crate::{Forward, Module, Parameter, init};
@@ -120,5 +120,233 @@ impl Forward<(&Tensor, Option<(&Tensor, &Tensor)>)> for LSTMCell {
     fn try_forward(&self, (x, h): (&Tensor, Option<(&Tensor, &Tensor)>)) -> Result<Self::Output> {
         let (y, c) = self.apply(x, h.map(|(h, c)| (h, Some(c))))?;
         Ok((y, c.expect("LSTM cell state")))
+    }
+}
+
+use crate::{Member, ModuleField, Training};
+use torch2rust_c10::{torch_check_value, torch_warn};
+
+/// Each direction registers its own parameters directly on the parent layer.
+#[derive(Debug)]
+pub struct RecurrentWeights(pub Vec<Vec<(String, Parameter)>>);
+
+impl ModuleField for RecurrentWeights {
+    fn visit<'a>(&'a self, _: &str, visit: &mut dyn FnMut(&str, Member<'a>)) {
+        for (name, p) in self.0.iter().flatten() {
+            visit(name, Member::Parameter(p));
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct RecurrentBase {
+    pub input_size: i64,
+    pub hidden_size: i64,
+    pub num_layers: i64,
+    pub bias: bool,
+    pub batch_first: bool,
+    pub dropout: f64,
+    pub bidirectional: bool,
+    pub proj_size: i64,
+    pub training: Training,
+    pub weights: RecurrentWeights,
+}
+
+impl ModuleField for RecurrentBase {
+    fn visit<'a>(&'a self, name: &str, visit: &mut dyn FnMut(&str, Member<'a>)) {
+        self.training.visit(name, visit);
+        self.weights.visit(name, visit);
+    }
+}
+
+impl RecurrentBase {
+    pub(crate) fn directions(&self) -> i64 {
+        if self.bidirectional { 2 } else { 1 }
+    }
+    pub(crate) fn output_size(&self) -> i64 {
+        if self.proj_size > 0 { self.proj_size } else { self.hidden_size }
+    }
+
+    fn allocate(
+        &mut self,
+        mode: Mode<'_>,
+        device: Option<Device>,
+        dtype: Option<ScalarType>,
+    ) -> Result<()> {
+        if let Mode::Simple(s) = mode {
+            torch_check_value!(
+                matches!(s, "tanh" | "relu"),
+                "Unknown nonlinearity '{s}'. Select from 'tanh' or 'relu'."
+            );
+        }
+        torch_check_value!(
+            (0.0..=1.0).contains(&self.dropout),
+            "dropout should be a number in range [0, 1] representing the probability of an element being zeroed"
+        );
+        if self.dropout > 0.0 && self.num_layers == 1 {
+            torch_warn!(
+                "dropout option adds dropout after all but last recurrent layer, so non-zero dropout expects num_layers greater than 1, but got dropout={} and num_layers=1",
+                super::python_float(self.dropout)
+            );
+        }
+        torch_check_value!(self.input_size > 0, "input_size must be greater than zero");
+        torch_check_value!(self.hidden_size > 0, "hidden_size must be greater than zero");
+        torch_check_value!(self.num_layers > 0, "num_layers must be greater than zero");
+        torch_check_value!(
+            self.proj_size >= 0,
+            "proj_size should be a positive integer or zero to disable projections"
+        );
+        torch_check_value!(
+            self.proj_size < self.hidden_size,
+            "proj_size has to be smaller than hidden_size"
+        );
+        let width = mode.gates() * self.hidden_size;
+        for layer in 0..self.num_layers {
+            let input =
+                if layer == 0 { self.input_size } else { self.output_size() * self.directions() };
+            for direction in 0..self.directions() {
+                let suffix = if direction == 0 { "" } else { "_reverse" };
+                let mut params = Vec::new();
+                let mut push = |key: &str, shape: &[i64]| -> Result<()> {
+                    let p = Parameter::try_new(ops::empty::call(
+                        shape, dtype, None, device, None, None,
+                    )?)?;
+                    params.push((format!("{key}_l{layer}{suffix}"), p));
+                    Ok(())
+                };
+                push("weight_ih", &[width, input])?;
+                push("weight_hh", &[width, self.output_size()])?;
+                if self.bias {
+                    push("bias_ih", &[width])?;
+                    push("bias_hh", &[width])?;
+                }
+                if self.proj_size > 0 {
+                    push("weight_hr", &[self.proj_size, self.hidden_size])?;
+                }
+                self.weights.0.push(params);
+            }
+        }
+        Ok(())
+    }
+
+    fn extra_repr(&self) -> String {
+        let mut s = format!("{}, {}", self.input_size, self.hidden_size);
+        if self.proj_size != 0 {
+            s.push_str(&format!(", proj_size={}", self.proj_size));
+        }
+        if self.num_layers != 1 {
+            s.push_str(&format!(", num_layers={}", self.num_layers));
+        }
+        if !self.bias {
+            s.push_str(", bias=False");
+        }
+        if self.batch_first {
+            s.push_str(", batch_first=True");
+        }
+        if self.dropout != 0.0 {
+            s.push_str(&format!(", dropout={}", super::python_float(self.dropout)));
+        }
+        if self.bidirectional {
+            s.push_str(", bidirectional=True");
+        }
+        s
+    }
+}
+
+macro_rules! sequence {
+    ($name:ident, $opts:ident, $output:ty, $mode:expr, $($field:ident: $ty:ty = $default:expr),*) => {
+        #[derive(Debug,Clone)]
+        pub struct $opts {
+            pub num_layers: i64,
+            pub bias: bool,
+            pub batch_first: bool,
+            pub dropout: f64,
+            pub bidirectional: bool,
+            $(pub $field: $ty,)*
+            pub device: Option<Device>,
+            pub dtype: Option<ScalarType>,
+        }
+
+        impl Default for $opts {
+            fn default() -> Self {
+                Self {
+                    num_layers: 1, bias: true, batch_first: false, dropout: 0.0,
+                    bidirectional: false, device: None, dtype: None,
+                    $($field: $default,)*
+                }
+            }
+        }
+
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $name {
+            pub base: RecurrentBase,
+            pub mode: String,
+        }
+
+        impl std::ops::Deref for $name {
+            type Target = RecurrentBase;
+            fn deref(&self) -> &Self::Target { &self.base }
+        }
+
+        impl $name {
+            constructors!($opts);
+            pub fn try_uninit_opts(input_size: i64, hidden_size: i64, opts: $opts) -> Result<Self> {
+                let (mode, proj_size) = ($mode)(&opts);
+                let mut base = RecurrentBase {
+                    input_size, hidden_size, proj_size, num_layers: opts.num_layers,
+                    bias: opts.bias, batch_first: opts.batch_first, dropout: opts.dropout,
+                    bidirectional: opts.bidirectional, training: Training::default(),
+                    weights: RecurrentWeights(Vec::new()),
+                };
+                base.allocate(mode_of(&mode), opts.device, opts.dtype)?;
+                Ok(Self { base, mode })
+            }
+            fn extra_repr(&self) -> String { self.base.extra_repr() }
+        }
+
+        impl Forward<&Tensor> for $name {
+            type Output = $output;
+            fn try_forward(&self, x: &Tensor) -> Result<Self::Output> { self.try_forward((x, None)) }
+        }
+    }
+}
+
+fn mode_of(mode: &str) -> Mode<'_> {
+    match mode {
+        "LSTM" => Mode::Lstm,
+        "GRU" => Mode::Gru,
+        "RNN_TANH" => Mode::Simple("tanh"),
+        "RNN_RELU" => Mode::Simple("relu"),
+        s => Mode::Simple(s),
+    }
+}
+
+sequence!(GRU, GRUOpts, (Tensor, Tensor), |_: &GRUOpts| (String::from("GRU"), 0),);
+sequence!(LSTM,LSTMOpts,(Tensor,(Tensor,Tensor)),|o:&LSTMOpts|(String::from("LSTM"),o.proj_size),proj_size:i64=0);
+sequence!(RNN,RNNOpts,(Tensor,Tensor),|o:&RNNOpts|{
+    let mode=match o.nonlinearity.as_str(){"tanh"=>"RNN_TANH","relu"=>"RNN_RELU",s=>s};
+    (String::from(mode),0)
+},nonlinearity:String="tanh".into());
+
+macro_rules! simple_sequence {
+    ($name:ident) => {
+        impl Forward<(&Tensor, Option<&Tensor>)> for $name {
+            type Output = (Tensor, Tensor);
+            fn try_forward(&self, (x, h): (&Tensor, Option<&Tensor>)) -> Result<Self::Output> {
+                let (y, (h, _)) = self.base.sequence(mode_of(&self.mode), x, h, None)?;
+                Ok((y, h))
+            }
+        }
+    };
+}
+simple_sequence!(RNN);
+simple_sequence!(GRU);
+
+impl Forward<(&Tensor, Option<(&Tensor, &Tensor)>)> for LSTM {
+    type Output = (Tensor, (Tensor, Tensor));
+    fn try_forward(&self, (x, hx): (&Tensor, Option<(&Tensor, &Tensor)>)) -> Result<Self::Output> {
+        let (y, (h, c)) = self.base.sequence(Mode::Lstm, x, hx.map(|v| v.0), hx.map(|v| v.1))?;
+        Ok((y, (h, c.expect("LSTM cell state"))))
     }
 }

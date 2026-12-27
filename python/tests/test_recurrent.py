@@ -73,3 +73,35 @@ def test_cell_errors(name, shape):
         return type(exc.value), str(exc.value)
 
     assert error(torch) == error(torch2rust)
+
+
+@pytest.mark.parametrize("name", ["LSTM", "GRU", "RNN"])
+@pytest.mark.parametrize("batched", [False, True])
+@pytest.mark.parametrize("supplied", [False, True])
+def test_sequence(name, batched, supplied):
+    import torch2rust
+
+    args = name, batched, supplied, sequence_options(name, batched, supplied)
+    check_values(run(torch, *args), run(torch2rust, *args))
+
+
+def sequence_options(name, batched, supplied):
+    opts = dict(num_layers=2, bidirectional=True, batch_first=batched, bias=supplied)
+    if name == "LSTM":
+        opts["proj_size"] = 2
+    if name == "RNN":
+        opts["nonlinearity"] = "relu"
+    return opts
+
+
+@pytest.mark.parametrize("name", ["LSTM", "GRU", "RNN"])
+@pytest.mark.parametrize("opts", [dict(num_layers=0), dict(dropout=1.2)])
+def test_sequence_errors(name, opts):
+    import torch2rust
+
+    def error(m):
+        with pytest.raises(Exception) as exc:
+            getattr(m.nn, name)(3, 4, **opts)
+        return type(exc.value), str(exc.value)
+
+    assert error(torch) == error(torch2rust)

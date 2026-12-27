@@ -3,7 +3,7 @@
 
 from ... import _C, Tensor
 from ..parameter import Parameter
-from ..._C._modules import GRUCell, LSTMCell, RNNCell, RNNCellBase
+from ..._C._modules import GRU, GRUCell, LSTM, LSTMCell, RNN, RNNBase, RNNCell, RNNCellBase
 
 
 def __getattr__(name):
