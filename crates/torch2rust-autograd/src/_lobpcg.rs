@@ -26,6 +26,9 @@ pub struct LobpcgStep<'a> {
     pub largest: bool,
     pub method: &'a str,
     pub norms: [f64; 3],
+    pub ortho: Option<&'a LobpcgOrthoOpts>,
+    pub ortho_iteration: (i64, i64),
+    pub ortho_errors: &'a [(String, f64)],
     pub x: &'a Tensor,
     pub e: &'a Tensor,
     pub r: &'a Tensor,
@@ -147,6 +150,22 @@ fn svqb(mut u: Tensor, b: Option<&Tensor>, drop: bool, tau: f64) -> Result<Tenso
     u.try_mul(&scale)?.try_matmul(&z.try_mul(&ops::rsqrt::call(&e)?)?)
 }
 
+/// Effective orthogonalization parameters observed by a tracker.
+pub struct LobpcgOrthoOpts {
+    pub i_max: i64,
+    pub j_max: i64,
+    pub tol: f64,
+    pub tol_drop: f64,
+    pub tol_replace: f64,
+    pub use_drop: bool,
+}
+
+#[derive(Default)]
+struct Diagnostics {
+    iteration: (i64, i64),
+    errors: Vec<(String, f64)>,
+}
+
 struct Worker<'a> {
     a: &'a Tensor,
     b: Option<&'a Tensor>,
@@ -158,30 +177,40 @@ struct Worker<'a> {
 }
 
 impl Worker<'_> {
-    fn ortho(&self, mut u: Tensor, v: &Tensor) -> Result<Tensor> {
-        let opts = self.opts;
-        let tol = opts.ortho_tol.unwrap_or(self.tol);
+    fn ortho(
+        &self,
+        mut u: Tensor,
+        v: &Tensor,
+        opts: &LobpcgOrthoOpts,
+        diagnostics: &mut Diagnostics,
+    ) -> Result<Tensor> {
         let bv_norm = norm(&mm(self.b, v)?)?;
         let vt = mt(v)?;
-        for _ in 0..opts.ortho_i_max.unwrap_or(3) {
+        for i in 0..opts.i_max {
+            diagnostics.iteration.0 = i;
             u = u.try_sub(&v.try_matmul(&vt.try_matmul(&mm(self.b, &u)?)?)?)?;
-            for j in 0..opts.ortho_j_max.unwrap_or(3) {
-                let tau = if opts.ortho_use_drop && j == 0 {
-                    opts.ortho_tol_drop
-                } else {
-                    opts.ortho_tol_replace
-                };
-                u = svqb(u, self.b, opts.ortho_use_drop && j > 0, tau.unwrap_or(self.tol))?;
+            for j in 0..opts.j_max {
+                diagnostics.iteration.1 = j;
+                let tau = if opts.use_drop && j == 0 { opts.tol_drop } else { opts.tol_replace };
+                u = svqb(u, self.b, opts.use_drop && j > 0, tau)?;
                 if u.numel() == 0 {
                     return Ok(u);
                 }
                 let bu = mm(self.b, &u)?;
                 let g = mt(&u)?.try_matmul(&bu)?;
-                if norm(&g.try_sub(&eye(&g)?)?)? / (norm(&bu)? * norm(&u)?) < tol {
+                let error = norm(&g.try_sub(&eye(&g)?)?)? / (norm(&bu)? * norm(&u)?);
+                if self.opts.tracker.is_some() {
+                    diagnostics.errors.push((format!("ortho_UBUmI_rerr[{i}, {j}]"), error));
+                }
+                if error < opts.tol {
                     break;
                 }
             }
-            if norm(&vt.try_matmul(&mm(self.b, &u)?)?)? / (bv_norm * norm(&u)?) < tol {
+            let error = norm(&vt.try_matmul(&mm(self.b, &u)?)?)? / (bv_norm * norm(&u)?);
+            if self.opts.tracker.is_some() {
+                diagnostics.errors.push((format!("ortho_VBU_rerr[{i}]"), error));
+            }
+            if error < opts.tol {
                 break;
             }
             if u.try_size(1)? + v.try_size(1)? > self.a.try_size(0)? {
@@ -204,6 +233,14 @@ impl Worker<'_> {
         let (a, b, n) = (self.a, self.b, self.n);
         let largest = self.opts.largest.unwrap_or(true);
         let ortho = self.opts.method.unwrap_or("ortho") == "ortho";
+        let params = ortho.then(|| LobpcgOrthoOpts {
+            i_max: self.opts.ortho_i_max.unwrap_or(3),
+            j_max: self.opts.ortho_j_max.unwrap_or(3),
+            tol: self.opts.ortho_tol.unwrap_or(self.tol),
+            tol_drop: self.opts.ortho_tol_drop.unwrap_or(self.tol),
+            tol_replace: self.opts.ortho_tol_replace.unwrap_or(self.tol),
+            use_drop: self.opts.ortho_use_drop,
+        });
         let xnorm = norm(&x)?;
         if xnorm == 0.0 {
             return Err(torch_error!(Runtime, "zero to a negative power"));
@@ -270,7 +307,12 @@ impl Worker<'_> {
             ops::copy_::call(&take(&s, n, np)?, &p, false)?;
             let v = take(&s, 0, n + np)?;
             let residual = rest(&r, if step == 0 { 0 } else { nc })?;
-            let w = if ortho { self.ortho(residual, &v)? } else { mm(self.opts.ik, &residual)? };
+            let mut diagnostics = Diagnostics::default();
+            let w = if let Some(params) = &params {
+                self.ortho(residual, &v, params, &mut diagnostics)?
+            } else {
+                mm(self.opts.ik, &residual)?
+            };
             end = n + np + w.try_size(1)?;
             ops::copy_::call(&take(&s, n + np, end - n - np)?, &w, false)?;
             step += 1;
@@ -289,6 +331,9 @@ impl Worker<'_> {
                     largest,
                     method: self.opts.method.unwrap_or("ortho"),
                     norms: [xnorm, anorm, bnorm],
+                    ortho: params.as_ref(),
+                    ortho_iteration: diagnostics.iteration,
+                    ortho_errors: &diagnostics.errors,
                     x: &x,
                     e: &e,
                     r: &r,

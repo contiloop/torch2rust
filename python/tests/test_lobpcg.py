@@ -76,3 +76,54 @@ def errors(m):
 
 def test_errors():
     assert list(errors(torch2rust)) == list(errors(torch))
+
+
+def tracker_history(m, method):
+    gen = torch.Generator().manual_seed(116)
+    raw = torch.randn(2, 9, 9, dtype=torch.float64, generator=gen)
+    a = raw.mT @ raw + torch.eye(9)
+    x = torch.randn(2, 9, 2, dtype=torch.float64, generator=gen)
+    if m is not torch:
+        a, x = from_torch(a), from_torch(x)
+    workers = {}
+    history = []
+
+    def track(w):
+        i = w.iparams["batch_index"]
+        previous = workers.setdefault(i, (w, w.ivars, w.fvars, w.bvars, w.tvars))
+        assert all(old is new for old, new in zip(previous, (w, w.ivars, w.fvars, w.bvars, w.tvars)))
+        assert w.tracker is track
+        assert w.method == method
+        assert w.B is None and w.iK is None
+        w.bvars["visited"] = w.ivars["istep"] == 1 or w.bvars["visited"]
+        history.append((dict(w.iparams), dict(w.fparams), dict(w.bparams), dict(w.ivars),
+                        dict(w.fvars), dict(w.bvars), to_torch(w.tvars["rerr"]).clone(),
+                        to_torch(w.R).clone()))
+        if w.ivars["istep"] == 2:
+            w.bvars["force_stop"] = True
+
+    m.lobpcg(a, X=x, method=method, niter=8, tracker=track,
+             ortho_iparams={"ortho_i_max": 2, "label": 7},
+             ortho_fparams={"ortho_tol": 1e-7}, ortho_bparams={"ortho_use_drop": True})
+    assert workers[0][0] is not workers[1][0]
+    return history
+
+
+@pytest.mark.parametrize("method", ["basic", "ortho"])
+def test_tracker_state(method):
+    expected = tracker_history(torch, method)
+    actual = tracker_history(torch2rust, method)
+    for lhs, rhs in zip(actual, expected, strict=True):
+        # Residual columns may change sign along with their Ritz vectors.
+        torch.testing.assert_close(lhs[:-1], rhs[:-1])
+        torch.testing.assert_close(lhs[-1].abs(), rhs[-1].abs())
+
+
+def test_tracker_exception():
+    def stop(worker):
+        raise LookupError(worker.ivars["istep"])
+
+    for m in (torch, torch2rust):
+        with pytest.raises(LookupError) as caught:
+            m.lobpcg(m.eye(6), X=m.ones(6, 1), tracker=stop)
+        assert caught.value.args == (1,)

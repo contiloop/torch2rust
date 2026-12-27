@@ -340,55 +340,82 @@ fn pca_lowrank<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| torch2rust::try_pca_lowrank_opts(&a, opts))
 }
 
+// The worker and its variable dictionaries live for one batch member.
+// PyTorch shares the three parameter dictionaries across the batch.
 fn track_lobpcg(
     py: Python<'_>,
-    callback: &Py<PyAny>,
+    session: &Py<PyAny>,
     state: &torch2rust::LobpcgStep<'_>,
 ) -> PyResult<bool> {
     use pyo3::types::PyDict;
-    let worker = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
-    let ivars = PyDict::new(py);
+    let session = session.bind(py);
+    let wrap = |x: &Tensor| crate::python_variable::wrap(py, x.shallow_clone());
+    if state.step == 1 {
+        let worker = session.getattr("worker_type")?.call0()?;
+        session.setattr("worker", &worker)?;
+        let iparams = session.getattr("iparams")?;
+        let fparams = session.getattr("fparams")?;
+        let bparams = session.getattr("bparams")?;
+        if let Some(index) = state.batch {
+            iparams.set_item("batch_index", index)?;
+        }
+        if state.batch.unwrap_or(0) == 0 {
+            for (key, value) in
+                [("m", state.m), ("n", state.n), ("k", state.k), ("niter", state.niter)]
+            {
+                iparams.set_item(key, value)?;
+            }
+            fparams.set_item("tol", state.tol)?;
+            bparams.set_item("largest", state.largest)?;
+            if let Some(opts) = state.ortho {
+                iparams.set_item("ortho_i_max", opts.i_max)?;
+                iparams.set_item("ortho_j_max", opts.j_max)?;
+                fparams.set_item("ortho_tol", opts.tol)?;
+                fparams.set_item("ortho_tol_drop", opts.tol_drop)?;
+                fparams.set_item("ortho_tol_replace", opts.tol_replace)?;
+                bparams.set_item("ortho_use_drop", opts.use_drop)?;
+            }
+        }
+        worker.setattr("iparams", iparams)?;
+        worker.setattr("fparams", fparams)?;
+        worker.setattr("bparams", bparams)?;
+        worker.setattr("method", state.method)?;
+        worker.setattr("tracker", session.getattr("tracker")?)?;
+        worker.setattr("A", wrap(state.a)?)?;
+        worker.setattr("B", state.b.map(wrap).transpose()?)?;
+        worker.setattr("iK", state.ik.map(wrap).transpose()?)?;
+        worker.setattr("ivars", PyDict::new(py))?;
+        worker.setattr("tvars", PyDict::new(py))?;
+        let bvars = PyDict::new(py);
+        bvars.set_item("_", false)?;
+        worker.setattr("bvars", bvars)?;
+        let fvars = PyDict::new(py);
+        fvars.set_item("_", 0.0)?;
+        for (name, norm) in ["X_norm", "A_norm", "B_norm"].into_iter().zip(state.norms) {
+            fvars.set_item(name, norm)?;
+        }
+        worker.setattr("fvars", fvars)?;
+    }
+    let worker = session.getattr("worker")?;
+    let ivars = worker.getattr("ivars")?;
     ivars.set_item("istep", state.step)?;
     ivars.set_item("iterations_left", state.left)?;
     ivars.set_item("converged_count", state.converged)?;
     ivars.set_item("converged_end", state.end)?;
-    let iparams = PyDict::new(py);
-    if let Some(index) = state.batch {
-        iparams.set_item("batch_index", index)?;
+    if state.ortho.is_some() {
+        ivars.set_item("ortho_i", state.ortho_iteration.0)?;
+        ivars.set_item("ortho_j", state.ortho_iteration.1)?;
+        let fvars = worker.getattr("fvars")?;
+        for (name, error) in state.ortho_errors {
+            fvars.set_item(name, *error)?;
+        }
     }
-    iparams.set_item("m", state.m)?;
-    iparams.set_item("n", state.n)?;
-    iparams.set_item("k", state.k)?;
-    iparams.set_item("niter", state.niter)?;
-    let fvars = PyDict::new(py);
-    for (name, norm) in ["X_norm", "A_norm", "B_norm"].into_iter().zip(state.norms) {
-        fvars.set_item(name, norm)?;
-    }
-    worker.setattr("fvars", fvars)?;
-    let fparams = PyDict::new(py);
-    fparams.set_item("tol", state.tol)?;
-    worker.setattr("fparams", fparams)?;
-    let bparams = PyDict::new(py);
-    bparams.set_item("largest", state.largest)?;
-    worker.setattr("bparams", bparams)?;
-    worker.setattr("method", state.method)?;
-    let bvars = PyDict::new(py);
-    let tvars = PyDict::new(py);
-    let wrap = |x: &Tensor| crate::python_variable::wrap(py, x.shallow_clone());
-    tvars.set_item("rerr", wrap(state.rerr)?)?;
-    worker.setattr("ivars", ivars)?;
-    worker.setattr("iparams", iparams)?;
-    worker.setattr("bvars", &bvars)?;
-    worker.setattr("tvars", tvars)?;
-    for (name, value) in
-        [("A", state.a), ("X", state.x), ("E", state.e), ("R", state.r), ("S", state.s)]
-    {
+    worker.getattr("tvars")?.set_item("rerr", wrap(state.rerr)?)?;
+    for (name, value) in [("X", state.x), ("E", state.e), ("R", state.r), ("S", state.s)] {
         worker.setattr(name, wrap(value)?)?;
     }
-    worker.setattr("B", state.b.map(wrap).transpose()?)?;
-    worker.setattr("iK", state.ik.map(wrap).transpose()?)?;
-    callback.bind(py).call1((worker,))?;
-    bvars.get_item("force_stop")?.map(|v| v.is_truthy()).transpose().map(Option::unwrap_or_default)
+    worker.call_method1("tracker", (&worker,))?;
+    worker.getattr("bvars")?.call_method1("get", ("force_stop", false))?.is_truthy()
 }
 
 fn lobpcg<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -398,16 +425,6 @@ fn lobpcg<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.optional_tensor(3)?;
     let ik = r.optional_tensor(5)?;
     let method: Option<String> = r.get(9)?;
-    let callback = r.object(10).map(|obj| obj.to_owned().unbind());
-    let track = |state: &torch2rust::LobpcgStep<'_>| {
-        crate::exceptions::call_python(|py| {
-            track_lobpcg(py, callback.as_ref().expect("tracker was supplied"), state)
-                .map_err(crate::exceptions::from_python)
-        })
-        .unwrap_or_else(|| {
-            Err(torch2rust_c10::torch_error!(Runtime, "Python interpreter has shut down"))
-        })
-    };
     let ortho = method.as_deref().unwrap_or("ortho") == "ortho";
     let ints = r
         .object(11)
@@ -427,6 +444,35 @@ fn lobpcg<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         .map(|p| p.extract::<HashMap<String, bool>>())
         .transpose()?
         .unwrap_or_default();
+    let session = if let Some(callback) = r.object(10) {
+        let py = r.py();
+        let session = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+        let class = crate::class::NewClass {
+            name: "LOBPCG",
+            module: "torch2rust._lobpcg",
+            doc: "State of a dense LOBPCG iteration.",
+            base: None,
+            methods: vec![],
+        }
+        .make(py)?;
+        session.setattr("worker_type", class)?;
+        session.setattr("tracker", callback.to_owned())?;
+        session.setattr("iparams", &ints)?;
+        session.setattr("fparams", &floats)?;
+        session.setattr("bparams", &bools)?;
+        Some(session.unbind())
+    } else {
+        None
+    };
+    let track = |state: &torch2rust::LobpcgStep<'_>| {
+        crate::exceptions::call_python(|py| {
+            track_lobpcg(py, session.as_ref().expect("tracker was supplied"), state)
+                .map_err(crate::exceptions::from_python)
+        })
+        .unwrap_or_else(|| {
+            Err(torch2rust_c10::torch_error!(Runtime, "Python interpreter has shut down"))
+        })
+    };
     let opts = torch2rust::LobpcgOpts {
         k: r.get(1)?,
         b: b.as_deref(),
@@ -437,7 +483,7 @@ fn lobpcg<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         tol: floats.get("tol").copied().or(r.get(7)?),
         largest: bools.get("largest").copied().or(r.get(8)?),
         method: method.as_deref(),
-        tracker: if callback.is_some() { Some(&track) } else { None },
+        tracker: if session.is_some() { Some(&track) } else { None },
         ortho_i_max: ints.get("ortho_i_max").copied(),
         ortho_j_max: ints.get("ortho_j_max").copied(),
         ortho_tol: floats.get("ortho_tol").copied(),
