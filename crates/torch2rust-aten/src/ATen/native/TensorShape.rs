@@ -1205,6 +1205,23 @@ pub fn diff_out(
     out: &Tensor,
 ) -> Result<Tensor> {
     let result = diff(input, n, dim, prepend, append)?;
+    if n == 0 {
+        // ReduceOps.cpp checks exact options after resizing for a plain copy.
+        resize_output(out, &result.sizes())?;
+        torch_check!(
+            out.dtype() == input.dtype(),
+            "expected scalar_type {} but found {}",
+            input.dtype(),
+            out.dtype()
+        );
+        torch_check!(
+            out.device() == input.device(),
+            "expected device {} but found {}",
+            input.device(),
+            out.device()
+        );
+        return ops::copy_::call(out, &result, false);
+    }
     torch_check!(can_cast(result.dtype(), out.dtype()), "incompatible output dtype");
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)

@@ -155,6 +155,11 @@ pub fn grad_shape<const N: usize, const MODE: i64>(
 }
 
 pub fn edge_out<const MODE: i64>(input: &Tensor, pad: &[i64], out: &Tensor) -> Result<()> {
+    // ReflectionPad.cpp and ReplicationPadding.cpp restride these CPU
+    // destinations even when the structured shape check did not resize.
+    if input.is_cpu() && (pad.len() == 6 || (MODE == 1 && pad.len() == 4)) {
+        crate::native::resize::resize_(out, &out.sizes(), Some(edge_format(input)))?;
+    }
     ops::copy_::call(out, &edges(input, pad, MODE)?, false)?;
     Ok(())
 }

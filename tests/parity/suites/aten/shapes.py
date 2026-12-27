@@ -412,6 +412,10 @@ def padding():
         yield call("constant_pad_nd", "cpu", self=x, pad=[1, -1] * n, value=2)
         yield call("_pad_circular", "cpu", self=x, pad=[1, 1] * n)
         yield call("_pad_enum", "cpu", self=x, pad=[1, 1] * n, mode=0, value=None)
+    # The 3D CPU kernels restore the input format even on a same-size output.
+    for kind in ("reflection", "replication"):
+        out = dict(T([2, 4, 4, 4]), stride=[4, 1, 8, 32], offset=3)
+        yield call(kind + "_pad3d.out", "cpu", self=T([2, 4, 4, 4]), padding=[-1, 1] * 3, out=out)
     for pad, mode, value in [([1], "constant", None), ([4, 1], "reflect", None),
                              ([1, 1], "replicate", 1.), ([5, 0], "circular", None),
                              ([], "reflect", None), ([], "unknown", None)]:
@@ -556,6 +560,8 @@ def matrix_views():
     yield call("_reshape_from_tensor", "cpu", self=T([2, 3]), shape=V([3, 2]) | {"host": True})
     yield call("diff", "cpu", self=T([2, 3], "bool"), n=1, dim=1, prepend=None, append=None)
     yield call("diff.out", "cpu", self=T([2, 3]), n=1, dim=1, prepend=T([2, 1]), append=None, out=T([2, 3]))
+    for order in (0, 1):
+        yield call("diff.out", "cpu", self=T([2, 3]), n=order, dim=-1, prepend=None, append=None, out=T([3], "float64"))
     yield call("flatten_dense_tensors", "cpu", tensors=[T([2, 3]), T([2])])
     yield call("unflatten_dense_tensors", "cpu", flat=T([8]), tensors=[T([2, 3]), T([0]), T([2])])
     for xs in ([T([3]), T([2])], [T([2]), T([])], [T([0]), T([2])]):
