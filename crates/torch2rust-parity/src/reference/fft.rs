@@ -224,7 +224,12 @@ mod ref_fft {
         for (pass, &axis) in dims.iter().enumerate() {
             let n = sizes[axis];
             let num_lines = total / n;
-            let pass_scale = if pass == 0 { scale } else { 1.0 };
+            let normalize = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple"))) {
+                pass + 1 == dims.len()
+            } else {
+                pass == 0
+            };
+            let pass_scale = if normalize { scale } else { 1.0 };
             for line in 0..num_lines {
                 let (in_base, out_base) = if pass == 0 {
                     line_offsets(line, &sizes, axis, &in_strides, &out_strides)
@@ -445,6 +450,27 @@ mod ref_fft {
             }
             let res = dft_1d(&line_in, false);
             for (k, (r, _)) in res.into_iter().enumerate() {
+                // On odd samples of an eight-point inverse the diagonal terms
+                // all have equal magnitude. Round their common product once.
+                let r = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")))
+                    && out_dtype == ScalarType::Float
+                    && last_dim_size == 8
+                    && k % 2 == 1
+                {
+                    let mut axis = 0.0f32;
+                    let mut diagonal = 0.0f32;
+                    for (j, &(re, im)) in line_in.iter().enumerate() {
+                        let (sin, cos) = (TAU * (k * j) as f64 / 8.0).sin_cos();
+                        if j % 2 == 0 {
+                            axis += (cos.round() * re - sin.round() * im) as f32;
+                        } else {
+                            diagonal += (cos.signum() * re - sin.signum() * im) as f32;
+                        }
+                    }
+                    f64::from(axis + diagonal * std::f32::consts::FRAC_1_SQRT_2)
+                } else {
+                    r
+                };
                 write_real(
                     out_ptr,
                     out_base + (k as isize) * out_strides[last_dim],

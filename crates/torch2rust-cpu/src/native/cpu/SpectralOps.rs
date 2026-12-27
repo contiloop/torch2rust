@@ -216,6 +216,33 @@ fn r2c_1d_pass<T: FftFloat>(
     });
 }
 
+// Split an eight-point Hermitian transform into its even and odd samples.
+// Combine the diagonal frequencies before multiplying by sqrt(2). The x86
+// float kernel rounds that product before adding the axial frequencies.
+fn inverse_eight(scratch: &mut Scratch<f64>) -> (&[f64], &[f64]) {
+    let re = &scratch.re_b;
+    let im = &scratch.im_b;
+    let dc = re[0] as f32;
+    let nyquist = re[4] as f32;
+    let even = dc + nyquist;
+    let odd = dc - nyquist;
+    let a = even + 2.0 * re[2] as f32;
+    let b = even - 2.0 * re[2] as f32;
+    let c = 2.0 * (re[1] as f32 + re[3] as f32);
+    let d = 2.0 * (im[1] as f32 - im[3] as f32);
+    let e = odd - 2.0 * im[2] as f32;
+    let f = odd + 2.0 * im[2] as f32;
+    let r = re[1] as f32 - re[3] as f32;
+    let i = im[1] as f32 + im[3] as f32;
+    let g = (r - i) * std::f32::consts::SQRT_2;
+    let h = (r + i) * std::f32::consts::SQRT_2;
+    scratch.re_a.clear();
+    scratch.im_a.clear();
+    scratch.re_a.extend([a + c, b - d, a - c, b + d].map(f64::from));
+    scratch.im_a.extend([e + g, f - h, e - g, f + h].map(f64::from));
+    (&scratch.re_a, &scratch.im_a)
+}
+
 #[allow(clippy::too_many_arguments)] // Each pass takes two strided buffers and the plan for one axis.
 fn c2r_1d_pass<T: FftFloat>(
     in_ptr: *const Complex<T>,
@@ -268,7 +295,15 @@ fn c2r_1d_pass<T: FftFloat>(
                     scratch.re_b[k] = 0.0;
                     scratch.im_b[k] = 0.0;
                 }
-                let (even_re, odd_im) = rp.execute_c2r(&mut scratch);
+                let (even_re, odd_im) =
+                    if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")))
+                        && n == 8
+                        && std::mem::size_of::<T>() == 4
+                    {
+                        inverse_eight(&mut scratch)
+                    } else {
+                        rp.execute_c2r(&mut scratch)
+                    };
                 // SAFETY: disjoint output lines; 2 * m == n.
                 unsafe {
                     let mut dst = out_p.get().offset(out_base);
@@ -412,8 +447,14 @@ fn dispatch_c2c<T: FftFloat>(
 
     for (i, &axis) in dims.iter().enumerate() {
         let plan = get_plan(sizes[axis], forward);
-        // PocketFFT applies normalization on the first transformed axis.
-        let pass_scale = if i == 0 { scale } else { one };
+        // The x86 backend scales the completed transform. PocketFFT scales
+        // the first pass, which rounds differently before the remaining axes.
+        let normalize = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple"))) {
+            i + 1 == dims.len()
+        } else {
+            i == 0
+        };
+        let pass_scale = if normalize { scale } else { one };
         if i == 0 {
             c2c_1d_pass(
                 in_ptr,

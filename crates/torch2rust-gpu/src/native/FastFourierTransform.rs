@@ -188,6 +188,7 @@ fn square_mod(k: u32, modulus: u32) -> u32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Pass {
+    Five,
     Butterfly,
     Pad,
     Chirp,
@@ -227,6 +228,44 @@ fn rotate<F: Float>(re: F, im: F, k: u32, n: u32, sign: F) -> (F, F) {
     (re * wr - im * wi, re * wi + im * wr)
 }
 
+// Symmetric five-point butterfly. The two sums share their cosine
+// coefficients and the differences rotate by +/- i. Avoid the extra
+// rounding of a padded sixteen-point convolution for this small radix.
+#[cube]
+fn five<F: Float>(input: &[F], i: u32, inner: u32, direction: F) -> (F, F) {
+    let k = i / inner % 5;
+    let a = (2 * (i - k * inner)) as usize;
+    let step = (2 * inner) as usize;
+    let b = a + step;
+    let c = b + step;
+    let d = c + step;
+    let e = d + step;
+    let br = input[b] + input[e];
+    let bi = input[b + 1] + input[e + 1];
+    let cr = input[c] + input[d];
+    let ci = input[c + 1] + input[d + 1];
+    let mut re = input[a] + br + cr;
+    let mut im = input[a + 1] + bi + ci;
+    if k != 0 {
+        // cos and sin of 2 pi/5 and 4 pi/5.
+        let c1 = F::cast_from(0.30901699437494745_f64);
+        let c2 = F::cast_from(-0.8090169943749473_f64);
+        let s1 = F::cast_from(0.9510565162951535_f64);
+        let s2 = F::cast_from(0.5877852522924731_f64);
+        let second = k == 2 || k == 3;
+        let sign = select(k > 2, -direction, direction);
+        let u = select(second, c2, c1);
+        let v = select(second, c1, c2);
+        let w = sign * select(second, s2, s1);
+        let t = sign * select(second, -s1, s2);
+        let real = fma(v, cr, fma(u, br, input[a]));
+        let imag = fma(v, ci, fma(u, bi, input[a + 1]));
+        re = real - fma(t, input[c + 1] - input[d + 1], w * (input[b + 1] - input[e + 1]));
+        im = imag + fma(t, input[c] - input[d], w * (input[b] - input[e]));
+    }
+    (re, im)
+}
+
 #[cube(launch_unchecked)]
 fn transform<F: Float>(
     input: &[F],
@@ -247,7 +286,11 @@ fn transform<F: Float>(
         let direction = sign.get::<F>();
         let mut re = F::from_int(0);
         let mut im = F::from_int(0);
-        if comptime![pass == Pass::Butterfly] {
+        if comptime![pass == Pass::Five] {
+            let (r, s) = five::<F>(input, i, inner, direction);
+            re = r;
+            im = s;
+        } else if comptime![pass == Pass::Butterfly] {
             let k = i / inner % n;
             let group = span + span;
             let a = (i - k * inner + (k / group * span + k % span) * inner) as usize;
@@ -392,6 +435,11 @@ fn axis_fft(x: Tensor, d: usize, forward: bool) -> Result<Tensor> {
     let n = sizes[d] as u32;
     let inner = sizes[d + 1..].iter().product::<i64>() as u32;
     torch_check!(n <= 1 << 30, "FFT axis exceeds GPU indexing range");
+    if n == 5 {
+        let out = empty(&x.meta(), &sizes)?;
+        Axis { n, inner, m: n }.run(Pass::Five, &x, None, &out, 1, forward)?;
+        return Ok(out);
+    }
     if n.is_power_of_two() {
         return Axis { n, inner, m: n }.radix_two(x, forward);
     }
@@ -420,7 +468,13 @@ fn fft(args: &KernelOperands, dims: &[usize], norm: FftNormMode, forward: bool) 
     let sizes = if real_out { dst.sizes() } else { src.sizes() };
     let mut x = empty(src, src.sizes())?;
     convert_tensor(src, &x.meta(), None, 1.0)?;
-    for (i, &d) in dims.iter().enumerate() {
+    // For real input the last axis is the real transform. Complete it
+    // before the complex passes, including for a two-sided spectrum.
+    let mut axes = dims.to_vec();
+    if !src.dtype().is_complex_type() && !axes.is_empty() {
+        axes.rotate_right(1);
+    }
+    for (i, &d) in axes.iter().enumerate() {
         if real_out && i + 1 == dims.len() {
             let full = empty(src, sizes)?;
             convert_tensor(&x.meta(), &full.meta(), Some(d), 1.0)?;
