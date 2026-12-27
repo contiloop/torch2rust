@@ -40,7 +40,8 @@ def jobs():
         yield "training", program, [f"bin/{program}"], 600, {}
     yield "training", "python_epochs", [PYTHON, "python/tests/examples.py"], 900, {}
     yield "python", "bindings", [PYTHON, "-m", "pytest", "-v", "-rs", "python/tests/test_examples.py",
-                                 "python/tests/test_nn_module.py::test_to", "python/tests/test_module.py", "-k", "cuda"], 300, {}
+                                 "python/tests/test_nn_module.py::test_to", "python/tests/test_module.py",
+                                 "python/tests/test_opinfo.py", "-k", "cuda"], 300, {}
     yield "python", "copies_and_display", [PYTHON, "-m", "pytest", "-v", "-rs",
         "python/tests/test_numpy.py::test_a_tensor_on_the_gpu_is_no_array",
         "python/tests/test_repr.py::test_devices", "python/tests/test_tensor.py::test_copies_on_a_gpu",
