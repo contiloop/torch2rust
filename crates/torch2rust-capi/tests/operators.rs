@@ -59,6 +59,30 @@ fn generators_and_the_others() {
     }
 }
 
+/// Check the C conversion and list ownership against the same call through Rust.
+#[test]
+fn foreach_scalar_list_through_c_matches_rust() {
+    torch2rust::register();
+    let name = "_foreach_add.ScalarList";
+    let variables = std::collections::HashMap::from([
+        ("x".to_owned(), torch2rust_aten::Tensor::from_slice(&[1f32, 2.0], [2])),
+        ("y".to_owned(), torch2rust_aten::Tensor::from_slice(&[3f32], [1])),
+    ]);
+    let json = serde_json::json!({"self": ["$x", "$y"], "scalars": [-3, 0.5]});
+    let args = Arguments::new(&json, "cpu".parse().unwrap()).with_variables(&variables);
+    let expected = torch2rust_parity::calls::call_operator(name, &args).unwrap().unwrap();
+    let actual = call_c(name, &args).unwrap().unwrap();
+    assert_eq!(actual.len(), variables.len());
+    assert_eq!(actual.len(), expected.len());
+    for (actual, expected) in actual.iter().zip(&expected) {
+        let (IValue::Tensor(actual), IValue::Tensor(expected)) = (actual, expected) else {
+            panic!("{name}");
+        };
+        assert_eq!(actual.sizes(), expected.sizes());
+        assert_eq!(actual.to_vec::<f32>(), expected.to_vec::<f32>());
+    }
+}
+
 /// CPU PyTorch rejects Philox. Exercise successful C calls on the same GPU and
 /// keys as Rust, whose distribution and published key tests live in commands.rs.
 #[test]
