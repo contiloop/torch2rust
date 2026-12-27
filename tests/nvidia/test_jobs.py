@@ -2,6 +2,9 @@
 """Exercise real process exits and the report without a GPU."""
 import json
 import sys
+from pathlib import Path
+
+import pytest
 
 import jobs
 
@@ -30,7 +33,7 @@ def test_resume_and_report(tmp_path, monkeypatch):
             raise AssertionError("a crash must fail the run")
         report = json.loads((jobs.RESULTS / "summary.json").read_text())
         assert report == dict(compared=4, equal=3, different=1, not_supported=1, crashed=["crash", "hang"],
-                              failed=["bad"], not_run=["omitted"], completed=["good", "later"])
+                              failed=["bad"], not_run=["omitted"], no_comparisons=[], completed=["good", "later"])
         assert (jobs.RESULTS / "differences.txt").read_text() == "bad {1}"
         assert (jobs.RESULTS / "hang.exit").read_text().strip() == "124"
         monkeypatch.setattr(jobs, "run", lambda *args: sys.exit("repeated a finished job"))
@@ -55,3 +58,63 @@ print('1 calls, 0 skipped, 0 wrong')
     monkeypatch.setattr(sys, "argv", ["jobs.py", "10"])
     jobs.main()
     assert json.loads((jobs.RESULTS / "summary.json").read_text())["equal"] == 2
+
+
+def test_operator_jobs_require_every_kernel_test_and_its_arguments(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    calls = Path("calls", "gpu_ops")
+    calls.mkdir(parents=True)
+    (calls / "products.json").write_text('{"calls":[]}')
+    names = {
+        "bin/ops": {"every_family_has_a_test", "rowwise_prune_uses_device_memory", "gpu_ops::products"},
+        "bin/gpu": {"every_family_has_a_test", "every_gradient_is_compared", "gradients_move_between_devices"},
+        "bin/without_matrix_blocks": {"gpu_ops::products"},
+    }
+    moves = Path("calls", "gpu_autograd_ops", "moves.json")
+    moves.parent.mkdir()
+    moves.write_text('{"moves":[]}')
+    plan = list(jobs.kernel_jobs(names))
+    commands = {tuple(command): env for _, _, command, _, env in plan}
+    assert commands["bin/ops", "--exact", "rowwise_prune_uses_device_memory"] == {}
+    assert commands["bin/gpu", "--exact", "gradients_move_between_devices"] == {"TORCH2RUST_TEST_FAMILY": "moves"}
+    for binary in ("bin/ops", "bin/without_matrix_blocks"):
+        assert commands[binary, "--exact", "gpu_ops::products"] == {"TORCH2RUST_TEST_FAMILY": "products"}
+    assert len({job[1] for job in plan}) == len(plan)
+    jobs.check_coverage(plan, names)
+    with pytest.raises(AssertionError, match="rowwise_prune"):
+        jobs.check_coverage([job for job in plan if "rowwise_prune" not in job[2][-1]], names)
+    (calls / "products.json").unlink()
+    with pytest.raises(AssertionError, match="products"):
+        jobs.check_coverage(plan, names)
+
+
+def test_skipped_comparisons_do_not_count_as_success(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    for name, counts in [("empty", (0, 0, 0)), ("skips", (2, 2, 0)), ("wrong", (1, 0, 1))]:
+        command = [sys.executable, "-c", "print('%d calls, %d skipped, %d wrong')" % counts]
+        jobs.run(name, command, 5, {})
+    report = jobs.summarize([("operators", name, [], 5, {}) for name in ("empty", "skips", "wrong")])
+    assert report["completed"] == []
+    assert report["no_comparisons"] == ["empty", "skips"]
+    assert report["failed"] == ["wrong"]
+    assert report["compared"] == 1 and report["not_supported"] == 2
+    monkeypatch.setattr(jobs, "jobs", lambda: [("operators", "skips", [], 5, {})])
+    monkeypatch.setattr(sys, "argv", ["jobs.py", "20", "skips"])
+    with pytest.raises(SystemExit) as error:
+        jobs.main()
+    assert error.value.code == 1
+
+
+def test_absent_family_counts_fail_even_if_the_program_exits_zero(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    command = [sys.executable, "-c", "print('running 1 test')"]
+    plan = []
+    for family in ("moves", "binary"):
+        env = {"TORCH2RUST_TEST_FAMILY": family}
+        jobs.run(family, command, 5, env)
+        plan.append(("gradients", family, command, 5, env))
+    report = jobs.summarize(plan)
+    assert report["failed"] == ["binary"] and report["completed"] == ["moves"]
