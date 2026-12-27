@@ -220,7 +220,7 @@ pub fn forward(
         if cpu && mode == 0 { zeros(indices, &[bags], kind)? } else { sizes.try_to(kind)? };
     let max = match max {
         Some(t) => t,
-        None if cpu => sizes.shallow_clone(),
+        None if cpu => ops::clone::call(&sizes, None)?,
         None => empty()?,
     };
     Ok((output, map, sizes, max))

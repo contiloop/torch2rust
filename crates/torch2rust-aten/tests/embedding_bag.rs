@@ -14,16 +14,17 @@ fn reject_invalid_bag_metadata_before_indexing() {
     let offsets = v(&[0, 1, 3]);
     let map = v(&[0, 1, 1]);
     let sizes = v(&[1, 2]);
-    let dense = |i, m, b, a, mode| {
+    let dense = |i: &Tensor, m: &Tensor, b: &Tensor, a: &Tensor, mode| {
         ops::_embedding_bag_dense_backward::call(&g, i, m, b, a, 2, false, mode, None, -1)
     };
-    let backward = |i, o, m| {
+    let backward = |i: &Tensor, o: &Tensor, m: &Tensor| {
         ops::_embedding_bag_backward::call(
             &g, i, o, m, &sizes, &sizes, 2, false, 1, false, None, -1,
         )
     };
-    let sample =
-        |i, o, m| ops::_embedding_bag_per_sample_weights_backward::call(&g, &g, i, o, m, 0, -1);
+    let sample = |i: &Tensor, o: &Tensor, m: &Tensor| {
+        ops::_embedding_bag_per_sample_weights_backward::call(&g, &g, i, o, m, 0, -1)
+    };
     for bad in [v(&[-1, 1, 0]), v(&[0, 2, 0])] {
         assert!(dense(&bad, &map, &sizes, &sizes, 1).is_err());
         assert!(backward(&bad, &offsets, &map).is_err());
@@ -44,4 +45,18 @@ fn reject_invalid_bag_metadata_before_indexing() {
     let max = Tensor::from_slice(&[0i64, 1, 2, 0], [2, 2]);
     assert!(dense(&ids, &map, &sizes, &max, 2).is_err());
     assert!(dense(&ids, &map, &sizes, &sizes, 2).is_err());
+}
+
+#[test]
+fn bag_sizes_and_maximum_indices_have_separate_storage() {
+    reference::register();
+    let w = Tensor::from_slice(&[1f32; 4], [2, 2]);
+    let ids = Tensor::from_slice(&[0i32, 1], [2]);
+    let offsets = Tensor::from_slice(&[0i32, 1, 2], [3]);
+    for mode in [0, 1] {
+        let (_, _, sizes, max) =
+            ops::_embedding_bag::call(&w, &ids, &offsets, false, mode, false, None, true, -1)
+                .unwrap();
+        assert!(!sizes.is_alias_of(&max));
+    }
 }
