@@ -77,7 +77,7 @@ fn padding_parts(padding: &[i64]) -> Result<(Vec<i64>, Vec<i64>)> {
 fn unfold_padding(x: &Tensor, padding: &[i64]) -> Result<(Vec<i64>, Vec<i64>)> {
     let (positive, mut border) = padding_parts(padding)?;
     if x.is_cpu() && padding.len() == 2 && padding.iter().all(|&p| p <= 0) {
-        for pair in border.chunks_exact_mut(2) {
+        for pair in border.as_chunks_mut::<2>().0 {
             pair[1] += pair[0];
             pair[0] = 0;
         }

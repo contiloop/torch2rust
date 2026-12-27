@@ -4,6 +4,7 @@ use super::*;
 use torch2rust_c10::{torch_check, torch_check_value};
 
 /// The bound for all parameters, including parameters registered by subclasses.
+#[doc(hidden)]
 pub fn recurrent_bound(hidden_size: i64) -> f64 {
     if hidden_size > 0 { 1.0 / (hidden_size as f64).sqrt() } else { 0.0 }
 }

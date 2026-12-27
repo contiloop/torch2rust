@@ -524,6 +524,7 @@ pub fn tensordot_out(
 }
 
 /// Contract two pairs at a time, keeping the intermediate small by slicing one axis.
+#[expect(clippy::too_many_arguments, reason = "ATen specifies the argument list")]
 pub fn _trilinear(
     i1: &Tensor,
     i2: &Tensor,

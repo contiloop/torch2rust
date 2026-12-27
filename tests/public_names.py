@@ -72,6 +72,9 @@ RENAMED = {
     "linalg.matrix_norm_scalar": "linalg.matrix_norm",
     "linalg.norm_str": "linalg.norm",
     "nn.ASMOutput": "nn.modules.adaptive._ASMoutput",
+    "nn.apply_permutation": "nn.modules.rnn.apply_permutation",
+    "nn.modules.bilinear.Bilinear": "nn.modules.linear.Bilinear",
+    "nn.modules.cross_map.CrossMapLRN2d": "nn.modules.normalization.CrossMapLRN2d",
     "nn.modules.adaptive.ASMOutput": "nn.modules.adaptive._ASMoutput",
     "nn.modules.embedding_bag.EmbeddingBag": "nn.modules.sparse.EmbeddingBag",
     "optim.adam": "optim._functional.adam",
@@ -98,7 +101,7 @@ ONLY_IN_RUST = {
     "LOBPCG trackers receive an iteration snapshot": "LobpcgStep",
     "optimizer arguments group related tensors in Rust": "optim.AdamBuffers optim.GradScale",
     "one const-generic helper serves the dimension-specific pooling functions": (
-        "nn.functional.max_unpool nn.functional.fractional_max_pool"
+        "nn.functional.max_unpool nn.functional.fractional_max_pool nn.functional.lp_pool"
     ),
     "interpolation uses typed size, mode and scale options": (
         "nn.functional.InterpolateMode nn.functional.InterpolateSize nn.functional.ScaleFactor"
