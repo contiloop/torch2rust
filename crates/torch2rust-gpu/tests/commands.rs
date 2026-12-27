@@ -450,7 +450,7 @@ fn what_the_gpu_cannot_do_is_an_error() {
     let weights = ops::ones_like::call(&x, None, None, None, None, None).unwrap();
     let sample = ops::multinomial::call(&weights, 1, false, Some(&generator(73))).unwrap();
     assert_eq!(sample.device(), GPU);
-    assert_eq!(sample.sizes(), [1]);
+    assert_eq!(sample.sizes().as_slice(), &[1]);
     // A CPU-only kernel must not run implicitly on GPU inputs.
     let q = numbers(&[1, 1, 2, 4], GPU);
     let error =
