@@ -182,6 +182,17 @@ pub(super) fn register(
         }};
     }
     register_three(file, base)?;
+    let methods = vec![
+        binding!(
+            Class,
+            c"__init__",
+            || signature_with::<nn::CTCLossOpts>("__init__("),
+            init_ctc,
+            ""
+        ),
+        binding!(Class, c"forward", || format!("forward({CTC_INPUTS})"), ctc::<true>, ""),
+    ];
+    file.add("CTCLoss", base, "Connectionist temporal classification loss.", methods)?;
     add!(MultiMarginLoss, weighted);
     add!(MultiLabelMarginLoss, base);
     let methods = vec![
@@ -239,6 +250,13 @@ pub(in crate::nn) fn bindings() -> Vec<&'static Binding> {
         };
     }
     vec![
+        binding!(
+            Torch,
+            c"ctc_loss",
+            || signature_with::<nn::CTCLossOpts>(&format!("ctc_loss({CTC_INPUTS}")),
+            ctc::<false>,
+            "Connectionist temporal classification loss."
+        ),
         binding!(
             Torch,
             c"cosine_similarity",
@@ -555,4 +573,35 @@ pub(super) fn init_nll2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> 
     PyErr::warn(r.py(),&r.py().get_type::<pyo3::exceptions::PyFutureWarning>(),
         c"`NLLLoss2d` has been deprecated. Please use `NLLLoss` instead as a drop-in replacement and see https://pytorch.org/docs/main/nn.html#torch.nn.NLLLoss for more details.",1)?;
     init_nll_loss(r)
+}
+
+fields! { CTCLoss { blank, reduction, zero_infinity } }
+options! { nn::CTCLossOpts { blank, reduction, zero_infinity } }
+
+const CTC_INPUTS: &str =
+    "Tensor log_probs, Tensor targets, PyObject* input_lengths, PyObject* target_lengths";
+
+fn init_ctc<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = nn::CTCLossOpts::read(r, 0)?;
+    finish(r, move || nn::CTCLoss::try_new_opts(opts))
+}
+
+fn ctc_lengths(r: &PythonArgs, i: usize) -> PyResult<Tensor> {
+    let value = r.required(i)?;
+    if let Some(tensor) = as_tensor(&value) {
+        return Ok(tensor.shallow_clone());
+    }
+    let values = Vec::<i64>::from_object(&value)?;
+    without_gil(r.py(), || Tensor::try_from_slice(&values, [values.len() as i64]))
+}
+
+fn ctc<'py, const MODULE_CALL: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = if MODULE_CALL {
+        nn::CTCLoss::load(r.self_object())?
+    } else {
+        nn::CTCLoss::new_opts(nn::CTCLossOpts::read(r, 4)?)
+    };
+    let (x, targets) = (r.tensor(0)?, r.tensor(1)?);
+    let (times, sizes) = (ctc_lengths(r, 2)?, ctc_lengths(r, 3)?);
+    r.call(|| layer.try_forward((&x, &targets, &times, &sizes)))
 }

@@ -195,7 +195,6 @@ torch.nn.functional.SwizzleType
 torch.nn.functional.Tensor
 torch.nn.functional.assert_int_or_pair
 torch.nn.functional.celu
-torch.nn.functional.ctc_loss
 torch.nn.functional.elu
 torch.nn.functional.elu_
 torch.nn.functional.embedding_bag
@@ -270,7 +269,6 @@ torch.nn.modules.linear.LazyLinear
 torch.nn.modules.linear.Module
 torch.nn.modules.linear.Parameter
 torch.nn.modules.linear.Tensor
-torch.nn.modules.loss.CTCLoss
 torch.nn.modules.module.Buffer
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.Module.share_memory

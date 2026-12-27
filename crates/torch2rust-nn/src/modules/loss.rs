@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/loss.py (missing: size_average, reduce, CTCLoss)
+//   partial torch/nn/modules/loss.py (missing: size_average, reduce)
 //   merged  torch/csrc/api/include/torch/nn/modules/loss.h
 //   merged  torch/csrc/api/include/torch/nn/options/loss.h
 //   merged  torch/csrc/api/src/nn/modules/loss.cpp
@@ -21,7 +21,7 @@ macro_rules! losses {
             buffers { $($(#[$buffer_doc:meta])* $buffer:ident),* }
             settings { $($(#[$setting_doc:meta])* $setting:ident: $ty:ty = $default:expr),* }
         }
-        |$self:ident, $input:ident, $target:ident $(, $third:ident)?| $body:expr;
+        |$self:ident, $input:ident, $target:ident $(, $third:ident)*| $body:expr;
     )*) => { $(
         $(#[$doc])*
         #[derive(Debug, Module)]
@@ -59,10 +59,10 @@ macro_rules! losses {
             }
         }
 
-        impl Forward<(&Tensor, &Tensor $(, losses!(@tensor $third))?)> for $name {
+        impl Forward<(&Tensor, &Tensor $(, losses!(@tensor $third))*)> for $name {
             type Output = Tensor;
 
-            fn try_forward(&$self, ($input, $target $(, $third)?): (&Tensor, &Tensor $(, losses!(@tensor $third))?)) -> Result<Tensor> {
+            fn try_forward(&$self, ($input, $target $(, $third)*): (&Tensor, &Tensor $(, losses!(@tensor $third))*)) -> Result<Tensor> {
                 $body
             }
         }
@@ -482,4 +482,20 @@ impl Forward<(&Tensor, &Tensor, &Tensor)> for TripletMarginWithDistanceLoss {
         };
         functional::try_triplet_margin_with_distance_loss_opts(a, p, n, opts)
     }
+}
+
+losses! {
+    /// Connectionist temporal classification for unsegmented sequences.
+    CTCLoss, CTCLossOpts {
+        buffers {}
+        settings { blank: i64 = 0, reduction: Reduction = Reduction::Mean, zero_infinity: bool = false }
+    }
+    |self, log_probs, targets, input_lengths, target_lengths| {
+        let opts = CTCLossOpts {
+            blank: self.blank,
+            reduction: self.reduction,
+            zero_infinity: self.zero_infinity,
+        };
+        functional::try_ctc_loss_opts(log_probs, targets, input_lengths, target_lengths, opts)
+    };
 }

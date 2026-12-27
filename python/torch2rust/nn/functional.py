@@ -31,6 +31,7 @@ from .._C._nn_functional import (
     multilabel_margin_loss,
     triplet_margin_with_distance_loss,
     binary_cross_entropy_with_logits,
+    ctc_loss,
     cross_entropy,
     dropout,
     dropout1d,

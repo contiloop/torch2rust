@@ -70,6 +70,8 @@ include!("functional/fft.rs");
 include!("functional/convolution.rs");
 include!("functional/layers.rs");
 include!("functional/loss.rs");
+mod ctc;
+pub use ctc::*;
 include!("functional/optim.rs");
 include!("functional/sparse.rs");
 include!("functional/amp.rs");

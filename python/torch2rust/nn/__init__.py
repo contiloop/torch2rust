@@ -57,6 +57,7 @@ from .modules import (
     ConvTranspose1d,
     ConvTranspose2d,
     ConvTranspose3d,
+    CTCLoss,
     CrossEntropyLoss,
     Dropout,
     Dropout1d,
