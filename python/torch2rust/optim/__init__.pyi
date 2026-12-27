@@ -3,7 +3,10 @@
 from . import lr_scheduler as lr_scheduler
 from . import optimizer as optimizer
 from . import swa_utils as swa_utils
+from torch2rust._C._optim import Adadelta as Adadelta
+from torch2rust._C._optim import Adagrad as Adagrad
 from torch2rust._C._optim import Adam as Adam
 from torch2rust._C._optim import AdamW as AdamW
 from torch2rust._C._optim import Optimizer as Optimizer
+from torch2rust._C._optim import RMSprop as RMSprop
 from torch2rust._C._optim import SGD as SGD

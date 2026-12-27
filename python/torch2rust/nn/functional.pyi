@@ -2,6 +2,10 @@
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
+from torch2rust._C._VariableFunctions import conv3d as conv3d
+from torch2rust._C._VariableFunctions import conv_transpose1d as conv_transpose1d
+from torch2rust._C._VariableFunctions import conv_transpose2d as conv_transpose2d
+from torch2rust._C._VariableFunctions import conv_transpose3d as conv_transpose3d
 from torch2rust._C._VariableFunctions import pairwise_distance as pairwise_distance
 from torch2rust._C._VariableFunctions import pdist as pdist
 from torch2rust._C._VariableFunctions import relu_ as relu_

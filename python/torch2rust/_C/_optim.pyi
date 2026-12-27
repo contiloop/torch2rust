@@ -72,6 +72,45 @@ class Optimizer:
     def zero_grad(self, set_to_none: _bool=True) -> None:
         ...
 required: Any
+class Adadelta(Optimizer):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
+    def __init__(self, params: _params_t, lr: _float | Tensor=1.0, rho: _float=0.9, eps: _float=1e-06, weight_decay: _float=0, foreach: _bool | None=None, *, capturable: _bool=False, maximize: _bool=False, differentiable: _bool=False) -> None:
+        ...
+    def __setstate__(self, state):
+        ...
+class Adagrad(Optimizer):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
+    def __init__(self, params: _params_t, lr: _float | Tensor=0.01, lr_decay: _float=0, weight_decay: _float=0, initial_accumulator_value: _float=0, eps: _float=1e-10, foreach: _bool | None=None, *, maximize: _bool=False, differentiable: _bool=False, fused: _bool | None=None) -> None:
+        ...
+    def __setstate__(self, state):
+        ...
+class RMSprop(Optimizer):
+    @overload
+    @overload
+    def step(self, closure: None=None) -> None:
+        ...
+    @overload
+    @overload
+    def step(self, closure: Callable[[], _float]) -> _float:
+        ...
+    def __init__(self, params: _params_t, lr: _float | Tensor=0.01, alpha: _float=0.99, eps: _float=1e-08, weight_decay: _float=0, momentum: _float=0, centered: _bool=False, capturable: _bool=False, foreach: _bool | None=None, maximize: _bool=False, differentiable: _bool=False) -> None:
+        ...
+    def __setstate__(self, state):
+        ...
 class SGD(Optimizer):
     @overload
     @overload

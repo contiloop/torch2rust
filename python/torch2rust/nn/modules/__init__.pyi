@@ -12,6 +12,7 @@ from . import module as module
 from . import normalization as normalization
 from . import padding as padding
 from . import pooling as pooling
+from . import rnn as rnn
 from . import sparse as sparse
 from . import transformer as transformer
 from . import upsampling as upsampling
@@ -29,6 +30,10 @@ from torch2rust._C._modules import ConstantPad2d as ConstantPad2d
 from torch2rust._C._modules import ConstantPad3d as ConstantPad3d
 from torch2rust._C._modules import Conv1d as Conv1d
 from torch2rust._C._modules import Conv2d as Conv2d
+from torch2rust._C._modules import Conv3d as Conv3d
+from torch2rust._C._modules import ConvTranspose1d as ConvTranspose1d
+from torch2rust._C._modules import ConvTranspose2d as ConvTranspose2d
+from torch2rust._C._modules import ConvTranspose3d as ConvTranspose3d
 from torch2rust._C._modules import CrossEntropyLoss as CrossEntropyLoss
 from torch2rust._C._modules import Dropout as Dropout
 from torch2rust._C._modules import Dropout1d as Dropout1d
@@ -38,9 +43,13 @@ from torch2rust._C._modules import Embedding as Embedding
 from torch2rust._C._modules import FeatureAlphaDropout as FeatureAlphaDropout
 from torch2rust._C._modules import Flatten as Flatten
 from torch2rust._C._modules import GELU as GELU
+from torch2rust._C._modules import GRU as GRU
+from torch2rust._C._modules import GRUCell as GRUCell
 from torch2rust._C._modules import GroupNorm as GroupNorm
 from torch2rust._C._modules import Identity as Identity
 from torch2rust._C._modules import L1Loss as L1Loss
+from torch2rust._C._modules import LSTM as LSTM
+from torch2rust._C._modules import LSTMCell as LSTMCell
 from torch2rust._C._modules import LayerNorm as LayerNorm
 from torch2rust._C._modules import LeakyReLU as LeakyReLU
 from torch2rust._C._modules import Linear as Linear
@@ -53,6 +62,10 @@ from torch2rust._C._modules import ModuleList as ModuleList
 from torch2rust._C._modules import MultiheadAttention as MultiheadAttention
 from torch2rust._C._modules import NLLLoss as NLLLoss
 from torch2rust._C._modules import ParameterList as ParameterList
+from torch2rust._C._modules import RNN as RNN
+from torch2rust._C._modules import RNNBase as RNNBase
+from torch2rust._C._modules import RNNCell as RNNCell
+from torch2rust._C._modules import RNNCellBase as RNNCellBase
 from torch2rust._C._modules import RReLU as RReLU
 from torch2rust._C._modules import ReLU as ReLU
 from torch2rust._C._modules import ReflectionPad1d as ReflectionPad1d
