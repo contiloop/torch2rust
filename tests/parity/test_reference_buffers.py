@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Reject unsafe PyTorch 2.12.1 inputs while the examples are still descriptions."""
 
+import random
+
 import pytest
 from suites import aten_ops
+from suites.aten.random import dropout_variants
 from suites.aten_ops import T, call
 
 
@@ -40,3 +43,44 @@ def test_rrelu_preserves_safe_references(shape, training, out):
     actual = aten_ops.run_call(sample)
     assert actual["results"][0]["size"] == expected["results"][0]["size"]
     assert actual["results"][0]["values"] == expected["results"][0]["values"]
+
+
+# Seed 11 draws the original empty float output for a [2, 3] training input.
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 7, 11])
+def test_rrelu_training_outputs(monkeypatch, seed):
+    family = aten_ops.family("dropout_variants", dropout_variants())
+    calls = [c for c in family.args["calls"] if c["op"] == "rrelu_with_noise"]
+    assert len(calls) == 6
+    for c in calls:
+        args = c["args"]
+        assert args["noise"] == aten_ops.T(args["self"]["size"])
+
+    # variants probes the functional calls. Check every out before dispatching any.
+    monkeypatch.setattr(aten_ops, "R", random.Random(seed))
+    variants = aten_ops.family("variants", aten_ops.variants(calls))
+    outputs = [c for c in variants.args["calls"] if c["op"] == "rrelu_with_noise.out"]
+    # Evaluation makes the same draws without correcting any shapes.
+    state = aten_ops.R.getstate()
+    aten_ops.R.seed(seed)
+    evaluation = [dict(c, args=dict(c["args"], training=False)) for c in calls]
+    baseline = [c for c in aten_ops.variants(evaluation) if c["op"] == "rrelu_with_noise.out"]
+    assert aten_ops.R.getstate() == state
+    assert len(outputs) == len(baseline) == len(calls)
+    for actual, original in zip(outputs, baseline, strict=True):
+        out = original["args"]["out"]
+        assert actual["args"]["out"]["dtype"] == out["dtype"]
+        if not actual["args"]["training"] or out["size"] == actual["args"]["self"]["size"]:
+            assert actual["args"]["out"] == out
+    training = [c for c in outputs if c["args"]["training"]]
+    assert [c["args"]["self"]["size"] for c in training] == [[2, 3], [0], []]
+    for c in training:
+        args = c["args"]
+        assert args["out"]["size"] == args["self"]["size"]
+    for c, original in zip(training, (c for c in calls if c["args"]["training"]), strict=True):
+        args = c["args"]
+        result = aten_ops.run_call(c)
+        if args["out"]["dtype"] == args["self"]["dtype"]:
+            expected = aten_ops.run_call(original)
+            assert result["results"][0]["values"] == expected["results"][0]["values"]
+        else:
+            assert result["error"] == "RuntimeError"
