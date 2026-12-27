@@ -90,25 +90,14 @@ fn normalize<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let input = r.tensor(0)?;
     let defaults = NormalizeOpts::default();
     let dim = Optional::read(r, 2, Some(defaults.dim.to_vec()))?;
+    let out = r.optional_tensor(4)?;
+    let eps = r.get(3)?;
     let p = match r.object(1) {
         Some(order) if order.is_instance_of::<PyString>() => {
             let name: String = order.extract()?;
-            if name != "fro" && name != "nuc" {
-                return Err(PyRuntimeError::new_err(format!(
-                    "linalg.matrix_norm: Order {name} not supported."
-                )));
-            }
-            if name == "nuc" || dim.as_ref().is_some_and(|d| d.len() > 2) {
-                let dims = dim.unwrap_or_else(|| (0..input.dim()).collect());
-                if dims.len() != 2 {
-                    let got = dims.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
-                    return Err(PyRuntimeError::new_err(format!(
-                        "linalg.matrix_norm: dim must be a 2-tuple. Got {got}"
-                    )));
-                }
-                return Err(crate::missing::NotInTorch2rust::error("torch.norm with p='nuc'"));
-            }
-            defaults.p
+            return r.call(|| {
+                functional::try_normalize_str(&input, &name, dim.as_deref(), eps, out.as_deref())
+            });
         }
         Some(order) if order.is_instance_of::<PyComplex>() => {
             return Err(PyRuntimeError::new_err(
@@ -118,13 +107,8 @@ fn normalize<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         Some(order) if !order.is_none() => order.extract()?,
         _ => defaults.p,
     };
-    let out = r.optional_tensor(4)?;
-    let opts = NormalizeOpts {
-        p,
-        dim: dim.as_deref().unwrap_or_default(),
-        eps: r.get(3)?,
-        out: out.as_deref(),
-    };
+    let opts =
+        NormalizeOpts { p, dim: dim.as_deref().unwrap_or_default(), eps, out: out.as_deref() };
     r.call(|| functional::try_normalize_opts(&input, opts))
 }
 

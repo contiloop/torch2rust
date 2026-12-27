@@ -114,15 +114,72 @@ functions! {
     ) {
         let NormalizeOpts { p, dim, eps, out } = opts;
         let norm = ops::linalg_vector_norm::call(input, p.into(), Some(dim), true, None)?;
-        let denom = match out {
-            None => ops::clamp_min::call(&norm, eps.into())?,
-            Some(_) => ops::clamp_min_::call(&norm, eps.into())?,
-        };
-        let denom = ops::expand_as::call(&denom, input)?;
-        match out {
-            None => ops::div::call(input, &denom),
-            Some(out) => ops::div_out::call(input, &denom, out),
+        normalize_by(input, &norm, eps, out)
+    }
+}
+
+/// Normalizes with the named orders accepted by `Tensor.norm`. For the nuclear norm,
+/// `None` selects the matrix axes while an explicitly empty list is invalid.
+pub fn try_normalize_str(
+    input: &Tensor,
+    p: &str,
+    dim: Option<&[i64]>,
+    eps: f64,
+    out: Option<&Tensor>,
+) -> Result<Tensor> {
+    if input.is_mps() {
+        torch_check!(
+            matches!(p, "fro" | "nuc"),
+            "only valid string values are 'fro' and 'nuc', found {p}"
+        );
+        if let ("fro", Some(dims)) = (p, dim) {
+            torch_check!(
+                dims.len() <= 2,
+                "Expected at most 2 dimensions, but got {} dimensions instead.",
+                dims.len()
+            );
         }
+    }
+    if p == "fro" && dim.is_none_or(|dims| dims.len() <= 2) {
+        return try_normalize_opts(
+            input,
+            NormalizeOpts { dim: dim.unwrap_or_default(), eps, out, ..Default::default() },
+        );
+    }
+    // torch.norm expands an omitted dimension to all axes on CPU. On MPS
+    // the legacy nuclear_norm overload chooses the last two axes.
+    let all;
+    let dims: &[i64] = match dim {
+        Some(dims) => dims,
+        None if input.is_mps() => &[-2, -1],
+        None => {
+            all = (0..input.dim()).collect::<Vec<_>>();
+            &all
+        }
+    };
+    let norm =
+        ops::linalg_matrix_norm_str_ord::call(input, p, dims, true, None).map_err(|error| {
+            // PyTorch prints this list without the brackets of Rust's debug format.
+            const PREFIX: &str = "linalg.matrix_norm: dim must be a 2-tuple. Got ";
+            if error.message().starts_with(PREFIX) {
+                let got = dims.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+                error.with_message(format!("{PREFIX}{got}"))
+            } else {
+                error
+            }
+        })?;
+    normalize_by(input, &norm, eps, out)
+}
+
+fn normalize_by(input: &Tensor, norm: &Tensor, eps: f64, out: Option<&Tensor>) -> Result<Tensor> {
+    let denom = match out {
+        None => ops::clamp_min::call(norm, eps.into())?,
+        Some(_) => ops::clamp_min_::call(norm, eps.into())?,
+    };
+    let denom = ops::expand_as::call(&denom, input)?;
+    match out {
+        None => ops::div::call(input, &denom),
+        Some(out) => ops::div_out::call(input, &denom, out),
     }
 }
 
