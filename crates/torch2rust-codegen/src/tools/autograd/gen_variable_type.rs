@@ -748,7 +748,14 @@ pub fn write_kernel(
                 if translator.variables.contains("original_self_t") {
                     w.line("let original_self_t = ops::clone::call(&self_t, None)?;");
                 }
-                w.line(format!("let tangent = {};", value.own()));
+                if base_name == "nll_loss2d_forward" {
+                    w.line(format!(
+                        "let tangent = functions_manual::nll_loss2d_jvp(self_t, weight, reduction, |self_t, weight| Ok({}))?;",
+                        value.own()
+                    ));
+                } else {
+                    w.line(format!("let tangent = {};", value.own()));
+                }
                 if !more.is_empty() {
                     let parts: Vec<String> = (0..=more.len()).map(|i| format!("t{i}")).collect();
                     w.line(format!("let ({}) = tangent;", parts.join(", ")));

@@ -3,6 +3,27 @@
 // ---------------------------------------------------------------------------------------------------
 // Losses
 
+/// Keep the generated NLL formula, but round only after the weighted CPU reduction.
+/// See the exact products in `reduced_loss_tangent` in autograd_ops.py.
+pub(crate) fn nll_loss2d_jvp(
+    tangent: Tensor,
+    weight: Option<&Tensor>,
+    reduction: i64,
+    evaluate: impl FnOnce(Tensor, Option<&Tensor>) -> Result<Tensor>,
+) -> Result<Tensor> {
+    let dtype = tangent.dtype();
+    if let Some(w) = weight
+        && tangent.is_cpu()
+        && w.dtype() == dtype
+        && dtype.is_reduced_floating_type()
+        && matches!(Reduction::try_from(reduction)?, Reduction::Mean | Reduction::Sum)
+    {
+        let w = w.try_to(ScalarType::Double)?;
+        return evaluate(tangent.try_to(ScalarType::Double)?, Some(&w))?.try_to(dtype);
+    }
+    evaluate(tangent, weight)
+}
+
 pub fn mse_loss_double_backward(grad: &Tensor, input: &Tensor, reduction: i64) -> Result<Tensor> {
     torch_check!(
         !crate::forward_ad::is_zero(grad) || Reduction::try_from(reduction)? != Reduction::Mean,
