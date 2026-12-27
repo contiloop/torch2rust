@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/nn/utils/rnn.py (missing: list helpers, dtype and device conversions)
-//   partial aten/src/ATen/native/PackedSequence.cpp (missing: list helpers, explicit backward)
 
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Result, torch_check, torch_check_value};
@@ -73,20 +72,8 @@ pub fn try_pack_padded_sequence(
         data = ops::index_select::call(&data, 1, &sorted)?;
         (Some(sorted), Some(unsorted))
     };
-    torch_check!(lengths[0] <= data.try_size(0)?, "sequence length exceeds padded input");
-    let mut sizes = Vec::new();
-    let mut parts = Vec::new();
-    for time in 0..lengths[0] {
-        let n = lengths.partition_point(|&len| len > time) as i64;
-        sizes.push(n);
-        parts.push(ops::narrow::call(&ops::select::call(&data, 0, time)?, 0, 0, n)?);
-    }
-    Ok(PackedSequence {
-        data: ops::cat::call(&parts, 0)?,
-        batch_sizes: indices(&sizes)?,
-        sorted_indices,
-        unsorted_indices,
-    })
+    let (data, batch_sizes) = ops::_pack_padded_sequence::call(&data, &indices(&lengths)?, false)?;
+    Ok(PackedSequence { data, batch_sizes, sorted_indices, unsorted_indices })
 }
 
 pub fn pack_padded_sequence(
@@ -106,42 +93,19 @@ pub fn try_pad_packed_sequence(
     total_length: Option<i64>,
 ) -> Result<(Tensor, Tensor)> {
     let steps = input.steps()?;
-    let batch = steps[0].1;
     let count = steps.len() as i64;
     let total = total_length.unwrap_or(count);
     torch_check_value!(
         total >= count,
         "Expected total_length to be at least the length of the longest sequence in input, but got total_length={total} and max sequence length being {count}"
     );
-    let data = &input.data;
-    let mut rows = Vec::new();
-    let mut lengths = vec![0; batch as usize];
-    for time in 0..total {
-        let (offset, n) = steps.get(time as usize).copied().unwrap_or((0, 0));
-        for v in &mut lengths[..n as usize] {
-            *v += 1;
-        }
-        let mut row = ops::narrow::call(data, 0, offset, n)?;
-        if n < batch {
-            let mut shape = data.shape();
-            shape[0] = batch - n;
-            let pad = ops::full::call(
-                &shape,
-                padding_value.into(),
-                Some(data.dtype()),
-                None,
-                Some(data.device()),
-                None,
-            )?;
-            row = ops::cat::call(&[row, pad], 0)?;
-        }
-        rows.push(row);
-    }
-    let mut output = ops::stack::call(&rows, 0)?;
-    if batch_first {
-        output = ops::transpose::call(&output, 0, 1)?;
-    }
-    let mut lengths = indices(&lengths)?;
+    let (mut output, mut lengths) = ops::_pad_packed_sequence::call(
+        &input.data,
+        &input.batch_sizes,
+        batch_first,
+        padding_value.into(),
+        total,
+    )?;
     if let Some(order) = &input.unsorted_indices {
         output = ops::index_select::call(&output, if batch_first { 0 } else { 1 }, order)?;
         lengths = ops::index_select::call(&lengths, 0, &order.try_to(lengths.device())?)?;
