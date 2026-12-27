@@ -72,6 +72,31 @@ previously skipped call ran. Eight additional jobs had no differences. This was 
 | Gradient jobs for gamma, indexed updates and variants | 12 + 2 + 1 | Check forward-mode errors for half and bfloat16 gamma functions. The tensor-valued `index_fill` cases use indices `[-1, 2]` on axis 1 of a `[2, 4]` tensor. |
 | Gradient jobs for transcendental and unary functions | 2 + 2 | Check half second derivatives on the original views. The logged `asinh` input has strides `[7, 2]` and offset 1. The `tanh` input has strides `[1, 2, 1, 1]`. |
 
+### Parallel Linux and NVIDIA run on 27 December UTC
+
+The same 26 jobs on two RTX 3060 Ti cards compared 22,425 calls with PyTorch 2.12.1+cu126 and
+skipped 318 on each run. The first build had 493 differences, `4e31ba7` had 188 and `19f2a8c` had 178.
+The previous 96 came from a different selection. Keep it separate.
+
+The call report matched 177 of the last 178 to `4e31ba7`. The additional call was the input gradient of
+`upsample_bilinear2d` with float16 input shaped [2, 3, 4, 5], output [7, 6] and `align_corners=False`.
+Check accumulation order across repeated GPU runs before treating a different set of failing calls as a fix.
+
+| Jobs on `19f2a8c` | Differences | Recheck |
+| --- | ---: | --- |
+| `gpu_aten_ops.variants` and the same job without matrix blocks | 44 + 44 | Keep both paths. Compare out tensors, including Lanczos, nearest and trilinear interpolation, histograms and the real inverse FFT. |
+| `upsamplings` in ATen, GPU operators and gradients | 16 + 14 + 12 | Check reduced precision, atomic additions and storage layout. |
+| `gpu_aten_ops.dropout_variants` and `embeddings` | 15 + 10 | Record the mask and generator state. Check the device error with empty indices. |
+| `gpu_aten_ops.overlaps` and `sorting` | 8 + 4 | Compare the exact storage layout, error kind and indices. |
+| `gpu_autograd_ops.convolutions` | 8 | Separate input, weight and bias gradients. |
+| `gpu_ops.normalizations` and `prefix_scans` | 1 + 2 | Retain the original dtype and reduction order. |
+
+Extending the same build to 191 jobs produced the same 178 call records. The separate FFT core and
+public jobs, gamma, indexed updates, padding, pooling, unary and transcendental gradient jobs had zero
+differences. The bitwise gradient group still made zero comparisons. A Metal-only interpolation proof
+used the generic missing-GPU message, which the runner classified as a failure. The targeted test now
+names MPS explicitly. Verify it on a Mac and keep the skip visible on NVIDIA.
+
 ## Comparing two runs
 
 Save `summary.json` and `differences.txt` from the same completed run together. Keep each commit in a
