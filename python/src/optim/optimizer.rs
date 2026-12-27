@@ -208,7 +208,7 @@ fn add_param_group<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 
 // Steps.
 
-/// The `step` of a class outside of this library, with the hooks around it.
+/// Descriptor shared by native and user-defined optimizer steps.
 #[pyclass(module = "torch2rust.optim.optimizer", frozen, dict)]
 struct HookedStep {
     step: Py<PyAny>,
@@ -216,11 +216,6 @@ struct HookedStep {
 
 #[pymethods]
 impl HookedStep {
-    #[getter]
-    fn hooked(&self) -> bool {
-        true
-    }
-
     fn __get__<'py>(
         slf: &Bound<'py, Self>,
         object: Option<&Bound<'py, PyAny>>,
@@ -245,19 +240,29 @@ impl HookedStep {
     }
 }
 
-/// Lets the `step` of a program run the hooks, by a wrapper in its class as in the original.
+#[pyfunction]
+fn profile_hook_step<'py>(func: &Bound<'py, PyAny>) -> PyResult<Object<'py>> {
+    let py = func.py();
+    let wrapper = Bound::new(py, HookedStep { step: func.clone().unbind() })?;
+    py.import("functools")?.call_method1("update_wrapper", (&wrapper, func))
+}
+
 fn patch_step(slf: &Bound<'_, PyAny>) -> Unit {
     let py = slf.py();
     let class = slf.get_type();
+    let name = class.name()?;
+    slf.setattr("_zero_grad_profile_name", format!("Optimizer.zero_grad#{name}.zero_grad"))?;
     let step = class.getattr(intern!(py, "step"))?;
-    // The steps of this library run the hooks themselves.
-    let is_own = step.get_type().name()? == "method_descriptor";
-    if is_own || step.getattr_opt("hooked")?.is_some_and(|mark| mark.is_truthy().unwrap_or(false)) {
+    if step.getattr_opt("hooked")?.is_some_and(|mark| mark.is_truthy().unwrap_or(false)) {
         return Ok(());
     }
-    let hooked = Bound::new(py, HookedStep { step: step.clone().unbind() })?;
-    py.import("functools")?.call_method1("update_wrapper", (&hooked, &step))?;
-    class.setattr("step", hooked)
+    let wrapper = slf.call_method1("profile_hook_step", (&step,))?;
+    wrapper.setattr("hooked", true)?;
+    class.setattr("step", wrapper)
+}
+
+fn optimizer_step_code<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    none(r.py())
 }
 
 /// Runs a step with the hooks before and after it. The first argument is the optimizer.
@@ -286,6 +291,7 @@ pub fn with_hooks<'py>(
         (all, kwargs) = changed;
     }
     let result = step(&all, &kwargs)?;
+    slf.call_method0("_optimizer_step_code")?;
     let after = "_optimizer_step_post_hooks";
     for hook in hooks_of(slf, after)?.into_iter().chain(crate::nn::global_hooks::values(py, after)?)
     {
@@ -542,6 +548,7 @@ fn repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(Class, c"__init__", ["__init__(PyObject* params, PyObject* defaults)"], init),
+        binding!(Class, c"_optimizer_step_code", ["_optimizer_step_code()"], optimizer_step_code),
         binding!(Class, c"__repr__", ["__repr__()"], repr),
         binding!(Class, c"__getstate__", ["__getstate__()"], get_state),
         binding!(Class, c"__setstate__", ["__setstate__(PyObject* state)"], set_state_method),
@@ -639,6 +646,11 @@ pub fn init_class(module: &Bound<'_, PyModule>) -> Unit {
         methods: bindings(),
     };
     let class: Bound<'_, PyType> = class.make(py)?;
+    let profile = wrap_pyfunction!(profile_hook_step, module)?;
+    class.setattr(
+        "profile_hook_step",
+        py.import("builtins")?.call_method1("staticmethod", (profile,))?,
+    )?;
     OPTIMIZER.set(&class);
     crate::missing::add_missing_members(&class, "torch.optim.Optimizer")?;
     module.add("Optimizer", class)?;

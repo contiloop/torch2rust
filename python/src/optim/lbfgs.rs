@@ -2,7 +2,7 @@
 
 //! LBFGS runs a Python closure for each objective evaluation.
 
-use super::optimizer::{OPTIMIZER, initialize, param_groups, params_of, with_hooks};
+use super::optimizer::{OPTIMIZER, initialize, param_groups, params_of};
 use crate::binding::{Object, binding};
 use crate::class::NewClass;
 use crate::exceptions::{OrRaise, without_gil};
@@ -11,7 +11,7 @@ use crate::python_variable::as_tensor;
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::exceptions::{PyAssertionError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 use torch2rust::optim::LBFGSOpts;
 use torch2rust::{Dict, IValue};
 use torch2rust_optim::lbfgs::try_step_with_state;
@@ -165,13 +165,7 @@ fn update<'py>(slf: &Bound<'py, PyAny>, closure: Bound<'py, PyAny>) -> PyResult<
 }
 
 fn step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-    let slf = r.self_object();
-    let args = PyTuple::new(r.py(), [r.required(0)?])?;
-    with_hooks(slf, args, PyDict::new(r.py()), |args, kwargs| {
-        let closure =
-            if args.len() > 1 { args.get_item(1)? } else { kwargs.as_any().get_item("closure")? };
-        update(slf, closure)
-    })
+    update(r.self_object(), r.required(0)?)
 }
 
 pub fn init_class(module: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -8,9 +8,7 @@ use crate::class::NewClass;
 use crate::exceptions::{OrRaise, without_gil};
 use crate::files::to_object;
 use crate::missing::NotInTorch2rust;
-use crate::optim::optimizer::{
-    OPTIMIZER, hooks_of, initialize, param_groups, params_of, set_state, with_hooks,
-};
+use crate::optim::optimizer::{OPTIMIZER, initialize, param_groups, params_of, set_state};
 use crate::python_variable::{as_tensor, is_tensor, wrap};
 use crate::utils::python_arg_parser::{CallArguments, PythonArgs, type_name};
 use crate::utils::python_numbers::{
@@ -311,29 +309,23 @@ fn step<'py, A: PythonAlgorithm>(
     slf: &Bound<'py, PyAny>,
     call: CallArguments<'_, 'py>,
 ) -> PyResult<Object<'py>> {
-    let py = slf.py();
-    let mut closure = call.positional().next().map(|closure| closure.to_owned());
+    let mut positional = call.positional();
+    let mut closure = positional.next().map(|arg| arg.to_owned());
+    if positional.next().is_some() {
+        return Err(PyTypeError::new_err("step() takes at most one argument"));
+    }
     for (name, value) in call.keywords() {
         if !name.eq("closure")? {
-            let message = format!("step() got an unexpected keyword argument '{name}'");
-            return Err(PyTypeError::new_err(message));
+            return Err(PyTypeError::new_err(format!(
+                "step() got an unexpected keyword argument '{name}'"
+            )));
+        }
+        if closure.is_some() {
+            return Err(PyTypeError::new_err("step() got multiple values for argument 'closure'"));
         }
         closure = Some(value.to_owned());
     }
-    let has_hooks = !hooks_of(slf, "_optimizer_step_pre_hooks")?.is_empty()
-        || !hooks_of(slf, "_optimizer_step_post_hooks")?.is_empty();
-    if !has_hooks {
-        return update::<A>(slf, closure);
-    }
-    let kwargs = PyDict::new(py);
-    let args = PyTuple::new(py, closure)?;
-    with_hooks(slf, args, kwargs, |args, kwargs| {
-        let closure = match args.len() {
-            0 | 1 => kwargs.get_item("closure")?,
-            _ => Some(args.get_item(1)?),
-        };
-        update::<A>(slf, closure)
-    })
+    update::<A>(slf, closure)
 }
 
 fn update<'py, A: PythonAlgorithm>(
@@ -495,11 +487,37 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
     let (py, slf) = (r.py(), r.self_object());
     set_state(slf, &r.required(0)?)?;
     for group in param_groups(slf)? {
-        // A group without a learning rate is an error of the next step, as in the original.
-        if let Ok(opts) = read_options::<A>(&group) {
-            for (name, value) in opts.to_dict().iter() {
-                if !group.contains(name.to_str())? {
-                    group.set_item(name.to_str(), default_object(py, value)?)?;
+        // Each __setstate__ backfills only the options added to older checkpoints.
+        let keys: &[&str] = match A::NAME {
+            "SGD" => &["nesterov", "maximize", "foreach", "differentiable", "fused"],
+            "Adam" | "AdamW" => &[
+                "amsgrad",
+                "maximize",
+                "foreach",
+                "capturable",
+                "differentiable",
+                DECOUPLED,
+                "fused",
+            ],
+            "Adagrad" => &["foreach", "maximize", "differentiable", "fused"],
+            "Adafactor" => &["foreach"],
+            "RMSprop" => {
+                &["momentum", "centered", "foreach", "maximize", "differentiable", "capturable"]
+            }
+            "NAdam" => &["maximize", "foreach", "capturable", "differentiable", DECOUPLED],
+            "RAdam" => &["foreach", "maximize", "differentiable", DECOUPLED, "capturable"],
+            "Adadelta" | "Adamax" | "ASGD" | "Rprop" => {
+                &["foreach", "maximize", "differentiable", "capturable"]
+            }
+            _ => &[],
+        };
+        let defaults = A::default().to_dict();
+        for &key in keys {
+            if !group.contains(key)? {
+                if A::NAME == "SGD" && key == "fused" {
+                    group.set_item(key, false)?;
+                } else {
+                    group.set_item(key, default_object(py, defaults.try_at(key).or_raise()?)?)?;
                 }
             }
         }

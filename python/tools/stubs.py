@@ -133,6 +133,7 @@ from typing import SupportsFloat
 from torch2rust._C import Parameter, RemovableHandle
 _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
 _StateDict: TypeAlias = dict[_str, Any]
+_StepFn = TypeVar("_StepFn", bound=Callable[..., Any])
 _PreHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], tuple[tuple[Any, ...], dict[_str, Any]] | None]
 _PostHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], None]
 """,
@@ -795,7 +796,15 @@ def __setstate__(self, state: tuple[Any, ...], /) -> None: ...
 def __reduce__(self) -> tuple[Any, ...]: ...
 """,
     # PyTorch says these where it sets them.
-    "Optimizer": "defaults: dict[_str, Any]\nstate: dict[Tensor, Any]\nparam_groups: list[dict[_str, Any]]",
+    "Optimizer": """
+defaults: dict[_str, Any]
+state: dict[Tensor, Any]
+param_groups: list[dict[_str, Any]]
+OptimizerPreHook: TypeAlias = _PreHook
+OptimizerPostHook: TypeAlias = _PostHook
+@staticmethod
+def profile_hook_step(func: _StepFn) -> _StepFn: ...
+""",
     "SGD": STEP,
     "Adadelta": STEP,
     "Adagrad": STEP,
@@ -1098,6 +1107,11 @@ def python_stub(module, places):
         elif module is torch2rust.nn.utils.rnn and name == "PackedSequence":
             lines.append("from typing import NamedTuple as _NamedTuple")
             lines.append("from torch2rust import Tensor")
+        elif module is torch2rust.optim.optimizer and name in ("Args", "Kwargs", "StateDict", "Indices", "TensorListList"):
+            lines.append("from typing import Any as _Any")
+            target = {"Args": "tuple[_Any, ...]", "Kwargs": "dict[str, _Any]", "StateDict": "dict[str, _Any]",
+                      "Indices": "list[int]", "TensorListList": "list[list[_Tensor | None]]"}[name]
+            lines.append(f"{name} = {target}")
         elif name in ("DeviceDict", "DeviceDtypeDict") and module.__name__.startswith("torch2rust.optim."):
             if module is torch2rust.optim.optimizer:
                 key = "_device" if name == "DeviceDict" else "tuple[_device, _dtype]"
