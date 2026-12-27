@@ -178,3 +178,69 @@ def test_threaded_reductions(threads):
         assert x.flatten().argsort(stable=True).tolist() == data.flatten().argsort(stable=True).tolist()
     finally:
         torch2rust.set_num_threads(original)
+
+
+@pytest.mark.parametrize("name", ["logcumsumexp", "_logcumsumexp"])
+@pytest.mark.parametrize("case", ["partial", "expanded", "inplace", "resize", "integer", "empty", "scalar", "invalid_dim"])
+def test_log_scan_output(name, case):
+    def run(m):
+        dtype = m.int64 if case in ("integer", "empty", "scalar", "invalid_dim") else m.float32
+        x = m.arange(5, dtype=dtype)
+        out = m.empty(0, dtype=dtype)
+        if case == "partial":
+            x, out = x[:-1], x[1:]
+        elif case == "expanded":
+            x = out = x[:1].expand(1, 2)
+        elif case == "inplace":
+            out = x
+        elif case == "empty":
+            x = x[:0].reshape(0, 1)
+        elif case == "scalar":
+            x = x[0]
+        try:
+            getattr(m, name)(x, int(case == "invalid_dim"), out=out)
+        except (RuntimeError, IndexError) as error:
+            return type(error), tuple(out.shape), None
+        return None, tuple(out.shape), out.tolist()
+
+    expected, actual = run(torch), run(torch2rust)
+    assert actual[:2] == expected[:2]
+    if expected[2] is not None:
+        torch.testing.assert_close(torch.tensor(actual[2]), torch.tensor(expected[2]))
+
+
+@pytest.mark.parametrize("case", ["keys", "indices", "both", "outer", "column", "dense", "separate"])
+def test_sort_broadcast_outputs(case):
+    def run(m):
+        x = m.tensor([[2.], [1.]]).expand(2, 3)
+        if case == "outer":
+            x = m.tensor([[2., 1., 3.]]).expand(2, 3)
+        if case == "column":
+            x = x.t()
+        values = m.empty(2, 3) if case in ("indices", "dense") else x
+        if case == "separate":
+            values = m.empty(2, 1).expand(2, 3)
+        if case in ("indices", "both"):
+            indices = m.empty(2, 1, dtype=m.int64).expand(2, 3)
+        else:
+            indices = m.empty_like(x, dtype=m.int64)
+        try:
+            m.sort(x, dim=0 if case == "column" else -1, stable=True, out=(values, indices))
+        except RuntimeError as error:
+            return type(error)
+        return values.tolist(), indices.tolist()
+
+    assert run(torch2rust) == run(torch)
+
+
+def test_unique_dim_native_binding():
+    def run(m):
+        assert not hasattr(m, "unique_dim")
+        x = m.tensor([[2], [1], [2]])
+        native = m._C._VariableFunctions.unique_dim(x, 0, True, True, True)
+        public = m.unique(x, dim=0, return_inverse=True, return_counts=True)
+        result = [t.tolist() for t in native]
+        assert result == [t.tolist() for t in public]
+        return result
+
+    assert run(torch2rust) == run(torch)

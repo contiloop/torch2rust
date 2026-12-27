@@ -270,11 +270,7 @@ pub(crate) fn sort(
         std::mem::swap(&mut order, &mut permutation);
         width *= 2;
     }
-    // sort_stable_out has already copied the input to values. A broadcast row
-    // contains one repeated key, so only its permutation needs to be written.
-    let repeated = k > 1 && x.try_stride(dim)? == 0 && values.try_stride(dim)? == 0;
-    let outputs = [(&keys, values), (&order, indices)];
-    for (src, dst) in outputs.into_iter().skip(usize::from(repeated)) {
+    for (src, dst) in [(&keys, values), (&order, indices)] {
         ops::copy_::call(
             dst,
             &ops::transpose::call(&ops::narrow::call(src, -1, 0, k)?, dim, -1)?,

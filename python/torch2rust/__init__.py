@@ -72,7 +72,7 @@ for _name, _value in vars(_C).items():
 
 # The operators, which come from `native_functions.yaml`.
 for _name, _value in vars(_C._VariableFunctions).items():
-    if not _name.startswith("__"):
+    if not _name.startswith("__") and _name != "unique_dim":
         globals()[_name] = _value
 
 del _name, _value

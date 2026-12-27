@@ -354,13 +354,16 @@ pub mod special {
         try_special_psi as try_psi, try_special_zeta as try_zeta,
     };
     pub use torch2rust_aten::functions::{
-        special_logit as logit, special_logit_opts as logit_opts, special_round_opts as round_opts,
+        special_logit as logit, special_logit_opts as logit_opts, special_logsumexp as logsumexp,
+        special_logsumexp_opts as logsumexp_opts, special_round_opts as round_opts,
         special_xlog1py as xlog1py, special_xlogy as xlogy, try_special_logit as try_logit,
-        try_special_logit_opts as try_logit_opts, try_special_round_opts as try_round_opts,
+        try_special_logit_opts as try_logit_opts, try_special_logsumexp as try_logsumexp,
+        try_special_logsumexp_opts as try_logsumexp_opts, try_special_round_opts as try_round_opts,
         try_special_xlog1py as try_xlog1py, try_special_xlogy as try_xlogy,
     };
     pub use torch2rust_aten::options::{
-        SpecialLogitOpts as LogitOpts, SpecialRoundOpts as RoundOpts,
+        SpecialLogitOpts as LogitOpts, SpecialLogsumexpOpts as LogsumexpOpts,
+        SpecialRoundOpts as RoundOpts,
     };
 }
 

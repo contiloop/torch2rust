@@ -1189,16 +1189,19 @@ pub fn logcumsumexp_out(x: &Tensor, dim: i64, out: &Tensor) -> Result<Tensor> {
         x.dtype() == out.dtype() && x.device() == out.device(),
         "logcumsumexp: expected matching type and device"
     );
-    resize_output(out, &x.sizes())?;
-    if x.dim() == 0 || x.numel() == 0 {
-        return ops::copy_::call(out, x, false);
-    }
     torch2rust_c10::torch_check_not_implemented!(
         x.is_floating_point() || (x.is_complex() && x.dtype() != ScalarType::ComplexHalf),
         "logcumsumexp not implemented for {} on {}",
         x.dtype(),
         x.device()
     );
+    resize_output(out, &x.sizes())?;
+    if x.dim() == 0 || x.numel() == 0 {
+        return ops::copy_::call(out, x, false);
+    }
+    // Check the supplied views before any type conversion or prefix temporary.
+    crate::memory_overlap::assert_no_internal_overlap(&out.meta())?;
+    crate::memory_overlap::assert_no_partial_overlap(&out.meta(), &x.meta())?;
     let n = x.try_size(dim)?;
     let mut y = if x.dtype().is_reduced_floating_type() {
         x.try_to(ScalarType::Float)?

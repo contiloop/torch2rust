@@ -31,7 +31,7 @@ TORCH = Path(importlib.util.find_spec("torch").origin).parent
 SAFETENSORS = Path(importlib.util.find_spec("safetensors").origin).parent
 
 # PyTorch leaves these operators out of its stubs, because `torch.functional` has other functions with their names.
-HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split", "unique_consecutive"}}
+HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 # --- Where PyTorch has the type of what
 
@@ -148,6 +148,7 @@ _collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
 # What PyTorch has no type for, or what has another type here.
 WRITTEN = {
     "_VariableFunctions": """
+def unique_consecutive(input: Tensor, return_inverse: _bool = False, return_counts: _bool = False, dim: _int | None = None) -> tuple[Tensor, Tensor, Tensor]: ...
 def to_dlpack(data: Tensor, *, dl_device: tuple[_int, _int] | None = None, copy: _bool | None = None) -> Any: ...
 def from_dlpack(ext_tensor: Any, *, device: DeviceLikeType | None = None, copy: _bool | None = None) -> Tensor: ...
 """,

@@ -105,6 +105,17 @@ pub fn sort_stable_out(
         return Ok(());
     }
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    // Like sort_kernel in SortingKernel.cpp, leave the copied keys alone
+    // when every key along the sorted dimension is the same storage element.
+    if self_.try_stride(dim)? == 0 && values.try_stride(dim)? == 0 {
+        let n = self_.try_size(dim)?;
+        let mut shape = DimVector::from_elem(1, self_.dim() as usize);
+        shape[dim as usize] = n;
+        let range =
+            ops::arange::call(n.into(), Some(ScalarType::Long), None, Some(self_.device()), None)?;
+        ops::copy_::call(indices, &ops::view::call(&range, &shape)?, false)?;
+        return Ok(());
+    }
     kernel(self_, dim, descending, stable.unwrap_or(false), values, indices)
 }
 

@@ -589,7 +589,6 @@ from torch2rust._C._VariableFunctions import unbind as unbind
 from torch2rust._C._VariableFunctions import unbind_copy as unbind_copy
 from torch2rust._C._VariableFunctions import unflatten as unflatten
 from torch2rust._C._VariableFunctions import unfold_copy as unfold_copy
-from torch2rust._C._VariableFunctions import unique_dim as unique_dim
 from torch2rust._C._VariableFunctions import unsafe_chunk as unsafe_chunk
 from torch2rust._C._VariableFunctions import unsafe_split as unsafe_split
 from torch2rust._C._VariableFunctions import unsafe_split_with_sizes as unsafe_split_with_sizes
