@@ -25,6 +25,8 @@ use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::sync::{Arc, LazyLock, Mutex};
 
+pub(super) const X86_FFT: bool = cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")));
+
 /// Computes `(cos(theta), sin(theta))` in `f64` for `theta = sign * 2*pi*k / n`, where
 /// `sign = -1` when `forward` is true and `+1` otherwise.
 ///
@@ -295,7 +297,10 @@ fn factor_13_smooth(mut n: usize) -> Option<Vec<usize>> {
         factors.push(4);
         n /= 4;
     }
-    for &r in &[2, 3, 5, 7, 11, 13] {
+    // On x86 finish a 3 x 2 transform by combining the even and odd
+    // three-point spectra. This keeps the first stage free of twiddles.
+    let radices = if X86_FFT { [3, 2, 5, 7, 11, 13] } else { [2, 3, 5, 7, 11, 13] };
+    for r in radices {
         while n.is_multiple_of(r) {
             factors.push(r);
             n /= r;
@@ -794,8 +799,11 @@ fn stage_radix2<V: Vectorized>(
             let x1i = src_im[in1 + k];
             let w1r = tw1r[k];
             let w1i = tw1i[k];
-            let u1r = x1r.mul(w1r).sub(x1i.mul(w1i));
-            let u1i = x1r.mul(w1i).add(x1i.mul(w1r));
+            let (u1r, u1i) = if X86_FFT {
+                (w1i.neg().fused(x1i, x1r.mul(w1r)), w1i.fused(x1r, x1i.mul(w1r)))
+            } else {
+                (x1r.mul(w1r).sub(x1i.mul(w1i)), x1r.mul(w1i).add(x1i.mul(w1r)))
+            };
             dst_re[out0 + k] = x0r.add(u1r);
             dst_im[out0 + k] = x0i.add(u1i);
             dst_re[out1 + k] = x0r.sub(u1r);
@@ -1009,11 +1017,19 @@ fn stage_radix3<V: Vectorized>(
             let bi = u1i.sub(u2i);
             let mr = u0r.add(c1_s.mul(ar));
             let mi = u0i.add(c1_s.mul(ai));
-            let dr = s1_s.mul(bi).neg();
-            let di = s1_s.mul(br);
+
             let o = j * 3;
             dst_re[o] = u0r.add(ar);
             dst_im[o] = u0i.add(ai);
+            if X86_FFT {
+                dst_re[o + 1] = s1_s.neg().fused(bi, mr);
+                dst_im[o + 1] = s1_s.fused(br, mi);
+                dst_re[o + 2] = s1_s.fused(bi, mr);
+                dst_im[o + 2] = s1_s.neg().fused(br, mi);
+                continue;
+            }
+            let dr = s1_s.mul(bi).neg();
+            let di = s1_s.mul(br);
             dst_re[o + 1] = mr.add(dr);
             dst_im[o + 1] = mi.add(di);
             dst_re[o + 2] = mr.sub(dr);
@@ -1155,20 +1171,35 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
             dst_re[o] = y0r;
             dst_im[o] = y0i;
             for q in 0..H {
-                let mut mr = u0r;
-                let mut mi = u0i;
-                let mut dr = V::Element::zero();
-                let mut di = V::Element::zero();
-                for p in 0..H {
-                    let c = cos_s[q][p];
-                    // Accumulate the sine terms from the far pair inward.
-                    let r = H - 1 - p;
-                    let s = sin_s[q][r];
-                    mr = c.fused(ar[p], mr);
-                    mi = c.fused(ai[p], mi);
-                    dr = s.neg().fused(bi[r], dr);
-                    di = s.fused(br[r], di);
-                }
+                // For a five-point butterfly, accumulate the two cosine
+                // products together before adding the constant term. Keep
+                // the two sine products independent of the DC component.
+                let (mr, mi, dr, di) = if X86_FFT && H == 2 {
+                    let [c0, c1] = [cos_s[q][0], cos_s[q][1]];
+                    let [s0, s1] = [sin_s[q][0], sin_s[q][1]];
+                    (
+                        u0r.add(c1.fused(ar[1], c0.mul(ar[0]))),
+                        u0i.add(c1.fused(ai[1], c0.mul(ai[0]))),
+                        s0.mul(bi[0]).add(s1.mul(bi[1])).neg(),
+                        s0.mul(br[0]).add(s1.mul(br[1])),
+                    )
+                } else {
+                    let mut mr = u0r;
+                    let mut mi = u0i;
+                    let mut dr = V::Element::zero();
+                    let mut di = V::Element::zero();
+                    for p in 0..H {
+                        let c = cos_s[q][p];
+                        // Accumulate the sine terms from the far pair inward.
+                        let r = H - 1 - p;
+                        let s = sin_s[q][r];
+                        mr = c.fused(ar[p], mr);
+                        mi = c.fused(ai[p], mi);
+                        dr = s.neg().fused(bi[r], dr);
+                        di = s.fused(br[r], di);
+                    }
+                    (mr, mi, dr, di)
+                };
                 let q1 = q + 1;
                 let q2 = R - q1;
                 dst_re[o + q1] = mr.add(dr);

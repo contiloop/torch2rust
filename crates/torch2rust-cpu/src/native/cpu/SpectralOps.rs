@@ -4,7 +4,7 @@
 //! CPU kernels for `_fft_r2c`, `_fft_c2r`, and `_fft_c2c`.
 
 use super::fft::{
-    FftFloat, Plan, RealPlan, Scratch, get_plan_f32, get_plan_f64, get_real_plan_f32,
+    FftFloat, Plan, RealPlan, Scratch, X86_FFT, get_plan_f32, get_plan_f64, get_real_plan_f32,
     get_real_plan_f64,
 };
 use crate::engine::parallel_for;
@@ -295,15 +295,11 @@ fn c2r_1d_pass<T: FftFloat>(
                     scratch.re_b[k] = 0.0;
                     scratch.im_b[k] = 0.0;
                 }
-                let (even_re, odd_im) =
-                    if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")))
-                        && n == 8
-                        && std::mem::size_of::<T>() == 4
-                    {
-                        inverse_eight(&mut scratch)
-                    } else {
-                        rp.execute_c2r(&mut scratch)
-                    };
+                let (even_re, odd_im) = if X86_FFT && n == 8 && std::mem::size_of::<T>() == 4 {
+                    inverse_eight(&mut scratch)
+                } else {
+                    rp.execute_c2r(&mut scratch)
+                };
                 // SAFETY: disjoint output lines; 2 * m == n.
                 unsafe {
                     let mut dst = out_p.get().offset(out_base);
@@ -445,15 +441,17 @@ fn dispatch_c2c<T: FftFloat>(
     let out_ptr = locked.ptr(0).get() as *mut Complex<T>;
     let in_ptr = locked.ptr(1).get() as *const Complex<T>;
 
-    for (i, &axis) in dims.iter().enumerate() {
+    // Start with the most local axis on x86. The order of the separable
+    // passes affects single-precision rounding before a real inverse.
+    let mut axes = dims.to_vec();
+    if X86_FFT {
+        axes.sort_by_key(|&d| in_strides[d]);
+    }
+    for (i, &axis) in axes.iter().enumerate() {
         let plan = get_plan(sizes[axis], forward);
         // The x86 backend scales the completed transform. PocketFFT scales
         // the first pass, which rounds differently before the remaining axes.
-        let normalize = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple"))) {
-            i + 1 == dims.len()
-        } else {
-            i == 0
-        };
+        let normalize = if X86_FFT { i + 1 == dims.len() } else { i == 0 };
         let pass_scale = if normalize { scale } else { one };
         if i == 0 {
             c2c_1d_pass(
