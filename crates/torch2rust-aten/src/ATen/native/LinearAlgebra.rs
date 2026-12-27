@@ -458,7 +458,7 @@ pub fn linalg_vector_norm_shape(
         for dim in dims {
             torch_check!(
                 self_.try_size(*dim)? != 0,
-                "linalg.vector_norm cannot compute the {order} norm on the dimension {dim} because \
+                "linalg.vector_norm cannot compute the {order} norm on the dimension {dim}because \
                  this dimension is empty and the operation does not have an identity"
             );
         }
