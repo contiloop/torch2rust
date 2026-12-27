@@ -45,7 +45,7 @@ fn fused_step<K: FusedKernels>(
     torch_check!(state_steps.len() == count);
     let grad_scale = grad_scale.map(number_of).transpose()?;
     let mut step = AdagradStep { grad_scale, ..step };
-    let on_device = counts_on_device(params, state_steps, lr);
+    let on_device = counts_on_device(params, state_steps, lr)?;
     let has_lr = on_device.as_ref().is_some_and(|numbers| numbers.len() == 2);
     if let Some(lr) = lr.filter(|_| !has_lr) {
         step.lr = number_of(lr)?;

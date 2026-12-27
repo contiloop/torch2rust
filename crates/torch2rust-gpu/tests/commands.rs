@@ -1007,3 +1007,114 @@ fn philox_stateless_ops_on_gpu() {
     let mean = nvals.iter().map(|&v| f64::from(v)).sum::<f64>() / nvals.len() as f64;
     assert!((mean - 2.0).abs() < 0.15, "philox_normal mean={mean}");
 }
+
+#[test]
+fn fused_optimizers_read_steps_and_rates_before_writes() {
+    let Some(_turn) = turn() else { return };
+    // Compare views into the outputs to independent snapshots, including a
+    // step in a different list entry and a gradient modified by unscaling.
+    for adam in [false, true] {
+        let run = |snapshot: bool| {
+            let vector = |x| Tensor::from_slice(&[x; 4096], [4096]).to(GPU);
+            let params = [vector(0.25f32), vector(0.5)];
+            let grads = [vector(2.0), vector(3.0)];
+            let sums = [vector(4.0), vector(5.0)];
+            let averages = [vector(0.0), vector(0.0)];
+            let scalar = |x: &Tensor, i| {
+                let view = x.narrow(0, i, 1);
+                if snapshot { ops::clone::call(&view, None).unwrap() } else { view }
+            };
+            let steps = [scalar(&grads[0], 13), scalar(&sums[0], 19)];
+            let rate = scalar(&params[0], 0);
+            let scale = Tensor::from_slice(&[2f32], []).to(GPU);
+            if adam {
+                ops::_fused_adam__tensor_lr::call(
+                    &params,
+                    &grads,
+                    &averages,
+                    &sums,
+                    &[],
+                    &steps,
+                    &rate,
+                    0.9,
+                    0.999,
+                    0.0,
+                    1e-8,
+                    false,
+                    false,
+                    Some(&scale),
+                    None,
+                )
+                .unwrap();
+            } else {
+                ops::_fused_adagrad__tensor_lr::call(
+                    &params,
+                    &grads,
+                    &sums,
+                    &steps,
+                    &rate,
+                    0.1,
+                    0.0,
+                    1e-8,
+                    false,
+                    Some(&scale),
+                    None,
+                )
+                .unwrap();
+            }
+            [params, grads, sums, averages]
+                .into_iter()
+                .flatten()
+                .map(|x| x.to_vec::<f32>())
+                .collect::<Vec<_>>()
+        };
+        let expected = run(true);
+        let actual = run(false);
+        for (x, y) in actual.iter().zip(&expected) {
+            assert_eq!(x, y);
+        }
+    }
+}
+
+#[test]
+fn fused_optimizers_reject_foreign_device_scalars() {
+    let Some(_turn) = turn() else { return };
+    if torch2rust_gpu::cuda::device_count() < 2 {
+        println!("skipped, requires two visible CUDA devices");
+        return;
+    }
+    let other = Device::new(DeviceType::CUDA, 1);
+    let x = || numbers(&[32], GPU);
+    for (count, rate) in [(GPU, other), (other, GPU)] {
+        let param = x();
+        let before = param.to_vec::<f32>();
+        assert_device_error(ops::_fused_adagrad__tensor_lr::call(
+            std::slice::from_ref(&param),
+            &[x()],
+            &[x()],
+            &[numbers(&[], count)],
+            &numbers(&[], rate),
+            0.1,
+            0.0,
+            1e-8,
+            false,
+            None,
+            None,
+        ));
+        assert_eq!(param.to_vec::<f32>(), before);
+    }
+    let pair = || [x(), numbers(&[32], other)];
+    assert_device_error(ops::_fused_adagrad__tensor_lr::call(
+        &pair(),
+        &pair(),
+        &pair(),
+        &[numbers(&[], GPU), numbers(&[], other)],
+        &numbers(&[], GPU),
+        0.1,
+        0.0,
+        1e-8,
+        false,
+        None,
+        None,
+    ));
+}

@@ -5,6 +5,7 @@
 //! What operators have in common that take several lists of tensors.
 
 use crate::{KernelOperands, Tensor, ops};
+use std::{collections::HashSet, sync::Arc};
 use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check};
 
 /// The kernels of the operators that update the parameters of an optimizer in one pass.
@@ -50,19 +51,24 @@ pub(crate) fn counts_on_device<'a>(
     params: &[Tensor],
     state_steps: &'a [Tensor],
     lr: Option<&'a Tensor>,
-) -> Option<Vec<&'a [Tensor]>> {
-    let is_ready = |tensor: &Tensor, param: &Tensor| {
-        !param.is_cpu()
-            && tensor.device() == param.device()
-            && tensor.numel() == 1
-            && tensor.dtype() == ScalarType::Float
-    };
-    let mut steps = state_steps.iter().zip(params);
-    if state_steps.is_empty() || !steps.all(|(step, param)| is_ready(step, param)) {
-        return None;
+) -> Result<Option<Vec<&'a [Tensor]>>> {
+    let Some(first) = params.first() else { return Ok(None) };
+    let device = first.device();
+    torch_check!(params.iter().all(|p| p.device() == device), "params must be on the same device");
+    for scalar in state_steps.iter().chain(lr) {
+        torch_check!(
+            scalar.is_cpu() || scalar.device() == device,
+            "the step and learning rate must be on the CPU or on the same device as the params"
+        );
     }
-    let lr = lr.filter(|lr| is_ready(lr, &params[0]));
-    Some([state_steps].into_iter().chain(lr.map(std::slice::from_ref)).collect())
+    let is_ready = |tensor: &Tensor| {
+        !tensor.is_cpu() && tensor.numel() == 1 && tensor.dtype() == ScalarType::Float
+    };
+    if state_steps.is_empty() || !state_steps.iter().all(is_ready) {
+        return Ok(None);
+    }
+    let lr = lr.filter(|tensor| is_ready(tensor));
+    Ok(Some([state_steps].into_iter().chain(lr.map(std::slice::from_ref)).collect()))
 }
 
 /// For tensors without memory.
@@ -115,10 +121,7 @@ impl ForeachItem for Tensor {
 
 impl ForeachItem for Scalar {
     fn check(first: usize, own: usize) -> Result<()> {
-        torch_check!(
-            first == own,
-            "Tensor list must have same number of elements as scalar list."
-        );
+        torch_check!(first == own, "Tensor list must have same number of elements as scalar list.");
         Ok(())
     }
 }
@@ -164,6 +167,47 @@ fn are_shifted(a: &TensorMeta, b: &TensorMeta) -> bool {
     is_alias && distance != 0 && distance < a.numel()
 }
 
+/// A scalar is read by every lane. Snapshot it before the first update
+/// if any parameter, gradient or state will write its storage. A shared
+/// learning rate needs just one snapshot for the entire list.
+fn independent_numbers(
+    lists: &[(&[Tensor], Access)],
+    numbers: &[&[Tensor]],
+) -> Result<Vec<Vec<Tensor>>> {
+    if numbers.is_empty() {
+        return Ok(Vec::new());
+    }
+    let writes: HashSet<_> = lists
+        .iter()
+        .filter(|(_, access)| *access == Access::Write)
+        .flat_map(|(list, _)| list.iter())
+        .filter_map(|tensor| tensor.try_storage().ok())
+        .map(|storage| Arc::as_ptr(storage.as_arc()))
+        .collect();
+    let params = lists[0].0;
+    let mut result = Vec::with_capacity(numbers.len());
+    for list in numbers {
+        torch_check!(list.len() == params.len() || list.len() == 1, "invalid scalar list length");
+        let mut values = Vec::with_capacity(list.len());
+        for number in *list {
+            torch_check!(
+                number.numel() == 1 && number.dtype() == ScalarType::Float,
+                "expected one float32 value for each step or learning rate"
+            );
+            let aliases_write =
+                number.try_storage().is_ok_and(|s| writes.contains(&Arc::as_ptr(s.as_arc())));
+            let value = if aliases_write {
+                ops::clone::call(number, Some(MemoryFormat::Contiguous))?
+            } else {
+                number.shallow_clone()
+            };
+            values.push(value);
+        }
+        result.push(values);
+    }
+    Ok(result)
+}
+
 /// Calls a kernel with the operands of each parameter. `lists` has for each kind of operand one tensor
 /// per parameter. `numbers` has tensors with one element for each parameter or for all of them.
 ///
@@ -174,7 +218,10 @@ pub fn with_fused_operands(
     numbers: &[&[Tensor]],
     kernel: impl FnOnce(&[KernelOperands]) -> Result<()>,
 ) -> Result<()> {
+    torch_check!(!lists.is_empty(), "missing parameter list");
     let count = lists[0].0.len();
+    torch_check!(lists.iter().all(|(list, _)| list.len() == count), "invalid operand list length");
+    let numbers = independent_numbers(lists, numbers)?;
     let mut operands = Vec::with_capacity(count);
     let mut copies = Vec::new();
     for i in 0..count {
@@ -182,6 +229,15 @@ pub fn with_fused_operands(
         let numbers = numbers.iter().map(|list| (&list[i % list.len()], Access::Read));
         let entry = KernelOperands::new(tensors.clone().chain(numbers.clone()));
         let first = entry.meta(0);
+        for arg in lists.len()..entry.len() {
+            let number = entry.meta(arg);
+            torch_check!(
+                number.device() == first.device(),
+                "expected step and learning rate on {}, got {}",
+                first.device(),
+                number.device()
+            );
+        }
         let mut is_line = first.is_non_overlapping_and_dense();
         for arg in 1..lists.len() {
             let other = entry.meta(arg);
@@ -201,7 +257,8 @@ pub fn with_fused_operands(
                 first.device(),
                 other.device()
             );
-            is_line &= share_strides(first, other) && !(0..arg).any(|i| are_shifted(entry.meta(i), other));
+            is_line &=
+                share_strides(first, other) && !(0..arg).any(|i| are_shifted(entry.meta(i), other));
         }
         if is_line {
             operands.push(entry);
@@ -234,8 +291,7 @@ pub(crate) fn is_skipped(found_inf: Option<&Tensor>) -> Result<bool> {
 /// The number in a tensor with one element. Unlike `item`, it costs next to nothing for `f32` on the
 /// CPU, which is what optimizers count their steps with.
 pub(crate) fn number_of(tensor: &Tensor) -> Result<f64> {
-    if tensor.is_cpu() && tensor.numel() == 1 && tensor.dtype() == ScalarType::Float
-    {
+    if tensor.is_cpu() && tensor.numel() == 1 && tensor.dtype() == ScalarType::Float {
         return tensor.try_with_data(|data: &[f32]| f64::from(data[0]));
     }
     ops::item::call(tensor)?.to()

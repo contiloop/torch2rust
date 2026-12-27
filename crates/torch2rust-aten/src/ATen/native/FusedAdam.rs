@@ -84,7 +84,7 @@ fn fused_step<K: FusedKernels>(
         Lr::Number(_) => None,
         Lr::Tensor(lr) => Some(lr),
     };
-    let on_device = counts_on_device(params, state_steps, lr_tensor);
+    let on_device = counts_on_device(params, state_steps, lr_tensor)?;
     let has_lr = on_device.as_ref().is_some_and(|numbers| numbers.len() == 2);
     step.lr = match lr {
         Lr::Tensor(_) if has_lr => 0.0,
