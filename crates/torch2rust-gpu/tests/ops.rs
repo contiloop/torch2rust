@@ -42,3 +42,40 @@ fn rowwise_prune_uses_device_memory() {
         );
     }
 }
+
+#[test]
+fn cuda_overlap_only_excuses_values_of_the_overlapping_result() {
+    use serde_json::json;
+    use torch2rust_parity::calls::Setting;
+    let gpu = calls::Gpu(torch2rust_gpu::cuda::CUDA);
+    let call = json!({"op":"add.out","args":{
+        "self":{"size":[2],"stride":[1],"offset":0,"dtype":"int32"},
+        "other":{"dtype":"int16"},"out":{"shares":"self"}
+    }});
+    let expected = json!({"results":[
+        {"alias":"out","size":[2],"stride":[1],"offset":1,"is_same":true,"dtype":"int32","values":[1,2]},
+        {"alias":null,"size":[2],"stride":[1],"offset":0,"dtype":"int32","values":[1,2]}
+    ]});
+    let mut actual = expected.clone();
+    actual["results"][0]["values"] = json!([2, 1]);
+    assert!(gpu.accepts(&call, &actual, &expected));
+    for key in ["size", "stride", "offset", "alias", "is_same", "dtype"] {
+        let mut wrong = actual.clone();
+        wrong["results"][0][key] = json!(null);
+        assert!(!gpu.accepts(&call, &wrong, &expected), "{key}");
+    }
+    let mut missing = actual.clone();
+    missing["results"].as_array_mut().unwrap().pop();
+    assert!(!gpu.accepts(&call, &missing, &expected));
+    assert!(gpu.compares_strides(&call, &expected));
+    let mut missing_values = actual.clone();
+    missing_values["results"][1].as_object_mut().unwrap().remove("values");
+    assert!(!gpu.accepts(&call, &missing_values, &expected));
+    actual["results"][1]["values"] = json!([2, 1]);
+    assert!(!gpu.accepts(&call, &actual, &expected));
+    assert!(gpu.accepts(
+        &call,
+        &json!({"error":"RuntimeError","message":"single memory location"}),
+        &expected
+    ));
+}

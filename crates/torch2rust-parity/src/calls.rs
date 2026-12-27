@@ -346,7 +346,7 @@ pub fn has_mixed_types(call: &Value) -> bool {
 }
 
 /// What differs, or `None`.
-fn difference(
+pub fn difference(
     call: &Value,
     actual: &Value,
     expected: &Value,

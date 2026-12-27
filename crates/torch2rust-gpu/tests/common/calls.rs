@@ -35,11 +35,15 @@ fn is_float_to_uint8(call: &Value) -> bool {
 /// Whether an output shares some memory with an input that has another layout, or with itself. What a
 /// thread reads then depends on which others were faster.
 fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
+    expected["results"].as_array().unwrap().iter().any(overlaps_input(call))
+}
+
+fn overlaps_input(call: &Value) -> impl Fn(&Value) -> bool + use<> {
     let numbers = |list: &Value| -> Vec<i64> {
         list.as_array().map_or(vec![], |list| list.iter().map(|x| x.as_i64().unwrap()).collect())
     };
     // The first and the last element, and the layout.
-    let place = |tensor: &Value| {
+    let place = move |tensor: &Value| {
         let (sizes, strides) = (numbers(&tensor["size"]), numbers(&tensor["stride"]));
         let first = tensor["offset"].as_i64().unwrap_or(0);
         let length = |(size, stride): (&i64, &i64)| (size - 1) * stride;
@@ -52,16 +56,17 @@ fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
         .iter()
         .filter(|(name, value)| *name == "self" || (*name != "out" && !value["shares"].is_null()));
     let inputs: Vec<_> = inputs.map(|(_, value)| place(value)).collect();
-    let mut outputs =
-        expected["results"].as_array().unwrap().iter().filter(|x| !x["alias"].is_null());
-    outputs.any(|output| {
+    move |output| {
+        if output["alias"].is_null() {
+            return false;
+        }
         let output = place(output);
         let overlaps_itself = output.1 - output.0 + 1 < output.2.iter().product();
         overlaps_itself
             || inputs
                 .iter()
                 .any(|input| input.0 <= output.1 && output.0 <= input.1 && *input != output)
-    })
+    }
 }
 
 /// Why a call is not compared with PyTorch on `cuda`, whatever torch2rust returns.
@@ -115,22 +120,40 @@ fn is_narrower(call: &Value) -> bool {
 
 /// Why a result of `cuda` that differs is right as well.
 fn is_undefined_on_cuda(call: &Value, actual: &Value, expected: &Value) -> Option<&'static str> {
-    let is_shared = |output: &Value| {
+    let overlaps = overlaps_input(call);
+    let shared_overlap = |output: &Value| {
         let owner = output["alias"].as_str().unwrap_or("");
-        owner == "self" || !call["args"][owner]["shares"].is_null()
+        (owner == "self" || !call["args"][owner]["shares"].is_null()) && overlaps(output)
     };
-    if expected.get("error").is_some()
-        || !expected["results"].as_array().unwrap().iter().any(is_shared)
-        || !has_partial_overlap(call, expected)
-    {
+    let results = expected["results"].as_array()?;
+    if !results.iter().any(shared_overlap) {
         return None;
     }
-    match actual["message"].as_str() {
-        None => Some("an output overlaps an input, and the order of the threads decides"),
-        Some(message) => message
-            .contains("single memory location")
-            .then_some("an output overlaps an input, which is an error in torch2rust"),
+    if actual.get("error").is_some() {
+        return (actual["error"] == "RuntimeError"
+            && actual["message"].as_str()?.contains("single memory location"))
+        .then_some("an output overlaps an input, which is an error in torch2rust");
     }
+    // Repeat the normal comparison, masking only values with an ambiguous writer.
+    let mut checked = actual.clone();
+    let outputs = checked["results"].as_array_mut()?;
+    for (output, reference) in outputs.iter_mut().zip(results) {
+        if output["stride"] != reference["stride"]
+            || (reference["values"].is_array() && !output["values"].is_array())
+        {
+            return None;
+        }
+        if shared_overlap(reference) {
+            let values = reference["values"].as_array()?;
+            if output["values"].as_array()?.len() != values.len() {
+                return None;
+            }
+            output["values"] = reference["values"].clone();
+        }
+    }
+    torch2rust_parity::calls::difference(call, &checked, expected, &Gpu(torch2rust_gpu::cuda::CUDA))
+        .is_none()
+        .then_some("an output overlaps an input, and the order of the threads decides")
 }
 
 /// The calls with all tensors on this GPU.
@@ -280,7 +303,10 @@ impl Setting for Gpu {
 
     /// The reference for strides ran on the CPU, where operands of another type are converted first
     /// and can get other strides. The kernels of the GPU convert while they compute.
-    fn compares_strides(&self, call: &Value, _expected: &Value) -> bool {
+    fn compares_strides(&self, call: &Value, expected: &Value) -> bool {
+        if self.0.is_cuda() && has_partial_overlap(call, expected) {
+            return true;
+        }
         // Only on the CPU, group norm keeps the order of images with their channels last.
         !has_mixed_types(call)
             && has_defined_strides(call)
