@@ -93,6 +93,7 @@
 //! options to `tests/parity/suites/optim_steps.py`.
 #![forbid(unsafe_code)]
 
+pub mod _adafactor;
 pub mod adadelta;
 pub mod adagrad;
 pub mod adam;
@@ -109,6 +110,7 @@ pub mod rprop;
 pub mod sgd;
 pub mod swa_utils;
 
+pub use _adafactor::{Adafactor, AdafactorOpts};
 pub use adadelta::{Adadelta, AdadeltaOpts};
 pub use adagrad::{Adagrad, AdagradOpts};
 pub use adam::{Adam, AdamOpts};
