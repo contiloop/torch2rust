@@ -39,6 +39,7 @@ pub(crate) const AD_INPLACE_OR_VIEW: ManualADInplaceOrViewKernels = ManualADInpl
 /// Registers what the original does not write by hand. It replaces the generated kernels.
 pub(crate) fn register_more() {
     crate::decompositions_for_jvp::register();
+    crate::functions_manual::foreach::register();
     ops::_scaled_dot_product_efficient_attention_backward::OP.register(
         DispatchKey::Autograd,
         KernelFunction::Keyed(autograd::_scaled_dot_product_efficient_attention_backward),
