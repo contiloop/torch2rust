@@ -242,13 +242,13 @@ impl<const N: usize> Setting for Size<N> {
     }
 }
 
-impl Setting for OutputSize {
-    fn from_object(object: &Bound<'_, PyAny>) -> PyResult<OutputSize> {
+impl<const N: usize> Setting for OutputSize<N> {
+    fn from_object(object: &Bound<'_, PyAny>) -> PyResult<OutputSize<N>> {
         if is_number(object)? {
             return i64::from_object(object).map(OutputSize::All);
         }
         if object.is_none() {
-            return Ok(OutputSize::Each([None; 2]));
+            return Ok(OutputSize::Each([None; N]));
         }
         let items = object.try_iter()?.map(|item| Option::from_object(&item?));
         each(items.collect::<PyResult<_>>()?).map(OutputSize::Each)

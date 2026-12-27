@@ -50,6 +50,10 @@ kernel_family! { convolution
                     },
                 )
             },
+        adaptive_max_pool2d_out: torch2rust_aten::native::adaptive_max_pooling::out::<2>,
+        adaptive_max_pool2d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<2>,
+        adaptive_max_pool3d_out: torch2rust_aten::native::adaptive_max_pooling::out::<3>,
+        adaptive_max_pool3d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<3>,
         avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, include, divisor, out| {
             let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
             let kernel = pooling_kernels::avg_pool2d_kernel;

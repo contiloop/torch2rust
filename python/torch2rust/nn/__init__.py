@@ -21,7 +21,7 @@ from .modules.padding import (
 )
 from . import functional, init, modules, parameter, utils
 from .modules import (
-    AvgPool1d, MaxPool1d, AdaptiveAvgPool2d,
+    AdaptiveAvgPool1d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AdaptiveMaxPool3d, AvgPool1d, MaxPool1d, AdaptiveAvgPool2d,
     AvgPool2d,
     BatchNorm1d,
     BatchNorm2d,

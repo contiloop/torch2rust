@@ -4,6 +4,12 @@
 from .. import _C, avg_pool1d
 from .._C._nn import avg_pool2d, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (
+    adaptive_max_pool1d,
+    adaptive_max_pool1d_with_indices,
+    adaptive_max_pool2d,
+    adaptive_max_pool2d_with_indices,
+    adaptive_max_pool3d,
+    adaptive_max_pool3d_with_indices,
     adaptive_avg_pool1d,
     adaptive_avg_pool2d,
     adaptive_avg_pool3d,

@@ -95,3 +95,13 @@ pub fn max_pool1d(
 ) -> Result<Tensor> {
     max_pool1d_with_indices(input, kernel, stride, padding, dilation, ceil_mode).map(|pair| pair.0)
 }
+
+pub fn adaptive_max_pool1d(input: &Tensor, size: &[i64]) -> Result<(Tensor, Tensor)> {
+    torch_check!(
+        (2..4).contains(&input.dim()) && size.len() == 1,
+        "adaptive_max_pool1d: expected 2D or 3D input and one output size"
+    );
+    let x = ops::unsqueeze::call(input, -2)?;
+    let (y, i) = ops::adaptive_max_pool2d::call(&x, &[1, size[0]])?;
+    Ok((ops::squeeze_dim::call(&y, -2)?, ops::squeeze_dim::call(&i, -2)?))
+}

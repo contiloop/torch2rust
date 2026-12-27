@@ -19,6 +19,11 @@ def run(lib, device, dtype, layer, shape, args, kwargs):
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 @pytest.mark.parametrize("dtype", ["float32", "float64", "float16", "bfloat16"])
 @pytest.mark.parametrize("layer,shape,args,kwargs", [
+    ("AdaptiveMaxPool1d", (2, 7), (4,), dict(return_indices=True)),
+    ("AdaptiveMaxPool2d", (1, 2, 5, 7), ((None, 3),), dict(return_indices=True)),
+    ("AdaptiveMaxPool3d", (2, 3, 4, 5), ((2, 3, 2),), dict(return_indices=True)),
+    ("AdaptiveAvgPool1d", (2, 7), (4,), {}),
+    ("AdaptiveAvgPool3d", (2, 3, 4, 5), ((2, 2, None),), {}),
     ("MaxPool1d", (2, 3, 9), (3, 2, 1), dict(return_indices=True, ceil_mode=True)),
     ("MaxPool1d", (2, 9), (2,), dict(dilation=2)),
     ("AvgPool1d", (2, 9), (3, 2, 1), dict(ceil_mode=True, count_include_pad=False)),
@@ -53,3 +58,18 @@ def test_pool_errors(name, args):
         getattr(torch.nn.functional, name)(torch.ones(2, 6), *args)
     with pytest.raises(type(exc.value)):
         getattr(torch2rust.nn.functional, name)(torch2rust.ones(2, 6), *args)
+
+
+@pytest.mark.parametrize("rank", [1, 2, 3])
+def test_adaptive_indices_and_errors(rank):
+    from opinfo import check_values
+
+    def call(lib, size):
+        x = lib.tensor([1., float("nan"), 2., float("nan"), 3., 3.]).reshape(1, *([1] * (rank - 1)), 6)
+        return getattr(lib.nn.functional, f"adaptive_max_pool{rank}d_with_indices")(x, size)
+
+    check_values(call(torch, 1), call(torch2rust, 1))
+    with pytest.raises(RuntimeError) as exc:
+        call(torch, -1)
+    with pytest.raises(type(exc.value)):
+        call(torch2rust, -1)

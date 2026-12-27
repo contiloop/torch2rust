@@ -66,6 +66,11 @@ fields! {
     AvgPool1d { kernel_size, stride, padding, ceil_mode, count_include_pad }
     MaxPool2d { kernel_size, stride, padding, dilation, ceil_mode }
     AvgPool2d { kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override }
+    AdaptiveAvgPool1d { output_size }
+    AdaptiveAvgPool3d { output_size }
+    AdaptiveMaxPool1d { output_size }
+    AdaptiveMaxPool2d { output_size }
+    AdaptiveMaxPool3d { output_size }
     AdaptiveAvgPool2d { output_size }
     Upsample { size, scale_factor, mode, align_corners, recompute_scale_factor }
     UpsamplingNearest2d { size, scale_factor, mode, align_corners, recompute_scale_factor }
@@ -432,6 +437,71 @@ options! {
 fn init_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (size, opts): (Size<2>, _) = (required(r, 0)?, Options::read(r, 1)?);
     finish(r, move || Ok(nn::AvgPool2d::new_opts(size, opts)))
+}
+
+fn init_adaptive_avg_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize<1> = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveAvgPool1d::new(size)))?;
+
+    none(r.py())
+}
+
+fn init_adaptive_avg_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize<3> = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveAvgPool3d::new(size)))?;
+
+    none(r.py())
+}
+
+fn init_adaptive_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize<1> = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveMaxPool1d::new(size)))?;
+    r.self_object().setattr("return_indices", Optional::read(r, 1, false)?)?;
+    none(r.py())
+}
+
+fn forward_adaptive_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    if !layer.getattr("return_indices")?.is_truthy()? {
+        return forward::<nn::AdaptiveMaxPool1d>(r);
+    }
+    let x = r.tensor(0)?;
+    let size = nn::AdaptiveMaxPool1d::load(layer)?.output_size;
+    r.call(|| nn::functional::try_adaptive_max_pool1d_with_indices(&x, size))
+}
+
+fn init_adaptive_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize<2> = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveMaxPool2d::new(size)))?;
+    r.self_object().setattr("return_indices", Optional::read(r, 1, false)?)?;
+    none(r.py())
+}
+
+fn forward_adaptive_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    if !layer.getattr("return_indices")?.is_truthy()? {
+        return forward::<nn::AdaptiveMaxPool2d>(r);
+    }
+    let x = r.tensor(0)?;
+    let size = nn::AdaptiveMaxPool2d::load(layer)?.output_size;
+    r.call(|| nn::functional::try_adaptive_max_pool2d_with_indices(&x, size))
+}
+
+fn init_adaptive_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: nn::OutputSize<3> = required(r, 0)?;
+    finish(r, move || Ok(nn::AdaptiveMaxPool3d::new(size)))?;
+    r.self_object().setattr("return_indices", Optional::read(r, 1, false)?)?;
+    none(r.py())
+}
+
+fn forward_adaptive_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    if !layer.getattr("return_indices")?.is_truthy()? {
+        return forward::<nn::AdaptiveMaxPool3d>(r);
+    }
+    let x = r.tensor(0)?;
+    let size = nn::AdaptiveMaxPool3d::load(layer)?.output_size;
+    r.call(|| nn::functional::try_adaptive_max_pool3d_with_indices(&x, size))
 }
 
 fn init_adaptive_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -1027,6 +1097,51 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
                keeps the size of the input.\n";
     pooling.add("AdaptiveAvgPool2d", &base, doc, methods)?;
 
+    let mut methods = layer!(nn::AdaptiveAvgPool1d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size)"],
+        init_adaptive_avg_pool1d
+    ));
+    pooling.add("AdaptiveAvgPool1d", &base, "Adaptive pooling.", methods)?;
+
+    let mut methods = layer!(nn::AdaptiveAvgPool3d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size)"],
+        init_adaptive_avg_pool3d
+    ));
+    pooling.add("AdaptiveAvgPool3d", &base, "Adaptive pooling.", methods)?;
+    let base =
+        pooling.add("_AdaptiveMaxPoolNd", module, "Adaptive maximum pooling.", Vec::new())?;
+    let mut methods = layer!(nn::AdaptiveMaxPool1d, forward_adaptive_max_pool1d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size, PyObject* return_indices=False)"],
+        init_adaptive_max_pool1d
+    ));
+    pooling.add("AdaptiveMaxPool1d", &base, "Adaptive pooling.", methods)?;
+
+    let mut methods = layer!(nn::AdaptiveMaxPool2d, forward_adaptive_max_pool2d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size, PyObject* return_indices=False)"],
+        init_adaptive_max_pool2d
+    ));
+    pooling.add("AdaptiveMaxPool2d", &base, "Adaptive pooling.", methods)?;
+
+    let mut methods = layer!(nn::AdaptiveMaxPool3d, forward_adaptive_max_pool3d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* output_size, PyObject* return_indices=False)"],
+        init_adaptive_max_pool3d
+    ));
+    pooling.add("AdaptiveMaxPool3d", &base, "Adaptive pooling.", methods)?;
     let upsampling = file("upsampling");
     let mut methods = layer!(nn::Upsample);
     methods.push(binding!(

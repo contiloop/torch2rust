@@ -629,3 +629,59 @@ pub fn try_upsample_bilinear(
         },
     )
 }
+
+macro_rules! adaptive_max_functions {
+    ($n:literal, $name:ident, $try_name:ident, $pair:ident, $try_pair:ident) => {
+        pub fn $try_pair(
+            input: &Tensor,
+            output_size: impl Into<OutputSize<$n>>,
+        ) -> Result<(Tensor, Tensor)> {
+            let sizes = input.sizes();
+            torch_check!(sizes.len() > $n, "expected input to have more than {} dimensions", $n);
+            let mut size = [0; $n];
+            for (i, s) in output_size.into().each().into_iter().enumerate() {
+                size[i] = s.unwrap_or(sizes[sizes.len() - $n + i]);
+            }
+            ops::$name::call(input, &size)
+        }
+        pub fn $pair(input: &Tensor, output_size: impl Into<OutputSize<$n>>) -> (Tensor, Tensor) {
+            $try_pair(input, output_size).unwrap_or_else(|e| panic!("{e}"))
+        }
+        pub fn $try_name(input: &Tensor, output_size: impl Into<OutputSize<$n>>) -> Result<Tensor> {
+            $try_pair(input, output_size).map(|p| p.0)
+        }
+        pub fn $name(input: &Tensor, output_size: impl Into<OutputSize<$n>>) -> Tensor {
+            $try_name(input, output_size).unwrap_or_else(|e| panic!("{e}"))
+        }
+    };
+}
+
+pub(crate) fn adaptive_average_signal(input: &Tensor, size: OutputSize<1>) -> Result<Tensor> {
+    let width =
+        size.each()[0].ok_or_else(|| torch_error!(Type, "output_size must be an integer"))?;
+    try_adaptive_avg_pool1d(input, width)
+}
+pub(crate) fn adaptive_average_volume(input: &Tensor, size: OutputSize<3>) -> Result<Tensor> {
+    try_adaptive_avg_pool3d(input, size.each())
+}
+adaptive_max_functions!(
+    1,
+    adaptive_max_pool1d,
+    try_adaptive_max_pool1d,
+    adaptive_max_pool1d_with_indices,
+    try_adaptive_max_pool1d_with_indices
+);
+adaptive_max_functions!(
+    2,
+    adaptive_max_pool2d,
+    try_adaptive_max_pool2d,
+    adaptive_max_pool2d_with_indices,
+    try_adaptive_max_pool2d_with_indices
+);
+adaptive_max_functions!(
+    3,
+    adaptive_max_pool3d,
+    try_adaptive_max_pool3d,
+    adaptive_max_pool3d_with_indices,
+    try_adaptive_max_pool3d_with_indices
+);

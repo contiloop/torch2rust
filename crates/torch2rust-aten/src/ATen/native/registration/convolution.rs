@@ -2,6 +2,11 @@
 
 kernel_family! { convolution
     ShapeFunctions {
+        adaptive_max_pool2d_out: adaptive_max_pooling::shape::<2>,
+        adaptive_max_pool2d_backward_grad_input: adaptive_max_pooling::backward_shape::<2>,
+        adaptive_max_pool3d_out: adaptive_max_pooling::shape::<3>,
+        adaptive_max_pool3d_backward_grad_input: adaptive_max_pooling::backward_shape::<3>,
+
         avg_pool2d_backward_grad_input: average_pool2d::avg_pool2d_backward_shape,
         avg_pool2d_out: average_pool2d::avg_pool2d_shape,
         max_pool2d_with_indices_backward_grad_input:
@@ -92,6 +97,7 @@ kernel_family! { convolution
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
         _convolution_mode: convolution::_convolution_mode,
+        adaptive_max_pool1d: pooling::adaptive_max_pool1d,
         adaptive_avg_pool1d: pooling::adaptive_avg_pool1d,
         adaptive_avg_pool2d: adaptive_average_pooling::adaptive_avg_pool2d,
         adaptive_avg_pool3d: adaptive_average_pooling::adaptive_avg_pool3d,

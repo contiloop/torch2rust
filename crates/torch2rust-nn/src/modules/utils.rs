@@ -66,46 +66,47 @@ impl<const N: usize> fmt::Display for Size<N> {
 /// assert_eq!((square.to_string(), rows.to_string()), ("7".to_owned(), "(5, None)".to_owned()));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputSize {
+pub enum OutputSize<const N: usize = 2> {
     All(i64),
-    Each([Option<i64>; 2]),
+    Each([Option<i64>; N]),
 }
 
-impl OutputSize {
+impl<const N: usize> OutputSize<N> {
     /// The numbers for the height and the width.
-    pub const fn each(self) -> [Option<i64>; 2] {
+    pub const fn each(self) -> [Option<i64>; N] {
         match self {
-            OutputSize::All(size) => [Some(size); 2],
+            OutputSize::All(size) => [Some(size); N],
             OutputSize::Each(sizes) => sizes,
         }
     }
 }
 
-impl From<i64> for OutputSize {
+impl<const N: usize> From<i64> for OutputSize<N> {
     fn from(size: i64) -> Self {
         OutputSize::All(size)
     }
 }
 
-impl From<[i64; 2]> for OutputSize {
-    fn from(sizes: [i64; 2]) -> Self {
+impl<const N: usize> From<[i64; N]> for OutputSize<N> {
+    fn from(sizes: [i64; N]) -> Self {
         OutputSize::Each(sizes.map(Some))
     }
 }
 
-impl From<[Option<i64>; 2]> for OutputSize {
-    fn from(sizes: [Option<i64>; 2]) -> Self {
+impl<const N: usize> From<[Option<i64>; N]> for OutputSize<N> {
+    fn from(sizes: [Option<i64>; N]) -> Self {
         OutputSize::Each(sizes)
     }
 }
 
-impl fmt::Display for OutputSize {
+impl<const N: usize> fmt::Display for OutputSize<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OutputSize::All(size) => size.fmt(f),
             OutputSize::Each(sizes) => {
                 let text = |size: Option<i64>| size.map_or("None".to_owned(), |s| s.to_string());
-                write!(f, "({}, {})", text(sizes[0]), text(sizes[1]))
+                let values = sizes.map(text);
+                write!(f, "({}{})", values.join(", "), if N == 1 { "," } else { "" })
             }
         }
     }
@@ -122,7 +123,7 @@ macro_rules! settings {
 
 settings! {
     <const N: usize> Size<N>;
-    <> OutputSize;
+    <const N: usize> OutputSize<N>;
 }
 
 /// How Python prints a tuple of integers.

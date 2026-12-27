@@ -2,6 +2,8 @@
 
 #[path = "../AdaptiveAveragePooling.rs"]
 pub mod adaptive_average_pooling;
+#[path = "../AdaptiveMaxPooling2d.rs"]
+pub mod adaptive_max_pooling;
 #[path = "../AveragePool2d.rs"]
 pub mod average_pool2d;
 #[path = "../Convolution.rs"]

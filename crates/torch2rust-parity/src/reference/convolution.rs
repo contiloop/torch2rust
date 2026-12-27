@@ -44,6 +44,10 @@ kernel_family! { convolution
             let kernel = images::max_pool_backward;
             dilated_max_pool2d::max_pool2d_with_indices_backward_out(grad, indices, out, kernel)
         },
+        adaptive_max_pool2d_out: torch2rust_aten::native::adaptive_max_pooling::out::<2>,
+        adaptive_max_pool2d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<2>,
+        adaptive_max_pool3d_out: torch2rust_aten::native::adaptive_max_pooling::out::<3>,
+        adaptive_max_pool3d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<3>,
         avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, count_include_pad, divisor, out| {
             let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
             let kernel = images::average_pool;

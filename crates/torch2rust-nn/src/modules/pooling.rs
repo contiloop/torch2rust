@@ -301,3 +301,32 @@ impl Forward<&Tensor> for AdaptiveAvgPool2d {
         functional::try_adaptive_avg_pool2d(input, self.output_size)
     }
 }
+
+macro_rules! adaptive_layer {
+    ($layer:ident, $n:literal, $call:ident) => {
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $layer {
+            pub output_size: OutputSize<$n>,
+        }
+        impl $layer {
+            pub fn new(size: impl Into<OutputSize<$n>>) -> Self {
+                Self { output_size: size.into() }
+            }
+            fn extra_repr(&self) -> String {
+                format!("output_size={}", self.output_size)
+            }
+        }
+        impl Forward<&Tensor> for $layer {
+            type Output = Tensor;
+            fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+                functional::$call(input, self.output_size)
+            }
+        }
+    };
+}
+adaptive_layer!(AdaptiveAvgPool1d, 1, adaptive_average_signal);
+adaptive_layer!(AdaptiveAvgPool3d, 3, adaptive_average_volume);
+adaptive_layer!(AdaptiveMaxPool1d, 1, try_adaptive_max_pool1d);
+adaptive_layer!(AdaptiveMaxPool2d, 2, try_adaptive_max_pool2d);
+adaptive_layer!(AdaptiveMaxPool3d, 3, try_adaptive_max_pool3d);
