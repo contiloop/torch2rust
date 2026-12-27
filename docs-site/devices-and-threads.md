@@ -52,7 +52,8 @@ print((x + 1).sum().item())  # 12.0
 
 ## NVIDIA GPUs
 
-The device `cuda` is [an experiment](cuda.md) that has never run on the hardware. It is off until you switch it on.
+[CUDA](cuda.md) is experimental and off by default. Hardware tests have covered only part of the development
+version. Some comparisons with PyTorch failed.
 
 ## Environment variables
 
@@ -62,4 +63,4 @@ The device `cuda` is [an experiment](cuda.md) that has never run on the hardware
 | `TORCH2RUST_CPU_CAPABILITY` | uses fewer instructions than the processor has: `default`, `neon`, `sme2`, `avx2` or `avx512` |
 | `TORCH2RUST_EXPERIMENTAL_CUDA=1` | switches the device `cuda` on |
 | `CUDA_PATH` | the folder of the CUDA Toolkit |
-| `CUDA_VISIBLE_DEVICES` | which NVIDIA GPU is the first one, the only one that is used |
+| `CUDA_VISIBLE_DEVICES` | which NVIDIA GPUs are visible and in what order |

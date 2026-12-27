@@ -146,9 +146,9 @@ gives the same random numbers as in PyTorch.
 
 ## NVIDIA GPUs
 
-**CUDA has never run on the hardware, so results can be wrong.** The kernels for the Mac are also compiled for CUDA,
-and nobody has tried them on an NVIDIA GPU. The device `cuda` is off until you switch it on. We look for people who
-[try it and tell us][cuda] what comes out.
+**CUDA is experimental and off by default.** Parts of the development version ran on an RTX 3090 and on two
+RTX 3060 Ti cards. Some comparisons with PyTorch failed, and the combined changes still need a hardware run.
+See [CUDA testing and setup][cuda] before switching it on.
 
 ## How the port works, and how to help
 

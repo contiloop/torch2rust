@@ -56,7 +56,7 @@ A kernel computes one operator for one kind of device. It writes to its outputs 
 - **CPU kernels** are written once for vectors of any length and compiled for NEON, for AVX2 and without special
   instructions. The products of matrices have their own code for SME2 and AVX-512.
 - **GPU kernels** are Rust functions with `#[cube]`, which [CubeCL](https://github.com/tracel-ai/cubecl) translates to Metal
-  and to PTX for CUDA. Those for CUDA have never run on an NVIDIA GPU.
+  and to PTX for CUDA. [CUDA](cuda.md) is off by default. Hardware comparisons are incomplete.
 
 ## Tests
 
