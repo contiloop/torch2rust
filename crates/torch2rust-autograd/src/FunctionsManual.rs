@@ -154,6 +154,7 @@ include!("functions_manual/linalg.rs");
 include!("functions_manual/fft.rs");
 include!("functions_manual/convolution.rs");
 include!("functions_manual/layers.rs");
+include!("functions_manual/loss.rs");
 include!("functions_manual/optim.rs");
 include!("functions_manual/sparse.rs");
 include!("functions_manual/amp.rs");

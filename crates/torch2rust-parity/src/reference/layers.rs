@@ -2,6 +2,15 @@
 
 kernel_family! { layers
     CpuKernels {
+        binary_cross_entropy: torch2rust_aten::native::loss_pointwise::binary_cross_entropy,
+        binary_cross_entropy_out: torch2rust_aten::native::loss_pointwise::binary_cross_entropy_out,
+        binary_cross_entropy_backward: torch2rust_aten::native::loss_pointwise::binary_cross_entropy_backward,
+        binary_cross_entropy_backward_grad_input: torch2rust_aten::native::loss_pointwise::binary_cross_entropy_backward_grad_input,
+        smooth_l1_loss_backward_grad_input: torch2rust_aten::native::loss_pointwise::smooth_l1_loss_backward_grad_input,
+        huber_loss: torch2rust_aten::native::loss_pointwise::huber_loss,
+        huber_loss_out: torch2rust_aten::native::loss_pointwise::huber_loss_out,
+        huber_loss_backward_out: torch2rust_aten::native::loss_pointwise::huber_loss_backward_out,
+        smooth_l1_loss_out: torch2rust_aten::native::loss_pointwise::smooth_l1_loss_out,
         _ctc_loss: torch2rust_aten::native::loss_ctc::forward,
         _ctc_loss_tensor: torch2rust_aten::native::loss_ctc::forward_tensor,
         _ctc_loss_backward: torch2rust_aten::native::loss_ctc::backward,

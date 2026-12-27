@@ -3,6 +3,10 @@
 use super::*;
 
 const LOSSES: &[Case] = cases! {
+    "binary_cross_entropy" [M,M], |x| ops::binary_cross_entropy::call(&x[0].try_mul_scalar(0.4)?,&x[1].try_mul_scalar(0.4)?,None,0);
+    "smooth_l1_loss" [M,M], |x| ops::smooth_l1_loss::call(&x[0],&x[1],0,0.823);
+    "huber_loss" [M,M], |x| ops::huber_loss::call(&x[0],&x[1],1,0.823);
+    "soft_margin_loss" [M], |x| ops::soft_margin_loss::call(&x[0],&Tensor::from_slice(&[1f64,-1.,1.,-1.,1.,-1.],M),1);
     "cosine_similarity" [M,M], |x| ops::cosine_similarity::call(&x[0],&x[1],1,1e-8);
     "cosine_embedding_loss" [M,M], |x| ops::cosine_embedding_loss::call(&x[0],&x[1],&index(&[1,-1],&[2]),0.1,1);
     "margin_ranking_loss" [M,M], |x| ops::margin_ranking_loss::call(&x[0],&x[1],&index(&[1,-1],&[2,1]),0.213,1);

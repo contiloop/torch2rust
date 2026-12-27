@@ -55,8 +55,6 @@ batch_norm_gather_stats
 batch_norm_gather_stats_with_counts
 batch_norm_stats
 batch_norm_update_stats
-binary_cross_entropy
-binary_cross_entropy_backward
 channel_shuffle
 cudnn_batch_norm
 cudnn_batch_norm_backward
@@ -76,8 +74,6 @@ hardswish_backward
 hardtanh
 hardtanh_
 hardtanh_backward
-huber_loss
-huber_loss_backward
 infinitely_differentiable_gelu_backward
 instance_norm
 linear_backward
@@ -103,10 +99,6 @@ rnn_relu
 rnn_relu_cell
 rnn_tanh
 rnn_tanh_cell
-smooth_l1_loss
-smooth_l1_loss_backward
-soft_margin_loss
-soft_margin_loss_backward
 softplus
 softplus_backward
 softshrink

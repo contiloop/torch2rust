@@ -2,6 +2,7 @@
 
 kernel_family! { layers
     ShapeFunctions {
+        smooth_l1_loss_out: loss_pointwise::smooth_shape,
         mse_loss_out: loss::mse_loss_shape,
         nll_loss_backward_grad_input: loss_nll::nll_loss_backward_shape,
         nll_loss_forward_output: loss_nll::nll_loss_forward_shape,
@@ -35,12 +36,26 @@ kernel_family! { layers
         scaled_dot_product_attention: attention::scaled_dot_product_attention,
     }
     CompositeExplicitAutogradKernels {
+        smooth_l1_loss_backward: loss_pointwise::smooth_l1_loss_backward,
+        huber_loss_backward: loss_pointwise::huber_loss_backward,
+        soft_margin_loss_out: loss_pointwise::soft_margin_loss_out,
+        soft_margin_loss: loss_pointwise::soft_margin_loss,
+        soft_margin_loss_backward_grad_input: loss_pointwise::soft_margin_loss_backward_grad_input,
+        soft_margin_loss_backward: loss_pointwise::soft_margin_loss_backward,
         binary_cross_entropy_with_logits: loss::binary_cross_entropy_with_logits,
         embedding: embedding::embedding,
         native_group_norm: group_norm::math_group_norm,
         native_layer_norm: layer_norm::math_native_layer_norm,
     }
     MetaKernels {
+        binary_cross_entropy: crate::native::loss_pointwise::binary_cross_entropy,
+        binary_cross_entropy_out: crate::native::loss_pointwise::binary_cross_entropy_out,
+        binary_cross_entropy_backward: crate::native::loss_pointwise::binary_cross_entropy_backward,
+        binary_cross_entropy_backward_grad_input: crate::native::loss_pointwise::binary_cross_entropy_backward_grad_input,
+        smooth_l1_loss_backward_grad_input: crate::native::loss_pointwise::smooth_l1_loss_backward_grad_input,
+        huber_loss: crate::native::loss_pointwise::huber_loss,
+        huber_loss_out: crate::native::loss_pointwise::huber_loss_out,
+        huber_loss_backward_out: crate::native::loss_pointwise::huber_loss_backward_out,
         _ctc_loss: crate::native::loss_ctc::forward,
         _ctc_loss_tensor: crate::native::loss_ctc::forward_tensor,
         _ctc_loss_backward: crate::native::loss_ctc::backward,

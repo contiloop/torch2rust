@@ -8,8 +8,9 @@ from suites.aten_ops import FLOATS, R, T, V, a_mask, an_image_layout, any_layout
 def losses():
     from suites.aten.ctc import alignments
     yield from alignments()
-    from suites.aten.losses import composites
+    from suites.aten.losses import composites, point_losses
     yield from composites()
+    yield from point_losses()
     for _ in range(60):
         n, c = R.choice([1, 3]), R.choice([2, 4])
         reduction = R.choice([0, 1, 2])
