@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/_weights_only_unpickler.py (missing: names that the user adds, get_globals_in_pkl, sets, bytes, complex numbers, Counter, layouts, sparse and quantized and nested and meta tensors, subclasses and attributes of tensors)
+//   partial torch/_weights_only_unpickler.py (missing: names that the user adds, get_globals_in_pkl, sets, bytes, complex numbers, layouts, sparse and quantized and nested and meta tensors, subclasses and attributes of tensors)
 
 //! Turns a pickle into a value without running anything that it contains.
 //!
@@ -13,7 +13,8 @@
 //!
 //! The pickle may come from anybody, so its size limits everything that the machine does:
 //!
-//! - Each operation takes constant time, or time in proportion to what it takes from the stack.
+//! - Each operation takes constant time, or time in proportion to what it takes from the stack or
+//!   copies into a Counter. These copies share the limit on the size of the final value.
 //! - Lists, tuples and dictionaries refer to each other by number while the machine runs, as objects do
 //!   in Python. Neither a deep value nor one that contains itself needs recursion then.
 //! - Only at the end does [`Machine::value`] copy the result into an [`IValue`]. It limits the depth, and
@@ -100,11 +101,9 @@ type PersistentLoad<'a> = dyn FnMut(PersistentId) -> Result<TypedStorage> + 'a;
 
 /// Runs the pickle. `persistent_load` provides the storages.
 pub fn load(pickle: &[u8], persistent_load: &mut PersistentLoad) -> Result<IValue> {
-    let mut machine = Machine { rest: pickle, ..Machine::default() };
+    let mut machine = Machine::new(pickle);
     let result = machine.run(persistent_load)?;
-    // As every object of the pickle takes at least a byte, this is enough for each to be used several
-    // times. Python programs share small tuples and lists without noticing.
-    let mut copies = 4 * pickle.len() + 8192;
+    let mut copies = machine.copies;
     machine.value(&result, 0, &mut copies)
 }
 
@@ -177,6 +176,7 @@ struct DictObject {
 #[derive(Default)]
 struct Machine<'a> {
     rest: &'a [u8],
+    copies: usize,
     stack: Vec<Object>,
     /// The height of the stack at each open mark. Operations do not reach below the last one.
     marks: Vec<usize>,
@@ -192,6 +192,15 @@ struct Machine<'a> {
 }
 
 impl<'a> Machine<'a> {
+    fn new(pickle: &'a [u8]) -> Self {
+        // Each object takes at least a byte. Allow common sharing of small tuples and lists.
+        Self {
+            rest: pickle,
+            copies: pickle.len().saturating_mul(4).saturating_add(8192),
+            ..Self::default()
+        }
+    }
+
     fn bytes(&mut self, count: usize) -> Result<&'a [u8]> {
         let ends = || failed("The pickle ends too early.");
         let (taken, rest) = self.rest.split_at_checked(count).ok_or_else(ends)?;
@@ -493,11 +502,20 @@ impl<'a> Machine<'a> {
         let arguments = &self.sequences[*arguments][..];
         match (function, arguments) {
             (Global::OrderedDict, []) => Ok(self.new_dict(true)),
-            (Global::Counter, []) => {
-                let Object::Dict(dict) = self.new_dict(false) else { unreachable!() };
-                Ok(Object::Counter(dict))
+            (Global::Counter, [] | [Object::Dict(_)]) => {
+                let mut counter = DictObject::default();
+                if let [Object::Dict(source)] = arguments {
+                    // Charge both key and value before allocating, even if STOP never returns this
+                    // Counter. Cloning an Object keeps references to nested containers by number.
+                    let entries = &self.dicts[*source].entries;
+                    self.copies = self.copies.checked_sub(2 * entries.len()).ok_or_else(|| {
+                        failed("The pickle copies too many entries into Counters.")
+                    })?;
+                    counter.entries = entries.clone();
+                }
+                self.dicts.push(counter);
+                Ok(Object::Counter(self.dicts.len() - 1))
             }
-            (Global::Counter, [Object::Dict(dict)]) => Ok(Object::Counter(*dict)),
             (Global::Size, [Object::Tuple(sizes)]) => {
                 self.ints(&Object::Tuple(*sizes))?;
                 Ok(Object::Size(*sizes))
@@ -738,6 +756,20 @@ fn decode_long(bytes: &[u8]) -> Result<i64> {
 mod tests {
     use super::*;
     use torch2rust_parity::Suite;
+
+    #[test]
+    fn counter_keeps_the_nested_list_reference() {
+        // Inspect the machine before conversion, since IValue counters require numeric counts.
+        let mut machine =
+            Machine::new(b"}q\0K\x01]q\x01sccollections\nCounter\nh\0\x85Rh\x01K\x02a\x86.");
+        let Object::Tuple(pair) = machine.run(&mut |_| unreachable!()).unwrap() else { panic!() };
+        let [Object::Counter(counter), Object::List(list)] = machine.sequences[pair].as_slice()
+        else {
+            panic!()
+        };
+        assert!(matches!(&machine.dicts[*counter].entries[0].1, Object::List(id) if id == list));
+        assert!(matches!(machine.sequences[*list].as_slice(), [Object::Int(2)]));
+    }
 
     /// Prints the names for the documentation: `cargo test -p torch2rust-serialize names -- --nocapture`.
     #[test]

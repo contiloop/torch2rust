@@ -687,6 +687,22 @@ fn a_safetensors_header_cannot_name_too_much() {
 }
 
 #[test]
+fn counter_and_source_accept_independent_writes() {
+    // PyTorch 2.12.1 returns (Counter({1: 3}), {1: 2, 4: 5}) after both SETITEMs.
+    let pair =
+        load_pickle(b"}q\0K\x01K\x02sccollections\nCounter\nh\0\x85RK\x01K\x03sh\0K\x04K\x05s\x86")
+            .unwrap();
+    let counter = pair.to_tuple()[0].to_dict();
+    let source = pair.to_tuple()[1].to_dict();
+    assert!(counter.is_counter());
+    assert_eq!(counter.len(), 1);
+    assert_eq!(counter[1i64].to_int(), 3);
+    assert!(!source.is_counter());
+    assert_eq!(source[1i64].to_int(), 2);
+    assert_eq!(source[4i64].to_int(), 5);
+}
+
+#[test]
 fn counter_rejects_damaged_and_non_numeric_pickles() {
     // Valid Counter({30: 1, 80: 2})
     let valid = b"ccollections\nCounter\n}(K\x1eK\x01KPK\x02u\x85R";
@@ -727,4 +743,8 @@ fn counter_rejects_damaged_and_non_numeric_pickles() {
     ]
     .concat();
     assert_eq!(kind(load_pickle(&bomb)), ErrorKind::Unpickling);
+    // STOP returns only None. The machine must bound copies even before converting to IValue.
+    let mut discarded = bomb;
+    discarded.push(b'N');
+    assert_eq!(kind(load_pickle(&discarded)), ErrorKind::Unpickling);
 }
