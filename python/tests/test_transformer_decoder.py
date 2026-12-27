@@ -127,3 +127,13 @@ def causal(m):
 
 def test_causal_cross_attention():
     same(causal, works=True)
+
+
+def test_decoder_module_activation_after_copy():
+    def run_copy(m):
+        layer = m.nn.TransformerDecoderLayer(4, 2, 8, activation=m.nn.GELU())
+        copied = m.nn.TransformerDecoder(layer, 1).layers[0]
+        x = m.tensor([-1.0, 0.0, 1.0])
+        return layer.activation(x), copied.activation(x), copied._modules["activation"](x)
+
+    same(run_copy, works=True)

@@ -393,6 +393,17 @@ fn cross_attention_block<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> 
     slf.getattr("dropout2")?.call1((output.get_item(0)?,))
 }
 
+// A module activation lives in _modules, not in the state dictionary's top level.
+// PyTorch installs the fallback before Module restores that dictionary.
+fn set_decoder_state<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let state = r.required(0)?;
+    let dict = state.cast::<PyDict>()?;
+    if !dict.contains("activation")? {
+        dict.set_item("activation", function(r.py(), "relu")?)?;
+    }
+    MODULE.get(r.py()).call_method1("__setstate__", (r.self_object(), state))
+}
+
 fn forward_decoder_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let pre = slf.getattr("norm_first")?.is_truthy()?;
@@ -555,6 +566,7 @@ fn init_decoder(module: &Bound<'_, PyModule>, file: &str) -> PyResult<()> {
     let py = module.py();
     let base = Some(MODULE.get(py));
     let methods = vec![
+        binding!(Class, c"__setstate__", ["__setstate__(PyObject* state)"], set_decoder_state),
         binding!(Class, c"__init__", layer_signature, |r| init_layer(r, true), ""),
         binding!(
             Class,

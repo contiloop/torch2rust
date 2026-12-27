@@ -670,6 +670,9 @@ pub struct TransformerDecoderLayer {
     pub dropout2: Dropout,
     pub dropout3: Dropout,
     pub activation: TransformerActivation,
+    // DecoderLayer.__setstate__ adds F.relu when the activation is a registered child.
+    // Keep the child visible to module traversal even when the function shadows it.
+    activation_shadowed: bool,
     pub training: Training,
 }
 
@@ -744,6 +747,7 @@ impl TransformerDecoderLayer {
             dropout2: Dropout::try_new(dropout)?,
             dropout3: Dropout::try_new(dropout)?,
             activation: opts.activation,
+            activation_shadowed: false,
             training: Training::default(),
         })
     }
@@ -769,6 +773,7 @@ impl TransformerDecoderLayer {
             dropout2: dropout(&self.dropout2),
             dropout3: dropout(&self.dropout3),
             activation: self.activation.deep_copy()?,
+            activation_shadowed: matches!(self.activation, TransformerActivation::Layer(_)),
             training: Training::new(self.training.get()),
         })
     }
@@ -818,7 +823,12 @@ impl TransformerDecoderLayer {
             self.dropout2.try_forward(&output)
         })?;
         residual(&x, &self.norm3, &|x| {
-            let x = self.activation.try_forward(&self.linear1.try_forward(x)?)?;
+            let hidden = self.linear1.try_forward(x)?;
+            let x = if self.activation_shadowed {
+                functional::try_relu(&hidden)?
+            } else {
+                self.activation.try_forward(&hidden)?
+            };
             let x = self.linear2.try_forward(&self.dropout.try_forward(&x)?)?;
             self.dropout3.try_forward(&x)
         })
