@@ -698,6 +698,7 @@ pub fn attention_by_parts(
     logsumexp: Option<&Tensor>,
 ) -> Result<()> {
     let scores = scores_by_parts(inputs)?;
+    let value = in_high_precision(inputs.value)?;
     let result = if inputs.uses_cuda_flash() {
         // flash_fwd_kernel.h converts the shifted exponentials before the
         // product with V. The denominator still uses the float32 terms.
@@ -708,11 +709,10 @@ pub fn attention_by_parts(
         let sum = ops::sum_dim_intlist::call(&terms, Some(&[-1]), true, None)?;
         let sum = ops::masked_fill_scalar::call(&sum, &hidden, Scalar::Long(1))?;
         let weights = terms.try_to(inputs.query.dtype())?.try_to(ScalarType::Float)?;
-        ops::matmul::call(&weights, &in_high_precision(inputs.value)?)?
-            .try_mul(&sum.try_reciprocal()?)?
+        ops::matmul::call(&weights, &value)?.try_mul(&sum.try_reciprocal()?)?
     } else {
         let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
-        ops::matmul::call(&probabilities, inputs.value)?
+        ops::matmul::call(&probabilities, &value)?
     };
     ops::copy_::call(out, &result, false)?;
     // The backward operator below does without the sums.
