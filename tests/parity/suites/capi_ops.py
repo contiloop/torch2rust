@@ -3,7 +3,7 @@
 
 ``aten_ops`` compares only the shapes that many operators return. ``values`` repeats some of its calls for each of
 these on the CPU, because arguments in the wrong order show in the elements. The other families have operators
-that ``aten_ops`` does not call: those with a generator, those with ``out_dtype``, and two others.
+that ``aten_ops`` does not call: those with a generator, those with ``out_dtype``, and other helpers.
 
 A generator among the arguments is described by its seed: ``{"generator": 7}``. ``"draws"`` marks a call that takes
 numbers from the default generator.
@@ -143,6 +143,11 @@ def others():
         yield on_cpu("_local_scalar_dense", self=T([2], name))
         yield on_cpu("requires_grad_", self=T([2], name))
         yield on_cpu("requires_grad_", self=T([2], name), requires_grad=False)
+
+    # These helpers return nothing. Compare both buffers, including indices at ties.
+    for op in ("_cummax_helper", "_cummin_helper"):
+        yield on_cpu(op, self=T([2, 3], value=[3, 3, 1, 2, 0, 0]), dim=1,
+                     values=T([2, 3]), indices=T([2, 3], "int64")) | {"changes": ["values", "indices"]}
 
 
 # What is in new memory is not defined.
