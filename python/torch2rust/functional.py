@@ -2,6 +2,7 @@
 """Functions of ``torch`` that do more than one operator."""
 
 from . import _C
+from ._C._VariableFunctions import stft as stft
 from ._C._functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, meshgrid, einsum, norm, split, unique, unique_consecutive, unravel_index
 
 

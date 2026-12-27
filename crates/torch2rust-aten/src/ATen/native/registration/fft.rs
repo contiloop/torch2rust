@@ -4,6 +4,9 @@ kernel_family! { fft
     ShapeFunctions {
     }
     CompositeImplicitAutogradKernels {
+        _stft: |x, n, hop, win, window, normalized, onesided, complex, align| spectral_ops::stft(x, n, hop, win, window, false, "constant", normalized, onesided, complex, align),
+        stft: spectral_ops::stft,
+        istft: spectral_ops::istft,
         fft_fft: |x, s, dim, norm| spectral_ops::line(spectral_ops::Transform::Fft, x, s, dim, norm, None),
         fft_fft_out: |x, s, dim, norm, out| spectral_ops::line(spectral_ops::Transform::Fft, x, s, dim, norm, Some(out)),
         fft_ifft: |x, s, dim, norm| spectral_ops::line(spectral_ops::Transform::Ifft, x, s, dim, norm, None),

@@ -84,3 +84,16 @@ def fft_public():
             yield call(op, "cpu", n=n, d=0.25, dtype=dtype("float64"))
             yield call(op + ".out", "cpu", n=n, d=0.5, out=T((0,), "float32"))
         yield call(op, "cpu", n=4, dtype=dtype("int64"))
+
+
+def short_time():
+    for n in (5, 8, 17):
+        for dt in ("float64", "complex128"):
+            for center in (True, False):
+                yield call("stft.center", "cpu", self=T((2, 36), dt), n_fft=n, hop_length=2,
+                           center=center, normalized=True, return_complex=True, window=T((n,), "float64"))
+                yield call("istft", "cpu", self=T((2, n, 7), "complex128"), n_fft=n, hop_length=2,
+                           center=center, normalized=True, return_complex=dt == "complex128")
+        yield call("stft", "cpu", self=T((36,)), n_fft=n, return_complex=False)
+    yield call("stft.center", "cpu", self=T((18,)), n_fft=6, return_complex=True, align_to_window=True)
+    yield call("istft", "cpu", self=T((6, 3)), n_fft=6)

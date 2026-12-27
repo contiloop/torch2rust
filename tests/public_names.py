@@ -26,12 +26,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "target/doc/torch2rust"
 
 PROMISED = {
-    "": "Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
+    "": "stft istft Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
     "set_warn_always is_warn_always_enabled "
     "no_grad enable_grad set_grad_enabled inference_mode is_grad_enabled is_inference_mode_enabled "
     "save load set_printoptions set_num_threads get_num_threads get_default_dtype set_default_dtype promote_types can_cast "
     "float16 bfloat16 float32 float64 uint8 int32 int64 bool",
-    "Tensor": "backward grad register_hook retain_grad requires_grad requires_grad_ is_leaf grad_fn detach data "
+    "Tensor": "stft istft backward grad register_hook retain_grad requires_grad requires_grad_ is_leaf grad_fn detach data "
     "shape size dim numel dtype device layout stride storage_offset is_contiguous item to cpu "
     "is_floating_point is_complex itemsize",
     "Generator": "manual_seed seed initial_seed get_state set_state device clone_state",

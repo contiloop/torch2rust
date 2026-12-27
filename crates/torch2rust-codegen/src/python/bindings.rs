@@ -220,7 +220,12 @@ fn write_call<'a>(
         // The signature of Python hides a default such as `dtype=long`.
         let is_option = signature.tensor_options_args.iter().any(|a| a.name == given);
         let default = p.argument.default.as_deref().filter(|default| *default != "None");
+        // torch.functional.stft uses pad_mode only for centering. For
+        // align_to_window the underlying uncentered overload pads with zeros.
         arguments.push(match default {
+            _ if operator.rust_name == "stft" && name == "pad_mode" => {
+                format!("if center {{ {value} }} else {{ \"constant\" }}")
+            }
             Some(_) if is_option => format!("{value}.or({})", defaults::parameter(p.argument)?),
             _ => value,
         });
