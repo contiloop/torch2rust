@@ -511,3 +511,32 @@ def test_stft_gradient_preserves_the_device_conversion_error():
     assert "first" in cpu
     records, *_ = case.run()
     assert json.loads(bytes(records.tolist())) == [direct]
+
+
+@pytest.mark.parametrize("name", ["upsample_nearest1d", "_upsample_nearest_exact1d"])
+@pytest.mark.parametrize("backward", [False, True])
+def test_nearest1d_cuda_reference_preserves_gaps(name, backward):
+    # Test the preparation on CPU. The native CUDA call with the view is unsafe.
+    # Only ever pass the actual operator a contiguous output.
+    source = torch.arange(48, dtype=torch.float32).view(2, 3, 8)
+    storage = torch.full((72,), -1.0)
+    view = storage.as_strided((2, 3, 5), (33, 11, 2), 1)
+    if backward:
+        name += "_backward"
+        args = dict(grad_output=source, output_size=[8], input_size=[2, 3, 5], scales=None)
+        key, overload = "grad_input", "grad_input"
+    else:
+        args = dict(self=source, output_size=[5], scales=None)
+        key, overload = "out", "out"
+    operator = getattr(torch.ops.aten, name)
+    expected = storage.clone()
+    expected.as_strided(view.size(), view.stride(), 1).copy_(operator.default(**args))
+
+    def checked(**kwargs):
+        assert kwargs[key].is_contiguous()
+        assert kwargs[key].untyped_storage().data_ptr() != storage.untyped_storage().data_ptr()
+        return getattr(operator, overload)(**kwargs)
+
+    result = aten_ops.cuda_reference(name + "." + overload, checked, args | {key: view})
+    assert result is view
+    torch.testing.assert_close(storage, expected, rtol=0, atol=0)

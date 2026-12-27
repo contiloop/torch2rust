@@ -147,3 +147,47 @@ fn interpolation_proof_rejects_wrong_values_and_metadata() {
     }
     assert!(checked > 0);
 }
+
+#[test]
+fn nearest1d_out_preserves_every_gap_of_the_destination() {
+    use torch2rust_aten::{Tensor, ops};
+    use torch2rust_c10::DeviceType;
+
+    let Some(device) = common::gpu() else { return };
+    let _guard = calls::turn();
+    let data: Vec<f32> = (1..=48).map(|i| i as f32).collect();
+    let source = Tensor::from_slice(&data, [2, 3, 8]).to(device);
+    for exact in [false, true] {
+        for backward in [false, true] {
+            let before = vec![-1.0f32; 72];
+            let storage = Tensor::from_slice(&before, [72]).to(device);
+            let view = ops::as_strided::call(&storage, &[2, 3, 5], &[33, 11, 2], Some(1)).unwrap();
+            let compute = |out: &Tensor| match (exact, backward) {
+                (false, false) => ops::upsample_nearest1d_out::call(&source, &[5], None, out),
+                (true, false) => ops::_upsample_nearest_exact1d_out::call(&source, &[5], None, out),
+                (false, true) => ops::upsample_nearest1d_backward_grad_input::call(
+                    &source,
+                    &[8],
+                    &[2, 3, 5],
+                    None,
+                    out,
+                ),
+                (true, true) => ops::_upsample_nearest_exact1d_backward_grad_input::call(
+                    &source,
+                    &[8],
+                    &[2, 3, 5],
+                    None,
+                    out,
+                ),
+            };
+            let packed = Tensor::from_slice(&[0f32; 30], [2, 3, 5]).to(device);
+            let values = compute(&packed).unwrap().to(DeviceType::CPU.into()).to_vec::<f32>();
+            let mut expected = before;
+            for (i, value) in values.into_iter().enumerate() {
+                expected[1 + i / 15 * 33 + i / 5 % 3 * 11 + i % 5 * 2] = value;
+            }
+            compute(&view).unwrap();
+            assert_eq!(storage.to(DeviceType::CPU.into()).to_vec::<f32>(), expected);
+        }
+    }
+}

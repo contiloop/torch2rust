@@ -299,6 +299,27 @@ def check_reference_buffers(call):
         raise ValueError(f"{op}: noise is too small for {count} training values")
 
 
+def cuda_reference(op, function, arguments):
+    # PyTorch 2.12.1 UpSampleNearest1d.cu addresses output as a flat array.
+    # A strided destination can share its gaps with a different tensor. Never
+    # pass that view to the kernel. Keep the original view for alias and
+    # layout checks, copying the same CUDA operator's packed result into it.
+    if op in ("upsample_nearest1d.out", "_upsample_nearest_exact1d.out"):
+        key = "out"
+    elif op in ("upsample_nearest1d_backward.grad_input", "_upsample_nearest_exact1d_backward.grad_input"):
+        key = "grad_input"
+    else:
+        return function(**arguments)
+    out = arguments[key]
+    if out.is_contiguous():
+        return function(**arguments)
+    packed = torch.empty_like(out, memory_format=torch.contiguous_format)
+    result = function(**(arguments | {key: packed}))
+    if out.shape != result.shape:
+        out.resize_(result.shape)
+    return out.copy_(result)
+
+
 def run_as_it_is(call, device):
     check_reference_buffers(call)
     name, _, overload = call["op"].partition(".")
@@ -312,7 +333,7 @@ def run_as_it_is(call, device):
             arguments[n] = convert(value, device)
     torch.manual_seed(1)
     try:
-        results = function(**arguments)
+        results = cuda_reference(call["op"], function, arguments) if device == "cuda" else function(**arguments)
     except Exception as error:  # noqa: BLE001
         return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
     results = list(flat_results(results))
