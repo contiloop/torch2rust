@@ -24,172 +24,100 @@ def prepared(suite):
     return case(family, json.loads(path.read_text())["calls"], suite == "gpu_autograd_ops")
 
 
-# These kernels write one element after the other, in the order of the input, whatever strides the
-# outputs have.
-WRITES_WITHOUT_STRIDES = {
-    "_softmax_backward_data.out": ["grad_input"],
-    "adaptive_avg_pool2d.out": ["out"],
-    "avg_pool2d_backward.grad_input": ["grad_input"],
-    "max_pool2d_with_indices.out": ["out", "indices"],
-    "max_pool2d_with_indices_backward.grad_input": ["grad_input"],
-}
-# These read one element after the other from inputs whose channels come last.
-READS_WITHOUT_STRIDES = {
-    # The sums over a channel do, while the gradient of the input goes through a view.
-    "native_group_norm_backward": ["input", "grad_out"],
-    # The kernel for channels last forgets the padding when it looks for the windows of an element.
-    "avg_pool2d_backward": ["self", "grad_output"],
-    "avg_pool2d_backward.grad_input": ["self", "grad_output"],
-}
-# These round what they compute in between to the type of the input. The mean and the deviation of
-# the group norm, and the products with the weights of the attention, are off by several units then.
-ROUNDS_IN_BETWEEN = ("native_group_norm", "scaled_dot_product_attention")
-REDUCED = ("float16", "bfloat16")
-
-
-def run_with(op, arguments):
-    name, _, overload = op.partition(".")
-    outputs = getattr(getattr(torch.ops.aten, name), overload or "default")(**arguments)
-    return [outputs] if isinstance(outputs, torch.Tensor) else outputs
-
-
-def in_rows(tensor):
-    """A copy whose strides are those of rows, also where another layout would fit as well."""
-    return torch.empty(tensor.size(), dtype=tensor.dtype, device=tensor.device).copy_(tensor)
-
-
-def with_rows(value, kinds=()):
-    """The same numbers in rows, and in ``float64`` if the type is one of these."""
-    if not aten_ops.is_tensor(value):
-        return value
-    numbers = [aten_ops.json_number(x) for x in aten_ops.convert(value, "cpu").flatten().tolist()]
-    dtype = "float64" if value["dtype"] in kinds else value["dtype"]
-    return dict(value, stride=aten_ops.strides_of(value["size"]), offset=0, value=numbers, dtype=dtype)
-
-
-def is_reduced(call):
-    return any(aten_ops.is_tensor(x) and x["dtype"] in REDUCED for x in call["args"].values())
-
-
-def replace_values(result, outputs):
-    for record, output in zip(result["results"], outputs, strict=True):
-        if "values" in record:
-            assert record["size"] == list(output.size())
-            output = output.to(getattr(torch, record["dtype"]))
-            record["values"] = aten_ops.describe(output, [], True)["values"]
-    return result
-
-
-def logical_values(call, result):
-    """Computes the elements by another way of PyTorch for CUDA where a kernel is known to be wrong.
-
-    Sizes, strides and errors stay those of the call itself.
-    """
-    if "results" not in result:
+def logical_values(call, result, *, device="cuda"):
+    """Correct documented PyTorch CUDA defects while keeping the original metadata and errors."""
+    if "results" not in result or call.get("without_values"):
         return result
     op, args = call["op"], call["args"]
+    if any(aten_ops.is_tensor(x) and "shares" in x for x in args.values()):
+        return result
+    if op == "convolution_backward" and call.get("in_float64"):
+        # Only the marked 70-to-72 channel weight sum has the integer proof
+        # in gpu/convolution.py. Keep the input and bias gradients as returned.
+        wide = {name: aten_ops.in_float64(value) for name, value in args.items()}
+        exact = aten_ops.run_as_it_is(dict(call, args=wide, device="cpu"), device)
+        if "results" not in exact:
+            raise RuntimeError(f"Cannot calculate the marked weight gradient: {exact}")
+        weight = result["results"][1]
+        precise = exact["results"][1]
+        if weight["size"] != precise["size"] or weight["dtype"] != "float32" or precise["dtype"] != "float64":
+            raise ValueError("Unexpected weight gradient in the marked convolution")
+        rounded = torch.tensor(precise["values"], dtype=torch.float32)
+        weight["values"] = rounded.tolist()
+        return result
     if op in ("nll_loss2d_forward", "nll_loss2d_forward.output") and args["reduction"] == 0:
         # NLLLoss2d.cu returns without writing total_weight. Passing 12 and 42
         # to the out variant returns 12 and 42 respectively. The equivalent
         # CUDA row loss initializes it, as does LossNLL2d.cpp. Check only that
         # scalar by this path, keeping the spatial loss and both layouts.
-        x = aten_ops.convert(args["self"], "cuda")
-        target = aten_ops.convert(args["target"], "cuda")
-        weight = aten_ops.convert(args.get("weight"), "cuda")
+        x = aten_ops.convert(args["self"], device)
+        target = aten_ops.convert(args["target"], device)
+        weight = aten_ops.convert(args.get("weight"), device)
         rows = x.movedim(1, -1).reshape(target.numel(), x.size(1))
         _, total = torch.ops.aten.nll_loss_forward(rows, target.flatten(), weight, 0, args.get("ignore_index", -100))
         result["results"][1]["values"] = aten_ops.describe(total, [], True)["values"]
         return result
-    if any(aten_ops.is_tensor(x) and "shares" in x for x in args.values()):
-        return result
-    if op in ROUNDS_IN_BETWEEN and is_reduced(call) and not 0 < args.get("dropout_p", 0) < 1:
-        return replace_values(result, run_with(op, convert_all({k: with_rows(v, REDUCED) for k, v in args.items()})))
-    outputs = WRITES_WITHOUT_STRIDES.get(op, [])
-    inputs = READS_WITHOUT_STRIDES.get(op, [])
-    if not outputs and not any(has_channels_last(args[name]) for name in inputs):
-        return result
-    arguments = convert_all(args)
-    for name in inputs:
-        arguments[name] = in_rows(arguments[name])
-    for name in outputs:
-        arguments[name] = arguments[name].new_empty(0)
-    again = run_with(op, arguments)
-    if op == "adaptive_avg_pool2d.out" and result["results"][0]["size"] != list(again[0].size()):
-        # An output with the channels last keeps a wrong size, and the kernel writes as if it had the
-        # right one.
-        return {"skipped": "PyTorch does not resize an output with the channels last"}
-    return replace_values(result, again)
-
-
-def convert_all(args):
-    return {name: aten_ops.convert(value, "cuda") for name, value in args.items()}
-
-
-def has_channels_last(spec):
-    size, stride = spec["size"], spec["stride"]
-    return len(size) == 4 and 0 not in size and stride[1] == 1 and stride != aten_ops.strides_of(size)
-
-
-def exact_gradients(call, result, arrays, first):
-    """Replaces gradients by more exact ones of PyTorch where its kernels are known to be off.
-
-    ``first`` is how many arrays came before those of the call.
-    """
-    op, args = call["op"], call["args"]
-    if "error" in result or 0 < args.get("dropout_p", 0) < 1:
-        return
-    stages, kinds = {"first": "first", "graph_first": "first"}, ()
-    if "conv" in op:
-        # cuDNN is up to 2e-2 away from the exact sums. In a reduced type, the gradients of a backward
-        # pass come from several operators, each of which rounds, so exact sums say nothing about them.
-        if is_reduced(call) and "backward" in op:
-            return
-        kinds = (*REDUCED, "float32")
-        stages["second"] = "second"
-    elif op == "scaled_dot_product_attention" and is_reduced(call):
-        # See ROUNDS_IN_BETWEEN.
-        kinds = REDUCED
-    elif op in ("tanh", "tanh_") and is_reduced(call):
-        # TanhBackward rounds the square of the result, and then the difference from 1. Where that is
-        # 0.07, the first error alone is up to 3e-3 of it.
-        output = torch.tanh(aten_ops.convert(args["self"], "cuda"))
-        y = output.double()
-        grad = autograd_ops.weight(output, 19) * (1 - y.square())
-        second = autograd_ops.weight(output, 23) * -2 * y * grad
-        for stage, value in (("first", grad), ("graph_first", grad), ("second", second)):
-            place = (result.get(stage) or {}).get("self")
-            if place:
-                arrays[place[0] - first - 1] = as_array(value.to(output.dtype))
-        return
-    elif op.startswith("avg_pool2d"):
-        # See READS_WITHOUT_STRIDES.
-        stages["second"] = "second"
+    if op == "native_group_norm_backward":
+        # Internal channel sums use raw pointers, while dX uses strided views.
+        names = ("input", "grad_out")
+    elif op == "avg_pool2d_backward" and any(args.get("padding", ())):
+        # The NHWC kernel selects output windows without adding the padding.
+        names = ("self", "grad_output")
+    elif op == "adaptive_avg_pool2d.out":
+        # The 3D kernel writes consecutive addresses regardless of out.stride().
+        names = ("out",)
     else:
+        return result
+    spec = args[names[0]]
+    if len(spec["size"]) != (3 if op == "adaptive_avg_pool2d.out" else 4):
+        return result
+    if spec["stride"] == aten_ops.strides_of(spec["size"]) or 0 in spec["size"]:
+        return result
+    if op == "adaptive_avg_pool2d.out":
+        if len(args["self"]["size"]) != 3 or spec["size"] != result["results"][0]["size"]:
+            return result  # Resizing discarded the original strides.
+    else:
+        layout = torch.empty_strided(spec["size"], spec["stride"], device="meta")
+        if layout.is_contiguous() or not layout.is_contiguous(memory_format=torch.channels_last):
+            return result
+    arguments = {key: aten_ops.convert(value, device) for key, value in args.items()}
+    for name in names:
+        arguments[name] = arguments[name].contiguous()
+    name, _, overload = op.partition(".")
+    outputs = getattr(getattr(torch.ops.aten, name), overload or "default")(**arguments)
+    if isinstance(outputs, torch.Tensor):
+        outputs = (outputs,)
+    for original, output in zip(result["results"], outputs, strict=True):
+        if "values" in original:
+            if original["size"] != list(output.size()) or original["dtype"] != str(output.dtype).removeprefix("torch."):
+                raise ValueError(f"{op} changed output shape or dtype in the contiguous reference")
+            original["values"] = aten_ops.describe(output, [], True)["values"]
+    return result
+
+
+def exact_gradients(call, result, arrays, first, *, device="cuda"):
+    """Only the first derivative of the reduced unary example has an exact fraction proof."""
+    if call["op"] not in ("tanh", "tanh_") or "error" in result:
         return
-    exact, weight = [], autograd_ops.weight
-    reduced = {getattr(torch, x["dtype"]) for x in args.values() if aten_ops.is_tensor(x) and x["dtype"] in kinds}
-
-    def store(grad):
-        exact.append(grad)
-        return len(exact) - 1
-
-    def rounded_weight(output, period):
-        for dtype in reduced:
-            values = aten_ops.pattern(output.numel(), dtype, period).reshape(output.shape)
-            return values.to(output.device, output.dtype)
-        return weight(output, period)
-
-    autograd_ops.weight = rounded_weight
-    try:
-        wide = dict(call, args={name: with_rows(value, kinds) for name, value in args.items()})
-        precise = autograd_ops.gradients(wide, store, device="cuda")
-    finally:
-        autograd_ops.weight = weight
-    for stage, source in stages.items():
-        for name, place in (result.get(stage) or {}).items():
-            if isinstance(place, list):
-                grad = exact[precise[source][name]]
-                arrays[place[0] - first - 1] = as_array(grad.to(getattr(torch, args[name]["dtype"])))
+    spec = call["args"]["self"]
+    if spec["dtype"] not in ("float16", "bfloat16"):
+        return
+    # See python/tests/test_gradient_precision.py. BinaryMiscBackwardOpsKernels.cu
+    # rounds the square before subtracting it from one. The second backward pass
+    # has different intermediates and keeps the original PyTorch result.
+    if spec != dict(aten_ops.T([2, 3, 1, 1], spec["dtype"]), stride=[1, 2, 1, 1]):
+        return
+    if not result.get("first", {}).get("self"):
+        return
+    _, (output,) = autograd_ops.forward(call, True, device)
+    grad = autograd_ops.weight(output, 19) * (1 - output.detach().double().square())
+    for stage in ("first", "graph_first"):
+        place = result.get(stage, {}).get("self")
+        if place:
+            index = place[0] - first - 1
+            if not 0 <= index < len(arrays):
+                raise IndexError(f"Missing {stage} gradient for {call['op']}")
+            arrays[index] = as_array(grad.to(output.dtype))
 
 
 def as_array(tensor):
@@ -203,14 +131,15 @@ def fault(call, message=""):
     """Why PyTorch leaves its memory in a call, which then has no result to compare with."""
     if call["op"] not in ("embedding", "embedding_backward", "embedding_dense_backward"):
         return None
-    if "invalid configuration argument" in message:
-        return "PyTorch starts no threads for a gradient without rows, which is an error"
     if "illegal memory access" in message:
         # The kernels for the sums get no threads if the rows have no elements. The next step reads
         # what they should have written.
         return "PyTorch reads outside of its memory for rows without elements"
     args = call["args"]
-    if call["op"] != "embedding" and any(not 0 <= i < args["num_weights"] for i in args["indices"].get("value") or []):
+    if call["op"] == "embedding" or args["indices"]["dtype"] not in ("int32", "int64"):
+        return None
+    indices = args["indices"].get("value") or []
+    if any(i != args["padding_idx"] and not 0 <= i < args["num_weights"] for i in indices):
         # The sum for the row -1 goes to the memory in front of the table, without an error.
         return "PyTorch writes outside of the table for a wrong index"
     return None
@@ -238,29 +167,28 @@ def candidates(call, result):
     if source == "src":
         values = values[tuple(slice(size) for size in places.size())]
     found = {}
-    for place, value in zip(places.flatten().tolist(), values.expand(places.size()).flatten().tolist()):
-        found.setdefault(place, []).append(aten_ops.json_number(int(value) if value in (True, False) else value))
+    for place, value in zip(places.flatten().tolist(), values.expand(places.size()).flatten().tolist(), strict=True):
+        found.setdefault(place, []).append(aten_ops.json_number(int(value) if isinstance(value, bool) else value))
     result["results"][0]["candidates"] = {place: values for place, values in found.items() if len(values) > 1}
 
 
-def attention(call):
-    """The efficient kernel fails for some memory that its caller lets through. A copy of the same
-    numbers works there, and this side has to compute the same without one."""
-    args = convert_all(call["args"])
-    if args["value"].storage_offset() % 4:
-        # Loads of four numbers from such an address are a fault that ends the process.
-        args["value"] = args["value"].clone()
-    torch.manual_seed(1)
-    try:
-        output = torch.ops.aten.scaled_dot_product_attention(**args)
-    except RuntimeError as error:
-        if "last dimension must be contiguous" not in str(error):
-            return autograd_ops.failure(error)
-        # A mask with one column is repeated for all keys, which the kernel does not take.
-        size = [args["query"].size(-2), args["key"].size(-2)]
-        args["attn_mask"] = args["attn_mask"].expand(*args["attn_mask"].size()[:-2], *size).contiguous()
-        output = torch.ops.aten.scaled_dot_product_attention(**args)
-    return {"results": [aten_ops.describe(output, list(aten_ops.flat_tensors(args)), True)]}
+def safe_call(call):
+    """Avoid two PyTorch 2.12.1 device faults before dispatch."""
+    args = call["args"]
+    if call["op"] == "range.out_":
+        # The overload without a step invokes the CPU implementation on device memory.
+        return dict(call, op="range.out", args=dict(args, step=1))
+    if call["op"] == "scaled_dot_product_attention":
+        spec = args["value"]
+        if spec["dtype"] == "float32" and spec["offset"] % 4:
+            # The efficient kernel loads four floats from a misaligned address.
+            # Move the storage slice to an aligned base, keeping even non-dense strides.
+            value = aten_ops.make(spec, "cpu")
+            count = value.untyped_storage().nbytes() // value.element_size() - value.storage_offset()
+            storage = value.as_strided((count,), (1,))
+            aligned = dict(spec, offset=0, value=storage.tolist())
+            return dict(call, args=dict(args, value=aligned))
+    return call
 
 
 def worker(pipe, gradients):
@@ -268,6 +196,10 @@ def worker(pipe, gradients):
     # before answering and let the next call use a new process if the context is lost.
     warnings.simplefilter("ignore")
     torch.backends.mkldnn.set_flags(False)
+    # cuDNN defaults to TF32 convolution. Request full float32 arithmetic
+    # without overriding an explicit allow_tf32 argument on _convolution.
+    torch.backends.cudnn.conv.fp32_precision = "ieee"
+    torch.backends.cuda.matmul.fp32_precision = "ieee"
     torch.cuda.init()
     while (request := pipe.recv()) is not None:
         call, offset = request
@@ -279,23 +211,16 @@ def worker(pipe, gradients):
             arrays.append(as_array(grad))
             return [offset + len(arrays), list(grad.stride())]
 
+        if reason := fault(call):
+            pipe.send(({"skipped": reason}, [], False))
+            continue
+        reference = safe_call(call)
         try:
-            if not gradients and call["op"] == "scaled_dot_product_attention" and call["args"]["value"]["dtype"] == "float32":
-                result = attention(call)
-            elif gradients:
-                result = autograd_ops.gradients(call, store, device="cuda")
-                exact_gradients(call, result, arrays, offset)
+            if gradients:
+                result = autograd_ops.gradients(reference, store, device="cuda")
             else:
-                # This flag asks describe() for elements. The execution device is the second argument.
-                # range.out_ invokes the CPU implementation on device memory
-                # and crashes PyTorch 2.12.1. The CUDA overload with an explicit
-                # unit step computes the same inclusive range safely.
-                reference = call
-                if call["op"] == "range.out_":
-                    reference = dict(call, op="range.out", args=dict(call["args"], step=1))
-                result = aten_ops.run_on(dict(reference, device="cpu"), "cuda")
-                result = logical_values(call, result)
-                candidates(call, result)
+                # "cpu" requests values in the record. The execution device is CUDA.
+                result = aten_ops.run_as_it_is(dict(reference, device="cpu"), "cuda")
         except (RuntimeError, TypeError, IndexError, ValueError) as error:
             result = autograd_ops.failure(error)
         try:
@@ -306,6 +231,14 @@ def worker(pipe, gradients):
             return
         if reason := fault(call, result.get("message", "")):
             result = {"skipped": reason}
+        # A failed numerical check is a broken reference, never an operator error.
+        # Finish it before the next call so asynchronous failures cannot migrate.
+        elif gradients:
+            exact_gradients(call, result, arrays, offset)
+        else:
+            result = logical_values(call, result)
+            candidates(call, result)
+        torch.cuda.synchronize()
         pipe.send((result, arrays, False))
 
 

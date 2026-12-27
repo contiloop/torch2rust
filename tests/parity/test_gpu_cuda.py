@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Reference selection can be checked with real PyTorch calls before a CUDA run."""
+import json
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+from suites import aten_ops, autograd_ops, gpu_cuda
+from suites.aten_ops import T, V, call
+
+
+def gradients(example, offset=0):
+    arrays = []
+
+    def store(grad):
+        if grad is not None:
+            arrays.append(gpu_cuda.as_array(grad))
+            return [offset + len(arrays), list(grad.stride())]
+
+    return autograd_ops.gradients(example, store), arrays
+
+
+@pytest.mark.parametrize("dtype", ["float32", "bool", "int64"])
+def test_scatter_candidates_preserve_scalar_types(dtype):
+    src = V([-0.0, 1.0], dtype)
+    example = call("scatter.src", "cpu", self=T([1], dtype), dim=0, index=V([0, 0]), src=src)
+    result = aten_ops.run_on(example, "cpu")
+    gpu_cuda.candidates(example, result)
+    zero, one = result["results"][0]["candidates"][0]
+    kind = float if dtype == "float32" else int
+    assert type(zero) is type(one) is kind
+    if kind is float:
+        assert math.copysign(1, zero) < 0
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_reduced_results_stay_as_returned(dtype):
+    x = T([1, 2, 9, 8], dtype)
+    for example in (
+        call("scaled_dot_product_attention", "cpu", query=x, key=x, value=x),
+        call("native_group_norm", "cpu", input=x, weight=None, bias=None, N=1, C=2, HxW=72, group=2, eps=1e-5),
+    ):
+        result = aten_ops.run_on(example, "cpu")
+        assert "results" in result
+        original = [record["values"] for record in result["results"]]
+        gpu_cuda.logical_values(example, result)
+        assert all(record["values"] is values for record, values in zip(result["results"], original, strict=True))
+
+
+def test_attention_alignment_preserves_mask_and_strides():
+    q = T([1, 2, 3, 4])
+    v = dict(q, offset=7, stride=[24, 4, 8, 1])
+    mask = T([3, 1], "bool")
+    example = call("scaled_dot_product_attention", "cpu", query=q, key=q, value=v, attn_mask=mask)
+    safe = gpu_cuda.safe_call(example)
+    assert safe["args"]["attn_mask"] is mask
+    value = aten_ops.make(safe["args"]["value"], "cpu")
+    assert value.storage_offset() % 4 == 0
+    torch.testing.assert_close(value, aten_ops.make(v, "cpu"), check_stride=True, atol=0, rtol=0)
+    assert v["offset"] == 7
+    assert gpu_cuda.safe_call(safe) is safe
+
+
+@pytest.mark.parametrize("op", ["tanh", "tanh_"])
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_only_first_tanh_derivatives_use_the_exact_product(op, dtype):
+    # The reduced unary family uses the six values checked in test_gradient_precision.py.
+    spec = dict(T([2, 3, 1, 1], dtype), stride=[1, 2, 1, 1])
+    example = dict(call(op, "cpu", self=spec), requires_grad=["self"])
+    result, arrays = gradients(example, offset=10)
+    original = arrays.copy()
+    _, (saved,) = autograd_ops.forward(example, True)
+    weight = autograd_ops.weight(saved, 19)
+    gpu_cuda.exact_gradients(example, result, arrays, 10, device="cpu")
+    second = result["second"]["self"][0] - 11
+    assert arrays[second] is original[second]
+    for stage in ("first", "graph_first"):
+        index = result[stage]["self"][0] - 11
+        assert arrays[index] is not original[index]
+        data, bf16 = arrays[index]
+        grad = torch.from_numpy(data)
+        if bf16:
+            grad = grad.view(torch.bfloat16)
+        wide = weight.double() * (1 - saved.double().square())
+        for g, y, product in zip(*(t.flatten().tolist() for t in (weight, saved, wide)), strict=True):
+            assert Fraction(product) == Fraction(g) * (1 - Fraction(y) ** 2)
+        assert torch.equal(grad, wide.to(saved.dtype))
+
+
+def test_marked_convolution_only_replaces_weight_values():
+    from suites.gpu.convolution import convolutions
+
+    (example,) = (item for item in convolutions() if item.get("in_float64"))
+    example["device"] = "cpu"
+    result = aten_ops.run_as_it_is(example, "cpu")
+    dx, dw, db = result["results"]
+    originals = [record.copy() for record in (dx, dw, db)]
+    gpu_cuda.logical_values(example, result, device="cpu")
+    assert dx["values"] is originals[0]["values"]
+    assert db["values"] is originals[2]["values"]
+    assert dw == originals[1] | {"values": dw["values"]}
+    assert dw["values"] is not originals[1]["values"]
+    # Every product is an integer multiple of 1/65536. Sum the overlapping
+    # pixels with integer arithmetic at the position identified in gpu/convolution.py.
+    x, dy = (aten_ops.make(example["args"][key], "cpu") for key in ("input", "grad_output"))
+    pixels = (x[:, 14, :-1] * 256).long()
+    upstream = (dy[:, 40, 1:] * 256).long()
+    exact = Fraction((pixels * upstream).sum().item(), 256**2)
+    value = torch.tensor(dw["values"]).reshape(dw["size"])[40, 14, 0, 1]
+    assert Fraction(value.item()) == exact
+
+
+def test_errors_and_crash_guards():
+    q = T([1, 2, 3, 4])
+    example = call("scaled_dot_product_attention", "cpu", query=q, key=q, value=q, attn_mask=T([5, 7]))
+    result = aten_ops.run_as_it_is(gpu_cuda.safe_call(example), "cpu")
+    assert "error" in result
+    assert gpu_cuda.logical_values(example, result) is result
+    interval = call("range.out_", "cpu", start=1, end=3, out=T([3]))
+    assert aten_ops.run_as_it_is(gpu_cuda.safe_call(interval), "cpu") == aten_ops.run_as_it_is(interval, "cpu")
+    prune = call("_rowwise_prune", "cpu", weight=T([2, 2]), mask=V([True, False], "bool"))
+    assert gpu_cuda.case("guards", [interval, prune]).args["calls"] == [interval]
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_mixed_group_norm_keeps_the_original_gradients(dtype):
+    example = dict(call("native_group_norm", "cpu", input=T([1, 2, 3, 4], dtype), weight=T([2]),
+                        bias=T([2]), N=1, C=2, HxW=12, group=2, eps=1e-5),
+                   requires_grad=["input", "weight", "bias"])
+    result, arrays = gradients(example)
+    assert result["first"]["weight"] and result["first"]["input"]
+    original = arrays.copy()
+    gpu_cuda.exact_gradients(example, result, arrays, 0)
+    assert all(a is b for a, b in zip(arrays, original, strict=True))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires NVIDIA hardware")
+def test_cuda_attention_matches_the_original_mask_call():
+    q = T([1, 2, 32, 8])
+    example = call("scaled_dot_product_attention", "cpu", query=q, key=q, value=q, attn_mask=T([32, 1], "bool"))
+    original = aten_ops.run_as_it_is(example, "cuda")
+    (records,) = gpu_cuda.case("attention", [example]).run()
+    assert json.loads(bytes(records.tolist())) == [original]
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS without float64")
+def test_failed_double_calculation_cannot_become_an_operator_error():
+    from suites.gpu.convolution import convolutions
+
+    (example,) = (item for item in convolutions() if item.get("in_float64"))
+    result = aten_ops.run_as_it_is(dict(example, device="cpu"), "cpu")
+    weight = result["results"][1]["values"]
+    # PyTorch on MPS refuses the double inputs. A failed reference must
+    # stop generation even though the original float32 call succeeded.
+    with pytest.raises(TypeError, match="float64"):
+        gpu_cuda.logical_values(example, result, device="mps")
+    assert result["results"][1]["values"] is weight
+
+
+def test_unmarked_convolution_gradients_stay_as_returned():
+    example = dict(call("conv2d", "cpu", input=T([1, 2, 3, 4]), weight=T([3, 2, 2, 2])),
+                   requires_grad=["input", "weight"])
+    result, arrays = gradients(example)
+    assert result["second"]["weight"] and result["second"]["input"]
+    original = arrays.copy()
+    gpu_cuda.exact_gradients(example, result, arrays, 0)
+    assert all(a is b for a, b in zip(arrays, original, strict=True))
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_attention_gradients_keep_the_original_precision(dtype):
+    x = T([1, 2, 9, 8], dtype)
+    example = dict(call("scaled_dot_product_attention", "cpu", query=x, key=x, value=x),
+                   requires_grad=["query", "key", "value"])
+    result, arrays = gradients(example)
+    assert result["first"]["value"] and result["graph_first"]["query"]
+    original = arrays.copy()
+    gpu_cuda.exact_gradients(example, result, arrays, 0)
+    assert all(a is b for a, b in zip(arrays, original, strict=True))
+
+
+@pytest.mark.parametrize("padding", [[0, 0], [1, 1]])
+def test_pooling_reference_only_changes_padded_channels_last_values(padding):
+    x = T([2, 3, 4, 5], "float32", "channels_last")
+    y = torch.ops.aten.avg_pool2d(aten_ops.make(x, "cpu"), [3, 3], [1, 1], padding)
+    example = call("avg_pool2d_backward", "cpu", grad_output=T(y.shape), self=x, kernel_size=[3, 3],
+                   stride=[1, 1], padding=padding, ceil_mode=False, count_include_pad=True, divisor_override=None)
+    result = aten_ops.run_as_it_is(example, "cpu")
+    original = result["results"][0].copy()
+    gpu_cuda.logical_values(example, result, device="cpu")
+    assert result["results"][0] == original
+    assert (result["results"][0]["values"] is not original["values"]) == any(padding)
