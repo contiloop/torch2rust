@@ -555,8 +555,17 @@ fn run(case: &Case) -> Result<()> {
 fn modules_have_the_settings_of_pytorch() {
     let suite = Suite::load("nn_modules");
     // These Rust and Python layers have C operators but no C module constructors yet.
-    const WITHOUT_C_MODULE: &[&str] =
-        &["RReLU", "Dropout1d", "Dropout2d", "Dropout3d", "AlphaDropout", "FeatureAlphaDropout"];
+    const WITHOUT_C_MODULE: &[&str] = &[
+        "RReLU",
+        "Dropout1d",
+        "Dropout2d",
+        "Dropout3d",
+        "AlphaDropout",
+        "FeatureAlphaDropout",
+        "Upsample",
+        "UpsamplingNearest2d",
+        "UpsamplingBilinear2d",
+    ];
     let mut compared: BTreeMap<&str, usize> = BTreeMap::new();
     for case in suite.cases.iter().filter(|case| case.op == "module") {
         let name = case.args["name"].as_str().unwrap();

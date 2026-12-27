@@ -95,7 +95,7 @@ def test_missing_names():
         (lambda: x.sparse_resize_, "torch.Tensor.sparse_resize_"),
         (lambda: torch2rust.Tensor.sparse_resize_, "torch.Tensor.sparse_resize_"),
         (lambda: torch2rust.autograd.NestedIOFunction, "torch.autograd.NestedIOFunction"),
-        (lambda: torch2rust.linalg.svd, "torch.linalg.svd"),
+        (lambda: torch2rust.linalg.common_notes, "torch.linalg.common_notes"),
     ]:
         with pytest.raises(NotImplementedError, match=re.escape(name)) as info:
             get()
@@ -484,9 +484,17 @@ def test_an_array_does_not_leak():
     assert [sys.getrefcount(a) for a in arrays] == counts
 
 
+def test_new_public_names():
+    from torch2rust.nn import ConvTranspose2d, LSTM
+
+    assert ConvTranspose2d is torch2rust.nn.ConvTranspose2d
+    assert LSTM is torch2rust.nn.LSTM
+    assert callable(torch2rust.linalg.svd)
+
+
 def test_missing_names_explain_the_release():
-    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.LSTM yet"):
-        torch2rust.nn.LSTM
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.EmbeddingBag yet"):
+        torch2rust.nn.EmbeddingBag
     with pytest.raises(torch2rust.NotInTorch2rust, match="TorchScript"):
         torch2rust.compile
     assert torch2rust.autograd.Function is torch2rust.autograd.function.Function
@@ -495,10 +503,10 @@ def test_missing_names_explain_the_release():
         torch2rust.autograd.SavedTensor
     with pytest.raises(torch2rust.NotInTorch2rust, match=r"merge_masks yet"):
         torch2rust.nn.MultiheadAttention(4, 2).merge_masks
-    assert not hasattr(torch2rust.nn, "LSTM")
+    assert not hasattr(torch2rust.nn, "EmbeddingBag")
     assert not hasattr(torch2rust, "compile")
-    with pytest.raises(ImportError, match="LSTM"):
-        exec("from torch2rust.nn import LSTM")  # noqa: S102
+    with pytest.raises(ImportError, match="EmbeddingBag"):
+        exec("from torch2rust.nn import EmbeddingBag")  # noqa: S102
 
 
 def test_all_reachable_missing_names():

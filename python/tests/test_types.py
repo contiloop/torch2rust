@@ -69,6 +69,7 @@ class Items(torch.utils.data.Dataset[tuple[Tensor, int]]):
     def __getitem__(self, index: int) -> tuple[Tensor, int]:
         return torch.ones(3), index
 
+assert_type(torch.nn.LSTM(2, 2), torch.nn.LSTM)
 model = Net().to("cpu").train()
 assert_type(model, Net)
 assert_type(model.output.out_channels, int)
@@ -98,7 +99,7 @@ torch.compile
 torch.save({"a": x})
 torch.cat(x)
 torch.nn.Linear("a", 2)
-torch.nn.LSTM(2, 2)
+torch.nn.LSTM("a", 2)
 torch.optim.SGD(3)
 torch.utils.data.DataLoader(torch.utils.data.TensorDataset(x), batch="a")
 """
