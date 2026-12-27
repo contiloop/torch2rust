@@ -94,7 +94,7 @@ Check accumulation order across repeated GPU runs before treating a different se
 | `gpu_aten_ops.variants` and the same job without matrix blocks | 44 + 44 | Keep both paths. Compare out tensors, including Lanczos, nearest and trilinear interpolation, histograms and the real inverse FFT. |
 | `upsamplings` in ATen, GPU operators and gradients | 16 + 14 + 12 | Check reduced precision, atomic additions and storage layout. |
 | `gpu_aten_ops.dropout_variants` and `embeddings` | 15 + 10 | Record the mask and generator state. Check the device error with empty indices. |
-| `gpu_aten_ops.overlaps` and `sorting` | 8 + 4 | At `fe21f8b`, sorting a 3 × 4 view at offset 1 into a view of the same storage with strides (1, 1) could overwrite keys during the preliminary copy. Check the destination span before writing. Keep input keys separate and stage shared GPU copies. Run `shared_storage_sort_and_copy` with joining on and off. Verify independent tie-order cases separately. |
+| `gpu_aten_ops.overlaps` and `sorting` | 8 + 4 | At `fe21f8b`, sorting a 3 × 4 view at offset 1 into a view of the same storage with strides (1, 1) could overwrite keys during the preliminary copy. Read the original keys into private storage, serialize repeated output writes and keep the gather and scatter in separate GPU kernels for aliased copies. A zero stride on a singleton dimension still needs a copy. Run `shared_storage_sort_and_copy` with joining on and off. Verify independent tie-order cases separately. |
 | `gpu_autograd_ops.convolutions` | 8 | Separate input, weight and bias gradients. |
 | `gpu_ops.normalizations` and `prefix_scans` | 1 + 2 | Retain the original dtype and reduction order. |
 
