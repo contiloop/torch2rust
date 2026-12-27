@@ -46,6 +46,7 @@ pub use modules::adaptive::{
     ASMOutput, AdaptiveLogSoftmaxWithLoss, AdaptiveLogSoftmaxWithLossOpts,
 };
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts};
+pub use modules::bilinear::{Bilinear, BilinearOpts};
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
 };
@@ -54,6 +55,7 @@ pub use modules::conv::{
     ConvTranspose1dOpts, ConvTranspose2d, ConvTranspose2dOpts, ConvTranspose3d,
     ConvTranspose3dOpts, Padding, PaddingMode,
 };
+pub use modules::cross_map::{CrossMapLRN2d, CrossMapLRN2dOpts};
 pub use modules::distance::*;
 pub use modules::dropout::{
     AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,

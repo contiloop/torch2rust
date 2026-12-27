@@ -1354,3 +1354,35 @@ pub fn lu_factor_ex_jvp(d_a: &Tensor, lu: &Tensor, pivots: &Tensor, pivot: bool)
     let d_u = pad(d_u.expect("it was computed"), -2, (m - n).max(0))?;
     add(&d_l, &d_u)
 }
+
+/// Replace each differentiated factor by the upstream gradient and contract
+/// the axes that were inserted into that factor in the forward pass.
+pub fn _trilinear_backward(
+    grad: &Tensor,
+    i1: Option<&Tensor>,
+    i2: Option<&Tensor>,
+    i3: Option<&Tensor>,
+    expand1: &[i64],
+    expand2: &[i64],
+    expand3: &[i64],
+    sumdim: &[i64],
+    mask: [bool; 3],
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    let mut result = [None, None, None];
+    for (j, needed) in mask.into_iter().enumerate() {
+        if !needed {
+            continue;
+        }
+        let mut inputs = [i1, i2, i3];
+        inputs[j] = Some(grad);
+        let [Some(a), Some(b), Some(c)] = inputs else {
+            return Err(torch_error!(Runtime, "missing saved input to _trilinear_backward"));
+        };
+        let mut expansions = [expand1, expand2, expand3];
+        let reduce = std::mem::replace(&mut expansions[j], sumdim);
+        let [x, y, z] = expansions;
+        result[j] = Some(ops::_trilinear::call(a, b, c, x, y, z, reduce, 1)?);
+    }
+    let [a, b, c] = result;
+    Ok((a, b, c))
+}

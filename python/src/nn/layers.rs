@@ -1141,6 +1141,10 @@ mod activation;
 #[path = "loss.rs"]
 pub(super) mod loss;
 
+#[path = "bilinear.rs"]
+mod bilinear;
+#[path = "cross_map.rs"]
+mod cross_map;
 #[path = "rnn.rs"]
 mod rnn;
 
@@ -1148,6 +1152,8 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = place.py();
     let module = MODULE.get(py);
     let file = |name| File { place, name };
+    bilinear::register(&file("linear"), module)?;
+    cross_map::register(&file("normalization"), module)?;
     rnn::register(&file("rnn"), module)?;
 
     let linear = file("linear");

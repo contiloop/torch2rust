@@ -2,7 +2,7 @@
 """Linear layers."""
 
 from ... import _C, Tensor
-from ..._C._modules import Identity, LazyLinear, Linear, NonDynamicallyQuantizableLinear
+from ..._C._modules import Bilinear, Identity, LazyLinear, Linear, NonDynamicallyQuantizableLinear
 from ..parameter import UninitializedParameter
 from .lazy import LazyModuleMixin
 from .module import Module

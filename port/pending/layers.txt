@@ -42,7 +42,6 @@ _thnn_fused_lstm_cell_backward
 _thnn_fused_lstm_cell_backward_impl
 _transform_bias_rescale_qkv
 _transformer_encoder_layer_fwd
-_trilinear
 _triton_multi_head_attention
 _triton_scaled_dot_attention
 _use_cudnn_ctc_loss
@@ -58,7 +57,6 @@ batch_norm_gather_stats
 batch_norm_gather_stats_with_counts
 batch_norm_stats
 batch_norm_update_stats
-bilinear
 binary_cross_entropy
 binary_cross_entropy_backward
 channel_shuffle
@@ -131,7 +129,6 @@ torch.batch_norm_gather_stats
 torch.batch_norm_gather_stats_with_counts
 torch.batch_norm_stats
 torch.batch_norm_update_stats
-torch.bilinear
 torch.channel_shuffle
 torch.cosine_embedding_loss
 torch.ctc_loss
@@ -177,10 +174,8 @@ torch.nn.modules.channelshuffle
 torch.nn.modules.container.Container
 torch.nn.modules.container.ParameterDict
 torch.nn.modules.flatten.Unflatten
-torch.nn.modules.linear.Bilinear
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.is_traceable_wrapper_subclass
-torch.nn.modules.normalization.CrossMapLRN2d
 torch.poisson_nll_loss
 torch.rms_norm
 torch.rnn_relu

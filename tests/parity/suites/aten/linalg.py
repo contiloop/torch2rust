@@ -38,6 +38,14 @@ def matrices():
         yield call("linear.out", input=T([*lead, i]), weight=T([o, i]), bias=bias, out=T([0]))
 
     yield from matmul_backward()
+    for dtype in ("float32", "float64"):
+        for lead in ([], [2, 3], [0]):
+            yield call("bilinear", "cpu", input1=T([*lead, 3], dtype), input2=T([*lead, 4], dtype),
+                       weight=T([2, 3, 4], dtype), bias=T([2], dtype))
+        for dim in (0, 1, 2, 3):
+            yield call("_trilinear", "cpu", i1=T([5, 3], dtype), i2=T([2, 3, 4], dtype),
+                       i3=T([5, 4], dtype), expand1=[1, 3], expand2=[0], expand3=[1, 2],
+                       sumdim=[2, 3], unroll_dim=dim)
 
 
 EQUATIONS = [

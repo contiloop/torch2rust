@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/normalization.py (missing: CrossMapLRN2d)
-//   partial torch/csrc/api/include/torch/nn/modules/normalization.h (missing: CrossMapLRN2d)
-//   partial torch/csrc/api/include/torch/nn/options/normalization.h (missing: CrossMapLRN2d)
-//   partial torch/csrc/api/src/nn/modules/normalization.cpp (missing: CrossMapLRN2d)
+//   merged  torch/nn/modules/normalization.py
+//   merged  torch/csrc/api/include/torch/nn/modules/normalization.h
+//   merged  torch/csrc/api/include/torch/nn/options/normalization.h
+//   merged  torch/csrc/api/src/nn/modules/normalization.cpp
 //   merged  torch/csrc/api/src/nn/options/normalization.cpp
 
 //! Layers that shift and scale their inputs to a mean of 0 and a variance of 1.

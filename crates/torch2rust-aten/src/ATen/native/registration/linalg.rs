@@ -183,6 +183,7 @@ linalg_family! { @operators MetaKernels
         linalg_vecdot: batch_linear_algebra::linalg_vecdot,
         linalg_vecdot_out: batch_linear_algebra::linalg_vecdot_out,
         linear: linear::linear,
+        bilinear: linear::bilinear,
         logdet: linear_algebra::logdet,
         lu_solve: batch_linear_algebra::lu_solve,
         lu_solve_out: batch_linear_algebra::lu_solve_out,
@@ -216,6 +217,7 @@ linalg_family! { @operators MetaKernels
     }
     CompositeExplicitAutogradKernels {
         _euclidean_dist: distance::_euclidean_dist,
+        _trilinear: linear::_trilinear,
         _grouped_mm: scaled_blas::_grouped_mm,
         _linalg_check_errors: batch_linear_algebra::_linalg_check_errors,
         addr: linear_algebra::math_addr,

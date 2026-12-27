@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
-mm bmm matmul addmm baddbmm dot mv einsum linear outer addmm_ baddbmm_
+mm bmm matmul addmm baddbmm dot mv einsum linear bilinear outer addmm_ baddbmm_
 addbmm addbmm_ addr addr_ cdist chain_matmul cholesky cholesky_inverse cholesky_solve cross det geqrf
 inner inverse kron linalg_cholesky linalg_cholesky_ex linalg_cond linalg_cross linalg_det
 linalg_diagonal linalg_eig linalg_eigh linalg_eigvals linalg_eigvalsh linalg_householder_product
@@ -17,7 +17,7 @@ pub const INTERNAL_OPERATORS: &str = "
 addmv addmv_ _addmm_activation _cdist_backward _cdist_forward _cholesky_solve_helper
 _compute_linear_combination _euclidean_dist _grouped_mm _int_mm _linalg_check_errors _linalg_det
 _linalg_eigh _linalg_eigvals _linalg_slogdet _linalg_solve_ex _linalg_svd _lu_with_info
-_pdist_backward _pdist_forward linalg__powsum matmul_backward matrix_exp_backward trace_backward
+_pdist_backward _pdist_forward _trilinear linalg__powsum matmul_backward matrix_exp_backward trace_backward
 ";
 // The kernels for GPUs are not written yet.
 pub const WITHOUT_GPU_KERNEL: &[&str] = &[
@@ -69,4 +69,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (86, 183, 0);
+pub const COUNTS: (usize, usize, usize) = (87, 184, 0);

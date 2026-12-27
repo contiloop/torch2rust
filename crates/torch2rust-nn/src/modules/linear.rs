@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/linear.py (missing: Bilinear, LazyLinear)
+//   partial torch/nn/modules/linear.py (missing: LazyLinear)
 //   merged  torch/csrc/api/include/torch/nn/modules/linear.h
 //   merged  torch/csrc/api/include/torch/nn/options/linear.h
 //   merged  torch/csrc/api/src/nn/modules/linear.cpp

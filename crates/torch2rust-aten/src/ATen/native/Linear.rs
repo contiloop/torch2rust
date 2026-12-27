@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Linear.cpp (missing: _trilinear, bilinear, sparse weights, MKLDNN and XNNPACK paths)
+//   partial aten/src/ATen/native/Linear.cpp (missing: sparse weights, MKLDNN and XNNPACK paths)
 
 //! `linear`, `einsum` and `tensordot`.
 
@@ -521,4 +521,140 @@ pub fn tensordot_out(
         out.device()
     );
     super::linear_algebra_utils::copy_output(out, &result)
+}
+
+/// Contract two pairs at a time, keeping the intermediate small by slicing one axis.
+pub fn _trilinear(
+    i1: &Tensor,
+    i2: &Tensor,
+    i3: &Tensor,
+    expand1: &[i64],
+    expand2: &[i64],
+    expand3: &[i64],
+    sumdim: &[i64],
+    unroll_dim: i64,
+) -> Result<Tensor> {
+    let rank = i1.dim() + expand1.len() as i64;
+    torch_check!((0..rank).contains(&unroll_dim), "unroll_dim must be in [0,{}]", rank - 1);
+    let expand = [
+        dim_list_to_bitset(expand1, rank)?,
+        dim_list_to_bitset(expand2, rank)?,
+        dim_list_to_bitset(expand3, rank)?,
+    ];
+    let sum = dim_list_to_bitset(sumdim, rank)?;
+    let mut inputs = [i1.shallow_clone(), i2.shallow_clone(), i3.shallow_clone()];
+    let (mut first, mut second, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut count = 0;
+    for dim in 0..rank {
+        let axis = dim as usize;
+        let mut size = 0;
+        for (input, mask) in inputs.iter_mut().zip(&expand) {
+            if mask.has(axis) {
+                *input = ops::unsqueeze::call(input, dim)?;
+            } else {
+                size = input.try_size(dim)?;
+            }
+        }
+        if dim == unroll_dim {
+            count = size;
+        } else if sum.has(axis) {
+            if expand[2].has(axis) {
+                first.push(dim);
+            } else {
+                second.push(dim);
+            }
+        }
+        sizes.push(if sum.has(axis) { 1 } else { size });
+    }
+    let mut output = ops::zeros::call(&sizes, Some(i1.dtype()), None, Some(i1.device()), None)?;
+    if inputs.iter().all(|t| t.numel() != 0) {
+        for k in 0..count {
+            let part = |j: usize| {
+                ops::narrow::call(
+                    &inputs[j],
+                    unroll_dim,
+                    if expand[j].has(unroll_dim as usize) { 0 } else { k },
+                    1,
+                )
+            };
+            let pair = sumproduct_pair(&part(0)?, &part(1)?, &first)?;
+            let product = sumproduct_pair(&pair, &part(2)?, &second)?;
+            let dest = if sum.has(unroll_dim as usize) {
+                output.shallow_clone()
+            } else {
+                ops::narrow::call(&output, unroll_dim, k, 1)?
+            };
+            ops::add_::call(&dest, &product, 1.into())?;
+        }
+    }
+    for dim in (0..rank).rev() {
+        if sum.has(dim as usize) {
+            output = ops::squeeze_dim::call(&output, dim)?;
+        }
+    }
+    Ok(output)
+}
+
+pub fn bilinear(
+    input1: &Tensor,
+    input2: &Tensor,
+    weight: &Tensor,
+    bias: Option<&Tensor>,
+) -> Result<Tensor> {
+    let dtype = input1.dtype();
+    torch_check!(
+        input2.dtype() == dtype
+            && weight.dtype() == dtype
+            && bias.is_none_or(|b| b.dtype() == dtype),
+        "All tensors must have the same dtype"
+    );
+    let rank = input1.dim();
+    torch_check!(
+        rank == input2.dim(),
+        "bilinear(): input dimensions do not match: got {} and {}",
+        rank,
+        input2.dim()
+    );
+    for d in 0..rank - 1 {
+        torch_check!(
+            input1.try_size(d)? == input2.try_size(d)?,
+            "bilinear(): input batch dimensions do not match at dim {d}: got {} and {}",
+            input1.try_size(d)?,
+            input2.try_size(d)?
+        );
+    }
+    for (name, t, d) in [("input1", input1, 1), ("input2", input2, 2)] {
+        let (got, expected) = (t.try_size(-1)?, weight.try_size(d)?);
+        torch_check!(
+            got == expected,
+            "bilinear(): {name} size does not match weight size: got {got} but expected {expected}"
+        );
+    }
+    let out = weight.try_size(0)?;
+    if let Some(b) = bias {
+        torch_check!(
+            b.try_size(0)? == out,
+            "bilinear(): bias size does not match weight size: got {} but expected {out}",
+            b.try_size(0)?
+        );
+    }
+    let mut shape = input1.sizes();
+    shape.pop();
+    shape.push(out);
+    let flat = |t: &Tensor| ops::reshape::call(t, &[-1, t.try_size(-1)?]);
+    let result = ops::_trilinear::call(
+        &flat(input1)?,
+        weight,
+        &flat(input2)?,
+        &[1, 3],
+        &[0],
+        &[1, 2],
+        &[2, 3],
+        1,
+    )?;
+    let result = ops::reshape::call(&result, &shape)?;
+    match bias {
+        Some(b) => result.try_add(b),
+        None => Ok(result),
+    }
 }

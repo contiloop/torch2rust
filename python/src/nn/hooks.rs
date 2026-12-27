@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial torch/utils/hooks.py (missing: hooks of nodes, unserializable_hook, warn_if_has_hooks)
-//   partial torch/nn/modules/_functions.py (missing: SyncBatchNorm, CrossMapLRN2d)
+//   partial torch/nn/modules/_functions.py (missing: SyncBatchNorm)
 
 //! Functions of a program that run before and after a module, forward and backward.
 

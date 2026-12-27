@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The functions behind the layers, for models that keep no layer for them."""
 
-from .. import _C, avg_pool1d
+from .. import _C, avg_pool1d, bilinear
 from .._C._VariableFunctions import celu_, hardshrink, prelu, selu_, threshold_
 from .._C._nn import avg_pool2d, avg_pool3d, elu_, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (

@@ -7,8 +7,10 @@
 pub mod activation;
 pub mod adaptive;
 pub mod batchnorm;
+pub mod bilinear;
 pub mod container;
 pub mod conv;
+pub mod cross_map;
 pub mod distance;
 pub mod dropout;
 pub mod embedding_bag;
