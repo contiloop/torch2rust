@@ -68,9 +68,11 @@ pub use modules::pooling::{
 };
 pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
 pub use modules::transformer::{
-    TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
-    TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
-    TransformerEncoderOpts,
+    GenerateSquareSubsequentMaskOpts, Transformer, TransformerActivation, TransformerDecoder,
+    TransformerDecoderForwardOpts, TransformerDecoderLayer, TransformerDecoderLayerForwardOpts,
+    TransformerDecoderLayerOpts, TransformerDecoderOpts, TransformerEncoder,
+    TransformerEncoderForwardOpts, TransformerEncoderLayer, TransformerEncoderLayerForwardOpts,
+    TransformerEncoderLayerOpts, TransformerEncoderOpts, TransformerForwardOpts, TransformerOpts,
 };
 pub use modules::upsampling::{Upsample, UpsampleOpts, UpsamplingBilinear2d, UpsamplingNearest2d};
 pub use modules::utils::{OutputSize, Size};

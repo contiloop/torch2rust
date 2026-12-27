@@ -187,3 +187,63 @@ fn an_index_of_another_type_is_named() {
         assert!(text.contains(&format!("but got {expected} instead")), "{text}");
     }
 }
+
+#[test]
+fn decoder_copies_weights_and_backpropagates_through_memory() {
+    use torch2rust_nn::{
+        TransformerDecoder, TransformerDecoderForwardOpts, TransformerDecoderLayer,
+    };
+    let _turn = turn();
+    let layer = TransformerDecoderLayer::new_opts(
+        4,
+        2,
+        TransformerEncoderLayerOpts {
+            dropout: 0.0,
+            dim_feedforward: 9,
+            batch_first: true,
+            ..Default::default()
+        },
+    );
+    let decoder = TransformerDecoder::new(&layer, 2);
+    let tgt = randn([2, 3, 4]).requires_grad_();
+    let memory = randn([2, 5, 4]).requires_grad_();
+    let mask = randn([3, 3]).triu(1).ne_scalar(0);
+    let opts = TransformerDecoderForwardOpts { tgt_mask: Some(&mask), ..Default::default() };
+    let output = decoder.forward_opts(&tgt, &memory, opts);
+    let first = layer.forward_opts(&tgt, &memory, opts);
+    let second = layer.forward_opts(&first, &memory, opts);
+    assert_eq!(output.to_vec::<f32>(), second.to_vec::<f32>());
+    output.select(-1, 0).sum().backward();
+    assert!(memory.grad().is_some() && tgt.grad().is_some());
+    assert!(decoder.parameters().iter().all(|p| p.grad().is_some()));
+    assert!(layer.parameters().iter().all(|p| p.grad().is_none()));
+    assert_eq!(
+        TransformerDecoder::new(&layer, 0).try_forward((&tgt, &memory)).unwrap_err().kind(),
+        ErrorKind::Index
+    );
+}
+
+#[test]
+fn transformer_checks_batch_and_features_before_attention() {
+    use torch2rust_nn::{Transformer, TransformerOpts};
+    let _turn = turn();
+    let net = Transformer::new_opts(TransformerOpts {
+        d_model: 4,
+        nhead: 2,
+        num_encoder_layers: 1,
+        num_decoder_layers: 2,
+        batch_first: true,
+        dim_feedforward: 9,
+        ..Default::default()
+    });
+    let src = randn([2, 5, 4]);
+    for (shape, word) in [([1, 3, 4], "batch"), ([2, 3, 6], "feature")] {
+        assert!(message(net.try_forward((&src, &randn(shape))), ErrorKind::Runtime).contains(word));
+    }
+    let tgt = randn([2, 3, 4]);
+    let mask = Transformer::generate_square_subsequent_mask(3);
+    let opts =
+        torch2rust_nn::TransformerForwardOpts { tgt_mask: Some(&mask), ..Default::default() };
+    net.forward_opts(&src, &tgt, opts).select(-1, 0).sum().backward();
+    assert!(net.parameters().iter().all(|p| p.grad().is_some()));
+}

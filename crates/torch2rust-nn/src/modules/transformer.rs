@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/transformer.py (missing: Transformer, TransformerDecoder, TransformerDecoderLayer, nested tensors as inputs)
-//   partial torch/csrc/api/include/torch/nn/modules/transformercoder.h (missing: TransformerDecoder)
-//   partial torch/csrc/api/include/torch/nn/modules/transformerlayer.h (missing: TransformerDecoderLayer)
-//   partial torch/csrc/api/include/torch/nn/options/transformercoder.h (missing: TransformerDecoder)
-//   partial torch/csrc/api/include/torch/nn/options/transformerlayer.h (missing: TransformerDecoderLayer)
-//   partial torch/csrc/api/src/nn/modules/transformer.cpp (missing: Transformer, TransformerDecoder, TransformerDecoderLayer)
-//   partial torch/csrc/api/src/nn/options/transformer.cpp (missing: Transformer, TransformerDecoder, TransformerDecoderLayer)
+//   partial torch/nn/modules/transformer.py (missing: nested tensors as inputs)
+//   merged torch/csrc/api/include/torch/nn/modules/transformercoder.h
+//   merged torch/csrc/api/include/torch/nn/modules/transformerlayer.h
+//   merged torch/csrc/api/include/torch/nn/options/transformercoder.h
+//   merged torch/csrc/api/include/torch/nn/options/transformerlayer.h
+//   merged torch/csrc/api/src/nn/modules/transformer.cpp
+//   merged torch/csrc/api/src/nn/options/transformer.cpp
 
-//! The encoder of a transformer (Vaswani et al., 2017).
+//! Transformer encoder and decoder (Vaswani et al., 2017).
 
 use super::activation::{
     GELU, MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, ReLU,
@@ -99,7 +99,7 @@ impl TransformerActivation {
         if let TransformerActivation::Layer(layer) = self {
             torch_check_not_implemented!(
                 layer.parameters().is_empty() && layer.buffers().is_empty(),
-                "a TransformerEncoder cannot copy an activation with parameters or buffers"
+                "a transformer stack cannot copy an activation with parameters or buffers"
             );
         }
         Ok(self.clone())
@@ -645,12 +645,511 @@ fn detect_is_causal_mask(
     size: i64,
 ) -> Result<bool> {
     let (None, Some(mask)) = (is_causal, mask) else { return Ok(is_causal == Some(true)) };
+    let opts =
+        GenerateSquareSubsequentMaskOpts { dtype: Some(mask.dtype()), device: Some(mask.device()) };
+    let causal = Transformer::try_generate_square_subsequent_mask_opts(size, opts)?;
     if mask.sizes()[..] != [size, size] {
         return Ok(false);
     }
-    let infinity = Scalar::Double(f64::NEG_INFINITY);
-    let (dtype, device) = (Some(mask.dtype()), Some(mask.device()));
-    let causal = ops::full::call(&[size, size], infinity, dtype, None, device, None)?;
-    let causal = ops::triu::call(&causal, 1)?;
     is_true(&ops::all::call(&ops::eq::call(mask, &causal)?)?)
 }
+
+/// Self-attention, attention over encoder memory, and a feed-forward block.
+#[derive(Debug, Module)]
+pub struct TransformerDecoderLayer {
+    pub self_attn: MultiheadAttention,
+    pub multihead_attn: MultiheadAttention,
+    pub linear1: Linear,
+    pub dropout: Dropout,
+    pub linear2: Linear,
+    pub norm_first: bool,
+    pub norm1: LayerNorm,
+    pub norm2: LayerNorm,
+    pub norm3: LayerNorm,
+    pub dropout1: Dropout,
+    pub dropout2: Dropout,
+    pub dropout3: Dropout,
+    pub activation: TransformerActivation,
+    pub training: Training,
+}
+
+pub type TransformerDecoderLayerOpts = TransformerEncoderLayerOpts;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TransformerDecoderForwardOpts<'a> {
+    pub tgt_mask: Option<&'a Tensor>,
+    pub memory_mask: Option<&'a Tensor>,
+    pub tgt_key_padding_mask: Option<&'a Tensor>,
+    pub memory_key_padding_mask: Option<&'a Tensor>,
+    pub tgt_is_causal: Option<bool>,
+    pub memory_is_causal: bool,
+}
+
+pub type TransformerDecoderLayerForwardOpts<'a> = TransformerDecoderForwardOpts<'a>;
+
+impl TransformerDecoderLayer {
+    /// `d_model` is the number of elements of a place, and `nhead` that of the heads.
+    #[track_caller]
+    pub fn new(d_model: i64, nhead: i64) -> TransformerDecoderLayer {
+        TransformerDecoderLayer::new_opts(d_model, nhead, TransformerDecoderLayerOpts::default())
+    }
+
+    /// Like [`TransformerDecoderLayer::new`], but returns the error.
+    pub fn try_new(d_model: i64, nhead: i64) -> Result<TransformerDecoderLayer> {
+        let opts = TransformerDecoderLayerOpts::default();
+        TransformerDecoderLayer::try_new_opts(d_model, nhead, opts)
+    }
+
+    #[track_caller]
+    pub fn new_opts(
+        d_model: i64,
+        nhead: i64,
+        opts: TransformerDecoderLayerOpts,
+    ) -> TransformerDecoderLayer {
+        TransformerDecoderLayer::try_new_opts(d_model, nhead, opts)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`TransformerDecoderLayer::new_opts`], but returns the error.
+    pub fn try_new_opts(
+        d_model: i64,
+        nhead: i64,
+        opts: TransformerDecoderLayerOpts,
+    ) -> Result<TransformerDecoderLayer> {
+        let TransformerDecoderLayerOpts { dim_feedforward, dropout, bias, device, dtype, .. } =
+            opts;
+        let attention = MultiheadAttentionOpts {
+            dropout,
+            bias,
+            batch_first: opts.batch_first,
+            device,
+            dtype,
+            ..Default::default()
+        };
+        let linear = LinearOpts { bias, device, dtype };
+        let norm =
+            LayerNormOpts { eps: opts.layer_norm_eps, bias, device, dtype, ..Default::default() };
+        // The order of the fields is the one in which the original draws the weights.
+        Ok(TransformerDecoderLayer {
+            self_attn: MultiheadAttention::try_new_opts(d_model, nhead, attention)?,
+            multihead_attn: MultiheadAttention::try_new_opts(d_model, nhead, attention)?,
+            linear1: Linear::try_new_opts(d_model, dim_feedforward, linear)?,
+            dropout: Dropout::try_new(dropout)?,
+            linear2: Linear::try_new_opts(dim_feedforward, d_model, linear)?,
+            norm_first: opts.norm_first,
+            norm1: LayerNorm::try_new_opts(d_model, norm)?,
+            norm2: LayerNorm::try_new_opts(d_model, norm)?,
+            norm3: LayerNorm::try_new_opts(d_model, norm)?,
+            dropout1: Dropout::try_new(dropout)?,
+            dropout2: Dropout::try_new(dropout)?,
+            dropout3: Dropout::try_new(dropout)?,
+            activation: opts.activation,
+            training: Training::default(),
+        })
+    }
+
+    /// Copies the layer with its parameters.
+    fn deep_copy(&self) -> Result<TransformerDecoderLayer> {
+        let dropout = |dropout: &Dropout| Dropout {
+            p: dropout.p,
+            inplace: dropout.inplace,
+            training: Training::new(dropout.training.get()),
+        };
+        Ok(TransformerDecoderLayer {
+            self_attn: self.self_attn.deep_copy()?,
+            multihead_attn: self.multihead_attn.deep_copy()?,
+            linear1: copy_linear(&self.linear1)?,
+            dropout: dropout(&self.dropout),
+            linear2: copy_linear(&self.linear2)?,
+            norm_first: self.norm_first,
+            norm1: self.norm1.deep_copy()?,
+            norm2: self.norm2.deep_copy()?,
+            norm3: self.norm3.deep_copy()?,
+            dropout1: dropout(&self.dropout1),
+            dropout2: dropout(&self.dropout2),
+            dropout3: dropout(&self.dropout3),
+            activation: self.activation.deep_copy()?,
+            training: Training::new(self.training.get()),
+        })
+    }
+
+    pub fn forward_opts(
+        &self,
+        tgt: &Tensor,
+        memory: &Tensor,
+        opts: TransformerDecoderLayerForwardOpts,
+    ) -> Tensor {
+        self.try_forward_opts(tgt, memory, opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_forward_opts(
+        &self,
+        tgt: &Tensor,
+        memory: &Tensor,
+        opts: TransformerDecoderLayerForwardOpts,
+    ) -> Result<Tensor> {
+        let residual = |x: &Tensor, norm: &LayerNorm, block: &dyn Fn(&Tensor) -> Result<Tensor>| {
+            if self.norm_first {
+                x.try_add(&block(&norm.try_forward(x)?)?)
+            } else {
+                norm.try_forward(&x.try_add(&block(x)?)?)
+            }
+        };
+        let x = residual(tgt, &self.norm1, &|x| {
+            let attention = MultiheadAttentionForwardOpts {
+                key_padding_mask: opts.tgt_key_padding_mask,
+                need_weights: false,
+                attn_mask: opts.tgt_mask,
+                is_causal: opts.tgt_is_causal.unwrap_or(false),
+                ..Default::default()
+            };
+            let (output, _) = self.self_attn.try_forward_opts(x, x, x, attention)?;
+            self.dropout1.try_forward(&output)
+        })?;
+        let x = residual(&x, &self.norm2, &|x| {
+            let attention = MultiheadAttentionForwardOpts {
+                key_padding_mask: opts.memory_key_padding_mask,
+                need_weights: false,
+                attn_mask: opts.memory_mask,
+                is_causal: opts.memory_is_causal,
+                ..Default::default()
+            };
+            let (output, _) = self.multihead_attn.try_forward_opts(x, memory, memory, attention)?;
+            self.dropout2.try_forward(&output)
+        })?;
+        residual(&x, &self.norm3, &|x| {
+            let x = self.activation.try_forward(&self.linear1.try_forward(x)?)?;
+            let x = self.linear2.try_forward(&self.dropout.try_forward(&x)?)?;
+            self.dropout3.try_forward(&x)
+        })
+    }
+}
+
+#[derive(Module)]
+pub struct TransformerDecoder {
+    pub layers: Vec<TransformerDecoderLayer>,
+    pub norm: Option<Arc<dyn Layer>>,
+}
+
+#[derive(Default, Clone)]
+pub struct TransformerDecoderOpts {
+    pub norm: Option<Arc<dyn Layer>>,
+}
+
+#[doc(hidden)]
+pub fn decoder_is_causal(
+    tgt: &Tensor,
+    batch_first: bool,
+    mask: Option<&Tensor>,
+    hint: Option<bool>,
+) -> Result<bool> {
+    let len = tgt.try_size(i64::from(tgt.dim() != 2 && batch_first))?;
+    detect_is_causal_mask(mask, hint, len)
+}
+
+impl TransformerDecoder {
+    pub fn new(layer: &TransformerDecoderLayer, num_layers: usize) -> Self {
+        Self::new_opts(layer, num_layers, Default::default())
+    }
+
+    pub fn try_new(layer: &TransformerDecoderLayer, num_layers: usize) -> Result<Self> {
+        Self::try_new_opts(layer, num_layers, Default::default())
+    }
+
+    pub fn new_opts(
+        layer: &TransformerDecoderLayer,
+        num_layers: usize,
+        opts: TransformerDecoderOpts,
+    ) -> Self {
+        Self::try_new_opts(layer, num_layers, opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_new_opts(
+        layer: &TransformerDecoderLayer,
+        num_layers: usize,
+        opts: TransformerDecoderOpts,
+    ) -> Result<Self> {
+        let layers = (0..num_layers).map(|_| layer.deep_copy()).collect::<Result<_>>()?;
+        Ok(Self { layers, norm: opts.norm })
+    }
+
+    pub fn forward_opts(
+        &self,
+        tgt: &Tensor,
+        memory: &Tensor,
+        opts: TransformerDecoderForwardOpts,
+    ) -> Tensor {
+        self.try_forward_opts(tgt, memory, opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_forward_opts(
+        &self,
+        tgt: &Tensor,
+        memory: &Tensor,
+        mut opts: TransformerDecoderForwardOpts,
+    ) -> Result<Tensor> {
+        let first =
+            self.layers.first().ok_or_else(|| torch_error!(Index, "index 0 is out of range"))?;
+        opts.tgt_is_causal = Some(decoder_is_causal(
+            tgt,
+            first.self_attn.batch_first,
+            opts.tgt_mask,
+            opts.tgt_is_causal,
+        )?);
+        let mut output = tgt.shallow_clone();
+        for layer in &self.layers {
+            output = layer.try_forward_opts(&output, memory, opts)?;
+        }
+        if let Some(norm) = &self.norm {
+            output = norm.try_forward(&output)?;
+        }
+        Ok(output)
+    }
+}
+
+macro_rules! forward_pair {
+    ($name:ident) => {
+        impl Forward<(&Tensor, &Tensor)> for $name {
+            type Output = Tensor;
+            fn try_forward(&self, (first, second): (&Tensor, &Tensor)) -> Result<Tensor> {
+                self.try_forward_opts(first, second, Default::default())
+            }
+        }
+    };
+}
+
+forward_pair!(TransformerDecoderLayer);
+forward_pair!(TransformerDecoder);
+
+/// An encoder followed by a decoder that attends to its output.
+#[derive(Module)]
+pub struct Transformer {
+    pub encoder: TransformerEncoder,
+    pub decoder: TransformerDecoder,
+    pub d_model: i64,
+    pub nhead: i64,
+    pub batch_first: bool,
+}
+
+pub struct TransformerOpts {
+    pub d_model: i64,
+    pub nhead: i64,
+    pub num_encoder_layers: usize,
+    pub num_decoder_layers: usize,
+    pub dim_feedforward: i64,
+    pub dropout: f64,
+    pub activation: TransformerActivation,
+    pub custom_encoder: Option<TransformerEncoder>,
+    pub custom_decoder: Option<TransformerDecoder>,
+    pub layer_norm_eps: f64,
+    pub batch_first: bool,
+    pub norm_first: bool,
+    pub bias: bool,
+    pub device: Option<Device>,
+    pub dtype: Option<ScalarType>,
+}
+
+impl Default for TransformerOpts {
+    fn default() -> Self {
+        let layer = TransformerEncoderLayerOpts::default();
+        Self {
+            d_model: 512,
+            nhead: 8,
+            num_encoder_layers: 6,
+            num_decoder_layers: 6,
+            dim_feedforward: layer.dim_feedforward,
+            dropout: layer.dropout,
+            activation: layer.activation,
+            custom_encoder: None,
+            custom_decoder: None,
+            layer_norm_eps: layer.layer_norm_eps,
+            batch_first: layer.batch_first,
+            norm_first: layer.norm_first,
+            bias: layer.bias,
+            device: None,
+            dtype: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TransformerForwardOpts<'a> {
+    pub src_mask: Option<&'a Tensor>,
+    pub tgt_mask: Option<&'a Tensor>,
+    pub memory_mask: Option<&'a Tensor>,
+    pub src_key_padding_mask: Option<&'a Tensor>,
+    pub tgt_key_padding_mask: Option<&'a Tensor>,
+    pub memory_key_padding_mask: Option<&'a Tensor>,
+    pub src_is_causal: Option<bool>,
+    pub tgt_is_causal: Option<bool>,
+    pub memory_is_causal: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GenerateSquareSubsequentMaskOpts {
+    pub device: Option<Device>,
+    pub dtype: Option<ScalarType>,
+}
+
+impl Default for Transformer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transformer {
+    pub fn new() -> Self {
+        Self::new_opts(Default::default())
+    }
+
+    pub fn try_new() -> Result<Self> {
+        Self::try_new_opts(Default::default())
+    }
+
+    pub fn new_opts(opts: TransformerOpts) -> Self {
+        Self::try_new_opts(opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_new_opts(opts: TransformerOpts) -> Result<Self> {
+        let TransformerOpts {
+            d_model,
+            nhead,
+            dim_feedforward,
+            dropout,
+            activation,
+            layer_norm_eps,
+            batch_first,
+            norm_first,
+            bias,
+            device,
+            dtype,
+            ..
+        } = opts;
+        let layer = TransformerEncoderLayerOpts {
+            dim_feedforward,
+            dropout,
+            activation,
+            layer_norm_eps,
+            batch_first,
+            norm_first,
+            bias,
+            device,
+            dtype,
+        };
+        let norm = || {
+            let opts =
+                LayerNormOpts { eps: layer_norm_eps, bias, device, dtype, ..Default::default() };
+            Ok::<_, Error>(Some(crate::layer(LayerNorm::try_new_opts(d_model, opts)?)))
+        };
+        let encoder = match opts.custom_encoder {
+            Some(encoder) => encoder,
+            None => {
+                let encoder = TransformerEncoderLayer::try_new_opts(d_model, nhead, layer.clone())?;
+                TransformerEncoder::try_new_opts(
+                    &encoder,
+                    opts.num_encoder_layers,
+                    TransformerEncoderOpts { norm: norm()?, ..Default::default() },
+                )?
+            }
+        };
+        let decoder = match opts.custom_decoder {
+            Some(decoder) => decoder,
+            None => {
+                let decoder = TransformerDecoderLayer::try_new_opts(d_model, nhead, layer)?;
+                TransformerDecoder::try_new_opts(
+                    &decoder,
+                    opts.num_decoder_layers,
+                    TransformerDecoderOpts { norm: norm()? },
+                )?
+            }
+        };
+        let net = Self { encoder, decoder, d_model, nhead, batch_first };
+        for parameter in net.parameters() {
+            Self::reset_parameter(&parameter)?;
+        }
+        Ok(net)
+    }
+
+    #[doc(hidden)]
+    pub fn reset_parameter(parameter: &Tensor) -> Result<()> {
+        if parameter.dim() > 1 {
+            crate::init::try_xavier_uniform_(parameter)?;
+        }
+        Ok(())
+    }
+
+    #[doc(hidden)]
+    pub fn check_inputs(src: &Tensor, tgt: &Tensor, d_model: i64, batch_first: bool) -> Result<()> {
+        let batch = i64::from(!batch_first);
+        if src.try_size(batch)? != tgt.try_size(batch)? && src.dim() == 3 {
+            return Err(torch_error!(Runtime, "the batch number of src and tgt must be equal"));
+        }
+        if src.try_size(-1)? != d_model || tgt.try_size(-1)? != d_model {
+            return Err(torch_error!(
+                Runtime,
+                "the feature number of src and tgt must be equal to d_model"
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn forward_opts(&self, src: &Tensor, tgt: &Tensor, opts: TransformerForwardOpts) -> Tensor {
+        self.try_forward_opts(src, tgt, opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_forward_opts(
+        &self,
+        src: &Tensor,
+        tgt: &Tensor,
+        opts: TransformerForwardOpts,
+    ) -> Result<Tensor> {
+        Self::check_inputs(src, tgt, self.d_model, self.batch_first)?;
+        let memory = self.encoder.try_forward_opts(
+            src,
+            TransformerEncoderForwardOpts {
+                mask: opts.src_mask,
+                src_key_padding_mask: opts.src_key_padding_mask,
+                is_causal: opts.src_is_causal,
+            },
+        )?;
+        self.decoder.try_forward_opts(
+            tgt,
+            &memory,
+            TransformerDecoderForwardOpts {
+                tgt_mask: opts.tgt_mask,
+                memory_mask: opts.memory_mask,
+                tgt_key_padding_mask: opts.tgt_key_padding_mask,
+                memory_key_padding_mask: opts.memory_key_padding_mask,
+                tgt_is_causal: opts.tgt_is_causal,
+                memory_is_causal: opts.memory_is_causal,
+            },
+        )
+    }
+
+    pub fn generate_square_subsequent_mask(sz: i64) -> Tensor {
+        Self::generate_square_subsequent_mask_opts(sz, Default::default())
+    }
+
+    pub fn try_generate_square_subsequent_mask(sz: i64) -> Result<Tensor> {
+        Self::try_generate_square_subsequent_mask_opts(sz, Default::default())
+    }
+
+    pub fn generate_square_subsequent_mask_opts(
+        sz: i64,
+        opts: GenerateSquareSubsequentMaskOpts,
+    ) -> Tensor {
+        Self::try_generate_square_subsequent_mask_opts(sz, opts)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_generate_square_subsequent_mask_opts(
+        sz: i64,
+        opts: GenerateSquareSubsequentMaskOpts,
+    ) -> Result<Tensor> {
+        let infinity = Scalar::Double(f64::NEG_INFINITY);
+        let mask = ops::full::call(&[sz, sz], infinity, opts.dtype, None, opts.device, None)?;
+        ops::triu::call(&mask, 1)
+    }
+}
+
+forward_pair!(Transformer);
