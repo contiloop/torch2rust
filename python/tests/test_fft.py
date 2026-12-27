@@ -64,3 +64,24 @@ def test_fft_opinfo_cpu():
     for op in select(names + ["fft.fftshift", "fft.ifftshift"]):
         values, _ = compare_samples(op, "cpu", "all")
         assert values > 0
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_fft_batch_layout(device):
+    if device == "cuda" and not (torch.cuda.is_available() and torch2rust.cuda.is_available()):
+        pytest.skip("CUDA unavailable")
+
+    def run(m):
+        x = m.arange(2 * 3 * 5 * 7, device=device, dtype=m.float32).reshape(2, 3, 5, 7).transpose(0, 2)
+        z = m.complex(x, x)
+        yield m.fft.fft(m.ones((5, 6, 7), device=device, dtype=m.bool), n=10, dim=1, norm="ortho")
+        yield m.fft.ihfft(x, dim=1, out=m.empty(0, dtype=m.complex64, device=device))
+        for axes in ((0, 1), (2, 0), (3, 0, 1, 2)):
+            yield m.fft.fftn(z, dim=axes)
+            yield m.fft.rfftn(x, dim=axes)
+            yield m.fft.irfftn(z, dim=axes)
+            yield m.fft.fftn(z, dim=axes, out=m.empty(0, dtype=m.complex64, device=device))
+
+    for expected, result in zip(run(torch), run(torch2rust), strict=True):
+        assert tuple(result.shape) == tuple(expected.shape)
+        assert result.stride() == expected.stride()

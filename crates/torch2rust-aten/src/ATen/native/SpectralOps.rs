@@ -5,6 +5,7 @@
 
 //! Fourier transforms: shape validation, argument canonicalization, and normalization modes.
 
+use super::fft_layout::{self, Kind};
 use super::resize::resize_output;
 use crate::{KernelOperands, Tensor, ops};
 use smallvec::SmallVec;
@@ -107,6 +108,58 @@ fn wrap_fft_dims(dims: &[i64], rank: i64) -> Result<SmallVec<[usize; 4]>> {
     Ok(out)
 }
 
+// PyTorch's x86 wheels use MKL. PocketFFT and Metal return contiguous
+// storage. Keep the worker buffers contiguous and only reorder when needed.
+fn batch_layout(input: &Tensor, result: Tensor, dims: &[usize], kind: Kind) -> Result<Tensor> {
+    let x86 = cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")));
+    if result.numel() == 0 || !(input.is_cuda() || (x86 && (input.is_cpu() || input.is_meta()))) {
+        return Ok(result);
+    }
+    let sizes = result.sizes();
+    let strides = fft_layout::strides(
+        &input.sizes(),
+        &input.strides(),
+        &sizes,
+        dims,
+        kind,
+        input.is_cuda(),
+        input.storage_offset() % 2 != 0,
+    )
+    .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "FFT stride overflow"))?;
+    if strides.as_slice() == result.strides().as_slice() {
+        return Ok(result);
+    }
+    let output = ops::empty_strided::call(
+        &sizes,
+        &strides,
+        Some(result.dtype()),
+        None,
+        Some(result.device()),
+        None,
+    )?;
+    ops::copy_::call(&output, &result, false)
+}
+
+// On CUDA normalization is a TensorIterator operation into out, so it
+// also determines the strides of resized outputs and checks their dtype.
+fn cuda_out(
+    result: &Tensor,
+    out: &Tensor,
+    signal: &Tensor,
+    dims: &[i64],
+    normalization: i64,
+) -> Result<Tensor> {
+    let mut count = 1usize;
+    for &axis in dims {
+        count = count
+            .checked_mul(signal.try_size(axis)? as usize)
+            .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "FFT length overflow"))?;
+    }
+    let scale = FftNormMode::from_int(normalization)?.scale(count);
+    let factor = crate::scalar_ops::wrapped_scalar_tensor(Scalar::Double(scale))?;
+    ops::mul_out::call(result, &factor, out)
+}
+
 /// Shape validation and dispatch for `_fft_r2c`.
 pub fn _fft_r2c(
     self_: &Tensor,
@@ -141,7 +194,7 @@ pub fn _fft_r2c(
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
         kernel(&operands, &wrapped, norm, onesided)?;
     }
-    Ok(out)
+    batch_layout(self_, out, &wrapped, Kind::RealInput(onesided))
 }
 
 /// Shape validation and dispatch for `_fft_r2c.out`.
@@ -153,7 +206,14 @@ pub fn _fft_r2c_out(
     out: &Tensor,
     kernel: impl FnOnce(&KernelOperands, &[usize], FftNormMode, bool) -> Result<()>,
 ) -> Result<Tensor> {
-    let result = _fft_r2c(self_, dim, normalization, onesided, kernel)?;
+    let scale = if self_.is_cuda() { 0 } else { normalization };
+    let result = _fft_r2c(self_, dim, scale, onesided, kernel)?;
+    if self_.is_cuda() {
+        if !onesided {
+            resize_output(out, &result.sizes())?;
+        }
+        return cuda_out(&result, out, self_, dim, normalization);
+    }
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)?;
     Ok(out.shallow_clone())
@@ -198,7 +258,7 @@ pub fn _fft_c2r(
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
         kernel(&operands, &wrapped, norm, last_dim_size as usize)?;
     }
-    Ok(out)
+    batch_layout(self_, out, &wrapped, Kind::RealOutput)
 }
 
 /// Shape validation and dispatch for `_fft_c2r.out`.
@@ -210,7 +270,11 @@ pub fn _fft_c2r_out(
     out: &Tensor,
     kernel: impl FnOnce(&KernelOperands, &[usize], FftNormMode, usize) -> Result<()>,
 ) -> Result<Tensor> {
-    let result = _fft_c2r(self_, dim, normalization, last_dim_size, kernel)?;
+    let scale = if self_.is_cuda() { 0 } else { normalization };
+    let result = _fft_c2r(self_, dim, scale, last_dim_size, kernel)?;
+    if self_.is_cuda() {
+        return cuda_out(&result, out, &result, dim, normalization);
+    }
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)?;
     Ok(out.shallow_clone())
@@ -243,7 +307,7 @@ pub fn _fft_c2c(
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
         kernel(&operands, &wrapped, norm, forward)?;
     }
-    Ok(out)
+    batch_layout(self_, out, &wrapped, Kind::Complex)
 }
 
 /// Shape validation and dispatch for `_fft_c2c.out`.
@@ -255,7 +319,11 @@ pub fn _fft_c2c_out(
     out: &Tensor,
     kernel: impl FnOnce(&KernelOperands, &[usize], FftNormMode, bool) -> Result<()>,
 ) -> Result<Tensor> {
-    let result = _fft_c2c(self_, dim, normalization, forward, kernel)?;
+    let scale = if self_.is_cuda() { 0 } else { normalization };
+    let result = _fft_c2c(self_, dim, scale, forward, kernel)?;
+    if self_.is_cuda() {
+        return cuda_out(&result, out, self_, dim, normalization);
+    }
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)?;
     Ok(out.shallow_clone())
@@ -428,6 +496,9 @@ pub(crate) fn transform(
             );
             // SpectralOps.cpp calls the native conjugate helper here. The
             // dispatcher wrapper would reject PyTorch's differentiable copy.
+            if resize_output(out, &x.sizes())? {
+                super::resize::as_strided_(out, &x.sizes(), &x.strides(), None)?;
+            }
             super::unary_ops::conj_physical_out(x, out)
         }
         None => ops::conj::call(x),
