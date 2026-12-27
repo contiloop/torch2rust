@@ -93,3 +93,19 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
   others can write to, whole files put in place by renaming, a key of the kernel, the versions of torch2rust and CubeCL, the
   GPU and its driver, and a limit for the size. Metal has binary archives. For `cuda`, CubeCL 0.11.4 cannot load compiled
   kernels yet.
+
+## Reduced precision interpolation gradients on MPS
+
+On the M4 Pro, `cargo test -p torch2rust-gpu --test ops upsamplings` fails for
+`upsample_bicubic2d_backward` and `upsample_trilinear3d_backward` with float16 and bfloat16.
+In one run 12 calls differed in gpu_aten_ops and 6 in gpu_ops. Both PyTorch Metal kernels make
+atomic additions into reduced precision storage. Repeating the same PyTorch call can change the
+result. The Rust kernel gathers contributions in a fixed order, accumulates in float32 and rounds
+once. The original comparisons and tolerances remain in place.
+
+The rational calculation in `python/tests/test_interpolate.py` checks two positions in gpu_ops.
+For float16, the bicubic gradient at [0,0,4,8] is exactly 5946967773/11509170176. Rust gave
+0.5166015625 and one PyTorch MPS run gave 0.51806640625. The trilinear gradient at [0,0,0,0,4]
+is -10177/5376. Rust gave -1.892578125 and PyTorch MPS gave -1.89453125. Both Rust results are
+the nearest representable values. These examples do not establish the cause of every difference.
+Check each failing tensor against exact weights before deciding how to test nondeterministic sums.

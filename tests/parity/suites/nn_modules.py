@@ -575,3 +575,27 @@ def cases():
                 gpu = case("module", name, options, {"input": x.to("mps")}, ["input"])
                 gpu.args["only_on"] = "mps"
                 yield gpu
+    for mode, shape in [
+        ("nearest", (2, 3, 7)), ("nearest-exact", (2, 3, 7, 5)),
+        ("linear", (2, 3, 7)), ("bilinear", (2, 3, 7, 5)),
+        ("bicubic", (2, 3, 7, 5)), ("trilinear", (1, 2, 4, 5, 6)),
+        ("area", (1, 2, 4, 5, 6)), ("lanczos", (2, 3, 7, 5)),
+    ]:
+        tensors = {"input": normal(*shape, dtype=torch.float32)}
+        options = {"mode": mode, "scale_factor": 1.6, "recompute_scale_factor": True}
+        if mode in {"linear", "bilinear", "bicubic", "trilinear"}:
+            options["align_corners"] = True
+        if mode == "lanczos":
+            options["antialias"] = True
+        else:
+            layer = case("module", "Upsample", options, tensors, ["input"])
+            if mode == "area":
+                layer.args["only_on"] = "cpu"
+            yield layer
+        result = case("functional", "interpolate", options, tensors, ["input"])
+        if mode in ("lanczos", "area"):
+            # No MPS kernel for Lanczos or 3D adaptive pooling. test_interpolate checks its error.
+            result.args["only_on"] = "cpu"
+        yield result
+    for name in ("UpsamplingNearest2d", "UpsamplingBilinear2d"):
+        yield case("module", name, {"size": (3, 8)}, tensors, ["input"])

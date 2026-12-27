@@ -18,6 +18,7 @@ pub mod padding;
 pub mod pooling;
 pub mod sparse;
 pub mod transformer;
+pub mod upsampling;
 pub mod utils;
 
 use crate::{Parameter, ParameterOpts};

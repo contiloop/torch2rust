@@ -65,6 +65,7 @@ pub use modules::transformer::{
     TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
     TransformerEncoderOpts,
 };
+pub use modules::upsampling::{Upsample, UpsampleOpts, UpsamplingBilinear2d, UpsamplingNearest2d};
 pub use modules::utils::{OutputSize, Size};
 pub use parameter::{Buffer, BufferOpts, Parameter, ParameterOpts};
 pub use torch2rust_aten::Reduction;

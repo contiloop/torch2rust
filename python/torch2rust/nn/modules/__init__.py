@@ -19,7 +19,7 @@ from .padding import (
     CircularPad3d,
     ZeroPad3d,
 )
-from . import activation, batchnorm, container, conv, dropout, flatten, linear, loss, module, normalization, padding, pooling, sparse, transformer
+from . import activation, batchnorm, container, conv, dropout, flatten, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
 from .activation import GELU, LeakyReLU, LogSoftmax, MultiheadAttention, ReLU, RReLU, Sigmoid, SiLU, Softmax, Tanh
 from .batchnorm import BatchNorm1d, BatchNorm2d
 from .container import ModuleDict, ModuleList, ParameterList, Sequential
@@ -33,6 +33,7 @@ from .normalization import GroupNorm, LayerNorm
 from .pooling import AdaptiveAvgPool2d, AvgPool2d, MaxPool2d
 from .sparse import Embedding
 from .transformer import TransformerEncoder, TransformerEncoderLayer
+from .upsampling import Upsample, UpsamplingBilinear2d, UpsamplingNearest2d
 
 
 def __getattr__(name):

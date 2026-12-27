@@ -26,6 +26,7 @@ use torch2rust_nn::{
     TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
     TransformerEncoderOpts, layer,
 };
+use torch2rust_nn::{Upsample, UpsampleOpts, UpsamplingBilinear2d, UpsamplingNearest2d};
 use torch2rust_parity::tensors::{assert_close, assert_error, tensor};
 use torch2rust_parity::{Case, Suite};
 
@@ -36,6 +37,19 @@ struct Options<'a> {
 }
 
 impl Options<'_> {
+    fn interpolation(&self) -> UpsampleOpts {
+        UpsampleOpts {
+            size: self
+                .json
+                .get("size")
+                .map(|_| F::InterpolateSize::Multiple(self.integers("size"))),
+            scale_factor: self.maybe_number("scale_factor").map(Into::into),
+            mode: F::InterpolateMode::parse(self.text("mode", "nearest")).unwrap(),
+            align_corners: self.json["align_corners"].as_bool(),
+            recompute_scale_factor: self.json["recompute_scale_factor"].as_bool(),
+        }
+    }
+
     fn number(&self, name: &str, default: f64) -> f64 {
         self.maybe_number(name).unwrap_or(default)
     }
@@ -231,7 +245,7 @@ any_modules! {
     ConstantPad1d ReflectionPad1d ReplicationPad1d CircularPad1d ZeroPad1d ConstantPad2d ReflectionPad2d ReplicationPad2d CircularPad2d ZeroPad2d ConstantPad3d ReflectionPad3d ReplicationPad3d CircularPad3d ZeroPad3d
     Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
-    BatchNorm2d;
+    BatchNorm2d Upsample UpsamplingBilinear2d UpsamplingNearest2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
 }
 
@@ -318,6 +332,13 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
                 divisor_override: options.integer("divisor_override"),
             };
             Box::new(AvgPool2d::new_opts(options.size("kernel_size").unwrap(), opts))
+        }
+        "Upsample" => Box::new(Upsample::new(options.interpolation())),
+        "UpsamplingNearest2d" => {
+            Box::new(UpsamplingNearest2d::new(options.interpolation().size, None))
+        }
+        "UpsamplingBilinear2d" => {
+            Box::new(UpsamplingBilinear2d::new(options.interpolation().size, None))
         }
         "AdaptiveAvgPool2d" => Box::new(AdaptiveAvgPool2d::new(options.output_size())),
         "BatchNorm1d" => {
@@ -594,6 +615,21 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
                 opts.padding = padding.each().into();
             }
             F::try_avg_pool2d_opts(x, options.size::<2>("kernel_size").unwrap().each(), opts)
+        }
+        "interpolate" => {
+            let UpsampleOpts { size, scale_factor, mode, align_corners, recompute_scale_factor } =
+                options.interpolation();
+            F::try_interpolate(
+                x,
+                F::InterpolateOpts {
+                    size,
+                    scale_factor,
+                    mode,
+                    align_corners,
+                    recompute_scale_factor,
+                    antialias: options.flag("antialias", false),
+                },
+            )
         }
         "adaptive_avg_pool2d" => F::try_adaptive_avg_pool2d(x, options.output_size()),
         "batch_norm" => {

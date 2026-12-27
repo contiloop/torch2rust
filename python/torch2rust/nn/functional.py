@@ -4,7 +4,9 @@
 from .. import _C
 from .._C._nn import avg_pool2d, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (
+    adaptive_avg_pool1d,
     adaptive_avg_pool2d,
+    adaptive_avg_pool3d,
     batch_norm,
     binary_cross_entropy_with_logits,
     cross_entropy,
@@ -16,6 +18,7 @@ from .._C._nn_functional import (
     feature_alpha_dropout,
     embedding,
     group_norm,
+    interpolate,
     l1_loss,
     layer_norm,
     leaky_relu,
@@ -30,6 +33,9 @@ from .._C._nn_functional import (
     silu,
     softmax,
     tanh,
+    upsample,
+    upsample_bilinear,
+    upsample_nearest,
 )
 from .._C._VariableFunctions import conv1d, conv2d, relu_, rrelu_
 

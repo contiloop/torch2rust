@@ -63,6 +63,9 @@ from .modules import (
     Tanh,
     TransformerEncoder,
     TransformerEncoderLayer,
+    Upsample,
+    UpsamplingBilinear2d,
+    UpsamplingNearest2d,
 )
 from .parameter import Buffer, Parameter
 

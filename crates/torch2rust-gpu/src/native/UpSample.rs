@@ -1252,7 +1252,7 @@ fn run(own: &Upsampling, _name: &str, from: &Tensor, to: &Tensor, is_backward: b
     with_upsample_layout(from, to, false, |from, to, _| match mode {
         _ if !is_backward
             && from.dtype() == ScalarType::Byte
-            && from.dim() == 4
+            && (from.dim() == 4 || (from.dim() == 5 && mode == UpsampleMode::Linear))
             && !mode.is_nearest() =>
         {
             separable(own, from, to, false)
@@ -1638,7 +1638,7 @@ fn filter_pass(src: &Tensor, dst: &Tensor, axis: usize, table: Weights) -> Resul
         "upsample is too large for the GPU"
     );
     let count = to.numel() as u32;
-    let step = if axis == 3 { 1 } else { to.sizes()[3] as u32 };
+    let step = to.sizes()[axis + 1..].iter().product::<i64>() as u32;
     let kernel = FilterAxis(elem, acc);
     let mut cmd = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1]);
     for i in 0..5 {
@@ -1668,22 +1668,29 @@ fn separable(own: &Upsampling, src: &Tensor, dst: &Tensor, backward: bool) -> Re
         by_index: false,
         skips_equal: !backward,
     };
-    let [_, mut height, mut width] = own.all_weights(&input.sizes(), &output.sizes(), rules);
-    if backward {
-        height = height.transposed(input.sizes()[2] as usize);
-        width = width.transposed(input.sizes()[3] as usize);
-    }
+    let tables = own.all_weights(&input.sizes(), &output.sizes(), rules);
     let mut size = src.sizes();
-    size[3] = dst.sizes()[3];
     let opts = src.options();
-    let middle = torch2rust_aten::ops::empty::call(
-        &size,
-        opts.dtype_opt,
-        None,
-        opts.device_opt,
-        None,
-        None,
-    )?;
-    filter_pass(src, &middle, 3, width)?;
-    filter_pass(&middle, dst, 2, height)
+    let mut source = src.shallow_clone();
+    for (axis, mut table) in (2..size.len()).rev().zip(tables.into_iter().rev()) {
+        if backward {
+            table = table.transposed(input.sizes()[axis] as usize);
+        }
+        size[axis] = dst.sizes()[axis];
+        let target = if axis == 2 {
+            dst.shallow_clone()
+        } else {
+            torch2rust_aten::ops::empty::call(
+                &size,
+                opts.dtype_opt,
+                None,
+                opts.device_opt,
+                None,
+                None,
+            )?
+        };
+        filter_pass(&source, &target, axis, table)?;
+        source = target;
+    }
+    Ok(())
 }
