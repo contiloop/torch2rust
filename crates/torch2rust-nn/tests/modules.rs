@@ -13,6 +13,10 @@ use torch2rust_c10::{Device, Result, ScalarType};
 use torch2rust_nn::functional as F;
 use torch2rust_nn::modules::padding::*;
 use torch2rust_nn::{
+    AdaptiveAvgPool1d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AdaptiveMaxPool3d,
+    AvgPool1d, AvgPool3d, MaxPool1d, MaxPool3d,
+};
+use torch2rust_nn::{
     AdaptiveAvgPool2d, AlphaDropout, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss,
     BCEWithLogitsLossOpts, BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d,
     Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d, Dropout2d, Dropout3d,
@@ -244,6 +248,7 @@ macro_rules! any_modules {
 any_modules! {
     ConstantPad1d ReflectionPad1d ReplicationPad1d CircularPad1d ZeroPad1d ConstantPad2d ReflectionPad2d ReplicationPad2d CircularPad2d ZeroPad2d ConstantPad3d ReflectionPad3d ReplicationPad3d CircularPad3d ZeroPad3d
     Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
+    AvgPool1d AvgPool3d MaxPool1d MaxPool3d AdaptiveAvgPool1d AdaptiveAvgPool3d AdaptiveMaxPool1d AdaptiveMaxPool2d AdaptiveMaxPool3d
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     BatchNorm2d Upsample UpsamplingBilinear2d UpsamplingNearest2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
@@ -311,6 +316,25 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             let channels = |name| options.integer(name).unwrap();
             let (inputs, outputs) = (channels("in_channels"), channels("out_channels"));
             Box::new(Conv2d::try_new_opts(inputs, outputs, size, opts)?)
+        }
+        "AvgPool1d" => Box::new(AvgPool1d::new(options.integer("kernel_size").unwrap())),
+        "AvgPool3d" => Box::new(AvgPool3d::new(options.integer("kernel_size").unwrap())),
+        "MaxPool1d" => Box::new(MaxPool1d::new(options.integer("kernel_size").unwrap())),
+        "MaxPool3d" => Box::new(MaxPool3d::new(options.integer("kernel_size").unwrap())),
+        "AdaptiveAvgPool1d" => {
+            Box::new(AdaptiveAvgPool1d::new(options.integer("output_size").unwrap()))
+        }
+        "AdaptiveAvgPool3d" => {
+            Box::new(AdaptiveAvgPool3d::new(options.integer("output_size").unwrap()))
+        }
+        "AdaptiveMaxPool1d" => {
+            Box::new(AdaptiveMaxPool1d::new(options.integer("output_size").unwrap()))
+        }
+        "AdaptiveMaxPool2d" => {
+            Box::new(AdaptiveMaxPool2d::new(options.integer("output_size").unwrap()))
+        }
+        "AdaptiveMaxPool3d" => {
+            Box::new(AdaptiveMaxPool3d::new(options.integer("output_size").unwrap()))
         }
         "MaxPool2d" => {
             let default = MaxPool2dOpts::default();
