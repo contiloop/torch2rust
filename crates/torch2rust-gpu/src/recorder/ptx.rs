@@ -134,7 +134,7 @@ fn check(record: &Recorded, code: &Code, model: &Model) -> Result<(), String> {
 fn for_all(records: &[Recorded], body: impl Fn(&Recorded) + Sync) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+        for _ in 0..super::recorder_threads() {
             // The compiler calls itself for nested blocks.
             let thread = std::thread::Builder::new().stack_size(64 << 20);
             let work = || {

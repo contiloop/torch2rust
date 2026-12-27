@@ -476,12 +476,21 @@ fn record_double() {
     }
 }
 
+fn recorder_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    std::env::var("CARGO_BUILD_JOBS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(cores)
+        .clamp(1, cores)
+}
+
 /// All kernels that the operators launch on a GPU of NVIDIA.
 fn record_all() -> Vec<Recorded> {
     start();
     let suites = ["gpu_aten_ops", "gpu_ops"].map(Suite::load);
     let cases = Mutex::new(suites.iter().flat_map(|suite| &suite.cases).collect::<Vec<_>>());
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = recorder_threads();
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -585,6 +594,9 @@ const NOT_ON_CUDA: &[&str] = &[
     "Real::MetalLogit",
     "CorrelatePoints",
     "CorrelateSmallTiles",
+    // The separable filter handles Lanczos and non-nearest byte input on Metal.
+    // CUDA rejects both at dispatch, as in PyTorch 2.12.1.
+    "FilterAxis",
     "FinishWeight",
     "GradTile",
     "JoinedLoops",
