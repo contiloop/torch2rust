@@ -17,7 +17,7 @@ use crate::utils::python_numbers::{
     check_double, check_long, is_bool, unpack_double, unpack_index,
 };
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -128,9 +128,14 @@ fn read_options<A: PythonAlgorithm>(options: &Bound<'_, PyDict>) -> PyResult<A> 
                     options.get_item(key)?.map_or(Ok(false), |v| v.is_truthy())
                 };
                 if A::NAME != "SGD" && enabled("foreach")? && !enabled("capturable")? {
-                    return Err(PyValueError::new_err(
-                        "lr as a Tensor is not supported for capturable=False and foreach=True",
-                    ));
+                    let message =
+                        "lr as a Tensor is not supported for capturable=False and foreach=True";
+                    // Adam validates defaults in __init__, but mutable groups during step.
+                    return Err(if options.contains("params")? {
+                        PyRuntimeError::new_err(message)
+                    } else {
+                        PyValueError::new_err(message)
+                    });
                 }
                 if value.call_method0("numel")?.extract::<usize>()? != 1 {
                     return Err(PyValueError::new_err("Tensor lr must be 1-element"));
@@ -225,7 +230,6 @@ fn update_group<A: PythonAlgorithm>(
     state: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let py = group.py();
-    let opts: A = read_options(group)?;
     let objects = params_of(group)?;
     let known = state.cast::<PyDict>()?;
     let (mut params, mut states, mut dicts) = (Vec::new(), Vec::new(), Vec::new());
@@ -242,6 +246,7 @@ fn update_group<A: PythonAlgorithm>(
     if params.is_empty() {
         return Ok(());
     }
+    let opts: A = read_options(group)?;
     let states = without_gil(py, || {
         let _guard = no_grad();
         update_params(&opts, &params, &mut states)?;
