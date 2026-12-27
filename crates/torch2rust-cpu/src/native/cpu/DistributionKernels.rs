@@ -11,7 +11,7 @@
 
 use super::loops::{Stored, binary_kernel, grain, ternary_kernel};
 use super::vec::{self, Isa, Kernel, Vectorized, with_isa};
-use crate::engine::parallel_for_balanced;
+use crate::engine::{CpuCapability, get_cpu_capability, parallel_for_balanced};
 use std::mem::MaybeUninit;
 use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
@@ -143,8 +143,18 @@ pub fn uniform_kernel(
         });
     }
     at_dispatch_floating_types!(iter.dtype(0), "uniform_kernel_cpu", T => {
-        let distribution = UniformRealDistribution::new(from as T, to as T)?;
-        fill_from_units::<T, T>(iter, generator, 0.0, |unit| distribution.below(unit))
+        // PyTorch's AVX2 uniform kernel contracts the scale and shift into one
+        // instruction. Rounding the product first changes seeded layer parameters.
+        let (lo, hi) = (from as T, to as T);
+        let distribution = UniformRealDistribution::new(lo, hi)?;
+        if matches!(get_cpu_capability(), CpuCapability::Avx2 | CpuCapability::Avx512) {
+            fill_from_units::<T, T>(iter, generator, 0.0, |unit| {
+                let value = unit.mul_add(hi - lo, lo);
+                if value == hi { lo } else { value }
+            })
+        } else {
+            fill_from_units::<T, T>(iter, generator, 0.0, |unit| distribution.below(unit))
+        }
     })
 }
 
