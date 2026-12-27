@@ -11,8 +11,8 @@
 //! The original sorts the values and their places together with the functions of the C++ library. Here
 //! each element becomes an unsigned integer that orders like it, NaN after all others, and the place
 //! goes into the lower bits. Integers can be sorted digit by digit, and equal elements keep their
-//! order because of the places. So the order of equal elements is that of `stable=True` in every
-//! case, while the original leaves it to the library otherwise.
+//! order because of the places. For a short top-1 selection Linux instead follows
+//! the partition order of the standard library used by PyTorch.
 
 use super::lines::{Lines, Run, nonempty};
 use super::loops::{Stored, grain};
@@ -171,6 +171,55 @@ fn sort_packed<P: Packed>(numbers: &mut Vec<P>, other: &mut Vec<P>) {
     }
 }
 
+// TopKImpl.h calls nth_element at rank zero when k=1 and the line has
+// fewer than 64 elements. libstdc++ partitions around the median of
+// positions 1, n/2 and n-1. Equal keys have no index tiebreaker here.
+// Only the left partition survives when selecting the first element.
+#[cfg(target_os = "linux")]
+fn first_index(len: usize, key: impl Fn(usize) -> u64) -> usize {
+    debug_assert!((1..64).contains(&len));
+    let mut places = std::array::from_fn::<_, 64, _>(|i| i);
+    let mut line = &mut places[..len];
+    while line.len() > 3 {
+        let (a, b, c) = (1, line.len() / 2, line.len() - 1);
+        let (x, y, z) = (key(line[a]), key(line[b]), key(line[c]));
+        let median = if x < y {
+            if y < z {
+                b
+            } else if x < z {
+                c
+            } else {
+                a
+            }
+        } else if x < z {
+            a
+        } else if y < z {
+            c
+        } else {
+            b
+        };
+        line.swap(0, median);
+        let pivot = key(line[0]);
+        let (mut left, mut right) = (1, c);
+        loop {
+            while key(line[left]) < pivot {
+                left += 1;
+            }
+            while pivot < key(line[right]) {
+                right -= 1;
+            }
+            if left >= right {
+                break;
+            }
+            line.swap(left, right);
+            left += 1;
+            right -= 1;
+        }
+        line = &mut line[..left];
+    }
+    *line.iter().min_by_key(|&&p| key(p)).expect("nonempty topk line")
+}
+
 /// A line of the input and what it is sorted with, kept from line to line.
 struct Line<T, P> {
     values: Vec<T>,
@@ -279,6 +328,13 @@ impl Operands {
                 unsafe {
                     buffer.read(from, self.steps[2], self.len);
                     match top {
+                        #[cfg(target_os = "linux")]
+                        Some((1, _)) if self.len < 64 => {
+                            let place =
+                                first_index(self.len, |i| buffer.values[i].key() ^ buffer.flip);
+                            buffer.numbers.clear();
+                            buffer.numbers.push(P::new(0, place));
+                        }
                         Some((k, sorted)) => buffer.select(k, sorted),
                         None => buffer.sort(),
                     }
@@ -342,7 +398,10 @@ pub fn topk_kernel(
     indices: &Tensor,
 ) -> Result<()> {
     if self_.dtype().is_barebones_unsigned_type() {
-        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented("topk_cpu", self_.dtype()));
+        return Err(torch2rust_aten::dispatch_macros::dtype_not_implemented(
+            "topk_cpu",
+            self_.dtype(),
+        ));
     }
     kernel(self_, dim, largest, Some((k as usize, sorted)), values, indices)
 }

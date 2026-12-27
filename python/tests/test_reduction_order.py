@@ -245,3 +245,18 @@ def test_unique_dim_native_binding():
         return result
 
     assert run(torch2rust) == run(torch)
+
+
+@pytest.mark.parametrize("length", [3, 4, 5, 6, 7, 8, 17, 31, 63, 64])
+@pytest.mark.parametrize("largest", [False, True])
+def test_topk_expanded_gradient(length, largest):
+    # The leaf has a zero stride. Its gradient still has a separate entry for
+    # each selected place. Use the local PyTorch build's tie order.
+    def run(m):
+        x = m.arange(24, dtype=m.float64).reshape(2, 3, 4, 1)
+        x = x.expand(2, 3, 4, length).detach().requires_grad_()
+        values, indices = x.topk(1, dim=3, largest=largest)
+        values.sum().backward()
+        return values.tolist(), indices.tolist(), x.grad.tolist()
+
+    assert run(torch2rust) == run(torch)
