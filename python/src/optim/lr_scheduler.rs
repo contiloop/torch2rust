@@ -1767,7 +1767,7 @@ fn plateau_init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         }
         Some(v) => {
             slf.setattr("default_min_lr", v)?;
-            slf.setattr("min_lrs", PyList::new(py, vec![v.clone(); n])?)?;
+            slf.setattr("min_lrs", PyList::new(py, vec![v; n])?)?;
         }
         None => {
             slf.setattr("default_min_lr", 0i64)?;
