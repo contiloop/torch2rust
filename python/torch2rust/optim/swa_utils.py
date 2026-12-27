@@ -4,9 +4,25 @@
 from .. import Tensor, _C
 from ..nn import Module
 from .lr_scheduler import LRScheduler
-from .._C._optim import SWALR
+from .._C._optim import (
+    AveragedModel,
+    update_bn,
+    SWALR,
+    get_ema_multi_avg_fn,
+    get_swa_multi_avg_fn,
+    get_ema_avg_fn,
+    get_swa_avg_fn,
+)
 
-__all__ = ["SWALR"]
+__all__ = [
+    "AveragedModel",
+    "update_bn",
+    "SWALR",
+    "get_ema_multi_avg_fn",
+    "get_swa_multi_avg_fn",
+    "get_ema_avg_fn",
+    "get_swa_avg_fn",
+]
 
 
 def __getattr__(name):

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/swa_utils.py (missing: AveragedModel, update_bn)
+//   ported torch/optim/swa_utils.py
 
 //! Stochastic Weight Averaging (SWA) utilities.
 
@@ -195,3 +195,6 @@ impl LRScheduler for SWALR {
         Ok(())
     }
 }
+
+mod averaging;
+pub use averaging::*;

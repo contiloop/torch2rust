@@ -18,9 +18,3 @@ torch.optim.rmsprop.Optimizer
 torch.optim.rmsprop.Tensor
 torch.optim.rmsprop.rmsprop
 torch.optim.sparse_adam
-torch.optim.swa_utils.AveragedModel
-torch.optim.swa_utils.get_ema_avg_fn
-torch.optim.swa_utils.get_ema_multi_avg_fn
-torch.optim.swa_utils.get_swa_avg_fn
-torch.optim.swa_utils.get_swa_multi_avg_fn
-torch.optim.swa_utils.update_bn

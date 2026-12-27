@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! `torch.optim.swa_utils` for Python (SWALR; AveragedModel and update_bn follow).
+//! `torch.optim.swa_utils` for Python.
 
 use crate::binding::{Binding, Object, binding};
 use crate::class::NewClass;
@@ -133,7 +133,10 @@ fn swa_lr_load_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
     none(r.py())
 }
 
+mod averaging;
+
 pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    averaging::init(module)?;
     let py = module.py();
     let methods: Vec<&'static Binding> = vec![
         binding!(
