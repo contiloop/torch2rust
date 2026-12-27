@@ -37,7 +37,6 @@ PROMISED = {
     "Generator": "manual_seed seed initial_seed get_state set_state device clone_state",
     "autograd": "backward grad no_grad enable_grad set_grad_enabled inference_mode",
     "fft": "fft ifft rfft irfft hfft ihfft fft2 ifft2 rfft2 irfft2 hfft2 ihfft2 fftn ifftn rfftn irfftn hfftn ihfftn fftshift ifftshift fftfreq rfftfreq",
-    "linalg": "vector_norm",
     "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten Linear Dropout ReLU GELU "
     "SiLU Sigmoid Tanh LeakyReLU Softmax LogSoftmax CrossEntropyLoss NLLLoss MSELoss BCEWithLogitsLoss L1Loss "
     "LayerNorm GroupNorm Embedding MultiheadAttention TransformerEncoderLayer TransformerEncoder "
@@ -69,6 +68,12 @@ NOT_YET = {
 
 # Types whose name in Python is a word in lower case.
 RENAMED = {
+    # Rust distinguishes overloads by the type or name of the argument.
+    "linalg.matrix_norm_scalar": "linalg.matrix_norm",
+    "linalg.norm_str": "linalg.norm",
+    "linalg.cond_str": "linalg.cond",
+    "linalg.pinv_rcond": "linalg.pinv",
+    "linalg.matrix_rank_tol": "linalg.matrix_rank",
     "mps.allocator_stats": "accelerator.memory_stats",
     "mps.reset_accumulated_memory_stats": "accelerator.reset_accumulated_memory_stats",
     "mps.reset_peak_memory_stats": "accelerator.reset_peak_memory_stats",
@@ -169,6 +174,9 @@ def promised_operators():
     for path in sorted(folder.glob("*.rs")):
         names.extend(re.search(r'pub const OPERATORS: &str = "(.*?)";', path.read_text(), re.S).group(1).split())
     for name in names:
+        if name.startswith("linalg_"):
+            yield "linalg", name.removeprefix("linalg_"), True
+            continue
         if name.startswith("special_"):
             yield "special", name.removeprefix("special_"), True
             continue

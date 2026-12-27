@@ -1208,7 +1208,9 @@ pub fn linalg_solve_backward(
     left: bool,
     b_requires_grad: bool,
 ) -> Result<(Option<Tensor>, Option<Tensor>)> {
-    let a_requires_grad = a.requires_grad();
+    // SavedVariable::unpack omits history in first-order backward. In that case
+    // the generated node uses its input mask to keep only requested gradients.
+    let a_requires_grad = !GradMode::is_enabled() || a.requires_grad();
     let is_vector = is_vector_rhs(lu, x);
     let g_x = to_matrix(g_x, is_vector)?;
     let g_b = if GradMode::is_enabled() {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/csrc/Exceptions.h (missing: LinAlgError, the errors of torch.distributed)
-//   partial torch/csrc/Exceptions.cpp (missing: LinAlgError, the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.h (missing: the errors of torch.distributed)
+//   partial torch/csrc/Exceptions.cpp (missing: the errors of torch.distributed)
 
 //! Errors on their way from Rust to Python and back. This is the only place where a kind of error
 //! becomes an exception.
@@ -16,6 +16,13 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
 use torch2rust_c10::{Error, ErrorKind, Result, torch_error};
+
+create_exception!(
+    torch2rust._C,
+    _LinAlgError,
+    PyRuntimeError,
+    "A linear algebra operation failed, for example because a matrix was singular."
+);
 
 create_exception!(torch2rust, AcceleratorError, PyRuntimeError, "A device operation failed");
 

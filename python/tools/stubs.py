@@ -236,6 +236,7 @@ def is_anomaly_check_nan_enabled() -> _bool: ...
 def set_anomaly_enabled(mode: _bool, check_nan: _bool=True) -> None: ...
 default_generator: Generator
 class NotInTorch2rust(NotImplementedError, AttributeError): ...
+class _LinAlgError(RuntimeError): ...
 class Tensor(TensorBase):
     __array_priority__: _int
     @classmethod
@@ -605,7 +606,20 @@ def from_signature(line, is_method):
 def function_lines(name, nodes, function, is_method=False):
     nodes, left = overloads_here(nodes, function, is_method)
     nodes = [cleaned(node) for node in nodes]
-    nodes += [from_signature(line, is_method) for line in left]
+    for line in left:
+        node = from_signature(line, is_method)
+        if name.startswith("linalg_") and hasattr(_C._return_types, name):
+            # PyTorch 2.12.1 omits these named tuples from return_types.pyi.
+            out = next(a for a in node.args.kwonlyargs if a.arg == "out")
+            out.annotation = parse("None")
+            node.returns = parse(f"return_types.{name}")
+            nodes.append(node)
+            node = from_signature(line, is_method)
+            index = next(i for i, a in enumerate(node.args.kwonlyargs) if a.arg == "out")
+            node.args.kw_defaults[index] = None
+            node.args.kwonlyargs[index].annotation = parse(PARSED["TensorList"])
+            node.returns = parse(f"return_types.{name}_out")
+        nodes.append(node)
     if is_method and is_positional_only(function):
         for node in nodes:
             node.args.posonlyargs, node.args.args = [*node.args.posonlyargs, *node.args.args], []
@@ -905,6 +919,9 @@ def native_stub(place):
             lines += [ast.unparse(node) for node in written[name]]
         elif isinstance(value, type):
             # A function that writes its results into `out` has a type of its own, with the same fields.
+            if place == "_return_types" and name.startswith("linalg_"):
+                lines.append(linalg_return_type(name, value))
+                continue
             node = sources[name.removesuffix("_out")][0]
             if place == "_return_types":
                 lines.append(ast.unparse(return_type(node, name)))
@@ -930,6 +947,24 @@ def native_stub(place):
         own = "Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format"
         head = IMPORTS + f"\nfrom torch2rust import return_types\nfrom torch2rust._C import {own}\n{imports}" + ALIASES.get(place, "")
     return HEADER + head + "\n" + "\n".join(lines) + "\n"
+
+
+def linalg_return_type(name, value):
+    """All fields of the linalg struct sequences are tensors, including info and pivots."""
+    fields = value.__match_args__
+    tensors = ", ".join(["Tensor"] * len(fields))
+    lines = [
+        "@final",
+        f"class {name}(tuple[{tensors}]):",
+        f"    __match_args__: Final = {fields!r}",
+        f"    def __new__(cls, sequence: tuple[{tensors}]) -> Self: ...",
+        f"    n_fields: Final[_int] = {value.n_fields}",
+        f"    n_sequence_fields: Final[_int] = {value.n_sequence_fields}",
+        f"    n_unnamed_fields: Final[_int] = {value.n_unnamed_fields}",
+    ]
+    for field in fields:
+        lines.extend(["    @property", f"    def {field}(self) -> Tensor: ..."])
+    return "\n".join(lines)
 
 
 def return_type(node, name):

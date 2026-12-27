@@ -38,7 +38,7 @@ from .._C._nn_functional import (
     upsample_bilinear,
     upsample_nearest,
 )
-from .._C._VariableFunctions import conv1d, conv2d, relu_, rrelu_
+from .._C._VariableFunctions import conv1d, conv2d, pairwise_distance, pdist, relu_, rrelu_
 
 
 def __getattr__(name):

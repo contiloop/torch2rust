@@ -1,4 +1,2 @@
 native_norm
-nuclear_norm
 torch.native_norm
-torch.nuclear_norm
