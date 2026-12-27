@@ -28,5 +28,5 @@ gradient_tests!(
         common::register();
         Some(())
     },
-    Reference
+    Reference, families [linear_algebra distances foreach_gradients], others []
 );

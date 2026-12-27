@@ -28,7 +28,7 @@ gradient_tests!(
         torch2rust_cpu::register();
         Some(())
     },
-    Cpu
+    Cpu, families [linear_algebra distances foreach_gradients], others []
 );
 
 #[test]

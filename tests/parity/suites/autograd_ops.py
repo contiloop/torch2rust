@@ -432,3 +432,9 @@ def cases(change=None):
     for make in operators.makers("late"):
         name = make.__name__
         yield family(name, [change(call) for call in make()], reduced=True, on_mps=on_mps, forward_ad=cpu)
+    if cpu:
+        from suites.autograd.linalg import distances, linear_algebra
+        from suites.autograd.optim import foreach_gradients
+
+        for make in (linear_algebra, distances, foreach_gradients):
+            yield family(make.__name__, make(), forward_ad=True)
