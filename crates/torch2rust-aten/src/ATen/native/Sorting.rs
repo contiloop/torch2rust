@@ -101,6 +101,7 @@ pub fn sort_stable_out(
     let shared_view = (self_.is_cuda() || self_.is_mps())
         && self_.is_alias_of(values)
         && (self_.storage_offset() != values.storage_offset()
+            || self_.is_neg() != values.is_neg()
             || self_.strides() != values.strides());
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     let constant_keys = self_.dim() > 0
