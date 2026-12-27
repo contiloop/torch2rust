@@ -112,20 +112,21 @@ impl KernelSet {
 pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     for operator in operators.iter().filter(|o| !o.is_unsupported()) {
         let has_set = KERNEL_SETS.iter().any(|set| set.key(operator).is_some());
-        // matmul_backward has only nested tensor kernels. Keep its dispatch
-        // entry so dense calls reach the same missing-backend error as PyTorch.
-        let nested_only = operator.rust_name == "matmul_backward"
-            && !operator.kernels.is_empty()
-            && operator.kernels.iter().all(|key| {
-                matches!(
-                    key,
-                    DispatchKey::NestedTensorCPU
-                        | DispatchKey::NestedTensorCUDA
-                        | DispatchKey::NestedTensorHPU
-                )
-            });
+        // Keep layout-specific schemas callable for dense tensors. The dispatcher
+        // reports the missing backend, just as in the original.
+        let layout_only = match operator.kernels.as_slice() {
+            [
+                DispatchKey::NestedTensorCPU,
+                DispatchKey::NestedTensorCUDA,
+                DispatchKey::NestedTensorHPU,
+            ] => operator.rust_name == "matmul_backward",
+            [DispatchKey::SparseCPU, DispatchKey::SparseCUDA, DispatchKey::SparseMPS] => {
+                operator.f.func.name.name.base == "native_norm"
+            }
+            _ => false,
+        };
         ensure!(
-            has_set || nested_only || operator.f.structured_delegate.is_some(),
+            has_set || layout_only || operator.f.structured_delegate.is_some(),
             "no backend of torch2rust has a kernel for {}, only {:?}",
             operator.f.func.name,
             operator.kernels

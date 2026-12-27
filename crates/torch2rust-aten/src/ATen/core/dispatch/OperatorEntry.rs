@@ -206,6 +206,21 @@ fn missing_kernel(info: &OperatorInfo, keys: DispatchKeySet) -> Error {
     let key = highest_priority_backend_type_id(keys);
     let device = dispatch_key_to_device_type(key).map(|device| device.to_string());
     let device = device.unwrap_or_else(|_| "unknown".to_owned());
+    if matches!(info.name, "native_norm" | "native_norm.ScalarOpt_dim_dtype") {
+        if key == DispatchKey::MPS {
+            return torch_error!(
+                NotImplemented,
+                "The operator 'aten::{}' is not currently implemented for the MPS device.",
+                info.name
+            );
+        }
+        return torch_error!(
+            NotImplemented,
+            "Could not run 'aten::{}' with arguments from the '{}' backend. Only sparse tensors have a kernel for it.",
+            info.name,
+            device.to_ascii_uppercase()
+        );
+    }
     if info.name == "matmul_backward" {
         let device = device.to_ascii_uppercase();
         return torch_error!(

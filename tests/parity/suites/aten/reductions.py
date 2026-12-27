@@ -101,6 +101,11 @@ def order_aliases():
 
 
 def reduction_helpers():
+    for kind in ("float32", "float64", "float16", "bfloat16", "complex64", "complex128", "int64"):
+        x = T([2, 3], kind)
+        yield call("native_norm", "cpu", self=x, p=2)
+        yield call("native_norm.ScalarOpt_dim_dtype", "cpu", self=x, p=None, dim=[0, 1],
+                   keepdim=False, dtype=None)
     for shape in ([], [0], [1], [2, 3]):
         x = T(shape)
         yield call("argwhere", "cpu", self=x)
