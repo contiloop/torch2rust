@@ -476,3 +476,24 @@ def test_cuda_index_fill_reports_the_failing_gradient_and_recovers():
     assert invalid["first"]["error"] == "AcceleratorError"
     assert "device-side assert" in invalid["first"]["message"]
     assert valid["first"]["self"] and valid["first"]["value"] and arrays
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS")
+def test_fft_checks_input_precision_on_the_device_before_dispatch():
+    """CPU half FFT fails. MPS half FFT works and conversion of a complex double fails first."""
+    from suites import gpu_aten_ops
+
+    half = call("_fft_r2c", self=T([4], "float16"), dim=[0], normalization=0, onesided=True)
+    half["device"] = "cpu"
+    assert aten_ops.run_on(half, "cpu")["error"] == "RuntimeError"
+    measured = aten_ops.run_on(half, "mps")
+    assert measured["results"][0]["dtype"] == "complex32"
+    assert gpu_aten_ops.run_call(half) == measured
+
+    wide = call("_fft_c2c.out", self=T([1], "complex128"), out=T([0], "complex128"),
+                dim=[0], forward=True, normalization=1)
+    wide["device"] = "cpu"
+    assert aten_ops.run_on(wide, "cpu")["results"][0]["dtype"] == "complex128"
+    with pytest.raises(TypeError) as error:
+        aten_ops.run_on(wide, "mps")
+    assert gpu_aten_ops.run_call(wide) == {"error": "TypeError", "message": str(error.value)}

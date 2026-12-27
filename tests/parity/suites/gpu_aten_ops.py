@@ -75,6 +75,18 @@ def device_dispatch(call):
 
 
 def run_call(call):
+    if HAS_MPS:
+        # Converting a complex double to Metal fails before the operator sees
+        # its arguments. Compare the actual conversion error even for invalid out=.
+        for arg in call["args"].values():
+            if aten_ops.is_tensor(arg) and arg["dtype"] == "complex128" and not arg.get("host"):
+                try:
+                    aten_ops.make(arg, "mps")
+                except TypeError as error:
+                    return {"error": "TypeError", "message": str(error)}
+        # PocketFFT rejects half inputs that PyTorch can transform on Metal.
+        if call["op"].partition(".")[0] == "_fft_r2c" and call["args"]["self"]["dtype"] == "float16":
+            return aten_ops.run_on(dict(call, device="cpu"), "mps")
     # The CPU lacks several unsigned kernels that PyTorch provides on Metal.
     if HAS_MPS and (call.get("device_reference") or device_dispatch(call)):
         return aten_ops.run_on(dict(call, device="cpu"), "mps")
