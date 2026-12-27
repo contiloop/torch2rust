@@ -70,6 +70,11 @@ impl KernelOperands {
         KernelOperands { entries: metas.into_iter().collect() }
     }
 
+    /// Append a read without recapturing any of the checked destinations.
+    pub(crate) fn push_read(&mut self, meta: TensorMeta) {
+        self.entries.push((meta, Access::Read));
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

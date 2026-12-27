@@ -81,6 +81,10 @@ pub fn _fused_sgd__tensor_lr<K: FusedKernels>(
     grad_scale: Option<&Tensor>,
     found_inf: Option<&Tensor>,
 ) -> Result<()> {
+    torch_check!(
+        lr.is_cpu() || params.iter().all(|p| p.device() == lr.device()),
+        "lr must be on the CPU or on the same device as the params"
+    );
     _fused_sgd_::<K>(
         params,
         grads,

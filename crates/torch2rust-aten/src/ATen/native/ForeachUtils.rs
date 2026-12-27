@@ -4,6 +4,7 @@
 
 //! What operators have in common that take several lists of tensors.
 
+use crate::memory_overlap::assert_no_internal_overlap;
 use crate::{KernelOperands, Tensor, ops};
 use std::{collections::HashSet, sync::Arc};
 use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check};
@@ -160,52 +161,56 @@ fn share_strides(a: &TensorMeta, b: &TensorMeta) -> bool {
     a.sizes().iter().zip(strides).all(|(size, (a, b))| *size == 1 || a == b)
 }
 
-/// Whether two tensors share some elements, but not each with the one at the same place.
-fn are_shifted(a: &TensorMeta, b: &TensorMeta) -> bool {
-    let is_alias = matches!((a.storage(), b.storage()), (Ok(a), Ok(b)) if a.is_alias_of(b));
+/// A read and a write can use the same element in the same lane. Two
+/// writes need distinct outputs, even when they begin at the same place.
+fn needs_copy(row: &KernelOperands, i: usize, j: usize) -> bool {
+    let (a, b) = (row.meta(i), row.meta(j));
+    if !matches!((a.storage(), b.storage()), (Ok(a), Ok(b)) if a.is_alias_of(b)) {
+        return false;
+    }
     let distance = (a.storage_offset() - b.storage_offset()).abs();
-    is_alias && distance != 0 && distance < a.numel()
+    distance < a.numel()
+        && (distance != 0 || (row.access(i) == Access::Write && row.access(j) == Access::Write))
 }
 
-/// A scalar is read by every lane. Snapshot it before the first update
-/// if any parameter, gradient or state will write its storage. A shared
-/// learning rate needs just one snapshot for the entire list.
-fn independent_numbers(
-    lists: &[(&[Tensor], Access)],
-    numbers: &[&[Tensor]],
-) -> Result<Vec<Vec<Tensor>>> {
-    if numbers.is_empty() {
-        return Ok(Vec::new());
+/// Every lane reads a broadcast scalar. Use the same metadata for alias
+/// checks and dispatch, since set_data can replace storage without changing
+/// the shape. Copy a shared learning rate just once before any update.
+fn bind_numbers(rows: &mut [KernelOperands], numbers: &[&[Tensor]]) -> Result<()> {
+    if numbers.is_empty() || rows.is_empty() {
+        return Ok(());
     }
-    let writes: HashSet<_> = lists
-        .iter()
-        .filter(|(_, access)| *access == Access::Write)
-        .flat_map(|(list, _)| list.iter())
-        .filter_map(|tensor| tensor.try_storage().ok())
-        .map(|storage| Arc::as_ptr(storage.as_arc()))
-        .collect();
-    let params = lists[0].0;
-    let mut result = Vec::with_capacity(numbers.len());
+    let mut writes = HashSet::new();
+    for row in rows.iter() {
+        for i in 0..row.len() {
+            if row.access(i) == Access::Write
+                && let Ok(storage) = row.meta(i).storage()
+            {
+                writes.insert(Arc::as_ptr(storage.as_arc()));
+            }
+        }
+    }
     for list in numbers {
-        torch_check!(list.len() == params.len() || list.len() == 1, "invalid scalar list length");
-        let mut values = Vec::with_capacity(list.len());
-        for number in *list {
+        torch_check!(list.len() == rows.len() || list.len() == 1, "invalid scalar list length");
+        for (number, batch) in list.iter().zip(rows.chunks_mut(rows.len() / list.len())) {
+            let mut meta = number.meta();
+            if meta.storage().is_ok_and(|s| writes.contains(&Arc::as_ptr(s.as_arc()))) {
+                meta = ops::clone::call(number, Some(MemoryFormat::Contiguous))?.meta();
+            }
             torch_check!(
-                number.numel() == 1 && number.dtype() == ScalarType::Float,
+                meta.numel() == 1 && meta.dtype() == ScalarType::Float,
                 "expected one float32 value for each step or learning rate"
             );
-            let aliases_write =
-                number.try_storage().is_ok_and(|s| writes.contains(&Arc::as_ptr(s.as_arc())));
-            let value = if aliases_write {
-                ops::clone::call(number, Some(MemoryFormat::Contiguous))?
-            } else {
-                number.shallow_clone()
-            };
-            values.push(value);
+            for row in batch {
+                torch_check!(
+                    meta.device() == row.meta(0).device(),
+                    "expected step and learning rate on the same device as the parameter"
+                );
+                row.push_read(meta.clone());
+            }
         }
-        result.push(values);
     }
-    Ok(result)
+    Ok(())
 }
 
 /// Calls a kernel with the operands of each parameter. `lists` has for each kind of operand one tensor
@@ -221,22 +226,17 @@ pub fn with_fused_operands(
     torch_check!(!lists.is_empty(), "missing parameter list");
     let count = lists[0].0.len();
     torch_check!(lists.iter().all(|(list, _)| list.len() == count), "invalid operand list length");
-    let numbers = independent_numbers(lists, numbers)?;
     let mut operands = Vec::with_capacity(count);
     let mut copies = Vec::new();
     for i in 0..count {
         let tensors = lists.iter().map(|(list, access)| (&list[i], *access));
-        let numbers = numbers.iter().map(|list| (&list[i % list.len()], Access::Read));
-        let entry = KernelOperands::new(tensors.clone().chain(numbers.clone()));
+        let entry = KernelOperands::new(tensors.clone());
         let first = entry.meta(0);
-        for arg in lists.len()..entry.len() {
-            let number = entry.meta(arg);
-            torch_check!(
-                number.device() == first.device(),
-                "expected step and learning rate on {}, got {}",
-                first.device(),
-                number.device()
-            );
+        torch_check!(first.device() == lists[0].0[0].device(), "params must be on the same device");
+        for arg in 0..entry.len() {
+            if entry.access(arg) == Access::Write {
+                assert_no_internal_overlap(entry.meta(arg))?;
+            }
         }
         let mut is_line = first.is_non_overlapping_and_dense();
         for arg in 1..lists.len() {
@@ -257,8 +257,7 @@ pub fn with_fused_operands(
                 first.device(),
                 other.device()
             );
-            is_line &=
-                share_strides(first, other) && !(0..arg).any(|i| are_shifted(entry.meta(i), other));
+            is_line &= share_strides(first, other) && !(0..arg).any(|i| needs_copy(&entry, i, arg));
         }
         if is_line {
             operands.push(entry);
@@ -273,9 +272,9 @@ pub fn with_fused_operands(
             lines.push((line, access));
         }
         let lines = lines.iter().map(|(line, access)| (line.meta(), *access));
-        let numbers = numbers.map(|(number, access)| (number.meta(), access));
-        operands.push(KernelOperands::from_metas(lines.chain(numbers)));
+        operands.push(KernelOperands::from_metas(lines));
     }
+    bind_numbers(&mut operands, numbers)?;
     kernel(&operands)?;
     for (tensor, line) in copies {
         ops::copy_::call(tensor, &line, false)?;

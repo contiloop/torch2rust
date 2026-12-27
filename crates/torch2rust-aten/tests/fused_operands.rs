@@ -54,3 +54,55 @@ fn invalid_scalar_shape_does_not_reach_the_kernel() {
     });
     assert!(result.is_err());
 }
+
+#[test]
+fn overlapping_outputs_are_not_bound_for_two_writes() {
+    reference::register();
+    let x = [Tensor::from_slice(&[1f32; 16], [16])];
+    let outputs = [(&x[..], Access::Write), (&x[..], Access::Write)];
+    with_fused_operands(&outputs, &[], |entries| {
+        let row = &entries[0];
+        assert!(!row.meta(0).storage()?.is_alias_of(row.meta(1).storage()?));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_broadcast_destination_fails_before_other_parameters_are_updated() {
+    reference::register();
+    let x = Tensor::from_slice(&[1f32], [1]);
+    let expanded = torch2rust_aten::ops::expand::call(&x, &[4], false).unwrap();
+    let params = [Tensor::from_slice(&[1f32; 4], [4]), expanded];
+    let result = with_fused_operands(&[(&params, Access::Write)], &[], |_| {
+        panic!("an internally overlapping output reached the kernel")
+    });
+    assert!(result.is_err());
+}
+
+#[test]
+fn replacing_parameter_storage_cannot_change_which_numbers_need_a_snapshot() {
+    reference::register();
+    let make = || Tensor::from_slice(&[1f32; 4], [4]);
+    let params = [make(), make()];
+    let shared = make();
+    let separate = make();
+    let steps = [separate.narrow(0, 1, 1), shared.narrow(0, 2, 1)];
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for storage in [&shared, &separate].into_iter().cycle().take(4096) {
+                params[0].set_data(storage);
+            }
+        });
+        for _ in 0..1024 {
+            with_fused_operands(&[(&params, Access::Write)], &[&steps], |rows| {
+                let first = rows[0].meta(0).storage()?;
+                for row in rows {
+                    assert!(!first.is_alias_of(row.meta(1).storage()?));
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+    });
+}
