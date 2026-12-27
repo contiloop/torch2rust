@@ -26,26 +26,7 @@ impl PackedSequence {
     }
 
     pub(crate) fn steps(&self) -> Result<Vec<(i64, i64)>> {
-        torch_check!(
-            self.batch_sizes.is_cpu() && self.batch_sizes.dim() == 1,
-            "batch_sizes must be a 1D CPU tensor"
-        );
-        let sizes = self.batch_sizes.try_to_vec::<i64>()?;
-        let rows = self.data.try_size(0)?;
-        let mut offset = 0;
-        let mut previous = rows;
-        let mut steps = Vec::new();
-        for n in sizes {
-            torch_check!(
-                n > 0 && n <= previous && n <= rows - offset,
-                "invalid packed batch sizes"
-            );
-            steps.push((offset, n));
-            offset += n;
-            previous = n;
-        }
-        torch_check!(offset == rows && !steps.is_empty(), "invalid packed batch sizes");
-        Ok(steps)
+        torch2rust_aten::native::rnn::packed_steps(&self.data, &self.batch_sizes)
     }
 }
 

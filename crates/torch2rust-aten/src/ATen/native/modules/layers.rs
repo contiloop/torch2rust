@@ -28,3 +28,5 @@ pub mod normalization;
 pub mod onehot;
 #[path = "../ChanelShuffle.rs"]
 pub mod channel_shuffle;
+#[path = "../RNN.rs"]
+pub mod rnn;

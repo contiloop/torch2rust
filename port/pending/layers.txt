@@ -60,8 +60,6 @@ glu
 glu_backward
 glu_backward_jvp
 glu_jvp
-gru
-gru_cell
 hardsigmoid
 hardsigmoid_
 hardsigmoid_backward
@@ -74,8 +72,6 @@ hardtanh_backward
 infinitely_differentiable_gelu_backward
 instance_norm
 linear_backward
-lstm
-lstm_cell
 lstm_mps_backward
 mish
 mish_
@@ -86,10 +82,6 @@ pad_sequence
 relu6
 relu6_
 rms_norm
-rnn_relu
-rnn_relu_cell
-rnn_tanh
-rnn_tanh_cell
 softplus
 softplus_backward
 softshrink
@@ -105,11 +97,7 @@ torch.batch_norm_stats
 torch.batch_norm_update_stats
 torch.cudnn_batch_norm
 torch.embedding_renorm_
-torch.gru
-torch.gru_cell
 torch.instance_norm
-torch.lstm
-torch.lstm_cell
 torch.mkldnn_rnn_layer
 torch.nn.attention.bias
 torch.nn.attention.experimental
@@ -134,9 +122,5 @@ torch.nn.modules.flatten.Unflatten
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.is_traceable_wrapper_subclass
 torch.rms_norm
-torch.rnn_relu
-torch.rnn_relu_cell
-torch.rnn_tanh
-torch.rnn_tanh_cell
 torch.special.log_softmax
 torch.special.softmax
