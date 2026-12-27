@@ -102,7 +102,7 @@ impl KnownClass {
     }
 }
 
-fn is_subclass(class: &Bound<'_, PyType>, base: &Bound<'_, PyType>) -> bool {
+pub(crate) fn is_subclass(class: &Bound<'_, PyType>, base: &Bound<'_, PyType>) -> bool {
     // SAFETY: both pointers are those of living classes, and the function cannot fail.
     unsafe { pyo3::ffi::PyType_IsSubtype(class.as_type_ptr(), base.as_type_ptr()) != 0 }
 }

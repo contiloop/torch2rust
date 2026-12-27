@@ -378,6 +378,25 @@ def test_parameter(m):
         m.nn.Parameter(m.ones(2, dtype=m.int64))
 
 
+@pytest.mark.parametrize("cls", [object, int, None])
+def test_parameter_rejects_non_tensor_classes(m, cls):
+    with pytest.raises(TypeError):
+        m.nn.Parameter.__new__(cls, m.ones(2))
+
+
+def test_parameter_tensor_subclasses(m):
+    class Learned(m.nn.Parameter):
+        pass
+
+    x = m.ones(2)
+    for cls in (m.Tensor, m.nn.Parameter, Learned):
+        p = m.nn.Parameter.__new__(cls, x)
+        assert type(p) is cls and p.is_leaf and p.requires_grad
+        assert p.data_ptr() == x.data_ptr()
+        p.sum().backward()
+        assert p.grad.tolist() == x.tolist()
+
+
 def test_a_subclass_with_its_own_functions(m):
     calls = []
 

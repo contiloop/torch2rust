@@ -152,6 +152,17 @@ pub fn wrap(py: Python<'_>, tensor: Tensor) -> PyResult<Object<'_>> {
     }
 }
 
+/// Require the native tensor layout. Python subclass hooks cannot establish this invariant.
+pub(super) fn check_tensor_class(class: &Bound<'_, PyType>) -> PyResult<()> {
+    if crate::class::is_subclass(class, &tensor_base_class(class.py())) {
+        return Ok(());
+    }
+    Err(PyTypeError::new_err(
+        "Creating a Tensor subclass from a class that does not inherit from Tensor is not possible. \
+         Make sure your class inherits from Tensor.",
+    ))
+}
+
 /// Makes a tensor that Python does not know yet an object of a class.
 pub fn wrap_with_class<'py>(tensor: Tensor, class: &Bound<'py, PyType>) -> PyResult<Object<'py>> {
     let py = class.py();
@@ -177,12 +188,21 @@ fn wrap_new<'py>(
     tensor: Tensor,
     class: Option<&Bound<'py, PyType>>,
 ) -> PyResult<Object<'py>> {
+    // Check a caller-supplied class under the GIL before taking any saved state. The
+    // caller may have released the GIL since it first checked the argument.
+    if let Some(class) = class {
+        check_tensor_class(class)?;
+    }
     let slot = tensor.as_impl().pyobj_slot();
     let kept = slot.take_kept();
     let kept_object = kept.as_ref().and_then(|kept| kept.downcast_ref::<KeptObject>());
     let class = match (class, kept_object) {
         (Some(class), _) => class.as_type_ptr(),
-        (None, Some(kept)) => kept.class.bind(py).as_type_ptr(),
+        (None, Some(kept)) => {
+            let class = kept.class.bind(py);
+            check_tensor_class(class)?;
+            class.as_type_ptr()
+        }
         (None, None) => TENSOR.load(Ordering::Relaxed),
     };
     // SAFETY: the class is that of tensors or a subclass, so the object has at least the size of a

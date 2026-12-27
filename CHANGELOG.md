@@ -11,6 +11,11 @@ interface. A new third number only corrects mistakes.
   `t2r_scatter_reduce` with `t2r_scatter_with_reduce` and recompile with `T2R_ABI_VERSION` 2.
   The plain name `scatter_reduce` belongs to `scatter_reduce.two`, which Python calls as `x.scatter_reduce(...)`.
 
+### Fixes
+
+- The Python tensor allocator now checks that the requested class inherits from `TensorBase`.
+  `Parameter.__new__` raises `TypeError` for an unrelated class before allocating the object.
+
 ## 0.1.0
 
 The first release: PyTorch 2.12.1 ported to pure Rust, as far as the training of common small networks needs it.
