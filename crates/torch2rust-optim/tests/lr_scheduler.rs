@@ -440,3 +440,35 @@ fn zero_divisors_fail_only_when_the_scheduler_uses_them() {
         assert!(scheduler.try_update_lr(opt.access(), Some(0)).is_err());
     }
 }
+
+#[test]
+fn composite_schedulers_restore_before_the_first_milestone() {
+    let _turn = turn();
+    let suite = Suite::load("optim_lr_scheduler");
+    for case in &suite.cases {
+        let kind = case.args["kind"].as_str().unwrap();
+        if !matches!(kind, "SequentialLR" | "ChainedScheduler") {
+            continue;
+        }
+        let cfg = &case.args["cfg"];
+        let mut opt = AnyOpt::new("SGD");
+        let mut sched = build_lr_scheduler(opt.access(), kind, cfg);
+        let mut rates = opt.lrs();
+        let steps = case.args["steps"].as_u64().unwrap();
+        for step in 0..steps {
+            if step == 2 {
+                let opt_state = opt.state_dict();
+                let sched_state = sched.state_dict();
+                opt = AnyOpt::new("SGD");
+                sched = build_lr_scheduler(opt.access(), kind, cfg);
+                opt.load_state_dict(&opt_state);
+                sched.load_state_dict(&sched_state);
+            }
+            opt.step();
+            sched.step(opt.access());
+            rates.extend(opt.lrs());
+        }
+        let got = Tensor::from_slice(&rates, [(steps + 1) as i64, 2]);
+        assert_close(&case.name, &got, &case.outputs[0], Tolerance::cpu("float64"));
+    }
+}
