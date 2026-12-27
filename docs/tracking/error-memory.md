@@ -20,6 +20,15 @@ coverage and cost of each run.
 | Attention returns a tensor where PyTorch raises an error, or the reduced-precision result or its first gradient differs. | A singleton key axis can acquire stride zero when expanded. Flash attention rounds the shifted exponentials and uses the saved output for the gradient. Preserve double precision on the other paths (`ea69749`). | Run `gpu_ops.attentions` with both matrix implementations, `gpu_aten_ops.attentions` and `gpu_autograd_ops.attentions`. Keep the original mask and gradient weights. |
 | Calling `attention_by_parts` directly gives a type error on half inputs. | The GPU caller widened all three inputs. The helper widened only the query and key on the ordinary path. Widen the value before either product (`d7c5570`). | Run `cargo test -p torch2rust-cpu --test aten_ops attention_by_parts_accepts_unpromoted_values`. The reference backend accepted the mixed types. The CPU kernel reproduced the error. |
 
+## GPU 옵티마이저를 수정할 때
+
+| 재현 조건 | 원인과 수정 | 다시 실행할 검사 |
+| --- | --- | --- |
+| 학습률이나 스텝 수가 갱신할 매개변수, 기울기 또는 누적값의 일부를 참조한다. | 여러 GPU 스레드가 같은 값을 읽을 때 출력과 겹칠 수 있다. 같은 저장 공간을 쓰는 스칼라만 갱신 전에 한 번 복사한다. 서로 다른 GPU의 입력은 실행 전에 거부한다. | `cargo test -p torch2rust-aten --test fused_operands`와 `cargo test -p torch2rust-gpu --test commands fused_optimizers -- --nocapture`를 실행한다. 서로 다른 GPU에 놓인 입력은 NVIDIA GPU 두 대에서 확인한다. |
+| 검사 중에 `set_data`로 저장 공간이 바뀌거나 두 출력이 같은 주소에서 시작한다. | `460ff47`에서 같은 메타데이터로 저장 공간을 대조하고 명령을 만든다. 두 출력이 겹치면 각각 복사한 값을 사용한다. 여러 원소를 한 위치에 써야 하는 출력은 갱신 전에 거부한다. | 위 검사에서 다른 매개변수와 공유하는 스텝, 저장 공간 교체와 겹치는 출력 사례가 모두 실행됐는지 확인한다. |
+| Adam이나 AdamW를 복원한 직후와 첫 업데이트 직후에 스텝의 장치나 자료형이 다르다. | 복원할 때 체크포인트에 저장된 매개변수 그룹 설정을 읽는다. `fused`나 `capturable`이 켜진 그룹은 스텝 텐서를 매개변수가 있는 장치로 옮긴다. | `python/tests/test_optimizer_step_device.py`로 숫자 형식의 이전 파일과 텐서 형식 모두 확인한다. Rust의 `state` 검사는 PyTorch가 실제로 복원한 장치와 대조한다. |
+| Mac에서 bfloat16의 `clamp_min`이나 `clamp_max` 경계가 0이 된다. | 한쪽 경계만 주면 경곗값이 float16 비트로 저장됐다. `61a273c`에서 반대쪽에 무한대 경계를 주어 양쪽 경계를 처리하는 코드를 사용한다. | `python/tests/test_normalize.py`에서 작은 경곗값과 영벡터의 출력 및 기울기를 확인한다. |
+
 ## What repeated on NVIDIA
 
 The [previous run](nvidia-runs.md) at `a09eea1` retained job totals. Of its 37 jobs with differences,
