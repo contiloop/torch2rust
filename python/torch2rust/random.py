@@ -61,24 +61,23 @@ def fork_rng(
         devices = list(devices)
 
     cpu_rng_state = get_rng_state()
-    if device_type == "mps":
-        device_rng_states = [device_mod.get_rng_state() for _ in devices]
-    else:
-        device_rng_states = [device_mod.get_rng_state(device) for device in devices]
+    device_rng_states = [device_mod.get_rng_state(device) for device in devices]
 
     try:
         yield
     finally:
         set_rng_state(cpu_rng_state)
         for device, device_rng_state in zip(devices, device_rng_states):
-            if device_type == "mps":
-                device_mod.set_rng_state(device_rng_state)
-            else:
-                device_mod.set_rng_state(device_rng_state, device)
+            device_mod.set_rng_state(device_rng_state, device)
 
 
 def thread_safe_generator():
     """Returns a thread-safe generator in DataLoader thread workers, or None otherwise."""
+    from .utils.data import get_worker_info
+
+    worker = get_worker_info()
+    if worker is not None and worker.worker_method == "thread" and worker.rng is not None:
+        return worker.rng.torch_generator
     return None
 
 

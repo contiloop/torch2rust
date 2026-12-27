@@ -10,7 +10,7 @@ use common::gradients::{Setting, compared_arguments, exists, known_difference};
 use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use torch2rust_aten::{BackwardOpts, Tensor, ops};
+use torch2rust_aten::{BackwardOpts, Generator, GeneratorOpts, Tensor, ops};
 use torch2rust_c10::{Device, DeviceType, Error, ErrorKind, ScalarType};
 use torch2rust_parity::boxed::pattern;
 use torch2rust_parity::tensors::assert_close;
@@ -64,6 +64,14 @@ impl Setting for Gpu {
             {
                 Some("PyTorch CUDA launches an empty normalization grid")
             }
+            "_standard_gamma" if expected["first"]["self"].is_array() => {
+                Some("test_sample_gradients compares the implicit derivative at the GPU sample")
+            }
+            "rrelu" | "rrelu_" | "rrelu_with_noise" | "rrelu_with_noise_"
+                if call["args"]["training"] == true && expected["first"]["self"].is_array() =>
+            {
+                Some("test_mps_rrelu_gradients replays the GPU slopes with PyTorch")
+            }
             _ if is_random(call) => Some("`a_random_mask_applies_to_the_gradient` has these"),
             "scaled_dot_product_attention"
                 if call["args"]["dropout_p"].as_f64().is_some_and(|p| p > 0.0 && p < 1.0) =>
@@ -95,6 +103,15 @@ impl Setting for Gpu {
     }
 
     fn accepts(&self, call: &Value, error: &Error) -> bool {
+        // CUDA requires a boolean mask, whereas PyTorch CPU and MPS allow float masks.
+        if self.device().is_mps()
+            && call["op"] == "native_dropout_backward"
+            && call["args"]["mask"]["dtype"] != "bool"
+            && error.kind() == ErrorKind::Runtime
+            && error.message().contains("Mask should be Bool Scalar Type")
+        {
+            return true;
+        }
         let is_missing = error.kind() == ErrorKind::NotImplemented && is_left_to_cpu(call);
         let is_float64 = self.device().is_mps()
             && error.kind() == ErrorKind::Type
@@ -146,7 +163,48 @@ fn every_gradient_is_compared() {
     }
     println!("{} gradients", on_gpu.len());
     let missing: Vec<_> = all.difference(&on_gpu).collect();
-    assert_eq!(missing, ["to.device: self"], "only this one has a test of its own");
+    assert_eq!(
+        missing,
+        ["_standard_gamma: self", "to.device: self"],
+        "these have tests of their own"
+    );
+}
+
+/// Different streams produce different implicit derivatives. Evaluate the CPU kernel
+/// checked against PyTorch at exactly the sample saved by the GPU backward node.
+#[test]
+fn standard_gamma_uses_the_saved_sample() {
+    let Some(_turn) = turn() else { return };
+    let device = Gpu.device();
+    let generator = Generator::new_opts(GeneratorOpts { device }).manual_seed(142);
+    let alpha = Tensor::from_slice(&[0.5f32, 2., 3., 10., 3., 1.5], [2, 3]);
+    let input = alpha.to(device).requires_grad_();
+    let sample = ops::_standard_gamma::call(&input, Some(&generator)).unwrap();
+    sample.sum().backward();
+    let expected =
+        ops::_standard_gamma_grad::call(&alpha, &sample.detach().to(DeviceType::CPU)).unwrap();
+    let actual = input.grad().unwrap().to_vec::<f32>();
+    for (value, reference) in actual.iter().zip(expected.to_vec::<f32>()) {
+        assert!((value - reference).abs() <= 1e-4 + 1e-4 * reference.abs());
+    }
+}
+
+#[test]
+fn fused_dropout_derivative_matches_fixed_seed_differences() {
+    let Some(_turn) = turn() else { return };
+    let device = Gpu.device();
+    let draw = |input: &Tensor| {
+        let generator = Generator::new_opts(GeneratorOpts { device }).manual_seed(25);
+        ops::_fused_dropout::call(input, 0.5, Some(&generator)).unwrap().0
+    };
+    let x = Tensor::from_slice(&[1f32; 64], [64]).to(device).requires_grad_();
+    draw(&x).sum().backward();
+    // With keep probability one half and a binary step, both differences are exact.
+    let step = 1.0 / 64.0;
+    let high = draw(&x.detach().add_scalar(step));
+    let low = draw(&x.detach().sub_scalar(step));
+    let differences = (high - low).div_scalar(2. * step);
+    assert_eq!(x.grad().unwrap().to_vec::<f32>(), differences.to_vec::<f32>());
 }
 
 #[test]

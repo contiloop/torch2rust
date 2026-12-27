@@ -670,7 +670,7 @@ fn poisson_binomial_gamma_dirichlet_on_gpu() {
     let values = draw();
     assert_eq!(values, draw());
     let mut means = [0.0_f64; 3];
-    for row in values.chunks_exact(3) {
+    for row in values.as_chunks::<3>().0 {
         let sum: f32 = row.iter().sum();
         assert!((sum - 1.0).abs() < 1e-5, "dirichlet row sum={sum}");
         for i in 0..3 {
