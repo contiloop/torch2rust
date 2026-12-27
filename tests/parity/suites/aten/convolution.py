@@ -295,6 +295,15 @@ def spatial_sampling():
             grad = T(results[0]["size"])
             args = {} if op.startswith("adaptive") else {key: value for key, value in opts.items() if key != "random_samples"}
             yield call(op + "_backward", "cpu", grad_output=grad, self=x, indices=index, **args)
+            if op == "adaptive_max_pool3d":
+                # The 3D kernel writes contiguous storage even when the
+                # preallocated view has gaps. Both layouts have room for
+                # the entire dense result starting at their storage offset.
+                out = T([1, 2, 2, 2, 2]) | {"stride": [40, 20, 10, 4, 1], "offset": 2}
+                dest = T(shape) | {"stride": [4, 16, 1, 32, 4]}
+                yield call(op + ".out", "cpu", self=x, output_size=target, out=out, indices=T([0], "int64"))
+                yield call(op + "_backward.grad_input", "cpu", grad_output=grad, self=x,
+                           indices=index, grad_input=dest)
             if op.endswith("_with_indices"):
                 extra = dict(stride=fixed["stride"], padding=fixed["padding"]) if rank == 3 else {}
                 yield call(f"max_unpool{rank}d", "cpu", self=grad, indices=index, output_size=shape[2:], **extra)

@@ -107,7 +107,7 @@ kernel_family! { convolution
         adaptive_max_pool2d_out: torch2rust_aten::native::adaptive_max_pooling::out::<2>,
         adaptive_max_pool2d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<2>,
         adaptive_max_pool3d_out: torch2rust_aten::native::adaptive_max_pooling::out::<3>,
-        adaptive_max_pool3d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<3>,
+        adaptive_max_pool3d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward3_out,
         max_pool3d_with_indices: torch2rust_aten::native::dilated_max_pool3d::with_indices,
         max_pool3d_with_indices_out: torch2rust_aten::native::dilated_max_pool3d::out,
         max_pool3d_with_indices_backward: torch2rust_aten::native::dilated_max_pool3d::backward,

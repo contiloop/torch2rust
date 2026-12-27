@@ -5,7 +5,7 @@
 
 //! Use the same device's indexed max reduction on each adaptive window.
 //! The coordinate grid converts local offsets back to flat spatial indices.
-use super::pool::Averages;
+use super::pool::{Averages, with_dense_writes};
 use crate::{StructuredOutputs, Tensor, ops};
 use torch2rust_c10::{Result, ScalarType, TensorOptions, torch_check};
 
@@ -110,7 +110,16 @@ pub fn out<const N: usize>(
     }
     for (parts, dest) in [(&values, out), (&places, indices)] {
         let flat = ops::stack::call(parts, 1)?;
-        ops::copy_::call(dest, &ops::reshape::call(&flat, &dest.sizes())?, false)?;
+        let source = ops::reshape::call(&flat, &dest.sizes())?;
+        if N == 3 {
+            // AdaptiveMaxPooling3d.cpp addresses both outputs linearly.
+            // Keep writes to holes in private storage.
+            with_dense_writes(dest, false, |dense| {
+                ops::copy_::call(dense, &source, false).map(drop)
+            })?;
+        } else {
+            ops::copy_::call(dest, &source, false)?;
+        }
     }
     Ok(())
 }
@@ -144,4 +153,10 @@ pub fn backward<const N: usize>(
     let result = ops::scatter_add::call(&zeros, -1, &flat(indices)?, &flat(grad)?)?;
     ops::copy_::call(out, &ops::reshape::call(&result, &out.sizes())?, false)?;
     Ok(())
+}
+
+/// Only the adaptive volume operator zeroes a strided view and then writes
+/// dense offsets. Ordinary and fractional pooling share the scatter below.
+pub fn backward3_out(grad: &Tensor, input: &Tensor, indices: &Tensor, out: &Tensor) -> Result<()> {
+    with_dense_writes(out, true, |dense| backward::<3>(grad, input, indices, dense))
 }
