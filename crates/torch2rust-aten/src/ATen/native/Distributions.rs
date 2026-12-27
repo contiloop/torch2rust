@@ -4,10 +4,12 @@
 //   ported  aten/src/ATen/native/Distributions.h
 //   merged  aten/src/ATen/native/DistributionTemplates.h
 //
-// `sample_poisson` and `sample_gamma` are adapted from NumPy's distributions.c (MIT,
-// Copyright 2005 Robert Kern). `stirling_approx_tail`, `binomial_inversion`, and `btrs`
-// are adapted from TensorFlow's random_binomial_op.cc (Apache-2.0, Copyright 2019 The
-// TensorFlow Authors). `digamma_one` is derived from the Cephes Math Library (BSD-3-Clause).
+// `sample_poisson` and `sample_gamma` come from NumPy's distributions.c (MIT).
+// Copyright 2005 Robert Kern (robert.kern@gmail.com)
+// `stirling_approx_tail`, `binomial_inversion`, and `btrs` come from TensorFlow's
+// random_binomial_op.cc (Apache-2.0).
+// Copyright 2019 The TensorFlow Authors.
+// `digamma_one` comes from the Cephes Math Library (BSD-3-Clause).
 
 //! Random numbers in tensors. The checks are here, and backends draw the numbers. The kernels of the
 //! CPU find the distributions in [`crate::distributions_helper`].

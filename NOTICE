@@ -634,17 +634,20 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-================================================================DLPack (aten/src/ATen/dlpack.h)
+=======================================================================
+DLPack (aten/src/ATen/dlpack.h)
 =======================================================================
 Copyright (c) 2017 -  by Contributors
 
 Licensed under the Apache License, Version 2.0, reproduced above.
-=======
 
-
+=======================================================================
+Random sampling in ATen
+=======================================================================
 The functions `sample_poisson` and `sample_gamma` are adapted from NumPy's
 distributions.c implementation (via PyTorch's ATen/native/Distributions.cpp and
-ATen/native/Distributions.h):
+ATen/native/Distributions.h). The MPS gamma kernel also credits NumPy's
+random module (Copyright 2005 Robert Kern).
 
 Copyright 2005 Robert Kern (robert.kern@gmail.com)
 
