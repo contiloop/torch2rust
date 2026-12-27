@@ -69,7 +69,9 @@ fn start() {
     crate::register();
     torch2rust_parity::reference::register();
     set_allocator(DeviceType::CUDA, &Memory, 1);
-    GPU.get_or_init(|| Gpu::new(Queue::new(Box::new(Recorder { kernels: Programs::default() }))));
+    GPU.get_or_init(|| {
+        Gpu::new(Queue::new(CUDA, Box::new(Recorder { kernels: Programs::default() })))
+    });
 }
 
 /// What CubeCL finds out about a GeForce RTX 4090, as `cubecl-cuda` describes it.

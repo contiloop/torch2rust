@@ -8,6 +8,7 @@ use crate::core::reduction::Reduction;
 use crate::native::loss_nll::NllLossInputs;
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
+use crate::tensor_utils::check_cuda_device;
 use crate::{Tensor, ops};
 use torch2rust_c10::{MemoryFormat, Result, ScalarType, torch_check};
 
@@ -65,6 +66,7 @@ pub fn nll_loss2d_forward_out(
     total_weight: &Tensor,
     kernel: impl FnOnce(&NllLossInputs, &Tensor, &Tensor) -> Result<()>,
 ) -> Result<(Tensor, Tensor)> {
+    check_cuda_device(self_, &[Some(target), weight, Some(output), Some(total_weight)])?;
     check_inputs(self_, target, weight)?;
     let inputs = kernel_inputs(self_, target, weight, reduction, ignore_index)?;
     inputs.check_dtypes(&[output, total_weight])?;
@@ -103,6 +105,10 @@ pub fn nll_loss2d_backward_out(
     grad_input: &Tensor,
     kernel: impl FnOnce(&NllLossInputs, &Tensor, &Tensor, &Tensor) -> Result<()>,
 ) -> Result<Tensor> {
+    check_cuda_device(
+        self_,
+        &[Some(target), weight, Some(grad_output), Some(total_weight), Some(grad_input)],
+    )?;
     check_inputs(self_, target, weight)?;
     let inputs = kernel_inputs(self_, target, weight, reduction, ignore_index)?;
     inputs.check_dtypes(&[grad_output, total_weight, grad_input])?;

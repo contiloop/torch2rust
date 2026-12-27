@@ -8,7 +8,7 @@
 use crate::backend::composite;
 use crate::core::reduction::Reduction;
 use crate::native::loss::check_class_weight;
-use crate::tensor_utils::check_dim_size;
+use crate::tensor_utils::{check_cuda_device, check_dim_size};
 use crate::{StructuredOutputs, Tensor, ops};
 use torch2rust_c10::{
     DimVector, MemoryFormat, Result, Scalar, ScalarType, TensorOptions, torch_check,
@@ -39,6 +39,10 @@ pub fn nll_loss_forward_shape(
     reduction: i64,
     _ignore_index: i64,
 ) -> Result<()> {
+    check_cuda_device(
+        self_,
+        &[Some(target), weight, outputs.maybe_get_output(0), outputs.maybe_get_output(1)],
+    )?;
     check_input_and_target(self_, target)?;
     torch_check!(
         matches!(target.dtype(), ScalarType::Long | ScalarType::Byte),
@@ -73,6 +77,7 @@ pub fn nll_loss_backward_shape(
     _ignore_index: i64,
     total_weight: &Tensor,
 ) -> Result<()> {
+    check_cuda_device(self_, &[Some(target), weight, Some(grad_output), Some(total_weight)])?;
     check_input_and_target(self_, target)?;
     let has_no_batch = self_.dim() == 1 && target.dim() == 0;
     let fits = has_no_batch || (target.dim() == 1 && self_.try_size(0)? == target.numel());
