@@ -7,7 +7,14 @@ Stage 1 of the port, version 0.1.0, was published on 25 December 2026. 819 of th
 
 The development branch adds division rounded down, remainder, padding, indexing, more number types and
 gradient support. [NVIDIA testing](nvidia-runs.md) is incomplete. CUDA remains off by default.
-The tables below describe the published version.
+Linux hosts can now share [compilation and verification](../operations.md#parallel-builds). Each checkout has
+an independent queue, per-part logs and separate Cargo targets. The three training languages can be assigned
+individually. Local MPS runs still supply Apple hardware evidence.
+
+On the integration candidate, the reduced-precision optimizer and convolution fixes passed their targeted
+checks. The [NVIDIA comparison](error-memory.md#parallel-linux-and-nvidia-run-on-27-december-utc)
+and [remaining integration failures](findings.md#integration-checks-on-the-development-candidate)
+are tracked separately. The tables below describe the published version.
 
 ## Works and is verified in 0.1.0
 
