@@ -19,6 +19,34 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
   above 4 million.
 
+## CUDA cumulative sums of reduced-precision inputs
+
+The two million-element calls in `gpu_ops.prefix_scans` on `fe21f8b` still require comparison
+against the unmodified PyTorch output. The separate arithmetic check does not change that result.
+On two GPUs, each of ten repeats per type differed from the first PyTorch 2.12.1+cu126 call.
+The largest change between runs was 0.5 for float16 and 22 for bfloat16.
+
+Each stored input is an integer multiple of 1/256. The largest absolute integer prefix is 3,647
+for either input. Every interval sum used by the Rust pairwise scan therefore has magnitude at
+most 7,294 in these units, within the exact integer range of float32. Rounding just once to the
+output type gives the following comparison against one captured CUDA result per type.
+
+| Type | Same value | Smaller absolute error with one rounding | Different value at equal error | Maximum original error | Maximum error with one rounding |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| float16 | 6 | 999,994 | 0 | 193.4453125 | 0.00390625 |
+| bfloat16 | 30 | 999,969 | 1 | 691.1484375 | 0.03125 |
+
+At bfloat16 index 39 the exact sum was −13.59375, halfway between −13.5625 and −13.625.
+The two results have equal absolute error. The count of improvements excludes this point.
+The CUDA scan adds in the original dtype. Its [block scan](https://github.com/NVIDIA/cccl/blob/v2.5.0/cub/cub/block/block_scan.cuh)
+and inter-block prefix propagation can round before the final cast. In both captures, every departure
+from adding one more stored value to the previous rounded prefix occurred at a multiple of 30.
+
+Run [scan_precision.py](../../tests/parity/scan_precision.py) with a folder containing both captured
+JSON arrays. Run [test_cuda_prefix_precision.py](../../python/tests/test_cuda_prefix_precision.py)
+on NVIDIA to verify the actual Rust result at every position. The table describes the integer
+proof, not a new hardware run of the Rust kernel.
+
 ## Integration checks on the development candidate
 
 - On `efdda66`, `python/tests/test_operators.py::test_calls[short_time]` reports 72 differences in
