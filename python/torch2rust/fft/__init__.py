@@ -2,6 +2,7 @@
 """Discrete Fourier transforms."""
 
 from .. import Tensor, _C
+from .._C._windows import common_args, factory_common_args
 from .._C._fft import fft_fft as fft
 from .._C._fft import fft_fft2 as fft2
 from .._C._fft import fft_fftfreq as fftfreq

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/signal/windows/windows.py (missing: documentation helpers)
+//   partial torch/signal/windows/windows.py (missing: private docstring decorators)
 //   ported torch/signal/windows/__init__.py
 //   ported torch/signal/__init__.py
 
@@ -15,6 +15,9 @@ use torch2rust_aten::{
     native::tensor_factories::{Window, window},
     ops,
 };
+
+#[path = "_torch_docs.rs"]
+mod docs;
 
 enum Kind {
     Bartlett,
@@ -124,6 +127,7 @@ fn run<'py>(r: &PythonArgs<'_, 'py>, i: usize, kind: Kind) -> PyResult<Object<'p
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = crate::add_module(module, "_windows")?;
+    docs::init(&m)?;
     let functions: Vec<&'static Binding> = vec![
         {
             fn invoke<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
