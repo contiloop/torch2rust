@@ -49,7 +49,7 @@ PROMISED = {
     "nn.init": "uniform_ normal_ zeros_ ones_ constant_ kaiming_uniform_ kaiming_normal_ xavier_uniform_ "
     "xavier_normal_ calculate_gain",
     "nn.utils": "clip_grad_norm_",
-    "optim": "Optimizer SGD Adam AdamW",
+    "optim": "Optimizer SGD Adam AdamW Adadelta Adagrad RMSprop",
     "optim.Optimizer": "param_groups add_param_group step zero_grad state_dict load_state_dict",
     "utils.data": "Dataset TensorDataset Subset random_split Sampler SequentialSampler RandomSampler "
     "BatchSampler SubsetRandomSampler WeightedRandomSampler default_collate DataLoader get_worker_info",

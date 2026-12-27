@@ -3,7 +3,7 @@
 
 from .. import _C
 from . import lr_scheduler, optimizer, swa_utils
-from .._C._optim import SGD, Adam, AdamW, Optimizer
+from .._C._optim import SGD, Adadelta, Adagrad, Adam, AdamW, Optimizer, RMSprop
 
 
 def __getattr__(name):

@@ -36,6 +36,21 @@ pub trait Algorithm: Copy + Default + fmt::Debug + Send + Sync + 'static {
     /// default.
     fn from_dict(options: &Dict) -> Result<Self>;
 
+    /// Some optimizers allocate state even for parameters without gradients.
+    fn initial_state(&self, _param: &Tensor, _defaults: &Self) -> Result<Option<Self::State>> {
+        Ok(None)
+    }
+
+    /// Whether the update should be part of the autograd graph.
+    fn differentiable(&self) -> bool {
+        false
+    }
+
+    /// In-place ATen operators already count the parameter update.
+    fn bumps_version(&self) -> bool {
+        false
+    }
+
     /// Restores a parameter with the options of its saved group.
     fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<Self::State> {
         Self::State::from_dict(values, param)
@@ -313,7 +328,10 @@ impl<A: Algorithm> Optimizer<A> {
             Optimizer { defaults: opts, param_groups: Vec::new(), opt_called: false };
         let param_groups = params.into_param_groups(opts);
         torch_check_value!(!param_groups.is_empty(), "optimizer got an empty parameter list");
-        for group in param_groups {
+        for mut group in param_groups {
+            for (param, state) in group.params.iter().zip(&mut group.states) {
+                *state = group.opts.initial_state(param, &opts)?;
+            }
             optimizer.try_add_param_group(group)?;
         }
         Ok(optimizer)
@@ -609,7 +627,7 @@ pub fn update_params<A: Algorithm>(
     params: &[Tensor],
     states: &mut [Option<A::State>],
 ) -> Result<()> {
-    let _guard = no_grad();
+    let _guard = if opts.differentiable() { enable_grad() } else { no_grad() };
     let entry = |(param, state)| {
         let param: &Tensor = param;
         param.grad().map(|grad| Entry { param, grad, state })
@@ -617,6 +635,9 @@ pub fn update_params<A: Algorithm>(
     let entries: Vec<Entry<A::State>> = params.iter().zip(states).filter_map(entry).collect();
     for mut entries in by_device_and_type(entries) {
         opts.update(&mut entries)?;
+        if opts.bumps_version() {
+            continue;
+        }
         for entry in &entries {
             // The fused operators do not count this as a change. The default of PyTorch uses others, which
             // do, so that `backward` notices when a graph needs the old values.
