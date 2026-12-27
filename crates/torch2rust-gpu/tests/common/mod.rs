@@ -22,7 +22,14 @@ pub fn has_gpu() -> bool {
 /// Like [`has_gpu`], but `cuda` will do as well if somebody has switched it on and there is one.
 pub fn gpu() -> Option<Device> {
     register();
-    if cuda::is_available() { Some(cuda::CUDA) } else { has_gpu().then_some(MPS) }
+    if cuda::is_available() {
+        return Some(cuda::CUDA);
+    }
+    assert!(
+        std::env::var("TORCH2RUST_TEST_CUDA_REQUIRED").as_deref() != Ok("1"),
+        "the hardware check requires a working CUDA device"
+    );
+    has_gpu().then_some(MPS)
 }
 
 fn register() {

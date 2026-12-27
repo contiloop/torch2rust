@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ("rust", "python", "checks")
-EXTRA = ("training", "linking", "cuda-build")
+EXTRA = ("training", "linking", "cuda-build", "cuda-test")
 DISK_PER_BUILD = 15
 RESERVE = 4
 
@@ -86,6 +86,10 @@ def commands(name):
     if name == "cuda-build":
         return ["cargo", "test", "--locked", "-p", "torch2rust-gpu", "-p", "torch2rust-autograd",
                 "--features", "torch2rust-gpu/cuda", "--no-run"]
+    if name == "cuda-test":
+        return ["cargo", "test", "--locked", "--no-fail-fast", "-p", "torch2rust-gpu",
+                "--features", "cuda", "--test", "commands", "--test", "special_values",
+                "--", "--nocapture", "--test-threads=1"]
     if name in DEFAULT:
         return ["cargo", "xtask", "verify", name]
     if name in ("training", "linking"):
@@ -103,18 +107,30 @@ class Job:
 def plan(parts, root):
     if not parts or len(set(parts)) != len(parts):
         raise ValueError("choose at least one part and list each only once")
-    target = root / "target"
-    return [Job(name, commands(name), target / "parallel" / name)
+    if "cuda-build" in parts and "cuda-test" in parts:
+        raise ValueError("choose cuda-build for compilation or cuda-test for hardware")
+    target = root / "target/parallel"
+    return [Job(name, commands(name), target / ("cuda-build" if name == "cuda-test" else name))
             for name in parts]
 
 
-def start(job, workers, logs):
-    threads = str(min(workers, 2))
+def environment(job, workers):
+    # Training runs a single example at a time. Other parts run multiple test programs.
+    threads = str(workers if job.name == "training" else min(workers, 2))
     env = dict(os.environ, CARGO_TARGET_DIR=str(job.target), CARGO_BUILD_JOBS=str(workers),
                CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0",
                TORCH2RUST_TEST_JOBS=str(max(1, workers // 4)), RUST_TEST_THREADS=str(min(2, max(1, workers // 2))),
                OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, OPENBLAS_NUM_THREADS=threads,
                RAYON_NUM_THREADS=str(workers), PYTHONDONTWRITEBYTECODE="1")
+    for key in ("TORCH2RUST_EXPERIMENTAL_CUDA", "TORCH2RUST_TEST_CUDA_REQUIRED", "HAS_CUDA"):
+        env.pop(key, None)
+    if job.name == "cuda-test":
+        env.update(TORCH2RUST_EXPERIMENTAL_CUDA="1", TORCH2RUST_TEST_CUDA_REQUIRED="1")
+    return env
+
+
+def start(job, workers, logs):
+    env = environment(job, workers)
     with (logs / f"{job.name}.log").open("w") as output:
         return subprocess.Popen(job.argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
