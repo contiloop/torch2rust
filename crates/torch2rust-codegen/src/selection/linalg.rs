@@ -14,6 +14,7 @@ lu_unpack matrix_H matrix_exp matrix_power nuclear_norm orgqr ormqr pairwise_dis
 qr slogdet svd tensordot trace triangular_solve vdot
 ";
 pub const INTERNAL_OPERATORS: &str = "
+linear_backward
 addmv addmv_ _addmm_activation _cdist_backward _cdist_forward _cholesky_solve_helper
 _compute_linear_combination _euclidean_dist _grouped_mm _int_mm _linalg_check_errors _linalg_det
 _linalg_eigh _linalg_eigvals _linalg_slogdet _linalg_solve_ex _linalg_svd _lu_with_info

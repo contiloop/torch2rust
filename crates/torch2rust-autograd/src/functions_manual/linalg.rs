@@ -1386,3 +1386,41 @@ pub fn _trilinear_backward(
     let [a, b, c] = result;
     Ok((a, b, c))
 }
+
+/// Second derivatives of the dense linear backward operator.
+pub fn linear_double_backward(
+    grads: &[Option<Tensor>],
+    input: &Tensor,
+    grad: &Tensor,
+    weight: &Tensor,
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    let [gx, gw, gb] = grads else {
+        return Err(torch_error!(Runtime, "linear_double_backward expects three output gradients"));
+    };
+    let dx = gw.as_ref().map(|w| grad.try_matmul(w)).transpose()?;
+    let dw = gx
+        .as_ref()
+        .map(|x| {
+            if grad.dim() == 1 {
+                ops::unsqueeze::call(grad, 1)?.try_matmul(&ops::unsqueeze::call(x, 0)?)
+            } else {
+                swap(grad)?.try_matmul(x)
+            }
+        })
+        .transpose()?;
+    let mut dg = None;
+    if gx.is_some() || gw.is_some() || gb.is_some() {
+        let mut total = ops::zeros_like::call(grad, None, None, None, None, None)?;
+        if let Some(x) = gx {
+            total = total.try_add(&x.try_matmul(&swap(weight)?)?)?;
+        }
+        if let Some(w) = gw {
+            total = total.try_add(&input.try_matmul(&swap(w)?)?)?;
+        }
+        if let Some(b) = gb {
+            total = total.try_add(b)?;
+        }
+        dg = Some(total);
+    }
+    Ok((dx, dg, dw))
+}

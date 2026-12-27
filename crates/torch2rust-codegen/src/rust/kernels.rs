@@ -87,7 +87,23 @@ impl KernelSet {
             WITHOUT_GPU_KERNEL.contains(&base.as_str()) || base.starts_with("_foreach_");
         let is_exempt =
             operator.is_unsupported() || (self.target == Target::Gpu && has_no_gpu_kernel);
-        if self.target == Target::Gpu && !is_exempt && operator.kernels == [DispatchKey::MPS] {
+        // Nested tensor backends do not provide a kernel for ordinary tensors.
+        // In particular, linear_backward is MPS-only for dense inputs.
+        if self.target == Target::Gpu
+            && !is_exempt
+            && operator.kernels.contains(&DispatchKey::MPS)
+            && operator.kernels.iter().all(|key| {
+                matches!(
+                    key,
+                    DispatchKey::MPS
+                        | DispatchKey::NestedTensorCPU
+                        | DispatchKey::NestedTensorCUDA
+                        | DispatchKey::NestedTensorHPU
+                        | DispatchKey::NestedTensorXPU
+                        | DispatchKey::NestedTensorMeta
+                )
+            })
+        {
             return Some(DispatchKey::MPS);
         }
         // Some schemas are defined solely to resize the outputs of a meta kernel.

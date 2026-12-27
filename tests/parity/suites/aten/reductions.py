@@ -186,6 +186,24 @@ def integration():
     for dim in (-1, 0, 1, 2, 3):
         yield call("norm_except_dim", "cpu", v=T([2, 3, 4]), pow=2, dim=dim)
 
+    yield from weight_norms()
+
+
+def weight_norms():
+    # The original fused kernels assume that g and norms have the exact
+    # channel count. Malformed buffers are tested only in Rust.
+    for dtype in ("float32", "float64", "float16", "bfloat16"):
+        v = T([2, 3, 4], dtype)
+        for dim, shape in ((-1, []), (0, [2, 1, 1]), (1, [1, 3, 1]), (2, [1, 1, 4])):
+            g = T(shape, dtype)
+            yield call("_weight_norm", "cpu", v=v, g=g, dim=dim)
+            if dim in (0, 2):
+                yield call("_weight_norm_interface", "cpu", v=v, g=g, dim=dim)
+                saved = "float32" if dtype in ("float16", "bfloat16") else dtype
+                norms = T(shape, saved, value=[1.25 + i for i in range(shape[dim])])
+                for op in ("_weight_norm_interface_backward", "_weight_norm_differentiable_backward"):
+                    yield call(op, "cpu", grad_w=v, saved_v=v, saved_g=g, saved_norms=norms, dim=dim)
+
 
 def distinct_values():
     # CPU unique_consecutive alone uses the flat kernel for an explicit zero.

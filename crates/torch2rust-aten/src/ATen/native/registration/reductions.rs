@@ -54,6 +54,8 @@ kernel_family! { reductions
         trapz: |y,x,d| integration::samples(y,x,d,false),
         trapz_dx: |y,dx,d| integration::uniform(y,dx.into(),d,false),
         norm_except_dim: weight_norm::norm_except_dim,
+        _weight_norm: weight_norm::weight_norm,
+        _weight_norm_differentiable_backward: weight_norm::differentiable_backward,
         std_mean: |x,unbiased| crate::ops::std_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
         var_mean: |x,unbiased| crate::ops::var_mean_correction::call(x,None,Some(i64::from(unbiased).into()),false),
         std_mean_dim: |x,d,unbiased,k| crate::ops::std_mean_correction::call(x,d,Some(i64::from(unbiased).into()),k),
@@ -118,6 +120,8 @@ kernel_family! { reductions
     MetaKernels {
         _masked_softmax: crate::native::soft_max::masked_softmax,
         _masked_softmax_backward: crate::native::soft_max::masked_softmax_backward,
+        _weight_norm_interface: weight_norm::interface,
+        _weight_norm_interface_backward: weight_norm::interface_backward,
         segment_reduce: segment_reduce::segment_reduce,
         _segment_reduce_backward: segment_reduce::backward,
         histc: histogram::histc,

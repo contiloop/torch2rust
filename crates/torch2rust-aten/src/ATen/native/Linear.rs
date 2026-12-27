@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial aten/src/ATen/native/Linear.cpp (missing: sparse weights, MKLDNN and XNNPACK paths)
+//   partial aten/src/ATen/native/mps/operations/Linear.mm (missing: Metal-specific forward optimizations)
 
 //! `linear`, `einsum` and `tensordot`.
 
@@ -658,4 +659,28 @@ pub fn bilinear(
         Some(b) => result.try_add(b),
         None => Ok(result),
     }
+}
+
+/// The dense linear_backward entry point is MPS-only. Ordinary linear on
+/// other devices already differentiates through matmul or addmm.
+pub fn linear_backward(
+    input: &Tensor,
+    grad: &Tensor,
+    weight: &Tensor,
+    mask: [bool; 3],
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+    torch_check!(
+        grad.is_floating_point() || grad.is_complex(),
+        "MPS device does not support linear backward for non-float inputs"
+    );
+    let dx = mask[0].then(|| grad.try_matmul(weight)).transpose()?;
+    if !mask[1] && !mask[2] {
+        return Ok((dx, None, None));
+    }
+    let flat = |x: &Tensor| ops::reshape::call(x, &[-1, x.try_size(-1)?]);
+    let g = flat(grad)?;
+    let dw = mask[1].then(|| ops::t::call(&g)?.try_matmul(&flat(input)?)).transpose()?;
+    let db =
+        mask[2].then(|| ops::sum_dim_intlist::call(&g, Some(&[0]), false, None)).transpose()?;
+    Ok((dx, dw, db))
 }

@@ -107,6 +107,7 @@ fn compared(
     rejected: &mut BTreeSet<String>,
 ) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
     let mut result = complex_gradients();
+    result.extend(linear_gradients());
     let mut second: BTreeSet<_> =
         result.iter().map(|x| x.split_once(':').unwrap().0.to_owned()).collect();
     let mut forward = second.clone();
@@ -579,6 +580,39 @@ fn recurrent_gradients() -> BTreeSet<String> {
             assert_close(op, actual, reference, Tolerance::cpu("float64"));
         }
         checked.extend(names.iter().map(|name| format!("{op}: {name}")));
+    }
+    checked
+}
+
+/// Only MPS dispatches dense linear_backward. Run its tensor operations on
+/// CPU here and compare with the derivatives of PyTorch CPU linear.
+fn linear_gradients() -> BTreeSet<String> {
+    use torch2rust_aten::{expand_utils::sum_to, native::linear::linear_backward};
+    use torch2rust_autograd::{functions_manual::linear_double_backward, grad};
+    use torch2rust_parity::tensors::{assert_close, tensor};
+    torch2rust_cpu::register();
+    torch2rust_autograd::register();
+    let mut checked = BTreeSet::new();
+    for case in Suite::load("linear_backward").cases {
+        let [x, dy, w] = ["x", "dy", "w"].map(|k| tensor(&case.inputs[k]));
+        let inputs = ["dx", "dw", "db"].map(|k| tensor(&case.inputs[k]).requires_grad_());
+        let (dx, dw, db) = linear_backward(&x, &dy, &w, [true; 3]).unwrap();
+        let grads = inputs.each_ref().map(|t| Some(t.shallow_clone()));
+        let (gx, gy, gw) = linear_double_backward(&grads, &x, &dy, &w).unwrap();
+        // The engine normally sums leading batch dimensions of a weight gradient.
+        let gw = sum_to(&gw.unwrap(), &w.sizes()).unwrap();
+        let second = [gx.unwrap(), gy.unwrap(), gw];
+        let third = grad(&second.each_ref().map(|t| t.sum()), &inputs);
+        let first = [dx.unwrap(), dw.unwrap(), db.unwrap()];
+        let values = first.iter().chain(&second).chain(&third);
+        assert_eq!(case.outputs.len(), 9);
+        assert_eq!(third.len(), 3);
+        for (value, expected) in values.zip(&case.outputs) {
+            assert_close(&case.name, value, expected, Tolerance::cpu("float64"));
+        }
+        for arg in ["self", "grad_output", "weight"] {
+            checked.insert(format!("linear_backward: {arg}"));
+        }
     }
     checked
 }

@@ -5,6 +5,7 @@ mod linear_algebra;
 
 kernel_family! { linalg
     GpuKernels {
+        linear_backward: aten::linear::linear_backward,
         dot: |self_, tensor| aten::linear_algebra::dot(self_, tensor, reduce_ops::dot_kernel),
         addmm_out: |self_, mat1, mat2, beta, alpha, out| {
             linear_algebra::multiply(Some((self_, beta)), mat1, mat2, alpha, out)

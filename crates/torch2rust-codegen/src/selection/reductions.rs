@@ -18,6 +18,7 @@ histc histogram histogramdd _histogramdd_bin_edges _histogramdd_from_bin_cts _hi
 segment_reduce _segment_reduce_backward
 ";
 pub const INTERNAL_OPERATORS: &str = "
+_weight_norm _weight_norm_interface _weight_norm_interface_backward _weight_norm_differentiable_backward
 cumprod _safe_softmax
 ";
 pub const WITHOUT_GPU_KERNEL: &[&str] = &[];

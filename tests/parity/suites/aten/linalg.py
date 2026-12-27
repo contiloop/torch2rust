@@ -47,6 +47,11 @@ def matrices():
                        i3=T([5, 4], dtype), expand1=[1, 3], expand2=[0], expand3=[1, 2],
                        sumdim=[2, 3], unroll_dim=dim)
 
+    # Dense linear_backward is registered only on MPS. CPU linear uses the
+    # autograd graph of its constituent operations.
+    yield call("linear_backward", "cpu", self=T([2, 3]), grad_output=T([2, 4]),
+               weight=T([4, 3]), output_mask=[True, True, True])
+
 
 EQUATIONS = [
     ("ij,jk->ik", [[2, 3], [3, 4]]), ("ij,jk", [[2, 3], [3, 4]]), ("ii->i", [[3, 3]]), ("ii", [[3, 3]]),
