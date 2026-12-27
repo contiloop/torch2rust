@@ -1966,10 +1966,10 @@ fn combine(t: &Tensor, rows: usize, coefficients: &[f64]) -> Result<Tensor> {
     let columns = coefficients.len() / rows;
     let sizes = [rows as i64, columns as i64];
     let coefficients = if dtype == ScalarType::Double {
-        Tensor::try_from_slice(coefficients, &sizes)?
+        Tensor::try_from_slice(coefficients, sizes)?
     } else {
         let single: Vec<f32> = coefficients.iter().map(|c| *c as f32).collect();
-        Tensor::try_from_slice(&single, &sizes)?
+        Tensor::try_from_slice(&single, sizes)?
     };
     let coefficients = ops::to_device::call(&coefficients, t.device(), dtype, false, false, None)?;
     ops::_compute_linear_combination::call(t, &coefficients)
@@ -1996,7 +1996,7 @@ fn compute_t4(a: &Tensor) -> Result<Tensor> {
 }
 
 fn compute_t8(a: &Tensor) -> Result<Tensor> {
-    const SQRT_177: f64 = 0.133_041_346_956_500_707_250_4e+2;
+    const SQRT_177: f64 = 1.330_413_469_565_007e1;
     const X3: f64 = 2. / 3.;
     const X1: f64 = X3 * ((1. + SQRT_177) / 88.);
     const X2: f64 = X3 * ((1. + SQRT_177) / 352.);
@@ -2016,22 +2016,22 @@ fn compute_t8(a: &Tensor) -> Result<Tensor> {
 
 #[rustfmt::skip]
 const T12: [f64; 16] = [
-    9.0198e-16, 0.46932117595418237389, -0.20099424927047284052, -0.04623946134063071740,
-    5.31597895759871264183, 1.19926790417132231573, 0.01179296240992997031, 0.01108844528519167989,
-    0.18188869982170434744, 0.05502798439925399070, 0.09351590770535414968, 0.00610700528898058230,
-    -2.0861320e-13, -0.13181061013830184015, -0.02027855540589259079, -0.00675951846863086359,
+    9.0198e-16, 0.469_321_175_954_182_4, -0.200_994_249_270_472_85, -0.046_239_461_340_630_72,
+    5.315_978_957_598_713, 1.199_267_904_171_322_3, 0.011_792_962_409_929_97, 0.011_088_445_285_191_68,
+    0.181_888_699_821_704_36, 0.055_027_984_399_253_99, 0.093_515_907_705_354_15, 0.006_107_005_288_980_582,
+    -2.0861320e-13, -0.131_810_610_138_301_84, -0.020_278_555_405_892_59, -0.006_759_518_468_630_863,
 ];
 
 #[rustfmt::skip]
 const T18: [f64; 25] = [
-    0., -1.00365581030144618291e-01, -8.02924648241156932449e-03, -8.92138498045729985177e-04, 0.,
-    0., 3.97849749499645077844e-01, 1.36783778460411720168e+00, 4.98289622525382669416e-01,
-    -6.37898194594723280150e-04,
-    -1.09676396052962061844e+01, 1.68015813878906206114e+00, 5.71779846478865511061e-02,
-    -6.98210122488052056106e-03, 3.34975017086070470649e-05,
-    -9.04316832390810593223e-02, -6.76404519071381882256e-02, 6.75961301770459654925e-02,
-    2.95552570429315521194e-02, -1.39180257516060693404e-05,
-    0., 0., -9.23364619367118555360e-02, -1.69364939002081722752e-02, -1.40086798182036094347e-05,
+    0., -1.003_655_810_301_446_2e-1, -8.029_246_482_411_57e-3, -8.921_384_980_457_3e-4, 0.,
+    0., 3.978_497_494_996_451e-1, 1.367_837_784_604_117_2, 4.982_896_225_253_826_7e-1,
+    -6.378_981_945_947_233e-4,
+    -1.096_763_960_529_620_6e1, 1.680_158_138_789_062, 5.717_798_464_788_655e-2,
+    -6.982_101_224_880_520_6e-3, 3.349_750_170_860_705e-5,
+    -9.043_168_323_908_106e-2, -6.764_045_190_713_819e-2, 6.759_613_017_704_597e-2,
+    2.955_525_704_293_155_2e-2, -1.391_802_575_160_607e-5,
+    0., 0., -9.233_646_193_671_186e-2, -1.693_649_390_020_817_2e-2, -1.400_867_981_820_361e-5,
 ];
 
 /// `b[to] += b[left] @ b[right]`
@@ -2092,17 +2092,17 @@ fn numbers_like(values: &[f64], like: &Tensor) -> Result<Tensor> {
     let dtype = like.dtype().to_real_value_type();
     let sizes = [values.len() as i64];
     let vector = if dtype == ScalarType::Double {
-        Tensor::try_from_slice(values, &sizes)?
+        Tensor::try_from_slice(values, sizes)?
     } else {
         let single: Vec<f32> = values.iter().map(|value| *value as f32).collect();
-        Tensor::try_from_slice(&single, &sizes)?
+        Tensor::try_from_slice(&single, sizes)?
     };
     ops::to_device::call(&vector, like.device(), dtype, false, false, None)
 }
 
 fn indices(places: impl Iterator<Item = i64>, like: &Tensor) -> Result<Tensor> {
     let places: Vec<i64> = places.collect();
-    let vector = Tensor::try_from_slice(&places, &[places.len() as i64])?;
+    let vector = Tensor::try_from_slice(&places, [places.len() as i64])?;
     ops::to_device::call(&vector, like.device(), ScalarType::Long, false, false, None)
 }
 
@@ -2129,7 +2129,7 @@ fn mexp(a: &Tensor) -> Result<Tensor> {
         2.580_956_802_971_767e-08,
         3.397_168_839_976_962e-04,
         4.991_228_871_115_323e-02,
-        2.996_158_913_811_580e-01,
+        2.996_158_913_811_58e-1,
         1.090_863_719_290_036e+00,
     ];
     let thetas = if a.dtype().to_real_value_type() == ScalarType::Double { DOUBLE } else { SINGLE };

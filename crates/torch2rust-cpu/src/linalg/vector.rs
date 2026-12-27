@@ -182,13 +182,13 @@ impl<T: Field> Kernel for GemvAdjoint<'_, T> {
         while j < self.y.len() {
             let count = (self.y.len() - j).min(4);
             let mut columns = [self.a.wrapping_add(j * self.stride); 4];
-            for k in 0..count {
-                columns[k] = self.a.wrapping_add((j + k) * self.stride);
+            for (k, column) in columns[..count].iter_mut().enumerate() {
+                *column = self.a.wrapping_add((j + k) * self.stride);
             }
             // SAFETY: `gemv_adjoint` has checked that these columns have as many rows as `x`.
             let sums = unsafe { T::dot4::<I>(columns, self.x.as_ptr(), self.x.len()) };
-            for k in 0..count {
-                self.y[j + k] = self.y[j + k] + sums[k];
+            for (k, &sum) in sums[..count].iter().enumerate() {
+                self.y[j + k] = self.y[j + k] + sum;
             }
             j += count;
         }

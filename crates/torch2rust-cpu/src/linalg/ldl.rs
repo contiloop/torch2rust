@@ -185,8 +185,8 @@ pub fn ldl_solve<T: Field>(ld: View<'_, T>, pivots: &[i32], mut b: Mat<'_, T>, h
             let first = if pivots[k] > 0 { k } else { k - 1 };
             for row in first..=k {
                 let mut sum = T::ZERO;
-                for i in k + 1..n {
-                    sum = sum + mirror(ld.at(i, row), hermitian) * x[i];
+                for (i, &value) in x[..n].iter().enumerate().skip(k + 1) {
+                    sum = sum + mirror(ld.at(i, row), hermitian) * value;
                 }
                 x[row] = x[row] - sum;
             }

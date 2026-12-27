@@ -87,8 +87,8 @@ where
     if let (Some(mut out), Some(z), 0) = (vectors, &z, info) {
         T::vectors(a, z.view(), values, out.rb());
         undo_balance(&mut out, range, &scales);
-        for j in 0..n {
-            normalize(out.column_mut(j), T::IS_COMPLEX || values[j].im != T::Real::ZERO);
+        for (j, value) in values[..n].iter().enumerate() {
+            normalize(out.column_mut(j), T::IS_COMPLEX || value.im != T::Real::ZERO);
         }
     }
     if let Some(factor) = factor {
@@ -159,15 +159,11 @@ fn balance<T: Field>(a: &mut Mat<'_, T>) -> ((usize, usize), Vec<T::Real>) {
         break;
     }
     // Columns whose other elements are zero go to the beginning.
-    'columns: loop {
-        for j in low..=high {
-            if (low..=high).all(|i| i == j || a.at(i, j) == T::ZERO) {
-                exchange(a, j, low);
-                low += 1;
-                continue 'columns;
-            }
-        }
-        break;
+    while let Some(j) =
+        (low..=high).find(|&j| (low..=high).all(|i| i == j || a.at(i, j) == T::ZERO))
+    {
+        exchange(a, j, low);
+        low += 1;
     }
     scales[low..=high].fill(T::Real::ONE);
     let number = T::Real::from_f64;
@@ -228,8 +224,8 @@ fn undo_balance<C: Field>(v: &mut Mat<'_, C>, (low, high): (usize, usize), scale
         for i in (0..low).rev() {
             column.swap(i, scales[i].to_f64() as usize);
         }
-        for i in high + 1..n {
-            column.swap(i, scales[i].to_f64() as usize);
+        for (i, scale) in scales[..n].iter().enumerate().skip(high + 1) {
+            column.swap(i, scale.to_f64() as usize);
         }
     }
 }
@@ -239,11 +235,11 @@ fn undo_balance<C: Field>(v: &mut Mat<'_, C>, (low, high): (usize, usize), scale
 fn reduce<T: Field>(mut a: Mat<'_, T>, (low, high): (usize, usize), tau: &mut [T]) {
     let n = a.rows();
     let mut work = Vec::new();
-    for k in low..high {
+    for (k, t) in tau.iter_mut().enumerate().take(high).skip(low) {
         let (mut left, mut right) = a.rb().split_columns(k + 1);
         let column = &mut left.column_mut(k)[k + 1..=high];
         let (beta, factor) = reflector(column[0], &mut column[1..]);
-        tau[k] = factor;
+        *t = factor;
         column[0] = T::ONE;
         if factor != T::ZERO {
             // `A H` for all rows, then `H^H A` for the columns that are left.
@@ -373,9 +369,9 @@ fn real_schur<R: Real>(
     let number = R::from_f64;
     let eps = R::EPSILON;
     let mut size = zero;
-    for i in 0..nn {
+    for (i, value) in values[..nn].iter_mut().enumerate() {
         if i < low || i > high {
-            values[i] = Complex { re: h.at(i, i), im: zero };
+            *value = Complex { re: h.at(i, i), im: zero };
         }
         for j in i.saturating_sub(1)..nn {
             size = size + Real::abs(h.at(i, j));
@@ -730,18 +726,18 @@ fn real_vectors<R: Real>(
             }
         }
     }
-    for j in 0..nn {
+    for (j, value) in values[..nn].iter().enumerate() {
         // What is below belongs to no vector.
-        let last = if values[j].im > zero { j + 1 } else { j };
+        let last = if value.im > zero { j + 1 } else { j };
         h.column_mut(j)[last + 1..].fill(zero);
     }
     let mut product = Owned::zeros(nn, nn);
     R::multiply(one, z, h.view(), product.as_mut());
     let product = product.view();
-    for j in 0..nn {
-        let (re, im, sign) = if values[j].im == zero {
+    for (j, value) in values[..nn].iter().enumerate() {
+        let (re, im, sign) = if value.im == zero {
             (j, None, one)
-        } else if values[j].im > zero {
+        } else if value.im > zero {
             (j, Some(j + 1), one)
         } else {
             (j - 1, Some(j), -one)

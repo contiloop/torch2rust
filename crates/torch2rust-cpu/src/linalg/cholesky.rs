@@ -57,7 +57,7 @@ fn subtract_square<T: Field>(a: View<'_, T>, mut c: Mat<'_, T>) {
         // A few products too many cost less than more calls. They must not change the other triangle.
         let mut square = [T::ZERO; BASE * BASE];
         T::multiply(T::Real::ONE, a, a.h(), Mat::new(&mut square, n, n, BASE));
-        for (j, square) in square.chunks_exact(BASE).enumerate().take(n) {
+        for (j, square) in square.as_chunks::<BASE>().0.iter().enumerate().take(n) {
             for (c, square) in c.column_mut(j)[j..].iter_mut().zip(&square[j..]) {
                 *c = *c - *square;
             }

@@ -92,15 +92,15 @@ impl<T: Field> Block<T> {
         let products = products.view();
         let mut t = Owned::zeros(k, k);
         let mut factor = t.as_mut();
-        for i in 0..k {
+        for (i, &t) in tau[..k].iter().enumerate() {
             for row in 0..i {
                 let mut sum = T::ZERO;
                 for j in row..i {
                     sum = sum + factor.at(row, j) * products.at(j, i);
                 }
-                factor.set(row, i, -(tau[i] * sum));
+                factor.set(row, i, -(t * sum));
             }
-            factor.set(i, i, tau[i]);
+            factor.set(i, i, t);
         }
         Block { v, t }
     }
@@ -139,13 +139,13 @@ pub fn geqrf<T: Field>(mut a: Mat<'_, T>, tau: &mut [T]) {
         let (start, count) = (index * BLOCK, tau.len());
         let [_, _, _, rest] = a.rb().split(start, start);
         let (mut panel, right) = rest.split_columns(count);
-        for i in 0..count {
+        for (i, t) in tau.iter_mut().enumerate() {
             let (_, own) = panel.rb().split_rows(i);
             let (_, own) = own.split_columns(i);
             let (mut first, others) = own.split_columns(1);
             let column = first.column_mut(0);
             let (beta, factor) = reflector(column[0], &mut column[1..]);
-            tau[i] = factor;
+            *t = factor;
             column[0] = T::ONE;
             apply_left(column, factor, true, others, &mut work);
             column[0] = T::from_real(beta);

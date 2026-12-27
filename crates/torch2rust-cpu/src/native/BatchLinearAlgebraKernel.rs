@@ -84,15 +84,12 @@ impl Item<'_> {
         }
     }
 
-    /// A vector whose elements are neighbours.
-    ///
-    /// # Safety
-    /// As for [`Item::matrix`].
-    unsafe fn vector<T>(&self, arg: usize) -> &mut [T] {
+    /// A contiguous vector. As for [`Item::matrix`], the caller must ensure
+    /// exclusive write access and the correct type before dereferencing it.
+    fn vector_ptr<T>(&self, arg: usize) -> *mut [T] {
         let (sizes, strides, data) = self.operand(arg, 1);
         assert!(sizes[0] <= 1 || strides[0] == 1);
-        // SAFETY: as above.
-        unsafe { std::slice::from_raw_parts_mut(data.cast(), sizes[0] as usize) }
+        std::ptr::slice_from_raw_parts_mut(data.cast(), sizes[0] as usize)
     }
 
     /// A copy of a vector with any stride.
@@ -236,7 +233,7 @@ impl LinalgKernels for Lapack {
         let operands = KernelOperands::new([(a, Write), (pivots, Write), (infos, Write)]);
         dispatch!(a.dtype(), "lu_cpu", T => for_each(&operands, count, work, |item| {
             // SAFETY: as in `cholesky`.
-            unsafe { item.set(2, linalg::lu_factor(item.matrix::<T>(0), item.vector(1))) };
+            unsafe { item.set(2, linalg::lu_factor(item.matrix::<T>(0), &mut *item.vector_ptr(1))) };
         }))
     }
 
@@ -273,7 +270,8 @@ impl LinalgKernels for Lapack {
         let is_wrong = AtomicBool::new(false);
         for_each(&operands, count, *rows as usize, |item| {
             // SAFETY: the operator makes a list of `int64` and has checked that the pivots are `int32`.
-            let (rows, pivots) = unsafe { (item.vector::<i64>(0), item.values::<i32>(1)) };
+            let (rows, pivots) =
+                unsafe { (&mut *item.vector_ptr::<i64>(0), item.values::<i32>(1)) };
             if !are_rows(&pivots, rows.len()) {
                 return is_wrong.store(true, Ordering::Relaxed);
             }
@@ -296,7 +294,7 @@ impl LinalgKernels for Lapack {
         dispatch!(a.dtype(), "ldl_factor_kernel_cpu", T => for_each(&operands, count, work, |item| {
             // SAFETY: as in `cholesky`.
             unsafe {
-                let info = linalg::ldl_factor(item.matrix::<T>(0), item.vector(1), hermitian);
+                let info = linalg::ldl_factor(item.matrix::<T>(0), &mut *item.vector_ptr(1), hermitian);
                 item.set(2, info);
             }
         }))
@@ -333,7 +331,7 @@ impl LinalgKernels for Lapack {
             }
             for_each(&operands, count, 2 * m * n * m.min(n), |item| {
                 // SAFETY: as in `cholesky`.
-                unsafe { linalg::geqrf(item.matrix::<T>(0), item.vector(1)) };
+                unsafe { linalg::geqrf(item.matrix::<T>(0), &mut *item.vector_ptr(1)) };
             })
         })
     }
@@ -378,7 +376,7 @@ impl LinalgKernels for Lapack {
         dispatch!(a.dtype(), "linalg_eigh_cpu", T => for_each(&operands, count, 9 * n * n * n, |item| {
             // SAFETY: as in `cholesky`. The eigenvalues have the real type.
             unsafe {
-                let values = item.vector::<Real<T>>(1);
+                let values = &mut *item.vector_ptr::<Real<T>>(1);
                 item.set(2, linalg::eigh(item.matrix::<T>(0), values, upper, compute_vectors));
             }
         }))
@@ -395,7 +393,7 @@ impl LinalgKernels for Lapack {
             // SAFETY: as in `cholesky`. The results have the complex type.
             unsafe {
                 let mut a = Owned::copy_of(item.view::<T>(0));
-                let values = item.vector::<Complex<Real<T>>>(1);
+                let values = &mut *item.vector_ptr::<Complex<Real<T>>>(1);
                 let vectors = has_vectors.then(|| item.matrix(3));
                 item.set(2, <T as EigenField>::eig(a.as_mut(), values, vectors));
             }
@@ -419,7 +417,7 @@ impl LinalgKernels for Lapack {
         dispatch!(a.dtype(), "linalg_svd_cpu", T => for_each(&operands, count, work, |item| {
             // SAFETY: as in `cholesky`. The singular values have the real type.
             unsafe {
-                let s = item.vector::<Real<T>>(1);
+                let s = &mut *item.vector_ptr::<Real<T>>(1);
                 let u = has_vectors.then(|| item.matrix(3));
                 let vh = has_vectors.then(|| item.matrix(4));
                 item.set(2, linalg::svd(item.view::<T>(0), u, s, vh));
@@ -452,7 +450,7 @@ impl LinalgKernels for Lapack {
             let mut own = vec![<Real<T> as Field>::ZERO; if has_values { 0 } else { m.min(n) }];
             // SAFETY: as in `cholesky`. The singular values have the real type.
             unsafe {
-                let values = if has_values { item.vector::<Real<T>>(4) } else { &mut own[..] };
+                let values = if has_values { &mut *item.vector_ptr::<Real<T>>(4) } else { &mut own[..] };
                 let (a, b) = (item.matrix::<T>(0), item.matrix::<T>(1));
                 let (info, rank) = linalg::least_squares(a, b, rcond, values, driver);
                 item.set(2, info);
