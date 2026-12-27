@@ -3269,6 +3269,14 @@ t2r_status t2r_copy(
 t2r_status t2r_copy_(t2r_tensor* self, const t2r_tensor* src, t2r_bool non_blocking);
 
 /**
+ * _copy_from_and_resize(Tensor self, Tensor dst) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__copy_from_and_resize(
+    const t2r_tensor* self, const t2r_tensor* dst, t2r_tensor** result);
+
+/**
  * copysign.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.

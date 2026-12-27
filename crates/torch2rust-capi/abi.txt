@@ -450,6 +450,7 @@ t2r_status t2r__convolution_deprecated(const t2r_tensor* input, const t2r_tensor
 t2r_status t2r_convolution_backward(const t2r_tensor* grad_output, const t2r_tensor* input, const t2r_tensor* weight, const int64_t* bias_sizes, size_t bias_sizes_len, const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len, const int64_t* dilation, size_t dilation_len, t2r_bool transposed, const int64_t* output_padding, size_t output_padding_len, int64_t groups, const t2r_bool output_mask[3], t2r_tensor** result0, t2r_tensor** result1, t2r_tensor** result2)
 t2r_status t2r_copy(const t2r_tensor* self, const t2r_tensor* src, t2r_bool non_blocking, t2r_tensor** result)
 t2r_status t2r_copy_(t2r_tensor* self, const t2r_tensor* src, t2r_bool non_blocking)
+t2r_status t2r__copy_from_and_resize(const t2r_tensor* self, const t2r_tensor* dst, t2r_tensor** result)
 t2r_status t2r_copysign_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out)
 t2r_status t2r_copysign(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result)
 t2r_status t2r_copysign_(t2r_tensor* self, const t2r_tensor* other)

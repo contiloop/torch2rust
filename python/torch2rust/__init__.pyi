@@ -146,6 +146,7 @@ from torch2rust._C._VariableFunctions import _conj_copy as _conj_copy
 from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
+from torch2rust._C._VariableFunctions import _copy_from_and_resize as _copy_from_and_resize
 from torch2rust._C._VariableFunctions import _dim_arange as _dim_arange
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
 from torch2rust._C._VariableFunctions import _fused_adamw_ as _fused_adamw_
