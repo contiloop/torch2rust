@@ -191,6 +191,7 @@ macro_rules! families {
 mod gradcheck {
     use super::*;
 
+    pub(super) mod ctc;
     pub(super) mod embedding_bag;
 
     pub(super) fn checked_linalg() -> BTreeSet<&'static str> {
@@ -220,6 +221,7 @@ fn every_node_is_checked() {
     let mut checked = gradcheck::checked();
     checked.extend(gradcheck::checked_linalg());
     checked.extend(gradcheck::embedding_bag::checked());
+    checked.extend(gradcheck::ctc::checked());
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let code = codegen.autograd().unwrap();

@@ -10,6 +10,8 @@ kernel_family! { layers
         _batch_norm_impl_index: normalization::_batch_norm_impl_index,
         batch_norm: normalization::batch_norm,
         _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,
+        ctc_loss: loss_ctc::ctc_loss,
+        ctc_loss_intlist: loss_ctc::ctc_loss_intlist,
         cross_entropy_loss: loss_nll::cross_entropy_loss,
         embedding_bag: embedding_bag::embedding_bag,
         embedding_bag_padding_idx: embedding_bag::embedding_bag_padding_idx,
@@ -32,6 +34,10 @@ kernel_family! { layers
         native_layer_norm: layer_norm::math_native_layer_norm,
     }
     MetaKernels {
+        _ctc_loss: crate::native::loss_ctc::forward,
+        _ctc_loss_tensor: crate::native::loss_ctc::forward_tensor,
+        _ctc_loss_backward: crate::native::loss_ctc::backward,
+        _ctc_loss_backward_tensor: crate::native::loss_ctc::backward_tensor,
         _embedding_bag: crate::native::embedding_bag::forward,
         _embedding_bag_forward_only: crate::native::embedding_bag::forward,
         _embedding_bag_backward: crate::native::embedding_bag::backward,

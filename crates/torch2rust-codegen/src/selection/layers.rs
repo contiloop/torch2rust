@@ -3,9 +3,10 @@
 pub const OPERATORS: &str = "
 nll_loss cross_entropy_loss mse_loss binary_cross_entropy_with_logits l1_loss batch_norm
 native_batch_norm layer_norm native_layer_norm group_norm embedding scaled_dot_product_attention
-one_hot embedding_bag
+one_hot embedding_bag ctc_loss
 ";
 pub const INTERNAL_OPERATORS: &str = "
+_ctc_loss _ctc_loss_backward
 _embedding_bag _embedding_bag_forward_only _embedding_bag_backward _embedding_bag_dense_backward _embedding_bag_per_sample_weights_backward
 _batch_norm_impl_index native_group_norm embedding_dense_backward nll_loss_forward nll_loss_nd
 nll_loss2d nll_loss2d_forward _scaled_dot_product_attention_math
@@ -17,4 +18,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (14, 18, 0);
+pub const COUNTS: (usize, usize, usize) = (15, 20, 0);

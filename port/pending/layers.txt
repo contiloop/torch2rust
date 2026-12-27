@@ -6,8 +6,6 @@ _add_relu_
 _batch_norm_impl_index_backward
 _batch_norm_no_update
 _batch_norm_with_update
-_ctc_loss
-_ctc_loss_backward
 _cudnn_attention_backward
 _cudnn_attention_forward
 _cudnn_ctc_loss
@@ -62,7 +60,6 @@ binary_cross_entropy_backward
 channel_shuffle
 cosine_embedding_loss
 cosine_similarity
-ctc_loss
 cudnn_batch_norm
 cudnn_batch_norm_backward
 embedding_renorm_
@@ -131,7 +128,6 @@ torch.batch_norm_stats
 torch.batch_norm_update_stats
 torch.channel_shuffle
 torch.cosine_embedding_loss
-torch.ctc_loss
 torch.cudnn_batch_norm
 torch.embedding_renorm_
 torch.gru

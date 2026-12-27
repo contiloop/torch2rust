@@ -9,6 +9,10 @@ mod loss_kernels;
 
 kernel_family! { layers
     GpuKernels {
+        _ctc_loss: torch2rust_aten::native::loss_ctc::forward,
+        _ctc_loss_tensor: torch2rust_aten::native::loss_ctc::forward_tensor,
+        _ctc_loss_backward: torch2rust_aten::native::loss_ctc::backward,
+        _ctc_loss_backward_tensor: torch2rust_aten::native::loss_ctc::backward_tensor,
         _embedding_bag: torch2rust_aten::native::embedding_bag::forward,
         _embedding_bag_forward_only: torch2rust_aten::native::embedding_bag::forward,
         _embedding_bag_backward: torch2rust_aten::native::embedding_bag::backward,
