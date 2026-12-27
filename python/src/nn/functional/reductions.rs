@@ -12,6 +12,7 @@ macro_rules! softmaxes {
 }
 
 softmaxes! {
+    softmin: try_softmin_opts;
     softmax: try_softmax_opts;
     log_softmax: try_log_softmax_opts;
 }

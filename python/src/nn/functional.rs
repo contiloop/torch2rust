@@ -26,6 +26,7 @@ macro_rules! with_options {
 }
 
 include!("functional/pointwise.rs");
+include!("functional/activation.rs");
 include!("functional/reductions.rs");
 include!("functional/shapes.rs");
 include!("functional/random.rs");
@@ -41,6 +42,7 @@ include!("functional/core.rs");
 fn bindings() -> Vec<&'static Binding> {
     [
         pointwise_bindings(),
+        activation_bindings(),
         reductions_bindings(),
         random_bindings(),
         convolution_bindings(),

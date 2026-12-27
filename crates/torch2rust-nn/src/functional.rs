@@ -62,6 +62,7 @@ macro_rules! functions {
 }
 
 include!("functional/pointwise.rs");
+include!("functional/activation.rs");
 include!("functional/reductions.rs");
 include!("functional/shapes.rs");
 include!("functional/random.rs");
