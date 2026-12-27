@@ -775,3 +775,41 @@ pub fn with_upsample_layout(
     ops::copy_::call(output, &to, false)?;
     Ok(())
 }
+
+/// UpSampleBicubic2d.cpp copies equal-sized images with copy_, but indexes
+/// the gradient as a dense array when it actually resamples an image.
+pub fn bicubic_backward_out(
+    grad: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor) -> Result<()>,
+) -> Result<()> {
+    if grad.sizes() == out.sizes() {
+        return kernel(out);
+    }
+    crate::native::pool::with_dense_writes(out, true, kernel)
+}
+
+/// In UpSampleKernel.cpp the vertical inner loop uses the weights at
+/// its first position for the entire line. If height is the fastest axis
+/// of out, that line is a column and the first row repeats.
+pub fn bilinear_aa_out(
+    input: &Tensor,
+    out: &Tensor,
+    kernel: impl FnOnce(&Tensor) -> Result<()>,
+) -> Result<()> {
+    let size = out.sizes();
+    let stride = out.strides();
+    if size[2] == input.sizes()[2]
+        || size[2] <= 1
+        || out.numel() == 0
+        || (0..4).any(|d| d != 2 && size[d] > 1 && stride[d] <= stride[2])
+    {
+        return kernel(out);
+    }
+    let opts = out.options();
+    let scratch = ops::empty::call(&size, opts.dtype_opt, None, opts.device_opt, None, None)?;
+    kernel(&scratch)?;
+    let first = ops::narrow::call(&scratch, 2, 0, 1)?;
+    ops::copy_::call(out, &first, false)?;
+    Ok(())
+}

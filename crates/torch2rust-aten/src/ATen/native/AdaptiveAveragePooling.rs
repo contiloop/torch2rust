@@ -5,7 +5,7 @@
 
 //! The means of as many windows as the output shall have elements.
 
-use crate::native::pool::{Averages, with_contiguous};
+use crate::native::pool::{Averages, with_contiguous, with_dense_writes};
 use crate::{Tensor, ops};
 use torch2rust_c10::{MemoryFormat, Result, torch_check};
 
@@ -197,9 +197,8 @@ pub fn adaptive_avg_pool3d_out(
     size[rank - 3..].copy_from_slice(output_size);
     ops::resize_::call(output, &size, None)?;
     if output.numel() > 0 {
-        with_contiguous([input], &[output], |[input], outputs| {
-            kernel(&Averages::Adaptive, input, outputs[0])
-        })?;
+        let input = ops::contiguous::call(input, MemoryFormat::Contiguous)?;
+        with_dense_writes(output, false, |dense| kernel(&Averages::Adaptive, &input, dense))?;
     }
     Ok(output.shallow_clone())
 }
@@ -240,24 +239,8 @@ pub fn adaptive_avg_pool3d_backward_out(
         && grad_input.device().is_cpu()
         && !grad_input.is_contiguous(MemoryFormat::Contiguous)
     {
-        // AdaptiveAveragePooling3d.cpp zeroes the view, then indexes the gradient
-        // from its first element with contiguous strides. Do this in private
-        // storage so holes belonging to another view are never overwritten.
-        let opts = grad_input.options();
-        let scratch = ops::empty_strided::call(
-            &size,
-            &grad_input.strides(),
-            opts.dtype_opt,
-            None,
-            opts.device_opt,
-            None,
-        )?;
-        ops::zero_::call(&scratch)?;
-        let strides = torch2rust_c10::strides::contiguous_strides(&size)?;
-        let dense = ops::as_strided::call(&scratch, &size, &strides, None)?;
         let grad = ops::contiguous::call(grad_output, MemoryFormat::Contiguous)?;
-        kernel(&Averages::Adaptive, &grad, &dense)?;
-        ops::copy_::call(grad_input, &scratch, false)?;
+        with_dense_writes(grad_input, true, |dense| kernel(&Averages::Adaptive, &grad, dense))?;
     } else if grad_input.numel() > 0 {
         with_contiguous([grad_output], &[grad_input], |[grad_output], outputs| {
             kernel(&Averages::Adaptive, grad_output, outputs[0])

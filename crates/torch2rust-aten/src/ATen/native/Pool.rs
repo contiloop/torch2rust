@@ -274,3 +274,37 @@ pub(crate) fn with_contiguous<const N: usize>(
     }
     Ok(())
 }
+
+/// AdaptiveAveragePooling3d.cpp and UpSampleBicubic2d.cpp index the result
+/// as a dense array starting at its storage offset, even for a strided out.
+/// Reproduce the visible values in private storage, without touching holes
+/// in the caller's view. Only backward zeroes the view before writing.
+pub(crate) fn with_dense_writes(
+    out: &Tensor,
+    backward: bool,
+    kernel: impl FnOnce(&Tensor) -> Result<()>,
+) -> Result<()> {
+    if out.is_contiguous(MemoryFormat::Contiguous) || out.numel() == 0 {
+        return kernel(out);
+    }
+    let size = out.sizes();
+    let opts = out.options();
+    let scratch = ops::empty_strided::call(
+        &size,
+        &out.strides(),
+        opts.dtype_opt,
+        None,
+        opts.device_opt,
+        None,
+    )?;
+    if backward {
+        ops::zero_::call(&scratch)?;
+    } else {
+        ops::copy_::call(&scratch, out, false)?;
+    }
+    let strides = torch2rust_c10::strides::contiguous_strides(&size)?;
+    let dense = ops::as_strided::call(&scratch, &size, &strides, None)?;
+    kernel(&dense)?;
+    ops::copy_::call(out, &scratch, false)?;
+    Ok(())
+}

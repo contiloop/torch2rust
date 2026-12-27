@@ -37,7 +37,7 @@ fn taps(n: usize, m: usize, i: usize, align: bool, cubic: bool) -> (i128, Vec<(u
 fn exact(call: &Value) -> Option<(Vec<i128>, i128)> {
     let cubic = match call["op"].as_str()? {
         "upsample_bicubic2d_backward" => true,
-        "upsample_trilinear3d_backward" => false,
+        "upsample_trilinear3d_backward" | "upsample_trilinear3d_backward.grad_input" => false,
         _ => return None,
     };
     let args = &call["args"];
