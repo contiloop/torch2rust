@@ -325,6 +325,12 @@ macro_rules! convolutions {
             }
 
             $(
+                /// Apply this layer with a requested spatial or full output shape.
+                #[track_caller]
+                pub fn forward_size(&self, input: &Tensor, size: &[i64]) -> Tensor {
+                    self.try_forward_size(input, size).unwrap_or_else(|error| panic!("{error}"))
+                }
+
                 /// Resolve an explicit spatial or full output shape as in PyTorch's _output_padding.
                 pub fn try_forward_size(&self, input: &Tensor, size: &[i64]) -> Result<Tensor> {
                     let rank = input.dim() as usize;

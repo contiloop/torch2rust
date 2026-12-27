@@ -58,3 +58,24 @@ def test_invalid_output_size(dims):
         layer = getattr(m.nn, f"ConvTranspose{dims}d")(2, 3, 2, stride=2)
         return layer(m.ones((2,) + (4,) * dims), output_size=[10] * dims)
     same(run_invalid)
+
+
+@pytest.mark.parametrize("dims", [1, 2, 3])
+def test_integer_transpose(dims):
+    from compare import same
+    def apply(m):
+        x = m.arange(2 * 3 ** dims).reshape((1, 2) + (3,) * dims)
+        w = m.arange(4 * 2 ** dims).reshape((2, 2) + (2,) * dims)
+        return getattr(m, f"conv_transpose{dims}d")(x, w, stride=2, output_padding=1)
+    same(apply, works=True)
+
+
+def test_transpose_channels_last():
+    from compare import same
+    def apply(m):
+        x = m.ones((2, 4, 3, 5)).contiguous(memory_format=m.channels_last).requires_grad_()
+        w = m.ones((4, 3, 2, 2), requires_grad=True)
+        y = m.conv_transpose2d(x, w, groups=2)
+        y.sum().backward()
+        return y, x.grad, w.grad
+    same(apply, works=True)

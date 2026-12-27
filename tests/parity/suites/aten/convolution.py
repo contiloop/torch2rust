@@ -72,6 +72,24 @@ def convolutions():
         ggs = {"ggI": R.choice([None, x, x]), "ggW": R.choice([None, w, w]), "ggb": R.choice([None, T([weight[0]], kind)])}
         yield call("_convolution_double_backward", "cpu", **ggs, gO=grad, weight=w, self=x, **full, output_mask=[True] * 3)
 
+    # Append these so that the seeded calls above retain their original inputs.
+    for dims in (1, 2, 3):
+        x = T([2, 4] + [4] * dims, "float64", "stepped")
+        w = T([4, 3] + [2] * dims, "float64", "permuted")
+        b = T([6], "float64", "stepped")
+        options = dict(stride=[2], padding=[1], output_padding=[1], groups=2, dilation=[1])
+        name = "conv_transpose1d" if dims == 1 else f"conv_transpose{dims}d.input"
+        yield call(name, "cpu", input=x, weight=w, bias=b, **options)
+        full = dict(options, transposed=True)
+        shape = torch.convolution(torch.zeros(x["size"]), torch.zeros(w["size"]), None, **full).shape
+        yield call("convolution_backward", "cpu", grad_output=T(shape, "float64", "stepped"),
+                   input=x, weight=w, bias_sizes=[6], output_mask=[True] * 3, **full)
+    w = T([6, 2, 2, 2, 2], "float64", "stepped")
+    yield call("conv3d", "cpu", input=x, weight=w, bias=b, stride=[2, 1, 1],
+               padding=[1, 0, 1], dilation=[1, 2, 1], groups=2)
+    yield call("conv3d.padding", "cpu", input=x, weight=w, bias=None, stride=[1],
+               padding="same", dilation=[1], groups=2)
+
 
 @with_own_choices
 def poolings():
