@@ -80,11 +80,20 @@ of a Mac. Development uses an M4 Pro Mac and temporary Linux build hosts, includ
 
 ## When you find a problem
 
-Tell the maintainer at once and stop, if one of these holds:
+Tell the maintainer at once about a possible out-of-bounds access, a data race, unsafe file handling,
+an unexplained result or gradient, an unexpected upload, or exposure of a secret or private text.
+Workers report to the coordinator immediately.
 
-- a kernel reads or writes outside of its tensors, or two threads can touch the same memory while one writes
-- a file makes the reader run code, or reserve memory that has nothing to do with the size of the file
-- a result or a gradient differs from PyTorch and no test names the difference
-- something was uploaded, or a secret or private text is in the repository or in a log
+Stop the affected path and any jobs that depend on its outputs. Identify which builds, inputs and devices
+are affected. Keep independent work running where the risk is contained. For example, a GPU memory race
+blocks calls through that kernel and consumers of their results. CPU checks that do not use it can continue.
 
-Everything else that you cannot solve goes into `docs/tracking/findings.md`.
+Fix the cause and add a regression test. For unsafe operations, put the protection in place before exercising
+the failing input. Verify the repair on the affected backend and rerun the dependent checks before using
+their results. Report what was verified and what remains. Do not release with outstanding safety issues.
+
+Stop all work and ask the maintainer how to proceed if a secret or private data escaped, an unauthorized
+upload occurred, or the risk cannot be isolated reliably, including possible corruption of shared memory
+or execution of untrusted code. Do not copy exposed data into reports.
+
+Record unresolved issues in `docs/tracking/findings.md`.

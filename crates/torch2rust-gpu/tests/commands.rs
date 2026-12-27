@@ -1220,3 +1220,64 @@ fn cuda_lanczos_dispatch_precedes_output_validation() {
         assert_eq!(out.numel(), 0);
     }
 }
+
+#[test]
+fn shared_storage_sort_and_copy() {
+    let Some(_turn) = turn() else { return };
+    struct RestoreJoining;
+    impl Drop for RestoreJoining {
+        fn drop(&mut self) {
+            set_joining(Joining::On);
+        }
+    }
+    let _restore = RestoreJoining;
+    let mut types = vec![ScalarType::Float];
+    if GPU.is_cuda() {
+        types.push(ScalarType::Double);
+    }
+    for mode in [Joining::Off, Joining::On] {
+        set_joining(mode);
+        for &dtype in &types {
+            let initial = numbers(&[60], GPU).to(dtype);
+            let view = |t: &Tensor, stride: i64, offset| {
+                ops::as_strided::call(t, &[3, 4], &[stride, 1], Some(offset)).unwrap()
+            };
+            let read = |t: &Tensor| t.to(ScalarType::Float).to_vec::<f32>();
+            let backing = initial.clone();
+            let input = view(&backing, 4, 1);
+            let indices = Tensor::from_slice(&[0i64; 12], [3, 4]).to(GPU);
+            let before_indices = indices.to_vec::<i64>();
+            // The reported layout maps twelve values onto just six slots.
+            // Reject it before copying even one value over a still-live key.
+            let impossible = view(&backing, 1, 0);
+            let err =
+                ops::sort_values_stable::call(&input, Some(true), -1, false, &impossible, &indices)
+                    .unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Runtime);
+            assert!(err.message().contains("single memory location"));
+            assert_eq!(read(&backing), read(&initial));
+            assert_eq!(indices.to_vec::<i64>(), before_indices);
+
+            // A non-dense view may share storage without any duplicate writes.
+            // Compare with sorting an independent snapshot, including the gaps.
+            let dst = view(&backing, 6, 0);
+            let expected = initial.clone();
+            let (values, order) =
+                ops::sort_stable::call(&input.clone(), Some(true), -1, false).unwrap();
+            ops::copy_::call(&view(&expected, 6, 0), &values, false).unwrap();
+            ops::sort_values_stable::call(&input, Some(true), -1, false, &dst, &indices).unwrap();
+            assert_eq!(read(&backing), read(&expected));
+            assert_eq!(indices.to_vec::<i64>(), order.to_vec::<i64>());
+
+            for (source, target) in [(1, 0), (0, 1)] {
+                let actual = initial.clone();
+                let expected = initial.clone();
+                ops::copy_::call(&view(&expected, 6, target), &view(&initial, 6, source), false)
+                    .unwrap();
+                ops::copy_::call(&view(&actual, 6, target), &view(&actual, 6, source), false)
+                    .unwrap();
+                assert_eq!(read(&actual), read(&expected));
+            }
+        }
+    }
+}

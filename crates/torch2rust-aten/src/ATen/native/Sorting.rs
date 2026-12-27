@@ -86,7 +86,7 @@ pub fn topk_out(
 
 /// `sort.values_stable` with the kernel of a backend, which gets the input, the dimension and
 /// whether to sort in descending order, whether the order of equal elements must stay, the values
-/// and the indices. The values are a copy of the input already.
+/// and the indices. The CPU kernel consumes a prefilled values tensor.
 pub fn sort_stable_out(
     self_: &Tensor,
     stable: Option<bool>,
@@ -96,7 +96,26 @@ pub fn sort_stable_out(
     indices: &Tensor,
     kernel: impl FnOnce(&Tensor, i64, bool, bool, &Tensor, &Tensor) -> Result<()>,
 ) -> Result<()> {
-    ops::copy_::call(values, self_, false)?;
+    // The GPU merge sort gathers the original keys into private storage. A
+    // preliminary copy into a different view could overwrite those keys.
+    let shared_view = (self_.is_cuda() || self_.is_mps())
+        && self_.is_alias_of(values)
+        && (self_.storage_offset() != values.storage_offset()
+            || self_.strides() != values.strides());
+    if shared_view && self_.dim() > 0 && self_.numel() > 0 {
+        let out = values.meta();
+        crate::memory_overlap::assert_no_internal_overlap(&out)?;
+        crate::memory_overlap::assert_no_partial_overlap(&out, &self_.meta())?;
+        // A positive-stride output can still map several sorted keys to
+        // one location. A span shorter than the number of keys proves it.
+        let span = crate::empty_tensor::compute_storage_nbytes(out.sizes(), out.strides(), 1, 0)?;
+        torch_check!(
+            span >= out.numel() as usize,
+            "unsupported operation: more than one element of the written-to tensor refers to a single memory location. Please clone() the tensor before performing the operation."
+        );
+    } else {
+        ops::copy_::call(values, self_, false)?;
+    }
     if self_.dim() == 0 {
         ops::zero_::call(indices)?;
         return Ok(());
