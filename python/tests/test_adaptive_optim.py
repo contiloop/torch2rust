@@ -154,3 +154,30 @@ def test_invalid_step_modes(name):
         cases.append(dict(capturable=True))
     for case in cases:
         check(run(torch, case), run(torch2rust, case))
+
+
+def decay_buffers(m, name, dtype, foreach):
+    # With a zero gradient the second step isolates the in-place multiplications.
+    p = m.ones(32, dtype=getattr(m, dtype))
+    opt = getattr(m.optim, name)([p], foreach=foreach, **OPTIONS[name])
+    p.grad = m.ones_like(p)
+    opt.step()
+    state = opt.state[p]
+    keys = ("square_avg", "momentum_buffer" if name == "RMSprop" else "acc_delta")
+    for key in keys:
+        state[key].copy_(m.tensor([i / 32 for i in range(1, 33)], dtype=p.dtype))
+    p.grad = m.zeros_like(p)
+    opt.step()
+    return [state[key] for key in keys]
+
+
+@pytest.mark.parametrize("name", ["RMSprop", "Adadelta"])
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("foreach", [False, True])
+def test_reduced_buffer_decay(name, dtype, foreach):
+    import torch2rust
+    from compare import check
+
+    expected = decay_buffers(torch, name, dtype, foreach)
+    actual = decay_buffers(torch2rust, name, dtype, foreach)
+    check(expected, actual, tolerance=(0, 0))

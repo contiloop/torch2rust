@@ -134,12 +134,12 @@ impl Algorithm for AdadeltaOpts {
             let square = real(state.tensor("square_avg")?)?;
 
             let acc = real(state.tensor("acc_delta")?)?;
-            average(&square, &g, self.rho)?;
+            average(&square, &g, self.rho, self.foreach)?;
             let rms =
                 |x: &Tensor| ops::sqrt::call(&ops::add_scalar::call(x, self.eps.into(), 1.into())?);
             let ratio = ops::div::call(&rms(&acc)?, &rms(&square)?)?;
             let delta = ops::mul::call(&ratio, &g)?;
-            average(&acc, &delta, self.rho)?;
+            average(&acc, &delta, self.rho, self.foreach)?;
             ops::add_::call(&real(p)?, &delta, (-self.lr).into())?;
         }
         Ok(())

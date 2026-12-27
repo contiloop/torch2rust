@@ -6,7 +6,7 @@
 
 //! Dense RMSprop updates.
 
-use crate::adaptive::{AdaptiveState, average, check_mode, gradient, real};
+use crate::adaptive::{AdaptiveState, average, check_mode, gradient, real, scale_buffer};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{Result, torch_check_value};
@@ -157,7 +157,7 @@ impl Algorithm for RMSpropOpts {
             let g = gradient(p, &entry.grad, self.maximize, self.weight_decay)?;
             let square = real(state.tensor("square_avg")?)?;
 
-            average(&square, &g, self.alpha)?;
+            average(&square, &g, self.alpha, self.foreach)?;
             let variance = if self.centered {
                 let avg = real(state.tensor("grad_avg")?)?;
                 ops::lerp__scalar::call(&avg, &g, (1.0 - self.alpha).into())?;
@@ -169,7 +169,7 @@ impl Algorithm for RMSpropOpts {
                 ops::add_scalar::call(&ops::sqrt::call(&variance)?, self.eps.into(), 1.into())?;
             if self.momentum > 0.0 {
                 let buf = real(state.tensor("momentum_buffer")?)?;
-                ops::mul__scalar::call(&buf, self.momentum.into())?;
+                scale_buffer(&buf, self.momentum, self.foreach)?;
                 ops::addcdiv_::call(&buf, &g, &std, 1.into())?;
                 ops::add_::call(&real(p)?, &buf, (-self.lr).into())?;
             } else {

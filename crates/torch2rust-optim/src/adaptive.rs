@@ -135,8 +135,25 @@ pub(crate) fn gradient(
     real(&g)
 }
 
-pub(crate) fn average(square: &Tensor, grad: &Tensor, factor: f64) -> Result<()> {
-    ops::mul_::call(square, &wrapped_scalar_tensor(factor.into())?)?;
+// The CPU foreach loop calls mul_.Scalar, which rounds the multiplier to half or
+// bfloat16 before multiplying. Python Tensor.mul_ passes a wrapped second operand
+// to mul_.Tensor, keeping the multiplier in opmath precision.
+pub(crate) fn scale_buffer(buffer: &Tensor, factor: f64, foreach: Option<bool>) -> Result<()> {
+    if foreach == Some(true) {
+        ops::mul__scalar::call(buffer, factor.into())?;
+    } else {
+        ops::mul_::call(buffer, &wrapped_scalar_tensor(factor.into())?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn average(
+    square: &Tensor,
+    grad: &Tensor,
+    factor: f64,
+    foreach: Option<bool>,
+) -> Result<()> {
+    scale_buffer(square, factor, foreach)?;
     ops::addcmul_::call(square, grad, grad, (1.0 - factor).into())?;
     Ok(())
 }
