@@ -3,7 +3,7 @@
 PyTorch 2.12.1 (commit `7269437d`) ported to pure Rust, file by file, for people who run PyTorch programs in Python,
 train in Rust without Python, or call it from C. The final scope is all of PyTorch: 7,685 source files and 2,691 operator
 definitions, released in stages. Stage 1, version 0.1.0, trains MLPs, CNNs and transformer encoders on CPUs and on the GPU
-of a Mac. One maintainer works on it with AI agents, on one Mac with an M4 Pro and without an NVIDIA GPU.
+of a Mac. Development uses an M4 Pro Mac and temporary Linux build hosts, including hosts with NVIDIA GPUs.
 
 ## Project structure
 
@@ -52,8 +52,8 @@ of a Mac. One maintainer works on it with AI agents, on one Mac with an M4 Pro a
 2. **Every kernel is our own Rust.** No libtorch, Accelerate, MPSGraph, MPS, BLAS, MKL, oneDNN, cuBLAS or cuDNN, and no
    Metal or CUDA source, even where a kernel stays slower than PyTorch. Publish the slower number instead.
 3. **A file never runs code.** The `.pt` reader knows a fixed list of names. A longer list needs the maintainer's consent.
-4. **Say what nobody has verified.** `cuda` has never run on NVIDIA hardware: it stays switched off, and every text about
-   it says so. A skipped test is reported as skipped.
+4. **Say what nobody has verified.** Only part of the CUDA suite has run on NVIDIA hardware. Keep CUDA off by default
+   while differences remain. Report skips and the exact scope tested. See `docs/tracking/nvidia-runs.md`.
 5. **Publishing belongs to the maintainer.** An upload to crates.io or PyPI and a GitHub Release need their consent each
    time, and they alone type the tokens. A version on crates.io can never be replaced.
 
@@ -66,7 +66,17 @@ of a Mac. One maintainer works on it with AI agents, on one Mac with an M4 Pro a
 - The file readers: `docs/security.md`.
 - A public name in Rust, Python or C: `docs/contracts.md`.
 - Speed: "Measuring" in `docs/operations.md`, and what was tried before in `benches/RESULTS.md`.
-- A kernel that `cuda` gets: the rules for NVIDIA in `crates/torch2rust-gpu/src/command.rs`. No machine here can test it.
+- A kernel that `cuda` gets: the rules for NVIDIA in `crates/torch2rust-gpu/src/command.rs`. Test on an NVIDIA host.
+
+## Share the build machines
+
+- At the start of each batch, list independent builds, tests and their prerequisites. Check the current machines,
+  memory, disk and authorized rental limits. Use a prepared Linux host for compilation as soon as work is ready.
+  Keep the Mac available for MPS, short checks and generating files. Separate benchmarks from competing loads.
+- Follow [parallel builds](docs/operations.md#parallel-builds) for the runner, assignment across hosts and cleanup.
+  Send a tested commit and the exact commands to the person coordinating builds. Reuse results for that commit.
+  Start the next independent job as soon as a slot opens. Report failures and unrun work explicitly.
+- Review [recurring errors](docs/tracking/error-memory.md) before each run. On a repeat, update its existing entry.
 
 ## When you find a problem
 
