@@ -3,17 +3,14 @@
 //! The kernels of the negative log likelihood. The other half of
 //! `aten/src/ATen/native/LossNLL.cpp` and `LossNLL2d.cpp` is in `torch2rust-aten`.
 //!
-//! One function computes the loss of rows and that of images: a row is an image with one place. The
-//! sums run in `f64`, which is more exact than the cascade summation in the type of the input that
-//! the original uses.
+//! One function computes the loss of rows and that of images: a row is an image with one place. Half
+//! and bfloat16 follow the original cascade summation. Float and double accumulate in f64.
 
 use super::cpu::loops::{Failure, grain};
 use super::cpu::vec::Real;
 use crate::engine::parallel_for_balanced;
 use torch2rust_aten::native::loss_nll::NllLossInputs;
-use torch2rust_aten::{
-    KernelOperands, Reduction, Tensor, at_dispatch, at_dispatch_opmath,
-};
+use torch2rust_aten::{KernelOperands, Reduction, Tensor, at_dispatch, at_dispatch_opmath};
 use torch2rust_c10::{Access, Error, Result, SharedPtr, TensorMeta, torch_error};
 
 /// The operands and how to find a place in them.
@@ -133,6 +130,52 @@ macro_rules! with_types {
     };
 }
 
+/// PyTorch rounds the product and each partial sum to the input type.
+fn cascade_sum<T: Real, Target: Copy + Into<i64>>(places: &Places<'_>) -> Result<(T, T)> {
+    const LEVELS: usize = 8;
+    let dtype = places.inputs.input.dtype();
+    let round = |x: T| super::cpu::opmath::round(x, dtype);
+    let width = places.size[1];
+    let map_size = places.places_of_batch();
+    let count = places.batches * map_size;
+    let bits = usize::BITS - count.saturating_sub(1).leading_zeros();
+    let power = (bits as usize / LEVELS).max(4);
+    let mask = (1usize << power) - 1;
+    let mut losses = [T::ZERO; LEVELS];
+    let mut weights = [T::ZERO; LEVELS];
+    let mut ignored = 0usize;
+    for batch in 0..places.batches {
+        let add = |batch, row, column, class, weight: T| {
+            // SAFETY: the operands are locked and for_each checked the class.
+            let x = unsafe { *places.place::<T>(batch, row, column, class) };
+            losses[0] = round(losses[0] - round(x * weight));
+            if places.weight.is_some() {
+                weights[0] = round(weights[0] + weight);
+            }
+            // Carry after index zero and each boundary, unless that target was ignored.
+            let mut index = batch as usize * map_size + row as usize * width + column as usize;
+            for level in 1..LEVELS {
+                if index & mask != 0 {
+                    break;
+                }
+                for sums in [&mut losses, &mut weights] {
+                    sums[level] = round(sums[level] + sums[level - 1]);
+                    sums[level - 1] = T::ZERO;
+                }
+                index >>= power;
+            }
+        };
+        places.for_each::<T, Target>(batch, add, |_, _, _| ignored += 1).map_err(out_of_bounds)?;
+    }
+    let sum = |values: [T; LEVELS]| values.into_iter().fold(T::ZERO, |a, b| round(a + b));
+    let total = if places.weight.is_some() {
+        sum(weights)
+    } else {
+        round(T::from_f64((count - ignored) as f64))
+    };
+    Ok((sum(losses), total))
+}
+
 pub fn nll_loss_out_frame(
     inputs: &NllLossInputs,
     output: &Tensor,
@@ -182,6 +225,13 @@ pub fn nll_loss_out_frame(
             write(total.get(), T::ZERO);
             return failure.into_result();
         }
+        let is_mean = inputs.reduction == Reduction::Mean;
+        if inputs.input.dtype().is_reduced_floating_type() {
+            let (sum, weights) = cascade_sum::<T, Target>(&places)?;
+            write(output.get(), if is_mean { sum / weights } else { sum });
+            write(total.get(), weights);
+            return Ok(());
+        }
         let (mut sum, mut weights) = (0.0, 0.0);
         for batch in 0..places.batches {
             let add = |batch, row, column, class, weight: T| {
@@ -192,7 +242,6 @@ pub fn nll_loss_out_frame(
             };
             places.for_each::<T, Target>(batch, add, |_, _, _| {}).map_err(out_of_bounds)?;
         }
-        let is_mean = inputs.reduction == Reduction::Mean;
         write(output.get(), T::from_f64(if is_mean { sum / weights } else { sum }));
         // Also without a reduction, for a single row without a batch.
         write(total.get(), T::from_f64(weights));

@@ -171,3 +171,17 @@ def reduced_layers():
             yield call("conv2d", input=image, weight=weight, bias=None, padding=[1, 1])
             yield call("avg_pool2d", self=image, kernel_size=[2, 2])
             yield call("max_pool2d_with_indices", self=image, kernel_size=[2, 2])
+
+        # Index 2 loses its small term. Ignoring index 16 lets the large terms
+        # cancel before index 18. The carry at 32 protects that small term.
+        x = torch.zeros(35, 2, dtype=dtype)
+        x[1, 1], x[17, 1] = 8192, -8192
+        x[2, 0], x[18, 0] = 1, 1
+        x[33, 1], x[34, 1] = 8192, -8192
+        target = torch.arange(35) % 2
+        target[16], target[34] = -100, 1
+        weight = torch.tensor([0.3, 1.7], dtype=dtype)
+        yield call("nll_loss_forward", self=x, target=target, weight=weight, reduction=2, ignore_index=-100)
+        image = x.view(5, 1, 7, 2).movedim(-1, 1)
+        for w in (weight, None):
+            yield call("nll_loss2d_forward", self=image, target=target.view(5, 1, 7), weight=w, reduction=1, ignore_index=-100)
