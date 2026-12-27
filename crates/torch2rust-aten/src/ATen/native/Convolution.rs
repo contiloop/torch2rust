@@ -561,9 +561,77 @@ impl ConvParams {
         Ok(())
     }
 
+    // ConvolutionMM3d and NaiveDilatedConvolution reduce the entire patch before
+    // storing a half or bfloat16 value. A separate store per depth plane loses bits.
+    // Arrange the patch as channels of a 1x1 convolution, preserving batch and groups.
+    fn volume_windows(&self, input: &Tensor, weight: &Tensor) -> Result<(Tensor, Tensor)> {
+        let pad: Vec<_> = self.padding.iter().rev().flat_map(|&p| [p, p]).collect();
+        let padded = ops::constant_pad_nd::call(input, &pad, 0.into())?;
+        let mut windows = padded.shallow_clone();
+        for (i, [_, span]) in self.lengths(&input.sizes(), &weight.sizes())?.into_iter().enumerate()
+        {
+            windows = ops::unfold::call(&windows, 2 + i as i64, span, self.stride[i])?;
+            windows = ops::slice::call(&windows, -1, None, None, self.dilation[i])?;
+        }
+        Ok((padded, ops::permute::call(&windows, &[0, 1, 5, 6, 7, 2, 3, 4])?))
+    }
+
+    fn volume_columns(&self, input: &Tensor, weight: &Tensor) -> Result<(Tensor, Tensor)> {
+        let (_, windows) = self.volume_windows(input, weight)?;
+        let columns = ops::flatten::call(&windows, 1, 4)?;
+        let filter = ops::reshape::call(weight, &[weight.try_size(0)?, -1, 1, 1])?;
+        Ok((ops::flatten::call(&columns, 2, 3)?, filter))
+    }
+
+    // Unfold3d accumulates overlapping patches in kernel order. Each fixed
+    // kernel offset selects distinct destinations, so each add can use a view.
+    fn fold_volume(&self, columns: &Tensor, input: &Tensor, weight: &Tensor) -> Result<Tensor> {
+        let zeros = ops::zeros::call(
+            &input.sizes(),
+            Some(input.dtype()),
+            None,
+            Some(input.device()),
+            None,
+        )?;
+        let (mut result, windows) = self.volume_windows(&zeros, weight)?;
+        let patches = ops::reshape::call(columns, &windows.sizes())?;
+        for d in 0..weight.try_size(2)? {
+            for h in 0..weight.try_size(3)? {
+                for w in 0..weight.try_size(4)? {
+                    let plane = |t: &Tensor| t.try_select(2, d)?.try_select(2, h)?.try_select(2, w);
+                    ops::add_::call(&plane(&windows)?, &plane(&patches)?, 1.into())?;
+                }
+            }
+        }
+        for dim in 2..5 {
+            result = ops::narrow::call(
+                &result,
+                dim,
+                self.padding[dim as usize - 2],
+                input.try_size(dim)?,
+            )?;
+        }
+        contiguous(&result)
+    }
+
     fn volume(&self, input: &Tensor, weight: &Tensor, bias: Option<&Tensor>) -> Result<Tensor> {
         check_input_same_type_as_parameters(input, weight, bias)?;
         let size = self.output_size(&input.sizes(), &weight.sizes())?;
+        if input.device().is_cpu() && input.dtype().is_reduced_floating_type() {
+            let (columns, filter) = self.volume_columns(input, weight)?;
+            let out = ops::convolution::call(
+                &columns,
+                &filter,
+                bias,
+                &[1],
+                &[0],
+                &[1],
+                false,
+                &[0],
+                self.groups,
+            )?;
+            return ops::reshape::call(&out, &size);
+        }
         let out = ops::zeros::call(&size, Some(input.dtype()), None, Some(input.device()), None)?;
         self.planes(input, weight, size[2], |_, _, z, x, w| {
             let y = ops::convolution::call(
@@ -597,6 +665,29 @@ impl ConvParams {
         check_input_same_type_as_parameters(input, grad, None)?;
         let size = self.output_size(&input.sizes(), &weight.sizes())?;
         torch_check!(*grad.sizes() == *size, "expected grad_output of size {size:?}");
+        if input.device().is_cpu()
+            && input.dtype().is_reduced_floating_type()
+            && (mask[0] || mask[1])
+        {
+            let (columns, filter) = self.volume_columns(input, weight)?;
+            let (dx, dw, _) = ops::convolution_backward_overrideable::call(
+                &ops::flatten::call(grad, 2, 3)?,
+                &columns,
+                &filter,
+                &[1],
+                &[0],
+                &[1],
+                false,
+                &[0],
+                self.groups,
+                [mask[0], mask[1], false],
+            )?;
+            return Ok((
+                dx.map(|x| self.fold_volume(&x, input, weight)).transpose()?,
+                dw.map(|w| ops::reshape::call(&w, &weight.sizes())).transpose()?,
+                bias_gradient(grad, mask[2])?,
+            ));
+        }
         let zeros = |t: &Tensor| {
             ops::zeros::call(&t.sizes(), Some(t.dtype()), None, Some(t.device()), None)
         };
@@ -1004,11 +1095,13 @@ pub fn _convolution_double_backward(
     let (mut g_i, mut g_w) = (None, None);
     if let Some(gg_i) = gg_i.filter(|_| has_elements) {
         gg_o = Some(convolution(gg_i, weight)?);
-        g_w = if gg_i.dtype().is_reduced_floating_type() && !transposed {
+        g_w = if gg_i.dtype().is_reduced_floating_type() {
             // Like the original, sum over the batch inside the convolution.
             // A weight backward would store a reduced result after each image.
-            let image = ops::transpose::call(gg_i, 0, 1)?;
-            let kernel = ops::transpose::call(g_o, 0, 1)?;
+            // For a transposed forward operation gO supplies the image and ggI the filter.
+            let (image, kernel) = if transposed { (g_o, gg_i) } else { (gg_i, g_o) };
+            let image = ops::transpose::call(image, 0, 1)?;
+            let kernel = ops::transpose::call(kernel, 0, 1)?;
             let group = |x: &Tensor, index| {
                 let count = x.try_size(0)? / groups;
                 ops::narrow::call(x, 0, index * count, count)
