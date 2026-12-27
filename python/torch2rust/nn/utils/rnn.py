@@ -4,7 +4,7 @@
 from collections import namedtuple as _namedtuple
 
 from ... import _C
-from ..._C._modules import pack_padded_sequence, pad_packed_sequence
+from ..._C._modules import pack_padded_sequence, pad_packed_sequence, pad_sequence
 
 PackedSequence = _namedtuple(
     "PackedSequence", ("data", "batch_sizes", "sorted_indices", "unsorted_indices"), defaults=(None, None)

@@ -2,6 +2,10 @@
 // Ported from PyTorch v2.12.1:
 //   partial torch/nn/utils/rnn.py (missing: list helpers, dtype and device conversions)
 
+pub use torch2rust_aten::functions::{
+    pad_sequence, pad_sequence_opts, try_pad_sequence, try_pad_sequence_opts,
+};
+pub use torch2rust_aten::options::PadSequenceOpts;
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Result, torch_check, torch_check_value};
 

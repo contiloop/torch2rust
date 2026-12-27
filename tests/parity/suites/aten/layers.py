@@ -422,3 +422,14 @@ def recurrent_backward():
                 for hy, cy in [(grad, grad), (None, grad), (grad, None), (None, None)]:
                     yield call("_thnn_differentiable_lstm_cell_backward", "cpu",
                                grad_hy=hy, grad_cy=cy, cx=grad, cy=grad, **args)
+
+
+def pad_sequences():
+    for first in [False, True]:
+        for side in ["left", "right"]:
+            for tail in [[], [2, 3]]:
+                seq = [T([n, *tail], "float64") for n in (1, 4, 0, 2)]
+                yield call("pad_sequence", "cpu", sequences=seq, batch_first=first,
+                           padding_value=-0.25, padding_side=side)
+    yield call("pad_sequence", "cpu", sequences=[], batch_first=False, padding_value=0.0, padding_side="right")
+    yield call("pad_sequence", "cpu", sequences=[T([2])], batch_first=False, padding_value=0.0, padding_side="other")

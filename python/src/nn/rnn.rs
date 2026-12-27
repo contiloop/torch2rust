@@ -114,6 +114,14 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
     for f in [
         binding!(
             Torch,
+            c"pad_sequence",
+            [
+                "pad_sequence(PyObject* sequences, bool batch_first=False, double padding_value=0.0, std::string padding_side='right')"
+            ],
+            pad_sequence
+        ),
+        binding!(
+            Torch,
             c"pack_padded_sequence",
             [
                 "pack_padded_sequence(Tensor input, PyObject* lengths, bool batch_first=False, bool enforce_sorted=True)"
@@ -245,6 +253,25 @@ fn unpack(obj: &Bound<'_, PyAny>) -> PyResult<PackedSequence> {
         sorted_indices: get("sorted_indices")?,
         unsorted_indices: get("unsorted_indices")?,
     })
+}
+
+fn pad_sequence<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let obj = r.required(0)?;
+    let iter = obj.try_iter().map_err(|_| {
+        pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "pad_sequence: Expected iterable for input sequences, but got arg of type: {}",
+            obj.get_type()
+        ))
+    })?;
+    let sequences = iter
+        .map(|v| {
+            as_tensor(&v?)
+                .map(Tensor::shallow_clone)
+                .ok_or_else(|| PyTypeError::new_err("expected a tensor"))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let (first, padding, side): (bool, f64, String) = (r.get(1)?, r.get(2)?, r.get(3)?);
+    r.call(|| torch2rust_aten::ops::pad_sequence::call(&sequences, first, padding, &side))
 }
 
 fn pack<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {

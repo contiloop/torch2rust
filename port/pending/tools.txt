@@ -51,7 +51,6 @@ torch.nn.utils.rnn.bind
 torch.nn.utils.rnn.copy_method_params
 torch.nn.utils.rnn.invert_permutation
 torch.nn.utils.rnn.pack_sequence
-torch.nn.utils.rnn.pad_sequence
 torch.nn.utils.rnn.unpack_sequence
 torch.nn.utils.rnn.unpad_sequence
 torch.nn.utils.spectral_norm

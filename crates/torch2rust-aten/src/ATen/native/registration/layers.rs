@@ -27,6 +27,7 @@ kernel_family! { layers
         _thnn_differentiable_gru_cell_backward: rnn_cell::_thnn_differentiable_gru_cell_backward,
         _thnn_differentiable_lstm_cell_backward: rnn_cell::_thnn_differentiable_lstm_cell_backward,
         _pack_padded_sequence_backward: packed_sequence::_pack_padded_sequence_backward,
+        pad_sequence: packed_sequence::pad_sequence,
         _pad_packed_sequence: packed_sequence::_pad_packed_sequence,
         gru: rnn::gru,
         gru_cell: rnn::gru_cell,

@@ -58,3 +58,19 @@ def test_mps_lstm(first, bidirectional, bias):
         pytest.skip("MPS required in both libraries")
     args = first, bidirectional, bias
     check(mps_lstm(torch, *args), mps_lstm(torch2rust, *args), tolerance=(1e-4, 1e-4))
+
+
+def padded(m, first, side):
+    seq = [m.arange(n * 3, dtype=m.float64).reshape(n, 3).requires_grad_() for n in (1, 4, 0, 2)]
+    result = m.nn.utils.rnn.pad_sequence(iter(seq), first, -0.25, side)
+    result.square().sum().backward()
+    return result.detach(), [x.grad for x in seq]
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_pad_sequence(first, side):
+    import torch2rust
+    from compare import check
+
+    check(padded(torch, first, side), padded(torch2rust, first, side))

@@ -21,7 +21,6 @@ _weight_norm_interface_backward
 linear_backward
 mkldnn_rnn_layer
 mkldnn_rnn_layer_backward
-pad_sequence
 torch.mkldnn_rnn_layer
 torch.nn.attention.bias
 torch.nn.attention.experimental

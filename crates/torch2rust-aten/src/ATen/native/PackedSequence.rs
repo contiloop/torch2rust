@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/PackedSequence.cpp (missing: pad_sequence)
+//   ported  aten/src/ATen/native/PackedSequence.cpp
 
 //! Convert between padded sequences and runs of active batch rows.
 
@@ -133,4 +133,46 @@ pub fn _pad_packed_sequence(
         start = i + 1;
     }
     Ok((transpose(&output, batch_first)?, Tensor::try_from_slice(&lengths, [batch])?))
+}
+
+/// Pad only the leading dimension of each sequence, preserving its trailing axes.
+pub fn pad_sequence(
+    sequences: &[Tensor],
+    batch_first: bool,
+    padding_value: f64,
+    padding_side: &str,
+) -> Result<Tensor> {
+    torch_check!(!sequences.is_empty(), "received an empty list of sequences");
+    torch_check!(
+        matches!(padding_side, "left" | "right"),
+        "Expected padding_side to be one of left or right, but got {padding_side}."
+    );
+    let first = &sequences[0];
+    let mut longest = 0;
+    for seq in sequences {
+        longest = longest.max(seq.try_size(0)?);
+    }
+    let mut shape = first.sizes();
+    shape[0] = longest;
+    let axis = if batch_first { 0 } else { 1 };
+    shape.insert(axis, sequences.len() as i64);
+    let output = ops::full::call(
+        &shape,
+        padding_value.into(),
+        Some(first.dtype()),
+        None,
+        Some(first.device()),
+        None,
+    )?;
+    for (i, seq) in sequences.iter().enumerate() {
+        let len = seq.try_size(0)?;
+        let start = if padding_side == "left" { longest - len } else { 0 };
+        let row = if batch_first {
+            ops::narrow::call(&ops::select::call(&output, 0, i as i64)?, 0, start, len)?
+        } else {
+            ops::select::call(&ops::narrow::call(&output, 0, start, len)?, 1, i as i64)?
+        };
+        ops::copy_::call(&row, seq, false)?;
+    }
+    Ok(output)
 }
