@@ -3,7 +3,13 @@
 Stage 1 of the port, version 0.1.0, was published on 25 December 2026. 819 of the 7,685 files are started: 107 `ported`, 126
 `merged`, 247 `replaced`, 339 `partial`.
 
-## Works and is verified
+## Work toward 0.2.0
+
+The development branch adds division rounded down, remainder, padding, indexing, more number types and
+gradient support. [NVIDIA testing](nvidia-runs.md) is incomplete. CUDA remains off by default.
+The tables below describe the published version.
+
+## Works and is verified in 0.1.0
 
 "Verified" means that tests compare it with PyTorch 2.12.1 on this kind of machine.
 
@@ -22,7 +28,7 @@ Stage 1 of the port, version 0.1.0, was published on 25 December 2026. 819 of th
 
 ## Built, not verified
 
-- **`cuda`:** compiled on Linux, all kernels translated to PTX. Nothing has run on an NVIDIA GPU.
+- **`cuda`:** compiled on Linux, all kernels translated to PTX. The 0.1.0 release had no NVIDIA hardware tests.
 - **macOS 14**, for which the files are built. Only macOS 15 was available.
 - **M1 to M3:** neither correctness nor speed was looked at on one. Large matrix products are probably slower than in
   PyTorch, because these processors have no SME2.

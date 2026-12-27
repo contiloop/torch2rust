@@ -140,6 +140,9 @@ def scatter_gradient_reference(call, leaves, results):
 
 def gradients(call, store, device="cpu"):
     """What the call yields, or ``None`` when it is of no interest."""
+    # Gradient selection also calls the original operators directly, before
+    # the corresponding aten_ops family has necessarily been constructed.
+    aten_ops.check_reference_buffers(call)
     try:
         leaves, results = forward(call, True, device)
     except Exception as error:  # noqa: BLE001

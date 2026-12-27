@@ -1,8 +1,10 @@
 # NVIDIA GPUs, an experiment
 
-**CUDA remains experimental and off by default.** Part of the suite ran on an RTX 3090. The new kernels, device
-selection and cross-device copies still need testing on NVIDIA hardware. The PTX checks on GitHub compile the
-kernels without executing them.
+**CUDA remains experimental and off by default.** Parts of the development version ran on an RTX 3090 and on two
+RTX 3060 Ti cards. Tests of device selection and copies between cards passed on a separate build. Some operator
+and gradient comparisons failed, and the combined changes still need a hardware run. Other GPU models remain
+untested. The [run log](../docs/tracking/nvidia-runs.md) lists the builds and results. The PTX checks on
+GitHub compile the kernels without executing them.
 
 ## Switching it on
 
@@ -46,13 +48,16 @@ The first use of the device prints a warning.
 
 ## Trying it
 
-This compares calls with PyTorch on the same NVIDIA GPU. The second Python environment uses the CUDA 12.6 wheel.
-The usual environment stays on the CPU. The new functionality awaits a hardware run.
+This compares calls with PyTorch on the same NVIDIA GPU. Use a Linux x86-64 environment with Python 3.12,
+NumPy and PyTorch 2.12.1 built for CUDA 12.6. The second environment below inherits those packages from
+the interpreter. The usual development environment keeps the CPU wheel.
 
 ```sh
 git clone https://github.com/contiloop/torch2rust && cd torch2rust
 cargo xtask setup
+uv venv --python "$(command -v python3.12)" --system-site-packages tests/nvidia/.venv
 uv sync --locked --project tests/nvidia
+tests/nvidia/.venv/bin/python -c 'import torch, numpy; assert torch.__version__ == "2.12.1+cu126" and torch.cuda.is_available()'
 TORCH2RUST_EXPERIMENTAL_CUDA=1 cargo test -p torch2rust-gpu --features cuda --test ops --test special_values
 TORCH2RUST_EXPERIMENTAL_CUDA=1 cargo test -p torch2rust-autograd -p torch2rust-gpu --features cuda --test gpu
 ```

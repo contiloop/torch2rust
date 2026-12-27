@@ -2,7 +2,12 @@
 name = "torch2rust-nvidia"
 version = "0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["pytest==9.*", "safetensors==0.*", "pyyaml==6.*"]
+dependencies = [
+    "pytest==9.*",
+    "safetensors==0.*",
+    "pyyaml==6.*",
+    "expecttest==0.*",
+]
 
 [tool.uv]
 package = false

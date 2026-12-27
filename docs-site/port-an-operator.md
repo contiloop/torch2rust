@@ -30,6 +30,25 @@ the kernel.
 
 ## 2. Write the test
 
+Start with PyTorch’s own list of examples. After `cargo xtask setup`, the first command shows the types that
+PyTorch lists for each device. It works before the new operator exists here. The other commands run PyTorch’s
+examples through both Python packages once the binding exists.
+
+```sh
+.venv/bin/python python/tests/opinfo.py --list nn.functional.silu
+cargo xtask python --debug
+PYTHONPATH=target/python-debug .venv/bin/python python/tests/opinfo.py nn.functional.silu --dtype all
+```
+
+Omit the names after `--list` for the whole table, or give a variant such as `nn.functional.pad.reflect`.
+The comparison defaults to `float32` on the CPU. Use `--device mps` or `--device cuda` on a machine with the
+corresponding device enabled. The table describes PyTorch’s tests. Only a comparison on the device tests our code.
+
+The runner checks results and kinds of errors for direct calls on dense tensors. An entry with a custom wrapper,
+such as `where`, needs a separate test that reproduces the wrapper. Write explicit tests for random draws,
+nonunique results, gradients, aliases of the result and overloads the examples miss. Add representative calls to
+`python/tests/test_opinfo.py` to keep running them in `verify`.
+
 The calls go into `tests/parity/suites/aten/pointwise.py`, a Python program for the real PyTorch. The gradient of `silu` is an
 operator of its own and has its own call:
 

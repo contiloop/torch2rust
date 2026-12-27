@@ -2,17 +2,19 @@
 
 Each entry: when it happens and what you see, what suffers, why it is not solved, what could solve it.
 
-## The integrated CUDA repairs still need NVIDIA tests
+## CUDA comparisons are incomplete
 
-- **When:** CUDA is experimental and off by default. Part of the earlier suite ran on an RTX 3090.
-  The Mac recorder checks commands without executing NVIDIA kernels.
-- **Suffers:** the merged kernels and asynchronous index errors need a fresh comparison with PyTorch 2.12.1.
-  Device visibility, copies between devices and training on the second GPU still need the Python tests
-  in `python/tests/test_cuda_devices.py` on a machine with two GPUs.
-- **Known difference:** for integer `minimum` and `maximum` with a narrower output, PyTorch CUDA converts
-  both operands before comparing them. torch2rust compares first. The CUDA suite reports these cases
-  separately, along with ambiguous writes to overlapping views. Review those counts with the NVIDIA results.
-- **Why not solved:** the hardware run described in `docs-site/cuda.md` needs an NVIDIA GPU.
+- **When:** a program switches on experimental CUDA. The [hardware runs](nvidia-runs.md) cover only parts
+  of the code on RTX 3090 and RTX 3060 Ti cards. CUDA is off by default.
+- **Suffers:** on `a09eea1` the NVIDIA comparisons found differences in padding gradients, derivatives of
+  `igamma` and `igammac`, indexing and the second derivative of `asinh`, among others.
+- **Why not solved:** the repair builds and the new operators have yet to run together on NVIDIA hardware.
+  Check the changed references against the original calls and repeat the comparisons and training before
+  deciding whether to enable CUDA by default. Run `python/tests/test_cuda_devices.py` on two GPUs for
+  device visibility, transfers and training on the second device. The Mac recorder can only check commands.
+- **Known difference:** for integer `minimum` and `maximum` with narrower outputs, PyTorch CUDA converts
+  the inputs before comparing them. torch2rust compares first. Inspect these cases and overlapping writes
+  separately in the CUDA results.
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
   above 4 million.
 

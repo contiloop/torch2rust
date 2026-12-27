@@ -141,6 +141,11 @@ of the operator or the other path says:
   for the same logical elements. Some empty group and batch normalization calls fail in PyTorch with
   `CUDA error: invalid configuration argument`. We keep the empty-input behavior and report those
   comparisons as skipped. CUDA remains off by default.
+- **Half-precision gradients of `tanh`.** PyTorch 2.12.1 on CUDA rounds the square of the saved
+  output before subtracting it from one. This can lose precision near either end of the range.
+  torch2rust computes the derivative in float32 and rounds the result. For the input −2, the exact
+  fraction check in `python/tests/test_gradient_precision.py` shows why the last bits can differ.
+  CUDA remains experimental and off by default.
 - **SiLU gradients in bfloat16.** With `create_graph=True` PyTorch rounds each intermediate tensor
   in the derivative. With the graph off it rounds the final result. Here each mode follows its own path.
 - **Pickling unsigned tensors.** PyTorch 2.12.1 can save uint16, uint32 and uint64 with `torch.save`,

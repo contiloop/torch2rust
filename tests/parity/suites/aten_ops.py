@@ -108,10 +108,16 @@ def is_tensor(value):
     return isinstance(value, dict) and "size" in value
 
 
+def storage_span(size, stride):
+    """Elements from the first address of a view through its last, including gaps."""
+    return 0 if 0 in size else 1 + sum((n - 1) * s for n, s in zip(size, stride, strict=True))
+
+
 def make(spec, device):
     dtype = getattr(torch, spec["dtype"])
     size, stride, offset = spec["size"], spec["stride"], spec["offset"]
-    count = 0 if 0 in size else 1 + offset + sum((n - 1) * s for n, s in zip(size, stride))
+    span = storage_span(size, stride)
+    count = offset + span if span else 0
     count = max(count, spec.get("storage", 0))
     if "value" in spec:
         if dtype.is_complex:
@@ -214,7 +220,28 @@ def in_float64(value):
     return dict(value, dtype="float64") if is_tensor(value) and value["dtype"] == "float32" else value
 
 
+def check_reference_buffers(call):
+    """Reject unsafe examples before dispatch, outside the operator error comparison."""
+    op = call["op"]
+    if op.partition(".")[0] not in ("rrelu_with_noise", "rrelu_with_noise_"):
+        return
+    args = call["args"]
+    if not args.get("training", False):
+        return
+    # PyTorch 2.12.1 _rrelu_with_noise_train in Activation.cpp writes input.numel()
+    # elements into output.contiguous() without resizing it, and uses a raw noise
+    # pointer starting at the view's offset. Expanded noise can have too few slots.
+    count = torch.Size(args["self"]["size"]).numel()
+    if "out" in args and torch.Size(args["out"]["size"]).numel() < count:
+        raise ValueError(f"{op}: out is too small for {count} training values")
+    noise = args["noise"]
+    shape = torch.Size(noise["size"])
+    if min(storage_span(shape, noise["stride"]), shape.numel()) < count:
+        raise ValueError(f"{op}: noise is too small for {count} training values")
+
+
 def run_as_it_is(call, device):
+    check_reference_buffers(call)
     name, _, overload = call["op"].partition(".")
     function = getattr(getattr(torch.ops.aten, name), overload or "default")
     arguments = {}
@@ -242,6 +269,9 @@ def run_as_it_is(call, device):
 
 def family(name, calls):
     calls = list(calls)
+    # Python and GPU tests also consume these descriptions without running this case.
+    for example in calls:
+        check_reference_buffers(example)
 
     def run():
         with warnings.catch_warnings():

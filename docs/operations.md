@@ -90,7 +90,7 @@ gh workflow run verify.yml --ref <branch>
 
 | job | shows |
 | --- | --- |
-| `verify checks` on macOS and Linux | format, lints, Rust public names, reference inventory, coverage tests, generated files and dependencies |
+| `verify checks` on macOS and Linux | format, lints, Rust public names, reference inventory, coverage tests, PyTorch comparisons and NVIDIA runner tests, generated files and dependencies |
 | `verify rust` on both | workspace tests including C programs, parity and documentation |
 | `verify python` on both | package tests, coverage, Python errors and type hints |
 | `instructions` | the kernels without vector instructions, with AVX2, and on one thread |
@@ -136,7 +136,10 @@ Append any of `smoke operators special gradients training python bench` or a job
 `gpu_ops.products` or `gpu_autograd_ops.unary`. Up to ten families run together, each with a 600 second limit and the same overall
 deadline. With no selection all run, measurements last and alone. Run the same command
 to resume within one instance and commit. Each finished job has a log and an exit file, including failures. A timeout
-is 124. The summary counts calls in the three parity suites. Other checks are reported by program. Unsupported calls
+is 124. The summary counts comparisons in the three parity suites, including repeat runs with matrix blocks disabled.
+A family with no calls or with every call skipped appears under `no_comparisons`. Inspect these entries before
+claiming coverage. A family that fails to print its counts fails the job. The separate device transfer test
+checks each move directly and reports its result as a program. Unsupported calls
 include the documented GPU exclusions and missing number types. The family logs name them. A mismatch fails the job
 and records the call. Exit 77 means no usable GPU. The workflow expects it only in `--dry` mode.
 Record real attempts, including incomplete ones, in [the run log](tracking/nvidia-runs.md).

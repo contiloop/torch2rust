@@ -38,6 +38,15 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                 "coverage tests",
                 Box::new(|| sh(".venv/bin/python", &["-m", "pytest", "-q", "port/test_names.py"])),
             ),
+            (
+                "PyTorch reference and NVIDIA runner tests",
+                Box::new(|| {
+                    sh(
+                        ".venv/bin/python",
+                        &["-m", "pytest", "-q", "-rs", "tests/parity", "tests/nvidia"],
+                    )
+                }),
+            ),
             ("port map", Box::new(|| portmap::run(true))),
             ("header for C", Box::new(|| header::run(true))),
             ("dependency direction", Box::new(deps::run)),

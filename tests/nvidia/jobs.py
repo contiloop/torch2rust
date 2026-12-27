@@ -13,7 +13,57 @@ from pathlib import Path
 RESULTS = Path("results")
 PYTHON = sys.executable
 FLAGS = ["--nocapture", "--test-threads=1", "--include-ignored"]
-SUITES = {"gpu_aten_ops": "ops", "gpu_ops": "ops", "gpu_autograd_ops": "gpu"}
+SUITES = ("gpu_aten_ops", "gpu_ops", "gpu_autograd_ops")
+
+# The two inventory checks load every family at once. The trial checks the inventory
+# against the individual jobs instead, before the bundle reaches a GPU.
+INVENTORY = {
+    "bin/ops": {"every_family_has_a_test"},
+    "bin/gpu": {"every_family_has_a_test", "every_gradient_is_compared"},
+    "bin/without_matrix_blocks": set(),
+}
+
+
+def tests_in(binary):
+    output = subprocess.check_output([binary, "--list"], text=True, timeout=20)
+    tests = {line.removesuffix(": test") for line in output.splitlines() if line.endswith(": test")}
+    assert tests, binary
+    return tests
+
+
+def kernel_jobs(names):
+    for binary, inventory in INVENTORY.items():
+        part = "gradients" if binary == "bin/gpu" else "operators"
+        for test in sorted(names[binary] - inventory):
+            command = [binary, "--exact", test]
+            if binary == "bin/gpu":
+                suite = "gpu_autograd_ops"
+                family = "moves" if test == "gradients_move_between_devices" else test
+                if not Path("calls", suite, family + ".json").exists():
+                    # Standalone tests such as the dropout mask construct their own inputs.
+                    yield part, test, command, 180, {}
+                    continue
+            elif "::" in test:
+                suite, family = test.split("::", 1)
+            else:
+                yield part, test, command, 180, {}
+                continue
+            prefix = "without_matrix_blocks." if binary == "bin/without_matrix_blocks" else ""
+            yield part, f"{prefix}{suite}.{family}", command, 600, {"TORCH2RUST_TEST_FAMILY": family}
+
+
+def check_coverage(plan, names):
+    assert len({job[1] for job in plan}) == len(plan), "duplicate job names"
+    for binary, inventory in INVENTORY.items():
+        covered = {command[-1] for _, _, command, _, _ in plan if command[0] == binary}
+        assert covered == names[binary] - inventory, (binary, covered ^ (names[binary] - inventory))
+    planned = {name for _, name, _, _, env in plan if "TORCH2RUST_TEST_FAMILY" in env}
+    for name in planned:
+        suite, family = name.split(".")[-2:]
+        assert Path("calls", suite, family + ".json").is_file(), name
+    for suite in SUITES:
+        for file in Path("calls", suite).glob("*.json"):
+            assert f"{suite}.{file.stem}" in planned, file
 
 
 def jobs():
@@ -23,24 +73,16 @@ def jobs():
     yield "smoke", "switch", ["bin/cuda_switch", "--skip", "with_the_feature::"], 30, {}
     yield "smoke", "first_use", ["bin/first_use"], 60, {}
     yield "smoke", "copies", [PYTHON, "tests/nvidia/check.py"], 60, {}
-    for suite, binary in SUITES.items():
-        part = "gradients" if binary == "gpu" else "operators"
-        if part == "gradients":
-            yield "special", "pytorch_special", [PYTHON, "tests/nvidia/check.py", "special"], 60, {}
-            yield "special", "special_values", ["bin/special_values"], 180, {}
-        for file in sorted(Path("calls", suite).glob("*.json")):
-            family = file.stem
-            test = family if binary == "gpu" else f"{suite}::{family}"
-            if family == "moves":
-                test = "gradients_move_between_devices"
-            yield part, f"{suite}.{family}", [f"bin/{binary}", "--exact", test], 600, {"TORCH2RUST_TEST_FAMILY": family}
-    for test in ("group_norm_of_a_frozen_input", "a_random_mask_applies_to_the_gradient", "long_attention_agrees_with_the_cpu"):
-        yield "gradients", test, ["bin/gpu", "--exact", test], 180, {}
+    yield from kernel_jobs({binary: tests_in(binary) for binary in INVENTORY})
+    yield "special", "pytorch_special", [PYTHON, "tests/nvidia/check.py", "special"], 60, {}
+    yield "special", "special_values", ["bin/special_values"], 180, {}
     for program in ("mnist_mlp", "mnist_cnn", "char_gpt", "c_mnist_mlp"):
         yield "training", program, [f"bin/{program}"], 600, {}
     yield "training", "python_epochs", [PYTHON, "python/tests/examples.py"], 900, {}
     yield "python", "bindings", [PYTHON, "-m", "pytest", "-v", "-rs", "python/tests/test_examples.py",
-                                 "python/tests/test_nn_module.py::test_to", "python/tests/test_module.py", "-k", "cuda"], 300, {}
+                                 "python/tests/test_nn_module.py::test_to", "python/tests/test_module.py",
+                                 "python/tests/test_opinfo.py", "python/tests/test_gradient_precision.py",
+                                 "-k", "cuda"], 300, {}
     yield "python", "copies_and_display", [PYTHON, "-m", "pytest", "-v", "-rs",
         "python/tests/test_numpy.py::test_a_tensor_on_the_gpu_is_no_array",
         "python/tests/test_repr.py::test_devices", "python/tests/test_tensor.py::test_copies_on_a_gpu",
@@ -55,10 +97,8 @@ def check(plan):
         if path.suffix in (".so", ".exe"):
             subprocess.run(["ldd", path], check=True)
             continue
-        output = subprocess.check_output([path, "--list"], text=True, timeout=20)
-        names[str(path)] = {line.removesuffix(": test") for line in output.splitlines() if line.endswith(": test")}
+        names[str(path)] = tests_in(path)
         print(path, len(names[str(path)]), "tests")
-        assert names[str(path)]
     for binary in ("cuda", "cuda_switch", "first_use"):
         subprocess.run(["bin/" + binary, "--skip", "with_the_feature::"], check=True, timeout=90)
     subprocess.run(["bin/mnist_mlp.exe", "--help"], check=True)
@@ -76,11 +116,7 @@ def check(plan):
             checked.add(command[1])
     for suite in SUITES:
         assert list(Path("calls", suite).glob("*.json"))
-    covered = {command[-1] for _, _, command, _, _ in plan if command[0] == "bin/gpu"}
-    assert names["bin/gpu"] - covered == {"every_gradient_is_compared", "every_family_has_a_test"}
-    for test in names["bin/ops"] - {"every_family_has_a_test"}:
-        suite, family = test.split("::")
-        assert Path("calls", suite, family + ".json").exists()
+    check_coverage(plan, names)
 
 
 def run(name, command, limit, env):
@@ -97,31 +133,43 @@ def run(name, command, limit, env):
             process.wait()
             code = 124
         print("seconds", round(time.monotonic() - start, 2), "exit", code, file=log)
-    (RESULTS / f"{name}.exit").write_text(f"{code}\n")
+    # A concurrent summary must never see a partially written exit code.
+    status = RESULTS / f"{name}.exit"
+    pending = status.with_suffix(".tmp")
+    pending.write_text(f"{code}\n")
+    pending.replace(status)
 
 
 def summarize(plan):
-    summary = dict(compared=0, equal=0, different=0, not_supported=0, crashed=[], failed=[], not_run=[], completed=[])
+    summary = dict(compared=0, equal=0, different=0, not_supported=0, crashed=[], failed=[], not_run=[],
+                   no_comparisons=[], completed=[])
     differences = []
-    for _, name, _, _, _ in plan:
+    for _, name, _, _, env in plan:
         status = RESULTS / f"{name}.exit"
         if not status.exists():
             summary["not_run"].append(name)
             continue
         code = int(status.read_text())
         log = (RESULTS / f"{name}.log").read_text(errors="replace")
+        counts = [tuple(map(int, match)) for match in re.findall(r"(\d+) calls, (\d+) skipped, (\d+) wrong", log)]
+        family = env.get("TORCH2RUST_TEST_FAMILY")
+        missing_counts = family and family != "moves" and not counts
         if code < 0 or code == 124:
             summary["crashed"].append(name)
-        elif code or "running 0 tests" in log or "skipped, because" in log:
+        elif code or missing_counts or "running 0 tests" in log or "skipped, because" in log:
             summary["failed"].append(name)
+        elif any(wrong for _, _, wrong in counts):
+            summary["failed"].append(name)
+        elif counts and all(total == skipped for total, skipped, _ in counts):
+            summary["no_comparisons"].append(name)
         else:
             summary["completed"].append(name)
-        for total, skipped, wrong in re.findall(r"(\d+) calls, (\d+) skipped, (\d+) wrong", log):
-            compared = int(total) - int(skipped)
+        for total, skipped, wrong in counts:
+            compared = total - skipped
             summary["compared"] += compared
-            summary["equal"] += compared - int(wrong)
-            summary["different"] += int(wrong)
-            summary["not_supported"] += int(skipped)
+            summary["equal"] += compared - wrong
+            summary["different"] += wrong
+            summary["not_supported"] += skipped
         for line in log.splitlines():
             if "different: {" in line:
                 differences.append(name + " " + line.split("different: ", 1)[1])
@@ -169,7 +217,9 @@ def main():
             summarize(plan)
     summary = summarize(plan)
     print(json.dumps(summary))
-    if selected.intersection(summary["crashed"] + summary["failed"] + summary["not_run"]):
+    if not selected.intersection(summary["completed"]) or selected.intersection(
+        summary["crashed"] + summary["failed"] + summary["not_run"]
+    ):
         raise SystemExit(1)
 
 

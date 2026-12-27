@@ -24,7 +24,8 @@ pub fn write_c(all: &[Operator]) -> Result<String> {
          typedef struct argument {\n    void* pointer;\n    size_t length;\n    int64_t integer;\n    \
          double number;\n    t2r_scalar scalar;\n} argument;\n\n\
          typedef void (*function)(void);\n\
-         typedef t2r_status (*caller)(function, const argument*);\n\n",
+         typedef struct caller {\n    t2r_status (*invoke)(function, const argument*);\n    \
+         size_t slots;\n} caller;\n\n",
     );
     let mut callers = Vec::new();
     for operator in operators(all) {
@@ -48,7 +49,8 @@ pub fn write_c(all: &[Operator]) -> Result<String> {
              return ((__typeof__(&{PREFIX}{name}))f)({});\n}}\n\n",
             values.join(", ")
         ));
-        callers.push(format!("    call_{name},\n"));
+        // Count the slots actually read by this C wrapper, including list lengths.
+        callers.push(format!("    {{call_{name}, {}}},\n", members.len()));
     }
     text.push_str("extern const caller callers[];\n");
     text.push_str(&format!("const caller callers[] = {{\n{}}};\n", callers.concat()));
