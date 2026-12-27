@@ -90,7 +90,7 @@ gh workflow run verify.yml --ref <branch>
 
 | job | shows |
 | --- | --- |
-| `verify checks` on macOS and Linux | format, lints, Rust public names, reference inventory, coverage tests, generated files and dependencies |
+| `verify checks` on macOS and Linux | format, lints, Rust public names, reference inventory, coverage tests, PyTorch comparisons and NVIDIA runner tests, generated files and dependencies |
 | `verify rust` on both | workspace tests including C programs, parity and documentation |
 | `verify python` on both | package tests, coverage, Python errors and type hints |
 | `instructions` | the kernels without vector instructions, with AVX2, and on one thread |

@@ -89,7 +89,7 @@ fi
 python=tests/nvidia/.venv/bin/python
 "$python" tests/nvidia/libdevice.py
 if (( dry )); then
-    "$python" -m pytest -q tests/nvidia/test_jobs.py
+    "$python" -m pytest -q -rs tests/parity tests/nvidia
     "$python" tests/nvidia/jobs.py --check
     for suite in gpu_aten_ops gpu_ops gpu_autograd_ops; do
         "$python" tests/nvidia/prepare.py "$suite" /tmp/check-calls
