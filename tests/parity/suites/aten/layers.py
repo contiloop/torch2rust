@@ -293,3 +293,27 @@ def nll_loss2d():
 
 
 ON_CPU = """mse_loss nll_loss2d_backward nll_loss_backward""".split()
+
+
+@with_own_choices
+def recurrent():
+    """Exercise both ATen sequence overloads and all four cells."""
+    for name, gates in [("rnn_relu", 1), ("rnn_tanh", 1), ("gru", 3), ("lstm", 4)]:
+        def tensor(*dims):
+            return T(dims, "float64")
+
+        hidden = tensor(2, 3)
+        hx = [hidden, tensor(2, 3)] if gates == 4 else hidden
+        weights = [tensor(3 * gates, 4), tensor(3 * gates, 3)]
+        biases = [tensor(3 * gates), tensor(3 * gates)]
+        for bias in [False, True]:
+            cell = dict(hx=hx, w_ih=weights[0], w_hh=weights[1],
+                        b_ih=biases[0] if bias else None, b_hh=biases[1] if bias else None)
+            yield call(name + "_cell", "cpu", input=tensor(2, 4), **cell)
+            yield call(name + "_cell", "cpu", input=tensor(2, 5), **cell)
+            h = tensor(1, 2, 3)
+            seq = dict(hx=[h, tensor(1, 2, 3)] if gates == 4 else h,
+                       params=weights + (biases if bias else []), has_biases=bias,
+                       num_layers=1, dropout=0.0, train=True, bidirectional=False)
+            yield call(name + ".input", "cpu", input=tensor(2, 3, 4), batch_first=True, **seq)
+            yield call(name + ".data", "cpu", data=tensor(4, 4), batch_sizes=V([2, 1, 1]), **seq)
