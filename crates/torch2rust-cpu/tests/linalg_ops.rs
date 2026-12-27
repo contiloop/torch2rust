@@ -66,7 +66,13 @@ fn public_linalg_matches_pytorch() {
     torch2rust_cpu::register();
     for case in Suite::load("cpu_linalg").cases {
         let actual = run(&case);
-        if let Some(error) = &case.error {
+        // The suite verifies the positive rounded MKL pivot on the all-ones
+        // block. Our exact subtraction must still report the singularity.
+        if case.args["rounded_pivot"] == true && case.op == "cholesky" {
+            let err = actual.unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::LinAlg);
+            assert!(err.to_string().contains("Batch element 1"), "{err}");
+        } else if let Some(error) = &case.error {
             assert_eq!(error, "_LinAlgError", "{}", case.name);
             let err = actual.unwrap_err();
             assert_eq!(err.kind(), ErrorKind::LinAlg, "{}: {err}", case.name);
@@ -75,7 +81,12 @@ fn public_linalg_matches_pytorch() {
                 assert!(err.to_string().contains("error code: 3"), "{err}");
             }
         } else {
-            let expected = &case.outputs[0];
+            let expected = if case.args["rounded_pivot"] == true {
+                assert_eq!(case.op, "cholesky_ex");
+                &case.outputs[1] // LU and Cholesky share the exact second pivot here.
+            } else {
+                &case.outputs[0]
+            };
             let value = actual.unwrap_or_else(|err| panic!("{}: {err}", case.name));
             if let Some(stride) = case.args.get("stride") {
                 assert_eq!(serde_json::json!(value.strides().as_slice()), *stride, "{}", case.name);

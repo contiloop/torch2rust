@@ -27,7 +27,11 @@ fn public_solves_and_decompositions() {
             _ => continue,
         };
         compared += 1;
-        if let Some(error) = case.error {
+        if case.args["rounded_pivot"] == true {
+            // A positive rounded MKL pivot cannot make the all-ones block invertible.
+            assert_eq!(case.op, "cholesky");
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::LinAlg);
+        } else if let Some(error) = case.error {
             assert_eq!(error, "_LinAlgError");
             assert_eq!(result.unwrap_err().kind(), ErrorKind::LinAlg);
         } else {

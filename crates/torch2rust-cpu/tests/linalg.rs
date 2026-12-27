@@ -465,6 +465,10 @@ fn check_eig<T: EigenField>()
 where
     Complex<T::Real>: Field<Real = T::Real>,
 {
+    // With f64 on ARM, the nearly zero trailing block can stall the double shift.
+    let mut ones = Owned::<T>::zeros(35, 35);
+    ones.as_mut().fill(T::ONE);
+    check_eig_of(&ones, "ones", 100.0);
     let mut numbers = Numbers(8);
     for n in SIZES {
         check_eig_of(&numbers.matrix::<T>(n, n), "random", 100.0);

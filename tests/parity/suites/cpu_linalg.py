@@ -25,6 +25,23 @@ def lu_product(a):
     return p @ l @ u
 
 
+def rounded_cholesky_pivot(a):
+    """Check the MKL exception to the exact zero pivot, keeping its measured factor."""
+    result = torch.linalg.cholesky_ex(a)
+    if result.info[1].item() != 0:
+        return False
+    # For this block det = 1*1 - 1*1 = 0 exactly. The Cholesky and LU
+    # updates both subtract 1*1 from 1. A positive last diagonal of L
+    # certifies that POTRF instead factored a nearby positive-definite matrix.
+    assert torch.backends.mkl.is_available()
+    assert torch.equal(a[1], torch.ones_like(a[1]))
+    assert result.L[1, 1, 1].real.item() > 0
+    torch.testing.assert_close(result.L @ result.L.mH, a)
+    torch.testing.assert_close(torch.linalg.cholesky(a), result.L)
+    assert torch.linalg.lu_factor_ex(a).info[1].item() != 0
+    return True
+
+
 def cases():
     for dtype in (torch.float32, torch.float64, torch.complex64, torch.complex128):
         z = 1 + 1j if dtype.is_complex else 1
@@ -66,9 +83,23 @@ def cases():
             inputs = {"a": singular}
             if op == "solve":
                 inputs["b"] = b
-            yield Case(f"singular {op} {dtype}", op, getattr(torch.linalg, op), inputs, fails=True)
+            rounded = op == "cholesky" and rounded_cholesky_pivot(singular)
+            metadata = {"rounded_pivot": rounded}
+            yield Case(f"singular {op} {dtype}", op, getattr(torch.linalg, op), inputs, metadata,
+                       fails=not rounded)
+            info = getattr(torch.linalg, op + "_ex")
+            # Preserve the observed POTRF info. Only for a verified rounded pivot,
+            # also record the exact zero pivot measured by LU on the same input.
             yield Case(f"info {op} {dtype}", op + "_ex",
-                       lambda *args, fn=getattr(torch.linalg, op + "_ex"): fn(*args).info, inputs)
+                       lambda *args, fn=info, extra=rounded: (
+                           (fn(*args).info, torch.linalg.lu_factor_ex(args[0]).info) if extra else fn(*args).info
+                       ), inputs, metadata)
+        indefinite = singular.clone()
+        indefinite[1, 1, 1] = -1
+        yield Case(f"indefinite cholesky {dtype}", "cholesky", torch.linalg.cholesky,
+                   {"a": indefinite}, fails=True)
+        yield Case(f"indefinite info {dtype}", "cholesky_ex",
+                   lambda a: torch.linalg.cholesky_ex(a).info, {"a": indefinite})
         yield Case(f"rank one {dtype}", "rank_one",
                    lambda a: torch.linalg.eig(a).eigenvalues.abs().sort().values,
                    {"a": torch.ones(70, 70, dtype=dtype)})

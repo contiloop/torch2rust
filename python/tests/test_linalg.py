@@ -4,6 +4,7 @@
 import pytest
 import torch
 import torch2rust
+from suites.cpu_linalg import rounded_cholesky_pivot
 
 
 def check(actual, expected):
@@ -68,6 +69,22 @@ def test_singular_batch(op):
         with pytest.raises(m.linalg.LinAlgError, match="Batch element 1"):
             getattr(m.linalg, op)(*args)
         return getattr(m.linalg, op + "_ex")(*args).info
+
+    actual = invoke(torch2rust)
+    if op == "cholesky":
+        a = torch.tensor([[[2., 0.], [0., 2.]], [[1., 1.], [1., 1.]]])
+        if rounded_cholesky_pivot(a):
+            check(actual, torch.linalg.lu_factor_ex(a).info)
+            return
+    check(actual, invoke(torch))
+
+
+def test_indefinite_cholesky_batch():
+    def invoke(m):
+        a = m.tensor([[[2., 0.], [0., 2.]], [[1., 1.], [1., -1.]]])
+        with pytest.raises(m.linalg.LinAlgError, match="Batch element 1"):
+            m.linalg.cholesky(a)
+        return m.linalg.cholesky_ex(a).info
 
     check(invoke(torch2rust), invoke(torch))
 

@@ -421,7 +421,7 @@ fn real_schur<R: Real>(
         budget -= 1;
         let mut x = h.at(last, last);
         let mut y = h.at(last - 1, last - 1);
-        let mut w = h.at(last, last - 1) * h.at(last - 1, last);
+        let mut factors = (h.at(last, last - 1), h.at(last - 1, last));
         // Unusual shifts, where the usual ones go round in a circle.
         if iteration == 10 {
             shifted = shifted + x;
@@ -431,9 +431,10 @@ fn real_schur<R: Real>(
             let s = Real::abs(h.at(last, last - 1)) + Real::abs(h.at(last - 1, last - 2));
             x = number(0.75) * s;
             y = x;
-            w = number(-0.4375) * s * s;
+            factors = (number(-0.4375) * s, s);
         }
         if iteration == 30 {
+            let w = factors.0 * factors.1;
             let mut s = (y - x) / number(2.0);
             s = s * s + w;
             if s > zero {
@@ -448,7 +449,7 @@ fn real_schur<R: Real>(
                 shifted = shifted + s;
                 x = number(0.964);
                 y = x;
-                w = x;
+                factors = (x, R::ONE);
             }
         }
         iteration = if iteration == 40 { 0 } else { iteration + 1 };
@@ -460,7 +461,23 @@ fn real_schur<R: Real>(
             let own = h.at(m, m);
             r = x - own;
             let s = y - own;
-            p = (r * s - w) / h.at(m + 1, m) + h.at(m, m + 1);
+            // A rank-deficient matrix can leave a tiny trailing block even after
+            // scaling the input. When both products underflow, divide first to
+            // preserve the direction of the double-shift reflector. The split
+            // test above bounds the divisor away from zero.
+            let below = h.at(m + 1, m);
+            let (u, v) = factors;
+            let w = u * v;
+            let rs = r * s;
+            let quotient = if Real::abs(rs).max(Real::abs(w)) < R::SAFE_MIN {
+                let ratio = |a: R, b: R| {
+                    if Real::abs(a) < Real::abs(b) { (a / below) * b } else { (b / below) * a }
+                };
+                ratio(r, s) - ratio(u, v)
+            } else {
+                (rs - w) / below
+            };
+            p = quotient + h.at(m, m + 1);
             q = h.at(m + 1, m + 1) - own - r - s;
             r = h.at(m + 2, m + 1);
             let sum = Real::abs(p) + Real::abs(q) + Real::abs(r);
