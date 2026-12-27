@@ -191,3 +191,37 @@ fn operators_without_a_formula_get_a_node_that_fails() {
     // The type of a result may allow no gradient.
     assert!(code.contains("set_history(only_differentiable([Some(&result)]), &node)?;"));
 }
+
+#[test]
+fn attention_mixed_results_keep_scalar_positions_and_saved_lengths() {
+    let mut selection = Selection::stage1();
+    for name in [
+        "_scaled_dot_product_flash_attention",
+        "_scaled_dot_product_cudnn_attention",
+        "_scaled_dot_product_fused_attention_overrideable",
+        "_efficient_attention_forward",
+        "_cudnn_attention_forward",
+    ] {
+        if !selection.operators.iter().any(|n| n == name) {
+            selection.operators.push(name.to_owned());
+        }
+    }
+    let codegen = Codegen::new(model(), &selection).unwrap();
+    let grad = codegen.autograd().unwrap();
+    for field in ["max_q", "max_k", "max_seqlen_batch_q", "max_seqlen_batch_k"] {
+        assert!(grad.contains(&format!("grad_fn.{field}.set({field})")), "{field}");
+        assert!(grad.contains(&format!("self.{field}.get()")), "{field}");
+    }
+    for (name, count) in
+        [("_scaled_dot_product_flash_attention", 9), ("_efficient_attention_forward", 6)]
+    {
+        let op = codegen.operators.iter().find(|op| op.rust_name == name).unwrap();
+        let outputs = torch2rust_codegen::c::functions::new_results(op);
+        assert_eq!(outputs.len(), count);
+        let result_types: Vec<_> = outputs.iter().map(|(_, _, ty)| ty.owned().unwrap()).collect();
+        assert_eq!(&result_types[4..6], ["i64", "i64"]);
+    }
+    codegen.aten().unwrap();
+    codegen.python().unwrap();
+    codegen.boxed().unwrap();
+}

@@ -104,6 +104,11 @@ tuples! {
     (A: V, B: W);
     (A: V, B: W, C: X);
     (A: V, B: W, C: X, D: Y);
+    (A: V, B: W, C: X, D: Y, E: Z);
+    (A: V, B: W, C: X, D: Y, E: Z, F: Q);
+    (A: V, B: W, C: X, D: Y, E: Z, F: Q, G: R);
+    (A: V, B: W, C: X, D: Y, E: Z, F: Q, G: R, H: S);
+    (A: V, B: W, C: X, D: Y, E: Z, F: Q, G: R, H: S, I: T);
 }
 
 macro_rules! numbers {

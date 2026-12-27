@@ -195,7 +195,7 @@ fn output(name: &str, ty: &Ty) -> Result<Vec<(String, String)>> {
     })
 }
 
-fn write_function(w: &mut Writer, operator: &Operator, with_result: bool) -> Result<()> {
+pub(super) fn write_function(w: &mut Writer, operator: &Operator, with_result: bool) -> Result<()> {
     let func = &operator.f.func;
     let mut declarations = Vec::new();
     let mut values = Vec::new();

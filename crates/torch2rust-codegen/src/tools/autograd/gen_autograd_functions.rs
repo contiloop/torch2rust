@@ -41,6 +41,12 @@ fn scope(info: &DifferentiabilityInfo, derivative: &Derivative) -> Scope {
             scope.insert(&attribute.name, Value::new(length, Ty::Int, Form::Owned));
             continue;
         }
+        if is_output && attribute.ty == Ty::Int {
+            // Sequence lengths returned by attention become available only after dispatch.
+            let value = format!("*self.{name}.get().expect(\"saved integer output\")");
+            scope.insert(&attribute.name, Value::new(value, Ty::Int, Form::Owned));
+            continue;
+        }
         let value = match &attribute.ty {
             Ty::Tensor => Value::new(name, Ty::Tensor, Form::Borrowed),
             ty if ty.is_tensor_like() => Value::new(name, ty.clone(), Form::Place),
@@ -104,8 +110,13 @@ pub fn write_node(
     if !variables.is_empty() {
         w.line(format!("pub saved: Mutex<{op}Saved>,"));
     }
-    for (attribute, _) in &values {
-        w.line(format!("pub {}: {},", variable(&attribute.name), attribute.ty.owned()?));
+    for (attribute, is_output) in &values {
+        let ty = if *is_output && attribute.ty == Ty::Int {
+            "::std::sync::OnceLock<i64>".to_owned()
+        } else {
+            attribute.ty.owned()?
+        };
+        w.line(format!("pub {}: {ty},", variable(&attribute.name)));
     }
     for (name, _) in lists.clone() {
         w.line(format!("pub {}: usize,", derived_variable(name, "size")));

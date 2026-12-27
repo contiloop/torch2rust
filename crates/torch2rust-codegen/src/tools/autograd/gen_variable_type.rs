@@ -646,6 +646,17 @@ pub fn write_kernel(
         if save_after_dispatch {
             write_node_creation(w, definitions, operator, plan)?;
         }
+        // Publish scalar outputs before attaching the node to any tensor.
+        for save in plan.saves.iter().filter(|s| {
+            s.is_output && s.attribute.ty == Ty::Int && length_of_output(s.attribute).is_none()
+        }) {
+            let field = variable(&save.attribute.name);
+            let result = variable(&save.attribute.expr);
+            ensure!(results.contains(&result), "unknown integer result {result} of {name}");
+            w.line("if let Some(grad_fn) = &grad_fn {");
+            w.line(format!("grad_fn.{field}.set({result}).expect(\"integer output saved once\");"));
+            w.line("}");
+        }
         // Arguments are references already, and results are not.
         let reference = if is_inplace { "" } else { "&" };
         // The optional workspace is not one of the differentiable outputs.
@@ -948,6 +959,10 @@ fn write_node_creation(
     for save in plan.saves.iter().filter(|save| !is_saved_variable(&save.attribute.ty)) {
         let SavedAttribute { name: field, ty, expr } = save.attribute;
         if save.is_output && length_of_output(save.attribute).is_some() {
+            continue;
+        }
+        if save.is_output && *ty == Ty::Int {
+            fields.push(format!("{}: ::std::sync::OnceLock::new()", variable(field)));
             continue;
         }
         ensure!(!save.is_output, "{op} saves the result {field}, which is no tensor");
