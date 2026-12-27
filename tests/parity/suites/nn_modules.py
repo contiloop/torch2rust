@@ -554,6 +554,13 @@ def normalize_vectors():
     yield from unary("functional", "normalize", options, [(3, 4), (2, 3, 4), (0, 3)])
 
 
+def normalize_matrices():
+    for shape, dim in [((2, 3), (0, 1)), ((2, 3, 4), (0, -1))]:
+        for result in unary("functional", "normalize", [{"p": "nuc", "dim": dim}], [shape]):
+            result.args["only_on"] = "cpu"
+            yield result
+
+
 def cases(*, include_mps=True):
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
     for family in families + [transformers, convolutions, poolings, batch_norms]:
@@ -605,3 +612,4 @@ def cases(*, include_mps=True):
         yield result
     for name in ("UpsamplingNearest2d", "UpsamplingBilinear2d"):
         yield case("module", name, {"size": (3, 8)}, tensors, ["input"])
+    yield from normalize_matrices()

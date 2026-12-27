@@ -85,3 +85,67 @@ def test_normalize_error(case):
     with pytest.raises(type(expected.value)) as actual:
         error_case(torch2rust, case)
     assert str(actual.value) == str(expected.value)
+
+
+def nuclear_case(m, batched, dim, out):
+    x = m.tensor([[3., 1., 0.], [-1., 2., 1.]], dtype=m.float64)
+    if batched:
+        x = m.stack([x, x * 2], dim=1)
+    if out:
+        result = m.nn.functional.normalize(x, "nuc", dim, out=x)
+        assert result is x
+        return result
+    x.requires_grad_()
+    y = m.nn.functional.normalize(x, p="nuc", dim=dim)
+    y.backward(m.ones_like(y))
+    return y, x.grad
+
+
+@pytest.mark.parametrize("batched,dim", [(False, None), (False, (0, 1)), (True, (0, -1))])
+@pytest.mark.parametrize("out", [False, True])
+def test_normalize_nuclear(batched, dim, out):
+    expected = nuclear_case(torch, batched, dim, out)
+    check_values(expected, nuclear_case(torch2rust, batched, dim, out))
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+@pytest.mark.parametrize("order,dim,dtype", [
+    ("nuc", (0, 1), "int64"), ("nuc", (0, 1), "float16"), ("nuc", (1, -1), "float32"),
+    ("nuc", 0, "float32"), ("nuc", (), "float32"), ("bad", None, "float32"),
+    ("fro", (0, 1, 2), "float32"),
+])
+def test_normalize_string_error(device, order, dim, dtype):
+    if device == "mps" and not all(m.mps.is_available() for m in (torch, torch2rust)):
+        pytest.skip("MPS unavailable")
+
+    def run(m):
+        x = m.ones(2, 3, dtype=getattr(m, dtype), device=device)
+        return m.nn.functional.normalize(x, order, dim)
+
+    with pytest.raises(RuntimeError) as expected:
+        run(torch)
+    with pytest.raises(type(expected.value)) as actual:
+        run(torch2rust)
+    assert str(actual.value) == str(expected.value)
+
+
+@pytest.mark.parametrize("order", [2, "fro"])
+def test_normalize_mps_out(order):
+    if not all(m.mps.is_available() for m in (torch, torch2rust)):
+        pytest.skip("MPS unavailable")
+
+    def run(m):
+        x = m.tensor([[3., -4.], [0., 0.]], device="mps")
+        out = m.empty_like(x)
+        assert m.nn.functional.normalize(x, order, (0, 1), out=out) is out
+        return out
+
+    check_values(run(torch), run(torch2rust))
+
+
+def test_normalize_nuclear_batched_none():
+    with pytest.raises(RuntimeError) as expected:
+        torch.nn.functional.normalize(torch.ones(2, 3, 4), "nuc", None)
+    with pytest.raises(type(expected.value)) as actual:
+        torch2rust.nn.functional.normalize(torch2rust.ones(2, 3, 4), "nuc", None)
+    assert str(actual.value) == str(expected.value)

@@ -508,6 +508,10 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
         "normalize" => {
             let defaults = F::NormalizeOpts::default();
             let dims = options.json.get("dim").map(|_| options.integers("dim"));
+            if options.json["p"] == "nuc" {
+                let eps = options.number("eps", defaults.eps);
+                return F::try_normalize_str(x, "nuc", dims.as_deref(), eps, None);
+            }
             let opts = F::NormalizeOpts {
                 p: options.number("p", defaults.p),
                 dim: dims.as_deref().unwrap_or(defaults.dim),
