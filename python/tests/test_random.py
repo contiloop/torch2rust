@@ -10,6 +10,18 @@ import torch2rust
 from compare import both_have_mps, same, to_torch
 
 
+def test_uniform_initialization_rounding():
+    # A non-power-of-two fan-in exposes rounding in the affine transform.
+    def run(m):
+        generator = m.Generator().manual_seed(481)
+        bound = 1 / math.sqrt(6)
+        weights = m.empty(4, 3, 2).uniform_(-bound, bound, generator=generator)
+        bias = m.empty(6).uniform_(-bound, bound, generator=generator)
+        return weights, bias, m.rand(4, generator=generator)
+
+    same(run, works=True, tolerance=(0, 0))
+
+
 @pytest.mark.parametrize("scramble,seed", [(False, None), (True, 42), (True, None)])
 def test_sobol_stream(scramble, seed):
     def run(m):
