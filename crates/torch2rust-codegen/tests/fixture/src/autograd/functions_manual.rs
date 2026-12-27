@@ -12,6 +12,16 @@ use torch2rust_c10::{
 
 include!(concat!(env!("OUT_DIR"), "/functions_manual.rs"));
 
+// This runtime only has double tensors. Evaluate the generated formula at that precision.
+pub fn nll_loss2d_jvp(
+    tangent: Tensor,
+    weight: Option<&Tensor>,
+    _reduction: i64,
+    evaluate: impl FnOnce(Tensor, Option<&Tensor>) -> Result<Tensor>,
+) -> Result<Tensor> {
+    evaluate(tangent, weight)
+}
+
 /// The places of the gradients of one argument.
 #[derive(Debug, Clone, Copy)]
 pub struct IndexRange {
