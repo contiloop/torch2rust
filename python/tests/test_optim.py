@@ -148,9 +148,62 @@ def test_options_of_later_stages(option):
         torch2rust.optim.Adam(parameters(torch2rust), **{option: True})
 
 
-def test_tensor_as_learning_rate():
-    with pytest.raises(NotImplementedError, match="lr"):
-        torch2rust.optim.Adam(parameters(torch2rust), lr=torch2rust.tensor(0.1))
+@pytest.mark.parametrize("name", ["SGD", "Adam", "AdamW"])
+@pytest.mark.parametrize("mode", ["default", "foreach", "fused"])
+def test_tensor_as_learning_rate(name, mode):
+    def run(m):
+        p = m.nn.Parameter(m.ones(3, dtype=m.float64))
+        lr = m.tensor(0.125, dtype=m.float64)
+        options = {} if mode == "default" else {mode: True}
+        opt = getattr(m.optim, name)([p], lr=lr, **options)
+        sched = m.optim.lr_scheduler.StepLR(opt, 2, gamma=0.5)
+        results = []
+        for _ in range(4):
+            p.grad = p.detach() * 0.25
+            opt.step()
+            sched.step()
+            assert opt.param_groups[0]["lr"] is lr
+            results.append((p.detach().clone(), lr.clone(), sched.get_last_lr()))
+        return results, opt.state_dict()
+
+    same(run, works=name == "SGD" or mode != "foreach")
+
+
+@pytest.mark.parametrize("name", ["SGD", "Adam", "AdamW"])
+def test_invalid_tensor_lr(name):
+    same(lambda m: getattr(m.optim, name)(parameters(m), lr=m.ones(2)))
+
+
+@pytest.mark.parametrize("tensor_lr", [False, True])
+@pytest.mark.parametrize("skip", [False, True])
+def test_fused_adagrad(tensor_lr, skip):
+    def run(m):
+        params = [m.tensor([1.0, -2.0]), m.tensor([0.25])]
+        grads = [p * 0.25 for p in params]
+        sums = [m.ones_like(p) for p in params]
+        steps = [m.tensor(2.0), m.tensor(4.0)]
+        m._fused_adagrad_(
+            params, grads, sums, steps, lr=m.tensor(0.125) if tensor_lr else 0.125,
+            lr_decay=0.1, weight_decay=0.01, eps=1e-8, maximize=True,
+            grad_scale=m.tensor(2.0), found_inf=m.tensor(float(skip)),
+        )
+        return params, grads, sums, steps
+
+    same(run, works=True)
+
+
+def test_foreach_optimizer_updates():
+    def run(m):
+        params = [m.tensor([1.0, -2.0]), m.tensor([0.25])]
+        grads = m._foreach_mul(params, [0.125, 0.25])
+        sums = [m.ones_like(p) for p in params]
+        m._foreach_addcmul_(sums, grads, grads, value=0.5)
+        denom = m._foreach_sqrt(sums)
+        m._foreach_add_(denom, 1e-6)
+        m._foreach_addcdiv_(params, grads, denom, value=-0.01)
+        return params, grads, sums, denom
+
+    same(run, works=True)
 
 
 def test_closure():

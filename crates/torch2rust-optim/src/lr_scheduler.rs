@@ -15,6 +15,17 @@ use std::f64::consts::PI;
 use torch2rust_aten::{Dict, IValue};
 use torch2rust_c10::{Result, torch_check_value, torch_error, torch_warn};
 
+/// Explanation shared by the native scheduler and the Python KeyError.
+pub fn missing_initial_lr(i: usize) -> String {
+    format!(
+        "param 'initial_lr' is not specified in param_groups[{i}] when resuming \
+         scheduler with last_epoch >= 0.\n\
+         This typically happens when:\n\
+         1. You're trying to resume training from a checkpoint but haven't properly loaded the optimizer state\n\
+         2. You're using last_epoch >= 0 for a fresh training run (not recommended)"
+    )
+}
+
 /// Deprecation warning emitted when `epoch` is passed to `scheduler.step(epoch)`.
 pub const EPOCH_DEPRECATION_WARNING: &str = "The epoch parameter in `scheduler.step()` was not necessary and is being \
      deprecated where possible. Please use `scheduler.step()` to step the \
@@ -480,11 +491,7 @@ impl BaseScheduler {
         } else {
             for i in 0..n {
                 if optimizer.group_extra(i, "initial_lr").is_none() {
-                    return Err(torch_error!(
-                        Key,
-                        "param 'initial_lr' is not specified in param_groups[{i}] when resuming \
-                         scheduler with last_epoch >= 0."
-                    ));
+                    return Err(torch_error!(Key, "{}", missing_initial_lr(i)));
                 }
             }
         }
@@ -841,6 +848,10 @@ impl LRScheduler for StepLR {
     fn try_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
         let (step_size, gamma) = (self.step_size, self.gamma);
         self.base.run_step(optimizer, None, |b, opt, closed| {
+            torch_check_value!(
+                step_size != 0 || (b.last_epoch == 0 && !closed),
+                "division by zero"
+            );
             Ok(if closed {
                 formulas::step_lr_closed_form(&b.base_lrs, b.last_epoch, step_size, gamma)
             } else {
@@ -856,6 +867,10 @@ impl LRScheduler for StepLR {
     ) -> Result<()> {
         let (step_size, gamma) = (self.step_size, self.gamma);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
+            torch_check_value!(
+                step_size != 0 || (b.last_epoch == 0 && !closed),
+                "division by zero"
+            );
             Ok(if closed {
                 formulas::step_lr_closed_form(&b.base_lrs, b.last_epoch, step_size, gamma)
             } else {
@@ -867,6 +882,10 @@ impl LRScheduler for StepLR {
     fn try_update_lr(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
         let (step_size, gamma) = (self.step_size, self.gamma);
         self.base.run_update_lr(optimizer, epoch, |b, opt, closed| {
+            torch_check_value!(
+                step_size != 0 || (b.last_epoch == 0 && !closed),
+                "division by zero"
+            );
             Ok(if closed {
                 formulas::step_lr_closed_form(&b.base_lrs, b.last_epoch, step_size, gamma)
             } else {
@@ -882,6 +901,7 @@ impl LRScheduler for StepLR {
     fn initial_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
         let (step_size, gamma) = (self.step_size, self.gamma);
         self.base.run_initial_step(optimizer, |b, opt, _| {
+            torch_check_value!(step_size != 0 || b.last_epoch == 0, "division by zero");
             Ok(formulas::step_lr_get_lr(&opt.lrs(), b.last_epoch, step_size, gamma))
         })
     }
@@ -1518,6 +1538,7 @@ impl LRScheduler for CosineAnnealingLR {
     fn try_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
         let (t_max, eta_min) = (self.t_max, self.eta_min);
         self.base.run_step(optimizer, None, |b, opt, closed| {
+            torch_check_value!(t_max != 0 || (b.is_initial && !closed), "division by zero");
             Ok(if closed {
                 formulas::cosine_annealing_lr_closed_form(&b.base_lrs, b.last_epoch, t_max, eta_min)
             } else {
@@ -1541,6 +1562,7 @@ impl LRScheduler for CosineAnnealingLR {
     ) -> Result<()> {
         let (t_max, eta_min) = (self.t_max, self.eta_min);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
+            torch_check_value!(t_max != 0 || (b.is_initial && !closed), "division by zero");
             Ok(if closed {
                 formulas::cosine_annealing_lr_closed_form(&b.base_lrs, b.last_epoch, t_max, eta_min)
             } else {
@@ -1560,6 +1582,7 @@ impl LRScheduler for CosineAnnealingLR {
     fn try_update_lr(&mut self, optimizer: &mut dyn OptimAccess, epoch: Option<i64>) -> Result<()> {
         let (t_max, eta_min) = (self.t_max, self.eta_min);
         self.base.run_update_lr(optimizer, epoch, |b, opt, closed| {
+            torch_check_value!(t_max != 0 || (b.is_initial && !closed), "division by zero");
             Ok(if closed {
                 formulas::cosine_annealing_lr_closed_form(&b.base_lrs, b.last_epoch, t_max, eta_min)
             } else {

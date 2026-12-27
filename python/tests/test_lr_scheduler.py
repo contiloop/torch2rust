@@ -6,12 +6,12 @@ import warnings
 import pytest
 import torch
 import torch2rust
-from compare import MODULES, check, same
+from compare import MODULES, TOLERANCES, check, same
 from suite import compare_all
 
 
 def test_schedules_200_steps():
-    compare_all("optim_lr_scheduler")
+    compare_all("optim_lr_scheduler", tolerance=TOLERANCES["torch.float64"])
 
 
 def test_custom_subclass():
@@ -55,6 +55,10 @@ def test_warnings_category_and_text():
             warnings.simplefilter("always")
             if scenario == "before_opt":
                 sched.step()
+                sched.step()
+            elif scenario == "normal":
+                opt.step()
+                sched.step()
             elif scenario == "epoch_arg":
                 opt.step()
                 sched.step(3)
@@ -65,7 +69,7 @@ def test_warnings_category_and_text():
                 sched.step()
         return [(w.category.__name__, str(w.message)) for w in caught]
 
-    for scenario in ("before_opt", "epoch_arg", "get_lr_outside", "overridden_step"):
+    for scenario in ("before_opt", "normal", "epoch_arg", "get_lr_outside", "overridden_step"):
         expected = collect(torch, scenario)
         actual = collect(torch2rust, scenario)
         assert actual == expected, f"{scenario}: {actual!r} != {expected!r}"
@@ -154,34 +158,61 @@ def test_errors(make):
     same(lambda m: type(make(m)).__name__)
 
 
-def test_multisteplr_counter_save_load_both_directions():
+@pytest.mark.parametrize("name", ["StepLR", "CosineAnnealingLR"])
+@pytest.mark.parametrize("epoch", [None, 3])
+def test_zero_period(name, epoch):
+    for m in MODULES:
+        opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))])
+        sched = getattr(m.optim.lr_scheduler, name)(opt, 0)
+        opt.step()
+        with warnings.catch_warnings(), pytest.raises(ZeroDivisionError):
+            warnings.simplefilter("ignore")
+            sched.step(epoch)
+
+
+def test_missing_initial_lr():
+    def message(m):
+        opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))])
+        with pytest.raises(KeyError) as caught:
+            m.optim.lr_scheduler.StepLR(opt, 2, last_epoch=1)
+        return caught.value.args
+
+    same(message, works=True)
+
+
+@pytest.mark.parametrize("source,target", [MODULES, MODULES[::-1]])
+def test_multisteplr_counter_save_load_both_directions(source, target):
     import collections
     import io
 
-    p_pt = torch.nn.Parameter(torch.zeros(2))
-    opt_pt = torch.optim.SGD([p_pt], lr=0.1)
-    sched_pt = torch.optim.lr_scheduler.MultiStepLR(opt_pt, milestones=[2, 5, 5], gamma=0.5)
-    for _ in range(3):
-        opt_pt.step()
-        sched_pt.step()
+    def make(m, milestones, gamma):
+        p = m.nn.Parameter(m.zeros(2))
+        p.grad = m.ones_like(p)
+        opt = m.optim.SGD([p], lr=0.1, momentum=0.9)
+        return opt, m.optim.lr_scheduler.MultiStepLR(opt, milestones, gamma)
 
-    # PyTorch -> torch2rust
+    def advance(opt, sched, steps):
+        rates = []
+        for _ in range(steps):
+            opt.step()
+            sched.step()
+            rates.append((sched.get_last_lr()[0], opt.param_groups[0]["lr"]))
+        return rates
+
+    milestones = [2, 5, 5, 7]
+    ref = make(torch, milestones, 0.5)
+    expected = advance(*ref, 9)
+    opt, sched = make(source, milestones, 0.5)
+    rates = advance(opt, sched, 3)
     buf = io.BytesIO()
-    torch.save(sched_pt.state_dict(), buf)
-    loaded_t2r = torch2rust.load(io.BytesIO(buf.getvalue()), weights_only=True)
-    assert isinstance(loaded_t2r["milestones"], collections.Counter)
-    assert dict(loaded_t2r["milestones"]) == {2: 1, 5: 2}
-
-    p_t2r = torch2rust.nn.Parameter(torch2rust.zeros(2))
-    opt_t2r = torch2rust.optim.SGD([p_t2r], lr=0.1)
-    sched_t2r = torch2rust.optim.lr_scheduler.MultiStepLR(opt_t2r, milestones=[1], gamma=0.1)
-    sched_t2r.load_state_dict(loaded_t2r)
-    opt_t2r.load_state_dict(torch2rust.load(io.BytesIO(io.BytesIO().getvalue()), weights_only=True)) if False else None
-
-    # torch2rust -> PyTorch
-    buf2 = io.BytesIO()
-    torch2rust.save(sched_t2r.state_dict(), buf2)
-    loaded_pt = torch.load(io.BytesIO(buf2.getvalue()), weights_only=True)
-    assert isinstance(loaded_pt["milestones"], collections.Counter)
-    assert dict(loaded_pt["milestones"]) == {2: 1, 5: 2}
-    assert loaded_pt["last_epoch"] == sched_pt.last_epoch
+    source.save((opt.state_dict(), sched.state_dict()), buf)
+    buf.seek(0)
+    opt_state, sched_state = target.load(buf, weights_only=True)
+    assert isinstance(sched_state["milestones"], collections.Counter)
+    assert sched_state["milestones"] == ref[1].milestones
+    opt, sched = make(target, [1], 0.1)
+    opt.load_state_dict(opt_state)
+    sched.load_state_dict(sched_state)
+    rates.extend(advance(opt, sched, 6))
+    assert rates == expected
+    check(ref[0].state_dict()["state"], opt.state_dict()["state"])

@@ -405,3 +405,16 @@ fn warns_when_scheduler_step_precedes_optimizer_step() {
         ws[0].message
     );
 }
+
+#[test]
+fn zero_period_fails_on_the_first_update() {
+    let _turn = turn();
+    let mut opt = AnyOpt::new("SGD");
+    let mut step = StepLR::new(opt.access(), 0, 0.1);
+    let mut cosine = CosineAnnealingLR::new(opt.access(), 0, 0.0);
+    opt.step();
+    for scheduler in [&mut step as &mut dyn LRScheduler, &mut cosine] {
+        assert!(scheduler.try_step(opt.access()).is_err());
+        assert!(scheduler.try_step_epoch(opt.access(), Some(3)).is_err());
+    }
+}

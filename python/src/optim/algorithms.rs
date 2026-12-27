@@ -17,7 +17,7 @@ use crate::utils::python_numbers::{
     check_double, check_long, is_bool, unpack_double, unpack_index,
 };
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -121,7 +121,24 @@ fn read_options<A: PythonAlgorithm>(options: &Bound<'_, PyDict>) -> PyResult<A> 
     let mut dict = Dict::with_capacity(names.len());
     for (name, key) in names {
         if let Some(value) = options.get_item(key)? {
-            let value = option_value(name, &value)?;
+            // The group keeps the original tensor. Re-read it on each step so that
+            // in-place changes from a scheduler or the caller take effect.
+            let value = if *name == "lr" && is_tensor(&value) {
+                let enabled = |key: &str| -> PyResult<bool> {
+                    options.get_item(key)?.map_or(Ok(false), |v| v.is_truthy())
+                };
+                if A::NAME != "SGD" && enabled("foreach")? && !enabled("capturable")? {
+                    return Err(PyValueError::new_err(
+                        "lr as a Tensor is not supported for capturable=False and foreach=True",
+                    ));
+                }
+                if value.call_method0("numel")?.extract::<usize>()? != 1 {
+                    return Err(PyValueError::new_err("Tensor lr must be 1-element"));
+                }
+                IValue::Double(value.call_method0("item")?.extract()?)
+            } else {
+                option_value(name, &value)?
+            };
             // An option that is on or off can be any object that is true or false.
             let is_flag = matches!(*name, "nesterov" | "maximize" | "amsgrad");
             dict.insert(*name, if is_flag { IValue::Bool(is_true(&value)) } else { value });

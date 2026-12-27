@@ -15,12 +15,13 @@ use crate::utils::python_arg_parser::{CallArguments, PythonArgs};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{
     PyKeyError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,
+    PyZeroDivisionError,
 };
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyTuple, PyType};
 use std::collections::BTreeMap;
-use torch2rust_optim::lr_scheduler::{EPOCH_DEPRECATION_WARNING, formulas};
+use torch2rust_optim::lr_scheduler::{EPOCH_DEPRECATION_WARNING, formulas, missing_initial_lr};
 
 pub static LR_SCHEDULER: KnownClass = KnownClass::new();
 pub static REDUCE_LR_ON_PLATEAU: KnownClass = KnownClass::new();
@@ -196,10 +197,7 @@ pub(crate) fn base_init(
         for (i, g) in groups.try_iter()?.enumerate() {
             let g = g?;
             if !g.contains("initial_lr")? {
-                return Err(PyKeyError::new_err(format!(
-                    "param 'initial_lr' is not specified in param_groups[{i}] when resuming \
-                     scheduler with last_epoch >= 0."
-                )));
+                return Err(PyKeyError::new_err(missing_initial_lr(i)));
             }
         }
     }
@@ -477,6 +475,9 @@ fn step_lr_get_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opt = slf.getattr("optimizer")?;
     let last_epoch: i64 = slf.getattr("last_epoch")?.extract()?;
     let step_size: i64 = slf.getattr("step_size")?.extract()?;
+    if step_size == 0 && last_epoch != 0 {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     let gamma: f64 = slf.getattr("gamma")?.extract()?;
     let cur = param_groups_val_list(&opt, "lr")?;
     if let Some(lrs) = try_floats(&cur)? {
@@ -498,6 +499,9 @@ fn step_lr_closed_form<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let base_lrs = slf.getattr("base_lrs")?;
     let last_epoch: i64 = slf.getattr("last_epoch")?.extract()?;
     let step_size: i64 = slf.getattr("step_size")?.extract()?;
+    if step_size == 0 {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     let gamma: f64 = slf.getattr("gamma")?.extract()?;
     if let Some(lrs) = try_floats(&base_lrs)? {
         return floats_to_py(
@@ -869,6 +873,9 @@ fn cosine_lr_get_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let step_count: i64 = slf.getattr("_step_count")?.extract()?;
     let is_initial = slf.getattr("_is_initial")?.is_truthy()?;
     let t_max: i64 = slf.getattr("T_max")?.extract()?;
+    if t_max == 0 && !is_initial {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     let eta_min: f64 = slf.getattr("eta_min")?.extract()?;
     if let (Some(blrs), Some(lrs)) = (try_floats(&base_lrs)?, try_floats(&cur)?) {
         return floats_to_py(
@@ -909,6 +916,9 @@ fn cosine_lr_closed_form<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> 
     let base_lrs = slf.getattr("base_lrs")?;
     let last_epoch: i64 = slf.getattr("last_epoch")?.extract()?;
     let t_max: i64 = slf.getattr("T_max")?.extract()?;
+    if t_max == 0 {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     let eta_min: f64 = slf.getattr("eta_min")?.extract()?;
     if let Some(blrs) = try_floats(&base_lrs)? {
         return floats_to_py(
