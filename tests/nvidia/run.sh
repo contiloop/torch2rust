@@ -88,6 +88,8 @@ if [[ ! -f installed ]]; then
 fi
 python=tests/nvidia/.venv/bin/python
 "$python" tests/nvidia/libdevice.py
+# Check the library the C programs load, independently of Rust and Python.
+bin/cuda.exe with
 if (( dry )); then
     "$python" -m pytest -q -rs tests/parity tests/nvidia
     "$python" tests/nvidia/jobs.py --check

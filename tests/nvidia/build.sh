@@ -35,7 +35,7 @@ for line in open("target/programs.json"):
         shutil.copy(item["executable"], "target/nvidia/bin/" + name)
 PY
 cp target/release/deps/libtorch2rust_c.so "$bundle/bin/"
-for source in examples/c/mnist_mlp.c crates/torch2rust-capi/tests/programs/mnist_steps.c; do
+for source in examples/c/mnist_mlp.c crates/torch2rust-capi/tests/programs/{mnist_steps,cuda}.c; do
     cc -std=c11 -O2 -Icrates/torch2rust-capi/include "$source" -L"$bundle/bin" -ltorch2rust_c -lm -pthread \
         -o "$bundle/bin/$(basename "$source" .c).exe"
 done
