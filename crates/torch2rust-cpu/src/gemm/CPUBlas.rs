@@ -3,7 +3,6 @@
 //   partial aten/src/ATen/native/CPUBlas.h (missing: gemm<Half>, gemm<BFloat16>, gemm<complex>, gemm_batched, brgemm, brgemm_release, pack, could_pack)
 //   partial aten/src/ATen/native/CPUBlas.cpp (missing: gemm<Half>, gemm<BFloat16>, gemm<complex>, gemm_batched, Brgemm, Pack)
 //   partial aten/src/ATen/native/cpu/BlasKernel.cpp (missing: gemm_core_<Half>, gemm_core_<BFloat16>, gemm_core_<complex>, cpublas_gemm_no_downcast_impl, axpy<bool>)
-//   merged  aten/src/ATen/native/TransposeType.h
 
 //! The interface of BLAS, with matrices stored by columns, and the loops for integers.
 //!
@@ -17,14 +16,7 @@ use std::num::Wrapping;
 use std::ops::{Add, Mul};
 use torch2rust_c10::Result;
 
-/// Whether a matrix is used as it is or transposed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TransposeType {
-    NoTranspose,
-    Transpose,
-    /// Transposed and conjugated, which is the same for real numbers.
-    ConjTranspose,
-}
+pub use torch2rust_aten::native::linear_algebra_utils::TransposeType;
 
 /// A matrix by columns, `ld` elements apart, seen through `trans` with this size.
 ///

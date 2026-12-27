@@ -343,6 +343,33 @@ fn call_optimizers(dtype: ScalarType) -> Result<()> {
             None,
         )?;
     }
+    let steps = [numbers(&[])];
+    ops::_fused_adagrad_::call(
+        &state(true),
+        &state(true),
+        &state(true),
+        &steps,
+        0.1,
+        0.01,
+        0.0,
+        1e-8,
+        false,
+        None,
+        None,
+    )?;
+    ops::_fused_adagrad__tensor_lr::call(
+        &state(true),
+        &state(true),
+        &state(true),
+        &steps,
+        &numbers(&[]),
+        0.1,
+        0.01,
+        1e-8,
+        true,
+        None,
+        None,
+    )?;
     Ok(())
 }
 
