@@ -70,8 +70,9 @@ impl ParamState for AdaptiveState {
     fn from_dict(values: &Dict, param: &Tensor) -> Result<Self> {
         let mut state = Self::from_own_dict(values)?;
         for (key, value) in values.iter() {
-            if key.to_str() != "step" {
-                state.0.insert(key.to_str(), cast(value, param)?);
+            let key = key.try_to_str()?;
+            if key != "step" {
+                state.0.insert(key, cast(value, param)?);
             }
         }
         Ok(state)
@@ -94,6 +95,7 @@ impl ParamState for AdaptiveState {
 }
 
 pub(crate) fn check_mode(
+    name: &str,
     foreach: Option<bool>,
     differentiable: bool,
     capturable: bool,
@@ -103,9 +105,14 @@ pub(crate) fn check_mode(
         return Err(torch_error!(Assertion, "_foreach ops don't support autograd"));
     }
     if capturable && !param.is_cuda() {
+        let devices = if name == "RMSprop" {
+            "['cuda', 'xpu', 'hpu', 'privateuseone', 'xla']"
+        } else {
+            "['cuda', 'xpu', 'hpu', 'privateuseone']"
+        };
         return Err(torch_error!(
             Assertion,
-            "If capturable=True, params and state_steps must be on supported devices"
+            "If capturable=True, params and state_steps must be on supported devices: {devices}."
         ));
     }
     Ok(())

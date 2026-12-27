@@ -26,7 +26,7 @@ use torch2rust::optim::{AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, RMSpropO
 use torch2rust::{Dict, IValue};
 use torch2rust_autograd::{enable_grad, no_grad};
 use torch2rust_optim::Algorithm;
-use torch2rust_optim::optimizer::{ParamState, update_params};
+use torch2rust_optim::optimizer::{ParamState, update_params_with_defaults};
 
 // Python's constructor order can differ from insertion order in defaults and checkpoints.
 fn argument_index<A: Algorithm>(key: &str, index: usize) -> usize {
@@ -300,13 +300,14 @@ fn update<'py, A: PythonAlgorithm>(
     }
     let state = slf.getattr(intern!(py, "state"))?;
     for group in param_groups(slf)? {
-        update_group::<A>(&group, &state)?;
+        update_group::<A>(slf, &group, &state)?;
     }
     Ok(loss)
 }
 
 /// Updates the parameters of a group. What the optimizer remembers for each is in the dictionary `state`.
 fn update_group<A: PythonAlgorithm>(
+    slf: &Bound<'_, PyAny>,
     group: &Bound<'_, PyDict>,
     state: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
@@ -328,10 +329,16 @@ fn update_group<A: PythonAlgorithm>(
         return Ok(());
     }
     let opts: A = read_options(group)?;
-    let states = without_gil(py, || {
+    let defaults = if A::NAME == "Adagrad" && states.iter().any(Option::is_none) {
+        read_options::<A>(slf.getattr("defaults")?.cast::<PyDict>()?)?
+    } else {
+        opts
+    };
+    // PyTorch initializes buffers before checking the step mode. They remain visible on error.
+    let (states, outcome) = without_gil(py, || {
         let _guard = no_grad();
-        update_params(&opts, &params, &mut states)?;
-        Ok(states)
+        let outcome = update_params_with_defaults(&opts, &defaults, &params, &mut states);
+        Ok((states, outcome))
     })?;
     // Later steps change the same tensors, so mostly there is nothing to write.
     for ((object, own), new) in dicts.into_iter().zip(states) {
@@ -342,7 +349,7 @@ fn update_group<A: PythonAlgorithm>(
         };
         write_state(&own, &new)?;
     }
-    Ok(())
+    outcome.or_raise()
 }
 
 fn read_state<S: ParamState>(values: &Bound<'_, PyDict>) -> PyResult<S> {

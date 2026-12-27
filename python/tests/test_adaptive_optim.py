@@ -43,10 +43,11 @@ def checkpoint(m, params, opt):
     return file.getvalue()
 
 
-def resume(m, name, data):
+def resume(m, name, data, legacy=False):
     params, state = m.load(io.BytesIO(data), weights_only=True)
-    for values in state["state"].values():
-        values["step"] = int(values["step"].item())
+    if legacy:
+        for values in state["state"].values():
+            values["step"] = int(values["step"].item())
     opt = getattr(m.optim, name)(params)
     opt.load_state_dict(state)
     return params, opt
@@ -63,10 +64,10 @@ def test_updates(name, dtype, foreach, fused):
     check(ref[1].state_dict(), own[1].state_dict())
     for i in range(12):
         check(advance(torch, *ref, i), advance(torch2rust, *own, i))
-        if i == 5:
+        if i in (5, 8):
             a, b = checkpoint(torch, *ref), checkpoint(torch2rust, *own)
-            own = resume(torch2rust, name, a)
-            ref = resume(torch, name, b)
+            own = resume(torch2rust, name, a, legacy=i == 8)
+            ref = resume(torch, name, b, legacy=i == 8)
             check(ref[1].state_dict(), own[1].state_dict())
 
 
@@ -97,3 +98,59 @@ def test_diagnostics(name):
     import torch2rust
 
     assert diagnostics(torch, name) == diagnostics(torch2rust, name)
+
+
+def added_group(m):
+    first = m.tensor([0.4, 0.5])
+    later = m.tensor([0.8, 0.6])
+    opt = m.optim.Adagrad([first], initial_accumulator_value=0.25)
+    opt.add_param_group({"params": [later], "initial_accumulator_value": 0.75})
+    before = list(opt.state_dict()["state"])
+    later.grad = m.ones_like(later)
+    opt.step()
+    return before, later, opt.state_dict()
+
+
+def test_adagrad_late_group():
+    import torch2rust
+    from compare import check
+
+    check(added_group(torch), added_group(torch2rust))
+
+
+def differentiate(m, name):
+    x = m.tensor([1.5, -0.5], dtype=m.float64, requires_grad=True)
+    p = x.clone()
+    grad = m.tensor([0.3, -0.6], dtype=m.float64, requires_grad=True)
+    p.grad = grad
+    opt = getattr(m.optim, name)([p], differentiable=True, foreach=False, eps=0.1)
+    opt.step()
+    return p.detach(), m.autograd.grad(p.sum(), (x, grad))
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_differentiable(name):
+    import torch2rust
+    from compare import check
+
+    check(differentiate(torch, name), differentiate(torch2rust, name))
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_invalid_step_modes(name):
+    import torch2rust
+    from compare import check
+
+    def run(m, options):
+        p = m.tensor([1.0])
+        p.grad = m.ones_like(p)
+        opt = getattr(m.optim, name)([p], **options)
+        with pytest.raises(AssertionError) as error:
+            opt.step()
+        return str(error.value), p, opt.state_dict()
+
+    cases = [dict(foreach=True, differentiable=True)]
+    if name != "Adagrad":
+        cases.append(dict(capturable=True))
+    for case in cases:
+        check(run(torch, case), run(torch2rust, case))

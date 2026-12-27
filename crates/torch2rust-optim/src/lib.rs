@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/__init__.py (missing: every optimizer but SGD, Adam and AdamW, lr_scheduler, swa_utils)
+//   partial torch/optim/__init__.py (missing: remaining optimizer classes and functional APIs)
 
 //! Optimizers.
 //!

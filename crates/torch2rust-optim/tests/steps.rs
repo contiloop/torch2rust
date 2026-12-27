@@ -38,6 +38,9 @@ fn options<A: Algorithm>(given: &Value) -> Result<A> {
 macro_rules! with_algorithm {
     ($name:expr, $call:ident($($argument:expr),*)) => {
         match $name {
+            "Adagrad" => $call::<torch2rust_optim::AdagradOpts>($($argument),*),
+            "Adadelta" => $call::<torch2rust_optim::AdadeltaOpts>($($argument),*),
+            "RMSprop" => $call::<torch2rust_optim::RMSpropOpts>($($argument),*),
             "SGD" => $call::<SGDOpts>($($argument),*),
             "Adam" => $call::<AdamOpts>($($argument),*),
             "AdamW" => $call::<AdamWOpts>($($argument),*),
