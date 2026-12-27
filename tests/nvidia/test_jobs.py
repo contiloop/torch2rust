@@ -33,7 +33,8 @@ def test_resume_and_report(tmp_path, monkeypatch):
             raise AssertionError("a crash must fail the run")
         report = json.loads((jobs.RESULTS / "summary.json").read_text())
         assert report == dict(compared=4, equal=3, different=1, not_supported=1, crashed=["crash", "hang"],
-                              failed=["bad"], not_run=["omitted"], no_comparisons=[], completed=["good", "later"])
+                              failed=["bad"], not_run=["omitted"], no_comparisons=[], completed=["good", "later"],
+                              skipped_tests={})
         assert (jobs.RESULTS / "differences.txt").read_text() == "bad {1}"
         assert (jobs.RESULTS / "hang.exit").read_text().strip() == "124"
         monkeypatch.setattr(jobs, "run", lambda *args: sys.exit("repeated a finished job"))
@@ -130,3 +131,16 @@ def test_family_device_slots_respect_the_existing_visibility_order():
         assert jobs.family_devices(count, visible) == [None] * 10
     with pytest.raises(ValueError, match="CUDA_VISIBLE_DEVICES"):
         jobs.family_devices(2, "3")
+
+
+def test_command_skips_are_reported_without_hiding_a_missing_gpu(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    plan = []
+    for name, reason in (("commands", "requires MPS"), ("missing", "because this machine has no GPU for torch2rust")):
+        jobs.run(name, [sys.executable, "-c", f"print('test empty ... skipped, {reason}')"], 5, {})
+        plan.append(("smoke", name, [], 5, {}))
+    report = jobs.summarize(plan)
+    assert report["skipped_tests"] == {"commands": ["test empty ... skipped, requires MPS"],
+                                       "missing": ["test empty ... skipped, because this machine has no GPU for torch2rust"]}
+    assert report["failed"] == ["missing"]

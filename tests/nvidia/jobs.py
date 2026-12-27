@@ -149,7 +149,7 @@ def run(name, command, limit, env):
 
 def summarize(plan):
     summary = dict(compared=0, equal=0, different=0, not_supported=0, crashed=[], failed=[], not_run=[],
-                   no_comparisons=[], completed=[])
+                   no_comparisons=[], completed=[], skipped_tests={})
     differences = []
     for _, name, _, _, env in plan:
         status = RESULTS / f"{name}.exit"
@@ -158,6 +158,9 @@ def summarize(plan):
             continue
         code = int(status.read_text())
         log = (RESULTS / f"{name}.log").read_text(errors="replace")
+        skips = [line for line in log.splitlines() if "skipped, requires " in line or "skipped, because " in line]
+        if skips:
+            summary["skipped_tests"][name] = skips
         counts = [tuple(map(int, match)) for match in re.findall(r"(\d+) calls, (\d+) skipped, (\d+) wrong", log)]
         family = env.get("TORCH2RUST_TEST_FAMILY")
         missing_counts = family and family != "moves" and not counts
