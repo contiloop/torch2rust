@@ -102,3 +102,42 @@ def test_recurrent_errors(name, gates):
     import torch2rust
 
     assert diagnostics(torch, name, gates) == diagnostics(torch2rust, name, gates)
+
+
+def gate_grad(m):
+    x = m.tensor([(i - 32) / 8 for i in range(64)], dtype=m.float16, requires_grad=True)
+    weights = m.tensor([(i + 1) / 37 for i in range(64)], dtype=x.dtype)
+    (x.sigmoid() * weights).sum().backward()
+    return x.grad
+
+
+def test_half_sigmoid_gate_gradient():
+    import torch2rust
+    from compare import check
+
+    check(gate_grad(torch), gate_grad(torch2rust), tolerance=(0, 0))
+
+
+def packed_gru_grad(m, dtype):
+    def values(shape, period=17):
+        count = 1
+        for n in shape:
+            count *= n
+        middle = period // 2
+        data = [((i * 37 + 11) % period - middle) / (middle / 2) for i in range(count)]
+        return m.tensor(data, dtype=getattr(m, dtype)).reshape(shape)
+
+    # The last two time steps have the same active batch. Both the intermediate
+    # output and the final state contribute to the gradient of the earlier step.
+    leaves = [values(shape).requires_grad_() for shape in [(4, 4), (1, 2, 3), (9, 4), (9, 3)]]
+    outputs = m.gru(leaves[0], m.tensor([2, 1, 1]), leaves[1], leaves[2:], False, 1, 0.0, True, False)
+    m.autograd.backward(outputs, [values(t.shape, 19) for t in outputs])
+    return [leaf.grad for leaf in leaves]
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_packed_gru_grad(dtype):
+    import torch2rust
+    from compare import check
+
+    check(packed_gru_grad(torch, dtype), packed_gru_grad(torch2rust, dtype))

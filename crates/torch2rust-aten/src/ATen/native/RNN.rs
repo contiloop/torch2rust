@@ -40,8 +40,15 @@ fn add(a: &Tensor, b: &Tensor) -> Result<Tensor> {
 }
 
 impl Weights<'_> {
-    fn step(&self, mode: Mode<'_>, x: &Tensor, h: &Tensor, c: Option<&Tensor>) -> Result<State> {
-        let i = ops::linear::call(x, self.ih, self.bi)?;
+    fn step(
+        &self,
+        mode: Mode<'_>,
+        x: &Tensor,
+        h: &Tensor,
+        c: Option<&Tensor>,
+        projected: bool,
+    ) -> Result<State> {
+        let i = if projected { x.shallow_clone() } else { ops::linear::call(x, self.ih, self.bi)? };
         let g = ops::linear::call(h, self.hh, self.bh)?;
         let width = self.hh.try_size(0)? / mode.gates();
         let part = |t: &Tensor, k: i64| ops::narrow::call(t, 1, k * width, width);
@@ -156,7 +163,7 @@ impl Weights<'_> {
                 "weight_{label} first dim must be {gates} * hidden_size = {expected}, but got {got}"
             );
         }
-        self.step(mode, x, h, c)
+        self.step(mode, x, h, c, false)
     }
 }
 
@@ -208,38 +215,66 @@ impl Sequence<'_> {
             for direction in 0..directions {
                 let index = layer * directions + direction;
                 let weights = &weights[index as usize];
+                // One CPU projection makes the weight gradient a single product
+                // over all time steps, including the shrinking packed batches.
+                let projected = data.is_cpu();
+                let inputs = if projected {
+                    ops::linear::call(&data, weights.ih, weights.bi)?
+                } else {
+                    data.shallow_clone()
+                };
                 let mut hy = ops::select::call(h, 0, index)?;
                 let mut cy = c.map(|t| ops::select::call(t, 0, index)).transpose()?;
                 let mut ys = Vec::new();
+                let mut finished_h = Vec::new();
+                let mut finished_c = Vec::new();
+                let mut active = batch;
                 for step in 0..steps {
                     let time = if direction == 0 { step } else { steps - 1 - step };
-                    if let Some(ranges) = ranges {
+                    let input = if let Some(ranges) = ranges {
                         let (offset, n) = ranges[time as usize];
-                        let input = ops::narrow::call(&data, 0, offset, n)?;
-                        let active = |t: &Tensor| ops::narrow::call(t, 0, 0, n);
-                        // The tail holds final states in forward order, initial states in reverse.
-                        let restore = |next: Tensor, old: &Tensor| -> Result<Tensor> {
-                            if batch == n {
-                                Ok(next)
-                            } else {
-                                ops::cat::call(&[next, ops::narrow::call(old, 0, n, batch - n)?], 0)
+                        // Preserve the recurrent edge when the batch does not change:
+                        // an extra slice changes the accumulation order of GRU gradients.
+                        if n < active {
+                            let shrink =
+                                |t: &Tensor, finished: &mut Vec<Tensor>| -> Result<Tensor> {
+                                    if direction == 0 {
+                                        finished.push(ops::narrow::call(t, 0, n, active - n)?);
+                                    }
+                                    ops::narrow::call(t, 0, 0, n)
+                                };
+                            hy = shrink(&hy, &mut finished_h)?;
+                            if let Some(cell) = &cy {
+                                cy = Some(shrink(cell, &mut finished_c)?);
                             }
-                        };
-                        let (next, cell) = weights.step(
-                            mode,
-                            &input,
-                            &active(&hy)?,
-                            cy.as_ref().map(active).transpose()?.as_ref(),
-                        )?;
-                        ys.push(next.shallow_clone());
-                        hy = restore(next, &hy)?;
-                        if let (Some(next), Some(old)) = (cell, cy.as_ref()) {
-                            cy = Some(restore(next, old)?);
+                        } else if n > active {
+                            let grow = |t: &Tensor, initial: &Tensor| -> Result<Tensor> {
+                                let initial = ops::select::call(initial, 0, index)?;
+                                let extra = ops::narrow::call(&initial, 0, active, n - active)?;
+                                ops::cat::call(&[t.shallow_clone(), extra], 0)
+                            };
+                            hy = grow(&hy, h)?;
+                            if let (Some(cell), Some(initial)) = (&cy, c) {
+                                cy = Some(grow(cell, initial)?);
+                            }
                         }
+                        active = n;
+                        ops::narrow::call(&inputs, 0, offset, n)?
                     } else {
-                        let input = ops::select::call(&data, 0, time)?;
-                        (hy, cy) = weights.step(mode, &input, &hy, cy.as_ref())?;
-                        ys.push(hy.shallow_clone());
+                        ops::select::call(&inputs, 0, time)?
+                    };
+                    (hy, cy) = weights.step(mode, &input, &hy, cy.as_ref(), projected)?;
+                    ys.push(hy.shallow_clone());
+                }
+                if !finished_h.is_empty() {
+                    let finish = |mut parts: Vec<Tensor>, last: Tensor| {
+                        parts.push(last);
+                        parts.reverse();
+                        ops::cat::call(&parts, 0)
+                    };
+                    hy = finish(finished_h, hy)?;
+                    if let Some(cell) = cy {
+                        cy = Some(finish(finished_c, cell)?);
                     }
                 }
                 if direction != 0 {

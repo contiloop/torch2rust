@@ -444,8 +444,18 @@ macro_rules! floating_kernels {
 
 floating_kernels! {
     mse_kernel, "mse_cpu", SquaredDifference;
-    sigmoid_backward_kernel, "sigmoid_backward_cpu", SigmoidBackward;
+    sigmoid_backward_opmath, "sigmoid_backward_cpu", SigmoidBackward;
     tanh_backward_kernel, "tanh_backward_cpu", TanhBackward;
+}
+
+// PyTorch's Half sigmoid backward rounds the subtraction and each
+// multiplication in Half. BFloat16 and tanh backward use float opmath.
+pub fn sigmoid_backward_kernel(iter: &mut TensorIterator) -> Result<()> {
+    if iter.common_dtype() == ScalarType::Half {
+        use torch2rust_c10::f16;
+        return binary_kernel(iter, grain::SIMPLE, |grad: f16, y: f16| grad * (f16::ONE - y) * y);
+    }
+    sigmoid_backward_opmath(iter)
 }
 
 #[derive(Clone, Copy)]
