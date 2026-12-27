@@ -8,6 +8,8 @@
 
 #[path = "support/glue.rs"]
 mod glue;
+#[path = "support/linalg.rs"]
+mod linalg;
 mod support;
 
 use glue::{OPERATORS, call_c};
@@ -55,8 +57,21 @@ aten_ops_tests!(torch2rust::register, InC(AtenOps { has_all_types: false }));
 fn generators_and_the_others() {
     torch2rust::register();
     for case in &Suite::load("capi_ops").cases {
-        compare(case, &InC(AtenOps { has_all_types: false }));
+        let c = InC(AtenOps { has_all_types: false });
+        if case.name == "linear_algebra" {
+            compare(case, &linalg::LinearAlgebra(c));
+        } else {
+            compare(case, &c);
+        }
     }
+}
+
+#[test]
+fn linear_algebra_through_rust() {
+    torch2rust::register();
+    let suite = Suite::load("capi_ops");
+    let case = suite.cases.iter().find(|case| case.name == "linear_algebra").unwrap();
+    compare(case, &linalg::LinearAlgebra(AtenOps { has_all_types: false }));
 }
 
 /// Check the C conversion and list ownership against the same call through Rust.

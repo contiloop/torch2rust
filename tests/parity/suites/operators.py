@@ -29,6 +29,6 @@ def makers(*groups):
             group, order, name = line.split()
             if group in groups:
                 selected.append((int(order), family.stem, name))
-    suite = "aten" if groups[0] == "late" else groups[0]
+    suite = "aten" if groups[0] in ("late", "capi") else groups[0]
     for _, family, name in sorted(selected):
         yield getattr(import_module(f"suites.{suite}.{family}"), name)

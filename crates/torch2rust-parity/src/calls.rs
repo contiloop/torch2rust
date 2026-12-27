@@ -24,6 +24,9 @@ pub trait Setting {
         call_operator(name, arguments)
     }
 
+    /// Choose the same representative for non-unique factors before comparing every element.
+    fn align_factors(&self, _call: &Value, _actual: &mut Value, _expected: &Value) {}
+
     /// Whether the result differs from PyTorch on purpose. Every case needs its reason in the code.
     fn is_known_difference(&self, family: &str, call: &Value, expected: &Value) -> bool;
 
@@ -448,6 +451,7 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         if let Err(error) = setting.synchronize() {
             actual = json!({"error": error.kind().python_name(), "message": error.message()});
         }
+        setting.align_factors(call, &mut actual, expected);
         if let Some(what) = difference(call, &actual, expected, setting) {
             if setting.accepts(call, &actual, expected) {
                 leave_out(call, setting.reason(call, Some(&actual), expected));

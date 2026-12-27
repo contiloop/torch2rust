@@ -14,7 +14,7 @@ import json
 import random
 
 import torch
-from suites import aten_ops
+from suites import aten_ops, operators
 from suites.aten_ops import T, call, dtype, family
 
 convert_others = aten_ops.convert
@@ -247,3 +247,6 @@ def cases():
     yield family("result_types", result_types())
     yield family("without_ordinary_calls", without_ordinary_calls())
     yield family("others", others())
+    # CPU families with explicit out buffers for each overload.
+    for make_calls in operators.makers("capi"):
+        yield family(make_calls.__name__, make_calls())

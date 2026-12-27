@@ -3,3 +3,4 @@ aten 60 matrices
 aten 70 einsums
 cpu 100 matrices
 gpu 50 products
+capi 1140 linear_algebra
