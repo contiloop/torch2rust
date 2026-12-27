@@ -25,7 +25,10 @@ impl Codegen<'_> {
     pub fn python_functions(&self) -> Result<Vec<PythonFunction<'_>>> {
         let mut functions = Vec::new();
         for module in MODULES {
-            let operators = self.operators.iter().map(|operator| operator.f);
+            // The public Python wrapper always calls stft.center. Keep the older ATen
+            // overload in torchgen's inventory without shadowing the public signature.
+            let operators =
+                self.operators.iter().filter(|op| op.rust_name != "_stft").map(|op| op.f);
             functions.extend(python_functions(operators, DEPRECATED, module)?);
         }
         Ok(functions)

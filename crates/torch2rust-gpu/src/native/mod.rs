@@ -104,6 +104,7 @@ mod tests {
                 let base = info.name.split('.').next().unwrap();
                 info.is_supported
                     && (FROM_EVERY_BACKEND.contains(&base)
+                        || FROM_EVERY_BACKEND.contains(&info.name)
                         || ((info.kernels.contains(&DispatchKey::CUDA)
                             || info.kernels == [DispatchKey::MPS])
                             && !base.starts_with("_foreach_")

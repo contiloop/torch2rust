@@ -427,6 +427,7 @@ fn call_others() -> Result<()> {
         }
     }
     let x = numbers(&[2, 3, 8, 8]);
+    ops::pow::call(&numbers(&[17]).to(ScalarType::Half), 3.into())?;
     for exponent in [-2.0, 3.0] {
         ops::pow::call(&x, exponent.into())?;
     }

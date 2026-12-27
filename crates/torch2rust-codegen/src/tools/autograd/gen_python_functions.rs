@@ -147,9 +147,6 @@ fn is_match(pattern: &str, name: &str) -> bool {
 }
 
 pub fn should_generate_py_binding(f: &NativeFunction) -> bool {
-    if f.func.name.to_string() == "stft" {
-        return false;
-    }
     let name = cpp::name(&f.func);
     let is_generated = f.is_generated() && !f.tags.contains("view_copy");
     !is_generated && !SKIP_PYTHON_BINDINGS.iter().any(|pattern| is_match(pattern, &name))
