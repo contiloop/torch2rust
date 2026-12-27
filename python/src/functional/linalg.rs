@@ -109,6 +109,14 @@ fn linalg_bindings(namespace: Namespace) -> Vec<&'static Binding> {
         Namespace::Torch => vec![
             binding!(
                 Torch,
+                c"lobpcg",
+                [
+                    "lobpcg(Tensor A, int64_t? k=None, Tensor? B=None, Tensor? X=None, int64_t? n=None, Tensor? iK=None, int64_t? niter=None, double? tol=None, bool? largest=None, std::string? method=None, PyObject* tracker=None, PyObject* ortho_iparams=None, PyObject* ortho_fparams=None, PyObject* ortho_bparams=None)"
+                ],
+                lobpcg
+            ),
+            binding!(
+                Torch,
                 c"eig",
                 [
                     "eig(PyObject* self, PyObject* eigenvectors=False, *, PyObject* e=None, PyObject* v=None)"
@@ -330,4 +338,118 @@ fn pca_lowrank<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let a = r.tensor(0)?;
     let opts = torch2rust::PcaLowrankOpts { q: r.get(1)?, center: r.get(2)?, niter: r.get(3)? };
     r.call(|| torch2rust::try_pca_lowrank_opts(&a, opts))
+}
+
+fn track_lobpcg(
+    py: Python<'_>,
+    callback: &Py<PyAny>,
+    state: &torch2rust::LobpcgStep<'_>,
+) -> PyResult<bool> {
+    use pyo3::types::PyDict;
+    let worker = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+    let ivars = PyDict::new(py);
+    ivars.set_item("istep", state.step)?;
+    ivars.set_item("iterations_left", state.left)?;
+    ivars.set_item("converged_count", state.converged)?;
+    ivars.set_item("converged_end", state.end)?;
+    let iparams = PyDict::new(py);
+    if let Some(index) = state.batch {
+        iparams.set_item("batch_index", index)?;
+    }
+    iparams.set_item("m", state.m)?;
+    iparams.set_item("n", state.n)?;
+    iparams.set_item("k", state.k)?;
+    iparams.set_item("niter", state.niter)?;
+    let fvars = PyDict::new(py);
+    for (name, norm) in ["X_norm", "A_norm", "B_norm"].into_iter().zip(state.norms) {
+        fvars.set_item(name, norm)?;
+    }
+    worker.setattr("fvars", fvars)?;
+    let fparams = PyDict::new(py);
+    fparams.set_item("tol", state.tol)?;
+    worker.setattr("fparams", fparams)?;
+    let bparams = PyDict::new(py);
+    bparams.set_item("largest", state.largest)?;
+    worker.setattr("bparams", bparams)?;
+    worker.setattr("method", state.method)?;
+    let bvars = PyDict::new(py);
+    let tvars = PyDict::new(py);
+    let wrap = |x: &Tensor| crate::python_variable::wrap(py, x.shallow_clone());
+    tvars.set_item("rerr", wrap(state.rerr)?)?;
+    worker.setattr("ivars", ivars)?;
+    worker.setattr("iparams", iparams)?;
+    worker.setattr("bvars", &bvars)?;
+    worker.setattr("tvars", tvars)?;
+    for (name, value) in
+        [("A", state.a), ("X", state.x), ("E", state.e), ("R", state.r), ("S", state.s)]
+    {
+        worker.setattr(name, wrap(value)?)?;
+    }
+    worker.setattr("B", state.b.map(wrap).transpose()?)?;
+    worker.setattr("iK", state.ik.map(wrap).transpose()?)?;
+    callback.bind(py).call1((worker,))?;
+    bvars.get_item("force_stop")?.map(|v| v.is_truthy()).transpose().map(Option::unwrap_or_default)
+}
+
+fn lobpcg<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    use std::collections::HashMap;
+    let a = r.tensor(0)?;
+    let b = r.optional_tensor(2)?;
+    let x = r.optional_tensor(3)?;
+    let ik = r.optional_tensor(5)?;
+    let method: Option<String> = r.get(9)?;
+    let callback = r.object(10).map(|obj| obj.to_owned().unbind());
+    let track = |state: &torch2rust::LobpcgStep<'_>| {
+        crate::exceptions::call_python(|py| {
+            track_lobpcg(py, callback.as_ref().expect("tracker was supplied"), state)
+                .map_err(crate::exceptions::from_python)
+        })
+        .unwrap_or_else(|| {
+            Err(torch2rust_c10::torch_error!(Runtime, "Python interpreter has shut down"))
+        })
+    };
+    let ortho = method.as_deref().unwrap_or("ortho") == "ortho";
+    let ints = r
+        .object(11)
+        .filter(|_| ortho)
+        .map(|p| p.extract::<HashMap<String, i64>>())
+        .transpose()?
+        .unwrap_or_default();
+    let floats = r
+        .object(12)
+        .filter(|_| ortho)
+        .map(|p| p.extract::<HashMap<String, f64>>())
+        .transpose()?
+        .unwrap_or_default();
+    let bools = r
+        .object(13)
+        .filter(|_| ortho)
+        .map(|p| p.extract::<HashMap<String, bool>>())
+        .transpose()?
+        .unwrap_or_default();
+    let opts = torch2rust::LobpcgOpts {
+        k: r.get(1)?,
+        b: b.as_deref(),
+        x: x.as_deref(),
+        n: r.get(4)?,
+        ik: ik.as_deref(),
+        niter: ints.get("niter").copied().or(r.get(6)?),
+        tol: floats.get("tol").copied().or(r.get(7)?),
+        largest: bools.get("largest").copied().or(r.get(8)?),
+        method: method.as_deref(),
+        tracker: if callback.is_some() { Some(&track) } else { None },
+        ortho_i_max: ints.get("ortho_i_max").copied(),
+        ortho_j_max: ints.get("ortho_j_max").copied(),
+        ortho_tol: floats.get("ortho_tol").copied(),
+        ortho_tol_drop: floats.get("ortho_tol_drop").copied(),
+        ortho_tol_replace: floats.get("ortho_tol_replace").copied(),
+        ortho_use_drop: bools.get("ortho_use_drop").copied().unwrap_or(false),
+    };
+    r.call(|| torch2rust::try_lobpcg_opts(&a, opts)).map_err(|err| {
+        if err.value(r.py()).to_string() == "zero to a negative power" {
+            pyo3::exceptions::PyZeroDivisionError::new_err("zero to a negative power")
+        } else {
+            err
+        }
+    })
 }

@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / (os.environ.get("CARGO_TARGET_DIR") or "target") / "doc/torch2rust"
 
 PROMISED = {
-    "": "svd_lowrank pca_lowrank stft istft Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
+    "": "lobpcg svd_lowrank pca_lowrank stft istft Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
     "set_warn_always is_warn_always_enabled "
     "no_grad enable_grad set_grad_enabled inference_mode is_grad_enabled is_inference_mode_enabled "
     "save load set_printoptions set_num_threads get_num_threads get_default_dtype set_default_dtype promote_types can_cast "
@@ -89,6 +89,7 @@ RENAMED = {
 
 # What Python does without, by the reason why Rust needs it.
 ONLY_IN_RUST = {
+    "LOBPCG trackers receive an iteration snapshot": "LobpcgStep",
     "interpolation uses typed size, mode and scale options": (
         "nn.functional.InterpolateMode nn.functional.InterpolateSize nn.functional.ScaleFactor"
     ),

@@ -241,6 +241,8 @@ pub use random::{
 pub use torch2rust_aten::random;
 
 #[doc(inline)]
+pub use torch2rust_autograd::lobpcg::*;
+#[doc(inline)]
 pub use torch2rust_autograd::{
     enable_grad, inference_mode, is_grad_enabled, is_inference_mode_enabled, no_grad,
     set_grad_enabled,

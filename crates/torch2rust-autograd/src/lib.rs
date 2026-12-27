@@ -36,6 +36,8 @@ pub mod functions;
 pub mod functions_manual;
 pub mod grad_mode;
 mod graph_task;
+#[path = "_lobpcg.rs"]
+pub mod lobpcg;
 pub use graph_task::{MultiHook, checkpoint_valid, recomputed};
 mod input_buffer;
 mod input_metadata;
