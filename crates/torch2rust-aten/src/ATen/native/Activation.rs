@@ -264,6 +264,11 @@ impl RreluKernel {
         generator: Option<&Generator>,
         output: &Tensor,
     ) -> Result<Tensor> {
+        // RreluWithNoise.cu resizes and returns before any checks on an empty input.
+        if self_.device().is_cuda() && self_.numel() == 0 {
+            resize_output(output, &self_.sizes())?;
+            return Ok(output.shallow_clone());
+        }
         torch_check!(
             self_.sizes() == noise.sizes(),
             "noise tensor shape must match self tensor shape. Got self.shape = {:?} noise.shape = {:?}",

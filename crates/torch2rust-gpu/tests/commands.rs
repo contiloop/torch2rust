@@ -685,6 +685,38 @@ fn poisson_binomial_gamma_dirichlet_on_gpu() {
     }
 }
 
+// Check both sides of every step of the empirical CDF. The DKW bound gives a
+// false rejection probability at most 1e-12 for each uniform sample.
+fn check_uniform(values: &[f32], low: f64, high: f64) {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable_by(f32::total_cmp);
+    let n = sorted.len() as f64;
+    let limit = (2e12_f64.ln() / (2. * n)).sqrt();
+    for (i, value) in sorted.into_iter().enumerate() {
+        let cdf = (f64::from(value) - low) / (high - low);
+        assert!(
+            (i as f64 / n - cdf).abs() <= limit && ((i + 1) as f64 / n - cdf).abs() <= limit,
+            "uniform sample {i}: {value}, CDF {cdf}"
+        );
+    }
+}
+
+#[test]
+fn empty_rrelu_training_checks_buffer_types_except_on_cuda() {
+    let Some(_turn) = turn() else { return };
+    let input = empty(0, ScalarType::Float);
+    let noise = empty(0, ScalarType::Float);
+    let out = empty(1, ScalarType::Int);
+    let result =
+        ops::rrelu_with_noise_out::call(&input, &noise, 0.1.into(), 0.3.into(), true, None, &out);
+    if GPU.is_cuda() {
+        assert_eq!(result.unwrap().sizes(), input.sizes());
+        assert_eq!(out.sizes(), input.sizes());
+    } else {
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::Runtime);
+    }
+}
+
 #[test]
 fn rrelu_and_fused_dropout_on_gpu() {
     let Some(_turn) = turn() else { return };
@@ -711,15 +743,18 @@ fn rrelu_and_fused_dropout_on_gpu() {
     let kept = mask.to_vec::<u8>().iter().filter(|&&b| b != 0).count() as f64 / N as f64;
     assert!((kept - 0.6).abs() < 0.04, "fused_dropout kept={kept}");
 
-    let m1 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None)
-        .unwrap();
-    let m2 = ops::empty::call(&[1, 2, 8, 8], Some(ScalarType::Float), None, Some(GPU), None, None)
-        .unwrap();
+    let m1 =
+        ops::empty::call(&[1, 2, 64, 64], Some(ScalarType::Float), None, Some(GPU), None, None)
+            .unwrap();
+    let m2 =
+        ops::empty::call(&[1, 2, 64, 64], Some(ScalarType::Float), None, Some(GPU), None, None)
+            .unwrap();
     ops::_fill_mem_eff_dropout_mask_::call(&m1, 0.2, 123, 4).unwrap();
     ops::_fill_mem_eff_dropout_mask_::call(&m2, 0.2, 123, 4).unwrap();
     let v1 = m1.to_vec::<f32>();
     assert_eq!(v1, m2.to_vec::<f32>());
     assert!(v1.iter().all(|&v| v > 0.0 && v <= 1.0));
+    check_uniform(&v1, 0., 1.);
 }
 
 #[test]
@@ -750,6 +785,7 @@ fn philox_stateless_ops_on_gpu() {
     let vals = u1.to_vec::<f32>();
     assert_eq!(vals, u2.to_vec::<f32>());
     assert!(vals.iter().all(|&v| (-1.0..=3.0).contains(&v)));
+    check_uniform(&vals, -1., 3.);
 
     let n =
         ops::empty::call(&[3, 256], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();

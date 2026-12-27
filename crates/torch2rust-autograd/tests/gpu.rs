@@ -103,15 +103,6 @@ impl Setting for Gpu {
     }
 
     fn accepts(&self, call: &Value, error: &Error) -> bool {
-        // CUDA requires a boolean mask, whereas PyTorch CPU and MPS allow float masks.
-        if self.device().is_mps()
-            && call["op"] == "native_dropout_backward"
-            && call["args"]["mask"]["dtype"] != "bool"
-            && error.kind() == ErrorKind::Runtime
-            && error.message().contains("Mask should be Bool Scalar Type")
-        {
-            return true;
-        }
         let is_missing = error.kind() == ErrorKind::NotImplemented && is_left_to_cpu(call);
         let is_float64 = self.device().is_mps()
             && error.kind() == ErrorKind::Type
@@ -356,8 +347,19 @@ fn long_attention_agrees_with_the_cpu() {
 #[test]
 fn native_dropout_returns_the_mask_used_in_backward() {
     let Some(_turn) = turn() else { return };
-    let x = Tensor::from_slice(&[1f32; 512], [16, 32]).to(Gpu.device()).requires_grad_();
-    let (y, mask) = ops::native_dropout::call(&x, 0.5, Some(true)).unwrap();
+    let x = Tensor::from_slice(&[1f32; 8192], [256, 32]).to(Gpu.device()).requires_grad_();
+    let draw = || {
+        torch2rust_aten::manual_seed(19);
+        ops::native_dropout::call(&x, 0.5, Some(true)).unwrap()
+    };
+    let (y, mask) = draw();
+    let (again, repeated) = draw();
+    assert_eq!(mask.to_vec::<bool>(), repeated.to_vec::<bool>());
+    assert_eq!(y.detach().to_vec::<f32>(), again.detach().to_vec::<f32>());
+    let kept = mask.to_vec::<bool>().into_iter().filter(|&b| b).count() as f64;
+    // Hoeffding's inequality, two-sided failure probability at most 1e-12.
+    let n = mask.numel() as f64;
+    assert!((kept / n - 0.5).abs() <= (2e12_f64.ln() / (2. * n)).sqrt());
     y.sum().backward();
     let expected = mask.to(ScalarType::Float).mul_scalar(2.).to_vec::<f32>();
     assert!(expected.contains(&0.) && expected.contains(&2.));
