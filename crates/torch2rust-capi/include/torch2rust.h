@@ -3487,6 +3487,68 @@ t2r_status t2r_conv2d_padding(
     size_t dilation_len, int64_t groups, t2r_tensor** result);
 
 /**
+ * conv3d(Tensor input, Tensor weight, Tensor? bias=None, SymInt[3] stride=1, SymInt[3] padding=0,
+ *     SymInt[3] dilation=1, SymInt groups=1) -> Tensor
+ *
+ * `bias` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_conv3d(
+    const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* dilation, size_t dilation_len, int64_t groups, t2r_tensor** result);
+
+/**
+ * conv3d.padding(Tensor input, Tensor weight, Tensor? bias=None, SymInt[3] stride=1,
+ *     str padding="valid", SymInt[3] dilation=1, SymInt groups=1) -> Tensor
+ *
+ * `padding` is "valid" or "same". `bias` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_conv3d_padding(
+    const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias,
+    const int64_t* stride, size_t stride_len, const char* padding, const int64_t* dilation,
+    size_t dilation_len, int64_t groups, t2r_tensor** result);
+
+/**
+ * conv_transpose1d(Tensor input, Tensor weight, Tensor? bias=None, SymInt[1] stride=1,
+ *     SymInt[1] padding=0, SymInt[1] output_padding=0, SymInt groups=1,
+ *     SymInt[1] dilation=1) -> Tensor
+ *
+ * `bias` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_conv_transpose1d(
+    const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* output_padding, size_t output_padding_len, int64_t groups,
+    const int64_t* dilation, size_t dilation_len, t2r_tensor** result);
+
+/**
+ * conv_transpose2d.input(Tensor input, Tensor weight, Tensor? bias=None, SymInt[2] stride=1,
+ *     SymInt[2] padding=0, SymInt[2] output_padding=0, SymInt groups=1,
+ *     SymInt[2] dilation=1) -> Tensor
+ *
+ * `bias` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_conv_transpose2d(
+    const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* output_padding, size_t output_padding_len, int64_t groups,
+    const int64_t* dilation, size_t dilation_len, t2r_tensor** result);
+
+/**
+ * conv_transpose3d.input(Tensor input, Tensor weight, Tensor? bias=None, SymInt[3] stride=1,
+ *     SymInt[3] padding=0, SymInt[3] output_padding=0, SymInt groups=1,
+ *     SymInt[3] dilation=1) -> Tensor
+ *
+ * `bias` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_conv_transpose3d(
+    const t2r_tensor* input, const t2r_tensor* weight, const t2r_tensor* bias,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* output_padding, size_t output_padding_len, int64_t groups,
+    const int64_t* dilation, size_t dilation_len, t2r_tensor** result);
+
+/**
  * convolution(Tensor input, Tensor weight, Tensor? bias, SymInt[] stride, SymInt[] padding,
  *     SymInt[] dilation, bool transposed, SymInt[] output_padding, SymInt groups) -> Tensor
  *
