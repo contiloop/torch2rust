@@ -45,9 +45,9 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
 - **Operators:** `median`, `unique`, `meshgrid`, and of `torch.linalg` everything but
-  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
+  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod` and `unfold`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
-  (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
+  (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
 - **Losses:** `BCELoss`, `SmoothL1Loss`, `HuberLoss`, `KLDivLoss` and others. `BCEWithLogitsLoss` is there.
 - **Functions of `nn.functional`:** `interpolate`, `normalize` and the losses for which there is no layer

@@ -25,7 +25,7 @@ use torch2rust_c10::{Result, torch_error};
 // CubeCL unrolls indexed coefficient loads at compile time.
 #[allow(clippy::needless_range_loop)]
 #[cube]
-fn horner<F: Float>(x: F, #[comptime] c: &'static [f64]) -> F {
+pub(super) fn horner<F: Float>(x: F, #[comptime] c: &'static [f64]) -> F {
     let mut y = F::from_int(0);
     #[unroll]
     for i in 0..comptime!(c.len()) {

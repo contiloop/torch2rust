@@ -101,6 +101,12 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // These two formulas raise NotImplementedError. The distributions and dropout_variants
+        // cases compare the errors, and test_gamma_second_derivative checks the whole graph.
+        "_standard_gamma_grad: self",
+        "native_dropout_backward: mask",
+        // GPU-only. test_fused_dropout_gradients compares both derivatives for the realized mask.
+        "_fused_dropout: self",
         // _conj_copy only accepts complex inputs and refuses autograd on
         // its complex output. test_conjugate_copy checks the actual error.
         "_conj_copy: self",

@@ -63,6 +63,12 @@ def same_values(a, b):
 
 
 def device_dispatch(call):
+    # A tensor bound must stay on the CPU. Native dropout on an empty input
+    # returns a separate result and a boolean mask on the GPU.
+    if call["op"].startswith("randint_like.Tensor"):
+        return True
+    if call["op"] == "native_dropout" and 0 in call["args"]["input"]["size"]:
+        return True
     # These schemas have CPU and CUDA implementations, but no MPS kernel.
     # Dispatch fails before argument checks, even for an invalid index or dtype.
     return call["op"].partition(".")[0] in ("take", "put", "put_") or call["op"] == "narrow_copy.out"

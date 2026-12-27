@@ -146,6 +146,10 @@ def activations():
     slopes = [{}, {"negative_slope": 0.2}, {"negative_slope": 0.3, "inplace": True}, {"negative_slope": -1.0}]
     yield from unary("module", "LeakyReLU", slopes)
     yield from unary("functional", "leaky_relu", slopes)
+    for training in [False, True]:
+        yield case("module", "RReLU", {}, {"input": normal(2, 3)}, ["input"], training=training)
+        yield case("module", "RReLU", {"lower": 0.1, "upper": 0.3, "inplace": True}, {"input": normal(2, 3)}, ["input"], training=training)
+        yield case("functional", "rrelu", {"lower": 0.1, "upper": 0.3, "training": training}, {"input": normal(2, 3)}, ["input"])
     yield from unary("module", "GELU", [{}, {"approximate": "tanh"}, {"approximate": "other"}])
     yield from unary("functional", "gelu", [{}, {"approximate": "tanh"}])
     for name in ["Sigmoid", "Tanh"]:
@@ -181,6 +185,20 @@ def layers():
 
 
 def dropouts():
+    for layer, function, shape in [
+        ("Dropout1d", "dropout1d", (2, 3, 4)),
+        ("Dropout2d", "dropout2d", (2, 3, 4, 2)),
+        ("Dropout3d", "dropout3d", (2, 3, 2, 3, 2)),
+        ("AlphaDropout", "alpha_dropout", (3, 4)),
+        ("FeatureAlphaDropout", "feature_alpha_dropout", (2, 3, 4)),
+    ]:
+        shapes = [shape, shape[1:]] if function in ("dropout1d", "dropout3d") else [shape]
+        for training in [True, False]:
+            opts = [{"p": 0.3}, {"p": 0.4, "inplace": True}]
+            yield from unary("module", layer, opts, shapes, training=training)
+            yield from unary("functional", function, [o | {"training": training} for o in opts], shapes)
+        yield from unary("functional", function, [{}], [shape])
+
     options = [{}, {"p": 0.2}, {"p": 0.0}, {"p": 1.0}, {"p": 0.7, "inplace": True}, {"p": -0.1}, {"p": 1.5}]
     for training in [True, False]:
         yield from unary("module", "Dropout", options, [(3, 4), (40, 7), (0, 3)], training=training)
