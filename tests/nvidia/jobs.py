@@ -87,7 +87,8 @@ def jobs():
                                  "-k", "cuda"], 300, {}
     yield "python", "cuda_devices", [PYTHON, "-m", "pytest", "-v", "-rs",
         "python/tests/test_cuda_devices.py",
-        "tests/parity/test_gpu_cuda.py::test_cuda_attention_matches_the_original_mask_call"], 600, {}
+        "tests/parity/test_gpu_cuda.py::test_cuda_attention_matches_the_original_mask_call",
+        "tests/parity/test_gpu_cuda.py::test_cuda_index_fill_reports_the_failing_gradient_and_recovers"], 600, {}
     yield "python", "copies_and_display", [PYTHON, "-m", "pytest", "-v", "-rs",
         "python/tests/test_numpy.py::test_a_tensor_on_the_gpu_is_no_array",
         "python/tests/test_repr.py::test_devices", "python/tests/test_tensor.py::test_copies_on_a_gpu",
