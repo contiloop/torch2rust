@@ -190,7 +190,7 @@ impl LRScheduler for SWALR {
             self.anneal_epochs = v.try_to_int()?;
         }
         if let Some(v) = state_dict.get("_anneal_strategy") {
-            self.anneal_strategy = AnnealStrategy::from_str(v.try_to_str()?)?;
+            self.anneal_strategy = v.try_to_str()?.parse()?;
         }
         Ok(())
     }

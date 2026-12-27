@@ -6,6 +6,7 @@
 mod support;
 
 use serde_json::Value;
+use std::str::FromStr;
 use support::turn;
 use torch2rust_aten::Tensor;
 use torch2rust_c10::warnings;

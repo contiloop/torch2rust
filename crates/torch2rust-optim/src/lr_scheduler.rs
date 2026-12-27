@@ -1800,8 +1800,12 @@ impl CyclicLRMode {
             CyclicLRMode::ExpRange => "exp_range",
         }
     }
+}
 
-    pub fn from_str(s: &str) -> Result<Self> {
+impl std::str::FromStr for CyclicLRMode {
+    type Err = torch2rust_c10::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
         match s {
             "triangular" => Ok(CyclicLRMode::Triangular),
             "triangular2" => Ok(CyclicLRMode::Triangular2),
@@ -2073,7 +2077,7 @@ impl LRScheduler for CyclicLR {
             self.step_ratio = v.try_to_double()?;
         }
         if let Some(v) = state_dict.get("mode") {
-            self.mode = CyclicLRMode::from_str(v.try_to_str()?)?;
+            self.mode = v.try_to_str()?.parse()?;
         }
         if let Some(v) = state_dict.get("gamma") {
             self.gamma = v.try_to_double()?;
@@ -2120,7 +2124,18 @@ impl AnnealStrategy {
         }
     }
 
-    pub fn from_str(s: &str) -> Result<Self> {
+    pub fn anneal(&self, start: f64, end: f64, pct: f64) -> f64 {
+        match self {
+            AnnealStrategy::Cos => formulas::annealing_cos(start, end, pct),
+            AnnealStrategy::Linear => formulas::annealing_linear(start, end, pct),
+        }
+    }
+}
+
+impl std::str::FromStr for AnnealStrategy {
+    type Err = torch2rust_c10::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
         match s {
             "cos" => Ok(AnnealStrategy::Cos),
             "linear" => Ok(AnnealStrategy::Linear),
@@ -2128,13 +2143,6 @@ impl AnnealStrategy {
                 Value,
                 "anneal_strategy must be one of 'cos' or 'linear', instead got {s}"
             )),
-        }
-    }
-
-    pub fn anneal(&self, start: f64, end: f64, pct: f64) -> f64 {
-        match self {
-            AnnealStrategy::Cos => formulas::annealing_cos(start, end, pct),
-            AnnealStrategy::Linear => formulas::annealing_linear(start, end, pct),
         }
     }
 }
@@ -2445,7 +2453,7 @@ impl LRScheduler for OneCycleLR {
             self.total_steps = v.try_to_int()?;
         }
         if let Some(v) = state_dict.get("_anneal_func_type") {
-            self.anneal_strategy = AnnealStrategy::from_str(v.try_to_str()?)?;
+            self.anneal_strategy = v.try_to_str()?.parse()?;
         }
         if let Some(v) = state_dict.get("cycle_momentum") {
             self.cycle_momentum = v.try_to_bool()?;
@@ -2702,8 +2710,12 @@ impl PlateauMode {
             PlateauMode::Max => "max",
         }
     }
+}
 
-    pub fn from_str(s: &str) -> Result<Self> {
+impl std::str::FromStr for PlateauMode {
+    type Err = torch2rust_c10::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
         match s {
             "min" => Ok(PlateauMode::Min),
             "max" => Ok(PlateauMode::Max),
@@ -2725,8 +2737,12 @@ impl ThresholdMode {
             ThresholdMode::Abs => "abs",
         }
     }
+}
 
-    pub fn from_str(s: &str) -> Result<Self> {
+impl std::str::FromStr for ThresholdMode {
+    type Err = torch2rust_c10::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
         match s {
             "rel" => Ok(ThresholdMode::Rel),
             "abs" => Ok(ThresholdMode::Abs),
@@ -2951,13 +2967,13 @@ impl ReduceLROnPlateau {
             self.cooldown_counter = v.try_to_int()?;
         }
         if let Some(v) = state_dict.get("mode") {
-            self.mode = PlateauMode::from_str(v.try_to_str()?)?;
+            self.mode = v.try_to_str()?.parse()?;
         }
         if let Some(v) = state_dict.get("threshold") {
             self.threshold = v.try_to_double()?;
         }
         if let Some(v) = state_dict.get("threshold_mode") {
-            self.threshold_mode = ThresholdMode::from_str(v.try_to_str()?)?;
+            self.threshold_mode = v.try_to_str()?.parse()?;
         }
         if let Some(v) = state_dict.get("best") {
             self.best = v.try_to_double()?;
