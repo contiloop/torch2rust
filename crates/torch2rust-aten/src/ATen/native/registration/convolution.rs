@@ -2,6 +2,8 @@
 
 kernel_family! { convolution
     ShapeFunctions {
+        avg_pool3d_out: average_pool3d::shape,
+        avg_pool3d_backward_grad_input: average_pool3d::backward_shape,
         adaptive_max_pool2d_out: adaptive_max_pooling::shape::<2>,
         adaptive_max_pool2d_backward_grad_input: adaptive_max_pooling::backward_shape::<2>,
         adaptive_max_pool3d_out: adaptive_max_pooling::shape::<3>,
@@ -113,6 +115,7 @@ kernel_family! { convolution
         avg_pool1d: pooling::avg_pool1d,
         max_pool1d: pooling::max_pool1d,
         max_pool1d_with_indices: pooling::max_pool1d_with_indices,
+        max_pool3d: dilated_max_pool3d::max_pool3d,
         max_pool2d: pooling::max_pool2d,
         upsample_nearest1d_vec: up_sample::upsample_nearest1d_vec,
         _upsample_nearest_exact1d_vec: up_sample::_upsample_nearest_exact1d_vec,
@@ -134,6 +137,11 @@ kernel_family! { convolution
         convolution_backward: convolution::convolution_backward,
     }
     MetaKernels {
+        max_pool3d_with_indices: dilated_max_pool3d::with_indices,
+        max_pool3d_with_indices_out: dilated_max_pool3d::out,
+        max_pool3d_with_indices_backward: dilated_max_pool3d::backward,
+        max_pool3d_with_indices_backward_grad_input: dilated_max_pool3d::backward_out,
+
         _adaptive_avg_pool2d: |self_, output_size| {
             adaptive_average_pooling::_adaptive_avg_pool2d(self_, output_size, |_, _, _| Ok(()))
         },

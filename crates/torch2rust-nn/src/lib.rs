@@ -62,8 +62,8 @@ pub use modules::normalization::{GroupNorm, GroupNormOpts, LayerNorm, LayerNormO
 pub use modules::padding::*;
 pub use modules::pooling::{
     AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d,
-    AdaptiveMaxPool3d, AvgPool1d, AvgPool1dOpts, AvgPool2d, AvgPool2dOpts, MaxPool1d,
-    MaxPool1dOpts, MaxPool2d, MaxPool2dOpts,
+    AdaptiveMaxPool3d, AvgPool1d, AvgPool1dOpts, AvgPool2d, AvgPool2dOpts, AvgPool3d,
+    AvgPool3dOpts, MaxPool1d, MaxPool1dOpts, MaxPool2d, MaxPool2dOpts, MaxPool3d, MaxPool3dOpts,
 };
 pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
 pub use modules::transformer::{

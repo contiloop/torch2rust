@@ -6,10 +6,14 @@ pub mod adaptive_average_pooling;
 pub mod adaptive_max_pooling;
 #[path = "../AveragePool2d.rs"]
 pub mod average_pool2d;
+#[path = "../AveragePool3d.rs"]
+pub mod average_pool3d;
 #[path = "../Convolution.rs"]
 pub mod convolution;
 #[path = "../DilatedMaxPool2d.rs"]
 pub mod dilated_max_pool2d;
+#[path = "../DilatedMaxPool3d.rs"]
+pub mod dilated_max_pool3d;
 #[path = "../Pool.rs"]
 pub mod pool;
 #[path = "../Pooling.rs"]

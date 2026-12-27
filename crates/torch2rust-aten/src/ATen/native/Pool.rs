@@ -308,3 +308,51 @@ pub(crate) fn with_dense_writes(
     ops::copy_::call(out, &scratch, false)?;
     Ok(())
 }
+
+impl PoolParams<3> {
+    pub(crate) fn volume_size(
+        &self,
+        input: &Tensor,
+        ceil: bool,
+        average: bool,
+    ) -> Result<DimVector> {
+        let sizes = input.sizes();
+        let rank = sizes.len();
+        torch_check!(
+            matches!(rank, 4 | 5),
+            "Expected 4D or 5D tensor for input, but got: {sizes:?}"
+        );
+        torch_check!(
+            sizes[rank - 4..].iter().all(|&d| d > 0),
+            "Expected non-batch dimensions to have positive length, but got {sizes:?}"
+        );
+        let mut result = sizes.clone();
+        for i in 0..3 {
+            let d = rank - 3 + i;
+            let k = self.kernel[i];
+            torch_check!(
+                k > 0 && self.stride[i] > 0 && self.dilation[i] > 0,
+                "kernel size, stride and dilation should be greater than zero"
+            );
+            torch_check!(
+                !average || sizes[d] >= k,
+                "input image {sizes:?} smaller than kernel size {:?}",
+                self.kernel
+            );
+            torch_check!(
+                self.padding[i] <= k / 2,
+                "pad should be smaller than or equal to half of kernel size"
+            );
+            result[d] = pooling_output_shape(
+                sizes[d],
+                k,
+                self.padding[i],
+                self.stride[i],
+                self.dilation[i],
+                ceil,
+            )?;
+            torch_check!(result[d] > 0, "Given input size: {sizes:?}. Output size is too small");
+        }
+        Ok(result)
+    }
+}

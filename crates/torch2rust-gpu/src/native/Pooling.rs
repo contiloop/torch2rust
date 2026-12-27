@@ -413,7 +413,8 @@ impl Kernel for MeanPool {
                 (),
                 shape,
                 crate::command::number(self.elem.ty()),
-                self.kind, self.elem.ty(),
+                self.kind,
+                self.elem.ty(),
             ))
         } else {
             Box::new(mean_pool::MeanPool::new(
@@ -425,7 +426,8 @@ impl Kernel for MeanPool {
                 (),
                 shape,
                 crate::command::number(self.elem.ty()),
-                self.kind, self.elem.ty(),
+                self.kind,
+                self.elem.ty(),
             ))
         }
     }
@@ -565,7 +567,12 @@ pub(crate) fn max_pool2d_backward_kernel(
     if grad_input.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
-        max_pool2d_backward_kernel(params, &opmath::input(grad_output)?, indices, &outputs.output(grad_input)?)?;
+        max_pool2d_backward_kernel(
+            params,
+            &opmath::input(grad_output)?,
+            indices,
+            &outputs.output(grad_input)?,
+        )?;
         return outputs.finish();
     }
     let Pool2dParams { kernel, stride, dilation, .. } = *params;
@@ -688,7 +695,8 @@ fn mean(averages: &Averages, images: &Tensor, means: &Tensor, is_backward: bool)
         .u32(count);
     let command = add_shape(command, input, output, &params);
     let divisor = divisor.unwrap_or(1);
-    let command = if elem == Elem::F64 { command.f64(divisor as f64) } else { command.f32(divisor as f32) };
+    let command =
+        if elem == Elem::F64 { command.f64(divisor as f64) } else { command.f32(divisor as f32) };
     queue(images.device())?.push(command)
 }
 
@@ -703,4 +711,59 @@ pub(crate) fn avg_pool2d_backward_kernel(
     grad_input: &Tensor,
 ) -> Result<()> {
     mean(averages, grad_input, grad_output, true)
+}
+
+/// Reduce the depth of each slab on the device and use the image kernel on
+/// its remaining axes. Keep reduced precision intermediates in opmath.
+pub(crate) fn average_volume(
+    avg: &Averages<3>,
+    src: &Tensor,
+    dest: &Tensor,
+    ceil: bool,
+    backward: bool,
+) -> Result<()> {
+    use super::opmath::{self, Outputs};
+    let Averages::Fixed { params, count_include_pad, divisor } = *avg else { unreachable!() };
+    let mut outputs = Outputs::default();
+    if !src.is_floating_point() {
+        return Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "avg_pool3d requires floating point input on GPU"
+        ));
+    }
+    let (src, dest) = if src.dtype().is_reduced_floating_type() {
+        (opmath::input(src)?, outputs.output(dest)?)
+    } else {
+        (src.shallow_clone(), dest.shallow_clone())
+    };
+    let (images, means) = if backward { (&dest, &src) } else { (&src, &dest) };
+    let windows = avg.windows(0, images.try_size(-3)?, means.try_size(-3)?);
+    let (k, s, p) = (&params.kernel[1..], &params.stride[1..], &params.padding[1..]);
+    if backward {
+        ops::zero_::call(images)?;
+    }
+    for (z, w) in windows.iter().enumerate() {
+        let slab = ops::narrow::call(images, -3, w.start, w.end - w.start)?;
+        let plane = ops::select::call(means, -3, z as i64)?;
+        let scale = |x: Tensor| if divisor.is_none() { x.try_div_scalar(w.count) } else { Ok(x) };
+        if backward {
+            let shape = ops::select::call(&slab, -3, 0)?;
+            let grad = ops::avg_pool2d_backward::call(
+                &plane,
+                &shape,
+                k,
+                s,
+                p,
+                ceil,
+                count_include_pad,
+                divisor,
+            )?;
+            ops::add_::call(&slab, &ops::unsqueeze::call(&scale(grad)?, -3)?, 1.into())?;
+        } else {
+            let sum = ops::sum_dim_intlist::call(&slab, Some(&[-3]), false, None)?;
+            let mean = ops::avg_pool2d::call(&sum, k, s, p, ceil, count_include_pad, divisor)?;
+            ops::copy_::call(&plane, &scale(mean)?, false)?;
+        }
+    }
+    outputs.finish()
 }

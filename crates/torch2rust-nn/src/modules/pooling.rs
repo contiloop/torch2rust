@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/pooling.py (missing: poolings over one and three dimensions, MaxUnpool, FractionalMaxPool, LPPool, AdaptiveMaxPool, return_indices)
+//   partial torch/nn/modules/pooling.py (missing: MaxUnpool, FractionalMaxPool, LPPool)
 //   merged  torch/csrc/api/include/torch/nn/modules/pooling.h
 //   merged  torch/csrc/api/include/torch/nn/options/pooling.h
 //   merged  torch/csrc/api/src/nn/modules/pooling.cpp
@@ -91,6 +91,7 @@ macro_rules! max_pool_layer {
         }
     };
 }
+max_pool_layer!(MaxPool3d, MaxPool3dOpts, try_max_pool3d_opts, 3);
 max_pool_layer!(MaxPool1d, MaxPool1dOpts, try_max_pool1d_opts, 1);
 max_pool_layer!(
 /// The largest element in each window of an image. The input has the shape `(N, C, H, W)` or `(C, H, W)`.
@@ -261,6 +262,81 @@ impl Forward<&Tensor> for AvgPool2d {
             divisor_override: self.divisor_override,
         };
         functional::try_avg_pool2d_opts(input, self.kernel_size.each(), opts)
+    }
+}
+
+/// The mean of each window of a volume.
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct AvgPool3d {
+    pub kernel_size: Size<3>,
+    pub stride: Size<3>,
+    pub padding: Size<3>,
+    pub ceil_mode: bool,
+    pub count_include_pad: bool,
+    pub divisor_override: Option<i64>,
+}
+
+/// Optional arguments of [`AvgPool3d::new`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvgPool3dOpts {
+    /// How far the window moves for the next element of the output. `None` is the size of the window.
+    pub stride: Option<Size<3>>,
+    /// How far the first window begins before the image.
+    pub padding: Size<3>,
+    /// Whether windows may end behind the image.
+    pub ceil_mode: bool,
+    /// Whether the zeros of the padding count as elements.
+    pub count_include_pad: bool,
+    /// Takes the place of the number of elements by which the sum is divided.
+    pub divisor_override: Option<i64>,
+}
+
+impl Default for AvgPool3dOpts {
+    fn default() -> AvgPool3dOpts {
+        AvgPool3dOpts {
+            stride: None,
+            padding: Size::All(0),
+            ceil_mode: false,
+            count_include_pad: true,
+            divisor_override: None,
+        }
+    }
+}
+
+impl AvgPool3d {
+    pub fn new(kernel_size: impl Into<Size<3>>) -> AvgPool3d {
+        AvgPool3d::new_opts(kernel_size, AvgPool3dOpts::default())
+    }
+
+    pub fn new_opts(kernel_size: impl Into<Size<3>>, opts: AvgPool3dOpts) -> AvgPool3d {
+        let kernel_size = kernel_size.into();
+        let AvgPool3dOpts { stride, padding, ceil_mode, count_include_pad, divisor_override } =
+            opts;
+        let stride = stride.unwrap_or(kernel_size);
+        AvgPool3d { kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override }
+    }
+
+    fn extra_repr(&self) -> String {
+        format!(
+            "kernel_size={}, stride={}, padding={}",
+            self.kernel_size, self.stride, self.padding
+        )
+    }
+}
+
+impl Forward<&Tensor> for AvgPool3d {
+    type Output = Tensor;
+
+    fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+        let opts = functional::AvgPool3dOpts {
+            stride: self.stride.each().into(),
+            padding: self.padding.each().into(),
+            ceil_mode: self.ceil_mode,
+            count_include_pad: self.count_include_pad,
+            divisor_override: self.divisor_override,
+        };
+        functional::try_avg_pool3d_opts(input, self.kernel_size.each(), opts)
     }
 }
 

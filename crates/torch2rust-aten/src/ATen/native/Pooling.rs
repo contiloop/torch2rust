@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Pooling.cpp (missing: adaptive maximum and three-dimensional pooling)
+//   ported  aten/src/ATen/native/Pooling.cpp
 
 //! Poolings that consist of others.
 
@@ -93,6 +93,12 @@ pub fn max_pool1d(
     dilation: &[i64],
     ceil_mode: bool,
 ) -> Result<Tensor> {
+    if input.device().is_cpu() && !input.is_floating_point() {
+        return Err(crate::dispatch_macros::dtype_not_implemented(
+            "max_pool1d_impl",
+            input.dtype(),
+        ));
+    }
     max_pool1d_with_indices(input, kernel, stride, padding, dilation, ceil_mode).map(|pair| pair.0)
 }
 

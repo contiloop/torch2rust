@@ -38,6 +38,8 @@ const IMAGES: &[Case] = cases! {
     "adaptive_max_pool1d" [&[2, 2, 5]], |x| ops::adaptive_max_pool1d::call(&x[0], &[3]).map(|p| p.0);
     "adaptive_max_pool2d" [IMAGE], |x| ops::adaptive_max_pool2d::call(&x[0], &[3,2]).map(|p| p.0);
     "adaptive_max_pool3d" [&[1, 2, 3, 4, 4]], |x| ops::adaptive_max_pool3d::call(&x[0], &[2,2,3]).map(|p| p.0);
+    "max_pool3d" [&[1, 2, 3, 4, 4]], |x| ops::max_pool3d::call(&x[0], &[2], &[1], &[0], &[1], false);
+    "avg_pool3d" [&[1, 2, 3, 4, 4]], |x| ops::avg_pool3d::call(&x[0], &[2], &[1], &[0], false, true, None);
     "max_pool2d" [IMAGE], |x| ops::max_pool2d::call(&x[0], &[3, 2], &[1], &[1], &[1], false);
     "avg_pool2d" [IMAGE], |x| {
         ops::avg_pool2d::call(&x[0], &[2], &[1, 2], &[1, 0], true, false, None)

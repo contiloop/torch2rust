@@ -32,6 +32,24 @@ macro_rules! max_pool_binding {
     };
 }
 max_pool_binding!(
+    max_pool3d,
+    3,
+    false,
+    MaxPool3dOpts,
+    MaxPool3dWithIndicesOpts,
+    try_max_pool3d_opts,
+    try_max_pool3d_with_indices_opts
+);
+max_pool_binding!(
+    max_pool3d_with_indices,
+    3,
+    true,
+    MaxPool3dOpts,
+    MaxPool3dWithIndicesOpts,
+    try_max_pool3d_opts,
+    try_max_pool3d_with_indices_opts
+);
+max_pool_binding!(
     max_pool1d,
     1,
     false,
@@ -160,7 +178,7 @@ fn upsample_bilinear<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn adaptive_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<1>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if false || Optional::read(r, 2, false)? {
+    if Optional::read(r, 2, false)? {
         return r.call(|| functional::try_adaptive_max_pool1d_with_indices(&x, size));
     }
     r.call(|| functional::try_adaptive_max_pool1d(&x, size))
@@ -169,16 +187,13 @@ fn adaptive_max_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn adaptive_max_pool1d_with_indices<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<1>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if true || Optional::read(r, 2, false)? {
-        return r.call(|| functional::try_adaptive_max_pool1d_with_indices(&x, size));
-    }
-    r.call(|| functional::try_adaptive_max_pool1d(&x, size))
+    r.call(|| functional::try_adaptive_max_pool1d_with_indices(&x, size))
 }
 
 fn adaptive_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<2>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if false || Optional::read(r, 2, false)? {
+    if Optional::read(r, 2, false)? {
         return r.call(|| functional::try_adaptive_max_pool2d_with_indices(&x, size));
     }
     r.call(|| functional::try_adaptive_max_pool2d(&x, size))
@@ -187,16 +202,13 @@ fn adaptive_max_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn adaptive_max_pool2d_with_indices<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<2>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if true || Optional::read(r, 2, false)? {
-        return r.call(|| functional::try_adaptive_max_pool2d_with_indices(&x, size));
-    }
-    r.call(|| functional::try_adaptive_max_pool2d(&x, size))
+    r.call(|| functional::try_adaptive_max_pool2d_with_indices(&x, size))
 }
 
 fn adaptive_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<3>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if false || Optional::read(r, 2, false)? {
+    if Optional::read(r, 2, false)? {
         return r.call(|| functional::try_adaptive_max_pool3d_with_indices(&x, size));
     }
     r.call(|| functional::try_adaptive_max_pool3d(&x, size))
@@ -205,10 +217,7 @@ fn adaptive_max_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn adaptive_max_pool3d_with_indices<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
     let size = OutputSize::<3>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
-    if true || Optional::read(r, 2, false)? {
-        return r.call(|| functional::try_adaptive_max_pool3d_with_indices(&x, size));
-    }
-    r.call(|| functional::try_adaptive_max_pool3d(&x, size))
+    r.call(|| functional::try_adaptive_max_pool3d_with_indices(&x, size))
 }
 
 fn convolution_bindings() -> Vec<&'static Binding> {
@@ -266,6 +275,28 @@ fn convolution_bindings() -> Vec<&'static Binding> {
             ],
             adaptive_max_pool1d,
             "Adaptive maximum pooling."
+        ),
+        binding!(
+            Torch,
+            c"max_pool3d",
+            [
+                "max_pool3d(Tensor input, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, \
+              PyObject* dilation=1, PyObject* ceil_mode=False, PyObject* return_indices=False)"
+            ],
+            max_pool3d,
+            "The largest element of each window. With `return_indices`, the result is a pair with their \
+             places."
+        ),
+        binding!(
+            Torch,
+            c"max_pool3d_with_indices",
+            [
+                "max_pool3d_with_indices(Tensor input, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, \
+              PyObject* dilation=1, PyObject* ceil_mode=False, PyObject* return_indices=False)"
+            ],
+            max_pool3d_with_indices,
+            "The largest element of each window. With `return_indices`, the result is a pair with their \
+             places."
         ),
         binding!(
             Torch,

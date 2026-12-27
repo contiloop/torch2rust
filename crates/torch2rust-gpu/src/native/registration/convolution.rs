@@ -54,6 +54,20 @@ kernel_family! { convolution
         adaptive_max_pool2d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<2>,
         adaptive_max_pool3d_out: torch2rust_aten::native::adaptive_max_pooling::out::<3>,
         adaptive_max_pool3d_backward_grad_input: torch2rust_aten::native::adaptive_max_pooling::backward::<3>,
+        max_pool3d_with_indices: torch2rust_aten::native::dilated_max_pool3d::with_indices,
+        max_pool3d_with_indices_out: torch2rust_aten::native::dilated_max_pool3d::out,
+        max_pool3d_with_indices_backward: torch2rust_aten::native::dilated_max_pool3d::backward,
+        max_pool3d_with_indices_backward_grad_input: torch2rust_aten::native::dilated_max_pool3d::backward_out,
+        max_pool2d_backward: |g,x,k,s,p,d,ceil| {
+            let (_,indices)=torch2rust_aten::ops::max_pool2d_with_indices::call(x,k,s,p,d,ceil)?;
+            torch2rust_aten::ops::max_pool2d_with_indices_backward::call(g,x,k,s,p,d,ceil,&indices)
+        },
+        avg_pool3d_out: |src,k,s,p,ceil,include,divisor,out| {
+            torch2rust_aten::native::average_pool3d::run(src,k,s,p,include,divisor,out,|avg,x,y|pooling_kernels::average_volume(avg,x,y,ceil,false))
+        },
+        avg_pool3d_backward_grad_input: |src, _input,k,s,p,ceil,include,divisor,out| {
+            torch2rust_aten::native::average_pool3d::run(src,k,s,p,include,divisor,out,|avg,x,y|pooling_kernels::average_volume(avg,x,y,ceil,true))
+        },
         avg_pool2d_out: |x, kh, kw, dh, dw, padh, padw, _, include, divisor, out| {
             let (size, stride, padding) = ([kh, kw], [dh, dw], [padh, padw]);
             let kernel = pooling_kernels::avg_pool2d_kernel;

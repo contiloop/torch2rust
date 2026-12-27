@@ -8,6 +8,14 @@ pub use torch2rust_aten::functions::{
     try_max_pool2d_opts, try_max_pool2d_with_indices, try_max_pool2d_with_indices_opts,
 };
 
+pub use torch2rust_aten::options::{AvgPool3dOpts, MaxPool3dOpts, MaxPool3dWithIndicesOpts};
+
+pub use torch2rust_aten::functions::{
+    avg_pool3d, avg_pool3d_opts, max_pool3d, max_pool3d_opts, max_pool3d_with_indices,
+    max_pool3d_with_indices_opts, try_avg_pool3d, try_avg_pool3d_opts, try_max_pool3d,
+    try_max_pool3d_opts, try_max_pool3d_with_indices, try_max_pool3d_with_indices_opts,
+};
+
 pub use torch2rust_aten::options::{AvgPool1dOpts, MaxPool1dOpts, MaxPool1dWithIndicesOpts};
 
 pub use torch2rust_aten::functions::{

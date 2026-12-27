@@ -78,6 +78,12 @@ pub fn out<const N: usize>(
     out: &Tensor,
     indices: &Tensor,
 ) -> Result<()> {
+    if !input.is_floating_point() {
+        return Err(crate::dispatch_macros::dtype_not_implemented(
+            "adaptive_max_pool",
+            input.dtype(),
+        ));
+    }
     if out.numel() == 0 {
         return Ok(());
     }

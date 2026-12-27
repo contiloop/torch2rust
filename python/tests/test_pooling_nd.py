@@ -19,6 +19,10 @@ def run(lib, device, dtype, layer, shape, args, kwargs):
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 @pytest.mark.parametrize("dtype", ["float32", "float64", "float16", "bfloat16"])
 @pytest.mark.parametrize("layer,shape,args,kwargs", [
+    ("MaxPool3d", (2, 4, 5, 6), ((2, 3, 2), (1, 2, 2), (0, 1, 1)), dict(return_indices=True, ceil_mode=True)),
+    ("MaxPool3d", (1, 2, 4, 5, 6), (2,), dict(dilation=2)),
+    ("AvgPool3d", (2, 4, 5, 6), (3, 2, 1), dict(ceil_mode=True, count_include_pad=False)),
+    ("AvgPool3d", (1, 2, 4, 5, 6), ((2, 3, 2), 2, 1), dict(divisor_override=7)),
     ("AdaptiveMaxPool1d", (2, 7), (4,), dict(return_indices=True)),
     ("AdaptiveMaxPool2d", (1, 2, 5, 7), ((None, 3),), dict(return_indices=True)),
     ("AdaptiveMaxPool3d", (2, 3, 4, 5), ((2, 3, 2),), dict(return_indices=True)),
@@ -31,7 +35,18 @@ def run(lib, device, dtype, layer, shape, args, kwargs):
 def test_pooling(device, dtype, layer, shape, args, kwargs):
     if device == "mps" and (dtype == "float64" or not torch2rust.mps.is_available()):
         pytest.skip("Metal device or dtype unavailable")
-    expected = run(torch, "cpu", dtype, layer, shape, args, kwargs)
+    if layer == "AvgPool3d" and dtype in ("float16", "bfloat16"):
+        with pytest.raises(NotImplementedError) as exc:
+            run(torch, "cpu", dtype, layer, shape, args, kwargs)
+        if device == "cpu":
+            with pytest.raises(type(exc.value)):
+                run(torch2rust, device, dtype, layer, shape, args, kwargs)
+            return
+        # CPU has no reduced-precision kernel. CUDA uses opmath for the sums.
+        expected = tuple(t.to(getattr(torch, dtype)) if t is not None else None
+                         for t in run(torch, "cpu", "float32", layer, shape, args, kwargs))
+    else:
+        expected = run(torch, "cpu", dtype, layer, shape, args, kwargs)
     actual = run(torch2rust, device, dtype, layer, shape, args, kwargs)
     for ref, result in zip(expected, actual, strict=True):
         if ref is None:
@@ -42,7 +57,7 @@ def test_pooling(device, dtype, layer, shape, args, kwargs):
         torch.testing.assert_close(torch.tensor(result.tolist(), dtype=ref.dtype), ref, equal_nan=True)
 
 
-@pytest.mark.parametrize("name,shape", [("max_pool1d", (2, 7)), ("max_pool2d", (2, 3, 7))])
+@pytest.mark.parametrize("name,shape", [("max_pool1d", (2, 7)), ("max_pool2d", (2, 3, 7)), ("max_pool3d", (2, 4, 3, 7))])
 def test_with_indices(name, shape):
     def call(lib):
         x = lib.ones(shape)
@@ -73,3 +88,39 @@ def test_adaptive_indices_and_errors(rank):
         call(torch, -1)
     with pytest.raises(type(exc.value)):
         call(torch2rust, -1)
+
+
+@pytest.mark.parametrize("name", [
+    "max_pool1d", "max_pool1d_with_indices", "max_pool3d", "avg_pool3d",
+    "adaptive_max_pool1d", "adaptive_max_pool2d", "adaptive_max_pool3d",
+])
+@pytest.mark.parametrize("dtype", ["int32", "int64", "bool"])
+def test_pool_integer_dispatch(name, dtype):
+    from opinfo import check_values
+
+    def call(lib):
+        rank = int(name.split("pool")[1][0])
+        x = lib.ones([2] + [4] * rank, dtype=getattr(lib, dtype))
+        return getattr(lib.nn.functional, name)(x, 2)
+
+    try:
+        expected = call(torch)
+    except NotImplementedError as exc:
+        with pytest.raises(type(exc)):
+            call(torch2rust)
+    else:
+        check_values(expected, call(torch2rust))
+
+
+@pytest.mark.parametrize("name,args,kwargs", [
+    ("avg_pool3d", (3,), {"divisor_override": 0}),
+    ("avg_pool3d", (5, 1, 2), {}),
+    ("max_pool3d", (2, 0), {}),
+    ("max_pool3d", (2,), {"dilation": 0}),
+    ("max_pool3d", (2, 1, 2), {}),
+])
+def test_volume_errors(name, args, kwargs):
+    with pytest.raises(RuntimeError) as exc:
+        getattr(torch.nn.functional, name)(torch.ones(2, 4, 4, 4), *args, **kwargs)
+    with pytest.raises(type(exc.value)):
+        getattr(torch2rust.nn.functional, name)(torch2rust.ones(2, 4, 4, 4), *args, **kwargs)

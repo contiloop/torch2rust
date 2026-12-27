@@ -8,8 +8,6 @@ _slow_conv2d_backward
 _slow_conv2d_forward
 affine_grid_generator
 affine_grid_generator_backward
-avg_pool3d
-avg_pool3d_backward
 col2im
 conv_depthwise3d
 conv_tbc
@@ -32,10 +30,6 @@ grid_sampler_2d_backward
 grid_sampler_3d
 grid_sampler_3d_backward
 im2col
-max_pool2d_backward
-max_pool3d
-max_pool3d_with_indices
-max_pool3d_with_indices_backward
 max_unpool2d
 max_unpool3d
 mkldnn_convolution
@@ -61,12 +55,10 @@ torch.cudnn_grid_sampler
 torch.grid_sampler
 torch.grid_sampler_2d
 torch.grid_sampler_3d
-torch.max_pool3d
 torch.mkldnn_convolution
 torch.nn.functional.GRID_SAMPLE_INTERPOLATION_MODES
 torch.nn.functional.GRID_SAMPLE_PADDING_MODES
 torch.nn.functional.affine_grid
-torch.nn.functional.avg_pool3d
 torch.nn.functional.fold
 torch.nn.functional.fractional_max_pool2d
 torch.nn.functional.fractional_max_pool2d_with_indices
@@ -76,8 +68,6 @@ torch.nn.functional.grid_sample
 torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
 torch.nn.functional.lp_pool3d
-torch.nn.functional.max_pool3d
-torch.nn.functional.max_pool3d_with_indices
 torch.nn.functional.max_unpool1d
 torch.nn.functional.max_unpool2d
 torch.nn.functional.max_unpool3d
@@ -94,13 +84,11 @@ torch.nn.modules.conv.Tensor
 torch.nn.modules.conv.convolution_notes
 torch.nn.modules.fold
 torch.nn.modules.pixelshuffle
-torch.nn.modules.pooling.AvgPool3d
 torch.nn.modules.pooling.FractionalMaxPool2d
 torch.nn.modules.pooling.FractionalMaxPool3d
 torch.nn.modules.pooling.LPPool1d
 torch.nn.modules.pooling.LPPool2d
 torch.nn.modules.pooling.LPPool3d
-torch.nn.modules.pooling.MaxPool3d
 torch.nn.modules.pooling.MaxUnpool1d
 torch.nn.modules.pooling.MaxUnpool2d
 torch.nn.modules.pooling.MaxUnpool3d

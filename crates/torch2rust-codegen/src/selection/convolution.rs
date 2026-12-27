@@ -2,6 +2,7 @@
 
 pub const OPERATORS: &str = "
 adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d
+avg_pool3d max_pool3d max_pool2d_backward
 avg_pool1d max_pool1d max_pool1d_with_indices
 conv3d conv_transpose1d conv_transpose2d conv_transpose3d
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
@@ -16,7 +17,7 @@ _upsample_lanczos2d_aa
 upsample_trilinear3d
 ";
 pub const INTERNAL_OPERATORS: &str = "
-max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode convolution_overrideable
+max_pool3d_with_indices max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode convolution_overrideable
 convolution_backward_overrideable
 _adaptive_avg_pool3d _adaptive_avg_pool3d_backward
 ";
@@ -31,4 +32,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (33, 68, 0);
+pub const COUNTS: (usize, usize, usize) = (36, 72, 0);
