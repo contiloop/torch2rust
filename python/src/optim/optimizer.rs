@@ -234,9 +234,7 @@ impl HookedStep {
     ) -> PyResult<Object<'py>> {
         let py = slf_.py();
         let kwargs = kwargs.cloned().unwrap_or_else(|| PyDict::new(py));
-        with_hooks(slf_, args.clone(), kwargs, |args, kwargs| {
-            self.step.bind(py).call(args, Some(kwargs))
-        })
+        with_hooks(slf_, args.clone(), kwargs, self.step.bind(py))
     }
 }
 
@@ -266,11 +264,11 @@ fn optimizer_step_code<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 /// Runs a step with the hooks before and after it. The first argument is the optimizer.
-pub fn with_hooks<'py>(
+fn with_hooks<'py>(
     slf: &Bound<'py, PyAny>,
     args: Bound<'py, PyTuple>,
     mut kwargs: Bound<'py, PyDict>,
-    step: impl FnOnce(&Bound<'py, PyTuple>, &Bound<'py, PyDict>) -> PyResult<Object<'py>>,
+    step: &Bound<'py, PyAny>,
 ) -> PyResult<Object<'py>> {
     let py = slf.py();
     let mut all = PyTuple::new(py, [slf.clone()])?.add(args)?.cast_into::<PyTuple>()?;
@@ -284,13 +282,13 @@ pub fn with_hooks<'py>(
         }
         let Ok(changed) = changed.extract::<(Bound<'py, PyTuple>, Bound<'py, PyDict>)>() else {
             return Err(PyRuntimeError::new_err(format!(
-                "a hook before a step must return None or a tuple of (new_args, new_kwargs), but got \
+                "{step} must return None or a tuple of (new_args, new_kwargs), but got \
                  {changed}."
             )));
         };
         (all, kwargs) = changed;
     }
-    let result = step(&all, &kwargs)?;
+    let result = step.call(&all, Some(&kwargs))?;
     slf.call_method0("_optimizer_step_code")?;
     let after = "_optimizer_step_post_hooks";
     for hook in hooks_of(slf, after)?.into_iter().chain(crate::nn::global_hooks::values(py, after)?)

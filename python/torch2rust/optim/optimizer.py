@@ -19,7 +19,14 @@ Kwargs = dict[str, _typing.Any]
 StateDict = dict[str, _typing.Any]
 Indices = list[int]
 TensorListList = list[list[_Tensor | None]]
-_Self = getattr(_typing, "Self", Optimizer)
+try:
+    from typing import Self as _Self
+except ImportError:  # Python 3.10
+    try:
+        from typing_extensions import Self as _Self
+    except ImportError:
+        _Self = Optimizer
+
 Optimizer.OptimizerPreHook = _Callable[[_Self, Args, Kwargs], tuple[Args, Kwargs] | None]
 Optimizer.OptimizerPostHook = _Callable[[_Self, Args, Kwargs], None]
 DeviceDict = dict[_device | None, _Tensor]

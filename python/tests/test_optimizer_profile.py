@@ -94,3 +94,34 @@ def test_restore_hooks(name):
     from compare import check
 
     check(restore(torch, name), restore(torch2rust, name))
+
+
+def custom_step(m):
+    log = []
+
+    class Custom(m.optim.Optimizer):
+        def step(self, value):
+            log.append(("body", value))
+            return value
+
+        def _optimizer_step_code(self):
+            log.append("profile")
+
+    opt = Custom([m.ones(1)], {})
+    opt.register_step_post_hook(lambda *args: log.append("after"))
+    opt.__setstate__(opt.__getstate__())
+    assert opt.step(7) == 7
+    handle = opt.register_step_pre_hook(lambda *args: "bad result")
+    try:
+        with pytest.raises(RuntimeError) as exc:
+            opt.step(8)
+        message = str(exc.value).replace(str(Custom.step.__wrapped__), "step")
+    finally:
+        handle.remove()
+    return log, message, Custom.step.hooked, opt._zero_grad_profile_name
+
+
+def test_custom_step_after_restore():
+    import torch2rust
+
+    assert custom_step(torch) == custom_step(torch2rust)
