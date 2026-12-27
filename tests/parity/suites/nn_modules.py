@@ -282,6 +282,18 @@ def poolings():
 
 
 def batch_norms():
+    for dtype, training in itertools.product(FLOATS, [True, False]):
+        for rank in (1, 2, 3):
+            name = f"InstanceNorm{rank}d"
+            for shape in [(3,) + (4,) * rank, (2, 3) + (2,) * rank, (2, 3) + (1,) * rank]:
+                for opts in [{}, {"affine": True, "track_running_stats": True}, {"affine": True, "bias": False}]:
+                    yield case("module", name, {"num_features": 3} | opts,
+                               {"input": normal(*shape, dtype=dtype)}, ["input"], training)
+        for opts in [{"normalized_shape": [4]}, {"normalized_shape": [3, 4], "elementwise_affine": False, "eps": 0.01}]:
+            yield case("module", "RMSNorm", opts, {"input": normal(2, 3, 4, dtype=dtype)}, ["input"], training)
+        for size, shape in [(2, (2, 3, 4)), (3, (2, 4, 3, 2)), (4, (2, 3, 2, 2, 2))]:
+            yield case("module", "LocalResponseNorm", {"size": size},
+                       {"input": normal(*shape, dtype=dtype)}, ["input"], training)
     options = [{}, {"momentum": None}, {"affine": False}, {"track_running_stats": False}, {"bias": False}, {"eps": 1e-3, "momentum": 0.3}, {"eps": 0.0}]
     for option, dtype, training in itertools.product(options, FLOATS, [True, False]):
         for name, sizes in [("BatchNorm1d", [(5, 3), (4, 3, 6), (1, 3), (3,)]), ("BatchNorm2d", [(4, 3, 5, 6), (1, 3, 1, 1), (3, 5, 6), (2, 4, 3, 3)]), ("BatchNorm3d", [(2, 3, 2, 4, 5), (1, 3, 1, 1, 1), (2, 3, 4, 5), (2, 4, 2, 3, 3)])]:

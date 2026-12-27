@@ -46,13 +46,9 @@ impl Default for BatchNormOpts {
     }
 }
 
-macro_rules! batch_norms {
-    ($($(#[$doc:meta])* $name:ident, $dims:pat, $expected:literal;)*) => { $(
+macro_rules! norm_base {
+    ($(#[$doc:meta])* $name:ident, $opts:ident) => {
         $(#[$doc])*
-        ///
-        /// In training, each channel gets the mean 0 and the variance 1 over the batch, and is then
-        /// multiplied by `weight` and moved by `bias`. The layer also keeps running averages of the means
-        /// and variances, which take their place in evaluation mode.
         #[derive(Debug, Module)]
         #[module(version = 2, extra_repr, upgrade_state)]
         pub struct $name {
@@ -73,22 +69,22 @@ macro_rules! batch_norms {
         impl $name {
             #[track_caller]
             pub fn new(num_features: i64) -> $name {
-                $name::new_opts(num_features, BatchNormOpts::default())
+                $name::new_opts(num_features, $opts::default())
             }
 
             #[doc = concat!("Like [`", stringify!($name), "::new`], but returns the error.")]
             pub fn try_new(num_features: i64) -> Result<$name> {
-                $name::try_new_opts(num_features, BatchNormOpts::default())
+                $name::try_new_opts(num_features, $opts::default())
             }
 
             #[track_caller]
-            pub fn new_opts(num_features: i64, opts: BatchNormOpts) -> $name {
+            pub fn new_opts(num_features: i64, opts: $opts) -> $name {
                 $name::try_new_opts(num_features, opts).unwrap_or_else(|error| panic!("{error}"))
             }
 
             #[doc = concat!("Like [`", stringify!($name), "::new_opts`], but returns the error.")]
-            pub fn try_new_opts(num_features: i64, opts: BatchNormOpts) -> Result<$name> {
-                let BatchNormOpts { affine, track_running_stats, device, dtype, .. } = opts;
+            pub fn try_new_opts(num_features: i64, opts: $opts) -> Result<$name> {
+                let $opts { affine, track_running_stats, device, dtype, .. } = opts;
                 let size = [num_features];
                 let zeros = || ops::zeros::call(&size, dtype, None, device, None);
                 let ones = || ops::ones::call(&size, dtype, None, device, None);
@@ -177,6 +173,20 @@ macro_rules! batch_norms {
                 )
             }
         }
+
+    };
+}
+pub(super) use norm_base;
+
+macro_rules! batch_norms {
+    ($($(#[$doc:meta])* $name:ident, $dims:pat, $expected:literal;)*) => { $(
+        norm_base!(
+            $(#[$doc])*
+            ///
+            /// Training uses the batch mean and variance of each channel and updates its running
+            /// statistics. Evaluation uses those running statistics when available.
+            $name, BatchNormOpts
+        );
 
         impl Forward<&Tensor> for $name {
             type Output = Tensor;

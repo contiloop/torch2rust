@@ -11,6 +11,7 @@ pub mod conv;
 pub mod distance;
 pub mod dropout;
 pub mod flatten;
+pub mod instancenorm;
 pub mod linear;
 pub mod loss;
 pub mod module;

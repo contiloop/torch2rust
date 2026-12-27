@@ -22,11 +22,12 @@ use torch2rust_nn::{
     Conv1dOpts, Conv2d, Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d,
     Dropout2d, Dropout3d, DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts,
     FeatureAlphaDropout, Flatten, FlattenOpts, Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts,
-    Identity, L1Loss, L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear,
-    LinearOpts, LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module,
-    MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss,
-    NLLLossOpts, OutputSize, Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
-    SiLUOpts, Sigmoid, Size, Softmax, Tanh, TransformerActivation, TransformerEncoder,
+    Identity, InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts, L1Loss, L1LossOpts,
+    LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LocalResponseNorm,
+    LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
+    Padding, PaddingMode, RMSNorm, RMSNormOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts,
+    Sigmoid, Size, Softmax, Tanh, TransformerActivation, TransformerEncoder,
     TransformerEncoderForwardOpts, TransformerEncoderLayer, TransformerEncoderLayerForwardOpts,
     TransformerEncoderLayerOpts, TransformerEncoderOpts, layer,
 };
@@ -250,6 +251,7 @@ any_modules! {
     Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     AvgPool1d AvgPool3d MaxPool1d MaxPool3d AdaptiveAvgPool1d AdaptiveAvgPool3d AdaptiveMaxPool1d AdaptiveMaxPool2d AdaptiveMaxPool3d
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
+    InstanceNorm1d InstanceNorm2d InstanceNorm3d RMSNorm LocalResponseNorm
     BatchNorm2d BatchNorm3d Upsample UpsamplingBilinear2d UpsamplingNearest2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
 }
@@ -474,6 +476,32 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
                 opts,
             )?)
         }
+        "InstanceNorm1d" | "InstanceNorm2d" | "InstanceNorm3d" => {
+            let channels = options.integer("num_features").unwrap();
+            let default = InstanceNormOpts::default();
+            let opts = InstanceNormOpts {
+                affine: options.flag("affine", default.affine),
+                bias: options.flag("bias", default.bias),
+                track_running_stats: options
+                    .flag("track_running_stats", default.track_running_stats),
+                ..default
+            };
+            match name {
+                "InstanceNorm1d" => Box::new(InstanceNorm1d::try_new_opts(channels, opts)?),
+                "InstanceNorm2d" => Box::new(InstanceNorm2d::try_new_opts(channels, opts)?),
+                _ => Box::new(InstanceNorm3d::try_new_opts(channels, opts)?),
+            }
+        }
+        "RMSNorm" => {
+            let default = RMSNormOpts::default();
+            let opts = RMSNormOpts {
+                eps: options.maybe_number("eps"),
+                elementwise_affine: options.flag("elementwise_affine", default.elementwise_affine),
+                ..default
+            };
+            Box::new(RMSNorm::try_new_opts(options.integers("normalized_shape"), opts)?)
+        }
+        "LocalResponseNorm" => Box::new(LocalResponseNorm::new(options.integer("size").unwrap())),
         "LayerNorm" => {
             let default = LayerNormOpts::default();
             let opts = LayerNormOpts {

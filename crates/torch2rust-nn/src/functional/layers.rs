@@ -486,10 +486,16 @@ fn check_dimensions(
 }
 
 #[doc(hidden)]
-pub fn check_mask_types(mask: Option<&Tensor>, name: &str, other: Option<&Tensor>, other_name: &str) {
+pub fn check_mask_types(
+    mask: Option<&Tensor>,
+    name: &str,
+    other: Option<&Tensor>,
+    other_name: &str,
+) {
     if let (Some(mask), Some(other)) = (mask, other)
         && (mask.is_floating_point() || mask.dtype() == ScalarType::Bool)
-        && mask.dtype() != other.dtype() {
+        && mask.dtype() != other.dtype()
+    {
         torch2rust_c10::torch_warn!(
             "Support for mismatched {name} and {other_name} is deprecated. Use same type for both \
              instead."
@@ -973,5 +979,170 @@ functions! {
         check_weight(weight, input)?;
         let difference = ops::sub::call(&expanded, &target, 1.into())?;
         weighted(&ops::pow::call(&difference, 2.into())?, weight, opts.reduction)
+    }
+}
+
+/// Optional arguments of [`instance_norm`].
+#[derive(Debug, Clone, Copy)]
+pub struct InstanceNormOpts<'a> {
+    pub running_mean: Option<&'a Tensor>,
+    pub running_var: Option<&'a Tensor>,
+    pub weight: Option<&'a Tensor>,
+    pub bias: Option<&'a Tensor>,
+    pub use_input_stats: bool,
+    pub momentum: f64,
+    pub eps: f64,
+}
+
+impl Default for InstanceNormOpts<'_> {
+    fn default() -> Self {
+        let defaults = BatchNormOpts::default();
+        Self {
+            running_mean: None,
+            running_var: None,
+            weight: None,
+            bias: None,
+            use_input_stats: true,
+            momentum: defaults.momentum,
+            eps: defaults.eps,
+        }
+    }
+}
+
+functions! {
+    /// Normalizes channels independently for each sample.
+    fn instance_norm, try_instance_norm, instance_norm_opts, try_instance_norm_opts(
+        input: &Tensor; opts: InstanceNormOpts
+    ) {
+        let sizes = input.sizes();
+        torch_check_value!(!opts.use_input_stats || sizes.iter().skip(2).any(|&d| d != 1),
+            "Expected more than 1 spatial element when training, got input size torch.Size({sizes:?})");
+        torch_check!(opts.use_input_stats || (opts.running_mean.is_some() && opts.running_var.is_some()),
+            "Expected running_mean and running_var to be defined when use_input_stats is false");
+        let (batch, channels) = (input.try_size(0)?, input.try_size(1)?);
+        // Fold the sample index into the channel index so each pair has its own statistics.
+        let mut shape = sizes.to_vec();
+        shape[0] = 1;
+        shape[1] = batch.checked_mul(channels).ok_or_else(|| torch_error!(Runtime, "channel count overflow"))?;
+        let x = ops::view::call(&input.try_contiguous()?, &shape)?;
+        let repeat = |t: &Tensor| ops::repeat::call(t, &[batch]);
+        let dtype = opts.weight.map_or_else(|| input.dtype(), Tensor::dtype);
+        let mixed = opts.running_mean.is_some_and(|m| m.dtype() != dtype);
+        let stats = |t: &Tensor| {
+            if mixed { repeat(&ops::to_dtype::call(t, dtype, false, false, None)?) } else { repeat(t) }
+        };
+        let weight = opts.weight.map(repeat).transpose()?;
+        let bias = opts.bias.map(repeat).transpose()?;
+        let mean = opts.running_mean.map(stats).transpose()?;
+        let var = opts.running_var.map(stats).transpose()?;
+        let out = ops::batch_norm::call(&x, weight.as_ref(), bias.as_ref(), mean.as_ref(), var.as_ref(),
+            opts.use_input_stats, opts.momentum, opts.eps, true)?;
+        if opts.use_input_stats {
+            for (target, values) in [(opts.running_mean, mean), (opts.running_var, var)] {
+                if let (Some(target), Some(values)) = (target, values) {
+                    let samples = ops::view::call(&values, &[batch, channels])?;
+                    let average = ops::mean_dim::call(&samples, Some(&[0]), false, None)?;
+                    ops::copy_::call(target, &average, false)?;
+                }
+            }
+        }
+        ops::view::call(&out, &sizes)
+    }
+}
+
+/// Optional arguments of [`rms_norm`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RMSNormOpts<'a> {
+    pub weight: Option<&'a Tensor>,
+    pub eps: Option<f64>,
+}
+
+/// Optional arguments of [`local_response_norm`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LocalResponseNormOpts {
+    pub alpha: f64,
+    pub beta: f64,
+    pub k: f64,
+}
+
+impl Default for LocalResponseNormOpts {
+    fn default() -> Self {
+        Self { alpha: 1e-4, beta: 0.75, k: 1.0 }
+    }
+}
+
+functions! {
+    /// Scales each vector by the reciprocal root mean square of its elements.
+    fn rms_norm, try_rms_norm, rms_norm_opts, try_rms_norm_opts(
+        input: &Tensor, normalized_shape: &[i64]; opts: RMSNormOpts
+    ) {
+        torch_check!(!normalized_shape.is_empty(),
+            "Expected normalized_shape to be at least 1-dimensional, i.e., containing at least one element, but got normalized_shape = {normalized_shape:?}");
+        if let Some(weight) = opts.weight {
+            torch_check!(*weight.sizes() == *normalized_shape,
+                "Expected weight to be of same shape as normalized_shape, but got weight of shape {:?} and normalized_shape = {normalized_shape:?}", weight.sizes());
+        }
+        let shape = input.sizes();
+        let count = normalized_shape.len();
+        torch_check_value!(shape.len() >= count,
+            "Input tensor must have at least {count} dimensions, but got {}", shape.len());
+        if !shape.ends_with(normalized_shape) {
+            let expected = normalized_shape.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+            return Err(torch_error!(Runtime, "Given normalized_shape={normalized_shape:?}, expected input with shape [*{expected}], but got input of size{shape:?}"));
+        }
+        let dtype = input.dtype();
+        torch_check_not_implemented!(input.is_floating_point() || input.is_complex(),
+            "\"rms_norm\" not implemented for '{dtype:?}'");
+        if let Some(weight) = opts.weight && weight.dtype() != dtype && !input.is_complex() {
+            torch2rust_c10::torch_warn_once!(
+                "Mismatch dtype between input and weight: input dtype = {dtype:?}, weight dtype = {:?}, Cannot dispatch to fused implementation.", weight.dtype()
+            );
+        }
+        let compute = match dtype {
+            ScalarType::Half | ScalarType::BFloat16 => ScalarType::Float,
+            _ => dtype,
+        };
+        let eps = opts.eps.unwrap_or(match compute {
+            ScalarType::Double | ScalarType::ComplexDouble => f64::EPSILON,
+            _ => f64::from(f32::EPSILON),
+        });
+        let x = input.try_to(compute)?;
+        let dims: Vec<_> = (input.dim() - count as i64..input.dim()).rev().collect();
+        let square = ops::pow::call(&x, 2.into())?;
+        let mean = ops::mean_dim::call(&square, Some(&dims), true, None)?;
+        let scale = ops::rsqrt::call(&mean.try_add_scalar(eps)?)?;
+        let mut result = ops::mul::call(&x, &scale)?;
+        if let Some(weight) = opts.weight {
+            result = ops::mul::call(&result, weight)?;
+        }
+        ops::contiguous::call(&result.try_to(dtype)?, input.suggest_memory_format())
+    }
+
+    /// Divides each channel by a power of the local mean square across nearby channels.
+    fn local_response_norm, try_local_response_norm, local_response_norm_opts, try_local_response_norm_opts(
+        input: &Tensor, size: i64; opts: LocalResponseNormOpts
+    ) {
+        let dim = input.dim();
+        torch_check_value!(dim >= 3, "Expected 3D or higher dimensionality                          input (got {dim} dimensions)");
+        if input.numel() == 0 {
+            return Ok(input.shallow_clone());
+        }
+        torch_check!(dim != 3 || size > 0, "integer out of range");
+        torch_check!(size > 0, "kernel size should be greater than zero, but got kT: {size} kH: 1 kW: 1");
+        let shape = input.sizes();
+        let square = ops::mul::call(input, input)?;
+        let (left, right) = (size / 2, (size - 1) / 2);
+        let pooled = if dim == 3 {
+            let x = ops::unsqueeze::call(&square, 1)?;
+            let padded = ops::constant_pad_nd::call(&x, &[0, 0, left, right], 0.into())?;
+            ops::avg_pool2d::call(&padded, &[size, 1], &[1], &[0], false, true, None)?
+        } else {
+            let x = ops::view::call(&square, &[shape[0], 1, shape[1], shape[2], -1])?;
+            let padded = ops::constant_pad_nd::call(&x, &[0, 0, 0, 0, left, right], 0.into())?;
+            ops::avg_pool3d::call(&padded, &[size, 1, 1], &[1], &[0], false, true, None)?
+        };
+        let average = ops::view::call(&pooled, &shape)?;
+        let base = average.try_mul_scalar(opts.alpha)?.try_add_scalar(opts.k)?;
+        ops::div::call(input, &ops::pow::call(&base, opts.beta.into())?)
     }
 }

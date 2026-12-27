@@ -2,7 +2,7 @@
 """Layers that shift and scale their inputs."""
 
 from ... import _C
-from ..._C._modules import GroupNorm, LayerNorm
+from ..._C._modules import GroupNorm, LayerNorm, LocalResponseNorm, RMSNorm
 
 
 def __getattr__(name):

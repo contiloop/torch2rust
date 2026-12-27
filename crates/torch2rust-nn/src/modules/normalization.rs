@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/normalization.py (missing: LocalResponseNorm, CrossMapLRN2d, RMSNorm)
-//   partial torch/csrc/api/include/torch/nn/modules/normalization.h (missing: LocalResponseNorm, CrossMapLRN2d)
-//   partial torch/csrc/api/include/torch/nn/options/normalization.h (missing: LocalResponseNorm, CrossMapLRN2d)
-//   partial torch/csrc/api/src/nn/modules/normalization.cpp (missing: LocalResponseNorm, CrossMapLRN2d)
+//   partial torch/nn/modules/normalization.py (missing: CrossMapLRN2d)
+//   partial torch/csrc/api/include/torch/nn/modules/normalization.h (missing: CrossMapLRN2d)
+//   partial torch/csrc/api/include/torch/nn/options/normalization.h (missing: CrossMapLRN2d)
+//   partial torch/csrc/api/src/nn/modules/normalization.cpp (missing: CrossMapLRN2d)
 //   merged  torch/csrc/api/src/nn/options/normalization.cpp
 
 //! Layers that shift and scale their inputs to a mean of 0 and a variance of 1.
@@ -289,5 +289,146 @@ impl Forward<&Tensor> for GroupNorm {
         let (weight, bias) = (self.weight.as_deref(), self.bias.as_deref());
         let opts = functional::NormOpts { weight, bias, eps: self.eps };
         functional::try_group_norm_opts(input, self.num_groups, opts)
+    }
+}
+
+/// Root mean square normalization over the last dimensions.
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct RMSNorm {
+    pub normalized_shape: Vec<i64>,
+    pub eps: Option<f64>,
+    pub elementwise_affine: bool,
+    /// Has the shape `normalized_shape`.
+    pub weight: Option<Parameter>,
+}
+
+/// Optional arguments of [`RMSNorm::new`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RMSNormOpts {
+    /// Defaults to machine epsilon of the computation dtype.
+    pub eps: Option<f64>,
+    /// Whether to learn a weight.
+    pub elementwise_affine: bool,
+    pub device: Option<Device>,
+    pub dtype: Option<ScalarType>,
+}
+
+impl Default for RMSNormOpts {
+    fn default() -> RMSNormOpts {
+        RMSNormOpts { eps: None, elementwise_affine: true, device: None, dtype: None }
+    }
+}
+
+impl RMSNorm {
+    #[track_caller]
+    pub fn new<'a>(normalized_shape: impl Into<ExpandingArray<'a, 1>>) -> RMSNorm {
+        RMSNorm::new_opts(normalized_shape, RMSNormOpts::default())
+    }
+
+    /// Like [`RMSNorm::new`], but returns the error.
+    pub fn try_new<'a>(normalized_shape: impl Into<ExpandingArray<'a, 1>>) -> Result<RMSNorm> {
+        RMSNorm::try_new_opts(normalized_shape, RMSNormOpts::default())
+    }
+
+    #[track_caller]
+    pub fn new_opts<'a>(
+        normalized_shape: impl Into<ExpandingArray<'a, 1>>,
+        opts: RMSNormOpts,
+    ) -> RMSNorm {
+        RMSNorm::try_new_opts(normalized_shape, opts).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`RMSNorm::new_opts`], but returns the error.
+    pub fn try_new_opts<'a>(
+        normalized_shape: impl Into<ExpandingArray<'a, 1>>,
+        opts: RMSNormOpts,
+    ) -> Result<RMSNorm> {
+        let norm = RMSNorm::try_uninit_opts(normalized_shape, opts)?;
+        norm.try_reset_parameters()?;
+        Ok(norm)
+    }
+
+    /// A layer whose parameters have no values yet. [`RMSNorm::try_reset_parameters`] sets them.
+    pub fn try_uninit_opts<'a>(
+        normalized_shape: impl Into<ExpandingArray<'a, 1>>,
+        opts: RMSNormOpts,
+    ) -> Result<RMSNorm> {
+        let normalized_shape = normalized_shape.into().to_vec();
+        let RMSNormOpts { eps, elementwise_affine, device, dtype } = opts;
+        let (weight, _) = parameters(&normalized_shape, elementwise_affine, false, dtype, device)?;
+        Ok(RMSNorm { normalized_shape, eps, elementwise_affine, weight })
+    }
+
+    /// Sets the weight to 1.
+    #[track_caller]
+    pub fn reset_parameters(&self) {
+        self.try_reset_parameters().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// Like [`RMSNorm::reset_parameters`], but returns the error.
+    pub fn try_reset_parameters(&self) -> Result<()> {
+        reset(self.weight.as_ref(), None)
+    }
+
+    fn extra_repr(&self) -> String {
+        let sizes: Vec<String> = self.normalized_shape.iter().map(i64::to_string).collect();
+        let comma = if sizes.len() == 1 { "," } else { "" };
+        format!(
+            "({}{comma}), eps={}, elementwise_affine={}",
+            sizes.join(", "),
+            self.eps.map_or_else(|| "None".to_owned(), python_float),
+            python_bool(self.elementwise_affine),
+        )
+    }
+}
+
+impl Forward<&Tensor> for RMSNorm {
+    type Output = Tensor;
+
+    fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+        let opts = functional::RMSNormOpts { weight: self.weight.as_deref(), eps: self.eps };
+        functional::try_rms_norm_opts(input, &self.normalized_shape, opts)
+    }
+}
+
+pub use functional::LocalResponseNormOpts;
+
+/// Local response normalization across neighbouring channels.
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct LocalResponseNorm {
+    pub size: i64,
+    pub alpha: f64,
+    pub beta: f64,
+    pub k: f64,
+}
+
+impl LocalResponseNorm {
+    pub fn new(size: i64) -> Self {
+        Self::new_opts(size, LocalResponseNormOpts::default())
+    }
+
+    pub fn new_opts(size: i64, opts: LocalResponseNormOpts) -> Self {
+        Self { size, alpha: opts.alpha, beta: opts.beta, k: opts.k }
+    }
+
+    fn extra_repr(&self) -> String {
+        format!(
+            "{}, alpha={}, beta={}, k={}",
+            self.size,
+            python_float(self.alpha),
+            python_float(self.beta),
+            python_float(self.k)
+        )
+    }
+}
+
+impl Forward<&Tensor> for LocalResponseNorm {
+    type Output = Tensor;
+
+    fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+        let opts = LocalResponseNormOpts { alpha: self.alpha, beta: self.beta, k: self.k };
+        functional::try_local_response_norm_opts(input, self.size, opts)
     }
 }

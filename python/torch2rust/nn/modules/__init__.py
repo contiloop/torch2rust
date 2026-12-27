@@ -19,8 +19,9 @@ from .padding import (
     CircularPad3d,
     ZeroPad3d,
 )
-from . import activation, batchnorm, container, conv, dropout, flatten, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
+from . import activation, batchnorm, container, conv, dropout, flatten, instancenorm, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
 from .activation import GELU, LeakyReLU, LogSoftmax, MultiheadAttention, ReLU, RReLU, Sigmoid, SiLU, Softmax, Tanh
+from .instancenorm import InstanceNorm1d, InstanceNorm2d, InstanceNorm3d
 from .batchnorm import BatchNorm1d, BatchNorm2d, BatchNorm3d
 from .container import ModuleDict, ModuleList, ParameterList, Sequential
 from .conv import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d
@@ -53,7 +54,7 @@ from .loss import (
     TripletMarginWithDistanceLoss,
 )
 from .module import Module
-from .normalization import GroupNorm, LayerNorm
+from .normalization import GroupNorm, LayerNorm, LocalResponseNorm, RMSNorm
 from .rnn import GRU, GRUCell, LSTM, LSTMCell, RNN, RNNBase, RNNCell, RNNCellBase
 from .pooling import (
     AdaptiveAvgPool1d,

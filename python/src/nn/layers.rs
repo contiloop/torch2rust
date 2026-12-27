@@ -35,6 +35,9 @@ options! {
     nn::Conv2dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
     nn::Conv3dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
     nn::BatchNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
+    nn::InstanceNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
+    nn::RMSNormOpts { eps, elementwise_affine } + device, dtype
+    nn::LocalResponseNormOpts { alpha, beta, k }
     nn::LayerNormOpts { eps, elementwise_affine, bias } + device, dtype
     nn::GroupNormOpts { eps, affine } + device, dtype
     nn::DropoutOpts { p, inplace }
@@ -89,6 +92,20 @@ fields! {
         num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
         running_var, num_batches_tracked, training
     }
+    InstanceNorm1d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
+    InstanceNorm2d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
+    InstanceNorm3d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
+    RMSNorm { normalized_shape, eps, elementwise_affine, weight }
+    LocalResponseNorm { size, alpha, beta, k }
     LayerNorm { normalized_shape, eps, elementwise_affine, weight, bias }
     GroupNorm { num_groups, num_channels, eps, affine, weight, bias }
     Embedding {
@@ -185,7 +202,7 @@ macro_rules! reset {
     )* };
 }
 
-reset! { Linear Conv1d Conv2d Conv3d BatchNorm1d BatchNorm2d BatchNorm3d LayerNorm GroupNorm Embedding MultiheadAttention }
+reset! { Linear Conv1d Conv2d Conv3d BatchNorm1d BatchNorm2d BatchNorm3d InstanceNorm1d InstanceNorm2d InstanceNorm3d RMSNorm LayerNorm GroupNorm Embedding MultiheadAttention }
 
 fn none(py: Python<'_>) -> PyResult<Object<'_>> {
     Ok(py.None().into_bound(py))
@@ -579,9 +596,9 @@ fn init_upsampling_bilinear2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'
 // Normalizations.
 
 macro_rules! batch_norms {
-    ($($function:ident $load:ident $reset_stats:ident: $layer:ident;)*) => { $(
+    ($opts:ident; $($function:ident $load:ident $reset_stats:ident: $layer:ident;)*) => { $(
         fn $function<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-            let (num_features, mut opts): (_, nn::BatchNormOpts) = (r.get(0)?, Options::read(r, 1)?);
+            let (num_features, mut opts): (_, nn::$opts) = (r.get(0)?, Options::read(r, 1)?);
             opts.bias = Optional::read(r, 7, opts.bias)?;
             finish_and_reset(r, move || nn::$layer::try_new_opts(num_features, opts))
         }
@@ -599,16 +616,28 @@ macro_rules! batch_norms {
     )* };
 }
 
-batch_norms! {
+batch_norms! { BatchNormOpts;
     init_batch_norm1d load_batch_norm1d reset_stats1d: BatchNorm1d;
     init_batch_norm2d load_batch_norm2d reset_stats2d: BatchNorm2d;
     init_batch_norm3d load_batch_norm3d reset_stats3d: BatchNorm3d;
+}
+
+batch_norms! { InstanceNormOpts;
+    init_instance_norm1d load_instance_norm1d reset_instance_stats1d: InstanceNorm1d;
+    init_instance_norm2d load_instance_norm2d reset_instance_stats2d: InstanceNorm2d;
+    init_instance_norm3d load_instance_norm3d reset_instance_stats3d: InstanceNorm3d;
 }
 
 /// The keyword `bias` comes after a star.
 fn batch_norm_signature() -> String {
     let start = signature_with::<nn::BatchNormOpts>("__init__(int64_t num_features");
     let bias = default_of(nn::BatchNormOpts::default().bias);
+    format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
+}
+
+fn instance_norm_signature() -> String {
+    let start = signature_with::<nn::InstanceNormOpts>("__init__(int64_t num_features");
+    let bias = default_of(nn::InstanceNormOpts::default().bias);
     format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
 }
 
@@ -646,6 +675,16 @@ fn upgrade<L: Fields + Module>(r: &PythonArgs) -> PyResult<()> {
         }
     }
     Ok(())
+}
+
+fn init_rms_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (shape, opts): (Vec<i64>, _) = (required(r, 0)?, Options::read(r, 1)?);
+    finish_and_reset(r, move || nn::RMSNorm::try_uninit_opts(&shape[..], opts))
+}
+
+fn init_local_response_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (size, opts) = (r.get(0)?, Options::read(r, 1)?);
+    finish(r, move || Ok(nn::LocalResponseNorm::new_opts(size, opts)))
 }
 
 fn init_layer_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -1237,9 +1276,21 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
         methods,
     )?;
 
-    batch_norms(&file("batchnorm"), module)?;
+    batch_norms(&file("batchnorm"), &file("instancenorm"), module)?;
 
     let norm = file("normalization");
+    let mut methods = with_reset!(
+        nn::RMSNorm,
+        vec![
+            binding!(Class, c"forward", ["forward(Tensor x)"], forward::<nn::RMSNorm>),
+            binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::RMSNorm>),
+        ]
+    );
+    methods.push(init!("PyObject* normalized_shape", nn::RMSNormOpts, init_rms_norm));
+    norm.add("RMSNorm", module, "Normalizes by the root mean square.\n", methods)?;
+    let mut methods = layer!(nn::LocalResponseNorm);
+    methods.push(init!("int64_t size", nn::LocalResponseNormOpts, init_local_response_norm));
+    norm.add("LocalResponseNorm", module, "Normalizes across neighbouring channels.\n", methods)?;
     let mut methods = with_reset!(nn::LayerNorm, layer!(nn::LayerNorm));
     methods.push(init!("PyObject* normalized_shape", nn::LayerNormOpts, init_layer_norm));
     let doc = "Shifts and scales the elements of the last dimensions, whose sizes are `normalized_shape`, to a \
@@ -1301,14 +1352,20 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     losses(&file("loss"), module)
 }
 
-fn batch_norms(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+fn batch_norms(
+    file: &File<'_, '_>,
+    instance: &File<'_, '_>,
+    module: &Bound<'_, PyType>,
+) -> PyResult<()> {
     let base = file.add("_NormBase", module, "What all batch norms are.\n", Vec::new())?;
     base.setattr("_version", 2)?;
+    let instance_base =
+        instance.add("_InstanceNorm", &base, "Base for instance normalization.\n", Vec::new())?;
     let base = file.add("_BatchNorm", &base, "What all batch norms are.\n", Vec::new())?;
     macro_rules! methods {
-        ($layer:ty, $init:path, $load:path, $reset:path) => {{
+        ($signature:path, $layer:ty, $init:path, $load:path, $reset:path) => {{
             let mut methods = with_reset!($layer, layer!($layer));
-            methods.push(binding!(Class, c"__init__", batch_norm_signature, $init, ""));
+            methods.push(binding!(Class, c"__init__", $signature, $init, ""));
             methods.push(binding!(
                 Class, c"_load_from_state_dict",
                 ["_load_from_state_dict(PyObject* state_dict, PyObject* prefix, PyObject* \
@@ -1323,18 +1380,75 @@ fn batch_norms(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
             methods
         }};
     }
-    let methods = methods!(nn::BatchNorm1d, init_batch_norm1d, load_batch_norm1d, reset_stats1d);
+    let methods = methods!(
+        batch_norm_signature,
+        nn::BatchNorm1d,
+        init_batch_norm1d,
+        load_batch_norm1d,
+        reset_stats1d
+    );
     let doc = "Normalizes each channel over the batch, for inputs of the shape `(N, C)` or `(N, C, \
                L)`.\n\nDuring training it uses the statistics of the batch and notes a running mean of them, \
                which it uses in evaluation mode.\n";
     file.add("BatchNorm1d", &base, doc, methods)?;
-    let methods = methods!(nn::BatchNorm2d, init_batch_norm2d, load_batch_norm2d, reset_stats2d);
+    let methods = methods!(
+        batch_norm_signature,
+        nn::BatchNorm2d,
+        init_batch_norm2d,
+        load_batch_norm2d,
+        reset_stats2d
+    );
     let doc = "Normalizes each channel over the batch, for images of the shape `(N, C, H, W)`.\n\nDuring \
                training it uses the statistics of the batch and notes a running mean of them, which it uses \
                in evaluation mode. With `momentum=None`, that is the mean of all batches.\n";
     file.add("BatchNorm2d", &base, doc, methods)?;
-    let methods = methods!(nn::BatchNorm3d, init_batch_norm3d, load_batch_norm3d, reset_stats3d);
+    let methods = methods!(
+        batch_norm_signature,
+        nn::BatchNorm3d,
+        init_batch_norm3d,
+        load_batch_norm3d,
+        reset_stats3d
+    );
     file.add("BatchNorm3d", &base, "Normalizes channels over a batch of volumes.\n", methods)?;
+    let methods = methods!(
+        instance_norm_signature,
+        nn::InstanceNorm1d,
+        init_instance_norm1d,
+        load_instance_norm1d,
+        reset_instance_stats1d
+    );
+    instance.add(
+        "InstanceNorm1d",
+        &instance_base,
+        "Normalizes each channel of each sample.\n",
+        methods,
+    )?;
+    let methods = methods!(
+        instance_norm_signature,
+        nn::InstanceNorm2d,
+        init_instance_norm2d,
+        load_instance_norm2d,
+        reset_instance_stats2d
+    );
+    instance.add(
+        "InstanceNorm2d",
+        &instance_base,
+        "Normalizes each channel of each sample.\n",
+        methods,
+    )?;
+    let methods = methods!(
+        instance_norm_signature,
+        nn::InstanceNorm3d,
+        init_instance_norm3d,
+        load_instance_norm3d,
+        reset_instance_stats3d
+    );
+    instance.add(
+        "InstanceNorm3d",
+        &instance_base,
+        "Normalizes each channel of each sample.\n",
+        methods,
+    )?;
     Ok(())
 }
 

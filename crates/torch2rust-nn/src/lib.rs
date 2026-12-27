@@ -52,13 +52,17 @@ pub use modules::dropout::{
     AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,
 };
 pub use modules::flatten::{Flatten, FlattenOpts};
+pub use modules::instancenorm::{InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts};
 pub use modules::linear::{Identity, Linear, LinearOpts};
 pub use modules::loss::*;
 pub use modules::module::{
     Forward, HookHandle, Hooked, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField,
     NamedOpts, StateDictOpts, Training,
 };
-pub use modules::normalization::{GroupNorm, GroupNormOpts, LayerNorm, LayerNormOpts};
+pub use modules::normalization::{
+    GroupNorm, GroupNormOpts, LayerNorm, LayerNormOpts, LocalResponseNorm, LocalResponseNormOpts,
+    RMSNorm, RMSNormOpts,
+};
 pub use modules::padding::*;
 pub use modules::pooling::{
     AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d,

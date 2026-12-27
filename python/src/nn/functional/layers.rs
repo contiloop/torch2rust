@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 options! {
+    LocalResponseNormOpts { alpha, beta, k }
     EmbeddingOpts { padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse }
 }
 
@@ -73,6 +74,34 @@ fn batch_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     })
 }
 
+fn instance_norm_signature() -> String {
+    let opts = InstanceNormOpts::default();
+    format!(
+        "instance_norm(Tensor input, Tensor? running_mean=None, Tensor? running_var=None, Tensor? weight=None, Tensor? \
+         bias=None, PyObject* use_input_stats={}, PyObject* momentum={}, PyObject* eps={})",
+        default_of(opts.use_input_stats),
+        default_of(opts.momentum),
+        default_of(opts.eps)
+    )
+}
+
+fn instance_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let (running_mean, running_var) = (r.optional_tensor(1)?, r.optional_tensor(2)?);
+    let (weight, bias) = (r.optional_tensor(3)?, r.optional_tensor(4)?);
+    let defaults = InstanceNormOpts::default();
+    let opts = InstanceNormOpts {
+        running_mean: running_mean.as_deref(),
+        running_var: running_var.as_deref(),
+        weight: weight.as_deref(),
+        bias: bias.as_deref(),
+        use_input_stats: Optional::read(r, 5, defaults.use_input_stats)?,
+        momentum: Optional::read(r, 6, defaults.momentum)?,
+        eps: Optional::read(r, 7, defaults.eps)?,
+    };
+    r.call(|| functional::try_instance_norm_opts(&input, opts))
+}
+
 fn normalize_signature() -> String {
     let opts = NormalizeOpts::default();
     format!(
@@ -115,6 +144,19 @@ fn normalize<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn norm_signature(start: &str) -> String {
     let eps = default_of(NormOpts::default().eps);
     format!("{start}, Tensor? weight=None, Tensor? bias=None, PyObject* eps={eps})")
+}
+
+fn rms_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let shape: DimVector = r.get(1)?;
+    let weight = r.optional_tensor(2)?;
+    let opts = RMSNormOpts { weight: weight.as_deref(), eps: Optional::read(r, 3, None)? };
+    r.call(|| functional::try_rms_norm_opts(&input, &shape, opts))
+}
+
+fn local_response_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (input, size, opts) = (r.tensor(0)?, r.get(1)?, Options::read(r, 2)?);
+    r.call(|| functional::try_local_response_norm_opts(&input, size, opts))
 }
 
 fn layer_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -300,10 +342,35 @@ fn layers_bindings() -> Vec<&'static Binding> {
         ),
         binding!(
             Torch,
+            c"instance_norm",
+            instance_norm_signature,
+            instance_norm,
+            "Normalizes each channel of each sample. See `torch.nn.InstanceNorm2d`."
+        ),
+        binding!(
+            Torch,
             c"normalize",
             normalize_signature,
             normalize,
             "Divides each vector by its p-norm clamped from below by eps."
+        ),
+        binding!(
+            Torch,
+            c"rms_norm",
+            [
+                "rms_norm(Tensor input, IntArrayRef normalized_shape, Tensor? weight=None, PyObject* eps=None)"
+            ],
+            rms_norm,
+            "Normalizes by the root mean square."
+        ),
+        binding!(
+            Torch,
+            c"local_response_norm",
+            || signature_with::<LocalResponseNormOpts>(
+                "local_response_norm(Tensor input, int64_t size"
+            ),
+            local_response_norm,
+            "Normalizes across neighbouring channels."
         ),
         binding!(
             Torch,
