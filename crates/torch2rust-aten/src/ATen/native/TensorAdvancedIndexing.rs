@@ -15,7 +15,7 @@ use crate::native::indexing_utils::{
 };
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
-use crate::tensor_utils::check_cuda_device;
+use crate::tensor_utils::{check_cuda_device, check_same_device};
 use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig, ops};
 use torch2rust_c10::{
     MemoryFormat, Result, Scalar, ScalarType, TensorOptions, maybe_wrap_dim, torch_check,
@@ -29,7 +29,7 @@ pub fn gather_shape(
     index: &Tensor,
     _sparse_grad: bool,
 ) -> Result<()> {
-    check_cuda_device(self_, &[Some(index)])?;
+    check_cuda_device(self_, &[Some(index), outputs.maybe_get_output(0)])?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     let given = outputs.maybe_get_output(0).map(Tensor::shallow_clone);
     outputs.set_output_raw_strided(0, &index.sizes(), None, self_.options())?;
@@ -85,7 +85,7 @@ fn scatter_shape_with(
     src: Option<&Tensor>,
     reduce: Option<&str>,
 ) -> Result<()> {
-    check_cuda_device(self_, &[Some(index), src])?;
+    check_cuda_device(self_, &[Some(index), src, outputs.maybe_get_output(0)])?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     scatter_gather_dtype_check("scatter", self_, index, src)?;
     scatter_shape_check(self_, dim, index, src)?;
@@ -211,6 +211,7 @@ pub fn index_add_shape(
     source: &Tensor,
     _alpha: Scalar,
 ) -> Result<ops::index_add_out::Precomputed> {
+    check_cuda_device(self_, &[Some(index), Some(source), outputs.maybe_get_output(0)])?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     torch_check_index!(
         index.dim() <= 1,
@@ -354,6 +355,11 @@ pub fn _index_put_impl_(
     kernel: impl FnOnce(&mut TensorIterator, &[i64], &[i64], bool) -> Result<()>,
 ) -> Result<Tensor> {
     check_index_count(self_, indices)?;
+    // make_info converts indices to the destination device. CPU indices are allowed,
+    // but a CUDA index from another device must fail before that conversion.
+    for index in indices.iter().flatten().filter(|index| !index.is_cpu()) {
+        check_cuda_device(self_, &[Some(index)])?;
+    }
     if crate::memory_overlap::has_internal_overlap(&self_.meta())
         == crate::memory_overlap::MemOverlap::Yes
     {
@@ -365,6 +371,10 @@ pub fn _index_put_impl_(
     }
     if !accumulate && let Some(mask) = can_dispatch_to_masked_fill(self_, indices, values)? {
         return ops::masked_fill__scalar::call(self_, &mask, ops::item::call(values)?);
+    }
+    // A scalar can move between the host and a GPU, but not between two GPUs.
+    if values.dim() != 0 || (!self_.is_cpu() && !values.is_cpu()) {
+        check_cuda_device(self_, &[Some(values)])?;
     }
     let values = if values.device() != self_.device() && values.dim() == 0 {
         ops::to_device::call(values, self_.device(), values.dtype(), false, false, None)?
@@ -433,7 +443,8 @@ pub fn index_select_out(
     if self_.device().is_cuda() {
         torch2rust_c10::torch_check_not_implemented!(
             matches!(index.dtype(), ScalarType::Long | ScalarType::Int),
-            "index_select_out_cuda_impl not implemented for {}", index.dtype()
+            "index_select_out_cuda_impl not implemented for {}",
+            index.dtype()
         );
     }
     torch_check!(
@@ -953,6 +964,9 @@ pub fn index_reduce_shape(
         matches!(reduce, "prod" | "mean" | "amax" | "amin"),
         "reduce argument must be either prod, mean, amax or amin, got {reduce}"
     );
+    // MPS also requires local indices and sources for index_reduce, even when empty.
+    check_same_device(input.device(), index.device())?;
+    check_same_device(input.device(), source.device())?;
     let shape = index_add_shape(outputs, input, dim, index, source, Scalar::Long(1))?;
     Ok(ops::index_reduce_out::Precomputed { dim: shape.dim })
 }

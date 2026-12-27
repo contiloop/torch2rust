@@ -77,7 +77,10 @@ pub fn nll_loss_backward_shape(
     _ignore_index: i64,
     total_weight: &Tensor,
 ) -> Result<()> {
-    check_cuda_device(self_, &[Some(target), weight, Some(grad_output), Some(total_weight)])?;
+    check_cuda_device(
+        self_,
+        &[Some(target), weight, Some(grad_output), Some(total_weight), outputs.maybe_get_output(0)],
+    )?;
     check_input_and_target(self_, target)?;
     let has_no_batch = self_.dim() == 1 && target.dim() == 0;
     let fits = has_no_batch || (target.dim() == 1 && self_.try_size(0)? == target.numel());
@@ -135,6 +138,20 @@ impl<'a> NllLossInputs<'a> {
         Ok(inputs)
     }
 
+    /// MPS handles empty targets before binding their storage, including CPU targets.
+    pub(crate) fn empty_mps_forward(&self, output: &Tensor, total: &Tensor) -> Result<bool> {
+        if !self.input.is_mps() || !self.target.is_cpu() || self.target.numel() != 0 {
+            return Ok(false);
+        }
+        if self.reduction == Reduction::Mean {
+            ops::fill__scalar::call(output, Scalar::Double(f64::NAN))?;
+        } else if self.reduction == Reduction::Sum {
+            ops::zero_::call(output)?;
+        }
+        ops::zero_::call(total)?;
+        Ok(true)
+    }
+
     pub(crate) fn check_dtypes(&self, tensors: &[&Tensor]) -> Result<()> {
         for tensor in tensors {
             torch_check!(
@@ -164,6 +181,9 @@ pub fn nll_loss_forward_out(
 ) -> Result<()> {
     let input = self_.shallow_clone();
     let inputs = NllLossInputs::new(input, target, weight, reduction, ignore_index)?;
+    if inputs.empty_mps_forward(output, total_weight)? {
+        return Ok(());
+    }
     kernel(&inputs, output, total_weight)
 }
 
