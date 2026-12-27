@@ -37,6 +37,8 @@ def matrices():
         yield call("linear", input=T([*lead, i], layout=any_layout()), weight=weight, bias=bias)
         yield call("linear.out", input=T([*lead, i]), weight=T([o, i]), bias=bias, out=T([0]))
 
+    yield from matmul_backward()
+
 
 EQUATIONS = [
     ("ij,jk->ik", [[2, 3], [3, 4]]), ("ij,jk", [[2, 3], [3, 4]]), ("ii->i", [[3, 3]]), ("ii", [[3, 3]]),
@@ -187,3 +189,10 @@ def linear_algebra():
         yield from paired("linalg_pinv.rcond_tensor", self=y, rcond=tol)
         yield from paired("linalg_matrix_rank", self=y, tol=1e-5)
         yield from paired("linalg_matrix_rank.tol_tensor", input=y, tol=tol)
+
+
+def matmul_backward():
+    # Unlike ordinary matmul's autograd path, this ATen entry has only nested kernels.
+    for left, right in itertools.product((False, True), repeat=2):
+        yield call("matmul_backward", "cpu", grad=T([2, 4]), self=T([2, 3]),
+                   other=T([3, 4]), mask=[left, right])

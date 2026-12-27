@@ -17,7 +17,7 @@ pub const INTERNAL_OPERATORS: &str = "
 addmv addmv_ _addmm_activation _cdist_backward _cdist_forward _cholesky_solve_helper
 _compute_linear_combination _euclidean_dist _grouped_mm _int_mm _linalg_check_errors _linalg_det
 _linalg_eigh _linalg_eigvals _linalg_slogdet _linalg_solve_ex _linalg_svd _lu_with_info
-_pdist_backward _pdist_forward linalg__powsum matrix_exp_backward trace_backward
+_pdist_backward _pdist_forward linalg__powsum matmul_backward matrix_exp_backward trace_backward
 ";
 // The kernels for GPUs are not written yet.
 pub const WITHOUT_GPU_KERNEL: &[&str] = &[

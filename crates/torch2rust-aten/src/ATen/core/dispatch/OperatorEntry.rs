@@ -206,6 +206,13 @@ fn missing_kernel(info: &OperatorInfo, keys: DispatchKeySet) -> Error {
     let key = highest_priority_backend_type_id(keys);
     let device = dispatch_key_to_device_type(key).map(|device| device.to_string());
     let device = device.unwrap_or_else(|_| "unknown".to_owned());
+    if info.name == "matmul_backward" {
+        let device = device.to_ascii_uppercase();
+        return torch_error!(
+            NotImplemented,
+            "Could not run 'aten::matmul_backward' with arguments from the '{device}' backend. Only nested tensors have a kernel for it."
+        );
+    }
     if info.kernels == [DispatchKey::MPS] {
         return torch_error!(
             NotImplemented,
