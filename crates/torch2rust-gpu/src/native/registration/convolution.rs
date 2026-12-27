@@ -149,11 +149,15 @@ kernel_family! { convolution
         },
         upsample_bicubic2d_backward_grad_input: |grad, _, _, ac, h, w, out| {
             let own = Upsampling::new(UpsampleMode::Cubic, ac, &[h, w]);
-            upsample_kernels::upsample_backward_kernel(&own, "upsample_bicubic2d_backward", grad, out)
+            aten::up_sample::bicubic_backward_out(grad, out, |out| {
+                upsample_kernels::upsample_backward_kernel(&own, "upsample_bicubic2d_backward", grad, out)
+            })
         },
         _upsample_bilinear2d_aa_out: |x, _, ac, h, w, out| {
             let own = Upsampling::new(UpsampleMode::LinearAA, ac, &[h, w]);
-            upsample_kernels::upsample_kernel(&own, "_upsample_bilinear2d_aa", x, out)
+            aten::up_sample::bilinear_aa_out(x, out, |out| {
+                upsample_kernels::upsample_kernel(&own, "_upsample_bilinear2d_aa", x, out)
+            })
         },
         _upsample_bilinear2d_aa_backward_grad_input: |grad, _, _, ac, h, w, out| {
             let own = Upsampling::new(UpsampleMode::LinearAA, ac, &[h, w]);

@@ -223,3 +223,29 @@ def upsamplings():
         yield call("_adaptive_avg_pool3d", "cpu", self=x3, output_size=[2, 3, 2])
         yield call("_adaptive_avg_pool3d_backward", "cpu", grad_output=T([2, 2, 2, 3, 2], kind), self=x3)
         yield call("adaptive_avg_pool3d_backward.grad_input", "cpu", grad_output=T([2, 2, 2, 3, 2], kind), self=x3, grad_input=out_for([2, 2, 4, 5, 6], [kind]))
+
+    # Exercise each vector overload through both output-size paths.
+    for rank, names in [
+        (2, ["upsample_nearest2d", "_upsample_nearest_exact2d", "_upsample_bilinear2d_aa",
+             "_upsample_bicubic2d_aa", "_upsample_lanczos2d_aa"]),
+        (3, ["upsample_nearest3d", "_upsample_nearest_exact3d", "upsample_trilinear3d"]),
+    ]:
+        x = T([1, 2, 4, 5, 6][:rank + 2])
+        for name in names:
+            options = {} if "nearest" in name else {"align_corners": False}
+            for size, scales in [([7, 3, 9][:rank], None), (None, [1.75, 0.6, 1.5][:rank])]:
+                yield call(name + ".vec", "cpu", input=x, output_size=size, scale_factors=scales, **options)
+
+    # Keep the strided outputs independent of the random choices of earlier variants.
+    yield call("_upsample_bilinear2d_aa.out", "cpu", self=T([2, 3, 4, 5], layout="channels_last"),
+               output_size=[7, 6], align_corners=True, scales_h=None, scales_w=None,
+               out=T([2, 3, 7, 6]) | {"stride": [126, 7, 1, 21]})
+    for kind, size, stride in [
+        ("float16", [2, 3, 2], [60, 30, 15, 5, 2]),
+        ("bfloat16", [1, 1, 1], [5, 2, 1, 1, 1]),
+    ]:
+        yield call("adaptive_avg_pool3d.out", "cpu", self=T([2, 2, 4, 5, 6], kind), output_size=size,
+                   out=T([2, 2, *size], kind) | {"stride": stride, "offset": 1})
+    yield call("upsample_bicubic2d_backward.grad_input", "cpu", grad_output=T([2, 3, 7, 6]),
+               output_size=[7, 6], input_size=[2, 3, 4, 5], align_corners=True,
+               scales_h=None, scales_w=None, grad_input=T([2, 3, 4, 5]) | {"stride": [12, 4, 1, 24]})
