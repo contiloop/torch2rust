@@ -105,11 +105,7 @@ fn edge_sizes<const N: usize, const MODE: i64>(input: &Tensor, pad: &[i64]) -> R
 // CUDA allocates reflection and replication outputs and their gradients
 // in contiguous order. CPU kernels also handle channels-last output directly.
 fn edge_format(input: &Tensor) -> MemoryFormat {
-    if input.device().is_cuda() {
-        MemoryFormat::Contiguous
-    } else {
-        input.suggest_memory_format()
-    }
+    if input.device().is_cuda() { MemoryFormat::Contiguous } else { input.suggest_memory_format() }
 }
 
 pub fn edge_shape<const N: usize, const MODE: i64>(
@@ -215,14 +211,11 @@ pub fn backward<const N: usize, const MODE: i64>(
             None,
         )?;
         ops::scatter_add_::call(&result, 1, &places, &grad)?;
-        return ops::contiguous::call(
-            &ops::view::call(&result, &shape)?,
-            edge_format(input),
-        );
+        return ops::contiguous::call(&ops::view::call(&result, &shape)?, edge_format(input));
     }
-    // MPS accumulates the entire border in float before narrowing. Rounding
-    // between axes changes the gradient at corners of half-precision images.
-    let dtype = if grad.device().is_mps()
+    // Keep corner contributions in float across axes. CUDA's reduced atomic
+    // adds round in an unspecified order (see test_padding_gradient_rounds_the_full_sum).
+    let dtype = if (grad.device().is_mps() || (grad.device().is_cuda() && N > 1))
         && matches!(grad.dtype(), ScalarType::Half | ScalarType::BFloat16)
     {
         ScalarType::Float

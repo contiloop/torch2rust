@@ -135,28 +135,82 @@ def layout_values(op, args, result, device):
 
 
 def exact_gradients(call, result, arrays, first, *, device="cuda"):
-    """Only the first derivative of the reduced unary example has an exact fraction proof."""
-    if call["op"] not in ("tanh", "tanh_") or "error" in result:
+    """Keep the original metadata. See test_gpu_cuda.py for the exact sums and products."""
+    if "error" in result or not result.get("first", {}).get("self"):
+        return
+    if call["op"] in ("reflection_pad2d", "reflection_pad3d", "replication_pad2d", "replication_pad3d", "avg_pool2d"):
+        grad = spatial_gradient(call, device)
+        if grad is not None:
+            store_first(call, result, arrays, first, grad)
+        return
+    if call["op"] not in ("tanh", "tanh_"):
         return
     spec = call["args"]["self"]
     if spec["dtype"] not in ("float16", "bfloat16"):
         return
     # See python/tests/test_gradient_precision.py. BinaryMiscBackwardOpsKernels.cu
-    # rounds the square before subtracting it from one. The second backward pass
-    # has different intermediates and keeps the original PyTorch result.
+    # rounds the square before subtracting it from one.
     if spec != dict(aten_ops.T([2, 3, 1, 1], spec["dtype"]), stride=[1, 2, 1, 1]):
         return
-    if not result.get("first", {}).get("self"):
-        return
     _, (output,) = autograd_ops.forward(call, True, device)
-    grad = autograd_ops.weight(output, 19) * (1 - output.detach().double().square())
+    saved = output.detach()
+    weight = autograd_ops.weight(saved, 19)
+    factor = 1 - saved.double().square()
+    grad = weight * factor
+    store_first(call, result, arrays, first, grad.to(output.dtype))
+
+    place = result.get("second", {}).get("self")
+    if saved.dtype != torch.float16 or not place:
+        return
+    index = place[0] - first - 1
+    if not 0 <= index < len(arrays):
+        raise IndexError(f"Missing second gradient for {call['op']}")
+    # Preserve the half multiplies in tanh_backward's output derivative.
+    # Only its final call to tanh_backward uses the more accurate product,
+    # and only where the raw result exhibits exactly the staged rounding.
+    incoming = autograd_ops.weight(saved, 23) * ((-2 * saved) * weight)
+    staged = incoming * (1 - saved.square())
+    exact = incoming * factor
+    rounded = exact.half()
+    raw = torch.from_numpy(arrays[index][0]).to(saved.device)
+    closer = (rounded - exact).abs() < (raw - exact).abs()
+    arrays[index] = as_array(torch.where((raw == staged) & closer, rounded, raw))
+
+
+def spatial_gradient(call, device):
+    args = call["args"]
+    spec = args["self"]
+    if call["op"] == "avg_pool2d":
+        # AveragePool2d.cu NHWC omits the pad when selecting windows. As in
+        # layout_values, run the same backward on a row-major CUDA tensor.
+        if args != dict(self=aten_ops.T([3, 2, 7, 3], "float64", "channels_last"), kernel_size=[3, 2],
+                        stride=[2, 2], padding=[0, 1], ceil_mode=False, count_include_pad=False, divisor_override=3):
+            return None
+        x = row_copy(aten_ops.make(spec, device))
+    else:
+        # At most 27 multiples of 2^-13 in [-2,2]. CUDA float atomic adds
+        # are exact in any order. Promote the original weights after rounding.
+        dims = int(call["op"][-2])
+        if spec["dtype"] not in ("float16", "bfloat16") or args != dict(
+            self=aten_ops.T([2] + [4] * dims, spec["dtype"]), padding=[1, 2] * dims
+        ):
+            return None
+        x = aten_ops.make(spec, device).float()
+    op = getattr(torch.ops.aten, call["op"])
+    original = op(**dict(args, self=aten_ops.make(spec, device)))
+    output = op(**dict(args, self=x.requires_grad_()))
+    (grad,) = torch.autograd.grad(output, x, autograd_ops.weight(original, 19).to(x.dtype))
+    return grad.to(original.dtype)
+
+
+def store_first(call, result, arrays, first, grad):
     for stage in ("first", "graph_first"):
         place = result.get(stage, {}).get("self")
         if place:
             index = place[0] - first - 1
             if not 0 <= index < len(arrays):
                 raise IndexError(f"Missing {stage} gradient for {call['op']}")
-            arrays[index] = as_array(grad.to(output.dtype))
+            arrays[index] = as_array(grad)
 
 
 def as_array(tensor):
@@ -280,6 +334,14 @@ def worker(pipe, gradients):
             torch.cuda.synchronize()
         except RuntimeError as error:
             reason = fault(call, str(error))
+            # CUDA assertions can persist after the failing backward pass.
+            # Preserve its stage and retire the poisoned worker.
+            if gradients and not reason and any(
+                result.get(stage, {}).get("error") == type(error).__name__
+                for stage in ("first", "second")
+            ):
+                pipe.send((result, arrays, True))
+                return
             pipe.send(({"skipped": reason} if reason else autograd_ops.failure(error), [], True))
             return
         if reason := fault(call, result.get("message", "")):

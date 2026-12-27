@@ -145,6 +145,8 @@ def gradients(call, store, device="cpu"):
     aten_ops.check_reference_buffers(call)
     try:
         leaves, results = forward(call, True, device)
+        if device == "cuda":
+            torch.cuda.synchronize()
     except Exception as error:  # noqa: BLE001
         if device == "cuda":
             return failure(error)
@@ -160,6 +162,10 @@ def gradients(call, store, device="cpu"):
         return record
     try:
         torch.autograd.backward(roots, [weight(root, 19) for root in roots])
+        if device == "cuda":
+            # A negative index can wrap in index_fill but fail in the
+            # index_select used for its value gradient.
+            torch.cuda.synchronize()
     except Exception as error:  # noqa: BLE001
         record["first"] = failure(error)
         return record
@@ -181,6 +187,8 @@ def gradients(call, store, device="cpu"):
         if roots:
             weights = [weight(root, 23) for root in roots]
             second = torch.autograd.grad(roots, list(leaves.values()), weights, allow_unused=True)
+        if device == "cuda":
+            torch.cuda.synchronize()
         record["second"] = {name: store(grad) for name, grad in zip(leaves, second)}
     except Exception as error:  # noqa: BLE001
         record["second"] = failure(error)
