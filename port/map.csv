@@ -4476,7 +4476,7 @@ torch/csrc/api/include/torch/nn/functional/fold.h,todo,,
 torch/csrc/api/include/torch/nn/functional/instancenorm.h,todo,,
 torch/csrc/api/include/torch/nn/functional/linear.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/loss.h,merged,crates/torch2rust-nn/src/functional.rs,
-torch/csrc/api/include/torch/nn/functional/normalization.h,partial,crates/torch2rust-nn/src/functional.rs,normalize local_response_norm
+torch/csrc/api/include/torch/nn/functional/normalization.h,partial,crates/torch2rust-nn/src/functional.rs,local_response_norm
 torch/csrc/api/include/torch/nn/functional/padding.h,todo,,
 torch/csrc/api/include/torch/nn/functional/pixelshuffle.h,todo,,
 torch/csrc/api/include/torch/nn/functional/pooling.h,merged,crates/torch2rust-nn/src/functional.rs,
@@ -4530,7 +4530,7 @@ torch/csrc/api/include/torch/nn/options/fold.h,todo,,
 torch/csrc/api/include/torch/nn/options/instancenorm.h,todo,,
 torch/csrc/api/include/torch/nn/options/linear.h,merged,crates/torch2rust-nn/src/modules/linear.rs,
 torch/csrc/api/include/torch/nn/options/loss.h,merged,crates/torch2rust-nn/src/modules/loss.rs,
-torch/csrc/api/include/torch/nn/options/normalization.h,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d normalize
+torch/csrc/api/include/torch/nn/options/normalization.h,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d
 torch/csrc/api/include/torch/nn/options/padding.h,todo,,
 torch/csrc/api/include/torch/nn/options/pixelshuffle.h,todo,,
 torch/csrc/api/include/torch/nn/options/pooling.h,merged,crates/torch2rust-nn/src/modules/pooling.rs,
