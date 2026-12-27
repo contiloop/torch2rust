@@ -12,7 +12,9 @@ use crate::rust::operator::Operator;
 use crate::rust::translate::{Definitions, Form, Scope, Translator, Value};
 use crate::rust::types::Ty;
 use crate::rust::writer::Writer;
-use crate::tools::autograd::gen_autograd_functions::{is_saved_variable, saved_attributes};
+use crate::tools::autograd::gen_autograd_functions::{
+    is_saved_variable, length_of_output, saved_attributes,
+};
 use crate::tools::autograd::gen_inplace_or_view_type::{
     get_view_info, modifies_arguments, return_handles,
 };
@@ -695,9 +697,13 @@ pub fn write_kernel(
             for d in forward {
                 let (value, translator) =
                     translate_forward(definitions, f, &plan.args_with_derivatives, d)?;
-                let [out] = d.var_names.as_slice() else {
-                    return Err(Error::new(format!("unsupported forward outputs for {name}")));
+                let [out, more @ ..] = d.var_names.as_slice() else {
+                    return Err(Error::new(format!("no forward output for {name}")));
                 };
+                ensure!(
+                    more.is_empty() || !(is_inplace || is_optional),
+                    "unsupported forward outputs for {name}"
+                );
                 let output = if is_inplace { "self_".to_owned() } else { variable(out) };
                 let target = if is_inplace { output.clone() } else { format!("&{output}") };
                 let optional = is_optional && !is_inplace;
@@ -743,7 +749,21 @@ pub fn write_kernel(
                     w.line("let original_self_t = ops::clone::call(&self_t, None)?;");
                 }
                 w.line(format!("let tangent = {};", value.own()));
-                if value.ty == Ty::Tensor.list() {
+                if !more.is_empty() {
+                    let parts: Vec<String> = (0..=more.len()).map(|i| format!("t{i}")).collect();
+                    w.line(format!("let ({}) = tangent;", parts.join(", ")));
+                    let Ty::Tuple(types) = &value.ty else {
+                        return Err(Error::new(format!("{} for several outputs", value.ty)));
+                    };
+                    for ((out, part), ty) in d.var_names.iter().zip(parts).zip(types) {
+                        let out = variable(out);
+                        w.line(if *ty == Ty::Tensor {
+                            format!("forward_ad::set(&{out}, {part}, false)?;")
+                        } else {
+                            format!("if let Some({part}) = {part} {{ forward_ad::set(&{out}, {part}, false)?; }}")
+                        });
+                    }
+                } else if value.ty == Ty::Tensor.list() {
                     w.line(format!("forward_ad::set_list(&{output}, tangent)?;"));
                 } else {
                     let target = if optional { &output } else { &target };
@@ -763,7 +783,11 @@ pub fn write_kernel(
             }
             w.line("}");
         }
-        let saved: Vec<&Save> = plan.saves.iter().filter(|save| save.is_output).collect();
+        let saved: Vec<&Save> = plan
+            .saves
+            .iter()
+            .filter(|save| save.is_output && is_saved_variable(&save.attribute.ty))
+            .collect();
         if !saved.is_empty() {
             w.line("if let Some(grad_fn) = &grad_fn {");
             for save in saved {
@@ -886,6 +910,9 @@ fn write_node_creation(
     }
     for save in plan.saves.iter().filter(|save| !is_saved_variable(&save.attribute.ty)) {
         let SavedAttribute { name: field, ty, expr } = save.attribute;
+        if save.is_output && length_of_output(save.attribute).is_some() {
+            continue;
+        }
         ensure!(!save.is_output, "{op} saves the result {field}, which is no tensor");
         let mut translator = Translator::new(definitions, scope(f));
         let value = translator.translate(expr)?;

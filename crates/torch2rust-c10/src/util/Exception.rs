@@ -59,6 +59,9 @@ error_kinds! {
     /// A panic that was caught at the edge to C or Python.
     Internal = 12, "RuntimeError";
     Accelerator = 13, "AcceleratorError";
+    /// A matrix for which a function of `linalg` has no result, such as the inverse of a singular one. It
+    /// is a kind of `RuntimeError` in Python.
+    LinAlg = 14, "torch2rust.linalg.LinAlgError";
 }
 
 impl ErrorKind {

@@ -171,6 +171,22 @@ pub fn t_(self_: &Tensor) -> Result<Tensor> {
     ops::transpose_::call(self_, 0, t_dim(self_)?)
 }
 
+pub fn matrix_h(self_: &Tensor) -> Result<Tensor> {
+    let ndim = self_.dim();
+    torch_check!(
+        ndim == 2 || ndim == 0,
+        "tensor.H is only supported on matrices (2-D tensors). Got {ndim}-D tensor.{}",
+        if ndim > 2 { " For batches of matrices, consider using tensor.mH" } else { "" }
+    );
+    if ndim == 0 {
+        torch2rust_c10::torch_warn_once!(
+            "Tensor.H is deprecated on 0-D tensors. Consider using x.conj()."
+        );
+        return self_.try_conj();
+    }
+    adjoint(self_, "H")
+}
+
 pub fn permute(self_: &Tensor, dims: &[i64]) -> Result<Tensor> {
     let meta = self_.meta();
     let rank = meta.dim() as i64;

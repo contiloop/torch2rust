@@ -4,6 +4,7 @@
 
 pub mod engine;
 pub mod gemm;
+pub mod linalg;
 pub mod native;
 
 pub use native::registration::register;

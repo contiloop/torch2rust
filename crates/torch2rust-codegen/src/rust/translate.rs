@@ -876,6 +876,9 @@ impl<'a> Translator<'a> {
             ("numel" | "sym_numel", []) => property("numel", Ty::Int),
             ("is_complex" | "is_conj" | "requires_grad", []) => property(name, Ty::Bool),
             ("suggest_memory_format", []) => property(name, Ty::MemoryFormat),
+            ("is_contiguous", []) => {
+                simple(format!("{tensor}.is_contiguous(MemoryFormat::Contiguous)"), Ty::Bool)
+            }
             _ => {
                 let mut all = vec![object];
                 all.extend(args);
@@ -888,7 +891,7 @@ impl<'a> Translator<'a> {
         let definitions = self.definitions;
         let candidates = definitions.manual.iter().enumerate().filter(|(_, f)| f.name == name);
         let costs = candidates.map(|(i, f)| {
-            let is_complete = f.parameters.iter().skip(args.len()).all(|p| p.has_default);
+            let is_complete = f.parameters.iter().skip(args.len()).all(|p| p.default.is_some());
             let cost = args
                 .iter()
                 .enumerate()
@@ -905,7 +908,8 @@ impl<'a> Translator<'a> {
                     arg.borrow()
                 }
                 Some(arg) => self.parameter(arg, &p.ty)?,
-                // The defaults in the header are all empty.
+                None if p.ty == Ty::Bool => p.default.clone().unwrap_or_default(),
+                // The other defaults in the header are all empty.
                 None if p.ty == Ty::Str => "\"\"".to_owned(),
                 None => "None".to_owned(),
             });

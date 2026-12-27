@@ -37,6 +37,7 @@ pub fn write(w: &mut Writer, op: &Operator) {
                 | "conj_physical"
                 | "_conj_physical"
                 | "conj_physical_"
+                | "linalg_solve_triangular"
         );
     if handles {
         w.line("let keys = keys.remove(DispatchKey::Conjugate).remove(DispatchKey::Negative);");

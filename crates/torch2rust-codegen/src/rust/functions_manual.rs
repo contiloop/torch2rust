@@ -15,7 +15,8 @@ use std::fmt::Write;
 pub struct Parameter {
     pub name: String,
     pub ty: Ty,
-    pub has_default: bool,
+    /// The text of the default in C++.
+    pub default: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,9 +152,9 @@ fn parse_declaration(text: &str) -> Result<Option<ManualFunction>> {
     }
     let mut parsed = Vec::new();
     for (i, parameter) in split_outside_brackets(parameters).into_iter().enumerate() {
-        let (parameter, has_default) = match parameter.split_once('=') {
-            Some((parameter, _)) => (parameter.trim(), true),
-            None => (parameter, false),
+        let (parameter, default) = match parameter.split_once('=') {
+            Some((parameter, default)) => (parameter.trim(), Some(default.trim().to_owned())),
+            None => (parameter, None),
         };
         let (ty, name) = match parameter.rsplit_once(' ') {
             Some((ty, name)) if !name.ends_with(['&', '>']) => (ty, name.to_owned()),
@@ -161,7 +162,7 @@ fn parse_declaration(text: &str) -> Result<Option<ManualFunction>> {
             _ => (parameter, format!("argument{i}")),
         };
         let ty = parse_type(ty)?;
-        parsed.push(Parameter { name, ty, has_default });
+        parsed.push(Parameter { name, ty, default });
     }
     // The elements of a tuple belong to inputs that may need no gradient.
     let result = match parse_type(result)? {

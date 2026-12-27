@@ -623,6 +623,10 @@ impl NodeHandle {
 pub(crate) struct VariableHooks;
 
 impl VariableHooksInterface for VariableHooks {
+    fn has_forward_grad(&self, tensor: &Tensor) -> bool {
+        crate::forward_ad::any([Some(tensor)])
+    }
+
     fn variable_data(&self, tensor: &Tensor) -> Result<Tensor> {
         let copy = tensor.as_impl().shallow_copy_and_detach(VariableVersion::new(0));
         Ok(Tensor::from_impl(Arc::new(copy)))

@@ -43,6 +43,7 @@ fn constants() -> Vec<Constants> {
     statuses.extend(ErrorKind::ALL.iter().map(|kind| {
         let python = match kind {
             ErrorKind::Internal => "a bug in torch2rust",
+            ErrorKind::LinAlg => "a matrix without the wanted result, such as a singular one",
             kind => kind.python_name(),
         };
         (constant("T2R_ERROR", kind.name()), kind.code().into(), python.to_owned())

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Linear.cpp (missing: _trilinear, bilinear, tensordot, sparse weights, MKLDNN and XNNPACK paths)
+//   partial aten/src/ATen/native/Linear.cpp (missing: _trilinear, bilinear, sparse weights, MKLDNN and XNNPACK paths)
 
-//! `linear` and `einsum`.
+//! `linear`, `einsum` and `tensordot`.
 
 use crate::wrap_dim_utils::dim_list_to_bitset;
 use crate::{Tensor, ops};
@@ -449,4 +449,76 @@ fn align_operand(
         });
     }
     ops::permute::call(&op, &order)
+}
+
+/// Sums over pairs of dimensions of two tensors, with one product of matrices.
+pub fn tensordot(a: &Tensor, b: &Tensor, dims1: &[i64], dims2: &[i64]) -> Result<Tensor> {
+    torch_check!(dims1.len() == dims2.len(), "both dimension lists should have same length");
+    torch_check!(a.dtype() == b.dtype(), "both inputs should have same dtype");
+    let (mut t1, mut t2) = (a.shallow_clone(), b.shallow_clone());
+    let mut contracted = 1;
+    for (dim1, dim2) in dims1.iter().zip(dims2) {
+        let (length1, length2) = (a.try_size(*dim1)?, b.try_size(*dim2)?);
+        // A broadcast dimension can be summed at once.
+        if length2 == 1 {
+            t1 = ops::sum_dim_intlist::call(&t1, Some(&[*dim1]), true, Some(t1.dtype()))?;
+        } else if length1 == 1 {
+            t2 = ops::sum_dim_intlist::call(&t2, Some(&[*dim2]), true, Some(t2.dtype()))?;
+        } else {
+            torch_check!(
+                length1 == length2,
+                "contracted dimensions need to match, but first has size {length1} in dim {dim1} and \
+                 second has size {length2} in dim {dim2}"
+            );
+            contracted *= length1;
+        }
+    }
+    let is_contracted1 = dim_list_to_bitset(dims1, a.dim())?;
+    let is_contracted2 = dim_list_to_bitset(dims2, b.dim())?;
+    let free1: Vec<i64> = (0..a.dim()).filter(|dim| !is_contracted1.has(*dim as usize)).collect();
+    let free2: Vec<i64> = (0..b.dim()).filter(|dim| !is_contracted2.has(*dim as usize)).collect();
+    let (sizes1, sizes2) = (t1.sizes(), t2.sizes());
+    let lengths1 = free1.iter().map(|dim| sizes1[*dim as usize]);
+    let lengths2 = free2.iter().map(|dim| sizes2[*dim as usize]);
+    let (rows, columns): (i64, i64) = (lengths1.clone().product(), lengths2.clone().product());
+    let result: DimVector = lengths1.chain(lengths2).collect();
+    let t1 = ops::permute::call(&t1, &[&free1, dims1].concat())?;
+    let t2 = ops::permute::call(&t2, &[dims2, &free2].concat())?;
+    if rows == 1 && columns == 1 && !a.is_mps() {
+        // Everything is summed.
+        let is_contiguous = |t: &Tensor| t.is_contiguous(MemoryFormat::Contiguous);
+        let sum = if is_contiguous(&t1) && is_contiguous(&t2) {
+            ops::dot::call(&ops::flatten::call(&t1, 0, -1)?, &ops::flatten::call(&t2, 0, -1)?)?
+        } else {
+            let product = ops::mul::call(&ops::squeeze::call(&t1)?, &ops::squeeze::call(&t2)?)?;
+            ops::sum::call(&product, Some(t1.dtype()))?
+        };
+        return ops::reshape::call(&sum, &result);
+    }
+    let left = ops::reshape::call(&t1, &[rows, contracted])?;
+    let right = ops::reshape::call(&t2, &[contracted, columns])?;
+    ops::reshape::call(&ops::mm::call(&left, &right)?, &result)
+}
+
+pub fn tensordot_out(
+    a: &Tensor,
+    b: &Tensor,
+    dims1: &[i64],
+    dims2: &[i64],
+    out: &Tensor,
+) -> Result<Tensor> {
+    let result = ops::tensordot::call(a, b, dims1, dims2)?;
+    torch_check!(
+        out.dtype() == result.dtype(),
+        "Expected out tensor to have dtype {}, but got {} instead",
+        result.dtype(),
+        out.dtype()
+    );
+    torch_check!(
+        out.device() == result.device(),
+        "Expected out tensor to be on device {}, but got {} instead",
+        result.device(),
+        out.device()
+    );
+    super::linear_algebra_utils::copy_output(out, &result)
 }

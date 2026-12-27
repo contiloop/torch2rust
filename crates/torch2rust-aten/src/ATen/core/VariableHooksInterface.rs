@@ -60,6 +60,9 @@ pub trait VariableHooksInterface: Send + Sync {
 
     fn requires_grad_(&self, tensor: &Tensor, requires_grad: bool) -> Result<()>;
 
+    /// Whether forward mode is on and the tensor, or the one of which it is a view, has a tangent.
+    fn has_forward_grad(&self, tensor: &Tensor) -> bool;
+
     fn backward(&self, tensor: &Tensor, opts: BackwardOpts) -> Result<()>;
 
     /// The node that computed the tensor, or `None` for a leaf.
