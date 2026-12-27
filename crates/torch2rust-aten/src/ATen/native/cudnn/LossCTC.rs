@@ -58,7 +58,14 @@ pub fn use_tensor(
     ops::all::call(&valid)?.try_item()?.to::<bool>()
 }
 
-fn costs(x: &Tensor, y: &Tensor, times: &Tensor, sizes: &Tensor) -> Result<(Tensor, Tensor)> {
+/// Device-independent recurrence shared by both CUDA schemas. Kept separate
+/// from eligibility checks so its raw gradient can be verified on CPU.
+pub fn costs_and_gradient(
+    x: &Tensor,
+    y: &Tensor,
+    times: &Tensor,
+    sizes: &Tensor,
+) -> Result<(Tensor, Tensor)> {
     let (loss, alpha) = loss_ctc::forward_tensor(x, y, times, sizes, 0, false)?;
     let ones = ops::ones_like::call(&loss, None, None, None, None, None)?;
     let grad = loss_ctc::backward_tensor(&ones, x, y, times, sizes, &loss, &alpha, 0, false)?;
@@ -77,7 +84,7 @@ pub fn list(
     torch_check!(use_list(x, y, times, sizes, blank)?, "invalid CUDA CTC inputs or lengths");
     let times = Tensor::try_from_slice(times, [times.len() as i64])?;
     let sizes = Tensor::try_from_slice(sizes, [sizes.len() as i64])?;
-    costs(x, y, &times, &sizes)
+    costs_and_gradient(x, y, &times, &sizes)
 }
 
 pub fn tensor(
@@ -90,5 +97,5 @@ pub fn tensor(
     _zero: bool,
 ) -> Result<(Tensor, Tensor)> {
     torch_check!(use_tensor(x, y, times, sizes, blank)?, "invalid CUDA CTC inputs or lengths");
-    costs(x, y, times, sizes)
+    costs_and_gradient(x, y, times, sizes)
 }

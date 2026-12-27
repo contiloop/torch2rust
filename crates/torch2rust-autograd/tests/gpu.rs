@@ -369,9 +369,9 @@ fn cuda_ctc_costs_and_saved_gradients() {
         return;
     }
     let tol = Tolerance::gpu("float32");
-    let times = Tensor::from_slice(&[4i32, 4], [2]);
-    let sizes = Tensor::from_slice(&[2i32, 2], [2]);
     for case in Suite::load("cuda_ctc").cases {
+        let times = tensor(&case.inputs["times"]);
+        let sizes = tensor(&case.inputs["sizes"]);
         let x = tensor(&case.inputs["x"]).to(device).requires_grad_();
         let y = tensor(&case.inputs["labels"]);
         let g = tensor(&case.inputs["grad"]).to(device);
@@ -382,6 +382,10 @@ fn cuda_ctc_costs_and_saved_gradients() {
             assert!(ops::_use_cudnn_ctc_loss::call(&x, &y, &[4, 4], &[2, 2], 0).unwrap());
             ops::_cudnn_ctc_loss::call(&x, &y, &[4, 4], &[2, 2], 0, true, false).unwrap()
         };
+        assert!(loss.requires_grad());
+        assert!(!raw.requires_grad());
+        assert_eq!(loss.strides().as_slice(), &[1]);
+        assert_eq!(raw.strides(), x.strides());
         assert_close("costs", &loss, &case.outputs[0], tol);
         assert_close("raw gradient", &raw, &case.outputs[1], tol);
         loss.try_mul(&g).unwrap().sum().backward();

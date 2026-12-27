@@ -364,14 +364,22 @@ fn cuda_ctc_gradients() -> BTreeSet<String> {
     let mut checked = BTreeSet::new();
     for case in Suite::load("cuda_ctc").cases {
         let grad = tensor(&case.inputs["grad"]).requires_grad_();
-        let loss = tensor(&case.outputs[0]);
-        let raw = tensor(&case.outputs[1]);
+        let direction = tensor(&case.inputs["x"]);
+        let labels = tensor(&case.inputs["labels"]);
+        let times = tensor(&case.inputs["times"]);
+        let sizes = tensor(&case.inputs["sizes"]);
+        let (loss, raw) = torch2rust_aten::native::cuda_ctc::costs_and_gradient(
+            &direction, &labels, &times, &sizes,
+        )
+        .unwrap();
+        let tol = Tolerance::cpu("float32");
+        assert_close("costs", &loss, &case.outputs[0], tol);
+        assert_close("raw gradient", &raw, &case.outputs[1], tol);
         let result = torch2rust_autograd::functions_manual::_cudnn_ctc_loss_backward(
             &grad, &loss, &raw, false,
         )
         .unwrap();
         assert_close(&case.name, &result, &case.outputs[2], Tolerance::cpu("float32"));
-        let direction = tensor(&case.inputs["x"]);
         result.try_mul(&direction).unwrap().sum().backward();
         assert_close(
             &case.name,
