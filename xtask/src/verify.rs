@@ -39,11 +39,19 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                 Box::new(|| sh(".venv/bin/python", &["-m", "pytest", "-q", "port/test_names.py"])),
             ),
             (
-                "PyTorch reference and NVIDIA runner tests",
+                "PyTorch reference and runner tests",
                 Box::new(|| {
                     sh(
                         ".venv/bin/python",
-                        &["-m", "pytest", "-q", "-rs", "tests/parity", "tests/nvidia"],
+                        &[
+                            "-m",
+                            "pytest",
+                            "-q",
+                            "-rs",
+                            "tests/parity",
+                            "tests/nvidia",
+                            "xtask/test_parallel.py",
+                        ],
                     )
                 }),
             ),

@@ -28,7 +28,8 @@ pub fn run(options: &[&str]) -> Result<(), String> {
     sh("cargo", &args)?;
     let extension = if cfg!(target_os = "macos") { "dylib" } else { "so" };
     let profile = if is_debug { "debug" } else { "release" };
-    let library = root().join(format!("target/{profile}/lib_C.{extension}"));
+    let target = std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into());
+    let library = root().join(target).join(format!("{profile}/lib_C.{extension}"));
     let package = folder(is_debug).join("torch2rust");
     if package.exists() {
         std::fs::remove_dir_all(&package).map_err(|e| format!("{}: {e}", package.display()))?;

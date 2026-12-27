@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Share a prepared Linux checkout between independent builds and tests."""
+
+import argparse
+import fcntl
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT = ("rust", "python", "checks")
+EXTRA = ("training", "linking", "cuda-build")
+DISK_PER_BUILD = 15
+RESERVE = 4
+
+
+def limits(group, cpus, memory):
+    """Apply the cgroup v2 limits to CPU affinity and available GiB."""
+    if (group / "cpu.max").exists():
+        quota, period = (group / "cpu.max").read_text().split()
+        if quota != "max":
+            cpus = min(cpus, max(1, int(quota) // int(period)))
+    if (group / "memory.max").exists():
+        ceiling = (group / "memory.max").read_text().strip()
+        if ceiling != "max":
+            used = int((group / "memory.current").read_text())
+            memory = min(memory, max(0, int(ceiling) - used) >> 30)
+    return cpus, memory
+
+
+def resources():
+    cpus = len(os.sched_getaffinity(0))
+    lines = Path("/proc/meminfo").read_text().splitlines()
+    memory = next(int(line.split()[1]) >> 20 for line in lines if line.startswith("MemAvailable:"))
+    root = Path("/sys/fs/cgroup")
+    # A container can see its own group as /, or a path below the mount.
+    for line in Path("/proc/self/cgroup").read_text().splitlines():
+        if line.startswith("0::"):
+            group = root / line[3:].lstrip("/")
+            if ".." not in group.parts:
+                while group != root:
+                    cpus, memory = limits(group, cpus, memory)
+                    group = group.parent
+    return limits(root, cpus, memory)
+
+
+def capacity(cpus, memory, disk, count):
+    """Reserve 4 GiB of RAM and disk. Allow 2 GiB per compiler and 15 GiB per active build."""
+    workers = min(cpus, (memory - RESERVE) // 2)
+    if workers < 1 or disk < DISK_PER_BUILD + RESERVE:
+        raise ValueError("need at least one CPU, 6 GiB available RAM and 19 GiB free disk")
+    slots = min(count, max(1, workers // 4), (disk - RESERVE) // DISK_PER_BUILD)
+    return [workers // slots + (i < workers % slots) for i in range(slots)]
+
+
+def commands(name):
+    if name == "cuda-build":
+        return ["cargo", "test", "--locked", "-p", "torch2rust-gpu", "-p", "torch2rust-autograd",
+                "--features", "torch2rust-gpu/cuda", "--no-run"]
+    if name in DEFAULT:
+        return ["cargo", "xtask", "verify", name]
+    if name in ("training", "linking"):
+        return ["cargo", "xtask", name]
+    raise ValueError(f"unknown part {name}")
+
+
+@dataclass
+class Job:
+    name: str
+    argv: list[str]
+    target: Path
+
+
+def plan(parts, root):
+    if not parts or len(set(parts)) != len(parts):
+        raise ValueError("choose at least one part and list each only once")
+    target = root / "target"
+    # xtask python places the debug extension under target/python-debug.
+    return [Job(name, commands(name), target if name == "python" else target / "parallel" / name)
+            for name in parts]
+
+
+def start(job, workers, logs):
+    threads = str(min(workers, 2))
+    env = dict(os.environ, CARGO_TARGET_DIR=str(job.target), CARGO_BUILD_JOBS=str(workers),
+               CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0",
+               TORCH2RUST_TEST_JOBS=str(max(1, workers // 4)), RUST_TEST_THREADS=str(min(2, max(1, workers // 2))),
+               OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, PYTHONDONTWRITEBYTECODE="1")
+    with (logs / f"{job.name}.log").open("w") as output:
+        return subprocess.Popen(job.argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def execute(jobs, budgets, logs, space=None):
+    """Reuse a finished job's CPU budget immediately. Report every failed job."""
+    waiting = list(jobs)
+    free = list(budgets)
+    running = {}
+    failed = {}
+    try:
+        while waiting or running:
+            while waiting and free:
+                # Completed jobs keep their caches. Recheck disk before taking more work.
+                if space and space() < RESERVE + DISK_PER_BUILD * (1 + len(running)):
+                    if running:
+                        break
+                    for job in waiting:
+                        print(f"{job.name} blocked by low disk space", file=sys.stderr)
+                        failed[job.name] = 1
+                    waiting.clear()
+                    break
+                job = waiting.pop(0)
+                workers = free.pop(0)
+                print(f"start {job.name} with {workers} build jobs", flush=True)
+                try:
+                    child = start(job, workers, logs)
+                except OSError as error:
+                    print(f"{job.name} failed to start: {error}", file=sys.stderr)
+                    failed[job.name] = 127
+                    free.append(workers)
+                    continue
+                running[child] = job.name, workers, time.monotonic()
+            for child in list(running):
+                code = child.poll()
+                if code is None:
+                    continue
+                name, workers, started = running.pop(child)
+                free.append(workers)
+                print(f"{name} exit {code} in {time.monotonic() - started:.1f}s", flush=True)
+                if code:
+                    failed[name] = code
+            if running:
+                time.sleep(.2)
+    finally:
+        for child in running:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        for child in running:
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+    return failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", action="store_true", help="show the allocation without building")
+    parser.add_argument("--jobs", type=int, help="cap the total number of compiler jobs")
+    parser.add_argument("--parts", nargs="+", choices=(*DEFAULT, *EXTRA), default=DEFAULT)
+    args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        parser.error("use a Linux build host (run MPS tests separately on a Mac)")
+    try:
+        jobs = plan(args.parts, ROOT)
+        cpus, memory = resources()
+        disk = shutil.disk_usage(ROOT).free >> 30
+        if args.jobs is not None:
+            cpus = min(cpus, args.jobs)
+        budgets = capacity(cpus, memory, disk, len(jobs))
+    except ValueError as error:
+        parser.error(str(error))
+    logs = ROOT / "target/parallel/logs"
+    print(f"{memory} GiB available RAM, {disk} GiB free disk, build jobs per slot {budgets}")
+    for job in jobs:
+        print(f"{job.name}  {' '.join(job.argv)}  {job.target}")
+    if args.plan:
+        return 0
+    logs.mkdir(parents=True, exist_ok=True)
+    with (logs / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("a parallel run already owns this checkout")
+        print(f"logs in {logs}")
+        failed = execute(jobs, budgets, logs, lambda: shutil.disk_usage(ROOT).free >> 30)
+    if failed:
+        print(f"failed parts {failed}", file=sys.stderr)
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    sys.exit(main())
