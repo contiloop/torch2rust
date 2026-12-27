@@ -64,10 +64,7 @@ def check_values(expected, actual):
         if ref.device.type != "cpu" and dtype == torch.float32:
             rtol, atol = 1e-4, 1e-4
         result = result.detach().cpu().resolve_conj().resolve_neg()
-        if ref.dtype == torch.complex32:  # NumPy has no complex half.
-            result = torch.tensor(result.tolist(), dtype=ref.dtype).reshape(ref.shape)
-        else:
-            result = to_torch(result)
+        result = to_torch(result)
         torch.testing.assert_close(result, ref.detach().cpu(), equal_nan=True, rtol=rtol, atol=atol)
 
 

@@ -382,6 +382,10 @@ def test_parameter(m):
 def test_parameter_rejects_non_tensor_classes(m, cls):
     with pytest.raises(TypeError):
         m.nn.Parameter.__new__(cls, m.ones(2))
+    with pytest.raises(TypeError):
+        m.ones(2).as_subclass(cls)
+    with pytest.raises(TypeError):
+        m.Tensor._make_subclass(cls, m.ones(2))
 
 
 def test_parameter_tensor_subclasses(m):

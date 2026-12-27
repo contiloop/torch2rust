@@ -657,7 +657,7 @@ aten/src/ATen/native/Distributions.cpp,partial,crates/torch2rust-aten/src/ATen/n
 aten/src/ATen/native/Distributions.h,ported,crates/torch2rust-aten/src/ATen/native/Distributions.rs,
 aten/src/ATen/native/Dropout.cpp,ported,crates/torch2rust-aten/src/ATen/native/Dropout.rs,
 aten/src/ATen/native/Embedding.cpp,partial,crates/torch2rust-aten/src/ATen/native/Embedding.rs,embedding_sparse_backward embedding_renorm_
-aten/src/ATen/native/EmbeddingBag.cpp,todo,,
+aten/src/ATen/native/EmbeddingBag.cpp,partial,crates/torch2rust-aten/src/ATen/native/EmbeddingBag.rs,sparse gradients
 aten/src/ATen/native/EmbeddingBag.h,todo,,
 aten/src/ATen/native/Fill.cpp,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
 aten/src/ATen/native/Fill.h,ported,crates/torch2rust-aten/src/ATen/native/Fill.rs,
@@ -676,9 +676,9 @@ aten/src/ATen/native/FusedSGD.cpp,ported,crates/torch2rust-aten/src/ATen/native/
 aten/src/ATen/native/FusedSGD.h,ported,crates/torch2rust-aten/src/ATen/native/FusedSGD.rs,
 aten/src/ATen/native/GatedLinearUnit.cpp,todo,,
 aten/src/ATen/native/Gelu.h,todo,,
-aten/src/ATen/native/GridSampler.cpp,todo,,
-aten/src/ATen/native/GridSampler.h,todo,,
-aten/src/ATen/native/GridSamplerUtils.h,todo,,
+aten/src/ATen/native/GridSampler.cpp,ported,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
+aten/src/ATen/native/GridSampler.h,merged,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
+aten/src/ATen/native/GridSamplerUtils.h,merged,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
 aten/src/ATen/native/GroupedMMUtils.h,ported,crates/torch2rust-aten/src/ATen/native/ScaledBlas.rs,
 aten/src/ATen/native/Histogram.cpp,replaced,crates/torch2rust-aten/src/ATen/native/Histogram.rs,
 aten/src/ATen/native/Histogram.h,todo,,
@@ -861,7 +861,7 @@ aten/src/ATen/native/cpu/FusedAdagradKernel.cpp,ported,crates/torch2rust-cpu/src
 aten/src/ATen/native/cpu/FusedAdamKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/FusedAdamKernel.rs,
 aten/src/ATen/native/cpu/FusedSGDKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/FusedSGDKernel.rs,
 aten/src/ATen/native/cpu/Gelu.h,ported,crates/torch2rust-cpu/src/native/cpu/Activation.rs,
-aten/src/ATen/native/cpu/GridSamplerKernel.cpp,todo,,
+aten/src/ATen/native/cpu/GridSamplerKernel.cpp,replaced,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
 aten/src/ATen/native/cpu/GridSamplerKernel.h,todo,,
 aten/src/ATen/native/cpu/HistogramKernel.cpp,replaced,crates/torch2rust-aten/src/ATen/native/Histogram.rs,
 aten/src/ATen/native/cpu/IndexKernel.cpp,partial,crates/torch2rust-cpu/src/native/cpu/IndexKernel.rs,take_kernel put_kernel index_fill_kernel index_copy_kernel masked_scatter_kernel masked_select_serial_kernel masked_select_kernel
@@ -1034,7 +1034,7 @@ aten/src/ATen/native/cuda/FusedAdamWKernel.cu,replaced,crates/torch2rust-gpu/src
 aten/src/ATen/native/cuda/FusedSgdKernel.cu,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
 aten/src/ATen/native/cuda/GcdLcmKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/GridSampler.cpp,todo,,
-aten/src/ATen/native/cuda/GridSampler.cu,todo,,
+aten/src/ATen/native/cuda/GridSampler.cu,replaced,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
 aten/src/ATen/native/cuda/GridSampler.cuh,todo,,
 aten/src/ATen/native/cuda/GridSampler.h,todo,,
 aten/src/ATen/native/cuda/GroupMM.cu,todo,,
@@ -1435,7 +1435,7 @@ aten/src/ATen/native/mps/OperationUtils.mm,replaced,crates/torch2rust-gpu/src/mp
 aten/src/ATen/native/mps/TensorFactory.cpp,todo,,
 aten/src/ATen/native/mps/TensorFactory.h,todo,,
 aten/src/ATen/native/mps/kernels/Activation.h,replaced,crates/torch2rust-gpu/src/native/Activation.rs,
-aten/src/ATen/native/mps/kernels/ActivationKernel.metal,partial,crates/torch2rust-gpu/src/native/Activation.rs,elu hardshrink hardsigmoid hardswish softshrink
+aten/src/ATen/native/mps/kernels/ActivationKernel.metal,partial,crates/torch2rust-gpu/src/native/Activation.rs,hardsigmoid hardswish softshrink
 aten/src/ATen/native/mps/kernels/Amp.metal,todo,,
 aten/src/ATen/native/mps/kernels/Attention.metal,replaced,crates/torch2rust-gpu/src/native/Attention.rs,
 aten/src/ATen/native/mps/kernels/BinaryKernel.metal,partial,crates/torch2rust-gpu/src/native/BinaryKernel.rs,copysign igamma logaddexp nextafter polar xlogy zeta
@@ -1477,8 +1477,8 @@ aten/src/ATen/native/mps/kernels/UnaryKernel.metal,partial,crates/torch2rust-gpu
 aten/src/ATen/native/mps/kernels/UnfoldBackward.metal,todo,,
 aten/src/ATen/native/mps/kernels/UpSample.h,replaced,crates/torch2rust-gpu/src/native/UpSample.rs,
 aten/src/ATen/native/mps/kernels/UpSample.metal,replaced,crates/torch2rust-gpu/src/native/UpSample.rs,
-aten/src/ATen/native/mps/operations/Activation.mm,partial,crates/torch2rust-gpu/src/native/Activation.rs,glu hardtanh_backward mish prelu softplus
-aten/src/ATen/native/mps/operations/ActivationKernel.mm,partial,crates/torch2rust-gpu/src/native/Activation.rs,elu hardshrink hardsigmoid hardswish softshrink
+aten/src/ATen/native/mps/operations/Activation.mm,partial,crates/torch2rust-gpu/src/native/Activation.rs,glu hardtanh_backward mish softplus
+aten/src/ATen/native/mps/operations/ActivationKernel.mm,partial,crates/torch2rust-gpu/src/native/Activation.rs,hardsigmoid hardswish softshrink
 aten/src/ATen/native/mps/operations/AdaptivePooling.mm,partial,crates/torch2rust-gpu/src/native/Pooling.rs,adaptive_max_pool2d
 aten/src/ATen/native/mps/operations/Amp.mm,todo,,
 aten/src/ATen/native/mps/operations/Attention.mm,partial,crates/torch2rust-gpu/src/native/Attention.rs,_scaled_dot_product_attention_math_for_mps which other operators stand for
@@ -1510,7 +1510,7 @@ aten/src/ATen/native/mps/operations/FusedAdamWKernel.mm,replaced,crates/torch2ru
 aten/src/ATen/native/mps/operations/FusedAdamWKernelImpl.h,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
 aten/src/ATen/native/mps/operations/FusedAdamWKernelImpl.mm,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
 aten/src/ATen/native/mps/operations/FusedSgdKernel.mm,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
-aten/src/ATen/native/mps/operations/GridSampler.mm,todo,,
+aten/src/ATen/native/mps/operations/GridSampler.mm,replaced,crates/torch2rust-aten/src/ATen/native/GridSampler.rs,
 aten/src/ATen/native/mps/operations/HistogramKernel.mm,replaced,crates/torch2rust-aten/src/ATen/native/Histogram.rs,
 aten/src/ATen/native/mps/operations/Im2Col.mm,todo,,
 aten/src/ATen/native/mps/operations/Indexing.mm,partial,crates/torch2rust-gpu/src/native/Indexing.rs,index_copy index_fill masked_scatter_ masked_select nonzero_static
@@ -4471,7 +4471,7 @@ torch/csrc/api/include/torch/nn/functional/batchnorm.h,merged,crates/torch2rust-
 torch/csrc/api/include/torch/nn/functional/conv.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/distance.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/dropout.h,merged,crates/torch2rust-nn/src/functional.rs,
-torch/csrc/api/include/torch/nn/functional/embedding.h,partial,crates/torch2rust-nn/src/functional.rs,one_hot embedding_bag
+torch/csrc/api/include/torch/nn/functional/embedding.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/fold.h,todo,,
 torch/csrc/api/include/torch/nn/functional/instancenorm.h,todo,,
 torch/csrc/api/include/torch/nn/functional/linear.h,merged,crates/torch2rust-nn/src/functional.rs,
@@ -4503,7 +4503,7 @@ torch/csrc/api/include/torch/nn/modules/container/sequential.h,merged,crates/tor
 torch/csrc/api/include/torch/nn/modules/conv.h,merged,crates/torch2rust-nn/src/modules/conv.rs,
 torch/csrc/api/include/torch/nn/modules/distance.h,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/include/torch/nn/modules/dropout.h,merged,crates/torch2rust-nn/src/modules/dropout.rs,
-torch/csrc/api/include/torch/nn/modules/embedding.h,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
+torch/csrc/api/include/torch/nn/modules/embedding.h,merged,crates/torch2rust-nn/src/modules/sparse.rs,
 torch/csrc/api/include/torch/nn/modules/fold.h,todo,,
 torch/csrc/api/include/torch/nn/modules/instancenorm.h,todo,,
 torch/csrc/api/include/torch/nn/modules/linear.h,merged,crates/torch2rust-nn/src/modules/linear.rs,
@@ -4525,7 +4525,7 @@ torch/csrc/api/include/torch/nn/options/batchnorm.h,merged,crates/torch2rust-nn/
 torch/csrc/api/include/torch/nn/options/conv.h,merged,crates/torch2rust-nn/src/modules/conv.rs,
 torch/csrc/api/include/torch/nn/options/distance.h,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/include/torch/nn/options/dropout.h,merged,crates/torch2rust-nn/src/modules/dropout.rs,
-torch/csrc/api/include/torch/nn/options/embedding.h,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
+torch/csrc/api/include/torch/nn/options/embedding.h,merged,crates/torch2rust-nn/src/modules/sparse.rs,
 torch/csrc/api/include/torch/nn/options/fold.h,todo,,
 torch/csrc/api/include/torch/nn/options/instancenorm.h,todo,,
 torch/csrc/api/include/torch/nn/options/linear.h,merged,crates/torch2rust-nn/src/modules/linear.rs,
@@ -4594,7 +4594,7 @@ torch/csrc/api/src/nn/modules/container/functional.cpp,todo,,
 torch/csrc/api/src/nn/modules/conv.cpp,merged,crates/torch2rust-nn/src/modules/conv.rs,
 torch/csrc/api/src/nn/modules/distance.cpp,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/src/nn/modules/dropout.cpp,merged,crates/torch2rust-nn/src/modules/dropout.rs,
-torch/csrc/api/src/nn/modules/embedding.cpp,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
+torch/csrc/api/src/nn/modules/embedding.cpp,merged,crates/torch2rust-nn/src/modules/sparse.rs,
 torch/csrc/api/src/nn/modules/fold.cpp,todo,,
 torch/csrc/api/src/nn/modules/instancenorm.cpp,todo,,
 torch/csrc/api/src/nn/modules/linear.cpp,merged,crates/torch2rust-nn/src/modules/linear.rs,
@@ -7021,7 +7021,7 @@ torch/nn/cpp.py,todo,,
 torch/nn/functional.py,partial,crates/torch2rust-nn/src/functional.rs,the functions of modules that do not exist yet and in Rust size_average and reduce
 torch/nn/functional.pyi.in,merged,crates/torch2rust-nn/src/functional.rs,
 torch/nn/grad.py,todo,,
-torch/nn/init.py,partial,crates/torch2rust-nn/src/init.rs,orthogonal_ orthogonal
+torch/nn/init.py,ported,crates/torch2rust-nn/src/init.rs,
 torch/nn/intrinsic/__init__.py,todo,,
 torch/nn/intrinsic/modules/__init__.py,todo,,
 torch/nn/intrinsic/modules/fused.py,todo,,
@@ -7041,7 +7041,7 @@ torch/nn/intrinsic/quantized/modules/linear_relu.py,todo,,
 torch/nn/modules/__init__.py,partial,crates/torch2rust-nn/src/modules/mod.rs,what the headers of the other files miss
 torch/nn/modules/_functions.py,partial,python/src/nn/hooks.rs,SyncBatchNorm CrossMapLRN2d
 torch/nn/modules/activation.py,ported,crates/torch2rust-nn/src/modules/activation.rs,
-torch/nn/modules/adaptive.py,todo,,
+torch/nn/modules/adaptive.py,ported,crates/torch2rust-nn/src/modules/adaptive.rs,
 torch/nn/modules/batchnorm.py,partial,crates/torch2rust-nn/src/modules/batchnorm.rs,SyncBatchNorm the lazy modules
 torch/nn/modules/channelshuffle.py,todo,,
 torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict and in Rust what only the Python package has: addition and multiplication of Sequential
@@ -7051,7 +7051,7 @@ torch/nn/modules/dropout.py,ported,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/nn/modules/flatten.py,partial,crates/torch2rust-nn/src/modules/flatten.rs,Unflatten
 torch/nn/modules/fold.py,todo,,
 torch/nn/modules/instancenorm.py,partial,crates/torch2rust-nn/src/modules/instancenorm.rs,the lazy modules
-torch/nn/modules/lazy.py,todo,,
+torch/nn/modules/lazy.py,partial,python/src/nn/lazy.rs,data parallel replication
 torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bilinear LazyLinear
 torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce
 torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
@@ -7060,7 +7060,7 @@ torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
 torch/nn/modules/pixelshuffle.py,todo,,
 torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,LPPool
 torch/nn/modules/rnn.py,partial,crates/torch2rust-nn/src/modules/rnn.rs,serialization helpers
-torch/nn/modules/sparse.py,partial,crates/torch2rust-nn/src/modules/sparse.rs,sparse gradients EmbeddingBag
+torch/nn/modules/sparse.py,partial,crates/torch2rust-nn/src/modules/sparse.rs,sparse gradients
 torch/nn/modules/transformer.py,partial,crates/torch2rust-nn/src/modules/transformer.rs,nested tensors as inputs
 torch/nn/modules/upsampling.py,ported,crates/torch2rust-nn/src/modules/upsampling.rs,
 torch/nn/modules/utils.py,partial,crates/torch2rust-nn/src/modules/utils.rs,consume_prefix_in_state_dict_if_present
@@ -7252,7 +7252,7 @@ torch/optim/rmsprop.py,partial,crates/torch2rust-optim/src/rmsprop.rs,standalone
 torch/optim/rprop.py,partial,crates/torch2rust-optim/src/rprop.rs,graph capture
 torch/optim/sgd.py,partial,crates/torch2rust-optim/src/sgd.rs,differentiable a tensor as lr or weight_decay sparse gradients grad_scale
 torch/optim/sparse_adam.py,todo,,
-torch/optim/swa_utils.py,partial,crates/torch2rust-optim/src/swa_utils.rs,AveragedModel update_bn
+torch/optim/swa_utils.py,ported,crates/torch2rust-optim/src/swa_utils.rs,
 torch/overrides.py,todo,,
 torch/package/__init__.py,todo,,
 torch/package/_digraph.py,todo,,

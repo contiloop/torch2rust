@@ -2,7 +2,8 @@
 """The optimizer ``AdamW``."""
 
 from .. import Tensor, _C
-from .._C._optim import AdamW, Adam, adamw
+from .._C._optim import AdamW, adamw
+from .adam import Adam, adam
 
 
 def __getattr__(name):

@@ -88,6 +88,7 @@ def test_no_other_names():
 
 
 def test_missing_names():
+    assert torch2rust.linalg.common_notes == torch.linalg.common_notes
     x = torch2rust.ones(1)
     for get, name in [
         (lambda: torch2rust.compile, "torch.compile"),
@@ -95,7 +96,6 @@ def test_missing_names():
         (lambda: x.sparse_resize_, "torch.Tensor.sparse_resize_"),
         (lambda: torch2rust.Tensor.sparse_resize_, "torch.Tensor.sparse_resize_"),
         (lambda: torch2rust.autograd.NestedIOFunction, "torch.autograd.NestedIOFunction"),
-        (lambda: torch2rust.linalg.common_notes, "torch.linalg.common_notes"),
     ]:
         with pytest.raises(NotImplementedError, match=re.escape(name)) as info:
             get()
@@ -493,20 +493,22 @@ def test_new_public_names():
 
 
 def test_missing_names_explain_the_release():
-    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.EmbeddingBag yet"):
-        torch2rust.nn.EmbeddingBag
+    from torch2rust.nn import EmbeddingBag
+
+    assert EmbeddingBag is torch2rust.nn.modules.sparse.EmbeddingBag
+    with pytest.raises(torch2rust.NotInTorch2rust, match=r"torch\.nn\.SyncBatchNorm"):
+        torch2rust.nn.SyncBatchNorm
     with pytest.raises(torch2rust.NotInTorch2rust, match="TorchScript"):
         torch2rust.compile
     assert torch2rust.autograd.Function is torch2rust.autograd.function.Function
     assert callable(torch2rust.autograd.graph.Node.register_hook)
     with pytest.raises(torch2rust.NotInTorch2rust, match=r"autograd.SavedTensor yet"):
         torch2rust.autograd.SavedTensor
-    with pytest.raises(torch2rust.NotInTorch2rust, match=r"merge_masks yet"):
-        torch2rust.nn.MultiheadAttention(4, 2).merge_masks
-    assert not hasattr(torch2rust.nn, "EmbeddingBag")
+    assert callable(torch2rust.nn.MultiheadAttention(4, 2).merge_masks)
+    assert not hasattr(torch2rust.nn, "SyncBatchNorm")
     assert not hasattr(torch2rust, "compile")
-    with pytest.raises(ImportError, match="EmbeddingBag"):
-        exec("from torch2rust.nn import EmbeddingBag")  # noqa: S102
+    with pytest.raises(ImportError, match="SyncBatchNorm"):
+        exec("from torch2rust.nn import SyncBatchNorm")  # noqa: S102
 
 
 def test_all_reachable_missing_names():

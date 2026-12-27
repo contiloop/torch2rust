@@ -770,11 +770,10 @@ def test_names_of_later_stages():
         with pytest.raises(NotImplementedError, match=name):
             getattr(net, name)
         assert not hasattr(net, name)
-    for name in ("LSTM", "ConvTranspose2d"):
+    for name in ("LSTM", "ConvTranspose2d", "EmbeddingBag"):
         assert callable(getattr(torch2rust.nn, name))
-    for name in ("EmbeddingBag", "SyncBatchNorm"):
-        with pytest.raises(NotImplementedError, match=name):
-            getattr(torch2rust.nn, name)
+    with pytest.raises(NotImplementedError, match="SyncBatchNorm"):
+        getattr(torch2rust.nn, "SyncBatchNorm")
     with pytest.raises(NotImplementedError, match="compile"):
         torch2rust.compile(net)
 

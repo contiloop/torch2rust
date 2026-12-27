@@ -3,6 +3,7 @@
 
 from ... import _C
 from ..._C._modules import Identity, LazyLinear, Linear, NonDynamicallyQuantizableLinear
+from ..parameter import UninitializedParameter
 from .lazy import LazyModuleMixin
 
 

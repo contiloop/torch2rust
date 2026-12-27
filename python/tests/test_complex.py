@@ -240,3 +240,26 @@ def test_nonfinite_components(op):
         return m.view_as_real(y) if y.is_complex() else y
 
     compare(run, "complex128")
+
+
+@pytest.mark.parametrize("dtype", TYPES)
+def test_shared_complex_comparison(dtype):
+    from compare import check
+
+    # Compare both sides of the documented absolute threshold with PyTorch's
+    # own default. The explicit zero tolerance must still demand exact values.
+    _, atol = TOLERANCES[dtype]
+    expected = torch.zeros(1, dtype=getattr(torch, dtype))
+    for factor in (0.5, 2.0):
+        ref = torch.tensor([complex(0, factor * atol)], dtype=expected.dtype)
+        actual = torch2rust.tensor(ref.tolist(), dtype=getattr(torch2rust, dtype))
+        if factor < 1:
+            torch.testing.assert_close(ref, expected)
+            check(expected, actual)
+        else:
+            with pytest.raises(AssertionError):
+                torch.testing.assert_close(ref, expected)
+            with pytest.raises(AssertionError):
+                check(expected, actual)
+        with pytest.raises(AssertionError):
+            check(expected, actual, tolerance=(0, 0))

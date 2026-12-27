@@ -129,7 +129,6 @@ member torch.Tensor.crow_indices
 member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.grad_dtype
-member torch.Tensor.hardshrink
 member torch.Tensor.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.index
 member torch.Tensor.indices
@@ -145,7 +144,6 @@ member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.new
 member torch.Tensor.pin_memory
-member torch.Tensor.prelu
 member torch.Tensor.q_per_channel_axis
 member torch.Tensor.q_per_channel_scales
 member torch.Tensor.q_per_channel_zero_points
@@ -240,7 +238,6 @@ class torch.accelerator.Graph Specialized GPU programming interfaces come after 
 name torch.accelerator.empty_host_cache
 module torch.accelerator.graphs Specialized GPU programming interfaces come after 0.2.0.
 name torch.accelerator.memory.empty_host_cache
-name torch.affine_grid_generator
 name torch.alias_copy
 name torch.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.amp
@@ -334,8 +331,6 @@ name torch.batch_norm_stats
 name torch.batch_norm_update_stats
 name torch.bilinear
 name torch.ccol_indices_copy
-name torch.celu
-name torch.celu_
 name torch.channel_shuffle
 name torch.choose_qparams_optimized Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.classes Compilation, TorchScript and program transformations come after 0.2.0.
@@ -463,7 +458,6 @@ name torch.detach_copy
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.distributions
 name torch.dsmm
-name torch.embedding_bag
 name torch.embedding_renorm_
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.export Compilation, TorchScript and program transformations come after 0.2.0.
@@ -498,12 +492,8 @@ name torch.get_autocast_xla_dtype Support for this hardware backend comes after 
 name torch.get_deterministic_debug_mode
 name torch.get_file_path
 name torch.get_num_interop_threads
-name torch.grid_sampler
-name torch.grid_sampler_2d
-name torch.grid_sampler_3d
 name torch.gru
 name torch.gru_cell
-name torch.hardshrink
 name torch.has_lapack
 name torch.has_mkl
 name torch.has_openmp
@@ -531,7 +521,6 @@ module torch.jit Compilation, TorchScript and program transformations come after
 name torch.kl_div
 name torch.legacy_contiguous_format
 module torch.library Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.lobpcg
 name torch.lstm
 name torch.lstm_cell
 name torch.margin_ranking_loss
@@ -557,53 +546,17 @@ module torch.mps.profiler Profiling, deployment and auxiliary development tools 
 module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.native_channel_shuffle
-name torch.native_norm
 module torch.nativert Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
-class torch.nn.AdaptiveLogSoftmaxWithLoss
-class torch.nn.BatchNorm3d
 class torch.nn.Bilinear
-class torch.nn.CELU
-class torch.nn.CTCLoss
 class torch.nn.ChannelShuffle
 class torch.nn.Container
 class torch.nn.CrossMapLRN2d
 class torch.nn.DataParallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.ELU
-class torch.nn.EmbeddingBag
 class torch.nn.Fold
-class torch.nn.FractionalMaxPool2d
-class torch.nn.FractionalMaxPool3d
-class torch.nn.GLU
-class torch.nn.Hardshrink
-class torch.nn.Hardsigmoid
-class torch.nn.Hardswish
-class torch.nn.Hardtanh
-class torch.nn.InstanceNorm1d
-class torch.nn.InstanceNorm2d
-class torch.nn.InstanceNorm3d
 class torch.nn.LPPool1d
 class torch.nn.LPPool2d
 class torch.nn.LPPool3d
-class torch.nn.LazyBatchNorm1d
-class torch.nn.LazyBatchNorm2d
-class torch.nn.LazyBatchNorm3d
-class torch.nn.LazyConv1d
-class torch.nn.LazyConv2d
-class torch.nn.LazyConv3d
-class torch.nn.LazyConvTranspose1d
-class torch.nn.LazyConvTranspose2d
-class torch.nn.LazyConvTranspose3d
-class torch.nn.LazyInstanceNorm1d
-class torch.nn.LazyInstanceNorm2d
-class torch.nn.LazyInstanceNorm3d
-class torch.nn.LazyLinear
-class torch.nn.LocalResponseNorm
-class torch.nn.LogSigmoid
-class torch.nn.MaxUnpool1d
-class torch.nn.MaxUnpool2d
-class torch.nn.MaxUnpool3d
-class torch.nn.Mish
 member torch.nn.Module.T_destination
 member torch.nn.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
 member torch.nn.Module.ipu Support for this hardware backend comes after 0.2.0.
@@ -620,25 +573,12 @@ member torch.nn.MultiheadAttention.share_memory
 member torch.nn.MultiheadAttention.to_empty
 member torch.nn.MultiheadAttention.type
 member torch.nn.MultiheadAttention.xpu Support for this hardware backend comes after 0.2.0.
-class torch.nn.PReLU
 class torch.nn.ParameterDict
 class torch.nn.PixelShuffle
 class torch.nn.PixelUnshuffle
-class torch.nn.RMSNorm
-class torch.nn.ReLU6
-class torch.nn.SELU
-class torch.nn.Softmax2d
-class torch.nn.Softmin
-class torch.nn.Softplus
-class torch.nn.Softshrink
-class torch.nn.Softsign
 class torch.nn.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.Tanhshrink
-class torch.nn.Threshold
 class torch.nn.Unflatten
 class torch.nn.Unfold
-class torch.nn.UninitializedBuffer
-class torch.nn.UninitializedParameter
 module torch.nn.attention
 module torch.nn.backends
 module torch.nn.common_types
@@ -648,204 +588,71 @@ name torch.nn.functional.BroadcastingList1
 name torch.nn.functional.BroadcastingList2
 name torch.nn.functional.BroadcastingList3
 class torch.nn.functional.DType
-name torch.nn.functional.GRID_SAMPLE_INTERPOLATION_MODES
-name torch.nn.functional.GRID_SAMPLE_PADDING_MODES
 class torch.nn.functional.ScalingType
 class torch.nn.functional.SwizzleType
 class torch.nn.functional.Tensor
-name torch.nn.functional.affine_grid
 name torch.nn.functional.assert_int_or_pair
 name torch.nn.functional.bilinear
 name torch.nn.functional.boolean_dispatch
-name torch.nn.functional.celu
-name torch.nn.functional.celu_
 name torch.nn.functional.channel_shuffle
 name torch.nn.functional.conv_tbc
-name torch.nn.functional.ctc_loss
-name torch.nn.functional.elu
-name torch.nn.functional.elu_
-name torch.nn.functional.embedding_bag
 name torch.nn.functional.fold
-name torch.nn.functional.fractional_max_pool2d
-name torch.nn.functional.fractional_max_pool2d_with_indices
-name torch.nn.functional.fractional_max_pool3d
-name torch.nn.functional.fractional_max_pool3d_with_indices
-name torch.nn.functional.glu
-name torch.nn.functional.grid_sample
-name torch.nn.functional.gumbel_softmax
 name torch.nn.functional.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
-name torch.nn.functional.hardshrink
-name torch.nn.functional.hardsigmoid
-name torch.nn.functional.hardswish
-name torch.nn.functional.hardtanh
-name torch.nn.functional.hardtanh_
 name torch.nn.functional.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.nn.functional.has_torch_function_unary Operator interception by tensor subclasses comes after 0.2.0.
 name torch.nn.functional.has_torch_function_variadic Operator interception by tensor subclasses comes after 0.2.0.
-name torch.nn.functional.instance_norm
-name torch.nn.functional.local_response_norm
-name torch.nn.functional.logsigmoid
 name torch.nn.functional.lp_pool1d
 name torch.nn.functional.lp_pool2d
 name torch.nn.functional.lp_pool3d
-name torch.nn.functional.max_unpool1d
-name torch.nn.functional.max_unpool2d
-name torch.nn.functional.max_unpool3d
-name torch.nn.functional.mish
 name torch.nn.functional.native_channel_shuffle
 name torch.nn.functional.pixel_shuffle
 name torch.nn.functional.pixel_unshuffle
-name torch.nn.functional.prelu
-name torch.nn.functional.relu6
 name torch.nn.functional.reproducibility_notes
-name torch.nn.functional.rms_norm
 name torch.nn.functional.scaled_grouped_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
 name torch.nn.functional.scaled_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
-name torch.nn.functional.selu
-name torch.nn.functional.selu_
-name torch.nn.functional.softmin
-name torch.nn.functional.softplus
-name torch.nn.functional.softshrink
-name torch.nn.functional.softsign
 name torch.nn.functional.sparse_support_notes
-name torch.nn.functional.tanhshrink
 name torch.nn.functional.tf32_notes
-name torch.nn.functional.threshold
-name torch.nn.functional.threshold_
 name torch.nn.functional.unfold
 module torch.nn.grad
-name torch.nn.init.orthogonal
-name torch.nn.init.orthogonal_
 module torch.nn.intrinsic Computation with quantized, nested or named tensors comes after 0.2.0.
-class torch.nn.modules.AdaptiveLogSoftmaxWithLoss
-class torch.nn.modules.BatchNorm3d
 class torch.nn.modules.Bilinear
-class torch.nn.modules.CELU
-class torch.nn.modules.CTCLoss
 class torch.nn.modules.ChannelShuffle
 class torch.nn.modules.Container
 class torch.nn.modules.CrossMapLRN2d
-class torch.nn.modules.ELU
-class torch.nn.modules.EmbeddingBag
 class torch.nn.modules.Fold
-class torch.nn.modules.FractionalMaxPool2d
-class torch.nn.modules.FractionalMaxPool3d
-class torch.nn.modules.GLU
-class torch.nn.modules.Hardshrink
-class torch.nn.modules.Hardsigmoid
-class torch.nn.modules.Hardswish
-class torch.nn.modules.Hardtanh
-class torch.nn.modules.InstanceNorm1d
-class torch.nn.modules.InstanceNorm2d
-class torch.nn.modules.InstanceNorm3d
 class torch.nn.modules.LPPool1d
 class torch.nn.modules.LPPool2d
 class torch.nn.modules.LPPool3d
-class torch.nn.modules.LazyBatchNorm1d
-class torch.nn.modules.LazyBatchNorm2d
-class torch.nn.modules.LazyBatchNorm3d
-class torch.nn.modules.LazyConv1d
-class torch.nn.modules.LazyConv2d
-class torch.nn.modules.LazyConv3d
-class torch.nn.modules.LazyConvTranspose1d
-class torch.nn.modules.LazyConvTranspose2d
-class torch.nn.modules.LazyConvTranspose3d
-class torch.nn.modules.LazyInstanceNorm1d
-class torch.nn.modules.LazyInstanceNorm2d
-class torch.nn.modules.LazyInstanceNorm3d
-class torch.nn.modules.LazyLinear
-class torch.nn.modules.LocalResponseNorm
-class torch.nn.modules.LogSigmoid
-class torch.nn.modules.MaxUnpool1d
-class torch.nn.modules.MaxUnpool2d
-class torch.nn.modules.MaxUnpool3d
-class torch.nn.modules.Mish
-class torch.nn.modules.PReLU
 class torch.nn.modules.ParameterDict
 class torch.nn.modules.PixelShuffle
 class torch.nn.modules.PixelUnshuffle
-class torch.nn.modules.RMSNorm
-class torch.nn.modules.ReLU6
-class torch.nn.modules.SELU
-class torch.nn.modules.Softmax2d
-class torch.nn.modules.Softmin
-class torch.nn.modules.Softplus
-class torch.nn.modules.Softshrink
-class torch.nn.modules.Softsign
 class torch.nn.modules.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.modules.Tanhshrink
-class torch.nn.modules.Threshold
 class torch.nn.modules.Unflatten
 class torch.nn.modules.Unfold
-class torch.nn.modules.activation.CELU
-class torch.nn.modules.activation.ELU
-class torch.nn.modules.activation.GLU
-class torch.nn.modules.activation.Hardshrink
-class torch.nn.modules.activation.Hardsigmoid
-class torch.nn.modules.activation.Hardswish
-class torch.nn.modules.activation.Hardtanh
-class torch.nn.modules.activation.LogSigmoid
-class torch.nn.modules.activation.Mish
-class torch.nn.modules.activation.Module
-class torch.nn.modules.activation.NonDynamicallyQuantizableLinear
-class torch.nn.modules.activation.PReLU
-class torch.nn.modules.activation.Parameter
-class torch.nn.modules.activation.ReLU6
-class torch.nn.modules.activation.SELU
-class torch.nn.modules.activation.Softmax2d
-class torch.nn.modules.activation.Softmin
-class torch.nn.modules.activation.Softplus
-class torch.nn.modules.activation.Softshrink
-class torch.nn.modules.activation.Softsign
-class torch.nn.modules.activation.Tanhshrink
-class torch.nn.modules.activation.Tensor
-class torch.nn.modules.activation.Threshold
-name torch.nn.modules.activation.constant_
-module torch.nn.modules.adaptive
-class torch.nn.modules.batchnorm.BatchNorm3d
-class torch.nn.modules.batchnorm.LazyBatchNorm1d
-class torch.nn.modules.batchnorm.LazyBatchNorm2d
-class torch.nn.modules.batchnorm.LazyBatchNorm3d
-class torch.nn.modules.batchnorm.LazyModuleMixin
 class torch.nn.modules.batchnorm.Module
 class torch.nn.modules.batchnorm.Parameter
 class torch.nn.modules.batchnorm.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 class torch.nn.modules.batchnorm.Tensor
-class torch.nn.modules.batchnorm.UninitializedBuffer
-class torch.nn.modules.batchnorm.UninitializedParameter
 class torch.nn.modules.batchnorm.sync_batch_norm
 module torch.nn.modules.channelshuffle
 class torch.nn.modules.container.Container
 class torch.nn.modules.container.Module
 class torch.nn.modules.container.Parameter
 class torch.nn.modules.container.ParameterDict
-class torch.nn.modules.conv.LazyConv1d
-class torch.nn.modules.conv.LazyConv2d
-class torch.nn.modules.conv.LazyConv3d
-class torch.nn.modules.conv.LazyConvTranspose1d
-class torch.nn.modules.conv.LazyConvTranspose2d
-class torch.nn.modules.conv.LazyConvTranspose3d
-class torch.nn.modules.conv.LazyModuleMixin
 class torch.nn.modules.conv.Module
 class torch.nn.modules.conv.Parameter
 class torch.nn.modules.conv.Tensor
-class torch.nn.modules.conv.UninitializedParameter
 name torch.nn.modules.conv.convolution_notes
 name torch.nn.modules.conv.reproducibility_notes
 class torch.nn.modules.flatten.Module
 class torch.nn.modules.flatten.Tensor
 class torch.nn.modules.flatten.Unflatten
 module torch.nn.modules.fold
-module torch.nn.modules.instancenorm
-module torch.nn.modules.lazy
+class torch.nn.modules.instancenorm.Tensor
 class torch.nn.modules.linear.Bilinear
-class torch.nn.modules.linear.LazyLinear
-class torch.nn.modules.linear.LazyModuleMixin
 class torch.nn.modules.linear.Module
 class torch.nn.modules.linear.Parameter
 class torch.nn.modules.linear.Tensor
-class torch.nn.modules.linear.UninitializedParameter
-class torch.nn.modules.loss.CTCLoss
 class torch.nn.modules.module.BackwardHook
 class torch.nn.modules.module.Buffer
 class torch.nn.modules.module.Parameter
@@ -855,25 +662,17 @@ class torch.nn.modules.module.device
 class torch.nn.modules.module.dtype
 name torch.nn.modules.module.is_traceable_wrapper_subclass
 class torch.nn.modules.normalization.CrossMapLRN2d
-class torch.nn.modules.normalization.LocalResponseNorm
 class torch.nn.modules.normalization.Module
 class torch.nn.modules.normalization.Parameter
-class torch.nn.modules.normalization.RMSNorm
 class torch.nn.modules.normalization.Size
 class torch.nn.modules.normalization.Tensor
 module torch.nn.modules.pixelshuffle
-class torch.nn.modules.pooling.FractionalMaxPool2d
-class torch.nn.modules.pooling.FractionalMaxPool3d
 class torch.nn.modules.pooling.LPPool1d
 class torch.nn.modules.pooling.LPPool2d
 class torch.nn.modules.pooling.LPPool3d
-class torch.nn.modules.pooling.MaxUnpool1d
-class torch.nn.modules.pooling.MaxUnpool2d
-class torch.nn.modules.pooling.MaxUnpool3d
 class torch.nn.modules.pooling.Module
 class torch.nn.modules.pooling.Tensor
 name torch.nn.modules.rnn.apply_permutation
-class torch.nn.modules.sparse.EmbeddingBag
 class torch.nn.modules.sparse.Module
 class torch.nn.modules.sparse.Parameter
 class torch.nn.modules.sparse.Tensor
@@ -886,10 +685,6 @@ class torch.nn.modules.transformer.Tensor
 name torch.nn.modules.transformer.xavier_uniform_
 module torch.nn.modules.utils
 module torch.nn.parallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.parameter.UninitializedBuffer
-class torch.nn.parameter.UninitializedParameter
-class torch.nn.parameter.UninitializedTensorMixin
-name torch.nn.parameter.is_lazy
 module torch.nn.qat Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.nn.quantizable Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.nn.quantized Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -933,9 +728,6 @@ module torch.nn.utils.weight_norm
 module torch.numa Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.onnx Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.ops Compilation, TorchScript and program transformations come after 0.2.0.
-class torch.optim.Adafactor
-class torch.optim.LBFGS
-class torch.optim.Muon
 member torch.optim.Optimizer.OptimizerPostHook
 member torch.optim.Optimizer.OptimizerPreHook
 member torch.optim.Optimizer.profile_hook_step
@@ -943,23 +735,10 @@ class torch.optim.SparseAdam
 class torch.optim.adadelta.Optimizer
 class torch.optim.adadelta.Tensor
 name torch.optim.adadelta.adadelta
-name torch.optim.adagrad.DeviceDict
 class torch.optim.adagrad.Optimizer
 class torch.optim.adagrad.Tensor
 name torch.optim.adagrad.adagrad
-name torch.optim.adam.DeviceDict
-name torch.optim.adam.DeviceDtypeDict
-class torch.optim.adam.Optimizer
-class torch.optim.adam.Tensor
-name torch.optim.adam.adam
-class torch.optim.adamw.Adam
-class torch.optim.adamw.Tensor
-name torch.optim.adamw.adam
-name torch.optim.adamw.adamw
-module torch.optim.lbfgs
 name torch.optim.optimizer.Args
-name torch.optim.optimizer.DeviceDict
-name torch.optim.optimizer.DeviceDtypeDict
 name torch.optim.optimizer.Indices
 name torch.optim.optimizer.Kwargs
 class torch.optim.optimizer.RemovableHandle
@@ -968,17 +747,7 @@ name torch.optim.optimizer.TensorListList
 class torch.optim.rmsprop.Optimizer
 class torch.optim.rmsprop.Tensor
 name torch.optim.rmsprop.rmsprop
-name torch.optim.sgd.DeviceDict
-class torch.optim.sgd.Optimizer
-class torch.optim.sgd.Tensor
-name torch.optim.sgd.sgd
 module torch.optim.sparse_adam
-class torch.optim.swa_utils.AveragedModel
-name torch.optim.swa_utils.get_ema_avg_fn
-name torch.optim.swa_utils.get_ema_multi_avg_fn
-name torch.optim.swa_utils.get_swa_avg_fn
-name torch.optim.swa_utils.get_swa_multi_avg_fn
-name torch.optim.swa_utils.update_bn
 module torch.overrides Operator interception by tensor subclasses comes after 0.2.0.
 module torch.package Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.parse_ir Compilation, TorchScript and program transformations come after 0.2.0.
@@ -992,7 +761,6 @@ name torch.per_tensor_symmetric Computation with quantized, nested or named tens
 name torch.pixel_shuffle
 name torch.pixel_unshuffle
 name torch.poisson_nll_loss
-name torch.prelu
 name torch.prepare_multiprocessing_environment Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.profiler_allow_cudagraph_cupti_lazy_reinit_cuda12 Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -1030,8 +798,6 @@ name torch.rnn_tanh
 name torch.rnn_tanh_cell
 name torch.row_indices_copy
 name torch.saddmm
-name torch.selu
-name torch.selu_
 name torch.serialization.DEFAULT_PROTOCOL
 name torch.serialization.INT_SIZE
 name torch.serialization.IS_WINDOWS
@@ -1108,8 +874,6 @@ name torch.sym_not Compilation, TorchScript and program transformations come aft
 name torch.sym_sqrt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.sym_sum Compilation, TorchScript and program transformations come after 0.2.0.
 module torch.testing
-name torch.threshold
-name torch.threshold_
 module torch.torch_version
 name torch.triplet_margin_loss
 class torch.types.DispatchKey

@@ -29,6 +29,8 @@ def to_torch(tensor):
         return tensor.detach().cpu()
     dtype = getattr(torch, str(tensor.dtype).removeprefix("torch."))
     tensor = tensor.detach().cpu()
+    if dtype == torch.complex32:  # NumPy has no complex half.
+        return torch.tensor(tensor.tolist(), dtype=dtype).reshape(tensor.shape)
     if dtype == torch.bfloat16:
         return torch.from_numpy(tensor.float().numpy().copy()).to(dtype)
     return torch.from_numpy(tensor.numpy().copy())
@@ -68,6 +70,12 @@ def check(expected, actual, place="result", values=True, tolerance=None, skip=()
         looks = [{k: v for k, v in look(t).items() if k not in skip} for t in (expected, actual)]
         assert looks[0] == looks[1], place
         if values and not expected.is_meta:
+            # Complex dtypes use the precision of their real components (docs/contracts.md).
+            if tolerance is None and expected.is_complex():
+                component = expected.real.dtype
+                tolerance = TOLERANCES[str(component)]
+                if expected.device.type != "cpu" and component == torch.float32:
+                    tolerance = (1e-4, 1e-4)
             rtol, atol = tolerance or TOLERANCES.get(str(expected.dtype), (0, 0))
             ours, theirs = to_torch(actual), to_torch(expected)
             torch.testing.assert_close(ours, theirs, rtol=rtol, atol=atol, equal_nan=True, msg=lambda m: f"{place}: {m}")

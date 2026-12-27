@@ -3151,6 +3151,20 @@ t2r_status t2r_ceil_(t2r_tensor* self);
 t2r_status t2r_ceil_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * celu(Tensor self, Scalar alpha=1.0) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_celu(const t2r_tensor* self, t2r_scalar alpha, t2r_tensor** result);
+
+/**
+ * celu_(Tensor(a!) self, Scalar alpha=1.0) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_celu_(t2r_tensor* self, t2r_scalar alpha);
+
+/**
  * chain_matmul(Tensor[] matrices) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -4377,6 +4391,52 @@ t2r_status t2r_einsum(
     size_t path_len, t2r_tensor** result);
 
 /**
+ * elu.out(Tensor self, Scalar alpha=1, Scalar scale=1, Scalar input_scale=1, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_elu_out(
+    const t2r_tensor* self, t2r_scalar alpha, t2r_scalar scale, t2r_scalar input_scale,
+    t2r_tensor* out);
+
+/**
+ * elu(Tensor self, Scalar alpha=1, Scalar scale=1, Scalar input_scale=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_elu(
+    const t2r_tensor* self, t2r_scalar alpha, t2r_scalar scale, t2r_scalar input_scale,
+    t2r_tensor** result);
+
+/**
+ * elu_(Tensor(a!) self, Scalar alpha=1, Scalar scale=1, Scalar input_scale=1) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_elu_(t2r_tensor* self, t2r_scalar alpha, t2r_scalar scale, t2r_scalar input_scale);
+
+/**
+ * elu_backward.grad_input(Tensor grad_output, Scalar alpha, Scalar scale, Scalar input_scale,
+ *     bool is_result, Tensor self_or_result, *, Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_elu_backward_grad_input(
+    const t2r_tensor* grad_output, t2r_scalar alpha, t2r_scalar scale, t2r_scalar input_scale,
+    t2r_bool is_result, const t2r_tensor* self_or_result, t2r_tensor* grad_input);
+
+/**
+ * elu_backward(Tensor grad_output, Scalar alpha, Scalar scale, Scalar input_scale, bool is_result,
+ *     Tensor self_or_result) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_elu_backward(
+    const t2r_tensor* grad_output, t2r_scalar alpha, t2r_scalar scale, t2r_scalar input_scale,
+    t2r_bool is_result, const t2r_tensor* self_or_result, t2r_tensor** result);
+
+/**
  * embedding(Tensor weight, Tensor indices, SymInt padding_idx=-1, bool scale_grad_by_freq=False,
  *     bool sparse=False) -> Tensor
  *
@@ -4385,6 +4445,34 @@ t2r_status t2r_einsum(
 t2r_status t2r_embedding(
     const t2r_tensor* weight, const t2r_tensor* indices, int64_t padding_idx,
     t2r_bool scale_grad_by_freq, t2r_bool sparse, t2r_tensor** result);
+
+/**
+ * embedding_bag(Tensor weight, Tensor indices, Tensor offsets, bool scale_grad_by_freq=False,
+ *     int mode=0, bool sparse=False, Tensor? per_sample_weights=None,
+ *     bool include_last_offset=False) -> (Tensor, Tensor, Tensor, Tensor)
+ *
+ * `per_sample_weights` can be NULL, which is None. Free `result0`, `result1`, `result2` and
+ * `result3` with t2r_tensor_free().
+ */
+t2r_status t2r_embedding_bag(
+    const t2r_tensor* weight, const t2r_tensor* indices, const t2r_tensor* offsets,
+    t2r_bool scale_grad_by_freq, int64_t mode, t2r_bool sparse,
+    const t2r_tensor* per_sample_weights, t2r_bool include_last_offset, t2r_tensor** result0,
+    t2r_tensor** result1, t2r_tensor** result2, t2r_tensor** result3);
+
+/**
+ * embedding_bag.padding_idx(Tensor weight, Tensor indices, Tensor offsets,
+ *     bool scale_grad_by_freq, int mode, bool sparse, Tensor? per_sample_weights,
+ *     bool include_last_offset, int? padding_idx) -> (Tensor, Tensor, Tensor, Tensor)
+ *
+ * `per_sample_weights` and `padding_idx` can be NULL, which is None. Free `result0`, `result1`,
+ * `result2` and `result3` with t2r_tensor_free().
+ */
+t2r_status t2r_embedding_bag_padding_idx(
+    const t2r_tensor* weight, const t2r_tensor* indices, const t2r_tensor* offsets,
+    t2r_bool scale_grad_by_freq, int64_t mode, t2r_bool sparse,
+    const t2r_tensor* per_sample_weights, t2r_bool include_last_offset, const int64_t* padding_idx,
+    t2r_tensor** result0, t2r_tensor** result1, t2r_tensor** result2, t2r_tensor** result3);
 
 /**
  * empty.memory_format(SymInt[] size, *, ScalarType? dtype=None, Layout? layout=None,
@@ -7028,6 +7116,36 @@ t2r_status t2r_greater_equal__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_greater_equal_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * grid_sampler(Tensor input, Tensor grid, int interpolation_mode, int padding_mode,
+ *     bool align_corners) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_grid_sampler(
+    const t2r_tensor* input, const t2r_tensor* grid, int64_t interpolation_mode,
+    int64_t padding_mode, t2r_bool align_corners, t2r_tensor** result);
+
+/**
+ * grid_sampler_2d(Tensor input, Tensor grid, int interpolation_mode, int padding_mode,
+ *     bool align_corners) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_grid_sampler_2d(
+    const t2r_tensor* input, const t2r_tensor* grid, int64_t interpolation_mode,
+    int64_t padding_mode, t2r_bool align_corners, t2r_tensor** result);
+
+/**
+ * grid_sampler_3d(Tensor input, Tensor grid, int interpolation_mode, int padding_mode,
+ *     bool align_corners) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_grid_sampler_3d(
+    const t2r_tensor* input, const t2r_tensor* grid, int64_t interpolation_mode,
+    int64_t padding_mode, t2r_bool align_corners, t2r_tensor** result);
+
+/**
  * group_norm(Tensor input, int num_groups, Tensor? weight=None, Tensor? bias=None,
  *     float eps=1e-05, bool cudnn_enabled=True) -> Tensor
  *
@@ -7148,6 +7266,37 @@ t2r_status t2r_hann_window(
 t2r_status t2r_hann_window_periodic(
     int64_t window_length, t2r_bool periodic, const t2r_dtype* dtype, const t2r_layout* layout,
     const t2r_device* device, const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * hardshrink.out(Tensor self, Scalar lambd=0.5, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_hardshrink_out(const t2r_tensor* self, t2r_scalar lambd, t2r_tensor* out);
+
+/**
+ * hardshrink(Tensor self, Scalar lambd=0.5) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_hardshrink(const t2r_tensor* self, t2r_scalar lambd, t2r_tensor** result);
+
+/**
+ * hardshrink_backward.grad_input(Tensor grad_out, Tensor self, Scalar lambd, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_hardshrink_backward_grad_input(
+    const t2r_tensor* grad_out, const t2r_tensor* self, t2r_scalar lambd, t2r_tensor* grad_input);
+
+/**
+ * hardshrink_backward(Tensor grad_out, Tensor self, Scalar lambd) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_hardshrink_backward(
+    const t2r_tensor* grad_out, const t2r_tensor* self, t2r_scalar lambd, t2r_tensor** result);
 
 /**
  * hash_tensor(Tensor self, int[1] dim=[], *, bool keepdim=False, int mode=0) -> Tensor
@@ -11319,6 +11468,29 @@ t2r_status t2r_pow__scalar(t2r_tensor* self, t2r_scalar exponent);
 t2r_status t2r_pow_(t2r_tensor* self, const t2r_tensor* exponent);
 
 /**
+ * prelu(Tensor self, Tensor weight) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_prelu(const t2r_tensor* self, const t2r_tensor* weight, t2r_tensor** result);
+
+/**
+ * _prelu_kernel(Tensor self, Tensor weight) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__prelu_kernel(const t2r_tensor* self, const t2r_tensor* weight, t2r_tensor** result);
+
+/**
+ * _prelu_kernel_backward(Tensor grad_output, Tensor self, Tensor weight) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r__prelu_kernel_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const t2r_tensor* weight,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
  * prod(Tensor self, *, ScalarType? dtype=None) -> Tensor
  *
  * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -12748,6 +12920,20 @@ t2r_status t2r_select_copy(const t2r_tensor* self, int64_t dim, int64_t index, t
  */
 t2r_status t2r_select_scatter(
     const t2r_tensor* self, const t2r_tensor* src, int64_t dim, int64_t index, t2r_tensor** result);
+
+/**
+ * selu(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_selu(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * selu_(Tensor(a!) self) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_selu_(t2r_tensor* self);
 
 /**
  * sgn(Tensor self) -> Tensor
@@ -14975,6 +15161,29 @@ t2r_status t2r_tensordot(
 t2r_status t2r_tensordot_out(
     const t2r_tensor* self, const t2r_tensor* other, const int64_t* dims_self, size_t dims_self_len,
     const int64_t* dims_other, size_t dims_other_len, t2r_tensor* out);
+
+/**
+ * threshold(Tensor self, Scalar threshold, Scalar value) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_threshold(
+    const t2r_tensor* self, t2r_scalar threshold, t2r_scalar value, t2r_tensor** result);
+
+/**
+ * threshold_(Tensor(a!) self, Scalar threshold, Scalar value) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_threshold_(t2r_tensor* self, t2r_scalar threshold, t2r_scalar value);
+
+/**
+ * threshold.out(Tensor self, Scalar threshold, Scalar value, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_threshold_out(
+    const t2r_tensor* self, t2r_scalar threshold, t2r_scalar value, t2r_tensor* out);
 
 /**
  * tile(Tensor self, SymInt[] dims) -> Tensor
