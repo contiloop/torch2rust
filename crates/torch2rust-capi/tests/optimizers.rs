@@ -194,7 +194,8 @@ fn run(case: &Case, first: &[Tensor], slopes: &[Tensor]) -> Result<Vec<Tensor>> 
     match case.args["name"].as_str().unwrap() {
         "SGD" => train::<Sgd>(case, first, slopes),
         "Adam" => train::<Adam>(case, first, slopes),
-        _ => train::<AdamW>(case, first, slopes),
+        "AdamW" => train::<AdamW>(case, first, slopes),
+        name => panic!("no C optimizer for {name}"),
     }
 }
 
@@ -219,6 +220,12 @@ fn optimizers_have_the_options_of_pytorch() {
     let (first, slopes) = tensors.split_at(tensors.len() / 2);
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for case in &suite.cases {
+        // The Rust steps suite compares these optimizers, which have no C constructor.
+        // Leave unknown names to the exhaustive dispatch below.
+        if let Some(name @ ("Adagrad" | "RMSprop" | "Adadelta")) = case.args["name"].as_str() {
+            println!("skipped {}: no C optimizer constructor for {name}", case.name);
+            continue;
+        }
         match case.op.as_str() {
             "steps" => {
                 let results = run(case, first, slopes);
@@ -233,7 +240,8 @@ fn optimizers_have_the_options_of_pytorch() {
                 let result = match case.args["name"].as_str().unwrap() {
                     "SGD" => construct::<Sgd>(options),
                     "Adam" => construct::<Adam>(options),
-                    _ => construct::<AdamW>(options),
+                    "AdamW" => construct::<AdamW>(options),
+                    name => panic!("no C optimizer for {name}"),
                 };
                 assert_error(&case.name, result, case.error.as_deref().unwrap());
             }
