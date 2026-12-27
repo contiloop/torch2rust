@@ -13,11 +13,6 @@ _cudnn_attention_forward
 _cudnn_ctc_loss
 _efficient_attention_backward
 _efficient_attention_forward
-_embedding_bag
-_embedding_bag_backward
-_embedding_bag_dense_backward
-_embedding_bag_forward_only
-_embedding_bag_per_sample_weights_backward
 _flash_attention_backward
 _flash_attention_forward_no_dropout_inplace
 _fused_rms_norm
@@ -79,7 +74,6 @@ cudnn_batch_norm_backward
 elu
 elu_
 elu_backward
-embedding_bag
 embedding_renorm_
 glu
 glu_backward
@@ -160,7 +154,6 @@ torch.channel_shuffle
 torch.cosine_embedding_loss
 torch.ctc_loss
 torch.cudnn_batch_norm
-torch.embedding_bag
 torch.embedding_renorm_
 torch.gru
 torch.gru_cell

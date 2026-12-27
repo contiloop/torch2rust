@@ -67,8 +67,14 @@ fn compared(
             }
             // Count an unsupported derivative only after comparing the actual
             // error with PyTorch for that argument alone. A missing case still fails.
-            if matches!(op, "_cdist_backward" | "_pdist_backward" | "geqrf")
-                && record["first"]["error"] == "NotImplementedError"
+            if matches!(
+                op,
+                "_cdist_backward"
+                    | "_pdist_backward"
+                    | "geqrf"
+                    | "_embedding_bag_backward"
+                    | "_embedding_bag_dense_backward"
+            ) && record["first"]["error"] == "NotImplementedError"
                 && record["first"]["message"]
                     == format!("the derivative for '{op}' is not implemented.")
                 && let Some([arg]) = call["requires_grad"].as_array().map(Vec::as_slice)

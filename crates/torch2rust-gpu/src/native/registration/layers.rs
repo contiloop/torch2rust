@@ -9,6 +9,11 @@ mod loss_kernels;
 
 kernel_family! { layers
     GpuKernels {
+        _embedding_bag: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_forward_only: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_backward: torch2rust_aten::native::embedding_bag::backward,
+        _embedding_bag_dense_backward: torch2rust_aten::native::embedding_bag::dense_backward,
+        _embedding_bag_per_sample_weights_backward: torch2rust_aten::native::embedding_bag::sample_backward,
         mse_loss_backward: aten::loss::mse_loss_backward,
         mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
             aten::loss::mse_loss_backward_out(

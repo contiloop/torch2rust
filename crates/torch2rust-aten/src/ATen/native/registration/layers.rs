@@ -11,6 +11,8 @@ kernel_family! { layers
         batch_norm: normalization::batch_norm,
         _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,
         cross_entropy_loss: loss_nll::cross_entropy_loss,
+        embedding_bag: embedding_bag::embedding_bag,
+        embedding_bag_padding_idx: embedding_bag::embedding_bag_padding_idx,
         embedding_backward: embedding::embedding_backward,
         group_norm: group_norm::group_norm,
         l1_loss: loss::l1_loss,
@@ -30,6 +32,11 @@ kernel_family! { layers
         native_layer_norm: layer_norm::math_native_layer_norm,
     }
     MetaKernels {
+        _embedding_bag: crate::native::embedding_bag::forward,
+        _embedding_bag_forward_only: crate::native::embedding_bag::forward,
+        _embedding_bag_backward: crate::native::embedding_bag::backward,
+        _embedding_bag_dense_backward: crate::native::embedding_bag::dense_backward,
+        _embedding_bag_per_sample_weights_backward: crate::native::embedding_bag::sample_backward,
         _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
             attention::flash_attention_for_cpu(
                 query,

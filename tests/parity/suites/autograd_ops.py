@@ -211,6 +211,10 @@ def choose(calls):
             names = sorted(R.sample(names, R.randrange(1, len(names) + 1)))
         if any(crashes(call, names) for crashes in CRASHES):
             names = sorted([*names, "input"])
+        if call["op"] in ("_embedding_bag_backward", "_embedding_bag_dense_backward"):
+            # Verify the declared error separately for each unsupported derivative.
+            for argument in names:
+                yield call | {"requires_grad": [argument]}
         while names:
             attempt = call | {"requires_grad": names}
             record = gradients(attempt, lambda grad: None)

@@ -149,6 +149,8 @@ def normalizations():
 
 @with_own_numbers(16)
 def embeddings():
+    from suites.aten.embedding_bag import bags
+    yield from bags()
     for _ in range(120):
         rows, width, kind = R.choice([1, 4, 7]), R.choice([1, 3, 5, 0]), R.choice(FLOATS * 3 + ["int64", "bool"])
         size = R.choice([[], [1], [3], [6], [2, 3], [2, 2, 2], [0], [2, 0]])

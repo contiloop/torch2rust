@@ -2,6 +2,11 @@
 
 kernel_family! { layers
     CpuKernels {
+        _embedding_bag: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_forward_only: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_backward: torch2rust_aten::native::embedding_bag::backward,
+        _embedding_bag_dense_backward: torch2rust_aten::native::embedding_bag::dense_backward,
+        _embedding_bag_per_sample_weights_backward: torch2rust_aten::native::embedding_bag::sample_backward,
         native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
             let kernel = batch_norm_kernel;
             normalization::native_batch_norm(

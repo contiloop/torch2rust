@@ -663,6 +663,9 @@ pub fn write_kernel(
         // An operator without a formula may have results that cannot have a gradient.
         let outputs = match plan.node() {
             Some(_) => outputs,
+            // PyTorch attempts to attach history to the integer auxiliaries of
+            // this inference-only operator, and rejects a differentiable input.
+            None if operator.rust_name == "_embedding_bag_forward_only" => outputs,
             None => format!("only_differentiable({outputs})"),
         };
         w.line("if let Some(grad_fn) = &grad_fn {");

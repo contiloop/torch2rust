@@ -2,6 +2,11 @@
 
 kernel_family! { layers
     CpuKernels {
+        _embedding_bag: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_forward_only: torch2rust_aten::native::embedding_bag::forward,
+        _embedding_bag_backward: torch2rust_aten::native::embedding_bag::backward,
+        _embedding_bag_dense_backward: torch2rust_aten::native::embedding_bag::dense_backward,
+        _embedding_bag_per_sample_weights_backward: torch2rust_aten::native::embedding_bag::sample_backward,
         _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
             let kernel = attention_kernel;
             attention::flash_attention_for_cpu(query, key, value, p, causal, mask, scale, kernel)

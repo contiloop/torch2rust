@@ -2,6 +2,8 @@
 
 #[path = "../Embedding.rs"]
 pub mod embedding;
+#[path = "../EmbeddingBag.rs"]
+pub mod embedding_bag;
 #[path = "../group_norm.rs"]
 pub mod group_norm;
 #[path = "../layer_norm.rs"]
