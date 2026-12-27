@@ -1034,17 +1034,24 @@ pub(crate) fn attention_kernel(
     out: &Tensor,
     logsumexp: Option<&Tensor>,
 ) -> Result<()> {
+    if inputs.uses_cuda_flash() {
+        return attention_by_parts(inputs, out, logsumexp);
+    }
     if inputs.query.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
         let own = *inputs;
-        attention_kernel(&AttentionInputs {
-            query: &opmath::input(own.query)?,
-            key: &opmath::input(own.key)?,
-            value: &opmath::input(own.value)?,
-            mask: opmath::optional(own.mask)?.as_ref(),
-            ..own
-        }, &outputs.output(out)?, outputs.optional(logsumexp)?.as_ref())?;
+        attention_kernel(
+            &AttentionInputs {
+                query: &opmath::input(own.query)?,
+                key: &opmath::input(own.key)?,
+                value: &opmath::input(own.value)?,
+                mask: opmath::optional(own.mask)?.as_ref(),
+                ..own
+            },
+            &outputs.output(out)?,
+            outputs.optional(logsumexp)?.as_ref(),
+        )?;
         return outputs.finish();
     }
     let shape = Shape::new(inputs)?;
@@ -1067,26 +1074,32 @@ pub(crate) fn attention_backward_kernel(
     inputs: &AttentionBackwardInputs,
     grads: &AttentionGrads,
 ) -> Result<()> {
+    if inputs.inputs.uses_cuda_flash() {
+        return attention_backward_by_parts(inputs, grads);
+    }
     if inputs.inputs.query.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
         let own = inputs.inputs;
-        attention_backward_kernel(&AttentionBackwardInputs {
-            inputs: AttentionInputs {
-            query: &opmath::input(own.query)?,
-            key: &opmath::input(own.key)?,
-            value: &opmath::input(own.value)?,
-            mask: opmath::optional(own.mask)?.as_ref(),
-            ..own
-        },
-            grad_out: &opmath::input(inputs.grad_out)?,
-            out: &opmath::input(inputs.out)?,
-            logsumexp: &opmath::input(inputs.logsumexp)?,
-        }, &AttentionGrads {
-            query: outputs.output(&grads.query)?,
-            key: outputs.output(&grads.key)?,
-            value: outputs.output(&grads.value)?,
-        })?;
+        attention_backward_kernel(
+            &AttentionBackwardInputs {
+                inputs: AttentionInputs {
+                    query: &opmath::input(own.query)?,
+                    key: &opmath::input(own.key)?,
+                    value: &opmath::input(own.value)?,
+                    mask: opmath::optional(own.mask)?.as_ref(),
+                    ..own
+                },
+                grad_out: &opmath::input(inputs.grad_out)?,
+                out: &opmath::input(inputs.out)?,
+                logsumexp: &opmath::input(inputs.logsumexp)?,
+            },
+            &AttentionGrads {
+                query: outputs.output(&grads.query)?,
+                key: outputs.output(&grads.key)?,
+                value: outputs.output(&grads.value)?,
+            },
+        )?;
         return outputs.finish();
     }
     let AttentionBackwardInputs { inputs: own, grad_out, out, logsumexp } = inputs;
