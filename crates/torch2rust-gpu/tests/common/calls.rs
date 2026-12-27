@@ -4,7 +4,7 @@
 //! `tests/parity/suites/gpu_aten_ops.py`. Only the tests that make these calls include this file.
 
 #[path = "interpolation.rs"]
-mod interpolation;
+pub(crate) mod interpolation;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -388,7 +388,8 @@ impl Setting for Gpu {
         actual: &[Value],
         expected: &[Value],
     ) -> bool {
-        self.0.is_mps() && interpolation::verified(call, dtype, actual, expected)
+        (self.0.is_mps() || self.0.is_cuda())
+            && interpolation::verified(call, dtype, actual, expected, self.0.is_cuda())
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.

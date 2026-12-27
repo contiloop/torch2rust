@@ -173,9 +173,11 @@ fn evaluate(call: &Value, device: Device, dual: bool) -> Result<(Leaves, Vec<Ten
     Ok((leaves.into_inner(), tensors))
 }
 
+const ROOT_PERIOD: usize = 19;
+
 fn roots_of(results: Vec<Tensor>) -> (Vec<Tensor>, Vec<Option<Tensor>>) {
     let roots: Vec<Tensor> = results.into_iter().filter(Tensor::requires_grad).collect();
-    let weights = roots.iter().map(|root| Some(weight(root, 19))).collect();
+    let weights = roots.iter().map(|root| Some(weight(root, ROOT_PERIOD))).collect();
     (roots, weights)
 }
 
@@ -251,6 +253,7 @@ fn check_grads(
     call: &Value,
     grads: &[Option<Tensor>],
     expected: &Value,
+    interpolation_root: Option<&Tensor>,
     setting: &dyn Setting,
 ) -> std::result::Result<(), Wrong> {
     let expected = expected.as_object().unwrap();
@@ -272,9 +275,22 @@ fn check_grads(
         let has_float32 = call["args"].to_string().contains("float32");
         // A computation is as exact as its least exact argument.
         let dtype = if has_float32 { "float32" } else { expected.dtype.as_str() };
-        data(grad)
-            .check(expected, setting.tolerance(call, dtype))
-            .map_err(|why| Wrong::new(format!("{place}: {why}")))?;
+        let actual = data(grad);
+        let tolerance = setting.tolerance(call, dtype);
+        if let Err(why) = actual.check(expected, tolerance) {
+            if let Some(root) = interpolation_root
+                && torch2rust_parity::interpolation::gradient(
+                    call,
+                    &data(&weight(root, ROOT_PERIOD)),
+                    &actual,
+                    expected,
+                    tolerance,
+                )
+            {
+                continue;
+            }
+            return Err(Wrong::new(format!("{place}: {why}")));
+        }
     }
     Ok(())
 }
@@ -337,6 +353,18 @@ fn check(
         return Err(Wrong::new(format!("nodes: {} differs", Value::from(nodes))));
     }
     let Some(expected_first) = expected.get("first") else { return Ok(()) };
+    // Keep the root geometry for the independent check of the two first
+    // derivatives. Second derivatives still use the ordinary comparison.
+    let interpolation_root = match results.as_slice() {
+        [root]
+            if device.is_cuda()
+                && call["op"].as_str().is_some_and(|op| op.starts_with("upsample_"))
+                && root.dtype().is_reduced_floating_type() =>
+        {
+            Some(root.shallow_clone())
+        }
+        _ => None,
+    };
     let grads = first(&leaves, results);
     if expected_first["error"].is_string() {
         // A device bounds check completes at synchronization. Consume the
@@ -361,7 +389,15 @@ fn check(
         }
         return check_error("first", grads, expected_first);
     }
-    check_grads("first", case, call, &succeed("first", grads)?, expected_first, setting)?;
+    check_grads(
+        "first",
+        case,
+        call,
+        &succeed("first", grads)?,
+        expected_first,
+        interpolation_root.as_ref(),
+        setting,
+    )?;
 
     let (leaves, results) = succeed("forward", forward(call, device))?;
     let grads = second(&leaves, results);
@@ -379,8 +415,16 @@ fn check(
     }
     let [first, second] = succeed("second", grads)?;
     let graph_first = expected.get("graph_first").unwrap_or(expected_first);
-    check_grads("first with create_graph", case, call, &first, graph_first, setting)?;
-    check_grads("second", case, call, &second, expected_second, setting)
+    check_grads(
+        "first with create_graph",
+        case,
+        call,
+        &first,
+        graph_first,
+        interpolation_root.as_ref(),
+        setting,
+    )?;
+    check_grads("second", case, call, &second, expected_second, None, setting)
 }
 
 /// Whether the operator is one of those that were selected.

@@ -115,23 +115,18 @@ fn interpolation_proof_rejects_wrong_values_and_metadata() {
     use serde_json::{Value, json};
     use torch2rust_parity::calls::{difference, run};
     let Some(device) = common::gpu() else { return };
-    if device.is_cuda() {
-        println!("skipped, requires MPS");
-        return;
-    }
     let _guard = calls::turn();
     let suite = Suite::load("gpu_ops");
     let case = suite.cases.iter().find(|case| case.name == "upsamplings").unwrap();
     let references: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
     let mut checked = 0;
     for (call, reference) in case.args["calls"].as_array().unwrap().iter().zip(references) {
-        if !matches!(
-            call["op"].as_str(),
-            Some("upsample_bicubic2d_backward" | "upsample_trilinear3d_backward")
-        ) || !matches!(
-            call["args"]["grad_output"]["dtype"].as_str(),
-            Some("float16" | "bfloat16")
-        ) {
+        if !calls::interpolation::supported(call, device.is_cuda())
+            || !matches!(
+                call["args"]["grad_output"]["dtype"].as_str(),
+                Some("float16" | "bfloat16")
+            )
+        {
             continue;
         }
         let mut actual = run(call, device).unwrap();

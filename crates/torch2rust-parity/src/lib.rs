@@ -16,6 +16,8 @@ pub mod boxed;
 #[cfg(feature = "operators")]
 pub mod calls;
 #[cfg(feature = "operators")]
+pub mod interpolation;
+#[cfg(feature = "operators")]
 pub mod reference;
 #[cfg(feature = "operators")]
 pub mod tensors;

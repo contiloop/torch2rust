@@ -17,6 +17,9 @@
 //!
 //! Every backward kernel gathers from `grad_output` into one `grad_input` element per thread,
 //! avoiding atomics and non-determinism across all floating and reduced-precision types.
+//! Keep the weights and sum in opmath precision until the final store. CUDA's atomic
+//! additions round repeatedly, especially damaging when contributions cancel.
+//! The parity crate checks disputed gradients against independent integer sums.
 
 use super::elem::Elem;
 use super::loops::UNITS;
@@ -191,29 +194,6 @@ fn clamp_i32_to_u32(v: i32, max_v: i32) -> u32 {
 }
 
 #[cube]
-fn cubic_tap<A: Float>(
-    out_idx: u32,
-    input: u32,
-    ratio: A,
-    tap: u32,
-    #[comptime] align_corners: bool,
-) -> (u32, A) {
-    let (base, t) = cubic_idx_and_t::<A>(out_idx, input, ratio, align_corners);
-    let a = A::new(-0.75f32);
-    // CUDA computes the complementary fraction first. Rounding 1-t before
-    // adding one can change the last coefficient after conversion to E.
-    let one = A::new(1.0f32);
-    let fraction = select(tap < 2u32, t, one - t);
-    let distance = select(tap == 0u32 || tap == 3u32, fraction + one, fraction);
-    let w = select(
-        tap == 0u32 || tap == 3u32,
-        cubic_conv2::<A>(distance, a),
-        cubic_conv1::<A>(distance, a),
-    );
-    (clamp_i32_to_u32(base + i32::cast_from(tap) - 1i32, i32::cast_from(input) - 1i32), w)
-}
-
-#[cube]
 fn cubic_weight_for_input<A: Float>(
     out_idx: u32,
     in_idx: u32,
@@ -340,13 +320,12 @@ fn aa_distance<A: Float>(start: u32, tap: u32, center: A, #[comptime] cuda_reduc
 }
 
 #[cube]
-fn aa_weight_for_input<E: Numeric, A: Float>(
+fn aa_weight_for_input<A: Float>(
     out_idx: u32,
     in_idx: u32,
     in_size: u32,
     scale: A,
     #[comptime] is_cubic: bool,
-    #[comptime] cuda_reduced: bool,
 ) -> A {
     let (xmin, xsize, center) = aa_span::<A>(out_idx, in_size, scale, is_cubic);
     let invscale = select(scale >= A::new(1.0f32), A::new(1.0f32) / scale, A::new(1.0f32));
@@ -354,20 +333,14 @@ fn aa_weight_for_input<E: Numeric, A: Float>(
     let mut target = A::new(0.0f32);
     for j in 0..xsize {
         let pos = xmin + j;
-        let w = aa_filter_eval::<A>(
-            aa_distance::<A>(xmin, j, center, cuda_reduced) * invscale,
-            is_cubic,
-        );
+        let w =
+            aa_filter_eval::<A>((A::cast_from(pos) - center + A::new(0.5f32)) * invscale, is_cubic);
         total += w;
         if pos == in_idx {
             target = w;
         }
     }
-    select(
-        total != A::new(0.0f32),
-        aa_normalized::<E, A>(target, total, cuda_reduced),
-        A::new(0.0f32),
-    )
+    select(total != A::new(0.0f32), target / total, A::new(0.0f32))
 }
 
 #[cube]
@@ -555,28 +528,6 @@ fn linear_fwd<E: Numeric, A: Float>(
     }
 }
 
-// CUDA casts each contribution before atomicAdd, then rounds the sum to
-// storage precision. Gather in tap order so each input has one writer.
-// The actual order of colliding CUDA atomics can vary.
-#[cube]
-fn reduced_add<E: Numeric, A: Float>(sum: A, contribution: A) -> A {
-    let term = A::cast_from(E::cast_from(contribution));
-    A::cast_from(E::cast_from(sum + term))
-}
-
-#[cube]
-fn linear_tap<A: Float>(
-    out_idx: u32,
-    input: u32,
-    output: u32,
-    ratio: A,
-    high: bool,
-    #[comptime] align_corners: bool,
-) -> (u32, A) {
-    let (lo, hi, a, b) = linear_src_idx_lambda::<A>(out_idx, input, output, ratio, align_corners);
-    (select(high, hi, lo), select(high, b, a))
-}
-
 #[cube(launch_unchecked)]
 fn linear_bwd<E: Numeric, A: Float>(
     grad_out: &[E],
@@ -593,7 +544,6 @@ fn linear_bwd<E: Numeric, A: Float>(
     ow: u32,
     #[comptime] nd: u32,
     #[comptime] align_corners: bool,
-    #[comptime] cuda_reduced: bool,
     #[define(E)] _e: ElemType,
     #[define(A)] _a: ElemType,
 ) {
@@ -610,46 +560,7 @@ fn linear_bwd<E: Numeric, A: Float>(
         let nc = r2 / id;
         let (ox0, ox1) = linear_out_range::<A>(ix, iw, ow, ratio_w, align_corners);
         let mut acc = A::new(0.0f32);
-        if comptime!(cuda_reduced) {
-            let (oy0, oy1) = linear_out_range::<A>(iy, ih, oh, ratio_h, align_corners);
-            let (oz0, oz1) = linear_out_range::<A>(iz, id, od, ratio_d, align_corners);
-            let taps = comptime!(1u32 << nd);
-            for tap in 0..taps {
-                for oz in oz0..oz1 {
-                    let (z, wz) =
-                        linear_tap::<A>(oz, id, od, ratio_d, (tap & 4u32) != 0u32, align_corners);
-                    if z == iz {
-                        for oy in oy0..oy1 {
-                            let (y, wy) = linear_tap::<A>(
-                                oy,
-                                ih,
-                                oh,
-                                ratio_h,
-                                (tap & 2u32) != 0u32,
-                                align_corners,
-                            );
-                            if y == iy {
-                                let base = ((nc * od + oz) * oh + oy) * ow;
-                                for ox in ox0..ox1 {
-                                    let (x, wx) = linear_tap::<A>(
-                                        ox,
-                                        iw,
-                                        ow,
-                                        ratio_w,
-                                        (tap & 1u32) != 0u32,
-                                        align_corners,
-                                    );
-                                    if x == ix {
-                                        let value = A::cast_from(grad_out[(base + ox) as usize]);
-                                        acc = reduced_add::<E, A>(acc, wz * wy * wx * value);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else if comptime!(nd == 1u32) {
+        if comptime!(nd == 1u32) {
             let base = nc * ow;
             for ox in ox0..ox1 {
                 let (x0, x1, wx0, wx1) =
@@ -803,7 +714,6 @@ fn bicubic_bwd<E: Numeric, A: Float>(
     oh: u32,
     ow: u32,
     #[comptime] align_corners: bool,
-    #[comptime] cuda_reduced: bool,
     #[define(E)] _e: ElemType,
     #[define(A)] _a: ElemType,
 ) {
@@ -821,32 +731,12 @@ fn bicubic_bwd<E: Numeric, A: Float>(
             let (oy0, oy1) = cubic_out_range::<A>(iy, ih, oh, ratio_h, align_corners);
             let (ox0, ox1) = cubic_out_range::<A>(ix, iw, ow, ratio_w, align_corners);
             let mut acc = A::new(0.0f32);
-            if comptime!(cuda_reduced) {
-                // Edge taps may clamp to the same pixel. They still round separately.
-                for tap in 0..16u32 {
-                    for oy in oy0..oy1 {
-                        let (y, wy) = cubic_tap::<A>(oy, ih, ratio_h, tap / 4u32, align_corners);
-                        if y == iy {
-                            let base = (nc * oh + oy) * ow;
-                            for ox in ox0..ox1 {
-                                let (x, wx) =
-                                    cubic_tap::<A>(ox, iw, ratio_w, tap % 4u32, align_corners);
-                                if x == ix {
-                                    let value = A::cast_from(grad_out[(base + ox) as usize]);
-                                    acc = reduced_add::<E, A>(acc, value * wy * wx);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                for oy in oy0..oy1 {
-                    let wy = cubic_weight_for_input::<A>(oy, iy, ih, ratio_h, align_corners);
-                    let base = (nc * oh + oy) * ow;
-                    for ox in ox0..ox1 {
-                        let wx = cubic_weight_for_input::<A>(ox, ix, iw, ratio_w, align_corners);
-                        acc += A::cast_from(grad_out[(base + ox) as usize]) * (wy * wx);
-                    }
+            for oy in oy0..oy1 {
+                let wy = cubic_weight_for_input::<A>(oy, iy, ih, ratio_h, align_corners);
+                let base = (nc * oh + oy) * ow;
+                for ox in ox0..ox1 {
+                    let wx = cubic_weight_for_input::<A>(ox, ix, iw, ratio_w, align_corners);
+                    acc += A::cast_from(grad_out[(base + ox) as usize]) * (wy * wx);
                 }
             }
             grad_in[idx as usize] = E::cast_from(acc);
@@ -927,28 +817,6 @@ fn aa2d_fwd<E: Numeric, A: Float>(
     }
 }
 
-// All outputs with the same clamped window start reach a given input
-// at the same filter tap. Window starts are monotone in the output index.
-#[cube]
-fn aa_last_group<A: Float>(
-    begin: u32,
-    end: u32,
-    size: u32,
-    scale: A,
-    #[comptime] cubic: bool,
-) -> u32 {
-    let mut first = end - 1u32;
-    let (start, _, _) = aa_span::<A>(first, size, scale, cubic);
-    while first > begin {
-        let (previous, _, _) = aa_span::<A>(first - 1u32, size, scale, cubic);
-        if previous != start {
-            break;
-        }
-        first -= 1u32;
-    }
-    first
-}
-
 #[cube(launch_unchecked)]
 fn aa2d_bwd<E: Numeric, A: Float>(
     grad_out: &[E],
@@ -961,7 +829,6 @@ fn aa2d_bwd<E: Numeric, A: Float>(
     oh: u32,
     ow: u32,
     #[comptime] is_cubic: bool,
-    #[comptime] cuda_reduced: bool,
     #[define(E)] _e: ElemType,
     #[define(A)] _a: ElemType,
 ) {
@@ -976,41 +843,13 @@ fn aa2d_bwd<E: Numeric, A: Float>(
         let (oy0, oy1) = aa_out_range::<A>(iy, ih, oh, scale_h, is_cubic);
         let (ox0, ox1) = aa_out_range::<A>(ix, iw, ow, scale_w, is_cubic);
         let mut acc = A::new(0.0f32);
-        if comptime!(cuda_reduced) {
-            // UpSampleBilinear2d.cu visits filter rows then columns, with
-            // output lanes in parallel. For a fixed input, increasing taps
-            // correspond to decreasing window starts. Keep the lane order
-            // inside each group without racing stores to the same gradient.
-            let mut ye = oy1;
-            while ye > oy0 {
-                let ys = aa_last_group::<A>(oy0, ye, ih, scale_h, is_cubic);
-                let mut xe = ox1;
-                while xe > ox0 {
-                    let xs = aa_last_group::<A>(ox0, xe, iw, scale_w, is_cubic);
-                    for oy in ys..ye {
-                        let wy = aa_weight_for_input::<E, A>(oy, iy, ih, scale_h, is_cubic, true);
-                        let base = (nc * oh + oy) * ow;
-                        for ox in xs..xe {
-                            let wx =
-                                aa_weight_for_input::<E, A>(ox, ix, iw, scale_w, is_cubic, true);
-                            let grad = A::cast_from(grad_out[(base + ox) as usize]);
-                            let weight = A::cast_from(E::cast_from(wx * wy));
-                            acc = reduced_add::<E, A>(acc, weight * grad);
-                        }
-                    }
-                    xe = xs;
-                }
-                ye = ys;
-            }
-        } else {
-            for oy in oy0..oy1 {
-                let wy = aa_weight_for_input::<E, A>(oy, iy, ih, scale_h, is_cubic, false);
-                let base = (nc * oh + oy) * ow;
-                for ox in ox0..ox1 {
-                    let wx = aa_weight_for_input::<E, A>(ox, ix, iw, scale_w, is_cubic, false);
-                    let grad = A::cast_from(grad_out[(base + ox) as usize]);
-                    acc += grad * (wy * wx);
-                }
+        for oy in oy0..oy1 {
+            let wy = aa_weight_for_input::<A>(oy, iy, ih, scale_h, is_cubic);
+            let base = (nc * oh + oy) * ow;
+            for ox in ox0..ox1 {
+                let wx = aa_weight_for_input::<A>(ox, ix, iw, scale_w, is_cubic);
+                let grad = A::cast_from(grad_out[(base + ox) as usize]);
+                acc += grad * (wy * wx);
             }
         }
         grad_in[idx as usize] = E::cast_from(acc);
@@ -1213,7 +1052,6 @@ impl Kernel for NearestBwdKernel {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct LinearKernel {
-    cuda_reduced: bool,
     elem: Elem,
     acc: Elem,
     nd: u32,
@@ -1245,7 +1083,6 @@ impl Kernel for LinearKernel {
                 (),
                 self.nd,
                 self.align_corners,
-                self.cuda_reduced,
                 self.elem.ty(),
                 self.acc.ty(),
             ))
@@ -1277,7 +1114,6 @@ impl Kernel for LinearKernel {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct BicubicKernel {
-    cuda_reduced: bool,
     elem: Elem,
     acc: Elem,
     align_corners: bool,
@@ -1304,7 +1140,6 @@ impl Kernel for BicubicKernel {
                 (),
                 (),
                 self.align_corners,
-                self.cuda_reduced,
                 self.elem.ty(),
                 self.acc.ty(),
             ))
@@ -1359,7 +1194,6 @@ impl Kernel for Aa2dKernel {
                 (),
                 (),
                 self.is_cubic,
-                self.cuda_reduced,
                 self.elem.ty(),
                 self.acc.ty(),
             ))
@@ -1652,14 +1486,7 @@ fn upsample_linear_gpu(
     let mem1 = locked.guard().data_ptr(m1.storage()?)?;
     let off0 = m0.storage_offset() as usize * m0.itemsize();
     let off1 = m1.storage_offset() as usize * m1.itemsize();
-    let kernel = LinearKernel {
-        cuda_reduced: src.device().is_cuda() && src.dtype().is_reduced_floating_type(),
-        elem,
-        acc,
-        nd: nd as u32,
-        align_corners,
-        backward,
-    };
+    let kernel = LinearKernel { elem, acc, nd: nd as u32, align_corners, backward };
     let cmd = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
         .read(mem0, off0, u32::MAX)
         .write(mem1, off1, u32::MAX)
@@ -1697,13 +1524,7 @@ fn upsample_bicubic2d_gpu(
     let mem1 = locked.guard().data_ptr(m1.storage()?)?;
     let off0 = m0.storage_offset() as usize * m0.itemsize();
     let off1 = m1.storage_offset() as usize * m1.itemsize();
-    let kernel = BicubicKernel {
-        cuda_reduced: src.device().is_cuda() && src.dtype().is_reduced_floating_type(),
-        elem,
-        acc,
-        align_corners,
-        backward,
-    };
+    let kernel = BicubicKernel { elem, acc, align_corners, backward };
     let cmd = Command::new(&kernel, [count.div_ceil(UNITS), 1, 1])
         .read(mem0, off0, u32::MAX)
         .write(mem1, off1, u32::MAX)
