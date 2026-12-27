@@ -567,7 +567,12 @@ pub fn write_kernel(
         w.line(format!("throw_error_out_requires_grad(\"{base_name}\")?;"));
         w.line("}");
     }
-    if has_node {
+    // NaiveConvolutionTranspose2d resizes a contiguous 3D input to 4D
+    // during dispatch. PyTorch saves a handle that sees this change, while
+    // SavedVariable snapshots the metadata. Capture the final shape here,
+    // including when only the weight requires a gradient.
+    let save_after_dispatch = operator.rust_name == "slow_conv_transpose2d";
+    if has_node && !save_after_dispatch {
         write_node_creation(w, definitions, operator, plan)?;
     }
 
@@ -632,6 +637,9 @@ pub fn write_kernel(
     }
 
     if has_node {
+        if save_after_dispatch {
+            write_node_creation(w, definitions, operator, plan)?;
+        }
         // Arguments are references already, and results are not.
         let reference = if is_inplace { "" } else { "&" };
         // The optional workspace is not one of the differentiable outputs.
