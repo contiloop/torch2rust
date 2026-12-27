@@ -27,6 +27,13 @@ use torch2rust_c10::{
     Access, DataPtr, Element, Result, Scalar, ScalarType, SharedPtr, convert, torch_check,
 };
 
+/// The schema returns a tensor without declaring an in-place change. Like the MPS
+/// implementation, resize and copy below view tracking so the version stays unchanged.
+pub(crate) fn _copy_from_and_resize_mps(src: &Tensor, dst: &Tensor) -> Result<Tensor> {
+    torch2rust_aten::native::resize::resize_(dst, &src.sizes(), None)?;
+    torch2rust_aten::native::copy::copy_(dst, src, false)
+}
+
 /// Every element stays as it is, apart from its type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Identity;

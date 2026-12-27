@@ -206,6 +206,13 @@ fn missing_kernel(info: &OperatorInfo, keys: DispatchKeySet) -> Error {
     let key = highest_priority_backend_type_id(keys);
     let device = dispatch_key_to_device_type(key).map(|device| device.to_string());
     let device = device.unwrap_or_else(|_| "unknown".to_owned());
+    if info.kernels == [DispatchKey::MPS] {
+        return torch_error!(
+            NotImplemented,
+            "Could not run 'aten::{}' on the device '{device}'. Only MPS has a kernel for it.",
+            info.name
+        );
+    }
     torch_error!(
         NotImplemented,
         "Could not run 'aten::{}' on the device '{device}' (dispatch key {}), because there is no \
