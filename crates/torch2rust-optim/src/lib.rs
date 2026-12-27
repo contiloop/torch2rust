@@ -8,8 +8,7 @@
 //! [`SGD`], [`Adam`] and [`AdamW`] are the type [`Optimizer`] with their options, and the parameters
 //! can be divided into [`ParamGroup`]s with different ones.
 //!
-//! Each update is one operator of PyTorch, such as `_fused_adam_`, which computes everything in one pass
-//! over the parameter and makes no temporary tensors.
+//! Updates use ATen operators, including fused operators where supported.
 //!
 //! # Example
 //!
@@ -94,15 +93,22 @@
 //! options to `tests/parity/suites/optim_steps.py`.
 #![forbid(unsafe_code)]
 
+pub mod adadelta;
+pub mod adagrad;
 pub mod adam;
 pub mod adamw;
+mod adaptive;
 pub mod lr_scheduler;
 pub mod optimizer;
+pub mod rmsprop;
 pub mod sgd;
 pub mod swa_utils;
 
+pub use adadelta::{Adadelta, AdadeltaOpts};
+pub use adagrad::{Adagrad, AdagradOpts};
 pub use adam::{Adam, AdamOpts};
 pub use adamw::{AdamW, AdamWOpts};
 pub use optimizer::{Algorithm, IntoParamGroups, OptimAccess, Optimizer, ParamGroup};
+pub use rmsprop::{RMSprop, RMSpropOpts};
 pub use sgd::{SGD, SGDOpts};
 pub use torch2rust_autograd::ZeroGradOpts;

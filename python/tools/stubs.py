@@ -77,7 +77,7 @@ SOURCES = {
     },
     "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d", TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
-    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "lr_scheduler", "swa_utils")},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
         for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
@@ -756,6 +756,9 @@ def __reduce__(self) -> tuple[Any, ...]: ...
     # PyTorch says these where it sets them.
     "Optimizer": "defaults: dict[_str, Any]\nstate: dict[Tensor, Any]\nparam_groups: list[dict[_str, Any]]",
     "SGD": STEP,
+    "Adadelta": STEP,
+    "Adagrad": STEP,
+    "RMSprop": STEP,
     "Adam": STEP,
     "AdamW": STEP,
     # `ConcatDataset`, the result in PyTorch, does not exist here.

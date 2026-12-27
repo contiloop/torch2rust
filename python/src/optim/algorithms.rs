@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! `SGD`, `Adam` and `AdamW`, whose options, defaults, checks and formulas are those of
+//! Optimizers whose options, defaults, checks and formulas are those of
 //! `torch2rust_optim`.
 
 use crate::binding::{Binding, Object, binding};
@@ -22,14 +22,52 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
-use torch2rust::optim::{AdamOpts, AdamWOpts, SGDOpts};
+use torch2rust::optim::{AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, RMSpropOpts, SGDOpts};
 use torch2rust::{Dict, IValue};
 use torch2rust_autograd::{enable_grad, no_grad};
 use torch2rust_optim::Algorithm;
 use torch2rust_optim::optimizer::{ParamState, update_params};
 
-/// The number of options that can be given without their name.
-const POSITIONAL: usize = 5;
+// Python's constructor order can differ from insertion order in defaults and checkpoints.
+fn argument_index<A: Algorithm>(key: &str, index: usize) -> usize {
+    let order: &[&str] = match A::NAME {
+        "Adagrad" => &[
+            "lr",
+            "lr_decay",
+            "weight_decay",
+            "initial_accumulator_value",
+            "eps",
+            "foreach",
+            "maximize",
+            "differentiable",
+            "fused",
+        ],
+        "RMSprop" => &[
+            "lr",
+            "alpha",
+            "eps",
+            "weight_decay",
+            "momentum",
+            "centered",
+            "capturable",
+            "foreach",
+            "maximize",
+            "differentiable",
+        ],
+        "Adadelta" => &[
+            "lr",
+            "rho",
+            "eps",
+            "weight_decay",
+            "foreach",
+            "capturable",
+            "maximize",
+            "differentiable",
+        ],
+        _ => return index,
+    };
+    order.iter().position(|name| *name == key).expect("known optimizer option")
+}
 
 /// The option that decides between `Adam` and `AdamW`, which only `Adam` has as an argument.
 const DECOUPLED: &str = "decoupled_weight_decay";
@@ -57,7 +95,7 @@ macro_rules! algorithms {
     )* };
 }
 
-algorithms! { SGDOpts AdamOpts AdamWOpts }
+algorithms! { AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
 
 /// The default of an option. PyTorch writes whole numbers without a point, and programs see that when they
 /// print an optimizer.
@@ -68,19 +106,39 @@ fn default_object<'py>(py: Python<'py>, value: &IValue) -> PyResult<Object<'py>>
     }
 }
 
+fn constructor_default<'py, A: Algorithm>(
+    py: Python<'py>,
+    key: &str,
+    value: &IValue,
+) -> PyResult<Object<'py>> {
+    if A::NAME == "Adadelta" && key == "lr" {
+        to_object(py, value)
+    } else {
+        default_object(py, value)
+    }
+}
+
 /// The signature of `__init__` with the defaults of Rust.
 fn signature<A: Algorithm>() -> String {
     let mut text = "__init__(PyObject* params".to_owned();
     Python::attach(|py| {
-        for (i, (name, value)) in A::default().to_dict().iter().enumerate() {
+        let options = A::default().to_dict();
+        let mut args: Vec<_> = options.iter().enumerate().collect();
+        args.sort_by_key(|(i, (k, _))| argument_index::<A>(k.to_str(), *i));
+        for (i, (_, (name, value))) in args.into_iter().enumerate() {
             let is_hidden = A::NAME == "AdamW" && name.to_str() == DECOUPLED;
             if is_hidden {
                 continue;
             }
-            if i == POSITIONAL {
+            if i == match A::NAME {
+                "Adagrad" => 6,
+                "RMSprop" => 10,
+                _ => 5,
+            } {
                 text += ", *";
             }
-            let default = default_object(py, value).and_then(|value| value.repr());
+            let default =
+                constructor_default::<A>(py, name.to_str(), value).and_then(|value| value.repr());
             let default = default.expect("a default has a representation").to_string();
             // The arguments are separated by a comma and a space.
             text += &format!(", PyObject* {}={}", name.to_str(), default.replace(", ", ","));
@@ -127,7 +185,10 @@ fn read_options<A: PythonAlgorithm>(options: &Bound<'_, PyDict>) -> PyResult<A> 
                 let enabled = |key: &str| -> PyResult<bool> {
                     options.get_item(key)?.map_or(Ok(false), |v| v.is_truthy())
                 };
-                if A::NAME != "SGD" && enabled("foreach")? && !enabled("capturable")? {
+                if matches!(A::NAME, "Adam" | "AdamW")
+                    && enabled("foreach")?
+                    && !enabled("capturable")?
+                {
                     let message =
                         "lr as a Tensor is not supported for capturable=False and foreach=True";
                     // Adam validates defaults in __init__, but mutable groups during step.
@@ -145,7 +206,7 @@ fn read_options<A: PythonAlgorithm>(options: &Bound<'_, PyDict>) -> PyResult<A> 
                 option_value(name, &value)?
             };
             // An option that is on or off can be any object that is true or false.
-            let is_flag = matches!(*name, "nesterov" | "maximize" | "amsgrad");
+            let is_flag = matches!(*name, "nesterov" | "maximize" | "amsgrad" | "centered");
             dict.insert(*name, if is_flag { IValue::Bool(is_true(&value)) } else { value });
         }
     }
@@ -167,13 +228,33 @@ fn init<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py
     let defaults = PyDict::new(py);
     for (i, (name, value)) in A::default().to_dict().iter().enumerate() {
         let is_hidden = A::NAME == "AdamW" && name.to_str() == DECOUPLED;
-        let given = if is_hidden { None } else { r.object(i + 1) };
-        let value =
-            given.map_or_else(|| default_object(py, value), |given| Ok(given.to_owned()))?;
+        let given =
+            if is_hidden { None } else { r.object(argument_index::<A>(name.to_str(), i) + 1) };
+        let value = given.map_or_else(
+            || constructor_default::<A>(py, name.to_str(), value),
+            |given| Ok(given.to_owned()),
+        )?;
         defaults.set_item(name.to_str(), value)?;
     }
-    read_options::<A>(&defaults)?.check().or_raise()?;
-    initialize(r.self_object(), &r.required(0)?, defaults.as_any())?;
+    let opts = read_options::<A>(&defaults)?;
+    opts.check().or_raise()?;
+    let slf = r.self_object();
+    initialize(slf, &r.required(0)?, defaults.as_any())?;
+    if A::NAME == "Adagrad" {
+        let state = slf.getattr("state")?;
+        for group in param_groups(slf)? {
+            let group_opts = read_options::<A>(&group)?;
+            for object in params_of(&group)? {
+                let param = as_tensor(&object)
+                    .ok_or_else(|| PyTypeError::new_err("expected a tensor"))?
+                    .shallow_clone();
+                let initial = without_gil(py, || group_opts.initial_state(&param, &opts))?;
+                if let Some(initial) = initial {
+                    write_state(state.get_item(&object)?.cast::<PyDict>()?, &initial)?;
+                }
+            }
+        }
+    }
     Ok(py.None().into_bound(py))
 }
 
@@ -299,7 +380,7 @@ fn write_state(values: &Bound<'_, PyDict>, state: &impl ParamState) -> PyResult<
     Ok(())
 }
 
-/// Older Adam checkpoints store a number rather than a tensor.
+/// Older optimizer checkpoints store a number rather than a tensor.
 fn restore_numeric_steps(slf: &Bound<'_, PyAny>, group: &Bound<'_, PyDict>) -> PyResult<()> {
     let py = slf.py();
     let state = slf.getattr("state")?;
@@ -349,7 +430,7 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
         if A::NAME == "AdamW" {
             group.set_item(DECOUPLED, true)?;
         }
-        if matches!(A::NAME, "Adam" | "AdamW") {
+        if matches!(A::NAME, "Adam" | "AdamW" | "Adagrad" | "RMSprop" | "Adadelta") {
             restore_numeric_steps(slf, &group)?;
         }
     }
@@ -390,6 +471,30 @@ fn add_class<'py>(
 
 pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    add_class(
+        module,
+        "Adadelta",
+        "adadelta",
+        "Adadelta optimizer.",
+        OPTIMIZER.get(py),
+        methods!(AdadeltaOpts),
+    )?;
+    add_class(
+        module,
+        "Adagrad",
+        "adagrad",
+        "Adagrad optimizer.",
+        OPTIMIZER.get(py),
+        methods!(AdagradOpts),
+    )?;
+    add_class(
+        module,
+        "RMSprop",
+        "rmsprop",
+        "RMSprop optimizer.",
+        OPTIMIZER.get(py),
+        methods!(RMSpropOpts),
+    )?;
     let doc = "Stochastic gradient descent, if wanted with momentum.\n\nEvery step subtracts `lr` times the \
                gradient. `weight_decay` adds that part of the parameter to its gradient before. `foreach` and \
                `fused` change nothing, because the fastest way is always taken.\n";

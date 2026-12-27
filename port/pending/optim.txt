@@ -1,7 +1,13 @@
 torch.optim.Adafactor
 torch.optim.Muon
-torch.optim.adadelta
-torch.optim.adagrad
+torch.optim.adadelta.Optimizer
+torch.optim.adadelta.Tensor
+torch.optim.adadelta.adadelta
+torch.optim.adagrad.Adagrad.share_memory
+torch.optim.adagrad.DeviceDict
+torch.optim.adagrad.Optimizer
+torch.optim.adagrad.Tensor
+torch.optim.adagrad.adagrad
 torch.optim.adam.DeviceDtypeDict
 torch.optim.adam.Optimizer
 torch.optim.adam.Tensor
@@ -23,7 +29,9 @@ torch.optim.optimizer.RemovableHandle
 torch.optim.optimizer.StateDict
 torch.optim.optimizer.TensorListList
 torch.optim.radam
-torch.optim.rmsprop
+torch.optim.rmsprop.Optimizer
+torch.optim.rmsprop.Tensor
+torch.optim.rmsprop.rmsprop
 torch.optim.rprop
 torch.optim.sgd.DeviceDict
 torch.optim.sgd.Optimizer
