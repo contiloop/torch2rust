@@ -301,6 +301,14 @@ def pointwise_misc():
         yield call("frexp.Tensor", self=a)
         yield call("hash_tensor", self=a, dim=[1], keepdim=True)
         yield call("hash_tensor", self=a, mode=1)
+    # The output that already fits determines the resized sibling's strides,
+    # even when the input has a different dimension order.
+    x = T([2, 3], "float64") | {"stride": [6, 1], "offset": 3}
+    for device in ("cpu", "meta"):
+        yield call("frexp.Tensor_out", device, self=x,
+                   mantissa=T([2, 3], "float64") | {"stride": [1, 2]}, exponent=T([2, 0], "int32"))
+        yield call("frexp.Tensor_out", device, self=x,
+                   mantissa=T([2, 0], "float64"), exponent=T([2, 3], "int32") | {"stride": [1, 2]})
     yield call("_rowwise_prune", "cpu", weight=T([3, 2]), mask=T([3], "bool", value=[1, 0, 1]), compressed_indices_dtype={"dtype": "int64"})
 
 

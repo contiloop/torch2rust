@@ -401,9 +401,14 @@ pub fn frexp_out(x: &Tensor, m: &Tensor, e: &Tensor) -> Result<(Tensor, Tensor)>
         x.dtype()
     );
     torch_check!(e.dtype() == ScalarType::Int, "torch.frexp() expects exponent to have int dtype");
-    let shape = x.sizes();
-    super::resize::resize_output(m, &shape)?;
-    super::resize::resize_output(e, &shape)?;
+    // A correctly sized output takes precedence over the input when choosing
+    // the dimension order for the other output.
+    TensorIteratorConfig::new()
+        .add_output(m)
+        .add_output(e)
+        .add_const_input(x)
+        .check_all_same_dtype(false)
+        .build()?;
     if !x.is_meta() {
         // Normalize subnormals before extracting the binary exponent. Half
         // and bfloat16 inputs widen exactly to float32 on both GPU targets.
