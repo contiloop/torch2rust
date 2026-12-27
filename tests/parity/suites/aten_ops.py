@@ -145,6 +145,15 @@ def convert(value, device):
     return value
 
 
+def flat_results(results):
+    """Match boxed.rs, including tensor lists inside tuples such as histogramdd."""
+    if isinstance(results, (list, tuple)):
+        for result in results:
+            yield from flat_results(result)
+    else:
+        yield results
+
+
 def describe(result, arguments, with_values):
     if isinstance(result, torch.Tensor):
         record = {
@@ -229,7 +238,7 @@ def run_as_it_is(call, device):
         results = function(**arguments)
     except Exception as error:  # noqa: BLE001
         return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
-    results = list(results) if isinstance(results, (list, tuple)) else [results]
+    results = list(flat_results(results))
     if not function._schema.returns:
         results = []
     for name in call.get("changes", []):
@@ -384,6 +393,10 @@ def variants(calls):
             if len(result) != len(outs) or "size" not in result[0]:
                 continue
             given = {out: out_for(r["size"], [r["dtype"], r["dtype"], R.choice(COMPUTED)]) for out, r in zip(outs, result)}
+            # PyTorch 2.12.1 casts the output pointer to the input type in cpu_cum_base_kernel.
+            # A narrower output corrupts the heap. Test rejection in Rust alone (aten/tests/ops.rs).
+            if name == "_logcumsumexp" and given["out"]["dtype"] != arguments["self"]["dtype"]:
+                continue
             yield dict(original, op=f"{name}.{other}", args=arguments | given)
         inplace = getattr(torch.ops.aten, name + "_", None)
         for other in inplace.overloads() if inplace and "self" in arguments else []:

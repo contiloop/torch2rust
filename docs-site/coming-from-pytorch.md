@@ -44,8 +44,8 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
-- **Operators:** `median`, `unique`, `meshgrid`, and of `torch.linalg` everything but
-  `vector_norm`. On `mps` also `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
+- **Operators:** of `torch.linalg` everything but
+  `vector_norm`. On `mps` also `multinomial`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
   (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
@@ -115,6 +115,7 @@ in PyTorch they end the process on `mps`.
   makes its sum independent of the original values at 1 and 3. The test changes one element at a time
   and measures the exact change in the sum.
 
+- PyTorch 2.12.1 on CPU can write past the end of `_logcumsumexp.out` when the output has a narrower element type than the input. torch2rust rejects a mismatched type before resizing or writing the output.
 - PyTorch 2.12.1 pickles a `complex32` tensor but unpickling fails because `UntypedStorage` has no `dtype`.
   torch2rust preserves the values across a Python pickle round trip. This does not extend the names allowed in `.pt` files.
 
@@ -123,6 +124,8 @@ of the operator or the other path says:
 
 - **Complex scatter multiplication on MPS.** PyTorch 2.12.1 multiplies the components separately.
   For instance, `(1+2j) * (2-2j)` gives `2-4j` there. We follow the CPU complex product `6+2j`.
+- **`bincount` with `bfloat16` weights on MPS.** PyTorch 2.12.1 cuts the weights to whole numbers there, so
+  that 0.5 counts as 0. Its CPU and CUDA keep the fractions. We add them in `float32` on MPS.
 - **Negative views on MPS.** PyTorch 2.12.1 can lose the negative bit when copying a view on MPS.
   For example, cloning a negative view of `1+2j` returns `1+2j`. We preserve its logical value `-1-2j`.
 - **Complex sign with infinities.** On x86 the vector loop divides each component by the magnitude.

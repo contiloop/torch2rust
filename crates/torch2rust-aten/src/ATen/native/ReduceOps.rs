@@ -886,3 +886,340 @@ pub fn hash_out(a: &Tensor, dim: &[i64], _keepdim: bool, mode: i64, out: &Tensor
     ops::copy_::call(out, &value, false)?;
     Ok(())
 }
+pub fn sum_to_size(x: &Tensor, size: &[i64]) -> Result<Tensor> {
+    torch_check!(
+        crate::expand_utils::is_expandable_to(size, &x.sizes()),
+        "size {size:?} is not expandable to size {:?}.",
+        x.sizes()
+    );
+    if size.is_empty() { ops::sum::call(x, None) } else { crate::expand_utils::sum_to(x, size) }
+}
+
+pub fn is_true(x: &Tensor, all: bool) -> Result<Tensor> {
+    torch_check!(x.dtype() == ScalarType::Bool, "expected a boolean tensor");
+    if all { ops::all::call(x) } else { ops::any::call(x) }
+}
+
+pub fn is_nonzero(x: &Tensor) -> Result<bool> {
+    torch_check!(x.numel() > 0, "Boolean value of Tensor with no values is ambiguous");
+    torch_check!(x.numel() == 1, "Boolean value of Tensor with more than one value is ambiguous");
+    Ok(match ops::item::call(x)? {
+        Scalar::Bool(b) => b,
+        Scalar::ComplexDouble(z) => z.re != 0.0 || z.im != 0.0,
+        value => !value.equal(0i64),
+    })
+}
+
+pub fn count_nonzero(x: &Tensor, dims: &[i64]) -> Result<Tensor> {
+    let mask = if x.dtype() == ScalarType::Bool { x.shallow_clone() } else { x.try_ne_scalar(0)? };
+    ops::sum_dim_intlist::call(&mask, Some(dims), false, None)
+}
+
+fn without_nan(x: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {
+    torch_check!(
+        !x.device().is_cpu() || !x.is_complex(),
+        "nansum on CPU does not support complex inputs"
+    );
+    if x.dtype().is_integral_type(true) {
+        return Ok(x.shallow_clone());
+    }
+    let x = ops::to_dtype::call(x, dtype.unwrap_or(x.dtype()), false, false, None)?;
+    torch2rust_c10::torch_check_not_implemented!(
+        x.is_floating_point() || (x.is_complex() && !x.device().is_cpu()),
+        "nansum not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    ops::masked_fill_scalar::call(&x, &ops::isnan::call(&x)?, 0.into())
+}
+
+pub fn nansum(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+) -> Result<Tensor> {
+    ops::sum_dim_intlist::call(&without_nan(x, dtype)?, dim, keep, dtype)
+}
+
+pub fn nansum_out(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    ops::sum_intlist_out::call(&without_nan(x, dtype.or(Some(out.dtype())))?, dim, keep, dtype, out)
+}
+
+fn nanmean_factor(x: &Tensor, dim: Option<&[i64]>, keep: bool) -> Result<Tensor> {
+    torch_check!(
+        x.is_floating_point() || x.is_complex(),
+        "nanmean(): expected input to have floating point or complex dtype but got {}",
+        x.dtype()
+    );
+    let valid = ops::logical_not::call(&ops::isnan::call(x)?)?;
+    ops::sum_dim_intlist::call(&valid, dim, keep, None)
+}
+
+pub fn nanmean(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+) -> Result<Tensor> {
+    let count = nanmean_factor(x, dim, keep)?;
+    ops::div::call(&ops::nansum::call(x, dim, keep, dtype)?, &count)
+}
+
+pub fn nanmean_out(
+    x: &Tensor,
+    dim: Option<&[i64]>,
+    keep: bool,
+    dtype: Option<ScalarType>,
+    out: &Tensor,
+) -> Result<Tensor> {
+    let count = nanmean_factor(x, dim, keep)?;
+    ops::nansum_out::call(x, dim, keep, dtype, out)?;
+    ops::div_::call(out, &count)
+}
+
+fn logsumexp_dtype(x: &Tensor) -> ScalarType {
+    if x.dtype().is_integral_type(true) { torch2rust_c10::get_default_dtype() } else { x.dtype() }
+}
+
+pub fn logsumexp(x: &Tensor, dims: &[i64], keep: bool) -> Result<Tensor> {
+    let out = ops::empty::call(&[0], Some(logsumexp_dtype(x)), None, Some(x.device()), None, None)?;
+    logsumexp_out(x, dims, keep, &out)
+}
+
+pub fn logsumexp_out(x: &Tensor, dims: &[i64], keep: bool, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.is_floating_point() || out.is_complex(),
+        "logsumexp(): Expected floating point type for result tensor, but got: {}",
+        out.dtype()
+    );
+    let x = ops::to_dtype::call(x, logsumexp_dtype(x), false, false, None)?;
+    if x.numel() == 0 {
+        ops::sum_intlist_out::call(&x.try_exp()?, Some(dims), keep, None, out)?;
+        return ops::log_::call(out);
+    }
+    let max = ops::amax::call(&ops::real::call(&x)?, dims, true)?;
+    let infinite = ops::abs::call(&max)?.try_eq_scalar(f64::INFINITY)?;
+    let shift = ops::masked_fill_scalar::call(&max, &infinite, 0.into())?;
+    let terms = x.try_sub(&shift)?.try_exp()?;
+    ops::sum_intlist_out::call(&terms, Some(dims), keep, None, out)?;
+    let shift = if keep { shift } else { ops::squeeze_dims::call(&shift, dims)? };
+    ops::add_::call(&ops::log_::call(out)?, &shift, 1.into())
+}
+
+pub fn cumextreme(x: &Tensor, dim: i64, max: bool) -> Result<(Tensor, Tensor)> {
+    let empty =
+        |dtype| ops::empty::call(&x.sizes(), Some(dtype), None, Some(x.device()), None, None);
+    cumextreme_out(x, dim, &empty(x.dtype())?, &empty(ScalarType::Long)?, max)
+}
+
+pub fn cumextreme_out(
+    x: &Tensor,
+    dim: i64,
+    values: &Tensor,
+    indices: &Tensor,
+    max: bool,
+) -> Result<(Tensor, Tensor)> {
+    for (out, dtype) in [(values, x.dtype()), (indices, ScalarType::Long)] {
+        torch_check!(
+            out.dtype() == dtype && out.device() == x.device(),
+            "Expected output of type {dtype} on {}",
+            x.device()
+        );
+    }
+    if x.dim() == 0 {
+        zero_numel_check_dims(x, dim, if max { "cummax()" } else { "cummin()" })?;
+    }
+    resize_output(values, &x.sizes())?;
+    resize_output(indices, &x.sizes())?;
+    if x.dim() == 0 {
+        ops::copy_::call(values, x, false)?;
+        ops::zero_::call(indices)?;
+    } else if x.numel() != 0 {
+        let dim = maybe_wrap_dim(dim, x.dim(), false)?;
+        let helper = if max { ops::_cummax_helper::call } else { ops::_cummin_helper::call };
+        helper(x, values, indices, dim)?;
+    }
+    Ok((values.shallow_clone(), indices.shallow_clone()))
+}
+
+/// Parallel inclusive scan of (value, position) pairs. At distance d the
+/// operands cover adjacent intervals of up to d elements. The later interval
+/// wins ties, including two NaNs. A single NaN wins over every numeric value.
+pub fn cumextreme_helper(
+    x: &Tensor,
+    values: &Tensor,
+    indices: &Tensor,
+    dim: i64,
+    max: bool,
+) -> Result<()> {
+    let name = if max { "cummax" } else { "cummin" };
+    torch2rust_c10::torch_check_not_implemented!(
+        !x.is_complex() && !x.dtype().is_barebones_unsigned_type(),
+        "{name} not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    let dim = maybe_wrap_dim(dim, x.dim(), false)?;
+    let n = x.try_size(dim)?;
+    let mut shape = DimVector::from_elem(1, x.dim() as usize);
+    shape[dim as usize] = n;
+    let positions =
+        ops::arange::call(n.into(), Some(ScalarType::Long), None, Some(x.device()), None)?;
+    let mut places = ops::expand::call(&ops::view::call(&positions, &shape)?, &x.sizes(), false)?;
+    let mut current = x.shallow_clone();
+    let mut d = 1;
+    while d < n {
+        let first = |a: &Tensor| ops::narrow::call(a, dim, 0, n - d);
+        let last = |a: &Tensor| ops::narrow::call(a, dim, d, n - d);
+        let (a, b) = (first(&current)?, last(&current)?);
+        let later = if max { b.try_ge(&a)? } else { b.try_le(&a)? };
+        let choose = if x.is_floating_point() {
+            later.try_logical_or(&ops::isnan::call(&b)?)?
+        } else {
+            later
+        };
+        let update = |t: &Tensor| {
+            let unchanged = ops::narrow::call(t, dim, 0, d)?;
+            let selected = ops::where_self::call(&choose, &last(t)?, &first(t)?)?;
+            ops::cat::call(&[unchanged, selected], dim)
+        };
+        current = update(&current)?;
+        places = update(&places)?;
+        d = d.saturating_mul(2);
+    }
+    ops::copy_::call(values, &current, false)?;
+    ops::copy_::call(indices, &places, false)?;
+    Ok(())
+}
+
+pub fn cummaxmin_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    indices: &Tensor,
+    dim: i64,
+) -> Result<Tensor> {
+    if input.numel() == 0 {
+        return Ok(input.shallow_clone());
+    }
+    let out =
+        ops::zeros::call(&input.sizes(), Some(input.dtype()), None, Some(input.device()), None)?;
+    ops::scatter_add_::call(&out, dim, indices, grad)
+}
+
+pub fn paired_stats(
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+    std: bool,
+) -> Result<(Tensor, Tensor)> {
+    let dispersion = if std { ops::std_correction::call } else { ops::var_correction::call };
+    Ok((dispersion(x, dims, correction, keep)?, ops::mean_dim::call(x, dims, keep, None)?))
+}
+
+pub fn aminmax_shape(
+    outputs: &mut StructuredOutputs,
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+) -> Result<()> {
+    if let Some(d) = dim {
+        zero_numel_check_dims(x, d, "aminmax")?;
+    } else {
+        torch_check!(
+            x.numel() > 0,
+            "aminmax(): cannot compute aminmax over an empty dimension as the operation has no identity."
+        );
+    }
+    let shape = super::reduce_ops_utils::get_reduction_shape(x, dim.as_slice(), keep, false)?;
+    for i in 0..2 {
+        outputs.set_output_raw_strided(i, &shape, None, x.options())?;
+    }
+    Ok(())
+}
+
+pub fn aminmax_out(
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+    min: &Tensor,
+    max: &Tensor,
+) -> Result<()> {
+    // Compute both before writing either output, in case one aliases x.
+    let lo = ops::amin::call(x, dim.as_slice(), keep)?;
+    let hi = ops::amax::call(x, dim.as_slice(), keep)?;
+    ops::copy_::call(min, &lo, false)?;
+    ops::copy_::call(max, &hi, false)?;
+    Ok(())
+}
+
+macro_rules! warn_aminmax {
+    () => { torch2rust_c10::torch_warn_once!("_aminmax is deprecated as of PyTorch 1.11 and will be removed in a future release. Use aminmax instead. This warning will only appear once per process.") };
+}
+
+pub fn deprecated_aminmax(x: &Tensor) -> Result<(Tensor, Tensor)> {
+    warn_aminmax!();
+    ops::aminmax::call(x, None, false)
+}
+
+pub fn deprecated_aminmax_dim(x: &Tensor, dim: i64, keep: bool) -> Result<(Tensor, Tensor)> {
+    warn_aminmax!();
+    ops::aminmax::call(x, Some(dim), keep)
+}
+
+pub fn logcumsumexp(x: &Tensor, dim: i64) -> Result<Tensor> {
+    let out = ops::empty::call(&x.sizes(), Some(x.dtype()), None, Some(x.device()), None, None)?;
+    logcumsumexp_out(x, dim, &out)
+}
+
+pub fn logcumsumexp_out(x: &Tensor, dim: i64, out: &Tensor) -> Result<Tensor> {
+    let dim = maybe_wrap_dim(dim, x.dim(), true)?;
+    torch_check!(
+        x.dtype() == out.dtype() && x.device() == out.device(),
+        "logcumsumexp: expected matching type and device"
+    );
+    resize_output(out, &x.sizes())?;
+    if x.dim() == 0 || x.numel() == 0 {
+        return ops::copy_::call(out, x, false);
+    }
+    torch2rust_c10::torch_check_not_implemented!(
+        x.is_floating_point() || (x.is_complex() && x.dtype() != ScalarType::ComplexHalf),
+        "logcumsumexp not implemented for {} on {}",
+        x.dtype(),
+        x.device()
+    );
+    let n = x.try_size(dim)?;
+    let mut y = if x.dtype().is_reduced_floating_type() {
+        x.try_to(ScalarType::Float)?
+    } else {
+        x.shallow_clone()
+    };
+    // Each round doubles the prefix length. Subtract the larger real part
+    // before exponentiating so neither operand overflows.
+    let mut span = 1;
+    while span < n {
+        let a = ops::narrow::call(&y, dim, 0, n - span)?;
+        let b = ops::narrow::call(&y, dim, span, n - span)?;
+        let hi = ops::maximum::call(&ops::real::call(&a)?, &ops::real::call(&b)?)?;
+        let merged = if x.is_complex() {
+            let scale = ops::where_scalarother::call(&ops::isfinite::call(&hi)?, &hi, 0.into())?;
+            let u = a.try_sub(&scale)?.try_exp()?;
+            let v = b.try_sub(&scale)?.try_exp()?;
+            u.try_add(&v)?.try_log()?.try_add(&scale)?
+        } else {
+            let lo = ops::minimum::call(&a, &b)?;
+            let value = hi.try_add(&lo.try_sub(&hi)?.try_exp()?.try_log1p()?)?;
+            ops::where_self::call(&ops::isfinite::call(&hi)?, &value, &hi)?
+        };
+        y = ops::cat::call(&[ops::narrow::call(&y, dim, 0, span)?, merged], dim)?;
+        span = span.saturating_mul(2);
+    }
+    ops::copy_::call(out, &y, false)
+}
