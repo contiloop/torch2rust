@@ -37,7 +37,7 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
@@ -75,9 +75,9 @@ SOURCES = {
             *(TORCH / "nn/modules" / f"{name}.py" for name in NN_FILES),
         )
     },
-    "_nn_functional": {TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
+    "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d", TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
-    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw")},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
         for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
@@ -300,7 +300,7 @@ class _IncompatibleKeys(NamedTuple):
     missing_keys: list[_str]
     unexpected_keys: list[_str]
 """,
-    "_optim": "required: Any",
+    "_optim": "required: Any\nEPOCH_DEPRECATION_WARNING: str",
     "_data": """
 default_collate_fn_map: dict[Any, Callable[..., Any]]
 def _rebuild_shared(*args: Any) -> Any: ...
@@ -573,6 +573,9 @@ PARSED = {
     "Tensor": "Tensor",
     "Scalar": "Number",
     "ScalarType": "_dtype",
+    "Layout": "_layout",
+    "Device": "DeviceLikeType",
+    "MemoryFormat": "memory_format",
     "int64_t": "_int",
     "SymInt": "_int",
     "double": "_float",

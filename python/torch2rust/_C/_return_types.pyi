@@ -86,6 +86,23 @@ class frexp(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class geqrf(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('a', 'tau')
+
+    @property
+    def a(self) -> Tensor:
+        ...
+
+    @property
+    def tau(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class histogram(tuple[Tensor, Tensor]):
     __match_args__: Final = ('hist', 'bin_edges')
 
@@ -205,6 +222,40 @@ class nanmedian(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class qr(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('Q', 'R')
+
+    @property
+    def Q(self) -> Tensor:
+        ...
+
+    @property
+    def R(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class slogdet(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet')
+
+    @property
+    def sign(self) -> Tensor:
+        ...
+
+    @property
+    def logabsdet(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class sort(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
@@ -222,6 +273,27 @@ class sort(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class svd(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'V')
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    @property
+    def S(self) -> Tensor:
+        ...
+
+    @property
+    def V(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
 class topk(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
@@ -237,6 +309,262 @@ class topk(tuple[Tensor, Tensor]):
         ...
     n_fields: Final[_int] = 2
     n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class triangular_solve(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('solution', 'cloned_coefficient')
+
+    @property
+    def solution(self) -> Tensor:
+        ...
+
+    @property
+    def cloned_coefficient(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_det(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('result', 'LU', 'pivots')
+
+    @property
+    def result(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_det_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('result', 'LU', 'pivots')
+
+    @property
+    def result(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_eigh(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+
+    @property
+    def eigenvalues(self) -> Tensor:
+        ...
+
+    @property
+    def eigenvectors(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_eigh_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+
+    @property
+    def eigenvalues(self) -> Tensor:
+        ...
+
+    @property
+    def eigenvectors(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_slogdet(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet', 'LU', 'pivots')
+
+    @property
+    def sign(self) -> Tensor:
+        ...
+
+    @property
+    def logabsdet(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_slogdet_out(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet', 'LU', 'pivots')
+
+    @property
+    def sign(self) -> Tensor:
+        ...
+
+    @property
+    def logabsdet(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_solve_ex(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('result', 'LU', 'pivots', 'info')
+
+    @property
+    def result(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    @property
+    def info(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_solve_ex_out(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('result', 'LU', 'pivots', 'info')
+
+    @property
+    def result(self) -> Tensor:
+        ...
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    @property
+    def info(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_svd(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'Vh')
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    @property
+    def S(self) -> Tensor:
+        ...
+
+    @property
+    def Vh(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _linalg_svd_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'Vh')
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    @property
+    def S(self) -> Tensor:
+        ...
+
+    @property
+    def Vh(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
+class _lu_with_info(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('LU', 'pivots', 'info')
+
+    @property
+    def LU(self) -> Tensor:
+        ...
+
+    @property
+    def pivots(self) -> Tensor:
+        ...
+
+    @property
+    def info(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
     n_unnamed_fields: Final[_int] = 0
 @final
 class _scaled_dot_product_efficient_attention(tuple[Tensor, Tensor, Tensor, Tensor]):
@@ -349,6 +677,23 @@ class frexp_out(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class geqrf_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('a', 'tau')
+
+    @property
+    def a(self) -> Tensor:
+        ...
+
+    @property
+    def tau(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class histogram_out(tuple[Tensor, Tensor]):
     __match_args__: Final = ('hist', 'bin_edges')
 
@@ -398,6 +743,48 @@ class kthvalue_out(tuple[Tensor, Tensor]):
         ...
     n_fields: Final[_int] = 2
     n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class lu_unpack(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('P', 'L', 'U')
+
+    @property
+    def P(self) -> Tensor:
+        ...
+
+    @property
+    def L(self) -> Tensor:
+        ...
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+@final
+class lu_unpack_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('P', 'L', 'U')
+
+    @property
+    def P(self) -> Tensor:
+        ...
+
+    @property
+    def L(self) -> Tensor:
+        ...
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
     n_unnamed_fields: Final[_int] = 0
 @final
 class max_out(tuple[Tensor, Tensor]):
@@ -485,6 +872,40 @@ class nanmedian_out(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class qr_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('Q', 'R')
+
+    @property
+    def Q(self) -> Tensor:
+        ...
+
+    @property
+    def R(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class slogdet_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet')
+
+    @property
+    def sign(self) -> Tensor:
+        ...
+
+    @property
+    def logabsdet(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class sort_out(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
@@ -500,6 +921,27 @@ class sort_out(tuple[Tensor, Tensor]):
         ...
     n_fields: Final[_int] = 2
     n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class svd_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'V')
+
+    @property
+    def U(self) -> Tensor:
+        ...
+
+    @property
+    def S(self) -> Tensor:
+        ...
+
+    @property
+    def V(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
     n_unnamed_fields: Final[_int] = 0
 @final
 class topk_out(tuple[Tensor, Tensor]):
@@ -518,3 +960,352 @@ class topk_out(tuple[Tensor, Tensor]):
     n_fields: Final[_int] = 2
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
+@final
+class triangular_solve_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('solution', 'cloned_coefficient')
+
+    @property
+    def solution(self) -> Tensor:
+        ...
+
+    @property
+    def cloned_coefficient(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class linalg_cholesky_ex(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('L', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def L(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_cholesky_ex_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('L', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def L(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_eig(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def eigenvalues(self) -> Tensor: ...
+    @property
+    def eigenvectors(self) -> Tensor: ...
+@final
+class linalg_eig_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def eigenvalues(self) -> Tensor: ...
+    @property
+    def eigenvectors(self) -> Tensor: ...
+@final
+class linalg_eigh(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def eigenvalues(self) -> Tensor: ...
+    @property
+    def eigenvectors(self) -> Tensor: ...
+@final
+class linalg_eigh_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('eigenvalues', 'eigenvectors')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def eigenvalues(self) -> Tensor: ...
+    @property
+    def eigenvectors(self) -> Tensor: ...
+@final
+class linalg_inv_ex(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('inverse', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def inverse(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_inv_ex_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('inverse', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def inverse(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_ldl_factor(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('LD', 'pivots')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LD(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+@final
+class linalg_ldl_factor_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('LD', 'pivots')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LD(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+@final
+class linalg_ldl_factor_ex(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('LD', 'pivots', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LD(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_ldl_factor_ex_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('LD', 'pivots', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LD(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_lstsq(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('solution', 'residuals', 'rank', 'singular_values')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def solution(self) -> Tensor: ...
+    @property
+    def residuals(self) -> Tensor: ...
+    @property
+    def rank(self) -> Tensor: ...
+    @property
+    def singular_values(self) -> Tensor: ...
+@final
+class linalg_lstsq_out(tuple[Tensor, Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('solution', 'residuals', 'rank', 'singular_values')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 4
+    n_sequence_fields: Final[_int] = 4
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def solution(self) -> Tensor: ...
+    @property
+    def residuals(self) -> Tensor: ...
+    @property
+    def rank(self) -> Tensor: ...
+    @property
+    def singular_values(self) -> Tensor: ...
+@final
+class linalg_lu(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('P', 'L', 'U')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def P(self) -> Tensor: ...
+    @property
+    def L(self) -> Tensor: ...
+    @property
+    def U(self) -> Tensor: ...
+@final
+class linalg_lu_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('P', 'L', 'U')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def P(self) -> Tensor: ...
+    @property
+    def L(self) -> Tensor: ...
+    @property
+    def U(self) -> Tensor: ...
+@final
+class linalg_lu_factor(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('LU', 'pivots')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LU(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+@final
+class linalg_lu_factor_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('LU', 'pivots')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LU(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+@final
+class linalg_lu_factor_ex(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('LU', 'pivots', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LU(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_lu_factor_ex_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('LU', 'pivots', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def LU(self) -> Tensor: ...
+    @property
+    def pivots(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_qr(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('Q', 'R')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def Q(self) -> Tensor: ...
+    @property
+    def R(self) -> Tensor: ...
+@final
+class linalg_qr_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('Q', 'R')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def Q(self) -> Tensor: ...
+    @property
+    def R(self) -> Tensor: ...
+@final
+class linalg_slogdet(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def sign(self) -> Tensor: ...
+    @property
+    def logabsdet(self) -> Tensor: ...
+@final
+class linalg_slogdet_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('sign', 'logabsdet')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def sign(self) -> Tensor: ...
+    @property
+    def logabsdet(self) -> Tensor: ...
+@final
+class linalg_solve_ex(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('result', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def result(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_solve_ex_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('result', 'info')
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def result(self) -> Tensor: ...
+    @property
+    def info(self) -> Tensor: ...
+@final
+class linalg_svd(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'Vh')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def U(self) -> Tensor: ...
+    @property
+    def S(self) -> Tensor: ...
+    @property
+    def Vh(self) -> Tensor: ...
+@final
+class linalg_svd_out(tuple[Tensor, Tensor, Tensor]):
+    __match_args__: Final = ('U', 'S', 'Vh')
+    def __new__(cls, sequence: tuple[Tensor, Tensor, Tensor]) -> Self: ...
+    n_fields: Final[_int] = 3
+    n_sequence_fields: Final[_int] = 3
+    n_unnamed_fields: Final[_int] = 0
+    @property
+    def U(self) -> Tensor: ...
+    @property
+    def S(self) -> Tensor: ...
+    @property
+    def Vh(self) -> Tensor: ...

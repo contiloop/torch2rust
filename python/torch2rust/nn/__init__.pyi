@@ -60,6 +60,9 @@ from torch2rust._C._modules import Softmax as Softmax
 from torch2rust._C._modules import Tanh as Tanh
 from torch2rust._C._modules import TransformerEncoder as TransformerEncoder
 from torch2rust._C._modules import TransformerEncoderLayer as TransformerEncoderLayer
+from torch2rust._C._modules import Upsample as Upsample
+from torch2rust._C._modules import UpsamplingBilinear2d as UpsamplingBilinear2d
+from torch2rust._C._modules import UpsamplingNearest2d as UpsamplingNearest2d
 from torch2rust._C._modules import ZeroPad1d as ZeroPad1d
 from torch2rust._C._modules import ZeroPad2d as ZeroPad2d
 from torch2rust._C._modules import ZeroPad3d as ZeroPad3d

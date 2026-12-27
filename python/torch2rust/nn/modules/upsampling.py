@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Upsampling layers."""
 
-from ... import _C
+from ... import Tensor, _C
+from .module import Module
 from ..._C._modules import Upsample, UpsamplingBilinear2d, UpsamplingNearest2d
 
 

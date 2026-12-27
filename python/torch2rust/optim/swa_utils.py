@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Stochastic Weight Averaging utilities."""
 
-from .. import _C
+from .. import Tensor, _C
+from ..nn import Module
+from .lr_scheduler import LRScheduler
 from .._C._optim import SWALR
 
 __all__ = ["SWALR"]

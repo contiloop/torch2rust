@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Learning rate schedulers."""
 
-from .. import _C
+from .. import Tensor, _C, inf
 from .._C._optim import (
     EPOCH_DEPRECATION_WARNING,
     ChainedScheduler,
@@ -16,6 +16,7 @@ from .._C._optim import (
     MultiStepLR,
     MultiplicativeLR,
     OneCycleLR,
+    Optimizer,
     PolynomialLR,
     ReduceLROnPlateau,
     SequentialLR,
