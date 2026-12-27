@@ -903,11 +903,11 @@ fn adaptive_avg_pool3d_bwd<E: Numeric, A: Float>(
         let iz = r2 % id;
         let nc = r2 / id;
         let oz0 = (iz * od) / id;
-        let oz1 = clamp_max(((iz + 1u32) * od + id - 1u32) / id, od);
+        let oz1 = clamp_max(((iz + 1u32) * od).div_ceil(id), od);
         let oy0 = (iy * oh) / ih;
-        let oy1 = clamp_max(((iy + 1u32) * oh + ih - 1u32) / ih, oh);
+        let oy1 = clamp_max(((iy + 1u32) * oh).div_ceil(ih), oh);
         let ox0 = (ix * ow) / iw;
-        let ox1 = clamp_max(((ix + 1u32) * ow + iw - 1u32) / iw, ow);
+        let ox1 = clamp_max(((ix + 1u32) * ow).div_ceil(iw), ow);
         let mut sum = A::new(0.0f32);
         for oz in oz0..oz1 {
             let z0 = adaptive_start(oz, od, id);
@@ -1342,15 +1342,15 @@ fn upsample_nearest_gpu(
     torch_check!(m0.numel() <= max && m1.numel() <= max, "{name} is too large for the GPU");
     let nd = scales.len();
     let (in_meta, out_meta) = if backward { (m1, m0) } else { (m0, m1) };
-    let [id, ih, iw] = spatial_3d(&in_meta.sizes(), nd);
-    let [od, oh, ow] = spatial_3d(&out_meta.sizes(), nd);
+    let [id, ih, iw] = spatial_3d(in_meta.sizes(), nd);
+    let [od, oh, ow] = spatial_3d(out_meta.sizes(), nd);
     let mut sc = [1.0f32; 3];
     let in_dims = [id, ih, iw];
     let out_dims = [od, oh, ow];
-    for d in 0..nd {
+    for (d, &scale) in scales.iter().enumerate() {
         let slot = 3 - nd + d;
         sc[slot] =
-            compute_scales_value_f64(scales[d], in_dims[slot] as i64, out_dims[slot] as i64) as f32;
+            compute_scales_value_f64(scale, in_dims[slot] as i64, out_dims[slot] as i64) as f32;
     }
     let count = m1.numel() as u32;
     let mem0 = locked.guard().data_ptr(m0.storage()?)?;
@@ -1400,18 +1400,18 @@ fn upsample_linear_gpu(
     torch_check!(m0.numel() <= max && m1.numel() <= max, "{name} is too large for the GPU");
     let nd = scales.len();
     let (in_meta, out_meta) = if backward { (m1, m0) } else { (m0, m1) };
-    let [id, ih, iw] = spatial_3d(&in_meta.sizes(), nd);
-    let [od, oh, ow] = spatial_3d(&out_meta.sizes(), nd);
+    let [id, ih, iw] = spatial_3d(in_meta.sizes(), nd);
+    let [od, oh, ow] = spatial_3d(out_meta.sizes(), nd);
     let mut ratios = [1.0f64; 3];
     let in_dims = [id, ih, iw];
     let out_dims = [od, oh, ow];
-    for d in 0..nd {
+    for (d, &scale) in scales.iter().enumerate() {
         let slot = 3 - nd + d;
         ratios[slot] = area_pixel_compute_scale_f64(
             in_dims[slot] as i64,
             out_dims[slot] as i64,
             align_corners,
-            scales[d],
+            scale,
         );
     }
     let count = m1.numel() as u32;
@@ -1448,8 +1448,8 @@ fn upsample_bicubic2d_gpu(
     let max = u32::MAX as i64;
     torch_check!(m0.numel() <= max && m1.numel() <= max, "{name} is too large for the GPU");
     let (in_meta, out_meta) = if backward { (m1, m0) } else { (m0, m1) };
-    let [_, ih, iw] = spatial_3d(&in_meta.sizes(), 2);
-    let [_, oh, ow] = spatial_3d(&out_meta.sizes(), 2);
+    let [_, ih, iw] = spatial_3d(in_meta.sizes(), 2);
+    let [_, oh, ow] = spatial_3d(out_meta.sizes(), 2);
     let rh = area_pixel_compute_scale_f64(ih as i64, oh as i64, align_corners, scales_h);
     let rw = area_pixel_compute_scale_f64(iw as i64, ow as i64, align_corners, scales_w);
     let count = m1.numel() as u32;
@@ -1491,8 +1491,8 @@ fn upsample_aa2d_gpu(
     let max = u32::MAX as i64;
     torch_check!(m0.numel() <= max && m1.numel() <= max, "{name} is too large for the GPU");
     let (in_meta, out_meta) = if backward { (m1, m0) } else { (m0, m1) };
-    let [_, ih, iw] = spatial_3d(&in_meta.sizes(), 2);
-    let [_, oh, ow] = spatial_3d(&out_meta.sizes(), 2);
+    let [_, ih, iw] = spatial_3d(in_meta.sizes(), 2);
+    let [_, oh, ow] = spatial_3d(out_meta.sizes(), 2);
     let sh = area_pixel_compute_scale_f64(ih as i64, oh as i64, align_corners, scales_h);
     let sw = area_pixel_compute_scale_f64(iw as i64, ow as i64, align_corners, scales_w);
     let count = m1.numel() as u32;

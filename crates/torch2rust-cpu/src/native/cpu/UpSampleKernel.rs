@@ -442,7 +442,7 @@ pub fn upsample_kernel(
     let weights = upsampling.all_weights(&input.sizes(), &output.sizes(), rules);
     with_upsample_layout(input, output, true, |input, output, format| {
         let operands = KernelOperands::new([(input, Access::Read), (output, Access::Write)]);
-        let images = Images::new(&operands.meta(0).sizes(), &operands.meta(1).sizes(), format);
+        let images = Images::new(operands.meta(0).sizes(), operands.meta(1).sizes(), format);
         if mode.is_nearest() {
             let locked = operands.lock()?;
             let ptrs = [0, 1].map(|arg| locked.ptr(arg));
@@ -511,7 +511,7 @@ pub fn upsample_backward_kernel(
     with_upsample_layout(grad_output, grad_input, true, |grad_output, grad_input, format| {
         let operands =
             KernelOperands::new([(grad_output, Access::Read), (grad_input, Access::Write)]);
-        let images = Images::new(&operands.meta(0).sizes(), &operands.meta(1).sizes(), format);
+        let images = Images::new(operands.meta(0).sizes(), operands.meta(1).sizes(), format);
         let locked = MathOperands::lock(&operands)?;
         let ptrs = [0, 1].map(|arg| locked.ptr(arg));
         at_dispatch_floating_types!(opmath::dtype(dtype), name, T => {
