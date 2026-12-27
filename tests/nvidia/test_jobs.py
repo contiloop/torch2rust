@@ -144,3 +144,25 @@ def test_command_skips_are_reported_without_hiding_a_missing_gpu(tmp_path, monke
     assert report["skipped_tests"] == {"commands": ["test empty ... skipped, requires MPS"],
                                        "missing": ["test empty ... skipped, because this machine has no GPU for torch2rust"]}
     assert report["failed"] == ["missing"]
+
+
+def test_successful_neighbor_cannot_hide_skipped_jobs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    # Pytest returns zero if it collected tests but skipped every one.
+    test = tmp_path / "test_unavailable.py"
+    test.write_text('import pytest\n\ndef test_device():\n    pytest.skip("no second GPU")\n')
+    plan = [
+        ("part", "checked", [sys.executable, "-c", "print('1 calls, 0 skipped, 0 wrong')"], 5, {}),
+        ("part", "unsupported", [sys.executable, "-c", "print('1 calls, 1 skipped, 0 wrong')"], 5, {}),
+        ("part", "device", [sys.executable, "-m", "pytest", "-v", "-rs", str(test)], 30, {}),
+    ]
+    monkeypatch.setattr(jobs, "jobs", lambda: plan)
+    monkeypatch.setattr(sys, "argv", ["jobs.py", "60", "part"])
+    with pytest.raises(SystemExit) as error:
+        jobs.main()
+    assert error.value.code == 1
+    report = json.loads((jobs.RESULTS / "summary.json").read_text())
+    assert report["completed"] == ["checked"]
+    assert report["no_comparisons"] == ["unsupported", "device"]
+    assert "no second GPU" in " ".join(report["skipped_tests"]["device"])

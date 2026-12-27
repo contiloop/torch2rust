@@ -151,16 +151,17 @@ def summarize(plan):
     summary = dict(compared=0, equal=0, different=0, not_supported=0, crashed=[], failed=[], not_run=[],
                    no_comparisons=[], completed=[], skipped_tests={})
     differences = []
-    for _, name, _, _, env in plan:
+    for _, name, command, _, env in plan:
         status = RESULTS / f"{name}.exit"
         if not status.exists():
             summary["not_run"].append(name)
             continue
         code = int(status.read_text())
         log = (RESULTS / f"{name}.log").read_text(errors="replace")
-        skips = [line for line in log.splitlines() if "skipped, requires " in line or "skipped, because " in line]
-        if skips:
-            summary["skipped_tests"][name] = skips
+        skips = [line for line in log.splitlines() if "skipped, requires " in line or "skipped, because " in line
+                 or line.startswith("SKIPPED [")]
+        pytest_job = command[1:3] == ["-m", "pytest"]
+        pytest_empty = pytest_job and not re.search(r"\b[1-9]\d* passed\b", log)
         counts = [tuple(map(int, match)) for match in re.findall(r"(\d+) calls, (\d+) skipped, (\d+) wrong", log)]
         family = env.get("TORCH2RUST_TEST_FAMILY")
         missing_counts = family and family != "moves" and not counts
@@ -170,10 +171,14 @@ def summarize(plan):
             summary["failed"].append(name)
         elif any(wrong for _, _, wrong in counts):
             summary["failed"].append(name)
-        elif counts and all(total == skipped for total, skipped, _ in counts):
+        elif pytest_empty or (counts and all(total == skipped for total, skipped, _ in counts)):
             summary["no_comparisons"].append(name)
+            if pytest_empty or any(total for total, _, _ in counts):
+                skips.append("No selected test or comparison ran")
         else:
             summary["completed"].append(name)
+        if skips:
+            summary["skipped_tests"][name] = skips
         for total, skipped, wrong in counts:
             compared = total - skipped
             summary["compared"] += compared
@@ -255,8 +260,11 @@ def main():
             execute(job)
             summarize(plan)
     summary = summarize(plan)
+    # Some gradient families have zero inputs by construction. A family
+    # with inputs that were all skipped is a gap even if its neighbor passed.
+    all_skipped = set(summary["no_comparisons"]).intersection(summary["skipped_tests"])
     print(json.dumps(summary))
-    if not selected.intersection(summary["completed"]) or selected.intersection(
+    if selected & all_skipped or not selected.intersection(summary["completed"]) or selected.intersection(
         summary["crashed"] + summary["failed"] + summary["not_run"]
     ):
         raise SystemExit(1)
