@@ -18,3 +18,5 @@ cpu 210 reduced_layers
 late 250 recurrent
 late 255 native_attention
 late 256 native_encoder
+late 251 packed_sequences
+late 252 recurrent_backward

@@ -387,3 +387,38 @@ def norm_variants():
                        save_var=v, reserve=T([0], "uint8"))
             yield call("_batch_norm_impl_index_backward", "cpu", **args, impl_index=0, grad_output=x,
                        train=training, save_var_transform=v, reservedSpace=T([0], "uint8"))
+
+
+@with_own_choices
+def packed_sequences():
+    sizes = dict(V([3, 2, 2, 1]), host=True)
+    for first in [False, True]:
+        for extra in [[], [2, 3]]:
+            shape = ([3, 5] if first else [5, 3]) + extra
+            data = T([8] + extra, "float64")
+            yield call("_pack_padded_sequence", "cpu", input=T(shape, "float64", "permuted"),
+                       lengths=dict(V([4, 3, 1]), host=True), batch_first=first)
+            yield call("_pack_padded_sequence_backward", "cpu", grad=data, input_size=shape,
+                       batch_sizes=sizes, batch_first=first)
+            for total in (0, 5, 2):
+                yield call("_pad_packed_sequence", "cpu", data=data, batch_sizes=sizes,
+                           batch_first=first, padding_value=-0.75, total_length=total)
+    for lengths in [V([2, 3]), V([1, 0]), V([2]), V([3, 2], "int32")]:
+        yield call("_pack_padded_sequence", "cpu", input=T([3, 2]), lengths=dict(lengths, host=True),
+                   batch_first=False)
+
+
+@with_own_choices
+def recurrent_backward():
+    for bias in [False, True]:
+        for name, width in [("gru", 9), ("lstm", 12)]:
+            args = dict(input_gates=T([2, width], "float64"), hidden_gates=T([2, width], "float64"),
+                        input_bias=T([width], "float64") if bias else None,
+                        hidden_bias=T([width], "float64") if bias else None)
+            grad = T([2, 3], "float64")
+            if name == "gru":
+                yield call("_thnn_differentiable_gru_cell_backward", "cpu", grad_hy=grad, hx=grad, **args)
+            else:
+                for hy, cy in [(grad, grad), (None, grad), (grad, None), (None, None)]:
+                    yield call("_thnn_differentiable_lstm_cell_backward", "cpu",
+                               grad_hy=hy, grad_cy=cy, cx=grad, cy=grad, **args)
