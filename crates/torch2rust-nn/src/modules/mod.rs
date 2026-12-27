@@ -5,6 +5,7 @@
 //! The modules, in files with the names of those in Python.
 
 pub mod activation;
+pub mod adaptive;
 pub mod batchnorm;
 pub mod container;
 pub mod conv;

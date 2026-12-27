@@ -199,7 +199,6 @@ torch.nn.functional.reproducibility_notes
 torch.nn.functional.sparse_support_notes
 torch.nn.functional.tf32_notes
 torch.nn.grad
-torch.nn.modules.adaptive
 torch.nn.modules.batchnorm.Module
 torch.nn.modules.batchnorm.Parameter
 torch.nn.modules.batchnorm.Tensor

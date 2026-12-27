@@ -20,6 +20,9 @@
 //! `cross_entropy_opts` also the optional ones, and `try_cross_entropy` and `try_cross_entropy_opts`
 //! return the error instead of panicking.
 
+#[doc(hidden)]
+pub mod adaptive;
+
 use crate::modules::conv::Padding;
 use crate::modules::utils::{OutputSize, Size};
 use torch2rust_aten::{Tensor, ops};

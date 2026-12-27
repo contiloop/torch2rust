@@ -42,6 +42,9 @@ pub use modules::activation::{
     Softmin, Softplus, SoftplusOpts, Softshrink, SoftshrinkOpts, Softsign, Tanh, Tanhshrink,
     Threshold, ThresholdOpts,
 };
+pub use modules::adaptive::{
+    ASMOutput, AdaptiveLogSoftmaxWithLoss, AdaptiveLogSoftmaxWithLossOpts,
+};
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts};
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,

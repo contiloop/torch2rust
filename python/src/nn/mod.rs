@@ -6,6 +6,7 @@
 //! The crate `torch2rust_nn` is a port of the same files, so `port/map.csv` lists them there, with what only this
 //! package has.
 
+pub mod adaptive;
 pub mod container;
 pub mod functional;
 pub mod global_hooks;
@@ -28,5 +29,6 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     layers::init(&modules)?;
     lazy::init(&modules)?;
     container::init(&modules)?;
+    adaptive::init(&modules)?;
     transformer::init(&modules)
 }
