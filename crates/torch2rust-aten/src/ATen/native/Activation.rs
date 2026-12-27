@@ -343,11 +343,22 @@ pub fn rrelu_train(
     generator: Option<&Generator>,
     output: &Tensor,
 ) -> Result<()> {
+    rrelu_train_with(self_, noise, output, || {
+        ops::uniform_::call(noise, lower, upper, generator).map(drop)
+    })
+}
+
+pub fn rrelu_train_with(
+    self_: &Tensor,
+    noise: &Tensor,
+    output: &Tensor,
+    draw: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     assert_no_overlap(noise, self_)?;
     assert_no_overlap(noise, output)?;
     // NaN counts as positive.
     let positive = ops::logical_not::call(&ops::le_scalar::call(self_, Scalar::Long(0))?)?;
-    ops::uniform_::call(noise, lower, upper, generator)?;
+    draw()?;
     ops::masked_fill__scalar::call(noise, &positive, Scalar::Long(1))?;
     ops::mul_out::call(self_, noise, output)?;
     Ok(())

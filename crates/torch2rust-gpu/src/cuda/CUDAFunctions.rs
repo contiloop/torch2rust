@@ -139,3 +139,23 @@ pub(super) fn properties(index: usize) -> Result<super::DeviceProperties> {
 pub(super) fn memory_info(index: usize) -> Result<(usize, usize)> {
     in_context(index, result::mem_get_info).map_err(failed)
 }
+
+/// The number of threads in a full grid of 256-thread random-number blocks.
+pub(super) fn random_grid_threads(index: usize) -> Result<u32> {
+    use sys::CUdevice_attribute as Attribute;
+    let dev = result::device::get(index as i32).map_err(failed)?;
+    // SAFETY: dev is a visible device returned by the initialized driver.
+    let (sm, threads) = unsafe {
+        (
+            result::device::get_attribute(dev, Attribute::CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)
+                .map_err(failed)?,
+            result::device::get_attribute(
+                dev,
+                Attribute::CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR,
+            )
+            .map_err(failed)?,
+        )
+    };
+    torch_check!(sm > 0 && threads >= 256, "Invalid CUDA grid limits");
+    Ok(sm as u32 * (threads as u32 / 256) * 256)
+}

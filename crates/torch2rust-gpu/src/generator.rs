@@ -29,7 +29,7 @@ use torch2rust_c10::{
 pub(crate) struct GpuGeneratorImpl {
     device: Device,
     seed: u64,
-    /// The first counter that was not used yet.
+    /// CUDA exposes the offset in 32-bit words. MPS counts Philox blocks.
     offset: u64,
 }
 
@@ -75,8 +75,12 @@ impl Counters {
                 own.device_type()
             )
         })?;
-        let first = generator.offset;
-        generator.offset = first.wrapping_add(count);
+        // Kernels take 128-bit Philox counters. Keep the public CUDA state in
+        // words for checkpoint interchange, without changing MPS or the block
+        // index of any existing kernel.
+        let units = if device.is_cuda() { 4 } else { 1 };
+        let first = generator.offset / units;
+        generator.offset = generator.offset.wrapping_add(count.wrapping_mul(units));
         Ok(Counters { seed: generator.seed, first })
     }
 

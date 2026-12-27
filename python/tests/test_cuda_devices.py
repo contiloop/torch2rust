@@ -298,3 +298,31 @@ def test_binary_gamma_cuda_dispatch(name, dtype):
     result = run(torch2rust, "float32")
     assert str(result.dtype) == str(reference.dtype)
     torch.testing.assert_close(torch.tensor(result.cpu().tolist()), reference.cpu(), rtol=1e-4, atol=1e-4)
+
+
+@one_gpu
+@pytest.mark.parametrize("n", [5, 6, 8, 24])
+@pytest.mark.parametrize("kind", ["bernoulli", "native", "rrelu"])
+def test_dropout_philox_stream(n, kind):
+    def run(m):
+        x = m.ones(n, device="cuda")
+        m.manual_seed(1)
+        draws = []
+        for _ in range(2):
+            if kind == "native":
+                y, mask = m.native_dropout(x, 0.25, True)
+            elif kind == "bernoulli":
+                y = m.empty_like(x).bernoulli_(0.75)
+                mask = y.bool()
+            else:
+                y = m.rrelu(-x, 0.1, 0.3, True)
+                mask = y < 0
+            state = m.cuda.get_rng_state().tolist()
+            draws.append((y.cpu().numpy(), mask.cpu().numpy(), state))
+        return draws
+
+    expected, actual = run(torch), run(torch2rust)
+    for (ref, mask, state), (got, actual_mask, actual_state) in zip(expected, actual, strict=True):
+        assert actual_state == state
+        np.testing.assert_array_equal(actual_mask, mask)
+        np.testing.assert_allclose(got, ref, rtol=1e-4, atol=1e-4)

@@ -630,3 +630,25 @@ pub fn try_set_stream(stream: Stream) -> Result<()> {
 pub fn set_stream(stream: Stream) {
     try_set_stream(stream).unwrap_or_else(|error| panic!("{error}"));
 }
+
+/// CUDA draws use the grid of the input's device, independently of the current device.
+pub(crate) fn random_grid_threads(device: Device, count: u32) -> Result<u32> {
+    if count <= 256 {
+        return Ok(256);
+    }
+    #[cfg(test)]
+    if crate::recorder::gpu().is_some() {
+        return Ok(128 * 1536);
+    }
+    #[cfg(feature = "cuda")]
+    {
+        let index = if device.has_index() { device.index() as usize } else { CURRENT.get() };
+        device::random_grid_threads(index)
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = device;
+        check()?;
+        unreachable!()
+    }
+}

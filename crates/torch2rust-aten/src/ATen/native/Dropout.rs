@@ -60,6 +60,18 @@ pub fn apply<const FEATURE: bool, const ALPHA: bool, const INPLACE: bool>(
 }
 
 pub fn native_dropout(input: &Tensor, p: f64, train: Option<bool>) -> Result<(Tensor, Tensor)> {
+    native_dropout_with(input, p, train, |mask, keep| {
+        ops::bernoulli__float::call(mask, keep, None).map(drop)
+    })
+}
+
+/// The CUDA mask uses the vector width of the input, not the mask's dtype.
+pub fn native_dropout_with(
+    input: &Tensor,
+    p: f64,
+    train: Option<bool>,
+    draw: impl FnOnce(&Tensor, f64) -> Result<()>,
+) -> Result<(Tensor, Tensor)> {
     let boolean = Some(ScalarType::Bool);
     if input.is_cpu() && input.numel() == 0 {
         return Ok((
@@ -80,7 +92,7 @@ pub fn native_dropout(input: &Tensor, p: f64, train: Option<bool>) -> Result<(Te
         ));
     }
     let mask = ops::empty_like::call(input, boolean, None, None, None, None)?;
-    ops::bernoulli__float::call(&mask, 1. - p, None)?;
+    draw(&mask, 1. - p)?;
     let scale = if p == 1. { 0. } else { 1. / (1. - p) };
     let output = ops::mul__scalar::call(&ops::mul::call(input, &mask)?, scale.into())?;
     Ok((output, mask))
@@ -101,11 +113,21 @@ pub fn fused_dropout(
     p: f64,
     generator: Option<&Generator>,
 ) -> Result<(Tensor, Tensor)> {
+    fused_dropout_with(self_, p, |mask, keep| {
+        ops::bernoulli__float::call(mask, keep, generator).map(drop)
+    })
+}
+
+pub fn fused_dropout_with(
+    self_: &Tensor,
+    p: f64,
+    draw: impl FnOnce(&Tensor, f64) -> Result<()>,
+) -> Result<(Tensor, Tensor)> {
     let mask = ops::empty_like::call(self_, Some(ScalarType::Byte), None, None, None, None)?;
     if self_.numel() == 0 {
         return Ok((ops::clone::call(self_, None)?, mask));
     }
-    ops::bernoulli__float::call(&mask, p, generator)?;
+    draw(&mask, p)?;
     let scale = if p == 0.0 { 0.0 } else { 1.0 / p };
     let output = ops::mul__scalar::call(&ops::mul::call(self_, &mask)?, scale.into())?;
     Ok((output, mask))

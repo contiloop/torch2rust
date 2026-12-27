@@ -2,6 +2,8 @@
 
 #[path = "../Distributions.rs"]
 mod distribution_kernels;
+#[path = "../Dropout.rs"]
+mod dropout;
 #[path = "../PhiloxDistribution.rs"]
 mod philox;
 
@@ -13,7 +15,7 @@ kernel_family! { random
                 distributions::multinomial_gpu(x,n,replace,g,out,distribution_kernels::multinomial_kernel)
             })
         },
-        native_dropout: torch2rust_aten::native::dropout::native_dropout,
+        native_dropout: dropout::native_dropout,
         native_dropout_backward: torch2rust_aten::native::dropout::native_dropout_backward,
         exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, distribution_kernels::sample_kernel),
         geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, distribution_kernels::sample_kernel),
@@ -34,7 +36,7 @@ kernel_family! { random
         rrelu_with_noise: |x, n, lo, hi, t, g| RRELU.functional(x, n, lo, hi, t, g),
         rrelu_with_noise_: |x, n, lo, hi, t, g| RRELU.out(x, n, lo, hi, t, g, x),
         rrelu_with_noise_out: |x, n, lo, hi, t, g, out| RRELU.out(x, n, lo, hi, t, g, out),
-        _fused_dropout: torch2rust_aten::native::dropout::fused_dropout,
+        _fused_dropout: dropout::fused_dropout,
         _fill_mem_eff_dropout_mask_: |x, _, seed, offset| {
             distributions::fill_mem_eff_dropout_mask_(x, seed, offset, philox::mem_eff_dropout_mask_kernel)
         },
@@ -62,7 +64,7 @@ kernel_family! { random
         },
         bernoulli__float: |self_, p, generator| {
             distributions::bernoulli__float(self_, p, generator, |iter, p, generator| {
-                distribution_kernels::bernoulli_kernel(iter, p, generator)
+                dropout::bernoulli(iter, p, generator)
             })
         },
         normal_: |self_, mean, std, generator| {
@@ -100,4 +102,4 @@ kernel_family! { random
 }
 
 const RRELU: aten::activation::RreluKernel =
-    aten::activation::RreluKernel { allow_half: true, train: aten::activation::rrelu_train };
+    aten::activation::RreluKernel { allow_half: true, train: dropout::rrelu_train };
