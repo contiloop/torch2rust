@@ -46,7 +46,8 @@ cargo xtask <command>
   verify [checks|rust|python]
                      run every check or just one part
   linking            check that programs with fat LTO and shared libraries register the backends
-  training           train two of the examples, one of them in C, and compare the accuracy with PyTorch
+  training [rust|c|python]
+                     train the examples and compare their accuracy with PyTorch
   bench [name...]    measure speed next to the reference PyTorch
   speed [--check]    write the table of the README from the measurements, or check that it is current";
 
@@ -71,7 +72,7 @@ fn main() -> ExitCode {
         Some("inventory") => names::inventory(&rest),
         Some("names") => python::run(&["--debug"]).and_then(|()| names::run(&rest)),
         Some("linking") => linking::run(),
-        Some("training") => training::run(),
+        Some("training") => training::run(&rest),
         Some("bench") => bench::run(&rest),
         Some("speed") => speed::run(rest.contains(&"--check")),
         _ => {

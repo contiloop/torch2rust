@@ -65,6 +65,11 @@ Linux host with its build prerequisites. This step only compiles the GPU and aut
 .venv/bin/python xtask/parallel.py --parts rust python checks cuda-build linking training
 ```
 
+The runner expands `training` into `training-rust`, `training-c` and `training-python`. They can link and train
+independently. Each can also be assigned to a different host. The individual commands are `cargo xtask training rust`,
+`cargo xtask training c` and `cargo xtask training python`. Without an argument `cargo xtask training` still runs
+all three in order. Keep the example datasets in place for every part.
+
 On a host with NVIDIA hardware, use `cuda-test` in place of `cuda-build` to run the command and special-value
 tests immediately after compiling them. Only this part opts in to experimental CUDA. It fails if the Rust backend
 cannot open a device. It reuses the CUDA build cache. Keep the rest of the GPU comparisons and the PTX check
@@ -159,13 +164,37 @@ With no argument, the command runs all three and shares a build between them.
 ## Prepare a run on an NVIDIA GPU
 
 Only part of the experimental backend has run on NVIDIA hardware. Keep it off outside the tests.
-Review the [recurring errors](tracking/error-memory.md) and run the CPU checks before renting.
+Review the [recurring errors](tracking/error-memory.md). A Linux build host can run the CPU checks and
+compile CUDA in parallel from a public commit. When using a prebuilt bundle, run the CPU checks before renting.
 
 ```sh
 .venv/bin/python -m pytest -q -rs tests/parity tests/nvidia
 cargo xtask python --debug
 PYTHONPATH="$PWD/target/python-debug" .venv/bin/python -m pytest -q python/tests/test_cuda_devices.py::test_second_device_training_inputs_on_cpu
 ```
+
+### From source on an authorized Linux build host
+
+Verify the commit and both deletion deadlines first. The source build needs the project toolchain,
+public dependency downloads and an accessible CUDA libdevice. On the PyTorch image described below,
+run the existing libdevice check from a dedicated build directory inside the checkout.
+
+```sh
+mkdir -p target/parallel/device
+(cd target/parallel/device && python3 ../../../tests/nvidia/libdevice.py)
+export CUDA_PATH="$PWD/target/parallel/device/tools"
+.venv/bin/python xtask/parallel.py --parts rust python checks cuda-test
+```
+
+Run the following after the hardware part releases its Cargo target. This also checks kernel coverage
+and PTX compilation. A missing driver, a device-specific skip and a completed comparison are different
+outcomes. Record each separately. The source build needs its own rental deadlines and cleanup.
+
+```sh
+CARGO_BUILD_JOBS=10 CARGO_TARGET_DIR="$PWD/target/parallel/cuda-build" cargo test --locked -p torch2rust-gpu --features cuda --lib
+```
+
+### From the NVIDIA workflow bundle
 
 Run `gh workflow run nvidia.yml --ref BRANCH` or push to `nvidia/*`. Before renting, check the green run's commit
 and download its artifact on the Mac. In a fresh folder under the checkout, run

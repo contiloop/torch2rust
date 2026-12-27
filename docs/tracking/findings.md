@@ -6,14 +6,13 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 
 - **When:** a program switches on experimental CUDA. The [hardware runs](nvidia-runs.md) cover only parts
   of the code on RTX 3090 and RTX 3060 Ti cards. CUDA is off by default.
-- **Suffers:** the targeted rerun on `ea69749` reproduced 96 differences in 16 jobs. These include
-  random masks, sorting, embedding errors, prefix sums and normalization. Forward derivatives of gamma
-  functions and `index_fill`, gradients of padding, convolution and pooling, and second derivatives of
-  `asinh` and `tanh` still differ. See [the breakdown](error-memory.md#what-repeated-on-nvidia).
-- **Why not solved:** a matching job and call description identifies a reproducer. The cause still needs
-  checking against the original device result in each case. The repaired attention, unique and fixed
-  nonzero groups passed on NVIDIA. Recheck the remaining groups, then run all comparisons and training on
-  the same build. The gradient group for `bits` has no comparisons. Document coverage separately.
+- **Suffers:** the run on `19f2a8c` found 178 differences in 76,909 comparisons. They include reduced-precision
+  interpolation and its gradients, convolution gradients, random masks, sorting, embedding errors, normalization,
+  prefix sums and out variants. See the [call counts](error-memory.md#parallel-linux-and-nvidia-run-on-27-december-utc).
+- **Why not solved:** 177 call descriptions match the preceding targeted run. Their causes still need checking
+  against the recorded values, error kinds and layouts. The bitwise gradient job made zero comparisons.
+  Verify the MPS-only interpolation proof separately. Rerun all comparisons and training on the same build
+  before deciding whether to enable CUDA.
 - **Known difference:** for integer `minimum` and `maximum` with narrower outputs, PyTorch CUDA converts
   the inputs before comparing them. torch2rust compares first. Inspect these cases and overlapping writes
   separately in the CUDA results.

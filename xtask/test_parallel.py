@@ -30,7 +30,7 @@ def test_every_part_has_a_separate_cargo_target_and_budget(tmp_path):
     assert [commands(name)[-1] for name in DEFAULT] == list(DEFAULT)
     parts = (*DEFAULT, "cuda-build", "training", "linking")
     jobs = plan(parts, tmp_path)
-    assert len({job.target for job in jobs}) == len(parts)
+    assert len({job.target for job in jobs}) == len(jobs)
     assert next(j for j in jobs if j.name == "python").target == tmp_path / "target/parallel/python"
     assert "--no-run" in commands("cuda-build")
     for bad in [("rust", "rust"), ("bogus",), ()]:
@@ -147,3 +147,14 @@ def test_hardware_is_opt_in_and_cannot_share_a_target_with_a_running_build(tmp_p
         env = environment(job, 8)
         assert "TORCH2RUST_TEST_CUDA_REQUIRED" not in env
         assert "TORCH2RUST_EXPERIMENTAL_CUDA" not in env
+
+
+def test_training_can_be_shared_without_building_the_same_example_twice(tmp_path):
+    jobs = plan(("training",), tmp_path)
+    assert [job.argv for job in jobs] == [
+        ["cargo", "xtask", "training", language] for language in ("rust", "c", "python")
+    ]
+    assert len({job.target for job in jobs}) == 3
+    assert plan(["training-python"], tmp_path) == [jobs[2]]
+    with pytest.raises(ValueError):
+        plan(["training", "training-rust"], tmp_path)
