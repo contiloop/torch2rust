@@ -1806,11 +1806,8 @@ fn plateau_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let py = r.py();
     let slf = r.self_object();
     let metrics = r.required(0)?;
-    let current: f64 = if is_tensor(&metrics) {
-        metrics.call_method0("item")?.extract()?
-    } else {
-        metrics.extract()?
-    };
+    // float(metrics) also warns when converting a tensor that requires gradients.
+    let current: f64 = py.import("builtins")?.getattr("float")?.call1((metrics,))?.extract()?;
     let epoch = match r.object(1).filter(|v| !v.is_none()) {
         None => slf.getattr("last_epoch")?.extract::<i64>()? + 1,
         Some(e) => {

@@ -297,15 +297,20 @@ def test_resume_before_milestone(sequential):
         check(expected, run(m, True))
 
 
-def test_plateau_epoch_warning():
+def test_plateau_metric_and_epoch_warnings():
     def collect(m):
         opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))], lr=0.1)
         sched = m.optim.lr_scheduler.ReduceLROnPlateau(opt, patience=0)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            sched.step(1.0)
-            sched.step(1.0, epoch=2)
-            sched.step(1.0)
-        return [(w.category, str(w.message)) for w in caught]
+        previous = m.is_warn_always_enabled()
+        m.set_warn_always(True)
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                sched.step(1.0)
+                sched.step(m.tensor(1.0, requires_grad=True), epoch=2)
+                sched.step(m.tensor(1.0))
+            return [(w.category, str(w.message).split(" (Triggered internally at")[0]) for w in caught]
+        finally:
+            m.set_warn_always(previous)
 
     assert collect(torch2rust) == collect(torch)
