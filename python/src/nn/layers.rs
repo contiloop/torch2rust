@@ -1085,6 +1085,8 @@ impl<'py> File<'_, 'py> {
 
 #[path = "loss.rs"]
 pub(super) mod loss;
+#[path = "activation.rs"]
+mod activation;
 
 #[path = "rnn.rs"]
 mod rnn;
@@ -1601,6 +1603,7 @@ fn batch_norms(
 }
 
 fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    activation::register(file, module)?;
     let mut methods = layer!(nn::ReLU);
     methods.push(init!("", nn::ReLUOpts, init_relu));
     file.add("ReLU", module, "`max(0, x)`\n", methods)?;

@@ -20,9 +20,39 @@ from .padding import (
     ZeroPad3d,
 )
 from . import activation, batchnorm, container, conv, dropout, flatten, instancenorm, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
-from .activation import GELU, LeakyReLU, LogSoftmax, MultiheadAttention, ReLU, RReLU, Sigmoid, SiLU, Softmax, Tanh
 from .instancenorm import InstanceNorm1d, InstanceNorm2d, InstanceNorm3d
 from .batchnorm import BatchNorm1d, BatchNorm2d, BatchNorm3d
+from .activation import (
+    CELU,
+    ELU,
+    GLU,
+    Hardshrink,
+    Hardsigmoid,
+    Hardswish,
+    Hardtanh,
+    LogSigmoid,
+    Mish,
+    PReLU,
+    ReLU6,
+    SELU,
+    Softmax2d,
+    Softmin,
+    Softplus,
+    Softshrink,
+    Softsign,
+    Tanhshrink,
+    Threshold,
+    GELU,
+    LeakyReLU,
+    LogSoftmax,
+    MultiheadAttention,
+    ReLU,
+    RReLU,
+    Sigmoid,
+    SiLU,
+    Softmax,
+    Tanh,
+)
 from .container import ModuleDict, ModuleList, ParameterList, Sequential
 from .conv import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d
 from .dropout import Dropout, Dropout1d, Dropout2d, Dropout3d, AlphaDropout, FeatureAlphaDropout

@@ -34,9 +34,13 @@ pub mod parameter;
 pub mod utils;
 
 pub use modules::activation::{
-    GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
-    SiLUOpts, Sigmoid, Softmax, Tanh,
+    CELU, CELUOpts, ELU, ELUOpts, GELU, GELUOpts, GLU, GLUOpts, Hardshrink, HardshrinkOpts,
+    Hardsigmoid, HardsigmoidOpts, Hardswish, HardswishOpts, Hardtanh, HardtanhOpts, LeakyReLU,
+    LeakyReLUOpts, LogSigmoid, LogSoftmax, Mish, MishOpts, MultiheadAttention,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, PReLU, PReLUOpts, RReLU, RReLUOpts,
+    ReLU, ReLU6, ReLU6Opts, ReLUOpts, SELU, SELUOpts, SiLU, SiLUOpts, Sigmoid, Softmax, Softmax2d,
+    Softmin, Softplus, SoftplusOpts, Softshrink, SoftshrinkOpts, Softsign, Tanh, Tanhshrink,
+    Threshold, ThresholdOpts,
 };
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts};
 pub use modules::container::{

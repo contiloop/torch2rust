@@ -135,3 +135,24 @@ def test_functional_inplace(name, args):
         return result is arg, arg, x.grad
 
     same(call, works=True)
+
+
+def test_hardtanh_legacy_limits():
+    def limits(m):
+        with pytest.warns(FutureWarning) as warnings:
+            layer = m.nn.Hardtanh(min_value=-2.0, max_value=1.5)
+        return [str(w.message) for w in warnings], repr(layer), isinstance(m.nn.ReLU6(), m.nn.Hardtanh)
+
+    same(limits, works=True)
+
+
+@pytest.mark.parametrize("shape", [(), (4,), (2, 3, 4)])
+def test_prelu_shared(shape):
+    def shared(m):
+        x = m.full(shape, -0.5, dtype=m.float64, requires_grad=True)
+        layer = m.nn.PReLU(dtype=m.float64)
+        y = layer(x)
+        y.sum().backward()
+        return y, x.grad, layer.weight.grad
+
+    same(shared, works=True)

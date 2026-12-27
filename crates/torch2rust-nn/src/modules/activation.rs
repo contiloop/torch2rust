@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/activation.py (missing: Threshold, Hardtanh, ReLU6, Hardsigmoid, Hardswish, ELU, CELU, SELU, GLU, Hardshrink, LogSigmoid, Softplus, Softshrink, PReLU, Softsign, Tanhshrink, Softmin, Softmax2d, Mish)
+//   ported torch/nn/modules/activation.py
 //   merged  torch/csrc/api/include/torch/nn/modules/activation.h
 //   merged  torch/csrc/api/include/torch/nn/options/activation.h
 //   merged  torch/csrc/api/src/nn/modules/activation.cpp
@@ -59,6 +59,14 @@ without_settings! {
     Sigmoid => ops::sigmoid::call;
     /// `(exp(x) - exp(-x)) / (exp(x) + exp(-x))`
     Tanh => ops::tanh::call;
+    /// The logarithm of the sigmoid.
+    LogSigmoid => functional::try_logsigmoid;
+    /// Divide by one plus the magnitude.
+    Softsign => functional::try_softsign;
+    /// Subtract the hyperbolic tangent.
+    Tanhshrink => functional::try_tanhshrink;
+    /// Softmax over channels of an image or batch of images.
+    Softmax2d => softmax2d;
 }
 
 /// Defines a module whose only setting is whether it works in place.
@@ -103,6 +111,10 @@ with_inplace! {
     ReLU, ReLUOpts, try_relu_opts;
     /// `x * sigmoid(x)`
     SiLU, SiLUOpts, try_silu_opts;
+    /// Scaled exponential linear unit.
+    SELU, SELUOpts, try_selu_opts;
+    /// Multiply by the hyperbolic tangent of softplus.
+    Mish, MishOpts, try_mish_opts;
 }
 
 /// `x` times the probability that a normally distributed number is less than `x`.
@@ -286,6 +298,8 @@ macro_rules! along_dimension {
 along_dimension! {
     /// `exp(x) / sum(exp(x))`
     Softmax => try_softmax;
+    /// Softmax of the negated input.
+    Softmin => try_softmin;
     /// `log(exp(x) / sum(exp(x)))`
     LogSoftmax => try_log_softmax;
 }
@@ -712,3 +726,225 @@ impl Forward<(&Tensor, &Tensor, &Tensor)> for MultiheadAttention {
         self.try_forward_opts(query, key, value, MultiheadAttentionForwardOpts::default())
     }
 }
+
+fn softmax2d(input: &Tensor) -> Result<Tensor> {
+    torch_check_value!(
+        matches!(input.dim(), 3 | 4),
+        "Softmax2d: expected input to be 3D or 4D, got {}D instead",
+        input.dim()
+    );
+    functional::try_softmax(input, -3)
+}
+
+fn inplace_suffix(inplace: bool) -> &'static str {
+    if inplace { ", inplace=True" } else { "" }
+}
+
+pub type ThresholdOpts = functional::InplaceOpts;
+
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct Threshold {
+    pub threshold: f64,
+    pub value: f64,
+    pub inplace: bool,
+}
+
+impl Threshold {
+    pub fn new(threshold: f64, value: f64) -> Self {
+        Self::new_opts(threshold, value, Default::default())
+    }
+    pub fn new_opts(threshold: f64, value: f64, opts: ThresholdOpts) -> Self {
+        Self { threshold, value, inplace: opts.inplace }
+    }
+    fn extra_repr(&self) -> String {
+        format!(
+            "threshold={:?}, value={:?}{}",
+            self.threshold,
+            self.value,
+            inplace_suffix(self.inplace)
+        )
+    }
+}
+
+forward!(Threshold, |self, input| {
+    functional::try_threshold_opts(
+        input,
+        self.threshold,
+        self.value,
+        ThresholdOpts { inplace: self.inplace },
+    )
+});
+
+pub type HardtanhOpts = functional::HardtanhOpts;
+
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct Hardtanh {
+    pub min_val: f64,
+    pub max_val: f64,
+    pub inplace: bool,
+}
+
+impl Hardtanh {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn new_opts(opts: HardtanhOpts) -> Self {
+        Self::try_new_opts(opts).unwrap_or_else(|e| panic!("{e}"))
+    }
+    pub fn try_new_opts(opts: HardtanhOpts) -> Result<Self> {
+        let HardtanhOpts { min_val, max_val, inplace } = opts;
+        torch_check_with!(
+            Assertion,
+            max_val > min_val,
+            "max_val ({max_val}) must be greater than min_val ({min_val})"
+        );
+        Ok(Self { min_val, max_val, inplace })
+    }
+    fn extra_repr(&self) -> String {
+        format!(
+            "min_val={:?}, max_val={:?}{}",
+            self.min_val,
+            self.max_val,
+            inplace_suffix(self.inplace)
+        )
+    }
+}
+impl Default for Hardtanh {
+    fn default() -> Self {
+        Self::new_opts(Default::default())
+    }
+}
+forward!(Hardtanh, |self, input| {
+    let opts = HardtanhOpts { min_val: self.min_val, max_val: self.max_val, inplace: self.inplace };
+    functional::try_hardtanh_opts(input, opts)
+});
+
+pub type ReLU6Opts = functional::InplaceOpts;
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct ReLU6 {
+    pub min_val: f64,
+    pub max_val: f64,
+    pub inplace: bool,
+}
+impl ReLU6 {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn new_opts(opts: ReLU6Opts) -> Self {
+        Self { min_val: 0., max_val: 6., inplace: opts.inplace }
+    }
+    fn extra_repr(&self) -> String {
+        if self.inplace { "inplace=True".into() } else { String::new() }
+    }
+}
+impl Default for ReLU6 {
+    fn default() -> Self {
+        Self::new_opts(Default::default())
+    }
+}
+forward!(ReLU6, |self, input| {
+    let opts = HardtanhOpts { min_val: self.min_val, max_val: self.max_val, inplace: self.inplace };
+    functional::try_hardtanh_opts(input, opts)
+});
+
+// These modules expose exactly the settings of the corresponding functional call.
+macro_rules! configured_activation {
+    ($name:ident, $opts:ident, $settings:ident, $call:ident, {$($field:ident:$ty:ty),+}, |$this:ident| $repr:expr) => {
+        pub type $opts = functional::$settings;
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $name { $(pub $field:$ty),+ }
+        impl Default for $name {
+            fn default() -> Self { Self::new_opts(Default::default()) }
+        }
+        impl $name {
+            pub fn new() -> Self { Self::default() }
+            pub fn new_opts(opts:$opts) -> Self { Self { $($field:opts.$field),+ } }
+            fn extra_repr(&$this) -> String { $repr }
+        }
+        forward!($name, |self,input| {
+            functional::$call(input, functional::$settings { $($field:self.$field),+ })
+        });
+    }
+}
+
+configured_activation!(ELU, ELUOpts, EluOpts, try_elu_opts, {alpha:f64,inplace:bool}, |self|
+    format!("alpha={:?}{}",self.alpha,inplace_suffix(self.inplace)));
+configured_activation!(CELU, CELUOpts, CeluOpts, try_celu_opts, {alpha:f64,inplace:bool}, |self|
+    format!("alpha={:?}{}",self.alpha,inplace_suffix(self.inplace)));
+configured_activation!(Hardsigmoid, HardsigmoidOpts, InplaceOpts, try_hardsigmoid_opts, {inplace:bool}, |self| String::new());
+configured_activation!(Hardswish, HardswishOpts, InplaceOpts, try_hardswish_opts, {inplace:bool}, |self| String::new());
+configured_activation!(GLU, GLUOpts, GluOpts, try_glu_opts, {dim:i64}, |self| format!("dim={}",self.dim));
+configured_activation!(Softplus, SoftplusOpts, SoftplusOpts, try_softplus_opts, {beta:f64,threshold:f64}, |self|
+    format!("beta={:?}, threshold={:?}",self.beta,self.threshold));
+configured_activation!(Hardshrink, HardshrinkOpts, ShrinkOpts, try_hardshrink_opts, {lambd:f64}, |self| format!("{:?}",self.lambd));
+configured_activation!(Softshrink, SoftshrinkOpts, ShrinkOpts, try_softshrink_opts, {lambd:f64}, |self| format!("{:?}",self.lambd));
+
+#[derive(Debug, Clone, Copy)]
+pub struct PReLUOpts {
+    pub num_parameters: i64,
+    pub init: f64,
+    pub device: Option<Device>,
+    pub dtype: Option<ScalarType>,
+}
+impl Default for PReLUOpts {
+    fn default() -> Self {
+        Self { num_parameters: 1, init: 0.25, device: None, dtype: None }
+    }
+}
+
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct PReLU {
+    pub num_parameters: i64,
+    pub init: f64,
+    pub weight: Parameter,
+}
+impl Default for PReLU {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl PReLU {
+    pub fn new() -> Self {
+        Self::new_opts(Default::default())
+    }
+    pub fn try_new() -> Result<Self> {
+        Self::try_new_opts(Default::default())
+    }
+    pub fn new_opts(opts: PReLUOpts) -> Self {
+        Self::try_new_opts(opts).unwrap_or_else(|e| panic!("{e}"))
+    }
+    pub fn try_new_opts(opts: PReLUOpts) -> Result<Self> {
+        let layer = Self::try_uninit_opts(opts)?;
+        layer.try_reset_parameters()?;
+        Ok(layer)
+    }
+    #[doc(hidden)]
+    pub fn try_uninit_opts(opts: PReLUOpts) -> Result<Self> {
+        let PReLUOpts { num_parameters, init, device, dtype } = opts;
+        let weight = Parameter::try_new(ops::empty::call(
+            &[num_parameters],
+            dtype,
+            None,
+            device,
+            None,
+            None,
+        )?)?;
+        Ok(Self { num_parameters, init, weight })
+    }
+    pub fn reset_parameters(&self) {
+        self.try_reset_parameters().unwrap_or_else(|e| panic!("{e}"))
+    }
+    pub fn try_reset_parameters(&self) -> Result<()> {
+        init::try_constant_(&self.weight, self.init)?;
+        Ok(())
+    }
+    fn extra_repr(&self) -> String {
+        format!("num_parameters={}", self.num_parameters)
+    }
+}
+forward!(PReLU, |self, input| functional::try_prelu(input, &self.weight));
