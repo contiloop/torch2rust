@@ -61,6 +61,16 @@ fn bindings() -> Vec<&'static Binding> {
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let functions = crate::add_module(module, "_nn_functional")?;
+    for (name, entries) in [
+        ("GRID_SAMPLE_INTERPOLATION_MODES", functional::GRID_SAMPLE_INTERPOLATION_MODES),
+        ("GRID_SAMPLE_PADDING_MODES", functional::GRID_SAMPLE_PADDING_MODES),
+    ] {
+        let mapping = pyo3::types::PyDict::new(module.py());
+        for (key, value) in entries {
+            mapping.set_item(key, value)?;
+        }
+        functions.add(name, mapping)?;
+    }
     for binding in bindings() {
         let function = binding.function(module.py(), "torch2rust.nn.functional")?;
         functions.add(binding.name(), function)?;

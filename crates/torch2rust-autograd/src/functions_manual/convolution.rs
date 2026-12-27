@@ -98,3 +98,26 @@ pub fn convolution_backward_jvp_grad_bias(t: &Tensor, _bias: &Tensor) -> Result<
     let dims: Vec<_> = (0..t.dim()).filter(|d| *d != 1).collect();
     sum_dims(t, &dims, false)
 }
+
+macro_rules! grid_double_backward {
+    ($name:ident,$n:literal) => {
+        #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+        pub fn $name(
+            gg_input: Option<&Tensor>,
+            gg_grid: Option<&Tensor>,
+            grad: &Tensor,
+            input: &Tensor,
+            grid: &Tensor,
+            mode: i64,
+            padding: i64,
+            align: bool,
+            mask: [bool; 3],
+        ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+            torch2rust_aten::native::grid_sampler::double_backward::<$n>(
+                gg_input, gg_grid, grad, input, grid, mode, padding, align, mask,
+            )
+        }
+    };
+}
+grid_double_backward!(grid_sampler_2d_double_backward, 2);
+grid_double_backward!(grid_sampler_3d_double_backward, 3);

@@ -4,7 +4,10 @@
 from .. import _C, avg_pool1d
 from .._C._nn import avg_pool2d, avg_pool3d, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (
+    GRID_SAMPLE_INTERPOLATION_MODES,
+    GRID_SAMPLE_PADDING_MODES,
     affine_grid,
+    grid_sample,
     adaptive_max_pool1d,
     adaptive_max_pool1d_with_indices,
     adaptive_max_pool2d,

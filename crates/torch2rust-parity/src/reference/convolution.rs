@@ -4,6 +4,11 @@ use torch2rust_aten::native::up_sample::{UpsampleMode, Upsampling};
 
 kernel_family! { convolution
     CpuKernels {
+        grid_sampler_2d: torch2rust_aten::native::grid_sampler::forward::<2>,
+        grid_sampler_2d_backward: torch2rust_aten::native::grid_sampler::backward::<2>,
+        grid_sampler_3d: torch2rust_aten::native::grid_sampler::forward::<3>,
+        grid_sampler_3d_backward: torch2rust_aten::native::grid_sampler::backward::<3>,
+
         fractional_max_pool2d_output: torch2rust_aten::native::fractional_max_pool::out::<2>,
         fractional_max_pool2d_backward_grad_input: |g,x,_,_,i,out| {
             torch2rust_aten::native::adaptive_max_pooling::backward::<2>(g,x,i,out)

@@ -99,6 +99,7 @@ kernel_family! { convolution
         },
     }
     CompositeImplicitAutogradKernels {
+        grid_sampler: grid_sampler::sample,
         affine_grid_generator_backward: affine_grid_generator::backward,
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
@@ -136,12 +137,19 @@ kernel_family! { convolution
         upsample_trilinear3d_vec: up_sample::upsample_trilinear3d_vec,
     }
     CompositeExplicitAutogradKernels {
+        _grid_sampler_2d_cpu_fallback: grid_sampler::forward::<2>,
+        _grid_sampler_2d_cpu_fallback_backward: grid_sampler::fallback_backward,
         affine_grid_generator: affine_grid_generator::forward,
         _convolution: convolution::_convolution,
         convolution: convolution::convolution,
         convolution_backward: convolution::convolution_backward,
     }
     MetaKernels {
+        grid_sampler_2d: grid_sampler::forward::<2>,
+        grid_sampler_2d_backward: grid_sampler::backward::<2>,
+        grid_sampler_3d: grid_sampler::forward::<3>,
+        grid_sampler_3d_backward: grid_sampler::backward::<3>,
+
         fractional_max_pool3d_backward: fractional_max_pool::backward3,
         fractional_max_pool3d_backward_grad_input: fractional_max_pool::backward3_out,
 

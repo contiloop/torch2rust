@@ -1,6 +1,4 @@
 _conv_depthwise2d
-_grid_sampler_2d_cpu_fallback
-_grid_sampler_2d_cpu_fallback_backward
 _mps_convolution
 _mps_convolution_transpose
 _nnpack_spatial_convolution
@@ -18,11 +16,6 @@ cudnn_convolution_relu
 cudnn_convolution_transpose
 cudnn_grid_sampler
 cudnn_grid_sampler_backward
-grid_sampler
-grid_sampler_2d
-grid_sampler_2d_backward
-grid_sampler_3d
-grid_sampler_3d_backward
 im2col
 mkldnn_convolution
 mps_convolution_backward
@@ -43,14 +36,8 @@ torch.cudnn_convolution_add_relu
 torch.cudnn_convolution_relu
 torch.cudnn_convolution_transpose
 torch.cudnn_grid_sampler
-torch.grid_sampler
-torch.grid_sampler_2d
-torch.grid_sampler_3d
 torch.mkldnn_convolution
-torch.nn.functional.GRID_SAMPLE_INTERPOLATION_MODES
-torch.nn.functional.GRID_SAMPLE_PADDING_MODES
 torch.nn.functional.fold
-torch.nn.functional.grid_sample
 torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
 torch.nn.functional.lp_pool3d

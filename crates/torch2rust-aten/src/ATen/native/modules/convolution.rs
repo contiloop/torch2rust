@@ -18,6 +18,8 @@ pub mod dilated_max_pool2d;
 pub mod dilated_max_pool3d;
 #[path = "../FractionalMaxPool2d.rs"]
 pub mod fractional_max_pool;
+#[path = "../GridSampler.rs"]
+pub mod grid_sampler;
 #[path = "../MaxUnpooling.rs"]
 pub mod max_unpooling;
 #[path = "../Pool.rs"]

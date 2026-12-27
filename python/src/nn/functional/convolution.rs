@@ -270,8 +270,26 @@ fn affine_grid<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| functional::try_affine_grid(&theta, &size, align))
 }
 
+fn grid_sample<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let grid = r.tensor(1)?;
+    let mode = Optional::read(r, 2, "bilinear".to_owned())?;
+    let padding = Optional::read(r, 3, "zeros".to_owned())?;
+    let align = grid_align(r, 4)?;
+    r.call(|| functional::try_grid_sample(&input, &grid, &mode, &padding, align))
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(
+            Torch,
+            c"grid_sample",
+            [
+                "grid_sample(Tensor input, Tensor grid, PyObject* mode='bilinear', PyObject* padding_mode='zeros', PyObject* align_corners=None)"
+            ],
+            grid_sample,
+            "Sample an image or volume at normalized coordinates."
+        ),
         binding!(
             Torch,
             c"affine_grid",

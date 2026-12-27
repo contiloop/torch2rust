@@ -41,6 +41,10 @@ const IMAGES: &[Case] = cases! {
         let samples=Tensor::from_slice(&[0.25f64,0.75,0.5],[1,1,3]);
         ops::fractional_max_pool3d::call(&x[0], &[2,2,2], &[2,2,2], &samples).map(|p|p.0)
     };
+    "grid_sampler_2d" [&[1, 2, 3, 4], &[1, 2, 2, 2]], |x| ops::grid_sampler_2d::call(&x[0], &x[1], 0, 0, false);
+    "grid_sampler_2d bicubic" [&[1, 1, 3, 4], &[1, 1, 2, 2]], |x| ops::grid_sampler_2d::call(&x[0], &x[1], 2, 1, true);
+    "_grid_sampler_2d_cpu_fallback" [&[1, 1, 3, 4], &[1, 1, 2, 2]], |x| ops::_grid_sampler_2d_cpu_fallback::call(&x[0], &x[1], 0, 2, true);
+    "grid_sampler_3d" [&[1, 1, 2, 3, 4], &[1, 1, 1, 2, 3]], |x| ops::grid_sampler_3d::call(&x[0], &x[1], 0, 2, false);
     "affine_grid_generator" [&[2, 2, 3]], |x| ops::affine_grid_generator::call(&x[0], &[2, 1, 2, 3], false);
     "affine_grid_generator volume" [&[1, 3, 4]], |x| ops::affine_grid_generator::call(&x[0], &[1, 1, 2, 2, 3], true);
     "max_unpool2d" [&[1, 1, 2]], |x| ops::max_unpool2d::call(&x[0], &index(&[0, 3], &[1, 1, 2]), &[2, 2]);

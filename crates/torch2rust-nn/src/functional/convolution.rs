@@ -822,3 +822,36 @@ pub fn try_affine_grid(theta: &Tensor, size: &[i64], align_corners: bool) -> Res
 pub fn affine_grid(theta: &Tensor, size: &[i64], align_corners: bool) -> Tensor {
     try_affine_grid(theta, size, align_corners).unwrap_or_else(|e| panic!("{e}"))
 }
+
+/// Codes accepted by the grid sampler operators.
+pub const GRID_SAMPLE_INTERPOLATION_MODES: [(&str, i64); 3] =
+    [("bilinear", 0), ("nearest", 1), ("bicubic", 2)];
+pub const GRID_SAMPLE_PADDING_MODES: [(&str, i64); 3] =
+    [("zeros", 0), ("border", 1), ("reflection", 2)];
+
+/// Sample an image or volume at normalized coordinates, in x, y, z order.
+pub fn try_grid_sample(
+    input: &Tensor,
+    grid: &Tensor,
+    mode: &str,
+    padding_mode: &str,
+    align_corners: bool,
+) -> Result<Tensor> {
+    let code = |entries: [(&str, i64); 3], name: &str| {
+        entries.into_iter().find(|(key, _)| *key == name).map(|(_, value)| value)
+    };
+    let interpolation=code(GRID_SAMPLE_INTERPOLATION_MODES,mode).ok_or_else(||torch_error!(Value,"nn.functional.grid_sample(): expected mode to be 'bilinear', 'nearest' or 'bicubic', but got: '{mode}'"))?;
+    let padding=code(GRID_SAMPLE_PADDING_MODES,padding_mode).ok_or_else(||torch_error!(Value,"nn.functional.grid_sample(): expected padding_mode to be 'zeros', 'border', or 'reflection', but got: '{padding_mode}'"))?;
+    ops::grid_sampler::call(input, grid, interpolation, padding, align_corners)
+}
+
+pub fn grid_sample(
+    input: &Tensor,
+    grid: &Tensor,
+    mode: &str,
+    padding_mode: &str,
+    align_corners: bool,
+) -> Tensor {
+    try_grid_sample(input, grid, mode, padding_mode, align_corners)
+        .unwrap_or_else(|e| panic!("{e}"))
+}
