@@ -99,6 +99,7 @@ pub(crate) trait FftFloat: Copy + Default + Send + Sync + 'static {
     fn add(self, rhs: Self) -> Self;
     fn sub(self, rhs: Self) -> Self;
     fn mul(self, rhs: Self) -> Self;
+    fn fused(self, x: Self, add: Self) -> Self;
     fn neg(self) -> Self;
     fn run_stage(
         stage: &Stage<Self>,
@@ -134,6 +135,10 @@ impl FftFloat for f32 {
     #[inline(always)]
     fn mul(self, rhs: Self) -> Self {
         self * rhs
+    }
+    #[inline(always)]
+    fn fused(self, x: Self, add: Self) -> Self {
+        self.mul_add(x, add)
     }
     #[inline(always)]
     fn neg(self) -> Self {
@@ -176,6 +181,10 @@ impl FftFloat for f64 {
     #[inline(always)]
     fn mul(self, rhs: Self) -> Self {
         self * rhs
+    }
+    #[inline(always)]
+    fn fused(self, x: Self, add: Self) -> Self {
+        self.mul_add(x, add)
     }
     #[inline(always)]
     fn neg(self) -> Self {
@@ -604,71 +613,41 @@ impl<T: FftFloat> RealPlan<T> {
 
 const MAX_CACHED_PLANS: usize = 256;
 
-static PLAN_F32: LazyLock<Mutex<HashMap<(usize, bool), Arc<Plan<f32>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static PLAN_F64: LazyLock<Mutex<HashMap<(usize, bool), Arc<Plan<f64>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static REAL_PLAN_F32: LazyLock<Mutex<HashMap<(usize, bool), Arc<RealPlan<f32>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static REAL_PLAN_F64: LazyLock<Mutex<HashMap<(usize, bool), Arc<RealPlan<f64>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+type PlanCache<P> = LazyLock<Mutex<HashMap<(usize, bool), Arc<P>>>>;
 
-pub(crate) fn get_plan_f32(n: usize, forward: bool) -> Arc<Plan<f32>> {
-    let mut cache = PLAN_F32.lock().unwrap();
-    if let Some(p) = cache.get(&(n, forward)) {
-        return Arc::clone(p);
+fn cached<P>(cache: &PlanCache<P>, n: usize, forward: bool, build: impl FnOnce() -> P) -> Arc<P> {
+    let key = (n, forward);
+    if let Some(plan) = cache.lock().unwrap().get(&key) {
+        return Arc::clone(plan);
     }
-    let plan = Arc::new(Plan::new(n, forward));
+    // Building real plans also looks up the complex plan for half the length.
+    // Leave the cache unlocked throughout construction.
+    let plan = Arc::new(build());
+    let mut cache = cache.lock().unwrap();
     if cache.len() >= MAX_CACHED_PLANS {
         cache.clear();
     }
-    cache.insert((n, forward), Arc::clone(&plan));
-    plan
+    Arc::clone(cache.entry(key).or_insert(plan))
 }
 
-pub(crate) fn get_plan_f64(n: usize, forward: bool) -> Arc<Plan<f64>> {
-    let mut cache = PLAN_F64.lock().unwrap();
-    if let Some(p) = cache.get(&(n, forward)) {
-        return Arc::clone(p);
-    }
-    let plan = Arc::new(Plan::new(n, forward));
-    if cache.len() >= MAX_CACHED_PLANS {
-        cache.clear();
-    }
-    cache.insert((n, forward), Arc::clone(&plan));
-    plan
+pub(crate) fn get_plan_f32(n: usize, forward: bool) -> Arc<Plan<f32>> {
+    static CACHE: PlanCache<Plan<f32>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    cached(&CACHE, n, forward, || Plan::new(n, forward))
 }
 
 pub(crate) fn get_real_plan_f32(n: usize, forward: bool) -> Arc<RealPlan<f32>> {
-    let cache = REAL_PLAN_F32.lock().unwrap();
-    if let Some(p) = cache.get(&(n, forward)) {
-        return Arc::clone(p);
-    }
-    drop(cache);
-    let half = get_plan_f32(n / 2, forward);
-    let plan = Arc::new(RealPlan::new(n, forward, half));
-    let mut cache = REAL_PLAN_F32.lock().unwrap();
-    if cache.len() >= MAX_CACHED_PLANS {
-        cache.clear();
-    }
-    cache.insert((n, forward), Arc::clone(&plan));
-    plan
+    static CACHE: PlanCache<RealPlan<f32>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    cached(&CACHE, n, forward, || RealPlan::new(n, forward, get_plan_f32(n / 2, forward)))
+}
+
+pub(crate) fn get_plan_f64(n: usize, forward: bool) -> Arc<Plan<f64>> {
+    static CACHE: PlanCache<Plan<f64>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    cached(&CACHE, n, forward, || Plan::new(n, forward))
 }
 
 pub(crate) fn get_real_plan_f64(n: usize, forward: bool) -> Arc<RealPlan<f64>> {
-    let cache = REAL_PLAN_F64.lock().unwrap();
-    if let Some(p) = cache.get(&(n, forward)) {
-        return Arc::clone(p);
-    }
-    drop(cache);
-    let half = get_plan_f64(n / 2, forward);
-    let plan = Arc::new(RealPlan::new(n, forward, half));
-    let mut cache = REAL_PLAN_F64.lock().unwrap();
-    if cache.len() >= MAX_CACHED_PLANS {
-        cache.clear();
-    }
-    cache.insert((n, forward), Arc::clone(&plan));
-    plan
+    static CACHE: PlanCache<RealPlan<f64>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    cached(&CACHE, n, forward, || RealPlan::new(n, forward, get_plan_f64(n / 2, forward)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1182,11 +1161,13 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
                 let mut di = V::Element::zero();
                 for p in 0..H {
                     let c = cos_s[q][p];
-                    let s = sin_s[q][p];
-                    mr = mr.add(c.mul(ar[p]));
-                    mi = mi.add(c.mul(ai[p]));
-                    dr = dr.sub(s.mul(bi[p]));
-                    di = di.add(s.mul(br[p]));
+                    // Accumulate the sine terms from the far pair inward.
+                    let r = H - 1 - p;
+                    let s = sin_s[q][r];
+                    mr = c.fused(ar[p], mr);
+                    mi = c.fused(ai[p], mi);
+                    dr = s.neg().fused(bi[r], dr);
+                    di = s.fused(br[r], di);
                 }
                 let q1 = q + 1;
                 let q2 = R - q1;
@@ -1245,11 +1226,12 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
                     let mut di = V::zero();
                     for p in 0..H {
                         let c = V::splat(cos_s[q][p]);
-                        let s = V::splat(sin_s[q][p]);
+                        let r = H - 1 - p;
+                        let s = V::splat(sin_s[q][r]);
                         mr = c.mul_add(ar[p], mr);
                         mi = c.mul_add(ai[p], mi);
-                        dr = s.neg_mul_add(bi[p], dr);
-                        di = s.mul_add(br[p], di);
+                        dr = s.neg_mul_add(bi[r], dr);
+                        di = s.mul_add(br[r], di);
                     }
                     let q1 = q + 1;
                     let q2 = R - q1;
@@ -1303,11 +1285,13 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
                 let mut di = V::Element::zero();
                 for p in 0..H {
                     let c = cos_s[q][p];
-                    let s = sin_s[q][p];
-                    mr = mr.add(c.mul(ar[p]));
-                    mi = mi.add(c.mul(ai[p]));
-                    dr = dr.sub(s.mul(bi[p]));
-                    di = di.add(s.mul(br[p]));
+                    // Accumulate the sine terms from the far pair inward.
+                    let r = H - 1 - p;
+                    let s = sin_s[q][r];
+                    mr = c.fused(ar[p], mr);
+                    mi = c.fused(ai[p], mi);
+                    dr = s.neg().fused(bi[r], dr);
+                    di = s.fused(br[r], di);
                 }
                 let q1 = q + 1;
                 let q2 = R - q1;

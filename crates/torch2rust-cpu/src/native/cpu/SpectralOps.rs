@@ -69,6 +69,7 @@ fn line_offsets(
     (in_off, out_off)
 }
 
+#[allow(clippy::too_many_arguments)] // Each pass takes two strided buffers and the plan for one axis.
 fn c2c_1d_pass<T: FftFloat>(
     in_ptr: *const Complex<T>,
     in_strides: &[isize],
@@ -104,7 +105,7 @@ fn c2c_1d_pass<T: FftFloat>(
                     let v = *src;
                     scratch.re_a[k] = if in_neg { v.re.neg() } else { v.re };
                     scratch.im_a[k] = if im_flip { v.im.neg() } else { v.im };
-                    src = src.offset(in_step);
+                    src = src.wrapping_offset(in_step);
                 }
             }
             let in_a = plan.execute(&mut scratch);
@@ -118,13 +119,14 @@ fn c2c_1d_pass<T: FftFloat>(
                 let mut dst = out_p.get().offset(out_base);
                 for k in 0..n {
                     *dst = Complex::new(res_re[k].mul(scale), res_im[k].mul(scale));
-                    dst = dst.offset(out_step);
+                    dst = dst.wrapping_offset(out_step);
                 }
             }
         }
     });
 }
 
+#[allow(clippy::too_many_arguments)] // Each pass takes two strided buffers and the plan for one axis.
 fn r2c_1d_pass<T: FftFloat>(
     in_ptr: *const T,
     in_strides: &[isize],
@@ -161,9 +163,9 @@ fn r2c_1d_pass<T: FftFloat>(
                     let mut src = in_p.get().offset(in_base);
                     for k in 0..m {
                         let e = *src;
-                        src = src.offset(in_step);
+                        src = src.wrapping_offset(in_step);
                         let o = *src;
-                        src = src.offset(in_step);
+                        src = src.wrapping_offset(in_step);
                         scratch.re_a[k] = if in_neg { e.neg() } else { e };
                         scratch.im_a[k] = if in_neg { o.neg() } else { o };
                     }
@@ -174,7 +176,7 @@ fn r2c_1d_pass<T: FftFloat>(
                     let mut dst = out_p.get().offset(out_base);
                     for k in 0..half {
                         *dst = Complex::new(res_re[k], res_im[k]);
-                        dst = dst.offset(out_step);
+                        dst = dst.wrapping_offset(out_step);
                     }
                 }
             }
@@ -192,7 +194,7 @@ fn r2c_1d_pass<T: FftFloat>(
                         let v = *src;
                         scratch.re_a[k] = if in_neg { v.neg() } else { v };
                         scratch.im_a[k] = T::zero();
-                        src = src.offset(in_step);
+                        src = src.wrapping_offset(in_step);
                     }
                 }
                 let in_a = plan.execute(&mut scratch);
@@ -206,7 +208,7 @@ fn r2c_1d_pass<T: FftFloat>(
                     let mut dst = out_p.get().offset(out_base);
                     for k in 0..half {
                         *dst = Complex::new(res_re[k].mul(scale), res_im[k].mul(scale));
-                        dst = dst.offset(out_step);
+                        dst = dst.wrapping_offset(out_step);
                     }
                 }
             }
@@ -214,6 +216,7 @@ fn r2c_1d_pass<T: FftFloat>(
     });
 }
 
+#[allow(clippy::too_many_arguments)] // Each pass takes two strided buffers and the plan for one axis.
 fn c2r_1d_pass<T: FftFloat>(
     in_ptr: *const Complex<T>,
     in_strides: &[isize],
@@ -224,7 +227,7 @@ fn c2r_1d_pass<T: FftFloat>(
     out_sizes: &[usize],
     in_last_size: usize,
     axis: usize,
-    real_plan: Option<&Arc<RealPlan<T>>>,
+    real_plan: Option<&Arc<RealPlan<f64>>>,
     c2c_plan: Option<&Arc<Plan<T>>>,
     scale: T,
 ) {
@@ -241,11 +244,13 @@ fn c2r_1d_pass<T: FftFloat>(
     let im_flip = in_conj ^ in_neg;
 
     parallel_for(0..num_lines, grain_lines, |range| {
-        let mut scratch = Scratch::<T>::default();
         if let Some(rp) = real_plan {
+            // Packing adds and subtracts conjugate pairs before the inverse
+            // transform. Round only after unpacking to retain small residuals.
+            let mut scratch = Scratch::<f64>::default();
             let m = n / 2;
-            scratch.re_b.resize(m + 1, T::zero());
-            scratch.im_b.resize(m + 1, T::zero());
+            scratch.re_b.resize(m + 1, 0.0);
+            scratch.im_b.resize(m + 1, 0.0);
             for line in range {
                 let (in_base, out_base) =
                     line_offsets(line, out_sizes, axis, in_strides, out_strides);
@@ -254,28 +259,29 @@ fn c2r_1d_pass<T: FftFloat>(
                     let mut src = in_p.get().offset(in_base);
                     for k in 0..copy_len {
                         let v = *src;
-                        scratch.re_b[k] = if in_neg { v.re.neg() } else { v.re };
-                        scratch.im_b[k] = if im_flip { v.im.neg() } else { v.im };
-                        src = src.offset(in_step);
+                        scratch.re_b[k] = if in_neg { v.re.neg() } else { v.re }.to_f64();
+                        scratch.im_b[k] = if im_flip { v.im.neg() } else { v.im }.to_f64();
+                        src = src.wrapping_offset(in_step);
                     }
                 }
                 for k in copy_len..half {
-                    scratch.re_b[k] = T::zero();
-                    scratch.im_b[k] = T::zero();
+                    scratch.re_b[k] = 0.0;
+                    scratch.im_b[k] = 0.0;
                 }
                 let (even_re, odd_im) = rp.execute_c2r(&mut scratch);
                 // SAFETY: disjoint output lines; 2 * m == n.
                 unsafe {
                     let mut dst = out_p.get().offset(out_base);
                     for k in 0..m {
-                        *dst = even_re[k].mul(scale);
-                        dst = dst.offset(out_step);
-                        *dst = odd_im[k].mul(scale);
-                        dst = dst.offset(out_step);
+                        *dst = T::from_f64(even_re[k] * scale.to_f64());
+                        dst = dst.wrapping_offset(out_step);
+                        *dst = T::from_f64(odd_im[k] * scale.to_f64());
+                        dst = dst.wrapping_offset(out_step);
                     }
                 }
             }
         } else {
+            let mut scratch = Scratch::<T>::default();
             let plan = c2c_plan.unwrap();
             scratch.re_a.resize(n, T::zero());
             scratch.im_a.resize(n, T::zero());
@@ -289,7 +295,7 @@ fn c2r_1d_pass<T: FftFloat>(
                         let v = *src;
                         scratch.re_a[k] = if in_neg { v.re.neg() } else { v.re };
                         scratch.im_a[k] = if im_flip { v.im.neg() } else { v.im };
-                        src = src.offset(in_step);
+                        src = src.wrapping_offset(in_step);
                     }
                 }
                 for k in copy_len..half {
@@ -313,7 +319,7 @@ fn c2r_1d_pass<T: FftFloat>(
                     let mut dst = out_p.get().offset(out_base);
                     for &v in res_re {
                         *dst = v.mul(scale);
-                        dst = dst.offset(out_step);
+                        dst = dst.wrapping_offset(out_step);
                     }
                 }
             }
@@ -406,7 +412,8 @@ fn dispatch_c2c<T: FftFloat>(
 
     for (i, &axis) in dims.iter().enumerate() {
         let plan = get_plan(sizes[axis], forward);
-        let pass_scale = if i + 1 == dims.len() { scale } else { one };
+        // PocketFFT applies normalization on the first transformed axis.
+        let pass_scale = if i == 0 { scale } else { one };
         if i == 0 {
             c2c_1d_pass(
                 in_ptr,
@@ -530,7 +537,6 @@ fn dispatch_c2r<T: FftFloat>(
     norm: FftNormMode,
     last_dim_size: usize,
     get_plan: fn(usize, bool) -> Arc<Plan<T>>,
-    get_real_plan: fn(usize, bool) -> Arc<RealPlan<T>>,
 ) -> Result<()> {
     let locked = operands.lock()?;
     let out_meta = locked.meta(0);
@@ -554,7 +560,7 @@ fn dispatch_c2r<T: FftFloat>(
 
     if dims.len() == 1 {
         if last_dim_size >= 2 && last_dim_size.is_multiple_of(2) {
-            let rp = get_real_plan(last_dim_size, false);
+            let rp = get_real_plan_f64(last_dim_size, false);
             c2r_1d_pass(
                 in_ptr,
                 &in_strides,
@@ -633,7 +639,7 @@ fn dispatch_c2r<T: FftFloat>(
     }
 
     if last_dim_size >= 2 && last_dim_size.is_multiple_of(2) {
-        let rp = get_real_plan(last_dim_size, false);
+        let rp = get_real_plan_f64(last_dim_size, false);
         c2r_1d_pass(
             temp.as_ptr(),
             &temp_strides,
@@ -707,11 +713,9 @@ pub fn fft_c2r_kernel(
     last_dim_size: usize,
 ) -> Result<()> {
     match operands.meta(1).dtype() {
-        ScalarType::ComplexFloat => {
-            dispatch_c2r(operands, dims, norm, last_dim_size, get_plan_f32, get_real_plan_f32)
-        }
+        ScalarType::ComplexFloat => dispatch_c2r(operands, dims, norm, last_dim_size, get_plan_f32),
         ScalarType::ComplexDouble => {
-            dispatch_c2r(operands, dims, norm, last_dim_size, get_plan_f64, get_real_plan_f64)
+            dispatch_c2r(operands, dims, norm, last_dim_size, get_plan_f64)
         }
         dtype => {
             Err(torch_error!(Runtime, "expected scalar type ComplexDouble but found {dtype:?}"))

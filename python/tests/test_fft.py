@@ -37,3 +37,30 @@ def test_frequency_out(name):
     assert actual is out
     ref = getattr(torch.fft, name)(17, d=0.25, dtype=torch.float64)
     torch.testing.assert_close(torch.tensor(actual.tolist(), dtype=ref.dtype), ref)
+
+
+@pytest.mark.parametrize("name", ["fft", "ifft", "rfft", "irfft", "hfft", "ihfft", "fftn", "ihfftn"])
+def test_out_with_gradient(name):
+    def run(m):
+        x = m.ones((3, 4), requires_grad=True)
+        dtype = m.float32 if name in ("hfft", "irfft") else m.complex64
+        out = m.empty(0, dtype=dtype)
+        return getattr(m.fft, name)(x, out=out).requires_grad
+
+    try:
+        expected = run(torch)
+    except RuntimeError:
+        with pytest.raises(RuntimeError):
+            run(torch2rust)
+    else:
+        assert run(torch2rust) == expected
+
+
+def test_fft_opinfo_cpu():
+    from opinfo import compare_samples, select
+
+    names = ["fft." + name + suffix for suffix in ("", "2", "n")
+             for name in ("fft", "ifft", "rfft", "irfft", "hfft", "ihfft")]
+    for op in select(names + ["fft.fftshift", "fft.ifftshift"]):
+        values, _ = compare_samples(op, "cpu", "all")
+        assert values > 0

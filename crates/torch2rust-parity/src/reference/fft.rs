@@ -43,6 +43,55 @@ mod ref_fft {
     use torch2rust_aten::native::spectral_ops::FftNormMode;
     use torch2rust_c10::{Complex, Result, ScalarType, torch_error};
 
+    fn dft_float(input: &[(f64, f64)], forward: bool) -> Vec<(f64, f64)> {
+        // Keep the two radix-2 sums separate until the last addition.
+        if input.len() == 4 {
+            let [a, b, c, d] = std::array::from_fn(|i| (input[i].0 as f32, input[i].1 as f32));
+            let even = [(a.0 + c.0, a.1 + c.1), (a.0 - c.0, a.1 - c.1)];
+            let sign = if forward { -1.0 } else { 1.0 };
+            let odd = [(b.0 + d.0, b.1 + d.1), (sign * (d.1 - b.1), sign * (b.0 - d.0))];
+            return (0..4)
+                .map(|k| {
+                    let (r, i) = even[k % 2];
+                    let (u, v) = odd[k % 2];
+                    if k < 2 {
+                        ((r + u) as f64, (i + v) as f64)
+                    } else {
+                        ((r - u) as f64, (i - v) as f64)
+                    }
+                })
+                .collect();
+        }
+        if input.len().is_multiple_of(2) {
+            return dft_1d(input, forward);
+        }
+        let n = input.len();
+        (0..n)
+            .map(|k| {
+                let (mut re, mut im) = (input[0].0 as f32, input[0].1 as f32);
+                let (mut sr, mut si) = (0.0f32, 0.0f32);
+                for j in 1..=n / 2 {
+                    let angle = TAU * (j * k) as f64 / n as f64;
+                    let c = angle.cos() as f32;
+
+                    let (a, b) = input[j];
+                    let (u, v) = input[n - j];
+                    re = c.mul_add((a + u) as f32, re);
+                    im = c.mul_add((b + v) as f32, im);
+                }
+                for j in (1..=n / 2).rev() {
+                    let angle = TAU * (j * k) as f64 / n as f64;
+                    let s = if forward { -angle.sin() } else { angle.sin() } as f32;
+                    let (a, b) = input[j];
+                    let (u, v) = input[n - j];
+                    sr = (-s).mul_add((b - v) as f32, sr);
+                    si = s.mul_add((a - u) as f32, si);
+                }
+                ((re + sr) as f64, (im + si) as f64)
+            })
+            .collect()
+    }
+
     fn dft_1d(input: &[(f64, f64)], forward: bool) -> Vec<(f64, f64)> {
         let n = input.len();
         let sign = if forward { -1.0 } else { 1.0 };
@@ -175,7 +224,7 @@ mod ref_fft {
         for (pass, &axis) in dims.iter().enumerate() {
             let n = sizes[axis];
             let num_lines = total / n;
-            let pass_scale = if pass + 1 == dims.len() { scale } else { 1.0 };
+            let pass_scale = if pass == 0 { scale } else { 1.0 };
             for line in 0..num_lines {
                 let (in_base, out_base) = if pass == 0 {
                     line_offsets(line, &sizes, axis, &in_strides, &out_strides)
@@ -203,13 +252,26 @@ mod ref_fft {
                     };
                     buf.push(v);
                 }
-                let res = dft_1d(&buf, forward);
+                // A wider out tensor preserves every bit of the single-precision
+                // transform. Pair symmetric terms before accumulating odd DFTs.
+                let res = if dtype == ScalarType::ComplexFloat {
+                    dft_float(&buf, forward)
+                } else {
+                    dft_1d(&buf, forward)
+                };
                 for (k, (r, i)) in res.into_iter().enumerate() {
                     write_complex(
                         out_ptr,
                         out_base + (k as isize) * out_strides[axis],
                         dtype,
-                        (r * pass_scale, i * pass_scale),
+                        if dtype == ScalarType::ComplexFloat {
+                            (
+                                (r as f32 * pass_scale as f32) as f64,
+                                (i as f32 * pass_scale as f32) as f64,
+                            )
+                        } else {
+                            (r * pass_scale, i * pass_scale)
+                        },
                     );
                 }
             }
@@ -248,7 +310,7 @@ mod ref_fft {
             acc *= in_sizes[d] as isize;
         }
         let in_ptr = locked.ptr(1).get() as *const u8;
-        for idx in 0..total {
+        for (idx, slot) in buf.iter_mut().enumerate() {
             let mut rem = idx;
             let mut in_off = 0isize;
             for d in (0..in_sizes.len()).rev() {
@@ -256,9 +318,10 @@ mod ref_fft {
                 rem /= in_sizes[d];
                 in_off += (c as isize) * in_strides[d];
             }
-            buf[idx] = (read_real(in_ptr, in_off, in_dtype, in_neg), 0.0);
+            *slot = (read_real(in_ptr, in_off, in_dtype, in_neg), 0.0);
         }
-        for &axis in dims {
+        let (&last, rest) = dims.split_last().unwrap();
+        for &axis in std::iter::once(&last).chain(rest) {
             let n = in_sizes[axis];
             let num_lines = total / n;
             let step = c_strides[axis] as usize;
@@ -266,7 +329,11 @@ mod ref_fft {
                 let (base, _) = line_offsets(line, &in_sizes, axis, &c_strides, &c_strides);
                 let base = base as usize;
                 let line_in: Vec<_> = (0..n).map(|k| buf[base + k * step]).collect();
-                let res = dft_1d(&line_in, true);
+                let res = if in_dtype == ScalarType::Float {
+                    dft_float(&line_in, true)
+                } else {
+                    dft_1d(&line_in, true)
+                };
                 for (k, v) in res.into_iter().enumerate() {
                     buf[base + k * step] = v;
                 }
@@ -286,6 +353,7 @@ mod ref_fft {
                 out_off += (c as isize) * out_strides[d];
             }
             let (r, i) = buf[src_idx];
+            let scale = if in_dtype == ScalarType::Float { scale as f32 as f64 } else { scale };
             write_complex(out_ptr, out_off, out_dtype, (r * scale, i * scale));
         }
         Ok(())
@@ -327,7 +395,7 @@ mod ref_fft {
             acc *= in_sizes[d] as isize;
         }
         let in_ptr = locked.ptr(1).get() as *const u8;
-        for idx in 0..in_total {
+        for (idx, slot) in buf.iter_mut().enumerate() {
             let mut rem = idx;
             let mut in_off = 0isize;
             for d in (0..in_sizes.len()).rev() {
@@ -335,7 +403,7 @@ mod ref_fft {
                 rem /= in_sizes[d];
                 in_off += (c as isize) * in_strides[d];
             }
-            buf[idx] = read_complex(in_ptr, in_off, in_dtype, in_conj, in_neg);
+            *slot = read_complex(in_ptr, in_off, in_dtype, in_conj, in_neg);
         }
         for &axis in &dims[..dims.len() - 1] {
             let n = in_sizes[axis];

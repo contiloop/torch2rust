@@ -409,44 +409,52 @@ pub(crate) fn transform(
             ));
         }
     };
-    let result = match kind {
+    // Dispatch out variants directly so autograd sees the actual out argument.
+    let c2c = |x: &Tensor, axes: &[i64]| match out {
+        Some(out) => ops::_fft_c2c_out::call(x, axes, scale, forward, out),
+        None => ops::_fft_c2c::call(x, axes, scale, forward),
+    };
+    let c2r = |x: &Tensor, axes: &[i64]| match out {
+        Some(out) => ops::_fft_c2r_out::call(x, axes, scale, last_size, out),
+        None => ops::_fft_c2r::call(x, axes, scale, last_size),
+    };
+    let conjugate = |x: &Tensor| match out {
+        Some(out) => {
+            torch_check!(
+                out.dtype() == x.dtype(),
+                "Found dtype {:?} but expected {:?}",
+                out.dtype(),
+                x.dtype()
+            );
+            // SpectralOps.cpp calls the native conjugate helper here. The
+            // dispatcher wrapper would reject PyTorch's differentiable copy.
+            super::unary_ops::conj_physical_out(x, out)
+        }
+        None => ops::conj::call(x),
+    };
+    match kind {
         Hfft => {
             let (&last, rest) = dims.split_last().unwrap();
             let tmp = if rest.is_empty() { x } else { ops::_fft_c2c::call(&x, rest, scale, true)? };
-            ops::_fft_c2r::call(&ops::conj::call(&tmp)?, &[last], scale, last_size)?
+            c2r(&ops::conj::call(&tmp)?, &[last])
         }
-        Irfft => ops::_fft_c2r::call(&x, &dims, scale, last_size)?,
+        Irfft => c2r(&x, &dims),
         Ihfft => {
             let (&last, rest) = dims.split_last().unwrap();
             let tmp = ops::_fft_r2c::call(&x, &[last], scale, true)?;
             if rest.is_empty() {
-                ops::conj::call(&tmp)?
+                conjugate(&tmp)
             } else {
-                ops::_fft_c2c::call(&ops::conj_physical::call(&tmp)?, rest, scale, false)?
+                c2c(&ops::conj_physical::call(&tmp)?, rest)
             }
         }
-        _ if real_input => {
-            let tmp = ops::_fft_r2c::call(&x, &dims, scale, onesided)?;
-            if forward { tmp } else { ops::conj::call(&tmp)? }
-        }
-        _ => ops::_fft_c2c::call(&x, &dims, scale, forward)?,
-    };
-    if let Some(out) = out {
-        // A one-dimensional inverse of real data uses conj_physical.out, which
-        // requires an exact dtype match even when copy_ could cast the result.
-        if real_input && !forward && dims.len() == 1 {
-            torch_check!(
-                out.dtype() == result.dtype(),
-                "Found dtype {:?} but expected {:?}",
-                out.dtype(),
-                result.dtype()
-            );
-        }
-        resize_output(out, &result.sizes())?;
-        ops::copy_::call(out, &result, false)?;
-        return Ok(out.shallow_clone());
+        _ if real_input && !forward => conjugate(&ops::_fft_r2c::call(&x, &dims, scale, false)?),
+        _ if real_input => match out {
+            Some(out) => ops::_fft_r2c_out::call(&x, &dims, scale, onesided, out),
+            None => ops::_fft_r2c::call(&x, &dims, scale, onesided),
+        },
+        _ => c2c(&x, &dims),
     }
-    Ok(result)
 }
 
 pub(crate) fn shift(x: &Tensor, dim: Option<&[i64]>, inverse: bool) -> Result<Tensor> {
