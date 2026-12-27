@@ -197,3 +197,31 @@ fn nearest1d_out_preserves_every_gap_of_the_destination() {
         }
     }
 }
+
+/// The original CPU fallback dereferences host pointers, so never run it
+/// with PyTorch GPU tensors. The Rust entry points use device operators.
+#[test]
+fn grid_fallback_uses_device_memory() {
+    use torch2rust_aten::{Tensor, ops};
+    let Some(device) = common::gpu() else { return };
+    let _guard = calls::turn();
+    let x = Tensor::from_slice(&(0..32).map(|v| v as f32).collect::<Vec<_>>(), [1, 2, 4, 4]);
+    let grid = Tensor::from_slice(
+        &[-0.375f32, 0.125, 0.625, -0.875, 0.25, 0.5, -0.25, -0.125],
+        [1, 2, 2, 2],
+    );
+    let g = Tensor::from_slice(&[1f32, -2., 3., 4., -1., 2., 3., -4.], [1, 2, 2, 2]);
+    let run = |x: &Tensor, grid: &Tensor, g: &Tensor| {
+        let y = ops::_grid_sampler_2d_cpu_fallback::call(x, grid, 0, 0, false).unwrap();
+        let (dx, dg) =
+            ops::_grid_sampler_2d_cpu_fallback_backward::call(g, x, grid, 0, 0, false).unwrap();
+        [y, dx, dg]
+    };
+    let expected = run(&x, &grid, &g);
+    let actual = run(&x.to(device), &grid.to(device), &g.to(device));
+    for (a, b) in actual.iter().zip(&expected) {
+        assert_eq!(a.device(), device);
+        assert_eq!(a.sizes(), b.sizes());
+        assert_eq!(a.to_vec::<f32>(), b.to_vec::<f32>());
+    }
+}

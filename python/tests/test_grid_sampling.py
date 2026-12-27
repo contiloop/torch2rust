@@ -133,3 +133,21 @@ def test_strided_grid_and_input(rank):
         grid = (grid / 5 - 1).transpose(-3, -1)
         return lib.nn.functional.grid_sample(x, grid, padding_mode="reflection", align_corners=True)
     compare(run(torch), run(torch2rust), "cpu")
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float16", "bfloat16"])
+@pytest.mark.parametrize("name", ["grid_sampler", "grid_sampler_3d"])
+def test_overlapping_volume_gradients(dtype, name):
+    """Several output positions contribute to the same input voxel."""
+    def run(lib):
+        typ = getattr(lib, dtype)
+        x = lib.arange(128, dtype=typ).reshape(1, 2, 4, 4, 4).requires_grad_()
+        grid = lib.tensor([-0.375, 0.125, 0.625, -0.875] * 6, dtype=typ).reshape(1, 2, 2, 2, 3)
+        grid.requires_grad_()
+        y = getattr(lib, name)(x, grid, 0, 0, False)
+        weights = [((i * 37 + 11) % 19 - 9) / 4.5 for i in range(y.numel())]
+        y.backward(lib.tensor(weights, dtype=typ).reshape(y.shape))
+        return x.grad, grid.grad
+
+    for ref, value in zip(run(torch), run(torch2rust), strict=True):
+        compare(ref, value, "cpu")

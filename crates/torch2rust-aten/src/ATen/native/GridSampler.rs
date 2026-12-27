@@ -339,11 +339,23 @@ fn volume_grid_gradient(plan: &Plan, x: &Tensor, grad: &Tensor) -> Result<Vec<Te
                         term = term.try_mul(&tap.factors[0])?;
                     }
                 }
-                let term = term.try_mul(&g)?;
-                *total = if corner & (1 << d) == 0 {
-                    total.try_sub(&term)?
+                let subtract = corner & (1 << d) == 0;
+                // The ARM CPU build contracts the final product with the
+                // addition for full precision. Half and bfloat round twice.
+                *total = if cfg!(target_arch = "aarch64")
+                    && x.device().is_cpu()
+                    && !dtype.is_reduced_floating_type()
+                {
+                    ops::addcmul::call(
+                        total,
+                        &term,
+                        &g,
+                        if subtract { (-1).into() } else { 1.into() },
+                    )?
+                } else if subtract {
+                    total.try_sub(&term.try_mul(&g)?)?
                 } else {
-                    total.try_add(&term)?
+                    total.try_add(&term.try_mul(&g)?)?
                 };
             }
             corner += 1;
@@ -367,25 +379,49 @@ pub fn backward<const N: usize>(
 ) -> Result<(Option<Tensor>, Option<Tensor>)> {
     let plan = Plan::new(N, x, grid, mode, padding, align, true)?;
     let grad = plan.grad(g)?;
-    let mut dx = mask[0].then(|| zeros(&plan.input)).transpose()?;
-    let scalar_volume = N == 3 && mode == 0 && x.dtype().is_reduced_floating_type();
-    let mut dg = if scalar_volume {
+    let volume = N == 3 && mode == 0;
+    let mut dg = if volume {
         volume_grid_gradient(&plan, x, &grad)?
     } else {
         (0..N).map(|_| zeros(&channel_sum(&grad)?)).collect::<Result<Vec<_>>>()?
     };
-    plan.each(x, |p| {
-        if let Some(v) = &mut dx {
-            *v = ops::scatter_add::call(v, 2, &p.index, &grad.try_mul(&p.weight(&[])?)?)?;
-        }
-        if mode != 1 && !scalar_volume {
-            let value = p.read(&plan.input)?.try_mul(&grad)?;
-            for (d, v) in dg.iter_mut().enumerate() {
-                *v = v.try_add(&channel_sum(&value.try_mul(&p.weight(&[d])?)?)?)?;
+    // The CPU kernel visits output positions in spatial order and, at each
+    // position, adds its eight corners in x-fastest order. Stacking the
+    // corners last preserves that order even for repeated destinations.
+    let ordered = volume && mask[0] && x.device().is_cpu();
+    let mut indices = Vec::new();
+    let mut contributions = Vec::new();
+    let mut dx = mask[0].then(|| zeros(&plan.input)).transpose()?;
+    let upstream = if ordered { grad.try_to(x.dtype())? } else { grad.shallow_clone() };
+    if mask[0] || !volume {
+        plan.each(x, |p| {
+            if let Some(v) = &mut dx {
+                let src = upstream.try_mul(&p.weight(&[])?)?;
+                if ordered {
+                    contributions.push(src);
+                    indices.push(p.index.shallow_clone());
+                } else {
+                    *v = ops::scatter_add::call(v, 2, &p.index, &src)?;
+                }
             }
-        }
-        Ok(())
-    })?;
+            if mode != 1 && !volume {
+                let value = p.read(&plan.input)?.try_mul(&grad)?;
+                for (d, v) in dg.iter_mut().enumerate() {
+                    *v = v.try_add(&channel_sum(&value.try_mul(&p.weight(&[d])?)?)?)?;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    if ordered && let Some(v) = &mut dx {
+        let interleave = |ts: &[Tensor]| ops::flatten::call(&ops::stack::call(ts, -1)?, 2, 3);
+        *v = ops::scatter_add::call(
+            &v.try_to(x.dtype())?,
+            2,
+            &interleave(&indices)?,
+            &interleave(&contributions)?,
+        )?;
+    }
     let dx = dx.map(|v| ops::reshape::call(&v.try_to(x.dtype())?, &x.sizes())).transpose()?;
     Ok((dx, Some(grid_result(&dg, grid)?)))
 }
