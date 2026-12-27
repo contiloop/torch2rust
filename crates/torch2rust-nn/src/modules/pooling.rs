@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/pooling.py (missing: LPPool)
+//   ported  torch/nn/modules/pooling.py
 //   merged  torch/csrc/api/include/torch/nn/modules/pooling.h
 //   merged  torch/csrc/api/include/torch/nn/options/pooling.h
 //   merged  torch/csrc/api/src/nn/modules/pooling.cpp
@@ -532,3 +532,45 @@ macro_rules! fractional_layer {
 }
 fractional_layer!(FractionalMaxPool2d, 2);
 fractional_layer!(FractionalMaxPool3d, 3);
+
+macro_rules! lp_layer {
+    ($name:ident,$n:literal) => {
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $name {
+            pub norm_type: f64,
+            pub kernel_size: Size<$n>,
+            pub stride: Option<Size<$n>>,
+            pub ceil_mode: bool,
+        }
+        impl $name {
+            pub fn new(norm_type: f64, kernel_size: impl Into<Size<$n>>) -> Self {
+                Self { norm_type, kernel_size: kernel_size.into(), stride: None, ceil_mode: false }
+            }
+            fn extra_repr(&self) -> String {
+                let stride = self.stride.map_or_else(|| "None".to_owned(), |s| s.to_string());
+                format!(
+                    "norm_type={}, kernel_size={}, stride={stride}, ceil_mode={}",
+                    super::python_float(self.norm_type),
+                    self.kernel_size,
+                    python_bool(self.ceil_mode)
+                )
+            }
+        }
+        impl Forward<&Tensor> for $name {
+            type Output = Tensor;
+            fn try_forward(&self, x: &Tensor) -> Result<Tensor> {
+                functional::try_lp_pool(
+                    x,
+                    self.norm_type,
+                    self.kernel_size,
+                    self.stride,
+                    self.ceil_mode,
+                )
+            }
+        }
+    };
+}
+lp_layer!(LPPool1d, 1);
+lp_layer!(LPPool2d, 2);
+lp_layer!(LPPool3d, 3);

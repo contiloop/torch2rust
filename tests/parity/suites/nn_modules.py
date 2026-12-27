@@ -249,6 +249,7 @@ def volume_and_signal_poolings():
     for dtype in FLOATS:
         for rank, shape in [(1, (2, 3, 7)), (2, (2, 3, 5, 7)), (3, (1, 2, 4, 5, 6))]:
             tensors = {"input": normal(*shape, dtype=dtype)}
+            yield case("module", f"LPPool{rank}d", {"norm_type": 2.0, "kernel_size": 2}, tensors, ["input"])
             for reduction in ("Max", "Avg"):
                 if rank != 2:
                     yield case("module", f"{reduction}Pool{rank}d", {"kernel_size": 2}, tensors, ["input"])

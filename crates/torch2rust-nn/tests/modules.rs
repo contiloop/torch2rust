@@ -14,7 +14,7 @@ use torch2rust_nn::functional as F;
 use torch2rust_nn::modules::padding::*;
 use torch2rust_nn::{
     AdaptiveAvgPool1d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AdaptiveMaxPool3d,
-    AvgPool1d, AvgPool3d, MaxPool1d, MaxPool3d,
+    AvgPool1d, AvgPool3d, LPPool1d, LPPool2d, LPPool3d, MaxPool1d, MaxPool3d,
 };
 use torch2rust_nn::{
     AdaptiveAvgPool2d, AlphaDropout, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss,
@@ -250,6 +250,7 @@ macro_rules! any_modules {
 any_modules! {
     ConstantPad1d ReflectionPad1d ReplicationPad1d CircularPad1d ZeroPad1d ConstantPad2d ReflectionPad2d ReplicationPad2d CircularPad2d ZeroPad2d ConstantPad3d ReflectionPad3d ReplicationPad3d CircularPad3d ZeroPad3d
     Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Fold Unfold Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
+    LPPool1d LPPool2d LPPool3d
     AvgPool1d AvgPool3d MaxPool1d MaxPool3d AdaptiveAvgPool1d AdaptiveAvgPool3d AdaptiveMaxPool1d AdaptiveMaxPool2d AdaptiveMaxPool3d
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     InstanceNorm1d InstanceNorm2d InstanceNorm3d RMSNorm LocalResponseNorm
@@ -320,6 +321,18 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
             let (inputs, outputs) = (channels("in_channels"), channels("out_channels"));
             Box::new(Conv2d::try_new_opts(inputs, outputs, size, opts)?)
         }
+        "LPPool1d" => Box::new(LPPool1d::new(
+            options.json["norm_type"].as_f64().unwrap(),
+            options.integer("kernel_size").unwrap(),
+        )),
+        "LPPool2d" => Box::new(LPPool2d::new(
+            options.json["norm_type"].as_f64().unwrap(),
+            options.integer("kernel_size").unwrap(),
+        )),
+        "LPPool3d" => Box::new(LPPool3d::new(
+            options.json["norm_type"].as_f64().unwrap(),
+            options.integer("kernel_size").unwrap(),
+        )),
         "AvgPool1d" => Box::new(AvgPool1d::new(options.integer("kernel_size").unwrap())),
         "AvgPool3d" => Box::new(AvgPool3d::new(options.integer("kernel_size").unwrap())),
         "MaxPool1d" => Box::new(MaxPool1d::new(options.integer("kernel_size").unwrap())),

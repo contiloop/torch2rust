@@ -889,3 +889,72 @@ functions! {
             &opts.dilation.each(), &opts.padding.each(), &opts.stride.each())
     }
 }
+
+/// PyTorch applies the power before averaging. In particular, the sign and
+/// ReLU after averaging give a zero derivative at an all-zero window.
+pub fn try_lp_pool<const N: usize>(
+    input: &Tensor,
+    norm_type: impl Into<Scalar>,
+    kernel_size: Size<N>,
+    stride: Option<Size<N>>,
+    ceil_mode: bool,
+) -> Result<Tensor> {
+    let k = kernel_size.each();
+    let s = stride.unwrap_or(kernel_size).each();
+    let exponent = norm_type.into();
+    let power = input.try_pow(exponent)?;
+    let norm_type = exponent.try_to_double()?;
+    let average = match N {
+        1 => ops::avg_pool1d::call(&power, &k, &s, &[0], ceil_mode, true)?,
+        2 => ops::avg_pool2d::call(&power, &k, &s, &[0], ceil_mode, true, None)?,
+        3 => ops::avg_pool3d::call(&power, &k, &s, &[0], ceil_mode, true, None)?,
+        _ => {
+            return Err(torch_error!(
+                Value,
+                "lp_pool requires one, two or three spatial dimensions"
+            ));
+        }
+    };
+    // lp_pool1d multiplies by kernel_size itself, unlike the unpacked
+    // products in lp_pool2d and lp_pool3d.
+    if N == 1 && matches!(kernel_size, Size::Each(_)) {
+        return Err(torch_error!(
+            Type,
+            "mul(): argument 'other' (position 1) must be Tensor, not tuple"
+        ));
+    }
+    torch_check_value!(norm_type != 0., "division by zero");
+    let count = k
+        .into_iter()
+        .try_fold(1_i64, i64::checked_mul)
+        .ok_or_else(|| torch_error!(Runtime, "pooling window size overflow"))?;
+    let signed = average.try_sign()?.try_mul(&average.try_abs()?.try_relu()?)?;
+    signed.try_mul_scalar(count)?.try_pow(1. / norm_type)
+}
+
+macro_rules! lp_functions {
+    ($name:ident,$try_name:ident,$n:literal) => {
+        pub fn $try_name(
+            input: &Tensor,
+            norm_type: impl Into<Scalar>,
+            kernel_size: impl Into<Size<$n>>,
+            stride: Option<Size<$n>>,
+            ceil_mode: bool,
+        ) -> Result<Tensor> {
+            try_lp_pool(input, norm_type, kernel_size.into(), stride, ceil_mode)
+        }
+        pub fn $name(
+            input: &Tensor,
+            norm_type: impl Into<Scalar>,
+            kernel_size: impl Into<Size<$n>>,
+            stride: Option<Size<$n>>,
+            ceil_mode: bool,
+        ) -> Tensor {
+            $try_name(input, norm_type, kernel_size, stride, ceil_mode)
+                .unwrap_or_else(|e| panic!("{e}"))
+        }
+    };
+}
+lp_functions!(lp_pool1d, try_lp_pool1d, 1);
+lp_functions!(lp_pool2d, try_lp_pool2d, 2);
+lp_functions!(lp_pool3d, try_lp_pool3d, 3);

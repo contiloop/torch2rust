@@ -65,6 +65,9 @@ fields! {
         in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
         bias
     }
+    LPPool1d { norm_type, kernel_size, stride, ceil_mode }
+    LPPool2d { norm_type, kernel_size, stride, ceil_mode }
+    LPPool3d { norm_type, kernel_size, stride, ceil_mode }
     MaxUnpool1d { kernel_size, stride, padding }
     MaxUnpool2d { kernel_size, stride, padding }
     MaxUnpool3d { kernel_size, stride, padding }
@@ -381,6 +384,38 @@ fn required<T: Setting>(r: &PythonArgs, i: usize) -> PyResult<T> {
 }
 
 // Poolings.
+
+// Python keeps the original numeric object so repr distinguishes 2 from 2.0.
+fn lp_repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = r.self_object();
+    let mut fields = Vec::new();
+    for key in ["norm_type", "kernel_size", "stride", "ceil_mode"] {
+        fields.push(format!("{key}={}", layer.getattr(key)?.str()?));
+    }
+    fields.join(", ").into_bound_py_any(r.py())
+}
+
+macro_rules! lp_bindings {
+    ($layer:ident,$init:ident,$forward:ident) => {
+        fn $init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let norm_type = required(r, 0)?;
+            let kernel_size = required(r, 1)?;
+            let stride = Optional::read(r, 2, None)?;
+            let ceil_mode = Optional::read(r, 3, false)?;
+            finish(r, move || Ok(nn::$layer { norm_type, kernel_size, stride, ceil_mode }))?;
+            r.self_object().setattr("norm_type", r.required(0)?)?;
+            none(r.py())
+        }
+        fn $forward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let layer = nn::$layer::load(r.self_object())?;
+            let x = r.tensor(0)?;
+            crate::nn::functional::lp_result(r, layer.norm_type == 0., || layer.try_forward(&x))
+        }
+    };
+}
+lp_bindings!(LPPool1d, init_lp_pool1d, forward_lp_pool1d);
+lp_bindings!(LPPool2d, init_lp_pool2d, forward_lp_pool2d);
+lp_bindings!(LPPool3d, init_lp_pool3d, forward_lp_pool3d);
 
 fn init_max_unpool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let k = required(r, 0)?;
@@ -1402,6 +1437,22 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let mut methods = layer!(nn::FractionalMaxPool3d, forward_fractional_max_pool3d);
     methods.push(binding!(Class,c"__init__",["__init__(PyObject* kernel_size, PyObject* output_size=None, PyObject* output_ratio=None, PyObject* return_indices=False, Tensor? _random_samples=None)"],init_fractional_max_pool3d));
     pooling.add("FractionalMaxPool3d", module, "Fractional maximum pooling.", methods)?;
+    let base = pooling.add("_LPPoolNd", module, "Power-average pooling.", Vec::new())?;
+    pooling.add("LPPool1d",&base,"Power-average pooling.",vec![
+        binding!(Class,c"__init__",["__init__(PyObject* norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"],init_lp_pool1d),
+        binding!(Class,c"forward",["forward(Tensor input)"],forward_lp_pool1d),
+        binding!(Class,c"extra_repr",["extra_repr()"],lp_repr),
+    ])?;
+    pooling.add("LPPool2d",&base,"Power-average pooling.",vec![
+        binding!(Class,c"__init__",["__init__(PyObject* norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"],init_lp_pool2d),
+        binding!(Class,c"forward",["forward(Tensor input)"],forward_lp_pool2d),
+        binding!(Class,c"extra_repr",["extra_repr()"],lp_repr),
+    ])?;
+    pooling.add("LPPool3d",&base,"Power-average pooling.",vec![
+        binding!(Class,c"__init__",["__init__(PyObject* norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"],init_lp_pool3d),
+        binding!(Class,c"forward",["forward(Tensor input)"],forward_lp_pool3d),
+        binding!(Class,c"extra_repr",["extra_repr()"],lp_repr),
+    ])?;
     let upsampling = file("upsampling");
     let mut methods = layer!(nn::Upsample);
     methods.push(binding!(

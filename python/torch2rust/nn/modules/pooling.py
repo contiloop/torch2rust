@@ -12,6 +12,9 @@ from ..._C._modules import (
     AvgPool1d,
     AvgPool2d,
     AvgPool3d,
+    LPPool1d,
+    LPPool2d,
+    LPPool3d,
     MaxPool1d,
     MaxPool2d,
     MaxPool3d,
@@ -25,6 +28,7 @@ from ..._C._modules import (
     _AdaptiveAvgPoolNd,
     _AdaptiveMaxPoolNd,
     _AvgPoolNd,
+    _LPPoolNd,
     _MaxPoolNd,
     _MaxUnpoolNd,
 )

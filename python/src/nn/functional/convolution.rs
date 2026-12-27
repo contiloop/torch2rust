@@ -295,8 +295,60 @@ fn unfold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| functional::try_unfold_opts(&input, kernel, opts))
 }
 
+fn lp_pool<'py, const N: usize>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let x = r.tensor(0)?;
+    let p = r.get::<torch2rust_c10::Scalar>(1)?;
+    let kernel = Size::<N>::from_object(&r.required(2)?).map_err(|e| r.explain(2, e))?;
+    let stride = Optional::read(r, 3, None)?;
+    let ceil_mode = Optional::read(r, 4, false)?;
+    lp_result(r, p.equal(0i64), || functional::try_lp_pool(&x, p, kernel, stride, ceil_mode))
+}
+
+pub(super) fn lp_result<'py>(
+    r: &PythonArgs<'_, 'py>,
+    zero_power: bool,
+    run: impl FnOnce() -> torch2rust::Result<torch2rust::Tensor> + Send,
+) -> PyResult<Object<'py>> {
+    let result = r.call(run);
+    if zero_power
+        && result
+            .as_ref()
+            .is_err_and(|e| e.is_instance_of::<pyo3::exceptions::PyValueError>(r.py()))
+    {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+    }
+    result
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(
+            Torch,
+            c"lp_pool1d",
+            [
+                "lp_pool1d(Tensor input, Scalar norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"
+            ],
+            lp_pool::<1>,
+            "Apply power-average pooling."
+        ),
+        binding!(
+            Torch,
+            c"lp_pool2d",
+            [
+                "lp_pool2d(Tensor input, Scalar norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"
+            ],
+            lp_pool::<2>,
+            "Apply power-average pooling."
+        ),
+        binding!(
+            Torch,
+            c"lp_pool3d",
+            [
+                "lp_pool3d(Tensor input, Scalar norm_type, PyObject* kernel_size, PyObject* stride=None, PyObject* ceil_mode=False)"
+            ],
+            lp_pool::<3>,
+            "Apply power-average pooling."
+        ),
         binding!(
             Torch,
             c"grid_sample",

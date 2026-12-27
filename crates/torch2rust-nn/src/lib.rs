@@ -76,8 +76,9 @@ pub use modules::padding::*;
 pub use modules::pooling::{
     AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d,
     AdaptiveMaxPool3d, AvgPool1d, AvgPool1dOpts, AvgPool2d, AvgPool2dOpts, AvgPool3d,
-    AvgPool3dOpts, FractionalMaxPool2d, FractionalMaxPool3d, MaxPool1d, MaxPool1dOpts, MaxPool2d,
-    MaxPool2dOpts, MaxPool3d, MaxPool3dOpts, MaxUnpool1d, MaxUnpool2d, MaxUnpool3d,
+    AvgPool3dOpts, FractionalMaxPool2d, FractionalMaxPool3d, LPPool1d, LPPool2d, LPPool3d,
+    MaxPool1d, MaxPool1dOpts, MaxPool2d, MaxPool2dOpts, MaxPool3d, MaxPool3dOpts, MaxUnpool1d,
+    MaxUnpool2d, MaxUnpool3d,
 };
 pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
 pub use modules::transformer::{
