@@ -20,7 +20,7 @@ use torch2rust_aten::ops;
 /// `Parameter(data=None, requires_grad=True)`.
 fn new<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let class = r.required(0)?;
-    let class = class.cast::<PyType>()?;
+    let class = crate::autograd::python_variable_methods::check_subtype(&class)?;
     let data = r.optional_tensor(1)?;
     let opts = ParameterOpts { requires_grad: r.get(2)? };
     let parameter = without_gil(r.py(), || {

@@ -560,14 +560,8 @@ pub fn check_subtype<'a, 'py>(class: &'a Bound<'py, PyAny>) -> PyResult<&'a Boun
     let class = class
         .cast::<PyType>()
         .map_err(|_| error(format!("cls must be a type (got {})", type_name(class))))?;
-    if class.is_subclass(&crate::python_variable::tensor_base_class(class.py()))? {
-        return Ok(class);
-    }
-    Err(error(
-        "Creating a Tensor subclass from a class that does not inherit from Tensor is not possible. \
-         Make sure your class inherits from Tensor."
-            .to_owned(),
-    ))
+    crate::python_variable::check_tensor_class(class)?;
+    Ok(class)
 }
 
 /// The functions of the class that take no tensor in front.
