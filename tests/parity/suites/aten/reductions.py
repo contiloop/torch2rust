@@ -183,6 +183,14 @@ def integration():
 
 
 def distinct_values():
+    # CPU unique_consecutive alone uses the flat kernel for an explicit zero.
+    # Exercise the unrequested ATen outputs that Python hides.
+    vector = T([4], value=[2, 2, 1, 2])
+    for name in ("unique_dim", "unique_dim_consecutive", "unique_consecutive"):
+        for dim in (0, -1):
+            for inverse, counts in ((False, False), (True, False), (False, True), (True, True)):
+                yield call(name, "cpu", self=vector, dim=dim, return_inverse=inverse,
+                           return_counts=counts)
     for x in (T([]), T([0]), T([2, 3], value=[2, 2, 1, 2, 2, 1]), T([2, 0])):
         for inverse, counts in ((True, True), (False, False)):
             options = dict(self=x, return_inverse=inverse, return_counts=counts)

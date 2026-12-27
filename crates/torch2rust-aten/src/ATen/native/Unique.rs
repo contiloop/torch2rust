@@ -16,6 +16,18 @@ pub fn unique(x: &Tensor, _sorted: bool, inverse: bool) -> Result<(Tensor, Tenso
     Ok((values, inv))
 }
 
+pub fn unique_consecutive_cpu(
+    x: &Tensor,
+    inverse: bool,
+    counts: bool,
+    dim: Option<i64>,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    // Unique.cpp chooses its flat kernel before wrapping the dimension.
+    // An explicit -1 and unique_dim_consecutive always use the row kernel.
+    let dim = dim.filter(|&d| d != 0 || x.dim() != 1);
+    groups(x, dim, true, inverse, counts)
+}
+
 pub fn groups(
     x: &Tensor,
     dim: Option<i64>,
@@ -76,8 +88,7 @@ pub fn groups(
     let values = ops::reshape::call(&distinct, &shape)?;
     let values = if let Some(d) = dim { ops::movedim_int::call(&values, 0, d)? } else { values };
     // The CPU dim kernel always supplies both auxiliaries, even if hidden by Python.
-    let both =
-        dim.is_some() && x.device().is_cpu() && !(consecutive && x.dim() == 1 && dim == Some(0));
+    let both = dim.is_some() && x.device().is_cpu();
     let inv = if inverse || both {
         let groups = ops::cumsum::call(&flags, 0, long)?.try_sub_scalar(1)?;
         let inv = ops::empty_like::call(&groups, None, None, None, None, None)?;

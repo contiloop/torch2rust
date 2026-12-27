@@ -27,7 +27,7 @@ kernel_family! { reductions
         _unique: torch2rust_aten::native::unique::unique,
         _unique2: |x,_,inv,cnt| torch2rust_aten::native::unique::groups(x,None,false,inv,cnt),
         unique_dim: |x,d,_,inv,cnt| torch2rust_aten::native::unique::groups(x,Some(d),false,inv,cnt),
-        unique_consecutive: |x,inv,cnt,d| torch2rust_aten::native::unique::groups(x,d,true,inv,cnt),
+        unique_consecutive: torch2rust_aten::native::unique::unique_consecutive_cpu,
         unique_dim_consecutive: |x,d,inv,cnt| torch2rust_aten::native::unique::groups(x,Some(d),true,inv,cnt),
         median: |x| torch2rust_aten::native::sorting::median_all(x,false),
         nanmedian: |x| torch2rust_aten::native::sorting::median_all(x,true),

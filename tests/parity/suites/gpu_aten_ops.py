@@ -90,6 +90,17 @@ def run_call(call):
         return gpu
     if "error" in gpu or len(gpu["results"]) != len(cpu["results"]):
         return cpu | {"mps": "error"}
+    if call["op"] in ("unique_dim", "unique_dim_consecutive", "unique_consecutive") and "dim" in arguments:
+        # CPU Unique.cpp may populate both unrequested results. CUDA Unique.cu
+        # leaves them empty, as does MPS unique_dim. MPS consecutive instead
+        # allocates unwritten scalars. Use the sorted device kernel for those
+        # placeholders only, retaining every requested result of the actual call.
+        for i, flag in enumerate(("return_inverse", "return_counts"), 1):
+            if arguments.get(flag) is False:
+                empty = gpu if call["op"] == "unique_dim" else aten_ops.run_on(
+                    dict(call, op="unique_dim", device="cpu"), "mps"
+                )
+                cpu["results"][i] = gpu["results"][i] = empty["results"][i]
     for ours, theirs in zip(cpu["results"], gpu["results"]):
         key = "values" if "values" in ours else "value"
         a, b = (theirs[key], ours[key]) if key == "values" else ([theirs[key]], [ours[key]])
