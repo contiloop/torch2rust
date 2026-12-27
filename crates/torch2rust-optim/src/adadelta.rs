@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/adadelta.py (missing: standalone functional API, graph capture, sparse gradients)
+//   partial torch/optim/adadelta.py (missing: graph capture, sparse gradients)
 
 //! Dense Adadelta updates.
 

@@ -1,10 +1,3 @@
-torch.optim.adadelta.Optimizer
-torch.optim.adadelta.Tensor
-torch.optim.adadelta.adadelta
-torch.optim.adagrad.Adagrad.share_memory
-torch.optim.adagrad.Optimizer
-torch.optim.adagrad.Tensor
-torch.optim.adagrad.adagrad
 torch.optim.optimizer.Args
 torch.optim.optimizer.Indices
 torch.optim.optimizer.Kwargs
@@ -14,7 +7,4 @@ torch.optim.optimizer.Optimizer.profile_hook_step
 torch.optim.optimizer.RemovableHandle
 torch.optim.optimizer.StateDict
 torch.optim.optimizer.TensorListList
-torch.optim.rmsprop.Optimizer
-torch.optim.rmsprop.Tensor
-torch.optim.rmsprop.rmsprop
 torch.optim.sparse_adam

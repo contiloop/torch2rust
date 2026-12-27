@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/adagrad.py (missing: standalone functional API, share_memory, sparse gradients)
+//   partial torch/optim/adagrad.py (missing: sparse gradients)
 //   merged  torch/csrc/api/include/torch/optim/adagrad.h
 //   merged  torch/csrc/api/src/optim/adagrad.cpp
 
@@ -151,7 +151,34 @@ impl Algorithm for AdagradOpts {
     }
 
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
+        self.try_update_scaled(entries, None, None)
+    }
+}
+
+impl AdagradOpts {
+    pub fn update_scaled(
+        &self,
+        entries: &mut [Entry<AdaptiveState>],
+        grad_scale: Option<&Tensor>,
+        found_inf: Option<&Tensor>,
+    ) {
+        self.try_update_scaled(entries, grad_scale, found_inf).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Apply a functional update with optional mixed-precision scaling.
+    pub fn try_update_scaled(
+        &self,
+        entries: &mut [Entry<AdaptiveState>],
+        grad_scale: Option<&Tensor>,
+        found_inf: Option<&Tensor>,
+    ) -> Result<()> {
         crate::optimizer::check_implementation(self.differentiable, self.foreach, self.fused)?;
+        if self.fused != Some(true) && (grad_scale.is_some() || found_inf.is_some()) {
+            return Err(torch2rust_c10::torch_error!(
+                Assertion,
+                "Expected grad_scale and found_inf to be None"
+            ));
+        }
         for entry in entries {
             let p = entry.param;
             check_mode(Self::NAME, self.foreach, self.differentiable, false, p)?;
@@ -166,20 +193,25 @@ impl Algorithm for AdagradOpts {
                         "`fused` does not support sparse grad or complex param"
                     ));
                 }
+                let scale = grad_scale.map(|x| x.try_to(p.device())).transpose()?;
+                let overflow = found_inf.map(|x| x.try_to(p.device())).transpose()?;
                 let step = state.advance()?;
                 ops::_fused_adagrad_::call(
                     std::slice::from_ref(p),
                     std::slice::from_ref(&entry.grad),
                     std::slice::from_ref(sum),
-                    &[step],
+                    std::slice::from_ref(&step),
                     self.lr,
                     self.lr_decay,
                     self.weight_decay,
                     self.eps,
                     self.maximize,
-                    None,
-                    None,
+                    scale.as_ref(),
+                    overflow.as_ref(),
                 )?;
+                if let Some(flag) = overflow {
+                    ops::sub_::call(&step, &flag, 1.into())?;
+                }
                 continue;
             }
             let step = state.advance()?.try_item()?.to::<f64>()?;

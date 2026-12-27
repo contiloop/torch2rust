@@ -17,6 +17,7 @@ mod dataset;
 mod fetch;
 mod sampler;
 mod shared_memory;
+pub(crate) use shared_memory::share_storage;
 mod worker;
 
 use crate::binding::{Binding, Object, binding};

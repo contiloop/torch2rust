@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/rmsprop.py (missing: standalone functional API, graph capture, sparse gradients)
+//   partial torch/optim/rmsprop.py (missing: graph capture, sparse gradients)
 //   merged  torch/csrc/api/include/torch/optim/rmsprop.h
 //   merged  torch/csrc/api/src/optim/rmsprop.cpp
 

@@ -119,19 +119,8 @@ fn tensor_on(
     dtype: ScalarType,
     is_noted: bool,
 ) -> torch2rust::Result<Tensor> {
-    let (address, nbytes) = (mapping.data, mapping.nbytes);
-    let release = move || {
-        if is_noted {
-            segments().remove(&address.addr());
-        }
-        drop(mapping);
-    };
-    let release = ReleaseOnce(release);
-    // SAFETY: the memory is mapped until the storage calls `release`. The process that has sent it does
-    // not touch it any more.
-    let data = unsafe {
-        DataPtr::external(address.cast(), nbytes, DeviceType::CPU.into(), move || release.call())
-    };
+    let nbytes = mapping.nbytes;
+    let data = mapped_data(mapping, is_noted);
     let storage = Storage::new(nbytes, data, None, false)?;
     let keys = compute_dispatch_key(Some(dtype), None, None)?;
     let mut tensor = TensorImpl::new(storage, keys.into(), dtype);
@@ -203,4 +192,51 @@ pub fn tensor_in(file: OwnedFd, size: &[i64], dtype: ScalarType) -> torch2rust::
     // The mapping stays without the file, so the number of open files does not grow with the batches.
     drop(file);
     tensor_on(mapping, size, dtype, false)
+}
+
+fn mapped_data(mapping: Mapping, is_noted: bool) -> DataPtr {
+    let (address, nbytes) = (mapping.data, mapping.nbytes);
+    let release = move || {
+        if is_noted {
+            segments().remove(&address.addr());
+        }
+        drop(mapping);
+    };
+    let release = ReleaseOnce(release);
+    // SAFETY: the mapping remains live until release. New segments are private until
+    // publication and received segments are no longer written by the sender.
+    unsafe {
+        DataPtr::external(address.cast(), nbytes, DeviceType::CPU.into(), move || release.call())
+    }
+}
+
+/// Move an owned CPU accumulator into a shared mapping. Replacing the data under
+/// the storage lock keeps all existing tensor views attached to the same bytes.
+pub(crate) fn share_storage(tensor: &Tensor) -> torch2rust::Result<()> {
+    use torch2rust_c10::{Access, allocator::default_copy_data, lock_storages};
+    let storage = tensor.try_storage()?;
+    if !storage.device().is_cpu() {
+        return Ok(());
+    }
+    let mut guard = lock_storages([(&storage, Access::Write)])?;
+    let n = storage.nbytes();
+    let src = guard.data_ptr(&storage)?;
+    if n == 0 || segments().contains_key(&src.get().addr()) {
+        return Ok(());
+    }
+    // A NumPy or DLPack export can retain a pointer. Never replace pinned storage.
+    torch2rust_c10::torch_check!(
+        storage.resizable(),
+        "Cannot share non-resizable accumulator storage"
+    );
+    let file = new_segment(n)?;
+    let mapping = Mapping::new(&file, n)?;
+    segments().insert(mapping.data.addr(), file);
+    let mut data = mapped_data(mapping, true);
+    default_copy_data(&mut data, src, n)?;
+    let old = guard.set_data_ptr(&storage, data, n)?;
+    storage.set_resizable(false);
+    drop(guard);
+    drop(old);
+    Ok(())
 }

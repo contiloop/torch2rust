@@ -113,9 +113,10 @@ pub fn tensor_to_numpy<'py>(
     })?;
     let storage = tensor.try_storage().or_raise()?;
     let size = tensor.itemsize();
-    let start = address(py, &storage)? + tensor.storage_offset() as usize * size;
-    // The array would not notice if the memory moved.
+    // Pin before reading the address. Another thread may move an Adagrad accumulator
+    // to shared memory while address() releases the GIL.
     storage.set_resizable(false);
+    let start = address(py, &storage)? + tensor.storage_offset() as usize * size;
     let interface = PyDict::new(py);
     interface.set_item("version", 3)?;
     interface.set_item("shape", PyTuple::new(py, tensor.sizes())?)?;

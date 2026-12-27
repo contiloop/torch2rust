@@ -581,14 +581,16 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         OPTIMIZER.get(py),
         methods!(AdadeltaOpts),
     )?;
-    add_class(
-        module,
-        "Adagrad",
-        "adagrad",
-        "Adagrad optimizer.",
-        OPTIMIZER.get(py),
-        methods!(AdagradOpts),
-    )?;
+    add_class(module, "Adagrad", "adagrad", "Adagrad optimizer.", OPTIMIZER.get(py), {
+        let mut methods = methods!(AdagradOpts);
+        methods.push(binding!(
+            Class,
+            c"share_memory",
+            ["share_memory()"],
+            crate::optim::functional::adaptive::share_memory
+        ));
+        methods
+    })?;
     add_class(
         module,
         "RMSprop",

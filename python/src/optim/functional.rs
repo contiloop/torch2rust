@@ -15,10 +15,20 @@ use torch2rust::{Dict, IValue, Tensor};
 use torch2rust_optim::Algorithm;
 use torch2rust_optim::optimizer::{Entry, ParamState};
 
+pub(super) mod adaptive;
+
 fn apply<'py, A: Algorithm>(
     r: &PythonArgs<'_, 'py>,
     opts: A,
     keys: &[&str],
+) -> PyResult<Object<'py>> {
+    apply_with::<A>(r, keys, |entries| opts.update(entries))
+}
+
+fn apply_with<'py, A: Algorithm>(
+    r: &PythonArgs<'_, 'py>,
+    keys: &[&str],
+    update: impl FnOnce(&mut [Entry<'_, A::State>]) -> torch2rust::Result<()> + Send,
 ) -> PyResult<Object<'py>> {
     let params: Vec<Tensor> = r.get(0)?;
     let grads: Vec<Tensor> = r.get(1)?;
@@ -39,14 +49,25 @@ fn apply<'py, A: Algorithm>(
     let mut buffers: Vec<Vec<Tensor>> = keys
         .iter()
         .enumerate()
-        .map(
-            |(i, &key)| {
-                if key == "mu_product" { scalars(i + 2, "mu_products") } else { r.get(i + 2) }
-            },
-        )
+        .map(|(i, &key)| {
+            if key.is_empty() {
+                Ok(Vec::new())
+            } else if key == "mu_product" {
+                scalars(i + 2, "mu_products")
+            } else {
+                r.get(i + 2)
+            }
+        })
         .collect::<PyResult<_>>()?;
     buffers.push(steps);
-    if grads.len() < params.len() || buffers.iter().any(|b| b.len() < params.len()) {
+    if grads.len() < params.len()
+        || keys
+            .iter()
+            .copied()
+            .chain(["step"])
+            .zip(&buffers)
+            .any(|(k, b)| !k.is_empty() && b.len() < params.len())
+    {
         return Err(PyIndexError::new_err("list index out of range"));
     }
     without_gil(r.py(), || {
@@ -54,11 +75,19 @@ fn apply<'py, A: Algorithm>(
         for i in 0..params.len() {
             let mut dict = Dict::with_capacity(buffers.len());
             for (key, values) in keys.iter().copied().chain(["step"]).zip(&buffers) {
-                dict.insert(key, &values[i]);
+                if !key.is_empty() {
+                    dict.insert(key, &values[i]);
+                }
             }
             states.push(Some(A::State::from_own_dict(&dict)?));
         }
-        run(opts, &params, grads, &mut states)
+        let mut entries: Vec<_> = params
+            .iter()
+            .zip(grads)
+            .zip(&mut states)
+            .map(|((param, grad), state)| Entry { param, grad, state })
+            .collect();
+        update(&mut entries)
     })?;
     Ok(r.py().None().into_bound(r.py()))
 }
@@ -249,6 +278,7 @@ fn radam<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    adaptive::init(module)?;
     for binding in [
         binding!(
             Torch,
