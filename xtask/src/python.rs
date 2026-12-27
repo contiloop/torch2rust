@@ -6,9 +6,14 @@ use crate::util::{files_under, root, run as sh};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn target() -> PathBuf {
+    let dir = std::env::var_os("CARGO_TARGET_DIR").filter(|d| !d.is_empty());
+    root().join(dir.unwrap_or_else(|| "target".into()))
+}
+
 /// The folder for `PYTHONPATH`. The package for the tests is slower, so it has a folder of its own.
 pub fn folder(is_debug: bool) -> PathBuf {
-    root().join(if is_debug { "target/python-debug" } else { "target/python" })
+    target().join(if is_debug { "python-debug" } else { "python" })
 }
 
 /// Options: `--debug` builds with the profile of the tests, which takes less time but gives slow
@@ -28,8 +33,7 @@ pub fn run(options: &[&str]) -> Result<(), String> {
     sh("cargo", &args)?;
     let extension = if cfg!(target_os = "macos") { "dylib" } else { "so" };
     let profile = if is_debug { "debug" } else { "release" };
-    let target = std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into());
-    let library = root().join(target).join(format!("{profile}/lib_C.{extension}"));
+    let library = target().join(format!("{profile}/lib_C.{extension}"));
     let package = folder(is_debug).join("torch2rust");
     if package.exists() {
         std::fs::remove_dir_all(&package).map_err(|e| format!("{}: {e}", package.display()))?;

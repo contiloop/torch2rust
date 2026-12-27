@@ -56,6 +56,13 @@ pub fn run(part: Option<&str>) -> Result<(), String> {
         // The examples in the documentation are compiled one by one, which takes long as well.
         let mut examples = Command::new("cargo");
         examples.args(["test", "--no-fail-fast", "--workspace", "--doc"]).current_dir(root());
+        // Documentation is one of several concurrent test programs.
+        if std::env::var_os("TORCH2RUST_TEST_JOBS").is_some()
+            && let Ok(jobs) = std::env::var("CARGO_BUILD_JOBS")
+            && let Ok(count) = jobs.parse::<usize>()
+        {
+            examples.env("CARGO_BUILD_JOBS", count.clamp(1, CORES_PER_PROGRAM).to_string());
+        }
         programs.insert(0, Program { name: "documentation".to_owned(), command: examples });
     }
     if part != Some("rust") {

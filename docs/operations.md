@@ -65,11 +65,13 @@ Linux host with its build prerequisites. This step only compiles the GPU and aut
 .venv/bin/python xtask/parallel.py --parts rust python checks cuda-build linking training
 ```
 
-The runner uses process affinity and cgroup v2 quotas. It reserves 4 GiB each of RAM and disk, estimates 2 GiB per
+The runner uses process affinity and cgroup v1 or v2 quotas. It reserves 4 GiB each of RAM and disk, estimates 2 GiB per
 compiler and 15 GiB of disk per simultaneous build, and checks free space before launching more work. Use
 `--jobs N` to lower the total compiler budget when the host also generates GPU references. Watch actual memory
 and disk use. These estimates cannot enforce a hard limit. Use one runner per checkout and retain its build caches
-between runs. Regenerate tracked files once on the trusted machine. Run measurements on an otherwise idle device.
+between runs. Each part builds in `target/parallel/<part>`. A custom `CARGO_TARGET_DIR` also moves the Python
+package under that target. Interrupting the runner stops the process groups it launched. Regenerate tracked files
+once on the trusted machine. Run measurements on an otherwise idle device.
 
 Use available hosts first. When independent work would wait longer than preparing another authorized machine,
 split `--parts` between machines, for example `rust python checks` and `cuda-build linking training`. Give each job
