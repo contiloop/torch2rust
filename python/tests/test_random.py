@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 import torch2rust
-from compare import same, to_torch
+from compare import both_have_mps, same, to_torch
 
 
 @pytest.mark.parametrize("scramble,seed", [(False, None), (True, 42), (True, None)])
@@ -131,7 +131,7 @@ def test_mps_fork(m):
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 @pytest.mark.parametrize("dtype", ["uint8", "float32"])
 def test_bad_state(device, dtype):
-    if device == "mps" and not torch.backends.mps.is_available():
+    if device == "mps" and not both_have_mps():
         pytest.skip("MPS is unavailable")
 
     def run(m):

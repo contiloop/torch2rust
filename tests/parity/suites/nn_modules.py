@@ -549,7 +549,7 @@ def transformer(name, options, call, tensors, src, training):
         yield result
 
 
-def cases():
+def cases(*, include_mps=True):
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
     for family in families + [transformers, convolutions, poolings, batch_norms]:
         yield from family()
@@ -571,7 +571,7 @@ def cases():
                 result = case("module", name, options, {"input": x}, ["input"])
             result.args["only_on"] = "cpu"
             yield result
-            if torch.backends.mps.is_available():
+            if include_mps and torch.backends.mps.is_available():
                 gpu = case("module", name, options, {"input": x.to("mps")}, ["input"])
                 gpu.args["only_on"] = "mps"
                 yield gpu

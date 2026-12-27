@@ -96,7 +96,14 @@ def backward(m):
         grad_layout,
         grad_legacy,
         lambda m: m.nn.Linear(2, 2, device="meta").load_state_dict(m.nn.Linear(2, 2).state_dict()),
-        lambda m: iter(m.utils.data.DataLoader(range(1), pin_memory=True, pin_memory_device="cpu")),
+        pytest.param(
+            lambda m: iter(m.utils.data.DataLoader(range(1), pin_memory=True, pin_memory_device="cpu")),
+            marks=pytest.mark.skipif(
+                torch.backends.mps.is_available() != torch2rust.backends.mps.is_available(),
+                reason="The pinning warning depends on whether the library detects MPS",
+            ),
+            id="pin_memory_device",
+        ),
         backward,
     ],
 )

@@ -8,9 +8,10 @@ import pytest
 import torch
 
 import torch2rust
+from compare import both_have_mps
 
 
-DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unavailable"))]
+DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not both_have_mps(), reason="MPS required in both packages"))]
 INTEGERS = ["uint8", "int8", "int16", "int32", "int64"]
 FLOATS = ["float16", "bfloat16", "float32", "float64"]
 
@@ -187,7 +188,7 @@ def test_transcendental(dtype, device):
         compare(run, reference=reference)
 
 
-@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unavailable")
+@pytest.mark.skipif(not torch2rust.backends.mps.is_available(), reason="MPS unavailable")
 def test_mps_inverse_trig_principal_branch():
     # For x = 1 the only principal value of acos is zero. For x = -2,
     # sin(asin(x)) must equal x, even though the inverse is complex.
