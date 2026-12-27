@@ -80,7 +80,7 @@ fn adagrad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
             "`fused` does not support sparse grad or complex param",
         ));
     }
-    apply_with::<AdagradOpts>(r, &["sum"], |entries| {
+    apply_with(r, opts, &["sum"], |opts, entries| {
         if entries.is_empty() && fused == Some(true) {
             return Ok(());
         }

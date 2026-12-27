@@ -124,3 +124,35 @@ def test_hyperparameter_gradients(name, key):
         with pytest.raises(TypeError) as own:
             differentiate(torch2rust, name, key, False)
         assert str(ref.value) == str(own.value)
+
+
+def variant_grad(m, name, key):
+    fn = getattr(import_module(f"{m.__name__}.optim.{name}"), name)
+    x = m.tensor([0.5, 1.0], requires_grad=True, dtype=m.float64)
+    p = x.clone()
+    g = m.tensor([0.4, -0.1], requires_grad=True, dtype=x.dtype)
+    options = dict(lr=0.04, beta1=0.75, beta2=0.92)
+    target = m.tensor(options[key], dtype=x.dtype, requires_grad=True)
+    options[key] = target
+    args = [[p], [g], [m.full_like(p, 0.05)], [m.full_like(p, 0.03)]]
+    if name == "nadam":
+        options["momentum_decay"] = 0.004
+        args.append([m.tensor(0.25)])
+    fn(*args, [m.tensor(3.0)], differentiable=True, weight_decay=0.1, eps=0.01, maximize=False, **options)
+    return p.detach(), m.autograd.grad(p.sum(), (x, g, target))
+
+
+@pytest.mark.parametrize("name", ["nadam", "radam", "adamax"])
+@pytest.mark.parametrize("key", ["lr", "beta1", "beta2"])
+def test_variant_grad(name, key):
+    import torch2rust
+    from compare import check
+
+    if (name == "adamax") == (key == "beta2"):
+        check(variant_grad(torch, name, key), variant_grad(torch2rust, name, key))
+    else:
+        with pytest.raises(TypeError) as ref:
+            variant_grad(torch, name, key)
+        with pytest.raises(TypeError) as own:
+            variant_grad(torch2rust, name, key)
+        assert str(ref.value) == str(own.value)

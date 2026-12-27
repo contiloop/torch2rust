@@ -4,6 +4,7 @@
 
 //! Dense RAdam updates.
 
+use crate::adam::AdamTensors;
 use crate::adaptive::{AdaptiveState, average, gradient, one_minus, real, scale_buffer};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
@@ -130,6 +131,22 @@ impl Algorithm for RAdamOpts {
         self.betas.0 = momentum;
     }
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
+        self.try_update_with_tensors(entries, AdamTensors::default())
+    }
+}
+
+impl RAdamOpts {
+    #[doc(hidden)]
+    pub fn try_update_with_tensors(
+        &self,
+        entries: &mut [Entry<AdaptiveState>],
+        tensors: AdamTensors<'_>,
+    ) -> Result<()> {
+        let scalar = |v: &Tensor| ops::view::call(v, &[]);
+        let lr = tensors.lr.map(scalar).transpose()?;
+        let b1 = tensors.beta1.map(scalar).transpose()?;
+        let b2 = tensors.beta2.map(scalar).transpose()?;
+
         for entry in entries.iter_mut() {
             if entry.grad.layout() == Layout::Sparse {
                 return Err(torch_error!(Runtime, "RAdam does not support sparse gradients"));
@@ -157,7 +174,12 @@ impl Algorithm for RAdamOpts {
             let foreach = self.foreach.unwrap_or(p.is_cuda() && !self.differentiable);
             let p = real(p)?;
             let decay = if self.decoupled_weight_decay && self.weight_decay != 0.0 {
-                scale_buffer(&p, 1.0 - self.lr * self.weight_decay, Some(foreach))?;
+                if let Some(rate) = &lr {
+                    let decay = one_minus(&ops::mul_scalar::call(rate, self.weight_decay.into())?)?;
+                    ops::mul_::call(&p, &decay)?;
+                } else {
+                    scale_buffer(&p, 1.0 - self.lr * self.weight_decay, Some(foreach))?;
+                }
                 0.0
             } else {
                 self.weight_decay
@@ -166,7 +188,18 @@ impl Algorithm for RAdamOpts {
             let avg = real(state.tensor("exp_avg")?)?;
             let square = real(state.tensor("exp_avg_sq")?)?;
             let (beta1, beta2) = self.betas;
-            ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+            if let Some(b) = &b1 {
+                ops::lerp_::call(&avg, &grad, &crate::adaptive::one_minus(b)?)?;
+            } else {
+                ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+            }
+            if let Some(b) = &b2 {
+                ops::mul_::call(&square, b)?;
+                return Err(torch_error!(
+                    Type,
+                    "addcmul_(): argument 'value' must be Number, not Tensor"
+                ));
+            }
             average(&square, &grad, beta2, Some(foreach))?;
             let limit = 2.0 / (1.0 - beta2) - 1.0;
             let divisor = (limit - 4.0) * (limit - 2.0);
@@ -237,8 +270,16 @@ impl Algorithm for RAdamOpts {
                     ops::add_scalar::call(&ops::reciprocal::call(&ratio)?, plain.into(), 1.into())?;
                 ops::addcmul_::call(&p, &avg, &buffer, 1.into())?;
             } else {
-                let corrected = ops::div_scalar::call(&avg, first.into())?;
-                let mut update = ops::mul_scalar::call(&corrected, self.lr.into())?;
+                let corrected = if let Some(b) = &b1 {
+                    ops::div::call(&avg, &one_minus(&ops::pow::call(b, count.into())?)?)?
+                } else {
+                    ops::div_scalar::call(&avg, first.into())?
+                };
+                let mut update = if let Some(rate) = &lr {
+                    ops::mul::call(&corrected, rate)?
+                } else {
+                    ops::mul_scalar::call(&corrected, self.lr.into())?
+                };
                 if rho > 5.0 {
                     let adaptive = ops::mul_scalar::call(
                         &ops::reciprocal::call(&denom()?)?,

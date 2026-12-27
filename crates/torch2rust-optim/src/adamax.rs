@@ -4,6 +4,7 @@
 
 //! Dense Adamax updates.
 
+use crate::adam::AdamTensors;
 use crate::adaptive::{AdaptiveState, gradient, real, scale_buffer};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
@@ -122,6 +123,22 @@ impl Algorithm for AdamaxOpts {
         self.betas.0 = momentum;
     }
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
+        self.try_update_with_tensors(entries, AdamTensors::default())
+    }
+}
+
+impl AdamaxOpts {
+    #[doc(hidden)]
+    pub fn try_update_with_tensors(
+        &self,
+        entries: &mut [Entry<AdaptiveState>],
+        tensors: AdamTensors<'_>,
+    ) -> Result<()> {
+        let scalar = |v: &Tensor| ops::view::call(v, &[]);
+        let lr = tensors.lr.map(scalar).transpose()?;
+        let b1 = tensors.beta1.map(scalar).transpose()?;
+        let b2 = tensors.beta2.map(scalar).transpose()?;
+
         if entries.is_empty() && self.foreach == Some(true) && self.differentiable {
             return Err(torch_error!(Assertion, "_foreach ops don't support autograd"));
         }
@@ -153,8 +170,16 @@ impl Algorithm for AdamaxOpts {
             let avg = real(state.tensor("exp_avg")?)?;
             let inf = real(state.tensor("exp_inf")?)?;
             let (beta1, beta2) = self.betas;
-            ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
-            scale_buffer(&inf, beta2, self.foreach)?;
+            if let Some(b) = &b1 {
+                ops::lerp_::call(&avg, &grad, &crate::adaptive::one_minus(b)?)?;
+            } else {
+                ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+            }
+            if let Some(b) = &b2 {
+                ops::mul_::call(&inf, b)?;
+            } else {
+                scale_buffer(&inf, beta2, self.foreach)?;
+            }
             let magnitude =
                 ops::add__scalar::call(&ops::abs::call(&grad)?, self.eps.into(), 1.into())?;
             let maximum = if self.differentiable {
@@ -174,6 +199,12 @@ impl Algorithm for AdamaxOpts {
                 ops::div__scalar::call(&correction, self.lr.into())?;
                 ops::addcdiv_::call(&p, &avg, &ops::mul::call(&inf, &correction)?, 1.into())?;
             } else {
+                if lr.is_some() || b1.is_some() {
+                    return Err(torch_error!(
+                        Type,
+                        "addcdiv_(): argument 'value' must be Number, not Tensor"
+                    ));
+                }
                 let correction = 1.0 - beta1.powf(step.try_item()?.to::<f64>()?);
                 ops::addcdiv_::call(&p, &avg, &inf, (-self.lr / correction).into())?;
             }

@@ -4,6 +4,7 @@
 
 //! Dense NAdam updates.
 
+use crate::adam::AdamTensors;
 use crate::adaptive::{AdaptiveState, average, gradient, one_minus, real, scale_buffer};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
@@ -154,6 +155,22 @@ impl Algorithm for NAdamOpts {
         self.betas.0 = momentum;
     }
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
+        self.try_update_with_tensors(entries, AdamTensors::default())
+    }
+}
+
+impl NAdamOpts {
+    #[doc(hidden)]
+    pub fn try_update_with_tensors(
+        &self,
+        entries: &mut [Entry<AdaptiveState>],
+        tensors: AdamTensors<'_>,
+    ) -> Result<()> {
+        let scalar = |v: &Tensor| ops::view::call(v, &[]);
+        let lr = tensors.lr.map(scalar).transpose()?;
+        let b1 = tensors.beta1.map(scalar).transpose()?;
+        let b2 = tensors.beta2.map(scalar).transpose()?;
+
         for entry in entries.iter_mut() {
             if entry.grad.layout() == Layout::Sparse {
                 return Err(torch_error!(Runtime, "NAdam does not support sparse gradients"));
@@ -184,7 +201,12 @@ impl Algorithm for NAdamOpts {
             let foreach = self.foreach.unwrap_or(p.is_cuda() && !self.differentiable);
             let p = real(p)?;
             let decay = if self.decoupled_weight_decay && self.weight_decay != 0.0 {
-                scale_buffer(&p, 1.0 - self.lr * self.weight_decay, Some(foreach))?;
+                if let Some(rate) = &lr {
+                    let decay = one_minus(&ops::mul_scalar::call(rate, self.weight_decay.into())?)?;
+                    ops::mul_::call(&p, &decay)?;
+                } else {
+                    scale_buffer(&p, 1.0 - self.lr * self.weight_decay, Some(foreach))?;
+                }
                 0.0
             } else {
                 self.weight_decay
@@ -193,7 +215,18 @@ impl Algorithm for NAdamOpts {
             let avg = real(state.tensor("exp_avg")?)?;
             let square = real(state.tensor("exp_avg_sq")?)?;
             let (beta1, beta2) = self.betas;
-            ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+            if let Some(b) = &b1 {
+                ops::lerp_::call(&avg, &grad, &crate::adaptive::one_minus(b)?)?;
+            } else {
+                ops::lerp__scalar::call(&avg, &grad, (1.0 - beta1).into())?;
+            }
+            if let Some(b) = &b2 {
+                ops::mul_::call(&square, b)?;
+                return Err(torch_error!(
+                    Type,
+                    "addcmul_(): argument 'value' must be Number, not Tensor"
+                ));
+            }
             average(&square, &grad, beta2, Some(foreach))?;
             let product = state.tensor("mu_product")?;
             if self.capturable {
@@ -241,7 +274,26 @@ impl Algorithm for NAdamOpts {
             let momentum = |t: f64| beta1 * (1.0 - 0.5 * 0.96_f64.powf(t * self.momentum_decay));
             let mu = momentum(count);
             let next = momentum(count + 1.0);
-            scale_buffer(product, mu, Some(foreach))?;
+            let momentum_tensor = |t: f64| -> Result<Tensor> {
+                let factor = 1.0 - 0.5 * 0.96_f64.powf(t * self.momentum_decay);
+                if let Some(beta) = &b1 {
+                    ops::mul_scalar::call(beta, factor.into())
+                } else {
+                    ops::full::call(
+                        &[],
+                        (beta1 * factor).into(),
+                        Some(product.dtype()),
+                        None,
+                        Some(product.device()),
+                        None,
+                    )
+                }
+            };
+            if b1.is_some() {
+                ops::mul_::call(product, &momentum_tensor(count)?)?;
+            } else {
+                scale_buffer(product, mu, Some(foreach))?;
+            }
             let correction = 1.0 - beta2.powf(count);
             // Foreach takes the square root before bias correction, rounding twice.
             let denom = if foreach {
@@ -250,7 +302,24 @@ impl Algorithm for NAdamOpts {
                 ops::sqrt::call(&ops::div_scalar::call(&square, correction.into())?)?
             };
             let denom = ops::add_scalar::call(&denom, self.eps.into(), 1.into())?;
-            if self.differentiable {
+            if self.differentiable && (lr.is_some() || b1.is_some()) {
+                let mu = momentum_tensor(count)?;
+                let next = momentum_tensor(count + 1.0)?;
+                let negative_rate = |v: &Tensor| -> Result<Tensor> {
+                    if let Some(rate) = &lr {
+                        ops::mul::call(v, &ops::neg::call(rate)?)
+                    } else {
+                        ops::mul_scalar::call(v, (-self.lr).into())
+                    }
+                };
+                let g = ops::div::call(&negative_rate(&one_minus(&mu)?)?, &one_minus(product)?)?;
+                let a = ops::div::call(
+                    &negative_rate(&next)?,
+                    &one_minus(&ops::mul::call(product, &next)?)?,
+                )?;
+                ops::addcdiv_::call(&p, &ops::mul::call(&grad, &g)?, &denom, 1.into())?;
+                ops::addcdiv_::call(&p, &ops::mul::call(&avg, &a)?, &denom, 1.into())?;
+            } else if self.differentiable {
                 let g = ops::mul_scalar::call(
                     &ops::reciprocal::call(&one_minus(product)?)?,
                     (-self.lr * (1.0 - mu)).into(),

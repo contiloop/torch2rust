@@ -6,6 +6,7 @@ use crate::binding::{Object, binding};
 use crate::exceptions::{OrRaise, without_gil};
 use crate::python_variable::as_tensor;
 use crate::utils::python_arg_parser::PythonArgs;
+use crate::utils::python_numbers::unpack_double;
 use pyo3::exceptions::{PyAssertionError, PyIndexError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use torch2rust::optim::{
@@ -13,6 +14,7 @@ use torch2rust::optim::{
 };
 use torch2rust::{Dict, IValue, Tensor};
 use torch2rust_optim::Algorithm;
+use torch2rust_optim::adam::AdamTensors;
 use torch2rust_optim::optimizer::{Entry, ParamState};
 
 pub(super) mod adaptive;
@@ -22,13 +24,14 @@ fn apply<'py, A: Algorithm>(
     opts: A,
     keys: &[&str],
 ) -> PyResult<Object<'py>> {
-    apply_with::<A>(r, keys, |entries| opts.update(entries))
+    apply_with(r, opts, keys, A::update)
 }
 
 fn apply_with<'py, A: Algorithm>(
     r: &PythonArgs<'_, 'py>,
+    opts: A,
     keys: &[&str],
-    update: impl FnOnce(&mut [Entry<'_, A::State>]) -> torch2rust::Result<()> + Send,
+    update: impl FnOnce(&A, &mut [Entry<A::State>]) -> torch2rust::Result<()> + Send,
 ) -> PyResult<Object<'py>> {
     let params: Vec<Tensor> = r.get(0)?;
     let grads: Vec<Tensor> = r.get(1)?;
@@ -81,13 +84,7 @@ fn apply_with<'py, A: Algorithm>(
             }
             states.push(Some(A::State::from_own_dict(&dict)?));
         }
-        let mut entries: Vec<_> = params
-            .iter()
-            .zip(grads)
-            .zip(&mut states)
-            .map(|((param, grad), state)| Entry { param, grad, state })
-            .collect();
-        update(&mut entries)
+        run_with(opts, &params, grads, &mut states, update)
     })?;
     Ok(r.py().None().into_bound(r.py()))
 }
@@ -98,13 +95,23 @@ fn run<A: Algorithm>(
     grads: Vec<Tensor>,
     states: &mut [Option<A::State>],
 ) -> torch2rust_c10::Result<()> {
+    run_with(opts, params, grads, states, A::update)
+}
+
+fn run_with<A: Algorithm>(
+    opts: A,
+    params: &[Tensor],
+    grads: Vec<Tensor>,
+    states: &mut [Option<A::State>],
+    update: impl FnOnce(&A, &mut [Entry<A::State>]) -> torch2rust::Result<()>,
+) -> torch2rust::Result<()> {
     let mut entries: Vec<_> = params
         .iter()
         .zip(grads)
         .zip(states)
         .map(|((param, grad), state)| Entry { param, grad, state })
         .collect();
-    opts.update(&mut entries)
+    update(&opts, &mut entries)
 }
 
 fn adafactor<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -204,18 +211,38 @@ fn muon<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     Ok(r.py().None().into_bound(r.py()))
 }
 
+// Keep differentiable arguments alive through the optimizer update. Scalar
+// arguments still use the ordinary path and its original rounding behavior.
+fn hyperparameters<'a>(
+    beta1: &'a Bound<'_, PyAny>,
+    beta2: &'a Bound<'_, PyAny>,
+    lr: &'a Bound<'_, PyAny>,
+) -> AdamTensors<'a> {
+    AdamTensors {
+        lr: as_tensor(lr).filter(|t| t.requires_grad()),
+        beta1: as_tensor(beta1).filter(|t| t.requires_grad()),
+        beta2: as_tensor(beta2).filter(|t| t.requires_grad()),
+    }
+}
+
 fn adamax<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let beta1 = r.required(11)?;
+    let beta2 = r.required(12)?;
+    let lr = r.required(13)?;
+    let tensors = hyperparameters(&beta1, &beta2, &lr);
     let opts = AdamaxOpts {
         foreach: r.get(5)?,
         maximize: r.get(6)?,
         differentiable: r.get(7)?,
         capturable: r.get(8)?,
         eps: r.get(10)?,
-        betas: (r.get(11)?, r.get(12)?),
-        lr: r.get(13)?,
+        betas: (unpack_double(&beta1)?, unpack_double(&beta2)?),
+        lr: unpack_double(&lr)?,
         weight_decay: r.get(14)?,
     };
-    apply(r, opts, &["exp_avg", "exp_inf"])
+    apply_with(r, opts, &["exp_avg", "exp_inf"], |opts, entries| {
+        opts.try_update_with_tensors(entries, tensors)
+    })
 }
 
 fn asgd<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -247,34 +274,46 @@ fn rprop<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 fn nadam<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let beta1 = r.required(12)?;
+    let beta2 = r.required(13)?;
+    let lr = r.required(14)?;
+    let tensors = hyperparameters(&beta1, &beta2, &lr);
     let opts = NAdamOpts {
         decoupled_weight_decay: r.get(6)?,
         foreach: r.get(7)?,
         capturable: r.get(8)?,
         differentiable: r.get(9)?,
         maximize: r.get(11)?,
-        betas: (r.get(12)?, r.get(13)?),
-        lr: r.get(14)?,
+        betas: (unpack_double(&beta1)?, unpack_double(&beta2)?),
+        lr: unpack_double(&lr)?,
         weight_decay: r.get(15)?,
         momentum_decay: r.get(16)?,
         eps: r.get(17)?,
     };
-    apply(r, opts, &["exp_avg", "exp_avg_sq", "mu_product"])
+    apply_with(r, opts, &["exp_avg", "exp_avg_sq", "mu_product"], |opts, entries| {
+        opts.try_update_with_tensors(entries, tensors)
+    })
 }
 
 fn radam<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let beta1 = r.required(11)?;
+    let beta2 = r.required(12)?;
+    let lr = r.required(13)?;
+    let tensors = hyperparameters(&beta1, &beta2, &lr);
     let opts = RAdamOpts {
         decoupled_weight_decay: r.get(5)?,
         foreach: r.get(6)?,
         differentiable: r.get(7)?,
         capturable: r.get(8)?,
         maximize: r.get(10)?,
-        betas: (r.get(11)?, r.get(12)?),
-        lr: r.get(13)?,
+        betas: (unpack_double(&beta1)?, unpack_double(&beta2)?),
+        lr: unpack_double(&lr)?,
         weight_decay: r.get(14)?,
         eps: r.get(15)?,
     };
-    apply(r, opts, &["exp_avg", "exp_avg_sq"])
+    apply_with(r, opts, &["exp_avg", "exp_avg_sq"], |opts, entries| {
+        opts.try_update_with_tensors(entries, tensors)
+    })
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -300,7 +339,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             Torch,
             c"nadam",
             [
-                "nadam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* mu_products, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool capturable=False, bool differentiable=False, bool has_complex=False, bool maximize=False, *, double beta1, double beta2, double lr, double weight_decay, double momentum_decay, double eps)"
+                "nadam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* mu_products, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool capturable=False, bool differentiable=False, bool has_complex=False, bool maximize=False, *, PyObject* beta1, PyObject* beta2, PyObject* lr, double weight_decay, double momentum_decay, double eps)"
             ],
             nadam
         ),
@@ -308,7 +347,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             Torch,
             c"radam",
             [
-                "radam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool differentiable=False, bool capturable=False, bool has_complex=False, bool maximize=False, *, double beta1, double beta2, double lr, double weight_decay, double eps)"
+                "radam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool differentiable=False, bool capturable=False, bool has_complex=False, bool maximize=False, *, PyObject* beta1, PyObject* beta2, PyObject* lr, double weight_decay, double eps)"
             ],
             radam
         ),
@@ -316,7 +355,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             Torch,
             c"adamax",
             [
-                "adamax(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_infs, PyObject* state_steps, bool? foreach=None, bool maximize=False, bool differentiable=False, bool capturable=False, bool has_complex=False, *, double eps, double beta1, double beta2, double lr, double weight_decay)"
+                "adamax(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_infs, PyObject* state_steps, bool? foreach=None, bool maximize=False, bool differentiable=False, bool capturable=False, bool has_complex=False, *, double eps, PyObject* beta1, PyObject* beta2, PyObject* lr, double weight_decay)"
             ],
             adamax
         ),
