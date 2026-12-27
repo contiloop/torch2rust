@@ -2154,6 +2154,9 @@ fn mexp(a: &Tensor) -> Result<Tensor> {
         Some(degree) if norms.len() == 1 => polynomials[degree](&a)?,
         _ => compute_t18_scale_square(&a, &norms, thetas[NUM_DEGREES - 1])?,
     };
+    // T18 selects the second block of its polynomial workspace. PyTorch gathers
+    // the result into fresh storage even when no squaring was necessary.
+    let result = if result.storage_offset() == 0 { result } else { result.try_clone()? };
     ops::view::call(&result, &sizes)
 }
 
