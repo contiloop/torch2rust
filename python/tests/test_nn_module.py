@@ -766,10 +766,10 @@ def test_backward_hooks_on_layers():
 def test_names_of_later_stages():
     net = torch2rust.nn.Linear(1, 1)
     assert callable(net.register_backward_hook)
-    for name in ("compile", "share_memory", "to_empty"):
-        with pytest.raises(NotImplementedError, match=name):
-            getattr(net, name)
-        assert not hasattr(net, name)
+    with pytest.raises(NotImplementedError, match="compile"):
+        getattr(net, "compile")
+    assert not hasattr(net, "compile")
+    assert callable(net.share_memory) and callable(net.to_empty)
     for name in ("LSTM", "ConvTranspose2d", "EmbeddingBag"):
         assert callable(getattr(torch2rust.nn, name))
     with pytest.raises(NotImplementedError, match="SyncBatchNorm"):
