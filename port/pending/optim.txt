@@ -15,7 +15,6 @@ torch.optim.adamw.Adam
 torch.optim.adamw.Tensor
 torch.optim.adamw.adamw
 torch.optim.lbfgs
-torch.optim.nadam
 torch.optim.optimizer.Args
 torch.optim.optimizer.Indices
 torch.optim.optimizer.Kwargs
@@ -25,7 +24,6 @@ torch.optim.optimizer.Optimizer.profile_hook_step
 torch.optim.optimizer.RemovableHandle
 torch.optim.optimizer.StateDict
 torch.optim.optimizer.TensorListList
-torch.optim.radam
 torch.optim.rmsprop.Optimizer
 torch.optim.rmsprop.Tensor
 torch.optim.rmsprop.rmsprop

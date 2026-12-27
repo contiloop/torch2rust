@@ -8,7 +8,7 @@ use crate::python_variable::as_tensor;
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::exceptions::{PyIndexError, PyRuntimeError};
 use pyo3::prelude::*;
-use torch2rust::optim::{ASGDOpts, AdamaxOpts, RpropOpts};
+use torch2rust::optim::{ASGDOpts, AdamaxOpts, NAdamOpts, RAdamOpts, RpropOpts};
 use torch2rust::{Dict, Tensor};
 use torch2rust_optim::Algorithm;
 use torch2rust_optim::optimizer::{Entry, ParamState};
@@ -20,18 +20,29 @@ fn apply<'py, A: Algorithm>(
 ) -> PyResult<Object<'py>> {
     let params: Vec<Tensor> = r.get(0)?;
     let grads: Vec<Tensor> = r.get(1)?;
-    let mut buffers: Vec<Vec<Tensor>> =
-        (2..keys.len() + 2).map(|i| r.get(i)).collect::<PyResult<_>>()?;
-    let mut steps = Vec::new();
-    for item in r.required(keys.len() + 2)?.try_iter()? {
-        let item = item?;
-        let step = as_tensor(&item).ok_or_else(|| {
-            PyRuntimeError::new_err(
-                "API has changed, `state_steps` argument must contain a list of singleton tensors",
-            )
-        })?;
-        steps.push(step.shallow_clone());
-    }
+    let scalars = |index: usize, name: &str| -> PyResult<Vec<Tensor>> {
+        let mut steps = Vec::new();
+        for item in r.required(index)?.try_iter()? {
+            let item = item?;
+            let step = as_tensor(&item).ok_or_else(|| {
+                PyRuntimeError::new_err(format!(
+                    "API has changed, `{name}` argument must contain a list of singleton tensors"
+                ))
+            })?;
+            steps.push(step.shallow_clone());
+        }
+        Ok(steps)
+    };
+    let steps = scalars(keys.len() + 2, "state_steps")?;
+    let mut buffers: Vec<Vec<Tensor>> = keys
+        .iter()
+        .enumerate()
+        .map(
+            |(i, &key)| {
+                if key == "mu_product" { scalars(i + 2, "mu_products") } else { r.get(i + 2) }
+            },
+        )
+        .collect::<PyResult<_>>()?;
     buffers.push(steps);
     if grads.len() < params.len() || buffers.iter().any(|b| b.len() < params.len()) {
         return Err(PyIndexError::new_err("list index out of range"));
@@ -98,8 +109,55 @@ fn rprop<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     apply(r, opts, &["prev", "step_size"])
 }
 
+fn nadam<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = NAdamOpts {
+        decoupled_weight_decay: r.get(6)?,
+        foreach: r.get(7)?,
+        capturable: r.get(8)?,
+        differentiable: r.get(9)?,
+        maximize: r.get(11)?,
+        betas: (r.get(12)?, r.get(13)?),
+        lr: r.get(14)?,
+        weight_decay: r.get(15)?,
+        momentum_decay: r.get(16)?,
+        eps: r.get(17)?,
+    };
+    apply(r, opts, &["exp_avg", "exp_avg_sq", "mu_product"])
+}
+
+fn radam<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = RAdamOpts {
+        decoupled_weight_decay: r.get(5)?,
+        foreach: r.get(6)?,
+        differentiable: r.get(7)?,
+        capturable: r.get(8)?,
+        maximize: r.get(10)?,
+        betas: (r.get(11)?, r.get(12)?),
+        lr: r.get(13)?,
+        weight_decay: r.get(14)?,
+        eps: r.get(15)?,
+    };
+    apply(r, opts, &["exp_avg", "exp_avg_sq"])
+}
+
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     for binding in [
+        binding!(
+            Torch,
+            c"nadam",
+            [
+                "nadam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* mu_products, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool capturable=False, bool differentiable=False, bool has_complex=False, bool maximize=False, *, double beta1, double beta2, double lr, double weight_decay, double momentum_decay, double eps)"
+            ],
+            nadam
+        ),
+        binding!(
+            Torch,
+            c"radam",
+            [
+                "radam(TensorList params, TensorList grads, TensorList exp_avgs, TensorList exp_avg_sqs, PyObject* state_steps, bool decoupled_weight_decay=False, bool? foreach=None, bool differentiable=False, bool capturable=False, bool has_complex=False, bool maximize=False, *, double beta1, double beta2, double lr, double weight_decay, double eps)"
+            ],
+            radam
+        ),
         binding!(
             Torch,
             c"adamax",

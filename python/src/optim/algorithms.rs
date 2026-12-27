@@ -23,8 +23,8 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
 use torch2rust::optim::{
-    ASGDOpts, AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, AdamaxOpts, RMSpropOpts, RpropOpts,
-    SGDOpts,
+    ASGDOpts, AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, AdamaxOpts, NAdamOpts, RAdamOpts,
+    RMSpropOpts, RpropOpts, SGDOpts,
 };
 use torch2rust::{Dict, IValue};
 use torch2rust_autograd::{enable_grad, no_grad};
@@ -34,6 +34,29 @@ use torch2rust_optim::optimizer::{ParamState, update_params_with_defaults};
 // Python's constructor order can differ from insertion order in defaults and checkpoints.
 fn argument_index<A: Algorithm>(key: &str, index: usize) -> usize {
     let order: &[&str] = match A::NAME {
+        "NAdam" => &[
+            "lr",
+            "betas",
+            "eps",
+            "weight_decay",
+            "momentum_decay",
+            "decoupled_weight_decay",
+            "foreach",
+            "maximize",
+            "capturable",
+            "differentiable",
+        ],
+        "RAdam" => &[
+            "lr",
+            "betas",
+            "eps",
+            "weight_decay",
+            "decoupled_weight_decay",
+            "foreach",
+            "maximize",
+            "capturable",
+            "differentiable",
+        ],
         "Rprop" => {
             &["lr", "etas", "step_sizes", "capturable", "foreach", "maximize", "differentiable"]
         }
@@ -101,7 +124,7 @@ macro_rules! algorithms {
     )* };
 }
 
-algorithms! { RpropOpts ASGDOpts AdamaxOpts AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
+algorithms! { NAdamOpts RAdamOpts RpropOpts ASGDOpts AdamaxOpts AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
 
 /// The default of an option. PyTorch writes whole numbers without a point, and programs see that when they
 /// print an optimizer.
@@ -142,6 +165,7 @@ fn signature<A: Algorithm>() -> String {
                 continue;
             }
             if i == match A::NAME {
+                "NAdam" => 6,
                 "Rprop" => 3,
                 "ASGD" => 9,
                 "Adagrad" => 6,
@@ -415,7 +439,11 @@ fn restore_numeric_steps<A: Algorithm>(
         if values.is_empty() {
             continue;
         }
-        let scalars: &[&str] = if A::NAME == "ASGD" { &["step", "eta", "mu"] } else { &["step"] };
+        let scalars: &[&str] = match A::NAME {
+            "ASGD" => &["step", "eta", "mu"],
+            "NAdam" => &["step", "mu_product"],
+            _ => &["step"],
+        };
         for &key in scalars {
             let old = entry.get_item(key)?;
             if is_tensor(&old) {
@@ -459,7 +487,16 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
         }
         if matches!(
             A::NAME,
-            "Adam" | "AdamW" | "Adagrad" | "RMSprop" | "Adadelta" | "Adamax" | "ASGD" | "Rprop"
+            "Adam"
+                | "AdamW"
+                | "Adagrad"
+                | "RMSprop"
+                | "Adadelta"
+                | "Adamax"
+                | "ASGD"
+                | "Rprop"
+                | "NAdam"
+                | "RAdam"
         ) {
             restore_numeric_steps::<A>(slf, &group)?;
         }
@@ -541,6 +578,22 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Rprop optimizer.",
         OPTIMIZER.get(py),
         methods!(RpropOpts),
+    )?;
+    add_class(
+        module,
+        "NAdam",
+        "nadam",
+        "NAdam optimizer.",
+        OPTIMIZER.get(py),
+        methods!(NAdamOpts),
+    )?;
+    add_class(
+        module,
+        "RAdam",
+        "radam",
+        "RAdam optimizer.",
+        OPTIMIZER.get(py),
+        methods!(RAdamOpts),
     )?;
     let doc = "Stochastic gradient descent, if wanted with momentum.\n\nEvery step subtracts `lr` times the \
                gradient. `weight_decay` adds that part of the parameter to its gradient before. `foreach` and \
