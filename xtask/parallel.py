@@ -20,17 +20,46 @@ RESERVE = 4
 
 
 def limits(group, cpus, memory):
-    """Apply the cgroup v2 limits to CPU affinity and available GiB."""
+    """Apply one cgroup's limits, allowing the kernel to reclaim inactive file pages."""
     if (group / "cpu.max").exists():
         quota, period = (group / "cpu.max").read_text().split()
-        if quota != "max":
-            cpus = min(cpus, max(1, int(quota) // int(period)))
-    if (group / "memory.max").exists():
-        ceiling = (group / "memory.max").read_text().strip()
+    elif (group / "cpu.cfs_quota_us").exists():
+        quota = (group / "cpu.cfs_quota_us").read_text().strip()
+        period = (group / "cpu.cfs_period_us").read_text()
+    else:
+        quota = "max"
+    if quota not in ("max", "-1"):
+        cpus = min(cpus, max(1, int(quota) // int(period)))
+    for maximum, current in (("memory.max", "memory.current"),
+                             ("memory.limit_in_bytes", "memory.usage_in_bytes")):
+        if not (group / maximum).exists():
+            continue
+        ceiling = (group / maximum).read_text().strip()
         if ceiling != "max":
-            used = int((group / "memory.current").read_text())
+            used = int((group / current).read_text())
+            stat = group / "memory.stat"
+            if stat.exists():
+                fields = dict(line.split() for line in stat.read_text().splitlines())
+                cached = fields.get("total_inactive_file", fields.get("inactive_file", "0"))
+                used = max(0, used - int(cached))
             memory = min(memory, max(0, int(ceiling) - used) >> 30)
     return cpus, memory
+
+
+def groups(root, membership):
+    for line in membership.splitlines():
+        _, controllers, path = line.split(":", 2)
+        mounts = [root] if not controllers else [
+            root / name for name in {controllers, *controllers.split(",")}
+            if {"cpu", "memory"}.intersection(name.split(","))
+        ]
+        for mount in mounts:
+            group = mount / path.lstrip("/")
+            if ".." not in group.parts:
+                while group != mount:
+                    yield group
+                    group = group.parent
+            yield mount
 
 
 def resources():
@@ -39,14 +68,9 @@ def resources():
     memory = next(int(line.split()[1]) >> 20 for line in lines if line.startswith("MemAvailable:"))
     root = Path("/sys/fs/cgroup")
     # A container can see its own group as /, or a path below the mount.
-    for line in Path("/proc/self/cgroup").read_text().splitlines():
-        if line.startswith("0::"):
-            group = root / line[3:].lstrip("/")
-            if ".." not in group.parts:
-                while group != root:
-                    cpus, memory = limits(group, cpus, memory)
-                    group = group.parent
-    return limits(root, cpus, memory)
+    for group in groups(root, Path("/proc/self/cgroup").read_text()):
+        cpus, memory = limits(group, cpus, memory)
+    return cpus, memory
 
 
 def capacity(cpus, memory, disk, count):
@@ -80,8 +104,7 @@ def plan(parts, root):
     if not parts or len(set(parts)) != len(parts):
         raise ValueError("choose at least one part and list each only once")
     target = root / "target"
-    # xtask python places the debug extension under target/python-debug.
-    return [Job(name, commands(name), target if name == "python" else target / "parallel" / name)
+    return [Job(name, commands(name), target / "parallel" / name)
             for name in parts]
 
 
@@ -90,10 +113,40 @@ def start(job, workers, logs):
     env = dict(os.environ, CARGO_TARGET_DIR=str(job.target), CARGO_BUILD_JOBS=str(workers),
                CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0",
                TORCH2RUST_TEST_JOBS=str(max(1, workers // 4)), RUST_TEST_THREADS=str(min(2, max(1, workers // 2))),
-               OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, PYTHONDONTWRITEBYTECODE="1")
+               OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, OPENBLAS_NUM_THREADS=threads,
+               RAYON_NUM_THREADS=str(workers), PYTHONDONTWRITEBYTECODE="1")
     with (logs / f"{job.name}.log").open("w") as output:
         return subprocess.Popen(job.argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def send_group(pid, sig):
+    try:
+        os.killpg(pid, sig)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # A Darwin process group containing only zombies can reject a signal-zero probe.
+        if sys.platform == "darwin" and sig == 0:
+            return False
+        raise
+
+
+def stop(children):
+    # The leader can exit before its compiler or a Python worker.
+    pending = [child for child in children if send_group(child.pid, signal.SIGTERM)]
+    deadline = time.monotonic() + 5
+    while pending and time.monotonic() < deadline:
+        for child in pending:
+            child.poll()
+        pending = [child for child in pending if send_group(child.pid, 0)]
+        if pending:
+            time.sleep(.05)
+    for child in pending:
+        send_group(child.pid, signal.SIGKILL)
+    for child in children:
+        child.wait()
 
 
 def execute(jobs, budgets, logs, space=None):
@@ -102,9 +155,17 @@ def execute(jobs, budgets, logs, space=None):
     free = list(budgets)
     running = {}
     failed = {}
+    interrupted = []
+
+    def cancel(sig, frame):
+        # Finish registering a starting process before cleaning up. Setting a real handler
+        # also clears SIG_IGN inherited from a non-interactive background shell on exec.
+        interrupted.append(sig)
+
+    previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     try:
-        while waiting or running:
-            while waiting and free:
+        while (waiting or running) and not interrupted:
+            while waiting and free and not interrupted:
                 # Completed jobs keep their caches. Recheck disk before taking more work.
                 if space and space() < RESERVE + DISK_PER_BUILD * (1 + len(running)):
                     if running:
@@ -129,6 +190,8 @@ def execute(jobs, budgets, logs, space=None):
                 code = child.poll()
                 if code is None:
                     continue
+                if send_group(child.pid, 0):
+                    stop([child])
                 name, workers, started = running.pop(child)
                 free.append(workers)
                 print(f"{name} exit {code} in {time.monotonic() - started:.1f}s", flush=True)
@@ -137,17 +200,15 @@ def execute(jobs, budgets, logs, space=None):
             if running:
                 time.sleep(.2)
     finally:
-        for child in running:
-            try:
-                os.killpg(child.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        for child in running:
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+        try:
+            stop(running)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+    if interrupted:
+        incomplete = [job.name for job in waiting] + [name for name, _, _ in running.values()]
+        for name in incomplete:
+            failed[name] = 128 + interrupted[0]
     return failed
 
 
@@ -188,5 +249,4 @@ def main():
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(main())

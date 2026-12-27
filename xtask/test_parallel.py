@@ -31,7 +31,7 @@ def test_every_part_has_a_separate_cargo_target_and_budget(tmp_path):
     parts = (*DEFAULT, "cuda-build", "training", "linking")
     jobs = plan(parts, tmp_path)
     assert len({job.target for job in jobs}) == len(parts)
-    assert next(j for j in jobs if j.name == "python").target == tmp_path / "target"
+    assert next(j for j in jobs if j.name == "python").target == tmp_path / "target/parallel/python"
     assert "--no-run" in commands("cuda-build")
     for bad in [("rust", "rust"), ("bogus",), ()]:
         with pytest.raises(ValueError):
@@ -70,3 +70,62 @@ def test_cached_outputs_cannot_silently_consume_the_next_build_budget(tmp_path):
     free = iter([24, 7])
     assert execute(jobs, [2], tmp_path, lambda: next(free)) == {"checks": 1}
     assert not (tmp_path / "checks.log").exists()
+
+
+def test_reclaimable_memory_and_legacy_limits(tmp_path):
+    (tmp_path / "memory.max").write_text(str(24 << 30))
+    (tmp_path / "memory.current").write_text(str(22 << 30))
+    (tmp_path / "memory.stat").write_text(f"file {18 << 30}\ninactive_file {12 << 30}\n")
+    assert limits(tmp_path, 16, 64) == (16, 14)
+    assert limits(tmp_path, 16, 8) == (16, 8)
+    (tmp_path / "memory.max").unlink()
+    (tmp_path / "memory.limit_in_bytes").write_text(str(24 << 30))
+    (tmp_path / "memory.usage_in_bytes").write_text(str(22 << 30))
+    (tmp_path / "cpu.cfs_quota_us").write_text("360000")
+    (tmp_path / "cpu.cfs_period_us").write_text("100000")
+    assert limits(tmp_path, 32, 64) == (3, 14)
+
+
+def test_detached_launcher_restores_interrupts_and_cleans_children(tmp_path):
+    # A background shell can ignore Ctrl-C. The interruption tests in test_workers.py
+    # must still be able to interrupt their own process group.
+    import os
+    import signal
+    import subprocess
+    import time
+    from pathlib import Path
+
+    program = """
+import os, signal, sys
+from pathlib import Path
+from parallel import execute, plan
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+folder = Path(sys.argv[1])
+jobs = plan(("rust", "checks"), folder)
+jobs[0].argv = [sys.executable, "-c", "import os,signal;os.kill(os.getpid(),signal.SIGINT)"]
+jobs[1].argv = [sys.executable, "-c", '''
+import os, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(str(os.getpid()))
+time.sleep(30)
+''', str(folder / "pid")]
+print(execute(jobs, [2], folder))
+"""
+    proc = subprocess.Popen([sys.executable, "-c", program, str(tmp_path)],
+                            cwd=Path(__file__).parent, stdout=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "pid").exists() or not (tmp_path / "pid").read_text():
+            assert time.monotonic() < deadline and proc.poll() is None
+            time.sleep(.02)
+        pid = int((tmp_path / "pid").read_text())
+        proc.send_signal(signal.SIGHUP)
+        output, _ = proc.communicate(timeout=8)
+        assert "rust exit 0 " not in output
+        assert "checks" in output and "129" in output
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
