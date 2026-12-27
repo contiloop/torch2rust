@@ -42,59 +42,81 @@ macro_rules! constructors {
 }
 
 macro_rules! cell {
-    ($name:ident,$opts:ident,$out:ty,$mode:expr $(,$activation:ident)?)=>{
-        #[derive(Debug,Clone)]
+    ($name:ident, $opts:ident, $out:ty, $mode:expr $(, $activation:ident)?) => {
+        #[derive(Debug, Clone)]
         pub struct $opts {
-            pub bias:bool,
-            $(pub $activation:String,)?
-            pub device:Option<Device>,
-            pub dtype:Option<ScalarType>,
+            pub bias: bool,
+            $(pub $activation: String,)?
+            pub device: Option<Device>,
+            pub dtype: Option<ScalarType>,
         }
+
         impl Default for $opts {
-            fn default()->Self{Self{bias:true,$($activation:"tanh".into(),)?device:None,dtype:None}}
+            fn default() -> Self {
+                Self { bias: true, $($activation: "tanh".into(),)? device: None, dtype: None }
+            }
         }
-        #[derive(Debug,Module)]
+
+        #[derive(Debug, Module)]
         #[module(extra_repr)]
         pub struct $name {
-            pub input_size:i64,
-            pub hidden_size:i64,
-            pub bias:bool,
-            pub weight_ih:Parameter,
-            pub weight_hh:Parameter,
-            pub bias_ih:Option<Parameter>,
-            pub bias_hh:Option<Parameter>,
-            $(pub $activation:String,)?
+            pub input_size: i64,
+            pub hidden_size: i64,
+            pub bias: bool,
+            pub weight_ih: Parameter,
+            pub weight_hh: Parameter,
+            pub bias_ih: Option<Parameter>,
+            pub bias_hh: Option<Parameter>,
+            $(pub $activation: String,)?
         }
+
         impl $name {
             constructors!($opts);
-            pub fn try_uninit_opts(input_size:i64,hidden_size:i64,opts:$opts)->Result<Self>{
-                let parameter=|shape:&[i64]|Parameter::try_new(ops::empty::call(shape,opts.dtype,None,opts.device,None,None)?);
-                let width=$mode.gates()*hidden_size;
-                let bias=opts.bias;
-                Ok(Self{input_size,hidden_size,bias,
-                    weight_ih:parameter(&[width,input_size])?,
-                    weight_hh:parameter(&[width,hidden_size])?,
-                    bias_ih:bias.then(||parameter(&[width])).transpose()?,
-                    bias_hh:bias.then(||parameter(&[width])).transpose()?,
-                    $($activation:opts.$activation,)?
+
+            pub fn try_uninit_opts(input_size: i64, hidden_size: i64, opts: $opts) -> Result<Self> {
+                let parameter = |shape: &[i64]| {
+                    Parameter::try_new(ops::empty::call(shape, opts.dtype, None, opts.device, None, None)?)
+                };
+                let width = $mode.gates() * hidden_size;
+                let bias = opts.bias;
+                Ok(Self {
+                    input_size, hidden_size, bias,
+                    weight_ih: parameter(&[width, input_size])?,
+                    weight_hh: parameter(&[width, hidden_size])?,
+                    bias_ih: bias.then(|| parameter(&[width])).transpose()?,
+                    bias_hh: bias.then(|| parameter(&[width])).transpose()?,
+                    $($activation: opts.$activation,)?
                 })
             }
-            fn extra_repr(&self)->String{
-                let mut s=format!("{}, {}",self.input_size,self.hidden_size);
-                if !self.bias{s.push_str(", bias=False");}
-                $(if self.$activation!="tanh"{s.push_str(&format!(", nonlinearity={}",self.$activation));})?
+
+            fn extra_repr(&self) -> String {
+                let mut s = format!("{}, {}", self.input_size, self.hidden_size);
+                if !self.bias { s.push_str(", bias=False"); }
+                $(if self.$activation != "tanh" {
+                    s.push_str(&format!(", nonlinearity={}", self.$activation));
+                })?
                 s
             }
-            fn apply(&self,x:&Tensor,hx:Option<(&Tensor,Option<&Tensor>)>)->Result<State>{
-                let w=Weights{ih:&self.weight_ih,hh:&self.weight_hh,bi:self.bias_ih.as_deref(),bh:self.bias_hh.as_deref(),hr:None};
-                let mode=$mode;
-                $(let mode=match mode{Mode::Simple(_)=>Mode::Simple(&self.$activation),other=>other};)?
-                w.cell(mode,stringify!($name),x,hx)
+
+            fn apply(&self, x: &Tensor, hx: Option<(&Tensor, Option<&Tensor>)>) -> Result<State> {
+                let w = Weights {
+                    ih: &self.weight_ih, hh: &self.weight_hh,
+                    bi: self.bias_ih.as_deref(), bh: self.bias_hh.as_deref(), hr: None,
+                };
+                let mode = $mode;
+                $(let mode = match mode {
+                    Mode::Simple(_) => Mode::Simple(&self.$activation),
+                    other => other,
+                };)?
+                w.cell(mode, stringify!($name), x, hx)
             }
         }
+
         impl Forward<&Tensor> for $name {
-            type Output=$out;
-            fn try_forward(&self,x:&Tensor)->Result<Self::Output>{self.try_forward((x,None))}
+            type Output = $out;
+            fn try_forward(&self, x: &Tensor) -> Result<Self::Output> {
+                self.try_forward((x, None))
+            }
         }
     }
 }
@@ -174,12 +196,6 @@ impl RecurrentBase {
         device: Option<Device>,
         dtype: Option<ScalarType>,
     ) -> Result<()> {
-        if let Mode::Simple(s) = mode {
-            torch_check_value!(
-                matches!(s, "tanh" | "relu"),
-                "Unknown nonlinearity '{s}'. Select from 'tanh' or 'relu'."
-            );
-        }
         torch_check_value!(
             (0.0..=1.0).contains(&self.dropout),
             "dropout should be a number in range [0, 1] representing the probability of an element being zeroed"
@@ -293,7 +309,7 @@ macro_rules! sequence {
         impl $name {
             constructors!($opts);
             pub fn try_uninit_opts(input_size: i64, hidden_size: i64, opts: $opts) -> Result<Self> {
-                let (mode, proj_size) = ($mode)(&opts);
+                let (mode, proj_size) = ($mode)(&opts)?;
                 let mut base = RecurrentBase {
                     input_size, hidden_size, proj_size, num_layers: opts.num_layers,
                     bias: opts.bias, batch_first: opts.batch_first, dropout: opts.dropout,
@@ -323,12 +339,19 @@ fn mode_of(mode: &str) -> Mode<'_> {
     }
 }
 
-sequence!(GRU, GRUOpts, (Tensor, Tensor), |_: &GRUOpts| (String::from("GRU"), 0),);
-sequence!(LSTM,LSTMOpts,(Tensor,(Tensor,Tensor)),|o:&LSTMOpts|(String::from("LSTM"),o.proj_size),proj_size:i64=0);
-sequence!(RNN,RNNOpts,(Tensor,Tensor),|o:&RNNOpts|{
-    let mode=match o.nonlinearity.as_str(){"tanh"=>"RNN_TANH","relu"=>"RNN_RELU",s=>s};
-    (String::from(mode),0)
-},nonlinearity:String="tanh".into());
+fn rnn_mode(opts: &RNNOpts) -> Result<(String, i64)> {
+    let name = opts.nonlinearity.as_str();
+    torch_check_value!(
+        matches!(name, "tanh" | "relu"),
+        "Unknown nonlinearity '{name}'. Select from 'tanh' or 'relu'."
+    );
+    Ok((String::from(if name == "relu" { "RNN_RELU" } else { "RNN_TANH" }), 0))
+}
+
+sequence!(GRU, GRUOpts, (Tensor, Tensor), |_: &GRUOpts| -> Result<_> { Ok(("GRU".to_owned(), 0)) },);
+sequence!(LSTM, LSTMOpts, (Tensor, (Tensor, Tensor)),
+    |o: &LSTMOpts| -> Result<_> { Ok(("LSTM".to_owned(), o.proj_size)) }, proj_size: i64 = 0);
+sequence!(RNN, RNNOpts, (Tensor, Tensor), rnn_mode, nonlinearity: String = "tanh".into());
 
 macro_rules! simple_sequence {
     ($name:ident) => {

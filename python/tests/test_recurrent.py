@@ -133,3 +133,45 @@ def test_packed(name, sorted_input):
     import torch2rust
 
     check_values(packed_case(torch, name, sorted_input), packed_case(torch2rust, name, sorted_input))
+
+
+def custom_layer(m):
+    class Network(m.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.encoder = m.nn.RNN(3, 4, nonlinearity="relu", bidirectional=True)
+
+        def forward(self, x):
+            return self.encoder(x)[0]
+
+    m.manual_seed(823)
+    net = Network()
+    saved = {k: v.clone() for k, v in net.state_dict().items()}
+    net.encoder.reset_parameters()
+    net.load_state_dict(saved)
+    p = m.nn.Parameter(m.ones_like(net.encoder.weight_ih_l0))
+    net.encoder.weight_ih_l0 = p
+    assert net.encoder.all_weights[0][0] is p
+    y = net(m.ones(5, 2, 3))
+    y.sum().backward()
+    return net.encoder.nonlinearity, y, p.grad, list(saved)
+
+
+def test_custom_recurrent_layer():
+    import torch2rust
+
+    check_values(custom_layer(torch), custom_layer(torch2rust))
+
+
+@pytest.mark.parametrize("name", ["LSTM", "GRU", "RNN"])
+@pytest.mark.parametrize("shape", [(3,), (2, 3), (2, 2, 3)])
+def test_sequence_state_errors(name, shape):
+    import torch2rust
+
+    def error(m):
+        h = m.ones(4)
+        with pytest.raises(Exception) as exc:
+            getattr(m.nn, name)(3, 4)(m.ones(shape), (h, h) if name == "LSTM" else h)
+        return type(exc.value), str(exc.value)
+
+    assert error(torch) == error(torch2rust)
