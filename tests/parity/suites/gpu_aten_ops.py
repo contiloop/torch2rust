@@ -98,6 +98,7 @@ def mps_input_error(call):
 
 
 def run_call(call):
+    aten_ops.check_reference_buffers(call)
     if HAS_MPS:
         if error := mps_input_error(call):
             return error
@@ -158,6 +159,9 @@ def aborts_on_mps(call):
 
 
 def family(name, calls):
+    calls = list(calls)
+    for example in calls:
+        aten_ops.check_reference_buffers(example)
     if gpu_cuda.ENABLED:
         return gpu_cuda.case(name, calls)
 

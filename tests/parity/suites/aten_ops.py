@@ -279,9 +279,25 @@ def in_float64(value):
     return dict(value, dtype="float64") if is_tensor(value) and value["dtype"] == "float32" else value
 
 
+# Loss.cpp and cuda/Loss.cu pass a squeezed view to TensorIterator.
+# Resizing the view can write outside the caller's logical output. Even a
+# reduced loss first writes every element. Keep mismatched buffers in Rust.
+_BCE_OUTPUTS = {
+    "binary_cross_entropy.out": "out",
+    "binary_cross_entropy_backward.grad_input": "grad_input",
+}
+
+
 def check_reference_buffers(call):
     """Reject unsafe examples before dispatch, outside the operator error comparison."""
     op = call["op"]
+    if op in _BCE_OUTPUTS:
+        args = call["args"]
+        key = _BCE_OUTPUTS[op]
+        shape = args["self"]["size"]
+        if args[key]["size"] != shape or args["target"]["size"] != shape:
+            raise ValueError(f"{op}: {key} and target must match input shape {shape} before reduction")
+        return
     if op.partition(".")[0] not in ("rrelu_with_noise", "rrelu_with_noise_"):
         return
     args = call["args"]
@@ -502,7 +518,13 @@ def variants(calls):
             # Draw out_for as usual so later variants keep their seeded layouts and types.
             if name == "rrelu_with_noise" and arguments.get("training") and given["out"]["size"] != arguments["self"]["size"]:
                 given["out"] = T(arguments["self"]["size"], given["out"]["dtype"])
-            yield dict(original, op=f"{name}.{other}", args=arguments | given)
+            variant = f"{name}.{other}"
+            # Preserve the original draw and dtype, including wrong dtypes.
+            if variant in _BCE_OUTPUTS:
+                key = _BCE_OUTPUTS[variant]
+                if given[key]["size"] != arguments["self"]["size"]:
+                    given[key] = T(arguments["self"]["size"], given[key]["dtype"])
+            yield dict(original, op=variant, args=arguments | given)
         inplace = getattr(torch.ops.aten, name + "_", None)
         for other in inplace.overloads() if inplace and "self" in arguments else []:
             if [(a.name, str(a.type)) for a in getattr(inplace, other)._schema.arguments] == types:
