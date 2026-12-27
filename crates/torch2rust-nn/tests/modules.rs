@@ -484,6 +484,17 @@ fn functional(name: &str, options: &Options, inputs: &[Tensor]) -> Result<Tensor
     let ignore_index = options.integer("ignore_index").unwrap_or(-100);
     let (dim, dtype) = (options.integer("dim"), options.dtype());
     match name {
+        "normalize" => {
+            let defaults = F::NormalizeOpts::default();
+            let dims = options.json.get("dim").map(|_| options.integers("dim"));
+            let opts = F::NormalizeOpts {
+                p: options.number("p", defaults.p),
+                dim: dims.as_deref().unwrap_or(defaults.dim),
+                eps: options.number("eps", defaults.eps),
+                out: None,
+            };
+            F::try_normalize_opts(x, opts)
+        }
         "relu" => F::try_relu_opts(x, F::InplaceOpts { inplace }),
         "silu" => F::try_silu_opts(x, F::InplaceOpts { inplace }),
         "leaky_relu" => {

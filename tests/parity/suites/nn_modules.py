@@ -549,6 +549,11 @@ def transformer(name, options, call, tensors, src, training):
         yield result
 
 
+def normalize_vectors():
+    options = [{}, {"dim": -1, "p": 1.0}, {"dim": (0, -1), "p": 3.0, "eps": 10.0}]
+    yield from unary("functional", "normalize", options, [(3, 4), (2, 3, 4), (0, 3)])
+
+
 def cases():
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
     for family in families + [transformers, convolutions, poolings, batch_norms]:
@@ -575,3 +580,4 @@ def cases():
                 gpu = case("module", name, options, {"input": x.to("mps")}, ["input"])
                 gpu.args["only_on"] = "mps"
                 yield gpu
+    yield from normalize_vectors()

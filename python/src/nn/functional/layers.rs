@@ -73,6 +73,61 @@ fn batch_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     })
 }
 
+fn normalize_signature() -> String {
+    let opts = NormalizeOpts::default();
+    format!(
+        "normalize(Tensor input, PyObject* p={}, PyObject* dim={}, double eps={}, Tensor? out=None)",
+        default_of(opts.p),
+        opts.dim[0],
+        default_of(opts.eps)
+    )
+}
+
+fn normalize<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    use pyo3::exceptions::PyRuntimeError;
+    use pyo3::types::{PyComplex, PyString};
+
+    let input = r.tensor(0)?;
+    let defaults = NormalizeOpts::default();
+    let dim = Optional::read(r, 2, Some(defaults.dim.to_vec()))?;
+    let p = match r.object(1) {
+        Some(order) if order.is_instance_of::<PyString>() => {
+            let name: String = order.extract()?;
+            if name != "fro" && name != "nuc" {
+                return Err(PyRuntimeError::new_err(format!(
+                    "linalg.matrix_norm: Order {name} not supported."
+                )));
+            }
+            if name == "nuc" || dim.as_ref().is_some_and(|d| d.len() > 2) {
+                let dims = dim.unwrap_or_else(|| (0..input.dim()).collect());
+                if dims.len() != 2 {
+                    let got = dims.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+                    return Err(PyRuntimeError::new_err(format!(
+                        "linalg.matrix_norm: dim must be a 2-tuple. Got {got}"
+                    )));
+                }
+                return Err(crate::missing::NotInTorch2rust::error("torch.norm with p='nuc'"));
+            }
+            defaults.p
+        }
+        Some(order) if order.is_instance_of::<PyComplex>() => {
+            return Err(PyRuntimeError::new_err(
+                "linalg.vector_norm: Expected a non-complex scalar as the order of norm.",
+            ));
+        }
+        Some(order) if !order.is_none() => order.extract()?,
+        _ => defaults.p,
+    };
+    let out = r.optional_tensor(4)?;
+    let opts = NormalizeOpts {
+        p,
+        dim: dim.as_deref().unwrap_or_default(),
+        eps: r.get(3)?,
+        out: out.as_deref(),
+    };
+    r.call(|| functional::try_normalize_opts(&input, opts))
+}
+
 fn norm_signature(start: &str) -> String {
     let eps = default_of(NormOpts::default().eps);
     format!("{start}, Tensor? weight=None, Tensor? bias=None, PyObject* eps={eps})")
@@ -258,6 +313,13 @@ fn layers_bindings() -> Vec<&'static Binding> {
             batch_norm_signature,
             batch_norm,
             "Normalizes each channel over the batch. See `torch.nn.BatchNorm2d`."
+        ),
+        binding!(
+            Torch,
+            c"normalize",
+            normalize_signature,
+            normalize,
+            "Divides each vector by its p-norm clamped from below by eps."
         ),
         binding!(
             Torch,

@@ -10,7 +10,7 @@
 //   partial torch/csrc/api/include/torch/nn/functional/embedding.h (missing: one_hot, embedding_bag)
 //   merged  torch/csrc/api/include/torch/nn/functional/linear.h
 //   merged  torch/csrc/api/include/torch/nn/functional/loss.h
-//   partial torch/csrc/api/include/torch/nn/functional/normalization.h (missing: normalize, local_response_norm)
+//   partial torch/csrc/api/include/torch/nn/functional/normalization.h (missing: local_response_norm)
 //   merged  torch/csrc/api/include/torch/nn/functional/pooling.h
 
 //! The functions behind the modules, for models that keep no module for them.

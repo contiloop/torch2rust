@@ -220,7 +220,6 @@ torch.nn.functional.mish
 torch.nn.functional.multi_margin_loss
 torch.nn.functional.multilabel_margin_loss
 torch.nn.functional.multilabel_soft_margin_loss
-torch.nn.functional.normalize
 torch.nn.functional.poisson_nll_loss
 torch.nn.functional.relu6
 torch.nn.functional.reproducibility_notes
