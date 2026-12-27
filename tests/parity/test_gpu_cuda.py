@@ -540,3 +540,22 @@ def test_nearest1d_cuda_reference_preserves_gaps(name, backward):
     result = aten_ops.cuda_reference(name + "." + overload, checked, args | {key: view})
     assert result is view
     torch.testing.assert_close(storage, expected, rtol=0, atol=0)
+
+def test_spatial_sampling_keeps_cpu_fallback_separate_from_device_references():
+    from suites.aten.convolution import spatial_sampling
+    from suites.gpu_aten.convolution import aborts_on_mps
+
+    calls = spatial_sampling()
+    gradients = autograd_ops.family("spatial_sampling", calls, reduced=True).args["calls"]
+    for group in (calls, gradients):
+        skipped = {c["op"] for c in group if gpu_cuda.fault(c)}
+        assert skipped == {"_grid_sampler_2d_cpu_fallback", "_grid_sampler_2d_cpu_fallback_backward"}
+        for name in skipped:
+            example = next(c for c in group if c["op"] == name)
+            assert aborts_on_mps(example)
+            assert any(c["op"] == name.replace("_grid_sampler_2d_cpu_fallback", "grid_sampler_2d")
+                       and not gpu_cuda.fault(c) for c in group)
+    for example in calls:
+        if gpu_cuda.fault(example):
+            assert example["device"] == "cpu"
+            assert aten_ops.run_call(example)["results"]

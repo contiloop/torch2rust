@@ -222,6 +222,11 @@ def as_array(tensor):
 
 def fault(call, message=""):
     """Why PyTorch leaves its memory in a call, which then has no result to compare with."""
+    # GridSampler.cpp:594-596 and 763-767 dereference raw pointers in CPU
+    # loops even for device tensors. Both forward and gradient workers call
+    # fault before dispatch. Keep the record, never substitute a CUDA result.
+    if call["op"].partition(".")[0] in ("_grid_sampler_2d_cpu_fallback", "_grid_sampler_2d_cpu_fallback_backward"):
+        return "PyTorch 2.12.1 grid sampler CPU fallback dereferences CUDA addresses on the host"
     if call["op"] == "adaptive_avg_pool2d.out":
         # AdaptiveAveragePooling.cu skips resize_ for an already channels-last
         # destination but addresses it with the requested shape. One suite
