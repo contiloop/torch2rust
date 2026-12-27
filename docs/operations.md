@@ -134,7 +134,9 @@ for retrieval. Reconnecting cannot extend the first deadline. Only the public ar
 
 Append any of `smoke operators special gradients training python bench` or a job such as `gpu_aten_ops.binary`,
 `gpu_ops.products` or `gpu_autograd_ops.unary`. Up to ten families run together, each with a 600 second limit and the same overall
-deadline. With no selection all run, measurements last and alone. Run the same command
+deadline. On two visible GPUs, five workers use each card. A free worker takes the next family, and its log
+records the GPU selection. Device tests, training and timing retain the original visibility order.
+With no selection all run, measurements last and alone. Run the same command
 to resume within one instance and commit. Each finished job has a log and an exit file, including failures. A timeout
 is 124. The summary counts comparisons in the three parity suites, including repeat runs with matrix blocks disabled.
 A family with no calls or with every call skipped appears under `no_comparisons`. Inspect these entries before

@@ -2,6 +2,7 @@
 """One process group per job. Keep completed logs after an interruption."""
 import json
 import os
+import queue
 import re
 import signal
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 
 RESULTS = Path("results")
 PYTHON = sys.executable
+FAMILY_WORKERS = 10
 FLAGS = ["--nocapture", "--test-threads=1", "--include-ignored"]
 SUITES = ("gpu_aten_ops", "gpu_ops", "gpu_autograd_ops")
 
@@ -127,6 +129,8 @@ def run(name, command, limit, env):
     if command[0].startswith("bin/"):
         command = [*command, *FLAGS]
     with (RESULTS / f"{name}.log").open("w") as log:
+        if "CUDA_VISIBLE_DEVICES" in env:
+            print("CUDA_VISIBLE_DEVICES", env["CUDA_VISIBLE_DEVICES"], file=log, flush=True)
         start = time.monotonic()
         process = subprocess.Popen(command, env=os.environ | env, start_new_session=True, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -181,6 +185,18 @@ def summarize(plan):
     return summary
 
 
+def family_devices(count, visible):
+    """Give each worker one GPU from the original mask, in visibility order."""
+    if count < 2:
+        return [None] * FAMILY_WORKERS
+    ids = [str(i) for i in range(count)] if visible is None else [
+        entry.strip() for entry in visible.split(",")[:count]
+    ]
+    if len(ids) != count or any(name in ("", "-1") for name in ids):
+        raise ValueError("CUDA_VISIBLE_DEVICES does not match the visible GPU count")
+    return [ids[i % count] for i in range(FAMILY_WORKERS)]
+
+
 def main():
     plan = list(jobs())
     if sys.argv[1] == "--check":
@@ -194,8 +210,10 @@ def main():
     selected = {name for part, name, *_ in plan if not wanted or wanted.intersection((part, name))}
     pending = [job for job in plan if job[1] in selected and not (RESULTS / f"{job[1]}.exit").exists()]
 
-    def execute(job):
+    def execute(job, device=None):
         _, name, command, limit, env = job
+        if device is not None:
+            env = env | {"CUDA_VISIBLE_DEVICES": device}
         remaining = int(end - time.monotonic())
         if remaining > 0:
             run(name, command, min(limit, remaining), env)
@@ -211,8 +229,23 @@ def main():
     families.sort(key=lambda job: priority.index(job[1]) if job[1] in priority else len(priority))
     for job in pending:
         if job is first_family:
-            with ThreadPoolExecutor(max_workers=10) as pool:
-                for future in as_completed([pool.submit(execute, item) for item in families]):
+            # Only these independent comparisons may be pinned to one card.
+            # Device tests, training and timing keep the original process mask.
+            import torch
+
+            slots = queue.SimpleQueue()
+            for device in family_devices(torch.cuda.device_count(), os.environ.get("CUDA_VISIBLE_DEVICES")):
+                slots.put(device)
+
+            def compare_family(item):
+                device = slots.get()
+                try:
+                    execute(item, device)
+                finally:
+                    slots.put(device)
+
+            with ThreadPoolExecutor(max_workers=FAMILY_WORKERS) as pool:
+                for future in as_completed([pool.submit(compare_family, item) for item in families]):
                     future.result()
                     summarize(plan)
         elif "TORCH2RUST_TEST_FAMILY" not in job[4]:
