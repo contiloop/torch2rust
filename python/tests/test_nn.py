@@ -11,7 +11,9 @@ def test_modules(monkeypatch):
     # The suite makes PyTorch compute without its shorter ways, of which there are none here.
     ways = types.SimpleNamespace(set_fastpath_enabled=lambda is_enabled: None)
     monkeypatch.setattr(torch2rust.backends, "mha", ways, raising=False)
-    compare_all("nn_modules", lambda case: case.args.get("only_on") == "mps")
+    # The CPU comparison already excludes MPS-only results. Select the
+    # same inputs before numbering the cases, even if just one module sees MPS.
+    compare_all("nn_modules", lambda case: case.args.get("only_on") == "mps", case_options={"include_mps": False})
 
 
 def test_init():

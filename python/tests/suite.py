@@ -19,13 +19,13 @@ OTHER_WEIGHTS = {} if sys.platform == "darwin" else {"tolerance": (1.3e-6, 1e-5)
 NOT_COMPARED = ("class", "is_leaf", "stride")
 
 
-def pairs(suite):
+def pairs(suite, **case_options):
     """The cases of both modules, next to each other."""
 
     def run(module):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            yield from load(f"tests/parity/suites/{suite}.py", module).cases()
+            yield from load(f"tests/parity/suites/{suite}.py", module).cases(**case_options)
 
     return itertools.zip_longest(run(torch), run(torch2rust))
 
@@ -41,9 +41,9 @@ def compare(expected, actual, **options):
     check(theirs, ours, skip=NOT_COMPARED, **(OTHER_WEIGHTS | options))
 
 
-def compare_all(suite, is_left_out=lambda case: False, **options):
+def compare_all(suite, is_left_out=lambda case: False, *, case_options=None, **options):
     failed, count = [], 0
-    for expected, actual in pairs(suite):
+    for expected, actual in pairs(suite, **(case_options or {})):
         if is_left_out(expected):
             continue
         count += 1

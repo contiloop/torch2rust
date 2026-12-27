@@ -6,12 +6,13 @@ import itertools
 import pytest
 import torch
 import torch2rust
+from compare import both_have_mps
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 @pytest.mark.parametrize("name", ["unique", "unique_consecutive"])
 def test_unique_returns(device, name):
-    if device == "mps" and not torch.backends.mps.is_available():
+    if device == "mps" and not both_have_mps():
         pytest.skip("MPS is unavailable")
     for dim, inv, counts in itertools.product([None, 0, -1], [False, True], [False, True]):
         def run(m):
@@ -27,7 +28,7 @@ def test_unique_returns(device, name):
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 def test_order_special_values(device):
-    if device == "mps" and not torch.backends.mps.is_available():
+    if device == "mps" and not torch2rust.backends.mps.is_available():
         pytest.skip("MPS is unavailable")
     data = [float("nan"), -0.0, 0.0, float("-inf"), 3.0, 3.0, float("inf"), float("nan")]
     x = torch2rust.tensor(data, device=device)
@@ -99,7 +100,7 @@ def test_named_results_and_out(name):
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
 def test_lazy_complex_reductions(device):
-    if device == "mps" and not torch.backends.mps.is_available():
+    if device == "mps" and not torch2rust.backends.mps.is_available():
         pytest.skip("MPS is unavailable")
 
     def run(m, where):
@@ -114,7 +115,7 @@ def test_lazy_complex_reductions(device):
 
 
 def test_million_element_topk():
-    if not torch.backends.mps.is_available():
+    if not torch2rust.backends.mps.is_available():
         pytest.skip("MPS is unavailable")
     data = ((torch.arange(1_000_000) * 999_983) % 1_000_000).float()
     x = torch2rust.from_numpy(data.numpy()).to("mps")
@@ -146,7 +147,7 @@ def test_histogram_results(name):
 
 @pytest.mark.parametrize("largest", [True, False])
 def test_topk_block_ties_and_offset(largest):
-    if not torch.backends.mps.is_available():
+    if not torch2rust.backends.mps.is_available():
         pytest.skip("MPS is unavailable")
     row = [1., float("nan"), 3., 3., -0., 0., -1., 2.] * 75
     data = [row, row[::-1]]

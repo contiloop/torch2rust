@@ -8,6 +8,12 @@ import torch2rust
 
 MODULES = (torch, torch2rust)
 
+
+def both_have_mps():
+    """On virtual Macs the two libraries can see different Metal devices."""
+    return all(m.backends.mps.is_available() for m in MODULES)
+
+
 # The default tolerances of `torch.testing.assert_close`.
 TOLERANCES = {
     "torch.float64": (1e-7, 1e-7),

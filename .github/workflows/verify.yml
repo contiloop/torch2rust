@@ -6,6 +6,11 @@ on:
   pull_request:
   # Checks a branch before it is merged: `gh workflow run verify.yml --ref <branch>`.
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: Also run on GitHub-hosted Macs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: &platforms ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.include_macos && '["ubuntu-24.04"]' || '["macos-15", "ubuntu-24.04"]') }}
         part: [checks, rust, python]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -91,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: *platforms
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -104,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: *platforms
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
