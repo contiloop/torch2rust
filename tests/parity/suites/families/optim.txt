@@ -1,1 +1,3 @@
 # SPDX-License-Identifier: BSD-3-Clause
+metadata 1120 foreach_ops
+metadata 1130 fused_adagrad
