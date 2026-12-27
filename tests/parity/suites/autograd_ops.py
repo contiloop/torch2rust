@@ -369,6 +369,10 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
             mixed = list(scalar_tensor_calls(calls)) if forward_ad else []
             calls.extend(list(reduced_calls(calls)))
             calls.extend(mixed)
+        if name == "losses":
+            # Add deterministic partials after sampling, preserving every seeded call.
+            from suites.autograd.layers import loss_partials
+            calls.extend(loss_partials())
 
     def run():
         outputs = []

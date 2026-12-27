@@ -158,3 +158,49 @@ pub(super) const NOT_CHECKED: &[&str] = &[
     // Only GPUs use it. `gpu.rs` compares its gradients with PyTorch.
     "ScaledDotProductEfficientAttentionBackward0",
 ];
+
+/// Differentiate the backward operators themselves. A scalar grad_output
+/// must collect contributions from every element when reduction is enabled.
+#[test]
+fn loss_backward_partials() {
+    register();
+    let matrix = |seed| (numbers(6, seed), M.to_vec());
+    let labels = Tensor::from_slice(&[1f64, -1., 1., -1., 1., -1.], M);
+    let weights = Tensor::from_slice(&[0.5f64, 1.25, 0., 1., 0.75, 1.5], M);
+    for reduction in 0..=2 {
+        let grad = if reduction == 0 { matrix(2) } else { (numbers(1, 2), vec![]) };
+        let data = [grad, matrix(0), matrix(1)];
+        gradcheck(
+            "weighted BCE backward",
+            &|x| {
+                let input = x[1].try_mul_scalar(0.4)?;
+                let target = x[2].try_mul_scalar(0.4)?;
+                ops::binary_cross_entropy_backward::call(
+                    &x[0],
+                    &input,
+                    &target,
+                    Some(&weights),
+                    reduction,
+                )
+            },
+            &data,
+        );
+        for beta in [0., 0.823] {
+            gradcheck(
+                "smooth L1 backward",
+                &|x| ops::smooth_l1_loss_backward::call(&x[0], &x[1], &x[2], reduction, beta),
+                &data,
+            );
+        }
+        gradcheck(
+            "Huber backward",
+            &|x| ops::huber_loss_backward::call(&x[0], &x[1], &x[2], reduction, 0.823),
+            &data,
+        );
+        gradcheck(
+            "soft margin backward",
+            &|x| ops::soft_margin_loss_backward::call(&x[0], &x[1], &labels, reduction),
+            &data[..2],
+        );
+    }
+}

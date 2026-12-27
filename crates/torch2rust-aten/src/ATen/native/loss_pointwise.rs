@@ -119,7 +119,12 @@ pub fn smooth_l1_loss_backward(
 ) -> Result<Tensor> {
     let d = x.try_sub(y)?;
     let slope = if beta == 0. {
-        ops::sign::call(&d)?
+        // PointwiseOpsKernel.cpp checks d <= -beta before d >= beta.
+        // CUDA uses strict comparisons and MPS divides by abs(d), so both
+        // encounter 0/0 at a tie. F.smooth_l1_loss uses L1 for beta == 0.
+        let at_zero = if d.device().is_cpu() { -1.0 } else { f64::NAN };
+        let sign = ops::sign::call(&d)?;
+        ops::where_scalarself::call(&d.try_eq_scalar(0)?, at_zero.into(), &sign)?
     } else {
         ops::clamp::call(&d.try_div_scalar(beta)?, Some((-1).into()), Some(1.into()))?
     };

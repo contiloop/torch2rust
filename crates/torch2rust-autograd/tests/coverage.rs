@@ -58,6 +58,50 @@ fn formulas() -> (BTreeSet<String>, BTreeSet<String>) {
     (result, forward)
 }
 
+/// The general coverage check can be satisfied by a single joint derivative.
+/// Also require a real gradient from each input alone for every reduction.
+fn check_loss_partials(calls: &[Value], records: &[Value]) {
+    let mut checked = BTreeSet::new();
+    for (call, record) in calls.iter().zip(records) {
+        let Some([arg]) = call["requires_grad"].as_array().map(Vec::as_slice) else { continue };
+        let op = call["op"].as_str().unwrap();
+        let arg = arg.as_str().unwrap();
+        let Some(reduction) = call["args"]["reduction"].as_i64() else { continue };
+        if !record["first"][arg].is_array() || record["second"].get(arg).is_none() {
+            continue;
+        }
+        let tangent = &record["tangents"];
+        if matches!(op, "huber_loss_backward" | "soft_margin_loss_backward") {
+            if tangent["error"] != "NotImplementedError" {
+                continue;
+            }
+        } else if !tangent[0].is_array() {
+            continue;
+        }
+        checked.insert((op.to_owned(), arg, reduction));
+    }
+    for name in ["binary_cross_entropy", "smooth_l1_loss", "huber_loss", "soft_margin_loss"] {
+        for backward in [false, true] {
+            let op = if backward { format!("{name}_backward") } else { name.to_owned() };
+            let mut args = vec!["self"];
+            if name != "soft_margin_loss" {
+                args.push("target");
+            }
+            if backward {
+                args.push("grad_output");
+            }
+            for arg in args {
+                for reduction in 0..=2 {
+                    assert!(
+                        checked.contains(&(op.clone(), arg, reduction)),
+                        "missing isolated derivative of {op} for {arg}, reduction={reduction}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The arguments that got a gradient in the suite.
 fn compared(
     rejected: &mut BTreeSet<String>,
@@ -76,7 +120,11 @@ fn compared(
     for case in Suite::load("autograd_ops").cases {
         common::gradients::compare(&case, &Cpu);
         let records: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
-        for (call, record) in case.args["calls"].as_array().unwrap().iter().zip(&records) {
+        let calls = case.args["calls"].as_array().unwrap();
+        if case.name == "losses" {
+            check_loss_partials(calls, &records);
+        }
+        for (call, record) in calls.iter().zip(&records) {
             let op = call["op"].as_str().unwrap().trim_end_matches(".default");
             if common::gradients::known_difference(call, record).is_some()
                 || (case.name == "variants" && !common::gradients::exists(call))
