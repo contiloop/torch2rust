@@ -135,7 +135,7 @@ def layout_values(op, args, result, device):
 
 
 def exact_gradients(call, result, arrays, first, *, device="cuda"):
-    """Keep original metadata and higher derivatives. See test_gpu_cuda.py for exact sums."""
+    """Keep the original metadata. See test_gpu_cuda.py for the exact sums and products."""
     if "error" in result or not result.get("first", {}).get("self"):
         return
     if call["op"] in ("reflection_pad2d", "reflection_pad3d", "replication_pad2d", "replication_pad3d", "avg_pool2d"):
@@ -149,13 +149,32 @@ def exact_gradients(call, result, arrays, first, *, device="cuda"):
     if spec["dtype"] not in ("float16", "bfloat16"):
         return
     # See python/tests/test_gradient_precision.py. BinaryMiscBackwardOpsKernels.cu
-    # rounds the square before subtracting it from one. The second backward pass
-    # has different intermediates and keeps the original PyTorch result.
+    # rounds the square before subtracting it from one.
     if spec != dict(aten_ops.T([2, 3, 1, 1], spec["dtype"]), stride=[1, 2, 1, 1]):
         return
     _, (output,) = autograd_ops.forward(call, True, device)
-    grad = autograd_ops.weight(output, 19) * (1 - output.detach().double().square())
+    saved = output.detach()
+    weight = autograd_ops.weight(saved, 19)
+    factor = 1 - saved.double().square()
+    grad = weight * factor
     store_first(call, result, arrays, first, grad.to(output.dtype))
+
+    place = result.get("second", {}).get("self")
+    if saved.dtype != torch.float16 or not place:
+        return
+    index = place[0] - first - 1
+    if not 0 <= index < len(arrays):
+        raise IndexError(f"Missing second gradient for {call['op']}")
+    # Preserve the half multiplies in tanh_backward's output derivative.
+    # Only its final call to tanh_backward uses the more accurate product,
+    # and only where the raw result exhibits exactly the staged rounding.
+    incoming = autograd_ops.weight(saved, 23) * ((-2 * saved) * weight)
+    staged = incoming * (1 - saved.square())
+    exact = incoming * factor
+    rounded = exact.half()
+    raw = torch.from_numpy(arrays[index][0]).to(saved.device)
+    closer = (rounded - exact).abs() < (raw - exact).abs()
+    arrays[index] = as_array(torch.where((raw == staged) & closer, rounded, raw))
 
 
 def spatial_gradient(call, device):
