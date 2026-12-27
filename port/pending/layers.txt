@@ -53,7 +53,6 @@ batch_norm_gather_stats
 batch_norm_gather_stats_with_counts
 batch_norm_stats
 batch_norm_update_stats
-channel_shuffle
 cudnn_batch_norm
 cudnn_batch_norm_backward
 embedding_renorm_
@@ -83,7 +82,6 @@ mish_
 mish_backward
 mkldnn_rnn_layer
 mkldnn_rnn_layer_backward
-native_channel_shuffle
 pad_sequence
 relu6
 relu6_
@@ -105,7 +103,6 @@ torch.batch_norm_gather_stats
 torch.batch_norm_gather_stats_with_counts
 torch.batch_norm_stats
 torch.batch_norm_update_stats
-torch.channel_shuffle
 torch.cudnn_batch_norm
 torch.embedding_renorm_
 torch.gru
@@ -114,7 +111,6 @@ torch.instance_norm
 torch.lstm
 torch.lstm_cell
 torch.mkldnn_rnn_layer
-torch.native_channel_shuffle
 torch.nn.attention.bias
 torch.nn.attention.experimental
 torch.nn.attention.varlen
@@ -132,7 +128,6 @@ torch.nn.functional.sparse_support_notes
 torch.nn.functional.tf32_notes
 torch.nn.grad
 torch.nn.modules.batchnorm.sync_batch_norm
-torch.nn.modules.channelshuffle
 torch.nn.modules.container.Container
 torch.nn.modules.container.ParameterDict
 torch.nn.modules.flatten.Unflatten

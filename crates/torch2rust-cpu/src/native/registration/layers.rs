@@ -29,6 +29,8 @@ kernel_family! { layers
         _embedding_bag_dense_backward: torch2rust_aten::native::embedding_bag::dense_backward,
         _embedding_bag_per_sample_weights_backward: torch2rust_aten::native::embedding_bag::sample_backward,
         _fused_sdp_choice: attention::fused_sdp_choice,
+        channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle,
+        native_channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle_cpu,
         native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
             let kernel = batch_norm_kernel;
             normalization::native_batch_norm(

@@ -2,6 +2,8 @@
 """The layers and losses, in files with the names of those in PyTorch."""
 
 from ... import _C
+from .pixelshuffle import PixelShuffle, PixelUnshuffle
+from .channelshuffle import ChannelShuffle
 from .padding import (
     ConstantPad1d,
     ReflectionPad1d,

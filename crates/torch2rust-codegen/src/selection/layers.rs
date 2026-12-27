@@ -6,6 +6,7 @@ native_batch_norm layer_norm native_layer_norm group_norm embedding scaled_dot_p
 one_hot embedding_bag ctc_loss cosine_similarity cosine_embedding_loss hinge_embedding_loss
 kl_div margin_ranking_loss triplet_margin_loss poisson_nll_loss
 _fused_sdp_choice
+channel_shuffle native_channel_shuffle
 ";
 pub const INTERNAL_OPERATORS: &str = "
 _ctc_loss _ctc_loss_backward
@@ -23,4 +24,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (23, 28, 0);
+pub const COUNTS: (usize, usize, usize) = (25, 30, 0);

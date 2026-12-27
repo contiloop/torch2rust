@@ -26,3 +26,5 @@ pub mod loss_nll2d;
 pub mod normalization;
 #[path = "../Onehot.rs"]
 pub mod onehot;
+#[path = "../ChanelShuffle.rs"]
+pub mod channel_shuffle;

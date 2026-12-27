@@ -80,6 +80,12 @@ const IMAGES: &[Case] = cases! {
     "upsample_trilinear3d" [&[1, 2, 3, 3, 4]], |x| ops::upsample_trilinear3d::call(&x[0], &[4, 2, 5], false, None, None, None);
 };
 
-tests! { images IMAGES }
-
 pub(super) const NOT_CHECKED: &[&str] = &[];
+
+const REARRANGEMENTS: &[Case] = cases! {
+    "pixel_shuffle" [&[1, 4, 2, 2]], |x| ops::pixel_shuffle::call(&x[0], 2);
+    "pixel_unshuffle" [&[1, 2, 4, 2]], |x| ops::pixel_unshuffle::call(&x[0], 2);
+    "channel_shuffle" [&[1, 6, 2]], |x| ops::channel_shuffle::call(&x[0], 2);
+    "conv_tbc" [&[4, 2, 2], &[3, 2, 3], &[3]], |x| ops::conv_tbc::call(&x[0], &x[1], &x[2], 1);
+};
+tests! { images IMAGES, rearrangements REARRANGEMENTS }

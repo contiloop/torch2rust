@@ -327,3 +327,33 @@ def image_columns():
                 yield call("col2im", device, self=columns, output_size=[4, 5], **opts)
                 yield call("im2col.out", device, self=image, out=columns, **opts)
                 yield call("col2im.out", device, self=columns, output_size=[4, 5], out=image, **opts)
+
+
+@with_own_choices
+def shuffles():
+    for kind in ("float32", "float64", "float16", "bfloat16", "int64", "bool", "complex64"):
+        for shape, layout in (([8, 2, 4], "contiguous"), ([2, 8, 2, 4], "channels_last"),
+                              ([1, 2, 8, 2, 4], "permuted")):
+            x = T(shape, kind, layout)
+            yield call("pixel_shuffle", "cpu", self=x, upscale_factor=2)
+            yield call("pixel_unshuffle", "cpu", self=x, downscale_factor=2)
+            for op in ("channel_shuffle", "native_channel_shuffle"):
+                yield call(op, "cpu", self=x, groups=2)
+    for shape, factor in (([2], 1), ([2, 3, 4, 5], 2), ([2, 4, 3, 4], 2),
+                          ([0, 4, 2, 2], 2), ([2, 4, 2, 2], 0), ([2, 4, 2, 2], 1)):
+        x = T(shape)
+        yield call("pixel_shuffle", "cpu", self=x, upscale_factor=factor)
+        yield call("pixel_unshuffle", "cpu", self=x, downscale_factor=factor)
+        yield call("channel_shuffle", "cpu", self=x, groups=factor)
+
+
+@with_own_choices
+def time_convolutions():
+    for pad in (-1, 0, 1, 3):
+        x, w, b = T([6, 2, 3], "float64"), T([3, 3, 4], "float64"), T([4], "float64")
+        yield call("conv_tbc", "cpu", self=x, weight=w, bias=b, pad=pad)
+        yield call("conv_tbc_backward", "cpu", self=T([4 + 2 * pad, 2, 4], "float64"),
+                   input=x, weight=w, bias=b, pad=pad)
+    for x, w, b in (([2, 3], [2, 3, 4], [4]), ([5, 2, 3], [3, 2, 4], [4]),
+                    ([5, 2, 3], [3, 3, 4], [2]), ([5, 2, 3], [3, 3, 4], [1, 4])):
+        yield call("conv_tbc", "cpu", self=T(x), weight=T(w), bias=T(b), pad=0)

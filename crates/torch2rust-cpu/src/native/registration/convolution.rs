@@ -29,6 +29,8 @@ kernel_family! { convolution
         col2im_out: torch2rust_aten::native::im2col::col2im_out,
         im2col: torch2rust_aten::native::im2col::im2col,
         im2col_out: torch2rust_aten::native::im2col::im2col_out,
+        pixel_shuffle: torch2rust_aten::native::pixel_shuffle::pixel_shuffle,
+        pixel_unshuffle: torch2rust_aten::native::pixel_shuffle::pixel_unshuffle,
         // Images.
         convolution_overrideable: |x,
                                    weight,

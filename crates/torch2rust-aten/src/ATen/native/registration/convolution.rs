@@ -101,6 +101,7 @@ kernel_family! { convolution
     CompositeImplicitAutogradKernels {
         grid_sampler: grid_sampler::sample,
         affine_grid_generator_backward: affine_grid_generator::backward,
+        conv_tbc_backward: convolution_tbc::conv_tbc_backward,
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
         _convolution_mode: convolution::_convolution_mode,
@@ -140,6 +141,9 @@ kernel_family! { convolution
         _grid_sampler_2d_cpu_fallback: grid_sampler::forward::<2>,
         _grid_sampler_2d_cpu_fallback_backward: grid_sampler::fallback_backward,
         affine_grid_generator: affine_grid_generator::forward,
+        pixel_shuffle: pixel_shuffle::pixel_shuffle,
+        pixel_unshuffle: pixel_shuffle::pixel_unshuffle,
+        conv_tbc: convolution_tbc::conv_tbc,
         _convolution: convolution::_convolution,
         convolution: convolution::convolution,
         convolution_backward: convolution::convolution_backward,
@@ -167,6 +171,8 @@ kernel_family! { convolution
         max_pool3d_with_indices_backward: dilated_max_pool3d::backward,
         max_pool3d_with_indices_backward_grad_input: dilated_max_pool3d::backward_out,
 
+        pixel_shuffle: pixel_shuffle::pixel_shuffle,
+        pixel_unshuffle: pixel_shuffle::pixel_unshuffle,
         _adaptive_avg_pool2d: |self_, output_size| {
             adaptive_average_pooling::_adaptive_avg_pool2d(self_, output_size, |_, _, _| Ok(()))
         },

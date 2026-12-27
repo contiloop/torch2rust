@@ -129,6 +129,9 @@ fields! {
     Fold { output_size, kernel_size, dilation, padding, stride }
     Unfold { kernel_size, dilation, padding, stride }
     Flatten { start_dim, end_dim }
+    PixelShuffle { upscale_factor }
+    PixelUnshuffle { downscale_factor }
+    ChannelShuffle { groups }
     ConstantPad1d { padding, value }
     ReflectionPad1d { padding }
     ReplicationPad1d { padding }
@@ -1566,6 +1569,26 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     add_dropout!(Dropout3d, "Drops whole channels of a volume.");
     add_dropout!(AlphaDropout, "Applies alpha dropout during training.");
     add_dropout!(FeatureAlphaDropout, "Applies alpha dropout to whole channels during training.");
+
+    macro_rules! shuffle {
+        ($file:literal, $name:ident, $signature:literal) => {{
+            fn init_shuffle<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+                let factor = r.get(0)?;
+                finish(r, move || Ok(nn::$name::new(factor)))
+            }
+            let mut methods = layer!(nn::$name);
+            methods.push(binding!(Class, c"__init__", [$signature], init_shuffle));
+            file($file).add(
+                stringify!($name),
+                module,
+                "Rearranges channels and spatial dimensions.",
+                methods,
+            )?;
+        }};
+    }
+    shuffle!("pixelshuffle", PixelShuffle, "__init__(int64_t upscale_factor)");
+    shuffle!("pixelshuffle", PixelUnshuffle, "__init__(int64_t downscale_factor)");
+    shuffle!("channelshuffle", ChannelShuffle, "__init__(int64_t groups)");
 
     let mut methods = layer!(nn::Flatten);
     methods.push(init!("", nn::FlattenOpts, init_flatten));

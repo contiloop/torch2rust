@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+pub use torch2rust_aten::functions::{
+    channel_shuffle, native_channel_shuffle, try_channel_shuffle, try_native_channel_shuffle,
+};
 pub use torch2rust_aten::options::OneHotOpts;
 
 pub use torch2rust_aten::functions::{one_hot, one_hot_opts, try_one_hot, try_one_hot_opts};

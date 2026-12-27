@@ -37,13 +37,13 @@ PROMISED = {
     "Generator": "manual_seed seed initial_seed get_state set_state device clone_state",
     "autograd": "backward grad no_grad enable_grad set_grad_enabled inference_mode",
     "fft": "fft ifft rfft irfft hfft ihfft fft2 ifft2 rfft2 irfft2 hfft2 ihfft2 fftn ifftn rfftn irfftn hfftn ihfftn fftshift ifftshift fftfreq rfftfreq",
-    "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten Linear Dropout ReLU GELU "
+    "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten ChannelShuffle PixelShuffle PixelUnshuffle Linear Dropout ReLU GELU "
     "SiLU Sigmoid Tanh LeakyReLU Softmax LogSoftmax CrossEntropyLoss NLLLoss MSELoss BCEWithLogitsLoss L1Loss "
     "LayerNorm GroupNorm Embedding MultiheadAttention TransformerEncoderLayer TransformerEncoder "
     "Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d BatchNorm2d",
     "nn.Module": "parameters named_parameters buffers named_buffers children named_children modules "
     "named_modules train eval to zero_grad requires_grad_ state_dict load_state_dict apply",
-    "nn.functional": "linear dropout relu gelu silu sigmoid tanh leaky_relu softmax log_softmax cross_entropy "
+    "nn.functional": "pixel_shuffle pixel_unshuffle channel_shuffle native_channel_shuffle conv_tbc linear dropout relu gelu silu sigmoid tanh leaky_relu softmax log_softmax cross_entropy "
     "nll_loss mse_loss binary_cross_entropy_with_logits l1_loss one_hot layer_norm group_norm embedding "
     "scaled_dot_product_attention conv1d conv2d max_pool2d avg_pool2d adaptive_avg_pool2d batch_norm",
     "nn.init": "uniform_ normal_ zeros_ ones_ constant_ kaiming_uniform_ kaiming_normal_ xavier_uniform_ "

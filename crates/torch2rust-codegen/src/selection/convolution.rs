@@ -8,6 +8,7 @@ col2im im2col
 adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d
 avg_pool3d max_pool3d max_pool2d_backward
 avg_pool1d max_pool1d max_pool1d_with_indices
+pixel_shuffle pixel_unshuffle conv_tbc
 conv3d conv_transpose1d conv_transpose2d conv_transpose3d
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
 adaptive_avg_pool1d adaptive_avg_pool3d adaptive_avg_pool3d_backward
@@ -24,6 +25,7 @@ pub const INTERNAL_OPERATORS: &str = "
 _grid_sampler_2d_cpu_fallback
 max_pool3d_with_indices max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode convolution_overrideable
 convolution_backward_overrideable
+conv_tbc_backward
 _adaptive_avg_pool3d _adaptive_avg_pool3d_backward
 ";
 pub const WITHOUT_GPU_KERNEL: &[&str] = &[];
@@ -37,4 +39,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (47, 89, 0);
+pub const COUNTS: (usize, usize, usize) = (50, 92, 0);

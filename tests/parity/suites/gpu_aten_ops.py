@@ -63,6 +63,10 @@ def same_values(a, b):
 
 
 def device_dispatch(call):
+    # Only the native channel variant runs on MPS. Pixel layouts and empty
+    # outputs also differ between the CPU and the device.
+    if call["op"] in ("channel_shuffle", "native_channel_shuffle", "pixel_shuffle", "pixel_unshuffle"):
+        return True
     # A tensor bound must stay on the CPU. Native dropout on an empty input
     # returns a separate result and a boolean mask on the GPU.
     if call["op"].startswith("randint_like.Tensor"):

@@ -13,3 +13,5 @@ late 250 spatial_sampling
 late 245 image_columns
 cpu 225 image_columns
 gpu 145 image_columns
+late 251 shuffles
+late 252 time_convolutions

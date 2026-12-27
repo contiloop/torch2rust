@@ -47,6 +47,7 @@ pub use modules::adaptive::{
 };
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts};
 pub use modules::bilinear::{Bilinear, BilinearOpts};
+pub use modules::channelshuffle::ChannelShuffle;
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
 };
@@ -82,6 +83,7 @@ pub use modules::pooling::{
     MaxPool1d, MaxPool1dOpts, MaxPool2d, MaxPool2dOpts, MaxPool3d, MaxPool3dOpts, MaxUnpool1d,
     MaxUnpool2d, MaxUnpool3d,
 };
+pub use modules::pixelshuffle::{PixelShuffle, PixelUnshuffle};
 pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
 pub use modules::transformer::{
     GenerateSquareSubsequentMaskOpts, Transformer, TransformerActivation, TransformerDecoder,

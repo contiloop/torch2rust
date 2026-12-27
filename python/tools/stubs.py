@@ -40,7 +40,7 @@ HIDDEN = {
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn distance adaptive instancenorm lazy"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn distance adaptive instancenorm lazy fold pixelshuffle channelshuffle"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.

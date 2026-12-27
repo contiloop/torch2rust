@@ -17,6 +17,7 @@ kernel_family! { layers
         poisson_nll_loss: loss_composites::poisson_nll_loss,
         triplet_margin_loss: loss_composites::triplet_margin_loss,
         margin_ranking_loss: loss_composites::margin_ranking_loss,
+        native_channel_shuffle: channel_shuffle::math_channel_shuffle,
         _batch_norm_impl_index: normalization::_batch_norm_impl_index,
         batch_norm: normalization::batch_norm,
         _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,
@@ -76,6 +77,8 @@ kernel_family! { layers
         _embedding_bag_dense_backward: crate::native::embedding_bag::dense_backward,
         _embedding_bag_per_sample_weights_backward: crate::native::embedding_bag::sample_backward,
         _fused_sdp_choice: attention::fused_sdp_choice,
+        channel_shuffle: channel_shuffle::channel_shuffle,
+        native_channel_shuffle: channel_shuffle::channel_shuffle_cpu,
         _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
             attention::flash_attention_for_cpu(
                 query,

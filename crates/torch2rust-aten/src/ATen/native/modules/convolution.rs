@@ -30,3 +30,7 @@ pub mod pool;
 pub mod pooling;
 #[path = "../UpSample.rs"]
 pub mod up_sample;
+#[path = "../PixelShuffle.rs"]
+pub mod pixel_shuffle;
+#[path = "../ConvolutionTBC.rs"]
+pub mod convolution_tbc;

@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+pub use torch2rust_aten::functions::{
+    conv_tbc, conv_tbc_opts, pixel_shuffle, pixel_unshuffle, try_conv_tbc, try_conv_tbc_opts,
+    try_pixel_shuffle, try_pixel_unshuffle,
+};
+pub use torch2rust_aten::options::ConvTbcOpts;
 pub use torch2rust_aten::options::{AvgPool2dOpts, MaxPool2dOpts, MaxPool2dWithIndicesOpts};
 
 pub use torch2rust_aten::functions::{

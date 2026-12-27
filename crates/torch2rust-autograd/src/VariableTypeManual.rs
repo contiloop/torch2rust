@@ -38,6 +38,12 @@ pub(crate) const AD_INPLACE_OR_VIEW: ManualADInplaceOrViewKernels = ManualADInpl
 
 /// Registers what the original does not write by hand. It replaces the generated kernels.
 pub(crate) fn register_more() {
+    // The CPU override of native_channel_shuffle has no derivative. Other
+    // devices differentiate the view, permutation and contiguous copy.
+    ops::native_channel_shuffle::OP.register(
+        DispatchKey::AutogradCPU,
+        KernelFunction::Keyed(autograd::native_channel_shuffle),
+    );
     crate::decompositions_for_jvp::register();
     crate::functions_manual::foreach::register();
     ops::_scaled_dot_product_efficient_attention_backward::OP.register(
@@ -48,6 +54,29 @@ pub(crate) fn register_more() {
 
 mod autograd {
     use super::*;
+
+    pub fn native_channel_shuffle(
+        keys: DispatchKeySet,
+        input: &Tensor,
+        groups: i64,
+    ) -> Result<Tensor> {
+        if forward_ad::any([Some(input)]) {
+            forward_ad::unsupported("aten::native_channel_shuffle")?;
+        }
+        let output = {
+            let _guard = ExcludeDispatchKeyGuard::new(AUTOGRAD_DISPATCH_KEYSET);
+            ops::native_channel_shuffle::redispatch(keys & AFTER_AUTOGRAD_KEYSET, input, groups)?
+        };
+        if compute_requires_grad([Some(input)]) {
+            let base = NodeBase::new(collect_next_edges([Some(input)])?);
+            let node: Arc<dyn Node> = Arc::new(crate::functions::basic_ops::NotImplemented::new(
+                base,
+                "native_channel_shuffle",
+            ));
+            crate::set_history([Some(&output)], &node)?;
+        }
+        Ok(output)
+    }
 
     /// The operator has no formula. In the original it only runs on CUDA, where a second derivative of
     /// attention is an error. Here all GPUs use it, and on `mps` the second derivative exists.
