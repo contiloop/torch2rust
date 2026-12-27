@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial  aten/src/ATen/native/Convolution.cpp (missing: transposed and 3d convolutions, cuDNN settings)
+//   partial  aten/src/ATen/native/Convolution.cpp (missing: cuDNN settings)
 //   partial  aten/src/ATen/native/ConvUtils.h (missing: conv_input_size, conv_weight_size, what belongs to other libraries)
 //   replaced aten/src/ATen/native/utils/ParamUtils.h
 
@@ -150,6 +150,13 @@ impl ConvParams {
                  elements, but got bias of size {:?} instead",
                 bias.sizes()
             );
+        }
+        if *transposed || weight.len() == 5 {
+            torch_check!(
+                weight[2..].iter().all(|&k| k > 0),
+                "kernel size should be greater than zero"
+            );
+            torch_check!(dilation.iter().all(|&d| d > 0), "dilation should be greater than zero");
         }
         let lengths = self.lengths(input, weight)?;
         if *transposed {
@@ -356,6 +363,18 @@ pub fn conv2d(
     conv_nd("conv2d", 2, input, weight, bias, stride, padding, dilation, groups)
 }
 
+pub fn conv3d(
+    input: &Tensor,
+    weight: &Tensor,
+    bias: Option<&Tensor>,
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    groups: i64,
+) -> Result<Tensor> {
+    conv_nd("conv3d", 3, input, weight, bias, stride, padding, dilation, groups)
+}
+
 fn bias_gradient(grad: &Tensor, needed: bool) -> Result<Option<Tensor>> {
     let dims: Vec<_> = (0..grad.dim()).filter(|&d| d != 1).collect();
     needed.then(|| ops::sum_dim_intlist::call(grad, Some(&dims), false, None)).transpose()
@@ -376,6 +395,7 @@ macro_rules! transposed {
 transposed! {
     conv_transpose1d, 1;
     conv_transpose2d, 2;
+    conv_transpose3d, 3;
 }
 
 /// The input with `counts[i]` zeros behind the elements of dimension `i + 2`.
@@ -492,6 +512,112 @@ pub fn conv2d_padding(
     let output =
         ops::_convolution_mode::call(&input, weight, bias, stride, padding, dilation, groups)?;
     unbatchify(output, is_batched)
+}
+
+pub fn conv3d_padding(
+    input: &Tensor,
+    weight: &Tensor,
+    bias: Option<&Tensor>,
+    stride: &[i64],
+    padding: &str,
+    dilation: &[i64],
+    groups: i64,
+) -> Result<Tensor> {
+    let (input, is_batched) = batchify(input, 3, "conv3d")?;
+    let output =
+        ops::_convolution_mode::call(&input, weight, bias, stride, padding, dilation, groups)?;
+    unbatchify(output, is_batched)
+}
+
+// A volume convolution sums 2D convolutions over the filter depth. The
+// backward pass visits exactly the same pairs of planes, including at edges.
+impl ConvParams {
+    fn planes(
+        &self,
+        input: &Tensor,
+        weight: &Tensor,
+        depth: i64,
+        mut visit: impl FnMut(i64, i64, i64, &Tensor, &Tensor) -> Result<()>,
+    ) -> Result<()> {
+        let n = input.try_size(2)?;
+        for k in 0..weight.try_size(2)? {
+            let w = weight.try_select(2, k)?;
+            for z in 0..depth {
+                let i = z * self.stride[0] + k * self.dilation[0] - self.padding[0];
+                if (0..n).contains(&i) {
+                    visit(i, k, z, &input.try_select(2, i)?, &w)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn volume(&self, input: &Tensor, weight: &Tensor, bias: Option<&Tensor>) -> Result<Tensor> {
+        check_input_same_type_as_parameters(input, weight, bias)?;
+        let size = self.output_size(&input.sizes(), &weight.sizes())?;
+        let out = ops::zeros::call(&size, Some(input.dtype()), None, Some(input.device()), None)?;
+        self.planes(input, weight, size[2], |_, _, z, x, w| {
+            let y = ops::convolution::call(
+                x,
+                w,
+                None,
+                &self.stride[1..],
+                &self.padding[1..],
+                &self.dilation[1..],
+                false,
+                &[0],
+                self.groups,
+            )?;
+            ops::add_::call(&out.try_select(2, z)?, &y, 1.into())?;
+            Ok(())
+        })?;
+        if let Some(b) = bias {
+            ops::add_::call(&out, &ops::reshape::call(b, &[1, -1, 1, 1, 1])?, 1.into())?;
+        }
+        Ok(out)
+    }
+
+    fn volume_backward(
+        &self,
+        grad: &Tensor,
+        input: &Tensor,
+        weight: &Tensor,
+        mask: [bool; 3],
+    ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
+        check_input_same_type_as_parameters(input, weight, None)?;
+        check_input_same_type_as_parameters(input, grad, None)?;
+        let size = self.output_size(&input.sizes(), &weight.sizes())?;
+        torch_check!(*grad.sizes() == *size, "expected grad_output of size {size:?}");
+        let zeros = |t: &Tensor| {
+            ops::zeros::call(&t.sizes(), Some(t.dtype()), None, Some(t.device()), None)
+        };
+        let dx = mask[0].then(|| zeros(input)).transpose()?;
+        let dw = mask[1].then(|| zeros(weight)).transpose()?;
+        if mask[0] || mask[1] {
+            self.planes(input, weight, size[2], |i, k, z, x, w| {
+                let (gx, gw, _) = ops::convolution_backward::call(
+                    &grad.try_select(2, z)?,
+                    x,
+                    w,
+                    None,
+                    &self.stride[1..],
+                    &self.padding[1..],
+                    &self.dilation[1..],
+                    false,
+                    &[0],
+                    self.groups,
+                    [mask[0], mask[1], false],
+                )?;
+                for (dst, plane, value) in [(&dx, i, gx), (&dw, k, gw)] {
+                    if let (Some(dst), Some(value)) = (dst, value) {
+                        ops::add_::call(&dst.try_select(2, plane)?, &value, 1.into())?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok((dx, dw, bias_gradient(grad, mask[2])?))
+    }
 }
 
 /// The last four arguments of `_convolution` are settings of cuDNN.
@@ -633,6 +759,9 @@ pub fn _convolution(
         }
         return ops::empty::call(&size, Some(dtype), None, Some(input.device()), None, None);
     }
+    if weight_sizes.len() == 5 {
+        return params.volume(input, weight, bias);
+    }
     let is_1d = weight_sizes.len() == 3;
     let views;
     let (input, weight) = if is_1d {
@@ -759,6 +888,9 @@ pub fn convolution_backward(
             needs_weight.then(weight_grad).transpose()?,
             needs_bias.then(bias).transpose()?,
         ));
+    }
+    if weight.dim() == 5 {
+        return params.volume_backward(grad_output, input, weight, output_mask);
     }
     let is_1d = weight.dim() == 3;
     let views;
