@@ -108,6 +108,9 @@ def errors():
     everything["Adagrad"] = [{"lr_decay": -0.1}, {"initial_accumulator_value": -0.1}, {"fused": True, "foreach": True}]
     everything["RMSprop"] = [{"momentum": -0.1}, {"alpha": -0.1}]
     everything["Adadelta"] = [{"rho": -0.1}, {"rho": 1.1}]
+    everything["Adamax"] = [{"betas": (1.0, 0.99)}, {"eps": -0.1}]
+    everything["ASGD"] = [{"lr": -0.1}, {"weight_decay": -0.1}]
+    everything["Rprop"] = [{"etas": (0.5, 1.0)}, {"etas": (0.0, 1.2)}]
     everything["AdamW"] = everything["Adam"]
     for name, wrong in everything.items():
         for given in wrong:
@@ -135,6 +138,14 @@ def cases():
     ]:
         for dtype in FLOATS:
             first = settings | {"params": [0, 1, 5], "weight_decay": 0.1, "maximize": True}
+            yield steps(name, [first, {"params": [2, 4]}], dtype, decay=0.95, late=late)
+    for name, settings in [
+        ("Adamax", {"betas": (0.81, 0.93), "weight_decay": 0.1}),
+        ("ASGD", {"lambd": 0.04, "t0": 2.0, "weight_decay": 0.1}),
+        ("Rprop", {"etas": (0.4, 1.3), "step_sizes": (0.008, 0.04)}),
+    ]:
+        for dtype in FLOATS:
+            first = settings | {"params": [0, 1, 5], "maximize": True}
             yield steps(name, [first, {"params": [2, 4]}], dtype, decay=0.95, late=late)
     yield from errors()
 

@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Compare complete optimizer states before and after exchanging checkpoints."""
+
+import inspect
+import io
+import warnings
+
+import pytest
+import torch
+
+
+OPTIONS = {
+    "Adamax": dict(betas=(0.81, 0.93), eps=0.002, weight_decay=0.02),
+    "ASGD": dict(lambd=0.04, alpha=0.6, t0=2.0, weight_decay=0.02),
+    "Rprop": dict(etas=(0.4, 1.3), step_sizes=(0.008, 0.04)),
+}
+
+
+def start(m, name, dtype, foreach, checkpoint=None, legacy=False):
+    cls = getattr(m.optim, name)
+    if checkpoint is None:
+        params = [m.tensor([0.5, -1.25], dtype=getattr(m, dtype)) for _ in range(2)]
+        opt = cls([params[0]], foreach=foreach)
+        opt.add_param_group(dict(params=[params[1]], maximize=True, lr=m.tensor(0.03), **OPTIONS[name]))
+    else:
+        params, state = m.load(io.BytesIO(checkpoint), weights_only=True)
+        if legacy:
+            for values in state["state"].values():
+                for key in ("step", "eta", "mu"):
+                    if key in values:
+                        values[key] = values[key].item()
+        opt = cls([dict(params=[p]) for p in params])
+        opt.load_state_dict(state)
+    return params, opt
+
+
+def advance(m, params, opt, i):
+    if i == 4:
+        opt.param_groups[1]["lr"].fill_(0.012)
+    for j, p in enumerate(params):
+        p.grad = None if j and i % 5 == 0 else m.tensor(
+            [(-1) ** (i // 3) * (0.25 + i / 16), -0.5 if i % 4 else 0.0], dtype=p.dtype
+        )
+    opt.step()
+    return params, opt.state_dict()
+
+
+def save(m, params, opt):
+    f = io.BytesIO()
+    m.save((params, opt.state_dict()), f)
+    return f.getvalue()
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+@pytest.mark.parametrize("dtype", ["float32", "float64", "float16", "bfloat16"])
+@pytest.mark.parametrize("foreach", [None, False, True])
+def test_steps(name, dtype, foreach):
+    import torch2rust
+    from compare import check
+
+    args = name, dtype, foreach
+    ref, own = start(torch, *args), start(torch2rust, *args)
+    check(ref[1].state_dict(), own[1].state_dict())
+    for i in range(12):
+        check(advance(torch, *ref, i), advance(torch2rust, *own, i))
+        if i in (5, 8):
+            a, b = save(torch, *ref), save(torch2rust, *own)
+            ref = start(torch, *args, b, i == 8)
+            own = start(torch2rust, *args, a, i == 8)
+            check(ref[1].state_dict(), own[1].state_dict())
+
+
+def diagnostics(m, name):
+    cls = getattr(m.optim, name)
+    p = m.tensor([1.0])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        cls([p, p])
+    invalid = [dict(lr=-0.2), dict(lr=m.ones(2))]
+    if name == "Rprop":
+        invalid.append(dict(etas=(1.0, 1.1)))
+    else:
+        invalid.append(dict(weight_decay=-0.1))
+    if name == "Adamax":
+        invalid.extend([dict(eps=-0.2), dict(betas=(0.9, 1.0)), dict(betas=(-0.1, 0.9))])
+    errors = []
+    for kwargs in invalid:
+        with pytest.raises(ValueError) as exc:
+            cls([p], **kwargs)
+        errors.append(str(exc.value))
+    signature = [(k, v.kind.name, v.default) for k, v in inspect.signature(cls).parameters.items()]
+    return signature, cls([p]).defaults, errors, [
+        (w.category.__name__, str(w.message)) for w in caught
+    ]
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_diagnostics(name):
+    import torch2rust
+
+    assert diagnostics(torch, name) == diagnostics(torch2rust, name)
+
+
+def invalid_mode(m, name, options):
+    p = m.ones(2)
+    p.grad = m.ones_like(p)
+    opt = getattr(m.optim, name)([p], **options)
+    with pytest.raises(AssertionError) as exc:
+        opt.step()
+    return str(exc.value), p, opt.state_dict()
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+@pytest.mark.parametrize("options", [dict(capturable=True), dict(capturable=True, foreach=True),
+                                     dict(foreach=True, differentiable=True)])
+def test_modes(name, options):
+    import torch2rust
+    from compare import check
+
+    check(invalid_mode(torch, name, options), invalid_mode(torch2rust, name, options))
+
+
+def differentiate(m, name):
+    x = m.tensor([1.5, -0.5], dtype=m.float64, requires_grad=True)
+    p = x.clone()
+    g = m.tensor([0.3, -0.6], dtype=m.float64, requires_grad=True)
+    p.grad = g
+    opt = getattr(m.optim, name)([p], differentiable=True, foreach=False, **OPTIONS[name])
+    opt.step()
+    return p.detach(), m.autograd.grad(p.sum(), (x, g))
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_differentiable(name):
+    import torch2rust
+    from compare import check
+
+    check(differentiate(torch, name), differentiate(torch2rust, name))
