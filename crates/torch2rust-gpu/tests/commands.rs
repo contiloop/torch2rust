@@ -50,6 +50,25 @@ fn assert_same(program: impl Fn(Device) -> Result<Vec<Tensor>>) {
     }
 }
 
+// PyTorch 2.12.1 on CPU, MPS and CUDA 12.6. The raw kernel at beta=0
+// differs from the functional wrapper, which delegates to l1_loss.
+#[test]
+fn raw_smooth_l1_backward_at_zero_beta() {
+    let Some(_turn) = turn() else { return };
+    for device in [CPU, GPU] {
+        let x = Tensor::from_slice(&[0f32; 3], [3]).to(device);
+        let grad = Tensor::from_slice(&[1f32; 3], [3]).to(device);
+        let dx = ops::smooth_l1_loss_backward::call(&grad, &x, &x, 0, 0.0).unwrap();
+        let values = dx.to_vec::<f32>();
+        if device.is_cpu() {
+            assert_eq!(values, [-1.0; 3]);
+        } else {
+            assert_eq!(values.len(), 3);
+            assert!(values.iter().all(|x| x.is_nan()), "{device:?}: {values:?}");
+        }
+    }
+}
+
 // PyTorch 2.12.1+cu126 on RTX 3080: the frequency path alone rejects
 // these empty index tensors. Both public and dense backward use that path.
 #[test]
