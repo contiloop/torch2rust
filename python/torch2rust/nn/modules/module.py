@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """What all modules can do."""
 
-from ... import _C
+from ... import _C, Tensor, device, dtype
 from ..._C._modules import Module, _IncompatibleKeys
 
 from ..._C._modules import (
@@ -14,6 +14,8 @@ from ..._C._modules import (
     register_module_module_registration_hook,
     register_module_parameter_registration_hook,
 )
+from ..parameter import Buffer, Parameter
+from ..._C import RemovableHandle
 
 
 def __getattr__(name):

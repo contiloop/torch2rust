@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Linear layers."""
 
-from ... import _C
+from ... import _C, Tensor
 from ..._C._modules import Identity, LazyLinear, Linear, NonDynamicallyQuantizableLinear
 from ..parameter import UninitializedParameter
 from .lazy import LazyModuleMixin
+from .module import Module
+from ..parameter import Parameter
 
 
 def __getattr__(name):

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Transformer layers and stacks."""
 
-from ... import _C
+from ... import _C, Tensor
 from .dropout import Dropout
 from ..._C._modules import (
     Transformer,
@@ -10,6 +10,12 @@ from ..._C._modules import (
     TransformerEncoder,
     TransformerEncoderLayer,
 )
+from .normalization import LayerNorm
+from .linear import Linear
+from .module import Module
+from .container import ModuleList
+from .activation import MultiheadAttention
+from ..init import xavier_uniform_
 
 
 def __getattr__(name):

@@ -3,6 +3,8 @@
 
 from ... import _C
 from ..._C._modules import ModuleDict, ModuleList, ParameterList, Sequential
+from .module import Module
+from ..parameter import Parameter
 
 
 def __getattr__(name):
