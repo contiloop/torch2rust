@@ -42,7 +42,11 @@ fn lstm_gates(
     bh: Option<&Tensor>,
 ) -> Result<[Tensor; 4]> {
     let gates = biased(&biased(&add(input, hidden)?, bi)?, bh)?;
-    let [i, f, c, o] = chunks(&gates)?;
+    lstm_activations(&gates)
+}
+
+pub(super) fn lstm_activations(gates: &Tensor) -> Result<[Tensor; 4]> {
+    let [i, f, c, o] = chunks(gates)?;
     Ok([
         ops::sigmoid::call(&i)?,
         ops::sigmoid::call(&f)?,
@@ -51,7 +55,7 @@ fn lstm_gates(
     ])
 }
 
-fn lstm_grad(
+pub(super) fn lstm_grad(
     hy: Option<&Tensor>,
     cy_grad: Option<&Tensor>,
     cx: &Tensor,

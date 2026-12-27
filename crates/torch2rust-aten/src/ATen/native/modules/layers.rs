@@ -38,3 +38,5 @@ pub mod packed_sequence;
 pub mod rnn;
 #[path = "../RNNCell.rs"]
 pub mod rnn_cell;
+#[path = "../RnnOps.rs"]
+pub mod rnn_ops;

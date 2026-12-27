@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial tools/autograd/gen_autograd_functions.py (missing: compiled autograd, Python bindings, the loop over lists of _foreach functions, saved lists of tensors)
+//   partial tools/autograd/gen_autograd_functions.py (missing: compiled autograd, Python bindings, the loop over lists of _foreach functions)
 //   replaced tools/autograd/templates/Functions.cpp
 //   replaced tools/autograd/templates/Functions.h
 
@@ -127,7 +127,9 @@ pub fn write_node(
             let ty = match &attribute.ty {
                 Ty::Tensor => "SavedVariable",
                 ty if *ty == Ty::Tensor.optional() => "SavedVariable",
-                ty if *ty == Ty::Tensor.optional().list() => "SavedVariableList",
+                ty if *ty == Ty::Tensor.optional().list() || *ty == Ty::Tensor.list() => {
+                    "SavedVariableList"
+                }
                 ty => bail!("{op} saves {}, but nodes cannot save {ty} yet", attribute.name),
             };
             w.line(format!("pub {}: {ty},", variable(&attribute.name)));
@@ -202,6 +204,9 @@ fn write_apply(
             // occur as functions. Unpacking still has to check their version counters.
             let binding = if info.name == "complex" { "_" } else { &name };
             w.line(format!("let {binding} = saved.{name}.unpack({node})?;"));
+            if attribute.ty == Ty::Tensor.list() {
+                w.line(format!("let {binding} = {binding}.into_iter().map(|v| v.ok_or_else(|| torch_error!(Runtime, \"expected a saved tensor list element\"))).collect::<Result<Vec<_>>>()?;"));
+            }
         }
         w.line("drop(saved);");
     }
