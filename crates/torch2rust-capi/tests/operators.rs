@@ -59,6 +59,40 @@ fn generators_and_the_others() {
     }
 }
 
+/// CPU PyTorch rejects Philox. Exercise successful C calls on the same GPU and
+/// keys as Rust, whose distribution and published key tests live in commands.rs.
+#[test]
+fn philox_through_c_matches_rust_on_mps() {
+    torch2rust::register();
+    if !torch2rust::mps::is_available() {
+        println!("skipped Philox C results because MPS is unavailable");
+        return;
+    }
+    let device = "mps".parse().unwrap();
+    let suite = Suite::load("capi_ops");
+    let case = suite.cases.iter().find(|c| c.name == "philox").unwrap();
+    let calls = case.args["calls"].as_array().unwrap();
+    assert!(!calls.is_empty());
+    for call in calls {
+        let name = call["op"].as_str().unwrap();
+        let args = || Arguments::new(&call["args"], device);
+        let expected = torch2rust_parity::calls::call_operator(name, &args()).unwrap().unwrap();
+        let [IValue::Tensor(reference)] = expected.as_slice() else { panic!("{name}") };
+        for _ in 0..2 {
+            let actual = call_c(name, &args()).unwrap().unwrap();
+            let [IValue::Tensor(result)] = actual.as_slice() else { panic!("{name}") };
+            assert_eq!(result.sizes(), reference.sizes(), "{name}");
+            assert_eq!(result.dtype(), reference.dtype(), "{name}");
+            assert_eq!(result.device(), reference.device(), "{name}");
+            if name.starts_with("_philox_key_") {
+                assert_eq!(result.to_vec::<u64>(), reference.to_vec::<u64>(), "{name}");
+            } else {
+                assert_eq!(result.to_vec::<f32>(), reference.to_vec::<f32>(), "{name}");
+            }
+        }
+    }
+}
+
 /// The operators that the suites call.
 fn called() -> BTreeSet<String> {
     let mut called = BTreeSet::new();

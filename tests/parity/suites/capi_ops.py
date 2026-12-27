@@ -47,6 +47,9 @@ def generators():
             yield on_cpu("randint.low_generator", low=-4, high=3, size=[2, 6], generator=given)
             yield on_cpu("randint.generator_out", high=5, size=[8], generator=given, out=T([8], "int64"))
             yield on_cpu("randint.low_generator_out", low=2, high=5, size=[8], generator=given, out=T([8], "int32"))
+            yield on_cpu("randint_like.generator", self=T([3, 5]), high=13, generator=given)
+            yield on_cpu("randint_like.Tensor_generator", self=T([3, 5]), high=T([], "int64", value=[13]), generator=given)
+            yield on_cpu("randint_like.low_generator_dtype", self=T([3, 5]), low=-5, high=13, generator=given, dtype=dtype("int32"))
             yield on_cpu("randperm.generator", n=13, generator=given)
             yield on_cpu("randperm.generator_out", n=13, generator=given, out=T([13], "int64"))
         yield on_cpu("bernoulli", self=T([12], value=[0.5] * 12), generator=generator)
@@ -55,6 +58,33 @@ def generators():
         yield on_cpu("multinomial", self=T([5], value=[1.0, 2.0, 0.0, 3.0, 4.0]), num_samples=4, generator=generator)
     yield on_cpu("rand.generator", size=[-1], generator={"generator": 0})
     yield on_cpu("randint.low_generator", low=3, high=3, size=[2], generator={"generator": 0})
+
+
+def philox():
+    # PyTorch only implements these on CUDA. Compare CPU dispatch errors here.
+    # The C operator tests also run these examples on MPS against the Rust API.
+    for seed in [7, 42]:
+        key = T([2], "uint64", value=[seed, 0])
+        yield on_cpu("_philox_key_split", key=key, num_splits=4)
+        yield on_cpu("_philox_key_fold_in", key=key, data=3)
+        yield on_cpu("_philox_uniform_", self=T([64]), key=key, low=-2.0, high=3.0)
+        yield on_cpu("_philox_normal_", self=T([64]), key=key, mean=1.5, std=0.25)
+
+
+def sobol():
+    engine = torch.quasirandom.SobolEngine(3)
+    dimension, bits = engine.sobolstate.shape
+    state = T([dimension, bits], "int64", value=engine.sobolstate.flatten().tolist())
+    yield on_cpu("_sobol_engine_initialize_state_", self=T([dimension, bits], "int64", value=[0] * (dimension * bits)), dimension=dimension)
+    rng = torch.Generator().manual_seed(7)
+    ltm = torch.randint(2, (dimension, bits, bits), generator=rng).tril()
+    yield on_cpu("_sobol_engine_scramble_", self=state, ltm=aten_ops.V(ltm.tolist()), dimension=dimension)
+    engine.fast_forward(5)
+    quasi = aten_ops.V(engine.quasi.tolist())
+    args = dict(n=7, sobolstate=state, dimension=dimension, num_generated=engine.num_generated - 1)
+    yield on_cpu("_sobol_engine_ff_", self=quasi, **args)
+    for kind in ["float32", "float64"]:
+        yield on_cpu("_sobol_engine_draw", quasi=quasi, dtype=dtype(kind), **args)
 
 
 def result_types():
@@ -207,6 +237,8 @@ def values(cases):
 def cases():
     yield family("values", values(aten_ops.cases()))
     yield family("generators", generators())
+    yield family("philox", philox())
+    yield family("sobol", sobol())
     yield family("result_types", result_types())
     yield family("without_ordinary_calls", without_ordinary_calls())
     yield family("others", others())

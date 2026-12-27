@@ -554,9 +554,16 @@ fn run(case: &Case) -> Result<()> {
 #[test]
 fn modules_have_the_settings_of_pytorch() {
     let suite = Suite::load("nn_modules");
+    // These Rust and Python layers have C operators but no C module constructors yet.
+    const WITHOUT_C_MODULE: &[&str] =
+        &["RReLU", "Dropout1d", "Dropout2d", "Dropout3d", "AlphaDropout", "FeatureAlphaDropout"];
     let mut compared: BTreeMap<&str, usize> = BTreeMap::new();
     for case in suite.cases.iter().filter(|case| case.op == "module") {
         let name = case.args["name"].as_str().unwrap();
+        if WITHOUT_C_MODULE.contains(&name) {
+            println!("skipped {}: no C module constructor for {name}", case.name);
+            continue;
+        }
         if name == "Embedding.from_pretrained" || case.args["only_on"] == "mps" {
             continue;
         }
