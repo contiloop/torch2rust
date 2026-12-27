@@ -7,15 +7,14 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use torch2rust_c10::Device;
 use torch2rust_parity::Case;
+use torch2rust_parity::boxed::Arguments;
 use torch2rust_parity::calls::{
     Setting, compare, cpu_tolerance, gives_nan_for_a_causal_mask, has_defined_strides,
     has_mixed_types, is_wrong_batch_norm, refuses_mixed_convolution,
 };
 
-/// Operators that the requirements leave to the CPU, and those that consist of them. The last two are
-/// for the CPU by name; `scaled_dot_product_attention` uses others on a GPU.
+/// CPU-specific implementations. GPU attention uses other operators.
 const NOT_ON_GPU: &[&str] = &[
-    "multinomial",
     "_scaled_dot_product_flash_attention_for_cpu",
     "_scaled_dot_product_flash_attention_for_cpu_backward",
 ];
@@ -150,6 +149,52 @@ fn is_undefined_on_cuda(call: &Value, actual: &Value, expected: &Value) -> Optio
         .then_some("an output overlaps an input, and the order of the threads decides")
 }
 
+// PyTorch 2.12.1 provides these two operators only on CUDA. For the MPS extension,
+// keep executing the same calls and require a repeatable draw with the specified
+// shape, type and mask semantics. commands.rs checks their distributions separately.
+fn checks_dropout_draw(device: Device, call: &Value, actual: &Value) -> bool {
+    let input = &call["args"]["self"];
+    let Some(results) = actual["results"].as_array() else { return false };
+    let x = Arguments::new(&call["args"], device).get::<torch2rust_aten::Tensor>("self").unwrap();
+    if results.iter().any(|r| {
+        r["size"] != input["size"]
+            || r["values"].as_array().is_none_or(|v| v.len() != x.numel() as usize)
+    }) || torch2rust_parity::calls::run(call, device).as_ref() != Some(actual)
+    {
+        return false;
+    }
+    match (call["op"].as_str(), results.as_slice()) {
+        (Some("_fill_mem_eff_dropout_mask_"), [out]) => {
+            out["is_same"] == true
+                && out["alias"] == "self"
+                && out["dtype"] == input["dtype"]
+                && out["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.as_f64().is_some_and(|x| x > 0.0 && x <= 1.0))
+        }
+        (Some("_fused_dropout"), [out, mask]) => {
+            let scale = (1.0 / call["args"]["p"].as_f64().unwrap()) as f32;
+            input["dtype"] == "float32"
+                && out["dtype"] == input["dtype"]
+                && mask["dtype"] == "uint8"
+                && out["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .zip(mask["values"].as_array().unwrap())
+                    .zip(x.to_vec::<f32>())
+                    .all(|((y, m), x)| match m.as_u64() {
+                        Some(0) => y.as_f64() == Some(0.0),
+                        Some(1) => y.as_f64() == Some(f64::from(x * scale)),
+                        _ => false,
+                    })
+        }
+        _ => false,
+    }
+}
+
 /// The calls with all tensors on this GPU.
 pub struct Gpu(pub Device);
 
@@ -168,6 +213,27 @@ impl Setting for Gpu {
             return true;
         }
         match name.trim_end_matches('_') {
+            "native_dropout"
+                if !self.0.is_cuda()
+                    && call["args"]["input"]["size"]
+                        .as_array()
+                        .is_some_and(|s| s.contains(&json!(0))) =>
+            {
+                // `native_dropout_cpu` returns `(input, empty_like(input))` for empty tensors,
+                // whereas `native_dropout_cuda` (which our GPU follows) checks `train == false`
+                // first and returns `(clone, ones_like(bool))`.
+                expected.get("error").is_none()
+            }
+            "native_dropout" | "alpha_dropout" | "feature_dropout" | "feature_alpha_dropout"
+                if call["args"]["train"] != false
+                    && call["args"]["p"].as_f64().is_some_and(|p| p > 0. && p < 1.) =>
+            {
+                expected.get("error").is_none()
+            }
+            "rrelu" | "rrelu_with_noise" if call["args"]["training"] == true => {
+                expected.get("error").is_none()
+            }
+            "_fused_dropout" | "_fill_mem_eff_dropout_mask" => expected.get("error").is_none(),
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
                 expected.get("error").is_none()
@@ -201,6 +267,11 @@ impl Setting for Gpu {
         // CPU and MPS exceptions below cannot excuse a disagreement with CUDA itself.
         if self.0.is_cuda() {
             return is_undefined_on_cuda(call, actual, expected).is_some();
+        }
+        if matches!(op, "_fused_dropout" | "_fill_mem_eff_dropout_mask_")
+            && expected["error"] == "NotImplementedError"
+        {
+            return checks_dropout_draw(self.0, call, actual);
         }
         // The reference found the index before it wrote anything.
         let message = expected["message"].as_str().unwrap_or("");

@@ -447,13 +447,19 @@ fn what_the_gpu_cannot_do_is_an_error() {
     assert_eq!(sums.device(), GPU);
     let expected = ops::cumsum::call(&x.to(CPU), 0, None).unwrap();
     assert_eq!(sums.to_vec::<f32>(), expected.to_vec::<f32>());
-    // Nothing runs on the CPU instead without a word.
     let weights = ops::ones_like::call(&x, None, None, None, None, None).unwrap();
-    let error = ops::multinomial::call(&weights, 1, false, None).unwrap_err();
+    let sample = ops::multinomial::call(&weights, 1, false, Some(&generator(73))).unwrap();
+    assert_eq!(sample.device(), GPU);
+    assert_eq!(sample.sizes(), [1]);
+    // A CPU-only kernel must not run implicitly on GPU inputs.
+    let q = numbers(&[1, 1, 2, 4], GPU);
+    let error =
+        ops::_scaled_dot_product_flash_attention_for_cpu::call(&q, &q, &q, 0., false, None, None)
+            .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
     let message = error.message();
     assert!(
-        message.contains("aten::multinomial")
+        message.contains("aten::_scaled_dot_product_flash_attention_for_cpu")
             && message.contains(if GPU.is_cuda() { "cuda" } else { "mps" }),
         "{message}"
     );
@@ -724,4 +730,279 @@ fn cuda_devices_have_separate_storage_queues_and_seeds() {
     assert_eq!(back.to_vec::<f32>(), host.try_add(&host).unwrap().to_vec::<f32>());
     backend::set_rng_state_all(&states);
     backend::set_device(initial);
+}
+
+#[test]
+fn transformed_draws_repeat_and_match_their_cdfs() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 65537;
+    // Dvoretzky-Kiefer-Wolfowitz and a union bound over four distributions.
+    let limit = ((8.0e12_f64).ln() / (2.0 * N as f64)).sqrt();
+    for kind in 0..4 {
+        let sample = || {
+            let g = generator(19);
+            let x = empty(N, ScalarType::Float);
+            match kind {
+                0 => ops::exponential_::call(&x, 2., Some(&g)),
+                1 => ops::cauchy_::call(&x, 1., 2., Some(&g)),
+                2 => ops::geometric_::call(&x, 0.25, Some(&g)),
+                _ => ops::log_normal_::call(&x, 1., 0.5, Some(&g)),
+            }
+            .unwrap()
+            .to_vec::<f32>()
+        };
+        let values = sample();
+        assert!(values == sample());
+        let check = |x: f64, expected: f64| {
+            let observed = values.iter().filter(|v| f64::from(**v) <= x).count() as f64 / N as f64;
+            assert!(
+                (observed - expected).abs() <= limit,
+                "distribution {kind} at {x}: {observed} vs {expected}"
+            );
+        };
+        for i in 1..20 {
+            let p = f64::from(i) / 20.;
+            match kind {
+                0 => check(-(-p).ln_1p() / 2., p),
+                1 => check(1. + 2. * (std::f64::consts::PI * (p - 0.5)).tan(), p),
+                2 => check(f64::from(i), 1. - 0.75_f64.powi(i)),
+                _ => {
+                    // Integrate the standard normal density by its Taylor series on [-2,2].
+                    let z = (p - 0.5) * 4.;
+                    let mut term = z;
+                    let mut integral = z;
+                    for k in 1..24 {
+                        term *= -z * z / (2. * f64::from(k));
+                        integral += term / f64::from(2 * k + 1);
+                    }
+                    check((1. + 0.5 * z).exp(), 0.5 + integral / std::f64::consts::TAU.sqrt());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn multinomial_draws_with_and_without_replacement() {
+    let Some(_turn) = turn() else { return };
+    const ROWS: i64 = 32768;
+    let weights = Tensor::from_slice(&[0f32, 1., 2., 3.], [1, 4]).to(GPU);
+    let weights = ops::expand::call(&weights, &[ROWS, 4], false).unwrap();
+    // Hoeffding for 32 joint frequencies with a family error probability of 1e-12.
+    let limit = (64e12_f64.ln() / (2. * ROWS as f64)).sqrt();
+    for replacement in [true, false] {
+        let draw = || {
+            ops::multinomial::call(&weights, 2, replacement, Some(&generator(73)))
+                .unwrap()
+                .to_vec::<i64>()
+        };
+        let values = draw();
+        assert!(values == draw());
+        let mut counts = [[0usize; 4]; 4];
+        for &[a, b] in values.as_chunks::<2>().0 {
+            assert!(a != 0 && b != 0 && (replacement || a != b));
+            counts[a as usize][b as usize] += 1;
+        }
+        for (a, row) in counts.iter().enumerate() {
+            for (b, count) in row.iter().enumerate() {
+                let expected = if !replacement && a == b {
+                    0.
+                } else {
+                    a as f64 / 6. * b as f64 / if replacement { 6. } else { 6. - a as f64 }
+                };
+                assert!((*count as f64 / ROWS as f64 - expected).abs() < limit);
+            }
+        }
+    }
+}
+
+#[test]
+fn poisson_binomial_gamma_dirichlet_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 16384;
+    // Chebyshev / CLT 6-sigma bound for sample mean of N independent draws.
+    let bound = |var: f64| 6.0 * (var / N as f64).sqrt();
+
+    // Poisson(lambda=4.0) and Poisson(lambda=25.0): mean = var = lambda.
+    for lambda in [4.0_f32, 25.0] {
+        let rates =
+            ops::full::call(&[N], lambda.into(), Some(ScalarType::Float), None, Some(GPU), None)
+                .unwrap();
+        let draw = || ops::poisson::call(&rates, Some(&generator(41))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        assert!(
+            (mean - f64::from(lambda)).abs() < bound(f64::from(lambda)),
+            "poisson({lambda}) mean={mean}"
+        );
+    }
+
+    // Binomial(n, p): mean = n*p, var = n*p*(1-p).
+    for (n, p) in [(8.0_f32, 0.3_f32), (50.0, 0.7)] {
+        let count = ops::full::call(&[N], n.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let prob = ops::full::call(&[N], p.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let draw =
+            || ops::binomial::call(&count, &prob, Some(&generator(43))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        let expected = f64::from(n) * f64::from(p);
+        let var = expected * (1.0 - f64::from(p));
+        assert!((mean - expected).abs() < bound(var), "binomial({n}, {p}) mean={mean}");
+    }
+
+    // StandardGamma(alpha): mean = alpha, var = alpha.
+    for alpha in [0.5_f32, 3.5] {
+        let a = ops::full::call(&[N], alpha.into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+        let draw = || ops::_standard_gamma::call(&a, Some(&generator(47))).unwrap().to_vec::<f32>();
+        let values = draw();
+        assert_eq!(values, draw());
+        assert!(values.iter().all(|&v| v > 0.0 && v.is_finite()));
+        let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+        assert!(
+            (mean - f64::from(alpha)).abs() < bound(f64::from(alpha)),
+            "gamma({alpha}) mean={mean}"
+        );
+    }
+
+    // Dirichlet([1.0, 2.0, 5.0]): mean = [1/8, 2/8, 5/8], each row sums to 1.
+    let alpha = ops::expand::call(
+        &Tensor::from_slice(&[1.0_f32, 2.0, 5.0], [1, 3]).to(GPU),
+        &[N, 3],
+        false,
+    )
+    .unwrap();
+    let draw =
+        || ops::_sample_dirichlet::call(&alpha, Some(&generator(53))).unwrap().to_vec::<f32>();
+    let values = draw();
+    assert_eq!(values, draw());
+    let mut means = [0.0_f64; 3];
+    for row in values.as_chunks::<3>().0 {
+        let sum: f32 = row.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-5, "dirichlet row sum={sum}");
+        for i in 0..3 {
+            means[i] += f64::from(row[i]);
+        }
+    }
+    for (i, &a) in [1.0_f64, 2.0, 5.0].iter().enumerate() {
+        let expected = a / 8.0;
+        let var = expected * (1.0 - expected) / 9.0;
+        let actual = means[i] / N as f64;
+        assert!((actual - expected).abs() < bound(var), "dirichlet[{i}] mean={actual}");
+    }
+}
+
+// Check both sides of every step of the empirical CDF. The DKW bound gives a
+// false rejection probability at most 1e-12 for each uniform sample.
+fn check_uniform(values: &[f32], low: f64, high: f64) {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable_by(f32::total_cmp);
+    let n = sorted.len() as f64;
+    let limit = (2e12_f64.ln() / (2. * n)).sqrt();
+    for (i, value) in sorted.into_iter().enumerate() {
+        let cdf = (f64::from(value) - low) / (high - low);
+        assert!(
+            (i as f64 / n - cdf).abs() <= limit && ((i + 1) as f64 / n - cdf).abs() <= limit,
+            "uniform sample {i}: {value}, CDF {cdf}"
+        );
+    }
+}
+
+#[test]
+fn empty_rrelu_training_checks_buffer_types_except_on_cuda() {
+    let Some(_turn) = turn() else { return };
+    let input = empty(0, ScalarType::Float);
+    let noise = empty(0, ScalarType::Float);
+    let out = empty(1, ScalarType::Int);
+    let result =
+        ops::rrelu_with_noise_out::call(&input, &noise, 0.1.into(), 0.3.into(), true, None, &out);
+    if GPU.is_cuda() {
+        assert_eq!(result.unwrap().sizes(), input.sizes());
+        assert_eq!(out.sizes(), input.sizes());
+    } else {
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::Runtime);
+    }
+}
+
+#[test]
+fn rrelu_and_fused_dropout_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    const N: i64 = 8192;
+    let neg =
+        ops::full::call(&[N], (-2.0_f32).into(), Some(ScalarType::Float), None, Some(GPU), None)
+            .unwrap();
+    let draw = || {
+        ops::rrelu::call(&neg, 0.1.into(), 0.3.into(), true, Some(&generator(61)))
+            .unwrap()
+            .to_vec::<f32>()
+    };
+    let values = draw();
+    assert_eq!(values, draw());
+    assert!(values.iter().all(|&v| (-0.6..=-0.2).contains(&v)));
+    let mean = values.iter().map(|&v| f64::from(v)).sum::<f64>() / N as f64;
+    assert!((mean - (-0.4)).abs() < 0.02, "rrelu mean={mean}");
+
+    let ones = ops::ones::call(&[N], Some(ScalarType::Float), None, Some(GPU), None).unwrap();
+    let (out, mask) = ops::_fused_dropout::call(&ones, 0.6, Some(&generator(67))).unwrap();
+    let (out2, mask2) = ops::_fused_dropout::call(&ones, 0.6, Some(&generator(67))).unwrap();
+    assert_eq!(out.to_vec::<f32>(), out2.to_vec::<f32>());
+    assert_eq!(mask.to_vec::<u8>(), mask2.to_vec::<u8>());
+    let kept = mask.to_vec::<u8>().iter().filter(|&&b| b != 0).count() as f64 / N as f64;
+    assert!((kept - 0.6).abs() < 0.04, "fused_dropout kept={kept}");
+
+    let m1 =
+        ops::empty::call(&[1, 2, 64, 64], Some(ScalarType::Float), None, Some(GPU), None, None)
+            .unwrap();
+    let m2 =
+        ops::empty::call(&[1, 2, 64, 64], Some(ScalarType::Float), None, Some(GPU), None, None)
+            .unwrap();
+    ops::_fill_mem_eff_dropout_mask_::call(&m1, 0.2, 123, 4).unwrap();
+    ops::_fill_mem_eff_dropout_mask_::call(&m2, 0.2, 123, 4).unwrap();
+    let v1 = m1.to_vec::<f32>();
+    assert_eq!(v1, m2.to_vec::<f32>());
+    assert!(v1.iter().all(|&v| v > 0.0 && v <= 1.0));
+    check_uniform(&v1, 0., 1.);
+}
+
+#[test]
+fn philox_stateless_ops_on_gpu() {
+    let Some(_turn) = turn() else { return };
+    let key = Tensor::from_slice(&[42_u64, 0_u64], [2]).to(GPU);
+    let split = ops::_philox_key_split::call(&key, 3).unwrap();
+    assert_eq!(split.sizes().as_slice(), &[3, 2]);
+    let split2 = ops::_philox_key_split::call(&key, 3).unwrap();
+    assert_eq!(split.to_vec::<u64>(), split2.to_vec::<u64>());
+    // The counter 0 with the key 0 has numbers that the authors of Philox published.
+    let zero = ops::_philox_key_split::call(&Tensor::from_slice(&[0_u64, 0], [2]).to(GPU), 1);
+    let published = [0xe169_c58d_6627_e8d5_u64, 0x9b00_dbd8_bc57_ac4c];
+    assert_eq!(zero.unwrap().to_vec::<u64>(), published);
+    // Another number gives the key that a split has at that place.
+    let second = ops::_philox_key_fold_in::call(&key, 1).unwrap().to_vec::<u64>();
+    assert_eq!(second, split.to_vec::<u64>()[2..4]);
+    let folded = ops::_philox_key_fold_in::call(&key, 7).unwrap();
+    assert_eq!(folded.sizes().as_slice(), &[2]);
+    assert_ne!(folded.to_vec::<u64>(), key.to_vec::<u64>());
+
+    let u1 =
+        ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let u2 =
+        ops::empty::call(&[1024], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    ops::_philox_uniform_::call(&u1, &key, -1.0, 3.0).unwrap();
+    ops::_philox_uniform_::call(&u2, &key, -1.0, 3.0).unwrap();
+    let vals = u1.to_vec::<f32>();
+    assert_eq!(vals, u2.to_vec::<f32>());
+    assert!(vals.iter().all(|&v| (-1.0..=3.0).contains(&v)));
+    check_uniform(&vals, -1., 3.);
+
+    let n =
+        ops::empty::call(&[3, 256], Some(ScalarType::Float), None, Some(GPU), None, None).unwrap();
+    let batch_key = ops::unsqueeze::call(&split, 1).unwrap();
+    ops::_philox_normal_::call(&n, &batch_key, 2.0, 0.5).unwrap();
+    let nvals = n.to_vec::<f32>();
+    let mean = nvals.iter().map(|&v| f64::from(v)).sum::<f64>() / nvals.len() as f64;
+    assert!((mean - 2.0).abs() < 0.15, "philox_normal mean={mean}");
 }

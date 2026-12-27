@@ -78,3 +78,23 @@ def test_scalar_zero_tangent_promotion(name, value):
             return str(tangent.dtype), tangent.item()
 
     assert run(torch2rust) == run(torch)
+
+
+@pytest.mark.parametrize("dual_first", [False, True])
+@pytest.mark.parametrize("requires_grad", [(True, False), (False, True), (True, True)])
+def test_product_with_one_tangent(dual_first, requires_grad):
+    from compare import same
+
+    def run(m):
+        fw = m.autograd.forward_ad
+        x = m.tensor([1.0, float("inf")], requires_grad=requires_grad[0])
+        factor = m.tensor([2.0, -0.5], requires_grad=requires_grad[1])
+        with fw.dual_level():
+            dual = fw.make_dual(x, m.tensor([3.0, 4.0]))
+            result = dual * factor if dual_first else factor * dual
+            tangent = fw.unpack_dual(result).tangent
+            inputs = [v for v in (x, factor) if v.requires_grad]
+            grads = m.autograd.grad(tangent.sum(), inputs, allow_unused=True)
+        return tangent, grads
+
+    same(run, works=True)

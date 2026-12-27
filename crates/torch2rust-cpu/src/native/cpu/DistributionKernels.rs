@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cpu/DistributionKernels.cpp (missing: cauchy_kernel, exponential_kernel, geometric_kernel, log_normal_kernel, the paths through MKL)
+//   partial aten/src/ATen/native/cpu/DistributionKernels.cpp (missing: the paths through MKL)
 //   merged  aten/src/ATen/native/cpu/DistributionTemplates.h
 
 //! Fills tensors with random numbers.
@@ -9,7 +9,7 @@
 //! elements lie in memory. So a seed gives the numbers of PyTorch on a Mac, to the last bit. What is
 //! computed from them afterwards may run on several threads.
 
-use super::loops::{Stored, grain};
+use super::loops::{Stored, binary_kernel, grain, ternary_kernel};
 use super::vec::{self, Isa, Kernel, Vectorized, with_isa};
 use crate::engine::parallel_for_balanced;
 use std::mem::MaybeUninit;
@@ -17,14 +17,16 @@ use torch2rust_aten::distributions_helper::{
     BernoulliDistribution, NormalDistribution, Real, UniformIntFromToDistribution,
     UniformRealDistribution, uniform_int, uniform_int_full_range,
 };
-use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::native::distributions::{Distribution, RandomRange, Sampled, sample_poisson};
 use torch2rust_aten::{
     CPUGeneratorImpl, Generator, KernelOperands, LoopNest, Tensor, TensorIterator,
     TensorIteratorConfig, at_dispatch_floating_types, at_dispatch_ordinary_types,
     with_cpu_generator,
 };
 use torch2rust_c10::type_cast::Cast;
-use torch2rust_c10::{Access, Element, MemoryFormat, Result, Scalar, SharedPtr};
+use torch2rust_c10::{
+    Access, Element, MemoryFormat, Result, Scalar, ScalarType, SharedPtr, bf16, f16,
+};
 
 /// Calls `f` with the addresses of the operands for every element, on this thread.
 #[inline(always)]
@@ -135,7 +137,7 @@ pub fn uniform_kernel(
     generator: Option<&Generator>,
 ) -> Result<()> {
     if iter.dtype(0).is_reduced_floating_type() {
-        return torch2rust_aten::at_dispatch!(iter.dtype(0), "uniform_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+        return torch2rust_aten::at_dispatch!(iter.dtype(0), "uniform_", [Half: f16, BFloat16: bf16], T => {
             let sample = torch2rust_aten::distributions_helper::uniform_reduced::<T>(from, to)?;
             fill_from(iter, generator, sample)
         });
@@ -216,7 +218,7 @@ pub fn normal_kernel(
     generator: Option<&Generator>,
 ) -> Result<()> {
     if self_.dtype().is_reduced_floating_type() {
-        return torch2rust_aten::at_dispatch!(self_.dtype(), "normal_", [Half: torch2rust_c10::f16, BFloat16: torch2rust_c10::bf16], T => {
+        return torch2rust_aten::at_dispatch!(self_.dtype(), "normal_", [Half: f16, BFloat16: bf16], T => {
             if self_.numel() >= 16 && self_.is_contiguous(MemoryFormat::Contiguous) {
                 let operands = KernelOperands::new([(self_, Access::Write)]);
                 let mut locked = operands.lock()?;
@@ -283,7 +285,7 @@ pub fn bernoulli_tensor_kernel(
             })
         })
     }
-    if iter.dtype(1) == torch2rust_c10::ScalarType::Double {
+    if iter.dtype(1) == ScalarType::Double {
         return draw::<f64, f64>(iter, generator);
     }
     torch2rust_aten::at_dispatch_real_types!(iter.dtype(1), "bernoulli_tensor_cpu_p_", P => {
@@ -308,4 +310,173 @@ pub fn randperm_kernel(out: &Tensor, generator: Option<&Generator>) -> Result<()
         }
         Ok(())
     })
+}
+
+pub fn sample_kernel(
+    iter: &mut TensorIterator,
+    law: Distribution,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    use Distribution::*;
+    at_dispatch_ordinary_types!(iter.dtype(0), "sample", T => {
+        let cast = |x| T::from_scalar(Scalar::Double(x));
+        match law {
+            Cauchy(median,sigma) => fill_from_units(iter,generator,0f64,|u| cast(f64::affine((std::f64::consts::PI*(u-0.5)).tan(),sigma,median))),
+            Exponential(lambda) => fill_from_units(iter,generator,0f64,|u| cast((-1./lambda)*(-u).ln_1p())),
+            Geometric(p) => {
+                let log = (-p).ln_1p();
+                fill_from_units(iter,generator,0f64,|u| {
+                    let v = (u.ln()/log).ceil();
+                    if T::SCALAR_TYPE.is_integral_type(false) { T::from_scalar(Scalar::Long(v as i64)) } else { cast(v) }
+                })
+            }
+            LogNormal(mean,std) => {
+                // Even contiguous tensors of 16 or more use the generator's cached double.
+                let normal = NormalDistribution::<f64>::new(mean,std);
+                fill_from(iter,generator,|g| cast(normal.sample(g).exp()))
+            }
+        }
+    })
+}
+
+/// Sets every element to what `f` makes of the inputs at its place, on this thread. The original has the
+/// same loop for these distributions, because each element takes another count of random numbers.
+#[inline(always)]
+fn fill_from_inputs<Out: Element, In: Element, const N: usize>(
+    iter: &TensorIterator,
+    generator: Option<&Generator>,
+    mut f: impl FnMut([In; N], &mut CPUGeneratorImpl) -> Out,
+) -> Result<()> {
+    let locked = iter.lock()?;
+    with_cpu_generator(generator, |generator| {
+        cpu_serial_kernel(&locked, |place| {
+            // SAFETY: the operands are locked and have these types, and the loops stay inside them.
+            unsafe {
+                let inputs = std::array::from_fn(|i| *place(i + 1).cast::<In>());
+                place(0).cast::<Out>().write(f(inputs, generator));
+            }
+        });
+    })
+}
+
+pub fn poisson_kernel(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    torch2rust_aten::at_dispatch_real_types!(iter.dtype(0), "poisson_cpu", T => {
+        let mut error = None;
+        fill_from_inputs::<T, T, 1>(iter, generator, |[rate], generator| {
+            let sample = match (&error, Scalar::from(rate).to::<f64>()) {
+                (None, Ok(rate)) => sample_poisson(rate, generator),
+                _ => Ok(0.0),
+            };
+            let sample = sample.unwrap_or_else(|why| {
+                error = Some(why);
+                0.0
+            });
+            T::from_scalar(Scalar::Double(sample))
+        })?;
+        error.map_or(Ok(()), Err)
+    })
+}
+
+pub fn binomial_kernel(iter: &mut TensorIterator, generator: Option<&Generator>) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "binomial_cpu", T => {
+        fill_from_inputs(iter, generator, |[count, prob], generator| {
+            T::sample_binomial(count, prob, generator)
+        })
+    })
+}
+
+/// The output has the type of the input, or `f64` for `_sample_dirichlet`.
+pub fn standard_gamma_kernel(
+    iter: &mut TensorIterator,
+    generator: Option<&Generator>,
+) -> Result<()> {
+    if iter.dtype(0) != iter.dtype(1) {
+        return fill_from_inputs(iter, generator, |[alpha]: [f32; 1], generator| {
+            at_least_smallest(f64::sample_gamma(alpha.into(), generator))
+        });
+    }
+    at_dispatch_floating_types!(iter.dtype(0), "gamma_cpu", T => {
+        fill_from_inputs(iter, generator, |[alpha], generator| {
+            at_least_smallest(T::sample_gamma(alpha, generator))
+        })
+    })
+}
+
+/// NaN stays.
+fn at_least_smallest<T: Sampled>(x: T) -> T {
+    if x < T::SMALLEST { T::SMALLEST } else { x }
+}
+
+/// Divides numbers from the gamma distribution by their sum.
+pub fn dirichlet_ratio_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "dirichlet", T => {
+        let below_1 = (1.0 as T).next_down();
+        binary_kernel(iter, grain::FUNCTION, |gamma: f64, sum: f64| {
+            ((gamma / sum) as T).max(T::MIN_POSITIVE).min(below_1)
+        })
+    })
+}
+
+pub fn standard_gamma_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "_standard_gamma_grad_cpu", T => {
+        binary_kernel(iter, grain::FUNCTION, |alpha: T, x: T| T::standard_gamma_grad_one(alpha, x))
+    })
+}
+
+pub fn dirichlet_grad_kernel(iter: &mut TensorIterator) -> Result<()> {
+    at_dispatch_floating_types!(iter.dtype(0), "_dirichlet_grad_cpu", T => {
+        ternary_kernel(iter, grain::FUNCTION, |x: T, alpha: T, total: T| {
+            T::dirichlet_grad_one(x, alpha, total)
+        })
+    })
+}
+
+/// The training of [`torch2rust_aten::native::activation::RreluKernel`]. Only elements that are not
+/// positive take a number from the generator.
+pub fn rrelu_train_kernel(
+    input: &Tensor,
+    noise: &Tensor,
+    (lower, upper): (f64, f64),
+    generator: Option<&Generator>,
+    output: &Tensor,
+) -> Result<()> {
+    fn train<T: Element + PartialOrd, U: Real + std::ops::Mul<Output = U>>(
+        iter: &TensorIterator,
+        (lower, upper): (f64, f64),
+        generator: Option<&Generator>,
+    ) -> Result<()> {
+        // The bounds are rounded to the type in which the original multiplies.
+        let round = |x: f64| f64::from_scalar(U::from_scalar(Scalar::Double(x)).into());
+        let uniform = UniformRealDistribution::<f64>::new(round(lower), round(upper))?;
+        let [zero, one] = [0, 1].map(|x| T::from_scalar(Scalar::Long(x)));
+        let locked = iter.lock()?;
+        with_cpu_generator(generator, |generator| {
+            cpu_serial_kernel(&locked, |place| {
+                // SAFETY: the operands are locked and have this type, and the loops stay inside them.
+                unsafe {
+                    let x = *place(2).cast::<T>();
+                    let (y, factor) = if x <= zero {
+                        let r = U::from_scalar(Scalar::Double(uniform.sample(generator)));
+                        let y = U::from_scalar(x.into()) * r;
+                        (T::from_scalar(y.into()), T::from_scalar(r.into()))
+                    } else {
+                        (x, one)
+                    };
+                    place(0).cast::<T>().write(y);
+                    place(1).cast::<T>().write(factor);
+                }
+            });
+        })
+    }
+    let iter = TensorIteratorConfig::new()
+        .enforce_linear_iteration(true)
+        .add_output(output)
+        .add_output(noise)
+        .add_const_input(input)
+        .build()?;
+    match iter.dtype(0) {
+        ScalarType::Double => train::<f64, f64>(&iter, (lower, upper), generator),
+        ScalarType::BFloat16 => train::<bf16, f32>(&iter, (lower, upper), generator),
+        _ => train::<f32, f32>(&iter, (lower, upper), generator),
+    }
 }

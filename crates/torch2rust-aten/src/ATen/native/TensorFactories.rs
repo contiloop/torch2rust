@@ -737,3 +737,44 @@ pub fn vander(x: &Tensor, n: Option<i64>, increasing: bool) -> Result<Tensor> {
     }
     if increasing { Ok(out) } else { ops::flip::call(&out, &[1]) }
 }
+
+#[allow(clippy::too_many_arguments)]
+pub fn randint_like(
+    self_: &Tensor,
+    low: i64,
+    high: i64,
+    generator: Option<&Generator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
+) -> Result<Tensor> {
+    let result = ops::empty_like::call(self_, dtype, layout, device, pin_memory, memory_format)?;
+    ops::random__from::call(&result, low, Some(high), generator)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn randint_like_tensor_generator(
+    self_: &Tensor,
+    high: &Tensor,
+    generator: Option<&Generator>,
+    dtype: Option<ScalarType>,
+    layout: Option<Layout>,
+    device: Option<Device>,
+    pin_memory: Option<bool>,
+    memory_format: Option<MemoryFormat>,
+) -> Result<Tensor> {
+    torch_check!(high.dim() == 0 && high.is_cpu(), "high must be a scalar tensor and on CPU");
+    randint_like(
+        self_,
+        0,
+        ops::item::call(high)?.to()?,
+        generator,
+        dtype,
+        layout,
+        device,
+        pin_memory,
+        memory_format,
+    )
+}

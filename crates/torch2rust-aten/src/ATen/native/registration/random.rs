@@ -4,8 +4,20 @@ kernel_family! { random
     ShapeFunctions {
     }
     CompositeImplicitAutogradKernels {
-        dropout: dropout::dropout,
-        dropout_: dropout::dropout_,
+        dropout: dropout::apply::<false, false, false>,
+        dropout_: dropout::apply::<false, false, true>,
+        feature_dropout: dropout::apply::<true, false, false>,
+        feature_dropout_: dropout::apply::<true, false, true>,
+        alpha_dropout: dropout::apply::<false, true, false>,
+        alpha_dropout_: dropout::apply::<false, true, true>,
+        feature_alpha_dropout: dropout::apply::<true, true, false>,
+        feature_alpha_dropout_: dropout::apply::<true, true, true>,
+        rrelu: activation::rrelu,
+        rrelu_: activation::rrelu_,
+        _sobol_engine_draw: sobol_engine_ops::_sobol_engine_draw,
+        _sobol_engine_ff_: sobol_engine_ops::_sobol_engine_ff_,
+        _sobol_engine_scramble_: sobol_engine_ops::_sobol_engine_scramble_,
+        _sobol_engine_initialize_state_: sobol_engine_ops::_sobol_engine_initialize_state_,
         rand_generator_out: tensor_factories::rand_generator_out,
         randn_generator_out: tensor_factories::randn_generator_out,
         randn_out: tensor_factories::randn_out,
@@ -13,6 +25,8 @@ kernel_family! { random
     CompositeExplicitAutogradKernels {
         bernoulli: distributions::bernoulli,
         bernoulli_p: distributions::bernoulli_p,
+        rrelu_with_noise_backward: activation::rrelu_with_noise_backward,
+        normal_functional: |x, mean, std, g| crate::ops::normal_::call(&crate::ops::clone::call(x, None)?, mean, std, g),
         normal_float_float: tensor_factories::normal_float_float,
         normal_float_float_out: tensor_factories::normal_float_float_out,
         rand: tensor_factories::rand,
@@ -20,6 +34,12 @@ kernel_family! { random
         rand_like: tensor_factories::rand_like,
         rand_like_generator: tensor_factories::rand_like_generator,
         rand_out: tensor_factories::rand_out,
+        randint_like: |x, h, t, l, d, p, m| tensor_factories::randint_like(x, 0, h, None, t, l, d, p, m),
+        randint_like_generator: |x, h, g, t, l, d, p, m| tensor_factories::randint_like(x, 0, h, g, t, l, d, p, m),
+        randint_like_low_dtype: |x, lo, h, t, l, d, p, m| tensor_factories::randint_like(x, lo, h, None, t, l, d, p, m),
+        randint_like_low_generator_dtype: tensor_factories::randint_like,
+        randint_like_tensor: |x, h, t, l, d, p, m| tensor_factories::randint_like_tensor_generator(x, h, None, t, l, d, p, m),
+        randint_like_tensor_generator: tensor_factories::randint_like_tensor_generator,
         randint: tensor_factories::randint,
         randint_generator: tensor_factories::randint_generator,
         randint_generator_out: tensor_factories::randint_generator_out,
@@ -37,6 +57,21 @@ kernel_family! { random
         randperm_out: tensor_factories::randperm_out,
     }
     MetaKernels {
+        native_dropout: dropout::native_dropout,
+        native_dropout_backward: dropout::native_dropout_backward,
+        exponential_: |x, a, g| distributions::sample_(x, distributions::Distribution::Exponential(a), g, |_,_,_| Ok(())),
+        geometric_: |x, a, g| distributions::sample_(x, distributions::Distribution::Geometric(a), g, |_,_,_| Ok(())),
+        cauchy_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::Cauchy(a, b), g, |_,_,_| Ok(())),
+        log_normal_: |x, a, b, g| distributions::sample_(x, distributions::Distribution::LogNormal(a, b), g, |_,_,_| Ok(())),
+        poisson: |x, g| distributions::poisson(x, g, |_, _| Ok(())),
+        binomial: |c, p, g| distributions::binomial(c, p, g, true, |_, _| Ok(())),
+        _standard_gamma: |x, g| distributions::standard_gamma(x, g, true, |_, _| Ok(())),
+        _standard_gamma_grad: |x, out| distributions::standard_gamma_grad(x, out, true, |_| Ok(())),
+        _sample_dirichlet: |x, g| distributions::sample_dirichlet(x, g, true, None, |_, _| Ok(()), |_| Ok(())),
+        _dirichlet_grad: |x, a, t| distributions::dirichlet_grad(x, a, t, |_| Ok(())),
+        rrelu_with_noise: |x, n, lo, hi, t, g| RRELU.functional(x, n, lo, hi, t, g),
+        rrelu_with_noise_: |x, n, lo, hi, t, g| RRELU.out(x, n, lo, hi, t, g, x),
+        rrelu_with_noise_out: |x, n, lo, hi, t, g, out| RRELU.out(x, n, lo, hi, t, g, out),
         bernoulli_: |self_, p, generator| random::bernoulli_(self_, p, generator, |_, _| Ok(())),
         bernoulli__float: |self_, p, generator| {
             random::bernoulli__float(self_, p, generator, |_, _, _| Ok(()))
@@ -73,3 +108,6 @@ kernel_family! { random
         },
     }
 }
+
+const RRELU: activation::RreluKernel =
+    activation::RreluKernel { allow_half: true, train: |_, _, _, _, _| Ok(()) };

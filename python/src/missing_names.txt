@@ -125,7 +125,6 @@ member torch.Tensor.addr
 member torch.Tensor.addr_
 member torch.Tensor.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.cauchy_
 member torch.Tensor.ccol_indices
 member torch.Tensor.chalf
 member torch.Tensor.cholesky
@@ -139,8 +138,6 @@ member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.det
 member torch.Tensor.eig
-member torch.Tensor.exponential_
-member torch.Tensor.geometric_
 member torch.Tensor.geqrf
 member torch.Tensor.grad_dtype
 member torch.Tensor.hardshrink
@@ -158,7 +155,6 @@ member torch.Tensor.is_set_to
 member torch.Tensor.is_shared
 member torch.Tensor.istft
 member torch.Tensor.kron
-member torch.Tensor.log_normal_
 member torch.Tensor.logdet
 member torch.Tensor.lstsq
 member torch.Tensor.lu
@@ -284,8 +280,6 @@ name torch.addr
 name torch.affine_grid_generator
 name torch.alias_copy
 name torch.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
-name torch.alpha_dropout
-name torch.alpha_dropout_
 module torch.amp
 module torch.ao Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.are_deterministic_algorithms_enabled
@@ -377,7 +371,6 @@ name torch.batch_norm_gather_stats_with_counts
 name torch.batch_norm_stats
 name torch.batch_norm_update_stats
 name torch.bilinear
-name torch.binomial
 name torch.ccol_indices_copy
 name torch.cdist
 name torch.celu
@@ -534,10 +527,6 @@ name torch.fbgemm_linear_int8_weight_fp32_activation Vendor-specific formats and
 name torch.fbgemm_linear_quantize_weight Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.fbgemm_pack_gemm_matrix_fp16 Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.fbgemm_pack_quantized_matrix Vendor-specific formats and library state are outside the scope of 0.2.0.
-name torch.feature_alpha_dropout
-name torch.feature_alpha_dropout_
-name torch.feature_dropout
-name torch.feature_dropout_
 module torch.fft
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.from_file
@@ -687,7 +676,6 @@ module torch.mps.profiler Profiling, deployment and auxiliary development tools 
 module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 name torch.native_channel_shuffle
-name torch.native_dropout
 name torch.native_norm
 module torch.nativert Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -697,7 +685,6 @@ class torch.nn.AdaptiveLogSoftmaxWithLoss
 class torch.nn.AdaptiveMaxPool1d
 class torch.nn.AdaptiveMaxPool2d
 class torch.nn.AdaptiveMaxPool3d
-class torch.nn.AlphaDropout
 class torch.nn.AvgPool1d
 class torch.nn.AvgPool3d
 class torch.nn.BCELoss
@@ -715,12 +702,8 @@ class torch.nn.CosineEmbeddingLoss
 class torch.nn.CosineSimilarity
 class torch.nn.CrossMapLRN2d
 class torch.nn.DataParallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.Dropout1d
-class torch.nn.Dropout2d
-class torch.nn.Dropout3d
 class torch.nn.ELU
 class torch.nn.EmbeddingBag
-class torch.nn.FeatureAlphaDropout
 class torch.nn.Fold
 class torch.nn.FractionalMaxPool2d
 class torch.nn.FractionalMaxPool3d
@@ -797,7 +780,6 @@ class torch.nn.RNN
 class torch.nn.RNNBase
 class torch.nn.RNNCell
 class torch.nn.RNNCellBase
-class torch.nn.RReLU
 class torch.nn.ReLU6
 class torch.nn.SELU
 class torch.nn.SmoothL1Loss
@@ -845,7 +827,6 @@ name torch.nn.functional.adaptive_max_pool2d_with_indices
 name torch.nn.functional.adaptive_max_pool3d
 name torch.nn.functional.adaptive_max_pool3d_with_indices
 name torch.nn.functional.affine_grid
-name torch.nn.functional.alpha_dropout
 name torch.nn.functional.assert_int_or_pair
 name torch.nn.functional.avg_pool1d
 name torch.nn.functional.avg_pool3d
@@ -863,13 +844,9 @@ name torch.nn.functional.conv_transpose3d
 name torch.nn.functional.cosine_embedding_loss
 name torch.nn.functional.cosine_similarity
 name torch.nn.functional.ctc_loss
-name torch.nn.functional.dropout1d
-name torch.nn.functional.dropout2d
-name torch.nn.functional.dropout3d
 name torch.nn.functional.elu
 name torch.nn.functional.elu_
 name torch.nn.functional.embedding_bag
-name torch.nn.functional.feature_alpha_dropout
 name torch.nn.functional.fold
 name torch.nn.functional.fractional_max_pool2d
 name torch.nn.functional.fractional_max_pool2d_with_indices
@@ -923,8 +900,6 @@ name torch.nn.functional.prelu
 name torch.nn.functional.relu6
 name torch.nn.functional.reproducibility_notes
 name torch.nn.functional.rms_norm
-name torch.nn.functional.rrelu
-name torch.nn.functional.rrelu_
 name torch.nn.functional.scaled_grouped_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
 name torch.nn.functional.scaled_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
 name torch.nn.functional.selu
@@ -947,23 +922,8 @@ name torch.nn.functional.upsample
 name torch.nn.functional.upsample_bilinear
 name torch.nn.functional.upsample_nearest
 module torch.nn.grad
-class torch.nn.init.Tensor
-name torch.nn.init.constant
-name torch.nn.init.dirac
-name torch.nn.init.dirac_
-name torch.nn.init.eye
-name torch.nn.init.eye_
-name torch.nn.init.kaiming_normal
-name torch.nn.init.kaiming_uniform
-name torch.nn.init.normal
 name torch.nn.init.orthogonal
 name torch.nn.init.orthogonal_
-name torch.nn.init.sparse
-name torch.nn.init.sparse_
-name torch.nn.init.trunc_normal_
-name torch.nn.init.uniform
-name torch.nn.init.xavier_normal
-name torch.nn.init.xavier_uniform
 module torch.nn.intrinsic Computation with quantized, nested or named tensors comes after 0.2.0.
 class torch.nn.modules.AdaptiveAvgPool1d
 class torch.nn.modules.AdaptiveAvgPool3d
@@ -971,7 +931,6 @@ class torch.nn.modules.AdaptiveLogSoftmaxWithLoss
 class torch.nn.modules.AdaptiveMaxPool1d
 class torch.nn.modules.AdaptiveMaxPool2d
 class torch.nn.modules.AdaptiveMaxPool3d
-class torch.nn.modules.AlphaDropout
 class torch.nn.modules.AvgPool1d
 class torch.nn.modules.AvgPool3d
 class torch.nn.modules.BCELoss
@@ -988,12 +947,8 @@ class torch.nn.modules.ConvTranspose3d
 class torch.nn.modules.CosineEmbeddingLoss
 class torch.nn.modules.CosineSimilarity
 class torch.nn.modules.CrossMapLRN2d
-class torch.nn.modules.Dropout1d
-class torch.nn.modules.Dropout2d
-class torch.nn.modules.Dropout3d
 class torch.nn.modules.ELU
 class torch.nn.modules.EmbeddingBag
-class torch.nn.modules.FeatureAlphaDropout
 class torch.nn.modules.Fold
 class torch.nn.modules.FractionalMaxPool2d
 class torch.nn.modules.FractionalMaxPool3d
@@ -1053,7 +1008,6 @@ class torch.nn.modules.RNN
 class torch.nn.modules.RNNBase
 class torch.nn.modules.RNNCell
 class torch.nn.modules.RNNCellBase
-class torch.nn.modules.RReLU
 class torch.nn.modules.ReLU6
 class torch.nn.modules.SELU
 class torch.nn.modules.SmoothL1Loss
@@ -1089,7 +1043,6 @@ class torch.nn.modules.activation.Module
 class torch.nn.modules.activation.NonDynamicallyQuantizableLinear
 class torch.nn.modules.activation.PReLU
 class torch.nn.modules.activation.Parameter
-class torch.nn.modules.activation.RReLU
 class torch.nn.modules.activation.ReLU6
 class torch.nn.modules.activation.SELU
 class torch.nn.modules.activation.Softmax2d
@@ -1101,8 +1054,6 @@ class torch.nn.modules.activation.Tanhshrink
 class torch.nn.modules.activation.Tensor
 class torch.nn.modules.activation.Threshold
 name torch.nn.modules.activation.constant_
-name torch.nn.modules.activation.xavier_normal_
-name torch.nn.modules.activation.xavier_uniform_
 module torch.nn.modules.adaptive
 class torch.nn.modules.batchnorm.BatchNorm3d
 class torch.nn.modules.batchnorm.LazyBatchNorm1d
@@ -1139,13 +1090,6 @@ class torch.nn.modules.conv.UninitializedParameter
 name torch.nn.modules.conv.convolution_notes
 name torch.nn.modules.conv.reproducibility_notes
 module torch.nn.modules.distance
-class torch.nn.modules.dropout.AlphaDropout
-class torch.nn.modules.dropout.Dropout1d
-class torch.nn.modules.dropout.Dropout2d
-class torch.nn.modules.dropout.Dropout3d
-class torch.nn.modules.dropout.FeatureAlphaDropout
-class torch.nn.modules.dropout.Module
-class torch.nn.modules.dropout.Tensor
 class torch.nn.modules.flatten.Module
 class torch.nn.modules.flatten.Tensor
 class torch.nn.modules.flatten.Unflatten
@@ -1219,7 +1163,6 @@ class torch.nn.modules.sparse.EmbeddingBag
 class torch.nn.modules.sparse.Module
 class torch.nn.modules.sparse.Parameter
 class torch.nn.modules.sparse.Tensor
-class torch.nn.modules.transformer.Dropout
 class torch.nn.modules.transformer.LayerNorm
 class torch.nn.modules.transformer.Linear
 class torch.nn.modules.transformer.Module
@@ -1339,7 +1282,6 @@ name torch.per_tensor_symmetric Computation with quantized, nested or named tens
 name torch.pinverse
 name torch.pixel_shuffle
 name torch.pixel_unshuffle
-name torch.poisson
 name torch.poisson_nll_loss
 name torch.prelu
 name torch.prepare_multiprocessing_environment Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
@@ -1366,10 +1308,6 @@ name torch.quantized_max_pool2d Computation with quantized, nested or named tens
 name torch.quantized_max_pool3d Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.quantized_rnn_relu_cell Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.quantized_rnn_tanh_cell Computation with quantized, nested or named tensors comes after 0.2.0.
-module torch.quasirandom
-name torch.randint_like
-name torch.random.fork_rng
-name torch.random.thread_safe_generator
 name torch.resize_as_sparse_
 name torch.result_type
 class torch.return_types.SequenceKey
@@ -1423,8 +1361,6 @@ name torch.rnn_relu_cell
 name torch.rnn_tanh
 name torch.rnn_tanh_cell
 name torch.row_indices_copy
-name torch.rrelu
-name torch.rrelu_
 name torch.saddmm
 name torch.selu
 name torch.selu_
@@ -1517,7 +1453,6 @@ name torch.sym_sum Compilation, TorchScript and program transformations come aft
 name torch.symeig
 name torch.tensordot
 module torch.testing
-name torch.thread_safe_generator
 name torch.threshold
 name torch.threshold_
 module torch.torch_version

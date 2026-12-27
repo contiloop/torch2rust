@@ -18,6 +18,11 @@ pub(crate) fn register() {
         KernelFunction::Keyed(|keys, a, b| {
             if forward_ad::is_zero(a) || forward_ad::is_zero(b) {
                 let shape = ops::add::call(a, b, Scalar::Long(1))?;
+                // An absent tangent times a primal is zero even at infinity.
+                // Preserve the zero derivative with respect to that primal.
+                if shape.requires_grad() {
+                    return ops::zero_::call(&shape);
+                }
                 return forward_ad::zero_like(&shape);
             }
             variable_type::mul(keys, a, b)

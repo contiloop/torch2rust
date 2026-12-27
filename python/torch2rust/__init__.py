@@ -94,6 +94,7 @@ from . import (  # noqa: E402
     mps,
     nn,
     optim,
+    quasirandom,
     random,
     return_types,
     safetensors,
@@ -103,6 +104,7 @@ from . import (  # noqa: E402
     types,
     utils,
 )
+from .random import thread_safe_generator  # noqa: E402
 
 
 def __getattr__(name):

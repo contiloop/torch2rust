@@ -246,8 +246,12 @@ def test_mps():
         return values, indices, sums
 
     same(ordered, works=True)
-    with pytest.raises(NotImplementedError, match="aten::multinomial.*mps"):
-        torch2rust.ones(2, device="mps").multinomial(1)
+    for module in (torch, torch2rust):
+        sample = module.ones(2, device="mps").multinomial(1)
+        assert sample.is_mps and sample.shape == (1,) and sample.item() in (0, 1)
+        q = module.ones(1, 1, 2, 4, device="mps")
+        with pytest.raises(NotImplementedError, match=r"(?i)aten::_scaled_dot_product_flash_attention_for_cpu.*mps"):
+            module._scaled_dot_product_flash_attention_for_cpu(q, q, q)
 
 
 def test_mps_memory_limit_and_event():

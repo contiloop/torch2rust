@@ -42,6 +42,25 @@ fn initialize(case: &Case, x: &Tensor, generator: Option<&Generator>) -> Result<
             let opts = NormalOpts { mean: number("mean", 0.0), std: number("std", 1.0), generator };
             try_normal__opts(x, opts)
         }
+        "eye_" => try_eye_(x),
+        "dirac_" => {
+            try_dirac__opts(x, DiracOpts { groups: options["groups"].as_i64().unwrap_or(1) })
+        }
+        "sparse_" => try_sparse__opts(
+            x,
+            number("sparsity", f64::NAN),
+            SparseOpts { std: number("std", 0.01), generator },
+        ),
+        "trunc_normal_" => try_trunc_normal__opts(
+            x,
+            TruncNormalOpts {
+                mean: number("mean", 0.0),
+                std: number("std", 1.0),
+                a: number("a", -2.0),
+                b: number("b", 2.0),
+                generator,
+            },
+        ),
         "ones_" => try_ones_(x),
         "zeros_" => try_zeros_(x),
         "constant_" => try_constant_(x, number("val", f64::NAN)),

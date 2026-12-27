@@ -20,6 +20,10 @@ Each item: what you see, why, what to do.
   write outside of their memory. → `crashes` in `gpu_aten/shapes.py` leaves these calls out, so nothing compares them.
 - **`Module.to("mps", non_blocking=True)` of PyTorch gives wrong gradients**, and a worker of its `DataLoader` crashes on
   Linux when a tensor and an array of one batch share memory. → Tests avoid both on the PyTorch side.
+- **PyTorch 2.12.1 crashes in `rrelu_with_noise_out_cpu`.** The training kernel writes one value per
+  input element without resizing the output. It also writes the noise as a flat array. Generate training
+  outputs with the input shape and check both buffers before calling PyTorch. For an undersized output,
+  compare the Rust resize with a valid PyTorch functional call using the same seed.
 - **A suite passes although nothing was compared.** Two equal errors count as equal. → After writing a case, print its
   result once. `coverage` and `gradcheck` in the autograd tests fail when a formula is compared with nothing.
 - **A meta tensor differs from a real one in PyTorch**, because Python versions of the shape functions replace those in C++
@@ -146,6 +150,9 @@ Each item: what you see, why, what to do.
 
 ## Generated code
 
+- **A C test has fewer argument slots than its wrapper reads.** A tensor list takes a pointer and a length,
+  including when it follows another result in a tuple. For `histogramdd`, the histogram and the bin edges
+  occupy three output slots. Check the generated slot count before passing the argument array to C.
 - **Two operators get one name.** Codegen rejects collisions. Give the overload a distinct name in
   `rust/naming.rs`, as for `scatter.reduce` (`scatter_with_reduce`), so `scatter_reduce.two` keeps `scatter_reduce`.
 - **An operator without its own autograd kernel** consists of others (`linear`, `matmul`, `max_pool2d`). A GPU kernel for the

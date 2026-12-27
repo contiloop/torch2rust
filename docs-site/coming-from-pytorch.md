@@ -53,10 +53,9 @@ A missing name is a `NotImplementedError` that says so. Python turns it into an 
 - **Whole areas:** `torch.compile`, `torch.jit`, `torch.func`, `torch.fft`, `torch.distributions`, `torch.distributed`,
   `torch.profiler`, `torch.amp` and `torch.autograd.Function`
 - **Numbers:** quantized and sparse tensors
-- **Operators:** of `torch.linalg` everything but
-  `vector_norm`. On `mps` also `multinomial`.
+- **Operators:** most of `torch.linalg`. The package already has `vector_norm`.
 - **Layers:** recurrent ones, transposed convolutions, convolutions over three dimensions, pooling over one or three
-  (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, `Dropout2d`, the transformer decoder,
+  (`MaxPool1d`, `AvgPool3d`), `AdaptiveMaxPool2d`, `BatchNorm3d`, `InstanceNorm2d`, the transformer decoder,
   `EmbeddingBag`, and activations such as `ELU`, `Mish` and `Softplus`
 - **Losses:** `BCELoss`, `SmoothL1Loss`, `HuberLoss`, `KLDivLoss` and others. `BCEWithLogitsLoss` is there.
 - **Functions of `nn.functional`:** `interpolate`, `normalize` and the losses for which there is no layer

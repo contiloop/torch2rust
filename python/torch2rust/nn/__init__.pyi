@@ -8,6 +8,7 @@ from . import utils as utils
 from torch2rust._C import Buffer as Buffer
 from torch2rust._C import Parameter as Parameter
 from torch2rust._C._modules import AdaptiveAvgPool2d as AdaptiveAvgPool2d
+from torch2rust._C._modules import AlphaDropout as AlphaDropout
 from torch2rust._C._modules import AvgPool2d as AvgPool2d
 from torch2rust._C._modules import BCEWithLogitsLoss as BCEWithLogitsLoss
 from torch2rust._C._modules import BatchNorm1d as BatchNorm1d
@@ -22,7 +23,11 @@ from torch2rust._C._modules import Conv1d as Conv1d
 from torch2rust._C._modules import Conv2d as Conv2d
 from torch2rust._C._modules import CrossEntropyLoss as CrossEntropyLoss
 from torch2rust._C._modules import Dropout as Dropout
+from torch2rust._C._modules import Dropout1d as Dropout1d
+from torch2rust._C._modules import Dropout2d as Dropout2d
+from torch2rust._C._modules import Dropout3d as Dropout3d
 from torch2rust._C._modules import Embedding as Embedding
+from torch2rust._C._modules import FeatureAlphaDropout as FeatureAlphaDropout
 from torch2rust._C._modules import Flatten as Flatten
 from torch2rust._C._modules import GELU as GELU
 from torch2rust._C._modules import GroupNorm as GroupNorm
@@ -40,6 +45,7 @@ from torch2rust._C._modules import ModuleList as ModuleList
 from torch2rust._C._modules import MultiheadAttention as MultiheadAttention
 from torch2rust._C._modules import NLLLoss as NLLLoss
 from torch2rust._C._modules import ParameterList as ParameterList
+from torch2rust._C._modules import RReLU as RReLU
 from torch2rust._C._modules import ReLU as ReLU
 from torch2rust._C._modules import ReflectionPad1d as ReflectionPad1d
 from torch2rust._C._modules import ReflectionPad2d as ReflectionPad2d

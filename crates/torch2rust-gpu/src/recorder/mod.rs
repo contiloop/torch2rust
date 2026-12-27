@@ -350,6 +350,10 @@ fn call_optimizers(dtype: ScalarType) -> Result<()> {
 fn call_others() -> Result<()> {
     record_complex()?;
 
+    let key = Tensor::from_slice(&[42_u64, 0], [2]).to(CUDA);
+    let split = ops::_philox_key_split::call(&key, 3)?;
+    let folded = ops::_philox_key_fold_in::call(&split, 7)?;
+    let row_keys = ops::unsqueeze::call(&folded, 1)?;
     for dtype in [
         ScalarType::Char,
         ScalarType::Short,
@@ -366,6 +370,14 @@ fn call_others() -> Result<()> {
         if dtype.is_floating_type() {
             ops::uniform_::call(&x, -1.0, 1.0, None)?;
             ops::normal_::call(&x, 0.0, 1.0, None)?;
+
+            // Philox specializes on dtype, layout rank and distribution. Use odd
+            // lengths for both a single key and one key per strided row.
+            let rows = ops::empty::call(&[11, 3], Some(dtype), None, Some(CUDA), None, None)?.t();
+            for (out, keys) in [(&x, &key), (&rows, &row_keys)] {
+                ops::_philox_uniform_::call(out, keys, -1.0, 3.0)?;
+                ops::_philox_normal_::call(out, keys, 2.0, 0.5)?;
+            }
         }
     }
     let x = numbers(&[2, 3, 8, 8]);

@@ -10,14 +10,14 @@ use common::gradients::{Setting, compared_arguments, exists, known_difference};
 use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use torch2rust_aten::{BackwardOpts, Tensor, ops};
+use torch2rust_aten::{BackwardOpts, Generator, GeneratorOpts, Tensor, ops};
 use torch2rust_c10::{Device, DeviceType, Error, ErrorKind, ScalarType};
 use torch2rust_parity::boxed::pattern;
 use torch2rust_parity::tensors::assert_close;
 use torch2rust_parity::{Suite, Tolerance};
 
-/// Operators that the requirements leave to the CPU, and one that is for the CPU by name.
-const NOT_ON_GPU: &[&str] = &["multinomial", "_scaled_dot_product_flash_attention_for_cpu"];
+/// Attention has a separate implementation for the CPU.
+const NOT_ON_GPU: &[&str] = &["_scaled_dot_product_flash_attention_for_cpu"];
 
 /// Whether the call is one of these, or a gradient that consists of them.
 fn is_left_to_cpu(call: &Value) -> bool {
@@ -28,9 +28,9 @@ fn is_left_to_cpu(call: &Value) -> bool {
 
 /// Whether the call draws random numbers, which depend on the device.
 fn is_random(call: &Value) -> bool {
-    let is_dropout = call["op"].as_str().unwrap().starts_with("dropout");
+    let is_dropout = call["op"].as_str().unwrap().trim_end_matches('_').ends_with("dropout");
     is_dropout
-        && call["args"]["train"] == true
+        && call["args"]["train"] != false
         && ![0.0, 1.0].contains(&call["args"]["p"].as_f64().unwrap())
 }
 
@@ -55,6 +55,14 @@ impl Setting for Gpu {
                         .is_some_and(|s| s.iter().any(|n| n == 0)) =>
             {
                 Some("PyTorch CUDA launches an empty normalization grid")
+            }
+            "_standard_gamma" if expected["first"]["self"].is_array() => {
+                Some("test_sample_gradients compares the implicit derivative at the GPU sample")
+            }
+            "rrelu" | "rrelu_" | "rrelu_with_noise" | "rrelu_with_noise_"
+                if call["args"]["training"] == true && expected["first"]["self"].is_array() =>
+            {
+                Some("test_mps_rrelu_gradients replays the GPU slopes with PyTorch")
             }
             _ if is_random(call) => Some("`a_random_mask_applies_to_the_gradient` has these"),
             "scaled_dot_product_attention"
@@ -138,7 +146,48 @@ fn every_gradient_is_compared() {
     }
     println!("{} gradients", on_gpu.len());
     let missing: Vec<_> = all.difference(&on_gpu).collect();
-    assert_eq!(missing, ["to.device: self"], "only this one has a test of its own");
+    assert_eq!(
+        missing,
+        ["_standard_gamma: self", "to.device: self"],
+        "these have tests of their own"
+    );
+}
+
+/// Different streams produce different implicit derivatives. Evaluate the CPU kernel
+/// checked against PyTorch at exactly the sample saved by the GPU backward node.
+#[test]
+fn standard_gamma_uses_the_saved_sample() {
+    let Some(_turn) = turn() else { return };
+    let device = Gpu.device();
+    let generator = Generator::new_opts(GeneratorOpts { device }).manual_seed(142);
+    let alpha = Tensor::from_slice(&[0.5f32, 2., 3., 10., 3., 1.5], [2, 3]);
+    let input = alpha.to(device).requires_grad_();
+    let sample = ops::_standard_gamma::call(&input, Some(&generator)).unwrap();
+    sample.sum().backward();
+    let expected =
+        ops::_standard_gamma_grad::call(&alpha, &sample.detach().to(DeviceType::CPU)).unwrap();
+    let actual = input.grad().unwrap().to_vec::<f32>();
+    for (value, reference) in actual.iter().zip(expected.to_vec::<f32>()) {
+        assert!((value - reference).abs() <= 1e-4 + 1e-4 * reference.abs());
+    }
+}
+
+#[test]
+fn fused_dropout_derivative_matches_fixed_seed_differences() {
+    let Some(_turn) = turn() else { return };
+    let device = Gpu.device();
+    let draw = |input: &Tensor| {
+        let generator = Generator::new_opts(GeneratorOpts { device }).manual_seed(25);
+        ops::_fused_dropout::call(input, 0.5, Some(&generator)).unwrap().0
+    };
+    let x = Tensor::from_slice(&[1f32; 64], [64]).to(device).requires_grad_();
+    draw(&x).sum().backward();
+    // With keep probability one half and a binary step, both differences are exact.
+    let step = 1.0 / 64.0;
+    let high = draw(&x.detach().add_scalar(step));
+    let low = draw(&x.detach().sub_scalar(step));
+    let differences = (high - low).div_scalar(2. * step);
+    assert_eq!(x.grad().unwrap().to_vec::<f32>(), differences.to_vec::<f32>());
 }
 
 #[test]
@@ -285,4 +334,27 @@ fn long_attention_agrees_with_the_cpu() {
             }
         }
     }
+}
+
+#[test]
+fn native_dropout_returns_the_mask_used_in_backward() {
+    let Some(_turn) = turn() else { return };
+    let x = Tensor::from_slice(&[1f32; 8192], [256, 32]).to(Gpu.device()).requires_grad_();
+    let draw = || {
+        torch2rust_aten::manual_seed(19);
+        ops::native_dropout::call(&x, 0.5, Some(true)).unwrap()
+    };
+    let (y, mask) = draw();
+    let (again, repeated) = draw();
+    assert_eq!(mask.to_vec::<bool>(), repeated.to_vec::<bool>());
+    assert_eq!(y.detach().to_vec::<f32>(), again.detach().to_vec::<f32>());
+    let kept = mask.to_vec::<bool>().into_iter().filter(|&b| b).count() as f64;
+    // Hoeffding's inequality, two-sided failure probability at most 1e-12.
+    let n = mask.numel() as f64;
+    assert!((kept / n - 0.5).abs() <= (2e12_f64.ln() / (2. * n)).sqrt());
+    y.sum().backward();
+    let expected = mask.to(ScalarType::Float).mul_scalar(2.).to_vec::<f32>();
+    assert!(expected.contains(&0.) && expected.contains(&2.));
+    assert_eq!(y.detach().to_vec::<f32>(), expected);
+    assert_eq!(x.grad().unwrap().to_vec::<f32>(), expected);
 }
