@@ -1811,6 +1811,24 @@ t2r_status t2r_addr_out(
 t2r_status t2r_adjoint(const t2r_tensor* self, t2r_tensor** result);
 
 /**
+ * affine_grid_generator(Tensor theta, SymInt[] size, bool align_corners) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_affine_grid_generator(
+    const t2r_tensor* theta, const int64_t* size, size_t size_len, t2r_bool align_corners,
+    t2r_tensor** result);
+
+/**
+ * affine_grid_generator_backward(Tensor grad, SymInt[] size, bool align_corners) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_affine_grid_generator_backward(
+    const t2r_tensor* grad, const int64_t* size, size_t size_len, t2r_bool align_corners,
+    t2r_tensor** result);
+
+/**
  * alias(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -6642,6 +6660,50 @@ t2r_status t2r_frac_(t2r_tensor* self);
 t2r_status t2r_frac_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * fractional_max_pool2d.output(Tensor self, int[2] kernel_size, int[2] output_size,
+ *     Tensor random_samples, *, Tensor(a!) output, Tensor(b!) indices) -> (Tensor(a!), Tensor(b!))
+ *
+ * Changes `output` and `indices`.
+ */
+t2r_status t2r_fractional_max_pool2d_output(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* output_size, size_t output_size_len, const t2r_tensor* random_samples,
+    t2r_tensor* output, t2r_tensor* indices);
+
+/**
+ * fractional_max_pool2d(Tensor self, int[2] kernel_size, int[2] output_size,
+ *     Tensor random_samples) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_fractional_max_pool2d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* output_size, size_t output_size_len, const t2r_tensor* random_samples,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
+ * fractional_max_pool3d.output(Tensor self, int[3] kernel_size, int[3] output_size,
+ *     Tensor random_samples, *, Tensor(a!) output, Tensor(b!) indices) -> (Tensor(a!), Tensor(b!))
+ *
+ * Changes `output` and `indices`.
+ */
+t2r_status t2r_fractional_max_pool3d_output(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* output_size, size_t output_size_len, const t2r_tensor* random_samples,
+    t2r_tensor* output, t2r_tensor* indices);
+
+/**
+ * fractional_max_pool3d(Tensor self, int[3] kernel_size, int[3] output_size,
+ *     Tensor random_samples) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_fractional_max_pool3d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* output_size, size_t output_size_len, const t2r_tensor* random_samples,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
  * frexp.Tensor(Tensor self) -> (Tensor mantissa, Tensor exponent)
  *
  * Free `mantissa` and `exponent` with t2r_tensor_free().
@@ -9810,6 +9872,47 @@ t2r_status t2r_max_pool3d(
     const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode, t2r_tensor** result);
 
 /**
+ * max_unpool2d.out(Tensor self, Tensor indices, SymInt[2] output_size, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_max_unpool2d_out(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* output_size,
+    size_t output_size_len, t2r_tensor* out);
+
+/**
+ * max_unpool2d(Tensor self, Tensor indices, SymInt[2] output_size) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_max_unpool2d(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* output_size,
+    size_t output_size_len, t2r_tensor** result);
+
+/**
+ * max_unpool3d.out(Tensor self, Tensor indices, SymInt[3] output_size, int[3] stride,
+ *     int[3] padding, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_max_unpool3d_out(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* output_size,
+    size_t output_size_len, const int64_t* stride, size_t stride_len, const int64_t* padding,
+    size_t padding_len, t2r_tensor* out);
+
+/**
+ * max_unpool3d(Tensor self, Tensor indices, SymInt[3] output_size, int[3] stride,
+ *     int[3] padding) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_max_unpool3d(
+    const t2r_tensor* self, const t2r_tensor* indices, const int64_t* output_size,
+    size_t output_size_len, const int64_t* stride, size_t stride_len, const int64_t* padding,
+    size_t padding_len, t2r_tensor** result);
+
+/**
  * maximum(Tensor self, Tensor other) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -10427,6 +10530,23 @@ t2r_status t2r_native_layer_norm(
     const t2r_tensor* input, const int64_t* normalized_shape, size_t normalized_shape_len,
     const t2r_tensor* weight, const t2r_tensor* bias, double eps, t2r_tensor** result0,
     t2r_tensor** result1, t2r_tensor** result2);
+
+/**
+ * native_norm(Tensor self, Scalar p=2) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_native_norm(const t2r_tensor* self, t2r_scalar p, t2r_tensor** result);
+
+/**
+ * native_norm.ScalarOpt_dim_dtype(Tensor self, Scalar? p, int[1] dim, bool keepdim,
+ *     ScalarType? dtype) -> Tensor
+ *
+ * `p` and `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_native_norm_scalaropt_dim_dtype(
+    const t2r_tensor* self, const t2r_scalar* p, const int64_t* dim, size_t dim_len,
+    t2r_bool keepdim, const t2r_dtype* dtype, t2r_tensor** result);
 
 /**
  * ne.Scalar_out(Tensor self, Scalar other, *, Tensor(a!) out) -> Tensor(a!)

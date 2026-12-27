@@ -583,7 +583,7 @@ const CTC_INPUTS: &str =
 
 fn init_ctc<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opts = nn::CTCLossOpts::read(r, 0)?;
-    finish(r, move || nn::CTCLoss::try_new_opts(opts))
+    finish(r, move || Ok(nn::CTCLoss::new_opts(opts)))
 }
 
 fn ctc_lengths(r: &PythonArgs, i: usize) -> PyResult<Tensor> {

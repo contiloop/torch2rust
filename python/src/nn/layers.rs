@@ -37,7 +37,6 @@ options! {
     nn::BatchNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
     nn::InstanceNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
     nn::RMSNormOpts { eps, elementwise_affine } + device, dtype
-    nn::LocalResponseNormOpts { alpha, beta, k }
     nn::LayerNormOpts { eps, elementwise_affine, bias } + device, dtype
     nn::GroupNormOpts { eps, affine } + device, dtype
     nn::DropoutOpts { p, inplace }
