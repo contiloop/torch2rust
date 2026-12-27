@@ -104,6 +104,16 @@ in PyTorch they end the process on `mps`.
 
 ## Where PyTorch contradicts itself
 
+The following two cases concern the development version of the CPU linear algebra operators.
+
+- A 2 by 2 matrix of ones has an exact second Cholesky pivot of zero. On x86 Linux, the MKL build of
+  PyTorch 2.12.1 can return a small positive pivot. Its LU decomposition still reports a singular matrix.
+  torch2rust reports the zero pivot. The test keeps the measured Cholesky result and checks reconstruction
+  as well as the independent LU result.
+- On a 70 by 70 matrix of ones in float64, PyTorch 2.12.1 on x86 Linux can report convergence error 33
+  in `linalg.eig`. Its symmetric solver `linalg.eigvalsh` succeeds. The vector of ones has eigenvalue 70
+  and every vector orthogonal to it has eigenvalue zero. The comparison checks that spectrum on the same input.
+
 - For an integer input of 1, the vectorized CPU `atan` in PyTorch can return the float32 below π/4.
   torch2rust returns the nearest float32, which is just above π/4. The C test also checks the value
   after copying it to a float64 output.
