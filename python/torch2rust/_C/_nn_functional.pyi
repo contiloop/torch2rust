@@ -67,7 +67,7 @@ def adaptive_max_pool2d(input: Tensor, output_size: _int | _size, return_indices
 @overload
 def adaptive_max_pool2d(input: Tensor, output_size: _int | _size, *, return_indices: Literal[True]) -> tuple[Tensor, Tensor]:
     ...
-def adaptive_max_pool1d_with_indices(input: Tensor, output_size: BroadcastingList1[_int], return_indices: _bool=False) -> tuple[Tensor, Tensor]:
+def adaptive_max_pool1d_with_indices(input: Tensor, output_size: _int | tuple[_int], return_indices: _bool=False) -> tuple[Tensor, Tensor]:
     ...
 @overload
 def adaptive_max_pool1d(input: Tensor, output_size: _int | _size, return_indices: Literal[False]=False) -> Tensor:
@@ -98,7 +98,7 @@ def max_pool1d(input: Tensor, kernel_size: _int | _size, stride: _int | _size | 
 @overload
 def max_pool1d(input: Tensor, kernel_size: _int | _size, stride: _int | _size | None=None, padding: _int | _size=0, dilation: _int | _size=1, ceil_mode: _bool=False, *, return_indices: Literal[True]) -> tuple[Tensor, Tensor]:
     ...
-def max_pool1d_with_indices(input: Tensor, kernel_size: BroadcastingList1[_int], stride: BroadcastingList1[_int] | None=None, padding: BroadcastingList1[_int]=0, dilation: BroadcastingList1[_int]=1, ceil_mode: _bool=False, return_indices: _bool=False) -> tuple[Tensor, Tensor]:
+def max_pool1d_with_indices(input: Tensor, kernel_size: _int | tuple[_int], stride: _int | tuple[_int] | None=None, padding: _int | tuple[_int]=0, dilation: _int | tuple[_int]=1, ceil_mode: _bool=False, return_indices: _bool=False) -> tuple[Tensor, Tensor]:
     ...
 def max_pool2d_with_indices(input: Tensor, kernel_size: _int | _size, stride: _int | _size | None=None, padding: _int | _size=0, dilation: _int | _size=1, ceil_mode: _bool=False, return_indices: _bool=False) -> tuple[Tensor, Tensor]:
     ...

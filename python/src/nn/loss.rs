@@ -159,8 +159,11 @@ pub(super) fn register(
     weighted: &Bound<'_, PyType>,
 ) -> PyResult<()> {
     macro_rules! add {
-        ($ty:ident, $parent:expr) => {{
-            let methods = loss!(
+        ($ty:ident, $parent:expr) => {
+            add!($ty, $parent, "forward(Tensor input, Tensor target)")
+        };
+        ($ty:ident, $parent:expr, $signature:literal) => {{
+            let methods = vec![
                 binding!(
                     Class,
                     c"__init__",
@@ -168,8 +171,8 @@ pub(super) fn register(
                     construct::<nn::$ty>,
                     ""
                 ),
-                forward_loss::<nn::$ty>
-            );
+                binding!(Class, c"forward", [$signature], forward_loss::<nn::$ty>),
+            ];
             file.add(
                 stringify!($ty),
                 $parent,
@@ -204,7 +207,7 @@ pub(super) fn register(
     add!(KLDivLoss, base);
     add!(SoftMarginLoss, base);
     add!(HingeEmbeddingLoss, base);
-    add!(PoissonNLLLoss, base);
+    add!(PoissonNLLLoss, base, "forward(Tensor log_input, Tensor target)");
     Ok(())
 }
 

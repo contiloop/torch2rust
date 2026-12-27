@@ -31,7 +31,7 @@ TORCH = Path(importlib.util.find_spec("torch").origin).parent
 SAFETENSORS = Path(importlib.util.find_spec("safetensors").origin).parent
 
 # PyTorch leaves these operators out of its stubs, because `torch.functional` has other functions with their names.
-HIDDEN = {"_VariableFunctions": {"cdist", "chain_matmul", "einsum", "norm", "split", "tensordot"}}
+HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 # --- Where PyTorch has the type of what
 
@@ -120,6 +120,7 @@ _size_3_t: TypeAlias = _int | tuple[_int, _int, _int]
 _size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
 _size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
 _size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
+_size_3_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None, _int | None]
 _size_any_t: TypeAlias = _int | tuple[_int, ...]
 _size_any_opt_t: TypeAlias = _int | None | tuple[_int | None, ...]
 _shape_t: TypeAlias = _int | list[_int] | Size
@@ -162,6 +163,9 @@ def parse_kwargs(desc: _str) -> dict[_str, _str]: ...
 def merge_dicts(*dicts: dict[Any, Any]) -> dict[Any, Any]: ...
 """,
     "_VariableFunctions": """
+def cdist(x1: Tensor, x2: Tensor, p: _float = 2, compute_mode: _int | None = None) -> Tensor: ...
+def chain_matmul(matrices: Sequence[Tensor], *, out: Tensor | None = None) -> Tensor: ...
+def tensordot(input: Tensor, other: Tensor, dims_self: _size, dims_other: _size, *, out: Tensor | None = None) -> Tensor: ...
 def eig(self: Tensor, eigenvectors: _bool = False, *, e: Any = None, v: Any = None) -> NoReturn: ...
 def symeig(input: Tensor, eigenvectors: _bool = False, upper: _bool = True, *, out: Any = None) -> NoReturn: ...
 def solve(input: Tensor, A: Tensor, *, out: Any = None) -> NoReturn: ...
@@ -453,6 +457,7 @@ RENAMED = {
     "OptimizerPostHook": "_PostHook",
     "_BaseDataLoaderIter": "_SingleProcessDataLoaderIter | _MultiProcessingDataLoaderIter",
     "DType": "_dtype",
+    "BroadcastingList1[int]": "_int | tuple[_int]",
     "BroadcastingList2[int]": "_int | _size",
     "BroadcastingList3[int]": "_int | tuple[_int | None, _int | None, _int | None]",
 }
@@ -702,6 +707,10 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    "AvgPool1d": """
+def __init__(self, kernel_size: _size_1_t, stride: _size_1_t | None = None, padding: _size_1_t = 0,
+    ceil_mode: _bool = False, count_include_pad: _bool = True) -> None: ...
+""",
     "SobolEngine": """
 MAXBIT: _int
 MAXDIM: _int

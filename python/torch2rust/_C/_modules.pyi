@@ -30,6 +30,7 @@ _size_3_t: TypeAlias = _int | tuple[_int, _int, _int]
 _size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
 _size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
 _size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
+_size_3_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None, _int | None]
 _size_any_t: TypeAlias = _int | tuple[_int, ...]
 _size_any_opt_t: TypeAlias = _int | None | tuple[_int | None, ...]
 _shape_t: TypeAlias = _int | list[_int] | Size
@@ -551,7 +552,7 @@ class AvgPool1d(_AvgPoolNd):
     padding: _size_1_t
     ceil_mode: _bool
     count_include_pad: _bool
-    def __init__(self, kernel_size: _size_1_t, stride: _size_1_t=None, padding: _size_1_t=0, ceil_mode: _bool=False, count_include_pad: _bool=True) -> None:
+    def __init__(self, kernel_size: _size_1_t, stride: _size_1_t | None=None, padding: _size_1_t=0, ceil_mode: _bool=False, count_include_pad: _bool=True) -> None:
         ...
     def extra_repr(self) -> _str:
         ...

@@ -370,6 +370,7 @@ functions! {
     }
 }
 
+#[doc(hidden)]
 pub fn check_triplet(a: &Tensor, p: &Tensor, n: &Tensor, margin: f64) -> Result<()> {
     check_margin(margin)?;
     torch_check!(
@@ -382,6 +383,7 @@ pub fn check_triplet(a: &Tensor, p: &Tensor, n: &Tensor, margin: f64) -> Result<
     Ok(())
 }
 
+#[doc(hidden)]
 pub fn try_triplet_reduction(
     pos: &Tensor,
     neg: &Tensor,
@@ -395,11 +397,13 @@ pub fn try_triplet_reduction(
     reduce_loss(ops::clamp_min::call(&gap, 0.into())?, reduction)
 }
 
+#[doc(hidden)]
 pub fn check_margin(margin: f64) -> Result<()> {
     torch_check_value!(margin > 0., "margin must be greater than 0, got {margin}");
     Ok(())
 }
 
+#[doc(hidden)]
 pub fn try_variance_like(input: &Tensor, value: f64) -> Result<Tensor> {
     torch_check_value!(value >= 0., "var has negative entry/entries");
     ops::ones_like::call(input, None, None, None, None, None)?.try_mul_scalar(value)
@@ -407,6 +411,7 @@ pub fn try_variance_like(input: &Tensor, value: f64) -> Result<Tensor> {
 
 pub use crate::{MultiLabelMarginLossOpts, MultiMarginLossOpts, TripletMarginWithDistanceLossOpts};
 
+#[doc(hidden)]
 pub fn check_multi_margin(p: i64, weight: Option<&Tensor>) -> Result<()> {
     torch_check_value!(p == 1 || p == 2, "only p == 1 and p == 2 supported");
     torch_check_value!(weight.is_none_or(|w| w.dim() == 1), "weight must be one-dimensional");

@@ -123,7 +123,7 @@ pub(super) fn coordinates(input: &Tensor, spatial: &[i64]) -> Result<Tensor> {
 }
 
 pub(super) fn reduce_window(x: &Tensor, offset: &Tensor) -> Result<(Tensor, Tensor)> {
-    let count = offset.numel() as i64;
+    let count = offset.numel();
     let x = ops::reshape::call(x, &[-1, 1, count])?;
     let (v, i) = ops::max_pool2d_with_indices::call(&x, &[1, count], &[], &[0], &[1], false)?;
     let flat = |t: &Tensor| ops::reshape::call(t, &[-1]);

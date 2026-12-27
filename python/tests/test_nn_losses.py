@@ -26,6 +26,17 @@ CASES = [
 ]
 
 
+def test_poisson_forward_keywords():
+    from compare import same
+
+    def run(m, key):
+        x = m.tensor([0.5, 1.])
+        return m.nn.PoissonNLLLoss().forward(**{key: x}, target=x)
+
+    same(lambda m: run(m, "log_input"), works=True)
+    same(lambda m: run(m, "input"))
+
+
 def evaluate(m, case, reduction, dtype, device, functional):
     name, fn, opts = case
     def tensor(values):
