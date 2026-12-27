@@ -141,11 +141,13 @@ from .modules import (
     MaxUnpool3d,
 
     Module,
+    Container,
     ModuleDict,
     ModuleList,
     MSELoss,
     MultiheadAttention,
     NLLLoss,
+    ParameterDict,
     ParameterList,
     ReLU,
     RReLU,

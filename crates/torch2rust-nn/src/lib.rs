@@ -50,7 +50,8 @@ pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpt
 pub use modules::bilinear::{Bilinear, BilinearOpts};
 pub use modules::channelshuffle::ChannelShuffle;
 pub use modules::container::{
-    IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
+    Container, IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, ParameterDict, Sequential,
+    layer,
 };
 pub use modules::conv::{
     Conv1d, Conv1dOpts, Conv2d, Conv2dOpts, Conv3d, Conv3dOpts, ConvTranspose1d,

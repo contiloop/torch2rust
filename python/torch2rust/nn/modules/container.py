@@ -2,7 +2,7 @@
 """Modules that hold others."""
 
 from ... import _C
-from ..._C._modules import ModuleDict, ModuleList, ParameterList, Sequential
+from ..._C._modules import Container, ModuleDict, ModuleList, ParameterDict, ParameterList, Sequential
 from .module import Module
 from ..parameter import Parameter
 

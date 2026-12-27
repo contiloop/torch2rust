@@ -473,3 +473,19 @@ fn a_parameter_is_a_leaf() {
     assert_eq!(kind, ErrorKind::Runtime);
     assert!(ops::detach::call(&parameter).is_ok());
 }
+
+#[test]
+fn named_containers_register_their_contents() {
+    let _turn = turn();
+    let mut params = torch2rust_nn::ParameterDict::new([
+        ("z", Parameter::new(ones([2, 3]))),
+        ("a", Parameter::new(zeros([2]))),
+    ]);
+    let copy = params.copy();
+    assert!(params["z"].is_same(&copy["z"]));
+    params.remove("a");
+    assert_eq!(keys(&params.state_dict()), ["z"]);
+    assert_eq!(keys(&copy.state_dict()), ["z", "a"]);
+    let container = torch2rust_nn::Container::new([("first", Linear::new(2, 3))]);
+    assert_eq!(keys(&container.state_dict()), ["first.weight", "first.bias"]);
+}

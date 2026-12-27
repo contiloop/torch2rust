@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/container.py (missing: Container, ParameterDict, and in Rust what only the Python package has: addition and multiplication of Sequential)
+//   partial torch/nn/modules/container.py (missing: in Rust, addition and multiplication of Sequential)
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any.h
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any_module_holder.h
 //   merged  torch/csrc/api/include/torch/nn/modules/container/any_value.h
@@ -347,7 +347,7 @@ impl<M> Default for ModuleDict<M> {
     }
 }
 
-impl<M: Module> ModuleDict<M> {
+impl<M> ModuleDict<M> {
     #[track_caller]
     pub fn new<N: Into<String>>(modules: impl IntoIterator<Item = (N, M)>) -> ModuleDict<M> {
         ModuleDict::try_new(modules).unwrap_or_else(|error| panic!("{error}"))
@@ -446,7 +446,7 @@ impl<M: Module> ModuleDict<M> {
     }
 }
 
-impl<M: Module> Index<&str> for ModuleDict<M> {
+impl<M> Index<&str> for ModuleDict<M> {
     type Output = M;
 
     #[track_caller]
@@ -469,4 +469,98 @@ impl<M: Module> Module for ModuleDict<M> {
             visit(name, Member::Module(module.as_module()));
         }
     }
+}
+
+/// The original named container. New code can use [`ModuleDict`].
+pub struct Container<M = Arc<dyn Layer>>(ModuleDict<M>);
+
+impl<M: Module> Container<M> {
+    #[track_caller]
+    pub fn new<N: Into<String>>(modules: impl IntoIterator<Item = (N, M)>) -> Self {
+        Self(ModuleDict::new(modules))
+    }
+
+    pub fn try_new<N: Into<String>>(modules: impl IntoIterator<Item = (N, M)>) -> Result<Self> {
+        Ok(Self(ModuleDict::try_new(modules)?))
+    }
+}
+
+impl<M: Module> Module for Container<M> {
+    fn module_name(&self) -> &str {
+        "Container"
+    }
+    fn as_module(&self) -> &dyn Module {
+        self
+    }
+    fn visit_members<'a>(&'a self, visit: &mut dyn FnMut(&str, Member<'a>)) {
+        self.0.visit_members(visit);
+    }
+}
+
+/// A mapping of parameter names in insertion order.
+#[derive(Default)]
+pub struct ParameterDict(ModuleDict<Parameter>);
+
+impl ParameterDict {
+    #[track_caller]
+    pub fn new<N: Into<String>>(entries: impl IntoIterator<Item = (N, Parameter)>) -> Self {
+        Self(ModuleDict::new(entries))
+    }
+
+    pub fn try_new<N: Into<String>>(
+        entries: impl IntoIterator<Item = (N, Parameter)>,
+    ) -> Result<Self> {
+        Ok(Self(ModuleDict::try_new(entries)?))
+    }
+
+    /// Copies the keys and shares the parameters.
+    pub fn copy(&self) -> Self {
+        Self::new(self.iter().map(|(name, value)| (name, value.shallow_clone())))
+    }
+}
+
+impl std::ops::Deref for ParameterDict {
+    type Target = ModuleDict<Parameter>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ParameterDict {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Module for ParameterDict {
+    fn module_name(&self) -> &str {
+        "ParameterDict"
+    }
+    fn as_module(&self) -> &dyn Module {
+        self
+    }
+    fn visit_members<'a>(&'a self, visit: &mut dyn FnMut(&str, Member<'a>)) {
+        for (name, value) in self.iter() {
+            visit(name, Member::Parameter(value));
+        }
+    }
+    fn extra_repr(&self) -> String {
+        self.iter()
+            .map(|(name, value)| named_parameter_repr(name, "Parameter", value))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// A named tensor in the Python or Rust parameter dictionary.
+#[doc(hidden)]
+pub fn named_parameter_repr(name: &str, class: &str, tensor: &Tensor) -> String {
+    let sizes = tensor.sizes().iter().map(i64::to_string).collect::<Vec<_>>().join("x");
+    let device = tensor.device();
+    let prefix = if device.is_cpu() { String::new() } else { format!("{}.", device.device_type()) };
+    let suffix = if device.is_cuda() { format!(" ({device})") } else { String::new() };
+    format!(
+        "  ({name}): {class} containing: [torch.{prefix}{}Tensor of size {sizes}{suffix}]",
+        tensor.dtype()
+    )
 }

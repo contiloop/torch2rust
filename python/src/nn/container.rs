@@ -15,6 +15,9 @@ use pyo3::types::{PyDict, PyList, PyMapping, PySlice, PyString, PyType};
 use pyo3::{IntoPyObjectExt, intern};
 use torch2rust::nn::modules::container::{repr_of_entry, repr_of_list};
 
+mod parameter_dict;
+
+static CONTAINER: KnownClass = KnownClass::new();
 static SEQUENTIAL: KnownClass = KnownClass::new();
 static MODULE_LIST: KnownClass = KnownClass::new();
 static MODULE_DICT: KnownClass = KnownClass::new();
@@ -598,6 +601,23 @@ fn module_dict_methods() -> Vec<&'static Binding> {
     ]
 }
 
+fn init_container<'py>(
+    slf: &Bound<'py, PyAny>,
+    call: CallArguments<'_, 'py>,
+) -> PyResult<Object<'py>> {
+    let py = slf.py();
+    PyErr::warn(py, py.get_type::<pyo3::exceptions::PyFutureWarning>().as_any(),
+        c"`nn.Container` is deprecated. All of it's functionality is now implemented in `nn.Module`. Subclass that instead.", 1)?;
+    if call.positional().next().is_some() {
+        return Err(PyTypeError::new_err("Container.__init__() takes only keyword arguments"));
+    }
+    init_state(slf)?;
+    for (key, value) in call.keywords() {
+        slf.call_method1("add_module", (key, value))?;
+    }
+    none(py)
+}
+
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let add = |name, doc, methods, known: &KnownClass| -> PyResult<Bound<'_, PyType>> {
@@ -608,6 +628,15 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add(name, &class)?;
         Ok(class)
     };
+    let methods =
+        vec![binding!(Class, c"__init__", ["__init__(PyObject* **kwargs)"], any init_container)];
+    add("Container", "Deprecated container of named modules.", methods, &CONTAINER)?;
+    add(
+        "ParameterDict",
+        "A mapping that registers tensor values as parameters.",
+        parameter_dict::methods(),
+        &parameter_dict::CLASS,
+    )?;
     let doc = "Modules that run one after the other. Each gets the output of the one before.\n\n    model = \
                nn.Sequential(nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 10))\n\nAn `OrderedDict` as the \
                only argument gives them names.\n";
