@@ -114,4 +114,24 @@ impl Algorithm for AdamWOpts {
     fn update(&self, entries: &mut [Entry<AdamState>]) -> Result<()> {
         AdamOpts::from(*self).update(entries)
     }
+
+    fn lr(&self) -> f64 {
+        self.lr
+    }
+
+    fn set_lr(&mut self, lr: f64) {
+        self.lr = lr;
+    }
+
+    fn supports_momentum(&self) -> bool {
+        true
+    }
+
+    fn uses_beta1(&self) -> bool {
+        true
+    }
+
+    fn set_momentum(&mut self, momentum: f64) {
+        self.betas.0 = momentum;
+    }
 }

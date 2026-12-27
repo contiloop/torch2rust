@@ -39,6 +39,39 @@ pub trait Algorithm: Copy + Default + fmt::Debug + Send + Sync + 'static {
     /// Updates parameters that are on one device and have one type. Gradients are not recorded
     /// meanwhile.
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()>;
+
+    /// The learning rate of this group.
+    fn lr(&self) -> f64;
+
+    /// Sets the learning rate of this group.
+    fn set_lr(&mut self, lr: f64);
+
+    /// Whether this optimizer supports `momentum` or `betas` for momentum cycling.
+    fn supports_momentum(&self) -> bool {
+        false
+    }
+
+    /// Whether momentum cycling adjusts `betas.0` instead of `momentum`.
+    fn uses_beta1(&self) -> bool {
+        false
+    }
+
+    /// Sets the momentum (or `betas.0`) of this group.
+    fn set_momentum(&mut self, _momentum: f64) {}
+}
+
+/// Access to an optimizer's learning rates, momentum, and extra group entries for schedulers.
+pub trait OptimAccess {
+    fn num_groups(&self) -> usize;
+    fn lrs(&self) -> Vec<f64>;
+    fn set_lrs(&mut self, lrs: &[f64]) -> Result<()>;
+    fn group_extra(&self, group: usize, key: &str) -> Option<&IValue>;
+    fn set_group_extra(&mut self, group: usize, key: &str, value: IValue);
+    fn supports_momentum(&self) -> bool;
+    fn uses_beta1(&self) -> bool;
+    fn set_momentums(&mut self, momentums: &[f64]) -> Result<()>;
+    fn opt_called(&self) -> bool;
+    fn reset_opt_called(&mut self);
 }
 
 /// What an optimizer remembers for a parameter.
@@ -149,6 +182,8 @@ pub struct ParamGroup<A: Algorithm> {
     pub opts: A,
     /// One for each parameter.
     states: Vec<Option<A::State>>,
+    /// Extra keys stored by schedulers (such as `initial_lr`, `max_lr`, `min_lr`, `swa_lr`).
+    extra: Dict,
 }
 
 impl<A: Algorithm> ParamGroup<A> {
@@ -156,7 +191,7 @@ impl<A: Algorithm> ParamGroup<A> {
         let params: Vec<Tensor> =
             params.into_iter().map(|param| param.borrow().shallow_clone()).collect();
         let states = params.iter().map(|_| None).collect();
-        ParamGroup { params, param_names: None, opts, states }
+        ParamGroup { params, param_names: None, opts, states, extra: Dict::new() }
     }
 
     /// A group from `named_parameters` of a module. The `state_dict` of the optimizer then has the names
@@ -254,6 +289,7 @@ impl<A: Algorithm, P: Borrow<Tensor>, const N: usize> IntoParamGroups<A> for [P;
 pub struct Optimizer<A: Algorithm> {
     defaults: A,
     param_groups: Vec<ParamGroup<A>>,
+    opt_called: bool,
 }
 
 impl<A: Algorithm> Optimizer<A> {
@@ -268,7 +304,8 @@ impl<A: Algorithm> Optimizer<A> {
     /// a list without parameters, and `NotImplemented` for options that torch2rust does not have.
     pub fn try_new(params: impl IntoParamGroups<A>, opts: A) -> Result<Optimizer<A>> {
         opts.check()?;
-        let mut optimizer = Optimizer { defaults: opts, param_groups: Vec::new() };
+        let mut optimizer =
+            Optimizer { defaults: opts, param_groups: Vec::new(), opt_called: false };
         let param_groups = params.into_param_groups(opts);
         torch_check_value!(!param_groups.is_empty(), "optimizer got an empty parameter list");
         for group in param_groups {
@@ -341,6 +378,7 @@ impl<A: Algorithm> Optimizer<A> {
 
     /// Like [`Optimizer::step`], but returns the error.
     pub fn try_step(&mut self) -> Result<()> {
+        self.opt_called = true;
         for ParamGroup { params, opts, states, .. } in &mut self.param_groups {
             update_params(opts, params, states)?;
         }
@@ -419,6 +457,9 @@ impl<A: Algorithm> Optimizer<A> {
                 packed.insert("param_names", names.iter().cloned().collect::<IValue>());
             }
             packed.extend(group.opts.to_dict());
+            for (key, value) in group.extra.iter() {
+                packed.insert(key.clone(), value.clone());
+            }
             let count = group.params.len() as i64;
             packed.insert("params", (next..next + count).collect::<IValue>());
             param_groups.push(IValue::from(packed));
@@ -466,14 +507,86 @@ impl<A: Algorithm> Optimizer<A> {
                 names.map(|name| name.try_to_str().map(str::to_owned)).collect::<Result<Vec<_>>>()
             });
             let names = names.transpose()?.or_else(|| group.param_names.clone());
-            loaded.push((A::from_dict(saved)?, states, names));
+            let opts = A::from_dict(saved)?;
+            let known = opts.to_dict();
+            let mut extra = Dict::new();
+            for (key, value) in saved.iter() {
+                let k = key.to_str();
+                if k != "params" && k != "param_names" && !known.contains_key(k) {
+                    extra.insert(key.clone(), value.clone());
+                }
+            }
+            loaded.push((opts, states, names, extra));
         }
-        for (group, (opts, states, names)) in self.param_groups.iter_mut().zip(loaded) {
+        for (group, (opts, states, names, extra)) in self.param_groups.iter_mut().zip(loaded) {
             group.opts = opts;
             group.states = states;
             group.param_names = names;
+            group.extra = extra;
         }
         Ok(())
+    }
+}
+
+impl<A: Algorithm> OptimAccess for Optimizer<A> {
+    fn num_groups(&self) -> usize {
+        self.param_groups.len()
+    }
+
+    fn lrs(&self) -> Vec<f64> {
+        self.param_groups.iter().map(|g| g.opts.lr()).collect()
+    }
+
+    fn set_lrs(&mut self, lrs: &[f64]) -> Result<()> {
+        torch_check_value!(
+            lrs.len() == self.param_groups.len(),
+            "expected {} learning rates, got {}",
+            self.param_groups.len(),
+            lrs.len()
+        );
+        for (group, &lr) in self.param_groups.iter_mut().zip(lrs) {
+            group.opts.set_lr(lr);
+        }
+        Ok(())
+    }
+
+    fn group_extra(&self, group: usize, key: &str) -> Option<&IValue> {
+        self.param_groups.get(group).and_then(|g| g.extra.get(key))
+    }
+
+    fn set_group_extra(&mut self, group: usize, key: &str, value: IValue) {
+        if let Some(g) = self.param_groups.get_mut(group) {
+            g.extra.insert(key, value);
+        }
+    }
+
+    fn supports_momentum(&self) -> bool {
+        self.defaults.supports_momentum()
+    }
+
+    fn uses_beta1(&self) -> bool {
+        self.defaults.uses_beta1()
+    }
+
+    fn set_momentums(&mut self, momentums: &[f64]) -> Result<()> {
+        torch_check_value!(
+            momentums.len() == self.param_groups.len(),
+            "expected {} momentums, got {}",
+            self.param_groups.len(),
+            momentums.len()
+        );
+        for (group, &m) in self.param_groups.iter_mut().zip(momentums) {
+            group.opts.set_momentum(m);
+        }
+        Ok(())
+    }
+
+    fn opt_called(&self) -> bool {
+        self.opt_called
+    }
+
+    fn reset_opt_called(&mut self) {
+        self.opt_called = false;
     }
 }
 

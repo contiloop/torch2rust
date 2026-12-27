@@ -82,8 +82,11 @@ impl KernelSet {
     /// The key under which the kernel of an operator belongs to this set.
     fn key(&self, operator: &Operator) -> Option<DispatchKey> {
         let base = operator.f.func.name.name.to_string();
-        let is_exempt = operator.is_unsupported()
-            || (self.target == Target::Gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+        // The loops of `_foreach_*` call operators whose kernels each device has.
+        let has_no_gpu_kernel =
+            WITHOUT_GPU_KERNEL.contains(&base.as_str()) || base.starts_with("_foreach_");
+        let is_exempt =
+            operator.is_unsupported() || (self.target == Target::Gpu && has_no_gpu_kernel);
         if self.target == Target::Gpu && !is_exempt && operator.kernels == [DispatchKey::MPS] {
             return Some(DispatchKey::MPS);
         }

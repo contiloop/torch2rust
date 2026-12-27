@@ -96,11 +96,13 @@
 
 pub mod adam;
 pub mod adamw;
+pub mod lr_scheduler;
 pub mod optimizer;
 pub mod sgd;
+pub mod swa_utils;
 
 pub use adam::{Adam, AdamOpts};
 pub use adamw::{AdamW, AdamWOpts};
-pub use optimizer::{Algorithm, IntoParamGroups, Optimizer, ParamGroup};
+pub use optimizer::{Algorithm, IntoParamGroups, OptimAccess, Optimizer, ParamGroup};
 pub use sgd::{SGD, SGDOpts};
 pub use torch2rust_autograd::ZeroGradOpts;

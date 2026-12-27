@@ -100,6 +100,12 @@ impl FromJson for Vec<Option<Tensor>> {
     }
 }
 
+impl FromJson for Vec<Scalar> {
+    fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
+        items(value, name, arguments)
+    }
+}
+
 impl FromJson for DimVector {
     fn from_json(value: &Value, _name: &str, _arguments: &Arguments) -> Result<Self> {
         Ok(list(value).iter().map(|item| item.as_i64().expect("an integer")).collect())

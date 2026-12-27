@@ -170,6 +170,22 @@ impl Algorithm for SGDOpts {
         }
         Ok(())
     }
+
+    fn lr(&self) -> f64 {
+        self.lr
+    }
+
+    fn set_lr(&mut self, lr: f64) {
+        self.lr = lr;
+    }
+
+    fn supports_momentum(&self) -> bool {
+        true
+    }
+
+    fn set_momentum(&mut self, momentum: f64) {
+        self.momentum = momentum;
+    }
 }
 
 impl SGDOpts {

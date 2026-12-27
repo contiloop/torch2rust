@@ -63,7 +63,7 @@ pub fn _fused_sgd_<K: FusedKernels>(
     let lists =
         [(params, Access::Write), (grads, grad_access), (momentum_buffer_list, Access::Write)];
     let lists = if momentum == 0.0 { &lists[..2] } else { &lists[..] };
-    with_fused_operands(lists, |operands| K::sgd(operands, &step))
+    with_fused_operands(lists, &[], |operands| K::sgd(operands, &step))
 }
 
 #[allow(clippy::too_many_arguments, reason = "the operator has them")]
