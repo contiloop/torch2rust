@@ -28,11 +28,29 @@ from .dropout import Dropout, Dropout1d, Dropout2d, Dropout3d, AlphaDropout, Fea
 from .flatten import Flatten
 from .linear import Identity, Linear
 from .distance import CosineSimilarity, PairwiseDistance
-from .loss import CosineEmbeddingLoss, MarginRankingLoss, TripletMarginLoss, GaussianNLLLoss
-from .loss import BCELoss, MultiLabelSoftMarginLoss, HuberLoss, SmoothL1Loss, SoftMarginLoss, HingeEmbeddingLoss, PoissonNLLLoss, KLDivLoss
-from .distance import CosineSimilarity, PairwiseDistance
-from .loss import CosineEmbeddingLoss, MarginRankingLoss, TripletMarginLoss, GaussianNLLLoss
-from .loss import BCEWithLogitsLoss, CrossEntropyLoss, L1Loss, MSELoss, NLLLoss
+from .loss import (
+    BCELoss,
+    BCEWithLogitsLoss,
+    CosineEmbeddingLoss,
+    CrossEntropyLoss,
+    GaussianNLLLoss,
+    HingeEmbeddingLoss,
+    HuberLoss,
+    KLDivLoss,
+    L1Loss,
+    MSELoss,
+    MarginRankingLoss,
+    MultiLabelMarginLoss,
+    MultiLabelSoftMarginLoss,
+    MultiMarginLoss,
+    NLLLoss,
+    NLLLoss2d,
+    PoissonNLLLoss,
+    SmoothL1Loss,
+    SoftMarginLoss,
+    TripletMarginLoss,
+    TripletMarginWithDistanceLoss,
+)
 from .module import Module
 from .normalization import GroupNorm, LayerNorm
 from .rnn import GRU, GRUCell, LSTM, LSTMCell, RNN, RNNBase, RNNCell, RNNCellBase

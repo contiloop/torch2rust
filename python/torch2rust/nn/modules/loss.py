@@ -1,15 +1,34 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Losses."""
 
-from ... import _C
+from ... import Tensor, _C
 from .module import Module
-from ... import Tensor
 from .distance import PairwiseDistance
-from ..._C._modules import CosineEmbeddingLoss, MarginRankingLoss, TripletMarginLoss, GaussianNLLLoss
-from ..._C._modules import BCELoss, MultiLabelSoftMarginLoss, HuberLoss, SmoothL1Loss, SoftMarginLoss, HingeEmbeddingLoss, PoissonNLLLoss, KLDivLoss
-from .distance import PairwiseDistance
-from ..._C._modules import CosineEmbeddingLoss, MarginRankingLoss, TripletMarginLoss, GaussianNLLLoss
-from ..._C._modules import BCEWithLogitsLoss, CrossEntropyLoss, L1Loss, MSELoss, NLLLoss, _Loss, _WeightedLoss
+from ..._C._modules import (
+    BCELoss,
+    BCEWithLogitsLoss,
+    CosineEmbeddingLoss,
+    CrossEntropyLoss,
+    GaussianNLLLoss,
+    HingeEmbeddingLoss,
+    HuberLoss,
+    KLDivLoss,
+    L1Loss,
+    MSELoss,
+    MarginRankingLoss,
+    MultiLabelMarginLoss,
+    MultiLabelSoftMarginLoss,
+    MultiMarginLoss,
+    NLLLoss,
+    NLLLoss2d,
+    PoissonNLLLoss,
+    SmoothL1Loss,
+    SoftMarginLoss,
+    TripletMarginLoss,
+    TripletMarginWithDistanceLoss,
+    _Loss,
+    _WeightedLoss,
+)
 
 
 def __getattr__(name):

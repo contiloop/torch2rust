@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, MultiLabelMarginLoss, MultiMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
+//   partial torch/nn/modules/loss.py (missing: size_average, reduce, CTCLoss)
 //   merged  torch/csrc/api/include/torch/nn/modules/loss.h
 //   merged  torch/csrc/api/include/torch/nn/options/loss.h
 //   merged  torch/csrc/api/src/nn/modules/loss.cpp
@@ -374,4 +374,112 @@ losses! {
         };
         functional::try_gaussian_nll_loss_opts(input, target, var, opts)
     };
+}
+
+/// The two-dimensional spelling of NLLLoss accepts the same inputs and settings.
+pub type NLLLoss2d = NLLLoss;
+pub type NLLLoss2dOpts = NLLLossOpts;
+
+losses! {
+    /// See [`functional::multi_margin_loss`].
+    MultiMarginLoss, MultiMarginLossOpts {
+        buffers { weight }
+        settings { p: i64 = 1, margin: f64 = 1.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = MultiMarginLossOpts {
+            weight: self.weight.as_ref().map(Buffer::get),
+            p: self.p,
+            margin: self.margin,
+            reduction: self.reduction,
+        };
+        functional::try_multi_margin_loss_opts(input, target, opts)
+    };
+
+    /// See [`functional::multilabel_margin_loss`].
+    MultiLabelMarginLoss, MultiLabelMarginLossOpts {
+        buffers {}
+        settings { reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = MultiLabelMarginLossOpts { reduction: self.reduction };
+        functional::try_multilabel_margin_loss_opts(input, target, opts)
+    };
+}
+
+/// A distance between corresponding vectors in two tensors.
+pub type DistanceFunction = fn(&Tensor, &Tensor) -> Result<Tensor>;
+
+#[derive(Debug, Clone, Copy)]
+pub struct TripletMarginWithDistanceLossOpts {
+    pub distance_function: Option<DistanceFunction>,
+    pub margin: f64,
+    pub swap: bool,
+    pub reduction: Reduction,
+}
+
+impl Default for TripletMarginWithDistanceLossOpts {
+    fn default() -> Self {
+        let opts = TripletMarginLossOpts::default();
+        Self {
+            distance_function: None,
+            margin: opts.margin,
+            swap: opts.swap,
+            reduction: opts.reduction,
+        }
+    }
+}
+
+#[derive(Debug, Module)]
+pub struct TripletMarginWithDistanceLoss {
+    pub distance_function: Option<crate::PairwiseDistance>,
+    #[module(skip)]
+    pub custom_distance: Option<DistanceFunction>,
+    pub margin: f64,
+    pub swap: bool,
+    pub reduction: Reduction,
+}
+
+impl Default for TripletMarginWithDistanceLoss {
+    fn default() -> Self {
+        Self::new_opts(Default::default())
+    }
+}
+
+impl TripletMarginWithDistanceLoss {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn new_opts(opts: TripletMarginWithDistanceLossOpts) -> Self {
+        Self {
+            distance_function: opts.distance_function.is_none().then(crate::PairwiseDistance::new),
+            custom_distance: opts.distance_function,
+            margin: opts.margin,
+            swap: opts.swap,
+            reduction: opts.reduction,
+        }
+    }
+}
+
+impl Forward<(&Tensor, &Tensor, &Tensor)> for TripletMarginWithDistanceLoss {
+    type Output = Tensor;
+    fn try_forward(&self, (a, p, n): (&Tensor, &Tensor, &Tensor)) -> Result<Tensor> {
+        if let Some(d) = &self.distance_function {
+            let opts = TripletMarginLossOpts {
+                margin: self.margin,
+                swap: self.swap,
+                reduction: self.reduction,
+                p: d.norm,
+                eps: d.eps,
+            };
+            return functional::try_triplet_margin_loss_opts(a, p, n, opts);
+        }
+        let opts = TripletMarginWithDistanceLossOpts {
+            distance_function: self.custom_distance,
+            margin: self.margin,
+            swap: self.swap,
+            reduction: self.reduction,
+        };
+        functional::try_triplet_margin_with_distance_loss_opts(a, p, n, opts)
+    }
 }

@@ -209,8 +209,6 @@ torch.nn.functional.instance_norm
 torch.nn.functional.local_response_norm
 torch.nn.functional.logsigmoid
 torch.nn.functional.mish
-torch.nn.functional.multi_margin_loss
-torch.nn.functional.multilabel_margin_loss
 torch.nn.functional.relu6
 torch.nn.functional.reproducibility_notes
 torch.nn.functional.rms_norm
@@ -223,7 +221,6 @@ torch.nn.functional.sparse_support_notes
 torch.nn.functional.tanhshrink
 torch.nn.functional.tf32_notes
 torch.nn.functional.threshold
-torch.nn.functional.triplet_margin_with_distance_loss
 torch.nn.grad
 torch.nn.modules.activation.CELU
 torch.nn.modules.activation.ELU
@@ -274,10 +271,6 @@ torch.nn.modules.linear.Module
 torch.nn.modules.linear.Parameter
 torch.nn.modules.linear.Tensor
 torch.nn.modules.loss.CTCLoss
-torch.nn.modules.loss.MultiLabelMarginLoss
-torch.nn.modules.loss.MultiMarginLoss
-torch.nn.modules.loss.NLLLoss2d
-torch.nn.modules.loss.TripletMarginWithDistanceLoss
 torch.nn.modules.module.Buffer
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.Module.share_memory

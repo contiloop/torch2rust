@@ -1249,7 +1249,9 @@ fn losses(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
     );
     let doc = "The negative logarithm of the probability of the right class. The input has the logarithms of \
                the probabilities, such as `LogSoftmax` computes them.\n";
-    file.add("NLLLoss", &weighted, doc, methods)?;
+    let nll = file.add("NLLLoss", &weighted, doc, methods)?;
+    let methods = vec![binding!(Class, c"__init__", nll_loss_signature, loss::init_nll2d, "")];
+    file.add("NLLLoss2d", &nll, doc, methods)?;
     let methods = loss!(
         binding!(Class, c"__init__", cross_entropy_signature, init_cross_entropy, ""),
         forward_loss::<nn::CrossEntropyLoss>

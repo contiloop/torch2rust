@@ -179,6 +179,24 @@ pub(super) fn register(
         }};
     }
     register_three(file, base)?;
+    add!(MultiMarginLoss, weighted);
+    add!(MultiLabelMarginLoss, base);
+    let methods = vec![
+        binding!(
+            Class,
+            c"__init__",
+            || format!("__init__({})", distance_signature()),
+            init_distance_loss,
+            ""
+        ),
+        binding!(Class, c"forward", || format!("forward({TRIPLET})"), distance_loss::<true>, ""),
+    ];
+    file.add(
+        "TripletMarginWithDistanceLoss",
+        base,
+        "Triplet loss with a custom distance.",
+        methods,
+    )?;
     add!(BCELoss, weighted);
     add!(MultiLabelSoftMarginLoss, weighted);
     add!(SmoothL1Loss, base);
@@ -235,6 +253,15 @@ pub(in crate::nn) fn bindings() -> Vec<&'static Binding> {
         triple!(c"cosine_embedding_loss", CosineEmbeddingLoss, RANK),
         triple!(c"margin_ranking_loss", MarginRankingLoss, RANK),
         triple!(c"triplet_margin_loss", TripletMarginLoss, TRIPLET),
+        binding!(
+            Torch,
+            c"triplet_margin_with_distance_loss",
+            || format!("triplet_margin_with_distance_loss({TRIPLET}, {})", distance_signature()),
+            distance_loss::<false>,
+            "Triplet loss with a custom distance."
+        ),
+        loss_fn!(c"multi_margin_loss", MultiMarginLoss),
+        loss_fn!(c"multilabel_margin_loss", MultiLabelMarginLoss),
         loss_fn!(c"binary_cross_entropy", BCELoss),
         loss_fn!(c"multilabel_soft_margin_loss", MultiLabelSoftMarginLoss),
         loss_fn!(c"smooth_l1_loss", SmoothL1Loss),
@@ -377,7 +404,7 @@ fn gaussian<'py, const MODULE_CALL: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<O
         nn::GaussianNLLLoss::read(r, 3)?
     };
     let (x, y) = (r.tensor(0)?, r.tensor(1)?);
-    let var = r.object(2).unwrap();
+    let var = r.required(2)?;
     if let Some(v) = as_tensor(&var) {
         r.call(|| layer.try_forward((&x, &y, v)))
     } else {
@@ -411,4 +438,118 @@ fn register_three(file: &File<'_, '_>, base: &Bound<'_, PyType>) -> PyResult<()>
     add!(TripletMarginLoss, TRIPLET, three::<nn::TripletMarginLoss, true>);
     add!(GaussianNLLLoss, GAUSSIAN, gaussian::<true>);
     Ok(())
+}
+
+fields! {
+    MultiMarginLoss { p, margin, weight, reduction }
+    MultiLabelMarginLoss { reduction }
+}
+
+impl LossArgs for nn::MultiLabelMarginLoss {
+    fn signature() -> String {
+        legacy_signature()
+    }
+    fn read(r: &PythonArgs, i: usize) -> PyResult<Self> {
+        Ok(Self { reduction: legacy(r, i)? })
+    }
+}
+
+impl LossArgs for nn::MultiMarginLoss {
+    fn signature() -> String {
+        let opts = nn::MultiMarginLossOpts::default();
+        format!(
+            "int64_t p={}, double margin={}, Tensor? weight=None, {}",
+            opts.p,
+            default_of(opts.margin),
+            legacy_signature()
+        )
+    }
+
+    fn read(r: &PythonArgs, i: usize) -> PyResult<Self> {
+        let p = r.get(i)?;
+        let weight = r.optional_tensor(i + 2)?;
+        without_gil(r.py(), || functional::check_multi_margin(p, weight.as_deref()))?;
+        Ok(Self {
+            p,
+            margin: r.get(i + 1)?,
+            weight: weight.as_deref().map(Buffer::new),
+            reduction: legacy(r, i + 3)?,
+        })
+    }
+}
+
+fn distance_signature() -> String {
+    let opts = nn::TripletMarginWithDistanceLossOpts::default();
+    format!(
+        "*, PyObject* distance_function=None, double margin={}, bool swap={}, PyObject* reduction={}",
+        default_of(opts.margin),
+        default_of(opts.swap),
+        default_of(opts.reduction)
+    )
+}
+
+fn distance_args(r: &PythonArgs, i: usize) -> PyResult<nn::TripletMarginWithDistanceLossOpts> {
+    let margin = r.get(i + 1)?;
+    without_gil(r.py(), || functional::check_margin(margin))?;
+    Ok(nn::TripletMarginWithDistanceLossOpts {
+        distance_function: None,
+        margin,
+        swap: r.get(i + 2)?,
+        reduction: Optional::read(r, i + 3, Reduction::default())?,
+    })
+}
+
+fn init_distance_loss<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let opts = distance_args(r, 0)?;
+    let module = r.self_object();
+    init_state(module)?;
+    let distance = if let Some(given) = r.object(0).filter(|obj| !obj.is_none()) {
+        given.to_owned()
+    } else {
+        r.py().import("torch2rust._C._modules")?.getattr("PairwiseDistance")?.call0()?
+    };
+    module.setattr("distance_function", distance)?;
+    module.setattr("margin", opts.margin)?;
+    module.setattr("swap", opts.swap)?;
+    module.setattr("reduction", opts.reduction.name())?;
+    none(r.py())
+}
+
+fn distance_loss<'py, const MODULE_CALL: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (a, p, n) = (r.tensor(0)?, r.tensor(1)?, r.tensor(2)?);
+    let (distance, opts) = if MODULE_CALL {
+        let module = r.self_object();
+        let opts = nn::TripletMarginWithDistanceLossOpts {
+            distance_function: None,
+            margin: module.getattr("margin")?.extract()?,
+            swap: module.getattr("swap")?.extract()?,
+            reduction: Reduction::from_object(&module.getattr("reduction")?)?,
+        };
+        (Some(module.getattr("distance_function")?), opts)
+    } else {
+        (r.object(3).map(|obj| obj.to_owned()), distance_args(r, 3)?)
+    };
+    let Some(distance) = distance.filter(|obj| !obj.is_none()) else {
+        return r.call(|| functional::try_triplet_margin_with_distance_loss_opts(&a, &p, &n, opts));
+    };
+    without_gil(r.py(), || functional::check_triplet(&a, &p, &n, opts.margin))?;
+    // Pass the original Python objects so that module hooks and user callbacks see the same tensors.
+    let call = |i, j| -> PyResult<Tensor> {
+        let value = distance.call1((r.required(i)?, r.required(j)?))?;
+        as_tensor(&value).cloned().ok_or_else(|| {
+            pyo3::exceptions::PyTypeError::new_err("distance_function must return a Tensor")
+        })
+    };
+    let pos = call(0, 1)?;
+    let neg = call(0, 2)?;
+    let swap = opts.swap.then(|| call(1, 2)).transpose()?;
+    r.call(|| {
+        functional::try_triplet_reduction(&pos, &neg, swap.as_ref(), opts.margin, opts.reduction)
+    })
+}
+
+pub(super) fn init_nll2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    PyErr::warn(r.py(),&r.py().get_type::<pyo3::exceptions::PyFutureWarning>(),
+        c"`NLLLoss2d` has been deprecated. Please use `NLLLoss` instead as a drop-in replacement and see https://pytorch.org/docs/main/nn.html#torch.nn.NLLLoss for more details.",1)?;
+    init_nll_loss(r)
 }

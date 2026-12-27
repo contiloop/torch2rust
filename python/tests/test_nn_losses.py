@@ -5,6 +5,10 @@ import pytest
 import torch
 
 CASES = [
+    ("MultiMarginLoss", "multi_margin_loss", dict(p=2, margin=0.5, weight=[0.5, 2., 3.])),
+    ("MultiLabelMarginLoss", "multilabel_margin_loss", {}),
+    ("TripletMarginWithDistanceLoss", "triplet_margin_with_distance_loss", dict(swap=True)),
+    ("NLLLoss2d", "nll_loss", dict(ignore_index=1)),
     ("CosineEmbeddingLoss", "cosine_embedding_loss", dict(margin=0.2)),
     ("MarginRankingLoss", "margin_ranking_loss", dict(margin=0.5)),
     ("TripletMarginLoss", "triplet_margin_loss", dict(swap=True, p=1.5)),
@@ -41,7 +45,11 @@ def evaluate(m, case, reduction, dtype, device, functional):
         args = x, y, tensor([1., -1.])
     if name == "MarginRankingLoss":
         args = x, y, y * 2 - 1
-    if name == "TripletMarginLoss":
+    if name in ("MultiMarginLoss", "NLLLoss2d"):
+        args = x, m.tensor([0, 1], device=device)
+    if name == "MultiLabelMarginLoss":
+        args = x, m.tensor([[0, -1, 2], [1, 1, -1]], device=device)
+    if name in ("TripletMarginLoss", "TripletMarginWithDistanceLoss"):
         args = x, y, y + 0.25
     if name == "GaussianNLLLoss":
         args = x, y, tensor([0.1, 0.75]).requires_grad_()
@@ -69,7 +77,19 @@ def test_losses(case, device, dtype):
     for reduction in reductions:
         for functional in (True, False):
             args = case, reduction, dtype, device, functional
-            check_values(evaluate(torch, *args), evaluate(torch2rust, *args))
+            try:
+                expected = evaluate(torch, *args)
+            except NotImplementedError as exc:
+                # PyTorch 2.12.1 has no MPS kernels for these two losses. Only
+                # the reference runs on CPU. The implementation still runs on MPS.
+                if device != "mps" or case[0] not in ("MultiMarginLoss", "MultiLabelMarginLoss"):
+                    raise
+                if "not currently implemented for the MPS device" not in str(exc):
+                    raise
+                from torch.utils._pytree import tree_map_only
+                cpu = evaluate(torch, case, reduction, dtype, "cpu", functional)
+                expected = tree_map_only(torch.Tensor, lambda t: t.to(device), cpu)
+            check_values(expected, evaluate(torch2rust, *args))
 
 
 @pytest.mark.parametrize("fn,opts", [
@@ -107,3 +127,62 @@ def test_distance(name, fn, kwargs):
     from opinfo import check_values
     args = name, fn, kwargs
     check_values(distances(torch, *args), distances(torch2rust, *args))
+
+
+def custom_distance(m):
+    def distance(a, b):
+        return ((a - b) ** 2).sum(-1)
+
+    a = m.tensor([[1., 0.], [0., 1.]], requires_grad=True)
+    p = m.tensor([[0.5, 0.], [0.5, 1.]])
+    n = m.tensor([[0., 1.], [1., 1.]])
+    opts = dict(distance_function=distance, margin=1.5, swap=True, reduction="none")
+    layer = m.nn.TripletMarginWithDistanceLoss(**opts)
+    loss = layer(a, p, n)
+    loss.sum().backward()
+    return loss, a.grad, repr(layer), m.nn.functional.triplet_margin_with_distance_loss(a, p, n, **opts)
+
+
+def test_custom_distance():
+    import torch2rust
+    from opinfo import check_values
+    check_values(custom_distance(torch), custom_distance(torch2rust))
+
+
+def changed_settings(m):
+    x = m.tensor([[0.1, 0.4, 0.7], [0.9, 0.2, 0.3]], requires_grad=True)
+    y = m.tensor([[0., 1., 1.], [1., 0., 0.]], requires_grad=True)
+    loss = m.nn.BCELoss(weight=m.ones(3))
+    loss.weight = m.tensor([0.5, 1.5, 1.])
+    loss.reduction = "none"
+    value = loss(x, y)
+    value.sum().backward()
+    huber = m.nn.functional.huber_loss(x, y, weight=x.detach(), delta=0.2)
+    gaussian = m.nn.functional.gaussian_nll_loss(x, y, 0.5, full=True)
+    return value, x.grad, y.grad, loss.state_dict()["weight"], huber, gaussian
+
+
+def test_changed_settings():
+    import torch2rust
+    from opinfo import check_values
+    check_values(changed_settings(torch), changed_settings(torch2rust))
+
+
+def test_nll2d_subclass():
+    import torch2rust
+    for m in (torch, torch2rust):
+        with pytest.warns(FutureWarning, match="NLLLoss2d"):
+            loss = m.nn.NLLLoss2d()
+        assert isinstance(loss, m.nn.NLLLoss)
+
+
+@pytest.mark.parametrize("name,opts", [
+    ("MultiMarginLoss", dict(p=3)),
+    ("TripletMarginLoss", dict(margin=0.)),
+    ("TripletMarginWithDistanceLoss", dict(margin=-0.5)),
+])
+def test_constructor_errors(name, opts):
+    import torch2rust
+    for m in (torch, torch2rust):
+        with pytest.raises(ValueError):
+            getattr(m.nn, name)(**opts)
