@@ -19,3 +19,20 @@ def test_dft_rounding(forward):
             for neighbor in torch.nextafter(value, torch.tensor([-torch.inf, torch.inf])):
                 with pytest.raises(AssertionError):
                     _certify(*args, neighbor)
+
+
+def test_mps_fft_resize_guard_preserves_the_original_call():
+    from suites import aten_ops, gpu_aten_ops
+
+    x = aten_ops.T([1], "complex64")
+    out = dict(aten_ops.T([3, 1, 2], "complex64"), stride=[5, 5, 2], offset=1)
+    args = dict(self=x, dim=[0], normalization=1, forward=True, out=out)
+    example = {"op": "_fft_c2c.out", "args": args}
+    # Never submit a mismatched output to Metal, even in the regression test.
+    assert gpu_aten_ops.aborts_on_mps(example)
+    assert not gpu_aten_ops.aborts_on_mps(dict(example, args=dict(args, out=x)))
+    assert not gpu_aten_ops.aborts_on_mps(dict(example, op="_fft_r2c.out"))
+    expected = aten_ops.run_on(dict(example, device="cpu"), "cpu")
+    if gpu_aten_ops.HAS_MPS:
+        assert gpu_aten_ops.run_call(example) == expected | {"mps": "error"}
+    assert out["size"] == [3, 1, 2] and expected["results"][0]["size"] == [1]
