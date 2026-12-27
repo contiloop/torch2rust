@@ -191,3 +191,108 @@ def test_pooling_reference_only_changes_padded_channels_last_values(padding):
     gpu_cuda.logical_values(example, result, device="cpu")
     assert result["results"][0] == original
     assert (result["results"][0]["values"] is not original["values"]) == any(padding)
+
+
+@pytest.mark.parametrize("size,stride", [
+    ([2, 1, 3, 4], [12, 1, 4, 1]),
+    ([2, 3, 1, 1], [3, 1, 3, 3]),
+    ([2, 2, 3, 4], [48, 2, 16, 4]),
+])
+@pytest.mark.parametrize("out", [False, True])
+def test_padded_average_pool_uses_suggested_format(size, stride, out):
+    x = dict(T(size), stride=stride)
+    # With a 3x3 window, stride 1 and padding 1, the top left pixel
+    # belongs to min(H,2)*min(W,2) windows. The CUDA NHWC loop starts
+    # from h=w=0 instead of h=w=1, visiting just one. A divisor of 1
+    # makes the count exact even for a single pixel.
+    upstream = torch.ones(size)
+    args = dict(self=x, kernel_size=[3, 3], stride=[1, 1], padding=[1, 1], ceil_mode=False,
+                count_include_pad=True, divisor_override=1, grad_output=V(upstream.tolist(), "float32"))
+    if out:
+        args["grad_input"] = T(size)
+    example = call("avg_pool2d_backward.grad_input" if out else "avg_pool2d_backward", "cpu", **args)
+    result = aten_ops.run_as_it_is(example, "cpu")
+    original = result["results"][0].copy()
+    gpu_cuda.logical_values(example, result, device="cpu")
+    record = result["results"][0]
+    assert record["values"] is not original["values"]
+    assert record["values"][0] == min(size[2], 2) * min(size[3], 2)
+    assert record == original | {"values": record["values"]}
+    assert gpu_cuda.row_copy(aten_ops.make(x, "cpu")).stride() == torch.empty(size).stride()
+
+
+@pytest.mark.parametrize("size,requested,output", [
+    ([2, 1, 3, 8], [2, 3], [2, 3, 1, 1]),
+    ([3, 4, 7, 3], [1, 1], [5, 1, 4, 1]),
+])
+def test_adaptive_pool_guard_checks_the_two_wrong_sizes_without_dispatch(size, requested, output):
+    x = T(size, "float32", "channels_last")
+    example = call("adaptive_avg_pool2d.out", self=x, output_size=requested, out=T(output))
+    if output[1] == 1:
+        example["args"]["out"]["stride"] = [4, 4, 1, 1]
+    assert gpu_cuda.fault(example)
+    example["args"]["out"] = T(size[:2] + requested, "float32", "channels_last")
+    assert gpu_cuda.fault(example) is None
+    example["args"]["self"] = T(size)
+    example["args"]["out"] = T(output)
+    assert gpu_cuda.fault(example) is None
+
+
+@pytest.mark.parametrize("op,changed", [
+    ("_softmax_backward_data.out", {"grad_input"}),
+    ("avg_pool2d_backward.grad_input", {"grad_input"}),
+    ("adaptive_avg_pool2d.out", {"out"}),
+    ("max_pool2d_with_indices.out", {"out"}),
+    ("max_pool2d_with_indices.out", {"indices"}),
+    ("max_pool2d_with_indices_backward.grad_input", {"grad_input"}),
+])
+def test_packed_writes_replace_only_the_strided_result(op, changed):
+    # A transpose stays within the same four elements. A packed write
+    # to logical (0,1) lands at offset 1, but the view reads offset 2.
+    x = V([[[[1, 2], [4, 8]]]], "float32")
+    grad = V([[[[2, 4], [8, 16]]]], "float32")
+    indices = V([[[[0, 1], [2, 3]]]])
+    args = dict(self=x, kernel_size=[1, 1], stride=[1, 1], padding=[0, 0], ceil_mode=False)
+    if op.startswith("_softmax"):
+        args = dict(grad_output=grad, output=V([[[[0.5, 0.5], [0.5, 0.5]]]], "float32"),
+                    dim=-1, input_dtype={"dtype": "float32"})
+    elif op.startswith("adaptive"):
+        # The CPU implementation restrides 4D outputs explicitly.
+        x = V([[[1, 2], [4, 8]]], "float32")
+        args = dict(self=x, output_size=[2, 2])
+    elif op.startswith("avg"):
+        args.update(grad_output=grad, count_include_pad=True, divisor_override=None)
+    else:
+        args.update(dilation=[1, 1])
+        if "backward" in op:
+            args.update(grad_output=grad, indices=indices)
+    for name in gpu_cuda.PACKED_OUTPUTS[op]:
+        args[name] = T(x["size"], "int64" if name == "indices" else "float32")
+    example = call(op, "cpu", **args)
+    packed = aten_ops.run_as_it_is(example, "cpu")["results"]
+    for name in changed:
+        example["args"][name]["stride"][-2:] = [1, 2]
+    result = aten_ops.run_as_it_is(example, "cpu")
+    before = [record.copy() for record in result["results"]]
+    gpu_cuda.logical_values(example, result, device="cpu")
+    for name, record, original, expected in zip(gpu_cuda.PACKED_OUTPUTS[op], result["results"], before, packed, strict=True):
+        values = expected["values"]
+        assert values[1] != values[2]
+        assert record == original | {"values": values}
+        assert (record["values"] is not original["values"]) == (name in changed)
+        assert all(type(x) is (int if name == "indices" else float) for x in record["values"])
+
+
+def test_four_dimensional_adaptive_pool_resize_retains_strides():
+    # AdaptiveAveragePooling.cu uses resize_ without a memory format on
+    # the row-major path. Check the exact resize and the resulting addresses.
+    size = [1, 2, 2, 2]
+    spec = dict(T(size), stride=[8, 4, 1, 2])
+    out = aten_ops.make(spec, "cpu")
+    out.resize_(size)
+    record = aten_ops.describe(out, [], True)
+    assert gpu_cuda.needs_packed_output(spec, record, torch.contiguous_format)
+    assert out[0, 0, 0, 1].storage_offset() == 2
+    assert out.flatten()[1] != out.as_strided([out.numel()], [1])[1]
+    out.resize_([1, 2, 1, 2])
+    assert not gpu_cuda.needs_packed_output(spec, aten_ops.describe(out, [], True), torch.contiguous_format)

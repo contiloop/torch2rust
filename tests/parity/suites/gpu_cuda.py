@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 
 import torch
+from torch._prims_common import suggest_memory_format
 from parity import CUDA_REFERENCE as ENABLED, Case
 from suites import aten_ops, autograd_ops
 
@@ -57,38 +58,76 @@ def logical_values(call, result, *, device="cuda"):
         _, total = torch.ops.aten.nll_loss_forward(rows, target.flatten(), weight, 0, args.get("ignore_index", -100))
         result["results"][1]["values"] = aten_ops.describe(total, [], True)["values"]
         return result
+    return layout_values(op, args, result, device)
+
+
+def layout(spec):
+    return torch.empty_strided(spec["size"], spec["stride"], device="meta")
+
+
+def row_copy(tensor):
+    # contiguous() can keep singleton strides that still select the NHWC kernel.
+    return torch.empty(tensor.shape, dtype=tensor.dtype, device=tensor.device).copy_(tensor)
+
+
+# SoftMax.cu writes gI in row order. AveragePool2d.cu and DilatedMaxPool2d.cu
+# index output pointers in the input's chosen order. AdaptiveAveragePooling.cu
+# also writes packed elements, even when resize_ retained a matching strided out.
+PACKED_OUTPUTS = {
+    "_softmax_backward_data.out": ("grad_input",),
+    "avg_pool2d_backward.grad_input": ("grad_input",),
+    "adaptive_avg_pool2d.out": ("out",),
+    "max_pool2d_with_indices.out": ("out", "indices"),
+    "max_pool2d_with_indices_backward.grad_input": ("grad_input",),
+}
+
+
+def needs_packed_output(spec, record, order):
+    # A resize may already have discarded the destination strides.
+    return (spec["size"] == record["size"] and 0 not in record["size"]
+            and not layout(record).is_contiguous(memory_format=order))
+
+
+def layout_values(op, args, result, device):
+    records = result["results"]
+    names = PACKED_OUTPUTS.get(op, ())
+    inputs = ()
     if op == "native_group_norm_backward":
         # Internal channel sums use raw pointers, while dX uses strided views.
-        names = ("input", "grad_out")
-    elif op == "avg_pool2d_backward" and any(args.get("padding", ())):
-        # The NHWC kernel selects output windows without adding the padding.
-        names = ("self", "grad_output")
-    elif op == "adaptive_avg_pool2d.out":
-        # The 3D kernel writes consecutive addresses regardless of out.stride().
-        names = ("out",)
-    else:
-        return result
-    spec = args[names[0]]
-    if len(spec["size"]) != (3 if op == "adaptive_avg_pool2d.out" else 4):
-        return result
-    if spec["stride"] == aten_ops.strides_of(spec["size"]) or 0 in spec["size"]:
-        return result
-    if op == "adaptive_avg_pool2d.out":
-        if len(args["self"]["size"]) != 3 or spec["size"] != result["results"][0]["size"]:
-            return result  # Resizing discarded the original strides.
-    else:
-        layout = torch.empty_strided(spec["size"], spec["stride"], device="meta")
-        if layout.is_contiguous() or not layout.is_contiguous(memory_format=torch.channels_last):
+        x = layout(args["input"])
+        if x.is_contiguous() or not x.is_contiguous(memory_format=torch.channels_last):
             return result
+        inputs = ("input", "grad_out")
+    elif not names and op != "avg_pool2d_backward":
+        return result
+
+    order = torch.contiguous_format
+    if "pool2d" in op:
+        order = suggest_memory_format(layout(args["self"]))
+    if op in ("avg_pool2d_backward", "avg_pool2d_backward.grad_input"):
+        # AveragePool2d.cu selects windows with h,w instead of h+padH,w+padW.
+        if order == torch.channels_last and any(args.get("padding", ())):
+            inputs = ("self", "grad_output")
+
+    affected = set(range(len(records))) if inputs else set()
+    for i, name in enumerate(names):
+        if needs_packed_output(args[name], records[i], order):
+            affected.add(i)
+    if not affected:
+        return result
+
     arguments = {key: aten_ops.convert(value, device) for key, value in args.items()}
-    for name in names:
-        arguments[name] = arguments[name].contiguous()
+    for name in inputs:
+        arguments[name] = row_copy(arguments[name])
+    for i, name in enumerate(names):
+        if i in affected:
+            arguments[name] = arguments[name].new_empty(0)
     name, _, overload = op.partition(".")
     outputs = getattr(getattr(torch.ops.aten, name), overload or "default")(**arguments)
     if isinstance(outputs, torch.Tensor):
         outputs = (outputs,)
-    for original, output in zip(result["results"], outputs, strict=True):
-        if "values" in original:
+    for i, (original, output) in enumerate(zip(records, outputs, strict=True)):
+        if i in affected and "values" in original:
             if original["size"] != list(output.size()) or original["dtype"] != str(output.dtype).removeprefix("torch."):
                 raise ValueError(f"{op} changed output shape or dtype in the contiguous reference")
             original["values"] = aten_ops.describe(output, [], True)["values"]
@@ -129,6 +168,20 @@ def as_array(tensor):
 
 def fault(call, message=""):
     """Why PyTorch leaves its memory in a call, which then has no result to compare with."""
+    if call["op"] == "adaptive_avg_pool2d.out":
+        # AdaptiveAveragePooling.cu skips resize_ for an already channels-last
+        # destination but addresses it with the requested shape. One suite
+        # call writes 2*1*2*3 elements into storage for only 2*3*1*1.
+        args = call["args"]
+        x, out, size = args["self"], args["out"], args["output_size"]
+        if (
+            len(size) == 2 and min(size) >= 0
+            and out["size"] != x["size"][:2] + list(size)
+            and x["dtype"] == out["dtype"] and not x.get("host") and not out.get("host")
+            and suggest_memory_format(layout(x)) == torch.channels_last
+            and layout(out).is_contiguous(memory_format=torch.channels_last)
+        ):
+            return "PyTorch CUDA skips resizing a wrong-sized channels-last adaptive pool output"
     if call["op"] not in ("embedding", "embedding_backward", "embedding_dense_backward"):
         return None
     if "illegal memory access" in message:
