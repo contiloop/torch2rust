@@ -17,6 +17,13 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+def parse_kwargs(desc: _str) -> dict[_str, _str]:
+    ...
+def merge_dicts(*dicts: dict[Any, Any]) -> dict[Any, Any]:
+    ...
+common_args: dict[_str, _str]
+factory_common_args: dict[_str, _str]
+window_common_args: dict[_str, _str]
 def bartlett(M: _int, *, sym: _bool=True, dtype: _dtype | None=None, layout: _layout=..., device: _device | None=None, requires_grad: _bool=False) -> Tensor:
     ...
 def cosine(M: _int, *, sym: _bool=True, dtype: _dtype | None=None, layout: _layout=..., device: _device | None=None, requires_grad: _bool=False) -> Tensor:

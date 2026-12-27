@@ -37,7 +37,7 @@ HIDDEN = {"_VariableFunctions": {"cdist", "chain_matmul", "einsum", "norm", "spl
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn distance"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
@@ -76,7 +76,7 @@ SOURCES = {
             *(TORCH / "nn/modules" / f"{name}.py" for name in NN_FILES),
         )
     },
-    "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d", TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
+    "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
     "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {

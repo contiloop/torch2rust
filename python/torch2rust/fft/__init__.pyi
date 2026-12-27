@@ -23,3 +23,5 @@ from torch2rust._C._fft import fft_rfft as rfft
 from torch2rust._C._fft import fft_rfft2 as rfft2
 from torch2rust._C._fft import fft_rfftfreq as rfftfreq
 from torch2rust._C._fft import fft_rfftn as rfftn
+from torch2rust._C._windows import common_args as common_args
+from torch2rust._C._windows import factory_common_args as factory_common_args

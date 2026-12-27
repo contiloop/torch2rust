@@ -55,4 +55,5 @@ from torch2rust._C._special import special_spherical_bessel_j0 as spherical_bess
 from torch2rust._C._special import special_xlog1py as xlog1py
 from torch2rust._C._special import special_xlogy as xlogy
 from torch2rust._C._special import special_zeta as zeta
+from torch2rust._C._windows import common_args as common_args
 multi_dim_common: dict[str, str]

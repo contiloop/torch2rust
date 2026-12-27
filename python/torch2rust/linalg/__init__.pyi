@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C import _LinAlgError as LinAlgError
+from torch2rust._C._functional import common_notes as common_notes
 from torch2rust._C._linalg import linalg_cholesky as cholesky
 from torch2rust._C._linalg import linalg_cholesky_ex as cholesky_ex
 from torch2rust._C._linalg import linalg_cond as cond
