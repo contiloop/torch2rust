@@ -3,6 +3,9 @@
 //! What counts as right for the calls of `gpu_aten_ops` and `gpu_ops`. See
 //! `tests/parity/suites/gpu_aten_ops.py`. Only the tests that make these calls include this file.
 
+#[path = "interpolation.rs"]
+mod interpolation;
+
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use torch2rust_c10::Device;
@@ -376,6 +379,16 @@ impl Setting for Gpu {
         !has_mixed_types(call)
             && has_defined_strides(call)
             && !call["op"].as_str().unwrap().contains("group_norm")
+    }
+
+    fn verified_values(
+        &self,
+        call: &Value,
+        dtype: &str,
+        actual: &[Value],
+        expected: &[Value],
+    ) -> bool {
+        self.0.is_mps() && interpolation::verified(call, dtype, actual, expected)
     }
 
     /// The tolerance for a GPU in the requirements, 1e-4 for `float32`.

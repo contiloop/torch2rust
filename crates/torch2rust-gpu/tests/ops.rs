@@ -109,3 +109,40 @@ fn copy_from_and_resize_requires_mps() {
     assert_eq!(dst.sizes(), src.sizes());
     assert_eq!(dst.to_vec::<f32>(), src.to_vec::<f32>());
 }
+
+#[test]
+fn interpolation_proof_rejects_wrong_values_and_metadata() {
+    use serde_json::{Value, json};
+    use torch2rust_parity::calls::{difference, run};
+    if !common::has_gpu() {
+        return;
+    }
+    let _guard = calls::turn();
+    let device = common::MPS;
+    let suite = Suite::load("gpu_ops");
+    let case = suite.cases.iter().find(|case| case.name == "upsamplings").unwrap();
+    let references: Vec<Value> = serde_json::from_slice(&case.outputs[0].bytes).unwrap();
+    let mut checked = 0;
+    for (call, reference) in case.args["calls"].as_array().unwrap().iter().zip(references) {
+        if !matches!(
+            call["op"].as_str(),
+            Some("upsample_bicubic2d_backward" | "upsample_trilinear3d_backward")
+        ) || !matches!(
+            call["args"]["grad_output"]["dtype"].as_str(),
+            Some("float16" | "bfloat16")
+        ) {
+            continue;
+        }
+        let mut actual = run(call, device).unwrap();
+        let compare = |result: &Value| difference(call, result, &reference, &calls::Gpu(device));
+        assert_eq!(compare(&actual), None);
+        let mut corrupt = actual.clone();
+        corrupt["results"][0]["values"][0] = json!(4096.0);
+        assert_eq!(compare(&corrupt).as_deref(), Some("values"));
+        actual["results"][0]["offset"] = json!(-1);
+        assert_eq!(compare(&actual).as_deref(), Some("offset"));
+        assert_eq!(compare(&json!({"error":"RuntimeError"})).as_deref(), Some("unexpected error"));
+        checked += 1;
+    }
+    assert!(checked > 0);
+}

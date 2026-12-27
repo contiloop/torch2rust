@@ -96,16 +96,23 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 
 ## Reduced precision interpolation gradients on MPS
 
-On the M4 Pro, `cargo test -p torch2rust-gpu --test ops upsamplings` fails for
-`upsample_bicubic2d_backward` and `upsample_trilinear3d_backward` with float16 and bfloat16.
-In one run 12 calls differed in gpu_aten_ops and 6 in gpu_ops. Both PyTorch Metal kernels make
-atomic additions into reduced precision storage. Repeating the same PyTorch call can change the
-result. The Rust kernel gathers contributions in a fixed order, accumulates in float32 and rounds
-once. The original comparisons and tolerances remain in place.
+On an M4 Pro, PyTorch 2.12.1 and Rust differed beyond tolerance at 751 of 5,328 positions
+in 12 gpu_aten_ops calls and 6 gpu_ops calls. These were float16 and bfloat16 gradients of
+bicubic and trilinear interpolation. The Rust kernel accumulates in float32 and rounds once.
+PyTorch's UpSample.metal rounds each contribution before adding it atomically in the storage type.
 
-The rational calculation in `python/tests/test_interpolate.py` checks two positions in gpu_ops.
-For float16, the bicubic gradient at [0,0,4,8] is exactly 5946967773/11509170176. Rust gave
-0.5166015625 and one PyTorch MPS run gave 0.51806640625. The trilinear gradient at [0,0,0,0,4]
-is -10177/5376. Rust gave -1.892578125 and PyTorch MPS gave -1.89453125. Both Rust results are
-the nearest representable values. These examples do not establish the cause of every difference.
-Check each failing tensor against exact weights before deciding how to test nondeterministic sums.
+Run `cargo test -p torch2rust-gpu --test ops -- upsamplings interpolation_proof --nocapture`.
+The test keeps the original MPS results, errors, metadata and tolerance. On a values mismatch
+it reconstructs the stored gradient including strides, forms the rational interpolation weights,
+and checks every element against the exact sum with the original tolerance. For every disputed
+element it additionally requires strictly smaller error than MPS by integer comparison. All 751
+passed that check. The two groups still skip 1 and 8 calls respectively under their existing rules.
+
+Run `.venv/bin/python -m pytest -s tests/parity/test_interpolation_precision.py` to isolate
+rounding effects. For the 18 calls above, rounding coordinates to float32 changed 10 final
+reduced values. Rounding the combined weights changed 0 more and rounding the products changed 1.
+Casting each contribution to storage precision changed 1,782 positions. Accumulating in storage
+precision changed 2,969 and reversing that addition order changed 3,538. Each count compares
+adjacent experiments, so the sets overlap. In eight real PyTorch MPS repetitions with fixed inputs,
+614 positions changed in one run. Counts from repeated runs can vary. The controlled orders do
+not reconstruct the hardware schedule or identify the exact sequence of rounding for each output.
