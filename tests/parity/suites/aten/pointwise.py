@@ -321,3 +321,45 @@ def bessel():
                    "modified_bessel_k0", "modified_bessel_k1", "scaled_modified_bessel_k0", "scaled_modified_bessel_k1",
                    "spherical_bessel_j0"):
             yield call("special_" + op, **{"x" if op.startswith(("scaled_", "spherical_")) else "self": x})
+
+
+@with_own_numbers(412)
+def activation_aliases():
+    for dtype in FLOATS:
+        for shape in ([2, 3], [0, 3], []):
+            x = T(shape, dtype)
+            grad = T(shape, dtype)
+            weight = T([3] if shape else [1], dtype)
+            broadcast_weight = T([1, 3] if shape else [], dtype)
+            yield call("prelu", "cpu", self=x, weight=weight)
+            yield call("_prelu_kernel", "cpu", self=x, weight=broadcast_weight)
+            yield call("_prelu_kernel_backward", "cpu", grad_output=grad, self=x, weight=broadcast_weight)
+            for name, opts in [
+                ("threshold", dict(threshold=0.1, value=-1.0)),
+                ("hardshrink", dict(lambd=0.35)),
+                ("celu", dict(alpha=1.25)),
+                ("selu", {}),
+                ("elu", dict(alpha=1.25, scale=0.75, input_scale=1.5)),
+            ]:
+                yield call(name, "cpu", self=x, **opts)
+                if name != "hardshrink":
+                    yield call(name + "_", "cpu", self=x, **opts)
+                if name not in ("selu", "celu"):
+                    yield call(name + ".out", "cpu", self=x, out=T(shape, dtype), **opts)
+            for name, opts in [
+                ("hardshrink_backward", dict(grad_out=grad, self=x, lambd=0.35)),
+                ("elu_backward", dict(grad_output=grad, alpha=1.25, scale=0.75, input_scale=1.5,
+                                      is_result=False, self_or_result=x)),
+            ]:
+                yield call(name, "cpu", **opts)
+                yield call(name + ".grad_input", "cpu", grad_input=T(shape, dtype), **opts)
+        yield call("celu", "cpu", self=T([4], dtype), alpha=0.)
+        yield call("prelu", "cpu", self=T([2, 3], dtype), weight=T([2], dtype))
+        yield call("hardshrink", "cpu", self=T([2, 3], dtype) | {"stride": [1, 2]})
+    yield call("threshold.out", "cpu", self=T([2, 3], "float32"), threshold=0., value=-1.,
+               out=T([2, 3], "float64"))
+    yield call("threshold", "cpu", self=T([2, 3], "int64"), threshold=0, value=-1)
+    yield call("elu_backward", "cpu", grad_output=T([3]), alpha=-1., scale=1., input_scale=1.,
+               is_result=True, self_or_result=T([3]))
+    yield call("elu_backward", "cpu", grad_output=T([3]), alpha=1.25, scale=0.75, input_scale=1.5,
+               is_result=True, self_or_result=T([3]))

@@ -172,3 +172,77 @@ pub fn log_sigmoid_backward_cpu_kernel(iter: &mut TensorIterator) -> Result<()> 
         cpu_kernel_vec::<T, 3>(iter, grain::DIVISION, LogSigmoidBackward)
     })
 }
+
+fn exp_minus_one<T: super::vec::Real>(x: T) -> T {
+    T::from_f64(x.to_f64().exp_m1())
+}
+
+vec_op! {
+    Threshold { level, value }: |self, [x]| {
+        V::select(x.le(V::splat(self.level)), V::splat(self.value), x)
+    };
+    Hardshrink { limit }: |self, [x]| {
+        V::select(x.abs().le(V::splat(self.limit)), V::zero(), x)
+    };
+    HardshrinkBackward { limit }: |self, [grad, x]| {
+        V::select(x.abs().le(V::splat(self.limit)), V::zero(), grad)
+    };
+    Elu { alpha, scale, input_scale }: long |self, [x]| {
+        let scaled = x * V::splat(self.input_scale);
+        let negative = scaled.map(exp_minus_one) * V::splat(self.alpha);
+        V::select(V::zero().lt(x), x, negative) * V::splat(self.scale)
+    };
+    EluBackward { alpha, scale, input_scale }: long |self, [grad, x]| {
+        let scale = V::splat(self.scale);
+        let factor = V::splat(self.input_scale);
+        let negative = (x * factor).exp() * V::splat(self.alpha) * factor;
+        grad * scale * V::select(V::zero().lt(x), V::one(), negative)
+    };
+    EluBackwardResult { alpha, scale, input_scale }: |self, [grad, y]| {
+        let scale = V::splat(self.scale);
+        let negative = (y + V::splat(self.alpha) * scale) * V::splat(self.input_scale);
+        grad * V::select(V::zero().lt(y), scale, negative)
+    };
+}
+
+pub fn threshold_kernel(iter: &mut TensorIterator, level: Scalar, value: Scalar) -> Result<()> {
+    let dtype = iter.dtype(0);
+    if dtype.is_floating_type() {
+        return at_dispatch_opmath!(dtype,"threshold_cpu",T=>{
+            let op=Threshold{level:level.to::<T>()?,value:value.to::<T>()?};
+            cpu_kernel_vec::<T,1>(iter,grain::SIMPLE,op)
+        });
+    }
+    at_dispatch_integral_types!(dtype,"threshold_cpu",T=>{
+        let (level,value)=(level.to::<T>()?,value.to::<T>()?);
+        super::loops::unary_kernel(iter,grain::SIMPLE,move |x:T| if x<=level {value} else {x})
+    })
+}
+
+pub fn hardshrink_kernel(iter: &mut TensorIterator, limit: Scalar, backward: bool) -> Result<()> {
+    at_dispatch_opmath!(iter.dtype(0),"hardshrink_cpu",T=>{
+        let limit=limit.to::<T>()?;
+        if backward {
+            cpu_kernel_vec::<T,2>(iter,grain::SIMPLE,HardshrinkBackward{limit})
+        }else{
+            cpu_kernel_vec::<T,1>(iter,grain::SIMPLE,Hardshrink{limit})
+        }
+    })
+}
+
+pub fn elu_kernel(
+    iter: &mut TensorIterator,
+    alpha: Scalar,
+    scale: Scalar,
+    input_scale: Scalar,
+    backward: Option<bool>,
+) -> Result<()> {
+    at_dispatch_opmath!(iter.dtype(0),"elu_cpu",T=>{
+        let (alpha,scale,input_scale)=(alpha.to::<T>()?,scale.to::<T>()?,input_scale.to::<T>()?);
+        match backward {
+            None=>cpu_kernel_vec::<T,1>(iter,grain::FUNCTION,Elu{alpha,scale,input_scale}),
+            Some(false)=>cpu_kernel_vec::<T,2>(iter,grain::FUNCTION,EluBackward{alpha,scale,input_scale}),
+            Some(true)=>cpu_kernel_vec::<T,2>(iter,grain::SIMPLE,EluBackwardResult{alpha,scale,input_scale}),
+        }
+    })
+}

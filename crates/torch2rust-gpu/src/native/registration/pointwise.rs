@@ -292,6 +292,16 @@ kernel_family! { pointwise
             real_binary_kernel(iter, RealBinary::TanhBackward)
         },
         tanh_out: |iter, _, _| real_kernel(iter, Real::Tanh),
+        _prelu_kernel: torch2rust_aten::native::activation::prelu_kernel,
+        _prelu_kernel_backward: torch2rust_aten::native::activation::prelu_kernel_backward,
+        threshold_out: |it, _, level, value, _| activation::threshold_kernel(it, level, value),
+        hardshrink_out: |it, _, l, _| activation_kernel(it, Activation::Hardshrink, &[l]),
+        hardshrink_backward_grad_input: |it, _, _, l, _| activation_kernel(it, Activation::HardshrinkBackward, &[l]),
+        elu_out: |it, _, a, s, i, _| activation_kernel(it, Activation::Elu, &[a,s,i]),
+        elu_backward_grad_input: |it, _, a, s, i, result, _, _| {
+            let op = if result { Activation::EluBackwardResult } else { Activation::EluBackward };
+            activation_kernel(it, op, &[a,s,i])
+        },
         threshold_backward_grad_input: |iter, _, _, threshold, _| {
             activation::threshold_backward_kernel(iter, threshold)
         },

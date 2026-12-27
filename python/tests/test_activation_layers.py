@@ -178,3 +178,19 @@ def test_boolean_error(name):
     with pytest.raises(type(expected.value)) as actual:
         call(torch2rust)
     assert type(expected.value) is type(actual.value)
+
+
+def test_torch_activation_aliases():
+    def run_aliases(m):
+        f = m.nn.functional
+        names = ["hardshrink", "prelu", "celu_", "selu_", "threshold_"]
+        x = sample(m, "float64")
+        weight = m.ones(6, dtype=m.float64, requires_grad=True)
+        ys = [x.prelu(weight), m.prelu(x, weight), x.hardshrink(), m.hardshrink(x),
+              m.threshold(x, 0.0, -1.0), m.celu(x), m.selu(x)]
+        sum(y.sum() for y in ys).backward()
+        out = m.empty_like(x)
+        result = m.threshold(x.detach(), 0., -1., out=out)
+        return [getattr(m, n) is getattr(f, n) for n in names], ys, x.grad, weight.grad, out, result is out
+
+    same(run_aliases, works=True)

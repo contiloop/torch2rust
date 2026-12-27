@@ -42,6 +42,22 @@ const ELEMENTWISE: &[Case] = cases! {
     "cos" [M], |x| x[0].try_cos();
     "tanh" [M], |x| x[0].try_tanh();
     "sigmoid" [M], |x| x[0].try_sigmoid();
+    "prelu" [&[2,3], &[3]], |x| ops::prelu::call(&x[0].try_sub_scalar(1.013)?, &x[1]);
+    "prelu backward" [M,M,M], |x| {
+        let (a,b) = ops::_prelu_kernel_backward::call(&x[0],&x[1].try_sub_scalar(1.013)?,&x[2])?;
+        a.try_add(&b)
+    };
+    "threshold" [M], |x| ops::threshold::call(&x[0],scalar(1.013),scalar(-1.0));
+    "threshold_" [M], |x| on_copy(&x[0], |a| ops::threshold_::call(a,scalar(1.013),scalar(-1.0)));
+    "hardshrink" [M], |x| ops::hardshrink::call(&x[0],scalar(1.013));
+    "hardshrink backward" [M,M], |x| ops::hardshrink_backward::call(&x[0],&x[1],scalar(1.013));
+    "elu" [M], |x| ops::elu::call(&x[0].try_sub_scalar(1.013)?,scalar(1.2),scalar(1.1),scalar(0.8));
+    "elu_" [M], |x| on_copy(&x[0].try_sub_scalar(1.013)?, |a| ops::elu_::call(a,scalar(1.2),scalar(1.1),scalar(0.8)));
+    "elu backward" [M,M], |x| ops::elu_backward::call(&x[0],scalar(1.2),scalar(1.1),scalar(0.8),false,&x[1].try_sub_scalar(1.013)?);
+    "celu" [M], |x| ops::celu::call(&x[0].try_sub_scalar(1.013)?,scalar(1.25));
+    "celu_" [M], |x| on_copy(&x[0].try_sub_scalar(1.013)?, |a| ops::celu_::call(a,scalar(1.25)));
+    "selu" [M], |x| ops::selu::call(&x[0].try_sub_scalar(1.013)?);
+    "selu_" [M], |x| on_copy(&x[0].try_sub_scalar(1.013)?, ops::selu_::call);
     "relu" [M], |x| x[0].try_sub_scalar(1.013)?.try_relu();
     "gelu" [M], |x| ops::gelu::call(&x[0], "none");
     "gelu tanh" [M], |x| ops::gelu::call(&x[0], "tanh");

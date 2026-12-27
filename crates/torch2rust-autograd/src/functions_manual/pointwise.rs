@@ -376,3 +376,21 @@ pub fn i1_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor>
 pub fn i1e_backward(grad: &Tensor, x: &Tensor, result: &Tensor) -> Result<Tensor> {
     bessel_i1_backward(grad, x, result, true)
 }
+
+pub fn elu_double_backward(
+    grad: &Tensor,
+    grad_output: &Tensor,
+    alpha: Scalar,
+    scale: Scalar,
+    input_scale: Scalar,
+    is_result: bool,
+    x: &Tensor,
+) -> Result<Tensor> {
+    let product = grad.try_mul(grad_output)?.try_mul_scalar(input_scale)?;
+    let derivative = if is_result {
+        product
+    } else {
+        ops::elu_backward::call(&product, alpha, scale, input_scale, false, x)?
+    };
+    derivative.try_mul(&ops::lt_scalar::call(x, 0.into())?.try_to(grad.dtype())?)
+}

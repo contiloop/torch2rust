@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Activation.mm (missing: glu, hardtanh_backward, mish, prelu, softplus)
-//   partial aten/src/ATen/native/mps/operations/ActivationKernel.mm (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/mps/operations/Activation.mm (missing: glu, hardtanh_backward, mish, softplus)
+//   partial aten/src/ATen/native/mps/operations/ActivationKernel.mm (missing: hardsigmoid, hardswish, softshrink)
 //   partial aten/src/ATen/native/mps/operations/LossOps.mm (missing: binary_cross_entropy, huber_loss, smooth_l1_loss)
 //   replaced aten/src/ATen/native/mps/kernels/Activation.h
-//   partial aten/src/ATen/native/mps/kernels/ActivationKernel.metal (missing: elu, hardshrink, hardsigmoid, hardswish, softshrink)
+//   partial aten/src/ATen/native/mps/kernels/ActivationKernel.metal (missing: hardsigmoid, hardswish, softshrink)
 //   partial aten/src/ATen/native/cuda/Activation.cpp (missing: glu)
 //   replaced aten/src/ATen/native/cuda/Activation.h
 //   replaced aten/src/ATen/native/cuda/ActivationGeluKernel.cu
@@ -28,6 +28,11 @@ use torch2rust_c10::{Result, Scalar};
 
 operations! {
     Activation {
+        Elu => elu(x, alpha, scale, input_scale),
+        EluBackward => elu_backward(grad, x, alpha, scale, input_scale),
+        EluBackwardResult => elu_backward_result(grad, y, alpha, scale, input_scale),
+        Hardshrink => hardshrink(x, limit),
+        HardshrinkBackward => hardshrink_backward(grad, x, limit),
         Gelu => gelu(x),
         GeluDouble => gelu_double(x, scale),
         GeluBackwardDouble => gelu_backward_double(grad, x, scale),
@@ -49,6 +54,7 @@ operations! {
 
 operations! {
     Threshold {
+        Forward => threshold(x, level, value),
         Backward => threshold_backward(x, grad, threshold),
     }
 }
@@ -288,4 +294,40 @@ pub(crate) fn log_sigmoid_kernel(iter: &TensorIterator) -> Result<()> {
         return activation_kernel(iter, Activation::LogSigmoid, &[]);
     }
     elementwise(iter, Elem::real(iter.common_dtype(), "log_sigmoid")?, LogSigmoid, &[])
+}
+
+#[cube]
+fn threshold<E: Numeric>(x: E, level: E, value: E) -> E {
+    select(x <= level, value, x)
+}
+
+#[cube]
+fn hardshrink<F: Float>(x: F, limit: F) -> F {
+    select(x.abs() <= limit, F::from_int(0), x)
+}
+
+#[cube]
+fn hardshrink_backward<F: Float>(grad: F, x: F, limit: F) -> F {
+    select(x.abs() <= limit, F::from_int(0), grad)
+}
+
+#[cube]
+fn elu<F: Float>(x: F, alpha: F, scale: F, input_scale: F) -> F {
+    select(x > F::from_int(0), x, alpha * (x * input_scale).exp_m1()) * scale
+}
+
+#[cube]
+fn elu_backward<F: Float>(grad: F, x: F, alpha: F, scale: F, input_scale: F) -> F {
+    let negative = alpha * input_scale * (x * input_scale).exp();
+    grad * scale * select(x > F::from_int(0), F::from_int(1), negative)
+}
+
+#[cube]
+fn elu_backward_result<F: Float>(grad: F, y: F, alpha: F, scale: F, input_scale: F) -> F {
+    grad * select(y > F::from_int(0), scale, (y + alpha * scale) * input_scale)
+}
+
+pub(crate) fn threshold_kernel(iter: &TensorIterator, level: Scalar, value: Scalar) -> Result<()> {
+    let compute = Elem::computed(iter.common_dtype(), "threshold")?;
+    elementwise(iter, compute, Threshold::Forward, &[level, value])
 }

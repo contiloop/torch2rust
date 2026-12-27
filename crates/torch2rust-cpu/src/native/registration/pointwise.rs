@@ -199,6 +199,13 @@ kernel_family! { pointwise
         // Activation functions.
         relu: activation::relu,
         relu_: activation::relu_,
+        _prelu_kernel: torch2rust_aten::native::activation::prelu_kernel,
+        _prelu_kernel_backward: torch2rust_aten::native::activation::prelu_kernel_backward,
+        threshold_out: |it, _, level, value, _| threshold_kernel(it, level, value),
+        hardshrink_out: |it, _, l, _| hardshrink_kernel(it, l, false),
+        hardshrink_backward_grad_input: |it, _, _, l, _| hardshrink_kernel(it, l, true),
+        elu_out: |it, _, a, s, i, _| elu_kernel(it, a, s, i, None),
+        elu_backward_grad_input: |it, _, a, s, i, result, _, _| elu_kernel(it, a, s, i, Some(result)),
         threshold_backward_grad_input: |iter, _, _, threshold, _| {
             threshold_backward_kernel(iter, threshold)
         },

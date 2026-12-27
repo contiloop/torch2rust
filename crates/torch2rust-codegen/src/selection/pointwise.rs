@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+prelu _prelu_kernel _prelu_kernel_backward hardshrink hardshrink_backward threshold threshold_ celu celu_ selu selu_ elu elu_ elu_backward
 special_airy_ai special_bessel_j0 special_bessel_j1 special_bessel_y0 special_bessel_y1 special_modified_bessel_i0 special_modified_bessel_i1 special_modified_bessel_k0 special_modified_bessel_k1 special_scaled_modified_bessel_k0 special_scaled_modified_bessel_k1 special_spherical_bessel_j0
 _conj_copy _rowwise_prune frexp isin hash_tensor
 digamma digamma_ lgamma lgamma_ mvlgamma mvlgamma_ polygamma polygamma_ igamma igamma_ igammac igammac_ i0 i0_ special_digamma special_psi special_gammaln special_polygamma special_multigammaln special_gammainc special_gammaincc special_i0 special_i0e special_i1 special_i1e special_zeta
@@ -30,4 +31,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (323, 708, 0);
+pub const COUNTS: (usize, usize, usize) = (337, 727, 0);

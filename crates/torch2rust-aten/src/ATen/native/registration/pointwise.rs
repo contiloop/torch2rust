@@ -2,6 +2,11 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        threshold_out: activation::threshold_shape,
+        hardshrink_out: |o,x,_| unary_op_shape(o,x),
+        hardshrink_backward_grad_input: |o,g,x,_| binary_ops::binary_op_shape(o,g,x),
+        elu_out: |o,x,_,_,_| unary_op_shape(o,x),
+        elu_backward_grad_input: activation::elu_backward_shape,
         special_airy_ai_out: unary_float_op_shape,
         special_bessel_j0_out: unary_float_op_shape,
         special_bessel_j1_out: unary_float_op_shape,
@@ -155,6 +160,9 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        prelu: activation::prelu,
+        selu: |x| activation::selu(x,false),
+        selu_: |x| activation::selu(x,true),
         _rowwise_prune: rowwise_prune::rowwise_prune,
 
         special_digamma: crate::ops::digamma::call,
@@ -346,6 +354,8 @@ kernel_family! { pointwise
         where_scalarself: tensor_compare::where_scalarself,
     }
     CompositeExplicitAutogradKernels {
+        celu: |x,a| activation::celu(x,a,false),
+        celu_: |x,a| activation::celu(x,a,true),
         frexp: unary_ops::frexp,
         _conj_copy: |x|crate::ops::clone::call(&crate::ops::_conj::call(x)?,None),
 
@@ -492,6 +502,8 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        _prelu_kernel: activation::prelu_kernel,
+        _prelu_kernel_backward: activation::prelu_kernel_backward,
         frexp_tensor_out: unary_ops::frexp_out,
 
         mvlgamma_out: unary_ops::mvlgamma_out,

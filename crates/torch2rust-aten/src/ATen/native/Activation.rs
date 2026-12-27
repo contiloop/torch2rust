@@ -83,6 +83,18 @@ pub fn leaky_relu_backward_shape(
     binary_shape(outputs, self_, grad_output)
 }
 
+/// Both operands of the upstream threshold iterator are the same input.
+/// Read it once while retaining the safe output cast for threshold.out.
+pub fn threshold_shape(
+    outputs: &mut StructuredOutputs,
+    input: &Tensor,
+    _threshold: Scalar,
+    _value: Scalar,
+) -> Result<TensorIterator> {
+    TensorIteratorConfig::unary_op_with_cast(outputs.maybe_get_output(0), input)
+        .build_structured(outputs)
+}
+
 /// The inputs of the iterator are the input and the gradient of the output, in this order.
 pub fn threshold_backward_shape(
     outputs: &mut StructuredOutputs,
@@ -339,4 +351,99 @@ pub fn rrelu_train(
     ops::masked_fill__scalar::call(noise, &positive, Scalar::Long(1))?;
     ops::mul_out::call(self_, noise, output)?;
     Ok(())
+}
+
+pub fn prelu(input: &Tensor, weight: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        input.dtype() == weight.dtype(),
+        "prelu: Type promoting not supported. Got {:?} and {:?}",
+        input.dtype(),
+        weight.dtype()
+    );
+    let rank = input.dim();
+    let count = weight.numel();
+    if count != 1 {
+        torch_check!(rank > 0, "Not allow zero-dim input tensor.");
+        let channels = if rank > 1 { input.try_size(1)? } else { 1 };
+        torch_check!(
+            count == channels,
+            "Mismatch of parameter numbers and input channel size. Found parameter numbers = {count} and channel size = {channels}."
+        );
+    }
+    torch_check!(
+        weight.dim() <= 1,
+        "prelu: Expected `weight` to be a scalar or 1D tensor, but got: ndim = {}",
+        weight.dim()
+    );
+    let mut dims = vec![1; rank as usize];
+    if rank > 1 {
+        dims[1] = count;
+    }
+    let weight = ops::reshape::call(weight, &dims)?;
+    ops::_prelu_kernel::call(input, &weight)
+}
+
+// The projection into channel dimensions is done by prelu. Both gradients are
+// elementwise here and autograd sums the broadcast weight gradient.
+pub fn prelu_kernel(input: &Tensor, weight: &Tensor) -> Result<Tensor> {
+    check_prelu(input, weight)?;
+    let positive = ops::gt_scalar::call(input, 0.into())?;
+    ops::where_self::call(&positive, input, &input.try_mul(weight)?)
+}
+
+fn check_prelu(input: &Tensor, weight: &Tensor) -> Result<()> {
+    torch_check!(
+        input.dtype() == weight.dtype(),
+        "prelu: expected input and weight to have the same dtype"
+    );
+    torch_check_not_implemented!(
+        input.dtype().is_floating_type(),
+        "prelu_cpu not implemented for '{:?}'",
+        input.dtype()
+    );
+    Ok(())
+}
+
+pub fn prelu_kernel_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    weight: &Tensor,
+) -> Result<(Tensor, Tensor)> {
+    check_prelu(input, weight)?;
+    torch_check!(
+        grad.dtype() == input.dtype(),
+        "prelu: expected input and grad_output to have the same dtype"
+    );
+    let positive = ops::gt_scalar::call(input, 0.into())?;
+    let dx = ops::where_self::call(&positive, grad, &grad.try_mul(weight)?)?;
+    let dw = ops::where_scalarself::call(&positive, 0.into(), &grad.try_mul(input)?)?;
+    Ok((dx, dw))
+}
+
+pub fn elu_backward_shape(
+    outputs: &mut StructuredOutputs,
+    grad: &Tensor,
+    alpha: Scalar,
+    _scale: Scalar,
+    _input_scale: Scalar,
+    is_result: bool,
+    x: &Tensor,
+) -> Result<TensorIterator> {
+    torch_check!(
+        !is_result || alpha.to::<f64>()? >= 0.0,
+        "In-place elu backward calculation is triggered with a negative slope which is not supported. This is caused by calling in-place forward function with a negative slope, please call out-of-place version instead."
+    );
+    binary_shape(outputs, grad, x)
+}
+
+pub fn celu(x: &Tensor, alpha: Scalar, inplace: bool) -> Result<Tensor> {
+    let a = alpha.to::<f64>()?;
+    torch_check!(a != 0.0, "ZeroDivisionError: alpha cannot be 0 for CELU");
+    let call = if inplace { ops::elu_::call } else { ops::elu::call };
+    call(x, alpha, 1.into(), (1.0 / a).into())
+}
+
+pub fn selu(x: &Tensor, inplace: bool) -> Result<Tensor> {
+    let call = if inplace { ops::elu_::call } else { ops::elu::call };
+    call(x, 1.6732632423543772.into(), 1.0507009873554805.into(), 1.into())
 }

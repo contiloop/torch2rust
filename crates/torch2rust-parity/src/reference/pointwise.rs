@@ -278,6 +278,29 @@ kernel_family! { pointwise
             elementwise(iter, reals(|[grad, y]| grad * (1.0 - y * y)))
         },
         tanh_out: |iter, _, _| elementwise(iter, real(f64::tanh)),
+        _prelu_kernel: torch2rust_aten::native::activation::prelu_kernel,
+        _prelu_kernel_backward: torch2rust_aten::native::activation::prelu_kernel_backward,
+        threshold_out: |it, _, level, value, _| {
+            torch_check_not_implemented!(it.common_dtype() != ScalarType::Bool && !it.common_dtype().is_complex_type(), "unsupported threshold dtype");
+            let level = f64::from_scalar(level);
+            elementwise(it, |x| if f64::from_scalar(x[0]) <= level { value } else { x[0] })
+        },
+        hardshrink_out: |it, _, limit, _| {
+            let limit = f64::from_scalar(limit);
+            elementwise(it, real(|x| if x.abs() <= limit { 0.0 } else { x }))
+        },
+        hardshrink_backward_grad_input: |it, _, _, limit, _| {
+            let limit = f64::from_scalar(limit);
+            elementwise(it, reals(|[g,x]| if x.abs() <= limit { 0.0 } else { g }))
+        },
+        elu_out: |it, _, a, s, i, _| {
+            let [a,s,i] = [a,s,i].map(f64::from_scalar);
+            elementwise(it, real(|x| s * if x > 0.0 { x } else { a * (x*i).exp_m1() }))
+        },
+        elu_backward_grad_input: |it, _, a, s, i, result, _, _| {
+            let [a,s,i] = [a,s,i].map(f64::from_scalar);
+            elementwise(it, reals(|[g,x]| g * if x > 0.0 { s } else if result { i*(x+a*s) } else { i*s*a*(x*i).exp() }))
+        },
         threshold_backward_grad_input: |iter, _, _, threshold, _| {
             let threshold = f64::from_scalar(threshold);
             elementwise(iter, reals(|[x, grad]| if x <= threshold { 0.0 } else { grad }))

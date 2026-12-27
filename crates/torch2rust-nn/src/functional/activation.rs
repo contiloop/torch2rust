@@ -106,17 +106,6 @@ fn bounded(x: &Tensor, lo: f64, hi: f64) -> Result<Tensor> {
     ops::where_scalarself::call(&ops::ge_scalar::call(&y, hi)?, hi, &y)
 }
 
-fn elu_impl(input: &Tensor, opts: EluOpts, scale: f64, input_scale: f64) -> Result<Tensor> {
-    floating_activation(input, "elu_cpu")?;
-    activation_result(input, opts.inplace, |x| {
-        let positive = ops::gt_scalar::call(x, 0.into())?;
-        let negative = ops::where_scalarself::call(&positive, 0.into(), x)?;
-        let y = ops::expm1::call(&negative.try_mul_scalar(input_scale)?)?
-            .try_mul_scalar(opts.alpha * scale)?;
-        ops::where_self::call(&positive, &x.try_mul_scalar(scale)?, &y)
-    })
-}
-
 // log(1 + exp(x)) without overflowing the exponential. At zero the nonpositive branch has slope 1/2.
 fn log_one_plus_exp(x: &Tensor) -> Result<Tensor> {
     let positive = ops::gt_scalar::call(x, 0.into())?;
@@ -127,15 +116,8 @@ fn log_one_plus_exp(x: &Tensor) -> Result<Tensor> {
 
 functions! {
     fn threshold, try_threshold, threshold_opts, try_threshold_opts(input: &Tensor, threshold: f64, value: f64; opts: InplaceOpts) {
-        torch_check_not_implemented!(input.dtype() != ScalarType::Bool && !input.dtype().is_complex_type(),
-            "threshold_cpu not implemented for '{:?}'", input.dtype());
-        activation_result(input, opts.inplace, |x| {
-            ops::where_scalarself::call(
-                &ops::le_scalar::call(x, activation_scalar(x, threshold))?,
-                activation_scalar(x, value),
-                x,
-            )
-        })
+        let call = if opts.inplace { ops::threshold_::call } else { ops::threshold::call };
+        call(input, threshold.into(), value.into())
     }
     fn hardtanh, try_hardtanh, hardtanh_opts, try_hardtanh_opts(input: &Tensor; opts: HardtanhOpts) {
         torch_check_value!(opts.min_val <= opts.max_val, "min_val cannot be greater than max_val");
@@ -155,19 +137,15 @@ functions! {
         activation_result(input, opts.inplace, |x| x.try_mul(&try_hardsigmoid(x)?))
     }
     fn elu, try_elu, elu_opts, try_elu_opts(input: &Tensor; opts: EluOpts) {
-        elu_impl(input, opts, 1., 1.)
+        let call = if opts.inplace { ops::elu_::call } else { ops::elu::call };
+        call(input, opts.alpha.into(), 1.into(), 1.into())
     }
     fn celu, try_celu, celu_opts, try_celu_opts(input: &Tensor; opts: CeluOpts) {
-        torch_check!(opts.alpha != 0., "ZeroDivisionError: alpha cannot be 0 for CELU");
-        elu_impl(input, opts, 1., 1. / opts.alpha)
+        let call = if opts.inplace { ops::celu_::call } else { ops::celu::call };
+        call(input, opts.alpha.into())
     }
     fn selu, try_selu, selu_opts, try_selu_opts(input: &Tensor; opts: InplaceOpts) {
-        elu_impl(
-            input,
-            EluOpts { alpha: 1.6732632423543772, inplace: opts.inplace },
-            1.0507009873554805,
-            1.,
-        )
+        if opts.inplace { ops::selu_::call(input) } else { ops::selu::call(input) }
     }
     fn mish, try_mish, mish_opts, try_mish_opts(input: &Tensor; opts: InplaceOpts) {
         floating_activation(input, "mish_cpu")?;
@@ -196,12 +174,7 @@ functions! {
         ops::where_self::call(&ops::gt_scalar::call(&scaled, opts.threshold.into())?, input, &result)
     }
     fn hardshrink, try_hardshrink, hardshrink_opts, try_hardshrink_opts(input: &Tensor; opts: ShrinkOpts) {
-        floating_activation(input, "hardshrink_cpu")?;
-        let inside = ops::logical_and::call(
-            &ops::ge_scalar::call(input, (-opts.lambd).into())?,
-            &ops::le_scalar::call(input, opts.lambd.into())?,
-        )?;
-        ops::where_scalarself::call(&inside, 0.into(), input)
+        ops::hardshrink::call(input, opts.lambd.into())
     }
     fn softshrink, try_softshrink, softshrink_opts, try_softshrink_opts(input: &Tensor; opts: ShrinkOpts) {
         floating_activation(input, "softshrink_check")?;
@@ -264,32 +237,7 @@ activation_fn!(logsigmoid, try_logsigmoid, (x), {
     floating_activation(x, "log_sigmoid_cpu")?;
     ops::neg::call(&log_one_plus_exp(&ops::neg::call(x)?)?)
 });
-activation_fn!(prelu, try_prelu, (input, weight), {
-    torch_check!(
-        input.dtype() == weight.dtype(),
-        "prelu: Type promoting not supported. Got {:?} and {:?}",
-        input.dtype(),
-        weight.dtype()
-    );
-    torch_check!(
-        weight.dim() <= 1,
-        "prelu: Expected weight to be a scalar or 1D tensor, but got: ndim = {}",
-        weight.dim()
-    );
-    let channels = if input.dim() > 1 { input.try_size(1)? } else { 1 };
-    let count = weight.numel();
-    torch_check!(
-        count == 1 || count == channels,
-        "Mismatch of parameter numbers and input channel size. Found parameter numbers = {count} and channel size = {channels}."
-    );
-    floating_activation(input, "prelu_cpu")?;
-    let mut shape = vec![1; input.dim() as usize];
-    if shape.len() > 1 {
-        shape[1] = count;
-    }
-    let slope = ops::reshape::call(weight, &shape)?;
-    ops::where_self::call(&ops::gt_scalar::call(input, 0.into())?, input, &input.try_mul(&slope)?)
-});
+pub use torch2rust_aten::functions::{prelu, try_prelu};
 
 // The trailing underscore is part of the function name, as in nn.init.
 #[allow(non_snake_case, reason = "the suffix _opts follows an in-place name")]

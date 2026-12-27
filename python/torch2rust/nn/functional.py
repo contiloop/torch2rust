@@ -2,7 +2,8 @@
 """The functions behind the layers, for models that keep no layer for them."""
 
 from .. import _C, avg_pool1d
-from .._C._nn import avg_pool2d, avg_pool3d, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
+from .._C._VariableFunctions import celu_, hardshrink, prelu, selu_, threshold_
+from .._C._nn import avg_pool2d, avg_pool3d, elu_, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._nn_functional import (
     GRID_SAMPLE_INTERPOLATION_MODES,
     GRID_SAMPLE_PADDING_MODES,
@@ -15,29 +16,23 @@ from .._C._nn_functional import (
     adaptive_max_pool3d,
     adaptive_max_pool3d_with_indices,
     celu,
-    celu_,
     elu,
-    elu_,
     glu,
     gumbel_softmax,
-    hardshrink,
     hardsigmoid,
     hardswish,
     hardtanh,
     hardtanh_,
     logsigmoid,
     mish,
-    prelu,
     relu6,
     selu,
-    selu_,
     softmin,
     softplus,
     softshrink,
     softsign,
     tanhshrink,
     threshold,
-    threshold_,
     adaptive_avg_pool1d,
     adaptive_avg_pool2d,
     adaptive_avg_pool3d,
