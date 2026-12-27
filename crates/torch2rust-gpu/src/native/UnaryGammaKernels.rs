@@ -38,8 +38,15 @@ pub(crate) fn binary(it: &TensorIterator, op: Op) -> Result<()> {
     if it.device(0).is_mps() && !dtype.is_floating_type() {
         return Err(torch_error!(Runtime, "{op:?} does not support {dtype} on mps"));
     }
-    if op == Op::Zeta && it.device(0).is_cuda() && dtype.is_reduced_floating_type() {
-        return Err(torch_error!(NotImplemented, "zeta on cuda for {dtype}"));
+    // IGammaKernel.cu and ZetaKernel.cu dispatch on the promoted type.
+    if it.device(0).is_cuda() && dtype.is_reduced_floating_type() {
+        let name = match op {
+            Op::Igamma => "igamma_cuda",
+            Op::Igammac => "igammac_cuda",
+            Op::Zeta => "zeta_cuda",
+            _ => unreachable!("binary gamma operation"),
+        };
+        return Err(torch_error!(NotImplemented, "\"{name}\" not implemented for '{dtype}'"));
     }
     elementwise(it, Elem::real(dtype, "gamma")?, op, &[])
 }

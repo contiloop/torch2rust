@@ -276,3 +276,25 @@ def test_attention_mask_gradient():
     expected, actual = run(torch), run(torch2rust)
     assert actual[0] == expected[0]
     np.testing.assert_array_equal(actual[1], expected[1])
+
+
+@one_gpu
+@pytest.mark.parametrize("name", ["igamma", "igammac", "special.gammainc", "special.gammaincc", "special.zeta"])
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_binary_gamma_cuda_dispatch(name, dtype):
+    def run(module, second):
+        x = module.full((2, 3), 1.5, dtype=getattr(module, dtype), device="cuda")
+        y = module.full((3,), 2.5, dtype=getattr(module, second), device="cuda")
+        function = getattr(module.special, name.split(".")[1]) if name.startswith("special.") else getattr(module, name)
+        return function(x, y)
+
+    with pytest.raises(NotImplementedError) as expected:
+        run(torch, dtype)
+    with pytest.raises(type(expected.value)) as actual:
+        run(torch2rust, dtype)
+    assert str(actual.value) == str(expected.value)
+    # Both inputs are converted to the common type before CUDA dispatch.
+    reference = run(torch, "float32")
+    result = run(torch2rust, "float32")
+    assert str(result.dtype) == str(reference.dtype)
+    torch.testing.assert_close(torch.tensor(result.cpu().tolist()), reference.cpu(), rtol=1e-4, atol=1e-4)

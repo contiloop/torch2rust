@@ -315,6 +315,14 @@ def worker(pipe, gradients):
             torch.cuda.synchronize()
         except RuntimeError as error:
             reason = fault(call, str(error))
+            # CUDA assertions can persist after the failing backward pass.
+            # Preserve its stage and retire the poisoned worker.
+            if gradients and not reason and any(
+                result.get(stage, {}).get("error") == type(error).__name__
+                for stage in ("first", "second")
+            ):
+                pipe.send((result, arrays, True))
+                return
             pipe.send(({"skipped": reason} if reason else autograd_ops.failure(error), [], True))
             return
         if reason := fault(call, result.get("message", "")):

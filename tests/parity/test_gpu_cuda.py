@@ -400,3 +400,20 @@ def test_spatial_gradients_outside_the_proof_keep_original_arrays():
         original = arrays.copy()
         gpu_cuda.exact_gradients(example, result, arrays, 0, device="cpu")
         assert all(a is b for a, b in zip(arrays, original, strict=True))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires NVIDIA hardware")
+def test_cuda_index_fill_reports_the_failing_gradient_and_recovers():
+    # Negative indices wrap in index_fill. The value derivative instead
+    # calls index_select, which rejects them on PyTorch 2.12.1 CUDA.
+    def example(indices):
+        return dict(call("index_fill.int_Tensor", "cpu", self=T([2, 4]), dim=1,
+                         index=T([2], "int64", value=indices), value=T([])),
+                    requires_grad=["self", "value"])
+
+    records, *arrays = gpu_cuda.case("indexed_updates", [example([-1, 2]), example([0, 2])], gradients=True).run()
+    invalid, valid = json.loads(bytes(records.tolist()))
+    assert "outputs" in invalid and "error" not in invalid
+    assert invalid["first"]["error"] == "AcceleratorError"
+    assert "device-side assert" in invalid["first"]["message"]
+    assert valid["first"]["self"] and valid["first"]["value"] and arrays
