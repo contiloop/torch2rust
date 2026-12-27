@@ -37,7 +37,7 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
@@ -72,6 +72,7 @@ SOURCES = {
         path: "*"
         for path in (
             TORCH / "nn/common_types.py",
+            TORCH / "nn/utils/rnn.py",
             *(TORCH / "nn/modules" / f"{name}.py" for name in NN_FILES),
         )
     },
@@ -109,11 +110,13 @@ class _CudaDeviceProperties(Protocol):
 from collections.abc import Mapping, ItemsView, KeysView, ValuesView
 from collections import OrderedDict
 from torch2rust._C import Parameter, RemovableHandle
+from torch2rust.nn.utils.rnn import PackedSequence
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
 _ratio_2_t: TypeAlias = _float | tuple[_float, _float]
 _ratio_any_t: TypeAlias = _float | tuple[_float, ...]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
+_size_3_t: TypeAlias = _int | tuple[_int, _int, _int]
 _size_4_t: TypeAlias = _int | tuple[_int, _int, _int, _int]
 _size_6_t: TypeAlias = _int | tuple[_int, _int, _int, _int, _int, _int]
 _size_2_opt_t: TypeAlias = _int | None | tuple[_int | None, _int | None]
@@ -825,7 +828,11 @@ def program_class_lines(name, node, cls, sources):
         if member in written or member in IGNORED - {"__init__"} or not is_there(cls, member):
             continue
         if member in theirs:
-            lines += [ast.unparse(cleaned(n)) for n in theirs[member]]
+            nodes = theirs[member]
+            if member == "__init__" and issubclass(cls, torch2rust.nn.RNNBase):
+                # RNN constructors have a fixed signature here. PyTorch also accepts untyped *args, **kwargs.
+                nodes = [n for n in nodes if ast.unparse(n.args) != "self, *args, **kwargs"]
+            lines += [ast.unparse(cleaned(n)) for n in nodes]
         elif not member.startswith("_"):
             raise SystemExit(f"nothing says what type {name}.{member} has")
     # An overload needs its decorator, which `cleaned` leaves out.
@@ -992,13 +999,15 @@ def return_type(node, name):
 
 
 def homes():
-    """Where the native module has each object."""
+    """Where each re-exported object is defined."""
     result = {}
     for place in SOURCES:
         module = getattr(_C, place) if place else _C
         for name, value in vars(module).items():
             if not isinstance(value, types.ModuleType) and not name.startswith("__"):
                 result.setdefault(id(value), (f"torch2rust._C.{place}".rstrip("."), name))
+    packed = torch2rust.nn.utils.rnn.PackedSequence
+    result[id(packed)] = (packed.__module__, packed.__name__)
     return result
 
 
@@ -1024,8 +1033,8 @@ def python_stub(module, places):
         elif name == "multi_dim_common" and isinstance(value, dict):
             lines.append("multi_dim_common: dict[str, str]")
         elif name == "DLDeviceType" and module.__name__ == "torch2rust.utils.dlpack":
-            members = "".join(f"\n    {m.name} = {m.value}" for m in value)
-            lines.append("from enum import IntEnum as _IntEnum\n\nclass DLDeviceType(_IntEnum):" + members)
+            enum_members = "".join(f"\n    {m.name} = {m.value}" for m in value)
+            lines.append("from enum import IntEnum as _IntEnum\n\nclass DLDeviceType(_IntEnum):" + enum_members)
         elif module is torch2rust.random and name == "fork_rng":
             lines.append("from contextlib import AbstractContextManager as _Context")
             lines.append("from collections.abc import Iterable as _Iterable")
@@ -1040,6 +1049,9 @@ def python_stub(module, places):
             # Deprecated initializers forward every argument to the underscored function.
             place, original = places[id(getattr(module, name + "_"))]
             lines.append(f"from {place} import {original} as {name}")
+        elif module is torch2rust.nn.utils.rnn and name == "PackedSequence":
+            lines.append("from typing import NamedTuple as _NamedTuple")
+            lines.append("from torch2rust import Tensor")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):
@@ -1049,7 +1061,17 @@ def python_stub(module, places):
         elif not name.startswith("_") or id(value) in places:
             place, original = places[id(value)]
             lines.append(f"from {place} import {original} as {name}")
-    return HEADER + "\n".join(sorted(set(lines), key=lambda line: ("." not in line, line))) + "\n"
+    lines = sorted(set(lines), key=lambda line: ("." not in line, line))
+    if module is torch2rust.nn.utils.rnn:
+        # Only the named tuple exists here. Use PyTorch's field types and our constructor defaults.
+        packed = module.PackedSequence
+        fields = members(definitions(TORCH / "nn/utils/rnn.py")["PackedSequence_"][0].body)
+        lines.append("class PackedSequence(_NamedTuple):")
+        for field in packed._fields:
+            annotation = type_text(fields[field][0].annotation)
+            default = f" = {packed._field_defaults[field]!r}" if field in packed._field_defaults else ""
+            lines.append(f"    {field}: {annotation}{default}")
+    return HEADER + "\n".join(lines) + "\n"
 
 
 def stubs():
