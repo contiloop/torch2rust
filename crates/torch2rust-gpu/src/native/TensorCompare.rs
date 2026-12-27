@@ -65,6 +65,17 @@ pub(crate) fn clamp_kernel(
         super::elem::Dispatch::ClampScalar.check(iter.device(0), iter.common_dtype())?;
     }
     let compute = Elem::computed(iter.common_dtype(), "clamp")?;
+    // On Metal a single select followed by a bfloat store can write the scalar's
+    // half bits (0.25 becomes 2^-23). The two comparisons keep the conversion
+    // after both selects. An infinite opposite bound leaves NaNs and infinities alone.
+    if compute == Elem::BF16 && iter.device(0).is_mps() && let &[limit] = limits {
+        let bounds = if has_min {
+            [limit, Scalar::Double(f64::INFINITY)]
+        } else {
+            [Scalar::Double(f64::NEG_INFINITY), limit]
+        };
+        return elementwise(iter, compute, Compare::Clamp, &bounds);
+    }
     let op = match (has_min, has_max) {
         (true, true) => Compare::Clamp,
         (true, false) => Compare::ClampMin,

@@ -149,3 +149,21 @@ def test_normalize_nuclear_batched_none():
     with pytest.raises(type(expected.value)) as actual:
         torch2rust.nn.functional.normalize(torch2rust.ones(2, 3, 4), "nuc", None)
     assert str(actual.value) == str(expected.value)
+
+
+@pytest.mark.parametrize("op", ["clamp_min", "clamp_max"])
+def test_normalize_mps_scalar_limits(op):
+    if not all(m.mps.is_available() for m in (torch, torch2rust)):
+        pytest.skip("MPS unavailable")
+
+    def run(m, dtype, limit):
+        values = [-float("inf"), -0.5, 0., 0.125, 3., float("inf"), float("nan")]
+        x = m.tensor(values, device="mps", dtype=getattr(m, dtype))
+        return getattr(x, op)(limit).cpu().float()
+
+    # A half limit stored as bfloat16 can turn a small positive denominator into zero.
+    for dtype in ("float16", "bfloat16"):
+        for limit in (1e-12, 0.25):
+            expected = run(torch, dtype, limit)
+            actual = torch.from_numpy(run(torch2rust, dtype, limit).numpy())
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0, equal_nan=True)
