@@ -229,5 +229,67 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             ["initialize_parameters(Tensor input)"],
             initialize_linear
         ),
-    )
+    )?;
+    for (file, family) in [("batchnorm", "BatchNorm"), ("instancenorm", "InstanceNorm")] {
+        for rank in 1..=3 {
+            layer(
+                module,
+                file,
+                &format!("{family}{rank}d"),
+                "num_features",
+                binding!(Class, c"__init__", norm_signature, norm, ""),
+                binding!(
+                    Class,
+                    c"initialize_parameters",
+                    ["initialize_parameters(Tensor input)"],
+                    initialize_norm
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+// LazyInstanceNorm shares the defaults of LazyBatchNorm, including trainable affine parameters.
+fn norm_signature() -> String {
+    let start = signature_with::<nn::BatchNormOpts>("__init__(");
+    let bias = super::settings::default_of(nn::BatchNormOpts::default().bias);
+    format!("{}, *, PyObject* bias={bias})", start.trim_end_matches(')'))
+}
+
+fn norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    let factory = factory(r, 4)?;
+    let opts: nn::BatchNormOpts = super::settings::Options::read(r, 0)?;
+    let bias = r.truth(6)?;
+    // The eager constructor registers the counter and the optional parameter and buffer slots.
+    slf.getattr("cls_to_become")?.call_method(
+        "__init__",
+        (slf, 0, opts.eps, opts.momentum, false, opts.track_running_stats),
+        Some(&factory),
+    )?;
+    slf.setattr("affine", opts.affine)?;
+    if opts.affine {
+        init_weight(r, 4, bias)?;
+    }
+    if opts.track_running_stats {
+        let buffer = r.py().import("torch2rust._C")?.getattr("UninitializedBuffer")?;
+        for name in ["running_mean", "running_var"] {
+            slf.setattr(name, buffer.call((), Some(&factory))?)?;
+        }
+    }
+    hooks(slf)
+}
+
+fn initialize_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    if pending(slf)? {
+        let features: i64 = r.required(0)?.getattr("shape")?.get_item(1)?.extract()?;
+        slf.setattr("num_features", features)?;
+        for name in ["weight", "bias", "running_mean", "running_var"] {
+            materialize(slf, name, &[features])?;
+        }
+        slf.call_method0("reset_parameters")?;
+    }
+    Ok(r.py().None().into_bound(r.py()))
 }

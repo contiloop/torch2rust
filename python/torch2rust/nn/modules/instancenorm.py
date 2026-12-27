@@ -2,7 +2,7 @@
 """Instance normalization."""
 
 from ... import _C
-from ..._C._modules import InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, _InstanceNorm
+from ..._C._modules import InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, LazyInstanceNorm1d, LazyInstanceNorm2d, LazyInstanceNorm3d, _InstanceNorm
 
 
 def __getattr__(name):

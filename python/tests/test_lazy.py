@@ -55,3 +55,11 @@ def test_explicit_initialization_and_lazy_state():
         return initial, layer.weight, y, type(layer).__name__
 
     check_values(run(torch), run(torch2rust))
+
+
+@pytest.mark.parametrize("rank", [1, 2, 3])
+@pytest.mark.parametrize("family", ["BatchNorm", "InstanceNorm"])
+@pytest.mark.parametrize("options", [{}, {"bias": False}, {"affine": False}, {"track_running_stats": False}])
+def test_lazy_norm(rank, family, options):
+    args = (f"Lazy{family}{rank}d", (), options, (2, 3) + (2,) * rank)
+    check_values(exercise(torch, *args), exercise(torch2rust, *args))
