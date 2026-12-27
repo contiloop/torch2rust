@@ -375,3 +375,22 @@ def test_moving_the_model():
         return (weight.detach() - before).abs().sum().item() > 0
 
     same(run, works=True)
+
+
+@pytest.mark.parametrize("name", ["Adam", "AdamW"])
+def test_foreach_tensor_lr_after_group_edit(name):
+    def run(m):
+        p = m.nn.Parameter(m.ones(1))
+        cls = getattr(m.optim, name)
+        lr = m.tensor(0.125)
+        with pytest.raises(ValueError) as init_error:
+            cls([p], lr=lr, foreach=True)
+        opt = cls([p], lr=0.125, foreach=True)
+        opt.param_groups[0]["lr"] = lr
+        opt.step()
+        p.grad = m.ones_like(p)
+        with pytest.raises(RuntimeError) as step_error:
+            opt.step()
+        return str(init_error.value), str(step_error.value)
+
+    same(run, works=True)

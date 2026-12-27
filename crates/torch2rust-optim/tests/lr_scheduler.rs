@@ -419,3 +419,24 @@ fn zero_period_fails_on_the_first_update() {
         assert!(scheduler.try_step_epoch(opt.access(), Some(3)).is_err());
     }
 }
+
+#[test]
+fn zero_divisors_fail_only_when_the_scheduler_uses_them() {
+    let _turn = turn();
+    let mut opt = AnyOpt::new("SGD");
+    let mut constant = ConstantLR::new(opt.access(), 0.0, 2);
+    opt.step();
+    constant.step(opt.access());
+    assert!(constant.try_step(opt.access()).is_err());
+    constant.try_step_epoch(opt.access(), Some(2)).unwrap();
+    assert!(ConstantLR::try_new(opt.access(), 0.0, 2, 1).is_err());
+
+    let mut linear = LinearLR::new(opt.access(), 0.5, 1.0, 0);
+    let mut polynomial = PolynomialLR::new(opt.access(), 0, 1.0);
+    opt.step();
+    for scheduler in [&mut linear as &mut dyn LRScheduler, &mut polynomial] {
+        scheduler.step(opt.access());
+        assert!(scheduler.try_step_epoch(opt.access(), Some(2)).is_err());
+        assert!(scheduler.try_update_lr(opt.access(), Some(0)).is_err());
+    }
+}
