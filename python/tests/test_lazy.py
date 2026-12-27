@@ -83,3 +83,18 @@ def test_lazy_conv_errors(shape):
         run(torch)
     with pytest.raises(type(expected.value)):
         run(torch2rust)
+
+
+def test_lazy_device_transfer_before_materialization():
+    if not all(m.mps.is_available() for m in (torch, torch2rust)):
+        pytest.skip("MPS unavailable")
+
+    def run(m):
+        layer = m.nn.LazyBatchNorm2d().to("mps")
+        state = [(k, type(v).__name__, str(v.device)) for k, v in layer.state_dict().items()]
+        x = m.ones(2, 3, 2, 2, device="mps", requires_grad=True)
+        y = layer(x)
+        y.sum().backward()
+        return state, y, x.grad, list(layer.state_dict().values())
+
+    check_values(run(torch), run(torch2rust))
