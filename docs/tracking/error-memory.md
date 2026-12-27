@@ -1,0 +1,72 @@
+# Recurring errors and checks before a run
+
+Check the matching row before changing a kernel, generating reference calls or starting a GPU rental.
+When an error returns, add the new commit, the smallest failing call and the outcome of its regression test
+to the same row. Keep an unconfirmed cause open. The [hardware log](nvidia-runs.md) records the machines,
+coverage and cost of each run.
+
+## Checks that caught real errors
+
+| Symptom and smallest example | Cause and repair | How to check before going further |
+| --- | --- | --- |
+| A generated C test can read beyond its argument array for a tensor plus a list of tensors, as in `histogramdd`. | The list needs a length slot. Allocate and decode outputs in schema order (`619c424`). Compare the argument count with the generated wrapper before entering C (`67e34f1`). | Run `cargo test -p torch2rust-capi --test operators`. Check the generated counts for all overloads. The three histogram wrappers used 10, 9 and 10 slots. |
+| PyTorch 2.12.1 can crash on CPU `rrelu_with_noise.out` in training with input `[2, 3]` and output `[0]`. | The training kernel writes before resizing. Prepare a full output and validate both output and noise storage before dispatch (`6cd7b5f`, `5893ecb`). | Run [the buffer checks](../../tests/parity/test_reference_buffers.py) before generating any references. Never run the unsafe call to reproduce it. |
+| A single `float32` step separates two `float64` outputs for integer inputs. Examples include `atan(1)`, `atan2(3, 11)` and `asinh(10)`. | The operator computes in the promoted type before copying to `out`. Libraries can round differently. Keep the raw result unless rational bounds prove the other result closer (`cf2b008`, `51bb588`). | Run [the rounding proofs](../../tests/parity/test_atan_precision.py) and the C operators on x86-64 Linux as well as macOS. Preserve strides, types and errors. Check that a larger discrepancy still fails. |
+| A training test on `cuda:1` fails before its first loss. | The MNIST MLP expects a row of 784 pixels. Its test passed `[64, 1, 28, 28]`. Share the input builder with a CPU training step (`1e18f94`). | The NVIDIA trial runs [both training fixtures](../../python/tests/test_cuda_devices.py) on CPU. Check the full 20 MLP and 6 GPT steps on two GPUs. |
+| The Rust test sees CUDA but the C executable says CUDA was not compiled. | A CPU build can replace a shared library under the same Cargo target. Keep the CUDA library next to the matching test binaries as in [the bundle](../../tests/nvidia/build.sh). | The trial runs `bin/cuda.exe with` against the bundled library (`0792a22`). Check `ldd bin/mnist_steps.exe` if that fails. A CUDA startup warning must appear exactly once for the CUDA steps. Extra stderr still fails (`1d05b23`). |
+| A CUDA command job exits successfully but reports no GPU. | One test needs MPS. It printed the generic missing-GPU message even with both NVIDIA devices available. The command now names the missing backend (`1d05b23`). | Inspect `skipped_tests`, `no_comparisons`, `not_run` and the program logs. The [runner tests](../../tests/nvidia/test_jobs.py) also exercise a genuinely missing GPU and missing counts. |
+| Values match but sizes or strides differ on CUDA, including `unique_dim` and `nonzero_static.out`. | CUDA selects slices on their original axis. A resized nonzero output exposes the dimension-major buffer. Empty inputs and preallocated outputs take different paths (`a64f097`). | Exercise the interior axis, empty inverse, resized and preallocated outputs. Run `gpu_aten_ops.distinct_values`, `gpu_aten_ops.fixed_nonzero` and `gpu_aten_ops.variants`. |
+| Attention returns a tensor where PyTorch raises an error, or the reduced-precision result or its first gradient differs. | A singleton key axis can acquire stride zero when expanded. Flash attention rounds the shifted exponentials and uses the saved output for the gradient. Preserve double precision on the other paths (`ea69749`). | Run `gpu_ops.attentions` with both matrix implementations, `gpu_aten_ops.attentions` and `gpu_autograd_ops.attentions`. Keep the original mask and gradient weights. |
+
+## What repeated on NVIDIA
+
+The [previous run](nvidia-runs.md) at `a09eea1` retained job totals. Of its 37 jobs with differences,
+14 also reported differences at `7812662`. The other 23 ran comparisons with zero differences.
+The older record cannot identify individual calls. For example, `gpu_aten_ops.sorting` previously skipped
+all 150 calls. Its four later differences were the first evidence for those cases.
+
+| Jobs that failed in both runs | What to inspect first in the later log |
+| --- | --- |
+| `gpu_aten_ops.embeddings`, `overlaps`, `variants` in the same suite | Error kinds for embedding backward, sort outputs that share storage, and the size and stride of each result |
+| `gpu_ops.attentions`, `gpu_ops.normalizations` | Expanded mask strides, rounding before the value product, and reduced precision in group normalization |
+| `gpu_autograd_ops.attentions`, `convolutions`, `padding`, `poolings` in the same suite | First derivatives, layout, saved outputs and the order of reduced-precision accumulation |
+| `gpu_autograd_ops.gamma_functions`, `indexed_updates`, `variants` in the same suite | Forward derivatives of gamma functions and tensor-valued `index_fill` |
+| `gpu_autograd_ops.transcendental`, `gpu_autograd_ops.unary` | Second derivatives of `asinh` and `tanh`. A proof for a first derivative covers only that derivative. |
+
+Rerunning all 21 comparison jobs with differences at `7812662` reproduced **175 of 175** recorded call
+descriptions. This includes 43 differences on the separate path with matrix blocks disabled. The same
+recorded arguments can trigger different errors, so compare the failing stage and actual output before
+assigning a common cause. The gradients job for `bits` made zero comparisons.
+
+### Recheck after the repairs
+
+On `ea69749` the same 21 jobs compared 20,067 calls, with 350 skips. Five jobs cleared, including both
+matrix paths for attention. The two variant jobs each lost one `nonzero_static.out` difference.
+All 96 remaining differences matched earlier call descriptions. The scope grew by 18 test calls and one
+previously skipped call ran. Eight additional jobs had no differences. This was a targeted recheck.
+
+| Jobs with differences | Calls still different | Next check |
+| --- | ---: | --- |
+| `gpu_aten_ops.dropout_variants` | 15 | Compare generator state, mask, scale and result separately. |
+| `gpu_aten_ops.embeddings` | 10 | Compare the two backward error kinds for each dtype before inspecting values. |
+| `gpu_aten_ops.overlaps` and `gpu_aten_ops.sorting` | 8 + 4 | Check ties, values and indices separately, including shared output storage. |
+| `gpu_aten_ops.variants` and its path without matrix blocks | 13 + 13 | Group the same inputs by overload, error kind and output layout. |
+| `gpu_ops.normalizations` and `gpu_ops.prefix_scans` | 1 + 2 | Inspect group normalization and million-element half and bfloat16 cumulative sums. |
+| Gradient jobs for convolution, padding and pooling | 2 + 8 + 1 | Compare first derivatives with the original layout and gradient weights. |
+| Gradient jobs for gamma, indexed updates and variants | 12 + 2 + 1 | Compare forward derivatives, including in-place forms. |
+| Gradient jobs for transcendental and unary functions | 2 + 2 | Check the second derivative separately from the first. |
+
+## Comparing two runs
+
+Save `summary.json` and `differences.txt` from the same completed run together. Keep each commit in a
+separate folder. Run [compare_runs.py](../../tests/nvidia/compare_runs.py) with the earlier folder first.
+
+```sh
+.venv/bin/python tests/nvidia/compare_runs.py earlier/results later/results > repeated.md
+```
+
+The report matches the full job name and JSON call, including argument layouts and gradient selection.
+It counts duplicate calls only as many times as they appeared on both sides. It rejects a mismatch between
+the number of recorded calls and the summary. A missing job, a crash and a job without comparisons each
+have their own label. A job can change its inputs, so check the original reproducer before closing an issue.
+Record unresolved cases in [known problems](findings.md). Keep raw logs and access details out of this file.

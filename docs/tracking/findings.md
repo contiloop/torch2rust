@@ -6,12 +6,14 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 
 - **When:** a program switches on experimental CUDA. The [hardware runs](nvidia-runs.md) cover only parts
   of the code on RTX 3090 and RTX 3060 Ti cards. CUDA is off by default.
-- **Suffers:** on `a09eea1` the NVIDIA comparisons found differences in padding gradients, derivatives of
-  `igamma` and `igammac`, indexing and the second derivative of `asinh`, among others.
-- **Why not solved:** the repair builds and the new operators have yet to run together on NVIDIA hardware.
-  Check the changed references against the original calls and repeat the comparisons and training before
-  deciding whether to enable CUDA by default. Run `python/tests/test_cuda_devices.py` on two GPUs for
-  device visibility, transfers and training on the second device. The Mac recorder can only check commands.
+- **Suffers:** the targeted rerun on `ea69749` reproduced 96 differences in 16 jobs. These include
+  random masks, sorting, embedding errors, prefix sums and normalization. Forward derivatives of gamma
+  functions and `index_fill`, gradients of padding, convolution and pooling, and second derivatives of
+  `asinh` and `tanh` still differ. See [the breakdown](error-memory.md#what-repeated-on-nvidia).
+- **Why not solved:** a matching job and call description identifies a reproducer. The cause still needs
+  checking against the original device result in each case. The repaired attention, unique and fixed
+  nonzero groups passed on NVIDIA. Recheck the remaining groups, then run all comparisons and training on
+  the same build. The gradient group for `bits` has no comparisons. Document coverage separately.
 - **Known difference:** for integer `minimum` and `maximum` with narrower outputs, PyTorch CUDA converts
   the inputs before comparing them. torch2rust compares first. Inspect these cases and overlapping writes
   separately in the CUDA results.

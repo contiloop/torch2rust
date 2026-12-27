@@ -109,6 +109,14 @@ With no argument, the command runs all three and shares a build between them.
 ## Prepare a run on an NVIDIA GPU
 
 Only part of the experimental backend has run on NVIDIA hardware. Keep it off outside the tests.
+Review the [recurring errors](tracking/error-memory.md) and run the CPU checks before renting.
+
+```sh
+.venv/bin/python -m pytest -q -rs tests/parity tests/nvidia
+cargo xtask python --debug
+PYTHONPATH="$PWD/target/python-debug" .venv/bin/python -m pytest -q python/tests/test_cuda_devices.py::test_second_device_training_inputs_on_cpu
+```
+
 Run `gh workflow run nvidia.yml --ref BRANCH` or push to `nvidia/*`. Before renting, check the green run's commit
 and download its artifact on the Mac. In a fresh folder under the checkout, run
 
@@ -144,6 +152,10 @@ claiming coverage. A family that fails to print its counts fails the job. The se
 checks each move directly and reports its result as a program. Unsupported calls
 include the documented GPU exclusions and missing number types. The family logs name them. A mismatch fails the job
 and records the call. Exit 77 means no usable GPU. The workflow expects it only in `--dry` mode.
+Inspect `skipped_tests` for device-specific skips and pytest reasons. A selected job that skipped all
+its inputs or ran pytest without a passing test makes the run fail even if another job passed.
+An empty gradient family stays in `no_comparisons`. Keep the summary and differences
+together for [comparison with the previous run](tracking/error-memory.md#comparing-two-runs).
 Record real attempts, including incomplete ones, in [the run log](tracking/nvidia-runs.md).
 
 ## Measuring

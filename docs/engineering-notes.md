@@ -2,6 +2,9 @@
 
 Each item: what you see, why, what to do.
 
+Before generating calls or renting a GPU, use the [recurring errors and checks](tracking/error-memory.md).
+Add a reproducer and a regression check there when the same kind of error returns.
+
 ## Comparing with PyTorch
 
 - **PyTorch's own `float32` result is outside of the tolerance.** Its sums over many numbers lose digits: norms of 40,000
