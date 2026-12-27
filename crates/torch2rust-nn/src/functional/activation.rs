@@ -95,10 +95,15 @@ fn activation_scalar(input: &Tensor, v: f64) -> Scalar {
 }
 
 fn bounded(x: &Tensor, lo: f64, hi: f64) -> Result<Tensor> {
+    torch_check!(x.dtype() != ScalarType::Bool, "Bool inputs not supported for hardtanh");
+    torch_check_not_implemented!(
+        !x.dtype().is_complex_type(),
+        "hardtanh does not support complex inputs"
+    );
     let lo = activation_scalar(x, lo);
     let hi = activation_scalar(x, hi);
     let y = ops::where_scalarself::call(&ops::le_scalar::call(x, lo)?, lo, x)?;
-    ops::where_scalarself::call(&ops::ge_scalar::call(x, hi)?, hi, &y)
+    ops::where_scalarself::call(&ops::ge_scalar::call(&y, hi)?, hi, &y)
 }
 
 fn elu_impl(input: &Tensor, opts: EluOpts, scale: f64, input_scale: f64) -> Result<Tensor> {
@@ -122,6 +127,8 @@ fn log_one_plus_exp(x: &Tensor) -> Result<Tensor> {
 
 functions! {
     fn threshold, try_threshold, threshold_opts, try_threshold_opts(input: &Tensor, threshold: f64, value: f64; opts: InplaceOpts) {
+        torch_check_not_implemented!(input.dtype() != ScalarType::Bool && !input.dtype().is_complex_type(),
+            "threshold_cpu not implemented for '{:?}'", input.dtype());
         activation_result(input, opts.inplace, |x| {
             ops::where_scalarself::call(
                 &ops::le_scalar::call(x, activation_scalar(x, threshold))?,
@@ -210,10 +217,10 @@ functions! {
             "lambda must be in range [0, {max}] for input dtype {:?}, but found {l}",
             input.dtype()
         );
-        let y = ops::where_scalarother::call(
-            &ops::lt_scalar::call(input, (-l).into())?,
-            &input.try_add_scalar(l)?,
+        let y = ops::where_scalarself::call(
+            &ops::ge_scalar::call(input, (-l).into())?,
             0.into(),
+            &input.try_add_scalar(l)?,
         )?;
         ops::where_self::call(&ops::gt_scalar::call(input, l.into())?, &input.try_sub_scalar(l)?, &y)
     }
@@ -283,3 +290,33 @@ activation_fn!(prelu, try_prelu, (input, weight), {
     let slope = ops::reshape::call(weight, &shape)?;
     ops::where_self::call(&ops::gt_scalar::call(input, 0.into())?, input, &input.try_mul(&slope)?)
 });
+
+// The trailing underscore is part of the function name, as in nn.init.
+#[allow(non_snake_case, reason = "the suffix _opts follows an in-place name")]
+mod inplace_activations {
+    use super::*;
+
+    functions! {
+        fn elu_, try_elu_, elu__opts, try_elu__opts(input: &Tensor; opts: EluOpts) {
+            try_elu_opts(input, EluOpts {inplace:true, ..opts})
+        }
+        fn celu_, try_celu_, celu__opts, try_celu__opts(input: &Tensor; opts: CeluOpts) {
+            try_celu_opts(input, CeluOpts {inplace:true, ..opts})
+        }
+        fn hardtanh_, try_hardtanh_, hardtanh__opts, try_hardtanh__opts(input: &Tensor; opts: HardtanhOpts) {
+            // This direct operator does not run the Python wrapper's bounds check.
+            activation_result(input, true, |x| bounded(x,opts.min_val,opts.max_val))
+        }
+    }
+
+    pub fn threshold_(input: &Tensor, threshold: f64, value: f64) -> Tensor {
+        try_threshold_(input, threshold, value).unwrap_or_else(|e| panic!("{e}"))
+    }
+    pub fn try_threshold_(input: &Tensor, threshold: f64, value: f64) -> Result<Tensor> {
+        try_threshold_opts(input, threshold, value, InplaceOpts { inplace: true })
+    }
+    activation_fn!(selu_, try_selu_, (input), {
+        try_selu_opts(input, InplaceOpts { inplace: true })
+    });
+}
+pub use inplace_activations::*;

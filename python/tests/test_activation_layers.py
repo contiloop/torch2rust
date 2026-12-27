@@ -156,3 +156,25 @@ def test_prelu_shared(shape):
         return y, x.grad, layer.weight.grad
 
     same(shared, works=True)
+
+
+def test_shrink_nan_and_inplace_bounds():
+    def values(m):
+        x = m.tensor([float("nan"), -2.0, 0.0, 3.0])
+        f = m.nn.functional
+        return f.softshrink(x), f.hardshrink(x), f.hardtanh_(x.clone(), 2., 1.)
+
+    same(values, works=True)
+
+
+@pytest.mark.parametrize("name", ["hardtanh", "relu6", "threshold"])
+def test_boolean_error(name):
+    def call(m):
+        args = (0., 1.) if name == "threshold" else ()
+        return getattr(m.nn.functional, name)(m.ones(2, dtype=m.bool), *args)
+
+    with pytest.raises(RuntimeError) as expected:
+        call(torch)
+    with pytest.raises(type(expected.value)) as actual:
+        call(torch2rust)
+    assert type(expected.value) is type(actual.value)

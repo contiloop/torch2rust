@@ -46,7 +46,7 @@ fn prelu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn hardtanh_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let input = r.tensor(0)?;
     let opts = HardtanhOpts { min_val: r.get(1)?, max_val: r.get(2)?, inplace: true };
-    r.call(|| functional::try_hardtanh_opts(&input, opts))
+    r.call(|| functional::try_hardtanh__opts(&input, opts))
 }
 
 macro_rules! unary_activation {
@@ -63,7 +63,7 @@ unary_activation!(tanhshrink, try_tanhshrink);
 
 fn selu_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let x = r.tensor(0)?;
-    r.call(|| functional::try_selu_opts(&x, InplaceOpts { inplace: true }))
+    r.call(|| functional::try_selu_(&x))
 }
 
 macro_rules! inplace_elu {
@@ -75,8 +75,8 @@ macro_rules! inplace_elu {
         }
     };
 }
-inplace_elu!(elu_, try_elu_opts);
-inplace_elu!(celu_, try_celu_opts);
+inplace_elu!(elu_, try_elu__opts);
+inplace_elu!(celu_, try_celu__opts);
 
 fn activation_bindings() -> Vec<&'static Binding> {
     macro_rules! activation {
