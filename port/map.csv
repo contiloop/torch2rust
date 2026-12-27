@@ -604,15 +604,15 @@ aten/src/ATen/native/Activation.cpp,partial,crates/torch2rust-aten/src/ATen/nati
 aten/src/ATen/native/Activation.h,partial,crates/torch2rust-aten/src/ATen/native/Activation.rs,kernels of unselected operators
 aten/src/ATen/native/AdaptiveAveragePooling.cpp,ported,crates/torch2rust-aten/src/ATen/native/AdaptiveAveragePooling.rs,
 aten/src/ATen/native/AdaptiveAveragePooling3d.cpp,merged,crates/torch2rust-aten/src/ATen/native/AdaptiveAveragePooling.rs,
-aten/src/ATen/native/AdaptiveMaxPooling2d.cpp,todo,,
-aten/src/ATen/native/AdaptiveMaxPooling3d.cpp,todo,,
+aten/src/ATen/native/AdaptiveMaxPooling2d.cpp,ported,crates/torch2rust-aten/src/ATen/native/AdaptiveMaxPooling2d.rs,
+aten/src/ATen/native/AdaptiveMaxPooling3d.cpp,merged,crates/torch2rust-aten/src/ATen/native/AdaptiveMaxPooling2d.rs,
 aten/src/ATen/native/AdaptivePooling.h,merged,crates/torch2rust-aten/src/ATen/native/Pool.rs,
 aten/src/ATen/native/AffineGridGenerator.cpp,todo,,
 aten/src/ATen/native/AmpKernels.cpp,todo,,
 aten/src/ATen/native/AmpKernels.h,todo,,
 aten/src/ATen/native/AutogradComposite.cpp,partial,crates/torch2rust-aten/src/ATen/native/TensorShape.rs,_fw_primal _make_dual _unpack_dual _new_zeros_with_same_feature_meta _has_same_storage_numel
 aten/src/ATen/native/AveragePool2d.cpp,ported,crates/torch2rust-aten/src/ATen/native/AveragePool2d.rs,
-aten/src/ATen/native/AveragePool3d.cpp,todo,,
+aten/src/ATen/native/AveragePool3d.cpp,ported,crates/torch2rust-aten/src/ATen/native/AveragePool3d.rs,
 aten/src/ATen/native/BatchLinearAlgebra.cpp,partial,crates/torch2rust-aten/src/ATen/native/BatchLinearAlgebra.rs,_spsolve sparse triangular_solve
 aten/src/ATen/native/BatchLinearAlgebra.h,merged,crates/torch2rust-aten/src/ATen/native/BatchLinearAlgebra.rs,
 aten/src/ATen/native/BatchLinearAlgebraKernel.cpp,ported,crates/torch2rust-cpu/src/native/BatchLinearAlgebraKernel.rs,
@@ -647,7 +647,7 @@ aten/src/ATen/native/Cross.cpp,ported,crates/torch2rust-aten/src/ATen/native/Cro
 aten/src/ATen/native/Cross.h,merged,crates/torch2rust-aten/src/ATen/native/Cross.rs,
 aten/src/ATen/native/DilatedConvolutionUtils.h,replaced,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
 aten/src/ATen/native/DilatedMaxPool2d.cpp,ported,crates/torch2rust-aten/src/ATen/native/DilatedMaxPool2d.rs,
-aten/src/ATen/native/DilatedMaxPool3d.cpp,todo,,
+aten/src/ATen/native/DilatedMaxPool3d.cpp,ported,crates/torch2rust-aten/src/ATen/native/DilatedMaxPool3d.rs,
 aten/src/ATen/native/DispatchStub.cpp,replaced,crates/torch2rust-aten/src/ATen/backend.rs,
 aten/src/ATen/native/DispatchStub.h,replaced,crates/torch2rust-aten/src/ATen/backend.rs,
 aten/src/ATen/native/Distance.cpp,partial,crates/torch2rust-aten/src/ATen/native/Distance.rs,cosine_similarity
@@ -729,7 +729,7 @@ aten/src/ATen/native/PixelShuffle.h,todo,,
 aten/src/ATen/native/PointwiseOps.cpp,ported,crates/torch2rust-aten/src/ATen/native/PointwiseOps.rs,
 aten/src/ATen/native/PointwiseOps.h,ported,crates/torch2rust-aten/src/ATen/native/PointwiseOps.rs,
 aten/src/ATen/native/Pool.h,ported,crates/torch2rust-aten/src/ATen/native/Pool.rs,
-aten/src/ATen/native/Pooling.cpp,partial,crates/torch2rust-aten/src/ATen/native/Pooling.rs,adaptive maximum and three-dimensional pooling
+aten/src/ATen/native/Pooling.cpp,ported,crates/torch2rust-aten/src/ATen/native/Pooling.rs,
 aten/src/ATen/native/Pow.cpp,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
@@ -7053,12 +7053,12 @@ torch/nn/modules/fold.py,todo,,
 torch/nn/modules/instancenorm.py,todo,,
 torch/nn/modules/lazy.py,todo,,
 torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bilinear LazyLinear
-torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d MultiLabelMarginLoss MultiMarginLoss TripletMarginWithDistanceLoss CTCLoss
+torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce CTCLoss
 torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
 torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
 torch/nn/modules/pixelshuffle.py,todo,,
-torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,poolings over one and three dimensions MaxUnpool FractionalMaxPool LPPool AdaptiveMaxPool return_indices
+torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,MaxUnpool FractionalMaxPool LPPool
 torch/nn/modules/rnn.py,partial,crates/torch2rust-nn/src/modules/rnn.rs,serialization helpers
 torch/nn/modules/sparse.py,partial,crates/torch2rust-nn/src/modules/sparse.rs,sparse gradients EmbeddingBag
 torch/nn/modules/transformer.py,partial,crates/torch2rust-nn/src/modules/transformer.rs,nested tensors as inputs
@@ -7245,9 +7245,9 @@ torch/optim/adamw.py,ported,crates/torch2rust-optim/src/adamw.rs,
 torch/optim/asgd.py,partial,crates/torch2rust-optim/src/asgd.rs,graph capture
 torch/optim/lbfgs.py,todo,,
 torch/optim/lr_scheduler.py,ported,crates/torch2rust-optim/src/lr_scheduler.rs,
-torch/optim/nadam.py,todo,,
+torch/optim/nadam.py,partial,crates/torch2rust-optim/src/nadam.rs,graph capture
 torch/optim/optimizer.py,partial,crates/torch2rust-optim/src/optimizer.rs,capturable differentiable tensors as options and in Rust what only the Python package has: hooks __repr__ state that belongs to no parameter
-torch/optim/radam.py,todo,,
+torch/optim/radam.py,partial,crates/torch2rust-optim/src/radam.rs,graph capture
 torch/optim/rmsprop.py,partial,crates/torch2rust-optim/src/rmsprop.rs,standalone functional API graph capture sparse gradients
 torch/optim/rprop.py,partial,crates/torch2rust-optim/src/rprop.rs,graph capture
 torch/optim/sgd.py,partial,crates/torch2rust-optim/src/sgd.rs,differentiable a tensor as lr or weight_decay sparse gradients grad_scale

@@ -222,7 +222,11 @@ fn optimizers_have_the_options_of_pytorch() {
     for case in &suite.cases {
         // The Rust steps suite compares these optimizers, which have no C constructor.
         // Leave unknown names to the exhaustive dispatch below.
-        if let Some(name @ ("Adagrad" | "RMSprop" | "Adadelta")) = case.args["name"].as_str() {
+        if let Some(
+            name @ ("Adagrad" | "RMSprop" | "Adadelta" | "Adamax" | "ASGD" | "Rprop" | "NAdam"
+            | "RAdam"),
+        ) = case.args["name"].as_str()
+        {
             println!("skipped {}: no C optimizer constructor for {name}", case.name);
             continue;
         }

@@ -1531,6 +1531,53 @@ t2r_status t2r_adaptive_avg_pool3d_backward_grad_input(
     const t2r_tensor* grad_output, const t2r_tensor* self, t2r_tensor* grad_input);
 
 /**
+ * adaptive_max_pool1d(Tensor self, int[1] output_size) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_adaptive_max_pool1d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
+ * adaptive_max_pool2d.out(Tensor self, int[2] output_size, *, Tensor(a!) out,
+ *     Tensor(b!) indices) -> (Tensor(a!), Tensor(b!))
+ *
+ * Changes `out` and `indices`.
+ */
+t2r_status t2r_adaptive_max_pool2d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len, t2r_tensor* out,
+    t2r_tensor* indices);
+
+/**
+ * adaptive_max_pool2d(Tensor self, int[2] output_size) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_adaptive_max_pool2d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
+ * adaptive_max_pool3d.out(Tensor self, int[3] output_size, *, Tensor(a!) out,
+ *     Tensor(b!) indices) -> (Tensor(a!), Tensor(b!))
+ *
+ * Changes `out` and `indices`.
+ */
+t2r_status t2r_adaptive_max_pool3d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len, t2r_tensor* out,
+    t2r_tensor* indices);
+
+/**
+ * adaptive_max_pool3d(Tensor self, int[3] output_size) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_adaptive_max_pool3d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_tensor** result0, t2r_tensor** result1);
+
+/**
  * add.Tensor(Tensor self, Tensor other, *, Scalar alpha=1) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2460,6 +2507,31 @@ t2r_status t2r_avg_pool2d_out(
  * `divisor_override` can be NULL, which is None. Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_avg_pool2d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    t2r_bool ceil_mode, t2r_bool count_include_pad, const int64_t* divisor_override,
+    t2r_tensor** result);
+
+/**
+ * avg_pool3d.out(Tensor self, int[3] kernel_size, int[3] stride=[], int[3] padding=0,
+ *     bool ceil_mode=False, bool count_include_pad=True, int? divisor_override=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `divisor_override` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_avg_pool3d_out(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    t2r_bool ceil_mode, t2r_bool count_include_pad, const int64_t* divisor_override,
+    t2r_tensor* out);
+
+/**
+ * avg_pool3d(Tensor self, int[3] kernel_size, int[3] stride=[], int[3] padding=0,
+ *     bool ceil_mode=False, bool count_include_pad=True, int? divisor_override=None) -> Tensor
+ *
+ * `divisor_override` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_avg_pool3d(
     const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
     const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
     t2r_bool ceil_mode, t2r_bool count_include_pad, const int64_t* divisor_override,
@@ -9710,6 +9782,29 @@ t2r_status t2r_max_pool1d_with_indices(
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_max_pool2d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode, t2r_tensor** result);
+
+/**
+ * max_pool2d_backward(Tensor grad_output, Tensor self, int[2] kernel_size, int[2] stride=[],
+ *     int[2] padding=0, int[2] dilation=1, bool ceil_mode=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_max_pool2d_backward(
+    const t2r_tensor* grad_output, const t2r_tensor* self, const int64_t* kernel_size,
+    size_t kernel_size_len, const int64_t* stride, size_t stride_len, const int64_t* padding,
+    size_t padding_len, const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode,
+    t2r_tensor** result);
+
+/**
+ * max_pool3d(Tensor self, int[3] kernel_size, int[3] stride=[], int[3] padding=0,
+ *     int[3] dilation=1, bool ceil_mode=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_max_pool3d(
     const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
     const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
     const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode, t2r_tensor** result);
