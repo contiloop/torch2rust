@@ -47,7 +47,9 @@ fn formulas() -> (BTreeSet<String>, BTreeSet<String>) {
 }
 
 /// The arguments that got a gradient in the suite.
-fn compared() -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+fn compared(
+    rejected: &mut BTreeSet<String>,
+) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
     let mut result = complex_gradients();
     let mut second: BTreeSet<_> =
         result.iter().map(|x| x.split_once(':').unwrap().0.to_owned()).collect();
@@ -62,6 +64,16 @@ fn compared() -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
                 || (case.name == "variants" && !common::gradients::exists(call))
             {
                 continue;
+            }
+            // Count an unsupported derivative only after comparing the actual
+            // error with PyTorch for that argument alone. A missing case still fails.
+            if matches!(op, "_cdist_backward" | "_pdist_backward" | "geqrf")
+                && record["first"]["error"] == "NotImplementedError"
+                && record["first"]["message"]
+                    == format!("the derivative for '{op}' is not implemented.")
+                && let Some([arg]) = call["requires_grad"].as_array().map(Vec::as_slice)
+            {
+                rejected.insert(format!("{op}: {}", arg.as_str().unwrap()));
             }
             if record.get("second").is_some() {
                 second.insert(op.to_owned());
@@ -98,7 +110,9 @@ fn compared() -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
 #[test]
 fn every_formula_is_compared_with_pytorch() {
     let (formulas, required_forward) = formulas();
-    let (compared, second, forward) = compared();
+    let mut rejected = BTreeSet::new();
+    let (compared, second, forward) = compared(&mut rejected);
+    println!("Verified errors for unsupported derivatives: {rejected:?}");
     println!("{} formulas", formulas.len());
     let expected = [
         // These two formulas raise NotImplementedError. The distributions and dropout_variants
@@ -157,12 +171,14 @@ fn every_formula_is_compared_with_pytorch() {
         "_scaled_dot_product_efficient_attention: value",
         "_scaled_dot_product_efficient_attention: attn_bias",
     ];
-    let missing: Vec<_> =
-        formulas.difference(&compared).filter(|x| !expected.contains(&x.as_str())).collect();
+    let missing: Vec<_> = formulas
+        .difference(&compared)
+        .filter(|x| !expected.contains(&x.as_str()) && !rejected.contains(*x))
+        .collect();
     assert!(missing.is_empty(), "{} are missing: {missing:#?}", missing.len());
     let operators: BTreeSet<_> = formulas
         .iter()
-        .filter(|arg| !expected.contains(&arg.as_str()))
+        .filter(|arg| !expected.contains(&arg.as_str()) && !rejected.contains(*arg))
         .map(|x| x.split_once(':').unwrap().0.to_owned())
         .collect();
     let missing: Vec<_> = operators.difference(&second).collect();

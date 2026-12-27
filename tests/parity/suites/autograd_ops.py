@@ -345,6 +345,12 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         calls = list(choose(calls))
+        if name == "distances":
+            # A single failure for a whole argument list cannot establish which
+            # partial derivatives PyTorch refuses. Check each input on its own.
+            for call in calls.copy():
+                if call["op"] in ("_cdist_backward", "_pdist_backward"):
+                    calls.extend(call | {"requires_grad": [arg]} for arg in call["requires_grad"])
         if reduced:
             mixed = list(scalar_tensor_calls(calls)) if forward_ad else []
             calls.extend(list(reduced_calls(calls)))
