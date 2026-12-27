@@ -3,6 +3,8 @@
 //! Settings of the whole program, and questions about types and objects: the parts of `torch` that
 //! `torch/__init__.py` and `torch/csrc/Module.cpp` have.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use crate::binding::Object;
 use crate::dtype::{PyDtype, unpack_dtype, wrap_dtype};
 use crate::exceptions::{OrRaise, without_gil};
@@ -15,6 +17,40 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use torch2rust::{ScalarType, Tensor};
 use torch2rust_aten::{PrintOpts, get_printoptions as printoptions};
+
+// This preference is process-wide. The current kernels retain full float32 precision.
+static MATMUL_PRECISION: AtomicU8 = AtomicU8::new(0);
+const PRECISIONS: [&str; 3] = ["highest", "high", "medium"];
+
+#[pyfunction]
+fn get_float32_matmul_precision() -> &'static str {
+    PRECISIONS[MATMUL_PRECISION.load(Ordering::Relaxed) as usize]
+}
+
+#[pyfunction]
+fn set_float32_matmul_precision(precision: &Bound<'_, PyAny>) -> PyResult<()> {
+    let text = if let Ok(bytes) = precision.cast::<pyo3::types::PyBytes>() {
+        String::from_utf8_lossy(bytes.as_bytes()).into_owned()
+    } else if precision.is_instance_of::<PyString>() {
+        precision.extract::<String>()?
+    } else {
+        return Err(PyRuntimeError::new_err(format!(
+            "set_float32_matmul_precision expects a str, but got {}",
+            type_name(precision)
+        )));
+    };
+    if let Some(index) = PRECISIONS.iter().position(|&name| name == text) {
+        MATMUL_PRECISION.store(index as u8, Ordering::Relaxed);
+        Ok(())
+    } else {
+        crate::exceptions::warn(
+            precision.py(),
+            &format!(
+                "{text} is not one of 'highest', 'high', or 'medium'; the currentsetFloat32MatmulPrecision call has no effect."
+            ),
+        )
+    }
+}
 
 fn dtype_argument(object: &Bound<'_, PyAny>) -> PyResult<ScalarType> {
     unpack_dtype(object).ok_or_else(|| {
@@ -273,6 +309,8 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(is_complex, module)?)?;
     module.add_function(wrap_pyfunction!(is_inference, module)?)?;
     module.add_function(wrap_pyfunction!(typename, module)?)?;
+    module.add_function(wrap_pyfunction!(get_float32_matmul_precision, module)?)?;
+    module.add_function(wrap_pyfunction!(set_float32_matmul_precision, module)?)?;
     module.add_function(wrap_pyfunction!(get_default_dtype, module)?)?;
     module.add_function(wrap_pyfunction!(set_default_dtype, module)?)?;
     module.add_function(wrap_pyfunction!(set_warn_always, module)?)?;

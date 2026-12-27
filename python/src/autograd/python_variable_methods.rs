@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   partial tools/autograd/templates/python_variable_methods.cpp (missing: names, new, type, set_, mtia, xpu, ipu, module_load, __div__)
-//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, stft, istft, lu, names, sparse tensors, register_post_accumulate_grad_hook)
+//   partial torch/_tensor.py (missing: index, reinforce, share_memory_, module_load, stft, istft, names, sparse tensors, register_post_accumulate_grad_hook)
 
 //! The methods of tensors that the original writes by hand.
 
@@ -746,6 +746,26 @@ pub fn bindings() -> Vec<&'static Binding> {
         binding!(Tensor, c"retain_grad", ["retain_grad()"], retain_grad),
         binding!(Tensor, c"short", ["short(*, MemoryFormat? memory_format=None)"], short),
         binding!(Tensor, c"size", ["size(int64_t? dim=None)", "size(Dimname dim)"], size),
+        binding!(
+            Tensor,
+            c"eig",
+            ["eig(PyObject* eigenvectors=False)"],
+            crate::functional::removed::eig
+        ),
+        binding!(
+            Tensor,
+            c"symeig",
+            ["symeig(PyObject* eigenvectors=False)"],
+            crate::functional::removed::symeig
+        ),
+        binding!(Tensor, c"solve", ["solve(PyObject* other)"], crate::functional::removed::solve),
+        binding!(Tensor, c"lstsq", ["lstsq(PyObject* other)"], crate::functional::removed::lstsq),
+        binding!(
+            Tensor,
+            c"lu",
+            ["lu(bool pivot=True, bool get_infos=False)"],
+            crate::functional::tensor_lu
+        ),
         binding!(Tensor, c"split", ["split(PyObject* split_size, int64_t dim=0)"], split),
         binding!(Tensor, c"storage_offset", ["storage_offset()"], storage_offset),
         binding!(Tensor, c"stride", ["stride(int64_t? dim=None)", "stride(Dimname dim)"], stride),

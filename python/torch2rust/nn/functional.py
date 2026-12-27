@@ -31,6 +31,7 @@ from .._C._nn_functional import (
     feature_alpha_dropout,
     embedding,
     group_norm,
+    grouped_mm,
     interpolate,
     l1_loss,
     layer_norm,

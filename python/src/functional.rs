@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/functional.py (missing: align_tensors, cdist, chain_matmul, istft, lu, pca_lowrank, stft, svd_lowrank, tensordot)
+//   partial torch/functional.py (missing: align_tensors, istft, pca_lowrank, stft, svd_lowrank)
 
 //! Functions of `torch` that the original writes in Python around an operator.
 
@@ -15,6 +15,9 @@ use pyo3::types::{PyList, PyString, PyTuple};
 use torch2rust::{Scalar, Tensor};
 use torch2rust_aten::ops;
 use torch2rust_c10::DimVector;
+
+#[path = "_linalg_utils.rs"]
+pub(crate) mod removed;
 
 include!("functional/pointwise.rs");
 include!("functional/reductions.rs");
@@ -65,5 +68,5 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         functional.add(binding.name(), binding.function(module.py(), "torch2rust.functional")?)?;
     }
     add_shape_functions(&functional)?;
-    add_einsum(&functional)
+    add_linalg_functions(&functional)
 }

@@ -2,6 +2,7 @@
 """Linear algebra."""
 
 from .. import _C
+from .._C._functional import common_notes
 from .._C import _LinAlgError as LinAlgError
 from .._C._linalg import (
     linalg_cholesky as cholesky,

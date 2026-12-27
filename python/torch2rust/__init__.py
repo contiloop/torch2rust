@@ -25,6 +25,7 @@ from ._C import (
     enable_grad,
     finfo,
     get_default_dtype,
+    get_float32_matmul_precision,
     get_default_device,
     get_device,
     get_device_module,
@@ -54,6 +55,7 @@ from ._C import (
     save,
     seed,
     set_default_dtype,
+    set_float32_matmul_precision,
     set_default_device,
     set_warn_always,
     set_grad_enabled,
@@ -77,7 +79,7 @@ for _name, _value in vars(_C._VariableFunctions).items():
 
 del _name, _value
 
-from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, meshgrid, einsum, norm, split, unique, unique_consecutive, unravel_index  # noqa: E402
+from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, cdist, chain_matmul, lu, meshgrid, einsum, norm, tensordot, split, unique, unique_consecutive, unravel_index  # noqa: E402
 
 _sys.meta_path.append(_C._missing_modules)
 
