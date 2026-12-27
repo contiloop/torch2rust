@@ -48,13 +48,13 @@ previously skipped call ran. Eight additional jobs had no differences. This was 
 | Jobs with differences | Calls still different | Next check |
 | --- | ---: | --- |
 | `gpu_aten_ops.dropout_variants` | 15 | Compare generator state, mask, scale and result separately. |
-| `gpu_aten_ops.embeddings` | 10 | Compare the two backward error kinds for each dtype before inspecting values. |
-| `gpu_aten_ops.overlaps` and `gpu_aten_ops.sorting` | 8 + 4 | Check ties, values and indices separately, including shared output storage. |
+| `gpu_aten_ops.embeddings` | 10 | All ten have empty indices of shape `[0]` or `[2, 0]` and `scale_grad_by_freq=True`. The first log shows PyTorch raising `AcceleratorError` and Rust returning zeros. Check both backward operators. |
+| `gpu_aten_ops.overlaps` and `gpu_aten_ops.sorting` | 8 + 4 | Separate stable sort into shared output storage from tie order. In one descending bool sort both sides returned the same values, with indices `[0, 1, 2]` and `[0, 2, 1]`. |
 | `gpu_aten_ops.variants` and its path without matrix blocks | 13 + 13 | Group the same inputs by overload, error kind and output layout. |
-| `gpu_ops.normalizations` and `gpu_ops.prefix_scans` | 1 + 2 | Inspect group normalization and million-element half and bfloat16 cumulative sums. |
-| Gradient jobs for convolution, padding and pooling | 2 + 8 + 1 | Compare first derivatives with the original layout and gradient weights. |
-| Gradient jobs for gamma, indexed updates and variants | 12 + 2 + 1 | Compare forward derivatives, including in-place forms. |
-| Gradient jobs for transcendental and unary functions | 2 + 2 | Check the second derivative separately from the first. |
+| `gpu_ops.normalizations` and `gpu_ops.prefix_scans` | 1 + 2 | Inspect bfloat16 group normalization on `[2, 4, 5]` with two groups and million-element half and bfloat16 cumulative sums. |
+| Gradient jobs for convolution, padding and pooling | 2 + 8 + 1 | Keep the first derivative weights and layout. The average pool uses float64, strides `[42, 1, 6, 2]`, padding `[0, 1]` and divisor 3. |
+| Gradient jobs for gamma, indexed updates and variants | 12 + 2 + 1 | Check forward-mode errors for half and bfloat16 gamma functions. The tensor-valued `index_fill` cases use indices `[-1, 2]` on axis 1 of a `[2, 4]` tensor. |
+| Gradient jobs for transcendental and unary functions | 2 + 2 | Check half second derivatives on the original views. The logged `asinh` input has strides `[7, 2]` and offset 1. The `tanh` input has strides `[1, 2, 1, 1]`. |
 
 ## Comparing two runs
 
