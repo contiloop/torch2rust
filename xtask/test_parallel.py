@@ -158,3 +158,85 @@ def test_training_can_be_shared_without_building_the_same_example_twice(tmp_path
     assert plan(["training-python"], tmp_path) == [jobs[2]]
     with pytest.raises(ValueError):
         plan(["training", "training-rust"], tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux child subreaper")
+@pytest.mark.parametrize("outcome", ["0", "7", "SIGINT", "SIGHUP", "SIGTERM"])
+def test_separate_session_is_reaped_before_return(tmp_path, outcome):
+    import os
+    import signal
+    import subprocess
+    import time
+    from pathlib import Path
+
+    # Keep an unrelated child of execute's caller alive throughout cleanup.
+    launcher = """
+import subprocess, sys
+from pathlib import Path
+from parallel import execute, plan
+folder = Path(sys.argv[1])
+job, = plan(["rust"], folder)
+job.argv = [sys.executable, "-c", *sys.argv[2:]]
+other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+try:
+    print(execute([job], [1], folder))
+    assert other.poll() is None
+finally:
+    other.kill()
+    other.wait()
+"""
+    parent = """
+import subprocess, sys, time
+from pathlib import Path
+subprocess.Popen([sys.executable, "-c", *sys.argv[1:]], start_new_session=True)
+while not (Path(sys.argv[3]) / "pid").exists():
+    time.sleep(.01)
+if sys.argv[2].isdigit():
+    sys.exit(int(sys.argv[2]))
+time.sleep(30)
+"""
+    worker = """
+import os, signal, sys, time
+from pathlib import Path
+folder = Path(sys.argv[2])
+if sys.argv[1] == "SIGTERM":
+    signal.signal(signal.SIGTERM, lambda *_: (folder / "term").touch())
+(folder / "starting").write_text(str(os.getpid()))
+(folder / "starting").rename(folder / "pid")
+deadline = time.monotonic() + 30
+while not (folder / "cleanup").exists() and time.monotonic() < deadline:
+    time.sleep(.05)
+"""
+    proc = subprocess.Popen([sys.executable, "-c", launcher, str(tmp_path), parent,
+                             worker, outcome, str(tmp_path)], cwd=Path(__file__).parent,
+                            stdout=subprocess.PIPE, text=True)
+
+    def ready(name):
+        deadline = time.monotonic() + 10
+        while not (tmp_path / name).exists():
+            assert time.monotonic() < deadline and proc.poll() is None
+            time.sleep(.02)
+
+    try:
+        ready("pid")
+        pid = int((tmp_path / "pid").read_text())
+        if outcome.isdigit():
+            code = int(outcome)
+        else:
+            sig = getattr(signal, outcome)
+            code = 128 + sig
+            proc.send_signal(sig)
+            if sig == signal.SIGTERM:
+                ready("term")
+                proc.send_signal(signal.SIGHUP)
+        output, _ = proc.communicate(timeout=12)
+        assert proc.returncode == 0
+        assert output.splitlines()[-1] == str({"rust": code} if code else {})
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    finally:
+        # Let a leaked worker exit without signalling a possibly recycled PID.
+        (tmp_path / "cleanup").touch()
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=12)

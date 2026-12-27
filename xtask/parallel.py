@@ -18,6 +18,8 @@ TRAINING = ("training-rust", "training-c", "training-python")
 EXTRA = ("training", *TRAINING, "linking", "cuda-build", "cuda-test")
 DISK_PER_BUILD = 15
 RESERVE = 4
+CANCEL_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+LINUX = sys.platform.startswith("linux")
 
 
 def limits(group, cpus, memory):
@@ -135,10 +137,81 @@ def environment(job, workers):
     return env
 
 
+def drain(children, leader):
+    # Only this single-threaded supervisor reaps these children. Between reading
+    # their IDs and signalling them, even a child that exits retains its PID.
+    # Each exit can transfer another generation to us, including new sessions.
+    deadline = time.monotonic() + 5
+    notified = set()
+    while True:
+        try:
+            while True:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+                if not pid:
+                    break
+                notified.discard(pid)
+                if pid == leader.pid:
+                    leader.returncode = os.waitstatus_to_exitcode(status)
+        except ChildProcessError:
+            return
+        now = time.monotonic()
+        if now >= deadline + 5:
+            raise TimeoutError("job descendants remain after SIGKILL")
+        sig = signal.SIGKILL if now >= deadline else signal.SIGTERM
+        for pid in map(int, children.read_text().split()):
+            if sig == signal.SIGTERM and pid in notified:
+                continue
+            try:
+                os.kill(pid, sig)
+                notified.add(pid)
+            except ProcessLookupError:
+                pass
+        time.sleep(.02)
+
+
+def supervise(argv):
+    """Own one job's orphans without adopting children of other jobs or the caller."""
+    import ctypes
+
+    interrupted = []
+    for sig in CANCEL_SIGNALS:
+        signal.signal(sig, lambda sig, frame: interrupted.append(sig))
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    # Refuse to launch if procfs reports IDs in a different PID namespace
+    # or the kernel lacks the children file or PR_SET_CHILD_SUBREAPER.
+    children = Path("/proc/thread-self/children")
+    if int(os.readlink("/proc/self")) != os.getpid() or children.read_text().strip():
+        raise RuntimeError("expected a matching procfs and no existing children")
+    PR_SET_CHILD_SUBREAPER = 36
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, ctypes.c_ulong(1)) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, f"PR_SET_CHILD_SUBREAPER: {os.strerror(error)}")
+    if interrupted:
+        return 128 + interrupted[0]
+    try:
+        leader = subprocess.Popen(argv, start_new_session=True)
+    except OSError as error:
+        print(f"failed to start: {error}", file=sys.stderr)
+        return 127
+    try:
+        while not interrupted and leader.poll() is None:
+            time.sleep(.05)
+    finally:
+        drain(children, leader)
+    if interrupted:
+        return 128 + interrupted[0]
+    code = leader.returncode
+    return code if code >= 0 else 128 - code
+
+
 def start(job, workers, logs):
     env = environment(job, workers)
+    argv = job.argv
+    if LINUX:
+        argv = [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--supervise", *argv]
     with (logs / f"{job.name}.log").open("w") as output:
-        return subprocess.Popen(job.argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+        return subprocess.Popen(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
 
 
@@ -156,6 +229,15 @@ def send_group(pid, sig):
 
 
 def stop(children):
+    if LINUX:
+        # Give each supervisor time to finish its own bounded TERM/KILL loop.
+        for child in children:
+            child.terminate()
+        for child in children:
+            code = child.wait()
+            if code not in (0, -signal.SIGTERM, 128 + signal.SIGTERM):
+                print(f"supervisor {child.pid} exit {code}, check the job log", file=sys.stderr)
+        return
     # The leader can exit before its compiler or a Python worker.
     pending = [child for child in children if send_group(child.pid, signal.SIGTERM)]
     deadline = time.monotonic() + 5
@@ -184,7 +266,7 @@ def execute(jobs, budgets, logs, space=None):
         # also clears SIG_IGN inherited from a non-interactive background shell on exec.
         interrupted.append(sig)
 
-    previous = {sig: signal.signal(sig, cancel) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    previous = {sig: signal.signal(sig, cancel) for sig in CANCEL_SIGNALS}
     try:
         while (waiting or running) and not interrupted:
             while waiting and free and not interrupted:
@@ -212,13 +294,13 @@ def execute(jobs, budgets, logs, space=None):
                 code = child.poll()
                 if code is None:
                     continue
-                if send_group(child.pid, 0):
+                if not LINUX and send_group(child.pid, 0):
                     stop([child])
                 name, workers, started = running.pop(child)
                 free.append(workers)
                 print(f"{name} exit {code} in {time.monotonic() - started:.1f}s", flush=True)
-                if code:
-                    failed[name] = code
+                if code or interrupted:
+                    failed[name] = code or 128 + interrupted[0]
             if running:
                 time.sleep(.2)
     finally:
@@ -240,7 +322,7 @@ def main():
     parser.add_argument("--jobs", type=int, help="cap the total number of compiler jobs")
     parser.add_argument("--parts", nargs="+", choices=(*DEFAULT, *EXTRA), default=DEFAULT)
     args = parser.parse_args()
-    if not sys.platform.startswith("linux"):
+    if not LINUX:
         parser.error("use a Linux build host (run MPS tests separately on a Mac)")
     try:
         jobs = plan(args.parts, ROOT)
@@ -271,4 +353,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if LINUX and sys.argv[1:2] == ["--supervise"]:
+        sys.exit(supervise(sys.argv[2:]))
     sys.exit(main())
