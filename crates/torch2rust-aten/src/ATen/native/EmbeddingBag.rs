@@ -6,6 +6,7 @@
 //! cannot assume that their metadata came from a successful forward call.
 #![allow(clippy::too_many_arguments)]
 
+use crate::variable_hooks_interface::{get_variable_hooks, has_variable_hooks};
 use crate::{Tensor, ops};
 use torch2rust_c10::{DeviceType, Result, ScalarType, torch_check, torch_check_not_implemented};
 
@@ -140,7 +141,38 @@ pub fn embedding_bag_padding_idx(
     } else {
         -1
     };
-    ops::_embedding_bag::call(weight, indices, offsets, scale, mode, sparse, weights, last, pad)
+    let needs_grad = weight.requires_grad()
+        || weights.is_some_and(Tensor::requires_grad)
+        || (has_variable_hooks() && get_variable_hooks().is_ok_and(|h| h.has_forward_grad(weight)));
+    if needs_grad {
+        ops::_embedding_bag::call(weight, indices, offsets, scale, mode, sparse, weights, last, pad)
+    } else {
+        ops::_embedding_bag_forward_only::call(
+            weight, indices, offsets, scale, mode, sparse, weights, last, pad,
+        )
+    }
+}
+
+pub fn forward_only(
+    weight: &Tensor,
+    indices: &Tensor,
+    offsets: &Tensor,
+    scale: bool,
+    mode: i64,
+    sparse: bool,
+    weights: Option<&Tensor>,
+    last: bool,
+    pad: i64,
+) -> Result<Bags> {
+    let (out, map, sizes, max) =
+        forward(weight, indices, offsets, scale, mode, sparse, weights, last, pad)?;
+    // CPU sum without backward keeps both auxiliary vectors at offsets.size().
+    if weight.device().is_cpu() && mode == 0 && last {
+        let sizes = zeros(indices, &offsets.sizes(), sizes.dtype())?;
+        let max = ops::clone::call(&sizes, None)?;
+        return Ok((out, map, sizes, max));
+    }
+    Ok((out, map, sizes, max))
 }
 
 pub fn forward(
@@ -403,9 +435,13 @@ pub fn sample_backward(
     );
     validate(weight, ids, weight.try_size(0)?, mode, None, pad)?;
     let map = checked_map(grad, ids, offsets, map)?;
-    if grad.is_meta() {
+    if grad.is_meta() || ids.numel() == 0 {
         return zeros(grad, &ids.sizes(), grad.dtype());
     }
+    torch_check_not_implemented!(
+        !grad.device().is_cuda() || grad.dtype() != ScalarType::BFloat16,
+        "\"_embedding_bag_per_sample_weights_backward_cuda\" not implemented for 'BFloat16'"
+    );
     let rows = ops::index_select::call(weight, 0, ids)?;
     let g = ops::index_select::call(grad, 0, &map)?;
     let dots = ops::sum_dim_intlist::call(&g.try_mul(&rows)?, Some(&[1]), false, None)?;

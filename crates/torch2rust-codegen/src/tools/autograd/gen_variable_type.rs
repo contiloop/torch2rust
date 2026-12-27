@@ -859,17 +859,20 @@ fn write_node_creation(
     }
 
     w.line("let grad_fn = if any_requires_grad {");
-    w.line(format!(
-        "let base = NodeBase::new(collect_next_edges({})?);",
-        tensors(&plan.args_with_derivatives)
-    ));
+    let edges = tensors(&plan.args_with_derivatives);
     let Some(op) = plan.node() else {
+        // basic_ops.h gives Error (including NotImplemented) highest priority,
+        // without advancing the ordinary sequence counter.
+        w.line(format!(
+            "let base = NodeBase::with_sequence_nr(u64::MAX, collect_next_edges({edges})?);"
+        ));
         w.line(format!("Some(Arc::new(NotImplemented::new(base, \"{name}\")))"));
         w.line("} else {");
         w.line("None");
         w.line("};");
         return Ok(());
     };
+    w.line(format!("let base = NodeBase::new(collect_next_edges({edges})?);"));
     let mut fields = vec!["base".to_owned()];
     let variables: Vec<&Save> =
         plan.saves.iter().filter(|save| is_saved_variable(&save.attribute.ty)).collect();

@@ -45,6 +45,10 @@ impl NodeBase {
         NodeBase { next_edges, num_inputs: AtomicUsize::new(0) }
     }
 
+    pub fn with_sequence_nr(_: u64, next_edges: Vec<Option<Edge>>) -> NodeBase {
+        Self::new(next_edges)
+    }
+
     pub fn next_edges(&self) -> &[Option<Edge>] {
         &self.next_edges
     }

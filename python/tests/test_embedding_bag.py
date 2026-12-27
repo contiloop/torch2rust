@@ -74,3 +74,17 @@ def test_embedding_bag_errors(case):
         run(torch)
     with pytest.raises(type(expected.value)):
         run(torch2rust)
+
+
+def test_embedding_bag_second_derivative_error_priority():
+    import torch2rust
+    for m in (torch, torch2rust):
+        w = m.ones(4, 3, requires_grad=True)
+        samples = m.ones(6, requires_grad=True)
+        y = m.nn.functional.embedding_bag(
+            m.tensor([1, 1, 0, 2, 3, 2]), w, m.tensor([0, 2, 2, 3, 6]),
+            mode="sum", per_sample_weights=samples, include_last_offset=True, padding_idx=0)
+        first = m.autograd.grad(y.sum(), (w, samples), create_graph=True)
+        with pytest.raises(RuntimeError, match="_embedding_bag_per_sample_weights_backward") as error:
+            m.autograd.grad(first, (w, samples), [m.ones_like(g) for g in first])
+        assert type(error.value) is RuntimeError

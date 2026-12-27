@@ -84,7 +84,7 @@ kernel_family! { layers
         _ctc_loss_backward: crate::native::loss_ctc::backward,
         _ctc_loss_backward_tensor: crate::native::loss_ctc::backward_tensor,
         _embedding_bag: crate::native::embedding_bag::forward,
-        _embedding_bag_forward_only: crate::native::embedding_bag::forward,
+        _embedding_bag_forward_only: crate::native::embedding_bag::forward_only,
         _embedding_bag_backward: crate::native::embedding_bag::backward,
         _embedding_bag_dense_backward: crate::native::embedding_bag::dense_backward,
         _embedding_bag_per_sample_weights_backward: crate::native::embedding_bag::sample_backward,

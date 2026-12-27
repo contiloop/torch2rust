@@ -60,3 +60,39 @@ fn bag_sizes_and_maximum_indices_have_separate_storage() {
         assert!(!sizes.is_alias_of(&max));
     }
 }
+
+#[test]
+fn inference_sum_keeps_the_terminal_offset() {
+    reference::register();
+    let w = Tensor::from_slice(&[1f64; 12], [4, 3]);
+    let ids = Tensor::from_slice(&[1i64, 1, 0, 2, 3, 2], [6]);
+    let offsets = Tensor::from_slice(&[0i64, 2, 2, 3, 6], [5]);
+    let samples = Tensor::from_slice(&[1f64; 6], [6]);
+    for weights in [None, Some(&samples)] {
+        let train =
+            ops::_embedding_bag::call(&w, &ids, &offsets, false, 0, false, weights, true, 0)
+                .unwrap();
+        assert_eq!(train.2.numel(), train.0.size(0));
+        for result in [
+            ops::embedding_bag::call(&w, &ids, &offsets, false, 0, false, weights, true),
+            ops::embedding_bag_padding_idx::call(
+                &w,
+                &ids,
+                &offsets,
+                false,
+                0,
+                false,
+                weights,
+                true,
+                Some(0),
+            ),
+            ops::_embedding_bag_forward_only::call(
+                &w, &ids, &offsets, false, 0, false, weights, true, 0,
+            ),
+        ] {
+            let (_, _, sizes, max) = result.unwrap();
+            assert!(sizes.is_same_size(&offsets) && max.is_same_size(&offsets));
+            assert!(!sizes.is_alias_of(&max));
+        }
+    }
+}

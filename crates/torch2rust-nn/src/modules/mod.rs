@@ -14,7 +14,7 @@ pub mod conv;
 pub mod cross_map;
 pub mod distance;
 pub mod dropout;
-pub mod embedding_bag;
+pub(crate) mod embedding_bag;
 pub mod flatten;
 pub mod fold;
 pub mod instancenorm;

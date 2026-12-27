@@ -8,6 +8,7 @@
 
 //! Tables of vectors.
 
+pub use super::embedding_bag::{EmbeddingBag, EmbeddingBagFromPretrainedOpts, EmbeddingBagOpts};
 use super::module::Forward;
 use super::python_float;
 use crate::{Module, Parameter, ParameterOpts, functional, init};

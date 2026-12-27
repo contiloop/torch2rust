@@ -61,7 +61,6 @@ pub use modules::distance::*;
 pub use modules::dropout::{
     AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,
 };
-pub use modules::embedding_bag::*;
 pub use modules::flatten::{Flatten, FlattenOpts};
 pub use modules::fold::{Fold, FoldOpts, Unfold, UnfoldOpts};
 pub use modules::instancenorm::{InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts};
@@ -84,7 +83,10 @@ pub use modules::pooling::{
     MaxPool1d, MaxPool1dOpts, MaxPool2d, MaxPool2dOpts, MaxPool3d, MaxPool3dOpts, MaxUnpool1d,
     MaxUnpool2d, MaxUnpool3d,
 };
-pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
+pub use modules::sparse::{
+    Embedding, EmbeddingBag, EmbeddingBagFromPretrainedOpts, EmbeddingBagOpts,
+    EmbeddingFromPretrainedOpts, EmbeddingOpts,
+};
 pub use modules::transformer::{
     GenerateSquareSubsequentMaskOpts, Transformer, TransformerActivation, TransformerDecoder,
     TransformerDecoderForwardOpts, TransformerDecoderLayer, TransformerDecoderLayerForwardOpts,
