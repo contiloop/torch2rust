@@ -39,6 +39,47 @@ to get the right one. Deleting `.venv`, `.cache`, `data` and `target` returns to
 `target` grows to 15 GB and more during `verify`. Delete it when disk gets short; expected values in `target/parity` are
 made again.
 
+## Parallel builds
+
+At the start of a batch, list what can run now and which checks need the same device or output folder.
+Start independent compilations on Linux while the Mac runs MPS tests. Use the same commit for all parts of a
+verification. Check `git rev-parse HEAD` on each host. Keep the checkout unchanged until its jobs finish.
+
+On a prepared Linux checkout, run `cargo xtask setup` and `cargo xtask data` once. Inspect the allocation first.
+
+```sh
+.venv/bin/python xtask/parallel.py --plan
+.venv/bin/python xtask/parallel.py
+```
+
+The default runs the three parts of `cargo xtask verify`. Each part has a separate Cargo target, a build job limit
+and a cap on concurrent test processes. A free slot takes the next part immediately, even when another part failed.
+Read the exit codes and `target/parallel/logs/<part>.log` before reusing that checkout. One failing or blocked part
+makes the run fail. Verify test counts, skips and hardware in the logs.
+
+For a full batch, add the independent link and training checks. Include CUDA compilation on a prepared x86-64
+Linux host with its build prerequisites. This step only compiles the GPU and autograd tests. Run the
+[NVIDIA comparisons](#prepare-a-run-on-an-nvidia-gpu) on hardware separately.
+
+```sh
+.venv/bin/python xtask/parallel.py --parts rust python checks cuda-build linking training
+```
+
+The runner uses process affinity and cgroup v2 quotas. It reserves 4 GiB each of RAM and disk, estimates 2 GiB per
+compiler and 15 GiB of disk per simultaneous build, and checks free space before launching more work. Use
+`--jobs N` to lower the total compiler budget when the host also generates GPU references. Watch actual memory
+and disk use. These estimates cannot enforce a hard limit. Use one runner per checkout and retain its build caches
+between runs. Regenerate tracked files once on the trusted machine. Run measurements on an otherwise idle device.
+
+Use available hosts first. When independent work would wait longer than preparing another authorized machine,
+split `--parts` between machines, for example `rust python checks` and `cuda-build linking training`. Give each job
+one owner and record the commit, assigned host, status and next step. Check the remaining budget including traffic
+and disk across all active rentals before adding one. Set independent deletion deadlines locally and remotely
+for each instance. Send only public source and public dependencies. Keep credentials and private state off the host.
+Collect text results, release each rental as soon as its queue is empty, and confirm deletion and final charges.
+The runner itself never provisions a machine. A local Mac covers MPS while Linux checks run. A duplicate hosted
+Mac run is optional for manual verification.
+
 ## Account for a new name
 
 `port/inventory.txt` records each schema in the vendored YAML and each public Python path, including aliases and inherited
