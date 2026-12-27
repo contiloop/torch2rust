@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Public decompositions, solves and their error paths on CPU."""
 
+import platform
+
 import torch
 from parity import Case
 
@@ -40,6 +42,30 @@ def rounded_cholesky_pivot(a):
     torch.testing.assert_close(torch.linalg.cholesky(a), result.L)
     assert torch.linalg.lu_factor_ex(a).info[1].item() != 0
     return True
+
+
+def rank_one_spectrum(a):
+    try:
+        values = torch.linalg.eig(a).eigenvalues
+    except torch.linalg.LinAlgError as error:
+        # PyTorch 2.12.1 on Linux x86_64 can exhaust the general QR iteration
+        # on this input. J = u u^T with u all ones: J u = 70 u and J x = 0
+        # on the 69-dimensional orthogonal complement. J is real symmetric,
+        # so the independent symmetric solver measures the same spectrum.
+        if not (
+            platform.system() == "Linux" and platform.machine() == "x86_64"
+            and a.device.type == "cpu" and a.dtype == torch.float64
+            and a.shape == (70, 70) and torch.equal(a, torch.ones_like(a))
+            and str(error) == (
+                "torch.linalg.eig: The algorithm failed to converge because the input matrix "
+                "is ill-conditioned or has too many repeated eigenvalues (error code: 33)."
+            )
+        ):
+            raise
+        values = torch.linalg.eigvalsh(a)
+        torch.testing.assert_close(values[-1], a.trace())
+        torch.testing.assert_close(values[:-1], torch.zeros_like(values[:-1]))
+    return values.abs().sort().values
 
 
 def cases():
@@ -100,8 +126,7 @@ def cases():
                    {"a": indefinite}, fails=True)
         yield Case(f"indefinite info {dtype}", "cholesky_ex",
                    lambda a: torch.linalg.cholesky_ex(a).info, {"a": indefinite})
-        yield Case(f"rank one {dtype}", "rank_one",
-                   lambda a: torch.linalg.eig(a).eigenvalues.abs().sort().values,
+        yield Case(f"rank one {dtype}", "rank_one", rank_one_spectrum,
                    {"a": torch.ones(70, 70, dtype=dtype)})
         # The order is fixed for triangular matrices. Include a defective repeated root and zeros.
         triangular = torch.tensor([[[z, 2], [0, z]], [[0, 0], [0, 0]]], dtype=dtype)

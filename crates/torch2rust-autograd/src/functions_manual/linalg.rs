@@ -926,9 +926,9 @@ pub fn triangular_solve_jvp(
     unitriangular: bool,
 ) -> Result<Tensor> {
     let is_vector = is_vector_rhs(d_a, d_b);
-    let change = triangle(d_a, upper, unitriangular)?;
-    let change = if transpose { swap(&change)? } else { change };
-    let change = to_vector(change.try_matmul(&to_matrix(x, is_vector)?)?, is_vector)?;
+    // PyTorch 2.12.1 uses generic_solve_jvp for the legacy operator. It
+    // multiplies the full tangent by X and applies the flags only to the solve.
+    let change = to_vector(d_a.try_matmul(&to_matrix(x, is_vector)?)?, is_vector)?;
     let rhs = sub(d_b, &change)?;
     Ok(ops::triangular_solve::call(&rhs, a, upper, transpose, unitriangular)?.0)
 }
