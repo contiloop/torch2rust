@@ -467,6 +467,28 @@ impl BluesteinPlan {
     }
 }
 
+// For real data a six-point DFT needs only two independent complex
+// frequencies. Pair opposite samples first, then use the sums for even
+// frequencies and the differences for odd ones. This avoids rotating
+// intermediate complex spectra and makes conjugate pairs exact.
+fn real_six<T: FftFloat>(scratch: &mut Scratch<T>, forward: bool) {
+    let x = &scratch.re_a;
+    let a = x[0].add(x[3]);
+    let b = x[1].add(x[4]);
+    let c = x[2].add(x[5]);
+    let d = x[0].sub(x[3]);
+    let e = x[1].sub(x[4]);
+    let f = x[2].sub(x[5]);
+    let half = T::from_f64(0.5);
+    let sine = T::from_f64(if forward { -0.75_f64.sqrt() } else { 0.75_f64.sqrt() });
+    let r1 = d.add(half.mul(e.sub(f)));
+    let r2 = a.sub(half.mul(b.add(c)));
+    let i1 = sine.mul(e.add(f));
+    let i2 = sine.mul(b.sub(c));
+    scratch.re_b[..6].copy_from_slice(&[a.add(b.add(c)), r1, r2, d.add(f.sub(e)), r2, r1]);
+    scratch.im_b[..6].copy_from_slice(&[T::zero(), i1, i2, T::zero(), i2.neg(), i1.neg()]);
+}
+
 impl<T: FftFloat> Plan<T> {
     pub(crate) fn new(n: usize, forward: bool) -> Self {
         if n <= 1 {
@@ -486,6 +508,10 @@ impl<T: FftFloat> Plan<T> {
             Self::Trivial => true,
             Self::MixedRadix(plan) => {
                 scratch.ensure_main(plan.n);
+                if X86_FFT && plan.n == 6 && scratch.im_a[..6].iter().all(|v| v.to_f64() == 0.0) {
+                    real_six(scratch, plan.forward);
+                    return false;
+                }
                 plan.execute(
                     &mut scratch.re_a,
                     &mut scratch.im_a,

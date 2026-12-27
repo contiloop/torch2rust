@@ -452,11 +452,7 @@ mod ref_fft {
             for (k, (r, _)) in res.into_iter().enumerate() {
                 // On odd samples of an eight-point inverse the diagonal terms
                 // all have equal magnitude. Round their common product once.
-                let r = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple")))
-                    && out_dtype == ScalarType::Float
-                    && last_dim_size == 8
-                    && k % 2 == 1
-                {
+                let r = if out_dtype == ScalarType::Float && last_dim_size == 8 && k % 2 == 1 {
                     let mut axis = 0.0f32;
                     let mut diagonal = 0.0f32;
                     for (j, &(re, im)) in line_in.iter().enumerate() {

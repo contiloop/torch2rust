@@ -217,8 +217,8 @@ fn r2c_1d_pass<T: FftFloat>(
 }
 
 // Split an eight-point Hermitian transform into its even and odd samples.
-// Combine the diagonal frequencies before multiplying by sqrt(2). The x86
-// float kernel rounds that product before adding the axial frequencies.
+// Combine the diagonal frequencies before multiplying by sqrt(2). Both CPU backends
+// round that product before adding the axial frequencies.
 fn inverse_eight(scratch: &mut Scratch<f64>) -> (&[f64], &[f64]) {
     let re = &scratch.re_b;
     let im = &scratch.im_b;
@@ -295,7 +295,7 @@ fn c2r_1d_pass<T: FftFloat>(
                     scratch.re_b[k] = 0.0;
                     scratch.im_b[k] = 0.0;
                 }
-                let (even_re, odd_im) = if X86_FFT && n == 8 && std::mem::size_of::<T>() == 4 {
+                let (even_re, odd_im) = if n == 8 && std::mem::size_of::<T>() == 4 {
                     inverse_eight(&mut scratch)
                 } else {
                     rp.execute_c2r(&mut scratch)
