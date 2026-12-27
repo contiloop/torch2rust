@@ -140,6 +140,7 @@ fn argument(operator: &Operator, p: &Parameter) -> Result<Argument> {
         }
         Ty::List(elem) => match &**elem {
             Ty::Int => list("*const i64", "list", ["", ""]),
+            Ty::Float => list("*const f64", "list", ["", ""]),
             Ty::Tensor => list(tensors, "tensors", ["&", ""]),
             Ty::Optional(elem) if **elem == Ty::Tensor => {
                 list(tensors, "optional_tensors", ["&", ""])

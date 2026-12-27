@@ -4,11 +4,13 @@
 
 use super::{read, write};
 use torch2rust_aten::Tensor;
+use torch2rust_aten::dispatch_macros::dtype_not_implemented;
 use torch2rust_aten::native::convolution::{Conv2dParams, ConvolutionGrads};
 use torch2rust_aten::native::normalization::{BatchNorm, BatchNormBackward};
-use torch2rust_aten::native::pool::{Averages, Pool2dParams};
+use torch2rust_aten::native::pool::{Averages, Pool2dParams, Window};
+use torch2rust_aten::native::up_sample::{Rules, UpsampleMode, Upsampling, Weights};
 use torch2rust_c10::type_cast::Cast;
-use torch2rust_c10::{Result, Scalar, torch_check};
+use torch2rust_c10::{MemoryFormat, Result, Scalar, ScalarType, bf16, f16, torch_check};
 
 fn numbers(tensor: &Tensor) -> Result<Vec<f64>> {
     Ok(read(tensor)?.into_iter().map(f64::from_scalar).collect())
@@ -204,48 +206,208 @@ pub fn max_pool_backward(grad: &Tensor, indices: &Tensor, out: &Tensor) -> Resul
     write_numbers(out, &result)
 }
 
+/// The planes and the last three dimensions of images that have `dims` of these.
+fn volume(tensor: &Tensor, dims: usize) -> (usize, [usize; 3]) {
+    let sizes = tensor.sizes();
+    let (outer, image) = sizes.split_at(sizes.len() - dims);
+    let size = |dim: usize| (dim + dims).checked_sub(3).map_or(1, |dim| image[dim] as usize);
+    (outer.iter().product::<i64>() as usize, std::array::from_fn(size))
+}
+
 /// Calls the function with the places of an element of the images and of the output that it belongs to,
-/// and the divisor there.
-fn each_average(
-    averages: &Averages,
+/// and the divisors there.
+fn each_average<const N: usize>(
+    averages: &Averages<N>,
     images: &Tensor,
     out: &Tensor,
-    mut f: impl FnMut(usize, usize, f64),
+    mut f: impl FnMut(usize, usize, &[i64]),
 ) {
-    let (in_height, in_width, in_area) = image(images);
-    let (height, width, area) = image(out);
-    let rows = averages.windows(0, in_height, height);
-    let columns = averages.windows(1, in_width, width);
-    for plane in 0..out.numel() as usize / area {
-        for (i, row) in rows.iter().enumerate() {
-            for (j, column) in columns.iter().enumerate() {
-                let own = match averages {
-                    Averages::Fixed { divisor, .. } => *divisor,
-                    Averages::Adaptive => None,
-                };
-                let divisor = own.unwrap_or(row.count * column.count) as f64;
-                for y in row.start..row.end {
-                    for x in column.start..column.end {
-                        let from = plane * in_area + (y * in_width + x) as usize;
-                        f(from, plane * area + i * width as usize + j, divisor);
+    let (planes, [depth, height, width]) = volume(images, N);
+    let sizes = [depth, height, width];
+    let (_, output) = volume(out, N);
+    let one = vec![Window { start: 0, end: 1, count: 1 }];
+    let windows: [Vec<Window>; 3] = std::array::from_fn(|dim| match (dim + N).checked_sub(3) {
+        None => one.clone(),
+        Some(own) => averages.windows(own, sizes[dim] as i64, output[dim] as i64),
+    });
+    let mut to = 0;
+    for plane in 0..planes {
+        for d in &windows[0] {
+            for h in &windows[1] {
+                for w in &windows[2] {
+                    let counts = [d.count, h.count, w.count];
+                    let one = [averages.divisor().unwrap_or(counts.iter().product())];
+                    let is_apart = N == 3 && matches!(averages, Averages::Adaptive);
+                    let divisors = if is_apart { &counts[..] } else { &one[..] };
+                    for z in d.start as usize..d.end as usize {
+                        for y in h.start as usize..h.end as usize {
+                            for x in w.start as usize..w.end as usize {
+                                f(((plane * depth + z) * height + y) * width + x, to, divisors);
+                            }
+                        }
                     }
+                    to += 1;
                 }
             }
         }
     }
 }
 
-pub fn average_pool(averages: &Averages, input: &Tensor, out: &Tensor) -> Result<()> {
+/// Whether the original rounds every step to the type of the tensors.
+fn rounds_every_step<const N: usize>(tensor: &Tensor) -> bool {
+    N == 3 && tensor.dtype().is_reduced_floating_type()
+}
+
+fn round_to(tensor: &Tensor, value: f64) -> f64 {
+    match tensor.dtype() {
+        ScalarType::Half => f16::from_f32(value as f32).to_f64(),
+        ScalarType::BFloat16 => bf16::from_f32(value as f32).to_f64(),
+        _ => value,
+    }
+}
+
+pub fn average_pool<const N: usize>(
+    averages: &Averages<N>,
+    input: &Tensor,
+    out: &Tensor,
+) -> Result<()> {
     let x = numbers(input)?;
     let mut result = vec![0.0; out.numel() as usize];
-    each_average(averages, input, out, |from, to, divisor| result[to] += x[from] / divisor);
+    let round = |value| if rounds_every_step::<N>(out) { round_to(out, value) } else { value };
+    let mut divisors = vec![Vec::new(); result.len()];
+    each_average(averages, input, out, |from, to, own| {
+        result[to] = round(result[to] + x[from]);
+        divisors[to] = own.to_vec();
+    });
+    for (value, divisors) in result.iter_mut().zip(divisors) {
+        *value = divisors.iter().fold(*value, |value, divisor| round(value / *divisor as f64));
+    }
     write_numbers(out, &result)
 }
 
-pub fn average_pool_backward(averages: &Averages, grad: &Tensor, out: &Tensor) -> Result<()> {
+pub fn average_pool_backward<const N: usize>(
+    averages: &Averages<N>,
+    grad: &Tensor,
+    out: &Tensor,
+) -> Result<()> {
     let values = numbers(grad)?;
     let mut result = vec![0.0; out.numel() as usize];
-    each_average(averages, out, grad, |from, to, divisor| result[from] += values[to] / divisor);
+    let round = |value| if rounds_every_step::<N>(out) { round_to(out, value) } else { value };
+    each_average(averages, out, grad, |from, to, divisors| {
+        let share = divisors.iter().fold(values[to], |value, by| round(value / *by as f64));
+        result[from] = round(result[from] + share);
+    });
+    write_numbers(out, &result)
+}
+
+/// Calls the function with the places of an element of the output of an upsampling and of one that it adds
+/// up, and its weight.
+fn each_weight(
+    weights: &[Weights; 3],
+    images: &Tensor,
+    out: &Tensor,
+    mut f: impl FnMut(usize, usize, f64),
+) {
+    let (planes, [depth, height, width]) = volume(images, images.sizes().len() - 2);
+    let (_, output) = volume(out, out.sizes().len() - 2);
+    let mut to = 0;
+    for plane in 0..planes {
+        for z in 0..output[0] {
+            for y in 0..output[1] {
+                for x in 0..output[2] {
+                    for i in weights[0].of(z) {
+                        for j in weights[1].of(y) {
+                            for k in weights[2].of(x) {
+                                let [z, y, x] = [(0, i), (1, j), (2, k)]
+                                    .map(|(dim, i)| weights[dim].indices[i]);
+                                let from = ((plane * depth + z) * height + y) * width + x;
+                                let weight = weights[0].weights[i] * weights[1].weights[j];
+                                f(to, from, weight * weights[2].weights[k]);
+                            }
+                        }
+                    }
+                    to += 1;
+                }
+            }
+        }
+    }
+}
+
+fn check_type(own: &Upsampling, name: &str, input: &Tensor, takes_bytes: bool) -> Result<()> {
+    let is_known = match input.dtype() {
+        ScalarType::Float | ScalarType::Double => true,
+        ScalarType::Half | ScalarType::BFloat16 => !own.mode.is_antialiased(),
+        ScalarType::Byte => takes_bytes && (own.mode.is_nearest() || input.dim() == 4),
+        _ => false,
+    };
+    if is_known { Ok(()) } else { Err(dtype_not_implemented(name, input.dtype())) }
+}
+
+pub fn upsample(own: &Upsampling, name: &str, input: &Tensor, out: &Tensor) -> Result<()> {
+    check_type(own, name, input, true)?;
+    let dtype = input.dtype();
+    let last = |format| input.is_contiguous(format) && input.sizes()[1] > 3;
+    let (size, dims) = (out.sizes(), input.dim());
+    let by_index = (dims == 4 && (last(MemoryFormat::ChannelsLast) || size[2] + size[3] <= 128))
+        || (dims == 5 && last(MemoryFormat::ChannelsLast3d));
+    let is_byte = dtype == ScalarType::Byte;
+    let keeps_weights = is_byte || (by_index && own.mode == UpsampleMode::Linear);
+    let rules = Rules {
+        is_double: dtype == ScalarType::Double || (is_byte && !own.mode.is_nearest()),
+        stored: if keeps_weights { ScalarType::Double } else { dtype },
+        by_index,
+        skips_equal: true,
+    };
+    let mut weights = own.all_weights(&input.sizes(), &size, rules);
+    let mut x = numbers(input)?;
+    if !is_byte || own.mode.is_nearest() {
+        let mut result = vec![0.0; out.numel() as usize];
+        each_weight(&weights, input, out, |to, from, weight| result[to] += x[from] * weight);
+        return write_numbers(out, &result);
+    }
+    // First along the rows and then along the columns, each time with integers.
+    let (planes, mut image) = volume(input, 2);
+    for dim in [2, 1] {
+        let own = std::mem::take(&mut weights[dim]);
+        if own.len() == image[dim] {
+            continue;
+        }
+        let (own, factors, bits) = own.fixed_point();
+        let mut output = image;
+        output[dim] = own.len();
+        let mut result = Vec::new();
+        for place in 0..planes * output[1] * output[2] {
+            let at =
+                [place / output[2] / output[1], place / output[2] % output[1], place % output[2]];
+            let mut sum = 1i64 << (bits - 1);
+            for i in own.of(at[dim]) {
+                let mut from = at;
+                from[dim] = own.indices[i];
+                let value = x[(from[0] * image[1] + from[1]) * image[2] + from[2]];
+                sum += value as i64 * i64::from(factors[i]);
+            }
+            result.push((sum >> bits).clamp(0, 255) as f64);
+        }
+        (x, image) = (result, output);
+    }
+    write_numbers(out, &x)
+}
+
+pub fn upsample_backward(own: &Upsampling, name: &str, grad: &Tensor, out: &Tensor) -> Result<()> {
+    check_type(own, name, grad, false)?;
+    let values = numbers(grad)?;
+    if own.mode == UpsampleMode::Cubic && grad.sizes() == out.sizes() {
+        return write_numbers(out, &values);
+    }
+    let rules = Rules {
+        is_double: grad.dtype() == ScalarType::Double,
+        stored: ScalarType::Double,
+        by_index: true,
+        skips_equal: false,
+    };
+    let weights = own.all_weights(&out.sizes(), &grad.sizes(), rules);
+    let mut result = vec![0.0; out.numel() as usize];
+    each_weight(&weights, out, grad, |to, from, weight| result[from] += values[to] * weight);
     write_numbers(out, &result)
 }
 

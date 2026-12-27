@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Pool.h (missing: 3d pooling)
+//   ported  aten/src/ATen/native/Pool.h
 //   merged  aten/src/ATen/native/AdaptivePooling.h
 
 //! The sizes of poolings, and what their kernels get.
@@ -9,13 +9,20 @@ use crate::tensor_utils::check_dim_size;
 use crate::{Tensor, ops};
 use torch2rust_c10::{DimVector, MemoryFormat, Result, TensorOptions, torch_check, torch_error};
 
-/// The arguments of a pooling. The values are for the height and then the width.
+/// The arguments of a pooling. The values are for the depth, if there is one, the height and the width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Pool2dParams {
-    pub kernel: [i64; 2],
-    pub stride: [i64; 2],
-    pub padding: [i64; 2],
-    pub dilation: [i64; 2],
+pub struct PoolParams<const N: usize> {
+    pub kernel: [i64; N],
+    pub stride: [i64; N],
+    pub padding: [i64; N],
+    pub dilation: [i64; N],
+}
+
+pub type Pool2dParams = PoolParams<2>;
+
+/// The last three dimensions of a list for the last `N`, with `missing` for the others.
+pub fn in_three_dims<T: Copy, const N: usize>(values: [T; N], missing: T) -> [T; 3] {
+    std::array::from_fn(|dim| (dim + N).checked_sub(3).map_or(missing, |dim| values[dim]))
 }
 
 /// `safe_downcast<int>`: the original computes with 32 bits.
@@ -24,19 +31,28 @@ fn to_int(value: i64) -> Result<i64> {
     Ok(value)
 }
 
-/// One value stands for the height and the width.
-fn pair(function: &str, name: &str, list: &[i64]) -> Result<[i64; 2]> {
+/// One value stands for all dimensions.
+fn expand<const N: usize>(function: &str, name: &str, list: &[i64]) -> Result<[i64; N]> {
+    let mut values = [0; N];
     match *list {
-        [value] => Ok([to_int(value)?; 2]),
-        [height, width] => Ok([to_int(height)?, to_int(width)?]),
-        _ => Err(torch_error!(
-            Runtime,
-            "{function}: {name} must either be a single int, or a tuple of two ints"
-        )),
+        [value] => values = [to_int(value)?; N],
+        _ if list.len() == N => {
+            for (to, value) in values.iter_mut().zip(list) {
+                *to = to_int(*value)?;
+            }
+        }
+        _ => {
+            return Err(torch_error!(
+                Runtime,
+                "{function}: {name} must either be a single int, or a tuple of {} ints",
+                if N == 2 { "two" } else { "three" }
+            ));
+        }
     }
+    Ok(values)
 }
 
-impl Pool2dParams {
+impl<const N: usize> PoolParams<N> {
     /// Reads the lists that a user gives. An empty `stride` is that of windows side by side.
     pub fn new(
         function: &str,
@@ -44,16 +60,18 @@ impl Pool2dParams {
         stride: &[i64],
         padding: &[i64],
         dilation: &[i64],
-    ) -> Result<Pool2dParams> {
-        let kernel = pair(function, "kernel_size", kernel_size)?;
-        Ok(Pool2dParams {
+    ) -> Result<PoolParams<N>> {
+        let kernel = expand(function, "kernel_size", kernel_size)?;
+        Ok(PoolParams {
             kernel,
-            stride: if stride.is_empty() { kernel } else { pair(function, "stride", stride)? },
-            padding: pair(function, "padding", padding)?,
-            dilation: pair(function, "dilation", dilation)?,
+            stride: if stride.is_empty() { kernel } else { expand(function, "stride", stride)? },
+            padding: expand(function, "padding", padding)?,
+            dilation: expand(function, "dilation", dilation)?,
         })
     }
+}
 
+impl Pool2dParams {
     /// Checks the arguments (`pool2d_shape_check`), and returns the size of the output.
     pub(crate) fn output_size(&self, input: &Tensor, ceil_mode: bool) -> Result<DimVector> {
         let Pool2dParams { kernel, stride, padding, dilation } = *self;
@@ -181,22 +199,30 @@ pub struct Window {
 
 /// Which elements an average pooling adds up for each element of its output, and by what it divides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Averages {
-    /// `avg_pool2d`
+pub enum Averages<const N: usize = 2> {
+    /// `avg_pool2d` and `avg_pool3d`
     Fixed {
-        params: Pool2dParams,
+        params: PoolParams<N>,
         count_include_pad: bool,
         /// Takes the place of the number of elements.
         divisor: Option<i64>,
     },
-    /// `adaptive_avg_pool2d`: the windows together cover the image.
+    /// `adaptive_avg_pool2d` and `adaptive_avg_pool3d`: the windows together cover the image.
     Adaptive,
 }
 
-impl Averages {
-    /// The windows along the height (`dim` is 0) or the width (1) of an image.
+impl<const N: usize> Averages<N> {
+    /// What the sums are divided by instead of the number of elements.
+    pub fn divisor(&self) -> Option<i64> {
+        match self {
+            Averages::Fixed { divisor, .. } => *divisor,
+            Averages::Adaptive => None,
+        }
+    }
+
+    /// The windows along one of the last dimensions of an image, whose number of them is `N`.
     ///
-    /// The divisor of an element of the output is the product of the counts of its two windows, unless
+    /// The divisor of an element of the output is the product of the counts of its windows, unless
     /// [`Averages::Fixed`] has its own.
     pub fn windows(&self, dim: usize, input: i64, output: i64) -> Vec<Window> {
         let window = |i: i64| match self {

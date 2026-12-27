@@ -112,3 +112,38 @@ def poolings():
             values, places = aten_ops.run_call(call("max_pool2d_with_indices", "cpu", self=x, **options))["results"]
             given = V(places["values"]) | {"size": places["size"], "stride": places["stride"]}
             yield call("max_pool2d_with_indices_backward", grad_output=T(values["size"]), self=x, indices=given, **options)
+
+
+def upsamplings():
+    for dtype in ("float32", "float16", "bfloat16"):
+        x1 = T([2, 4, 9], dtype)
+        g1 = T([2, 4, 15], dtype)
+        yield call("upsample_nearest1d", self=x1, output_size=[15], scales=None)
+        yield call("_upsample_nearest_exact1d", self=x1, output_size=[15], scales=None)
+        yield call("upsample_nearest1d_backward", grad_output=g1, output_size=[15], input_size=[2, 4, 9], scales=None)
+        yield call("upsample_linear1d", self=x1, output_size=[15], align_corners=False, scales=None)
+        yield call("upsample_linear1d_backward", grad_output=g1, output_size=[15], input_size=[2, 4, 9], align_corners=False, scales=None)
+
+        x2 = T([2, 4, 9, 11], dtype)
+        g2 = T([2, 4, 16, 7], dtype)
+        yield call("upsample_nearest2d", self=x2, output_size=[16, 7], scales_h=None, scales_w=None)
+        yield call("_upsample_nearest_exact2d", self=x2, output_size=[16, 7], scales_h=None, scales_w=None)
+        yield call("upsample_nearest2d_backward", grad_output=g2, output_size=[16, 7], input_size=[2, 4, 9, 11], scales_h=None, scales_w=None)
+        for ac in (False, True):
+            yield call("upsample_bilinear2d", self=x2, output_size=[16, 7], align_corners=ac, scales_h=None, scales_w=None)
+            yield call("upsample_bilinear2d_backward", grad_output=g2, output_size=[16, 7], input_size=[2, 4, 9, 11], align_corners=ac, scales_h=None, scales_w=None)
+            yield call("upsample_bicubic2d", self=x2, output_size=[16, 7], align_corners=ac, scales_h=None, scales_w=None)
+            yield call("upsample_bicubic2d_backward", grad_output=g2, output_size=[16, 7], input_size=[2, 4, 9, 11], align_corners=ac, scales_h=None, scales_w=None)
+        yield call("_upsample_bilinear2d_aa", self=x2, output_size=[16, 7], align_corners=False, scales_h=None, scales_w=None)
+        yield call("_upsample_bilinear2d_aa_backward", grad_output=g2, output_size=[16, 7], input_size=[2, 4, 9, 11], align_corners=False, scales_h=None, scales_w=None)
+        yield call("_upsample_bicubic2d_aa", self=x2, output_size=[16, 7], align_corners=False, scales_h=None, scales_w=None)
+        yield call("_upsample_bicubic2d_aa_backward", grad_output=g2, output_size=[16, 7], input_size=[2, 4, 9, 11], align_corners=False, scales_h=None, scales_w=None)
+
+        x3 = T([1, 3, 4, 5, 6], dtype)
+        g3 = T([1, 3, 7, 3, 9], dtype)
+        yield call("upsample_nearest3d", self=x3, output_size=[7, 3, 9], scales_d=None, scales_h=None, scales_w=None)
+        yield call("_upsample_nearest_exact3d", self=x3, output_size=[7, 3, 9], scales_d=None, scales_h=None, scales_w=None)
+        yield call("upsample_trilinear3d", self=x3, output_size=[7, 3, 9], align_corners=False, scales_d=None, scales_h=None, scales_w=None)
+        yield call("upsample_trilinear3d_backward", grad_output=g3, output_size=[7, 3, 9], input_size=[1, 3, 4, 5, 6], align_corners=False, scales_d=None, scales_h=None, scales_w=None)
+        yield call("_adaptive_avg_pool3d", self=x3, output_size=[2, 3, 2])
+        yield call("_adaptive_avg_pool3d_backward", grad_output=T([1, 3, 2, 3, 2], dtype), self=x3)

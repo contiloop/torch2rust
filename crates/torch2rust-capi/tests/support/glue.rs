@@ -439,6 +439,23 @@ impl Call {
     }
 }
 
+impl Pass for Option<&[f64]> {
+    fn pass(self, call: &mut Call) {
+        match self {
+            Some([]) => {
+                let pointer = std::ptr::dangling_mut::<f64>().cast();
+                call.push(Kind::Optional, Argument { pointer, ..NOTHING });
+                call.push(Kind::Length, NOTHING);
+            }
+            Some(items) => call.list(items),
+            None => {
+                call.push(Kind::Optional, NOTHING);
+                call.push(Kind::Length, NOTHING);
+            }
+        }
+    }
+}
+
 impl Pass for i64 {
     fn pass(self, call: &mut Call) {
         call.integer(self);

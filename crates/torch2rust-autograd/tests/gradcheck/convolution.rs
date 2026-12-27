@@ -26,6 +26,21 @@ const IMAGES: &[Case] = cases! {
         ops::avg_pool2d::call(&x[0], &[2], &[1, 2], &[1, 0], true, false, None)
     };
     "adaptive_avg_pool2d" [IMAGE], |x| ops::adaptive_avg_pool2d::call(&x[0], &[3, 2]);
+    "adaptive_avg_pool1d" [&[2, 2, 5]], |x| ops::adaptive_avg_pool1d::call(&x[0], &[3]);
+    "adaptive_avg_pool3d" [&[1, 2, 3, 4, 4]], |x| ops::adaptive_avg_pool3d::call(&x[0], &[2, 2, 3]);
+    "upsample_nearest1d" [&[1, 2, 4]], |x| ops::upsample_nearest1d::call(&x[0], &[6], None);
+    "_upsample_nearest_exact1d" [&[1, 2, 4]], |x| ops::_upsample_nearest_exact1d::call(&x[0], &[6], None);
+    "upsample_linear1d" [&[1, 2, 4]], |x| ops::upsample_linear1d::call(&x[0], &[6], false, None);
+    "upsample_nearest2d" [IMAGE], |x| ops::upsample_nearest2d::call(&x[0], &[5, 3], None, None);
+    "_upsample_nearest_exact2d" [IMAGE], |x| ops::_upsample_nearest_exact2d::call(&x[0], &[5, 3], None, None);
+    "upsample_bilinear2d" [IMAGE], |x| ops::upsample_bilinear2d::call(&x[0], &[5, 3], false, None, None);
+    "_upsample_bilinear2d_aa" [IMAGE], |x| ops::_upsample_bilinear2d_aa::call(&x[0], &[5, 3], false, None, None);
+    "upsample_bicubic2d" [IMAGE], |x| ops::upsample_bicubic2d::call(&x[0], &[5, 3], false, None, None);
+    "_upsample_bicubic2d_aa" [IMAGE], |x| ops::_upsample_bicubic2d_aa::call(&x[0], &[5, 3], false, None, None);
+    "_upsample_lanczos2d_aa" [IMAGE], |x| ops::_upsample_lanczos2d_aa::call(&x[0], &[5, 3], false, None, None);
+    "upsample_nearest3d" [&[1, 2, 3, 3, 4]], |x| ops::upsample_nearest3d::call(&x[0], &[4, 2, 5], None, None, None);
+    "_upsample_nearest_exact3d" [&[1, 2, 3, 3, 4]], |x| ops::_upsample_nearest_exact3d::call(&x[0], &[4, 2, 5], None, None, None);
+    "upsample_trilinear3d" [&[1, 2, 3, 3, 4]], |x| ops::upsample_trilinear3d::call(&x[0], &[4, 2, 5], false, None, None, None);
 };
 
 tests! { images IMAGES }

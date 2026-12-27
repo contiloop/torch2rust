@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
+use torch2rust_aten::native::up_sample::{UpsampleMode, Upsampling};
+
 kernel_family! { convolution
     CpuKernels {
         // Images.
@@ -79,6 +81,122 @@ kernel_family! { convolution
         _adaptive_avg_pool2d_backward: |grad, x| {
             let kernel = images::average_pool_backward;
             adaptive_average_pooling::_adaptive_avg_pool2d_backward(grad, x, kernel)
+        },
+        adaptive_avg_pool3d_out: |x, size, out| {
+            adaptive_average_pooling::adaptive_avg_pool3d_out(x, size, out, images::average_pool)
+        },
+        _adaptive_avg_pool3d: |x, size| {
+            adaptive_average_pooling::_adaptive_avg_pool3d(x, size, images::average_pool)
+        },
+        adaptive_avg_pool3d_backward_grad_input: |grad, x, out| {
+            adaptive_average_pooling::adaptive_avg_pool3d_backward_out(grad, x, out, images::average_pool_backward)
+        },
+        _adaptive_avg_pool3d_backward: |grad, x| {
+            adaptive_average_pooling::_adaptive_avg_pool3d_backward(grad, x, images::average_pool_backward)
+        },
+        upsample_nearest1d_out: |x, _, s, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[s]);
+            images::upsample(&own, "upsample_nearest1d", x, out)
+        },
+        upsample_nearest1d_backward_grad_input: |grad, _, _, s, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[s]);
+            images::upsample_backward(&own, "upsample_nearest1d_backward", grad, out)
+        },
+        _upsample_nearest_exact1d_out: |x, _, s, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[s]);
+            images::upsample(&own, "_upsample_nearest_exact1d", x, out)
+        },
+        _upsample_nearest_exact1d_backward_grad_input: |grad, _, _, s, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[s]);
+            images::upsample_backward(&own, "_upsample_nearest_exact1d_backward", grad, out)
+        },
+        upsample_linear1d_out: |x, _, ac, s, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[s]);
+            images::upsample(&own, "upsample_linear1d", x, out)
+        },
+        upsample_linear1d_backward_grad_input: |grad, _, _, ac, s, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[s]);
+            images::upsample_backward(&own, "upsample_linear1d_backward", grad, out)
+        },
+        upsample_nearest2d_out: |x, _, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[h, w]);
+            images::upsample(&own, "upsample_nearest2d", x, out)
+        },
+        upsample_nearest2d_backward_grad_input: |grad, _, _, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[h, w]);
+            images::upsample_backward(&own, "upsample_nearest2d_backward", grad, out)
+        },
+        _upsample_nearest_exact2d_out: |x, _, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[h, w]);
+            images::upsample(&own, "_upsample_nearest_exact2d", x, out)
+        },
+        _upsample_nearest_exact2d_backward_grad_input: |grad, _, _, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[h, w]);
+            images::upsample_backward(&own, "_upsample_nearest_exact2d_backward", grad, out)
+        },
+        upsample_bilinear2d_out: |x, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[h, w]);
+            images::upsample(&own, "upsample_bilinear2d", x, out)
+        },
+        upsample_bilinear2d_backward_grad_input: |grad, _, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[h, w]);
+            images::upsample_backward(&own, "upsample_bilinear2d_backward", grad, out)
+        },
+        upsample_bicubic2d_out: |x, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Cubic, ac, &[h, w]);
+            images::upsample(&own, "upsample_bicubic2d", x, out)
+        },
+        upsample_bicubic2d_backward_grad_input: |grad, _, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Cubic, ac, &[h, w]);
+            images::upsample_backward(&own, "upsample_bicubic2d_backward", grad, out)
+        },
+        _upsample_bilinear2d_aa_out: |x, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::LinearAA, ac, &[h, w]);
+            images::upsample(&own, "_upsample_bilinear2d_aa", x, out)
+        },
+        _upsample_bilinear2d_aa_backward_grad_input: |grad, _, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::LinearAA, ac, &[h, w]);
+            images::upsample_backward(&own, "_upsample_bilinear2d_aa_backward", grad, out)
+        },
+        _upsample_bicubic2d_aa_out: |x, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::CubicAA, ac, &[h, w]);
+            images::upsample(&own, "_upsample_bicubic2d_aa", x, out)
+        },
+        _upsample_bicubic2d_aa_backward_grad_input: |grad, _, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::CubicAA, ac, &[h, w]);
+            images::upsample_backward(&own, "_upsample_bicubic2d_aa_backward", grad, out)
+        },
+        _upsample_lanczos2d_aa_out: |x, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::LanczosAA, ac, &[h, w]);
+            images::upsample(&own, "_upsample_lanczos2d_aa", x, out)
+        },
+        _upsample_lanczos2d_aa_backward_grad_input: |grad, _, _, ac, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::LanczosAA, ac, &[h, w]);
+            images::upsample_backward(&own, "_upsample_lanczos2d_aa_backward", grad, out)
+        },
+        upsample_nearest3d_out: |x, _, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[d, h, w]);
+            images::upsample(&own, "upsample_nearest3d", x, out)
+        },
+        upsample_nearest3d_backward_grad_input: |grad, _, _, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Nearest, false, &[d, h, w]);
+            images::upsample_backward(&own, "upsample_nearest3d_backward", grad, out)
+        },
+        _upsample_nearest_exact3d_out: |x, _, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[d, h, w]);
+            images::upsample(&own, "_upsample_nearest_exact3d", x, out)
+        },
+        _upsample_nearest_exact3d_backward_grad_input: |grad, _, _, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::NearestExact, false, &[d, h, w]);
+            images::upsample_backward(&own, "_upsample_nearest_exact3d_backward", grad, out)
+        },
+        upsample_trilinear3d_out: |x, _, ac, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[d, h, w]);
+            images::upsample(&own, "upsample_trilinear3d", x, out)
+        },
+        upsample_trilinear3d_backward_grad_input: |grad, _, _, ac, d, h, w, out| {
+            let own = Upsampling::new(UpsampleMode::Linear, ac, &[d, h, w]);
+            images::upsample_backward(&own, "upsample_trilinear3d_backward", grad, out)
         },
     }
 }
