@@ -63,3 +63,22 @@ def test_cuda_vendor_values_and_gradients():
         assert str(actual.dtype) == str(ref.dtype)
         torch.testing.assert_close(torch.tensor(actual.detach().cpu().tolist(), dtype=ref.dtype),
                                    ref.detach().cpu(), msg=name)
+
+
+def test_mkldnn_dense_cpu():
+    def run(lib):
+        x = lib.arange(32, dtype=lib.float32).reshape(1, 2, 4, 4).requires_grad_()
+        w = lib.arange(16, dtype=lib.float32).reshape(2, 2, 2, 2).requires_grad_()
+        b = lib.ones(2, requires_grad=True)
+        y = lib.mkldnn_convolution(x, w, b, [0, 0], [1, 1], [1, 1], 1)
+        y.sum().backward()
+        return y, x.grad, w.grad, b.grad
+
+    if not torch.backends.mkldnn.is_available():
+        with pytest.raises(RuntimeError) as exc:
+            run(torch)
+        with pytest.raises(type(exc.value), match="not compiled with MKLDNN support"):
+            run(torch2rust)
+        return
+    for ref, actual in zip(run(torch), run(torch2rust), strict=True):
+        torch.testing.assert_close(torch.tensor(actual.tolist(), dtype=ref.dtype), ref)

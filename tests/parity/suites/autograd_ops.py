@@ -352,14 +352,20 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
         return vendor_gradients(calls, "mps" if on_mps else "cpu")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        calls = list(choose(calls))
+        if name == "backend_convolutions":
+            # Selection on the CPU would discard every Metal-only operator.
+            calls = [dict(op=c["op"], args=c["args"],
+                          requires_grad=sorted(k for k, t in tensors(c["args"]) if is_float(t)))
+                     for c in calls if c["op"] != "mps_convolution_transpose_backward"]
+        else:
+            calls = list(choose(calls))
         if name == "distances":
             # A single failure for a whole argument list cannot establish which
             # partial derivatives PyTorch refuses. Check each input on its own.
             for call in calls.copy():
                 if call["op"] in ("_cdist_backward", "_pdist_backward"):
                     calls.extend(call | {"requires_grad": [arg]} for arg in call["requires_grad"])
-        if reduced:
+        if reduced and name != "backend_convolutions":
             mixed = list(scalar_tensor_calls(calls)) if forward_ad else []
             calls.extend(list(reduced_calls(calls)))
             calls.extend(mixed)
@@ -377,6 +383,13 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             def record(call):
+                if name == "backend_convolutions":
+                    device = "mps" if on_mps else "cpu"
+                    try:
+                        forward(call, True, device)
+                    except (NotImplementedError, RuntimeError) as error:
+                        return failure(error)
+                    return gradients(call, store, device=device)
                 # float_power always produces double precision. The MPS
                 # exception must be measured on the device even for float32 inputs.
                 if on_mps and call["op"].split(".")[0] in ("float_power", "float_power_"):
@@ -447,7 +460,10 @@ def cases(change=None):
         yield family("variants", aten_ops.variants([call for call in everything if is_wanted(call)]), on_mps=on_mps, forward_ad=cpu)
     for make in operators.makers("late"):
         name = make.__name__
-        yield family(name, [change(call) for call in make()], reduced=True, on_mps=on_mps, forward_ad=cpu)
+        calls = make()
+        if name == "backend_convolutions" and not cpu:
+            calls = [c for c in calls if "mps_convolution" in c["op"]]
+        yield family(name, [change(call) for call in calls], reduced=True, on_mps=on_mps, forward_ad=cpu and name != "backend_convolutions")
     if cpu:
         from suites.autograd.linalg import distances, linear_algebra
         from suites.autograd.optim import foreach_gradients

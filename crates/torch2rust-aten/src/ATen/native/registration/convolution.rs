@@ -143,6 +143,8 @@ kernel_family! { convolution
         upsample_trilinear3d_vec: up_sample::upsample_trilinear3d_vec,
     }
     CompositeExplicitAutogradKernels {
+        mkldnn_convolution: backend_convolution::mkldnn_convolution,
+        _nnpack_spatial_convolution: backend_convolution::nnpack_spatial_convolution,
         _grid_sampler_2d_cpu_fallback: grid_sampler::forward::<2>,
         _grid_sampler_2d_cpu_fallback_backward: grid_sampler::fallback_backward,
         affine_grid_generator: affine_grid_generator::forward,

@@ -424,3 +424,23 @@ def native_convolutions():
                 yield call("_slow_conv2d_backward.output_mask", "cpu", **args, output_mask=mask)
             yield call("_slow_conv2d_backward.grad_input", "cpu", **args,
                        grad_input=T([0]), grad_weight=T([0]), grad_bias=T([0]))
+
+
+@with_own_choices
+def backend_convolutions():
+    """Explicit backend entries, including both MPS backward schemas."""
+    # The raw NNPACK operator expects the runtime to be initialized.
+    torch.backends.nnpack.is_available()
+    x = T([1, 2, 4, 4])
+    weight = T([2, 2, 2, 2])
+    bias = T([2])
+    common = dict(weight=weight, padding=[0, 0], stride=[1, 1])
+    spatial = dict(self=x, dilation=[1, 1], groups=1, **common)
+    yield call("_nnpack_spatial_convolution", "cpu", input=x, bias=bias, **common)
+    yield call("mkldnn_convolution", "cpu", bias=bias, **spatial)
+    yield call("_mps_convolution", "cpu", bias=bias, **spatial)
+    yield call("_mps_convolution_transpose", "cpu", output_padding=[0, 0], **spatial)
+    yield call("mps_convolution_backward", "cpu", grad_output=T([1, 2, 3, 3]),
+               output_mask=[True, True, True], **spatial)
+    yield call("mps_convolution_transpose_backward", "cpu", grad_output=T([1, 2, 5, 5]),
+               output_padding=[0, 0], output_mask=[True, True], **spatial)

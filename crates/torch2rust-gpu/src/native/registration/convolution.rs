@@ -11,6 +11,25 @@ use aten::up_sample::{UpsampleMode, Upsampling};
 
 kernel_family! { convolution
     GpuKernels {
+        _mps_convolution: |x,w,b,p,s,d,groups| {
+            aten::backend_convolution::mps_forward(x,w,b,p,None,s,d,groups)
+        },
+        _mps_convolution_transpose: |x,w,p,op,s,d,groups| {
+            aten::backend_convolution::mps_forward(x,w,None,p,Some(op),s,d,groups)
+        },
+        mps_convolution_backward: |x,g,w,p,s,d,groups,mask| {
+            // Convolution.mm returns an undefined third output, even with a bias.
+            let (dx,dw,_) = torch2rust_aten::ops::convolution_backward::call(
+                g,x,w,None,s,p,d,false,&[0],groups,[mask[0],mask[1],false],
+            )?;
+            Ok((dx,dw,None))
+        },
+        mps_convolution_transpose_backward: |x,g,w,p,op,s,d,groups,mask| {
+            let (dx,dw,_) = torch2rust_aten::ops::convolution_backward::call(
+                g,x,w,None,s,p,d,true,op,groups,[mask[0],mask[1],false],
+            )?;
+            Ok((dx,dw))
+        },
         cudnn_affine_grid_generator: aten::cudnn::affine::<false>,
         cudnn_affine_grid_generator_backward: aten::cudnn::affine::<true>,
         cudnn_grid_sampler: aten::cudnn::sample,

@@ -10,6 +10,8 @@ pub mod affine_grid_generator;
 pub mod average_pool2d;
 #[path = "../AveragePool3d.rs"]
 pub mod average_pool3d;
+#[path = "../BackendConvolution.rs"]
+pub mod backend_convolution;
 #[path = "../Convolution.rs"]
 pub mod convolution;
 #[path = "../cudnn/ConvShared.rs"]

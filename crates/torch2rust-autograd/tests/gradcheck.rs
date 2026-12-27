@@ -200,6 +200,12 @@ mod gradcheck {
         convolution::cuda_nodes(checked)
     }
 
+    pub(super) fn check_backend_convolutions(
+        checked: &mut BTreeSet<&'static str>,
+    ) -> BTreeSet<&'static str> {
+        convolution::backend_nodes(checked)
+    }
+
     pub(super) fn checked_linalg() -> BTreeSet<&'static str> {
         linalg::checked_special_cases()
     }
@@ -230,6 +236,7 @@ fn every_node_is_checked() {
     checked.extend(gradcheck::ctc::checked());
     checked.extend(gradcheck::margin::checked());
     let unavailable = gradcheck::check_cuda_convolutions(&mut checked);
+    let backend_errors = gradcheck::check_backend_convolutions(&mut checked);
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let code = codegen.autograd().unwrap();
@@ -247,6 +254,13 @@ fn every_node_is_checked() {
         }
         if unavailable.contains(func.name.to_string().as_str()) {
             assert_eq!(operator.kernels, [torch2rust_codegen::torchgen::model::DispatchKey::CUDA]);
+            continue;
+        }
+        if backend_errors.contains(func.name.to_string().as_str()) {
+            assert!(
+                operator.kernels == [torch2rust_codegen::torchgen::model::DispatchKey::MPS]
+                    || (cfg!(target_os = "macos") && func.name.to_string() == "mkldnn_convolution")
+            );
             continue;
         }
         if !checked.contains(node) && !gradcheck::not_checked(node) {

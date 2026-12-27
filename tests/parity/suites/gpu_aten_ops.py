@@ -173,9 +173,13 @@ def cases():
         return
     for case in aten_ops.cases(cpu=True):
         calls = [call for call in copy.deepcopy(case.args["calls"]) if not any(crashes(call) for crashes in CRASHES)]
+        if case.name == "backend_convolutions":
+            # NNPACK and MKLDNN consume CPU storage. Their real reference
+            # calls stay in aten_ops, not the accelerator worker.
+            calls = [c for c in calls if "mps_convolution" in c["op"]]
         for call in calls:
             call.pop("device")
-            if case.name == "vendor_convolutions":
+            if case.name in ("vendor_convolutions", "backend_convolutions"):
                 call["device_reference"] = True
             call["args"] = {name: on_gpu(value) for name, value in call["args"].items()}
         yield family(case.name, calls)
