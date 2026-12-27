@@ -532,10 +532,14 @@ pub fn try_step_with_state(
             evals += used;
             increment(state, "func_evals", used)?;
         }
-        step = if !t.tensor && t.value == opts.lr && group.get("lr").is_some_and(IValue::is_int) {
-            group.try_at("lr")?.clone()
-        } else {
-            t.saved(&d)?
+        // After the initial rescaling, an unchanged tensor rate is itself the
+        // cached step. Schedulers can mutate it before the next history update.
+        step = match group.get("lr") {
+            Some(IValue::Tensor(rate)) if iter > 1 && t.value == opts.lr => {
+                ops::view::call(rate, &[])?.into()
+            }
+            Some(IValue::Int(rate)) if !t.tensor && t.value == opts.lr => (*rate).into(),
+            _ => t.saved(&d)?,
         };
         direction = d.shallow_clone().into();
         if stopped

@@ -104,3 +104,48 @@ def test_diagnostics():
     import torch2rust
 
     assert diagnostics(torch) == diagnostics(torch2rust)
+
+
+def tensor_rate(m):
+    p = m.tensor([2.0, -1.0], dtype=m.float64)
+    rate = m.tensor([0.3], dtype=m.float32)
+    opt = m.optim.LBFGS([p], lr=rate, max_iter=1, history_size=2)
+
+    def closure():
+        p.grad = p.clone()
+        return p.square().sum().item() / 2
+
+    for i in range(12):
+        if i == 4:
+            rate.fill_(0.125)
+        loss = opt.step(closure)
+        yield loss, p, opt.state_dict()
+
+
+def test_tensor_rate():
+    import torch2rust
+    from compare import check
+
+    for ref, own in zip(tensor_rate(torch), tensor_rate(torch2rust), strict=True):
+        check(ref, own)
+
+
+def closure_error(m):
+    p = m.ones(2)
+    opt = m.optim.LBFGS([p])
+    error = LookupError("bad closure")
+
+    def closure():
+        raise error
+
+    with pytest.raises(LookupError) as exc:
+        opt.step(closure)
+    assert exc.value is error
+    return opt.state_dict()
+
+
+def test_closure_error():
+    import torch2rust
+    from compare import check
+
+    check(closure_error(torch), closure_error(torch2rust))
