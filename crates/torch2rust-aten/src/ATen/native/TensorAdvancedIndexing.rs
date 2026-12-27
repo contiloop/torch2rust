@@ -814,7 +814,22 @@ pub fn nonzero_static_out(
     out: &Tensor,
 ) -> Result<Tensor> {
     assert_no_overlap(out, input)?;
-    index_result(nonzero_static(input, size, fill_value)?, out)
+    let result = nonzero_static(input, size, fill_value)?;
+    if input.device().is_cuda() && out.sizes() != result.sizes() {
+        // Nonzero.cu discards the view from resize_({ndim, size}).t().
+        // The caller sees the dimension-major buffer, including its padding.
+        check_cuda_device(input, &[Some(out)])?;
+        torch_check!(
+            out.dtype() == ScalarType::Long,
+            "nonzero_static: Expected out tensor to have scalar type Long but got {}",
+            out.dtype()
+        );
+        assert_no_internal_overlap(&out.meta())?;
+        let transposed = ops::t::call(&result)?;
+        crate::native::resize::resize_(out, &transposed.sizes(), None)?;
+        return ops::copy_::call(out, &transposed, false);
+    }
+    index_result(result, out)
 }
 
 pub fn index_copy_shape(

@@ -201,6 +201,11 @@ def distinct_values():
                 for name in ("unique_dim", "unique_dim_consecutive", "unique_consecutive"):
                     yield call(name, "cpu", dim=-1, **options)
 
+    # Distinct slices on an interior axis, with the first slice sorted last.
+    x = T([2, 3, 2], value=[4, 1, 4, 1, 2, 3, 0, 5, 0, 5, 6, 7])
+    for name in ("unique_dim", "unique_dim_consecutive", "unique_consecutive"):
+        yield call(name, "cpu", self=x, dim=1, return_inverse=True, return_counts=True)
+
 
 def binary_search():
     for n in (0, 1, 5):
@@ -226,6 +231,11 @@ def fixed_nonzero():
             x = T(shape)
             yield call("nonzero_static", "cpu", self=x, size=n, fill_value=5)
             yield call("nonzero_static.out", "cpu", self=x, size=n, out=T([0], "int64"))
+
+    # Compare resizing with reusing the requested shape and strides.
+    x = T([2, 3], value=[0, 1, 0, 0, 1, 1])
+    for out in (T([0], "int64"), T([4, 2], "int64"), dict(T([4, 2], "int64"), stride=[1, 4])):
+        yield call("nonzero_static.out", "cpu", self=x, size=4, fill_value=-7, out=out)
 
 
 def log_scan():

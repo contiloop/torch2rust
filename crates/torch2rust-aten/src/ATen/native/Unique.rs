@@ -58,7 +58,8 @@ pub fn groups(
         );
         let values = if dim.is_some() { x.sizes() } else { shape };
         let result = ops::empty::call(&values, Some(x.dtype()), None, device, None, None)?;
-        let inv = if inverse && dim.is_none() {
+        // UniqueCub allocates the input-shaped inverse even when it was not requested.
+        let inv = if dim.is_none() && (inverse || x.device().is_cuda()) {
             ops::reshape::call(&empty()?, &x.sizes())?
         } else {
             empty()?
@@ -83,10 +84,18 @@ pub fn groups(
     let first = ops::ones::call(&[1], Some(ScalarType::Bool), None, device, None)?;
     let flags = ops::cat::call(&[first, different], 0)?;
     let starts = ops::reshape::call(&ops::nonzero::call(&flags)?, &[-1])?;
-    let distinct = ops::index_select::call(&sorted, 0, &starts)?;
-    shape[0] = starts.numel();
-    let values = ops::reshape::call(&distinct, &shape)?;
-    let values = if let Some(d) = dim { ops::movedim_int::call(&values, 0, d)? } else { values };
+    let values = if let Some(d) = dim
+        && x.device().is_cuda()
+    {
+        // Unique.cu gathers from the original axis, producing contiguous output.
+        let indices = ops::index_select::call(&perm, 0, &starts)?;
+        ops::index_select::call(x, d, &indices)?
+    } else {
+        let distinct = ops::index_select::call(&sorted, 0, &starts)?;
+        shape[0] = starts.numel();
+        let values = ops::reshape::call(&distinct, &shape)?;
+        if let Some(d) = dim { ops::movedim_int::call(&values, 0, d)? } else { values }
+    };
     // The CPU dim kernel always supplies both auxiliaries, even if hidden by Python.
     let both = dim.is_some() && x.device().is_cpu();
     let inv = if inverse || both {
