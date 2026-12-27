@@ -51,6 +51,79 @@ pub fn binary_cross_entropy(x: &Tensor, y: &Tensor, w: Option<&Tensor>, r: i64) 
     reduce(weighted(loss, w)?, r)
 }
 
+// Loss.cpp resizes a squeezed view, then applies weights and reduction
+// through the original output shape. Reproduce the visible elements without
+// resizing a view into the caller's storage or writing into its gaps.
+fn bce_output_view(out: &Tensor, values: Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.dtype() == values.dtype() && out.device() == values.device(),
+        "loss output has incompatible device or dtype"
+    );
+    if out.is_same_size(&values) {
+        return Ok(values);
+    }
+    if out.numel() == 0 {
+        return Ok(out.shallow_clone());
+    }
+    let squeezed = ops::squeeze::call(&values)?;
+    if ops::squeeze::call(out)?.is_same_size(&squeezed) {
+        return ops::reshape::call(&values, &out.sizes());
+    }
+    if out.is_contiguous(torch2rust_c10::MemoryFormat::Contiguous) && out.numel() <= values.numel()
+    {
+        let flat = ops::reshape::call(&values, &[-1])?;
+        let visible = ops::narrow::call(&flat, 0, 0, out.numel())?;
+        return ops::reshape::call(&visible, &out.sizes());
+    }
+    // The contiguous write can cover just part of a strided destination.
+    // Preserve every logical element outside that span.
+    let scratch = ops::empty_strided::call(
+        &out.sizes(),
+        &out.strides(),
+        Some(out.dtype()),
+        None,
+        Some(out.device()),
+        None,
+    )?;
+    ops::copy_::call(&scratch, out, false)?;
+    let view = ops::alias::call(&scratch)?;
+    ops::resize_::call(&view, &squeezed.sizes(), None)?;
+    ops::copy_::call(&view, &squeezed, false)?;
+    Ok(scratch)
+}
+
+pub fn binary_cross_entropy_out(
+    x: &Tensor,
+    y: &Tensor,
+    w: Option<&Tensor>,
+    r: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    if !x.device().is_cpu() && !x.device().is_cuda() {
+        return write(out, binary_cross_entropy(x, y, w, r)?);
+    }
+    let values = binary_cross_entropy(x, y, None, Reduction::None.into())?;
+    let visible = bce_output_view(out, values)?;
+    let result = reduce(weighted(visible, w)?, r)?;
+    write(out, result)
+}
+
+pub fn binary_cross_entropy_backward_grad_input(
+    g: &Tensor,
+    x: &Tensor,
+    y: &Tensor,
+    w: Option<&Tensor>,
+    r: i64,
+    out: &Tensor,
+) -> Result<Tensor> {
+    if !x.device().is_cpu() {
+        return write(out, binary_cross_entropy_backward(g, x, y, w, r)?);
+    }
+    let values = binary_cross_entropy_backward(g, x, y, None, Reduction::None.into())?;
+    let visible = bce_output_view(out, values)?;
+    write(out, scale(weighted(visible, w)?, x, r)?)
+}
+
 pub fn binary_cross_entropy_backward(
     g: &Tensor,
     x: &Tensor,
@@ -162,8 +235,6 @@ macro_rules! outputs {
     )*};
 }
 outputs! {
-    binary_cross_entropy_out => binary_cross_entropy(x:&Tensor,y:&Tensor,w:Option<&Tensor>,r:i64);
-    binary_cross_entropy_backward_grad_input => binary_cross_entropy_backward(g:&Tensor,x:&Tensor,y:&Tensor,w:Option<&Tensor>,r:i64);
     smooth_l1_loss_backward_grad_input => smooth_l1_loss_backward(g:&Tensor,x:&Tensor,y:&Tensor,r:i64,beta:f64);
     huber_loss_out => huber_loss(x:&Tensor,y:&Tensor,r:i64,delta:f64);
     huber_loss_backward_out => huber_loss_backward(g:&Tensor,x:&Tensor,y:&Tensor,r:i64,delta:f64);
