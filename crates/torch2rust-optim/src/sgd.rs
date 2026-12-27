@@ -69,7 +69,7 @@ impl Default for SGDOpts {
 
 /// What [`SGD`] remembers for a parameter.
 pub struct SGDState {
-    momentum_buffer: Option<Tensor>,
+    pub(crate) momentum_buffer: Option<Tensor>,
 }
 
 impl ParamState for SGDState {
