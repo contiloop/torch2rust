@@ -51,7 +51,7 @@ kernel_family! { reductions
         nansum: torch2rust_aten::native::reduce_ops::nansum,
         nansum_out: torch2rust_aten::native::reduce_ops::nansum_out,
         sort_values_stable: |x, stable, dim, descending, values, indices| {
-            aten::sorting::sort_stable_out(x,stable,dim,descending,values,indices,|x,d,desc,_,v,i| sort_gpu::sort(x,d,desc,v,i))
+            aten::sorting::sort_stable_out(x,stable,dim,descending,values,indices,sort_gpu::sort)
         },
         topk_values: |x,k,dim,largest,sorted,values,indices| {
             aten::sorting::topk_out(x,k,dim,largest,sorted,values,indices,|x,k,d,desc,_,v,i| sort_gpu::topk(x,k,d,desc,v,i))

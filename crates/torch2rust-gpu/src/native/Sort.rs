@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/cuda/Sort.cu
+//   partial aten/src/ATen/native/cuda/SortUtils.cuh (missing: warp merge sort)
 //   replaced aten/src/ATen/native/cuda/TensorTopK.cu
 
-//! Stable parallel merge sort. Each thread finds the partition of two
+//! Short unstable CUDA sorts use a bitonic network. For stable parallel
+//! merge sort, each thread finds the partition of two
 //! neighbouring runs immediately before its output, then takes the smaller
 //! head. Equal keys, including two NaNs or signed zeros, favour the left run.
 
@@ -226,10 +228,86 @@ impl Kernel for Merge {
     }
 }
 
+// SortUtils.cuh compares even the equal keys in a fixed 32-slot network.
+// One lane owns each pair during a compare-exchange. Every lane reaches
+// every barrier, including the padding lanes of a short row.
+#[cube(launch_unchecked)]
+fn small_sort<E: Numeric>(
+    keys: &[E],
+    values: &mut [E],
+    indices: &mut [i64],
+    length: u32,
+    #[comptime] descending: bool,
+    #[comptime] boolean: bool,
+    #[define(E)] _elem: ElemType,
+) {
+    let lane = UNIT_POS_X;
+    let base = CUBE_POS_X * length;
+    let mut data = Shared::<[E]>::new_slice(32usize);
+    let mut places = Shared::<[u32]>::new_slice(32usize);
+    places[lane as usize] = lane;
+    if lane < length {
+        data[lane as usize] = load::<E, E>(keys, base + lane, boolean);
+    } else {
+        data[lane as usize] = E::from_int(0);
+    }
+    sync_cube();
+    let mut size = 2u32;
+    while size <= 32u32 {
+        let mut stride = size / 2u32;
+        while stride > 0u32 {
+            let partner = lane ^ stride;
+            if lane < partner {
+                let a = data[lane as usize];
+                let b = data[partner as usize];
+                let i = places[lane as usize];
+                let j = places[partner as usize];
+                let before = (i < length && precedes::<E>(a, b, descending)) || j >= length;
+                let reverse = (lane & size) != 0u32;
+                if before == reverse {
+                    data[lane as usize] = b;
+                    data[partner as usize] = a;
+                    places[lane as usize] = j;
+                    places[partner as usize] = i;
+                }
+            }
+            sync_cube();
+            stride /= 2u32;
+        }
+        size *= 2u32;
+    }
+    if lane < length {
+        values[(base + lane) as usize] = data[lane as usize];
+        indices[(base + lane) as usize] = i64::cast_from(places[lane as usize]);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SmallSort(Elem, bool);
+
+impl Kernel for SmallSort {
+    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
+        let (device, properties) = target.properties();
+        Box::new(small_sort::SmallSort::new(
+            target.settings([32, 1, 1]),
+            device,
+            properties,
+            buffer(),
+            buffer(),
+            buffer(),
+            (),
+            self.1,
+            self.0 == Elem::Bool,
+            self.0.ty(),
+        ))
+    }
+}
+
 pub(crate) fn sort(
     x: &Tensor,
     dim: i64,
     descending: bool,
+    stable: bool,
     values: &Tensor,
     indices: &Tensor,
 ) -> Result<()> {
@@ -244,6 +322,29 @@ pub(crate) fn sort(
         ops::clone::call(&ops::transpose::call(x, dim, -1)?, Some(MemoryFormat::Contiguous))?;
     let mut order = ops::empty_like::call(&keys, Some(ScalarType::Long), None, None, None, None)?;
     let mut next = ops::empty_like::call(&keys, None, None, None, None, None)?;
+    if x.is_cuda() && !stable && (2..=32).contains(&length) {
+        let operands = KernelOperands::new([
+            (&keys, Access::Read),
+            (&next, Access::Write),
+            (&order, Access::Write),
+        ]);
+        {
+            let locked = operands.lock()?;
+            let memory = |i: usize| locked.guard().data_ptr(operands.meta(i).storage()?);
+            let kernel = SmallSort(kernel.0, descending);
+            let command = Command::new(&kernel, [count / length, 1, 1])
+                .read(memory(0)?, 0, count)
+                .write(memory(1)?, 0, count)
+                .write(memory(2)?, 0, count)
+                .u32(length);
+            queue(x.device())?.push(command)?;
+        }
+        let result = ops::transpose::call(&next, dim, -1)?;
+        let places = ops::transpose::call(&order, dim, -1)?;
+        ops::copy_::call(values, &result, false)?;
+        ops::copy_::call(indices, &places, false)?;
+        return Ok(());
+    }
     let mut permutation = ops::empty_like::call(&order, None, None, None, None, None)?;
     let mut width = 1;
     while width < length || width == 1 {
@@ -290,7 +391,7 @@ pub(crate) fn topk(
 ) -> Result<()> {
     // A short row would occupy a whole group, and takes the sort only a few passes.
     if k > TOPK_SMALL_MAX || x.try_size(dim)? <= i64::from(TOPK_BLOCK) / 2 {
-        return sort(x, dim, largest, values, indices);
+        return sort(x, dim, largest, true, values, indices);
     }
     let elem = Elem::computed(x.dtype(), "topk")?;
     torch_check!(x.numel() <= i32::MAX as i64, "topk too large for GPU indexing");
@@ -305,7 +406,8 @@ pub(crate) fn topk(
     let rows = (keys.numel() as u32) / length;
     let k_u32 = k as u32;
     let mut cur_val = keys;
-    let mut cur_idx = ops::empty::call(&[1], Some(ScalarType::Long), None, Some(x.device()), None, None)?;
+    let mut cur_idx =
+        ops::empty::call(&[1], Some(ScalarType::Long), None, Some(x.device()), None, None)?;
     let mut has_indices = false;
     loop {
         let blocks_per_row = length.div_ceil(TOPK_BLOCK);

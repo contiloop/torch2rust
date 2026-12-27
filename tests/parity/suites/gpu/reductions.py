@@ -82,6 +82,18 @@ def prefix_scans():
 
 
 def merge_sort():
+    from suites import gpu_cuda
+    from suites.aten_ops import V
+
+    # NVIDIA's unstable sort uses a padded 32-key network. Compare the
+    # permutation as well as the sorted values on either side of the cutoff.
+    if gpu_cuda.HAS_DOUBLE:
+        for length in (2, 3, 4, 7, 16, 31, 32, 33):
+            for kind in ("bool", "bfloat16", "float32"):
+                x = V([i % 3 == 0 for i in range(length)], kind)
+                for descending in (False, True):
+                    yield call("sort", self=x, dim=-1, descending=descending)
+                    yield call("sort.stable", self=x, dim=-1, stable=True, descending=descending)
     for length in (1, 2, 3, 33, 1025):
         for layout in LAYOUTS:
             x = T([3, length], "float32", layout)
