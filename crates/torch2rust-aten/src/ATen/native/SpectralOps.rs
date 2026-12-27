@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/SpectralOps.cpp (missing: stft, istft, _cufft_*_plan_cache_*)
+//   partial aten/src/ATen/native/SpectralOps.cpp (missing: _cufft_*_plan_cache_*)
 //   ported  aten/src/ATen/native/SpectralOpsUtils.h
 
 //! Fourier transforms: shape validation, argument canonicalization, and normalization modes.
@@ -490,4 +490,198 @@ pub(crate) fn frequency(n: i64, d: f64, real: bool, out: &Tensor) -> Result<Tens
         )?;
     }
     ops::mul__scalar::call(out, Scalar::Double(1.0 / (n as f64 * d)))
+}
+
+fn spectral_window(
+    x: &Tensor,
+    n: i64,
+    win: i64,
+    window: Option<&Tensor>,
+    inverse: bool,
+) -> Result<Tensor> {
+    torch_check!(win > 0 && win <= n, "expected 0 < win_length <= n_fft");
+    let w = if let Some(w) = window {
+        torch_check!(w.device() == x.device(), "input and window must be on the same device");
+        torch_check!(
+            w.dim() == 1 && w.size(0) == win,
+            "expected a 1D window tensor of size equal to win_length={win}"
+        );
+        w.shallow_clone()
+    } else {
+        let dtype = if inverse { x.dtype().to_real_value_type() } else { x.dtype() };
+        ops::ones::call(&[win], Some(dtype), None, Some(x.device()), None)?
+    };
+    if win == n {
+        return Ok(w);
+    }
+    let left = (n - win) / 2;
+    ops::constant_pad_nd::call(&w, &[left, n - win - left], Scalar::Long(0))
+}
+
+#[allow(clippy::too_many_arguments)] // ATen stft.center schema.
+pub fn stft(
+    x: &Tensor,
+    n: i64,
+    hop: Option<i64>,
+    win: Option<i64>,
+    window: Option<&Tensor>,
+    center: bool,
+    mode: &str,
+    normalized: bool,
+    onesided: Option<bool>,
+    return_complex: Option<bool>,
+    align: Option<bool>,
+) -> Result<Tensor> {
+    if window.is_none() {
+        torch2rust_c10::torch_warn_once!(
+            "A window was not provided. A rectangular window will be applied,which is known to cause spectral leakage. Other windows such as torch.hann_window or torch.hamming_window are recommended to reduce spectral leakage.To suppress this warning and use a rectangular window, explicitly set `window=torch.ones(n_fft, device=<device>)`."
+        );
+    }
+    torch_check!(
+        !center || align.is_none(),
+        "stft align_to_window should only be set when center = false."
+    );
+    let complex =
+        return_complex.unwrap_or_else(|| x.is_complex() || window.is_some_and(|w| w.is_complex()));
+    if !complex {
+        torch_check!(
+            return_complex.is_some(),
+            "stft requires the return_complex parameter be given for real inputs, and will further require that return_complex=True in a future PyTorch release."
+        );
+        torch2rust_c10::torch_warn_once!(
+            "stft with return_complex=False is deprecated. In a future pytorch release, stft will return complex tensors for all inputs, and return_complex=False will raise an error.\nNote: you can still call torch.view_as_real on the complex output to recover the old return format."
+        );
+    }
+    torch_check!(
+        x.dtype().is_floating_type() || x.is_complex(),
+        "stft expected a tensor of floating point or complex values"
+    );
+    torch_check!(matches!(x.dim(), 1 | 2), "stft expected a 1D or 2D tensor");
+    let hop = hop.unwrap_or(n >> 2);
+    let win = win.unwrap_or(n);
+    torch_check!(n > 0 && hop > 0, "stft expected n_fft and hop_length > 0");
+    let mut input = if x.dim() == 1 { ops::unsqueeze::call(x, 0)? } else { x.shallow_clone() };
+    if center {
+        input = ops::squeeze_dim::call(
+            &ops::pad::call(&ops::unsqueeze::call(&input, 0)?, &[n / 2, n / 2], mode, None)?,
+            0,
+        )?;
+    }
+    let len = input.size(1);
+    torch_check!(n <= len, "stft expected 0 < n_fft <= {len}");
+    let w = if window.is_some() || win != n {
+        Some(spectral_window(x, n, win, window, false)?)
+    } else {
+        None
+    };
+    let count = if align.unwrap_or(false) {
+        let pad = (n - win) / 2;
+        input = ops::pad::call(&input, &[pad, pad], mode, None)?;
+        1 + (len - win) / hop
+    } else {
+        1 + (len - n) / hop
+    };
+    let step = hop
+        .checked_mul(input.stride(1))
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "STFT stride overflow"))?;
+    let mut frames = ops::as_strided::call(
+        &input,
+        &[input.size(0), count, n],
+        &[input.stride(0), step, input.stride(1)],
+        None,
+    )?;
+    if let Some(w) = w {
+        frames = ops::mul::call(&frames, &w)?;
+    }
+    let half = onesided.unwrap_or(!frames.is_complex());
+    let norm = i64::from(normalized);
+    let spectrum = if frames.is_complex() {
+        torch_check!(!half, "Cannot have onesided output if window or input is complex");
+        ops::_fft_c2c::call(&frames, &[2], norm, true)?
+    } else {
+        ops::_fft_r2c::call(&frames, &[2], norm, half)?
+    };
+    let mut out = ops::transpose_::call(&spectrum, 1, 2)?;
+    if x.dim() == 1 {
+        out = ops::squeeze__dim::call(&out, 0)?;
+    }
+    if complex { Ok(out) } else { ops::view_as_real::call(&out) }
+}
+
+#[allow(clippy::too_many_arguments)] // ATen istft schema.
+pub fn istft(
+    x: &Tensor,
+    n: i64,
+    hop: Option<i64>,
+    win: Option<i64>,
+    window: Option<&Tensor>,
+    center: bool,
+    normalized: bool,
+    onesided: Option<bool>,
+    length: Option<i64>,
+    complex: bool,
+) -> Result<Tensor> {
+    if window.is_none() {
+        torch2rust_c10::torch_warn_once!(
+            "A window was not provided. A rectangular window will be applied.Please provide the same window used by stft to make the inversion lossless.To suppress this warning and use a rectangular window, explicitly set `window=torch.ones(n_fft, device=<device>)`."
+        );
+    }
+    torch_check!(
+        x.is_complex(),
+        "istft requires a complex-valued input tensor matching the output from stft with return_complex=True."
+    );
+    torch_check!(x.numel() > 0, "istft input tensor cannot be empty.");
+    let freq = x.try_size(-2)?;
+    torch_check!(matches!(x.dim(), 2 | 3), "istft expected a 2D or 3D complex tensor");
+    let hop = hop.unwrap_or(n >> 2);
+    let win = win.unwrap_or(n);
+    let half = onesided.unwrap_or(freq != n);
+    torch_check!(
+        freq == if half { n / 2 + 1 } else { n },
+        "istft expected the frequency dimension to match n_fft and onesided"
+    );
+    torch_check!(hop > 0 && hop <= win, "istft expected 0 < hop_length <= win_length");
+    let w = spectral_window(x, n, win, window, true)?;
+    let count = x.size(-1);
+    let overflow = || torch2rust_c10::torch_error!(Runtime, "ISTFT length overflow");
+    let total = hop.checked_mul(count - 1).and_then(|v| n.checked_add(v)).ok_or_else(overflow)?;
+    let input = if x.dim() == 2 { ops::unsqueeze::call(x, 0)? } else { x.shallow_clone() };
+    let mut input = ops::transpose::call(&input, 1, 2)?;
+    let norm = if normalized { 1 } else { 2 };
+    let frames = if complex {
+        torch_check!(!half, "Cannot have onesided output if window or input is complex");
+        ops::_fft_c2c::call(&input, &[2], norm, false)?
+    } else {
+        torch_check!(!w.is_complex(), "Complex windows are incompatible with return_complex=False");
+        if !half {
+            input = ops::narrow::call(&input, 2, 0, n / 2 + 1)?;
+        }
+        ops::_fft_c2r::call(&input, &[2], norm, n)?
+    };
+    let start = if center { n / 2 } else { 0 };
+    let end = match length {
+        Some(len) => start.checked_add(len).ok_or_else(overflow)?,
+        None if center => -start,
+        None => total,
+    };
+    let overlap = |t: &Tensor| {
+        let y = ops::unfold_backward::call(t, &[t.size(0), total], 1, n, hop)?;
+        ops::slice::call(&y, 1, Some(start), Some(end), 1)
+    };
+    let y = overlap(&ops::mul::call(&frames, &w)?)?;
+    let envelope =
+        overlap(&ops::expand::call(&ops::pow::call(&w, Scalar::Long(2))?, &[1, count, n], false)?)?;
+    let minimum = ops::item::call(&ops::min::call(&ops::abs::call(&envelope)?)?)?.to::<f64>()?;
+    torch_check!(minimum.is_nan() || minimum >= 1e-11, "istft window overlap add min: 1");
+    let mut result = ops::div::call(&y, &envelope)?;
+    if x.dim() == 2 {
+        result = ops::squeeze_dim::call(&result, 0)?;
+    }
+    if end > total {
+        torch2rust_c10::torch_warn_once!(
+            "The length of signal is shorter than the length parameter. Result is being padded with zeros in the tail. Please check your center and hop_length settings."
+        );
+        result = ops::constant_pad_nd::call(&result, &[0, end - total], Scalar::Long(0))?;
+    }
+    Ok(result)
 }

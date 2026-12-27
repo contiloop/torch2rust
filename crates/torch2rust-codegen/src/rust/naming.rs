@@ -12,7 +12,8 @@ use crate::torchgen::utils::OrderedMap;
 use std::collections::HashMap;
 
 /// Operators for which another overload is more useful under the plain name.
-const PREFERRED_OVERLOADS: &[(&str, &str)] = &[("pow", "Tensor_Scalar"), ("norm", "Scalar")];
+const PREFERRED_OVERLOADS: &[(&str, &str)] =
+    &[("pow", "Tensor_Scalar"), ("norm", "Scalar"), ("stft", "center")];
 
 /// Names that would be keywords.
 const RENAMED: &[(&str, &str)] = &[("where", "where_condition")];
@@ -41,7 +42,9 @@ pub fn rust_names<'a>(
         for func in overloads {
             let overload = &func.name.overload_name;
             // Keep the plain name for Python's Tensor.scatter_reduce (scatter_reduce.two).
-            let name = if base == "scatter" && overload == "reduce" {
+            let name = if base == "stft" && overload.is_empty() {
+                "_stft".to_owned()
+            } else if base == "scatter" && overload == "reduce" {
                 "scatter_with_reduce".to_owned()
             } else if plain.is_some_and(|plain| plain.name == func.name) {
                 let renamed = RENAMED.iter().find(|(name, _)| name == base);
