@@ -82,14 +82,12 @@ fn cubic(t: &Tensor, j: i64, scale: f64) -> Result<[Tensor; 3]> {
     Ok([w, dw, ddw])
 }
 
-fn axis(
-    grid: &Tensor,
-    d: usize,
-    len: i64,
-    mode: i64,
-    padding: i64,
-    align: bool,
-) -> Result<Vec<Tap>> {
+struct Axis {
+    taps: Vec<Tap>,
+    multiplier: Tensor,
+}
+
+fn axis(grid: &Tensor, d: usize, len: i64, mode: i64, padding: i64, align: bool) -> Result<Axis> {
     let u = coordinate(grid, d)?;
     let scale = if align { (len - 1) as f64 / 2. } else { len as f64 / 2. };
     let raw = u.try_add_scalar(1.)?.try_mul_scalar(scale)?.try_sub_scalar(if align {
@@ -128,11 +126,11 @@ fn axis(
         }
         taps.push(Tap { index, invalid, factors });
     }
-    Ok(taps)
+    Ok(Axis { taps, multiplier: mult.try_mul_scalar(scale)? })
 }
 
 struct Plan {
-    axes: Vec<Vec<Tap>>,
+    axes: Vec<Axis>,
     input: Tensor,
     shape: Vec<i64>,
     dtype: ScalarType,
@@ -179,6 +177,7 @@ impl Plan {
         mode: i64,
         padding: i64,
         align: bool,
+        backward: bool,
     ) -> Result<Self> {
         torch_check!(
             matches!(n, 2 | 3),
@@ -223,7 +222,13 @@ impl Plan {
         }
         let mut shape = s[..2].to_vec();
         shape.extend_from_slice(&g[1..n + 1]);
-        let grid = work(grid)?;
+        // GridSampler.cpp evaluates 3D interpolation in scalar_t, rounding
+        // each product and partial sum. CUDA widens its forward accumulator.
+        let grid = if n == 3 && mode == 0 && (backward || !grid.device().is_cuda()) {
+            grid.shallow_clone()
+        } else {
+            work(grid)?
+        };
         let axes = (0..n)
             .map(|d| axis(&grid, d, s[n + 1 - d], mode, padding, align))
             .collect::<Result<Vec<_>>>()?;
@@ -238,11 +243,11 @@ impl Plan {
     fn each(&self, input: &Tensor, mut visit: impl FnMut(Point<'_>) -> Result<()>) -> Result<()> {
         let n = self.axes.len();
         let sizes = input.sizes();
-        let count = self.axes[0].len();
+        let count = self.axes[0].taps.len();
         for mut i in 0..count.pow(n as u32) {
             let mut taps = Vec::new();
             for axis in &self.axes {
-                taps.push(&axis[i % count]);
+                taps.push(&axis.taps[i % count]);
                 i /= count;
             }
             let mut invalid = taps[n - 1].invalid.shallow_clone();
@@ -287,10 +292,11 @@ pub fn forward<const N: usize>(
     padding: i64,
     align: bool,
 ) -> Result<Tensor> {
-    let plan = Plan::new(N, x, grid, mode, padding, align)?;
+    let plan = Plan::new(N, x, grid, mode, padding, align, false)?;
     let mut y = None;
     plan.each(x, |p| {
-        let term = p.read(&plan.input)?.try_mul(&p.weight(&[])?)?;
+        let weight = p.weight(&[])?;
+        let term = p.read(&plan.input)?.try_to(weight.dtype())?.try_mul(&weight)?;
         accumulate(&mut y, term)
     })?;
     plan.output(&y.expect("every interpolation mode has at least one tap"))
@@ -310,6 +316,46 @@ fn grid_result(components: &[Tensor], grid: &Tensor) -> Result<Tensor> {
     ops::reshape::call(&stacked.try_to(grid.dtype())?, &grid.sizes())
 }
 
+// In the scalar volume kernel the channel loop surrounds the eight corners.
+// For each partial derivative multiply the source by the other two weights
+// in x/y/z order, then by grad_output. Apply the grid scale only after summing.
+fn volume_grid_gradient(plan: &Plan, x: &Tensor, grad: &Tensor) -> Result<Vec<Tensor>> {
+    let dtype = plan.dtype;
+    let grad = grad.try_to(dtype)?;
+    let input = plan.input.try_to(dtype)?;
+    let mut sums = plan.axes.iter().map(|a| zeros(&a.multiplier)).collect::<Result<Vec<_>>>()?;
+    for c in 0..x.try_size(1)? {
+        let g = ops::narrow::call(&grad, 1, c, 1)?;
+        let channel = ops::narrow::call(&input, 1, c, 1)?;
+        let mut corner = 0usize;
+        plan.each(x, |p| {
+            let index = ops::narrow::call(&p.index, 1, c, 1)?;
+            let value = ops::gather::call(&channel, 2, &index, false)?
+                .try_masked_fill_scalar(&p.invalid, 0.)?;
+            for (d, total) in sums.iter_mut().enumerate() {
+                let mut term = value.shallow_clone();
+                for (axis, tap) in p.taps.iter().enumerate() {
+                    if axis != d {
+                        term = term.try_mul(&tap.factors[0])?;
+                    }
+                }
+                let term = term.try_mul(&g)?;
+                *total = if corner & (1 << d) == 0 {
+                    total.try_sub(&term)?
+                } else {
+                    total.try_add(&term)?
+                };
+            }
+            corner += 1;
+            Ok(())
+        })?;
+    }
+    sums.iter()
+        .zip(&plan.axes)
+        .map(|(sum, axis)| ops::squeeze_dim::call(&sum.try_mul(&axis.multiplier)?, 1))
+        .collect()
+}
+
 pub fn backward<const N: usize>(
     g: &Tensor,
     x: &Tensor,
@@ -319,15 +365,20 @@ pub fn backward<const N: usize>(
     align: bool,
     mask: [bool; 2],
 ) -> Result<(Option<Tensor>, Option<Tensor>)> {
-    let plan = Plan::new(N, x, grid, mode, padding, align)?;
+    let plan = Plan::new(N, x, grid, mode, padding, align, true)?;
     let grad = plan.grad(g)?;
     let mut dx = mask[0].then(|| zeros(&plan.input)).transpose()?;
-    let mut dg = (0..N).map(|_| zeros(&channel_sum(&grad)?)).collect::<Result<Vec<_>>>()?;
+    let scalar_volume = N == 3 && mode == 0 && x.dtype().is_reduced_floating_type();
+    let mut dg = if scalar_volume {
+        volume_grid_gradient(&plan, x, &grad)?
+    } else {
+        (0..N).map(|_| zeros(&channel_sum(&grad)?)).collect::<Result<Vec<_>>>()?
+    };
     plan.each(x, |p| {
         if let Some(v) = &mut dx {
             *v = ops::scatter_add::call(v, 2, &p.index, &grad.try_mul(&p.weight(&[])?)?)?;
         }
-        if mode != 1 {
+        if mode != 1 && !scalar_volume {
             let value = p.read(&plan.input)?.try_mul(&grad)?;
             for (d, v) in dg.iter_mut().enumerate() {
                 *v = v.try_add(&channel_sum(&value.try_mul(&p.weight(&[d])?)?)?)?;
@@ -365,7 +416,7 @@ pub fn double_backward<const N: usize>(
     align: bool,
     mask: [bool; 3],
 ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
-    let plan = Plan::new(N, x, grid, mode, padding, align)?;
+    let plan = Plan::new(N, x, grid, mode, padding, align, false)?;
     let grad = plan.grad(g)?;
     let h = gg_input.map(|t| ops::flatten::call(&work(t)?, 2, -1)).transpose()?;
     let direction = gg_grid.filter(|_| mode != 1).map(work).transpose()?;
