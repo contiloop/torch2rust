@@ -218,15 +218,30 @@ fn optimizers_have_the_options_of_pytorch() {
     let data = suite.cases.iter().find(|case| case.op == "data").unwrap();
     let tensors: Vec<Tensor> = data.outputs.iter().map(tensor).collect();
     let (first, slopes) = tensors.split_at(tensors.len() / 2);
+    const WITHOUT_C_OPTIMIZER: &[&str] = &[
+        "Adagrad",
+        "RMSprop",
+        "Adadelta",
+        "Adamax",
+        "ASGD",
+        "Rprop",
+        "NAdam",
+        "RAdam",
+        "Adafactor",
+        "Muon",
+        "LBFGS",
+    ];
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut compared: BTreeMap<&str, usize> = BTreeMap::new();
     for case in &suite.cases {
-        // The Rust steps suite compares these optimizers, which have no C constructor.
-        // Leave unknown names to the exhaustive dispatch below.
-        if let Some(
-            name @ ("Adagrad" | "RMSprop" | "Adadelta" | "Adamax" | "ASGD" | "Rprop" | "NAdam"
-            | "RAdam"),
-        ) = case.args["name"].as_str()
-        {
+        // LBFGS uses a closure and has its own case format without a name field.
+        let name = match (case.op.as_str(), case.args["name"].as_str()) {
+            ("data", None) => continue,
+            ("lbfgs", None) => "LBFGS",
+            ("steps" | "error", Some(name)) => name,
+            other => panic!("unknown optimizer case {other:?}"),
+        };
+        if WITHOUT_C_OPTIMIZER.contains(&name) {
             println!("skipped {}: no C optimizer constructor for {name}", case.name);
             continue;
         }
@@ -241,7 +256,7 @@ fn optimizers_have_the_options_of_pytorch() {
             }
             "error" => {
                 let options = &case.args["options"];
-                let result = match case.args["name"].as_str().unwrap() {
+                let result = match name {
                     "SGD" => construct::<Sgd>(options),
                     "Adam" => construct::<Adam>(options),
                     "AdamW" => construct::<AdamW>(options),
@@ -249,10 +264,12 @@ fn optimizers_have_the_options_of_pytorch() {
                 };
                 assert_error(&case.name, result, case.error.as_deref().unwrap());
             }
-            _ => continue,
+            op => panic!("unhandled C optimizer case {op}"),
         }
+        *compared.entry(name).or_default() += 1;
         *counts.entry(case.op.clone()).or_default() += 1;
     }
-    println!("{counts:?}");
+    println!("{counts:?} {compared:?}");
+    assert_eq!(compared.len(), 3, "{compared:?}");
     assert!(counts["steps"] > 100 && counts["error"] > 10);
 }

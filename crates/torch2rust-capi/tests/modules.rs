@@ -554,26 +554,50 @@ fn run(case: &Case) -> Result<()> {
 #[test]
 fn modules_have_the_settings_of_pytorch() {
     let suite = Suite::load("nn_modules");
-    // These Rust and Python layers have C operators but no C module constructors yet.
+    // Only these constructors in the shared Rust and Python suite are absent from the C API.
     const WITHOUT_C_MODULE: &[&str] = &[
+        "Embedding.from_pretrained",
         "RReLU",
         "Dropout1d",
         "Dropout2d",
         "Dropout3d",
         "AlphaDropout",
         "FeatureAlphaDropout",
+        "MaxPool1d",
+        "MaxPool3d",
+        "AvgPool1d",
+        "AvgPool3d",
+        "AdaptiveMaxPool1d",
+        "AdaptiveMaxPool2d",
+        "AdaptiveMaxPool3d",
+        "AdaptiveAvgPool1d",
+        "AdaptiveAvgPool3d",
+        "LPPool1d",
+        "LPPool2d",
+        "LPPool3d",
+        "BatchNorm3d",
+        "InstanceNorm1d",
+        "InstanceNorm2d",
+        "InstanceNorm3d",
+        "RMSNorm",
+        "LocalResponseNorm",
+        "Fold",
+        "Unfold",
         "Upsample",
         "UpsamplingNearest2d",
         "UpsamplingBilinear2d",
     ];
     let mut compared: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut mps_variants = Vec::new();
     for case in suite.cases.iter().filter(|case| case.op == "module") {
         let name = case.args["name"].as_str().unwrap();
         if WITHOUT_C_MODULE.contains(&name) {
             println!("skipped {}: no C module constructor for {name}", case.name);
             continue;
         }
-        if name == "Embedding.from_pretrained" || case.args["only_on"] == "mps" {
+        if case.args["only_on"] == "mps" {
+            mps_variants.push(name);
+            println!("skipped {}: MPS reference for {name} in CPU test", case.name);
             continue;
         }
         match case.args["error"].as_str() {
@@ -581,6 +605,9 @@ fn modules_have_the_settings_of_pytorch() {
             None => run(case).unwrap_or_else(|error| panic!("{}: {error}", case.name)),
         }
         *compared.entry(name).or_default() += 1;
+    }
+    for name in mps_variants {
+        assert!(compared.contains_key(name), "no CPU comparison for {name}");
     }
     println!("{compared:?}");
     assert_eq!(compared.len(), 45, "{compared:?}");
