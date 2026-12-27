@@ -23,7 +23,7 @@ adjoint mT mH numpy_T _reshape_from_tensor _shape_as_tensor _dim_arange
 flatten_dense_tensors unflatten_dense_tensors fill_diagonal_ meshgrid cartesian_prod combinations block_diag diff
 index_copy index_copy_ index_fill index_fill_
 scatter_reduce scatter_reduce_ index_reduce index_reduce_
-unsafe_chunk unsafe_split unsafe_split_with_sizes _stack slice_inverse resize_as_
+unsafe_chunk unsafe_split unsafe_split_with_sizes _stack slice_inverse resize_as_ _copy_from_and_resize
 _unsafe_index _unsafe_index_put _unsafe_masked_index _unsafe_masked_index_put_accumulate
 as_strided_scatter _chunk_cat repeat_interleave take_along_dim
 hann_window hamming_window blackman_window bartlett_window kaiser_window vander
@@ -47,4 +47,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &["dim","numel","storage_offset","size
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (202, 351, 34);
+pub const COUNTS: (usize, usize, usize) = (203, 352, 34);

@@ -80,6 +80,8 @@ const GRADIENT_IMPLEMENTED_FOR_COMPLEX: &[&str] = &[
     "_coalesce",
     "_conj",
     "_conj_physical",
+    // MPS accepts complex outputs and reports the missing derivative on backward.
+    "_copy_from_and_resize",
     "_fft_c2c",
     "_fft_r2c",
     "_linalg_det",

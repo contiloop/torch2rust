@@ -88,6 +88,7 @@ kernel_family! { shapes
             })
         },
         resize_: resize::resize_,
+        _copy_from_and_resize: copy::_copy_from_and_resize_mps,
         roll: tensor_transformations::roll,
         view: tensor_shape::view,
         view_as_real: aten::complex_helper::view_as_real,

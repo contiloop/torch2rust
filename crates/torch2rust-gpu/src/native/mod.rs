@@ -67,7 +67,7 @@ impl FusedKernels for Fused {
     }
 }
 
-/// The kernels of the operators that work the same way for `mps` and `cuda`.
+/// GPU kernels. Registration filters out operators specific to MPS on other devices.
 pub(crate) fn kernels() -> GpuKernels {
     kernel_table!(GpuKernels)
 }
@@ -99,7 +99,8 @@ mod tests {
                 let base = info.name.split('.').next().unwrap();
                 info.is_supported
                     && (FROM_EVERY_BACKEND.contains(&base)
-                        || (info.kernels.contains(&DispatchKey::CUDA)
+                        || ((info.kernels.contains(&DispatchKey::CUDA)
+                            || info.kernels == [DispatchKey::MPS])
                             && !WITHOUT_GPU_KERNEL.contains(&base)))
             })
             .map(|info| info.rust_name)

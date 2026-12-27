@@ -42,3 +42,33 @@ fn rowwise_prune_uses_device_memory() {
         );
     }
 }
+
+#[test]
+fn copy_from_and_resize_requires_mps() {
+    use torch2rust_aten::{Tensor, functions};
+    use torch2rust_c10::ErrorKind;
+
+    let gpu = common::gpu();
+    let _guard = calls::turn();
+    let src = Tensor::from_slice(&[1.5f32, -2.25, 3.0, 4.0], [2, 2]).t();
+    let dst = Tensor::from_slice(&[0f32], [1]);
+    let unsupported = |input: &Tensor| {
+        let error = functions::try__copy_from_and_resize(input, &dst).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotImplemented);
+        assert!(error.message().contains("_copy_from_and_resize"));
+        assert!(error.message().contains(&input.device().device_type().to_string()));
+        assert!(error.message().contains("MPS"));
+    };
+    unsupported(&src);
+    let Some(device) = gpu else { return };
+    if device.is_cuda() {
+        unsupported(&src.to(device));
+        return;
+    }
+    let version = dst.version();
+    let result = functions::_copy_from_and_resize(&src.to(device), &dst);
+    assert!(result.is_same(&dst));
+    assert_eq!(dst.version(), version);
+    assert_eq!(dst.sizes(), src.sizes());
+    assert_eq!(dst.to_vec::<f32>(), src.to_vec::<f32>());
+}
