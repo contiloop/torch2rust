@@ -692,3 +692,65 @@ fn masked_reduced_attention_uses_the_efficient_layout() {
         }
     }
 }
+
+// Both dropout cases draw from the device's default generator.
+static ATTENTION_RNG: Mutex<()> = Mutex::new(());
+
+#[test]
+fn flash_attention_preserves_query_layout_with_dropout() {
+    let _turn = ATTENTION_RNG.lock();
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let q = numbers(&[2, 3, 4, 16]).to(dtype);
+        for x in [q.shallow_clone(), q.transpose(1, 2)] {
+            let y =
+                ops::scaled_dot_product_attention::call(&x, &x, &x, None, 0.25, false, None, false)
+                    .unwrap();
+            assert_eq!(y.strides(), x.strides());
+        }
+    }
+}
+
+#[test]
+fn flash_attention_checks_dropout_for_padded_heads() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 13]).to(dtype);
+        let attention =
+            |p| ops::scaled_dot_product_attention::call(&x, &x, &x, None, p, false, None, false);
+        assert!(attention(1.0).unwrap_err().message().contains("p_dropout"));
+        let padded = numbers(&[2, 3, 4, 16]);
+        let y = attention(0.0).unwrap();
+        assert_eq!(y.sizes(), x.sizes());
+        assert_eq!(y.strides(), padded.strides());
+    }
+}
+
+#[test]
+fn efficient_attention_treats_nan_dropout_as_nonzero() {
+    let _turn = ATTENTION_RNG.lock();
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16, ScalarType::Float] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let mask = numbers(&[4, 4]).to(dtype);
+        let bias = dtype.is_reduced_floating_type().then_some(&mask);
+        let y =
+            ops::scaled_dot_product_attention::call(&x, &x, &x, bias, f64::NAN, false, None, false)
+                .unwrap();
+        assert!(y.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+    }
+}
+
+#[test]
+fn direct_efficient_attention_transposes_unmasked_reduced_outputs() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let y = ops::_scaled_dot_product_efficient_attention::call(
+            &x, &x, &x, None, false, 0.0, false, None,
+        )
+        .unwrap()
+        .0;
+        assert!(y.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+    }
+}

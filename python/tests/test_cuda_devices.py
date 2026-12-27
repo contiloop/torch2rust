@@ -187,3 +187,78 @@ def test_integer_mean_validates_device_before_zero_fill(source, destination):
         return None, out.tolist()
 
     assert run(torch2rust) == run(torch)
+
+
+@one_gpu
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("width,p", [(13, 0.0), (13, 0.25), (13, 1.0), (13, 1.25), (16, 0.25)])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_flash_attention_padding_and_seeded_dropout(dtype, width, p, transpose):
+    def run(m):
+        x = m.ones((2, 3, 4, width), dtype=getattr(m, dtype), device="cuda")
+        if transpose:
+            x = x.transpose(1, 2)
+        x.requires_grad_()
+        m.manual_seed(17)
+        y = m.nn.functional.scaled_dot_product_attention(x, x, x, dropout_p=p)
+        y.sum().backward()
+        return y.stride(), y.detach().float().cpu().numpy(), x.grad.float().cpu().numpy()
+
+    try:
+        expected = run(torch)
+    except RuntimeError as error:
+        if p < 1:
+            raise
+        with pytest.raises(type(error)):
+            run(torch2rust)
+        return
+    actual = run(torch2rust)
+    assert actual[0] == expected[0]
+    # The two generators need not choose the same mask. Replaying the seed
+    # must reproduce the forward and backward passes independently.
+    replay = run(torch2rust) if p else expected
+    for observed, reference in zip(actual[1:], replay[1:]):
+        np.testing.assert_array_equal(observed, reference)
+
+
+@one_gpu
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32"])
+def test_efficient_attention_nan_dropout(dtype):
+    def run(m):
+        x = m.ones((2, 3, 4, 16), dtype=getattr(m, dtype), device="cuda")
+        mask = None if dtype == "float32" else m.ones((4, 4), dtype=m.bool, device="cuda")
+        m.manual_seed(19)
+        before = m.cuda.get_rng_state().tolist()
+        y = m.nn.functional.scaled_dot_product_attention(x, x, x, attn_mask=mask, dropout_p=float("nan"))
+        return y.stride(), m.cuda.get_rng_state().tolist() != before, y.float().cpu().numpy()
+
+    expected, actual = run(torch), run(torch2rust)
+    assert actual[:2] == expected[:2]
+    np.testing.assert_array_equal(actual[2], expected[2])
+
+
+@one_gpu
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_direct_efficient_attention_layout(dtype):
+    def run(m):
+        x = m.ones((2, 3, 4, 16), dtype=getattr(m, dtype), device="cuda")
+        return m._scaled_dot_product_efficient_attention(x, x, x, None, False)[0]
+
+    expected, actual = run(torch), run(torch2rust)
+    assert actual.stride() == expected.stride()
+    np.testing.assert_array_equal(actual.float().cpu().numpy(), expected.float().cpu().numpy())
+
+
+@one_gpu
+def test_attention_mask_gradient():
+    def run(m):
+        q = m.ones((2, 3, 4, 16), device="cuda", requires_grad=True)
+        v = m.arange(4, dtype=m.float32, device="cuda").view(1, 1, 4, 1).expand_as(q).contiguous()
+        mask = m.zeros((4, 4), device="cuda", requires_grad=True)
+        y = m.nn.functional.scaled_dot_product_attention(q, q, v, attn_mask=mask)
+        y.sum().backward()
+        return y.stride(), mask.grad.cpu().numpy()
+
+    expected, actual = run(torch), run(torch2rust)
+    assert actual[0] == expected[0]
+    np.testing.assert_array_equal(actual[1], expected[1])
