@@ -75,6 +75,18 @@ fn linalg_bindings(namespace: Namespace) -> Vec<&'static Binding> {
         Namespace::Functional => vec![
             binding!(
                 Torch,
+                c"svd_lowrank",
+                ["svd_lowrank(Tensor A, int64_t? q=6, int64_t? niter=2, Tensor? M=None)"],
+                svd_lowrank
+            ),
+            binding!(
+                Torch,
+                c"pca_lowrank",
+                ["pca_lowrank(Tensor A, int64_t? q=None, bool center=True, int64_t niter=2)"],
+                pca_lowrank
+            ),
+            binding!(
+                Torch,
                 c"cdist",
                 [
                     "cdist(Tensor x1, Tensor x2, double p=2.0, PyObject* compute_mode='use_mm_for_euclid_dist_if_necessary')"
@@ -305,4 +317,17 @@ fn lu<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         out.get_item(i)?.call_method1("resize_as_", (&value,))?.call_method1("copy_", (value,))?;
     }
     Ok(out.to_owned())
+}
+
+fn svd_lowrank<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let a = r.tensor(0)?;
+    let shift = r.optional_tensor(3)?;
+    let opts = torch2rust::SvdLowrankOpts { q: r.get(1)?, niter: r.get(2)?, m: shift.as_deref() };
+    r.call(|| torch2rust::try_svd_lowrank_opts(&a, opts))
+}
+
+fn pca_lowrank<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let a = r.tensor(0)?;
+    let opts = torch2rust::PcaLowrankOpts { q: r.get(1)?, center: r.get(2)?, niter: r.get(3)? };
+    r.call(|| torch2rust::try_pca_lowrank_opts(&a, opts))
 }

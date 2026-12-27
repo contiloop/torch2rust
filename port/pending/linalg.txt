@@ -1,4 +1,2 @@
 matmul_backward
 torch.lobpcg
-torch.pca_lowrank
-torch.svd_lowrank

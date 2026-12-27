@@ -79,7 +79,7 @@ for _name, _value in vars(_C._VariableFunctions).items():
 
 del _name, _value
 
-from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, cdist, chain_matmul, lu, meshgrid, einsum, norm, tensordot, split, unique, unique_consecutive, unravel_index  # noqa: E402
+from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, cdist, chain_matmul, lu, meshgrid, einsum, norm, pca_lowrank, svd_lowrank, tensordot, split, unique, unique_consecutive, unravel_index  # noqa: E402
 
 _sys.meta_path.append(_C._missing_modules)
 

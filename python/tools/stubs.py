@@ -60,7 +60,7 @@ SOURCES = {
     "_fft": {},
     "_special": {},
     "_windows": {TORCH / "signal/windows/windows.py": "*"},
-    "_functional": {TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors block_diag cartesian_prod unravel_index"},
+    "_functional": {TORCH / "_lowrank.py": "svd_lowrank pca_lowrank", TORCH / "functional.py": "norm split einsum atleast_1d atleast_2d atleast_3d broadcast_shapes broadcast_tensors block_diag cartesian_prod unravel_index"},
     "_autograd": {TORCH / "autograd/__init__.py": "backward grad"},
     "_return_types": {TORCH / "return_types.pyi": "*"},
     "_cpu": {TORCH / "cpu/__init__.py": "*"},

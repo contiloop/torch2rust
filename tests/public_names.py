@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / (os.environ.get("CARGO_TARGET_DIR") or "target") / "doc/torch2rust"
 
 PROMISED = {
-    "": "stft istft Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
+    "": "svd_lowrank pca_lowrank stft istft Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
     "set_warn_always is_warn_always_enabled "
     "no_grad enable_grad set_grad_enabled inference_mode is_grad_enabled is_inference_mode_enabled "
     "save load set_printoptions set_num_threads get_num_threads get_default_dtype set_default_dtype promote_types can_cast "

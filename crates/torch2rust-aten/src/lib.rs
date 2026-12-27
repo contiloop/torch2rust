@@ -23,6 +23,8 @@
 
 #[path = "ATen/mod.rs"]
 mod aten;
+#[path = "_lowrank.rs"]
+pub mod lowrank;
 pub mod random;
 #[path = "_tensor_str.rs"]
 pub mod tensor_str;
