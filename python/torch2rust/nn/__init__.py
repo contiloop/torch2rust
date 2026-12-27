@@ -32,6 +32,7 @@ from .modules import (
     AvgPool3d,
     BatchNorm1d,
     BatchNorm2d,
+    BatchNorm3d,
     BCELoss,
     MultiLabelSoftMarginLoss,
     HuberLoss,

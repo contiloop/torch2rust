@@ -284,7 +284,7 @@ def poolings():
 def batch_norms():
     options = [{}, {"momentum": None}, {"affine": False}, {"track_running_stats": False}, {"bias": False}, {"eps": 1e-3, "momentum": 0.3}, {"eps": 0.0}]
     for option, dtype, training in itertools.product(options, FLOATS, [True, False]):
-        for name, sizes in [("BatchNorm1d", [(5, 3), (4, 3, 6), (1, 3), (3,)]), ("BatchNorm2d", [(4, 3, 5, 6), (1, 3, 1, 1), (3, 5, 6), (2, 4, 3, 3)])]:
+        for name, sizes in [("BatchNorm1d", [(5, 3), (4, 3, 6), (1, 3), (3,)]), ("BatchNorm2d", [(4, 3, 5, 6), (1, 3, 1, 1), (3, 5, 6), (2, 4, 3, 3)]), ("BatchNorm3d", [(2, 3, 2, 4, 5), (1, 3, 1, 1, 1), (2, 3, 4, 5), (2, 4, 2, 3, 3)])]:
             for size in sizes:
                 tensors = {"input": normal(*size, dtype=dtype, scale=2.0)}
                 yield case("module", name, {"num_features": 3} | option, tensors, ["input"], training)

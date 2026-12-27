@@ -38,7 +38,7 @@ pub use modules::activation::{
     MultiheadAttentionForwardOpts, MultiheadAttentionOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
     SiLUOpts, Sigmoid, Softmax, Tanh,
 };
-pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNormOpts};
+pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts};
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
 };

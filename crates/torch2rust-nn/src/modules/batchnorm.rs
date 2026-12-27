@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/batchnorm.py (missing: BatchNorm3d, SyncBatchNorm, the lazy modules)
+//   partial torch/nn/modules/batchnorm.py (missing: SyncBatchNorm, the lazy modules)
 //   merged  torch/csrc/api/include/torch/nn/modules/batchnorm.h
 //   merged  torch/csrc/api/include/torch/nn/options/batchnorm.h
 //   merged  torch/csrc/api/src/nn/modules/batchnorm.cpp
@@ -241,4 +241,7 @@ batch_norms! {
     /// assert_eq!(layer.forward(&randn([1, 3, 8, 8])).shape()[..], [1, 3, 8, 8]);
     /// ```
     BatchNorm2d, 4, "4D";
+
+    /// Normalizes channels of volumes with shape `(N, C, D, H, W)`.
+    BatchNorm3d, 5, "5D";
 }

@@ -246,7 +246,6 @@ torch.nn.modules.activation.Tensor
 torch.nn.modules.activation.Threshold
 torch.nn.modules.activation.constant_
 torch.nn.modules.adaptive
-torch.nn.modules.batchnorm.BatchNorm3d
 torch.nn.modules.batchnorm.LazyBatchNorm1d
 torch.nn.modules.batchnorm.LazyBatchNorm2d
 torch.nn.modules.batchnorm.LazyBatchNorm3d

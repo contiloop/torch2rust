@@ -85,6 +85,10 @@ fields! {
         num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
         running_var, num_batches_tracked, training
     }
+    BatchNorm3d {
+        num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
+        running_var, num_batches_tracked, training
+    }
     LayerNorm { normalized_shape, eps, elementwise_affine, weight, bias }
     GroupNorm { num_groups, num_channels, eps, affine, weight, bias }
     Embedding {
@@ -181,7 +185,7 @@ macro_rules! reset {
     )* };
 }
 
-reset! { Linear Conv1d Conv2d Conv3d BatchNorm1d BatchNorm2d LayerNorm GroupNorm Embedding MultiheadAttention }
+reset! { Linear Conv1d Conv2d Conv3d BatchNorm1d BatchNorm2d BatchNorm3d LayerNorm GroupNorm Embedding MultiheadAttention }
 
 fn none(py: Python<'_>) -> PyResult<Object<'_>> {
     Ok(py.None().into_bound(py))
@@ -598,6 +602,7 @@ macro_rules! batch_norms {
 batch_norms! {
     init_batch_norm1d load_batch_norm1d reset_stats1d: BatchNorm1d;
     init_batch_norm2d load_batch_norm2d reset_stats2d: BatchNorm2d;
+    init_batch_norm3d load_batch_norm3d reset_stats3d: BatchNorm3d;
 }
 
 /// The keyword `bias` comes after a star.
@@ -1328,6 +1333,8 @@ fn batch_norms(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
                training it uses the statistics of the batch and notes a running mean of them, which it uses \
                in evaluation mode. With `momentum=None`, that is the mean of all batches.\n";
     file.add("BatchNorm2d", &base, doc, methods)?;
+    let methods = methods!(nn::BatchNorm3d, init_batch_norm3d, load_batch_norm3d, reset_stats3d);
+    file.add("BatchNorm3d", &base, "Normalizes channels over a batch of volumes.\n", methods)?;
     Ok(())
 }
 

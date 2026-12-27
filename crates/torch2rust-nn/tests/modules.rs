@@ -18,17 +18,17 @@ use torch2rust_nn::{
 };
 use torch2rust_nn::{
     AdaptiveAvgPool2d, AlphaDropout, AvgPool2d, AvgPool2dOpts, BCEWithLogitsLoss,
-    BCEWithLogitsLossOpts, BatchNorm1d, BatchNorm2d, BatchNormOpts, Conv1d, Conv1dOpts, Conv2d,
-    Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d, Dropout2d, Dropout3d,
-    DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts, FeatureAlphaDropout,
-    Flatten, FlattenOpts, Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts, Identity, L1Loss,
-    L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LogSoftmax,
-    MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
-    Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax,
-    Tanh, TransformerActivation, TransformerEncoder, TransformerEncoderForwardOpts,
-    TransformerEncoderLayer, TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts,
-    TransformerEncoderOpts, layer,
+    BCEWithLogitsLossOpts, BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts, Conv1d,
+    Conv1dOpts, Conv2d, Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d,
+    Dropout2d, Dropout3d, DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts,
+    FeatureAlphaDropout, Flatten, FlattenOpts, Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts,
+    Identity, L1Loss, L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear,
+    LinearOpts, LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module,
+    MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss,
+    NLLLossOpts, OutputSize, Padding, PaddingMode, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
+    SiLUOpts, Sigmoid, Size, Softmax, Tanh, TransformerActivation, TransformerEncoder,
+    TransformerEncoderForwardOpts, TransformerEncoderLayer, TransformerEncoderLayerForwardOpts,
+    TransformerEncoderLayerOpts, TransformerEncoderOpts, layer,
 };
 use torch2rust_nn::{Upsample, UpsampleOpts, UpsamplingBilinear2d, UpsamplingNearest2d};
 use torch2rust_parity::tensors::{assert_close, assert_error, tensor};
@@ -250,7 +250,7 @@ any_modules! {
     Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     AvgPool1d AvgPool3d MaxPool1d MaxPool3d AdaptiveAvgPool1d AdaptiveAvgPool3d AdaptiveMaxPool1d AdaptiveMaxPool2d AdaptiveMaxPool3d
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
-    BatchNorm2d Upsample UpsamplingBilinear2d UpsamplingNearest2d;
+    BatchNorm2d BatchNorm3d Upsample UpsamplingBilinear2d UpsamplingNearest2d;
     L1Loss MSELoss NLLLoss CrossEntropyLoss BCEWithLogitsLoss
 }
 
@@ -372,6 +372,10 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
         "BatchNorm2d" => {
             let channels = options.integer("num_features").unwrap();
             Box::new(BatchNorm2d::try_new_opts(channels, options.batch_norm())?)
+        }
+        "BatchNorm3d" => {
+            let channels = options.integer("num_features").unwrap();
+            Box::new(BatchNorm3d::try_new_opts(channels, options.batch_norm())?)
         }
         "ConstantPad1d" => Box::new(ConstantPad1d::new(
             options.size::<2>("padding").unwrap(),
