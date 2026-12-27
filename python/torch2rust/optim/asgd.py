@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The optimizer ``ASGD``."""
 
-from .. import _C
-from .._C._optim import ASGD
+from .. import Tensor, _C
+from .._C._optim import ASGD, Optimizer, asgd
 
 
 def __getattr__(name):

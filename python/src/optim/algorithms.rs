@@ -117,6 +117,11 @@ fn constructor_default<'py, A: Algorithm>(
     key: &str,
     value: &IValue,
 ) -> PyResult<Object<'py>> {
+    if A::NAME == "Rprop" && key == "step_sizes" {
+        let min = to_object(py, value.try_at(0).or_raise()?)?;
+        let max = default_object(py, value.try_at(1).or_raise()?)?;
+        return Ok(PyTuple::new(py, [min, max])?.into_any());
+    }
     if matches!((A::NAME, key), ("Adadelta", "lr") | ("ASGD", "t0")) {
         to_object(py, value)
     } else {

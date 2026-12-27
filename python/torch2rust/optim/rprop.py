@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The optimizer ``Rprop``."""
 
-from .. import _C
-from .._C._optim import Rprop
+from .. import Tensor, _C
+from .._C._optim import Rprop, Optimizer, rprop
 
 
 def __getattr__(name):

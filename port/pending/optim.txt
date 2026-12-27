@@ -11,15 +11,9 @@ torch.optim.adam.DeviceDtypeDict
 torch.optim.adam.Optimizer
 torch.optim.adam.Tensor
 torch.optim.adam.adam
-torch.optim.adamax.Optimizer
-torch.optim.adamax.Tensor
-torch.optim.adamax.adamax
 torch.optim.adamw.Adam
 torch.optim.adamw.Tensor
 torch.optim.adamw.adamw
-torch.optim.asgd.Optimizer
-torch.optim.asgd.Tensor
-torch.optim.asgd.asgd
 torch.optim.lbfgs
 torch.optim.nadam
 torch.optim.optimizer.Args
@@ -35,9 +29,6 @@ torch.optim.radam
 torch.optim.rmsprop.Optimizer
 torch.optim.rmsprop.Tensor
 torch.optim.rmsprop.rmsprop
-torch.optim.rprop.Optimizer
-torch.optim.rprop.Tensor
-torch.optim.rprop.rprop
 torch.optim.sgd.DeviceDict
 torch.optim.sgd.Optimizer
 torch.optim.sgd.Tensor

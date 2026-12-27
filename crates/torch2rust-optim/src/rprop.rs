@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/rprop.py (missing: standalone functional API, graph capture)
+//   partial torch/optim/rprop.py (missing: graph capture)
 
 //! Dense Rprop updates.
 

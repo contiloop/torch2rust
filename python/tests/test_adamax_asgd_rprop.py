@@ -136,3 +136,42 @@ def test_differentiable(name):
     from compare import check
 
     check(differentiate(torch, name), differentiate(torch2rust, name))
+
+
+def functional(m, name, foreach):
+    from importlib import import_module
+
+    module = import_module(f"{m.__name__}.optim.{name.lower()}")
+    assert module.Optimizer is m.optim.Optimizer and module.Tensor is m.Tensor
+    fn = getattr(module, name.lower())
+    p = m.tensor([0.5, -1.25])
+    p.grad = m.ones_like(p)
+    opt = getattr(module, name)([p], **OPTIONS[name])
+    opt.step()
+    state = opt.state[p]
+    options = OPTIONS[name].copy()
+    if name == "Adamax":
+        keys = ["exp_avg", "exp_inf"]
+        options["beta1"], options["beta2"] = options.pop("betas")
+        options["lr"] = opt.defaults["lr"]
+    elif name == "ASGD":
+        keys = ["ax", "mu", "eta"]
+        options["lr"] = opt.defaults["lr"]
+    else:
+        keys = ["prev", "step_size"]
+        options["etaminus"], options["etaplus"] = options.pop("etas")
+        options["step_size_min"], options["step_size_max"] = options.pop("step_sizes")
+    buffers = [[state[key]] for key in keys]
+    for i in range(12):
+        grad = m.tensor([(-1) ** (i // 3) * 0.25, -0.125 * i])
+        assert fn([p], [grad], *buffers, [state["step"]], foreach=foreach, **options) is None
+    return p, state, p.grad
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+@pytest.mark.parametrize("foreach", [False, True])
+def test_functional(name, foreach):
+    import torch2rust
+    from compare import check
+
+    check(functional(torch, name, foreach), functional(torch2rust, name, foreach))

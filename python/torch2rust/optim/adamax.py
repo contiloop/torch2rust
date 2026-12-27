@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The optimizer ``Adamax``."""
 
-from .. import _C
-from .._C._optim import Adamax
+from .. import Tensor, _C
+from .._C._optim import Adamax, Optimizer, adamax
 
 
 def __getattr__(name):
