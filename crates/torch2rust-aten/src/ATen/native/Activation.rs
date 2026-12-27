@@ -544,6 +544,17 @@ pub fn hardswish_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
 }
 
 pub fn mish_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    // The CPU kernel widens both operands before computing the slope. Rounding
+    // tanh(softplus(x)) first loses most of the small residual near x = -1.25.
+    if x.is_cpu() && x.dtype().is_reduced_floating_type() && grad.dtype() == x.dtype() {
+        let wide =
+            mish_slope_product(&grad.try_to(ScalarType::Float)?, &x.try_to(ScalarType::Float)?)?;
+        return wide.try_to(x.dtype());
+    }
+    mish_slope_product(grad, x)
+}
+
+fn mish_slope_product(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
     let t = ops::tanh::call(&ops::softplus::call(x, 1.into(), 20.into())?)?;
     let rest = number_minus(1.into(), &t.try_mul(&t)?)?;
     grad.try_mul(&t.try_add(&x.try_mul(&ops::sigmoid::call(x)?)?.try_mul(&rest)?)?)

@@ -229,3 +229,25 @@ def test_add_relu_out_cast(dtype):
         return y, out, y is out
 
     same(run_out, works=True)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("inplace", [False, True])
+@pytest.mark.parametrize("keyword", [False, True])
+def test_mish_reduced_backward(dtype, inplace, keyword):
+    from suites.aten_ops import pattern
+    from compare import from_torch
+
+    def run_mish(m):
+        def values(period):
+            data = pattern(8, getattr(torch, dtype), period).reshape(2, 4)
+            return data if m is torch else from_torch(data)
+
+        x = values(17).requires_grad_()
+        op = m._C._nn.mish_ if inplace else m._C._nn.mish
+        arg = x.clone() if inplace else x
+        y = op(input=arg) if keyword else op(arg)
+        y.backward(values(19))
+        return x.grad
+
+    same(run_mish, works=True)
