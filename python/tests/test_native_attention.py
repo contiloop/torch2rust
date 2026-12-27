@@ -46,3 +46,24 @@ def test_native_mha(need, average):
         return qkv, shared, result
 
     same(run, works=True)
+
+
+@pytest.mark.parametrize("pre,gelu", [(False, False), (True, True)])
+def test_native_encoder(pre, gelu):
+    def run(m):
+        nn = m.nn
+        module = nn.modules.transformer
+        m.manual_seed(314)
+        layer = nn.TransformerEncoderLayer(4, 2, 8, batch_first=True, dtype=m.float64)
+        attention = layer.self_attn
+        src = m.arange(24, dtype=m.float64).reshape(2, 3, 4) / 7
+        with m.no_grad():
+            out = m._transformer_encoder_layer_fwd(
+                src, 4, 2, attention.in_proj_weight, attention.in_proj_bias,
+                attention.out_proj.weight, attention.out_proj.bias, gelu, pre, layer.norm1.eps,
+                layer.norm1.weight, layer.norm1.bias, layer.norm2.weight, layer.norm2.bias,
+                layer.linear1.weight, layer.linear1.bias, layer.linear2.weight, layer.linear2.bias,
+            )
+        return out, module.MultiheadAttention is nn.MultiheadAttention, module.Tensor is m.Tensor
+
+    same(run, works=True)

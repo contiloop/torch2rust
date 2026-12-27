@@ -3,3 +3,4 @@
 //! Attention.
 
 pub mod attention;
+pub mod transformer;

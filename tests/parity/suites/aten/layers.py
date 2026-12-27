@@ -335,3 +335,20 @@ def native_attention():
         for wrong in (dict(num_head=3), dict(embed_dim=3), dict(key=T([2, 4, 4], dtype)),
                       dict(qkv_weight=T([11, 4], dtype))):
             yield call("_native_multi_head_attention", "cpu", **(args | wrong))
+
+
+@with_own_numbers(472)
+def native_encoder():
+    for dtype in FLOATS:
+        def data(*shape):
+            return T(shape, dtype, value=[(i % 13 - 6) / 16 for i in range(torch.Size(shape).numel())])
+
+        args = dict(src=data(2, 3, 4), embed_dim=4, num_heads=2, qkv_weight=data(12, 4),
+                    qkv_bias=data(12), proj_weight=data(4, 4), proj_bias=data(4), eps=1e-5,
+                    norm_weight_1=data(4), norm_bias_1=data(4), norm_weight_2=data(4), norm_bias_2=data(4),
+                    ffn_weight_1=data(8, 4), ffn_bias_1=data(8), ffn_weight_2=data(4, 8), ffn_bias_2=data(4))
+        for pre, gelu in itertools.product([True, False], repeat=2):
+            yield call("_transformer_encoder_layer_fwd", "cpu", **args, norm_first=pre, use_gelu=gelu,
+                       mask=T([2, 3], "bool", value=[0, 0, 1, 0, 1, 1]), mask_type=1)
+        for variant in [dict(src=data(2, 0, 4)), dict(num_heads=3), dict(qkv_weight=data(10, 4))]:
+            yield call("_transformer_encoder_layer_fwd", "cpu", **(args | variant), norm_first=False, use_gelu=True)
