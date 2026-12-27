@@ -221,15 +221,16 @@ mod ref_fft {
         let out_ptr = locked.ptr(0).get();
         let in_ptr = locked.ptr(1).get() as *const u8;
 
-        for (pass, &axis) in dims.iter().enumerate() {
+        // Scaling the first axis preserves its rounding in all later passes.
+        // Use the same memory-local order as the CPU kernel on x86.
+        let mut axes = dims.to_vec();
+        if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple"))) {
+            axes.sort_by_key(|&d| in_strides[d]);
+        }
+        for (pass, &axis) in axes.iter().enumerate() {
             let n = sizes[axis];
             let num_lines = total / n;
-            let normalize = if cfg!(all(target_arch = "x86_64", not(target_vendor = "apple"))) {
-                pass + 1 == dims.len()
-            } else {
-                pass == 0
-            };
-            let pass_scale = if normalize { scale } else { 1.0 };
+            let pass_scale = if pass == 0 { scale } else { 1.0 };
             for line in 0..num_lines {
                 let (in_base, out_base) = if pass == 0 {
                     line_offsets(line, &sizes, axis, &in_strides, &out_strides)

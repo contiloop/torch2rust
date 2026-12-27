@@ -1196,16 +1196,24 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
             let o = j * R;
             dst_re[o] = y0r;
             dst_im[o] = y0i;
+            // The two nontrivial cosines of a fifth root of unity are
+            // (-1 ± sqrt(5))/4. Share their mean across both frequencies
+            // and fuse the signed difference with that common term.
+            let five = X86_FFT && H == 2;
+            let mut base_r = u0r;
+            let mut base_i = u0i;
+            if five {
+                let quarter = V::Element::from_f64(0.25);
+                base_r = u0r.sub(quarter.mul(ar[0].add(ar[1])));
+                base_i = u0i.sub(quarter.mul(ai[0].add(ai[1])));
+            }
             for q in 0..H {
-                // For a five-point butterfly, accumulate the two cosine
-                // products together before adding the constant term. Keep
-                // the two sine products independent of the DC component.
-                let (mr, mi, dr, di) = if X86_FFT && H == 2 {
-                    let [c0, c1] = [cos_s[q][0], cos_s[q][1]];
+                let (mr, mi, dr, di) = if five {
+                    let factor = V::Element::from_f64(5.0_f64.sqrt() * 0.25);
                     let [s0, s1] = [sin_s[q][0], sin_s[q][1]];
                     (
-                        u0r.add(c1.fused(ar[1], c0.mul(ar[0]))),
-                        u0i.add(c1.fused(ai[1], c0.mul(ai[0]))),
+                        factor.fused(ar[q].sub(ar[1 - q]), base_r),
+                        factor.fused(ai[q].sub(ai[1 - q]), base_i),
                         s0.mul(bi[0]).add(s1.mul(bi[1])).neg(),
                         s0.mul(br[0]).add(s1.mul(br[1])),
                     )

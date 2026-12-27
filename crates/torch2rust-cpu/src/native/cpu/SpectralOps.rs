@@ -449,10 +449,9 @@ fn dispatch_c2c<T: FftFloat>(
     }
     for (i, &axis) in axes.iter().enumerate() {
         let plan = get_plan(sizes[axis], forward);
-        // The x86 backend scales the completed transform. PocketFFT scales
-        // the first pass, which rounds differently before the remaining axes.
-        let normalize = if X86_FFT { i + 1 == dims.len() } else { i == 0 };
-        let pass_scale = if normalize { scale } else { one };
+        // Apply the full scale on the first axis, before accumulating the
+        // other axes. This also limits intermediate growth in the inverse.
+        let pass_scale = if i == 0 { scale } else { one };
         if i == 0 {
             c2c_1d_pass(
                 in_ptr,
