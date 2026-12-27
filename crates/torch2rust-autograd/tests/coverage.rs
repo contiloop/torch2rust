@@ -69,6 +69,9 @@ fn compared(
     let ctc = cuda_ctc_gradients();
     second.extend(ctc.iter().map(|x| x.split_once(':').unwrap().0.to_owned()));
     result.extend(ctc);
+    let recurrent = recurrent_gradients();
+    second.extend(recurrent.iter().map(|x| x.split_once(':').unwrap().0.to_owned()));
+    result.extend(recurrent);
     let mut counts = [0usize; 3];
     for case in Suite::load("autograd_ops").cases {
         common::gradients::compare(&case, &Cpu);
@@ -389,6 +392,89 @@ fn cuda_ctc_gradients() -> BTreeSet<String> {
         );
         let name = if case.name == "tensor" { "_cudnn_ctc_loss.Tensor" } else { "_cudnn_ctc_loss" };
         checked.insert(format!("{name}: log_probs"));
+    }
+    checked
+}
+
+/// Exercise the actual device formulas on CPU tensors, including the saved workspace.
+/// Only the arithmetic is shared. Device dispatch is checked by the GPU suites.
+fn recurrent_gradients() -> BTreeSet<String> {
+    use torch2rust_aten::{
+        Tensor,
+        functions::ones_like,
+        native::{rnn_cell as cell, rnn_ops as seq},
+    };
+    use torch2rust_parity::tensors::{assert_close, tensor};
+
+    torch2rust_cpu::register();
+    torch2rust_autograd::register();
+    let mut checked = BTreeSet::new();
+    for case in Suite::load("recurrent_grad").cases {
+        let op = case.op.as_str();
+        let n = case.outputs.len() / 3;
+        let xs: Vec<_> = case.outputs[..n].iter().map(|t| tensor(t).requires_grad_()).collect();
+        let (first, names): (Vec<Tensor>, &[&str]) = if op == "_lstm_mps" {
+            let hx = &xs[1..3];
+            let weights = &xs[3..];
+            let (y, h, c, z, cs, inter) =
+                seq::_lstm_mps(&xs[0], hx, weights, true, 2, 0.0, true, false, false).unwrap();
+            let (dx, dh, dw) = seq::lstm_mps_backward(
+                Some(&ones_like(&y)),
+                Some(&ones_like(&h)),
+                Some(&ones_like(&c)),
+                &z,
+                &cs,
+                &xs[0],
+                &inter,
+                hx,
+                weights,
+                true,
+                2,
+                0.0,
+                true,
+                false,
+                false,
+            )
+            .unwrap();
+            (std::iter::once(dx).chain(dh).chain(dw).collect(), &["input", "hx", "params"])
+        } else {
+            let (x, h, s, bi, bh) = (&xs[0], &xs[1], &xs[2], Some(&xs[3]), Some(&xs[4]));
+            let grad = ones_like(s);
+            let (result, state) = if op == "_thnn_fused_lstm_cell" {
+                let (_, cy, work) = cell::_thnn_fused_lstm_cell(x, h, s, bi, bh).unwrap();
+                let (g, c, b) = cell::_thnn_fused_lstm_cell_backward_impl(
+                    Some(&grad),
+                    Some(&grad),
+                    s,
+                    &cy,
+                    &work,
+                    true,
+                )
+                .unwrap();
+                ((g.clone(), g, c, b.clone(), b), "cx")
+            } else {
+                assert_eq!(op, "_thnn_fused_gru_cell");
+                let (_, work) = cell::_thnn_fused_gru_cell(x, h, s, bi, bh).unwrap();
+                (cell::_thnn_fused_gru_cell_backward(&grad, &work, true).unwrap(), "hx")
+            };
+            let (a, b, c, d, e) = result;
+            let names: &[&str] = if state == "cx" {
+                &["input_gates", "hidden_gates", "cx", "input_bias", "hidden_bias"]
+            } else {
+                &["input_gates", "hidden_gates", "hx", "input_bias", "hidden_bias"]
+            };
+            ([a, b, c, d, e].into_iter().map(Option::unwrap).collect(), names)
+        };
+        let sums: Vec<_> = first.iter().map(|g| g.sum()).collect();
+        let second = try_grad_opts(&sums, &xs, GradOpts::default()).unwrap();
+        assert_eq!(first.len(), n);
+        assert_eq!(second.len(), n);
+        for (actual, reference) in
+            first.iter().chain(second.iter().map(|x| x.as_ref().unwrap())).zip(&case.outputs[n..])
+        {
+            assert_close(op, actual, reference, Tolerance::cpu("float64"));
+        }
+        checked.extend(names.iter().map(|name| format!("{op}: {name}")));
     }
     checked
 }
