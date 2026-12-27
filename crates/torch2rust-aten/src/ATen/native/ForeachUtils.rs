@@ -6,7 +6,7 @@
 
 use crate::memory_overlap::assert_no_internal_overlap;
 use crate::{KernelOperands, Tensor, ops};
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 use torch2rust_c10::{Access, MemoryFormat, Result, Scalar, ScalarType, TensorMeta, torch_check};
 
 /// The kernels of the operators that update the parameters of an optimizer in one pass.
@@ -180,7 +180,9 @@ fn bind_numbers(rows: &mut [KernelOperands], numbers: &[&[Tensor]]) -> Result<()
     if numbers.is_empty() || rows.is_empty() {
         return Ok(());
     }
-    let mut writes = HashSet::new();
+    // Pointer identity is enough. A hash table here brings out-of-line
+    // SSE2 calls into the unoptimized ATen part of CPU kernel tests.
+    let mut writes = BTreeSet::new();
     for row in rows.iter() {
         for i in 0..row.len() {
             if row.access(i) == Access::Write
