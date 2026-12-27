@@ -12,6 +12,7 @@ use parking_lot::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use torch2rust_aten::{Generator, GeneratorOpts, Tensor, ops};
 use torch2rust_c10::{Device, DeviceType, ErrorKind, Result, Scalar, ScalarType};
+use torch2rust_gpu::commands::{Joining, set_joining, try_counts};
 #[cfg(feature = "cuda")]
 use torch2rust_gpu::cuda::{
     self as backend, CUDA as GPU, memory_allocated as used_bytes, memory_reserved as reserved_bytes,
@@ -46,6 +47,58 @@ fn assert_same(program: impl Fn(Device) -> Result<Vec<Tensor>>) {
         let [a, b] = [gpu, cpu].map(|x| x.to(ScalarType::Float).to_vec::<f32>());
         let is_close = |(a, b): (&f32, &f32)| a == b || (a - b).abs() <= 1e-4 + 1e-4 * b.abs();
         assert!(a.iter().zip(&b).all(is_close), "result {i} differs:\n{a:?}\n{b:?}");
+    }
+}
+
+#[test]
+fn mixed_device_commands_fail_before_launch() {
+    struct RestoreJoining;
+    impl Drop for RestoreJoining {
+        fn drop(&mut self) {
+            set_joining(Joining::On);
+        }
+    }
+
+    let Some(_turn) = turn() else { return };
+    let _restore = RestoreJoining;
+    let input = numbers(&[1, 2], GPU);
+    let target = Tensor::from_slice(&[0i64], [1]);
+    for mode in [Joining::Off, Joining::On] {
+        set_joining(mode);
+        let before = try_counts(GPU).unwrap();
+        let error = ops::nll_loss_forward::call(&input, &target, None, 0, -100).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Runtime);
+        assert!(error.message().contains("same device"), "{error}");
+        assert_eq!(try_counts(GPU).unwrap(), before);
+    }
+    let local = target.to(GPU);
+    ops::nll_loss_forward::call(&input, &local, None, 0, -100).unwrap();
+    backend::try_synchronize().unwrap();
+}
+
+#[test]
+fn two_cuda_devices_require_an_explicit_copy() {
+    let Some(_turn) = turn() else { return };
+    if torch2rust_gpu::cuda::device_count() < 2 {
+        println!("skipped, requires two visible CUDA devices");
+        return;
+    }
+    let first = torch2rust_gpu::cuda::CUDA;
+    let second = Device::new(DeviceType::CUDA, 1);
+    for rows in [0, 1] {
+        let input = numbers(&[rows, 2], first);
+        let target = Tensor::from_vec(vec![0i64; rows as usize], [rows]).to(second);
+        assert_eq!(target.device(), second);
+        let error = ops::nll_loss_forward::call(&input, &target, None, 0, -100).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Runtime);
+        let index = ops::view::call(&target, &[rows, 1]).unwrap();
+        let error = ops::gather::call(&input, 1, &index, false).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Runtime);
+        let copied = input.to(second);
+        assert_eq!(copied.device(), second);
+        assert_eq!(copied.to_vec::<f32>(), input.to_vec::<f32>());
+        ops::gather::call(&copied, 1, &index, false).unwrap();
+        ops::nll_loss_forward::call(&input, &target.to(first), None, 0, -100).unwrap();
     }
 }
 

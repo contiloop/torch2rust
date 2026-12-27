@@ -15,6 +15,7 @@ use crate::native::indexing_utils::{
 };
 use crate::native::resize::resize_output;
 use crate::native::unary_ops::empty_out;
+use crate::tensor_utils::check_cuda_device;
 use crate::{StructuredOutputs, Tensor, TensorIterator, TensorIteratorConfig, ops};
 use torch2rust_c10::{
     MemoryFormat, Result, Scalar, ScalarType, TensorOptions, maybe_wrap_dim, torch_check,
@@ -28,6 +29,7 @@ pub fn gather_shape(
     index: &Tensor,
     _sparse_grad: bool,
 ) -> Result<()> {
+    check_cuda_device(self_, &[Some(index)])?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     let given = outputs.maybe_get_output(0).map(Tensor::shallow_clone);
     outputs.set_output_raw_strided(0, &index.sizes(), None, self_.options())?;
@@ -83,6 +85,7 @@ fn scatter_shape_with(
     src: Option<&Tensor>,
     reduce: Option<&str>,
 ) -> Result<()> {
+    check_cuda_device(self_, &[Some(index), src])?;
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     scatter_gather_dtype_check("scatter", self_, index, src)?;
     scatter_shape_check(self_, dim, index, src)?;

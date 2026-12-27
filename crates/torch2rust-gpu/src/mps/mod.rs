@@ -55,7 +55,7 @@ mod own {
         static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
         GPU.get_or_init(|| {
             let stream = MPSStream::new(find()?)?;
-            Some(Gpu::new(Queue::new(Box::new(stream))))
+            Some(Gpu::new(Queue::new(super::MPS, Box::new(stream))))
         })
         .as_ref()
     }

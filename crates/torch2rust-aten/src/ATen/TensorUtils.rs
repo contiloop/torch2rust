@@ -6,7 +6,29 @@
 //! Strides of views, and checks that several operators share.
 
 use crate::Tensor;
-use torch2rust_c10::{DimVector, Result, torch_check};
+use torch2rust_c10::{Device, DimVector, Result, torch_check};
+
+/// Compares concrete devices, including the ordinal of each GPU.
+#[inline]
+pub fn check_same_device(device: Device, other: Device) -> Result<()> {
+    torch_check!(
+        device == other,
+        "Expected all tensors to be on the same device, but found at least two devices, \
+         {device} and {other}!"
+    );
+    Ok(())
+}
+
+/// CUDA checks these arguments before even an empty operation can resize an output or return.
+pub(crate) fn check_cuda_device(input: &Tensor, others: &[Option<&Tensor>]) -> Result<()> {
+    let device = input.device();
+    if device.is_cuda() {
+        for tensor in others.iter().flatten() {
+            check_same_device(device, tensor.device())?;
+        }
+    }
+    Ok(())
+}
 
 /// The strides with which a tensor can be seen in another shape without moving its elements, or
 /// `None` if that is impossible.
