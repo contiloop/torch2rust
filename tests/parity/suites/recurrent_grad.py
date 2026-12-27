@@ -8,7 +8,7 @@ from parity import Case
 
 
 def cases():
-    for op in ("_thnn_fused_gru_cell", "_thnn_fused_lstm_cell", "_lstm_mps"):
+    for op in ("_thnn_fused_gru_cell", "_thnn_fused_lstm_cell", "_lstm_mps", "mkldnn_rnn_layer"):
         def run(op=op):
             leaves = []
 
@@ -18,7 +18,13 @@ def cases():
                 leaves.append(t)
                 return t
 
-            if op == "_lstm_mps":
+            if op == "mkldnn_rnn_layer":
+                x = values(4, 2, 2)
+                weights = [values(12, 2), values(12, 3), values(12), values(12)]
+                hx = [values(2, 3).unsqueeze(0) for _ in range(2)]
+                outputs = torch.lstm(x.flip(0), hx, weights, True, 1, 0.0, True, False, False)
+                first = torch.autograd.grad(sum(t.sum() for t in outputs), leaves, create_graph=True)
+            elif op == "_lstm_mps":
                 x = values(4, 2, 2)
                 hx = [values(2, 2, 3) for _ in range(2)]
                 weights = []

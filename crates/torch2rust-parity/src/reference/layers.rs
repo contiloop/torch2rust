@@ -43,6 +43,8 @@ kernel_family! { layers
         _batch_norm_with_update: torch2rust_aten::native::norm_ops::with_update,
         _batch_norm_with_update_out: torch2rust_aten::native::norm_ops::with_update_out,
         batch_norm_backward: torch2rust_aten::native::norm_ops::backward,
+        mkldnn_rnn_layer: mkldnn_rnn::mkldnn_rnn_layer,
+        mkldnn_rnn_layer_backward: mkldnn_rnn::mkldnn_rnn_layer_backward,
         _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
             let kernel = attention_kernel;
             attention::flash_attention_for_cpu(query, key, value, p, causal, mask, scale, kernel)

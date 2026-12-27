@@ -634,7 +634,9 @@ pub fn write_kernel(
     if has_node {
         // Arguments are references already, and results are not.
         let reference = if is_inplace { "" } else { "&" };
-        let is_optional = operator.result.contains(&Ty::Tensor.optional());
+        // The optional workspace is not one of the differentiable outputs.
+        let is_optional =
+            base_name != "mkldnn_rnn_layer" && operator.result.contains(&Ty::Tensor.optional());
         let optional_output = |name: &str| match &operator.result {
             Ty::Tuple(types) => {
                 results.iter().zip(types).any(|(n, t)| n == name && *t == Ty::Tensor.optional())
@@ -811,6 +813,8 @@ pub fn write_kernel(
                 if is_inplace {
                     ensure!(field == "result", "{name} saves {field}, but changes self");
                     w.line("let output_saved = SavedVariable::new_inplace_output(self_)?;");
+                } else if base_name == "mkldnn_rnn_layer" && field == "result3" {
+                    w.line("let output_saved = SavedVariable::new(result3.as_ref(), true)?;");
                 } else {
                     w.line(format!(
                         "let output_saved = SavedVariable::new(Some(&{field}), true)?;"

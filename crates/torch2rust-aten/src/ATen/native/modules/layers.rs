@@ -26,6 +26,8 @@ pub mod loss_nll;
 pub mod loss_nll2d;
 #[path = "../norm_ops.rs"]
 pub mod norm_ops;
+#[path = "../mkldnn/RNN.rs"]
+pub mod mkldnn_rnn;
 #[path = "../Normalization.rs"]
 pub mod normalization;
 #[path = "../Onehot.rs"]

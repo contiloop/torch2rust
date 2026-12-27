@@ -413,7 +413,63 @@ fn recurrent_gradients() -> BTreeSet<String> {
         let op = case.op.as_str();
         let n = case.outputs.len() / 3;
         let xs: Vec<_> = case.outputs[..n].iter().map(|t| tensor(t).requires_grad_()).collect();
-        let (first, names): (Vec<Tensor>, &[&str]) = if op == "_lstm_mps" {
+        let (first, names): (Vec<Tensor>, &[&str]) = if op == "mkldnn_rnn_layer" {
+            use torch2rust_aten::native::mkldnn_rnn::{
+                mkldnn_rnn_layer, mkldnn_rnn_layer_backward,
+            };
+            let [x, w, r, bi, bh, h, c] = xs.as_slice() else {
+                panic!("expected seven LSTM inputs")
+            };
+            let (y, hy, cy, workspace) = mkldnn_rnn_layer(
+                x,
+                w,
+                r,
+                bi,
+                bh,
+                h,
+                c,
+                true,
+                &[],
+                2,
+                3,
+                1,
+                true,
+                false,
+                false,
+                true,
+            )
+            .unwrap();
+            let (dx, dw, dr, dbi, dbh, dh, dc) = mkldnn_rnn_layer_backward(
+                x,
+                w,
+                r,
+                bi,
+                bh,
+                h,
+                c,
+                &y,
+                &hy,
+                &cy,
+                Some(&ones_like(&y)),
+                Some(&ones_like(&hy)),
+                Some(&ones_like(&cy)),
+                true,
+                2,
+                3,
+                1,
+                true,
+                true,
+                false,
+                &[],
+                false,
+                &workspace.unwrap(),
+            )
+            .unwrap();
+            (
+                [dx, dw, dr, dbi, dbh, dh, dc].into_iter().map(Option::unwrap).collect(),
+                &["input", "weight0", "weight1", "weight2", "weight3", "hx_", "cx_"],
+            )
+        } else if op == "_lstm_mps" {
             let hx = &xs[1..3];
             let weights = &xs[3..];
             let (y, h, c, z, cs, inter) =

@@ -651,3 +651,6 @@ pub fn group_norm_jvp(
     let value = xg.try_sub(&m)?.try_mul(&r)?.try_reshape(&x.sizes()[..])?;
     affine_jvp(&value, &dt, w, dw, db, &channel_shape(x)?)
 }
+
+// Recomputing the gates with differentiable operators supports higher derivatives.
+pub use torch2rust_aten::native::mkldnn_rnn::mkldnn_rnn_layer_backward as mkldnn_rnn_layer_differentiable_backward;

@@ -197,9 +197,14 @@ pub fn return_type(func: &FunctionSchema) -> Ty {
     // RNN cell backward schemas also return undefined gradients for absent
     // biases and, for LSTM, when neither output has an incoming gradient.
     let name = func.name.name.to_string();
+    // Inference does not allocate an LSTM training workspace.
+    if name == "mkldnn_rnn_layer" {
+        return Ty::Tuple(vec![Ty::Tensor, Ty::Tensor, Ty::Tensor, Ty::Tensor.optional()]);
+    }
     let is_masked = has_output_mask(func)
         // CUDA batch norm uses three boolean flags for four results.
         || name == "batch_norm_backward_reduce"
+        || name == "mkldnn_rnn_layer_backward"
         || (name.starts_with("_thnn_")
             && (name.ends_with("_cell_backward") || name.ends_with("_cell_backward_impl")));
     let ty = |r: &Return| {

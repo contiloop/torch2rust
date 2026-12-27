@@ -99,6 +99,7 @@ tuples! {
     A B C D;
     A B C D E;
     A B C D E F;
+    A B C D E F G;
 }
 
 /// A named tuple such as `torch.return_types.max`.

@@ -13,6 +13,7 @@ _fused_sdp_choice
 channel_shuffle native_channel_shuffle
 _pack_padded_sequence _pack_padded_sequence_backward _pad_packed_sequence
 pad_sequence
+mkldnn_rnn_layer mkldnn_rnn_layer_backward
 gru lstm rnn_relu rnn_tanh gru_cell lstm_cell rnn_relu_cell rnn_tanh_cell
 _native_multi_head_attention _transform_bias_rescale_qkv
 _transformer_encoder_layer_fwd
@@ -39,4 +40,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (51, 62, 0);
+pub const COUNTS: (usize, usize, usize) = (53, 64, 0);
