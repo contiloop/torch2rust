@@ -2,7 +2,7 @@
 """Convolutions."""
 
 from ... import _C
-from ..._C._modules import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d, _ConvNd, _ConvTransposeNd
+from ..._C._modules import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d, LazyConv1d, LazyConv2d, LazyConv3d, LazyConvTranspose1d, LazyConvTranspose2d, LazyConvTranspose3d, _ConvNd, _ConvTransposeNd
 from .lazy import LazyModuleMixin
 
 

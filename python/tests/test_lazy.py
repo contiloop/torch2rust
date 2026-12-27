@@ -63,3 +63,23 @@ def test_explicit_initialization_and_lazy_state():
 def test_lazy_norm(rank, family, options):
     args = (f"Lazy{family}{rank}d", (), options, (2, 3) + (2,) * rank)
     check_values(exercise(torch, *args), exercise(torch2rust, *args))
+
+
+@pytest.mark.parametrize("rank", [1, 2, 3])
+@pytest.mark.parametrize("family", ["Conv", "ConvTranspose"])
+@pytest.mark.parametrize("batched", [True, False])
+def test_lazy_conv(rank, family, batched):
+    shape = ((2,) if batched else ()) + (4,) + (3,) * rank
+    args = (f"Lazy{family}{rank}d", (6, 2), {"groups": 2, "bias": batched}, shape)
+    check_values(exercise(torch, *args), exercise(torch2rust, *args))
+
+
+@pytest.mark.parametrize("shape", [(2, 3, 4, 4), (2, 4), (2, 4, 3, 4, 5)])
+def test_lazy_conv_errors(shape):
+    def run(m):
+        m.nn.LazyConv2d(4, 2, groups=2)(m.ones(shape))
+
+    with pytest.raises(Exception) as expected:
+        run(torch)
+    with pytest.raises(type(expected.value)):
+        run(torch2rust)

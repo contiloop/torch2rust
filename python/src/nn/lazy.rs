@@ -247,6 +247,37 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             )?;
         }
     }
+    macro_rules! convolution {
+        ($base:ident, $opts:ident, $init:ident) => {
+            layer(
+                module,
+                "conv",
+                stringify!($base),
+                "in_channels",
+                binding!(
+                    Class,
+                    c"__init__",
+                    || signature_with::<nn::$opts>(
+                        "__init__(int64_t out_channels, PyObject* kernel_size"
+                    ),
+                    $init,
+                    ""
+                ),
+                binding!(
+                    Class,
+                    c"initialize_parameters",
+                    ["initialize_parameters(Tensor input, PyObject* output_size=None)"],
+                    initialize_conv
+                ),
+            )?;
+        };
+    }
+    convolution!(Conv1d, Conv1dOpts, conv);
+    convolution!(Conv2d, Conv2dOpts, conv);
+    convolution!(Conv3d, Conv3dOpts, conv);
+    convolution!(ConvTranspose1d, ConvTranspose1dOpts, transpose);
+    convolution!(ConvTranspose2d, ConvTranspose2dOpts, transpose);
+    convolution!(ConvTranspose3d, ConvTranspose3dOpts, transpose);
     Ok(())
 }
 
@@ -289,6 +320,76 @@ fn initialize_norm<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         for name in ["weight", "bias", "running_mean", "running_var"] {
             materialize(slf, name, &[features])?;
         }
+        slf.call_method0("reset_parameters")?;
+    }
+    Ok(r.py().None().into_bound(r.py()))
+}
+
+fn conv<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    init_conv(r, false)
+}
+
+fn transpose<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    init_conv(r, true)
+}
+
+fn init_conv<'py>(r: &PythonArgs<'_, 'py>, transposed: bool) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    let device = if transposed { 9 } else { 8 };
+    let kwargs = factory(r, device)?;
+    // Forward the supplied options to the eager constructor for validation and tuple expansion.
+    let names: &[&str] = if transposed {
+        &["stride", "padding", "output_padding", "groups", "bias", "dilation", "padding_mode"]
+    } else {
+        &["stride", "padding", "dilation", "groups", "bias", "padding_mode"]
+    };
+    for (index, &key) in names.iter().enumerate() {
+        if let Some(value) = r.object(index + 2) {
+            kwargs.set_item(key, value)?;
+        }
+    }
+    kwargs.set_item("bias", false)?;
+    slf.getattr("cls_to_become")?.call_method(
+        "__init__",
+        (slf, 0, 0, r.required(1)?),
+        Some(&kwargs),
+    )?;
+    slf.setattr("out_channels", r.required(0)?)?;
+    init_weight(r, device, r.truth(6)?)?;
+    hooks(slf)
+}
+
+fn initialize_conv<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    if pending(slf)? {
+        let shape = r.required(0)?.getattr("shape")?;
+        let kernel: Vec<i64> = slf.getattr("kernel_size")?.extract()?;
+        let single = kernel.len() + 1;
+        let batch = single + 1;
+        let rank = shape.len()?;
+        if rank != single && rank != batch {
+            return Err(PyRuntimeError::new_err(format!(
+                "Expected {single}D (unbatched) or {batch}D (batched) input to {}, but got input of size: {shape}",
+                slf.get_type().name()?
+            )));
+        }
+        let input: i64 = shape.get_item(rank - single)?.extract()?;
+        slf.setattr("in_channels", input)?;
+        let groups: i64 = slf.getattr("groups")?.extract()?;
+        if groups <= 0 || input % groups != 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "in_channels must be divisible by groups",
+            ));
+        }
+        let output: i64 = slf.getattr("out_channels")?.extract()?;
+        let mut weight = if slf.getattr("transposed")?.is_truthy()? {
+            vec![input, output / groups]
+        } else {
+            vec![output, input / groups]
+        };
+        weight.extend(kernel);
+        materialize(slf, "weight", &weight)?;
+        materialize(slf, "bias", &[output])?;
         slf.call_method0("reset_parameters")?;
     }
     Ok(r.py().None().into_bound(r.py()))

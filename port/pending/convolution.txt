@@ -55,12 +55,6 @@ torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
 torch.nn.functional.lp_pool3d
 torch.nn.functional.unfold
-torch.nn.modules.conv.LazyConv1d
-torch.nn.modules.conv.LazyConv2d
-torch.nn.modules.conv.LazyConv3d
-torch.nn.modules.conv.LazyConvTranspose1d
-torch.nn.modules.conv.LazyConvTranspose2d
-torch.nn.modules.conv.LazyConvTranspose3d
 torch.nn.modules.conv.Module
 torch.nn.modules.conv.Parameter
 torch.nn.modules.conv.Tensor
