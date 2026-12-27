@@ -26,10 +26,18 @@ pub struct NewClass<'a, 'py> {
 
 impl<'py> NewClass<'_, 'py> {
     pub fn make(self, py: Python<'py>) -> PyResult<Bound<'py, PyType>> {
+        self.make_with_mixin(py, None)
+    }
+
+    pub fn make_with_mixin(
+        self,
+        py: Python<'py>,
+        mixin: Option<&Bound<'py, PyType>>,
+    ) -> PyResult<Bound<'py, PyType>> {
         let namespace = PyDict::new(py);
         namespace.set_item("__module__", self.module)?;
         namespace.set_item("__doc__", self.doc)?;
-        let bases = PyTuple::new(py, self.base)?;
+        let bases = PyTuple::new(py, mixin.into_iter().chain(self.base).collect::<Vec<_>>())?;
         let class = py.get_type::<PyType>().call1((self.name, bases, namespace))?;
         let class = class.cast_into::<PyType>()?;
         let mut has_constructor = false;

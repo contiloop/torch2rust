@@ -744,7 +744,12 @@ fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let buffers = place(slf, "_buffers")?;
     for (name, buffer) in entries(&buffers)? {
         if !buffer.is_none() {
-            buffers.set_item(name, function.call1((buffer,))?)?;
+            let converted = function.call1((&buffer,))?;
+            if crate::parameter::uninitialized::is_lazy(&buffer) {
+                set_data(&buffer, &converted)?;
+            } else {
+                buffers.set_item(name, converted)?;
+            }
         }
     }
     Ok(slf.clone())
@@ -1050,7 +1055,11 @@ fn save_to_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (destination, prefix) = (r.required(0)?, r.text(1)?);
     let keep_vars = r.truth(2)?;
     for (name, tensor) in local_state(slf)? {
-        let tensor = if keep_vars { tensor } else { tensor.call_method0(intern!(py, "detach"))? };
+        let tensor = if keep_vars || crate::parameter::uninitialized::is_lazy(&tensor) {
+            tensor
+        } else {
+            tensor.call_method0(intern!(py, "detach"))?
+        };
         destination.set_item(format!("{prefix}{name}"), tensor)?;
     }
     if has_extra_state(slf, "get_extra_state")? {

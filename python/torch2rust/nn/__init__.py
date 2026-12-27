@@ -99,6 +99,7 @@ from .modules import (
     LocalResponseNorm,
     RMSNorm,
     LeakyReLU,
+    LazyLinear,
     Linear,
     GRU, GRUCell, LSTM, LSTMCell, RNN, RNNBase, RNNCell, RNNCellBase,
     LogSoftmax,

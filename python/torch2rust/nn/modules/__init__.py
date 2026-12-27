@@ -19,7 +19,7 @@ from .padding import (
     CircularPad3d,
     ZeroPad3d,
 )
-from . import activation, batchnorm, container, conv, dropout, flatten, instancenorm, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
+from . import activation, batchnorm, container, conv, dropout, flatten, instancenorm, lazy, linear, loss, module, normalization, padding, pooling, sparse, transformer, upsampling
 from .instancenorm import InstanceNorm1d, InstanceNorm2d, InstanceNorm3d
 from .batchnorm import BatchNorm1d, BatchNorm2d, BatchNorm3d
 from .activation import (
@@ -57,7 +57,7 @@ from .container import ModuleDict, ModuleList, ParameterList, Sequential
 from .conv import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d
 from .dropout import Dropout, Dropout1d, Dropout2d, Dropout3d, AlphaDropout, FeatureAlphaDropout
 from .flatten import Flatten
-from .linear import Identity, Linear
+from .linear import Identity, LazyLinear, Linear
 from .distance import CosineSimilarity, PairwiseDistance
 from .loss import (
     BCELoss,

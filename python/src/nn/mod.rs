@@ -12,6 +12,7 @@ pub mod global_hooks;
 pub mod hooks;
 pub mod init;
 pub mod layers;
+mod lazy;
 pub mod module;
 pub mod settings;
 pub mod transformer;
@@ -25,6 +26,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     global_hooks::init(&modules)?;
     self::module::init_class(&modules)?;
     layers::init(&modules)?;
+    lazy::init(&modules)?;
     container::init(&modules)?;
     transformer::init(&modules)
 }

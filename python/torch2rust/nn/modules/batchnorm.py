@@ -3,6 +3,7 @@
 
 from ... import _C
 from ..._C._modules import BatchNorm1d, BatchNorm2d, BatchNorm3d, _BatchNorm, _NormBase
+from .lazy import LazyModuleMixin
 
 
 def __getattr__(name):

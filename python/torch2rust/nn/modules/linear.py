@@ -2,7 +2,8 @@
 """Linear layers."""
 
 from ... import _C
-from ..._C._modules import Identity, Linear, NonDynamicallyQuantizableLinear
+from ..._C._modules import Identity, LazyLinear, Linear, NonDynamicallyQuantizableLinear
+from .lazy import LazyModuleMixin
 
 
 def __getattr__(name):

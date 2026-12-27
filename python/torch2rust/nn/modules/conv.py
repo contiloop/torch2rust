@@ -3,6 +3,7 @@
 
 from ... import _C
 from ..._C._modules import Conv1d, Conv2d, Conv3d, ConvTranspose1d, ConvTranspose2d, ConvTranspose3d, _ConvNd, _ConvTransposeNd
+from .lazy import LazyModuleMixin
 
 
 def __getattr__(name):
