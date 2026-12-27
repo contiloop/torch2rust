@@ -54,7 +54,13 @@ pub enum Kind {
     Output,
 }
 
-type Caller = unsafe extern "C" fn(*const (), *const Argument) -> i32;
+/// `caller` in the generated C test library.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Caller {
+    invoke: unsafe extern "C" fn(*const (), *const Argument) -> i32,
+    slots: usize,
+}
 
 /// Compiles `calls.c` and returns the function for an operator.
 fn caller(place: usize) -> Caller {
@@ -68,8 +74,8 @@ fn caller(place: usize) -> Caller {
         command.args(["-Wno-pedantic", "-o"]).arg(&library);
         run(command.arg(concat!(env!("OUT_DIR"), "/calls.c")));
         let path = CString::new(library.to_str().unwrap()).unwrap();
-        // SAFETY: the library has no code that runs when it is loaded, and `callers` is a list with a function
-        // for each operator. It is never closed.
+        // SAFETY: the generated library exports one repr(C) Caller per operator, in
+        // OPERATORS order. It has no initialization code and is never closed.
         unsafe {
             let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW);
             assert!(!library.is_null(), "cannot load {path:?}");
@@ -78,6 +84,15 @@ fn caller(place: usize) -> Caller {
             std::slice::from_raw_parts(callers.cast(), OPERATORS.len())
         }
     })[place]
+}
+
+#[test]
+#[should_panic(expected = "argument slots for neg")]
+fn mismatched_argument_counts_stop_before_calling_c() {
+    let place = OPERATORS.iter().position(|(name, _)| *name == "neg").unwrap();
+    let call = Call::new(place, t2r_neg as *const ());
+    // Supply an extra slot so even a broken guard cannot cause an out-of-bounds read.
+    call.make(&[NOTHING; 3]);
 }
 
 pub enum Output {
@@ -174,9 +189,17 @@ impl Call {
 
     /// Makes the call and returns its status.
     fn make(&self, arguments: &[Argument]) -> i32 {
-        // SAFETY: the arguments are those that the function takes, and what they point to lives as long as
-        // `self`. A test only makes them NULL or changes a length to one that no list has.
-        unsafe { caller(self.place)(self.address, arguments.as_ptr()) }
+        let wrapper = caller(self.place);
+        assert_eq!(
+            arguments.len(),
+            wrapper.slots,
+            "argument slots for {}",
+            OPERATORS[self.place].0
+        );
+        // SAFETY: the slice has one entry for each slot read by this wrapper.
+        // The generated call supplies the types and keeps the pointees alive in
+        // `self`. Invalid-argument tests only replace pointers and lengths.
+        unsafe { (wrapper.invoke)(self.address, arguments.as_ptr()) }
     }
 
     /// Fails unless the status is that of an error and every result is NULL or 0.
