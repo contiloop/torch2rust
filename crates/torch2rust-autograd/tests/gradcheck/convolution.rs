@@ -21,6 +21,18 @@ const IMAGES: &[Case] = cases! {
     "conv2d with the same size" [&[1, 1, 3, 4], &[1, 1, 2, 3]], |x| {
         ops::conv2d_padding::call(&x[0], &x[1], None, &[1], "same", &[1], 1)
     };
+    "conv3d" [&[1, 1, 3, 2, 2], &[1, 1, 2, 2, 2], &[1]], |x| {
+        ops::conv3d::call(&x[0], &x[1], Some(&x[2]), &[1], &[1, 0, 0], &[2, 1, 1], 1)
+    };
+    "conv_transpose1d" [&[2, 3], &[2, 1, 2]], |x| {
+        ops::conv_transpose1d::call(&x[0], &x[1], None, &[1], &[1], &[1], 2, &[2])
+    };
+    "conv_transpose2d" [&[1, 1, 2, 2], &[1, 2, 2, 2], &[2]], |x| {
+        ops::conv_transpose2d::call(&x[0], &x[1], Some(&x[2]), &[2], &[1], &[1], 1, &[1])
+    };
+    "conv_transpose3d" [&[1, 1, 2, 2, 2], &[1, 1, 2, 2, 2]], |x| {
+        ops::conv_transpose3d::call(&x[0], &x[1], None, &[2, 1, 1], &[0], &[1, 0, 0], 1, &[1])
+    };
     "max_pool2d" [IMAGE], |x| ops::max_pool2d::call(&x[0], &[3, 2], &[1], &[1], &[1], false);
     "avg_pool2d" [IMAGE], |x| {
         ops::avg_pool2d::call(&x[0], &[2], &[1, 2], &[1, 0], true, false, None)

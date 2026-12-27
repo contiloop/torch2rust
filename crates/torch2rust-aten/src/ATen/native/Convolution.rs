@@ -184,7 +184,6 @@ impl ConvParams {
 
     /// `conv_output_size`. The sizes have been checked.
     fn output_size(&self, input: &[i64], weight: &[i64]) -> Result<DimVector> {
-        // Without channels in the input, there are none in the output either.
         if self.transposed {
             let mut size = DimVector::from_slice(&[input[0], weight[1] * self.groups]);
             for (i, [_, kernel]) in self.lengths(input, weight)?.into_iter().enumerate() {
@@ -383,11 +382,21 @@ fn bias_gradient(grad: &Tensor, needed: bool) -> Result<Option<Tensor>> {
 macro_rules! transposed {
     ($($name:ident, $rank:literal;)*) => { $(
         #[allow(clippy::too_many_arguments)]
-        pub fn $name(input:&Tensor,weight:&Tensor,bias:Option<&Tensor>,stride:&[i64],padding:&[i64],output_padding:&[i64],groups:i64,dilation:&[i64])->Result<Tensor>{
-            let (x,batched)=batchify(input,$rank,stringify!($name))?;
-            let conv=|x:&Tensor,w:&Tensor,b:Option<&Tensor>|ops::convolution::call(x,w,b,stride,padding,dilation,true,output_padding,groups);
-            let y=if x.is_complex(){complex_convolution(&x,weight,bias,conv)?}else{conv(&x,weight,bias)?};
-            unbatchify(y,batched)
+        pub fn $name(
+            input: &Tensor, weight: &Tensor, bias: Option<&Tensor>,
+            stride: &[i64], padding: &[i64], output_padding: &[i64],
+            groups: i64, dilation: &[i64],
+        ) -> Result<Tensor> {
+            let (x, batched) = batchify(input, $rank, stringify!($name))?;
+            let conv = |x: &Tensor, w: &Tensor, b: Option<&Tensor>| {
+                ops::convolution::call(x, w, b, stride, padding, dilation, true, output_padding, groups)
+            };
+            let y = if x.is_complex() {
+                complex_convolution(&x, weight, bias, conv)?
+            } else {
+                conv(&x, weight, bias)?
+            };
+            unbatchify(y, batched)
         }
     )* };
 }
@@ -595,11 +604,10 @@ impl ConvParams {
         let dw = mask[1].then(|| zeros(weight)).transpose()?;
         if mask[0] || mask[1] {
             self.planes(input, weight, size[2], |i, k, z, x, w| {
-                let (gx, gw, _) = ops::convolution_backward::call(
+                let (gx, gw, _) = ops::convolution_backward_overrideable::call(
                     &grad.try_select(2, z)?,
                     x,
                     w,
-                    None,
                     &self.stride[1..],
                     &self.padding[1..],
                     &self.dilation[1..],
@@ -725,25 +733,19 @@ pub fn _convolution(
     params.check_shape(&input_sizes, &weight_sizes, bias)?;
     if transposed {
         check_input_same_type_as_parameters(input, weight, bias)?;
+        is_empty(input)?;
         let size = params.output_size(&input_sizes, &weight_sizes)?;
         // The transpose is the input derivative of the corresponding regular convolution.
         let domain =
             ops::zeros::call(&size, Some(input.dtype()), None, Some(input.device()), None)?;
         let padded = params.pad_adjoint(input)?;
-        let (out, _, _) = ops::convolution_backward::call(
-            &padded,
-            &domain,
-            weight,
-            None,
-            stride,
-            padding,
-            dilation,
-            false,
-            &[0],
-            groups,
-            [true, false, false],
-        )?;
+        params.transposed = false;
+        params.output_padding.fill(0);
+        params.check_shape(&size, &weight_sizes, None)?;
+        let (out, _, _) =
+            regular_backward(&padded, &domain, weight, None, params, [true, false, false])?;
         let output = out.ok_or_else(|| torch_error!(Runtime, "missing input gradient"))?;
+        let output = in_memory_format(output, result_memory_format(input, weight))?;
         if let Some(b) = bias {
             let mut shape = DimVector::from_elem(1, size.len());
             shape[1] = size[1];
@@ -802,7 +804,7 @@ pub fn convolution_backward(
     groups: i64,
     output_mask: [bool; 3],
 ) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
-    let mut params =
+    let params =
         ConvParams::new(weight, [stride, padding, dilation], transposed, output_padding, groups)?;
     params.check_shape(&input.sizes(), &weight.sizes(), None)?;
     torch_check!(
@@ -836,7 +838,7 @@ pub fn convolution_backward(
                     g = ops::narrow::call(&g, d, 0, input.try_size(d)?)?;
                 }
             }
-            contiguous(&g)
+            ops::contiguous::call(&g, result_memory_format(input, weight))
         };
         let dw = if output_mask[1] {
             ops::convolution_backward::call(
@@ -862,6 +864,26 @@ pub fn convolution_backward(
             bias_gradient(grad_output, output_mask[2])?,
         ));
     }
+    // The CPU transpose uses integer products, but the ordinary undilated
+    // convolution's public backward operator does not accept Long.
+    torch_check_not_implemented!(
+        !(input.device().is_cpu()
+            && input.dtype() == torch2rust_c10::ScalarType::Long
+            && params.dilation.iter().all(|&d| d == 1)
+            && input.numel() != 0),
+        "convolution backward is not implemented for 'Long'"
+    );
+    regular_backward(grad_output, input, weight, bias_sizes, params, output_mask)
+}
+
+fn regular_backward(
+    grad_output: &Tensor,
+    input: &Tensor,
+    weight: &Tensor,
+    bias_sizes: Option<&[i64]>,
+    mut params: ConvParams,
+    output_mask: [bool; 3],
+) -> Result<(Option<Tensor>, Option<Tensor>, Option<Tensor>)> {
     let [needs_input, needs_weight, needs_bias] = output_mask;
     if is_empty(input)? {
         let zeros = |like: &Tensor| ops::zeros_like::call(like, None, None, None, None, None);

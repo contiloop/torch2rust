@@ -975,7 +975,7 @@ pub fn convolution_backward_kernel(
     let outputs = [grads.input, grads.weight, grads.bias];
     operands.extend(outputs.into_iter().flatten().map(|grad| (grad, Access::Write)));
     let operands = KernelOperands::new(operands);
-    if input.dtype() == torch2rust_c10::ScalarType::Long && shape.dilation != [1, 1] {
+    if input.dtype() == torch2rust_c10::ScalarType::Long {
         let mut locked = operands.lock()?;
         let grad = locked.slice::<i64>(0)?;
         let x = locked.slice::<i64>(1)?;
