@@ -80,8 +80,6 @@ const GRADIENT_IMPLEMENTED_FOR_COMPLEX: &[&str] = &[
     "_coalesce",
     "_conj",
     "_conj_physical",
-    // MPS accepts complex outputs and reports the missing derivative on backward.
-    "_copy_from_and_resize",
     "_fft_c2c",
     "_fft_r2c",
     "_linalg_det",
@@ -669,7 +667,11 @@ pub fn write_kernel(
         w.line("let node: Arc<dyn Node> = grad_fn.clone();");
         w.line(format!("{history}({outputs}, &node)?;"));
         w.line("}");
-        for output in &plan.check_complex {
+        // PyTorch registers autogradNotImplementedFallback for this MPS operator
+        // instead of the planned VariableType wrapper. The fallback attaches
+        // NotImplemented to complex outputs and defers the error to backward.
+        let boxed_fallback = plan.info.is_none() && base_name == "_copy_from_and_resize";
+        for output in plan.check_complex.iter().filter(|_| !boxed_fallback) {
             let name = variable(&output.name);
             if is_optional {
                 w.line(format!("if let Some({name}) = &{name} {{"));
