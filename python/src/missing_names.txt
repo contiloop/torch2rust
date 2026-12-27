@@ -125,9 +125,6 @@ member torch.Tensor.addr
 member torch.Tensor.addr_
 member torch.Tensor.align_as Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.align_to Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.aminmax
-member torch.Tensor.argsort
-member torch.Tensor.bincount
 member torch.Tensor.cauchy_
 member torch.Tensor.ccol_indices
 member torch.Tensor.chalf
@@ -136,18 +133,11 @@ member torch.Tensor.cholesky_inverse
 member torch.Tensor.cholesky_solve
 member torch.Tensor.coalesce
 member torch.Tensor.col_indices
-member torch.Tensor.corrcoef
-member torch.Tensor.count_nonzero
-member torch.Tensor.cov
 member torch.Tensor.cross
 member torch.Tensor.crow_indices
-member torch.Tensor.cummax
-member torch.Tensor.cummin
-member torch.Tensor.cumprod_
 member torch.Tensor.dense_dim
 member torch.Tensor.dequantize
 member torch.Tensor.det
-member torch.Tensor.dist
 member torch.Tensor.eig
 member torch.Tensor.exponential_
 member torch.Tensor.geometric_
@@ -155,8 +145,6 @@ member torch.Tensor.geqrf
 member torch.Tensor.grad_dtype
 member torch.Tensor.hardshrink
 member torch.Tensor.has_names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.histc
-member torch.Tensor.histogram
 member torch.Tensor.index
 member torch.Tensor.indices
 member torch.Tensor.inner
@@ -165,32 +153,21 @@ member torch.Tensor.inverse
 member torch.Tensor.ipu Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.is_coalesced
 member torch.Tensor.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-member torch.Tensor.is_nonzero
 member torch.Tensor.is_pinned
 member torch.Tensor.is_set_to
 member torch.Tensor.is_shared
 member torch.Tensor.istft
 member torch.Tensor.kron
-member torch.Tensor.kthvalue
 member torch.Tensor.log_normal_
-member torch.Tensor.logcumsumexp
 member torch.Tensor.logdet
-member torch.Tensor.logsumexp
 member torch.Tensor.lstsq
 member torch.Tensor.lu
 member torch.Tensor.lu_solve
 member torch.Tensor.matrix_exp
 member torch.Tensor.matrix_power
-member torch.Tensor.median
-member torch.Tensor.mode
 member torch.Tensor.module_load
-member torch.Tensor.msort
 member torch.Tensor.mtia Support for this hardware backend comes after 0.2.0.
 member torch.Tensor.names Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.nanmean
-member torch.Tensor.nanmedian
-member torch.Tensor.nanquantile
-member torch.Tensor.nansum
 member torch.Tensor.new
 member torch.Tensor.orgqr
 member torch.Tensor.ormqr
@@ -204,14 +181,11 @@ member torch.Tensor.q_scale
 member torch.Tensor.q_zero_point
 member torch.Tensor.qr
 member torch.Tensor.qscheme
-member torch.Tensor.quantile
 member torch.Tensor.record_stream
 member torch.Tensor.refine_names Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.reinforce
 member torch.Tensor.rename Computation with quantized, nested or named tensors comes after 0.2.0.
 member torch.Tensor.rename_ Computation with quantized, nested or named tensors comes after 0.2.0.
-member torch.Tensor.renorm
-member torch.Tensor.renorm_
 member torch.Tensor.resize_as_sparse_
 member torch.Tensor.row_indices
 member torch.Tensor.set_
@@ -227,7 +201,6 @@ member torch.Tensor.sspaddmm
 member torch.Tensor.stft
 member torch.Tensor.storage
 member torch.Tensor.storage_type
-member torch.Tensor.sum_to_size
 member torch.Tensor.svd
 member torch.Tensor.symeig
 member torch.Tensor.to_dense
@@ -243,8 +216,6 @@ member torch.Tensor.trace
 member torch.Tensor.triangular_solve
 member torch.Tensor.type
 member torch.Tensor.type_as
-member torch.Tensor.unique
-member torch.Tensor.unique_consecutive
 member torch.Tensor.values
 member torch.Tensor.vdot
 member torch.Tensor.volatile
@@ -315,11 +286,9 @@ name torch.alias_copy
 name torch.align_tensors Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.alpha_dropout
 name torch.alpha_dropout_
-name torch.aminmax
 module torch.amp
 module torch.ao Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.are_deterministic_algorithms_enabled
-name torch.argsort
 class torch.autocast
 name torch.autocast_decrement_nesting
 name torch.autocast_increment_nesting
@@ -408,9 +377,7 @@ name torch.batch_norm_gather_stats_with_counts
 name torch.batch_norm_stats
 name torch.batch_norm_update_stats
 name torch.bilinear
-name torch.bincount
 name torch.binomial
-name torch.bucketize
 name torch.ccol_indices_copy
 name torch.cdist
 name torch.celu
@@ -435,11 +402,8 @@ name torch.conv_tbc
 name torch.conv_transpose1d
 name torch.conv_transpose2d
 name torch.conv_transpose3d
-name torch.corrcoef
 name torch.cosine_embedding_loss
 name torch.cosine_similarity
-name torch.count_nonzero
-name torch.cov
 module torch.cpu.amp
 name torch.cross
 name torch.crow_indices_copy
@@ -550,13 +514,9 @@ name torch.cudnn_convolution_relu
 name torch.cudnn_convolution_transpose
 name torch.cudnn_grid_sampler
 name torch.cudnn_is_acceptable
-name torch.cummax
-name torch.cummin
-name torch.cumulative_trapezoid
 name torch.dequantize
 name torch.det
 name torch.detach_copy
-name torch.dist
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.distributions
 name torch.dsmm
@@ -580,7 +540,6 @@ name torch.feature_dropout
 name torch.feature_dropout_
 module torch.fft
 name torch.fork Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.frobenius_norm
 name torch.from_file
 module torch.func Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.functional.Tensor
@@ -599,8 +558,6 @@ name torch.functional.pca_lowrank
 name torch.functional.stft
 name torch.functional.svd_lowrank
 name torch.functional.tensordot
-name torch.functional.unique
-name torch.functional.unique_consecutive
 name torch.fused_moving_avg_obs_fake_quant Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.futures Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.fx Compilation, TorchScript and program transformations come after 0.2.0.
@@ -625,9 +582,6 @@ name torch.has_mkl
 name torch.has_openmp
 name torch.has_spectral
 name torch.hinge_embedding_loss
-name torch.histc
-name torch.histogram
-name torch.histogramdd
 name torch.hsmm
 name torch.hspmm
 module torch.hub Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -646,14 +600,12 @@ name torch.is_autocast_ipu_enabled Support for this hardware backend comes after
 name torch.is_autocast_xla_enabled Support for this hardware backend comes after 0.2.0.
 name torch.is_deterministic_algorithms_warn_only_enabled
 name torch.is_distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.is_nonzero
 name torch.is_signed
 name torch.is_vulkan_available Support for this hardware backend comes after 0.2.0.
 name torch.istft
 module torch.jit Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.kl_div
 name torch.kron
-name torch.kthvalue
 name torch.legacy_contiguous_format
 module torch.library Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.linalg.LinAlgError
@@ -699,9 +651,7 @@ name torch.linalg.tensorsolve
 name torch.linalg.vander
 name torch.linalg.vecdot
 name torch.lobpcg
-name torch.logcumsumexp
 name torch.logdet
-name torch.logsumexp
 name torch.lstm
 name torch.lstm_cell
 name torch.lstsq
@@ -716,7 +666,6 @@ name torch.matrix_rank
 name torch.max_pool1d
 name torch.max_pool1d_with_indices
 name torch.max_pool3d
-name torch.median
 name torch.merge_type_from_type_comment Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.miopen_batch_norm Support for this hardware backend comes after 0.2.0.
 name torch.miopen_convolution Support for this hardware backend comes after 0.2.0.
@@ -732,17 +681,11 @@ name torch.mkldnn_linear_backward_weights Vendor-specific formats and library st
 name torch.mkldnn_max_pool2d Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.mkldnn_max_pool3d Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.mkldnn_rnn_layer
-name torch.mode
 module torch.monitor Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.mps.compile_shader Specialized GPU programming interfaces come after 0.2.0.
 module torch.mps.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.msort
 module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-name torch.nanmean
-name torch.nanmedian
-name torch.nanquantile
-name torch.nansum
 name torch.native_channel_shuffle
 name torch.native_dropout
 name torch.native_norm
@@ -1326,7 +1269,6 @@ module torch.nn.utils.spectral_norm
 module torch.nn.utils.stateless
 name torch.nn.utils.vector_to_parameters
 module torch.nn.utils.weight_norm
-name torch.norm_except_dim
 name torch.nuclear_norm
 module torch.numa Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.onnx Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -1410,7 +1352,6 @@ name torch.q_scale
 name torch.q_zero_point
 name torch.qr
 class torch.qscheme
-name torch.quantile
 module torch.quantization Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.quantize_per_channel Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.quantize_per_tensor Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -1429,24 +1370,12 @@ module torch.quasirandom
 name torch.randint_like
 name torch.random.fork_rng
 name torch.random.thread_safe_generator
-name torch.renorm
 name torch.resize_as_sparse_
 name torch.result_type
 class torch.return_types.SequenceKey
 name torch.return_types.all_return_types
-class torch.return_types.aminmax
-class torch.return_types.aminmax_out
-class torch.return_types.cummax
-class torch.return_types.cummax_out
-class torch.return_types.cummin
-class torch.return_types.cummin_out
 class torch.return_types.geqrf
 class torch.return_types.geqrf_out
-class torch.return_types.histogram
-class torch.return_types.histogram_out
-class torch.return_types.histogramdd
-class torch.return_types.kthvalue
-class torch.return_types.kthvalue_out
 class torch.return_types.linalg_cholesky_ex
 class torch.return_types.linalg_cholesky_ex_out
 class torch.return_types.linalg_eig
@@ -1477,13 +1406,7 @@ class torch.return_types.linalg_svd
 class torch.return_types.linalg_svd_out
 class torch.return_types.lu_unpack
 class torch.return_types.lu_unpack_out
-class torch.return_types.median
-class torch.return_types.median_out
-class torch.return_types.mode
-class torch.return_types.mode_out
 name torch.return_types.name
-class torch.return_types.nanmedian
-class torch.return_types.nanmedian_out
 name torch.return_types.pytree_register_structseq
 class torch.return_types.qr
 class torch.return_types.qr_out
@@ -1503,8 +1426,6 @@ name torch.row_indices_copy
 name torch.rrelu
 name torch.rrelu_
 name torch.saddmm
-name torch.searchsorted
-name torch.segment_reduce
 name torch.selu
 name torch.selu_
 name torch.serialization.DEFAULT_PROTOCOL
@@ -1575,11 +1496,9 @@ name torch.sparse_csc_tensor
 name torch.sparse_csr_tensor
 name torch.special.common_args
 name torch.special.log_softmax
-name torch.special.logsumexp
 name torch.special.softmax
 name torch.spmm
 name torch.sspaddmm
-name torch.std_mean
 name torch.stft
 module torch.storage
 name torch.svd
@@ -1603,8 +1522,6 @@ name torch.threshold
 name torch.threshold_
 module torch.torch_version
 name torch.trace
-name torch.trapezoid
-name torch.trapz
 name torch.triangular_solve
 name torch.triplet_margin_loss
 class torch.types.DispatchKey
@@ -1614,8 +1531,6 @@ class torch.types.SymFloat Compilation, TorchScript and program transformations 
 class torch.types.SymInt Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.types.py_sym_types
 name torch.unify_type_list Compilation, TorchScript and program transformations come after 0.2.0.
-name torch.unique
-name torch.unique_consecutive
 name torch.use_deterministic_algorithms
 class torch.utils.ThroughputBenchmark Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.backcompat
@@ -1709,7 +1624,6 @@ module torch.utils.throughput_benchmark Profiling, deployment and auxiliary deve
 module torch.utils.viz Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.utils.weak
 name torch.values_copy
-name torch.var_mean
 name torch.vdot
 module torch.version
 name torch.vmap Compilation, TorchScript and program transformations come after 0.2.0.

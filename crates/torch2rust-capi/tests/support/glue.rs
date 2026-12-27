@@ -95,16 +95,11 @@ fn mismatched_argument_counts_stop_before_calling_c() {
     call.make(&[NOTHING; 3]);
 }
 
-pub enum Number {
+pub enum Output {
+    Tensor,
+    List,
     Bool,
     Scalar,
-}
-
-enum Results {
-    Changed,
-    Tensors(usize),
-    List,
-    Number(Number),
 }
 
 /// A call that is put together argument by argument.
@@ -116,7 +111,7 @@ pub struct Call {
     /// What the pointers point to.
     kept: Vec<Box<dyn std::any::Any>>,
     handles: Vec<*mut t2r_tensor>,
-    results: Results,
+    results: Vec<Output>,
 }
 
 /// How each type of an argument gets into the list.
@@ -127,7 +122,7 @@ pub trait Pass {
 impl Call {
     pub fn new(place: usize, address: *const ()) -> Call {
         let (arguments, kinds, kept, handles) = Default::default();
-        Call { place, address, arguments, kinds, kept, handles, results: Results::Changed }
+        Call { place, address, arguments, kinds, kept, handles, results: Vec::new() }
     }
 
     pub fn add(&mut self, value: impl Pass) {
@@ -179,20 +174,12 @@ impl Call {
         self.push(Kind::Output, Argument { pointer, ..NOTHING });
     }
 
-    pub fn returns_tensors(&mut self, count: usize) {
-        (0..count).for_each(|_| self.output());
-        self.results = Results::Tensors(count);
-    }
-
-    pub fn returns_list(&mut self) {
+    pub fn returns(&mut self, result: Output) {
         self.output();
-        self.output();
-        self.results = Results::List;
-    }
-
-    pub fn returns_number(&mut self, number: Number) {
-        self.output();
-        self.results = Results::Number(number);
+        if matches!(result, Output::List) {
+            self.output();
+        }
+        self.results.push(result);
     }
 
     fn outputs(&self) -> Vec<*mut c_void> {
@@ -268,57 +255,80 @@ impl Call {
         if status != 0 {
             return Err(self.check_failure(status, None, "the call was wrong"));
         }
-        let outputs = self.outputs();
-        let take = |handle: *mut t2r_tensor| {
-            if handle.is_null() {
-                return IValue::None;
-            }
-            // SAFETY: the function has made the handle for this test.
+        if self.results.is_empty() {
+            return Ok(changed.iter().map(|t| IValue::Tensor(t.shallow_clone())).collect());
+        }
+        let mut outputs = self.outputs().into_iter();
+        let mut values = Vec::new();
+        for result in &self.results {
+            let output = outputs.next().unwrap();
+            // SAFETY: on success the binding initializes each output in schema order.
+            // Each tensor handle belongs either to this call or to its containing list.
             unsafe {
-                let tensor = (*handle).get().shallow_clone();
-                t2r_tensor_free(handle);
-                IValue::Tensor(tensor)
-            }
-        };
-        // SAFETY: the function has written a value of the type into each output.
-        Ok(unsafe {
-            match &self.results {
-                Results::Changed => {
-                    changed.iter().map(|t| IValue::Tensor(t.shallow_clone())).collect()
-                }
-                Results::Tensors(count) => {
-                    (0..*count).map(|i| take(outputs[i].cast::<*mut t2r_tensor>().read())).collect()
-                }
-                Results::List => {
-                    let list = outputs[0].cast::<*mut *mut t2r_tensor>().read();
-                    let items =
-                        std::slice::from_raw_parts_mut(list, outputs[1].cast::<usize>().read());
-                    // The first is taken out, and the others go with the list.
-                    let mut all = Vec::new();
-                    for (i, item) in items.iter_mut().enumerate() {
-                        let tensor = (**item).get().shallow_clone();
-                        all.push(IValue::Tensor(tensor));
-                        if i == 0 {
-                            t2r_tensor_free(std::mem::replace(item, null_mut()));
-                        }
+                match result {
+                    Output::Tensor => {
+                        let handle = output.cast::<*mut t2r_tensor>().read();
+                        values.push(tensor_value(handle));
+                        t2r_tensor_free(handle);
                     }
-                    t2r_tensor_list_free(list);
-                    all
-                }
-                Results::Number(kind) => vec![IValue::Scalar(match kind {
-                    Number::Bool => Scalar::Bool(outputs[0].cast::<t2r_bool>().read() != 0),
-                    Number::Scalar => {
-                        let scalar = outputs[0].cast::<t2r_scalar>().read();
-                        match ScalarType::ALL[scalar.dtype as usize] {
+                    Output::List => {
+                        let list = output.cast::<*mut *mut t2r_tensor>().read();
+                        let len = outputs.next().unwrap().cast::<usize>().read();
+                        append_list(&mut values, list, len);
+                    }
+                    Output::Bool => values
+                        .push(IValue::Scalar(Scalar::Bool(output.cast::<t2r_bool>().read() != 0))),
+                    Output::Scalar => {
+                        let scalar = output.cast::<t2r_scalar>().read();
+                        values.push(IValue::Scalar(match ScalarType::ALL[scalar.dtype as usize] {
                             ScalarType::Bool => Scalar::Bool(scalar.as_int != 0),
                             ScalarType::Long => Scalar::Long(scalar.as_int),
                             _ => Scalar::Double(scalar.as_float),
-                        }
+                        }));
                     }
-                })],
+                }
             }
-        })
+        }
+        assert!(outputs.next().is_none());
+        Ok(values)
     }
+}
+
+/// The handle is NULL or a live tensor borrowed from the result.
+unsafe fn tensor_value(handle: *mut t2r_tensor) -> IValue {
+    // SAFETY: the caller keeps the handle alive until we have our own reference.
+    unsafe { handle.as_ref() }.map_or(IValue::None, |t| IValue::Tensor(t.get().shallow_clone()))
+}
+
+/// Takes ownership of a C tensor list of the given length. An empty list may be NULL.
+unsafe fn append_list(values: &mut Vec<IValue>, list: *mut *mut t2r_tensor, len: usize) {
+    if len != 0 {
+        assert!(!list.is_null());
+        // SAFETY: the caller transfers the list and its handles. Exercise taking the first
+        // handle out by clearing its slot before freeing it. The list owns the others.
+        unsafe {
+            let items = std::slice::from_raw_parts_mut(list, len);
+            values.extend(items.iter().map(|&item| tensor_value(item)));
+            t2r_tensor_free(std::mem::replace(&mut items[0], null_mut()));
+        }
+    }
+    // SAFETY: the list is no longer borrowed and may be NULL.
+    unsafe { t2r_tensor_list_free(list) };
+}
+
+#[test]
+fn empty_lists_use_two_slots_and_append_nothing() {
+    let mut call = Call::new(0, std::ptr::null());
+    call.returns(Output::Tensor);
+    call.returns(Output::List);
+    assert_eq!(call.outputs().len(), 3);
+    let mut values = vec![IValue::None];
+    // SAFETY: both lists are empty and ownership is transferred once.
+    unsafe {
+        append_list(&mut values, null_mut(), 0);
+        append_list(&mut values, torch2rust_c::give::list::new(&[]), 0);
+    }
+    assert!(matches!(values.as_slice(), [IValue::None]));
 }
 
 impl Drop for Call {
@@ -401,17 +411,29 @@ impl Pass for &DimVector {
 
 impl Pass for Option<&[i64]> {
     fn pass(self, call: &mut Call) {
-        match self {
+        call.optional_list(self);
+    }
+}
+
+impl Pass for Option<&[f64]> {
+    fn pass(self, call: &mut Call) {
+        call.optional_list(self);
+    }
+}
+
+impl Call {
+    fn optional_list<T: Clone + 'static>(&mut self, items: Option<&[T]>) {
+        match items {
             // The pointer to an empty list differs from none.
             Some([]) => {
-                let pointer = std::ptr::dangling_mut::<i64>().cast();
-                call.push(Kind::Optional, Argument { pointer, ..NOTHING });
-                call.push(Kind::Length, NOTHING);
+                let pointer = std::ptr::dangling_mut::<T>().cast();
+                self.push(Kind::Optional, Argument { pointer, ..NOTHING });
+                self.push(Kind::Length, NOTHING);
             }
-            Some(items) => call.list(items),
+            Some(items) => self.list(items),
             None => {
-                call.push(Kind::Optional, NOTHING);
-                call.push(Kind::Length, NOTHING);
+                self.push(Kind::Optional, NOTHING);
+                self.push(Kind::Length, NOTHING);
             }
         }
     }

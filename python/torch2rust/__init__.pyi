@@ -139,6 +139,7 @@ from torch2rust._C import uint64 as uint64
 from torch2rust._C import uint7 as uint7
 from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
+from torch2rust._C._VariableFunctions import _aminmax as _aminmax
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
 from torch2rust._C._VariableFunctions import _chunk_cat as _chunk_cat
 from torch2rust._C._VariableFunctions import _conj as _conj
@@ -147,13 +148,21 @@ from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
 from torch2rust._C._VariableFunctions import _copy_from_and_resize as _copy_from_and_resize
+from torch2rust._C._VariableFunctions import _cummax_helper as _cummax_helper
+from torch2rust._C._VariableFunctions import _cummin_helper as _cummin_helper
 from torch2rust._C._VariableFunctions import _dim_arange as _dim_arange
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
 from torch2rust._C._VariableFunctions import _fused_adamw_ as _fused_adamw_
 from torch2rust._C._VariableFunctions import _fused_sgd_ as _fused_sgd_
+from torch2rust._C._VariableFunctions import _histogramdd_bin_edges as _histogramdd_bin_edges
+from torch2rust._C._VariableFunctions import _histogramdd_from_bin_cts as _histogramdd_from_bin_cts
+from torch2rust._C._VariableFunctions import _histogramdd_from_bin_tensors as _histogramdd_from_bin_tensors
 from torch2rust._C._VariableFunctions import _index_put_impl_ as _index_put_impl_
+from torch2rust._C._VariableFunctions import _is_all_true as _is_all_true
+from torch2rust._C._VariableFunctions import _is_any_true as _is_any_true
 from torch2rust._C._VariableFunctions import _log_softmax as _log_softmax
 from torch2rust._C._VariableFunctions import _log_softmax_backward_data as _log_softmax_backward_data
+from torch2rust._C._VariableFunctions import _logcumsumexp as _logcumsumexp
 from torch2rust._C._VariableFunctions import _masked_scale as _masked_scale
 from torch2rust._C._VariableFunctions import _neg_view as _neg_view
 from torch2rust._C._VariableFunctions import _neg_view_copy as _neg_view_copy
@@ -169,6 +178,8 @@ from torch2rust._C._VariableFunctions import _shape_as_tensor as _shape_as_tenso
 from torch2rust._C._VariableFunctions import _softmax as _softmax
 from torch2rust._C._VariableFunctions import _softmax_backward_data as _softmax_backward_data
 from torch2rust._C._VariableFunctions import _stack as _stack
+from torch2rust._C._VariableFunctions import _unique as _unique
+from torch2rust._C._VariableFunctions import _unique2 as _unique2
 from torch2rust._C._VariableFunctions import _unsafe_index as _unsafe_index
 from torch2rust._C._VariableFunctions import _unsafe_index_put as _unsafe_index_put
 from torch2rust._C._VariableFunctions import _unsafe_masked_index as _unsafe_masked_index
@@ -191,6 +202,7 @@ from torch2rust._C._VariableFunctions import all as all
 from torch2rust._C._VariableFunctions import allclose as allclose
 from torch2rust._C._VariableFunctions import amax as amax
 from torch2rust._C._VariableFunctions import amin as amin
+from torch2rust._C._VariableFunctions import aminmax as aminmax
 from torch2rust._C._VariableFunctions import angle as angle
 from torch2rust._C._VariableFunctions import any as any
 from torch2rust._C._VariableFunctions import arange as arange
@@ -209,6 +221,7 @@ from torch2rust._C._VariableFunctions import arctanh as arctanh
 from torch2rust._C._VariableFunctions import arctanh_ as arctanh_
 from torch2rust._C._VariableFunctions import argmax as argmax
 from torch2rust._C._VariableFunctions import argmin as argmin
+from torch2rust._C._VariableFunctions import argsort as argsort
 from torch2rust._C._VariableFunctions import argwhere as argwhere
 from torch2rust._C._VariableFunctions import as_strided as as_strided
 from torch2rust._C._VariableFunctions import as_strided_ as as_strided_
@@ -230,6 +243,7 @@ from torch2rust._C._VariableFunctions import bartlett_window as bartlett_window
 from torch2rust._C._VariableFunctions import batch_norm as batch_norm
 from torch2rust._C._VariableFunctions import bernoulli as bernoulli
 from torch2rust._C._VariableFunctions import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
+from torch2rust._C._VariableFunctions import bincount as bincount
 from torch2rust._C._VariableFunctions import bitwise_and as bitwise_and
 from torch2rust._C._VariableFunctions import bitwise_left_shift as bitwise_left_shift
 from torch2rust._C._VariableFunctions import bitwise_not as bitwise_not
@@ -239,6 +253,7 @@ from torch2rust._C._VariableFunctions import bitwise_xor as bitwise_xor
 from torch2rust._C._VariableFunctions import blackman_window as blackman_window
 from torch2rust._C._VariableFunctions import bmm as bmm
 from torch2rust._C._VariableFunctions import broadcast_to as broadcast_to
+from torch2rust._C._VariableFunctions import bucketize as bucketize
 from torch2rust._C._VariableFunctions import cat as cat
 from torch2rust._C._VariableFunctions import ceil as ceil
 from torch2rust._C._VariableFunctions import ceil_ as ceil_
@@ -265,12 +280,18 @@ from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import convolution as convolution
 from torch2rust._C._VariableFunctions import copysign as copysign
+from torch2rust._C._VariableFunctions import corrcoef as corrcoef
 from torch2rust._C._VariableFunctions import cos as cos
 from torch2rust._C._VariableFunctions import cos_ as cos_
 from torch2rust._C._VariableFunctions import cosh as cosh
 from torch2rust._C._VariableFunctions import cosh_ as cosh_
+from torch2rust._C._VariableFunctions import count_nonzero as count_nonzero
+from torch2rust._C._VariableFunctions import cov as cov
+from torch2rust._C._VariableFunctions import cummax as cummax
+from torch2rust._C._VariableFunctions import cummin as cummin
 from torch2rust._C._VariableFunctions import cumprod as cumprod
 from torch2rust._C._VariableFunctions import cumsum as cumsum
+from torch2rust._C._VariableFunctions import cumulative_trapezoid as cumulative_trapezoid
 from torch2rust._C._VariableFunctions import deg2rad as deg2rad
 from torch2rust._C._VariableFunctions import deg2rad_ as deg2rad_
 from torch2rust._C._VariableFunctions import detach as detach
@@ -283,6 +304,7 @@ from torch2rust._C._VariableFunctions import diagonal_copy as diagonal_copy
 from torch2rust._C._VariableFunctions import diagonal_scatter as diagonal_scatter
 from torch2rust._C._VariableFunctions import diff as diff
 from torch2rust._C._VariableFunctions import digamma as digamma
+from torch2rust._C._VariableFunctions import dist as dist
 from torch2rust._C._VariableFunctions import div as div
 from torch2rust._C._VariableFunctions import divide as divide
 from torch2rust._C._VariableFunctions import dot as dot
@@ -328,6 +350,7 @@ from torch2rust._C._VariableFunctions import fmod as fmod
 from torch2rust._C._VariableFunctions import frac as frac
 from torch2rust._C._VariableFunctions import frac_ as frac_
 from torch2rust._C._VariableFunctions import frexp as frexp
+from torch2rust._C._VariableFunctions import frobenius_norm as frobenius_norm
 from torch2rust._C._VariableFunctions import from_dlpack as from_dlpack
 from torch2rust._C._VariableFunctions import from_numpy as from_numpy
 from torch2rust._C._VariableFunctions import frombuffer as frombuffer
@@ -346,6 +369,9 @@ from torch2rust._C._VariableFunctions import hamming_window as hamming_window
 from torch2rust._C._VariableFunctions import hann_window as hann_window
 from torch2rust._C._VariableFunctions import hash_tensor as hash_tensor
 from torch2rust._C._VariableFunctions import heaviside as heaviside
+from torch2rust._C._VariableFunctions import histc as histc
+from torch2rust._C._VariableFunctions import histogram as histogram
+from torch2rust._C._VariableFunctions import histogramdd as histogramdd
 from torch2rust._C._VariableFunctions import hsplit as hsplit
 from torch2rust._C._VariableFunctions import hstack as hstack
 from torch2rust._C._VariableFunctions import hypot as hypot
@@ -364,6 +390,7 @@ from torch2rust._C._VariableFunctions import index_select as index_select
 from torch2rust._C._VariableFunctions import is_complex as is_complex
 from torch2rust._C._VariableFunctions import is_conj as is_conj
 from torch2rust._C._VariableFunctions import is_neg as is_neg
+from torch2rust._C._VariableFunctions import is_nonzero as is_nonzero
 from torch2rust._C._VariableFunctions import is_same_size as is_same_size
 from torch2rust._C._VariableFunctions import isclose as isclose
 from torch2rust._C._VariableFunctions import isfinite as isfinite
@@ -374,6 +401,7 @@ from torch2rust._C._VariableFunctions import isneginf as isneginf
 from torch2rust._C._VariableFunctions import isposinf as isposinf
 from torch2rust._C._VariableFunctions import isreal as isreal
 from torch2rust._C._VariableFunctions import kaiser_window as kaiser_window
+from torch2rust._C._VariableFunctions import kthvalue as kthvalue
 from torch2rust._C._VariableFunctions import layer_norm as layer_norm
 from torch2rust._C._VariableFunctions import lcm as lcm
 from torch2rust._C._VariableFunctions import lcm_ as lcm_
@@ -396,6 +424,7 @@ from torch2rust._C._VariableFunctions import log_ as log_
 from torch2rust._C._VariableFunctions import log_softmax as log_softmax
 from torch2rust._C._VariableFunctions import logaddexp as logaddexp
 from torch2rust._C._VariableFunctions import logaddexp2 as logaddexp2
+from torch2rust._C._VariableFunctions import logcumsumexp as logcumsumexp
 from torch2rust._C._VariableFunctions import logical_and as logical_and
 from torch2rust._C._VariableFunctions import logical_not as logical_not
 from torch2rust._C._VariableFunctions import logical_or as logical_or
@@ -403,6 +432,7 @@ from torch2rust._C._VariableFunctions import logical_xor as logical_xor
 from torch2rust._C._VariableFunctions import logit as logit
 from torch2rust._C._VariableFunctions import logit_ as logit_
 from torch2rust._C._VariableFunctions import logspace as logspace
+from torch2rust._C._VariableFunctions import logsumexp as logsumexp
 from torch2rust._C._VariableFunctions import lt as lt
 from torch2rust._C._VariableFunctions import masked_fill as masked_fill
 from torch2rust._C._VariableFunctions import masked_scatter as masked_scatter
@@ -412,11 +442,14 @@ from torch2rust._C._VariableFunctions import max as max
 from torch2rust._C._VariableFunctions import max_pool2d as max_pool2d
 from torch2rust._C._VariableFunctions import maximum as maximum
 from torch2rust._C._VariableFunctions import mean as mean
+from torch2rust._C._VariableFunctions import median as median
 from torch2rust._C._VariableFunctions import min as min
 from torch2rust._C._VariableFunctions import minimum as minimum
 from torch2rust._C._VariableFunctions import mm as mm
+from torch2rust._C._VariableFunctions import mode as mode
 from torch2rust._C._VariableFunctions import moveaxis as moveaxis
 from torch2rust._C._VariableFunctions import movedim as movedim
+from torch2rust._C._VariableFunctions import msort as msort
 from torch2rust._C._VariableFunctions import mul as mul
 from torch2rust._C._VariableFunctions import multinomial as multinomial
 from torch2rust._C._VariableFunctions import multiply as multiply
@@ -424,6 +457,10 @@ from torch2rust._C._VariableFunctions import mv as mv
 from torch2rust._C._VariableFunctions import mvlgamma as mvlgamma
 from torch2rust._C._VariableFunctions import nan_to_num as nan_to_num
 from torch2rust._C._VariableFunctions import nan_to_num_ as nan_to_num_
+from torch2rust._C._VariableFunctions import nanmean as nanmean
+from torch2rust._C._VariableFunctions import nanmedian as nanmedian
+from torch2rust._C._VariableFunctions import nanquantile as nanquantile
+from torch2rust._C._VariableFunctions import nansum as nansum
 from torch2rust._C._VariableFunctions import narrow as narrow
 from torch2rust._C._VariableFunctions import narrow_copy as narrow_copy
 from torch2rust._C._VariableFunctions import native_batch_norm as native_batch_norm
@@ -437,6 +474,7 @@ from torch2rust._C._VariableFunctions import negative_ as negative_
 from torch2rust._C._VariableFunctions import nextafter as nextafter
 from torch2rust._C._VariableFunctions import nonzero as nonzero
 from torch2rust._C._VariableFunctions import nonzero_static as nonzero_static
+from torch2rust._C._VariableFunctions import norm_except_dim as norm_except_dim
 from torch2rust._C._VariableFunctions import normal as normal
 from torch2rust._C._VariableFunctions import not_equal as not_equal
 from torch2rust._C._VariableFunctions import numel as numel
@@ -451,6 +489,7 @@ from torch2rust._C._VariableFunctions import positive as positive
 from torch2rust._C._VariableFunctions import pow as pow
 from torch2rust._C._VariableFunctions import prod as prod
 from torch2rust._C._VariableFunctions import put as put
+from torch2rust._C._VariableFunctions import quantile as quantile
 from torch2rust._C._VariableFunctions import rad2deg as rad2deg
 from torch2rust._C._VariableFunctions import rad2deg_ as rad2deg_
 from torch2rust._C._VariableFunctions import rand as rand
@@ -467,6 +506,7 @@ from torch2rust._C._VariableFunctions import reciprocal_ as reciprocal_
 from torch2rust._C._VariableFunctions import relu as relu
 from torch2rust._C._VariableFunctions import relu_ as relu_
 from torch2rust._C._VariableFunctions import remainder as remainder
+from torch2rust._C._VariableFunctions import renorm as renorm
 from torch2rust._C._VariableFunctions import repeat_interleave as repeat_interleave
 from torch2rust._C._VariableFunctions import reshape as reshape
 from torch2rust._C._VariableFunctions import resize_as_ as resize_as_
@@ -484,6 +524,8 @@ from torch2rust._C._VariableFunctions import scalar_tensor as scalar_tensor
 from torch2rust._C._VariableFunctions import scatter as scatter
 from torch2rust._C._VariableFunctions import scatter_add as scatter_add
 from torch2rust._C._VariableFunctions import scatter_reduce as scatter_reduce
+from torch2rust._C._VariableFunctions import searchsorted as searchsorted
+from torch2rust._C._VariableFunctions import segment_reduce as segment_reduce
 from torch2rust._C._VariableFunctions import select as select
 from torch2rust._C._VariableFunctions import select_copy as select_copy
 from torch2rust._C._VariableFunctions import select_scatter as select_scatter
@@ -514,6 +556,7 @@ from torch2rust._C._VariableFunctions import squeeze as squeeze
 from torch2rust._C._VariableFunctions import squeeze_copy as squeeze_copy
 from torch2rust._C._VariableFunctions import stack as stack
 from torch2rust._C._VariableFunctions import std as std
+from torch2rust._C._VariableFunctions import std_mean as std_mean
 from torch2rust._C._VariableFunctions import sub as sub
 from torch2rust._C._VariableFunctions import subtract as subtract
 from torch2rust._C._VariableFunctions import sum as sum
@@ -534,6 +577,8 @@ from torch2rust._C._VariableFunctions import to_dlpack as to_dlpack
 from torch2rust._C._VariableFunctions import topk as topk
 from torch2rust._C._VariableFunctions import transpose as transpose
 from torch2rust._C._VariableFunctions import transpose_copy as transpose_copy
+from torch2rust._C._VariableFunctions import trapezoid as trapezoid
+from torch2rust._C._VariableFunctions import trapz as trapz
 from torch2rust._C._VariableFunctions import tril as tril
 from torch2rust._C._VariableFunctions import tril_indices as tril_indices
 from torch2rust._C._VariableFunctions import triu as triu
@@ -552,6 +597,7 @@ from torch2rust._C._VariableFunctions import unsqueeze as unsqueeze
 from torch2rust._C._VariableFunctions import unsqueeze_copy as unsqueeze_copy
 from torch2rust._C._VariableFunctions import vander as vander
 from torch2rust._C._VariableFunctions import var as var
+from torch2rust._C._VariableFunctions import var_mean as var_mean
 from torch2rust._C._VariableFunctions import view_as_complex as view_as_complex
 from torch2rust._C._VariableFunctions import view_as_complex_copy as view_as_complex_copy
 from torch2rust._C._VariableFunctions import view_as_real as view_as_real
@@ -576,6 +622,8 @@ from torch2rust._C._functional import einsum as einsum
 from torch2rust._C._functional import meshgrid as meshgrid
 from torch2rust._C._functional import norm as norm
 from torch2rust._C._functional import split as split
+from torch2rust._C._functional import unique as unique
+from torch2rust._C._functional import unique_consecutive as unique_consecutive
 from torch2rust._C._functional import unravel_index as unravel_index
 from math import e as e
 from math import inf as inf

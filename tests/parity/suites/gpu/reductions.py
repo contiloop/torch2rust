@@ -61,3 +61,50 @@ def softmaxes():
             yield call(name, grad_output=a, output=b, dim=1, input_dtype=dtype("float32"))
     yield call("softmax.int", self=T([3000, 10]), dim=1)
     yield call("softmax.int", self=T([4, 60, 50]), dim=1)
+
+
+def windows():
+    for size, step in [(0, 2), (2, 3), (3, 3), (5, 2)]:
+        x = T([2, 11, 3], layout="stepped")
+        yield call("unfold", self=x, dimension=-2, size=size, step=step)
+        grad = T([2, (11 - size) // step + 1, 3, size], layout="stepped")
+        yield call("unfold_backward", grad_in=grad, input_sizes=[2, 11, 3], dim=-2, size=size, step=step)
+
+
+def prefix_scans():
+    for length in (1, 2, 3, 32, 513):
+        for layout in LAYOUTS:
+            x = T([length, 3], layout=layout)
+            yield call("cumsum", self=x, dim=0)
+            yield call("cumprod", self=x, dim=-1)
+    for storage in ("int32", "int64", "float16", "bfloat16"):
+        yield call("cumsum", self=T([1_000_000], storage), dim=0)
+
+
+def merge_sort():
+    for length in (1, 2, 3, 33, 1025):
+        for layout in LAYOUTS:
+            x = T([3, length], "float32", layout)
+            yield call("sort.stable", self=x, dim=1, stable=True, descending=True)
+            yield call("sort.stable", self=x, dim=0, stable=True)
+    yield call("sort.stable", self=T([1_000_000]), dim=0, stable=True)
+
+
+def largest_elements():
+    # Which of several equal elements is chosen is open, so none of these tensors has equal elements in a line.
+    for largest in (True, False):
+        for k in (1, 10, 64, 65, 1024):
+            yield call("topk", self=T([1024]), k=k, dim=0, largest=largest, sorted=True)
+        for layout in LAYOUTS:
+            yield call("topk", self=T([3, 300], layout=layout), k=5, dim=1, largest=largest, sorted=True)
+            yield call("topk", self=T([257, 3], layout=layout), k=2, dim=0, largest=largest, sorted=True)
+        for storage in ("bool", "uint8", "int8", "int16", "int32", "int64", "float16", "float64"):
+            for k in (2, 100):
+                x = T([300], storage) if storage not in ("uint8", "int8") else T([1, 120], storage) | {"period": 127}
+                yield call("topk", self=x, k=k, dim=-1, largest=largest, sorted=True)
+
+
+def tree_products():
+    for storage in ("float32", "float16", "bfloat16", "int64"):
+        yield call("prod", self=T([1_000_000], storage))
+        yield call("prod.dim_int", self=T([65, 513], storage, "stepped"), dim=1)

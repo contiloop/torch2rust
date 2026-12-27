@@ -514,3 +514,22 @@ pub fn linalg_vector_norm_out(
 pub fn expand_addend(self_: &Tensor, out: &Tensor) -> Result<Tensor> {
     expand_size(self_, &out.sizes())
 }
+
+macro_rules! check_frobenius {
+    ($x:expr, $dim:expr) => {{
+        if !$x.device().is_mps() {
+            torch2rust_c10::torch_warn_once!("at::frobenius_norm is deprecated and it is just left for JIT compatibility. It will be removed in a future PyTorch release. Please use `linalg.vector_norm(A, 2., dim, keepdim)` instead");
+        }
+        torch_check!($dim.len() <= 2, "Expected at most 2 dimensions, but got {} dimensions instead.", $dim.len());
+    }};
+}
+
+pub fn frobenius_norm(x: &Tensor, dim: &[i64], keepdim: bool) -> Result<Tensor> {
+    check_frobenius!(x, dim);
+    ops::norm_scalaropt_dim::call(x, Some(2.0.into()), dim, keepdim)
+}
+
+pub fn frobenius_norm_out(x: &Tensor, dim: &[i64], keepdim: bool, out: &Tensor) -> Result<Tensor> {
+    check_frobenius!(x, dim);
+    ops::norm_out::call(x, Some(2.0.into()), dim, keepdim, out)
+}

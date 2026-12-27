@@ -17,6 +17,10 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+def unique(input: Tensor, sorted: _bool=True, return_inverse: _bool=False, return_counts: _bool=False, dim: _int | None=None) -> Tensor | tuple[Tensor, ...]:
+    ...
+def unique_consecutive(input: Tensor, return_inverse: _bool=False, return_counts: _bool=False, dim: _int | None=None) -> Tensor | tuple[Tensor, ...]:
+    ...
 def norm(input: Tensor, p: _float | _str | None='fro', dim: _int | _size | None=None, keepdim: _bool=False, out: Tensor | None=None, dtype: _dtype | None=None) -> Tensor:
     ...
 def unravel_index(indices: Tensor, shape: _int | Sequence[_int] | Size) -> tuple[Tensor, ...]:

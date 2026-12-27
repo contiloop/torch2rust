@@ -93,7 +93,7 @@ def forward(call, wants_grad, device="cpu", *, dual=False):
         arguments = with_full_size(arguments)
     torch.manual_seed(1)
     results = function(**arguments)
-    results = results if isinstance(results, (list, tuple)) else [results]
+    results = aten_ops.flat_results(results)
     return leaves, [result for result in results if isinstance(result, torch.Tensor)]
 
 

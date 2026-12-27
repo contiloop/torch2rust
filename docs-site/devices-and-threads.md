@@ -43,7 +43,7 @@ print((x + 1).sum().item())  # 12.0
 ```
 
 - **An operator that `mps` lacks is an error.** torch2rust never computes it on the CPU without telling you. These are
-  missing: `sort`, `topk`, `cumsum`, `cumprod`, `prod`, `multinomial` and `unfold`.
+  missing: `multinomial`.
 - **The program does not wait for the GPU** until it reads a number, as with `item()`, or calls
   `torch.mps.synchronize()`. An index that is out of range is reported at that point.
 - **The first call of a kernel compiles it**, which takes 10 to 60 ms. A training loop compiles nothing after its first

@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Normalization.cpp (missing: renorm, instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
+//   partial aten/src/ATen/native/Normalization.cpp (missing: instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
 //   replaced aten/src/ATen/native/batch_norm.h
 
 //! Batch normalization.
 
 use crate::native::convolution::in_memory_format;
 use crate::scalar_ops::wrapped_scalar_tensor;
-use crate::{Tensor, ops};
+use crate::{StructuredOutputs, Tensor, ops};
 use torch2rust_c10::{
-    MemoryFormat, Result, ScalarType, TensorOptions, torch_check, torch_check_value, torch_error,
+    DimVector, MemoryFormat, Result, Scalar, ScalarType, TensorOptions, maybe_wrap_dim,
+    torch_check, torch_check_value, torch_error,
 };
 
 /// The tensors of a batch norm with one element for each channel.
@@ -464,9 +465,14 @@ pub fn native_batch_norm_backward(
     // CUDA has a separate channels-last reduction that always returns both
     // parameter gradients. Without affine parameters those tensors are empty.
     let cuda = input.device().is_cuda();
-    let paired = cuda && (train || needs_weight || needs_bias)
-        && has_channels_last(input) && has_channels_last(grad_out)
-        && [Some(mean), Some(spread), weight].into_iter().flatten().all(|x| x.is_contiguous(MemoryFormat::Contiguous));
+    let paired = cuda
+        && (train || needs_weight || needs_bias)
+        && has_channels_last(input)
+        && has_channels_last(grad_out)
+        && [Some(mean), Some(spread), weight]
+            .into_iter()
+            .flatten()
+            .all(|x| x.is_contiguous(MemoryFormat::Contiguous));
     if cuda && !paired && (needs_weight || needs_bias) {
         torch_check!(weight.is_some(), "tensor does not have a device");
     }
@@ -517,4 +523,42 @@ pub fn native_batch_norm_backward(
         return Ok((grad_input, empty()?, empty()?));
     }
     Ok((grad_input, grad_weight, grad_bias))
+}
+
+pub fn renorm_shape(
+    outputs: &mut StructuredOutputs,
+    x: &Tensor,
+    p: Scalar,
+    _dim: i64,
+    maxnorm: Scalar,
+) -> Result<()> {
+    torch_check!(!p.is_complex(), "renorm: p must be real-valued");
+    torch_check!(p.to::<f64>()? > 0., "renorm: non-positive-norm not supported");
+    torch_check!(!maxnorm.is_complex(), "renorm: maxnorm must be real-valued");
+    torch_check!(maxnorm.to::<f64>()? >= 0., "renorm: expected maxnorm to be >= 0");
+    torch_check!(x.dim() > 1, "renorm: input needs at least 2 dimensions");
+    outputs.set_output_raw_strided(0, &x.sizes(), None, x.options())
+}
+
+pub fn renorm_norm(x: &Tensor, p: Scalar, dim: i64, backward: bool) -> Result<(Tensor, DimVector)> {
+    let axis = maybe_wrap_dim(dim, x.dim(), true)?;
+    let dims: DimVector = (0..x.dim()).filter(|&d| d != axis).collect();
+    let dtype = match x.dtype() {
+        ScalarType::Half | ScalarType::BFloat16 => Some(ScalarType::Float),
+        ScalarType::ComplexHalf => Some(ScalarType::ComplexFloat),
+        ScalarType::Float if backward && x.device().is_cpu() => Some(ScalarType::Double),
+        ScalarType::ComplexFloat if backward && x.device().is_cpu() => {
+            Some(ScalarType::ComplexDouble)
+        }
+        _ => None,
+    };
+    Ok((ops::linalg_vector_norm::call(x, p, Some(&dims), true, dtype)?, dims))
+}
+
+pub fn renorm_out(x: &Tensor, p: Scalar, dim: i64, maxnorm: Scalar, out: &Tensor) -> Result<()> {
+    let (norm, _) = renorm_norm(x, p, dim, false)?;
+    let scale = norm.try_add_scalar(1e-7)?.try_reciprocal()?.try_mul_scalar(maxnorm)?;
+    let factor = ops::where_scalarother::call(&norm.try_gt_scalar(maxnorm)?, &scale, 1.into())?;
+    ops::mul_out::call(x, &factor.try_to(x.dtype())?, out)?;
+    Ok(())
 }

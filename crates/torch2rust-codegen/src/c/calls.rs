@@ -76,8 +76,8 @@ fn members_of(ty: &Ty) -> Result<&'static [&'static str]> {
 /// everything that [`crate::Codegen::boxed`] asks for, the functions of the interface, and
 ///
 /// - `Call`, with `new(place, address)`, `add(value)` for every type of an argument,
-///   `returns_tensors(count)`, `returns_list()`, `returns_number(kind)`, and `finish(changed)`, which makes the
-///   call and returns the tensors that it changed or else its new results,
+///   `returns(Output)` for each new result, and `finish(changed)`, which makes the call and returns the
+///   tensors that it changed or else its new results,
 /// - `example::<T>()`, any value of the type, for the operators that only return an error.
 pub fn write_rust(w: &mut Writer, all: &[Operator]) -> Result<()> {
     let operators = operators(all);
@@ -134,12 +134,19 @@ fn write_caller(w: &mut Writer, place: usize, operator: &Operator) -> Result<()>
         }
     }
     let results = new_results(operator);
-    match results.iter().map(|(_, _, ty)| ty).collect::<Vec<_>>().as_slice() {
-        [] => {}
-        [Ty::List(_)] => w.line("call.returns_list();"),
-        [Ty::Bool] => w.line("call.returns_number(Number::Bool);"),
-        [Ty::Scalar] => w.line("call.returns_number(Number::Scalar);"),
-        tensors => w.line(format!("call.returns_tensors({});", tensors.len())),
+    if !results.is_empty() && results.len() != operator.f.func.returns.len() {
+        bail!("{name} returns both arguments and new values");
+    }
+    for (_, _, ty) in &results {
+        let kind = match ty {
+            Ty::Tensor => "Tensor",
+            Ty::Optional(elem) if **elem == Ty::Tensor => "Tensor",
+            Ty::List(elem) if **elem == Ty::Tensor => "List",
+            Ty::Bool if results.len() == 1 => "Bool",
+            Ty::Scalar if results.len() == 1 => "Scalar",
+            _ => bail!("unsupported C test result {ty} in {name}"),
+        };
+        w.line(format!("call.returns(Output::{kind});"));
     }
     let changed: Vec<String> = if results.is_empty() { changed(operator) } else { Vec::new() };
     w.line(format!("call.finish(&[{}])", changed.join(", ")));
@@ -176,4 +183,55 @@ pub fn write_layouts(sources: &[Source]) -> String {
     }
     w.line("];");
     w.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Codegen, Model, Selection};
+
+    #[test]
+    fn tensor_list_result_slots() -> crate::Result<()> {
+        let model = Model::load()?;
+        let codegen = Codegen::new(&model, &Selection::stage1())?;
+        let (c, rust) = codegen.c_calls()?;
+        let bindings = codegen.c_functions(false)?;
+        for (name, slots, results) in [
+            ("histogramdd", 10, &["Tensor", "List"][..]),
+            ("histogramdd_int_bins", 9, &["Tensor", "List"]),
+            ("histogramdd_tensorlist_bins", 10, &["Tensor", "List"]),
+            ("unbind", 4, &["List"]),
+            ("sort", 5, &["Tensor", "Tensor"]),
+        ] {
+            let binding = bindings.split_once(&format!("fn t2r_{name}(")).unwrap().1;
+            let (parameters, body) = binding.split_once(" -> t2r_status").unwrap();
+            assert_eq!(parameters.matches(": ").count(), slots, "{name}");
+            if results == ["Tensor", "List"] {
+                assert!(
+                    body.split_once("ops::")
+                        .unwrap()
+                        .0
+                        .contains("returning((hist, (bin_edges, bin_edges_len)),"),
+                    "{name}"
+                );
+            }
+            let caller =
+                c.split_once(&format!("call_{name}(")).unwrap_or_else(|| panic!("{name}")).1;
+            assert_eq!(caller.split_once('}').unwrap().0.matches("a[").count(), slots, "{name}");
+            let body = rust
+                .split_once(&format!("pub fn {name}("))
+                .unwrap()
+                .1
+                .split_once("call.finish")
+                .unwrap()
+                .0;
+            let actual: Vec<_> = body
+                .lines()
+                .filter_map(|line| {
+                    line.trim().strip_prefix("call.returns(Output::")?.strip_suffix(");")
+                })
+                .collect();
+            assert_eq!(actual, results, "{name}");
+        }
+        Ok(())
+    }
 }

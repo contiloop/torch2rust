@@ -236,8 +236,18 @@ def test_mps():
     torch2rust.mps.empty_cache()
     copied = copy.deepcopy(torch2rust.ones(2, device="mps"))
     assert copied.is_mps and copied.tolist() == [1.0, 1.0]
-    with pytest.raises(NotImplementedError):
-        torch2rust.ones(2, device="mps").sort()
+
+    def ordered(m):
+        values, indices = m.ones(2, device="mps").sort()
+        # The four inputs used by numbers(&[4], GPU) in the Rust command test.
+        x = m.tensor([((i * 37 + 11) % 101 - 50) / 16 for i in range(4)], device="mps")
+        sums = x.cumsum(0)
+        assert values.is_mps and indices.is_mps and sums.is_mps
+        return values, indices, sums
+
+    same(ordered, works=True)
+    with pytest.raises(NotImplementedError, match="aten::multinomial.*mps"):
+        torch2rust.ones(2, device="mps").multinomial(1)
 
 
 def test_mps_memory_limit_and_event():

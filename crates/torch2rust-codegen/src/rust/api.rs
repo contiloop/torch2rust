@@ -48,7 +48,11 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
     w.line("use super::*;");
     w.line("");
     w.line("impl Tensor {");
-    for operator in operators.iter().filter(|o| o.f.variants.contains(&Variant::Method)) {
+    // Python adds Tensor.unique_consecutive as a wrapper around the function.
+    for operator in operators
+        .iter()
+        .filter(|o| o.f.variants.contains(&Variant::Method) || o.rust_name == "unique_consecutive")
+    {
         write_functions(w, operator, Variant::Method)?;
     }
     w.line("}");
@@ -83,7 +87,8 @@ pub fn write(w: &mut Writer, operators: &[Operator]) -> Result<()> {
 fn write_torch(w: &mut Writer, operators: &[&Operator]) -> Result<()> {
     let (mut functions, mut options) = (Vec::new(), Vec::new());
     for operator in operators.iter().filter(|o| !takes_dimname(&o.f.func)) {
-        let is_function = is_py_torch_function(operator.f);
+        // unique_dim is native only. The public interface is unique with dim.
+        let is_function = is_py_torch_function(operator.f) && operator.rust_name != "unique_dim";
         let is_method = operator.f.variants.contains(&Variant::Method);
         let has_options = options_type(operator)?.is_some();
         if is_function {

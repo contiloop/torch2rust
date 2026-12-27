@@ -443,12 +443,17 @@ fn what_the_gpu_cannot_do_is_an_error() {
         assert_eq!(error.kind(), ErrorKind::Type);
         assert!(error.message().contains("float64"), "{error}");
     }
+    let sums = ops::cumsum::call(&x, 0, None).unwrap();
+    assert_eq!(sums.device(), GPU);
+    let expected = ops::cumsum::call(&x.to(CPU), 0, None).unwrap();
+    assert_eq!(sums.to_vec::<f32>(), expected.to_vec::<f32>());
     // Nothing runs on the CPU instead without a word.
-    let error = ops::cumsum::call(&x, 0, None).unwrap_err();
+    let weights = ops::ones_like::call(&x, None, None, None, None, None).unwrap();
+    let error = ops::multinomial::call(&weights, 1, false, None).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotImplemented);
     let message = error.message();
     assert!(
-        message.contains("aten::cumsum")
+        message.contains("aten::multinomial")
             && message.contains(if GPU.is_cuda() { "cuda" } else { "mps" }),
         "{message}"
     );

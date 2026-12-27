@@ -332,3 +332,160 @@ pub fn linalg_vector_norm_jvp(
 ) -> Result<Tensor> {
     norm_jvp(x, t, Some(p), y, dims.unwrap_or_default(), keep)
 }
+
+pub fn logsumexp_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    result: &Tensor,
+    dim: &[i64],
+    keep: bool,
+) -> Result<Tensor> {
+    let restore = |v: &Tensor| restore_reduced_dims(v, dim, keep || x.dim() == 0);
+    restore(grad)?.try_mul(&conj(&x.try_sub(&restore(result)?)?.try_exp()?)?)
+}
+
+pub fn nansum_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    keep: bool,
+) -> Result<Tensor> {
+    sum_backward(grad, &x.sizes(), dims, keep)?
+        .try_mul(&ops::logical_not::call(&ops::isnan::call(x)?)?)
+}
+
+fn with_mean_gradient(
+    dispersion: Option<Tensor>,
+    mean: Option<&Tensor>,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    keep: bool,
+) -> Result<Tensor> {
+    let Some(grad) = mean else {
+        return dispersion.map_or_else(|| zeros_like(x), Ok);
+    };
+    let term = mean_backward(grad, &x.sizes(), dims, x.numel(), keep)?;
+    match dispersion {
+        Some(other) => other.try_add(&term),
+        None => Ok(term),
+    }
+}
+
+pub fn std_mean_backward(
+    gstd: Option<&Tensor>,
+    gmean: Option<&Tensor>,
+    x: &Tensor,
+    std: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+) -> Result<Tensor> {
+    let term = gstd.map(|g| std_backward(std, g, x, dims, correction, keep)).transpose()?;
+    with_mean_gradient(term, gmean, x, dims, keep)
+}
+
+pub fn var_mean_backward(
+    gvar: Option<&Tensor>,
+    gmean: Option<&Tensor>,
+    x: &Tensor,
+    dims: Option<&[i64]>,
+    correction: Option<Scalar>,
+    keep: bool,
+) -> Result<Tensor> {
+    let term = gvar.map(|g| var_backward(g, x, dims, correction, keep)).transpose()?;
+    with_mean_gradient(term, gmean, x, dims, keep)
+}
+
+fn aminmax_dims(x: &Tensor, dim: Option<i64>) -> Result<DimVector> {
+    match dim {
+        Some(d) if x.dim() > 0 => Ok(DimVector::from_slice(&[maybe_wrap_dim(d, x.dim(), true)?])),
+        _ => Ok((0..x.dim()).collect()),
+    }
+}
+
+pub fn aminmax_jvp(
+    x: &Tensor,
+    t: &Tensor,
+    value: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+) -> Result<Tensor> {
+    amaxamin_jvp(x, t, value, &aminmax_dims(x, dim)?, keep)
+}
+
+pub fn aminmax_backward(
+    x: &Tensor,
+    dim: Option<i64>,
+    keep: bool,
+    gmin: Option<&Tensor>,
+    gmax: Option<&Tensor>,
+    min: &Tensor,
+    max: &Tensor,
+) -> Result<Tensor> {
+    let dims = aminmax_dims(x, dim)?;
+    let part = |g: &Tensor, value: &Tensor| {
+        let mask = x.try_eq(&restore_reduced_dims(value, &dims, keep)?)?;
+        scale_grad_by_count(&restore_reduced_dims(g, &dims, keep)?, &mask, &dims)
+    };
+    match (gmin, gmax) {
+        (Some(a), Some(b)) => part(a, min)?.try_add(&part(b, max)?),
+        (Some(a), None) => part(a, min),
+        (None, Some(b)) => part(b, max),
+        (None, None) => zeros_like(x),
+    }
+}
+
+pub fn logcumsumexp_backward(grad: &Tensor, x: &Tensor, y: &Tensor, dim: i64) -> Result<Tensor> {
+    if grad.dim() == 0 || grad.numel() == 0 {
+        return Ok(grad.shallow_clone());
+    }
+    let weighted = |log_grad: &Tensor| {
+        let rev = ops::flip::call(&log_grad.try_sub(y)?, &[dim])?;
+        let acc = ops::logcumsumexp::call(&rev, dim)?;
+        ops::flip::call(&acc, &[dim])?.try_add(x)?.try_exp()
+    };
+    if grad.is_complex() {
+        return conj(&weighted(&conj(grad)?.try_log()?)?);
+    }
+    let floor = -grad.dtype().float_limits().expect("floating gradient").1;
+    let magnitude = grad.try_abs()?.try_log()?;
+    let part =
+        |mask: &Tensor| weighted(&ops::where_scalarother::call(mask, &magnitude, floor.into())?);
+    part(&grad.try_gt_scalar(0)?)?.try_sub(&part(&grad.try_lt_scalar(0)?)?)
+}
+
+pub fn logcumsumexp_jvp(x: &Tensor, t: &Tensor, dim: i64) -> Result<Tensor> {
+    let exp = if x.is_complex() {
+        x.try_exp()?
+    } else {
+        x.try_sub(&ops::max_dim::call(x, dim, true)?.0)?.try_exp()?
+    };
+    let denominator = ops::cumsum::call(&exp, dim, None)?.try_add_scalar(1e-13)?;
+    ops::cumsum::call(&exp.try_mul(t)?, dim, None)?.try_div(&denominator)
+}
+
+pub fn renorm_backward(
+    grad: &Tensor,
+    x: &Tensor,
+    p: Scalar,
+    dim: i64,
+    maxnorm: Scalar,
+) -> Result<Tensor> {
+    let (norm, dims) = torch2rust_aten::native::normalization::renorm_norm(x, p, dim, true)?;
+    let product = ops::real::call(&conj(x)?.try_mul(grad)?)?;
+    let dot = ops::sum_dim_intlist::call(&product, Some(&dims), true, Some(norm.dtype()))?;
+    let nb =
+        norm_backward_dim(&dot, x, Some(p), &norm, &dims, true)?.expect("renorm requires p > 0");
+    let inv = norm.try_add_scalar(1e-7)?.try_reciprocal()?;
+    let scaled = inv.try_mul_scalar(maxnorm)?.try_mul(&grad.try_sub(&inv.try_mul(&nb)?)?)?;
+    ops::where_self::call(&norm.try_gt_scalar(maxnorm)?, &scaled.try_to(grad.dtype())?, grad)
+}
+
+pub fn renorm_jvp(x: &Tensor, t: &Tensor, p: Scalar, dim: i64, maxnorm: Scalar) -> Result<Tensor> {
+    let (norm, dims) = torch2rust_aten::native::normalization::renorm_norm(x, p, dim, false)?;
+    let dn = norm_jvp(x, t, Some(p), &norm, &dims, true)?;
+    let inv = norm.try_add_scalar(1e-7)?.try_reciprocal()?;
+    let scaled =
+        inv.try_mul_scalar(maxnorm)?.try_mul(&t.try_sub(&x.try_mul(&inv)?.try_mul(&dn)?)?)?;
+    ops::where_self::call(&norm.try_gt_scalar(maxnorm)?, &scaled, t)
+}

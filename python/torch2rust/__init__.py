@@ -72,12 +72,12 @@ for _name, _value in vars(_C).items():
 
 # The operators, which come from `native_functions.yaml`.
 for _name, _value in vars(_C._VariableFunctions).items():
-    if not _name.startswith("__"):
+    if not _name.startswith("__") and _name != "unique_dim":
         globals()[_name] = _value
 
 del _name, _value
 
-from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, meshgrid, einsum, norm, split, unravel_index  # noqa: E402
+from .functional import atleast_1d, atleast_2d, atleast_3d, broadcast_shapes, broadcast_tensors, block_diag, cartesian_prod, meshgrid, einsum, norm, split, unique, unique_consecutive, unravel_index  # noqa: E402
 
 _sys.meta_path.append(_C._missing_modules)
 

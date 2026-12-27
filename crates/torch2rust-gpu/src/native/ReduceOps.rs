@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/ReduceOps.mm (missing: _cdist_forward, aminmax, count_nonzero, median, nanmedian, nansum, prod, trace)
+//   partial aten/src/ATen/native/mps/operations/ReduceOps.mm (missing: _cdist_forward, aminmax, count_nonzero, median, nanmedian, nansum, trace)
 //   replaced aten/src/ATen/native/mps/kernels/ReduceOps.h
 //   replaced aten/src/ATen/native/mps/kernels/ReduceOps.metal
 //   replaced aten/src/ATen/native/mps/operations/Equal.cpp
@@ -15,7 +15,9 @@
 //   replaced aten/src/ATen/native/cuda/ReduceNormKernel.cu
 //   partial aten/src/ATen/native/cuda/ReduceOps.cpp (missing: aminmax)
 //   replaced aten/src/ATen/native/cuda/ReduceOps.h
-//   partial aten/src/ATen/native/cuda/ReduceSumProdKernel.cu (missing: nansum, xor_sum, prod)
+//   partial aten/src/ATen/native/cuda/ReduceSumProdKernel.cu (missing: nansum, xor_sum)
+//   replaced aten/src/ATen/native/cuda/CumsumKernel.cu
+//   replaced aten/src/ATen/native/cuda/CumprodKernel.cu
 
 //! Kernels that combine many elements into one.
 //!
@@ -77,6 +79,7 @@ enum Map {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Combine {
     Sum,
+    Product,
     /// NaN if one is NaN.
     Max,
     Min,
@@ -86,6 +89,7 @@ impl Combine {
     fn name(self) -> &'static str {
         match self {
             Combine::Sum => "sum",
+            Combine::Product => "prod",
             Combine::Max => "max",
             Combine::Min => "min",
         }
@@ -140,6 +144,8 @@ fn map<S: Numeric, F: Float>(a: S, b: S, power: F, #[comptime] map: Map) -> S {
 fn combine<S: Numeric>(a: S, b: S, #[comptime] combine: Combine) -> S {
     if comptime![combine == Combine::Sum] {
         a + b
+    } else if comptime![combine == Combine::Product] {
+        a * b
     } else if comptime![combine == Combine::Max] {
         select(a > b || is_nan::<S>(a), a, b)
     } else {
@@ -624,6 +630,7 @@ impl<'a> Reduction<'a> {
     fn identity(&self) -> Scalar {
         match (self.combine, self.state) {
             (Combine::Sum, _) => Scalar::Long(0),
+            (Combine::Product, _) => Scalar::Long(1),
             (Combine::Max, Elem::F32 | Elem::F64) => f64::NEG_INFINITY.into(),
             (Combine::Min, Elem::F32 | Elem::F64) => f64::INFINITY.into(),
             (Combine::Max, Elem::I64) => i64::MIN.into(),
@@ -992,108 +999,88 @@ pub(crate) fn equal_kernel(iter: &TensorIterator) -> Result<bool> {
     Ok(is_different[0] == 0)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ProductReduction {
-    elem: Elem,
-    complex: bool,
-    kept: usize,
-    reduced: usize,
-}
-
-#[cube(launch_unchecked)]
-fn product_reduction<E: Numeric, S: Numeric>(
-    input: &[E],
-    out: &mut [E],
-    count: u32,
-    length: u32,
-    sizes: Sequence<u32>,
-    src: Sequence<u32>,
-    dst: Sequence<u32>,
-    inner: Sequence<u32>,
-    strides: Sequence<u32>,
-    #[comptime] complex: bool,
-    #[define(E)] _e: ElemType,
-    #[define(S)] _s: ElemType,
-) {
-    let i = ABSOLUTE_POS_X;
-    if i < count {
-        let start = offset_of(i, &sizes, &src);
-        let end = offset_of(i, &sizes, &dst);
-        let mut x = S::from_int(1);
-        let mut y = S::from_int(0);
-        for j in 0..length {
-            let p = start + offset_of(j, &inner, &strides);
-            if complex {
-                let a = S::cast_from(input[(2 * p) as usize]);
-                let b = S::cast_from(input[(2 * p + 1) as usize]);
-                let re = x * a - y * b;
-                y = x * b + y * a;
-                x = re;
-            } else {
-                x *= S::cast_from(input[p as usize]);
-            }
-        }
-        if complex {
-            out[(2 * end) as usize] = E::cast_from(x);
-            out[(2 * end + 1) as usize] = E::cast_from(y);
-        } else {
-            out[end as usize] = E::cast_from(x);
-        }
-    }
-}
-
-impl Kernel for ProductReduction {
-    fn build(&self, target: &Target) -> Box<dyn CubeKernel> {
-        let (device, properties) = target.properties();
-        Box::new(product_reduction::ProductReduction::new(
-            target.settings([256, 1, 1]),
-            device,
-            properties,
-            buffer(),
-            buffer(),
-            (),
-            (),
-            numbers(self.kept),
-            numbers(self.kept),
-            numbers(self.kept),
-            numbers(self.reduced),
-            numbers(self.reduced),
-            self.complex,
-            self.elem.ty(),
-            self.elem.opmath().ty(),
-        ))
-    }
-}
-
 pub(crate) fn prod_kernel(iter: &mut TensorIterator) -> Result<()> {
-    let dtype = iter.dtype(1);
-    torch_check!(iter.dtype(0) == dtype, "prod requires matching storage types");
-    let elem = Elem::computed(dtype.to_real_value_type(), "prod")?;
-    let locked = iter.lock()?;
-    let mut reduced = Dims::from_nest(&locked);
-    let count = reduced.walks[0].strides.iter().take_while(|&&s| s == 0).count();
-    let kept = reduced.split_off(count).simplify();
-    let reduced = reduced.simplify();
-    torch_check!(
-        kept.fits_32_bits() && reduced.fits_32_bits() && iter.can_use_32bit_indexing(),
-        "prod too large for GPU indexing"
-    );
-    let kernel = ProductReduction {
-        elem,
-        complex: dtype.is_complex_type(),
-        kept: kept.rank(),
-        reduced: reduced.rank(),
+    if !iter.dtype(1).is_complex_type() {
+        Elem::computed(iter.dtype(1), "prod")?;
+        return reduce(iter, (Map::Identity, Combine::Product, Finish::Nothing), |_| {});
+    }
+    // A complex product couples the two components. Combine pairs with
+    // the complex multiplication kernel, keeping an unpaired tail.
+    use torch2rust_c10::ScalarType;
+    let input = iter.input(0);
+    let out = iter.output(0);
+    let mut x = if input.dtype() == ScalarType::ComplexHalf {
+        ops::to_dtype::call(input, ScalarType::ComplexFloat, false, false, None)?
+    } else {
+        input.shallow_clone()
     };
-    let memory = |arg| locked.guard().data_ptr(iter.meta(arg).storage()?);
-    let command = Command::new(&kernel, [(kept.numel() as u32).div_ceil(256), 1, 1])
-        .read(memory(1)?, kept.walks[1].start, u32::MAX)
-        .write(memory(0)?, kept.walks[0].start, u32::MAX)
-        .u32(kept.numel() as u32)
-        .u32(reduced.numel() as u32)
-        .dims(&kept.sizes)
-        .dims(&kept.walks[1].strides)
-        .dims(&kept.walks[0].strides)
-        .dims(&reduced.sizes)
-        .dims(&reduced.walks[1].strides);
-    queue(iter.common_device())?.push(command)
+    for (dim, &length) in out.sizes().iter().enumerate() {
+        if length != 1 {
+            continue;
+        }
+        let dim = dim as i64;
+        let mut n = x.try_size(dim)?;
+        while n > 1 {
+            let a = ops::slice::call(&x, dim, Some(0), Some(n - 1), 2)?;
+            let b = ops::slice::call(&x, dim, Some(1), Some(n), 2)?;
+            let pairs = ops::mul::call(&a, &b)?;
+            x = if n % 2 == 0 {
+                pairs
+            } else {
+                ops::cat::call(&[pairs, ops::narrow::call(&x, dim, n - 1, 1)?], dim)?
+            };
+            n = (n + 1) / 2;
+        }
+    }
+    ops::copy_::call(out, &x, false)?;
+    Ok(())
+}
+
+/// Inclusive tree scan. Pair neighbours in parallel and scan the pairs. That
+/// supplies every odd prefix. Each remaining prefix extends one of these by
+/// one element. The two sweeps do linear work in logarithmically many launches.
+pub(crate) fn scan(input: &Tensor, dim: i64, out: &Tensor, product: bool) -> Result<()> {
+    use torch2rust_c10::ScalarType;
+    let dtype = input.dtype();
+    let name = if product { "cumprod" } else { "cumsum" };
+    torch_check_not_implemented!(
+        !matches!(dtype, ScalarType::Bool | ScalarType::ComplexHalf)
+            && !dtype.is_barebones_unsigned_type(),
+        "{name} not implemented for {dtype} on {}",
+        input.device()
+    );
+    let input = if dtype.is_reduced_floating_type() {
+        ops::to_dtype::call(input, ScalarType::Float, false, false, None)?
+    } else {
+        input.shallow_clone()
+    };
+    let result = scan_pairs(&input, dim, product)?;
+    ops::copy_::call(out, &result, false)?;
+    Ok(())
+}
+
+fn scan_pairs(input: &Tensor, dim: i64, product: bool) -> Result<Tensor> {
+    let n = input.try_size(dim)?;
+    if n <= 1 {
+        return Ok(input.shallow_clone());
+    }
+    let combine = |a: &Tensor, b: &Tensor| {
+        if product { ops::mul::call(a, b) } else { ops::add::call(a, b, Scalar::Long(1)) }
+    };
+    let every_other = |x: &Tensor, start, end| ops::slice::call(x, dim, Some(start), Some(end), 2);
+    let pairs = combine(&every_other(input, 0, n - 1)?, &every_other(input, 1, n)?)?;
+    let odd = scan_pairs(&pairs, dim, product)?;
+    let result = ops::empty_like::call(input, None, None, None, None, None)?;
+    ops::copy_::call(
+        &ops::narrow::call(&result, dim, 0, 1)?,
+        &ops::narrow::call(input, dim, 0, 1)?,
+        false,
+    )?;
+    ops::copy_::call(&every_other(&result, 1, n)?, &odd, false)?;
+    if n > 2 {
+        let before = ops::narrow::call(&odd, dim, 0, (n - 1) / 2)?;
+        let even = combine(&before, &every_other(input, 2, n)?)?;
+        ops::copy_::call(&every_other(&result, 2, n)?, &even, false)?;
+    }
+    Ok(result)
 }
