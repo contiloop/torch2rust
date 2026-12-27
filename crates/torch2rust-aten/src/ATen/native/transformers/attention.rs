@@ -725,7 +725,7 @@ pub fn attention_backward_by_parts(
     grads: &AttentionGrads,
 ) -> Result<()> {
     let AttentionInputs { query, key, value, scale, .. } = inputs.inputs;
-    let grad = &in_high_precision(&inputs.grad_out)?;
+    let grad = &in_high_precision(inputs.grad_out)?;
     let transposed = |x: &Tensor| ops::transpose::call(x, -2, -1);
     let scores = scores_by_parts(&inputs.inputs)?;
     let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
