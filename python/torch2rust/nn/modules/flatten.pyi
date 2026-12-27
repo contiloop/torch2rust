@@ -3,3 +3,4 @@
 from torch2rust._C import Tensor as Tensor
 from torch2rust._C._modules import Flatten as Flatten
 from torch2rust._C._modules import Module as Module
+from torch2rust._C._modules import Unflatten as Unflatten

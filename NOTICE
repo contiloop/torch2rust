@@ -565,6 +565,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+PyTorch, aten/src/ATen/native/LossCTC.cpp
+
+Copyright (c) 2018 MathInf GmbH, Thomas Viehmann
+Licensed under the BSD-3-Clause license
+
 PyTorch, aten/src/ATen/native/RowwisePrune.cpp
 
 Copyright 2004-present Facebook. All Rights Reserved.

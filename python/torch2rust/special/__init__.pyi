@@ -33,6 +33,7 @@ from torch2rust._C._special import special_laguerre_polynomial_l as laguerre_pol
 from torch2rust._C._special import special_legendre_polynomial_p as legendre_polynomial_p
 from torch2rust._C._special import special_log1p as log1p
 from torch2rust._C._special import special_log_ndtr as log_ndtr
+from torch2rust._C._special import special_log_softmax as log_softmax
 from torch2rust._C._special import special_logit as logit
 from torch2rust._C._special import special_modified_bessel_i0 as modified_bessel_i0
 from torch2rust._C._special import special_modified_bessel_i1 as modified_bessel_i1
@@ -51,6 +52,7 @@ from torch2rust._C._special import special_shifted_chebyshev_polynomial_u as shi
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_v as shifted_chebyshev_polynomial_v
 from torch2rust._C._special import special_shifted_chebyshev_polynomial_w as shifted_chebyshev_polynomial_w
 from torch2rust._C._special import special_sinc as sinc
+from torch2rust._C._special import special_softmax as softmax
 from torch2rust._C._special import special_spherical_bessel_j0 as spherical_bessel_j0
 from torch2rust._C._special import special_xlog1py as xlog1py
 from torch2rust._C._special import special_xlogy as xlogy

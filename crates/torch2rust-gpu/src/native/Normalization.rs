@@ -6,7 +6,7 @@
 //   replaced aten/src/ATen/native/cuda/layer_norm_kernel.cu
 //   replaced aten/src/ATen/native/cuda/group_norm_kernel.cu
 //   replaced aten/src/ATen/native/mps/operations/SoftMax.mm
-//   partial aten/src/ATen/native/cuda/SoftMax.cu (missing: _masked_softmax)
+//   replaced aten/src/ATen/native/cuda/SoftMax.cu
 //   replaced aten/src/ATen/native/cuda/PersistentSoftmax.cuh
 
 //! Kernels that bring the elements of a line into relation with each other. Every kind has its

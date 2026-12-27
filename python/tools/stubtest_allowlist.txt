@@ -13,6 +13,10 @@ torch2rust\._C\._return_types\.\w+\.__replace__
 # These get the class as their first argument, but `classmethod` of Python does not bind native functions.
 torch2rust\._C\.(Tensor|Parameter)\.__torch_function__
 torch2rust\._C\._modules\.Embedding\.from_pretrained
+# Both use the same native ClassMethod descriptor. test_native_class_methods_bind_subclasses
+# checks the bound class directly, including subclasses, which stubtest cannot see.
+torch2rust\._C\._modules\.EmbeddingBag\.from_pretrained
+torch2rust\._C\.UninitializedTensorMixin\.__torch_function__
 
 # Shows the arguments of `__init__` when a program asks for the signature of the class.
 torch2rust\._C\._(modules|optim|data)\.\w+\.__signature__

@@ -33,7 +33,6 @@ SAFETENSORS = Path(importlib.util.find_spec("safetensors").origin).parent
 # PyTorch leaves these operators out of its stubs, because `torch.functional` has other functions with their names.
 HIDDEN = {
     "_VariableFunctions": {"einsum", "norm", "split"},
-    "_attention": {"_FLASH_ATTENTION_ACTIVE", "_FLASH_ATTENTION_IMPLS"},
 }
 
 # --- Where PyTorch has the type of what
@@ -82,7 +81,8 @@ SOURCES = {
         )
     },
     "_nn_functional": {TORCH / "_C/_nn.pyi": "softshrink softplus hardtanh_", FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "threshold fractional_max_pool2d fractional_max_pool3d max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
-    "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
+    "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "*"},
+    "_nn_grad": {TORCH / "nn/grad.py": "*"},
     "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "_adafactor", "_muon", "lbfgs", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
@@ -92,7 +92,7 @@ SOURCES = {
 
 # What the types in these files refer to.
 ALIASES = {
-    "_attention": "from enum import Enum\n",
+    "_attention": "",
     "_cpu": "from collections.abc import Mapping\n",
     "_accelerator": """
 from collections import OrderedDict
@@ -115,12 +115,13 @@ class _CudaDeviceProperties(Protocol):
     "_modules": """
 from collections.abc import Mapping, ItemsView, KeysView, ValuesView
 from collections import OrderedDict
-from torch2rust._C import Parameter, RemovableHandle
+from torch2rust._C import Parameter, RemovableHandle, UninitializedParameter
 from torch2rust.nn.modules.adaptive import _ASMoutput
 from torch2rust.nn.utils.rnn import PackedSequence
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
 _ratio_2_t: TypeAlias = _float | tuple[_float, _float]
+_ratio_3_t: TypeAlias = _float | tuple[_float, _float, _float]
 _ratio_any_t: TypeAlias = _float | tuple[_float, ...]
 _size_2_t: TypeAlias = _int | tuple[_int, _int]
 _size_3_t: TypeAlias = _int | tuple[_int, _int, _int]
@@ -137,6 +138,8 @@ _Destination = TypeVar("_Destination", bound=dict[_str, Any])
     "_optim": """
 from collections import OrderedDict
 from typing import SupportsFloat
+from torch2rust._C._modules import Module
+_ParamList: TypeAlias = tuple[Tensor, ...] | list[Tensor]
 from torch2rust._C import Parameter, RemovableHandle
 _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
 _StateDict: TypeAlias = dict[_str, Any]
@@ -144,7 +147,11 @@ _StepFn = TypeVar("_StepFn", bound=Callable[..., Any])
 _PreHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], tuple[tuple[Any, ...], dict[_str, Any]] | None]
 _PostHook: TypeAlias = Callable[[Any, tuple[Any, ...], dict[_str, Any]], None]
 """,
-    "_nn_functional": "",
+    "_nn_functional": """
+_ratio_any_t: TypeAlias = _float | tuple[_float, ...]
+class _BroadcastingList:
+    def __getitem__(self, types: Any) -> None: ...
+""",
     "_nn_init": """
 _NonlinearityType: TypeAlias = Literal["linear", "conv1d", "conv2d", "conv3d", "conv_transpose1d", "conv_transpose2d",
     "conv_transpose3d", "sigmoid", "tanh", "relu", "leaky_relu", "selu"]
@@ -164,6 +171,9 @@ _collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
 # What PyTorch has no type for, or what has another type here.
 WRITTEN = {
     "_nn_functional": """
+BroadcastingList1: _BroadcastingList
+BroadcastingList2: _BroadcastingList
+BroadcastingList3: _BroadcastingList
 GRID_SAMPLE_INTERPOLATION_MODES: dict[_str, _int]
 GRID_SAMPLE_PADDING_MODES: dict[_str, _int]
 def logsigmoid(input: Tensor) -> Tensor: ...
@@ -176,6 +186,8 @@ def parse_kwargs(desc: _str) -> dict[_str, _str]: ...
 def merge_dicts(*dicts: dict[Any, Any]) -> dict[Any, Any]: ...
 """,
     "_attention": """
+_FLASH_ATTENTION_IMPLS: dict[_str, Callable[..., Any] | None]
+_FLASH_ATTENTION_ACTIVE: tuple[_str, Any] | None
 def sdpa_kernel(backends: list[SDPBackend] | SDPBackend, set_priority: _bool = False) -> AbstractContextManager[dict[Any, Any]]: ...
 def register_flash_attention_impl(impl: _str, *, register_fn: Callable[..., Any]) -> None: ...
 def activate_flash_attention_impl(impl: _str) -> None: ...
@@ -277,6 +289,10 @@ def make_dual(tensor: Tensor, tangent: Tensor, *, level: _int | None = None) -> 
 def unpack_dual(tensor: Tensor, *, level: _int | None = None) -> UnpackedDualTensor: ...
 """,
     "": """
+_SDPBackend: TypeAlias = _attention.SDPBackend
+_SDPAParams: TypeAlias = _attention.SDPAParams
+def _get_sdp_priority_order() -> list[_int]: ...
+def factory_kwargs(kwargs: dict[_str, Any] | None) -> dict[_str, Any]: ...
 __version__: str
 def gradient(input: Tensor, *, spacing: Any=None, dim: _int | Sequence[_int] | None=None, edge_order: _int=1) -> tuple[Tensor, ...]: ...
 def is_anomaly_enabled() -> _bool: ...
@@ -473,6 +489,7 @@ RENAMED = {
     "container_abcs.KeysView": "KeysView",
     "container_abcs.ItemsView": "ItemsView",
     "container_abcs.ValuesView": "ValuesView",
+    "PARAM_LIST": "_ParamList",
     "ParamsT": "_params_t",
     "StateDict": "_StateDict",
     "T": "_M",
@@ -483,6 +500,9 @@ RENAMED = {
     "OptimizerPostHook": "_PostHook",
     "_BaseDataLoaderIter": "_SingleProcessDataLoaderIter | _MultiProcessingDataLoaderIter",
     "DType": "_dtype",
+    "_LazyProtocol": "Self",
+    "BroadcastingList2[float]": "_float | tuple[_float, _float]",
+    "BroadcastingList3[float]": "_float | tuple[_float, _float, _float]",
     "BroadcastingList1[int]": "_int | tuple[_int]",
     "BroadcastingList2[int]": "_int | _size",
     "BroadcastingList3[int]": "_int | tuple[_int | None, _int | None, _int | None]",
@@ -736,8 +756,25 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
-    "UninitializedParameter": "cls_to_become: type[Parameter]",
-    "UninitializedBuffer": "cls_to_become: type[Tensor]",
+    **{f"LazyConv{kind}{n}d": "def initialize_parameters(self, input: Tensor, output_size: _size | None = None) -> None: ..."
+       for kind in ("", "Transpose") for n in (1, 2, 3)},
+    "Unflatten": "NamedShape: TypeAlias = tuple[tuple[_str, _int]]",
+    "UninitializedTensorMixin": """
+def __deepcopy__(self, memo: dict[_int, Any]) -> Self: ...
+@classmethod
+def __torch_function__(cls, func: Any, types: Any, args: Any = None, kwargs: Any = None) -> Any: ...
+""",
+    "UninitializedParameter": """
+cls_to_become: type[Parameter]
+def __new__(cls, requires_grad: _bool=True, device: DeviceLikeType=None, dtype: _dtype | None=None) -> Self: ...
+""",
+    "RNNBase": """
+def check_hidden_size(self, hx: Tensor, expected_hidden_size: tuple[_int, _int, _int], msg: _str | None = None) -> None: ...
+""",
+    "UninitializedBuffer": """
+cls_to_become: type[Tensor]
+def __new__(cls, requires_grad: _bool=False, device: DeviceLikeType=None, dtype: _dtype | None=None, persistent: _bool=True) -> Self: ...
+""",
     "AvgPool1d": """
 def __init__(self, kernel_size: _size_1_t, stride: _size_1_t | None = None, padding: _size_1_t = 0,
     ceil_mode: _bool = False, count_include_pad: _bool = True) -> None: ...
@@ -917,6 +954,9 @@ def program_class_lines(name, node, cls, sources):
     names = [match[1] if match and "@property" not in line and ".setter" not in line else None for match, line in zip(names, lines)]
     lines = [f"@overload\n{line}" if n and names.count(n) > 1 else line for n, line in zip(names, lines)]
     bases = [type_text(base) for base in node.bases]
+    if "_LazyConvXdMixin" in bases or "_LazyNormBase" in bases:
+        # Our lazy layers inherit their materialized layer and the public mixin directly.
+        bases = [base.__name__ for base in cls.__bases__]
     head = f"class {name}({', '.join(bases)}):" if bases else f"class {name}:"
     if not lines:
         return [head + " ..."]
@@ -1011,10 +1051,26 @@ def native_stub(place):
             continue
         elif name in written:
             lines += [ast.unparse(node) for node in written[name]]
-        elif place == "_attention" and name in ("SDPAParams", "SDPBackend"):
+        elif (place == "_nn_functional" and name in ("ScalingType", "SwizzleType")) or (
+            place == "_attention" and name == "SDPBackend"
+        ):
+            positional = ", /" if name == "SDPBackend" else ""
+            fields = [f"    {key}: Final[{name}]" for key in value.__members__]
+            lines += ["@final", f"class {name}:", *fields,
+                      f"    __members__: dict[_str, {name}]", "    name: _str", "    value: _int",
+                      f"    def __new__(cls, value: _int{positional}) -> Self: ...", "    def __int__(self) -> _int: ...",
+                      "    def __index__(self) -> _int: ..."]
+        elif place == "_attention" and name == "SDPAParams":
             node = copy.deepcopy(sources["_" + name][0])
             node.name = name
-            lines.append(ast.unparse(node))
+            for method in node.body:
+                if isinstance(method, ast.FunctionDef) and method.name == "__init__":
+                    method.name = "__new__"
+                    method.args.args[0].arg = "cls"
+                    method.args.posonlyargs += method.args.args
+                    method.args.args = []
+                    method.returns = parse("Self")
+            lines += ["@final", ast.unparse(node)]
         elif isinstance(value, type):
             # A function that writes its results into `out` has a type of its own, with the same fields.
             if place == "_return_types" and name.startswith("linalg_"):
@@ -1116,6 +1172,8 @@ def python_stub(module, places):
             lines.append("class _ASMoutput(_NamedTuple):\n    output: Tensor\n    loss: Tensor")
         elif name == "MappingProxyType" and value is types.MappingProxyType:
             lines.append("from types import MappingProxyType as MappingProxyType")
+        elif name in ("convolution_notes", "reproducibility_notes", "tf32_notes", "sparse_support_notes") and isinstance(value, dict):
+            lines.append(f"{name}: dict[str, str]")
         elif name == "multi_dim_common" and isinstance(value, dict):
             lines.append("multi_dim_common: dict[str, str]")
         elif name == "DLDeviceType" and module.__name__ == "torch2rust.utils.dlpack":

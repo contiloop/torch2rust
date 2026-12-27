@@ -19,6 +19,8 @@ from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOr
 
 from collections import OrderedDict
 from typing import SupportsFloat
+from torch2rust._C._modules import Module
+_ParamList: TypeAlias = tuple[Tensor, ...] | list[Tensor]
 from torch2rust._C import Parameter, RemovableHandle
 _params_t: TypeAlias = Iterable[Tensor] | Iterable[dict[_str, Any]] | Iterable[tuple[_str, Tensor]]
 _StateDict: TypeAlias = dict[_str, Any]
@@ -427,7 +429,7 @@ class ReduceLROnPlateau(LRScheduler):
         ...
 class AveragedModel(Module):
     n_averaged: Tensor
-    def __init__(self, model: Module, device: _int | _device | None=None, avg_fn: Callable[[Tensor, Tensor, Tensor | _int], Tensor] | None=None, multi_avg_fn: Callable[[PARAM_LIST, PARAM_LIST, Tensor | _int], None] | None=None, use_buffers=False) -> None:
+    def __init__(self, model: Module, device: _int | _device | None=None, avg_fn: Callable[[Tensor, Tensor, Tensor | _int], Tensor] | None=None, multi_avg_fn: Callable[[_ParamList, _ParamList, Tensor | _int], None] | None=None, use_buffers=False) -> None:
         ...
     def forward(self, *args, **kwargs):
         ...

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from torch2rust._C import Tensor as Tensor
 from torch2rust._C._VariableFunctions import avg_pool1d as avg_pool1d
 from torch2rust._C._VariableFunctions import bilinear as bilinear
 from torch2rust._C._VariableFunctions import celu_ as celu_
@@ -36,8 +37,13 @@ from torch2rust._C._nn import pad as pad
 from torch2rust._C._nn import scaled_dot_product_attention as scaled_dot_product_attention
 from torch2rust._C._nn import softplus as softplus
 from torch2rust._C._nn import softshrink as softshrink
+from torch2rust._C._nn_functional import BroadcastingList1 as BroadcastingList1
+from torch2rust._C._nn_functional import BroadcastingList1 as BroadcastingList2
+from torch2rust._C._nn_functional import BroadcastingList1 as BroadcastingList3
 from torch2rust._C._nn_functional import GRID_SAMPLE_INTERPOLATION_MODES as GRID_SAMPLE_INTERPOLATION_MODES
 from torch2rust._C._nn_functional import GRID_SAMPLE_PADDING_MODES as GRID_SAMPLE_PADDING_MODES
+from torch2rust._C._nn_functional import ScalingType as ScalingType
+from torch2rust._C._nn_functional import SwizzleType as SwizzleType
 from torch2rust._C._nn_functional import adaptive_avg_pool1d as adaptive_avg_pool1d
 from torch2rust._C._nn_functional import adaptive_avg_pool2d as adaptive_avg_pool2d
 from torch2rust._C._nn_functional import adaptive_avg_pool3d as adaptive_avg_pool3d
@@ -49,6 +55,7 @@ from torch2rust._C._nn_functional import adaptive_max_pool3d as adaptive_max_poo
 from torch2rust._C._nn_functional import adaptive_max_pool3d_with_indices as adaptive_max_pool3d_with_indices
 from torch2rust._C._nn_functional import affine_grid as affine_grid
 from torch2rust._C._nn_functional import alpha_dropout as alpha_dropout
+from torch2rust._C._nn_functional import assert_int_or_pair as assert_int_or_pair
 from torch2rust._C._nn_functional import batch_norm as batch_norm
 from torch2rust._C._nn_functional import binary_cross_entropy as binary_cross_entropy
 from torch2rust._C._nn_functional import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
@@ -131,3 +138,6 @@ from torch2rust._C._nn_functional import unfold as unfold
 from torch2rust._C._nn_functional import upsample as upsample
 from torch2rust._C._nn_functional import upsample_bilinear as upsample_bilinear
 from torch2rust._C._nn_functional import upsample_nearest as upsample_nearest
+reproducibility_notes: dict[str, str]
+sparse_support_notes: dict[str, str]
+tf32_notes: dict[str, str]

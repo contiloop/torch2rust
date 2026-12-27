@@ -2,7 +2,6 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/NNPACK.cpp
 //   partial aten/src/ATen/native/mkldnn/Conv.cpp (missing: blocked layouts and fused post-ops)
-//   replaced aten/src/ATen/native/mps/operations/Convolution.mm
 
 //! Device-specific names for dense convolution.
 

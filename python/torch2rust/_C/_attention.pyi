@@ -16,15 +16,22 @@ from typing_extensions import Self, TypeGuard, TypeIs, disjoint_base, final
 from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
-from enum import Enum
 
-class SDPBackend(Enum):
-    ERROR = -1
-    MATH = 0
-    FLASH_ATTENTION = 1
-    EFFICIENT_ATTENTION = 2
-    CUDNN_ATTENTION = 3
-    OVERRIDEABLE = 4
+@final
+class SDPBackend:
+    ERROR: Final[SDPBackend]
+    MATH: Final[SDPBackend]
+    FLASH_ATTENTION: Final[SDPBackend]
+    EFFICIENT_ATTENTION: Final[SDPBackend]
+    CUDNN_ATTENTION: Final[SDPBackend]
+    OVERRIDEABLE: Final[SDPBackend]
+    __members__: dict[_str, SDPBackend]
+    name: _str
+    value: _int
+    def __new__(cls, value: _int, /) -> Self: ...
+    def __int__(self) -> _int: ...
+    def __index__(self) -> _int: ...
+@final
 class SDPAParams:
     query: Tensor
     key: Tensor
@@ -34,8 +41,10 @@ class SDPAParams:
     is_causal: _bool
     enable_gqa: _bool
 
-    def __init__(self, query: Tensor, key: Tensor, value: Tensor, attn_mask: Tensor | None, dropout: _float, is_causal: _bool, enable_gqa: _bool) -> None:
+    def __new__(cls, query: Tensor, key: Tensor, value: Tensor, attn_mask: Tensor | None, dropout: _float, is_causal: _bool, enable_gqa: _bool, /) -> Self:
         ...
+_FLASH_ATTENTION_IMPLS: dict[_str, Callable[..., Any] | None]
+_FLASH_ATTENTION_ACTIVE: tuple[_str, Any] | None
 def sdpa_kernel(backends: list[SDPBackend] | SDPBackend, set_priority: _bool=False) -> AbstractContextManager[dict[Any, Any]]:
     ...
 def can_use_flash_attention(params: SDPAParams, debug: _bool=False) -> _bool:

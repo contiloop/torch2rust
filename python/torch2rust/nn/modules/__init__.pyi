@@ -49,6 +49,7 @@ from torch2rust._C._modules import CircularPad3d as CircularPad3d
 from torch2rust._C._modules import ConstantPad1d as ConstantPad1d
 from torch2rust._C._modules import ConstantPad2d as ConstantPad2d
 from torch2rust._C._modules import ConstantPad3d as ConstantPad3d
+from torch2rust._C._modules import Container as Container
 from torch2rust._C._modules import Conv1d as Conv1d
 from torch2rust._C._modules import Conv2d as Conv2d
 from torch2rust._C._modules import Conv3d as Conv3d
@@ -133,6 +134,7 @@ from torch2rust._C._modules import NLLLoss as NLLLoss
 from torch2rust._C._modules import NLLLoss2d as NLLLoss2d
 from torch2rust._C._modules import PReLU as PReLU
 from torch2rust._C._modules import PairwiseDistance as PairwiseDistance
+from torch2rust._C._modules import ParameterDict as ParameterDict
 from torch2rust._C._modules import ParameterList as ParameterList
 from torch2rust._C._modules import PixelShuffle as PixelShuffle
 from torch2rust._C._modules import PixelUnshuffle as PixelUnshuffle
@@ -173,6 +175,7 @@ from torch2rust._C._modules import TransformerEncoder as TransformerEncoder
 from torch2rust._C._modules import TransformerEncoderLayer as TransformerEncoderLayer
 from torch2rust._C._modules import TripletMarginLoss as TripletMarginLoss
 from torch2rust._C._modules import TripletMarginWithDistanceLoss as TripletMarginWithDistanceLoss
+from torch2rust._C._modules import Unflatten as Unflatten
 from torch2rust._C._modules import Unfold as Unfold
 from torch2rust._C._modules import Upsample as Upsample
 from torch2rust._C._modules import UpsamplingBilinear2d as UpsamplingBilinear2d

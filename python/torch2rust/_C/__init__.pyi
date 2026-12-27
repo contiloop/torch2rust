@@ -32,6 +32,7 @@ from . import _safetensors as _safetensors
 from . import _modules as _modules
 from . import _nn_functional as _nn_functional
 from . import _nn_init as _nn_init
+from . import _nn_grad as _nn_grad
 from . import _optim as _optim
 from . import _data as _data
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
@@ -2099,10 +2100,12 @@ class Buffer(Tensor):
     def __new__(cls, data: Tensor | None=None, *, persistent: _bool=True) -> Self:
         ...
 class UninitializedTensorMixin:
+    def __deepcopy__(self, memo: dict[_int, Any]) -> Self:
+        ...
     def __repr__(self, /) -> _str:
         ...
     @classmethod
-    def __torch_function__(cls, func, types, args=(), kwargs=None):
+    def __torch_function__(cls, func: Any, types: Any, args: Any=None, kwargs: Any=None) -> Any:
         ...
     def materialize(self, shape, device=None, dtype=None) -> None:
         ...
@@ -2114,11 +2117,11 @@ class UninitializedTensorMixin:
 def is_lazy(param: Any) -> _bool:
     ...
 class UninitializedParameter(UninitializedTensorMixin, Parameter):
-    def __new__(cls, requires_grad=True, device=None, dtype=None) -> None:
+    def __new__(cls, requires_grad: _bool=True, device: DeviceLikeType=None, dtype: _dtype | None=None) -> Self:
         ...
     cls_to_become: type[Parameter]
 class UninitializedBuffer(UninitializedTensorMixin, Tensor):
-    def __new__(cls, requires_grad=False, device=None, dtype=None, persistent=True) -> None:
+    def __new__(cls, requires_grad: _bool=False, device: DeviceLikeType=None, dtype: _dtype | None=None, persistent: _bool=True) -> Self:
         ...
     cls_to_become: type[Tensor]
 @disjoint_base
@@ -2321,4 +2324,10 @@ def _rebuild_tensor(cls: type[_S], storage: UntypedStorage, dtype: _str, storage
 def save(obj: _object, f: FileLike, pickle_module: Any=..., pickle_protocol: _int=2, _use_new_zipfile_serialization: _bool=True) -> None:
     ...
 def load(f: FileLike, map_location: _device | _str | None=None, pickle_module: Any=None, *, weights_only: _bool | None=None, mmap: _bool | None=None, **pickle_load_args: Any) -> Any:
+    ...
+_SDPBackend: TypeAlias = _attention.SDPBackend
+_SDPAParams: TypeAlias = _attention.SDPAParams
+def _get_sdp_priority_order() -> list[_int]:
+    ...
+def factory_kwargs(kwargs: dict[_str, Any] | None) -> dict[_str, Any]:
     ...

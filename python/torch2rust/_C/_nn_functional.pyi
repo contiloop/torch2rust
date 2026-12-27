@@ -17,8 +17,41 @@ from torch2rust import return_types
 from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _dtype, layout as _layout, memory_format
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
+_ratio_any_t: TypeAlias = _float | tuple[_float, ...]
+class _BroadcastingList:
+    def __getitem__(self, types: Any) -> None: ...
+
 GRID_SAMPLE_INTERPOLATION_MODES: dict[_str, _int]
 GRID_SAMPLE_PADDING_MODES: dict[_str, _int]
+def assert_int_or_pair(arg: list[_int], arg_name: _str, message: _str) -> None:
+    ...
+BroadcastingList1: _BroadcastingList
+BroadcastingList2: _BroadcastingList
+BroadcastingList3: _BroadcastingList
+@final
+class ScalingType:
+    TensorWise: Final[ScalingType]
+    RowWise: Final[ScalingType]
+    BlockWise1x16: Final[ScalingType]
+    BlockWise1x32: Final[ScalingType]
+    BlockWise1x128: Final[ScalingType]
+    BlockWise128x128: Final[ScalingType]
+    __members__: dict[_str, ScalingType]
+    name: _str
+    value: _int
+    def __new__(cls, value: _int) -> Self: ...
+    def __int__(self) -> _int: ...
+    def __index__(self) -> _int: ...
+@final
+class SwizzleType:
+    NO_SWIZZLE: Final[SwizzleType]
+    SWIZZLE_32_4_4: Final[SwizzleType]
+    __members__: dict[_str, SwizzleType]
+    name: _str
+    value: _int
+    def __new__(cls, value: _int) -> Self: ...
+    def __int__(self) -> _int: ...
+    def __index__(self) -> _int: ...
 def relu(input: Tensor, inplace: _bool=False) -> Tensor:
     ...
 def silu(input: Tensor, inplace: _bool=False) -> Tensor:
@@ -85,7 +118,7 @@ def grid_sample(input: Tensor, grid: Tensor, mode: _str='bilinear', padding_mode
     ...
 def affine_grid(theta: Tensor, size: list[_int], align_corners: _bool | None=None) -> Tensor:
     ...
-def fractional_max_pool3d_with_indices(input: Tensor, kernel_size: _int | tuple[_int | None, _int | None, _int | None], output_size: _int | tuple[_int | None, _int | None, _int | None] | None=None, output_ratio: BroadcastingList3[_float] | None=None, return_indices: _bool=False, _random_samples: Tensor | None=None) -> tuple[Tensor, Tensor]:
+def fractional_max_pool3d_with_indices(input: Tensor, kernel_size: _int | tuple[_int | None, _int | None, _int | None], output_size: _int | tuple[_int | None, _int | None, _int | None] | None=None, output_ratio: _float | tuple[_float, _float, _float] | None=None, return_indices: _bool=False, _random_samples: Tensor | None=None) -> tuple[Tensor, Tensor]:
     ...
 @overload
 def fractional_max_pool3d(input: Tensor, kernel_size: _int | _size, output_size: _int | _size | None=None, output_ratio: _ratio_any_t | None=None, return_indices: Literal[False]=False, _random_samples: Tensor | None=None) -> Tensor:
@@ -96,7 +129,7 @@ def fractional_max_pool3d(input: Tensor, kernel_size: _int | _size, output_size:
 @overload
 def fractional_max_pool3d(input: Tensor, kernel_size: _int | _size, output_size: _int | _size | None=None, output_ratio: _ratio_any_t | None=None, *, return_indices: Literal[True], _random_samples: Tensor | None=None) -> tuple[Tensor, Tensor]:
     ...
-def fractional_max_pool2d_with_indices(input: Tensor, kernel_size: _int | _size, output_size: _int | _size | None=None, output_ratio: BroadcastingList2[_float] | None=None, return_indices: _bool=False, _random_samples: Tensor | None=None) -> tuple[Tensor, Tensor]:
+def fractional_max_pool2d_with_indices(input: Tensor, kernel_size: _int | _size, output_size: _int | _size | None=None, output_ratio: _float | tuple[_float, _float] | None=None, return_indices: _bool=False, _random_samples: Tensor | None=None) -> tuple[Tensor, Tensor]:
     ...
 @overload
 def fractional_max_pool2d(input: Tensor, kernel_size: _int | _size, output_size: _int | _size | None=None, output_ratio: _ratio_any_t | None=None, return_indices: Literal[False]=False, _random_samples: Tensor | None=None) -> Tensor:

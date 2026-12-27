@@ -31,6 +31,7 @@ def test_public_names():
         for module in (m.nn.modules.conv, m.nn.modules.pooling):
             assert module.Module is m.nn.Module and module.Tensor is m.Tensor
         assert m.nn.modules.conv.Parameter is m.nn.Parameter
+        assert m.nn.modules.conv.reproducibility_notes is m.nn.functional.reproducibility_notes
         f = m.nn.functional
         assert f.BroadcastingList1 is f.BroadcastingList2 is f.BroadcastingList3
         assert f.BroadcastingList1[int] is None
@@ -51,3 +52,12 @@ def test_scaling_types(name):
                 for key, value in cls.__members__.items()]
 
     assert run(torch) == run(torch2rust)
+
+
+def test_native_class_methods_bind_subclasses():
+    for m in (torch, torch2rust):
+        for cls, name in [(m.nn.EmbeddingBag, "from_pretrained"),
+                          (m.nn.parameter.UninitializedTensorMixin, "__torch_function__")]:
+            derived = type("Derived", (cls,), {})
+            assert getattr(cls, name).__self__ is cls
+            assert getattr(derived, name).__self__ is derived

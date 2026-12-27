@@ -50,7 +50,9 @@ struct BroadcastingList;
 
 #[pymethods]
 impl BroadcastingList {
-    fn __getitem__(&self, _types: &Bound<'_, PyAny>) {}
+    fn __getitem__(&self, types: &Bound<'_, PyAny>) -> Py<PyAny> {
+        types.py().None()
+    }
 }
 
 macro_rules! public_enum {

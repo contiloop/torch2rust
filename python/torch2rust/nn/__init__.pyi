@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from . import attention as attention
+from . import common_types as common_types
 from . import functional as functional
+from . import grad as grad
 from . import init as init
 from . import modules as modules
 from . import parameter as parameter
@@ -10,6 +12,7 @@ from torch2rust._C import Buffer as Buffer
 from torch2rust._C import Parameter as Parameter
 from torch2rust._C import UninitializedBuffer as UninitializedBuffer
 from torch2rust._C import UninitializedParameter as UninitializedParameter
+from torch2rust._C import factory_kwargs as factory_kwargs
 from torch2rust._C._modules import AdaptiveAvgPool1d as AdaptiveAvgPool1d
 from torch2rust._C._modules import AdaptiveAvgPool2d as AdaptiveAvgPool2d
 from torch2rust._C._modules import AdaptiveAvgPool3d as AdaptiveAvgPool3d
@@ -36,6 +39,7 @@ from torch2rust._C._modules import CircularPad3d as CircularPad3d
 from torch2rust._C._modules import ConstantPad1d as ConstantPad1d
 from torch2rust._C._modules import ConstantPad2d as ConstantPad2d
 from torch2rust._C._modules import ConstantPad3d as ConstantPad3d
+from torch2rust._C._modules import Container as Container
 from torch2rust._C._modules import Conv1d as Conv1d
 from torch2rust._C._modules import Conv2d as Conv2d
 from torch2rust._C._modules import Conv3d as Conv3d
@@ -120,6 +124,7 @@ from torch2rust._C._modules import NLLLoss as NLLLoss
 from torch2rust._C._modules import NLLLoss2d as NLLLoss2d
 from torch2rust._C._modules import PReLU as PReLU
 from torch2rust._C._modules import PairwiseDistance as PairwiseDistance
+from torch2rust._C._modules import ParameterDict as ParameterDict
 from torch2rust._C._modules import ParameterList as ParameterList
 from torch2rust._C._modules import PixelShuffle as PixelShuffle
 from torch2rust._C._modules import PixelUnshuffle as PixelUnshuffle
@@ -160,6 +165,7 @@ from torch2rust._C._modules import TransformerEncoder as TransformerEncoder
 from torch2rust._C._modules import TransformerEncoderLayer as TransformerEncoderLayer
 from torch2rust._C._modules import TripletMarginLoss as TripletMarginLoss
 from torch2rust._C._modules import TripletMarginWithDistanceLoss as TripletMarginWithDistanceLoss
+from torch2rust._C._modules import Unflatten as Unflatten
 from torch2rust._C._modules import Unfold as Unfold
 from torch2rust._C._modules import Upsample as Upsample
 from torch2rust._C._modules import UpsamplingBilinear2d as UpsamplingBilinear2d

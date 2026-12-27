@@ -310,13 +310,6 @@ module torch.backends.python_native
 module torch.backends.quantized Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.backends.xeon
 module torch.backends.xnnpack
-name torch.batch_norm_backward_elemt
-name torch.batch_norm_backward_reduce
-name torch.batch_norm_elemt
-name torch.batch_norm_gather_stats
-name torch.batch_norm_gather_stats_with_counts
-name torch.batch_norm_stats
-name torch.batch_norm_update_stats
 name torch.ccol_indices_copy
 name torch.choose_qparams_optimized Computation with quantized, nested or named tensors comes after 0.2.0.
 name torch.classes Compilation, TorchScript and program transformations come after 0.2.0.
@@ -428,14 +421,12 @@ name torch.cuda.temperature
 module torch.cuda.tunable Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.use_mem_pool Specialized GPU programming interfaces come after 0.2.0.
 name torch.cuda.utilization
-name torch.cudnn_batch_norm
 name torch.cudnn_is_acceptable
 name torch.dequantize
 name torch.detach_copy
 module torch.distributed Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.distributions
 name torch.dsmm
-name torch.embedding_renorm_
 name torch.empty_quantized Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.export Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.fake_quantize_per_channel_affine Computation with quantized, nested or named tensors comes after 0.2.0.
@@ -480,7 +471,6 @@ name torch.import_ir_module Compilation, TorchScript and program transformations
 name torch.import_ir_module_from_buffer Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.indices_copy
 name torch.init_num_threads
-name torch.instance_norm
 name torch.int_repr
 name torch.is_autocast_cache_enabled
 name torch.is_autocast_cpu_enabled
@@ -505,11 +495,9 @@ name torch.miopen_ctc_loss Support for this hardware backend comes after 0.2.0.
 name torch.miopen_depthwise_convolution Support for this hardware backend comes after 0.2.0.
 name torch.miopen_rnn Support for this hardware backend comes after 0.2.0.
 name torch.mkldnn_adaptive_avg_pool2d Vendor-specific formats and library state are outside the scope of 0.2.0.
-name torch.mkldnn_convolution
 name torch.mkldnn_linear_backward_weights Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.mkldnn_max_pool2d Vendor-specific formats and library state are outside the scope of 0.2.0.
 name torch.mkldnn_max_pool3d Vendor-specific formats and library state are outside the scope of 0.2.0.
-name torch.mkldnn_rnn_layer
 module torch.monitor Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.mps.compile_shader Specialized GPU programming interfaces come after 0.2.0.
 module torch.mps.profiler Profiling, deployment and auxiliary development tools come after 0.2.0.
@@ -517,7 +505,6 @@ module torch.mtia Support for this hardware backend comes after 0.2.0.
 module torch.multiprocessing Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.nativert Profiling, deployment and auxiliary development tools come after 0.2.0.
 module torch.nested Computation with quantized, nested or named tensors comes after 0.2.0.
-class torch.nn.Container
 class torch.nn.DataParallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 member torch.nn.Module.T_destination
 member torch.nn.Module.compile Compilation, TorchScript and program transformations come after 0.2.0.
@@ -529,66 +516,32 @@ member torch.nn.MultiheadAttention.compile Compilation, TorchScript and program 
 member torch.nn.MultiheadAttention.ipu Support for this hardware backend comes after 0.2.0.
 member torch.nn.MultiheadAttention.mtia Support for this hardware backend comes after 0.2.0.
 member torch.nn.MultiheadAttention.xpu Support for this hardware backend comes after 0.2.0.
-class torch.nn.ParameterDict
 class torch.nn.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.Unflatten
 module torch.nn.attention.bias
 module torch.nn.attention.experimental
 module torch.nn.attention.flex_attention Compilation, TorchScript and program transformations come after 0.2.0.
 module torch.nn.attention.varlen
 module torch.nn.backends
-module torch.nn.common_types
 module torch.nn.cpp
-name torch.nn.factory_kwargs
-name torch.nn.functional.BroadcastingList1
-name torch.nn.functional.BroadcastingList2
-name torch.nn.functional.BroadcastingList3
 class torch.nn.functional.DType
-class torch.nn.functional.ScalingType
-class torch.nn.functional.SwizzleType
-class torch.nn.functional.Tensor
-name torch.nn.functional.assert_int_or_pair
 name torch.nn.functional.boolean_dispatch
 name torch.nn.functional.handle_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.nn.functional.has_torch_function Operator interception by tensor subclasses comes after 0.2.0.
 name torch.nn.functional.has_torch_function_unary Operator interception by tensor subclasses comes after 0.2.0.
 name torch.nn.functional.has_torch_function_variadic Operator interception by tensor subclasses comes after 0.2.0.
-name torch.nn.functional.reproducibility_notes
 name torch.nn.functional.scaled_grouped_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
 name torch.nn.functional.scaled_mm Low-precision, semi-structured and masked tensor operations come after 0.2.0.
-name torch.nn.functional.sparse_support_notes
-name torch.nn.functional.tf32_notes
-module torch.nn.grad
 module torch.nn.intrinsic Computation with quantized, nested or named tensors comes after 0.2.0.
-class torch.nn.modules.Container
-class torch.nn.modules.ParameterDict
 class torch.nn.modules.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
-class torch.nn.modules.Unflatten
 class torch.nn.modules.batchnorm.SyncBatchNorm Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 class torch.nn.modules.batchnorm.sync_batch_norm
-class torch.nn.modules.container.Container
-class torch.nn.modules.container.ParameterDict
-class torch.nn.modules.conv.Module
-class torch.nn.modules.conv.Parameter
-class torch.nn.modules.conv.Tensor
-name torch.nn.modules.conv.convolution_notes
-name torch.nn.modules.conv.reproducibility_notes
-class torch.nn.modules.flatten.Unflatten
 class torch.nn.modules.module.BackwardHook
 name torch.nn.modules.module.is_traceable_wrapper_subclass
-class torch.nn.modules.pooling.Module
-class torch.nn.modules.pooling.Tensor
 module torch.nn.modules.utils
 module torch.nn.parallel Distributed training, multiprocessing and multi-GPU operations come after 0.2.0.
 module torch.nn.qat Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.nn.quantizable Computation with quantized, nested or named tensors comes after 0.2.0.
 module torch.nn.quantized Computation with quantized, nested or named tensors comes after 0.2.0.
-class torch.nn.utils.clip_grad.Tensor
-name torch.nn.utils.clip_grad.clip_grad_norm
-name torch.nn.utils.clip_grad.clip_grad_value_
-name torch.nn.utils.clip_grad_norm
-name torch.nn.utils.clip_grad_value_
-name torch.nn.utils.clip_grads_with_norm_
 name torch.nn.utils.convert_conv2d_weight_memory_format
 name torch.nn.utils.convert_conv3d_weight_memory_format
 module torch.nn.utils.convert_parameters
@@ -597,7 +550,6 @@ name torch.nn.utils.fuse_conv_bn_weights
 name torch.nn.utils.fuse_linear_bn_eval
 name torch.nn.utils.fuse_linear_bn_weights
 module torch.nn.utils.fusion
-name torch.nn.utils.get_total_norm
 module torch.nn.utils.init
 module torch.nn.utils.memory_format
 name torch.nn.utils.parameters_to_vector
@@ -612,7 +564,6 @@ name torch.nn.utils.rnn.bind
 name torch.nn.utils.rnn.copy_method_params
 name torch.nn.utils.rnn.invert_permutation
 name torch.nn.utils.rnn.pack_sequence
-name torch.nn.utils.rnn.pad_sequence
 name torch.nn.utils.rnn.unpack_sequence
 name torch.nn.utils.rnn.unpad_sequence
 name torch.nn.utils.skip_init
@@ -665,7 +616,6 @@ name torch.return_types.all_return_types
 name torch.return_types.name
 name torch.return_types.pytree_register_structseq
 name torch.return_types.register_pytree_node
-name torch.rms_norm
 name torch.row_indices_copy
 name torch.saddmm
 name torch.serialization.DEFAULT_PROTOCOL
@@ -727,8 +677,6 @@ name torch.sparse_compressed_tensor
 name torch.sparse_coo_tensor
 name torch.sparse_csc_tensor
 name torch.sparse_csr_tensor
-name torch.special.log_softmax
-name torch.special.softmax
 name torch.spmm
 name torch.sspaddmm
 module torch.storage
