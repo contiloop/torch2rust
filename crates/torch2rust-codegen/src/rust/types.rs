@@ -194,8 +194,14 @@ pub fn return_type(func: &FunctionSchema) -> Ty {
     if func.name.name.to_string() == "_native_multi_head_attention" {
         return Ty::Tuple(vec![Ty::Tensor, Ty::Tensor.optional()]);
     }
-    // This CUDA primitive uses three separate booleans to select four results.
-    let is_masked = has_output_mask(func) || func.name.name.base == "batch_norm_backward_reduce";
+    // RNN cell backward schemas also return undefined gradients for absent
+    // biases and, for LSTM, when neither output has an incoming gradient.
+    let name = func.name.name.to_string();
+    let is_masked = has_output_mask(func)
+        // CUDA batch norm uses three boolean flags for four results.
+        || name == "batch_norm_backward_reduce"
+        || (name.starts_with("_thnn_")
+            && (name.ends_with("_cell_backward") || name.ends_with("_cell_backward_impl")));
     let ty = |r: &Return| {
         let ty = Ty::from_schema(&r.type_);
         if is_masked && ty == Ty::Tensor { ty.optional() } else { ty }

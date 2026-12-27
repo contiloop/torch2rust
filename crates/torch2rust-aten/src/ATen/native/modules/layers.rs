@@ -36,3 +36,5 @@ pub mod channel_shuffle;
 pub mod packed_sequence;
 #[path = "../RNN.rs"]
 pub mod rnn;
+#[path = "../RNNCell.rs"]
+pub mod rnn_cell;
