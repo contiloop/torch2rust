@@ -46,6 +46,20 @@ def cases():
             ("ldl_solve", lambda a, b: torch.linalg.ldl_solve(*torch.linalg.ldl_factor(a), b)),
         ):
             yield Case(f"{op} {dtype}", op, fn, {"a": a, "b": b.unsqueeze(-1)})
+        # Non-Hermitian pivoting, broadcast batches and two right-hand sides.
+        pivot = torch.tensor([[0, z], [2, 1]], dtype=dtype)
+        yield Case(f"broadcast solve {dtype}", "solve", torch.linalg.solve, {"a": pivot, "b": a})
+        yield Case(f"broadcast LU {dtype}", "lu_solve",
+                   lambda a, b: torch.linalg.lu_solve(*torch.linalg.lu_factor(a), b),
+                   {"a": pivot, "b": a})
+        tall = torch.cat((a, b.unsqueeze(1)), dim=1)
+        yield Case(f"tall QR {dtype}", "qr", qr_product, {"a": tall})
+        yield Case(f"tall least squares {dtype}", "lstsq", lambda a, b: torch.linalg.lstsq(a, b).solution,
+                   {"a": tall, "b": tall[..., :1]})
+        for label, rhs in (("vector", tall[..., 0]), ("two columns", tall)):
+            layout = torch.linalg.lstsq(tall, rhs).solution.stride()
+            yield Case(f"tall {label} {dtype}", "lstsq", lambda a, b: torch.linalg.lstsq(a, b).solution,
+                       {"a": tall, "b": rhs}, {"stride": layout})
         singular = a.clone()
         singular[1] = 1
         for op in ("cholesky", "inv", "solve"):

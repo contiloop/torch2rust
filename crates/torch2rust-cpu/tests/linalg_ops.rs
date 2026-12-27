@@ -77,6 +77,9 @@ fn public_linalg_matches_pytorch() {
         } else {
             let expected = &case.outputs[0];
             let value = actual.unwrap_or_else(|err| panic!("{}: {err}", case.name));
+            if let Some(stride) = case.args.get("stride") {
+                assert_eq!(serde_json::json!(value.strides().as_slice()), *stride, "{}", case.name);
+            }
             assert_close(&case.name, &value, expected, Tolerance::cpu(&expected.dtype));
         }
     }

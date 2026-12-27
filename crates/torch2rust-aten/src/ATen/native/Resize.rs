@@ -64,7 +64,7 @@ fn maybe_resize_storage(meta: &TensorMeta, sizes: &[i64], strides: &[i64]) -> Re
 }
 
 /// `resize_impl_cpu_`: new sizes, and row-major strides unless others are given.
-fn resize_impl(tensor: &Tensor, size: &[i64], stride: Option<&[i64]>) -> Result<()> {
+pub(super) fn resize_impl(tensor: &Tensor, size: &[i64], stride: Option<&[i64]>) -> Result<()> {
     let meta = tensor.meta();
     if meta.sizes() == size && stride.is_none_or(|stride| meta.strides() == stride) {
         return Ok(());

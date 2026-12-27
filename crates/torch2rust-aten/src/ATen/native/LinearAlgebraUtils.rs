@@ -7,7 +7,7 @@
 
 use crate::empty_tensor::empty_strided_with_options;
 use crate::expand_utils::{expand_size, infer_size};
-use crate::native::resize::{as_strided_, resize_, resize_output};
+use crate::native::resize::{resize_impl, resize_output};
 use crate::{Tensor, ops};
 use torch2rust_c10::strides::contiguous_strides;
 use torch2rust_c10::{
@@ -272,8 +272,9 @@ pub fn linalg_solve_is_vector_rhs(a: &Tensor, b: &Tensor) -> bool {
 /// Puts a finished result into an `out` argument. An empty one gets the layout of the result.
 pub fn write_output(out: &Tensor, result: &Tensor) -> Result<()> {
     if out.numel() == 0 && out.dtype() == result.dtype() {
-        resize_(out, &result.sizes(), None)?;
-        as_strided_(out, &result.sizes(), &result.strides(), None)?;
+        // A tall least-squares solution keeps the workspace stride between columns
+        // and batches. Its storage can therefore span more than numel elements.
+        resize_impl(out, &result.sizes(), Some(&result.strides()))?;
     } else {
         resize_output(out, &result.sizes())?;
     }
