@@ -356,6 +356,13 @@ fn no_elements(like: &Tensor) -> Result<Tensor> {
     ops::empty::call(&[0], Some(like.dtype()), None, Some(like.device()), None, None)
 }
 
+fn in_high_precision(x: &Tensor) -> Result<Tensor> {
+    match x.dtype() {
+        ScalarType::Half | ScalarType::BFloat16 => x.try_to(ScalarType::Float),
+        _ => Ok(x.shallow_clone()),
+    }
+}
+
 /// Returns the output and the probabilities.
 #[allow(clippy::too_many_arguments)]
 pub fn _scaled_dot_product_attention_math(
@@ -370,10 +377,6 @@ pub fn _scaled_dot_product_attention_math(
     enable_gqa: bool,
 ) -> Result<(Tensor, Tensor)> {
     let origin_dtype = query.dtype();
-    let in_high_precision = |x: &Tensor| match x.dtype() {
-        ScalarType::Half | ScalarType::BFloat16 => x.try_to(ScalarType::Float),
-        _ => Ok(x.shallow_clone()),
-    };
     let (query, key) = (in_high_precision(query)?, in_high_precision(key)?);
     let value = in_high_precision(value)?;
     // Both sides get a part of the scale before the product, which keeps the scores small.
@@ -671,8 +674,8 @@ impl AttentionInputs<'_> {
 
 fn scores_by_parts(inputs: &AttentionInputs) -> Result<Tensor> {
     let AttentionInputs { query, key, mask, is_causal, scale, .. } = *inputs;
-    let query = query.try_to(ScalarType::Float)?;
-    let key = key.try_to(ScalarType::Float)?;
+    let query = in_high_precision(query)?;
+    let key = in_high_precision(key)?;
     let scores = ops::matmul::call(&query, &ops::transpose::call(&key, -2, -1)?)?;
     let mut scores = scores.try_mul_scalar(scale)?;
     if let Some(mask) = mask {
@@ -705,7 +708,7 @@ pub fn attention_by_parts(
         let sum = ops::sum_dim_intlist::call(&terms, Some(&[-1]), true, None)?;
         let sum = ops::masked_fill_scalar::call(&sum, &hidden, Scalar::Long(1))?;
         let weights = terms.try_to(inputs.query.dtype())?.try_to(ScalarType::Float)?;
-        ops::matmul::call(&weights, &inputs.value.try_to(ScalarType::Float)?)?
+        ops::matmul::call(&weights, &in_high_precision(inputs.value)?)?
             .try_mul(&sum.try_reciprocal()?)?
     } else {
         let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
@@ -722,11 +725,11 @@ pub fn attention_backward_by_parts(
     grads: &AttentionGrads,
 ) -> Result<()> {
     let AttentionInputs { query, key, value, scale, .. } = inputs.inputs;
-    let grad = &inputs.grad_out.try_to(ScalarType::Float)?;
+    let grad = &in_high_precision(&inputs.grad_out)?;
     let transposed = |x: &Tensor| ops::transpose::call(x, -2, -1);
     let scores = scores_by_parts(&inputs.inputs)?;
     let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
-    let slope = ops::matmul::call(grad, &transposed(&value.try_to(ScalarType::Float)?)?)?;
+    let slope = ops::matmul::call(grad, &transposed(&in_high_precision(value)?)?)?;
     let flash = inputs.inputs.uses_cuda_flash();
     // flash_bwd_kernel.h uses the stored output for the row dot product,
     // then rounds dS and P separately before the gradient matrix products.
@@ -744,7 +747,7 @@ pub fn attention_backward_by_parts(
         (slope.try_mul_scalar(scale)?, probabilities)
     };
     for (to, a, b) in [(&grads.query, &slope, key), (&grads.key, &transposed(&slope)?, query)] {
-        let product = ops::matmul::call(a, &b.try_to(ScalarType::Float)?)?;
+        let product = ops::matmul::call(a, &in_high_precision(b)?)?;
         let product = if flash { product.try_mul_scalar(scale)? } else { product };
         ops::copy_::call(to, &product, false)?;
     }
