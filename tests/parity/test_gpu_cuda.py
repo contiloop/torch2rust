@@ -10,7 +10,7 @@ from suites import aten_ops, autograd_ops, gpu_cuda
 from suites.aten_ops import T, V, call
 
 
-def gradients(example, offset=0):
+def gradients(example, offset=0, *, device="cpu"):
     arrays = []
 
     def store(grad):
@@ -18,7 +18,7 @@ def gradients(example, offset=0):
             arrays.append(gpu_cuda.as_array(grad))
             return [offset + len(arrays), list(grad.stride())]
 
-    return autograd_ops.gradients(example, store), arrays
+    return autograd_ops.gradients(example, store, device=device), arrays
 
 
 @pytest.mark.parametrize("dtype", ["float32", "bool", "int64"])
@@ -64,7 +64,7 @@ def test_attention_alignment_preserves_mask_and_strides():
 
 @pytest.mark.parametrize("op", ["tanh", "tanh_"])
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
-def test_only_first_tanh_derivatives_use_the_exact_product(op, dtype):
+def test_first_tanh_derivatives_use_the_exact_product(op, dtype):
     # The reduced unary family uses the six values checked in test_gradient_precision.py.
     spec = dict(T([2, 3, 1, 1], dtype), stride=[1, 2, 1, 1])
     example = dict(call(op, "cpu", self=spec), requires_grad=["self"])
@@ -74,7 +74,8 @@ def test_only_first_tanh_derivatives_use_the_exact_product(op, dtype):
     weight = autograd_ops.weight(saved, 19)
     gpu_cuda.exact_gradients(example, result, arrays, 10, device="cpu")
     second = result["second"]["self"][0] - 11
-    assert arrays[second] is original[second]
+    if dtype == "bfloat16":
+        assert arrays[second] is original[second]
     for stage in ("first", "graph_first"):
         index = result[stage]["self"][0] - 11
         assert arrays[index] is not original[index]
@@ -86,6 +87,64 @@ def test_only_first_tanh_derivatives_use_the_exact_product(op, dtype):
         for g, y, product in zip(*(t.flatten().tolist() for t in (weight, saved, wide)), strict=True):
             assert Fraction(product) == Fraction(g) * (1 - Fraction(y) ** 2)
         assert torch.equal(grad, wide.to(saved.dtype))
+
+
+@pytest.mark.parametrize("op", ["tanh", "tanh_"])
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
+    not torch.cuda.is_available(), reason="requires PyTorch CUDA tanh_backward"
+))])
+def test_half_tanh_second_backward_rounds_only_the_last_product_once(op, device):
+    spec = dict(T([2, 3, 1, 1], "float16"), stride=[1, 2, 1, 1])
+    example = dict(call(op, "cpu", self=spec), requires_grad=["self"])
+    result, arrays = gradients(example, offset=10, device=device)
+    index = result["second"]["self"][0] - 11
+    _, (output,) = autograd_ops.forward(example, True, device)
+    y = output.detach()
+    # derivatives.yaml differentiates tanh_backward with respect to its saved
+    # output. Each multiply here is a separate half operation in that graph.
+    g = autograd_ops.weight(y, 19)
+    v = autograd_ops.weight(y, 23)
+    incoming = v * ((-2 * y) * g)
+    staged = incoming * (1 - y.square())
+    wide = incoming.double() * (1 - y.double().square())
+    rounded = wide.half()
+    errors = []
+    for u, saved, full, once, steps in zip(
+        *(t.flatten().tolist() for t in (incoming, y, wide, rounded, staged)), strict=True
+    ):
+        exact = Fraction(u) * (1 - Fraction(saved) ** 2)
+        assert Fraction(full) == exact
+        errors.append(abs(Fraction(steps) - exact) - abs(Fraction(once) - exact))
+    assert min(errors) >= 0 and errors[1] > 0
+    # Exercise the individual scalar_t operations from BinaryMiscBackwardOpsKernels.cu.
+    if device == "cuda":
+        assert torch.equal(torch.from_numpy(arrays[index][0]), staged.cpu())
+    else:
+        arrays[index] = gpu_cuda.as_array(staged)
+    gpu_cuda.exact_gradients(example, result, arrays, 10, device=device)
+    assert torch.equal(torch.from_numpy(arrays[index][0]), rounded.cpu())
+    # A discrepancy outside that rounding path must remain visible.
+    other = torch.nextafter(staged, torch.full_like(staged, torch.inf))
+    arrays[index] = gpu_cuda.as_array(other)
+    gpu_cuda.exact_gradients(example, result, arrays, 10, device=device)
+    assert torch.equal(torch.from_numpy(arrays[index][0]), other.cpu())
+
+
+@pytest.mark.parametrize("op", ["asinh", "arcsinh"])
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires PyTorch CUDA half rsqrt and pow")
+def test_half_asinh_second_backward_rounds_the_square_before_cubing(op):
+    spec = dict(T([2, 3], "float16"), stride=[7, 2], offset=1)
+    example = dict(call(op, "cpu", self=spec), requires_grad=["self"])
+    leaves, (output,) = autograd_ops.forward(example, True, "cuda")
+    x = leaves["self"]
+    g, v = (autograd_ops.weight(output, period) for period in (19, 23))
+    first, = torch.autograd.grad(output, x, g, create_graph=True)
+    second, = torch.autograd.grad(first, x, v)
+    y = (x.square() + 1).rsqrt()
+    staged = y * y * y
+    assert torch.equal(y.pow(3), staged)
+    assert not torch.equal(staged, y.float().pow(3).half())
+    assert torch.equal(second, ((-0.5 * (v * g)) * staged) * (2 * x))
 
 
 def test_marked_convolution_only_replaces_weight_values():

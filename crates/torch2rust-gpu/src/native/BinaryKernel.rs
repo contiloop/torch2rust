@@ -126,6 +126,7 @@ operations! {
     FixedPower {
         Square => square(x),
         Cube => cube_power(x),
+        CubeHalfCuda => cube_half_cuda(x),
         InverseSquare => inverse_square(x),
     }
 }
@@ -386,6 +387,12 @@ fn cube_power<E: Numeric>(x: E) -> E {
     x * x * x
 }
 
+// PowKernel.cu multiplies in Half. The rounded square also enters rsqrt's backward pass.
+#[cube]
+fn cube_half_cuda<F: Float>(x: F) -> F {
+    F::cast_from(torch2rust_c10::f16::cast_from(x * x)) * x
+}
+
 #[cube]
 fn inverse_square<F: Float>(x: F) -> F {
     (x * x).recip()
@@ -632,6 +639,7 @@ pub(crate) fn pow_scalar_kernel(iter: &TensorIterator, exponent: Scalar) -> Resu
     let fixed = |op| elementwise(iter, compute, op, &[]);
     match f64::from_scalar(exponent) {
         2.0 => fixed(FixedPower::Square),
+        3.0 if compute == Elem::F16 && iter.device(0).is_cuda() => fixed(FixedPower::CubeHalfCuda),
         3.0 => fixed(FixedPower::Cube),
         -2.0 => fixed(FixedPower::InverseSquare),
         0.5 => elementwise(iter, compute, Real::Sqrt, &[]),

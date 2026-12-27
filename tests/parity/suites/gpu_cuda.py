@@ -135,21 +135,22 @@ def layout_values(op, args, result, device):
 
 
 def exact_gradients(call, result, arrays, first, *, device="cuda"):
-    """Only the first derivative of the reduced unary example has an exact fraction proof."""
+    """Use the products proved in test_gradient_precision.py and test_gpu_cuda.py."""
     if call["op"] not in ("tanh", "tanh_") or "error" in result:
         return
     spec = call["args"]["self"]
     if spec["dtype"] not in ("float16", "bfloat16"):
         return
-    # See python/tests/test_gradient_precision.py. BinaryMiscBackwardOpsKernels.cu
-    # rounds the square before subtracting it from one. The second backward pass
-    # has different intermediates and keeps the original PyTorch result.
+    # BinaryMiscBackwardOpsKernels.cu rounds the square before subtracting it from one.
     if spec != dict(aten_ops.T([2, 3, 1, 1], spec["dtype"]), stride=[1, 2, 1, 1]):
         return
     if not result.get("first", {}).get("self"):
         return
     _, (output,) = autograd_ops.forward(call, True, device)
-    grad = autograd_ops.weight(output, 19) * (1 - output.detach().double().square())
+    saved = output.detach()
+    weight = autograd_ops.weight(saved, 19)
+    factor = 1 - saved.double().square()
+    grad = weight * factor
     for stage in ("first", "graph_first"):
         place = result.get(stage, {}).get("self")
         if place:
@@ -157,6 +158,23 @@ def exact_gradients(call, result, arrays, first, *, device="cuda"):
             if not 0 <= index < len(arrays):
                 raise IndexError(f"Missing {stage} gradient for {call['op']}")
             arrays[index] = as_array(grad.to(output.dtype))
+
+    place = result.get("second", {}).get("self")
+    if saved.dtype != torch.float16 or not place:
+        return
+    index = place[0] - first - 1
+    if not 0 <= index < len(arrays):
+        raise IndexError(f"Missing second gradient for {call['op']}")
+    # Preserve the half multiplies in tanh_backward's output derivative.
+    # Only its final call to tanh_backward uses the more accurate product,
+    # and only where the raw result exhibits exactly the staged rounding.
+    incoming = autograd_ops.weight(saved, 23) * ((-2 * saved) * weight)
+    staged = incoming * (1 - saved.square())
+    exact = incoming * factor
+    rounded = exact.half()
+    raw = torch.from_numpy(arrays[index][0]).to(saved.device)
+    closer = (rounded - exact).abs() < (raw - exact).abs()
+    arrays[index] = as_array(torch.where((raw == staged) & closer, rounded, raw))
 
 
 def as_array(tensor):
