@@ -1254,7 +1254,7 @@ fn shared_storage_sort_and_copy() {
     if GPU.is_cuda() {
         types.push(ScalarType::Double);
     }
-    for mode in [Joining::Off, Joining::On] {
+    for mode in [Joining::Off, Joining::On, Joining::AtOnce] {
         set_joining(mode);
         for &dtype in &types {
             let initial = numbers(&[60], GPU).to(dtype);
@@ -1286,6 +1286,35 @@ fn shared_storage_sort_and_copy() {
                 assert_eq!(read(&backing), read(&expected));
                 assert_eq!(indices.to_vec::<i64>(), order.to_vec::<i64>());
             }
+            // Opposite negative flags denote different logical keys even
+            // when the two views have identical addresses.
+            let values = view(&initial.clone(), 4, 0);
+            let negative = ops::_neg_view::call(&values).unwrap();
+            let (expected, expected_order) =
+                ops::sort_stable::call(&negative.clone(), Some(true), -1, false).unwrap();
+            let indices = Tensor::from_slice(&[0i64; 12], [3, 4]).to(GPU);
+            ops::sort_values_stable::call(&negative, Some(true), -1, false, &values, &indices)
+                .unwrap();
+            assert_eq!(read(&values), read(&expected));
+            assert_eq!(indices.to_vec::<i64>(), expected_order.to_vec::<i64>());
+
+            // Skipping the preliminary copy must preserve its overlap errors.
+            for stride in [0, 4] {
+                let backing = initial.clone();
+                let source = view(&backing, 4, 1);
+                let destination = view(&backing, stride, 0);
+                let result = ops::sort_values_stable::call(
+                    &source,
+                    Some(true),
+                    -1,
+                    false,
+                    &destination,
+                    &indices,
+                );
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::Runtime);
+                assert_eq!(read(&backing), read(&initial));
+            }
+
             // A zero stride on a singleton axis is a valid layout. The
             // constant-key shortcut must still write its values.
             let backing = initial.clone();
