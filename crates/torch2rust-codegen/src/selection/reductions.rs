@@ -2,6 +2,7 @@
 
 pub const OPERATORS: &str = "
 sum mean var std max min amax amin argmax argmin prod cumsum any all norm native_norm linalg_vector_norm topk
+special_softmax special_log_softmax _masked_softmax _masked_softmax_backward
 sort softmax _softmax log_softmax _log_softmax cumsum_ cumprod_ argsort msort
 is_nonzero sum_to_size _is_all_true _is_any_true frobenius_norm
 dist logsumexp special_logsumexp count_nonzero nansum nanmean
@@ -30,4 +31,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (79, 237, 57);
+pub const COUNTS: (usize, usize, usize) = (83, 241, 57);

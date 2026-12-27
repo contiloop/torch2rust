@@ -333,3 +333,23 @@ def segments():
         yield call("segment_reduce", "cpu", data=x, reduce="sum", lengths=T([len(lengths)], "int64", value=lengths))
     yield call("segment_reduce", "cpu", data=T([0, 2]), reduce="mean", lengths=T([2], "int64", value=[0, 0]))
     yield call("segment_reduce", "cpu", data=x, reduce="sum", indices=T([4], "int64"))
+
+
+def masked_probabilities():
+    for dt in FLOATS:
+        shape = [2, 2, 3, 3]
+        x = T(shape, dt)
+        mask = T(shape, "bool", value=[0, 1, 0] * 12)
+        for dim in (0, -1):
+            for name in ("special_softmax", "special_log_softmax"):
+                yield call(name, "cpu", self=x, dim=dim, dtype=dtype("float64"))
+            yield call("_masked_softmax", "cpu", self=x, mask=mask, dim=dim, mask_type=2)
+            yield call("_masked_softmax_backward", "cpu", grad_output=T(shape, dt),
+                       output=x, mask=mask, dim=dim)
+        for kind, rows in [(0, 3), (1, 2)]:
+            compact = T([rows, 3], "bool", value=[0, 1, 0] * rows)
+            for dim in (1, 3):
+                yield call("_masked_softmax", "cpu", self=x, mask=compact, dim=dim, mask_type=kind)
+        yield call("_masked_softmax", "cpu", self=x, mask=T([2, 3], "bool"), mask_type=2)
+        yield call("_masked_softmax", "cpu", self=x, mask=T(shape, dt), mask_type=2)
+        yield call("_masked_softmax_backward", "cpu", grad_output=x, output=x, mask=T([3], "bool"))

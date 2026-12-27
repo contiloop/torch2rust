@@ -32,6 +32,8 @@ kernel_family! { reductions
         topk_values: sorting::topk_shape,
     }
     CompositeImplicitAutogradKernels {
+        special_softmax: crate::ops::softmax::call,
+        special_log_softmax: crate::ops::log_softmax::call,
         histogramdd: histogram::histogramdd,
         histogramdd_int_bins: histogram::histogramdd_int,
         histogramdd_tensorlist_bins: histogram::histogramdd_tensors,
@@ -114,6 +116,8 @@ kernel_family! { reductions
         sum: reduce_ops::sum,
     }
     MetaKernels {
+        _masked_softmax: crate::native::soft_max::masked_softmax,
+        _masked_softmax_backward: crate::native::soft_max::masked_softmax_backward,
         segment_reduce: segment_reduce::segment_reduce,
         _segment_reduce_backward: segment_reduce::backward,
         histc: histogram::histc,

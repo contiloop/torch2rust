@@ -3,6 +3,8 @@
 use torch2rust_aten::native::histogram;
 kernel_family! { reductions
     CpuKernels {
+        _masked_softmax: torch2rust_aten::native::soft_max::masked_softmax,
+        _masked_softmax_backward: torch2rust_aten::native::soft_max::masked_softmax_backward,
         segment_reduce: torch2rust_aten::native::segment_reduce::segment_reduce,
         _segment_reduce_backward: torch2rust_aten::native::segment_reduce::backward,
         histc: histogram::histc,

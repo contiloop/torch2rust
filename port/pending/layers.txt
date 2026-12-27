@@ -13,8 +13,6 @@ _flash_attention_forward_no_dropout_inplace
 _fused_rms_norm
 _fused_rms_norm_backward
 _lstm_mps
-_masked_softmax
-_masked_softmax_backward
 _native_batch_norm_legit
 _native_batch_norm_legit_no_training
 _native_multi_head_attention
@@ -61,8 +59,6 @@ mkldnn_rnn_layer
 mkldnn_rnn_layer_backward
 pad_sequence
 rms_norm
-special_log_softmax
-special_softmax
 torch.batch_norm_backward_elemt
 torch.batch_norm_backward_reduce
 torch.batch_norm_elemt
@@ -83,5 +79,3 @@ torch.nn.modules.batchnorm.sync_batch_norm
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.is_traceable_wrapper_subclass
 torch.rms_norm
-torch.special.log_softmax
-torch.special.softmax

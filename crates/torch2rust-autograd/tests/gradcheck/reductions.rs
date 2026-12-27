@@ -3,6 +3,12 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "special softmax" [M], |x| ops::special_softmax::call(&x[0],-1,None);
+    "special log softmax" [M], |x| ops::special_log_softmax::call(&x[0],0,None);
+    "masked softmax" [M], |x| {
+        let mask=index(&[0,1,0,0,0,1],M).ne_scalar(0);
+        ops::_masked_softmax::call(&x[0],&mask,Some(-1),Some(2))
+    };
     "renorm" [M], |x| ops::renorm::call(&x[0],scalar(2.0),0,scalar(0.2));
     "logcumsumexp" [M], |x| ops::logcumsumexp::call(&x[0],1);
     "median" [M], |x| ops::median::call(&x[0]);
@@ -81,7 +87,8 @@ fn segments_have_a_first_derivative_only() {
         gradcheck(reduce, &f, &[(numbers(9, 1), vec![3, 3])]);
         let x = leaf(&numbers(9, 1), &[3, 3]);
         let opts = GradOpts { create_graph: true, ..GradOpts::default() };
-        let grad = try_grad_opts(&[f(&[x.shallow_clone()]).unwrap().sum()], &[x.shallow_clone()], opts);
+        let grad =
+            try_grad_opts(&[f(&[x.shallow_clone()]).unwrap().sum()], &[x.shallow_clone()], opts);
         let grad = grad.unwrap()[0].as_ref().unwrap().sum();
         let error = try_grad_opts(&[grad], &[x], GradOpts::default()).unwrap_err();
         assert!(error.message().contains("_segment_reduce_backward is not implemented"), "{error}");
