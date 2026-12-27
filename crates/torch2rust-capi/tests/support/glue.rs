@@ -152,7 +152,10 @@ impl Call {
     }
 
     fn list<T: Clone + 'static>(&mut self, items: &[T]) {
-        let mut items = items.to_vec();
+        self.owned_list(items.to_vec());
+    }
+
+    fn owned_list<T: 'static>(&mut self, mut items: Vec<T>) {
         let (pointer, length) = (items.as_mut_ptr().cast(), items.len());
         self.kept.push(Box::new(items));
         self.push(
@@ -331,6 +334,30 @@ fn empty_lists_use_two_slots_and_append_nothing() {
     assert!(matches!(values.as_slice(), [IValue::None]));
 }
 
+#[test]
+fn scalar_lists_keep_their_own_data_and_lengths() {
+    let mut call = Call::new(0, std::ptr::null());
+    let first = [Scalar::Long(-7), Scalar::Double(0.5)];
+    let second = [Scalar::Bool(true)];
+    call.add(&first.to_vec());
+    call.add(&second.to_vec());
+    call.add(&Vec::<Scalar>::new());
+    call.returns(Output::List);
+    call.returns(Output::List);
+    assert_eq!(call.arguments.len(), 10);
+    for (i, expected) in [&first[..], &second[..], &[]].into_iter().enumerate() {
+        let items = call.kept[i].downcast_ref::<Vec<t2r_scalar>>().unwrap();
+        assert_eq!(call.arguments[2 * i].pointer.cast_const(), items.as_ptr().cast());
+        assert_eq!(call.arguments[2 * i + 1].length, expected.len());
+        assert_eq!(*items, expected.iter().copied().map(scalar).collect::<Vec<_>>());
+    }
+    let outputs = call.outputs();
+    assert_eq!(outputs.len(), 4);
+    for (i, output) in outputs.iter().enumerate() {
+        assert!(!outputs[..i].contains(output));
+    }
+}
+
 impl Drop for Call {
     fn drop(&mut self) {
         for handle in self.handles.drain(..) {
@@ -439,20 +466,9 @@ impl Call {
     }
 }
 
-impl Pass for Option<&[f64]> {
+impl Pass for &Vec<Scalar> {
     fn pass(self, call: &mut Call) {
-        match self {
-            Some([]) => {
-                let pointer = std::ptr::dangling_mut::<f64>().cast();
-                call.push(Kind::Optional, Argument { pointer, ..NOTHING });
-                call.push(Kind::Length, NOTHING);
-            }
-            Some(items) => call.list(items),
-            None => {
-                call.push(Kind::Optional, NOTHING);
-                call.push(Kind::Length, NOTHING);
-            }
-        }
+        call.owned_list(self.iter().copied().map(scalar).collect());
     }
 }
 
