@@ -137,3 +137,10 @@ def integer_pooling():
         yield call("avg_pool2d", self=x, kernel_size=[2, 2])
         yield call("avg_pool2d_backward", grad_output=x[:, :, :2, :3], self=x, kernel_size=[2, 2], stride=[2, 2], padding=[0, 0], ceil_mode=False, count_include_pad=True, divisor_override=None)
         yield call("_adaptive_avg_pool2d", self=x, output_size=[2, 3])
+
+
+def image_columns():
+    for dtype in (torch.float32, torch.float64, torch.float16, torch.bfloat16):
+        opts = dict(kernel_size=[2, 3], padding=[1, 0], stride=[1, 2], dilation=[2, 1])
+        yield call("im2col", self=real(2, 3, 5, 4, dtype=dtype).transpose(-1, -2), **opts)
+        yield call("col2im", self=real(2, 18, 8, dtype=dtype), output_size=[4, 5], **opts)

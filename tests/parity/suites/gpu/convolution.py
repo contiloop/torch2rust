@@ -147,3 +147,10 @@ def upsamplings():
         yield call("upsample_trilinear3d_backward", grad_output=g3, output_size=[7, 3, 9], input_size=[1, 3, 4, 5, 6], align_corners=False, scales_d=None, scales_h=None, scales_w=None)
         yield call("_adaptive_avg_pool3d", self=x3, output_size=[2, 3, 2])
         yield call("_adaptive_avg_pool3d_backward", grad_output=T([1, 3, 2, 3, 2], dtype), self=x3)
+
+
+def image_columns():
+    opts = dict(kernel_size=[2, 3], padding=[1, 0], stride=[1, 2], dilation=[2, 1])
+    for dtype in ("float32", "float16"):
+        yield call("im2col", self=T([2, 3, 4, 5], dtype), **opts)
+        yield call("col2im", self=T([2, 18, 8], dtype), output_size=[4, 5], **opts)

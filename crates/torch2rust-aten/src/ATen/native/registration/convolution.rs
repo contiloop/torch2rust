@@ -158,6 +158,10 @@ kernel_family! { convolution
         max_unpool3d: max_unpooling::unpool::<3>,
         max_unpool3d_out: |x,i,size,s,p,out| max_unpooling::write(max_unpooling::unpool::<3>(x,i,size,s,p)?,out),
 
+        col2im: crate::native::im2col::col2im,
+        col2im_out: crate::native::im2col::col2im_out,
+        im2col: crate::native::im2col::im2col,
+        im2col_out: crate::native::im2col::im2col_out,
         max_pool3d_with_indices: dilated_max_pool3d::with_indices,
         max_pool3d_with_indices_out: dilated_max_pool3d::out,
         max_pool3d_with_indices_backward: dilated_max_pool3d::backward,

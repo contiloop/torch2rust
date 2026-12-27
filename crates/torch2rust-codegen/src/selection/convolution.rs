@@ -4,6 +4,7 @@ pub const OPERATORS: &str = "
 affine_grid_generator affine_grid_generator_backward
 grid_sampler grid_sampler_2d grid_sampler_3d
 max_unpool2d max_unpool3d fractional_max_pool2d fractional_max_pool3d
+col2im im2col
 adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d
 avg_pool3d max_pool3d max_pool2d_backward
 avg_pool1d max_pool1d max_pool1d_with_indices
@@ -36,4 +37,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (45, 85, 0);
+pub const COUNTS: (usize, usize, usize) = (47, 89, 0);

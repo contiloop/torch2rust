@@ -22,6 +22,8 @@ pub mod fractional_max_pool;
 pub mod grid_sampler;
 #[path = "../MaxUnpooling.rs"]
 pub mod max_unpooling;
+#[path = "../Im2Col.rs"]
+pub mod im2col;
 #[path = "../Pool.rs"]
 pub mod pool;
 #[path = "../Pooling.rs"]

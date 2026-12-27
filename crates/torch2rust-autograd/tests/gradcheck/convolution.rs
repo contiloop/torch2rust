@@ -3,6 +3,8 @@
 use super::*;
 
 const IMAGES: &[Case] = cases! {
+    "im2col" [&[1, 2, 4, 5]], |x| ops::im2col::call(&x[0], &[2, 3], &[2, 1], &[1, 0], &[1, 2]);
+    "col2im" [&[1, 12, 8]], |x| ops::col2im::call(&x[0], &[4, 5], &[2, 3], &[2, 1], &[1, 0], &[1, 2]);
     "convolution" [IMAGE, &[4, 1, 2, 2], &[4]], |x| {
         let bias = Some(&x[2]);
         ops::convolution::call(

@@ -24,6 +24,10 @@ kernel_family! { convolution
         max_unpool3d: torch2rust_aten::native::max_unpooling::unpool::<3>,
         max_unpool3d_out: |x,i,size,s,p,out| torch2rust_aten::native::max_unpooling::write(torch2rust_aten::native::max_unpooling::unpool::<3>(x,i,size,s,p)?,out),
 
+        col2im: torch2rust_aten::native::im2col::col2im,
+        col2im_out: torch2rust_aten::native::im2col::col2im_out,
+        im2col: torch2rust_aten::native::im2col::im2col,
+        im2col_out: torch2rust_aten::native::im2col::im2col_out,
         // Images.
         convolution_overrideable: |input,
                                    weight,

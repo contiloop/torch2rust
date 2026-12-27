@@ -314,3 +314,16 @@ def spatial_sampling():
             if op != "grid_sampler":
                 mask = {} if op.startswith("_") else {"output_mask": [True, True]}
                 yield call(op + "_backward", "cpu", grad_output=T(size), **args, **mask)
+
+
+@with_own_choices
+def image_columns():
+    for batch in ([], [0], [2]):
+        for dtype in ("float32", "float64", "bool", "complex64"):
+            opts = dict(kernel_size=[2, 3], padding=[1, 0], stride=[1, 2], dilation=[2, 1])
+            image, columns = T(batch + [2, 4, 5], dtype), T(batch + [12, 8], dtype)
+            for device in ("cpu", "meta"):
+                yield call("im2col", device, self=image, **opts)
+                yield call("col2im", device, self=columns, output_size=[4, 5], **opts)
+                yield call("im2col.out", device, self=image, out=columns, **opts)
+                yield call("col2im.out", device, self=columns, output_size=[4, 5], out=image, **opts)
