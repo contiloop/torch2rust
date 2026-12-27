@@ -76,6 +76,7 @@ pub use modules::normalization::{
     RMSNorm, RMSNormOpts,
 };
 pub use modules::padding::*;
+pub use modules::pixelshuffle::{PixelShuffle, PixelUnshuffle};
 pub use modules::pooling::{
     AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveAvgPool3d, AdaptiveMaxPool1d, AdaptiveMaxPool2d,
     AdaptiveMaxPool3d, AvgPool1d, AvgPool1dOpts, AvgPool2d, AvgPool2dOpts, AvgPool3d,
@@ -83,7 +84,6 @@ pub use modules::pooling::{
     MaxPool1d, MaxPool1dOpts, MaxPool2d, MaxPool2dOpts, MaxPool3d, MaxPool3dOpts, MaxUnpool1d,
     MaxUnpool2d, MaxUnpool3d,
 };
-pub use modules::pixelshuffle::{PixelShuffle, PixelUnshuffle};
 pub use modules::sparse::{Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts};
 pub use modules::transformer::{
     GenerateSquareSubsequentMaskOpts, Transformer, TransformerActivation, TransformerDecoder,
