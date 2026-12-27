@@ -55,6 +55,31 @@ pub(crate) fn passing_type(from: Elem) -> Elem {
 pub(crate) fn copy_kernel(iter: &TensorIterator) -> Result<()> {
     let transform = Transform::between(iter);
     let dtypes = [iter.dtype(0), iter.dtype(1)];
+    // TensorIterator permits non-dense views whose overlap it cannot decide.
+    // Serializing repeated writes alone still lets a thread overwrite another
+    // thread's input. Gather all source elements before updating the destination.
+    if iter.meta(0).storage()?.is_alias_of(iter.meta(1).storage()?) {
+        let device = iter.device(0);
+        let bytes = torch2rust_aten::empty_tensor::compute_storage_nbytes_contiguous(
+            &[iter.numel()],
+            dtypes[1].element_size(),
+            0,
+        )?;
+        let packed = crate::allocator_for(device)?.allocate(bytes)?;
+        let locked = iter.lock()?;
+        let source = locked.guard().data_ptr(iter.meta(1).storage()?)?;
+        let target = locked.guard().data_ptr(iter.meta(0).storage()?)?;
+        let mut queue = queue(device)?;
+        copy_through(
+            &mut queue,
+            &locked,
+            [&packed, source],
+            0,
+            [dtypes[1]; 2],
+            Transform::default(),
+        )?;
+        return copy_through(&mut queue, &locked, [target, &packed], 1, dtypes, transform);
+    }
     if transform.needed() || dtypes.iter().any(|t| t.is_complex_type()) {
         let locked = iter.lock()?;
         let memory = |arg| locked.guard().data_ptr(iter.meta(arg).storage()?);
