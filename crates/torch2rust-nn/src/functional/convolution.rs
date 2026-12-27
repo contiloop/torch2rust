@@ -855,3 +855,37 @@ pub fn grid_sample(
     try_grid_sample(input, grid, mode, padding_mode, align_corners)
         .unwrap_or_else(|e| panic!("{e}"))
 }
+/// Options shared by [`fold`] and [`unfold`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoldOpts {
+    pub dilation: Size<2>,
+    pub padding: Size<2>,
+    pub stride: Size<2>,
+}
+
+impl Default for FoldOpts {
+    fn default() -> Self {
+        Self { dilation: Size::All(1), padding: Size::All(0), stride: Size::All(1) }
+    }
+}
+
+/// Options for [`unfold`].
+pub type UnfoldOpts = FoldOpts;
+
+functions! {
+    /// Extracts sliding image blocks as columns.
+    fn unfold, try_unfold, unfold_opts, try_unfold_opts(
+        input: &Tensor, kernel_size: impl Into<Size<2>>; opts: UnfoldOpts
+    ) {
+        ops::im2col::call(input, &kernel_size.into().each(), &opts.dilation.each(),
+            &opts.padding.each(), &opts.stride.each())
+    }
+
+    /// Sums overlapping image blocks into the requested output size.
+    fn fold, try_fold, fold_opts, try_fold_opts(
+        input: &Tensor, output_size: impl Into<Size<2>>, kernel_size: impl Into<Size<2>>; opts: FoldOpts
+    ) {
+        ops::col2im::call(input, &output_size.into().each(), &kernel_size.into().each(),
+            &opts.dilation.each(), &opts.padding.each(), &opts.stride.each())
+    }
+}

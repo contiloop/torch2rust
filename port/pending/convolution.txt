@@ -35,16 +35,13 @@ torch.cudnn_convolution_relu
 torch.cudnn_convolution_transpose
 torch.cudnn_grid_sampler
 torch.mkldnn_convolution
-torch.nn.functional.fold
 torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
 torch.nn.functional.lp_pool3d
-torch.nn.functional.unfold
 torch.nn.modules.conv.Module
 torch.nn.modules.conv.Parameter
 torch.nn.modules.conv.Tensor
 torch.nn.modules.conv.convolution_notes
-torch.nn.modules.fold
 torch.nn.modules.pixelshuffle
 torch.nn.modules.pooling.LPPool1d
 torch.nn.modules.pooling.LPPool2d

@@ -21,15 +21,16 @@ use torch2rust_nn::{
     BCEWithLogitsLossOpts, BatchNorm1d, BatchNorm2d, BatchNorm3d, BatchNormOpts, Conv1d,
     Conv1dOpts, Conv2d, Conv2dOpts, CrossEntropyLoss, CrossEntropyLossOpts, Dropout, Dropout1d,
     Dropout2d, Dropout3d, DropoutOpts, Embedding, EmbeddingFromPretrainedOpts, EmbeddingOpts,
-    FeatureAlphaDropout, Flatten, FlattenOpts, Forward, GELU, GELUOpts, GroupNorm, GroupNormOpts,
-    Identity, InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts, L1Loss, L1LossOpts,
-    LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts, LocalResponseNorm,
-    LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss, NLLLossOpts, OutputSize,
-    Padding, PaddingMode, RMSNorm, RMSNormOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU, SiLUOpts,
-    Sigmoid, Size, Softmax, Tanh, TransformerActivation, TransformerEncoder,
-    TransformerEncoderForwardOpts, TransformerEncoderLayer, TransformerEncoderLayerForwardOpts,
-    TransformerEncoderLayerOpts, TransformerEncoderOpts, layer,
+    FeatureAlphaDropout, Flatten, FlattenOpts, Fold, FoldOpts, Forward, GELU, GELUOpts, GroupNorm,
+    GroupNormOpts, Identity, InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts,
+    L1Loss, L1LossOpts, LayerNorm, LayerNormOpts, LeakyReLU, LeakyReLUOpts, Linear, LinearOpts,
+    LocalResponseNorm, LogSoftmax, MSELoss, MSELossOpts, MaxPool2d, MaxPool2dOpts, Module,
+    MultiheadAttention, MultiheadAttentionForwardOpts, MultiheadAttentionOpts, NLLLoss,
+    NLLLossOpts, OutputSize, Padding, PaddingMode, RMSNorm, RMSNormOpts, RReLU, RReLUOpts, ReLU,
+    ReLUOpts, SiLU, SiLUOpts, Sigmoid, Size, Softmax, Tanh, TransformerActivation,
+    TransformerEncoder, TransformerEncoderForwardOpts, TransformerEncoderLayer,
+    TransformerEncoderLayerForwardOpts, TransformerEncoderLayerOpts, TransformerEncoderOpts,
+    Unfold, layer,
 };
 use torch2rust_nn::{Upsample, UpsampleOpts, UpsamplingBilinear2d, UpsamplingNearest2d};
 use torch2rust_parity::tensors::{assert_close, assert_error, tensor};
@@ -248,7 +249,7 @@ macro_rules! any_modules {
 
 any_modules! {
     ConstantPad1d ReflectionPad1d ReplicationPad1d CircularPad1d ZeroPad1d ConstantPad2d ReflectionPad2d ReplicationPad2d CircularPad2d ZeroPad2d ConstantPad3d ReflectionPad3d ReplicationPad3d CircularPad3d ZeroPad3d
-    Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
+    Identity ReLU SiLU LeakyReLU RReLU GELU Sigmoid Tanh Softmax LogSoftmax Linear Flatten Fold Unfold Dropout Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
     AvgPool1d AvgPool3d MaxPool1d MaxPool3d AdaptiveAvgPool1d AdaptiveAvgPool3d AdaptiveMaxPool1d AdaptiveMaxPool2d AdaptiveMaxPool3d
     Embedding LayerNorm GroupNorm Conv1d Conv2d MaxPool2d AvgPool2d AdaptiveAvgPool2d BatchNorm1d
     InstanceNorm1d InstanceNorm2d InstanceNorm3d RMSNorm LocalResponseNorm
@@ -409,6 +410,20 @@ fn module(name: &str, options: &Options) -> Result<Box<dyn AnyModule>> {
         }
         "CircularPad3d" => Box::new(CircularPad3d::new(options.size::<6>("padding").unwrap())),
         "ZeroPad3d" => Box::new(ZeroPad3d::new(options.size::<6>("padding").unwrap())),
+        "Fold" | "Unfold" => {
+            let default = FoldOpts::default();
+            let opts = FoldOpts {
+                dilation: options.size("dilation").unwrap_or(default.dilation),
+                padding: options.size("padding").unwrap_or(default.padding),
+                stride: options.size("stride").unwrap_or(default.stride),
+            };
+            let kernel = options.size::<2>("kernel_size").unwrap();
+            if name == "Fold" {
+                Box::new(Fold::new_opts(options.size::<2>("output_size").unwrap(), kernel, opts))
+            } else {
+                Box::new(Unfold::new_opts(kernel, opts))
+            }
+        }
         "Flatten" => {
             let mut opts = FlattenOpts::default();
             opts.start_dim = options.integer("start_dim").unwrap_or(opts.start_dim);

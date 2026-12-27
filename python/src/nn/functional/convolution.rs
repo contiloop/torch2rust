@@ -279,6 +279,22 @@ fn grid_sample<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| functional::try_grid_sample(&input, &grid, &mode, &padding, align))
 }
 
+
+fn fold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let output = Size::<2>::from_object(&r.required(1)?)?;
+    let kernel = Size::<2>::from_object(&r.required(2)?)?;
+    let opts = Options::read(r, 3)?;
+    r.call(|| functional::try_fold_opts(&input, output, kernel, opts))
+}
+
+fn unfold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let kernel = Size::<2>::from_object(&r.required(1)?)?;
+    let opts = Options::read(r, 2)?;
+    r.call(|| functional::try_unfold_opts(&input, kernel, opts))
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
@@ -359,6 +375,22 @@ fn convolution_bindings() -> Vec<&'static Binding> {
             ],
             max_unpool::<1>,
             "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"fold",
+            || signature_with::<FoldOpts>(
+                "fold(Tensor input, PyObject* output_size, PyObject* kernel_size"
+            ),
+            fold,
+            "Sums overlapping image blocks."
+        ),
+        binding!(
+            Torch,
+            c"unfold",
+            || signature_with::<UnfoldOpts>("unfold(Tensor input, PyObject* kernel_size"),
+            unfold,
+            "Extracts sliding image blocks."
         ),
         binding!(
             Torch,

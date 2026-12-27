@@ -256,6 +256,16 @@ def volume_and_signal_poolings():
                     yield case("module", f"Adaptive{reduction}Pool{rank}d", {"output_size": 3}, tensors, ["input"])
 
 
+def image_blocks():
+    for dtype in FLOATS:
+        for batch in [(), (0,), (2,)]:
+            for options in [dict(kernel_size=2), dict(kernel_size=(2, 3), padding=(1, 0), dilation=(2, 1), stride=(1, 2))]:
+                image = normal(*batch, 2, 4, 5, dtype=dtype)
+                blocks = F.unfold(image, **options)
+                yield case("module", "Unfold", options, {"input": image}, ["input"])
+                yield case("module", "Fold", dict(output_size=(4, 5), **options), {"input": blocks}, ["input"])
+
+
 def poolings():
     yield from volume_and_signal_poolings()
     sizes = [(2, 3, 8, 9), (3, 8, 9), (0, 3, 8, 9), (8, 9)]
@@ -587,7 +597,7 @@ def normalize_matrices():
 
 def cases(*, include_mps=True):
     families = [activations, layers, dropouts, losses, embeddings, normalizations, attentions, attention_functions]
-    for family in families + [transformers, convolutions, poolings, batch_norms]:
+    for family in families + [transformers, convolutions, poolings, batch_norms, image_blocks]:
         yield from family()
     for dtype in (torch.float16, torch.bfloat16):
         for name, options, shape in [

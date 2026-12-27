@@ -37,6 +37,8 @@ from .._C._nn_functional import (
     adaptive_avg_pool2d,
     adaptive_avg_pool3d,
     batch_norm,
+    fold,
+    unfold,
     instance_norm,
     binary_cross_entropy,
     multilabel_soft_margin_loss,

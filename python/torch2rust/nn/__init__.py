@@ -105,6 +105,8 @@ from .modules import (
     Softsign,
     Tanhshrink,
     Threshold,
+    Fold,
+    Unfold,
     GELU,
     GroupNorm,
     Identity,

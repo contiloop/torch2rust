@@ -13,6 +13,7 @@ pub mod distance;
 pub mod dropout;
 pub mod embedding_bag;
 pub mod flatten;
+pub mod fold;
 pub mod instancenorm;
 pub mod linear;
 pub mod loss;

@@ -40,6 +40,7 @@ options! {
     nn::LayerNormOpts { eps, elementwise_affine, bias } + device, dtype
     nn::GroupNormOpts { eps, affine } + device, dtype
     nn::DropoutOpts { p, inplace }
+    nn::FoldOpts { dilation, padding, stride }
     nn::FlattenOpts { start_dim, end_dim }
     nn::ReLUOpts { inplace }
     nn::SiLUOpts { inplace }
@@ -122,6 +123,8 @@ fields! {
     AlphaDropout { p, inplace, training }
     FeatureAlphaDropout { p, inplace, training }
 
+    Fold { output_size, kernel_size, dilation, padding, stride }
+    Unfold { kernel_size, dilation, padding, stride }
     Flatten { start_dim, end_dim }
     ConstantPad1d { padding, value }
     ReflectionPad1d { padding }
@@ -872,6 +875,19 @@ fn init_dropout<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     finish(r, move || nn::Dropout::try_new_opts(opts))
 }
 
+fn init_fold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let output: Size<2> = required(r, 0)?;
+    let kernel: Size<2> = required(r, 1)?;
+    let opts = Options::read(r, 2)?;
+    finish(r, move || Ok(nn::Fold::new_opts(output, kernel, opts)))
+}
+
+fn init_unfold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let kernel: Size<2> = required(r, 0)?;
+    let opts = Options::read(r, 1)?;
+    finish(r, move || Ok(nn::Unfold::new_opts(kernel, opts)))
+}
+
 fn init_flatten<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opts = Options::read(r, 0)?;
     finish(r, move || Ok(nn::Flatten::new_opts(opts)))
@@ -1499,6 +1515,13 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let doc = "Joins the dimensions from `start_dim` to `end_dim`. The first one is that of the batch, which \
                stays by default.\n";
     file("flatten").add("Flatten", module, doc, methods)?;
+
+    let mut methods = layer!(nn::Fold);
+    methods.push(init!("PyObject* output_size, PyObject* kernel_size", nn::FoldOpts, init_fold));
+    file("fold").add("Fold", module, "Sums overlapping image blocks.", methods)?;
+    let mut methods = layer!(nn::Unfold);
+    methods.push(init!("PyObject* kernel_size", nn::UnfoldOpts, init_unfold));
+    file("fold").add("Unfold", module, "Extracts sliding image blocks.", methods)?;
 
     activations(&file("activation"), module)?;
     loss::distances(&file("distance"), module)?;
