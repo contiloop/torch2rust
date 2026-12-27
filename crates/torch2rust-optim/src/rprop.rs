@@ -4,7 +4,7 @@
 
 //! Dense Rprop updates.
 
-use crate::adaptive::{AdaptiveState, check_mode, gradient, real};
+use crate::adaptive::{AdaptiveState, gradient, real};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{Layout, Result, torch_check_value, torch_error};
@@ -115,7 +115,14 @@ impl Algorithm for RpropOpts {
         for entry in entries {
             let p = entry.param;
             let state = entry.state.as_ref().expect("initialized above");
-            check_mode(Self::NAME, self.foreach, self.differentiable, self.capturable, p)?;
+            state.check_mode(
+                Self::NAME,
+                self.foreach,
+                self.differentiable,
+                self.capturable,
+                p,
+                &["step"],
+            )?;
             state.advance()?;
             let grad = gradient(p, &entry.grad, self.maximize, 0.0)?;
             let prev = real(state.tensor("prev")?)?;

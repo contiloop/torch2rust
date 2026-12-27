@@ -38,6 +38,24 @@ impl AdaptiveState {
         self.0.try_at(name)?.try_to_tensor()
     }
 
+    pub(crate) fn check_mode(
+        &self,
+        name: &str,
+        foreach: Option<bool>,
+        differentiable: bool,
+        capturable: bool,
+        param: &Tensor,
+        scalars: &[&str],
+    ) -> Result<()> {
+        check_mode(name, foreach, differentiable, capturable, param)?;
+        if capturable {
+            for &key in scalars {
+                check_mode(name, foreach, differentiable, true, self.tensor(key)?)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn advance(&self) -> Result<Tensor> {
         ops::add__scalar::call(self.tensor("step")?, 1.into(), 1.into())
     }

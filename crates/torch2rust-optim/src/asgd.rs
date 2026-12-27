@@ -4,7 +4,7 @@
 
 //! Dense ASGD updates.
 
-use crate::adaptive::{AdaptiveState, check_mode, gradient, real, scale_buffer};
+use crate::adaptive::{AdaptiveState, gradient, real, scale_buffer};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{Layout, Result, torch_check_value, torch_error};
@@ -104,26 +104,32 @@ impl Algorithm for ASGDOpts {
         true
     }
     fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<Self::State> {
-        // Numeric eta and mu become scalar tensors after normal checkpoint casting.
-        let mut tensors = values.clone();
-        for key in ["eta", "mu"] {
-            if !matches!(values.try_at(key)?, IValue::Tensor(_)) {
-                tensors.remove(key);
-            }
-        }
-        let mut state = AdaptiveState::restore(&tensors, param, self.capturable, false)?;
-        for key in ["step", "eta", "mu"] {
-            if !matches!(values.try_at(key)?, IValue::Tensor(_)) {
-                let value = ops::full::call(
-                    &[],
-                    values.try_at(key)?.try_to_double()?.into(),
-                    Some(torch2rust_c10::get_default_dtype()),
-                    None,
-                    Some(param.device()),
-                    None,
-                )?;
-                state.0.insert(key, value);
-            }
+        // PyTorch casts saved tensors first and creates legacy scalars afterwards.
+        // Keep the original insertion order in both cases.
+        let mut state = AdaptiveState(values.clone());
+        for (key, value) in values.iter() {
+            let key = key.try_to_str()?;
+            let tensor =
+                if matches!(key, "step" | "eta" | "mu") && !matches!(value, IValue::Tensor(_)) {
+                    ops::full::call(
+                        &[],
+                        value.try_to_double()?.into(),
+                        Some(torch2rust_c10::get_default_dtype()),
+                        None,
+                        Some(param.device()),
+                        None,
+                    )?
+                } else if key == "step" {
+                    if !self.capturable {
+                        continue;
+                    }
+                    value
+                        .try_to_tensor()?
+                        .try_to((param.device(), torch2rust_c10::ScalarType::Float))?
+                } else {
+                    crate::optimizer::cast(value, param)?
+                };
+            state.0.insert(key, tensor);
         }
         Ok(state)
     }
@@ -154,7 +160,14 @@ impl Algorithm for ASGDOpts {
         for entry in entries {
             let p = entry.param;
             let state = entry.state.as_ref().expect("initialized above");
-            check_mode(Self::NAME, self.foreach, self.differentiable, self.capturable, p)?;
+            state.check_mode(
+                Self::NAME,
+                self.foreach,
+                self.differentiable,
+                self.capturable,
+                p,
+                &["step", "eta", "mu"],
+            )?;
             let step = state.advance()?;
             let p = real(p)?;
             let grad = gradient(&p, &real(&entry.grad)?, self.maximize, self.weight_decay)?;
