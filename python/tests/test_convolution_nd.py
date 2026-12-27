@@ -113,3 +113,22 @@ def test_invalid_output_padding(dims):
         return getattr(m, f"conv_transpose{dims}d")(x, w, stride=2, dilation=2, output_padding=2)
 
     same(apply)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("dilation", [(1, 2, 1), (1, 1, 1)])
+def test_volume_bias_gradient(dtype, dilation):
+    """Five images distinguish sequential bias accumulation from a single reduction."""
+    from compare import same
+
+    def apply(m):
+        kind = getattr(m, dtype)
+        x = m.ones((5, 4, 4, 4, 4), dtype=kind)
+        w = m.ones((6, 2, 2, 2, 2), dtype=kind)
+        b = m.ones(6, dtype=kind, requires_grad=True)
+        y = m.conv3d(x, w, b, (2, 1, 1), (1, 0, 1), dilation, 2)
+        values = ((torch.arange(y.numel()) * 37 + 11) % 19 - 9).double() / 4.5
+        y.backward(m.tensor(values.tolist(), dtype=kind).reshape(y.shape))
+        return b.grad
+
+    same(apply, works=True, tolerance=(0, 0))

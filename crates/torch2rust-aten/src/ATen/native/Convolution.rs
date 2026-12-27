@@ -654,6 +654,31 @@ impl ConvParams {
         Ok(out)
     }
 
+    fn volume_bias_gradient(&self, grad: &Tensor, needed: bool) -> Result<Option<Tensor>> {
+        // NaiveDilatedConvolution stores each image's spatial sum and rounds
+        // again after adding it to the running bias. ConvolutionMM3d sums once.
+        if needed
+            && grad.device().is_cpu()
+            && grad.dtype().is_reduced_floating_type()
+            && self.dilation.iter().any(|&d| d > 1)
+        {
+            let bias = ops::zeros::call(
+                &[grad.try_size(1)?],
+                Some(grad.dtype()),
+                None,
+                Some(grad.device()),
+                None,
+            )?;
+            for n in 0..grad.try_size(0)? {
+                let image = grad.try_select(0, n)?;
+                let sum = ops::sum_dim_intlist::call(&image, Some(&[1, 2, 3]), false, None)?;
+                ops::add_::call(&bias, &sum, 1.into())?;
+            }
+            return Ok(Some(bias));
+        }
+        bias_gradient(grad, needed)
+    }
+
     fn volume_backward(
         &self,
         grad: &Tensor,
@@ -685,7 +710,7 @@ impl ConvParams {
             return Ok((
                 dx.map(|x| self.fold_volume(&x, input, weight)).transpose()?,
                 dw.map(|w| ops::reshape::call(&w, &weight.sizes())).transpose()?,
-                bias_gradient(grad, mask[2])?,
+                self.volume_bias_gradient(grad, mask[2])?,
             ));
         }
         let zeros = |t: &Tensor| {
@@ -715,7 +740,7 @@ impl ConvParams {
                 Ok(())
             })?;
         }
-        Ok((dx, dw, bias_gradient(grad, mask[2])?))
+        Ok((dx, dw, self.volume_bias_gradient(grad, mask[2])?))
     }
 }
 
