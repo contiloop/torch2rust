@@ -717,6 +717,13 @@ fn set_data(object: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> Unit {
     without_gil(object.py(), || tensor.try_set_data(data))
 }
 
+fn compatible_data(original: &Tensor, converted: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let data = as_tensor(converted).ok_or_else(|| PyTypeError::new_err("expected a Tensor"))?;
+    without_gil(converted.py(), || {
+        Ok(original.as_impl().has_compatible_shallow_copy_type(data.key_set()))
+    })
+}
+
 /// `Module._apply`: gives every parameter, its gradient and every buffer what the function returns.
 fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, slf, function) = (r.py(), r.self_object(), r.required(0)?);
@@ -729,16 +736,34 @@ fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         let _guard = no_grad();
         function.call1((tensor,))
     };
-    for (_, parameter) in entries(&place(slf, "_parameters")?)? {
+    let parameters = place(slf, "_parameters")?;
+    for (name, parameter) in entries(&parameters)? {
         if parameter.is_none() {
             continue;
         }
         let converted = convert(&parameter)?;
-        let grad = tensor_of(&parameter).grad();
-        set_data(&parameter, &converted)?;
+        let original = tensor_of(&parameter);
+        let grad = original.grad();
+        // Moving to or from meta changes the tensor implementation. In that case
+        // PyTorch replaces the parameter instead of assigning incompatible data.
+        let target = if compatible_data(original, &converted)? {
+            set_data(&parameter, &converted)?;
+            parameter
+        } else {
+            let replacement = parameter_class(py).call1((converted, original.requires_grad()))?;
+            parameters.set_item(name, &replacement)?;
+            replacement
+        };
         if let Some(grad) = grad {
             let grad = wrap(py, grad)?;
-            set_data(&grad, &convert(&grad)?)?;
+            let applied = convert(&grad)?;
+            if compatible_data(tensor_of(&grad), &applied)? {
+                set_data(&grad, &applied)?;
+            } else {
+                let requires_grad = tensor_of(&grad).requires_grad();
+                target
+                    .setattr("grad", applied.call_method1("requires_grad_", (requires_grad,))?)?;
+            }
         }
     }
     let buffers = place(slf, "_buffers")?;
@@ -757,7 +782,14 @@ fn apply_to_tensors<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 
 /// The function that `Module.to` and the like give to `_apply`.
 #[pyclass(frozen)]
-struct Converter(Conversion);
+struct Converter(Transform);
+
+enum Transform {
+    Convert(Conversion),
+    Cast(ToOptions),
+    Empty(Option<Device>),
+    Share,
+}
 
 #[pymethods]
 impl Converter {
@@ -769,7 +801,28 @@ impl Converter {
                 typename(tensor)?
             )));
         };
-        let converted = without_gil(py, || self.0.apply(source))?;
+        if crate::parameter::uninitialized::is_lazy(tensor) {
+            match self.0 {
+                Transform::Share => return tensor.call_method0("share_memory_"),
+                Transform::Cast(_) | Transform::Empty(_) => {
+                    return Err(PyValueError::new_err(
+                        "Attempted to use an uninitialized parameter",
+                    ));
+                }
+                Transform::Convert(_) => {}
+            }
+        }
+        let converted = without_gil(py, || match &self.0 {
+            Transform::Convert(conversion) => conversion.apply(source),
+            Transform::Cast(target) => source.try_to(*target),
+            Transform::Empty(device) => {
+                torch2rust_aten::ops::empty_like::call(source, None, None, *device, None, None)
+            }
+            Transform::Share => {
+                crate::utils::data::share_storage(source)?;
+                Ok(source.shallow_clone())
+            }
+        })?;
         // `Tensor.to` returns the tensor itself if there is nothing to do.
         if converted.is_same(source) { Ok(tensor.clone()) } else { wrap(py, converted) }
     }
@@ -782,7 +835,52 @@ fn convert_with<'py>(
 ) -> PyResult<Object<'py>> {
     let py = slf.py();
     let conversion = without_gil(py, || Conversion::try_new(target, opts))?;
-    slf.call_method1(intern!(py, "_apply"), (Bound::new(py, Converter(conversion))?,))
+    slf.call_method1(
+        intern!(py, "_apply"),
+        (Bound::new(py, Converter(Transform::Convert(conversion)))?,),
+    )
+}
+
+fn share_memory<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let function = Bound::new(r.py(), Converter(Transform::Share))?;
+    r.self_object().call_method1("_apply", (function,))
+}
+
+fn to_empty<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let function = Bound::new(r.py(), Converter(Transform::Empty(r.get(0)?)))?;
+    let kwargs = PyDict::new(r.py());
+    kwargs.set_item("recurse", r.truth(1)?)?;
+    r.self_object().call_method("_apply", (function,), Some(&kwargs))
+}
+
+/// A dtype leaves the device unchanged. A legacy tensor name specifies both.
+fn type_target(value: &Bound<'_, PyAny>) -> PyResult<ToOptions> {
+    if let Ok(dtype) = value.cast_exact::<crate::dtype::PyDtype>() {
+        return Ok(dtype.get().0.into());
+    }
+    let name = if value.is_instance_of::<PyString>() {
+        value.extract::<String>()?
+    } else if value.is_instance_of::<PyType>() {
+        typename(value)?
+    } else {
+        return Err(PyTypeError::new_err("dtype must be a type, str, or dtype object"));
+    };
+    let invalid = || PyValueError::new_err(format!("invalid type: '{name}'"));
+    let stem = name.strip_suffix("Tensor").ok_or_else(invalid)?;
+    let (device, scalar) = if let Some(scalar) = stem.strip_prefix("torch.cuda.") {
+        (DeviceType::CUDA, scalar)
+    } else {
+        (DeviceType::CPU, stem.strip_prefix("torch.").ok_or_else(invalid)?)
+    };
+    let dtype =
+        ScalarType::ALL.iter().copied().find(|t| t.to_string() == scalar).ok_or_else(invalid)?;
+    Ok((device, dtype).into())
+}
+
+fn cast_type<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let target = type_target(&r.required(0)?)?;
+    let function = Bound::new(r.py(), Converter(Transform::Cast(target)))?;
+    r.self_object().call_method1("_apply", (function,))
 }
 
 /// `Module.to`.
@@ -1489,6 +1587,27 @@ fn bindings() -> Vec<&'static Binding> {
             "Moves the parameters and buffers to a device, converts them to a data type, or both.\n\nThe \
              module changes, and it is also the result. The parameters stay the same objects, so an \
              optimizer that has them already goes on working. Integers keep their type."
+        ),
+        binding!(
+            Class,
+            c"share_memory",
+            ["share_memory()"],
+            share_memory,
+            "Moves the CPU storage of parameters, gradients and buffers into shared memory."
+        ),
+        binding!(
+            Class,
+            c"to_empty",
+            ["to_empty(*, Device? device, bool recurse=True)"],
+            to_empty,
+            "Allocates new storage on the destination device without copying values."
+        ),
+        binding!(
+            Class,
+            c"type",
+            ["type(PyObject* dst_type)"],
+            cast_type,
+            "Casts all parameters and buffers to the requested type."
         ),
         binding!(Class, c"cpu", ["cpu()"], cpu, "Moves the parameters and buffers to the CPU."),
         binding!(

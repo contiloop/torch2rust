@@ -179,9 +179,6 @@ torch.nn.modules.container.ParameterDict
 torch.nn.modules.flatten.Unflatten
 torch.nn.modules.linear.Bilinear
 torch.nn.modules.module.Module.T_destination
-torch.nn.modules.module.Module.share_memory
-torch.nn.modules.module.Module.to_empty
-torch.nn.modules.module.Module.type
 torch.nn.modules.module.is_traceable_wrapper_subclass
 torch.nn.modules.normalization.CrossMapLRN2d
 torch.poisson_nll_loss
