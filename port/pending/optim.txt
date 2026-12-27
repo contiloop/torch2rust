@@ -5,13 +5,6 @@ torch.optim.adagrad.Adagrad.share_memory
 torch.optim.adagrad.Optimizer
 torch.optim.adagrad.Tensor
 torch.optim.adagrad.adagrad
-torch.optim.adam.DeviceDtypeDict
-torch.optim.adam.Optimizer
-torch.optim.adam.Tensor
-torch.optim.adam.adam
-torch.optim.adamw.Adam
-torch.optim.adamw.Tensor
-torch.optim.adamw.adamw
 torch.optim.optimizer.Args
 torch.optim.optimizer.Indices
 torch.optim.optimizer.Kwargs
@@ -24,10 +17,6 @@ torch.optim.optimizer.TensorListList
 torch.optim.rmsprop.Optimizer
 torch.optim.rmsprop.Tensor
 torch.optim.rmsprop.rmsprop
-torch.optim.sgd.DeviceDict
-torch.optim.sgd.Optimizer
-torch.optim.sgd.Tensor
-torch.optim.sgd.sgd
 torch.optim.sparse_adam
 torch.optim.swa_utils.AveragedModel
 torch.optim.swa_utils.get_ema_avg_fn

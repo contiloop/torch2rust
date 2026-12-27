@@ -1098,6 +1098,12 @@ def python_stub(module, places):
         elif module is torch2rust.nn.utils.rnn and name == "PackedSequence":
             lines.append("from typing import NamedTuple as _NamedTuple")
             lines.append("from torch2rust import Tensor")
+        elif name in ("DeviceDict", "DeviceDtypeDict") and module.__name__.startswith("torch2rust.optim."):
+            if module is torch2rust.optim.optimizer:
+                key = "_device" if name == "DeviceDict" else "tuple[_device, _dtype]"
+                lines.append(f"{name} = dict[{key} | None, _Tensor]")
+            else:
+                lines.append(f"from .optimizer import {name} as {name}")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

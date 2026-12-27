@@ -10,6 +10,7 @@ mod functional;
 mod lbfgs;
 pub mod lr_scheduler;
 mod optimizer;
+mod sgd_adam;
 mod swa_utils;
 
 use pyo3::prelude::*;
@@ -21,6 +22,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     algorithms::init_classes(&optim)?;
     lbfgs::init_class(&optim)?;
     functional::init(&optim)?;
+    sgd_adam::init(&optim)?;
     lr_scheduler::init_classes(&optim)?;
     swa_utils::init_classes(&optim)
 }

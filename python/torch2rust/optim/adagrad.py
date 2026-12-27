@@ -3,6 +3,7 @@
 
 from .. import _C
 from .._C._optim import Adagrad
+from .optimizer import DeviceDict
 
 
 def __getattr__(name):
