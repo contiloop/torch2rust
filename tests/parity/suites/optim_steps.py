@@ -151,6 +151,9 @@ def cases():
         for dtype in FLOATS:
             first = settings | {"params": [0, 1, 5], "maximize": True}
             yield steps(name, [first, {"params": [2, 4]}], dtype, decay=0.95, late=late)
+    for dtype in FLOATS:
+        yield steps("Adafactor", [{"params": [0, 1, 2, 5], "maximize": True}], dtype, late=late)
+        yield steps("Muon", [{"params": [0, 5], "momentum": 0.8}], dtype)
     yield from errors()
 
 

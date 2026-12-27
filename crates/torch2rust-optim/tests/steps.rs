@@ -40,6 +40,8 @@ macro_rules! with_algorithm {
         match $name {
             "NAdam" => $call::<torch2rust_optim::NAdamOpts>($($argument),*),
             "RAdam" => $call::<torch2rust_optim::RAdamOpts>($($argument),*),
+            "Adafactor" => $call::<torch2rust_optim::AdafactorOpts>($($argument),*),
+            "Muon" => $call::<torch2rust_optim::MuonOpts>($($argument),*),
             "Adamax" => $call::<torch2rust_optim::AdamaxOpts>($($argument),*),
             "ASGD" => $call::<torch2rust_optim::ASGDOpts>($($argument),*),
             "Rprop" => $call::<torch2rust_optim::RpropOpts>($($argument),*),
