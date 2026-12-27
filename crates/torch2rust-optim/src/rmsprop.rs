@@ -6,8 +6,7 @@
 
 //! Dense RMSprop updates.
 
-use crate::adaptive::average;
-use crate::adaptive::{AdaptiveState, check_mode, gradient, real};
+use crate::adaptive::{AdaptiveState, average, check_mode, gradient, real};
 use crate::optimizer::{Algorithm, Entry, Optimizer, option, optional_flag};
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
 use torch2rust_c10::{Result, torch_check_value};
@@ -29,6 +28,7 @@ pub struct RMSpropOpts {
     pub maximize: bool,
     pub differentiable: bool,
 }
+
 impl Default for RMSpropOpts {
     fn default() -> Self {
         Self {
@@ -45,6 +45,7 @@ impl Default for RMSpropOpts {
         }
     }
 }
+
 impl Algorithm for RMSpropOpts {
     const NAME: &'static str = "RMSprop";
     type State = AdaptiveState;
@@ -60,6 +61,7 @@ impl Algorithm for RMSpropOpts {
         torch_check_value!(self.alpha >= 0.0, "Invalid alpha value: {:?}", self.alpha);
         Ok(())
     }
+
     fn to_dict(&self) -> Dict {
         Dict::from([
             ("lr", IValue::from(self.lr)),
@@ -74,6 +76,7 @@ impl Algorithm for RMSpropOpts {
             ("differentiable", IValue::from(self.differentiable)),
         ])
     }
+
     fn from_dict(options: &Dict) -> Result<Self> {
         Ok(Self {
             lr: option(options, "lr", Self::default().lr, IValue::try_to_double)?,
@@ -103,31 +106,38 @@ impl Algorithm for RMSpropOpts {
             )?,
         })
     }
+
     fn lr(&self) -> f64 {
         self.lr
     }
+
     fn set_lr(&mut self, lr: f64) {
         self.lr = lr;
     }
+
     fn differentiable(&self) -> bool {
         self.differentiable
     }
+
     fn bumps_version(&self) -> bool {
         true
     }
+
     fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<Self::State> {
         AdaptiveState::restore(values, param, self.capturable, false)
     }
+
     fn supports_momentum(&self) -> bool {
         true
     }
+
     fn set_momentum(&mut self, momentum: f64) {
         self.momentum = momentum;
     }
+
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
         for entry in entries {
             let p = entry.param;
-            check_mode(self.foreach, self.differentiable, self.capturable, p)?;
 
             if entry.state.is_none() {
                 let mut state = AdaptiveState::new(p, self.capturable, false)?;
@@ -142,6 +152,7 @@ impl Algorithm for RMSpropOpts {
                 *entry.state = Some(state);
             }
             let state = entry.state.as_ref().expect("initialized above");
+            check_mode(Self::NAME, self.foreach, self.differentiable, self.capturable, p)?;
             state.advance()?;
             let g = gradient(p, &entry.grad, self.maximize, self.weight_decay)?;
             let square = real(state.tensor("square_avg")?)?;

@@ -105,6 +105,9 @@ def errors():
             {"foreach": True, "fused": True},
         ],
     }
+    everything["Adagrad"] = [{"lr_decay": -0.1}, {"initial_accumulator_value": -0.1}, {"fused": True, "foreach": True}]
+    everything["RMSprop"] = [{"momentum": -0.1}, {"alpha": -0.1}]
+    everything["Adadelta"] = [{"rho": -0.1}, {"rho": 1.1}]
     everything["AdamW"] = everything["Adam"]
     for name, wrong in everything.items():
         for given in wrong:
@@ -125,6 +128,14 @@ def cases():
         yield steps(name, [first | {"params": [5, 0]}, second | {"params": [1, 2]}], late=late)
         yield steps(name, [first | {"params": [0, 1, 2]}], steps=1000, decay=0.999)
     yield from reduced_steps("cpu")
+    for name, settings in [
+        ("Adagrad", {"lr_decay": 0.15}),
+        ("RMSprop", {"alpha": 0.8, "momentum": 0.6, "centered": True}),
+        ("Adadelta", {"rho": 0.75}),
+    ]:
+        for dtype in FLOATS:
+            first = settings | {"params": [0, 1, 5], "weight_decay": 0.1, "maximize": True}
+            yield steps(name, [first, {"params": [2, 4]}], dtype, decay=0.95, late=late)
     yield from errors()
 
 

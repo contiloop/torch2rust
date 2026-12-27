@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/optim/adagrad.py (missing: standalone functional API, graph capture, sparse gradients)
+//   partial torch/optim/adagrad.py (missing: standalone functional API, share_memory, sparse gradients)
 //   merged  torch/csrc/api/include/torch/optim/adagrad.h
 //   merged  torch/csrc/api/src/optim/adagrad.cpp
 
@@ -27,6 +27,7 @@ pub struct AdagradOpts {
     pub differentiable: bool,
     pub fused: Option<bool>,
 }
+
 impl Default for AdagradOpts {
     fn default() -> Self {
         Self {
@@ -42,6 +43,7 @@ impl Default for AdagradOpts {
         }
     }
 }
+
 impl Algorithm for AdagradOpts {
     const NAME: &'static str = "Adagrad";
     type State = AdaptiveState;
@@ -62,6 +64,7 @@ impl Algorithm for AdagradOpts {
         crate::optimizer::check_implementation(self.differentiable, self.foreach, self.fused)?;
         Ok(())
     }
+
     fn to_dict(&self) -> Dict {
         Dict::from([
             ("lr", IValue::from(self.lr)),
@@ -75,6 +78,7 @@ impl Algorithm for AdagradOpts {
             ("fused", IValue::from(self.fused)),
         ])
     }
+
     fn from_dict(options: &Dict) -> Result<Self> {
         Ok(Self {
             lr: option(options, "lr", Self::default().lr, IValue::try_to_double)?,
@@ -103,18 +107,23 @@ impl Algorithm for AdagradOpts {
             fused: option(options, "fused", Self::default().fused, optional_flag)?,
         })
     }
+
     fn lr(&self) -> f64 {
         self.lr
     }
+
     fn set_lr(&mut self, lr: f64) {
         self.lr = lr;
     }
+
     fn differentiable(&self) -> bool {
         self.differentiable
     }
+
     fn bumps_version(&self) -> bool {
         self.fused != Some(true)
     }
+
     fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<Self::State> {
         AdaptiveState::restore(values, param, self.fused == Some(true), self.fused == Some(true))
     }
@@ -140,11 +149,12 @@ impl Algorithm for AdagradOpts {
         );
         Ok(Some(state))
     }
+
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
         crate::optimizer::check_implementation(self.differentiable, self.foreach, self.fused)?;
         for entry in entries {
             let p = entry.param;
-            check_mode(self.foreach, self.differentiable, false, p)?;
+            check_mode(Self::NAME, self.foreach, self.differentiable, false, p)?;
 
             let state =
                 entry.state.as_ref().ok_or_else(|| torch2rust_c10::torch_error!(Key, "'sum'"))?;

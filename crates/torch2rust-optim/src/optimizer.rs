@@ -361,7 +361,7 @@ impl<A: Algorithm> Optimizer<A> {
     pub fn try_add_param_group(&mut self, group: ParamGroup<A>) -> Result<()> {
         for param in &group.params {
             torch_check_value!(
-                param.is_leaf() || param.retains_grad(),
+                self.defaults.differentiable() || param.is_leaf() || param.retains_grad(),
                 "can't optimize a non-leaf Tensor"
             );
         }
@@ -403,7 +403,7 @@ impl<A: Algorithm> Optimizer<A> {
     pub fn try_step(&mut self) -> Result<()> {
         self.opt_called = true;
         for ParamGroup { params, opts, states, .. } in &mut self.param_groups {
-            update_params(opts, params, states)?;
+            update_params_with_defaults(opts, &self.defaults, params, states)?;
         }
         Ok(())
     }
@@ -627,6 +627,16 @@ pub fn update_params<A: Algorithm>(
     params: &[Tensor],
     states: &mut [Option<A::State>],
 ) -> Result<()> {
+    update_params_with_defaults(opts, opts, params, states)
+}
+
+/// Newly added groups use the optimizer's original accumulator default on their first step.
+pub fn update_params_with_defaults<A: Algorithm>(
+    opts: &A,
+    defaults: &A,
+    params: &[Tensor],
+    states: &mut [Option<A::State>],
+) -> Result<()> {
     let _guard = if opts.differentiable() { enable_grad() } else { no_grad() };
     let entry = |(param, state)| {
         let param: &Tensor = param;
@@ -634,6 +644,11 @@ pub fn update_params<A: Algorithm>(
     };
     let entries: Vec<Entry<A::State>> = params.iter().zip(states).filter_map(entry).collect();
     for mut entries in by_device_and_type(entries) {
+        for entry in &mut entries {
+            if entry.state.is_none() {
+                *entry.state = opts.initial_state(entry.param, defaults)?;
+            }
+        }
         opts.update(&mut entries)?;
         if opts.bumps_version() {
             continue;
