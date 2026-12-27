@@ -4,7 +4,6 @@ torch.optim.adadelta.Optimizer
 torch.optim.adadelta.Tensor
 torch.optim.adadelta.adadelta
 torch.optim.adagrad.Adagrad.share_memory
-torch.optim.adagrad.DeviceDict
 torch.optim.adagrad.Optimizer
 torch.optim.adagrad.Tensor
 torch.optim.adagrad.adagrad

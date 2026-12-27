@@ -72,4 +72,5 @@ include!("functional/optim.rs");
 include!("functional/sparse.rs");
 include!("functional/amp.rs");
 include!("functional/core.rs");
+#[path = "functional/RNN.rs"]
 pub(crate) mod rnn;

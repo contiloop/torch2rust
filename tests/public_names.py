@@ -94,6 +94,7 @@ ONLY_IN_RUST = {
     ),
     "a guard owns the forward level": "autograd.forward_ad.DualLevel",
     "custom functions use a trait and a separate context": "autograd.FunctionCtx autograd.apply",
+    "Rust recurrent layers share their options and grouped parameters": "nn.RecurrentBase nn.RecurrentWeights",
     "a module wrapper owns hook registrations": "nn.Hooked nn.HookHandle",
     "Rust callbacks receive warnings": "Warning WarningHandler WarningCategory set_warning_handler "
     "set_thread_warning_handler torch_warn torch_warn_once",

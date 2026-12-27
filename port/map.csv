@@ -635,7 +635,7 @@ aten/src/ATen/native/CompositeRandomAccessor.h,replaced,crates/torch2rust-cpu/sr
 aten/src/ATen/native/CompositeRandomAccessorCommon.h,replaced,crates/torch2rust-cpu/src/native/cpu/SortingKernel.rs,
 aten/src/ATen/native/Constraints.cpp,todo,,
 aten/src/ATen/native/ConvUtils.h,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,conv_input_size conv_weight_size what belongs to other libraries
-aten/src/ATen/native/Convolution.cpp,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,transposed and 3d convolutions cuDNN settings
+aten/src/ATen/native/Convolution.cpp,partial,crates/torch2rust-aten/src/ATen/native/Convolution.rs,cuDNN settings
 aten/src/ATen/native/ConvolutionMM2d.cpp,ported,crates/torch2rust-cpu/src/native/ConvolutionMM2d.rs,
 aten/src/ATen/native/ConvolutionMM3d.cpp,todo,,
 aten/src/ATen/native/ConvolutionMM3d.h,todo,,
@@ -721,7 +721,7 @@ aten/src/ATen/native/NonSymbolicBC.h,todo,,
 aten/src/ATen/native/Normalization.cpp,partial,crates/torch2rust-aten/src/ATen/native/Normalization.rs,instance_norm batch_norm_update_stats the operators for other libraries and for the new names of batch_norm half precision
 aten/src/ATen/native/Normalization.h,todo,,
 aten/src/ATen/native/Onehot.cpp,ported,crates/torch2rust-aten/src/ATen/native/Onehot.rs,
-aten/src/ATen/native/PackedSequence.cpp,todo,,
+aten/src/ATen/native/PackedSequence.cpp,partial,crates/torch2rust-nn/src/utils/rnn.rs,list helpers explicit backward
 aten/src/ATen/native/PadNd.cpp,partial,crates/torch2rust-aten/src/ATen/native/PadNd.rs,quantized tensors
 aten/src/ATen/native/Padding.h,todo,,
 aten/src/ATen/native/PixelShuffle.cpp,todo,,
@@ -733,7 +733,7 @@ aten/src/ATen/native/Pooling.cpp,partial,crates/torch2rust-aten/src/ATen/native/
 aten/src/ATen/native/Pow.cpp,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
-aten/src/ATen/native/RNN.cpp,todo,,
+aten/src/ATen/native/RNN.cpp,partial,crates/torch2rust-nn/src/functional/RNN.rs,fused and quantized kernels
 aten/src/ATen/native/RNN.h,todo,,
 aten/src/ATen/native/RangeFactories.cpp,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
 aten/src/ATen/native/RangeFactories.h,ported,crates/torch2rust-aten/src/ATen/native/RangeFactories.rs,
@@ -1134,7 +1134,7 @@ aten/src/ATen/native/cuda/SortingCommon.cuh,todo,,
 aten/src/ATen/native/cuda/SortingRadixSelect.cuh,todo,,
 aten/src/ATen/native/cuda/SparseBinaryOpIntersectionKernel.cu,todo,,
 aten/src/ATen/native/cuda/SparseMM.cu,todo,,
-aten/src/ATen/native/cuda/SpectralOps.cpp,todo,,
+aten/src/ATen/native/cuda/SpectralOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/fft/SpectralOps.rs,vendor computation
 aten/src/ATen/native/cuda/SpectralOps.cu,todo,,
 aten/src/ATen/native/cuda/StepKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/SummaryOps.cu,replaced,crates/torch2rust-aten/src/ATen/native/SummaryOps.rs,
@@ -1366,7 +1366,7 @@ aten/src/ATen/native/mkl/SparseBlasImpl.cpp,todo,,
 aten/src/ATen/native/mkl/SparseBlasImpl.h,todo,,
 aten/src/ATen/native/mkl/SparseCsrLinearAlgebra.cpp,todo,,
 aten/src/ATen/native/mkl/SparseCsrLinearAlgebra.h,todo,,
-aten/src/ATen/native/mkl/SpectralOps.cpp,todo,,
+aten/src/ATen/native/mkl/SpectralOps.cpp,partial,crates/torch2rust-aten/src/ATen/native/fft/SpectralOps.rs,vendor computation
 aten/src/ATen/native/mkldnn/BinaryOps.cpp,todo,,
 aten/src/ATen/native/mkldnn/Common.h,todo,,
 aten/src/ATen/native/mkldnn/Conv.cpp,todo,,
@@ -1498,7 +1498,7 @@ aten/src/ATen/native/mps/operations/Dropout.mm,todo,,
 aten/src/ATen/native/mps/operations/EmbeddingBag.mm,todo,,
 aten/src/ATen/native/mps/operations/Equal.cpp,replaced,crates/torch2rust-gpu/src/native/ReduceOps.rs,
 aten/src/ATen/native/mps/operations/Eye.mm,todo,,
-aten/src/ATen/native/mps/operations/FastFourierTransform.mm,todo,,
+aten/src/ATen/native/mps/operations/FastFourierTransform.mm,replaced,crates/torch2rust-gpu/src/native/FastFourierTransform.rs,
 aten/src/ATen/native/mps/operations/FusedAdamAmsgradKernelImpl.h,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
 aten/src/ATen/native/mps/operations/FusedAdamAmsgradKernelImpl.mm,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
 aten/src/ATen/native/mps/operations/FusedAdamKernel.mm,replaced,crates/torch2rust-gpu/src/native/FusedOptimizerOps.rs,
@@ -7045,7 +7045,7 @@ torch/nn/modules/adaptive.py,todo,,
 torch/nn/modules/batchnorm.py,partial,crates/torch2rust-nn/src/modules/batchnorm.rs,BatchNorm3d SyncBatchNorm the lazy modules
 torch/nn/modules/channelshuffle.py,todo,,
 torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict and in Rust what only the Python package has: addition and multiplication of Sequential
-torch/nn/modules/conv.py,partial,crates/torch2rust-nn/src/modules/conv.rs,Conv3d the transposed convolutions the lazy modules
+torch/nn/modules/conv.py,partial,crates/torch2rust-nn/src/modules/conv.rs,the lazy modules
 torch/nn/modules/distance.py,todo,,
 torch/nn/modules/dropout.py,ported,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/nn/modules/flatten.py,partial,crates/torch2rust-nn/src/modules/flatten.rs,Unflatten
@@ -7059,7 +7059,7 @@ torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/norma
 torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
 torch/nn/modules/pixelshuffle.py,todo,,
 torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,poolings over one and three dimensions MaxUnpool FractionalMaxPool LPPool AdaptiveMaxPool return_indices
-torch/nn/modules/rnn.py,todo,,
+torch/nn/modules/rnn.py,partial,crates/torch2rust-nn/src/modules/rnn.rs,serialization helpers
 torch/nn/modules/sparse.py,partial,crates/torch2rust-nn/src/modules/sparse.rs,sparse gradients EmbeddingBag
 torch/nn/modules/transformer.py,partial,crates/torch2rust-nn/src/modules/transformer.rs,Transformer TransformerDecoder TransformerDecoderLayer nested tensors as inputs
 torch/nn/modules/upsampling.py,ported,crates/torch2rust-nn/src/modules/upsampling.rs,
@@ -7133,7 +7133,7 @@ torch/nn/utils/memory_format.py,todo,,
 torch/nn/utils/parametrizations.py,todo,,
 torch/nn/utils/parametrize.py,todo,,
 torch/nn/utils/prune.py,todo,,
-torch/nn/utils/rnn.py,todo,,
+torch/nn/utils/rnn.py,partial,crates/torch2rust-nn/src/utils/rnn.rs,list helpers dtype and device conversions
 torch/nn/utils/spectral_norm.py,todo,,
 torch/nn/utils/stateless.py,todo,,
 torch/nn/utils/weight_norm.py,todo,,

@@ -354,11 +354,7 @@ name torch.compiled_with_cxx11_abi
 module torch.compiler Compilation, TorchScript and program transformations come after 0.2.0.
 name torch.cond Compilation, TorchScript and program transformations come after 0.2.0.
 module torch.contrib Profiling, deployment and auxiliary development tools come after 0.2.0.
-name torch.conv3d
 name torch.conv_tbc
-name torch.conv_transpose1d
-name torch.conv_transpose2d
-name torch.conv_transpose3d
 name torch.cosine_embedding_loss
 name torch.cosine_similarity
 module torch.cpu.amp
@@ -604,10 +600,6 @@ class torch.nn.CELU
 class torch.nn.CTCLoss
 class torch.nn.ChannelShuffle
 class torch.nn.Container
-class torch.nn.Conv3d
-class torch.nn.ConvTranspose1d
-class torch.nn.ConvTranspose2d
-class torch.nn.ConvTranspose3d
 class torch.nn.CosineEmbeddingLoss
 class torch.nn.CosineSimilarity
 class torch.nn.CrossMapLRN2d
@@ -618,8 +610,6 @@ class torch.nn.Fold
 class torch.nn.FractionalMaxPool2d
 class torch.nn.FractionalMaxPool3d
 class torch.nn.GLU
-class torch.nn.GRU
-class torch.nn.GRUCell
 class torch.nn.GaussianNLLLoss
 class torch.nn.Hardshrink
 class torch.nn.Hardsigmoid
@@ -634,8 +624,6 @@ class torch.nn.KLDivLoss
 class torch.nn.LPPool1d
 class torch.nn.LPPool2d
 class torch.nn.LPPool3d
-class torch.nn.LSTM
-class torch.nn.LSTMCell
 class torch.nn.LazyBatchNorm1d
 class torch.nn.LazyBatchNorm2d
 class torch.nn.LazyBatchNorm3d
@@ -686,10 +674,6 @@ class torch.nn.PixelShuffle
 class torch.nn.PixelUnshuffle
 class torch.nn.PoissonNLLLoss
 class torch.nn.RMSNorm
-class torch.nn.RNN
-class torch.nn.RNNBase
-class torch.nn.RNNCell
-class torch.nn.RNNCellBase
 class torch.nn.ReLU6
 class torch.nn.SELU
 class torch.nn.SmoothL1Loss
@@ -741,11 +725,7 @@ name torch.nn.functional.boolean_dispatch
 name torch.nn.functional.celu
 name torch.nn.functional.celu_
 name torch.nn.functional.channel_shuffle
-name torch.nn.functional.conv3d
 name torch.nn.functional.conv_tbc
-name torch.nn.functional.conv_transpose1d
-name torch.nn.functional.conv_transpose2d
-name torch.nn.functional.conv_transpose3d
 name torch.nn.functional.cosine_embedding_loss
 name torch.nn.functional.cosine_similarity
 name torch.nn.functional.ctc_loss
@@ -838,10 +818,6 @@ class torch.nn.modules.CELU
 class torch.nn.modules.CTCLoss
 class torch.nn.modules.ChannelShuffle
 class torch.nn.modules.Container
-class torch.nn.modules.Conv3d
-class torch.nn.modules.ConvTranspose1d
-class torch.nn.modules.ConvTranspose2d
-class torch.nn.modules.ConvTranspose3d
 class torch.nn.modules.CosineEmbeddingLoss
 class torch.nn.modules.CosineSimilarity
 class torch.nn.modules.CrossMapLRN2d
@@ -851,8 +827,6 @@ class torch.nn.modules.Fold
 class torch.nn.modules.FractionalMaxPool2d
 class torch.nn.modules.FractionalMaxPool3d
 class torch.nn.modules.GLU
-class torch.nn.modules.GRU
-class torch.nn.modules.GRUCell
 class torch.nn.modules.GaussianNLLLoss
 class torch.nn.modules.Hardshrink
 class torch.nn.modules.Hardsigmoid
@@ -867,8 +841,6 @@ class torch.nn.modules.KLDivLoss
 class torch.nn.modules.LPPool1d
 class torch.nn.modules.LPPool2d
 class torch.nn.modules.LPPool3d
-class torch.nn.modules.LSTM
-class torch.nn.modules.LSTMCell
 class torch.nn.modules.LazyBatchNorm1d
 class torch.nn.modules.LazyBatchNorm2d
 class torch.nn.modules.LazyBatchNorm3d
@@ -902,10 +874,6 @@ class torch.nn.modules.PixelShuffle
 class torch.nn.modules.PixelUnshuffle
 class torch.nn.modules.PoissonNLLLoss
 class torch.nn.modules.RMSNorm
-class torch.nn.modules.RNN
-class torch.nn.modules.RNNBase
-class torch.nn.modules.RNNCell
-class torch.nn.modules.RNNCellBase
 class torch.nn.modules.ReLU6
 class torch.nn.modules.SELU
 class torch.nn.modules.SmoothL1Loss
@@ -967,10 +935,6 @@ class torch.nn.modules.container.Container
 class torch.nn.modules.container.Module
 class torch.nn.modules.container.Parameter
 class torch.nn.modules.container.ParameterDict
-class torch.nn.modules.conv.Conv3d
-class torch.nn.modules.conv.ConvTranspose1d
-class torch.nn.modules.conv.ConvTranspose2d
-class torch.nn.modules.conv.ConvTranspose3d
 class torch.nn.modules.conv.LazyConv1d
 class torch.nn.modules.conv.LazyConv2d
 class torch.nn.modules.conv.LazyConv3d
@@ -1053,7 +1017,7 @@ class torch.nn.modules.pooling.MaxUnpool2d
 class torch.nn.modules.pooling.MaxUnpool3d
 class torch.nn.modules.pooling.Module
 class torch.nn.modules.pooling.Tensor
-module torch.nn.modules.rnn
+name torch.nn.modules.rnn.apply_permutation
 class torch.nn.modules.sparse.EmbeddingBag
 class torch.nn.modules.sparse.Module
 class torch.nn.modules.sparse.Parameter
@@ -1100,7 +1064,15 @@ module torch.nn.utils.parametrize
 module torch.nn.utils.prune
 name torch.nn.utils.remove_spectral_norm
 name torch.nn.utils.remove_weight_norm
-module torch.nn.utils.rnn
+class torch.nn.utils.rnn.PackedSequence_
+class torch.nn.utils.rnn.Tensor
+name torch.nn.utils.rnn.bind
+name torch.nn.utils.rnn.copy_method_params
+name torch.nn.utils.rnn.invert_permutation
+name torch.nn.utils.rnn.pack_sequence
+name torch.nn.utils.rnn.pad_sequence
+name torch.nn.utils.rnn.unpack_sequence
+name torch.nn.utils.rnn.unpad_sequence
 name torch.nn.utils.skip_init
 module torch.nn.utils.spectral_norm
 module torch.nn.utils.stateless
@@ -1110,9 +1082,7 @@ module torch.numa Distributed training, multiprocessing and multi-GPU operations
 module torch.onnx Profiling, deployment and auxiliary development tools come after 0.2.0.
 name torch.ops Compilation, TorchScript and program transformations come after 0.2.0.
 class torch.optim.ASGD
-class torch.optim.Adadelta
 class torch.optim.Adafactor
-class torch.optim.Adagrad
 class torch.optim.Adamax
 class torch.optim.LBFGS
 class torch.optim.Muon
@@ -1121,11 +1091,15 @@ member torch.optim.Optimizer.OptimizerPostHook
 member torch.optim.Optimizer.OptimizerPreHook
 member torch.optim.Optimizer.profile_hook_step
 class torch.optim.RAdam
-class torch.optim.RMSprop
 class torch.optim.Rprop
 class torch.optim.SparseAdam
-module torch.optim.adadelta
-module torch.optim.adagrad
+class torch.optim.adadelta.Optimizer
+class torch.optim.adadelta.Tensor
+name torch.optim.adadelta.adadelta
+name torch.optim.adagrad.DeviceDict
+class torch.optim.adagrad.Optimizer
+class torch.optim.adagrad.Tensor
+name torch.optim.adagrad.adagrad
 name torch.optim.adam.DeviceDict
 name torch.optim.adam.DeviceDtypeDict
 class torch.optim.adam.Optimizer
@@ -1148,7 +1122,9 @@ class torch.optim.optimizer.RemovableHandle
 name torch.optim.optimizer.StateDict
 name torch.optim.optimizer.TensorListList
 module torch.optim.radam
-module torch.optim.rmsprop
+class torch.optim.rmsprop.Optimizer
+class torch.optim.rmsprop.Tensor
+name torch.optim.rmsprop.rmsprop
 module torch.optim.rprop
 name torch.optim.sgd.DeviceDict
 class torch.optim.sgd.Optimizer
