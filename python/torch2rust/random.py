@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Ported from PyTorch v2.12.1:
-#   ported  torch/random.py
+# Python bindings for torch/random.py. The Rust port is in torch2rust-aten/src/random.rs.
 """The default generator of random numbers."""
 
 import contextlib

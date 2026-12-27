@@ -14,7 +14,6 @@ from .._C._nn_functional import (
     dropout3d,
     alpha_dropout,
     feature_alpha_dropout,
-
     embedding,
     group_norm,
     l1_loss,
@@ -32,7 +31,7 @@ from .._C._nn_functional import (
     softmax,
     tanh,
 )
-from .._C._VariableFunctions import conv1d, conv2d, relu_
+from .._C._VariableFunctions import conv1d, conv2d, relu_, rrelu_
 
 
 def __getattr__(name):

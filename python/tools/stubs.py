@@ -653,6 +653,20 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    "SobolEngine": """
+MAXBIT: _int
+MAXDIM: _int
+dimension: _int
+scramble: _bool
+seed: _int | None
+num_generated: _int
+sobolstate: Tensor
+quasi: Tensor
+shift: Tensor
+def __init__(self, dimension: _int, scramble: _bool = False, seed: _int | None = None) -> None: ...
+def reset(self) -> Self: ...
+def fast_forward(self, n: _int) -> Self: ...
+""",
     "device": "idx: _int",
     "Stream": """
 def __new__(cls, device: Device = None, priority: _int = 0) -> Self: ...
@@ -939,6 +953,11 @@ def homes():
 
 def python_stub(module, places):
     """The stub of a Python file, which only says where each name is."""
+    if module is torch2rust.quasirandom:
+        sources = definitions(TORCH / "quasirandom.py")
+        lines = class_lines("SobolEngine", sources["SobolEngine"][0], module.SobolEngine, sources)
+        imports = "from torch2rust._C import Tensor, dtype as _dtype\n"
+        return HEADER + IMPORTS + imports + "\n".join(lines) + "\n"
     lines = []
     for name, value in vars(module).items():
         if name.startswith("__") and name != "__version__":
@@ -953,6 +972,20 @@ def python_stub(module, places):
         elif name == "DLDeviceType" and module.__name__ == "torch2rust.utils.dlpack":
             members = "".join(f"\n    {m.name} = {m.value}" for m in value)
             lines.append("from enum import IntEnum as _IntEnum\n\nclass DLDeviceType(_IntEnum):" + members)
+        elif module is torch2rust.random and name == "fork_rng":
+            lines.append("from contextlib import AbstractContextManager as _Context")
+            lines.append("from collections.abc import Iterable as _Iterable")
+            lines.append("def fork_rng(devices: _Iterable[int] | None = None, enabled: bool = True, "
+                         "_caller: str = ..., _devices_kw: str = ..., device_type: str = ...) -> _Context[None]: ...")
+        elif name == "thread_safe_generator" and module is torch2rust.random:
+            lines.append("from torch2rust._C import Generator as _Generator")
+            lines.append("def thread_safe_generator() -> _Generator | None: ...")
+        elif name == "thread_safe_generator" and module is torch2rust:
+            lines.append("from .random import thread_safe_generator as thread_safe_generator")
+        elif module is torch2rust.nn.init and inspect.isfunction(value) and not name.startswith("_"):
+            # Deprecated initializers forward every argument to the underscored function.
+            place, original = places[id(getattr(module, name + "_"))]
+            lines.append(f"from {place} import {original} as {name}")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

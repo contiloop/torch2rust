@@ -369,3 +369,8 @@ def test_mps_dropout_mask(name, rank):
     count = y.numel() if name == "alpha_dropout" else shape[0] * shape[1]
     delta = (y == y.max()).float().mean() - (expected == expected.max()).float().mean()
     assert abs(delta.item()) <= math.sqrt(math.log(2e7) / count)
+
+
+def test_random_aliases(m):
+    assert m.thread_safe_generator is m.random.thread_safe_generator
+    assert m.nn.functional.rrelu_ is m.rrelu_
