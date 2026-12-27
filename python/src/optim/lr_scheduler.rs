@@ -618,6 +618,9 @@ fn constant_lr_get_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let factor: f64 = slf.getattr("factor")?.extract()?;
     let total_iters: i64 = slf.getattr("total_iters")?.extract()?;
     let cur = param_groups_val_list(&opt, "lr")?;
+    if last_epoch != 0 && last_epoch == total_iters && factor == 0.0 {
+        return Err(PyZeroDivisionError::new_err("float division by zero"));
+    }
     if let Some(lrs) = try_floats(&cur)? {
         return floats_to_py(
             py,
@@ -720,6 +723,9 @@ fn linear_lr_closed_form<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> 
     let sf: f64 = slf.getattr("start_factor")?.extract()?;
     let ef: f64 = slf.getattr("end_factor")?.extract()?;
     let ti: i64 = slf.getattr("total_iters")?.extract()?;
+    if ti == 0 {
+        return Err(PyZeroDivisionError::new_err("float division by zero"));
+    }
     if let Some(lrs) = try_floats(&base_lrs)? {
         return floats_to_py(py, &formulas::linear_lr_closed_form(&lrs, last_epoch, sf, ef, ti));
     }
@@ -809,6 +815,9 @@ fn polynomial_lr_get_lr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let ti: i64 = slf.getattr("total_iters")?.extract()?;
     let power: f64 = slf.getattr("power")?.extract()?;
     let cur = param_groups_val_list(&opt, "lr")?;
+    if ti == 0 && !is_initial && last_epoch <= ti {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     if let Some(lrs) = try_floats(&cur)? {
         return floats_to_py(
             py,
@@ -835,6 +844,9 @@ fn polynomial_lr_closed_form<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'p
     let last_epoch: i64 = slf.getattr("last_epoch")?.extract()?;
     let ti: i64 = slf.getattr("total_iters")?.extract()?;
     let power: f64 = slf.getattr("power")?.extract()?;
+    if ti == 0 {
+        return Err(PyZeroDivisionError::new_err("division by zero"));
+    }
     if let Some(lrs) = try_floats(&base_lrs)? {
         return floats_to_py(py, &formulas::polynomial_lr_closed_form(&lrs, last_epoch, ti, power));
     }
@@ -1794,11 +1806,8 @@ fn plateau_step<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let py = r.py();
     let slf = r.self_object();
     let metrics = r.required(0)?;
-    let current: f64 = if is_tensor(&metrics) {
-        metrics.call_method0("item")?.extract()?
-    } else {
-        metrics.extract()?
-    };
+    // float(metrics) also warns when converting a tensor that requires gradients.
+    let current: f64 = py.import("builtins")?.getattr("float")?.call1((metrics,))?.extract()?;
     let epoch = match r.object(1).filter(|v| !v.is_none()) {
         None => slf.getattr("last_epoch")?.extract::<i64>()? + 1,
         Some(e) => {

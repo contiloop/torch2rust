@@ -419,3 +419,56 @@ fn zero_period_fails_on_the_first_update() {
         assert!(scheduler.try_step_epoch(opt.access(), Some(3)).is_err());
     }
 }
+
+#[test]
+fn zero_divisors_fail_only_when_the_scheduler_uses_them() {
+    let _turn = turn();
+    let mut opt = AnyOpt::new("SGD");
+    let mut constant = ConstantLR::new(opt.access(), 0.0, 2);
+    opt.step();
+    constant.step(opt.access());
+    assert!(constant.try_step(opt.access()).is_err());
+    constant.try_step_epoch(opt.access(), Some(2)).unwrap();
+    assert!(ConstantLR::try_new(opt.access(), 0.0, 2, 1).is_err());
+
+    let mut linear = LinearLR::new(opt.access(), 0.5, 1.0, 0);
+    let mut polynomial = PolynomialLR::new(opt.access(), 0, 1.0);
+    opt.step();
+    for scheduler in [&mut linear as &mut dyn LRScheduler, &mut polynomial] {
+        scheduler.step(opt.access());
+        assert!(scheduler.try_step_epoch(opt.access(), Some(2)).is_err());
+        assert!(scheduler.try_update_lr(opt.access(), Some(0)).is_err());
+    }
+}
+
+#[test]
+fn composite_schedulers_restore_before_the_first_milestone() {
+    let _turn = turn();
+    let suite = Suite::load("optim_lr_scheduler");
+    for case in &suite.cases {
+        let kind = case.args["kind"].as_str().unwrap();
+        if !matches!(kind, "SequentialLR" | "ChainedScheduler") {
+            continue;
+        }
+        let cfg = &case.args["cfg"];
+        let mut opt = AnyOpt::new("SGD");
+        let mut sched = build_lr_scheduler(opt.access(), kind, cfg);
+        let mut rates = opt.lrs();
+        let steps = case.args["steps"].as_u64().unwrap();
+        for step in 0..steps {
+            if step == 2 {
+                let opt_state = opt.state_dict();
+                let sched_state = sched.state_dict();
+                opt = AnyOpt::new("SGD");
+                sched = build_lr_scheduler(opt.access(), kind, cfg);
+                opt.load_state_dict(&opt_state);
+                sched.load_state_dict(&sched_state);
+            }
+            opt.step();
+            sched.step(opt.access());
+            rates.extend(opt.lrs());
+        }
+        let got = Tensor::from_slice(&rates, [(steps + 1) as i64, 2]);
+        assert_close(&case.name, &got, &case.outputs[0], Tolerance::cpu("float64"));
+    }
+}

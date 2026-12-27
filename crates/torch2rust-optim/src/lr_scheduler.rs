@@ -1103,16 +1103,25 @@ impl ConstantLR {
     }
 }
 
+impl BaseScheduler {
+    fn constant_lr(
+        &self,
+        opt: &dyn OptimAccess,
+        factor: f64,
+        total_iters: i64,
+    ) -> Result<Vec<f64>> {
+        // Only the recursive update at the end of the interval inverts the factor.
+        torch_check_value!(
+            self.last_epoch == 0 || self.last_epoch != total_iters || factor != 0.0,
+            "division by zero"
+        );
+        Ok(formulas::constant_lr_get_lr(&opt.lrs(), self.last_epoch, factor, total_iters))
+    }
+}
+
 impl LRScheduler for ConstantLR {
     fn try_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
-        let (factor, total_iters) = (self.factor, self.total_iters);
-        self.base.run_step(optimizer, None, |b, opt, closed| {
-            Ok(if closed {
-                formulas::constant_lr_closed_form(&b.base_lrs, b.last_epoch, factor, total_iters)
-            } else {
-                formulas::constant_lr_get_lr(&opt.lrs(), b.last_epoch, factor, total_iters)
-            })
-        })
+        self.try_step_epoch(optimizer, None)
     }
 
     fn try_step_epoch(
@@ -1125,7 +1134,7 @@ impl LRScheduler for ConstantLR {
             Ok(if closed {
                 formulas::constant_lr_closed_form(&b.base_lrs, b.last_epoch, factor, total_iters)
             } else {
-                formulas::constant_lr_get_lr(&opt.lrs(), b.last_epoch, factor, total_iters)
+                b.constant_lr(opt, factor, total_iters)?
             })
         })
     }
@@ -1136,7 +1145,7 @@ impl LRScheduler for ConstantLR {
             Ok(if closed {
                 formulas::constant_lr_closed_form(&b.base_lrs, b.last_epoch, factor, total_iters)
             } else {
-                formulas::constant_lr_get_lr(&opt.lrs(), b.last_epoch, factor, total_iters)
+                b.constant_lr(opt, factor, total_iters)?
             })
         })
     }
@@ -1147,9 +1156,7 @@ impl LRScheduler for ConstantLR {
 
     fn initial_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
         let (factor, total_iters) = (self.factor, self.total_iters);
-        self.base.run_initial_step(optimizer, |b, opt, _| {
-            Ok(formulas::constant_lr_get_lr(&opt.lrs(), b.last_epoch, factor, total_iters))
-        })
+        self.base.run_initial_step(optimizer, |b, opt, _| b.constant_lr(opt, factor, total_iters))
     }
 
     fn get_last_lr(&self) -> &[f64] {
@@ -1221,14 +1228,7 @@ impl LinearLR {
 
 impl LRScheduler for LinearLR {
     fn try_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
-        let (sf, ef, ti) = (self.start_factor, self.end_factor, self.total_iters);
-        self.base.run_step(optimizer, None, |b, opt, closed| {
-            Ok(if closed {
-                formulas::linear_lr_closed_form(&b.base_lrs, b.last_epoch, sf, ef, ti)
-            } else {
-                formulas::linear_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, sf, ef, ti)
-            })
-        })
+        self.try_step_epoch(optimizer, None)
     }
 
     fn try_step_epoch(
@@ -1239,6 +1239,7 @@ impl LRScheduler for LinearLR {
         let (sf, ef, ti) = (self.start_factor, self.end_factor, self.total_iters);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
+                torch_check_value!(ti != 0, "division by zero");
                 formulas::linear_lr_closed_form(&b.base_lrs, b.last_epoch, sf, ef, ti)
             } else {
                 formulas::linear_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, sf, ef, ti)
@@ -1250,6 +1251,7 @@ impl LRScheduler for LinearLR {
         let (sf, ef, ti) = (self.start_factor, self.end_factor, self.total_iters);
         self.base.run_update_lr(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
+                torch_check_value!(ti != 0, "division by zero");
                 formulas::linear_lr_closed_form(&b.base_lrs, b.last_epoch, sf, ef, ti)
             } else {
                 formulas::linear_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, sf, ef, ti)
@@ -1429,14 +1431,7 @@ impl PolynomialLR {
 
 impl LRScheduler for PolynomialLR {
     fn try_step(&mut self, optimizer: &mut dyn OptimAccess) -> Result<()> {
-        let (ti, power) = (self.total_iters, self.power);
-        self.base.run_step(optimizer, None, |b, opt, closed| {
-            Ok(if closed {
-                formulas::polynomial_lr_closed_form(&b.base_lrs, b.last_epoch, ti, power)
-            } else {
-                formulas::polynomial_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, ti, power)
-            })
-        })
+        self.try_step_epoch(optimizer, None)
     }
 
     fn try_step_epoch(
@@ -1447,8 +1442,13 @@ impl LRScheduler for PolynomialLR {
         let (ti, power) = (self.total_iters, self.power);
         self.base.run_step(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
+                torch_check_value!(ti != 0, "division by zero");
                 formulas::polynomial_lr_closed_form(&b.base_lrs, b.last_epoch, ti, power)
             } else {
+                torch_check_value!(
+                    ti != 0 || b.is_initial || b.last_epoch > ti,
+                    "division by zero"
+                );
                 formulas::polynomial_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, ti, power)
             })
         })
@@ -1458,8 +1458,13 @@ impl LRScheduler for PolynomialLR {
         let (ti, power) = (self.total_iters, self.power);
         self.base.run_update_lr(optimizer, epoch, |b, opt, closed| {
             Ok(if closed {
+                torch_check_value!(ti != 0, "division by zero");
                 formulas::polynomial_lr_closed_form(&b.base_lrs, b.last_epoch, ti, power)
             } else {
+                torch_check_value!(
+                    ti != 0 || b.is_initial || b.last_epoch > ti,
+                    "division by zero"
+                );
                 formulas::polynomial_lr_get_lr(&opt.lrs(), b.last_epoch, b.is_initial, ti, power)
             })
         })

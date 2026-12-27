@@ -216,3 +216,101 @@ def test_multisteplr_counter_save_load_both_directions(source, target):
     rates.extend(advance(opt, sched, 6))
     assert rates == expected
     check(ref[0].state_dict()["state"], opt.state_dict()["state"])
+
+
+@pytest.mark.parametrize("tensor_lr", [False, True])
+@pytest.mark.parametrize("name", ["ConstantLR", "LinearLR", "PolynomialLR"])
+def test_zero_divisor_at_update(name, tensor_lr):
+    def run(m):
+        lr = m.tensor(0.1, dtype=m.float64) if tensor_lr else 0.1
+        opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))], lr=lr)
+        constant = name == "ConstantLR"
+        options = dict(factor=0.0, total_iters=2) if constant else dict(total_iters=0)
+        sched = getattr(m.optim.lr_scheduler, name)(opt, **options)
+        if name == "PolynomialLR":
+            with pytest.raises(ZeroDivisionError):
+                sched.get_lr()
+        opt.step()
+        sched.step()
+        rates = [sched.get_last_lr()]
+        opt.step()
+        with pytest.raises(ZeroDivisionError):
+            sched.step(None if constant else 2)
+        rates.append(sched.get_last_lr())
+        if constant:
+            sched.step(2)
+            rates.append(sched.get_last_lr())
+            with pytest.raises(ZeroDivisionError):
+                m.optim.lr_scheduler.ConstantLR(opt, last_epoch=1, **options)
+        return rates, sched.last_epoch, opt.param_groups[0]["lr"]
+
+    same(run, works=True)
+
+
+@pytest.mark.parametrize("last_epoch", [0, 1])
+def test_initial_step_on_resume(last_epoch):
+    def run(m):
+        rates = []
+        for name, kwargs in [
+            ("StepLR", dict(step_size=2)),
+            ("LinearLR", {}),
+            ("ExponentialLR", dict(gamma=0.8)),
+            ("PolynomialLR", {}),
+            ("CosineAnnealingLR", dict(T_max=7)),
+        ]:
+            group = dict(params=[m.nn.Parameter(m.zeros(1))], lr=0.06, initial_lr=0.2)
+            opt = m.optim.SGD([group])
+            sched = getattr(m.optim.lr_scheduler, name)(opt, last_epoch=last_epoch, **kwargs)
+            rates.append(sched.get_last_lr())
+            opt.step()
+            sched.step()
+            rates.append(sched.get_last_lr())
+        return m.tensor(rates, dtype=m.float64)
+
+    same(run, works=True)
+
+
+@pytest.mark.parametrize("sequential", [False, True])
+def test_resume_before_milestone(sequential):
+    def run(m, restore):
+        def build(factor, gamma):
+            opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))], lr=0.1)
+            lr = m.optim.lr_scheduler
+            subs = [lr.ConstantLR(opt, factor, 4), lr.ExponentialLR(opt, gamma)]
+            return opt, lr.SequentialLR(opt, subs, [4]) if sequential else lr.ChainedScheduler(subs)
+
+        opt, sched = build(0.25, 0.8)
+        rates = []
+        for step in range(7):
+            if restore and step == 2:
+                opt_state, sched_state = opt.state_dict(), sched.state_dict()
+                opt, sched = build(0.5, 0.9)
+                opt.load_state_dict(opt_state)
+                sched.load_state_dict(sched_state)
+            opt.step()
+            sched.step()
+            rates.append([sched.get_last_lr()[0], opt.param_groups[0]["lr"]])
+        return m.tensor(rates, dtype=m.float64)
+
+    expected = run(torch, False)
+    for m in MODULES:
+        check(expected, run(m, True))
+
+
+def test_plateau_metric_and_epoch_warnings():
+    def collect(m):
+        opt = m.optim.SGD([m.nn.Parameter(m.zeros(1))], lr=0.1)
+        sched = m.optim.lr_scheduler.ReduceLROnPlateau(opt, patience=0)
+        previous = m.is_warn_always_enabled()
+        m.set_warn_always(True)
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                sched.step(1.0)
+                sched.step(m.tensor(1.0, requires_grad=True), epoch=2)
+                sched.step(m.tensor(1.0))
+            return [(w.category, str(w.message).split(" (Triggered internally at")[0]) for w in caught]
+        finally:
+            m.set_warn_always(previous)
+
+    assert collect(torch2rust) == collect(torch)
