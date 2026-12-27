@@ -17,13 +17,9 @@ avg_pool1d
 avg_pool3d
 avg_pool3d_backward
 col2im
-conv3d
 conv_depthwise3d
 conv_tbc
 conv_tbc_backward
-conv_transpose1d
-conv_transpose2d
-conv_transpose3d
 cudnn_affine_grid_generator
 cudnn_affine_grid_generator_backward
 cudnn_convolution
@@ -65,11 +61,7 @@ thnn_conv2d
 torch.adaptive_max_pool1d
 torch.affine_grid_generator
 torch.avg_pool1d
-torch.conv3d
 torch.conv_tbc
-torch.conv_transpose1d
-torch.conv_transpose2d
-torch.conv_transpose3d
 torch.cudnn_affine_grid_generator
 torch.cudnn_convolution
 torch.cudnn_convolution_add_relu
