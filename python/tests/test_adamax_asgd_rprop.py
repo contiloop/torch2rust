@@ -175,3 +175,39 @@ def test_functional(name, foreach):
     from compare import check
 
     check(functional(torch, name, foreach), functional(torch2rust, name, foreach))
+
+
+def empty_group(m, name):
+    p = m.ones(1)
+    opt = getattr(m.optim, name)([p], foreach=True, differentiable=True)
+    try:
+        opt.step()
+    except AssertionError as exc:
+        return str(exc), opt.state_dict()
+    return None, opt.state_dict()
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+def test_empty_group(name):
+    import torch2rust
+    from compare import check
+
+    check(empty_group(torch, name), empty_group(torch2rust, name))
+
+
+def complex_updates(m, name, foreach):
+    p = m.tensor([0.5 + 0.75j, -1.25 - 0.5j], dtype=m.complex128)
+    opt = getattr(m.optim, name)([p], foreach=foreach, **OPTIONS[name])
+    for i in range(12):
+        p.grad = m.tensor([0.25 + (-1) ** (i // 3) * 0.125j, -0.125 * i + 0.5j], dtype=p.dtype)
+        opt.step()
+    return m.view_as_real(p), {k: m.view_as_real(v) if v.is_complex() else v for k, v in opt.state[p].items()}
+
+
+@pytest.mark.parametrize("name", OPTIONS)
+@pytest.mark.parametrize("foreach", [False, True])
+def test_complex(name, foreach):
+    import torch2rust
+    from compare import check
+
+    check(complex_updates(torch, name, foreach), complex_updates(torch2rust, name, foreach))

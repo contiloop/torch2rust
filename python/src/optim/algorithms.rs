@@ -338,7 +338,7 @@ fn update_group<A: PythonAlgorithm>(
         states.push(own.as_ref().map(|own| read_state::<A::State>(own)).transpose()?);
         dicts.push((object, own));
     }
-    if params.is_empty() {
+    if params.is_empty() && !A::CHECK_EMPTY_GROUP {
         return Ok(());
     }
     let opts: A = read_options(group)?;

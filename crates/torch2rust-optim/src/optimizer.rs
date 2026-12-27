@@ -23,6 +23,9 @@ pub trait Algorithm: Copy + Default + fmt::Debug + Send + Sync + 'static {
     /// The name in Python.
     const NAME: &'static str;
 
+    /// Some algorithms validate the requested mode even when no gradient is present.
+    const CHECK_EMPTY_GROUP: bool = false;
+
     /// What the optimizer remembers for each parameter.
     type State: ParamState;
 
@@ -643,6 +646,9 @@ pub fn update_params_with_defaults<A: Algorithm>(
         param.grad().map(|grad| Entry { param, grad, state })
     };
     let entries: Vec<Entry<A::State>> = params.iter().zip(states).filter_map(entry).collect();
+    if entries.is_empty() && A::CHECK_EMPTY_GROUP {
+        return opts.update(&mut []);
+    }
     for mut entries in by_device_and_type(entries) {
         for entry in &mut entries {
             if entry.state.is_none() {

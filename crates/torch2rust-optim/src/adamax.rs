@@ -42,6 +42,7 @@ impl Default for AdamaxOpts {
 
 impl Algorithm for AdamaxOpts {
     const NAME: &'static str = "Adamax";
+    const CHECK_EMPTY_GROUP: bool = true;
     type State = AdaptiveState;
     fn check(&self) -> Result<()> {
         torch_check_value!(self.lr >= 0.0, "Invalid learning rate: {:?}", self.lr);
@@ -121,6 +122,9 @@ impl Algorithm for AdamaxOpts {
         self.betas.0 = momentum;
     }
     fn update(&self, entries: &mut [Entry<Self::State>]) -> Result<()> {
+        if entries.is_empty() && self.foreach == Some(true) && self.differentiable {
+            return Err(torch_error!(Assertion, "_foreach ops don't support autograd"));
+        }
         for entry in entries.iter_mut() {
             if entry.grad.layout() == Layout::Sparse {
                 return Err(torch_error!(Runtime, "Adamax does not support sparse gradients"));
