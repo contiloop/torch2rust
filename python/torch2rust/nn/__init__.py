@@ -135,7 +135,7 @@ from .modules import (
     UpsamplingBilinear2d,
     UpsamplingNearest2d,
 )
-from .parameter import Buffer, Parameter
+from .parameter import Buffer, Parameter, UninitializedBuffer, UninitializedParameter
 
 
 def __getattr__(name):

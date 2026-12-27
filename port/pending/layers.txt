@@ -263,10 +263,6 @@ torch.nn.modules.transformer.ModuleList
 torch.nn.modules.transformer.MultiheadAttention
 torch.nn.modules.transformer.Tensor
 torch.nn.modules.transformer.xavier_uniform_
-torch.nn.parameter.UninitializedBuffer
-torch.nn.parameter.UninitializedParameter
-torch.nn.parameter.UninitializedTensorMixin
-torch.nn.parameter.is_lazy
 torch.poisson_nll_loss
 torch.prelu
 torch.rms_norm

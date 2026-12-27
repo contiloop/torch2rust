@@ -123,5 +123,8 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     copy.add_to_class(&class)?;
     module.add("Parameter", &class)?;
     remember(class, Class::Parameter);
-    init_buffer(module)
+    init_buffer(module)?;
+    uninitialized::init(module)
 }
+
+pub(crate) mod uninitialized;

@@ -2,7 +2,7 @@
 """The tensors that a module learns."""
 
 from .. import _C
-from .._C import Buffer, Parameter
+from .._C import Buffer, Parameter, UninitializedBuffer, UninitializedParameter, UninitializedTensorMixin, is_lazy
 
 
 def __getattr__(name):
