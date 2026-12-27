@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/cuda/Loss.cu (missing: binary_cross_entropy)
+//   replaced aten/src/ATen/native/cuda/Loss.cu
 //   replaced aten/src/ATen/native/cuda/NLLLoss2d.cu
 
 //! The loss of a classification, for rows and for images.

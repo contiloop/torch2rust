@@ -2,7 +2,7 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/Activation.mm
 //   replaced aten/src/ATen/native/mps/operations/ActivationKernel.mm
-//   partial aten/src/ATen/native/mps/operations/LossOps.mm (missing: binary_cross_entropy, huber_loss, smooth_l1_loss)
+//   replaced aten/src/ATen/native/mps/operations/LossOps.mm
 //   replaced aten/src/ATen/native/mps/kernels/Activation.h
 //   replaced aten/src/ATen/native/mps/kernels/ActivationKernel.metal
 //   replaced aten/src/ATen/native/cuda/Activation.cpp

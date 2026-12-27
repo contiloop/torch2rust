@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
+from . import attention as attention
 from . import functional as functional
 from . import init as init
 from . import modules as modules
@@ -25,8 +26,10 @@ from torch2rust._C._modules import BCEWithLogitsLoss as BCEWithLogitsLoss
 from torch2rust._C._modules import BatchNorm1d as BatchNorm1d
 from torch2rust._C._modules import BatchNorm2d as BatchNorm2d
 from torch2rust._C._modules import BatchNorm3d as BatchNorm3d
+from torch2rust._C._modules import Bilinear as Bilinear
 from torch2rust._C._modules import CELU as CELU
 from torch2rust._C._modules import CTCLoss as CTCLoss
+from torch2rust._C._modules import ChannelShuffle as ChannelShuffle
 from torch2rust._C._modules import CircularPad1d as CircularPad1d
 from torch2rust._C._modules import CircularPad2d as CircularPad2d
 from torch2rust._C._modules import CircularPad3d as CircularPad3d
@@ -42,6 +45,7 @@ from torch2rust._C._modules import ConvTranspose3d as ConvTranspose3d
 from torch2rust._C._modules import CosineEmbeddingLoss as CosineEmbeddingLoss
 from torch2rust._C._modules import CosineSimilarity as CosineSimilarity
 from torch2rust._C._modules import CrossEntropyLoss as CrossEntropyLoss
+from torch2rust._C._modules import CrossMapLRN2d as CrossMapLRN2d
 from torch2rust._C._modules import Dropout as Dropout
 from torch2rust._C._modules import Dropout1d as Dropout1d
 from torch2rust._C._modules import Dropout2d as Dropout2d
@@ -51,6 +55,7 @@ from torch2rust._C._modules import Embedding as Embedding
 from torch2rust._C._modules import EmbeddingBag as EmbeddingBag
 from torch2rust._C._modules import FeatureAlphaDropout as FeatureAlphaDropout
 from torch2rust._C._modules import Flatten as Flatten
+from torch2rust._C._modules import Fold as Fold
 from torch2rust._C._modules import FractionalMaxPool2d as FractionalMaxPool2d
 from torch2rust._C._modules import FractionalMaxPool3d as FractionalMaxPool3d
 from torch2rust._C._modules import GELU as GELU
@@ -71,6 +76,9 @@ from torch2rust._C._modules import InstanceNorm2d as InstanceNorm2d
 from torch2rust._C._modules import InstanceNorm3d as InstanceNorm3d
 from torch2rust._C._modules import KLDivLoss as KLDivLoss
 from torch2rust._C._modules import L1Loss as L1Loss
+from torch2rust._C._modules import LPPool1d as LPPool1d
+from torch2rust._C._modules import LPPool2d as LPPool2d
+from torch2rust._C._modules import LPPool3d as LPPool3d
 from torch2rust._C._modules import LSTM as LSTM
 from torch2rust._C._modules import LSTMCell as LSTMCell
 from torch2rust._C._modules import LayerNorm as LayerNorm
@@ -113,6 +121,8 @@ from torch2rust._C._modules import NLLLoss2d as NLLLoss2d
 from torch2rust._C._modules import PReLU as PReLU
 from torch2rust._C._modules import PairwiseDistance as PairwiseDistance
 from torch2rust._C._modules import ParameterList as ParameterList
+from torch2rust._C._modules import PixelShuffle as PixelShuffle
+from torch2rust._C._modules import PixelUnshuffle as PixelUnshuffle
 from torch2rust._C._modules import PoissonNLLLoss as PoissonNLLLoss
 from torch2rust._C._modules import RMSNorm as RMSNorm
 from torch2rust._C._modules import RNN as RNN
@@ -150,6 +160,7 @@ from torch2rust._C._modules import TransformerEncoder as TransformerEncoder
 from torch2rust._C._modules import TransformerEncoderLayer as TransformerEncoderLayer
 from torch2rust._C._modules import TripletMarginLoss as TripletMarginLoss
 from torch2rust._C._modules import TripletMarginWithDistanceLoss as TripletMarginWithDistanceLoss
+from torch2rust._C._modules import Unfold as Unfold
 from torch2rust._C._modules import Upsample as Upsample
 from torch2rust._C._modules import UpsamplingBilinear2d as UpsamplingBilinear2d
 from torch2rust._C._modules import UpsamplingNearest2d as UpsamplingNearest2d

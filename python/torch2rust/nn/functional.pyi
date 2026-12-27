@@ -1,16 +1,23 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C._VariableFunctions import avg_pool1d as avg_pool1d
+from torch2rust._C._VariableFunctions import bilinear as bilinear
 from torch2rust._C._VariableFunctions import celu_ as celu_
+from torch2rust._C._VariableFunctions import channel_shuffle as channel_shuffle
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import conv3d as conv3d
+from torch2rust._C._VariableFunctions import conv_tbc as conv_tbc
 from torch2rust._C._VariableFunctions import conv_transpose1d as conv_transpose1d
 from torch2rust._C._VariableFunctions import conv_transpose2d as conv_transpose2d
 from torch2rust._C._VariableFunctions import conv_transpose3d as conv_transpose3d
+from torch2rust._C._VariableFunctions import cosine_similarity as cosine_similarity
 from torch2rust._C._VariableFunctions import hardshrink as hardshrink
+from torch2rust._C._VariableFunctions import native_channel_shuffle as native_channel_shuffle
 from torch2rust._C._VariableFunctions import pairwise_distance as pairwise_distance
 from torch2rust._C._VariableFunctions import pdist as pdist
+from torch2rust._C._VariableFunctions import pixel_shuffle as pixel_shuffle
+from torch2rust._C._VariableFunctions import pixel_unshuffle as pixel_unshuffle
 from torch2rust._C._VariableFunctions import prelu as prelu
 from torch2rust._C._VariableFunctions import relu_ as relu_
 from torch2rust._C._VariableFunctions import rrelu_ as rrelu_
@@ -20,11 +27,15 @@ from torch2rust._C._nn import avg_pool2d as avg_pool2d
 from torch2rust._C._nn import avg_pool3d as avg_pool3d
 from torch2rust._C._nn import elu_ as elu_
 from torch2rust._C._nn import gelu as gelu
+from torch2rust._C._nn import hardtanh_ as hardtanh_
 from torch2rust._C._nn import leaky_relu_ as leaky_relu_
 from torch2rust._C._nn import linear as linear
+from torch2rust._C._nn import log_sigmoid as logsigmoid
 from torch2rust._C._nn import one_hot as one_hot
 from torch2rust._C._nn import pad as pad
 from torch2rust._C._nn import scaled_dot_product_attention as scaled_dot_product_attention
+from torch2rust._C._nn import softplus as softplus
+from torch2rust._C._nn import softshrink as softshrink
 from torch2rust._C._nn_functional import GRID_SAMPLE_INTERPOLATION_MODES as GRID_SAMPLE_INTERPOLATION_MODES
 from torch2rust._C._nn_functional import GRID_SAMPLE_PADDING_MODES as GRID_SAMPLE_PADDING_MODES
 from torch2rust._C._nn_functional import adaptive_avg_pool1d as adaptive_avg_pool1d
@@ -43,7 +54,6 @@ from torch2rust._C._nn_functional import binary_cross_entropy as binary_cross_en
 from torch2rust._C._nn_functional import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
 from torch2rust._C._nn_functional import celu as celu
 from torch2rust._C._nn_functional import cosine_embedding_loss as cosine_embedding_loss
-from torch2rust._C._nn_functional import cosine_similarity as cosine_similarity
 from torch2rust._C._nn_functional import cross_entropy as cross_entropy
 from torch2rust._C._nn_functional import ctc_loss as ctc_loss
 from torch2rust._C._nn_functional import dropout as dropout
@@ -54,6 +64,7 @@ from torch2rust._C._nn_functional import elu as elu
 from torch2rust._C._nn_functional import embedding as embedding
 from torch2rust._C._nn_functional import embedding_bag as embedding_bag
 from torch2rust._C._nn_functional import feature_alpha_dropout as feature_alpha_dropout
+from torch2rust._C._nn_functional import fold as fold
 from torch2rust._C._nn_functional import fractional_max_pool2d as fractional_max_pool2d
 from torch2rust._C._nn_functional import fractional_max_pool2d_with_indices as fractional_max_pool2d_with_indices
 from torch2rust._C._nn_functional import fractional_max_pool3d as fractional_max_pool3d
@@ -67,7 +78,6 @@ from torch2rust._C._nn_functional import gumbel_softmax as gumbel_softmax
 from torch2rust._C._nn_functional import hardsigmoid as hardsigmoid
 from torch2rust._C._nn_functional import hardswish as hardswish
 from torch2rust._C._nn_functional import hardtanh as hardtanh
-from torch2rust._C._nn_functional import hardtanh_ as hardtanh_
 from torch2rust._C._nn_functional import hinge_embedding_loss as hinge_embedding_loss
 from torch2rust._C._nn_functional import huber_loss as huber_loss
 from torch2rust._C._nn_functional import instance_norm as instance_norm
@@ -78,7 +88,9 @@ from torch2rust._C._nn_functional import layer_norm as layer_norm
 from torch2rust._C._nn_functional import leaky_relu as leaky_relu
 from torch2rust._C._nn_functional import local_response_norm as local_response_norm
 from torch2rust._C._nn_functional import log_softmax as log_softmax
-from torch2rust._C._nn_functional import logsigmoid as logsigmoid
+from torch2rust._C._nn_functional import lp_pool1d as lp_pool1d
+from torch2rust._C._nn_functional import lp_pool2d as lp_pool2d
+from torch2rust._C._nn_functional import lp_pool3d as lp_pool3d
 from torch2rust._C._nn_functional import margin_ranking_loss as margin_ranking_loss
 from torch2rust._C._nn_functional import max_pool1d as max_pool1d
 from torch2rust._C._nn_functional import max_pool1d_with_indices as max_pool1d_with_indices
@@ -109,14 +121,13 @@ from torch2rust._C._nn_functional import smooth_l1_loss as smooth_l1_loss
 from torch2rust._C._nn_functional import soft_margin_loss as soft_margin_loss
 from torch2rust._C._nn_functional import softmax as softmax
 from torch2rust._C._nn_functional import softmin as softmin
-from torch2rust._C._nn_functional import softplus as softplus
-from torch2rust._C._nn_functional import softshrink as softshrink
 from torch2rust._C._nn_functional import softsign as softsign
 from torch2rust._C._nn_functional import tanh as tanh
 from torch2rust._C._nn_functional import tanhshrink as tanhshrink
 from torch2rust._C._nn_functional import threshold as threshold
 from torch2rust._C._nn_functional import triplet_margin_loss as triplet_margin_loss
 from torch2rust._C._nn_functional import triplet_margin_with_distance_loss as triplet_margin_with_distance_loss
+from torch2rust._C._nn_functional import unfold as unfold
 from torch2rust._C._nn_functional import upsample as upsample
 from torch2rust._C._nn_functional import upsample_bilinear as upsample_bilinear
 from torch2rust._C._nn_functional import upsample_nearest as upsample_nearest

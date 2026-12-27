@@ -145,6 +145,8 @@ from torch2rust._C import uint7 as uint7
 from torch2rust._C import uint8 as uint8
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool2d as _adaptive_avg_pool2d
 from torch2rust._C._VariableFunctions import _adaptive_avg_pool3d as _adaptive_avg_pool3d
+from torch2rust._C._VariableFunctions import _add_relu as _add_relu
+from torch2rust._C._VariableFunctions import _add_relu_ as _add_relu_
 from torch2rust._C._VariableFunctions import _addmm_activation as _addmm_activation
 from torch2rust._C._VariableFunctions import _aminmax as _aminmax
 from torch2rust._C._VariableFunctions import _batch_norm_impl_index as _batch_norm_impl_index
@@ -156,6 +158,7 @@ from torch2rust._C._VariableFunctions import _conj_physical as _conj_physical
 from torch2rust._C._VariableFunctions import _convolution as _convolution
 from torch2rust._C._VariableFunctions import _convolution_mode as _convolution_mode
 from torch2rust._C._VariableFunctions import _copy_from_and_resize as _copy_from_and_resize
+from torch2rust._C._VariableFunctions import _ctc_loss as _ctc_loss
 from torch2rust._C._VariableFunctions import _cummax_helper as _cummax_helper
 from torch2rust._C._VariableFunctions import _cummin_helper as _cummin_helper
 from torch2rust._C._VariableFunctions import _dim_arange as _dim_arange
@@ -261,6 +264,7 @@ from torch2rust._C._VariableFunctions import _fused_adagrad_ as _fused_adagrad_
 from torch2rust._C._VariableFunctions import _fused_adam_ as _fused_adam_
 from torch2rust._C._VariableFunctions import _fused_adamw_ as _fused_adamw_
 from torch2rust._C._VariableFunctions import _fused_dropout as _fused_dropout
+from torch2rust._C._VariableFunctions import _fused_sdp_choice as _fused_sdp_choice
 from torch2rust._C._VariableFunctions import _fused_sgd_ as _fused_sgd_
 from torch2rust._C._VariableFunctions import _grid_sampler_2d_cpu_fallback as _grid_sampler_2d_cpu_fallback
 from torch2rust._C._VariableFunctions import _grouped_mm as _grouped_mm
@@ -308,6 +312,7 @@ from torch2rust._C._VariableFunctions import _softmax_backward_data as _softmax_
 from torch2rust._C._VariableFunctions import _stack as _stack
 from torch2rust._C._VariableFunctions import _standard_gamma as _standard_gamma
 from torch2rust._C._VariableFunctions import _standard_gamma_grad as _standard_gamma_grad
+from torch2rust._C._VariableFunctions import _trilinear as _trilinear
 from torch2rust._C._VariableFunctions import _unique as _unique
 from torch2rust._C._VariableFunctions import _unique2 as _unique2
 from torch2rust._C._VariableFunctions import _unsafe_index as _unsafe_index
@@ -380,6 +385,7 @@ from torch2rust._C._VariableFunctions import baddbmm as baddbmm
 from torch2rust._C._VariableFunctions import bartlett_window as bartlett_window
 from torch2rust._C._VariableFunctions import batch_norm as batch_norm
 from torch2rust._C._VariableFunctions import bernoulli as bernoulli
+from torch2rust._C._VariableFunctions import bilinear as bilinear
 from torch2rust._C._VariableFunctions import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
 from torch2rust._C._VariableFunctions import bincount as bincount
 from torch2rust._C._VariableFunctions import binomial as binomial
@@ -398,6 +404,7 @@ from torch2rust._C._VariableFunctions import ceil as ceil
 from torch2rust._C._VariableFunctions import ceil_ as ceil_
 from torch2rust._C._VariableFunctions import celu as celu
 from torch2rust._C._VariableFunctions import celu_ as celu_
+from torch2rust._C._VariableFunctions import channel_shuffle as channel_shuffle
 from torch2rust._C._VariableFunctions import cholesky as cholesky
 from torch2rust._C._VariableFunctions import cholesky_inverse as cholesky_inverse
 from torch2rust._C._VariableFunctions import cholesky_solve as cholesky_solve
@@ -423,6 +430,7 @@ from torch2rust._C._VariableFunctions import constant_pad_nd as constant_pad_nd
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import conv3d as conv3d
+from torch2rust._C._VariableFunctions import conv_tbc as conv_tbc
 from torch2rust._C._VariableFunctions import conv_transpose1d as conv_transpose1d
 from torch2rust._C._VariableFunctions import conv_transpose2d as conv_transpose2d
 from torch2rust._C._VariableFunctions import conv_transpose3d as conv_transpose3d
@@ -433,9 +441,18 @@ from torch2rust._C._VariableFunctions import cos as cos
 from torch2rust._C._VariableFunctions import cos_ as cos_
 from torch2rust._C._VariableFunctions import cosh as cosh
 from torch2rust._C._VariableFunctions import cosh_ as cosh_
+from torch2rust._C._VariableFunctions import cosine_embedding_loss as cosine_embedding_loss
+from torch2rust._C._VariableFunctions import cosine_similarity as cosine_similarity
 from torch2rust._C._VariableFunctions import count_nonzero as count_nonzero
 from torch2rust._C._VariableFunctions import cov as cov
 from torch2rust._C._VariableFunctions import cross as cross
+from torch2rust._C._VariableFunctions import ctc_loss as ctc_loss
+from torch2rust._C._VariableFunctions import cudnn_affine_grid_generator as cudnn_affine_grid_generator
+from torch2rust._C._VariableFunctions import cudnn_convolution as cudnn_convolution
+from torch2rust._C._VariableFunctions import cudnn_convolution_add_relu as cudnn_convolution_add_relu
+from torch2rust._C._VariableFunctions import cudnn_convolution_relu as cudnn_convolution_relu
+from torch2rust._C._VariableFunctions import cudnn_convolution_transpose as cudnn_convolution_transpose
+from torch2rust._C._VariableFunctions import cudnn_grid_sampler as cudnn_grid_sampler
 from torch2rust._C._VariableFunctions import cummax as cummax
 from torch2rust._C._VariableFunctions import cummin as cummin
 from torch2rust._C._VariableFunctions import cumprod as cumprod
@@ -524,12 +541,15 @@ from torch2rust._C._VariableFunctions import grid_sampler as grid_sampler
 from torch2rust._C._VariableFunctions import grid_sampler_2d as grid_sampler_2d
 from torch2rust._C._VariableFunctions import grid_sampler_3d as grid_sampler_3d
 from torch2rust._C._VariableFunctions import group_norm as group_norm
+from torch2rust._C._VariableFunctions import gru as gru
+from torch2rust._C._VariableFunctions import gru_cell as gru_cell
 from torch2rust._C._VariableFunctions import gt as gt
 from torch2rust._C._VariableFunctions import hamming_window as hamming_window
 from torch2rust._C._VariableFunctions import hann_window as hann_window
 from torch2rust._C._VariableFunctions import hardshrink as hardshrink
 from torch2rust._C._VariableFunctions import hash_tensor as hash_tensor
 from torch2rust._C._VariableFunctions import heaviside as heaviside
+from torch2rust._C._VariableFunctions import hinge_embedding_loss as hinge_embedding_loss
 from torch2rust._C._VariableFunctions import histc as histc
 from torch2rust._C._VariableFunctions import histogram as histogram
 from torch2rust._C._VariableFunctions import histogramdd as histogramdd
@@ -565,6 +585,7 @@ from torch2rust._C._VariableFunctions import isposinf as isposinf
 from torch2rust._C._VariableFunctions import isreal as isreal
 from torch2rust._C._VariableFunctions import istft as istft
 from torch2rust._C._VariableFunctions import kaiser_window as kaiser_window
+from torch2rust._C._VariableFunctions import kl_div as kl_div
 from torch2rust._C._VariableFunctions import kron as kron
 from torch2rust._C._VariableFunctions import kthvalue as kthvalue
 from torch2rust._C._VariableFunctions import layer_norm as layer_norm
@@ -600,10 +621,13 @@ from torch2rust._C._VariableFunctions import logit as logit
 from torch2rust._C._VariableFunctions import logit_ as logit_
 from torch2rust._C._VariableFunctions import logspace as logspace
 from torch2rust._C._VariableFunctions import logsumexp as logsumexp
+from torch2rust._C._VariableFunctions import lstm as lstm
+from torch2rust._C._VariableFunctions import lstm_cell as lstm_cell
 from torch2rust._C._VariableFunctions import lstsq as lstsq
 from torch2rust._C._VariableFunctions import lt as lt
 from torch2rust._C._VariableFunctions import lu_solve as lu_solve
 from torch2rust._C._VariableFunctions import lu_unpack as lu_unpack
+from torch2rust._C._VariableFunctions import margin_ranking_loss as margin_ranking_loss
 from torch2rust._C._VariableFunctions import masked_fill as masked_fill
 from torch2rust._C._VariableFunctions import masked_scatter as masked_scatter
 from torch2rust._C._VariableFunctions import masked_select as masked_select
@@ -640,6 +664,7 @@ from torch2rust._C._VariableFunctions import nansum as nansum
 from torch2rust._C._VariableFunctions import narrow as narrow
 from torch2rust._C._VariableFunctions import narrow_copy as narrow_copy
 from torch2rust._C._VariableFunctions import native_batch_norm as native_batch_norm
+from torch2rust._C._VariableFunctions import native_channel_shuffle as native_channel_shuffle
 from torch2rust._C._VariableFunctions import native_dropout as native_dropout
 from torch2rust._C._VariableFunctions import native_group_norm as native_group_norm
 from torch2rust._C._VariableFunctions import native_layer_norm as native_layer_norm
@@ -667,7 +692,10 @@ from torch2rust._C._VariableFunctions import pdist as pdist
 from torch2rust._C._VariableFunctions import permute as permute
 from torch2rust._C._VariableFunctions import permute_copy as permute_copy
 from torch2rust._C._VariableFunctions import pinverse as pinverse
+from torch2rust._C._VariableFunctions import pixel_shuffle as pixel_shuffle
+from torch2rust._C._VariableFunctions import pixel_unshuffle as pixel_unshuffle
 from torch2rust._C._VariableFunctions import poisson as poisson
+from torch2rust._C._VariableFunctions import poisson_nll_loss as poisson_nll_loss
 from torch2rust._C._VariableFunctions import polar as polar
 from torch2rust._C._VariableFunctions import polygamma as polygamma
 from torch2rust._C._VariableFunctions import positive as positive
@@ -700,6 +728,10 @@ from torch2rust._C._VariableFunctions import reshape as reshape
 from torch2rust._C._VariableFunctions import resize_as_ as resize_as_
 from torch2rust._C._VariableFunctions import resolve_conj as resolve_conj
 from torch2rust._C._VariableFunctions import resolve_neg as resolve_neg
+from torch2rust._C._VariableFunctions import rnn_relu as rnn_relu
+from torch2rust._C._VariableFunctions import rnn_relu_cell as rnn_relu_cell
+from torch2rust._C._VariableFunctions import rnn_tanh as rnn_tanh
+from torch2rust._C._VariableFunctions import rnn_tanh_cell as rnn_tanh_cell
 from torch2rust._C._VariableFunctions import roll as roll
 from torch2rust._C._VariableFunctions import rot90 as rot90
 from torch2rust._C._VariableFunctions import round as round
@@ -782,6 +814,7 @@ from torch2rust._C._VariableFunctions import trapz as trapz
 from torch2rust._C._VariableFunctions import triangular_solve as triangular_solve
 from torch2rust._C._VariableFunctions import tril as tril
 from torch2rust._C._VariableFunctions import tril_indices as tril_indices
+from torch2rust._C._VariableFunctions import triplet_margin_loss as triplet_margin_loss
 from torch2rust._C._VariableFunctions import triu as triu
 from torch2rust._C._VariableFunctions import triu_indices as triu_indices
 from torch2rust._C._VariableFunctions import true_divide as true_divide
@@ -833,7 +866,6 @@ from torch2rust._C._functional import tensordot as tensordot
 from torch2rust._C._functional import unique as unique
 from torch2rust._C._functional import unique_consecutive as unique_consecutive
 from torch2rust._C._functional import unravel_index as unravel_index
-from torch2rust._C._nn_functional import cosine_similarity as cosine_similarity
 from math import e as e
 from math import inf as inf
 from math import nan as nan

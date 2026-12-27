@@ -14,6 +14,7 @@ import numpy
 from typing_extensions import Self, TypeGuard, TypeIs, disjoint_base, final
 
 from torch2rust import return_types
+from . import _attention as _attention
 from . import _VariableFunctions as _VariableFunctions
 from . import _nn as _nn
 from . import _linalg as _linalg

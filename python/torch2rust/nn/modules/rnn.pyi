@@ -11,4 +11,5 @@ from torch2rust._C._modules import RNN as RNN
 from torch2rust._C._modules import RNNBase as RNNBase
 from torch2rust._C._modules import RNNCell as RNNCell
 from torch2rust._C._modules import RNNCellBase as RNNCellBase
+from torch2rust._C._modules import apply_permutation as apply_permutation
 from torch2rust.nn.utils.rnn import PackedSequence as PackedSequence
