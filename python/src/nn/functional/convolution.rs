@@ -34,6 +34,90 @@ fn adaptive_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| functional::try_adaptive_avg_pool2d(&input, size))
 }
 
+fn adaptive_avg_pool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let size = Size::<1>::from_object(&r.required(1)?).map_err(|error| r.explain(1, error))?;
+    r.call(|| functional::try_adaptive_avg_pool1d(&input, size.each()[0]))
+}
+
+fn adaptive_avg_pool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let obj = r.required(1)?;
+    let size: [Option<i64>; 3] = if let Ok(t) = obj.cast::<pyo3::types::PyTuple>() {
+        if t.len() == 3 {
+            let mut arr = [None; 3];
+            for (i, item) in t.iter().enumerate() {
+                arr[i] = Option::<i64>::from_object(&item).map_err(|e| r.explain(1, e))?;
+            }
+            arr
+        } else {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "adaptive_avg_pool3d: output_size must be 3",
+            ));
+        }
+    } else if let Ok(l) = obj.cast::<pyo3::types::PyList>() {
+        if l.len() == 3 {
+            let mut arr = [None; 3];
+            for (i, item) in l.iter().enumerate() {
+                arr[i] = Option::<i64>::from_object(&item).map_err(|e| r.explain(1, e))?;
+            }
+            arr
+        } else {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "adaptive_avg_pool3d: output_size must be 3",
+            ));
+        }
+    } else {
+        let v = Option::<i64>::from_object(&obj).map_err(|e| r.explain(1, e))?;
+        [v, v, v]
+    };
+    r.call(|| functional::try_adaptive_avg_pool3d(&input, size))
+}
+
+fn interpolate<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let size: Option<functional::InterpolateSize> = Optional::read(r, 1, None)?;
+    let scale_factor: Option<functional::ScaleFactor> = Optional::read(r, 2, None)?;
+    let mode: functional::InterpolateMode =
+        Optional::read(r, 3, functional::InterpolateMode::Nearest)?;
+    let align_corners: Option<bool> = Optional::read(r, 4, None)?;
+    let recompute_scale_factor: Option<bool> = Optional::read(r, 5, None)?;
+    let antialias: bool = Optional::read(r, 6, false)?;
+    let opts = functional::InterpolateOpts {
+        size,
+        scale_factor,
+        mode,
+        align_corners,
+        recompute_scale_factor,
+        antialias,
+    };
+    r.call(|| functional::try_interpolate(&input, opts))
+}
+
+fn upsample<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let size: Option<functional::InterpolateSize> = Optional::read(r, 1, None)?;
+    let scale_factor: Option<functional::ScaleFactor> = Optional::read(r, 2, None)?;
+    let mode: functional::InterpolateMode =
+        Optional::read(r, 3, functional::InterpolateMode::Nearest)?;
+    let align_corners: Option<bool> = Optional::read(r, 4, None)?;
+    r.call(|| functional::try_upsample(&input, size, scale_factor, mode, align_corners))
+}
+
+fn upsample_nearest<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let size: Option<functional::InterpolateSize> = Optional::read(r, 1, None)?;
+    let scale_factor: Option<functional::ScaleFactor> = Optional::read(r, 2, None)?;
+    r.call(|| functional::try_upsample_nearest(&input, size, scale_factor))
+}
+
+fn upsample_bilinear<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = r.tensor(0)?;
+    let size: Option<functional::InterpolateSize> = Optional::read(r, 1, None)?;
+    let scale_factor: Option<functional::ScaleFactor> = Optional::read(r, 2, None)?;
+    r.call(|| functional::try_upsample_bilinear(&input, size, scale_factor))
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
@@ -49,10 +133,55 @@ fn convolution_bindings() -> Vec<&'static Binding> {
         ),
         binding!(
             Torch,
+            c"adaptive_avg_pool1d",
+            ["adaptive_avg_pool1d(Tensor input, PyObject* output_size)"],
+            adaptive_avg_pool1d,
+            "Applies a 1D adaptive average pooling over an input signal."
+        ),
+        binding!(
+            Torch,
             c"adaptive_avg_pool2d",
             ["adaptive_avg_pool2d(Tensor input, PyObject* output_size)"],
             adaptive_avg_pool2d,
             "The means of as many windows as the output shall have elements."
+        ),
+        binding!(
+            Torch,
+            c"adaptive_avg_pool3d",
+            ["adaptive_avg_pool3d(Tensor input, PyObject* output_size)"],
+            adaptive_avg_pool3d,
+            "Applies a 3D adaptive average pooling over an input signal."
+        ),
+        binding!(
+            Torch,
+            c"interpolate",
+            ["interpolate(Tensor input, PyObject* size=None, PyObject* scale_factor=None, \
+                 PyObject* mode='nearest', PyObject* align_corners=None, \
+                 PyObject* recompute_scale_factor=None, PyObject* antialias=False)"],
+            interpolate,
+            "Down/up samples the input to either the given size or the given scale_factor."
+        ),
+        binding!(
+            Torch,
+            c"upsample",
+            ["upsample(Tensor input, PyObject* size=None, PyObject* scale_factor=None, \
+                 PyObject* mode='nearest', PyObject* align_corners=None)"],
+            upsample,
+            "Deprecated alias for interpolate."
+        ),
+        binding!(
+            Torch,
+            c"upsample_nearest",
+            ["upsample_nearest(Tensor input, PyObject* size=None, PyObject* scale_factor=None)"],
+            upsample_nearest,
+            "Deprecated alias for interpolate(mode='nearest')."
+        ),
+        binding!(
+            Torch,
+            c"upsample_bilinear",
+            ["upsample_bilinear(Tensor input, PyObject* size=None, PyObject* scale_factor=None)"],
+            upsample_bilinear,
+            "Deprecated alias for interpolate(mode='bilinear', align_corners=True)."
         ),
     ]
 }

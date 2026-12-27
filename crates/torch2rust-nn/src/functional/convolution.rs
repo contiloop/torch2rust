@@ -89,3 +89,490 @@ pub fn try_adaptive_avg_pool2d(
     let size = [height.unwrap_or_else(|| own(2)), width.unwrap_or_else(|| own(1))];
     ops::adaptive_avg_pool2d::call(input, &size)
 }
+
+/// 1D adaptive average pooling.
+#[track_caller]
+pub fn adaptive_avg_pool1d(input: &Tensor, output_size: i64) -> Tensor {
+    try_adaptive_avg_pool1d(input, output_size).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`adaptive_avg_pool1d`], but returns the error.
+pub fn try_adaptive_avg_pool1d(input: &Tensor, output_size: i64) -> Result<Tensor> {
+    ops::adaptive_avg_pool1d::call(input, &[output_size])
+}
+
+/// 3D adaptive average pooling.
+#[track_caller]
+pub fn adaptive_avg_pool3d(input: &Tensor, output_size: [Option<i64>; 3]) -> Tensor {
+    try_adaptive_avg_pool3d(input, output_size).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`adaptive_avg_pool3d`], but returns the error.
+pub fn try_adaptive_avg_pool3d(input: &Tensor, output_size: [Option<i64>; 3]) -> Result<Tensor> {
+    let sizes = input.sizes();
+    let any_none = output_size.iter().any(Option::is_none);
+    torch_check_value!(!any_none || sizes.len() > 3, "Input dimension should be at least 4");
+    let own = |dim: usize| sizes[sizes.len() - dim];
+    let size = [
+        output_size[0].unwrap_or_else(|| own(3)),
+        output_size[1].unwrap_or_else(|| own(2)),
+        output_size[2].unwrap_or_else(|| own(1)),
+    ];
+    ops::adaptive_avg_pool3d::call(input, &size)
+}
+
+// Interpolation.
+
+// Match the restrictions of AdaptivePooling.mm at the public interpolation
+// boundary. The lower-level Rust kernels can also process uneven windows.
+fn check_area_mps(input: &[i64], output: &[i64]) -> Result<()> {
+    let (h, w, oh, ow) = match (input, output) {
+        ([w], [ow]) => (1, *w, 1, *ow),
+        ([h, w], [oh, ow]) => (*h, *w, *oh, *ow),
+        ([_, _, _], [_, _, _]) if output != [1, 1, 1] => {
+            return Err(torch2rust_c10::torch_error!(
+                NotImplemented,
+                "The operator 'aten::_adaptive_avg_pool3d' is not currently implemented for the MPS device"
+            ));
+        }
+        _ => return Ok(()),
+    };
+    if h.min(w).min(oh).min(ow) <= 0 {
+        return Ok(());
+    }
+    torch2rust_c10::torch_check!(
+        (h >= oh && w >= ow) || (h <= oh && w <= ow),
+        "Adaptive pool MPS: Input height and width must both be greater than, or equal to, or lesser than output height and width"
+    );
+    let (divisible, from, to) = if h >= oh {
+        (h % oh == 0 && w % ow == 0, "input", "output")
+    } else {
+        (oh % h == 0 && ow % w == 0, "output", "input")
+    };
+    torch2rust_c10::torch_check!(
+        divisible,
+        "Adaptive pool MPS: {from} sizes must be divisible by {to} sizes. Non-divisible input sizes are not implemented on MPS device yet."
+    );
+    Ok(())
+}
+
+/// Algorithm used by [`interpolate`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum InterpolateMode {
+    #[default]
+    Nearest,
+    Linear,
+    Bilinear,
+    Bicubic,
+    Trilinear,
+    Area,
+    NearestExact,
+    Lanczos,
+    /// Python stores the mode on the layer and validates it during forward.
+    Unknown(String),
+}
+
+impl InterpolateMode {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Nearest => "nearest",
+            Self::Linear => "linear",
+            Self::Bilinear => "bilinear",
+            Self::Bicubic => "bicubic",
+            Self::Trilinear => "trilinear",
+            Self::Area => "area",
+            Self::NearestExact => "nearest-exact",
+            Self::Lanczos => "lanczos",
+            Self::Unknown(name) => name,
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "nearest" => Some(Self::Nearest),
+            "linear" => Some(Self::Linear),
+            "bilinear" => Some(Self::Bilinear),
+            "bicubic" => Some(Self::Bicubic),
+            "trilinear" => Some(Self::Trilinear),
+            "area" => Some(Self::Area),
+            "nearest-exact" => Some(Self::NearestExact),
+            "lanczos" => Some(Self::Lanczos),
+            _ => None,
+        }
+    }
+}
+
+/// Output spatial size for [`interpolate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InterpolateSize {
+    Single(i64),
+    Multiple(Vec<i64>),
+}
+
+impl From<i64> for InterpolateSize {
+    fn from(v: i64) -> Self {
+        Self::Single(v)
+    }
+}
+
+impl From<Vec<i64>> for InterpolateSize {
+    fn from(v: Vec<i64>) -> Self {
+        Self::Multiple(v)
+    }
+}
+
+impl<const N: usize> From<[i64; N]> for InterpolateSize {
+    fn from(v: [i64; N]) -> Self {
+        Self::Multiple(v.to_vec())
+    }
+}
+
+/// Scale factor for [`interpolate`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScaleFactor {
+    Single(f64),
+    Multiple(Vec<f64>),
+}
+
+impl From<f64> for ScaleFactor {
+    fn from(v: f64) -> Self {
+        Self::Single(v)
+    }
+}
+
+impl From<Vec<f64>> for ScaleFactor {
+    fn from(v: Vec<f64>) -> Self {
+        Self::Multiple(v)
+    }
+}
+
+impl<const N: usize> From<[f64; N]> for ScaleFactor {
+    fn from(v: [f64; N]) -> Self {
+        Self::Multiple(v.to_vec())
+    }
+}
+
+/// Optional arguments of [`interpolate`].
+#[derive(Debug, Clone, Default)]
+pub struct InterpolateOpts {
+    pub size: Option<InterpolateSize>,
+    pub scale_factor: Option<ScaleFactor>,
+    pub mode: InterpolateMode,
+    pub align_corners: Option<bool>,
+    pub recompute_scale_factor: Option<bool>,
+    pub antialias: bool,
+}
+
+/// Down/up samples the input to either the given `size` or the given `scale_factor`.
+#[track_caller]
+pub fn interpolate(input: &Tensor, opts: InterpolateOpts) -> Tensor {
+    try_interpolate(input, opts).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`interpolate`], but returns the error.
+pub fn try_interpolate(input: &Tensor, opts: InterpolateOpts) -> Result<Tensor> {
+    let InterpolateOpts {
+        size,
+        scale_factor,
+        mode,
+        mut align_corners,
+        mut recompute_scale_factor,
+        antialias,
+    } = opts;
+
+    if matches!(
+        mode,
+        InterpolateMode::Nearest | InterpolateMode::Area | InterpolateMode::NearestExact
+    ) {
+        torch_check_value!(
+            align_corners.is_none(),
+            "align_corners option can only be set with the interpolating modes: \
+             linear | bilinear | bicubic | trilinear"
+        );
+    } else if align_corners.is_none() {
+        align_corners = Some(false);
+    }
+
+    let ndim = input.dim();
+    let dim = ndim - 2;
+    let sizes = input.sizes();
+
+    let (mut output_size, mut scale_factors): (Option<Vec<i64>>, Option<Vec<f64>>) = match (
+        size,
+        scale_factor,
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(torch2rust_c10::torch_error!(
+                Value,
+                "only one of size or scale_factor should be defined"
+            ));
+        }
+        (Some(sz), None) => {
+            let v = match sz {
+                InterpolateSize::Single(s) => vec![s; dim.max(0) as usize],
+                InterpolateSize::Multiple(v) => {
+                    torch_check_value!(
+                        v.len() as i64 == dim,
+                        "Input and output must have the same number of spatial dimensions, \
+                             but got input with spatial dimensions of {:?} and output size of {v:?}",
+                        &sizes[2.min(sizes.len())..]
+                    );
+                    v
+                }
+            };
+            (Some(v), None)
+        }
+        (None, Some(sf)) => {
+            let v = match sf {
+                ScaleFactor::Single(s) => vec![s; dim.max(0) as usize],
+                ScaleFactor::Multiple(v) => {
+                    torch_check_value!(
+                        v.len() as i64 == dim,
+                        "Input and scale_factor must have the same number of spatial \
+                             dimensions, but got input with spatial dimensions of {:?} and \
+                             scale_factor of shape {v:?}",
+                        &sizes[2.min(sizes.len())..]
+                    );
+                    v
+                }
+            };
+            (None, Some(v))
+        }
+        (None, None) => {
+            return Err(torch2rust_c10::torch_error!(
+                Value,
+                "either size or scale_factor should be defined"
+            ));
+        }
+    };
+
+    if recompute_scale_factor == Some(true) && output_size.is_some() {
+        return Err(torch2rust_c10::torch_error!(
+            Value,
+            "recompute_scale_factor is not meaningful with an explicit size."
+        ));
+    }
+
+    if mode == InterpolateMode::Area && output_size.is_none() {
+        recompute_scale_factor = Some(true);
+    }
+
+    if recompute_scale_factor == Some(true) {
+        let sf = scale_factors.take().ok_or_else(|| {
+            torch2rust_c10::torch_error!(Assertion, "scale_factors is unexpectedly None")
+        })?;
+        let mut os = Vec::with_capacity(dim.max(0) as usize);
+        for (i, &s) in sf.iter().enumerate() {
+            os.push(((sizes[i + 2] as f64) * s) as i64);
+        }
+        output_size = Some(os);
+    }
+
+    if antialias
+        && !(matches!(
+            mode,
+            InterpolateMode::Bilinear | InterpolateMode::Bicubic | InterpolateMode::Lanczos
+        ) && ndim == 4)
+    {
+        return Err(torch2rust_c10::torch_error!(
+            Value,
+            "Anti-alias option is restricted to bilinear, bicubic, and lanczos modes and requires \
+             a 4-D tensor as input"
+        ));
+    }
+
+    let os_ref = output_size.as_deref();
+    let sf_ref = scale_factors.as_deref();
+
+    if mode == InterpolateMode::Area && input.device().is_mps() && (3..=5).contains(&ndim) {
+        check_area_mps(&sizes[2..], os_ref.unwrap_or_default())?;
+    }
+    if input.device().is_mps() && input.dtype() == torch2rust_c10::ScalarType::Byte {
+        match (ndim, &mode, antialias) {
+            (4, InterpolateMode::Bilinear | InterpolateMode::Bicubic, true) => {
+                let op = if mode == InterpolateMode::Bilinear { "bilineard" } else { "bicubic" };
+                return Err(torch2rust_c10::torch_error!(
+                    Runtime,
+                    "_upsample_{op}2d_aa_out_mps only supports floating-point dtypes"
+                ));
+            }
+            (3, InterpolateMode::Linear, false) | (4, InterpolateMode::Bicubic, false) => {
+                return Err(torch2rust_c10::torch_error!(
+                    Runtime,
+                    "Failed to create function state object for: upsample_{}{}d_uchar",
+                    mode.as_str(),
+                    dim
+                ));
+            }
+            _ => {}
+        }
+    }
+    match (ndim, &mode) {
+        (3, InterpolateMode::Nearest) => ops::upsample_nearest1d_vec::call(input, os_ref, sf_ref),
+        (4, InterpolateMode::Nearest) => ops::upsample_nearest2d_vec::call(input, os_ref, sf_ref),
+        (5, InterpolateMode::Nearest) => ops::upsample_nearest3d_vec::call(input, os_ref, sf_ref),
+        (3, InterpolateMode::NearestExact) => {
+            ops::_upsample_nearest_exact1d_vec::call(input, os_ref, sf_ref)
+        }
+        (4, InterpolateMode::NearestExact) => {
+            ops::_upsample_nearest_exact2d_vec::call(input, os_ref, sf_ref)
+        }
+        (5, InterpolateMode::NearestExact) => {
+            ops::_upsample_nearest_exact3d_vec::call(input, os_ref, sf_ref)
+        }
+        (3, InterpolateMode::Area) => {
+            let os = os_ref.ok_or_else(|| {
+                torch2rust_c10::torch_error!(Assertion, "output_size is unexpectedly None")
+            })?;
+            ops::adaptive_avg_pool1d::call(input, os)
+        }
+        (4, InterpolateMode::Area) => {
+            let os = os_ref.ok_or_else(|| {
+                torch2rust_c10::torch_error!(Assertion, "output_size is unexpectedly None")
+            })?;
+            ops::adaptive_avg_pool2d::call(input, os)
+        }
+        (5, InterpolateMode::Area) => {
+            let os = os_ref.ok_or_else(|| {
+                torch2rust_c10::torch_error!(Assertion, "output_size is unexpectedly None")
+            })?;
+            ops::adaptive_avg_pool3d::call(input, os)
+        }
+        (3, InterpolateMode::Linear) => {
+            ops::upsample_linear1d_vec::call(input, os_ref, align_corners.unwrap_or(false), sf_ref)
+        }
+        (4, InterpolateMode::Bilinear) => {
+            let ac = align_corners.unwrap_or(false);
+            if antialias {
+                ops::_upsample_bilinear2d_aa_vec::call(input, os_ref, ac, sf_ref)
+            } else {
+                ops::upsample_bilinear2d_vec::call(input, os_ref, ac, sf_ref)
+            }
+        }
+        (5, InterpolateMode::Trilinear) => ops::upsample_trilinear3d_vec::call(
+            input,
+            os_ref,
+            align_corners.unwrap_or(false),
+            sf_ref,
+        ),
+        (4, InterpolateMode::Bicubic) => {
+            let ac = align_corners.unwrap_or(false);
+            if antialias {
+                ops::_upsample_bicubic2d_aa_vec::call(input, os_ref, ac, sf_ref)
+            } else {
+                ops::upsample_bicubic2d_vec::call(input, os_ref, ac, sf_ref)
+            }
+        }
+        (4, InterpolateMode::Lanczos) => {
+            let ac = align_corners.unwrap_or(false);
+            torch_check_value!(!ac, "Lanczos mode does not support align_corners=True");
+            torch_check_value!(antialias, "Lanczos mode requires antialias=True");
+            if input.device().is_mps() {
+                return Err(torch2rust_c10::torch_error!(
+                    NotImplemented,
+                    "The operator 'aten::_upsample_lanczos2d_aa.out' is not currently implemented for the MPS device"
+                ));
+            }
+            ops::_upsample_lanczos2d_aa_vec::call(input, os_ref, ac, sf_ref)
+        }
+        (3, InterpolateMode::Bilinear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 3D input, but bilinear mode needs 4D input"
+        )),
+        (3, InterpolateMode::Trilinear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 3D input, but trilinear mode needs 5D input"
+        )),
+        (4, InterpolateMode::Linear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 4D input, but linear mode needs 3D input"
+        )),
+        (4, InterpolateMode::Trilinear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 4D input, but trilinear mode needs 5D input"
+        )),
+        (5, InterpolateMode::Linear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 5D input, but linear mode needs 3D input"
+        )),
+        (5, InterpolateMode::Bilinear) => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Got 5D input, but bilinear mode needs 4D input"
+        )),
+        _ => Err(torch2rust_c10::torch_error!(
+            NotImplemented,
+            "Input Error: Only 3D, 4D and 5D input Tensors supported (got {ndim}D) for the modes: \
+             nearest | linear | bilinear | bicubic | trilinear | lanczos | area | nearest-exact \
+             (got {})",
+            mode.as_str()
+        )),
+    }
+}
+
+/// Deprecated alias for [`interpolate`].
+pub fn try_upsample(
+    input: &Tensor,
+    size: Option<InterpolateSize>,
+    scale_factor: Option<ScaleFactor>,
+    mode: InterpolateMode,
+    align_corners: Option<bool>,
+) -> Result<Tensor> {
+    torch2rust_c10::torch_warn!(
+        "`nn.functional.upsample` is deprecated. Use `nn.functional.interpolate` instead."
+    );
+    try_interpolate(
+        input,
+        InterpolateOpts {
+            size,
+            scale_factor,
+            mode,
+            align_corners,
+            recompute_scale_factor: None,
+            antialias: false,
+        },
+    )
+}
+
+/// Deprecated alias for [`interpolate`] with `mode=nearest`.
+pub fn try_upsample_nearest(
+    input: &Tensor,
+    size: Option<InterpolateSize>,
+    scale_factor: Option<ScaleFactor>,
+) -> Result<Tensor> {
+    torch2rust_c10::torch_warn!(
+        "`nn.functional.upsample_nearest` is deprecated. Use `nn.functional.interpolate` instead."
+    );
+    try_interpolate(
+        input,
+        InterpolateOpts {
+            size,
+            scale_factor,
+            mode: InterpolateMode::Nearest,
+            align_corners: None,
+            recompute_scale_factor: None,
+            antialias: false,
+        },
+    )
+}
+
+/// Deprecated alias for [`interpolate`] with `mode=bilinear, align_corners=true`.
+pub fn try_upsample_bilinear(
+    input: &Tensor,
+    size: Option<InterpolateSize>,
+    scale_factor: Option<ScaleFactor>,
+) -> Result<Tensor> {
+    torch2rust_c10::torch_warn!(
+        "`nn.functional.upsample_bilinear` is deprecated. Use `nn.functional.interpolate` instead."
+    );
+    try_interpolate(
+        input,
+        InterpolateOpts {
+            size,
+            scale_factor,
+            mode: InterpolateMode::Bilinear,
+            align_corners: Some(true),
+            recompute_scale_factor: None,
+            antialias: false,
+        },
+    )
+}

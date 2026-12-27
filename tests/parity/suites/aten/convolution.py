@@ -136,3 +136,90 @@ def poolings():
             # Without elements in the input, the original writes outside its memory.
             if len(size) in (3, 4) and 0 not in size:
                 yield call("_adaptive_avg_pool2d_backward", "cpu", grad_output=grad, self=x)
+
+
+@with_own_choices
+def upsamplings():
+    # 1D upsampling: nearest, nearest_exact, linear (+ vec, backward, empty batch, errors)
+    for kind in ["float32", "float64", "float16", "bfloat16"]:
+        x1 = T([2, 3, 5], kind)
+        for osize in [[8], [3], [5]]:
+            g1 = T([2, 3, osize[0]], kind)
+            for op in ["upsample_nearest1d", "_upsample_nearest_exact1d"]:
+                yield call(op, "cpu", self=x1, output_size=osize, scales=None)
+                yield call(f"{op}.vec", "cpu", input=x1, output_size=osize, scale_factors=None)
+                yield call(f"{op}_backward", "cpu", grad_output=g1, output_size=osize, input_size=[2, 3, 5], scales=None)
+            for ac in [False, True]:
+                yield call("upsample_linear1d", "cpu", self=x1, output_size=osize, align_corners=ac, scales=None)
+                yield call("upsample_linear1d.vec", "cpu", input=x1, output_size=osize, align_corners=ac, scale_factors=None)
+                yield call("upsample_linear1d_backward", "cpu", grad_output=g1, output_size=osize, input_size=[2, 3, 5], align_corners=ac, scales=None)
+        yield call("upsample_nearest1d.vec", "cpu", input=x1, output_size=None, scale_factors=[1.5])
+        yield call("upsample_linear1d.vec", "cpu", input=x1, output_size=None, align_corners=False, scale_factors=[1.5])
+    # uint8 1D nearest
+    u1 = T([1, 2, 5], "uint8")
+    yield call("upsample_nearest1d", "cpu", self=u1, output_size=[9], scales=None)
+    yield call("_upsample_nearest_exact1d", "cpu", self=u1, output_size=[9], scales=None)
+    # Empty batch & errors
+    e1 = T([0, 2, 4], "float32")
+    yield call("upsample_nearest1d", "cpu", self=e1, output_size=[6], scales=None)
+    yield call("upsample_linear1d", "cpu", self=e1, output_size=[6], align_corners=False, scales=None)
+    yield call("upsample_nearest1d", "cpu", self=T([2, 3, 4], "float32"), output_size=[0], scales=None)
+    yield call("upsample_linear1d.vec", "cpu", input=T([2, 3, 4], "float32"), output_size=[4], align_corners=False, scale_factors=[1.0])
+
+    # 2D upsampling: nearest, nearest_exact, bilinear, bicubic, bilinear_aa, bicubic_aa, lanczos_aa
+    for kind in ["float32", "float64", "float16", "bfloat16"]:
+        for layout in ["contiguous", "channels_last"]:
+            x2 = T([2, 3, 4, 5], kind, layout)
+            for osize in [[7, 6], [2, 3], [4, 5]]:
+                g2 = T([2, 3, osize[0], osize[1]], kind, layout)
+                for op in ["upsample_nearest2d", "_upsample_nearest_exact2d"]:
+                    yield call(op, "cpu", self=x2, output_size=osize, scales_h=None, scales_w=None)
+                    yield call(f"{op}_backward", "cpu", grad_output=g2, output_size=osize, input_size=[2, 3, 4, 5], scales_h=None, scales_w=None)
+                for ac in [False, True]:
+                    for op in ["upsample_bilinear2d", "upsample_bicubic2d"]:
+                        yield call(op, "cpu", self=x2, output_size=osize, align_corners=ac, scales_h=None, scales_w=None)
+                        yield call(f"{op}_backward", "cpu", grad_output=g2, output_size=osize, input_size=[2, 3, 4, 5], align_corners=ac, scales_h=None, scales_w=None)
+                if kind in ("float32", "float64"):
+                    for op in ["_upsample_bilinear2d_aa", "_upsample_bicubic2d_aa", "_upsample_lanczos2d_aa"]:
+                        for ac in ([False] if "lanczos" in op else [False, True]):
+                            yield call(op, "cpu", self=x2, output_size=osize, align_corners=ac, scales_h=None, scales_w=None)
+                            yield call(f"{op}_backward", "cpu", grad_output=g2, output_size=osize, input_size=[2, 3, 4, 5], align_corners=ac, scales_h=None, scales_w=None)
+        yield call("upsample_bilinear2d.vec", "cpu", input=T([1, 2, 4, 5], kind), output_size=None, align_corners=False, scale_factors=[1.5, 0.7])
+        yield call("upsample_bicubic2d.vec", "cpu", input=T([1, 2, 4, 5], kind), output_size=None, align_corners=True, scale_factors=[1.3, 1.7])
+    # uint8 2D (nearest, nearest_exact, bilinear, bicubic, bilinear_aa, bicubic_aa, lanczos_aa)
+    for layout in ["contiguous", "channels_last"]:
+        u2 = T([2, 3, 5, 6], "uint8", layout)
+        yield call("upsample_nearest2d", "cpu", self=u2, output_size=[8, 4], scales_h=None, scales_w=None)
+        yield call("_upsample_nearest_exact2d", "cpu", self=u2, output_size=[8, 4], scales_h=None, scales_w=None)
+        for op in ["upsample_bilinear2d", "upsample_bicubic2d", "_upsample_bilinear2d_aa", "_upsample_bicubic2d_aa", "_upsample_lanczos2d_aa"]:
+            yield call(op, "cpu", self=u2, output_size=[8, 4], align_corners=False, scales_h=None, scales_w=None)
+    # Empty batch 2D
+    e2 = T([0, 3, 4, 5], "float32")
+    yield call("upsample_bilinear2d", "cpu", self=e2, output_size=[6, 7], align_corners=False, scales_h=None, scales_w=None)
+    yield call("_upsample_bilinear2d_aa", "cpu", self=e2, output_size=[6, 7], align_corners=False, scales_h=None, scales_w=None)
+
+    # 3D upsampling: nearest3d, nearest_exact3d, trilinear3d
+    for kind in ["float32", "float64", "float16", "bfloat16"]:
+        x3 = T([1, 2, 3, 4, 5], kind)
+        osize = [5, 3, 7]
+        g3 = T([1, 2, 5, 3, 7], kind)
+        for op in ["upsample_nearest3d", "_upsample_nearest_exact3d"]:
+            yield call(op, "cpu", self=x3, output_size=osize, scales_d=None, scales_h=None, scales_w=None)
+            yield call(f"{op}_backward", "cpu", grad_output=g3, output_size=osize, input_size=[1, 2, 3, 4, 5], scales_d=None, scales_h=None, scales_w=None)
+        for ac in [False, True]:
+            yield call("upsample_trilinear3d", "cpu", self=x3, output_size=osize, align_corners=ac, scales_d=None, scales_h=None, scales_w=None)
+            yield call("upsample_trilinear3d_backward", "cpu", grad_output=g3, output_size=osize, input_size=[1, 2, 3, 4, 5], align_corners=ac, scales_d=None, scales_h=None, scales_w=None)
+    u3 = T([1, 2, 3, 4, 5], "uint8")
+    yield call("upsample_nearest3d", "cpu", self=u3, output_size=[5, 3, 6], scales_d=None, scales_h=None, scales_w=None)
+    yield call("_upsample_nearest_exact3d", "cpu", self=u3, output_size=[5, 3, 6], scales_d=None, scales_h=None, scales_w=None)
+
+    # adaptive_avg_pool1d and adaptive_avg_pool3d
+    for kind in ["float32", "float64", "float16", "bfloat16"]:
+        yield call("adaptive_avg_pool1d", "cpu", self=T([2, 3, 7], kind), output_size=[3])
+        yield call("adaptive_avg_pool1d", "cpu", self=T([3, 7], kind), output_size=[1])
+        x3 = T([2, 2, 4, 5, 6], kind)
+        yield call("adaptive_avg_pool3d", "cpu", self=x3, output_size=[2, 3, 2])
+        yield call("adaptive_avg_pool3d", "cpu", self=x3, output_size=[1, 1, 1])
+        yield call("_adaptive_avg_pool3d", "cpu", self=x3, output_size=[2, 3, 2])
+        yield call("_adaptive_avg_pool3d_backward", "cpu", grad_output=T([2, 2, 2, 3, 2], kind), self=x3)
+        yield call("adaptive_avg_pool3d_backward.grad_input", "cpu", grad_output=T([2, 2, 2, 3, 2], kind), self=x3, grad_input=out_for([2, 2, 4, 5, 6], [kind]))

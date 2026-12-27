@@ -7,17 +7,110 @@ kernel_family! { convolution
         max_pool2d_with_indices_backward_grad_input:
             dilated_max_pool2d::max_pool2d_with_indices_backward_shape,
         max_pool2d_with_indices_out: dilated_max_pool2d::max_pool2d_with_indices_shape,
+        upsample_nearest1d_out: |outputs, self_, output_size, _scales| {
+            up_sample::upsample_1d_shape(outputs, self_, output_size)
+        },
+        upsample_nearest1d_backward_grad_input: |outputs, grad_output, output_size, input_size, _scales| {
+            up_sample::upsample_1d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
+        _upsample_nearest_exact1d_out: |outputs, self_, output_size, _scales| {
+            up_sample::upsample_1d_shape(outputs, self_, output_size)
+        },
+        _upsample_nearest_exact1d_backward_grad_input: |outputs, grad_output, output_size, input_size, _scales| {
+            up_sample::upsample_1d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
+        upsample_linear1d_out: |outputs, self_, output_size, _align_corners, _scales| {
+            up_sample::upsample_1d_shape(outputs, self_, output_size)
+        },
+        upsample_linear1d_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _scales| {
+            up_sample::upsample_1d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
+        upsample_nearest2d_out: |outputs, self_, output_size, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        upsample_nearest2d_backward_grad_input: |outputs, grad_output, output_size, input_size, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, true)
+        },
+        _upsample_nearest_exact2d_out: |outputs, self_, output_size, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        _upsample_nearest_exact2d_backward_grad_input: |outputs, grad_output, output_size, input_size, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, true)
+        },
+        upsample_bilinear2d_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        upsample_bilinear2d_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, true)
+        },
+        _upsample_bilinear2d_aa_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        _upsample_bilinear2d_aa_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, true)
+        },
+        upsample_bicubic2d_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        upsample_bicubic2d_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, false)
+        },
+        _upsample_bicubic2d_aa_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        _upsample_bicubic2d_aa_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, false)
+        },
+        _upsample_lanczos2d_aa_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_shape(outputs, self_, output_size)
+        },
+        _upsample_lanczos2d_aa_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, false)
+        },
+        upsample_nearest3d_out: |outputs, self_, output_size, _sd, _sh, _sw| {
+            up_sample::upsample_3d_shape(outputs, self_, output_size)
+        },
+        upsample_nearest3d_backward_grad_input: |outputs, grad_output, output_size, input_size, _sd, _sh, _sw| {
+            up_sample::upsample_3d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
+        _upsample_nearest_exact3d_out: |outputs, self_, output_size, _sd, _sh, _sw| {
+            up_sample::upsample_3d_shape(outputs, self_, output_size)
+        },
+        _upsample_nearest_exact3d_backward_grad_input: |outputs, grad_output, output_size, input_size, _sd, _sh, _sw| {
+            up_sample::upsample_3d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
+        upsample_trilinear3d_out: |outputs, self_, output_size, _align_corners, _sd, _sh, _sw| {
+            up_sample::upsample_3d_shape(outputs, self_, output_size)
+        },
+        upsample_trilinear3d_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sd, _sh, _sw| {
+            up_sample::upsample_3d_backward_shape(outputs, grad_output, output_size, input_size)
+        },
     }
     CompositeImplicitAutogradKernels {
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
         _convolution_mode: convolution::_convolution_mode,
+        adaptive_avg_pool1d: pooling::adaptive_avg_pool1d,
         adaptive_avg_pool2d: adaptive_average_pooling::adaptive_avg_pool2d,
+        adaptive_avg_pool3d: adaptive_average_pooling::adaptive_avg_pool3d,
         conv1d: convolution::conv1d,
         conv1d_padding: convolution::conv1d_padding,
         conv2d: convolution::conv2d,
         conv2d_padding: convolution::conv2d_padding,
         max_pool2d: pooling::max_pool2d,
+        upsample_nearest1d_vec: up_sample::upsample_nearest1d_vec,
+        _upsample_nearest_exact1d_vec: up_sample::_upsample_nearest_exact1d_vec,
+        upsample_linear1d_vec: up_sample::upsample_linear1d_vec,
+        upsample_nearest2d_vec: up_sample::upsample_nearest2d_vec,
+        _upsample_nearest_exact2d_vec: up_sample::_upsample_nearest_exact2d_vec,
+        upsample_bilinear2d_vec: up_sample::upsample_bilinear2d_vec,
+        _upsample_bilinear2d_aa_vec: up_sample::_upsample_bilinear2d_aa_vec,
+        upsample_bicubic2d_vec: up_sample::upsample_bicubic2d_vec,
+        _upsample_bicubic2d_aa_vec: up_sample::_upsample_bicubic2d_aa_vec,
+        _upsample_lanczos2d_aa_vec: up_sample::_upsample_lanczos2d_aa_vec,
+        upsample_nearest3d_vec: up_sample::upsample_nearest3d_vec,
+        _upsample_nearest_exact3d_vec: up_sample::_upsample_nearest_exact3d_vec,
+        upsample_trilinear3d_vec: up_sample::upsample_trilinear3d_vec,
     }
     CompositeExplicitAutogradKernels {
         _convolution: convolution::_convolution,
@@ -35,6 +128,23 @@ kernel_family! { convolution
         adaptive_avg_pool2d_out: |self_, output_size, out| {
             let kernel = |_: &_, _: &_, _: &_| Ok(());
             adaptive_average_pooling::adaptive_avg_pool2d_out(self_, output_size, out, kernel)
+        },
+        _adaptive_avg_pool3d: |self_, output_size| {
+            adaptive_average_pooling::_adaptive_avg_pool3d(self_, output_size, |_, _, _| Ok(()))
+        },
+        _adaptive_avg_pool3d_backward: |grad_output, self_| {
+            adaptive_average_pooling::_adaptive_avg_pool3d_backward(grad_output, self_, |_, _, _| Ok(()))
+        },
+        adaptive_avg_pool3d_out: |self_, output_size, out| {
+            adaptive_average_pooling::adaptive_avg_pool3d_out(self_, output_size, out, |_, _, _| Ok(()))
+        },
+        adaptive_avg_pool3d_backward_grad_input: |grad_output, self_, grad_input| {
+            adaptive_average_pooling::adaptive_avg_pool3d_backward_out(
+                grad_output,
+                self_,
+                grad_input,
+                |_, _, _| Ok(()),
+            )
         },
         convolution_backward_overrideable:
             |grad_output,

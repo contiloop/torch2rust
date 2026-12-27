@@ -12,3 +12,5 @@ pub mod dilated_max_pool2d;
 pub mod pool;
 #[path = "../Pooling.rs"]
 pub mod pooling;
+#[path = "../UpSample.rs"]
+pub mod up_sample;

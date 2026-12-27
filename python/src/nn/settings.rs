@@ -22,6 +22,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTuple};
+use torch2rust::nn::functional::{InterpolateMode, InterpolateSize, ScaleFactor};
 use torch2rust::nn::{
     Buffer, OutputSize, Padding, PaddingMode, Parameter, Reduction, Size, Training,
 };
@@ -50,6 +51,72 @@ impl Setting for bool {
 
     fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
         self.into_bound_py_any(py)
+    }
+}
+
+impl Setting for InterpolateMode {
+    fn from_object(object: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let s: String =
+            object.cast::<PyString>().map_err(|_| wrong_type("str", object))?.extract()?;
+        Ok(Self::parse(&s).unwrap_or(Self::Unknown(s)))
+    }
+
+    fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
+        self.as_str().into_bound_py_any(py)
+    }
+}
+
+impl Setting for InterpolateSize {
+    fn from_object(object: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(tuple) = object.cast::<PyTuple>() {
+            let mut v = Vec::with_capacity(tuple.len());
+            for item in tuple.iter() {
+                v.push(i64::from_object(&item)?);
+            }
+            return Ok(Self::Multiple(v));
+        }
+        if let Ok(list) = object.cast::<pyo3::types::PyList>() {
+            let mut v = Vec::with_capacity(list.len());
+            for item in list.iter() {
+                v.push(i64::from_object(&item)?);
+            }
+            return Ok(Self::Multiple(v));
+        }
+        Ok(Self::Single(i64::from_object(object)?))
+    }
+
+    fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
+        match self {
+            Self::Single(v) => v.into_bound_py_any(py),
+            Self::Multiple(vs) => Ok(PyTuple::new(py, vs)?.into_any()),
+        }
+    }
+}
+
+impl Setting for ScaleFactor {
+    fn from_object(object: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(tuple) = object.cast::<PyTuple>() {
+            let mut v = Vec::with_capacity(tuple.len());
+            for item in tuple.iter() {
+                v.push(f64::from_object(&item)?);
+            }
+            return Ok(Self::Multiple(v));
+        }
+        if let Ok(list) = object.cast::<pyo3::types::PyList>() {
+            let mut v = Vec::with_capacity(list.len());
+            for item in list.iter() {
+                v.push(f64::from_object(&item)?);
+            }
+            return Ok(Self::Multiple(v));
+        }
+        Ok(Self::Single(f64::from_object(object)?))
+    }
+
+    fn to_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
+        match self {
+            Self::Single(v) => v.into_bound_py_any(py),
+            Self::Multiple(vs) => Ok(PyTuple::new(py, vs)?.into_any()),
+        }
     }
 }
 

@@ -60,6 +60,9 @@ fields! {
     MaxPool2d { kernel_size, stride, padding, dilation, ceil_mode }
     AvgPool2d { kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override }
     AdaptiveAvgPool2d { output_size }
+    Upsample { size, scale_factor, mode, align_corners, recompute_scale_factor }
+    UpsamplingNearest2d { size, scale_factor, mode, align_corners, recompute_scale_factor }
+    UpsamplingBilinear2d { size, scale_factor, mode, align_corners, recompute_scale_factor }
     BatchNorm1d {
         num_features, eps, momentum, affine, track_running_stats, weight, bias, running_mean,
         running_var, num_batches_tracked, training
@@ -348,6 +351,29 @@ fn init_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 fn init_adaptive_avg_pool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let size: nn::OutputSize = required(r, 0)?;
     finish(r, move || Ok(nn::AdaptiveAvgPool2d::new(size)))
+}
+
+fn init_upsample<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: Option<nn::functional::InterpolateSize> = Optional::read(r, 0, None)?;
+    let scale_factor: Option<nn::functional::ScaleFactor> = Optional::read(r, 1, None)?;
+    let mode: nn::functional::InterpolateMode =
+        Optional::read(r, 2, nn::functional::InterpolateMode::Nearest)?;
+    let align_corners: Option<bool> = Optional::read(r, 3, None)?;
+    let recompute_scale_factor: Option<bool> = Optional::read(r, 4, None)?;
+    let opts = nn::UpsampleOpts { size, scale_factor, mode, align_corners, recompute_scale_factor };
+    finish(r, move || Ok(nn::Upsample::new(opts)))
+}
+
+fn init_upsampling_nearest2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: Option<nn::functional::InterpolateSize> = Optional::read(r, 0, None)?;
+    let scale_factor: Option<nn::functional::ScaleFactor> = Optional::read(r, 1, None)?;
+    finish(r, move || Ok(nn::UpsamplingNearest2d::new(size, scale_factor)))
+}
+
+fn init_upsampling_bilinear2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let size: Option<nn::functional::InterpolateSize> = Optional::read(r, 0, None)?;
+    let scale_factor: Option<nn::functional::ScaleFactor> = Optional::read(r, 1, None)?;
+    finish(r, move || Ok(nn::UpsamplingBilinear2d::new(size, scale_factor)))
 }
 
 // Normalizations.
@@ -856,6 +882,48 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let doc = "The means of as many windows as the output shall have elements. `None` in `output_size` \
                keeps the size of the input.\n";
     pooling.add("AdaptiveAvgPool2d", &base, doc, methods)?;
+
+    let upsampling = file("upsampling");
+    let mut methods = layer!(nn::Upsample);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* size=None, PyObject* scale_factor=None, PyObject* mode='nearest', \
+             PyObject* align_corners=None, PyObject* recompute_scale_factor=None)"],
+        init_upsample
+    ));
+    let upsample_cls = upsampling.add(
+        "Upsample",
+        module,
+        "Upsamples a given multi-channel 1D, 2D or 3D signal.\n",
+        methods,
+    )?;
+    let mut methods = layer!(nn::UpsamplingNearest2d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* size=None, PyObject* scale_factor=None)"],
+        init_upsampling_nearest2d
+    ));
+    upsampling.add(
+        "UpsamplingNearest2d",
+        &upsample_cls,
+        "Applies a 2D nearest neighbor upsampling.\n",
+        methods,
+    )?;
+    let mut methods = layer!(nn::UpsamplingBilinear2d);
+    methods.push(binding!(
+        Class,
+        c"__init__",
+        ["__init__(PyObject* size=None, PyObject* scale_factor=None)"],
+        init_upsampling_bilinear2d
+    ));
+    upsampling.add(
+        "UpsamplingBilinear2d",
+        &upsample_cls,
+        "Applies a 2D bilinear upsampling.\n",
+        methods,
+    )?;
 
     batch_norms(&file("batchnorm"), module)?;
 

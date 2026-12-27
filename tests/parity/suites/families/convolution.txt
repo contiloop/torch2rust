@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 late 220 convolutions
 late 230 poolings
+late 240 upsamplings
 cpu 140 convolutions
 cpu 150 poolings
+cpu 160 upsamplings
 gpu 120 convolutions
 gpu 130 poolings
+gpu 140 upsamplings
 cpu 220 integer_pooling

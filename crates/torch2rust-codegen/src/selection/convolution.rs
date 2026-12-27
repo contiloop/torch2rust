@@ -2,15 +2,30 @@
 
 pub const OPERATORS: &str = "
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
+adaptive_avg_pool1d adaptive_avg_pool3d adaptive_avg_pool3d_backward
+upsample_nearest1d _upsample_nearest_exact1d
+upsample_nearest2d _upsample_nearest_exact2d
+upsample_nearest3d _upsample_nearest_exact3d
+upsample_linear1d
+upsample_bilinear2d _upsample_bilinear2d_aa
+upsample_bicubic2d _upsample_bicubic2d_aa
+_upsample_lanczos2d_aa
+upsample_trilinear3d
 ";
 pub const INTERNAL_OPERATORS: &str = "
 max_pool2d_with_indices _adaptive_avg_pool2d convolution _convolution_mode convolution_overrideable
 convolution_backward_overrideable
+_adaptive_avg_pool3d _adaptive_avg_pool3d_backward
 ";
 pub const WITHOUT_GPU_KERNEL: &[&str] = &[];
-pub const FROM_EVERY_BACKEND: &[&str] = &["convolution_overrideable", "convolution_backward_overrideable"];
+pub const FROM_EVERY_BACKEND: &[&str] = &[
+    "convolution_overrideable",
+    "convolution_backward_overrideable",
+    "_upsample_lanczos2d_aa.out",
+    "_upsample_lanczos2d_aa_backward.grad_input",
+];
 pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (7, 12, 0);
+pub const COUNTS: (usize, usize, usize) = (23, 55, 0);

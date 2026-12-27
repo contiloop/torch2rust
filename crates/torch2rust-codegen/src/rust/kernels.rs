@@ -98,7 +98,9 @@ impl KernelSet {
         {
             return Some(DispatchKey::Meta);
         }
-        if FROM_EVERY_BACKEND.contains(&base.as_str()) {
+        if FROM_EVERY_BACKEND.contains(&base.as_str())
+            || FROM_EVERY_BACKEND.contains(&operator.f.func.name.to_string().as_str())
+        {
             let is_backend_key =
                 |key: &&DispatchKey| matches!(key, DispatchKey::CPU | DispatchKey::CUDA);
             return self.keys.iter().find(is_backend_key).copied();

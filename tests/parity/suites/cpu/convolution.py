@@ -102,6 +102,35 @@ def poolings():
     yield call("max_pool2d_with_indices", self=x, kernel_size=[2, 2])
 
 
+def upsamplings():
+    for dtype in FLOATS:
+        x2 = real(2, 8, 17, 19, dtype=dtype)
+        for osize in ([34, 38], [9, 11]):
+            g2 = real(2, 8, *osize, dtype=dtype)
+            for op in ("upsample_nearest2d", "_upsample_nearest_exact2d"):
+                yield call(op, self=x2, output_size=osize, scales_h=None, scales_w=None)
+                yield call(f"{op}_backward", grad_output=g2, output_size=osize, input_size=[2, 8, 17, 19], scales_h=None, scales_w=None)
+            for ac in (False, True):
+                for op in ("upsample_bilinear2d", "upsample_bicubic2d", "_upsample_bilinear2d_aa", "_upsample_bicubic2d_aa"):
+                    yield call(op, self=x2, output_size=osize, align_corners=ac, scales_h=None, scales_w=None)
+                    yield call(f"{op}_backward", grad_output=g2, output_size=osize, input_size=[2, 8, 17, 19], align_corners=ac, scales_h=None, scales_w=None)
+            yield call("_upsample_lanczos2d_aa", self=x2, output_size=osize, align_corners=False, scales_h=None, scales_w=None)
+            yield call("_upsample_lanczos2d_aa_backward", grad_output=g2, output_size=osize, input_size=[2, 8, 17, 19], align_corners=False, scales_h=None, scales_w=None)
+        x2_cl = x2.to(memory_format=torch.channels_last)
+        yield call("upsample_bilinear2d", self=x2_cl, output_size=[31, 29], align_corners=False, scales_h=None, scales_w=None)
+        yield call("upsample_bicubic2d", self=x2_cl, output_size=[31, 29], align_corners=False, scales_h=None, scales_w=None)
+        yield call("_upsample_bilinear2d_aa", self=x2_cl, output_size=[11, 13], align_corners=False, scales_h=None, scales_w=None)
+        x3 = real(2, 4, 6, 7, 8, dtype=dtype)
+        yield call("upsample_trilinear3d", self=x3, output_size=[11, 5, 13], align_corners=False, scales_d=None, scales_h=None, scales_w=None)
+        yield call("upsample_trilinear3d_backward", grad_output=real(2, 4, 11, 5, 13, dtype=dtype), output_size=[11, 5, 13], input_size=[2, 4, 6, 7, 8], align_corners=False, scales_d=None, scales_h=None, scales_w=None)
+    # uint8 images
+    u2 = whole(2, 3, 15, 17, dtype=torch.uint8)
+    for op in ("upsample_nearest2d", "_upsample_nearest_exact2d"):
+        yield call(op, self=u2, output_size=[25, 11], scales_h=None, scales_w=None)
+    for op in ("upsample_bilinear2d", "upsample_bicubic2d", "_upsample_bilinear2d_aa", "_upsample_bicubic2d_aa", "_upsample_lanczos2d_aa"):
+        yield call(op, self=u2, output_size=[25, 11], align_corners=False, scales_h=None, scales_w=None)
+
+
 def integer_pooling():
     for dtype in [torch.int64, torch.int32, torch.int16, torch.int8, torch.uint8, torch.uint16, torch.uint32, torch.uint64, torch.bool]:
         x = torch.arange(-105, 105).reshape(2, 3, 5, 7).to(dtype)
