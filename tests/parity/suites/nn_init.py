@@ -47,6 +47,15 @@ def inits():
                      "kaiming_normal_"]:  # fmt: skip
             yield from init(name, size, {}, dtype)
         yield from init("constant_", size, {"val": 0.3}, dtype)
+        yield from init("eye_", size, {}, dtype)
+        yield from init("sparse_", size, {"sparsity": 0.4}, dtype)
+        yield from init("trunc_normal_", size, {}, dtype)
+    for size in [(6, 3, 4), (4, 5, 3, 3), (2, 1, 2, 4, 3), (3, 2, 1), (2, 2)]:
+        yield from init("dirac_", size, {"groups": 2})
+    for dtype in ["float32", "float64"]:
+        yield from init("sparse_", (7, 5), {"sparsity": 0.3, "std": 0.2}, dtype, own=True)
+        for a, b in [(-0.6, 0.7), (1.0, 1.5)]:
+            yield from init("trunc_normal_", (7, 5), {"mean": 0.1, "std": 0.8, "a": a, "b": b}, dtype, own=True)
     size = (6, 5)
     yield from init("uniform_", size, {"a": -2.0, "b": 0.5})
     yield from init("uniform_", size, {"a": 2.0, "b": 0.5})
