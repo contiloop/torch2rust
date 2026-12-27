@@ -84,13 +84,15 @@ pub struct AdvancedIndex {
     pub indexed_sizes: DimVector,
     /// How far neighbours are apart there, in bytes.
     pub indexed_strides: DimVector,
+    /// How many dimensions the result has in front of those of the indices.
+    dims_before: usize,
 }
 
 /// Prepares indexing (`make_info`).
 pub fn make_info(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<AdvancedIndex> {
     check_index_tensor_types(indices)?;
     let expanded = expand_masks(self_, indices)?;
-    let mut indices = expand_outplace_list(&expanded).map_err(|error| match error.kind() {
+    let indices = expand_outplace_list(&expanded).map_err(|error| match error.kind() {
         ErrorKind::Runtime => {
             let shapes: Vec<DimVector> = expanded.iter().flatten().map(Tensor::sizes).collect();
             torch_error!(
@@ -101,6 +103,21 @@ pub fn make_info(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<AdvancedI
         }
         _ => error,
     })?;
+    make_info_of(self_, indices)
+}
+
+/// Like [`make_info`], with the errors of `makeLinearIndex`.
+pub fn make_linear_info(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<AdvancedIndex> {
+    check_index_tensor_types(indices)?;
+    let indices = expand_outplace_list(&expand_masks(self_, indices)?)?;
+    make_info_of(self_, indices).map_err(|error| match error.kind() {
+        // An assertion of a kernel finds that the indices are too large.
+        ErrorKind::Index => torch_error!(Accelerator, "{}", error.message()),
+        _ => error,
+    })
+}
+
+fn make_info_of(self_: &Tensor, mut indices: Vec<Option<Tensor>>) -> Result<AdvancedIndex> {
     let rank = self_.dim() as usize;
     if indices.len() < rank {
         indices.resize_with(rank, || None);
@@ -121,6 +138,11 @@ pub fn make_info(self_: &Tensor, indices: &[Option<Tensor>]) -> Result<AdvancedI
 }
 
 impl AdvancedIndex {
+    /// Whether there is no index, or nothing behind an index.
+    pub fn has_no_values(&self) -> bool {
+        self.src.sizes()[self.dims_before..].contains(&0)
+    }
+
     fn new(source: &Tensor, indices: &[Option<Tensor>]) -> Result<AdvancedIndex> {
         let (sizes, strides) = (source.sizes(), source.strides());
         let itemsize = source.itemsize() as i64;
@@ -155,6 +177,7 @@ impl AdvancedIndex {
             indices: reshaped.collect::<Result<_>>()?,
             indexed_sizes,
             indexed_strides: indexed.iter().map(|dim| strides[*dim] * itemsize).collect(),
+            dims_before,
         })
     }
 }

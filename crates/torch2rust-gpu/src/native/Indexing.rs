@@ -36,7 +36,8 @@ use smallvec::SmallVec;
 use torch2rust_aten::{KernelOperands, Tensor, TensorIterator};
 use torch2rust_c10::type_cast::Cast as _;
 use torch2rust_c10::{
-    Access, DataPtr, Device, Result, Scalar, TensorMeta, torch_check, torch_check_index,
+    Access, DataPtr, Device, Result, Scalar, ScalarType, TensorMeta, torch_check,
+    torch_check_not_implemented,
 };
 
 /// Where the indices of element `position` lead, relative to its place without them, and whether they
@@ -801,12 +802,10 @@ fn along_dim(
     if places.dims.numel() == 0 {
         return Ok(());
     }
-    // No index can be right, and there is no memory to give to a kernel.
-    torch_check_index!(
-        indexed.numel() != 0,
-        "aten::{} on the GPU got an index that is out of range",
-        check.name()
-    );
+    if indexed.numel() == 0 {
+        // No index can be right, and there is no memory to give to a kernel.
+        return Err(check.error(tensor.device(), ""));
+    }
     body(&places)
 }
 
@@ -845,6 +844,13 @@ pub(crate) fn scatter_kernel(
     source: Result<&Tensor, Scalar>,
     update: Update,
 ) -> Result<()> {
+    if out.device().is_cuda() && update == Update::Multiply {
+        torch_check_not_implemented!(
+            !out.is_complex() && out.dtype() != ScalarType::Bool,
+            "cuda_scatter_gather_base_kernel_func not implemented for {}",
+            out.dtype()
+        );
+    }
     if out.is_complex()
         && update == Update::Multiply
         && let Err(value) = source

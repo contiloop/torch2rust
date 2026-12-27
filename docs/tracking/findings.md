@@ -2,13 +2,19 @@
 
 Each entry: when it happens and what you see, what suffers, why it is not solved, what could solve it.
 
-## `cuda` was never tried on hardware
+## The integrated CUDA repairs still need NVIDIA tests
 
-- **When:** always. No machine with an NVIDIA GPU belongs to the project.
-- **Suffers:** results may be wrong, kernels may be refused by NVIDIA's assembler, speed and memory use are unknown.
-- **Why not solved:** it needs the hardware, or a user who runs the command in `docs-site/cuda.md`.
+- **When:** CUDA is experimental and off by default. Part of the earlier suite ran on an RTX 3090.
+  The Mac recorder checks commands without executing NVIDIA kernels.
+- **Suffers:** the merged kernels and asynchronous index errors need a fresh comparison with PyTorch 2.12.1.
+  Device visibility, copies between devices and training on the second GPU still need the Python tests
+  in `python/tests/test_cuda_devices.py` on a machine with two GPUs.
+- **Known difference:** for integer `minimum` and `maximum` with a narrower output, PyTorch CUDA converts
+  both operands before comparing them. torch2rust compares first. The CUDA suite reports these cases
+  separately, along with ambiguous writes to overlapping views. Review those counts with the NVIDIA results.
+- **Why not solved:** the hardware run described in `docs-site/cuda.md` needs an NVIDIA GPU.
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
-  above 4 million. Outputs that share a part of an input's memory were not looked at.
+  above 4 million.
 
 ## Large matrix products on M1 to M3
 

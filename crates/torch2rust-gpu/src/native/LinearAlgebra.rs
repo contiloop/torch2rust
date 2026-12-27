@@ -915,6 +915,10 @@ pub(crate) fn multiply(
     alpha: Scalar,
     out: &Tensor,
 ) -> Result<()> {
+    if out.device().is_cuda() && a.dim() == 3 && a.numel() != 0 && out.numel() != 0 && !a.is_complex() {
+        // CUDA dispatches on batch1 before it checks the other matrix.
+        super::elem::Dispatch::Product("baddbmm").check(a.device(), a.dtype())?;
+    }
     let elem = Elem::computed(out.dtype().to_real_value_type(), "addmm")?;
     torch_check!(
         (a.dtype() == out.dtype() && b.dtype() == out.dtype())
@@ -968,6 +972,12 @@ pub(crate) fn multiply(
     if a.numel() == 0 {
         // The sum of no products is 0. This also refuses a factor that the type cannot hold.
         match old {
+            Some((old, beta)) if out.device().is_cuda() && rank == 3 => {
+                // The structured operator copies the addend into the result
+                // dtype before CUDA handles a product with no summands.
+                let value = ops::to_dtype::call(&old, out.dtype(), false, false, None)?;
+                ops::mul_out::call(&value, &wrapped_scalar_tensor(beta)?, out)?
+            }
             Some((old, beta)) => ops::mul_out::call(&old, &wrapped_scalar_tensor(beta)?, out)?,
             None => ops::zero_::call(out)?,
         };

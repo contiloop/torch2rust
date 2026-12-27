@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Several GPUs of NVIDIA: which ones a program sees, copies between them, and training on another one than the
+first. A machine needs two for most of it."""
+
+import json
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import torch
+import torch2rust
+from compare import MODULES
+from examples import example, network, optimizer_of
+
+HAS_ONE = torch.cuda.is_available() and torch2rust.cuda.is_available()
+one_gpu = pytest.mark.skipif(not HAS_ONE, reason="there is no GPU of NVIDIA, or it is not switched on")
+two_gpus = pytest.mark.skipif(not HAS_ONE or torch.cuda.device_count() < 2, reason="there are not two GPUs of NVIDIA")
+
+VISIBLE = """
+import json, sys
+import torch, torch2rust
+
+def look(m):
+    count = m.cuda.device_count()
+    # A driver that was asked once keeps its answer, so the count comes first.
+    return [count, m.cuda.is_available(), [m.cuda.get_device_properties(i).name for i in range(count)]]
+
+result = [look(m) for m in (torch, torch2rust)]
+# Memory that torch2rust takes from its first GPU is missing on the first one of PyTorch.
+if result[1][0]:
+    free = [torch.cuda.mem_get_info(i)[0] for i in range(result[0][0])]
+    x = torch2rust.zeros(1 << 28, device="cuda:0")
+    torch2rust.cuda.synchronize()
+    after = [torch.cuda.mem_get_info(i)[0] for i in range(result[0][0])]
+    lost = [a - b for a, b in zip(free, after)]
+    result.append(lost.index(max(lost)))
+print(json.dumps(result))
+"""
+
+
+@one_gpu
+@pytest.mark.parametrize("visible", ["0", "1", "0,1", "1,0", "", "-1", "0,-1,1", "7", "0,7,1"])
+def test_visible_devices(visible):
+    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": visible}
+    done = subprocess.run([sys.executable, "-c", VISIBLE], env=environment, capture_output=True, text=True, timeout=240, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    expected, actual, *first = json.loads(done.stdout.splitlines()[-1])
+    assert actual == expected
+    assert first in ([], [0])
+
+
+@two_gpus
+def test_the_current_device_decides_where_tensors_go(m):
+    assert m.cuda.current_device() == 0
+    with m.cuda.device(1):
+        assert m.cuda.current_device() == 1
+        x = m.arange(4.0, device="cuda")
+        assert str(x.device) == str(m.ones(2).cuda().device) == "cuda:1"
+        with m.cuda.device("cuda:0"):
+            assert str(m.ones(1, device="cuda").device) == "cuda:0"
+        assert m.cuda.current_device() == 1
+        # Results stay with their arguments.
+        assert str((x + 1).device) == str(m.zeros_like(x).device) == "cuda:1"
+    with pytest.raises(KeyError), m.cuda.device(1):
+        raise KeyError
+    assert m.cuda.current_device() == 0
+    assert str((x * 2).sum().device) == "cuda:1"
+    with m.cuda.device_of(x):
+        assert m.cuda.current_device() == 1
+    with pytest.raises((RuntimeError, AssertionError)):
+        m.cuda.set_device(m.cuda.device_count())
+
+
+@two_gpus
+def test_tensors_on_two_devices_are_an_error(m):
+    a, b = m.ones(3, 3, device="cuda:0"), m.ones(3, 3, device="cuda:1")
+    calls = [
+        lambda: a + b, lambda: a @ b, lambda: m.cat([a, b]), lambda: a.add_(b), lambda: m.where(a > 0, a, b),
+        lambda: m.nn.functional.linear(a, b), lambda: m.nn.functional.mse_loss(a, b),
+        lambda: a.index_select(0, m.tensor([1], device="cuda:1")),
+        lambda: m.nn.Linear(3, 3).to("cuda:1")(a),
+    ]  # fmt: skip
+    for call in calls:
+        with pytest.raises(RuntimeError):
+            call()
+    assert a.tolist() == b.tolist()
+
+
+@two_gpus
+@pytest.mark.parametrize("dtype", ["bool", "uint8", "int16", "int64", "float16", "bfloat16", "float32", "float64", "complex64", "complex128"])
+def test_copies_between_devices(dtype):
+    def run(m):
+        x = m.arange(24).reshape(2, 3, 4).to(getattr(m, dtype))
+        first = x.to("cuda:0")
+        views = [first, first.transpose(0, 2), first[:, 1:, ::2], first[0, 0, 0], first[:, :0], first[:1].expand(3, 3, 4)]
+        moved = [view.to("cuda:1") for view in views]
+        assert all(str(y.device) == "cuda:1" for y in moved)
+        # Into a part of a tensor, with another type.
+        target = m.zeros(4, 3, 4, dtype=m.float32 if not x.is_complex() else m.complex64, device="cuda:1")
+        target[1::2].copy_(first)
+        back = [y.to("cuda:0") for y in moved] + [target.cpu()]
+        return [[list(y.shape), list(y.stride()), y.cpu().tolist()] for y in (*moved, *back)]
+
+    assert run(torch2rust) == run(torch)
+
+
+@two_gpus
+def test_a_gradient_goes_back_to_the_device_of_its_leaf(m):
+    x = m.arange(6.0, device="cuda:0", requires_grad=True)
+    w = m.ones(6, device="cuda:1", requires_grad=True)
+    ((x * 2).to("cuda:1") * w).sum().backward()
+    assert str(x.grad.device) == "cuda:0" and x.grad.tolist() == [2.0] * 6
+    assert str(w.grad.device) == "cuda:1" and w.grad.tolist() == [0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
+
+
+@two_gpus
+def test_each_device_has_its_own_random_numbers_and_memory(m):
+    m.cuda.manual_seed_all(5)
+    state = m.cuda.get_rng_state(0)
+    a = m.rand(4, device="cuda:1").tolist()
+    assert m.cuda.get_rng_state(0).tolist() == state.tolist()
+    m.cuda.manual_seed_all(5)
+    m.rand(100, device="cuda:0")
+    assert m.rand(4, device="cuda:1").tolist() == a
+    before = [m.cuda.memory_allocated(i) for i in range(2)]
+    x = m.zeros(1 << 20, device="cuda:1")
+    after = [m.cuda.memory_allocated(i) for i in range(2)]
+    assert after[0] == before[0] and after[1] - before[1] == x.numel() * 4
+
+
+@two_gpus
+@pytest.mark.parametrize("name, steps", [("mnist_mlp", 20), ("char_gpt", 6)])
+def test_training_on_the_second_device(name, steps):
+    results = []
+    for module in MODULES:
+        program = example(name, module)
+        module.manual_seed(0)
+        used = module.cuda.memory_allocated(0)
+        if name == "char_gpt":
+            model = program.GPT(65).to("cuda:1")
+            data = module.randint(65, (steps, program.BATCH_SIZE, program.CONTEXT + 1))
+            batches = [(x[:, :-1], x[:, 1:]) for x in data]
+        else:
+            model = network(name, module).to("cuda:1")
+            batches = [(module.randn(64, 1, 28, 28), module.randint(10, (64,))) for _ in range(steps)]
+        optimizer = optimizer_of(name, model, module)
+        losses = [program.train_step(model, optimizer, x.to("cuda:1"), y.to("cuda:1")) for x, y in batches]
+        assert all(str(p.device) == "cuda:1" == str(p.grad.device) for p in model.parameters())
+        assert module.cuda.memory_allocated(0) == used
+        results.append([loss.item() for loss in losses])
+    np.testing.assert_allclose(results[1], results[0], rtol=1e-3)

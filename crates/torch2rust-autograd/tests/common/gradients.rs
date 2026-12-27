@@ -102,6 +102,10 @@ fn has_same_nodes(call: &Value, device: Device) -> bool {
         // The original has a kernel for all of it only on CUDA.
         return false;
     }
+    if device.is_cuda() && call["op"].as_str().unwrap().contains("batch_norm") {
+        // The original has another operator there if cuDNN can compute it.
+        return false;
+    }
     // The first has a formula of its own here, which needs no look at the elements. The second has none,
     // and the original numbers its results without those that nobody wants.
     // Here the third uses the gradients of a convolution and no transposed ones.
@@ -362,7 +366,12 @@ fn check(
     let (leaves, results) = succeed("forward", forward(call, device))?;
     let grads = second(&leaves, results);
     let expected_second = &expected["second"];
-    if has_no_second_reference(call) {
+    // Of the kernels for an attention on CUDA, PyTorch chooses one without a second derivative. The other
+    // way to compute it, which `_scaled_dot_product_attention_math` is, has one.
+    let lacks_second = expected_second["message"]
+        .as_str()
+        .is_some_and(|text| text.contains("flash_attention_backward is not implemented"));
+    if has_no_second_reference(call) || lacks_second {
         return succeed("second", grads).map(drop);
     }
     if expected_second["error"].is_string() {
@@ -435,22 +444,28 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
     assert_eq!(calls.len(), expected.len());
     let mut wrong: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     let (mut skipped, mut failed) = (0, 0);
+    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut leave_out = |call: &Value, reason: &str| {
+        if setting.device().is_cuda() {
+            println!("left out, {reason}: {call}");
+            *reasons.entry(reason.to_owned()).or_default() += 1;
+        }
+    };
     for (call, expected) in calls.iter().zip(&expected) {
-        let is_known = known_difference(call, expected).is_some()
-            || setting.known_difference(call, expected).is_some();
         // The suite finds the variants by itself, and so also those that nobody selected.
-        if is_known || (case.name == "variants" && !exists(call)) {
-            if setting.device().is_cuda() {
-                println!("not supported yet: {call}");
-            }
+        let missing = (case.name == "variants" && !exists(call))
+            .then_some("torch2rust does not have the operator yet");
+        let known = expected["skipped"].as_str();
+        let known = known.or_else(|| known_difference(call, expected));
+        let known = known.or_else(|| setting.known_difference(call, expected)).or(missing);
+        if let Some(reason) = known {
+            leave_out(call, reason);
             skipped += 1;
             continue;
         }
         let Err(why) = check(case, call, expected, setting) else { continue };
         if why.error.as_ref().is_some_and(|error| setting.accepts(call, error)) {
-            if setting.device().is_cuda() {
-                println!("not supported yet: {call}");
-            }
+            leave_out(call, "torch2rust has no kernel for GPUs yet");
             skipped += 1;
             continue;
         }
@@ -466,6 +481,9 @@ pub fn compare(case: &Case, setting: &dyn Setting) {
             .push(format!("    {}{error}\n      {call}\n      {expected}", why.what));
     }
     println!("{}: {} calls, {skipped} skipped, {failed} wrong", case.name, calls.len());
+    for (reason, count) in reasons {
+        println!("  {count} left out: {reason}");
+    }
     if !wrong.is_empty() {
         let mut text = String::new();
         for ((op, stage), examples) in &wrong {

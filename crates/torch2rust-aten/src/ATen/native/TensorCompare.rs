@@ -150,6 +150,14 @@ pub fn minmax_out(
         ops::zero_::call(indices)?;
         return Ok(());
     }
+    // One loop writes both results there.
+    torch_check!(
+        !self_.device().is_cuda() || values.strides() == indices.strides(),
+        "reduce_op(): expected both outputs to have same strides, but output1 has {:?} and output2 \
+         has {:?}",
+        values.strides(),
+        indices.strides()
+    );
     kernel(self_, dim, keepdim, values, indices)
 }
 

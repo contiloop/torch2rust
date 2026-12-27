@@ -27,6 +27,12 @@ fn factors(input: &Tensor, p: f64, train: bool) -> Result<Option<Tensor>> {
 }
 
 pub fn dropout(input: &Tensor, p: f64, train: bool) -> Result<Tensor> {
+    if input.device().is_cuda() && train && p > 0.0 && p < 1.0 && input.numel() > 0 {
+        torch2rust_c10::torch_check_not_implemented!(
+            input.dtype().is_floating_type(),
+            "fused_dropout not implemented for {}", input.dtype()
+        );
+    }
     match factors(input, p, train)? {
         Some(factors) => ops::mul::call(input, &factors),
         None => Ok(input.shallow_clone()),

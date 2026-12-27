@@ -193,6 +193,11 @@ fn use_fused_kernel(
         return Ok(false);
     }
     let [q, k, v] = [query.sizes(), key.sizes(), value.sizes()];
+    // CUDA efficient attention has no double kernel. The math path returns
+    // contiguous results and supports second derivatives.
+    if device.is_cuda() && query.dtype() == ScalarType::Double {
+        return Ok(false);
+    }
     // CUDA efficient attention requires 128-bit aligned head widths.
     if device.is_cuda() && q[3] % (16 / query.dtype().element_size() as i64) != 0 {
         return Ok(false);
@@ -242,20 +247,28 @@ pub fn scaled_dot_product_attention(
             tensors[1..].iter().try_fold(query.try_sum()?, |sum, x| sum.try_add(&x.try_sum()?))?;
         return out.try_add(&sum.try_mul_scalar(0)?);
     }
-    let is_fused =
-        use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
+    let cuda_layout = query.device().is_cuda()
+        && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?;
+    let is_fused = !(cuda_layout && dropout_p < 0.0)
+        && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
     let mask = mask.as_ref();
     if !is_fused {
+        // The CUDA kernel thresholds uniform numbers, then divides by the
+        // keep probability. At p=1 the discarded weights are 0/0.
+        let p = if cuda_layout { dropout_p.clamp(0.0, 1.0) } else { dropout_p };
         let result = ops::_scaled_dot_product_attention_math::call(
-            query, key, value, mask, dropout_p, is_causal, None, scale, enable_gqa,
+            query, key, value, mask, p, is_causal, None, scale, enable_gqa,
         )?
         .0;
         // The CUDA efficient kernel also accepts broadcast masks and dropout.
         // Preserve its layout when the arithmetic is decomposed.
-        if query.device().is_cuda()
-            && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?
-        {
+        if cuda_layout {
+            let result = if dropout_p < 0.0 || dropout_p == 1.0 {
+                result.try_mul_scalar(1.0 / (1.0 - dropout_p))?
+            } else {
+                result
+            };
             let transposed = ops::transpose::call(&result, 1, 2)?;
             let dense =
                 ops::contiguous::call(&transposed, torch2rust_c10::MemoryFormat::Contiguous)?;
@@ -535,7 +548,7 @@ pub fn efficient_attention(
     let mask = expand_mask(attn_bias, query, key, EFFICIENT)?;
     let scale = calculate_scale(query, scale)?;
     let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
-    let output = if query.device().is_cuda() {
+    let output = if query.device().is_cuda() && !query.dtype().is_reduced_floating_type() {
         empty_transposed(&query.sizes(), query)?
     } else {
         ops::empty_like::call(query, None, None, None, None, None)?

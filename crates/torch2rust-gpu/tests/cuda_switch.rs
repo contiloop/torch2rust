@@ -285,3 +285,17 @@ mod with_the_feature {
         assert_silent(&output);
     }
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn hiding_all_devices_disables_cuda() {
+    let Some(output) =
+        alone("hiding_all_devices_disables_cuda", &[(SWITCH, "1"), ("CUDA_VISIBLE_DEVICES", "")])
+    else {
+        assert!(!cuda::is_available());
+        assert_eq!(cuda::device_count(), 0);
+        assert!(!cuda::is_initialized());
+        return;
+    };
+    assert_silent(&output);
+}

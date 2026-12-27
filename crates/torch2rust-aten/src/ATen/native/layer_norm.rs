@@ -81,11 +81,21 @@ pub fn native_layer_norm(
     eps: f64,
     kernel: impl FnOnce(&NormInputs, &Tensor, &Tensor, &Tensor) -> Result<()>,
 ) -> Result<(Tensor, Tensor, Tensor)> {
-    let is_mixed = check_mixed_data_type(input, [weight, bias])?;
     let sizes = check_layer_norm_inputs(input, normalized_shape, weight, bias)?;
-    let dtype = if is_mixed { ScalarType::Float } else { input.dtype() };
-    check_type(weight, dtype)?;
-    check_type(bias, dtype)?;
+    let dtype = if input.device().is_cuda() {
+        // CUDA dispatches only when at least one row exists.
+        if sizes.0 > 0 {
+            check_type(weight, input.dtype())?;
+            check_type(bias, input.dtype())?;
+        }
+        super::normalization::statistics_type(input)
+    } else {
+        let mixed = check_mixed_data_type(input, [weight, bias])?;
+        let dtype = if mixed { ScalarType::Float } else { input.dtype() };
+        check_type(weight, dtype)?;
+        check_type(bias, dtype)?;
+        dtype
+    };
     let x = contiguous(input)?;
     let (weight, bias) = (optional_contiguous(weight)?, optional_contiguous(bias)?);
     let (weight, bias) = (weight.as_ref(), bias.as_ref());
@@ -129,7 +139,8 @@ pub fn native_layer_norm_backward(
     };
     // CUDA skips dispatch when the normalized dimension is empty.
     if !grads.is_empty() && !(input.device().is_cuda() && sizes.1 == 0) {
-        compute_grads([grad_out, input, mean, rstd], weight, groups(sizes), &grads, kernel)?;
+        let stats = super::normalization::statistics_type(input);
+        compute_grads([grad_out, input, mean, rstd], weight, groups(sizes), stats, &grads, kernel)?;
     }
     Ok(grads.into_tuple())
 }

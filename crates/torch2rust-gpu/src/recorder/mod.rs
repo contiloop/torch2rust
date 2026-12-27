@@ -403,6 +403,7 @@ fn record_double() {
     let z = numbers(&[33, 3]).to(ScalarType::Double);
     for result in [
         ops::exp::call(&x),
+        ops::gelu::call(&x, "tanh"),
         ops::add_scalar::call(&x, 1.00000000001.into(), 1.into()),
         ops::mm::call(&x, &y),
         ops::mm::call(&x, &z),
@@ -506,6 +507,11 @@ fn defined_kernels() -> BTreeSet<(String, Option<String>)> {
 /// prepares tensors for them, and joined commands.
 const NOT_ON_CUDA: &[&str] = &[
     "Attention",
+    // Metal saves a buffer for log sigmoid. CUDA recomputes the derivative.
+    "LogSigmoid",
+    "Activation::LogSigmoidBackward",
+    // Only Metal uses this truncation for signed 64-bit integers.
+    "IntBinary::DivTrunc",
     // Metal defines Boolean shifts and remainders. CUDA rejects them.
     "Bits::BoolLeft",
     "IntBinary::BoolRemainder",
@@ -626,7 +632,11 @@ fn record_complex() -> Result<()> {
         ops::pow_tensor_tensor::call(&x, &y)?;
         ops::sigmoid_backward::call(&x, &y)?;
         ops::tanh_backward::call(&x, &y)?;
-        ops::scatter_with_reduce::call(&x, 0, &index, &y, "multiply")?;
+        ops::scatter::call(&x, 0, &index, &y)?;
+        // ScatterGatherKernel.cu includes complex types for assignment, but
+        // dispatches multiplication with AT_DISPATCH_ALL_TYPES_AND2(Half, BFloat16).
+        let product = ops::scatter_with_reduce::call(&x, 0, &index, &y, "multiply");
+        assert_eq!(product.unwrap_err().kind(), torch2rust_c10::ErrorKind::NotImplemented);
         ops::index_add::call(&x, 0, &index, &y, 1.into())?;
         ops::prod::call(&x, None)?;
         if dtype != ScalarType::ComplexHalf {

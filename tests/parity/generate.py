@@ -91,7 +91,12 @@ def main():
     records = []
     module = importlib.import_module(f"suites.{suite}")
     cases = module.cases(cpu=True) if suite == "aten_ops" else module.cases()
+    # In a source checkout, generate the same arguments in the same order as
+    # the full suite. Only start CUDA workers for the requested family.
+    family = os.environ.get("TORCH2RUST_TEST_FAMILY") if suite.startswith("gpu_") else None
     for case in cases:
+        if family and os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1" and case.name != family:
+            continue
         assert isinstance(case, Case)
         records.append(run(case, blob))
     names = [record["name"] for record in records]
@@ -108,3 +113,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if os.environ.get("TORCH2RUST_EXPERIMENTAL_CUDA") == "1":
+        # The threads of PyTorch for the backward pass on CUDA can abort a process that ends on its own.
+        sys.stdout.flush()
+        os._exit(0)

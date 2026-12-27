@@ -114,8 +114,9 @@ operations! {
         MetalFloor => metal_int_floor(a,b),
         MetalLongFloor => metal_long_floor(a,b),
         MetalTrunc => metal_int_trunc(a,b),
-        DivFloor => int_div_floor(a, b),
         DivTrunc => int_div_trunc(a, b),
+        DivTruncCuda => int_div_trunc_cuda(a, b),
+        DivFloorCuda => int_div_floor_cuda(a, b),
         Pow => int_pow(a, b),
     }
 }
@@ -309,6 +310,24 @@ fn int_div_floor<I: Int>(a: I, b: I) -> I {
     quotient - I::cast_from(is_below)
 }
 
+/// PyTorch does not catch a division by zero, and an NVIDIA GPU gives a number of ones then.
+#[cube]
+fn int_div_trunc_cuda<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let is_zero = b == zero;
+    let divisor = select(is_zero, I::from_int(1), b);
+    select(is_zero, zero - divisor, a / divisor)
+}
+
+/// By zero, signed numbers give 0 and unsigned ones a number of ones.
+#[cube]
+fn int_div_floor_cuda<I: Int>(a: I, b: I) -> I {
+    let zero = I::from_int(0);
+    let by_zero = int_div_trunc_cuda::<I>(a, b);
+    let by_zero = select(by_zero < zero, zero, by_zero);
+    select(b == zero, by_zero, int_div_floor::<I>(a, b))
+}
+
 /// The function of Metal needs help with negative bases.
 #[cube]
 fn pow<F: Float>(base: F, exponent: F) -> F {
@@ -450,8 +469,11 @@ impl Operation for Scaled {
 
 /// `a + alpha * b`. For `sub`, `alpha` is negated.
 pub(crate) fn add_kernel(iter: &TensorIterator, alpha: Scalar) -> Result<()> {
-    // The shape function has looked at the type of the output, which can be another one here.
-    alpha_check(iter.common_dtype(), alpha)?;
+    // The shape function has looked at the type of the output, which can be another one here. CUDA
+    // converts `alpha` to the type of the sum then.
+    if !iter.common_device().is_cuda() {
+        alpha_check(iter.common_dtype(), alpha)?;
+    }
     if iter.common_dtype().is_complex_type() && !alpha.equal(1.0) && !alpha.equal(-1.0) {
         return super::complex::pointwise(iter, super::complex::Op::Scaled, Some(alpha));
     }
@@ -564,12 +586,24 @@ pub(crate) fn div_mode_kernel(iter: &TensorIterator, mode: RoundingMode) -> Resu
         (RoundingMode::True, _) => real_binary_kernel(iter, RealBinary::Div),
         (RoundingMode::Floor, true) => elementwise(iter, compute, RealBinary::DivFloor, &[]),
         (RoundingMode::Trunc, true) => elementwise(iter, compute, RealBinary::DivTrunc, &[]),
-        (RoundingMode::Floor, false) => elementwise(iter, compute, IntBinary::DivFloor, &[]),
-        (RoundingMode::Trunc, false) => elementwise(iter, compute, IntBinary::DivTrunc, &[]),
+        (RoundingMode::Floor, false) => elementwise(iter, compute, IntBinary::DivFloorCuda, &[]),
+        (RoundingMode::Trunc, false) => {
+            let op = if iter.device(0).is_cuda() {
+                IntBinary::DivTruncCuda
+            } else {
+                IntBinary::DivTrunc
+            };
+            elementwise(iter, compute, op, &[])
+        }
     }
 }
 
 pub(crate) fn pow_kernel(iter: &TensorIterator) -> Result<()> {
+    torch2rust_c10::torch_check_not_implemented!(
+        !(iter.common_device().is_cuda()
+            && iter.common_dtype() == torch2rust_c10::ScalarType::Bool),
+        "pow_cuda not implemented for Bool"
+    );
     if iter.common_dtype().is_complex_type() {
         return super::complex::pointwise(iter, super::complex::Op::Pow, None);
     }

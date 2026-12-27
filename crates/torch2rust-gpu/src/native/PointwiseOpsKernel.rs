@@ -131,6 +131,8 @@ pub(crate) fn fill_kernel(iter: &TensorIterator, value: Scalar) -> Result<()> {
     if iter.dtype(0).is_complex_type() {
         return pointwise(iter, Op::Fill, Some(value));
     }
+    // An integer cannot be infinite or NaN.
+    checked(value, iter.dtype(0))?;
     let elem = Elem::stored(iter.dtype(0), "fill_")?;
     elementwise(iter, passing_type(elem), Identity, &[value])
 }

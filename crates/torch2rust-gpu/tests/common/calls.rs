@@ -64,6 +64,75 @@ fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
     })
 }
 
+/// Why a call is not compared with PyTorch on `cuda`, whatever torch2rust returns.
+fn difference_on_cuda(call: &Value, expected: &Value) -> Option<&'static str> {
+    let name = call["op"].as_str().unwrap().split('.').next().unwrap().trim_end_matches('_');
+    let is_error = expected.get("error").is_some();
+    if NOT_ON_GPU.contains(&name) {
+        return Some("torch2rust has no kernel for GPUs yet");
+    }
+    match name {
+        "group_norm" | "native_group_norm" | "native_group_norm_backward" | "native_batch_norm"
+            if expected["message"] == "CUDA error: invalid configuration argument"
+                && call["args"]["input"]["size"]
+                    .as_array()
+                    .is_some_and(|s| s.contains(&json!(0))) =>
+        {
+            Some("PyTorch starts no threads for an input without elements, which is an error")
+        }
+        "rand_like" | "randn_like" | "dropout" if !is_error => Some("random numbers"),
+        "scaled_dot_product_attention" if !is_error => {
+            let p = call["args"]["dropout_p"].as_f64().unwrap_or(0.0);
+            (p > 0.0 && p < 1.0).then_some("random numbers")
+        }
+        "empty_like" | "new_empty" if !is_error => Some("the elements are not set"),
+        // `max_elementwise_cuda` compares the numbers after it has converted them to the type of the
+        // output. So the smaller one of -8 and 1 is 1 in `uint8`. The CPU of PyTorch compares first.
+        "maximum" | "minimum" | "max" | "min"
+            if !is_error && is_integer(&call["args"]["out"]) && is_narrower(call) =>
+        {
+            Some("PyTorch compares the numbers in the type of the output, in which they are others")
+        }
+        _ => None,
+    }
+}
+
+fn is_integer(tensor: &Value) -> bool {
+    tensor["dtype"].as_str().is_some_and(|dtype| dtype.contains("int"))
+}
+
+/// Whether two integers are compared for an output of a smaller type.
+fn is_narrower(call: &Value) -> bool {
+    let bits = |name: &str| -> Option<u32> {
+        let dtype = call["args"][name]["dtype"].as_str()?;
+        if dtype == "bool" { Some(1) } else { dtype.rsplit("int").next()?.parse().ok() }
+    };
+    match (bits("self"), bits("other"), bits("out")) {
+        (Some(a), Some(b), Some(out)) => a.max(b) > out,
+        _ => false,
+    }
+}
+
+/// Why a result of `cuda` that differs is right as well.
+fn is_undefined_on_cuda(call: &Value, actual: &Value, expected: &Value) -> Option<&'static str> {
+    let is_shared = |output: &Value| {
+        let owner = output["alias"].as_str().unwrap_or("");
+        owner == "self" || !call["args"][owner]["shares"].is_null()
+    };
+    if expected.get("error").is_some()
+        || !expected["results"].as_array().unwrap().iter().any(is_shared)
+        || !has_partial_overlap(call, expected)
+    {
+        return None;
+    }
+    match actual["message"].as_str() {
+        None => Some("an output overlaps an input, and the order of the threads decides"),
+        Some(message) => message
+            .contains("single memory location")
+            .then_some("an output overlaps an input, which is an error in torch2rust"),
+    }
+}
+
 /// The calls with all tensors on this GPU.
 pub struct Gpu(pub Device);
 
@@ -73,22 +142,12 @@ impl Setting for Gpu {
     }
 
     fn is_known_difference(&self, _family: &str, call: &Value, expected: &Value) -> bool {
+        if self.0.is_cuda() {
+            return difference_on_cuda(call, expected).is_some();
+        }
         let op = call["op"].as_str().unwrap();
         let name = op.split('.').next().unwrap();
         if NOT_ON_GPU.contains(&name.trim_end_matches('_')) || gives_nan_for_a_causal_mask(call) {
-            return true;
-        }
-        if self.0.is_cuda()
-            && matches!(
-                name,
-                "group_norm"
-                    | "native_group_norm"
-                    | "native_group_norm_backward"
-                    | "native_batch_norm"
-            )
-            && expected["message"] == "CUDA error: invalid configuration argument"
-            && call["args"]["input"]["size"].as_array().is_some_and(|s| s.contains(&json!(0)))
-        {
             return true;
         }
         match name.trim_end_matches('_') {
@@ -124,7 +183,7 @@ impl Setting for Gpu {
         }
         // CPU and MPS exceptions below cannot excuse a disagreement with CUDA itself.
         if self.0.is_cuda() {
-            return false;
+            return is_undefined_on_cuda(call, actual, expected).is_some();
         }
         // The reference found the index before it wrote anything.
         let message = expected["message"].as_str().unwrap_or("");
@@ -208,6 +267,11 @@ impl Setting for Gpu {
             "_softmax_backward_data.out" => differs_on_gpus,
             _ => false,
         }
+    }
+
+    fn reason(&self, call: &Value, actual: Option<&Value>, expected: &Value) -> &'static str {
+        let undefined = |actual| is_undefined_on_cuda(call, actual, expected);
+        difference_on_cuda(call, expected).or(actual.and_then(undefined)).unwrap_or("float64")
     }
 
     fn synchronize(&self) -> torch2rust_c10::Result<()> {
