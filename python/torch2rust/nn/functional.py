@@ -24,6 +24,7 @@ from .._C._nn_functional import (
     mse_loss,
     multi_head_attention_forward,
     nll_loss,
+    normalize,
     relu,
     rrelu,
     sigmoid,

@@ -88,6 +88,44 @@ functions! {
 
 // Normalization.
 
+/// Optional arguments of [`normalize`].
+#[derive(Debug, Clone, Copy)]
+pub struct NormalizeOpts<'a> {
+    /// Order of the vector norm.
+    pub p: f64,
+    /// Axes of each vector. An empty slice selects all axes.
+    pub dim: &'a [i64],
+    /// Lower bound on the denominator.
+    pub eps: f64,
+    /// Destination for division. This form does not support autograd.
+    pub out: Option<&'a Tensor>,
+}
+
+impl Default for NormalizeOpts<'_> {
+    fn default() -> Self {
+        Self { p: 2.0, dim: &[1], eps: 1e-12, out: None }
+    }
+}
+
+functions! {
+    /// Divides each vector by its p-norm clamped from below by `eps`.
+    fn normalize, try_normalize, normalize_opts, try_normalize_opts(
+        input: &Tensor; opts: NormalizeOpts
+    ) {
+        let NormalizeOpts { p, dim, eps, out } = opts;
+        let norm = ops::linalg_vector_norm::call(input, p.into(), Some(dim), true, None)?;
+        let denom = match out {
+            None => ops::clamp_min::call(&norm, eps.into())?,
+            Some(_) => ops::clamp_min_::call(&norm, eps.into())?,
+        };
+        let denom = ops::expand_as::call(&denom, input)?;
+        match out {
+            None => ops::div::call(input, &denom),
+            Some(out) => ops::div_out::call(input, &denom, out),
+        }
+    }
+}
+
 /// Optional arguments of [`batch_norm`].
 #[derive(Debug, Clone, Copy)]
 pub struct BatchNormOpts<'a> {
