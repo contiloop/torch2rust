@@ -154,7 +154,35 @@ def cases():
     for dtype in FLOATS:
         yield steps("Adafactor", [{"params": [0, 1, 2, 5], "maximize": True}], dtype, late=late)
         yield steps("Muon", [{"params": [0, 5], "momentum": 0.8}], dtype)
+    for search in (None, "strong_wolfe"):
+        args = dict(lr=4.0 if search else 0.25, max_iter=3, history_size=3, line_search_fn=search)
+        yield Case(f"LBFGS {search}", "lbfgs", lambda args=args: lbfgs_steps(args), args=args)
     yield from errors()
+
+
+def lbfgs_steps(args):
+    p = torch.tensor([1.25, -0.75], dtype=torch.float64, requires_grad=True)
+    opt = torch.optim.LBFGS([p], **args)
+    results = []
+    calls = 0
+
+    def closure():
+        nonlocal calls
+        calls += 1
+        opt.zero_grad()
+        loss = p[0].square() + 3 * p[1].square()
+        loss.backward()
+        return loss.detach()
+
+    for i in range(12):
+        loss = opt.step(closure)
+        state = opt.state[p]
+        results.extend([loss, p.detach().clone(), torch.tensor([calls, state["func_evals"], state["n_iter"]])])
+        if i == 5:
+            saved = opt.state_dict()
+            opt = torch.optim.LBFGS([p])
+            opt.load_state_dict(saved)
+    return results
 
 
 def reduced_steps(device):

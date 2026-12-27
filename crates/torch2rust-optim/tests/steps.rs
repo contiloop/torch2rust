@@ -315,3 +315,54 @@ fn an_optimizer_stays_valid_when_its_model_moves() {
         assert!(model.weight.grad().is_none());
     }
 }
+
+#[test]
+fn lbfgs_repeats_the_closure_and_restores_history() {
+    use torch2rust_optim::{LBFGS, LBFGSOpts};
+    let _turn = turn();
+    let suite = Suite::load("optim_steps");
+    let mut compared = 0;
+    for case in suite.cases.iter().filter(|case| case.op == "lbfgs") {
+        let args = &case.args;
+        let opts = LBFGSOpts {
+            lr: args["lr"].as_f64().unwrap(),
+            max_iter: args["max_iter"].as_i64().unwrap(),
+            history_size: args["history_size"].as_u64().unwrap() as usize,
+            line_search_fn: args["line_search_fn"].as_str().map(str::to_owned),
+            ..Default::default()
+        };
+        let p = Tensor::from_slice(&[1.25_f64, -0.75], [2]).requires_grad_();
+        let mut opt = LBFGS::new([&p], opts);
+        let mut calls = 0i64;
+        assert_eq!(case.outputs.len(), 36);
+        for (i, expected) in case.outputs.chunks_exact(3).enumerate() {
+            let loss = opt.step(|| {
+                calls += 1;
+                p.set_grad(None);
+                let loss = &p.select(0, 0).square() + &(&p.select(0, 1).square() * 3.0);
+                loss.backward();
+                loss
+            });
+            let saved = opt.state_dict();
+            let state = &saved["state"][0];
+            let counts = Tensor::from_slice(
+                &[calls, state["func_evals"].to_int(), state["n_iter"].to_int()],
+                [3],
+            );
+            for (actual, reference) in [&loss, &p, &counts].into_iter().zip(expected) {
+                assert_close(
+                    &format!("{} step {i}", case.name),
+                    actual,
+                    reference,
+                    tolerance(p.device(), &reference.dtype),
+                );
+            }
+            if i == 5 {
+                opt = LBFGS::new([&p], LBFGSOpts::default());
+                opt.load_state_dict(&saved);
+            }
+        }
+        compared += 1;
+    }
+    assert_eq!(compared, 2);
+}
