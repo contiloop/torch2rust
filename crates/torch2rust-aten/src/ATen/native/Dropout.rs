@@ -80,7 +80,7 @@ pub fn native_dropout(input: &Tensor, p: f64, train: Option<bool>) -> Result<(Te
 
 pub fn native_dropout_backward(grad: &Tensor, mask: &Tensor, scale: f64) -> Result<Tensor> {
     torch_check!(
-        grad.is_cpu() || mask.dtype() == ScalarType::Bool,
+        !grad.device().is_cuda() || mask.dtype() == ScalarType::Bool,
         "Mask should be Bool Scalar Type"
     );
     ops::mul_scalar::call(&ops::mul::call(grad, mask)?, scale.into())
