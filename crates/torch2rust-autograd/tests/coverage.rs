@@ -189,6 +189,9 @@ fn complex_gradients() -> BTreeSet<String> {
         let apply = |x: &Tensor| {
             let z = ops::view_as_complex::call(x).unwrap();
             let result = match case.op.as_str() {
+                "_fft_r2c" => ops::_fft_r2c::call(x, &[0, 1], 1, true).unwrap(),
+                "_fft_c2c" => ops::_fft_c2c::call(&z, &[0], 2, false).unwrap(),
+                "_fft_c2r" => ops::_fft_c2r::call(&z, &[0], 1, 3).unwrap(),
                 "_conj" => z._conj(),
                 "_neg_view" => z._neg_view(),
                 "_conj_physical" => z._conj_physical(),

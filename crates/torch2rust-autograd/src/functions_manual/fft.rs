@@ -31,13 +31,8 @@ pub fn fft_r2c_backward(
     let complex_full_grad = if zero_length > 0 {
         let mut pad_shape = half_sizes.clone();
         pad_shape[last_dim as usize] = zero_length;
-        let zeros = ops::zeros::call(
-            &pad_shape,
-            Some(grad.dtype()),
-            None,
-            Some(grad.device()),
-            None,
-        )?;
+        let zeros =
+            ops::zeros::call(&pad_shape, Some(grad.dtype()), None, Some(grad.device()), None)?;
         ops::cat::call(&[grad.shallow_clone(), zeros], last_dim)?
     } else {
         grad.shallow_clone()

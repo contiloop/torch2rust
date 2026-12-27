@@ -323,13 +323,7 @@ impl<T: FftFloat> MixedRadixPlan<T> {
 
     /// Executes the mixed-radix FFT on `re_a/im_a[..n]` using `re_b/im_b[..n]` as ping-pong buffer.
     /// Returns `true` if the final output resides in `(re_a, im_a)`, `false` if in `(re_b, im_b)`.
-    fn execute(
-        &self,
-        re_a: &mut [T],
-        im_a: &mut [T],
-        re_b: &mut [T],
-        im_b: &mut [T],
-    ) -> bool {
+    fn execute(&self, re_a: &mut [T], im_a: &mut [T], re_b: &mut [T], im_b: &mut [T]) -> bool {
         let n = self.n;
         let mut in_a = true;
         for stage in &self.stages {
@@ -596,7 +590,11 @@ impl<T: FftFloat> RealPlan<T> {
         }
 
         let in_a = self.half_plan.execute(scratch);
-        if in_a { (&scratch.re_a[..m], &scratch.im_a[..m]) } else { (&scratch.re_b[..m], &scratch.im_b[..m]) }
+        if in_a {
+            (&scratch.re_a[..m], &scratch.im_a[..m])
+        } else {
+            (&scratch.re_b[..m], &scratch.im_b[..m])
+        }
     }
 }
 

@@ -36,6 +36,7 @@ PROMISED = {
     "is_floating_point is_complex itemsize",
     "Generator": "manual_seed seed initial_seed get_state set_state device clone_state",
     "autograd": "backward grad no_grad enable_grad set_grad_enabled inference_mode",
+    "fft": "fft ifft rfft irfft hfft ihfft fft2 ifft2 rfft2 irfft2 hfft2 ihfft2 fftn ifftn rfftn irfftn hfftn ihfftn fftshift ifftshift fftfreq rfftfreq",
     "linalg": "vector_norm",
     "nn": "Module Parameter Buffer Sequential ModuleList ModuleDict Identity Flatten Linear Dropout ReLU GELU "
     "SiLU Sigmoid Tanh LeakyReLU Softmax LogSoftmax CrossEntropyLoss NLLLoss MSELoss BCEWithLogitsLoss L1Loss "

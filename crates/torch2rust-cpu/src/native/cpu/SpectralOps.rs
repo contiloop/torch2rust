@@ -9,8 +9,8 @@ use super::fft::{
 };
 use crate::engine::parallel_for;
 use std::sync::Arc;
-use torch2rust_aten::native::spectral_ops::FftNormMode;
 use torch2rust_aten::KernelOperands;
+use torch2rust_aten::native::spectral_ops::FftNormMode;
 use torch2rust_c10::{Complex, Result, ScalarType, torch_error};
 
 /// Grain size (in elements) above which batched lines are distributed across the thread pool.
@@ -677,7 +677,9 @@ pub fn fft_c2c_kernel(
     match operands.meta(1).dtype() {
         ScalarType::ComplexFloat => dispatch_c2c(operands, dims, norm, forward, get_plan_f32),
         ScalarType::ComplexDouble => dispatch_c2c(operands, dims, norm, forward, get_plan_f64),
-        dtype => Err(torch_error!(Runtime, "expected scalar type ComplexDouble but found {dtype:?}")),
+        dtype => {
+            Err(torch_error!(Runtime, "expected scalar type ComplexDouble but found {dtype:?}"))
+        }
     }
 }
 
@@ -711,6 +713,8 @@ pub fn fft_c2r_kernel(
         ScalarType::ComplexDouble => {
             dispatch_c2r(operands, dims, norm, last_dim_size, get_plan_f64, get_real_plan_f64)
         }
-        dtype => Err(torch_error!(Runtime, "expected scalar type ComplexDouble but found {dtype:?}")),
+        dtype => {
+            Err(torch_error!(Runtime, "expected scalar type ComplexDouble but found {dtype:?}"))
+        }
     }
 }

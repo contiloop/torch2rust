@@ -2,3 +2,4 @@
 aten 190 fft_core
 cpu 240 fft_cpu
 cpu 250 fft_lengths
+aten 1090 fft_public

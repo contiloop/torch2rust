@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial tools/autograd/gen_python_functions.py (missing: the modules fft and nested and sparse and special; `python/bindings.rs` writes the code)
+//   partial tools/autograd/gen_python_functions.py (missing: the modules nested and sparse; `python/bindings.rs` writes the code)
 //   ported  tools/autograd/deprecated.yaml
 
 //! Which operators Python has, in which module, and which overloads it tries in which order.
@@ -180,6 +180,7 @@ pub enum Module {
     Nn,
     /// `torch._C._linalg`, which `torch.linalg` uses.
     Linalg,
+    Fft,
     Special,
 }
 
@@ -191,6 +192,7 @@ impl Module {
             Module::Nn => f.python_module.as_deref() == Some("nn"),
             Module::Special => f.python_module.as_deref() == Some("special"),
             Module::Linalg => f.python_module.as_deref() == Some("linalg"),
+            Module::Fft => f.python_module.as_deref() == Some("fft"),
         }
     }
 }

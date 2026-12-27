@@ -367,6 +367,58 @@ pub mod special {
     };
 }
 
+/// Discrete Fourier transforms (`torch.fft`).
+pub mod fft {
+    pub use torch2rust_aten::functions::{
+        fft_fft as fft, fft_fft_opts as fft_opts, fft_fft2 as fft2, fft_fft2_opts as fft2_opts,
+        fft_fftfreq as fftfreq, fft_fftfreq_opts as fftfreq_opts, fft_fftn as fftn,
+        fft_fftn_opts as fftn_opts, fft_fftshift as fftshift, fft_fftshift_opts as fftshift_opts,
+        fft_hfft as hfft, fft_hfft_opts as hfft_opts, fft_hfft2 as hfft2,
+        fft_hfft2_opts as hfft2_opts, fft_hfftn as hfftn, fft_hfftn_opts as hfftn_opts,
+        fft_ifft as ifft, fft_ifft_opts as ifft_opts, fft_ifft2 as ifft2,
+        fft_ifft2_opts as ifft2_opts, fft_ifftn as ifftn, fft_ifftn_opts as ifftn_opts,
+        fft_ifftshift as ifftshift, fft_ifftshift_opts as ifftshift_opts, fft_ihfft as ihfft,
+        fft_ihfft_opts as ihfft_opts, fft_ihfft2 as ihfft2, fft_ihfft2_opts as ihfft2_opts,
+        fft_ihfftn as ihfftn, fft_ihfftn_opts as ihfftn_opts, fft_irfft as irfft,
+        fft_irfft_opts as irfft_opts, fft_irfft2 as irfft2, fft_irfft2_opts as irfft2_opts,
+        fft_irfftn as irfftn, fft_irfftn_opts as irfftn_opts, fft_rfft as rfft,
+        fft_rfft_opts as rfft_opts, fft_rfft2 as rfft2, fft_rfft2_opts as rfft2_opts,
+        fft_rfftfreq as rfftfreq, fft_rfftfreq_opts as rfftfreq_opts, fft_rfftn as rfftn,
+        fft_rfftn_opts as rfftn_opts, try_fft_fft as try_fft, try_fft_fft_opts as try_fft_opts,
+        try_fft_fft2 as try_fft2, try_fft_fft2_opts as try_fft2_opts,
+        try_fft_fftfreq as try_fftfreq, try_fft_fftfreq_opts as try_fftfreq_opts,
+        try_fft_fftn as try_fftn, try_fft_fftn_opts as try_fftn_opts,
+        try_fft_fftshift as try_fftshift, try_fft_fftshift_opts as try_fftshift_opts,
+        try_fft_hfft as try_hfft, try_fft_hfft_opts as try_hfft_opts, try_fft_hfft2 as try_hfft2,
+        try_fft_hfft2_opts as try_hfft2_opts, try_fft_hfftn as try_hfftn,
+        try_fft_hfftn_opts as try_hfftn_opts, try_fft_ifft as try_ifft,
+        try_fft_ifft_opts as try_ifft_opts, try_fft_ifft2 as try_ifft2,
+        try_fft_ifft2_opts as try_ifft2_opts, try_fft_ifftn as try_ifftn,
+        try_fft_ifftn_opts as try_ifftn_opts, try_fft_ifftshift as try_ifftshift,
+        try_fft_ifftshift_opts as try_ifftshift_opts, try_fft_ihfft as try_ihfft,
+        try_fft_ihfft_opts as try_ihfft_opts, try_fft_ihfft2 as try_ihfft2,
+        try_fft_ihfft2_opts as try_ihfft2_opts, try_fft_ihfftn as try_ihfftn,
+        try_fft_ihfftn_opts as try_ihfftn_opts, try_fft_irfft as try_irfft,
+        try_fft_irfft_opts as try_irfft_opts, try_fft_irfft2 as try_irfft2,
+        try_fft_irfft2_opts as try_irfft2_opts, try_fft_irfftn as try_irfftn,
+        try_fft_irfftn_opts as try_irfftn_opts, try_fft_rfft as try_rfft,
+        try_fft_rfft_opts as try_rfft_opts, try_fft_rfft2 as try_rfft2,
+        try_fft_rfft2_opts as try_rfft2_opts, try_fft_rfftfreq as try_rfftfreq,
+        try_fft_rfftfreq_opts as try_rfftfreq_opts, try_fft_rfftn as try_rfftn,
+        try_fft_rfftn_opts as try_rfftn_opts,
+    };
+    pub use torch2rust_aten::options::{
+        FftFft2Opts as Fft2Opts, FftFftOpts as FftOpts, FftFftfreqOpts as FftfreqOpts,
+        FftFftnOpts as FftnOpts, FftFftshiftOpts as FftshiftOpts, FftHfft2Opts as Hfft2Opts,
+        FftHfftOpts as HfftOpts, FftHfftnOpts as HfftnOpts, FftIfft2Opts as Ifft2Opts,
+        FftIfftOpts as IfftOpts, FftIfftnOpts as IfftnOpts, FftIfftshiftOpts as IfftshiftOpts,
+        FftIhfft2Opts as Ihfft2Opts, FftIhfftOpts as IhfftOpts, FftIhfftnOpts as IhfftnOpts,
+        FftIrfft2Opts as Irfft2Opts, FftIrfftOpts as IrfftOpts, FftIrfftnOpts as IrfftnOpts,
+        FftRfft2Opts as Rfft2Opts, FftRfftOpts as RfftOpts, FftRfftfreqOpts as RfftfreqOpts,
+        FftRfftnOpts as RfftnOpts,
+    };
+}
+
 /// Linear algebra (`torch.linalg`).
 pub mod linalg {
     #[doc(inline)]

@@ -89,6 +89,7 @@ from . import (  # noqa: E402
     autograd,
     backends,
     cuda,
+    fft,
     functional,
     linalg,
     mps,

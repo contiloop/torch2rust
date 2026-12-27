@@ -233,6 +233,7 @@ fn _C(module: &Bound<'_, PyModule>) -> PyResult<()> {
     add_functions(module, "_nn", Place::Nn, Vec::new())?;
     add_functions(module, "_special", Place::Special, Vec::new())?;
     add_functions(module, "_linalg", Place::Linalg, Vec::new())?;
+    add_functions(module, "_fft", Place::Fft, Vec::new())?;
     let functions = module.getattr("_VariableFunctions")?.cast_into::<PyModule>()?;
     functional::init(module)?;
     windows::init(module)?;

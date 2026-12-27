@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/SpectralOps.cpp (missing: fft_fft, fft_ifft, fft_rfft, fft_irfft, fft_hfft, fft_ihfft, fft_fft2, fft_ifft2, fft_rfft2, fft_irfft2, fft_hfft2, fft_ihfft2, fft_fftn, fft_ifftn, fft_rfftn, fft_irfftn, fft_hfftn, fft_ihfftn, fft_fftfreq, fft_rfftfreq, fft_fftshift, fft_ifftshift, stft, istft, _cufft_*_plan_cache_*)
+//   partial aten/src/ATen/native/SpectralOps.cpp (missing: stft, istft, _cufft_*_plan_cache_*)
 //   ported  aten/src/ATen/native/SpectralOpsUtils.h
 
 //! Fourier transforms: shape validation, argument canonicalization, and normalization modes.
@@ -9,7 +9,7 @@ use super::resize::resize_output;
 use crate::{KernelOperands, Tensor, ops};
 use smallvec::SmallVec;
 use torch2rust_c10::{
-    Access, Device, Result, ScalarType, maybe_wrap_dim, torch_check, torch_check_type,
+    Access, Device, Result, Scalar, ScalarType, maybe_wrap_dim, torch_check, torch_check_type,
 };
 
 /// Normalization modes used by `_fft_r2c`, `_fft_c2r`, and `_fft_c2c`.
@@ -48,12 +48,13 @@ impl FftNormMode {
     }
 }
 
-fn check_fft_dtype_for_device(dtype: ScalarType, device: Device, expect_complex: bool) -> Result<()> {
+fn check_fft_dtype_for_device(
+    dtype: ScalarType,
+    device: Device,
+    expect_complex: bool,
+) -> Result<()> {
     if expect_complex {
-        torch_check!(
-            dtype.is_complex_type(),
-            "Only supports complex dtypes, but found: {dtype:?}"
-        );
+        torch_check!(dtype.is_complex_type(), "Only supports complex dtypes, but found: {dtype:?}");
     } else {
         torch_check!(
             dtype.is_floating_type(),
@@ -121,12 +122,11 @@ pub fn _fft_r2c(
 
     let input_sizes = self_.sizes();
     let last_dim = *wrapped.last().unwrap();
-    let mut signal_sizes: SmallVec<[i64; 4]> =
-        wrapped.iter().map(|&d| input_sizes[d]).collect();
+    let signal_sizes: SmallVec<[i64; 4]> = wrapped.iter().map(|&d| input_sizes[d]).collect();
     if self_.numel() > 0 {
         check_cuda_half_pow2(self_.device(), self_.dtype(), &signal_sizes)?;
     }
-    let _ = &mut signal_sizes;
+    torch_check!(input_sizes[last_dim] > 0, "Invalid number of data points (0) specified");
 
     let mut out_sizes = input_sizes.clone();
     if onesided {
@@ -134,14 +134,8 @@ pub fn _fft_r2c(
     }
 
     let out_dtype = self_.dtype().to_complex_type()?;
-    let out = ops::empty::call(
-        &out_sizes,
-        Some(out_dtype),
-        None,
-        Some(self_.device()),
-        None,
-        None,
-    )?;
+    let out =
+        ops::empty::call(&out_sizes, Some(out_dtype), None, Some(self_.device()), None, None)?;
 
     if out.numel() > 0 {
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
@@ -197,14 +191,8 @@ pub fn _fft_c2r(
     }
 
     let out_dtype = self_.dtype().to_real_value_type();
-    let out = ops::empty::call(
-        &out_sizes,
-        Some(out_dtype),
-        None,
-        Some(self_.device()),
-        None,
-        None,
-    )?;
+    let out =
+        ops::empty::call(&out_sizes, Some(out_dtype), None, Some(self_.device()), None, None)?;
 
     if out.numel() > 0 && self_.numel() > 0 {
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
@@ -248,14 +236,8 @@ pub fn _fft_c2c(
         check_cuda_half_pow2(self_.device(), self_.dtype(), &signal_sizes)?;
     }
 
-    let out = ops::empty::call(
-        &sizes,
-        Some(self_.dtype()),
-        None,
-        Some(self_.device()),
-        None,
-        None,
-    )?;
+    let out =
+        ops::empty::call(&sizes, Some(self_.dtype()), None, Some(self_.device()), None, None)?;
 
     if out.numel() > 0 {
         let operands = KernelOperands::new([(&out, Access::Write), (self_, Access::Read)]);
@@ -277,4 +259,227 @@ pub fn _fft_c2c_out(
     resize_output(out, &result.sizes())?;
     ops::copy_::call(out, &result, false)?;
     Ok(out.shallow_clone())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Transform {
+    Fft,
+    Ifft,
+    Rfft,
+    Irfft,
+    Hfft,
+    Ihfft,
+}
+
+fn resize_input(mut x: Tensor, dims: &[i64], sizes: &[i64]) -> Result<Tensor> {
+    let mut pad = vec![0; 2 * x.dim() as usize];
+    for (&dim, &size) in dims.iter().zip(sizes) {
+        let current = x.size(dim);
+        if current > size {
+            x = ops::narrow::call(&x, dim, 0, size)?;
+        } else if current < size {
+            let index = pad.len() - 2 * dim as usize - 1;
+            pad[index] = size - current;
+        }
+    }
+    if pad.iter().any(|&n| n != 0) {
+        x = ops::constant_pad_nd::call(&x, &pad, Scalar::Long(0))?;
+    }
+    Ok(x)
+}
+
+pub(crate) fn line(
+    kind: Transform,
+    x: &Tensor,
+    n: Option<i64>,
+    dim: i64,
+    norm: Option<&str>,
+    out: Option<&Tensor>,
+) -> Result<Tensor> {
+    if let Some(n) = n {
+        torch_check!(n > 0, "Invalid number of data points ({n}) specified");
+    }
+    transform(kind, x, n.as_ref().map(std::slice::from_ref), Some(&[dim]), norm, out, true)
+}
+
+pub(crate) fn transform(
+    kind: Transform,
+    input: &Tensor,
+    shape: Option<&[i64]>,
+    dim: Option<&[i64]>,
+    norm: Option<&str>,
+    out: Option<&Tensor>,
+    line: bool,
+) -> Result<Tensor> {
+    use Transform::*;
+    let forward = matches!(kind, Fft | Rfft | Hfft);
+    let real_output = matches!(kind, Irfft | Hfft);
+    let onesided = matches!(kind, Rfft | Ihfft);
+    let real_input = onesided || (line && !real_output && !input.dtype().is_complex_type());
+    torch_check!(
+        !real_input || !input.dtype().is_complex_type(),
+        "Expected a real input tensor, but got {:?}",
+        input.dtype()
+    );
+    if let Some(out) = out {
+        if real_output {
+            torch_check!(out.dtype().is_floating_type(), "Expected a floating point output tensor");
+        } else {
+            torch_check!(out.dtype().is_complex_type(), "Expected a complex output tensor");
+        }
+    }
+    let rank = input.dim();
+    let mut dims = Vec::new();
+    if let Some(dim) = dim {
+        for &axis in dim {
+            let d = maybe_wrap_dim(axis, rank, false)?;
+            torch_check!(!dims.contains(&d), "FFT dims must be unique");
+            dims.push(d);
+        }
+    } else {
+        let count = shape.map_or(rank, |s| s.len() as i64);
+        torch_check!(
+            count <= rank,
+            "Got shape with {count} values but input tensor only has {rank} dimensions."
+        );
+        dims.extend(rank - count..rank);
+    }
+    torch_check!(
+        shape.is_none_or(|s| s.len() == dims.len()),
+        "When given, dim and shape arguments must have the same length"
+    );
+    torch_check!(
+        !dims.is_empty() || !(real_output || onesided),
+        "Must transform at least one axis"
+    );
+    let mut sizes = Vec::with_capacity(dims.len());
+    let mut last_size = 0;
+    for (i, &axis) in dims.iter().enumerate() {
+        let requested = shape.map_or(-1, |s| s[i]);
+        let mut n = if requested == -1 { input.size(axis) } else { requested };
+        torch_check!(n > 0, "Invalid number of data points ({n}) specified");
+        if real_output && i + 1 == dims.len() {
+            if requested == -1 {
+                n = (n - 1)
+                    .checked_mul(2)
+                    .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "FFT length overflow"))?;
+            }
+            torch_check!(n > 0, "Invalid number of data points ({n}) specified");
+            last_size = n;
+            n = n / 2 + 1;
+        }
+        sizes.push(n);
+    }
+    let mut dtype = input.dtype();
+    if !dtype.is_complex_type() {
+        if !dtype.is_floating_type() {
+            dtype = torch2rust_c10::get_default_dtype();
+        }
+        torch_check!(
+            matches!(dtype, ScalarType::Float | ScalarType::Double)
+                || (dtype == ScalarType::Half
+                    && (input.device().is_cuda() || input.device().is_meta())),
+            "Unsupported dtype {dtype:?}"
+        );
+        if !real_input {
+            dtype = dtype.to_complex_type()?;
+        }
+    }
+    let x = resize_input(input.try_to(dtype)?, &dims, &sizes)?;
+    let scale = match norm.unwrap_or("backward") {
+        "backward" => {
+            if forward {
+                0
+            } else {
+                2
+            }
+        }
+        "forward" => {
+            if forward {
+                2
+            } else {
+                0
+            }
+        }
+        "ortho" => 1,
+        mode => {
+            return Err(torch2rust_c10::torch_error!(
+                Runtime,
+                "Invalid normalization mode: \"{mode}\""
+            ));
+        }
+    };
+    let result = match kind {
+        Hfft => {
+            let (&last, rest) = dims.split_last().unwrap();
+            let tmp = if rest.is_empty() { x } else { ops::_fft_c2c::call(&x, rest, scale, true)? };
+            ops::_fft_c2r::call(&ops::conj::call(&tmp)?, &[last], scale, last_size)?
+        }
+        Irfft => ops::_fft_c2r::call(&x, &dims, scale, last_size)?,
+        Ihfft => {
+            let (&last, rest) = dims.split_last().unwrap();
+            let tmp = ops::_fft_r2c::call(&x, &[last], scale, true)?;
+            if rest.is_empty() {
+                ops::conj::call(&tmp)?
+            } else {
+                ops::_fft_c2c::call(&ops::conj_physical::call(&tmp)?, rest, scale, false)?
+            }
+        }
+        _ if real_input => {
+            let tmp = ops::_fft_r2c::call(&x, &dims, scale, onesided)?;
+            if forward { tmp } else { ops::conj::call(&tmp)? }
+        }
+        _ => ops::_fft_c2c::call(&x, &dims, scale, forward)?,
+    };
+    if let Some(out) = out {
+        // A one-dimensional inverse of real data uses conj_physical.out, which
+        // requires an exact dtype match even when copy_ could cast the result.
+        if real_input && !forward && dims.len() == 1 {
+            torch_check!(
+                out.dtype() == result.dtype(),
+                "Found dtype {:?} but expected {:?}",
+                out.dtype(),
+                result.dtype()
+            );
+        }
+        resize_output(out, &result.sizes())?;
+        ops::copy_::call(out, &result, false)?;
+        return Ok(out.shallow_clone());
+    }
+    Ok(result)
+}
+
+pub(crate) fn shift(x: &Tensor, dim: Option<&[i64]>, inverse: bool) -> Result<Tensor> {
+    let dims = match dim {
+        None => (0..x.dim()).collect::<Vec<_>>(),
+        Some(ds) => {
+            ds.iter().map(|&d| maybe_wrap_dim(d, x.dim(), false)).collect::<Result<Vec<_>>>()?
+        }
+    };
+    let shifts: Vec<_> = dims
+        .iter()
+        .map(|&d| {
+            let n = x.size(d);
+            n / 2 + if inverse { n % 2 } else { 0 }
+        })
+        .collect();
+    ops::roll::call(x, &shifts, &dims)
+}
+
+pub(crate) fn frequency(n: i64, d: f64, real: bool, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.dtype().is_floating_type() || out.dtype().is_complex_type(),
+        "fftfreq requires a floating point or complex dtype"
+    );
+    ops::arange_out::call(Scalar::Long(if real { n / 2 + 1 } else { n }), out)?;
+    if !real {
+        let negative = ops::narrow::call(out, 0, n - n / 2, n / 2)?;
+        ops::arange_start_out::call(
+            Scalar::Long(-(n / 2)),
+            Scalar::Long(0),
+            Scalar::Long(1),
+            &negative,
+        )?;
+    }
+    ops::mul__scalar::call(out, Scalar::Double(1.0 / (n as f64 * d)))
 }

@@ -39,8 +39,8 @@ kernel_family! { fft
 
 mod ref_fft {
     use std::f64::consts::TAU;
-    use torch2rust_aten::native::spectral_ops::FftNormMode;
     use torch2rust_aten::KernelOperands;
+    use torch2rust_aten::native::spectral_ops::FftNormMode;
     use torch2rust_c10::{Complex, Result, ScalarType, torch_error};
 
     fn dft_1d(input: &[(f64, f64)], forward: bool) -> Vec<(f64, f64)> {
@@ -83,7 +83,13 @@ mod ref_fft {
         (in_off, out_off)
     }
 
-    fn read_complex(ptr: *const u8, off: isize, dtype: ScalarType, conj: bool, neg: bool) -> (f64, f64) {
+    fn read_complex(
+        ptr: *const u8,
+        off: isize,
+        dtype: ScalarType,
+        conj: bool,
+        neg: bool,
+    ) -> (f64, f64) {
         // SAFETY: caller holds storage lock and bounds were checked.
         let (re, im) = unsafe {
             match dtype {
@@ -108,7 +114,8 @@ mod ref_fft {
         unsafe {
             match dtype {
                 ScalarType::ComplexFloat => {
-                    *(ptr as *mut Complex<f32>).offset(off) = Complex::new(val.0 as f32, val.1 as f32);
+                    *(ptr as *mut Complex<f32>).offset(off) =
+                        Complex::new(val.0 as f32, val.1 as f32);
                 }
                 ScalarType::ComplexDouble => {
                     *(ptr as *mut Complex<f64>).offset(off) = Complex::new(val.0, val.1);
@@ -153,7 +160,8 @@ mod ref_fft {
         }
         let locked = operands.lock()?;
         let sizes: Vec<usize> = locked.meta(0).sizes().iter().map(|&s| s as usize).collect();
-        let out_strides: Vec<isize> = locked.meta(0).strides().iter().map(|&s| s as isize).collect();
+        let out_strides: Vec<isize> =
+            locked.meta(0).strides().iter().map(|&s| s as isize).collect();
         let in_strides: Vec<isize> = locked.meta(1).strides().iter().map(|&s| s as isize).collect();
         let in_conj = locked.meta(1).is_conj();
         let in_neg = locked.meta(1).is_neg();
@@ -177,9 +185,21 @@ mod ref_fft {
                 let mut buf = Vec::with_capacity(n);
                 for k in 0..n {
                     let v = if pass == 0 {
-                        read_complex(in_ptr, in_base + (k as isize) * in_strides[axis], dtype, in_conj, in_neg)
+                        read_complex(
+                            in_ptr,
+                            in_base + (k as isize) * in_strides[axis],
+                            dtype,
+                            in_conj,
+                            in_neg,
+                        )
                     } else {
-                        read_complex(out_ptr, in_base + (k as isize) * out_strides[axis], dtype, false, false)
+                        read_complex(
+                            out_ptr,
+                            in_base + (k as isize) * out_strides[axis],
+                            dtype,
+                            false,
+                            false,
+                        )
                     };
                     buf.push(v);
                 }
@@ -211,7 +231,8 @@ mod ref_fft {
         let locked = operands.lock()?;
         let in_sizes: Vec<usize> = locked.meta(1).sizes().iter().map(|&s| s as usize).collect();
         let out_sizes: Vec<usize> = locked.meta(0).sizes().iter().map(|&s| s as usize).collect();
-        let out_strides: Vec<isize> = locked.meta(0).strides().iter().map(|&s| s as isize).collect();
+        let out_strides: Vec<isize> =
+            locked.meta(0).strides().iter().map(|&s| s as isize).collect();
         let in_strides: Vec<isize> = locked.meta(1).strides().iter().map(|&s| s as isize).collect();
         let in_neg = locked.meta(1).is_neg();
         let signal_numel: usize = dims.iter().map(|&d| in_sizes[d]).product();
@@ -284,7 +305,8 @@ mod ref_fft {
         let locked = operands.lock()?;
         let in_sizes: Vec<usize> = locked.meta(1).sizes().iter().map(|&s| s as usize).collect();
         let out_sizes: Vec<usize> = locked.meta(0).sizes().iter().map(|&s| s as usize).collect();
-        let out_strides: Vec<isize> = locked.meta(0).strides().iter().map(|&s| s as isize).collect();
+        let out_strides: Vec<isize> =
+            locked.meta(0).strides().iter().map(|&s| s as isize).collect();
         let in_strides: Vec<isize> = locked.meta(1).strides().iter().map(|&s| s as isize).collect();
         let in_conj = locked.meta(1).is_conj();
         let in_neg = locked.meta(1).is_neg();
