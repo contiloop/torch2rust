@@ -7,6 +7,7 @@
 
 mod algorithms;
 mod functional;
+mod lbfgs;
 pub mod lr_scheduler;
 mod optimizer;
 mod swa_utils;
@@ -18,6 +19,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::nn::global_hooks::optimizers(&optim)?;
     optimizer::init_class(&optim)?;
     algorithms::init_classes(&optim)?;
+    lbfgs::init_class(&optim)?;
     functional::init(&optim)?;
     lr_scheduler::init_classes(&optim)?;
     swa_utils::init_classes(&optim)

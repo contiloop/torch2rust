@@ -12,7 +12,6 @@ torch.optim.adam.adam
 torch.optim.adamw.Adam
 torch.optim.adamw.Tensor
 torch.optim.adamw.adamw
-torch.optim.lbfgs
 torch.optim.optimizer.Args
 torch.optim.optimizer.Indices
 torch.optim.optimizer.Kwargs

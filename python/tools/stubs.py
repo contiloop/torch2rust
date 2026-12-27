@@ -78,7 +78,7 @@ SOURCES = {
     },
     "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
-    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "_adafactor", "_muon", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "_adafactor", "_muon", "lbfgs", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
         for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
@@ -802,6 +802,7 @@ def __reduce__(self) -> tuple[Any, ...]: ...
     "Adamax": STEP,
     "Adafactor": STEP,
     "Muon": STEP,
+    "LBFGS": "def step(self, closure: Callable[[], Tensor | _float]) -> Tensor | _float: ...",
     "NAdam": STEP,
     "RAdam": STEP,
     "ASGD": STEP,
