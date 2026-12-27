@@ -20,3 +20,4 @@ late 255 native_attention
 late 256 native_encoder
 late 251 packed_sequences
 late 252 recurrent_backward
+gpu 211 fused_recurrent_cells

@@ -65,6 +65,10 @@ kernel_family! { layers
         cudnn_batch_norm: torch2rust_aten::native::norm_ops::cudnn,
         cudnn_batch_norm_out: torch2rust_aten::native::norm_ops::cudnn_out,
         cudnn_batch_norm_backward: torch2rust_aten::native::norm_ops::cudnn_backward,
+        _thnn_fused_gru_cell: aten::rnn_cell::_thnn_fused_gru_cell,
+        _thnn_fused_gru_cell_backward: aten::rnn_cell::_thnn_fused_gru_cell_backward,
+        _thnn_fused_lstm_cell: aten::rnn_cell::_thnn_fused_lstm_cell,
+        _thnn_fused_lstm_cell_backward_impl: aten::rnn_cell::_thnn_fused_lstm_cell_backward_impl,
         mse_loss_backward: aten::loss::mse_loss_backward,
         mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
             aten::loss::mse_loss_backward_out(

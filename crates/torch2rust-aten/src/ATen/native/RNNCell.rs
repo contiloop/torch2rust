@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
+// Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/cuda/RNN.cu (missing: single-launch fusion, reduced precision opmath)
+
 //! Gate derivatives shared by the differentiable and saved-workspace paths.
 
 use crate::{Tensor, ops};
@@ -137,4 +140,91 @@ pub fn _thnn_differentiable_gru_cell_backward(
     bh: Option<&Tensor>,
 ) -> Result<Gradients> {
     gru_grad(grad, gru_gates(input, hidden, hx, bi, bh)?, bi.is_some())
+}
+
+fn check_gates(
+    input: &Tensor,
+    hidden: &Tensor,
+    state: &Tensor,
+    bi: Option<&Tensor>,
+    bh: Option<&Tensor>,
+    k: i64,
+) -> Result<()> {
+    torch_check!(
+        state.dim() == 2
+            && input.dim() == 2
+            && input.size(0) == state.size(0)
+            && state.size(1).checked_mul(k) == Some(input.size(1))
+            && input.sizes() == hidden.sizes(),
+        "inconsistent RNN gate and hidden sizes"
+    );
+    torch_check!(bi.is_some() == bh.is_some(), "both biases must be provided together");
+    for bias in bi.into_iter().chain(bh) {
+        torch_check!(
+            bias.dim() == 1 && bias.size(0) == input.size(1),
+            "inconsistent RNN bias size"
+        );
+    }
+    Ok(())
+}
+
+pub fn _thnn_fused_gru_cell(
+    input: &Tensor,
+    hidden: &Tensor,
+    hx: &Tensor,
+    bi: Option<&Tensor>,
+    bh: Option<&Tensor>,
+) -> Result<(Tensor, Tensor)> {
+    check_gates(input, hidden, hx, bi, bh, 3)?;
+    let gates = gru_gates(input, hidden, hx, bi, bh)?;
+    let update = ops::mul::call(&gates[1], &ops::sub::call(hx, &gates[2], 1.into())?)?;
+    Ok((add(&gates[2], &update)?, ops::cat::call(&gates, 1)?))
+}
+
+pub fn _thnn_fused_gru_cell_backward(
+    grad: &Tensor,
+    workspace: &Tensor,
+    has_bias: bool,
+) -> Result<Gradients> {
+    let gates = chunks(workspace)?;
+    torch_check!(grad.sizes() == gates[0].sizes(), "inconsistent GRU gradient and workspace sizes");
+    gru_grad(grad, gates, has_bias)
+}
+
+pub fn _thnn_fused_lstm_cell(
+    input: &Tensor,
+    hidden: &Tensor,
+    cx: &Tensor,
+    bi: Option<&Tensor>,
+    bh: Option<&Tensor>,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    check_gates(input, hidden, cx, bi, bh, 4)?;
+    let gates = lstm_gates(input, hidden, bi, bh)?;
+    let cy = add(&ops::mul::call(&gates[1], cx)?, &ops::mul::call(&gates[0], &gates[2])?)?;
+    let hy = ops::mul::call(&gates[3], &ops::tanh::call(&cy)?)?;
+    Ok((hy, cy, ops::cat::call(&gates, 1)?))
+}
+
+type LstmGrad = (Option<Tensor>, Option<Tensor>, Option<Tensor>);
+
+pub fn _thnn_fused_lstm_cell_backward_impl(
+    hy: Option<&Tensor>,
+    dc: Option<&Tensor>,
+    cx: &Tensor,
+    cy: &Tensor,
+    workspace: &Tensor,
+    has_bias: bool,
+) -> Result<LstmGrad> {
+    if hy.is_none() && dc.is_none() {
+        return Ok(Default::default());
+    }
+    let gates = chunks(workspace)?;
+    torch_check!(
+        cy.sizes() == cx.sizes()
+            && gates[0].sizes() == cx.sizes()
+            && hy.into_iter().chain(dc).all(|g| g.sizes() == cx.sizes()),
+        "inconsistent LSTM gradient and workspace sizes"
+    );
+    let (g, _, c, b, _) = lstm_grad(hy, dc, cx, cy, gates, has_bias)?;
+    Ok((g, c, b))
 }

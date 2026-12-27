@@ -103,3 +103,24 @@ def attentions():
         k = T([1, 2, places, 8])
         for mask in (T([1, 1, 3, 1]), T([3, 1], "bool"), T([1, places])):
             yield call("scaled_dot_product_attention", query=q, key=k, value=k, attn_mask=mask)
+
+
+def fused_recurrent_cells():
+    from suites import gpu_cuda
+
+    if not gpu_cuda.HAS_DOUBLE:
+        return
+    for has_bias in (True, False):
+        for name, gates in (("gru", 3), ("lstm", 4)):
+            g = T([2, gates * 3])
+            b = T([gates * 3]) if has_bias else None
+            h = T([2, 3])
+            args = dict(input_gates=g, hidden_gates=g, input_bias=b, hidden_bias=b)
+            if name == "gru":
+                yield call("_thnn_fused_gru_cell", hx=h, **args)
+                yield call("_thnn_fused_gru_cell_backward", grad_hy=h, workspace=T([2, 15]), has_bias=has_bias)
+            else:
+                yield call("_thnn_fused_lstm_cell", cx=h, **args)
+                for grad_hy, grad_cy in ((h, h), (h, None), (None, h)):
+                    yield call("_thnn_fused_lstm_cell_backward_impl", grad_hy=grad_hy, grad_cy=grad_cy,
+                               cx=h, cy=h, workspace=g, has_bias=has_bias)

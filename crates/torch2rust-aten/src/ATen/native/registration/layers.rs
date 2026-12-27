@@ -18,6 +18,12 @@ kernel_family! { layers
         triplet_margin_loss: loss_composites::triplet_margin_loss,
         margin_ranking_loss: loss_composites::margin_ranking_loss,
         native_channel_shuffle: channel_shuffle::math_channel_shuffle,
+        _thnn_fused_lstm_cell_backward: |hy, dc, cx, cy, workspace, has_bias| {
+            let (g, c, b) = crate::ops::_thnn_fused_lstm_cell_backward_impl::call(
+                hy, dc, cx, cy, workspace, has_bias,
+            )?;
+            Ok((g.clone(), g, c, b.clone(), b))
+        },
         _thnn_differentiable_gru_cell_backward: rnn_cell::_thnn_differentiable_gru_cell_backward,
         _thnn_differentiable_lstm_cell_backward: rnn_cell::_thnn_differentiable_lstm_cell_backward,
         _pack_padded_sequence_backward: packed_sequence::_pack_padded_sequence_backward,

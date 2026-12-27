@@ -310,7 +310,10 @@ fn write_set(
         };
         let rust_name = operator.rust_name;
         let mps_only = set.target == Target::Gpu && *dispatch_key == DispatchKey::MPS;
-        if mps_only {
+        let cuda_cell = set.target == Target::Gpu && rust_name.starts_with("_thnn_fused_");
+        if cuda_cell {
+            w.line("if key == DispatchKey::CUDA {");
+        } else if mps_only {
             w.line("if key == DispatchKey::MPS {");
         }
         if !is_structured(operator, *dispatch_key) {
@@ -333,7 +336,7 @@ fn write_set(
                 ));
             }
         }
-        if mps_only {
+        if mps_only || cuda_cell {
             w.line("}");
         }
     }
