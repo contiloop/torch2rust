@@ -189,6 +189,23 @@ impl Algorithm for RAdamOpts {
                     &ops::mul_scalar::call(&rho, divisor.into())?,
                 )?)?;
                 let mask = ops::gt_scalar::call(&rho, 5.into())?;
+                if foreach {
+                    let rect = ops::where_scalarother::call(&mask, &rect, 0.into())?;
+                    let plain = ops::where_scalar::call(
+                        &ops::gt_scalar::call(&rect, 0.into())?,
+                        0.0.into(),
+                        1.0.into(),
+                    )?;
+                    let plain =
+                        ops::div::call(&ops::mul_scalar::call(&plain, (-self.lr).into())?, &first)?;
+                    let scale =
+                        ops::mul_scalar::call(&ops::sqrt::call(&second)?, (-self.lr).into())?;
+                    let scale = ops::div::call(&ops::mul::call(&scale, &rect)?, &first)?;
+                    let ratio = ops::div::call(&denom()?, &scale)?;
+                    let buffer = ops::add::call(&ops::reciprocal::call(&ratio)?, &plain, 1.into())?;
+                    ops::addcmul_::call(&p, &avg, &buffer, 1.into())?;
+                    continue;
+                }
                 let adaptive = ops::div::call(&ops::sqrt::call(&second)?, &denom()?)?;
                 let scale = ops::where_scalarother::call(
                     &mask,

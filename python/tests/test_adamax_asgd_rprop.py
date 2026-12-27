@@ -217,3 +217,53 @@ def test_complex(name, foreach):
     from compare import check
 
     check(complex_updates(torch, name, foreach), complex_updates(torch2rust, name, foreach))
+
+
+@pytest.mark.parametrize("name", ["NAdam", "RAdam"])
+@pytest.mark.parametrize("foreach", [False, True])
+def test_capturable_cuda(name, foreach):
+    import torch2rust
+    from compare import check
+
+    if not torch.cuda.is_available() or not torch2rust.cuda.is_available():
+        pytest.skip("CUDA required in both libraries")
+
+    def run(m):
+        p = m.tensor([0.5, -1.25], device="cuda")
+        lr = m.tensor(0.03, device="cuda")
+        opt = getattr(m.optim, name)([p], lr=lr, capturable=True, foreach=foreach,
+                                    maximize=True, **OPTIONS[name])
+        for i in range(12):
+            if i == 4:
+                lr.fill_(0.012)
+            p.grad = m.tensor([0.25 + i / 16, -0.5], device="cuda")
+            opt.step()
+            yield p, opt.state[p]
+
+    for ref, own in zip(run(torch), run(torch2rust), strict=True):
+        check(ref, own)
+
+
+def invalid_scalars(m, name, key):
+    from importlib import import_module
+
+    fn = getattr(import_module(f"{m.__name__}.optim.{name.lower()}"), name.lower())
+    kwargs = OPTIONS[name].copy()
+    kwargs["beta1"], kwargs["beta2"] = kwargs.pop("betas")
+    kwargs["lr"] = 0.01
+    kwargs["state_steps"] = [m.tensor(0.0)]
+    if name == "NAdam":
+        kwargs["mu_products"] = [m.tensor(1.0)]
+    kwargs[key] = [0]
+    with pytest.raises(RuntimeError) as exc:
+        fn([m.ones(2)], [m.ones(2)], [m.zeros(2)], [m.zeros(2)], **kwargs)
+    return str(exc.value)
+
+
+@pytest.mark.parametrize("name,key", [
+    ("NAdam", "mu_products"), ("NAdam", "state_steps"), ("RAdam", "state_steps"),
+])
+def test_invalid_scalars(name, key):
+    import torch2rust
+
+    assert invalid_scalars(torch, name, key) == invalid_scalars(torch2rust, name, key)
