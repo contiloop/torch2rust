@@ -176,6 +176,15 @@ unsafe impl<V: Vectorized> Vectorized for Twice<V> {
             (V::deinterleave2(a.0, a.1), V::deinterleave2(b.0, b.1));
         [Twice(a_even, b_even), Twice(a_odd, b_odd)]
     }
+    #[inline(always)]
+    fn interleave2(a: Self, b: Self) -> [Self; 2] {
+        let ([a0, a1], [b0, b1]) = (V::interleave2(a.0, b.0), V::interleave2(a.1, b.1));
+        [Twice(a0, a1), Twice(b0, b1)]
+    }
+    #[inline(always)]
+    fn flip(self) -> Self {
+        Twice(self.1.flip(), self.0.flip())
+    }
 
     #[inline(always)]
     fn sum(self) -> V::Element {

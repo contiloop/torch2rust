@@ -214,6 +214,15 @@ macro_rules! arrays {
                 let lane = |i: usize| if i < $N { a.0[i] } else { b.0[i - $N] };
                 from_fn(|odd| Array(from_fn(|i| lane(2 * i + odd))))
             }
+            #[inline(always)]
+            fn interleave2(a: Self, b: Self) -> [Self; 2] {
+                let lane = |i: usize| if i % 2 == 0 { a.0[i / 2] } else { b.0[i / 2] };
+                from_fn(|half| Array(from_fn(|i| lane(half * $N + i))))
+            }
+            #[inline(always)]
+            fn flip(self) -> Self {
+                Array(from_fn(|i| self.0[$N - 1 - i]))
+            }
 
             #[inline(always)]
             fn widen(self) -> [Self::Double; 2] {

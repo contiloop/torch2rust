@@ -231,6 +231,16 @@ fn check_accesses<V: Vectorized>() {
         unsafe { own.storeu(lanes.as_mut_ptr()) };
         assert!((0..V::SIZE).all(|i| lanes[i] == numbers[2 * i + odd]));
     }
+    for (half, own) in V::interleave2(pair[0], pair[1]).into_iter().enumerate() {
+        let mut lanes = vec![V::Element::NAN; V::SIZE];
+        // SAFETY: there is room for a vector.
+        unsafe { own.storeu(lanes.as_mut_ptr()) };
+        let expected = |i: usize| numbers[(half * V::SIZE + i) / 2 + (i % 2) * V::SIZE];
+        assert!((0..V::SIZE).all(|i| lanes[i] == expected(i)));
+        // SAFETY: as above.
+        unsafe { own.flip().storeu(lanes.as_mut_ptr()) };
+        assert!((0..V::SIZE).all(|i| lanes[i] == expected(V::SIZE - 1 - i)));
+    }
     assert_eq!(V::Element::from_index(u32::MAX - 5).to_index(), u32::MAX - 5);
 }
 
