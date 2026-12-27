@@ -316,4 +316,4 @@ def recurrent():
                        params=weights + (biases if bias else []), has_biases=bias,
                        num_layers=1, dropout=0.0, train=True, bidirectional=False)
             yield call(name + ".input", "cpu", input=tensor(2, 3, 4), batch_first=True, **seq)
-            yield call(name + ".data", "cpu", data=tensor(4, 4), batch_sizes=V([2, 1, 1]), **seq)
+            yield call(name + ".data", "cpu", data=tensor(4, 4), batch_sizes=dict(V([2, 1, 1]), host=True), **seq)

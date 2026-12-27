@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
+//   partial aten/src/ATen/native/RNN.h (missing: vendor dispatch stubs)
 //   partial aten/src/ATen/native/RNN.cpp (missing: fused and quantized kernels)
+
+//! Composite recurrent cells and time-major or packed sequences.
 
 use crate::{Tensor, ops};
 use torch2rust_c10::{Result, torch_check, torch_check_value};
@@ -145,7 +148,9 @@ impl Weights<'_> {
         for (label, w) in [("ih", self.ih), ("hh", self.hh)] {
             let got = w.try_size(0)?;
             let gates = mode.gates();
-            let expected = gates * size;
+            let expected = gates
+                .checked_mul(size)
+                .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "RNN gate size overflow"))?;
             torch_check!(
                 got == expected,
                 "weight_{label} first dim must be {gates} * hidden_size = {expected}, but got {got}"
@@ -327,7 +332,12 @@ impl Sequence<'_> {
         let data =
             if batch_first { ops::transpose::call(input, 0, 1)? } else { input.shallow_clone() };
         let (output, state) = self.run(data, h, c, &weights, ranges.as_deref())?;
-        let output = if batch_first { ops::transpose::call(&output, 0, 1)? } else { output };
+        // ONE_HIDDEN_RNN transposes in place. LSTM returns a view instead.
+        let output = match (batch_first, self.mode) {
+            (false, _) => output,
+            (true, Mode::Lstm) => ops::transpose::call(&output, 0, 1)?,
+            (true, _) => ops::transpose_::call(&output, 0, 1)?,
+        };
         Ok((output, state))
     }
 }
