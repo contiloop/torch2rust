@@ -51,6 +51,7 @@ def test_sobol_limits(dimension):
         "dirac",
         "xavier_uniform",
         "xavier_normal",
+        "orthogonal",
         "kaiming_uniform",
         "kaiming_normal",
         "sparse",

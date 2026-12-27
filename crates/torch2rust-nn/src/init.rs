@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/init.py (missing: orthogonal_, orthogonal)
+//   ported  torch/nn/init.py
 //   merged  torch/csrc/api/include/torch/nn/init.h
 //   merged  torch/csrc/api/src/nn/init.cpp
 
@@ -178,6 +178,9 @@ impl Default for XavierOpts<'_> {
     }
 }
 
+/// The gain and random generator used by [`orthogonal_`].
+pub type OrthogonalOpts<'a> = XavierOpts<'a>;
+
 /// Optional arguments of [`kaiming_uniform_`] and [`kaiming_normal_`].
 #[derive(Clone)]
 pub struct KaimingOpts<'a> {
@@ -263,6 +266,14 @@ initializers! {
     /// Draws the elements from a normal distribution, by default the standard one.
     fn normal_, try_normal_, normal__opts, try_normal__opts(tensor, opts: NormalOpts) {
         ops::normal_::call(tensor, opts.mean, opts.std, opts.generator)
+    }
+
+    /// Fills a matrix with orthonormal rows or columns scaled by the gain.
+    /// Dimensions after the first are flattened before drawing the random matrix.
+    fn orthogonal_, try_orthogonal_, orthogonal__opts, try_orthogonal__opts(
+        tensor, opts: OrthogonalOpts
+    ) {
+        orthogonal_impl(tensor, opts)
     }
 
     /// Draws the elements from a uniform distribution whose variance suits both the forward and the
@@ -582,4 +593,100 @@ pub fn zeros_(tensor: &Tensor) -> Tensor {
 pub fn try_zeros_(tensor: &Tensor) -> Result<Tensor> {
     let _guard = no_grad();
     ops::zero_::call(tensor)
+}
+
+/// Legacy spelling of [`orthogonal_`].
+#[deprecated(note = "use orthogonal_")]
+#[track_caller]
+pub fn orthogonal(tensor: &Tensor) -> Tensor {
+    orthogonal_(tensor)
+}
+
+pub use {
+    orthogonal__opts as orthogonal_opts, try_orthogonal_ as try_orthogonal,
+    try_orthogonal__opts as try_orthogonal_opts,
+};
+
+fn orthogonal_impl(tensor: &Tensor, opts: OrthogonalOpts<'_>) -> Result<Tensor> {
+    let size = tensor.sizes();
+    torch_check_value!(size.len() >= 2, "Only tensors with 2 or more dimensions are supported");
+    if size.contains(&0) || tensor.is_meta() {
+        return Ok(tensor.shallow_clone());
+    }
+    let rows = size[0];
+    let cols = size[1..]
+        .iter()
+        .try_fold(1_i64, |n, &s| n.checked_mul(s))
+        .ok_or_else(|| torch_error!(Runtime, "flattened tensor size overflow"))?;
+    if tensor.is_mps() && !tensor.is_floating_point() && !tensor.is_complex() {
+        return Err(torch_error!(
+            Type,
+            "Unsupported type {} for operation normal:Undefined:Undefined",
+            tensor.dtype()
+        ));
+    }
+    let flat = ops::new_empty::call(tensor, &[rows, cols], None, None, None, None)?;
+    ops::normal_::call(&flat, 0.0, 1.0, opts.generator)?;
+    let tall = if rows < cols { ops::t::call(&flat)? } else { flat };
+    let q = if tensor.is_cpu() {
+        let (q, r) = ops::linalg_qr::call(&tall, "reduced")?;
+        let signs = ops::sign::call(&ops::diagonal::call(&r, 0, 0, 1)?)?;
+        q.try_mul(&signs)?
+    } else {
+        orthogonal_gpu(&tall)?
+    };
+    let q = if rows < cols { ops::t::call(&q)? } else { q };
+    ops::copy_::call(&ops::view::call(tensor, &[rows, cols])?, &q, false)?;
+    ops::mul__scalar::call(tensor, opts.gain.into())
+}
+
+// The GPU backend has no general QR kernel yet. Form only the thin Q from
+// Householder reflectors, using device operations for every reduction and update.
+fn orthogonal_gpu(r: &Tensor) -> Result<Tensor> {
+    use torch2rust_c10::ScalarType;
+    if r.is_mps() && r.dtype() != ScalarType::Float {
+        return Err(torch_error!(Runtime, "linalg_qr: MPS currently supports float32 only"));
+    }
+    if !matches!(r.dtype(), ScalarType::Float | ScalarType::Double) {
+        return Err(torch_error!(
+            NotImplemented,
+            "orthogonal initialization does not support {}",
+            r.dtype()
+        ));
+    }
+    let (m, n) = (r.try_size(0)?, r.try_size(1)?);
+    let reflect = |a: &Tensor, v: &Tensor| -> Result<()> {
+        let projection = ops::t::call(v)?.try_matmul(a)?;
+        let change = v.try_matmul(&projection)?;
+        ops::sub_::call(a, &change, 2.into())?;
+        Ok(())
+    };
+    let mut vectors = Vec::new();
+    for i in 0..n.min(m - 1) {
+        let block = r.try_narrow(0, i, m - i)?.try_narrow(1, i, n - i)?;
+        let v = block.try_narrow(1, 0, 1)?.try_clone()?;
+        let first = v.try_narrow(0, 0, 1)?;
+        let norm = |x: &Tensor| ops::linalg_vector_norm::call(x, 2.into(), None, false, None);
+        let length = norm(&v)?;
+        let signed = ops::where_self::call(
+            &ops::ge_scalar::call(&first, 0.into())?,
+            &length,
+            &length.try_neg()?,
+        )?;
+        ops::add_::call(&first, &signed, 1.into())?;
+        let denom = norm(&v)?;
+        let safe =
+            ops::where_self::call(&denom.try_eq_scalar(0)?, &denom.try_add_scalar(1)?, &denom)?;
+        let v = v.try_div(&safe)?;
+        reflect(&block, &v)?;
+        vectors.push(v);
+    }
+    let signs = ops::sign::call(&ops::diagonal::call(r, 0, 0, 1)?)?;
+    let q =
+        ops::eye_m::call(m, n, Some(r.dtype()), None, Some(r.device()), None)?.try_mul(&signs)?;
+    for (i, v) in vectors.iter().enumerate().rev() {
+        let i = i as i64;
+        reflect(&q.try_narrow(0, i, m - i)?.try_narrow(1, i, n - i)?, v)?;
+    }
+    Ok(q)
 }

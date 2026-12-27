@@ -47,7 +47,7 @@ PROMISED = {
     "nll_loss mse_loss binary_cross_entropy_with_logits l1_loss one_hot layer_norm group_norm embedding "
     "scaled_dot_product_attention conv1d conv2d max_pool2d avg_pool2d adaptive_avg_pool2d batch_norm",
     "nn.init": "uniform_ normal_ zeros_ ones_ constant_ kaiming_uniform_ kaiming_normal_ xavier_uniform_ "
-    "xavier_normal_ calculate_gain",
+    "xavier_normal_ orthogonal_ orthogonal calculate_gain",
     "nn.utils": "clip_grad_norm_",
     "optim": "Optimizer SGD Adam AdamW Adadelta Adagrad RMSprop",
     "optim.Optimizer": "param_groups add_param_group step zero_grad state_dict load_state_dict",

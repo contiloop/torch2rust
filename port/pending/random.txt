@@ -1,2 +1,0 @@
-torch.nn.init.orthogonal
-torch.nn.init.orthogonal_

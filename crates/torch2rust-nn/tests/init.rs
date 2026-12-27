@@ -182,3 +182,34 @@ fn a_seed_repeats_the_weights_on_every_device() {
         assert_ne!(Value::from(weights[0]), Value::from(weights[1]));
     }
 }
+
+#[test]
+fn orthogonal_weights_match_pytorch() {
+    let _turn = turn();
+    let mut count = 0;
+    for case in Suite::load("nn_init").cases.iter().filter(|case| case.op == "orthogonal") {
+        let size: Vec<i64> =
+            case.args["size"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect();
+        let dtype = ScalarType::from_name(text(&case.args, "dtype"));
+        let x =
+            functions::zeros_opts(size, ZerosOpts { dtype, ..Default::default() }).requires_grad_();
+        let g = Generator::new().manual_seed(9);
+        let result = try_orthogonal__opts(
+            &x,
+            OrthogonalOpts {
+                gain: case.args["options"]["gain"].as_f64().unwrap(),
+                generator: Some(&g),
+            },
+        );
+        if case.error.is_some() {
+            assert_fails(case, result);
+            continue;
+        }
+        let result = result.unwrap();
+        assert!(result.is_same(&x) && result.is_leaf());
+        let expected = &case.outputs[0];
+        assert_close(&case.name, &result, expected, Tolerance::cpu(&expected.dtype));
+        count += 1;
+    }
+    assert!(count > 0);
+}

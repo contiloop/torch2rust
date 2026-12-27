@@ -14,6 +14,7 @@ from .._C._nn_init import (
     kaiming_uniform_,
     normal_,
     ones_,
+    orthogonal_,
     sparse_,
     trunc_normal_,
     uniform_,
@@ -48,6 +49,7 @@ xavier_uniform = _make_deprecate(xavier_uniform_)
 xavier_normal = _make_deprecate(xavier_normal_)
 kaiming_uniform = _make_deprecate(kaiming_uniform_)
 kaiming_normal = _make_deprecate(kaiming_normal_)
+orthogonal = _make_deprecate(orthogonal_)
 sparse = _make_deprecate(sparse_)
 
 

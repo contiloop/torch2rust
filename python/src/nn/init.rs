@@ -10,8 +10,8 @@ use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 use torch2rust::nn::init::{
-    self, DiracOpts, FanMode, KaimingOpts, Nonlinearity, NormalOpts, SparseOpts, TruncNormalOpts,
-    UniformOpts, XavierOpts,
+    self, DiracOpts, FanMode, KaimingOpts, Nonlinearity, NormalOpts, OrthogonalOpts, SparseOpts,
+    TruncNormalOpts, UniformOpts, XavierOpts,
 };
 use torch2rust::nn::utils::{self, ClipGradNormOpts};
 use torch2rust::{Generator, Tensor};
@@ -80,6 +80,7 @@ names! { FanMode Nonlinearity }
 initializers! {
     uniform_: try_uniform__opts(UniformOpts { a: f64, b: f64 });
     normal_: try_normal__opts(NormalOpts { mean: f64, std: f64 });
+    orthogonal_: try_orthogonal__opts(OrthogonalOpts { gain: f64 });
     xavier_uniform_: try_xavier_uniform__opts(XavierOpts { gain: f64 });
     xavier_normal_: try_xavier_normal__opts(XavierOpts { gain: f64 });
     kaiming_uniform_: try_kaiming_uniform__opts(
@@ -239,6 +240,13 @@ fn bindings() -> Vec<&'static Binding> {
             normal_signature,
             normal_,
             "Fills the tensor from a normal distribution."
+        ),
+        binding!(
+            Torch,
+            c"orthogonal_",
+            || xavier_signature("orthogonal_"),
+            orthogonal_,
+            "Fills a tensor with a scaled semi-orthogonal matrix."
         ),
         binding!(
             Torch,

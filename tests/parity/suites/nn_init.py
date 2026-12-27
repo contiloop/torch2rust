@@ -117,3 +117,12 @@ def clips():
 def cases():
     yield from inits()
     yield from clips()
+    yield from orthogonal()
+
+
+def orthogonal():
+    for shape in [(5, 3), (3, 5), (2, 3, 4), (0, 3), (4,)]:
+        for dtype in ("float32", "float64"):
+            for case in init("orthogonal_", shape, {"gain": 1.5}, dtype, own=True):
+                case.op = "orthogonal"
+                yield case
