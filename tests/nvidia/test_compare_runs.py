@@ -46,3 +46,33 @@ def test_incomplete_evidence_is_rejected(tmp_path):
     save(after, [])
     with pytest.raises(ValueError, match="different"):
         compare(before, after)
+
+
+def test_other_operator_still_differs_in_a_finished_job(tmp_path):
+    before, after = tmp_path / "before", tmp_path / "after"
+    job = "gpu_aten_ops.variants"
+    fixed = (job, {"op": "nonzero_static.out"})
+    unfixed = (job, {"op": "sort"})
+    save(before, [fixed, unfixed], failed=[job], different_by_job={job: 2})
+    save(after, [unfixed], failed=[job], different_by_job={job: 1})
+    report = compare(before, after)
+    assert f"| `{job}` | `nonzero_static.out` | 1 | 0 | 0 |" in report
+    assert f"| `{job}` | `sort` | 1 | 1 | 1 |" in report
+
+
+def test_old_timeout_log_keeps_partial_differences(tmp_path):
+    before, after = tmp_path / "before", tmp_path / "after"
+    call = ("interrupted", {"op": "gamma"})
+    save(before, [call], failed=["interrupted"])
+    save(after, [call, ("other", {"op": "sort"})], failed=["other"], crashed=["interrupted"], different=1)
+    report = compare(before, after)
+    assert "| `interrupted` | `gamma` | 1 | crashed (1 recorded) | 1 |" in report
+    assert "| `other` | `sort` | absent | 1 | 0 |" in report
+
+
+def test_partial_log_cannot_cover_a_missing_record_elsewhere(tmp_path):
+    before, after = tmp_path / "before", tmp_path / "after"
+    save(before, [])
+    save(after, [("crash", {"op": "gamma"})], failed=["other"], crashed=["crash"], different_by_job={"other": 1})
+    with pytest.raises(ValueError, match="different"):
+        compare(before, after)

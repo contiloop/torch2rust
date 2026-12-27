@@ -149,7 +149,7 @@ def run(name, command, limit, env):
 
 def summarize(plan):
     summary = dict(compared=0, equal=0, different=0, not_supported=0, crashed=[], failed=[], not_run=[],
-                   no_comparisons=[], completed=[], skipped_tests={})
+                   no_comparisons=[], completed=[], skipped_tests={}, different_by_job={})
     differences = []
     for _, name, command, _, env in plan:
         status = RESULTS / f"{name}.exit"
@@ -159,7 +159,7 @@ def summarize(plan):
         code = int(status.read_text())
         log = (RESULTS / f"{name}.log").read_text(errors="replace")
         skips = [line for line in log.splitlines() if "skipped, requires " in line or "skipped, because " in line
-                 or line.startswith("SKIPPED [")]
+                 or line.startswith(("SKIPPED [", "skipped: ", "Multi-GPU copies skipped, "))]
         pytest_job = command[1:3] == ["-m", "pytest"]
         pytest_empty = pytest_job and not re.search(r"\b[1-9]\d* passed\b", log)
         counts = [tuple(map(int, match)) for match in re.findall(r"(\d+) calls, (\d+) skipped, (\d+) wrong", log)]
@@ -179,6 +179,10 @@ def summarize(plan):
             summary["completed"].append(name)
         if skips:
             summary["skipped_tests"][name] = skips
+        # The process can exit after printing a difference but before its
+        # totals. Only a printed total contributes to the comparison counts.
+        if counts:
+            summary["different_by_job"][name] = sum(wrong for _, _, wrong in counts)
         for total, skipped, wrong in counts:
             compared = total - skipped
             summary["compared"] += compared

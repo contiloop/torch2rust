@@ -34,7 +34,7 @@ def test_resume_and_report(tmp_path, monkeypatch):
         report = json.loads((jobs.RESULTS / "summary.json").read_text())
         assert report == dict(compared=4, equal=3, different=1, not_supported=1, crashed=["crash", "hang"],
                               failed=["bad"], not_run=["omitted"], no_comparisons=[], completed=["good", "later"],
-                              skipped_tests={})
+                              skipped_tests={}, different_by_job={"good": 0, "bad": 1})
         assert (jobs.RESULTS / "differences.txt").read_text() == "bad {1}"
         assert (jobs.RESULTS / "hang.exit").read_text().strip() == "124"
         monkeypatch.setattr(jobs, "run", lambda *args: sys.exit("repeated a finished job"))
@@ -166,3 +166,43 @@ def test_successful_neighbor_cannot_hide_skipped_jobs(tmp_path, monkeypatch):
     assert report["completed"] == ["checked"]
     assert report["no_comparisons"] == ["unsupported", "device"]
     assert "no second GPU" in " ".join(report["skipped_tests"]["device"])
+
+
+def test_partial_records_survive_a_crash(tmp_path, monkeypatch):
+    from compare_runs import compare
+
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    source = """import os, signal
+print('different: {"op":"exp"}', flush=True)
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+    commands = {
+        "broken": source,
+        "finished": """print('different: {"op":"log"}')
+print("4 calls, 1 skipped, 1 wrong")
+raise SystemExit(101)""",
+    }
+    plan = []
+    for job, code in commands.items():
+        command = [sys.executable, "-c", code]
+        jobs.run(job, command, 5, {})
+        plan.append(("operators", job, command, 5, {"TORCH2RUST_TEST_FAMILY": job}))
+    summary = jobs.summarize(plan)
+    assert summary["crashed"] == ["broken"] and summary["failed"] == ["finished"]
+    assert (summary["compared"], summary["equal"], summary["different"]) == (3, 2, 1)
+    report = compare(jobs.RESULTS, jobs.RESULTS)
+    assert "crashed (1 recorded)" in report
+    assert "| `finished` | `log` | 1 | 1 | 1 |" in report
+
+
+def test_standalone_programs_report_skipped_devices(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    jobs.RESULTS.mkdir()
+    reasons = {"copies": "Multi-GPU copies skipped, only one CUDA device visible",
+               "python_epochs": "skipped: there is no device mps"}
+    for name, line in reasons.items():
+        jobs.run(name, [sys.executable, "-c", f"print({line!r})"], 5, {})
+    summary = jobs.summarize([("smoke", name, [], 5, {}) for name in reasons])
+    assert summary["skipped_tests"] == {name: [line] for name, line in reasons.items()}
+    assert summary["completed"] == list(reasons)
