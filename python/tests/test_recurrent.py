@@ -105,3 +105,31 @@ def test_sequence_errors(name, opts):
         return type(exc.value), str(exc.value)
 
     assert error(torch) == error(torch2rust)
+
+
+def packed_case(m, name, sorted_input):
+    m.manual_seed(237)
+    opts = sequence_options(name, True, True)
+    layer = getattr(m.nn, name)(3, 4, dtype=m.float64, **opts)
+    x = sample(m, (3, 5, 3))
+    lengths = [5, 3, 2] if sorted_input else [2, 5, 3]
+    utils = m.nn.utils.rnn
+    packed = utils.pack_padded_sequence(x, lengths, batch_first=True, enforce_sorted=sorted_input)
+    initial = [sample(m, (4, 3, opts.get("proj_size", 4)))]
+    if name == "LSTM":
+        initial.append(sample(m, (4, 3, 4)))
+    out, state = layer(packed, tuple(initial) if len(initial) == 2 else initial[0])
+    padded, sizes = utils.pad_packed_sequence(out, batch_first=True, total_length=6, padding_value=-1.5)
+    loss = padded.square().sum()
+    for y in state if isinstance(state, tuple) else (state,):
+        loss = loss + y.square().sum()
+    loss.backward()
+    return tuple(out), state, padded, sizes, [p.grad for p in [x, *initial, *layer.parameters()]]
+
+
+@pytest.mark.parametrize("name", ["LSTM", "GRU", "RNN"])
+@pytest.mark.parametrize("sorted_input", [False, True])
+def test_packed(name, sorted_input):
+    import torch2rust
+
+    check_values(packed_case(torch, name, sorted_input), packed_case(torch2rust, name, sorted_input))
