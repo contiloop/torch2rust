@@ -20,3 +20,8 @@ def docs(m):
 
 def test_documentation():
     assert list(docs(torch2rust)) == list(docs(torch))
+
+
+def test_special_and_fft_share_the_argument_descriptions():
+    for lib in (torch, torch2rust):
+        assert lib.special.common_args is lib.fft.common_args

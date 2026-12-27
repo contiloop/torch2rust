@@ -2,6 +2,7 @@
 """Special functions."""
 
 from .. import Tensor, _C, logsumexp
+from .._C._windows import common_args
 from .._C._special import (
     special_airy_ai as airy_ai,
     special_bessel_j0 as bessel_j0,

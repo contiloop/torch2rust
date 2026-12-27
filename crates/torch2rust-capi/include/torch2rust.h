@@ -2430,6 +2430,17 @@ t2r_status t2r_atleast_3d_sequence(
     t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor*** result, size_t* result_len);
 
 /**
+ * avg_pool1d(Tensor self, int[1] kernel_size, int[1] stride=[], int[1] padding=0,
+ *     bool ceil_mode=False, bool count_include_pad=True) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_avg_pool1d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    t2r_bool ceil_mode, t2r_bool count_include_pad, t2r_tensor** result);
+
+/**
  * avg_pool2d.out(Tensor self, int[2] kernel_size, int[2] stride=[], int[2] padding=0,
  *     bool ceil_mode=False, bool count_include_pad=True, int? divisor_override=None, *,
  *     Tensor(a!) out) -> Tensor(a!)
@@ -9668,6 +9679,29 @@ t2r_status t2r_max_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tens
  * Changes `out`.
  */
 t2r_status t2r_max_unary_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * max_pool1d(Tensor self, int[1] kernel_size, int[1] stride=[], int[1] padding=0,
+ *     int[1] dilation=1, bool ceil_mode=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_max_pool1d(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode, t2r_tensor** result);
+
+/**
+ * max_pool1d_with_indices(Tensor self, int[1] kernel_size, int[1] stride=[], int[1] padding=0,
+ *     int[1] dilation=1, bool ceil_mode=False) -> (Tensor, Tensor)
+ *
+ * Free `result0` and `result1` with t2r_tensor_free().
+ */
+t2r_status t2r_max_pool1d_with_indices(
+    const t2r_tensor* self, const int64_t* kernel_size, size_t kernel_size_len,
+    const int64_t* stride, size_t stride_len, const int64_t* padding, size_t padding_len,
+    const int64_t* dilation, size_t dilation_len, t2r_bool ceil_mode, t2r_tensor** result0,
+    t2r_tensor** result1);
 
 /**
  * max_pool2d(Tensor self, int[2] kernel_size, int[2] stride=[], int[2] padding=0,

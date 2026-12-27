@@ -729,7 +729,7 @@ aten/src/ATen/native/PixelShuffle.h,todo,,
 aten/src/ATen/native/PointwiseOps.cpp,ported,crates/torch2rust-aten/src/ATen/native/PointwiseOps.rs,
 aten/src/ATen/native/PointwiseOps.h,ported,crates/torch2rust-aten/src/ATen/native/PointwiseOps.rs,
 aten/src/ATen/native/Pool.h,ported,crates/torch2rust-aten/src/ATen/native/Pool.rs,
-aten/src/ATen/native/Pooling.cpp,partial,crates/torch2rust-aten/src/ATen/native/Pooling.rs,pooling over one and three dimensions
+aten/src/ATen/native/Pooling.cpp,partial,crates/torch2rust-aten/src/ATen/native/Pooling.rs,adaptive maximum and three-dimensional pooling
 aten/src/ATen/native/Pow.cpp,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/Pow.h,ported,crates/torch2rust-aten/src/ATen/native/Pow.rs,
 aten/src/ATen/native/QuantizedLinear.cpp,todo,,
@@ -4048,7 +4048,7 @@ torch/_library/opaque_object.py,todo,,
 torch/_library/simple_registry.py,todo,,
 torch/_library/triton.py,todo,,
 torch/_library/utils.py,todo,,
-torch/_linalg_utils.py,todo,,
+torch/_linalg_utils.py,partial,python/src/_linalg_utils.rs,helpers for low-rank decompositions
 torch/_lobpcg.py,todo,,
 torch/_logging/__init__.py,todo,,
 torch/_logging/_internal.py,todo,,
@@ -4122,11 +4122,11 @@ torch/_subclasses/fake_utils.py,todo,,
 torch/_subclasses/functional_tensor.py,todo,,
 torch/_subclasses/meta_utils.py,todo,,
 torch/_subclasses/schema_check_mode.py,todo,,
-torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load stft istft lu names sparse tensors register_post_accumulate_grad_hook
+torch/_tensor.py,partial,python/src/autograd/python_variable_methods.rs,index reinforce share_memory_ module_load stft istft names sparse tensors register_post_accumulate_grad_hook
 torch/_tensor_docs.py,todo,,
 torch/_tensor_str.py,partial,crates/torch2rust-aten/src/_tensor_str.rs,sparse quantized nested named and functorch tensors forward gradients
 torch/_thread_safe_fork.py,todo,,
-torch/_torch_docs.py,todo,,
+torch/_torch_docs.py,partial,python/src/_torch_docs.rs,operator docstrings and other argument groups
 torch/_utils.py,partial,crates/torch2rust-serialize/src/torch/_utils.rs,_type _to _rebuild_tensor of files before the zip format _rebuild_sparse_tensor _rebuild_nested_tensor _rebuild_device_tensor_from_cpu_tensor _rebuild_device_tensor_from_numpy _rebuild_meta_tensor_no_storage _rebuild_wrapper_subclass _rebuild_qtensor _rebuild_parameter_with_state conjugate and negative bits flattening of tensors devices classproperty render_call _element_size memory snapshots
 torch/_utils_internal.py,todo,,
 torch/_vendor/__init__.py,todo,,
@@ -4469,7 +4469,7 @@ torch/csrc/api/include/torch/nn/functional.h,todo,,
 torch/csrc/api/include/torch/nn/functional/activation.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/batchnorm.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/conv.h,merged,crates/torch2rust-nn/src/functional.rs,
-torch/csrc/api/include/torch/nn/functional/distance.h,todo,,
+torch/csrc/api/include/torch/nn/functional/distance.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/dropout.h,merged,crates/torch2rust-nn/src/functional.rs,
 torch/csrc/api/include/torch/nn/functional/embedding.h,partial,crates/torch2rust-nn/src/functional.rs,one_hot embedding_bag
 torch/csrc/api/include/torch/nn/functional/fold.h,todo,,
@@ -4501,7 +4501,7 @@ torch/csrc/api/include/torch/nn/modules/container/parameterdict.h,todo,,
 torch/csrc/api/include/torch/nn/modules/container/parameterlist.h,merged,crates/torch2rust-nn/src/modules/container.rs,
 torch/csrc/api/include/torch/nn/modules/container/sequential.h,merged,crates/torch2rust-nn/src/modules/container.rs,
 torch/csrc/api/include/torch/nn/modules/conv.h,merged,crates/torch2rust-nn/src/modules/conv.rs,
-torch/csrc/api/include/torch/nn/modules/distance.h,todo,,
+torch/csrc/api/include/torch/nn/modules/distance.h,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/include/torch/nn/modules/dropout.h,merged,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/csrc/api/include/torch/nn/modules/embedding.h,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
 torch/csrc/api/include/torch/nn/modules/fold.h,todo,,
@@ -4514,8 +4514,8 @@ torch/csrc/api/include/torch/nn/modules/pixelshuffle.h,todo,,
 torch/csrc/api/include/torch/nn/modules/pooling.h,merged,crates/torch2rust-nn/src/modules/pooling.rs,
 torch/csrc/api/include/torch/nn/modules/rnn.h,todo,,
 torch/csrc/api/include/torch/nn/modules/transformer.h,todo,,
-torch/csrc/api/include/torch/nn/modules/transformercoder.h,partial,crates/torch2rust-nn/src/modules/transformer.rs,TransformerDecoder
-torch/csrc/api/include/torch/nn/modules/transformerlayer.h,partial,crates/torch2rust-nn/src/modules/transformer.rs,TransformerDecoderLayer
+torch/csrc/api/include/torch/nn/modules/transformercoder.h,merged,crates/torch2rust-nn/src/modules/transformer.rs,
+torch/csrc/api/include/torch/nn/modules/transformerlayer.h,merged,crates/torch2rust-nn/src/modules/transformer.rs,
 torch/csrc/api/include/torch/nn/modules/upsampling.h,merged,crates/torch2rust-nn/src/modules/upsampling.rs,
 torch/csrc/api/include/torch/nn/modules/utils.h,todo,,
 torch/csrc/api/include/torch/nn/options.h,todo,,
@@ -4523,7 +4523,7 @@ torch/csrc/api/include/torch/nn/options/activation.h,merged,crates/torch2rust-nn
 torch/csrc/api/include/torch/nn/options/adaptive.h,todo,,
 torch/csrc/api/include/torch/nn/options/batchnorm.h,merged,crates/torch2rust-nn/src/modules/batchnorm.rs,
 torch/csrc/api/include/torch/nn/options/conv.h,merged,crates/torch2rust-nn/src/modules/conv.rs,
-torch/csrc/api/include/torch/nn/options/distance.h,todo,,
+torch/csrc/api/include/torch/nn/options/distance.h,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/include/torch/nn/options/dropout.h,merged,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/csrc/api/include/torch/nn/options/embedding.h,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
 torch/csrc/api/include/torch/nn/options/fold.h,todo,,
@@ -4536,8 +4536,8 @@ torch/csrc/api/include/torch/nn/options/pixelshuffle.h,todo,,
 torch/csrc/api/include/torch/nn/options/pooling.h,merged,crates/torch2rust-nn/src/modules/pooling.rs,
 torch/csrc/api/include/torch/nn/options/rnn.h,todo,,
 torch/csrc/api/include/torch/nn/options/transformer.h,todo,,
-torch/csrc/api/include/torch/nn/options/transformercoder.h,partial,crates/torch2rust-nn/src/modules/transformer.rs,TransformerDecoder
-torch/csrc/api/include/torch/nn/options/transformerlayer.h,partial,crates/torch2rust-nn/src/modules/transformer.rs,TransformerDecoderLayer
+torch/csrc/api/include/torch/nn/options/transformercoder.h,merged,crates/torch2rust-nn/src/modules/transformer.rs,
+torch/csrc/api/include/torch/nn/options/transformerlayer.h,merged,crates/torch2rust-nn/src/modules/transformer.rs,
 torch/csrc/api/include/torch/nn/options/upsampling.h,merged,crates/torch2rust-nn/src/modules/upsampling.rs,
 torch/csrc/api/include/torch/nn/options/vision.h,todo,,
 torch/csrc/api/include/torch/nn/parallel/data_parallel.h,todo,,
@@ -4592,7 +4592,7 @@ torch/csrc/api/src/nn/modules/adaptive.cpp,todo,,
 torch/csrc/api/src/nn/modules/batchnorm.cpp,merged,crates/torch2rust-nn/src/modules/batchnorm.rs,
 torch/csrc/api/src/nn/modules/container/functional.cpp,todo,,
 torch/csrc/api/src/nn/modules/conv.cpp,merged,crates/torch2rust-nn/src/modules/conv.rs,
-torch/csrc/api/src/nn/modules/distance.cpp,todo,,
+torch/csrc/api/src/nn/modules/distance.cpp,merged,crates/torch2rust-nn/src/modules/distance.rs,
 torch/csrc/api/src/nn/modules/dropout.cpp,merged,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/csrc/api/src/nn/modules/embedding.cpp,partial,crates/torch2rust-nn/src/modules/sparse.rs,EmbeddingBag
 torch/csrc/api/src/nn/modules/fold.cpp,todo,,
@@ -4604,7 +4604,7 @@ torch/csrc/api/src/nn/modules/padding.cpp,todo,,
 torch/csrc/api/src/nn/modules/pixelshuffle.cpp,todo,,
 torch/csrc/api/src/nn/modules/pooling.cpp,merged,crates/torch2rust-nn/src/modules/pooling.rs,
 torch/csrc/api/src/nn/modules/rnn.cpp,todo,,
-torch/csrc/api/src/nn/modules/transformer.cpp,partial,crates/torch2rust-nn/src/modules/transformer.rs,Transformer TransformerDecoder TransformerDecoderLayer
+torch/csrc/api/src/nn/modules/transformer.cpp,merged,crates/torch2rust-nn/src/modules/transformer.rs,
 torch/csrc/api/src/nn/modules/upsampling.cpp,merged,crates/torch2rust-nn/src/modules/upsampling.rs,
 torch/csrc/api/src/nn/options/activation.cpp,merged,crates/torch2rust-nn/src/modules/activation.rs,
 torch/csrc/api/src/nn/options/adaptive.cpp,todo,,
@@ -4618,7 +4618,7 @@ torch/csrc/api/src/nn/options/normalization.cpp,merged,crates/torch2rust-nn/src/
 torch/csrc/api/src/nn/options/padding.cpp,todo,,
 torch/csrc/api/src/nn/options/pooling.cpp,merged,crates/torch2rust-nn/src/modules/pooling.rs,
 torch/csrc/api/src/nn/options/rnn.cpp,todo,,
-torch/csrc/api/src/nn/options/transformer.cpp,partial,crates/torch2rust-nn/src/modules/transformer.rs,Transformer TransformerDecoder TransformerDecoderLayer
+torch/csrc/api/src/nn/options/transformer.cpp,merged,crates/torch2rust-nn/src/modules/transformer.rs,
 torch/csrc/api/src/nn/options/vision.cpp,todo,,
 torch/csrc/api/src/optim/adagrad.cpp,merged,crates/torch2rust-optim/src/adagrad.rs,
 torch/csrc/api/src/optim/adam.cpp,merged,crates/torch2rust-optim/src/adam.rs,
@@ -6673,10 +6673,10 @@ torch/export/pt2_archive/_package_weights.py,todo,,
 torch/export/pt2_archive/constants.py,todo,,
 torch/export/unflatten.py,todo,,
 torch/extension.h,todo,,
-torch/fft/__init__.py,todo,,
+torch/fft/__init__.py,partial,python/src/_torch_docs.rs,operator docstrings
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,align_tensors cdist chain_matmul istft lu pca_lowrank stft svd_lowrank tensordot
+torch/functional.py,partial,python/src/functional.rs,align_tensors istft pca_lowrank stft svd_lowrank
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,
@@ -7046,14 +7046,14 @@ torch/nn/modules/batchnorm.py,partial,crates/torch2rust-nn/src/modules/batchnorm
 torch/nn/modules/channelshuffle.py,todo,,
 torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict and in Rust what only the Python package has: addition and multiplication of Sequential
 torch/nn/modules/conv.py,partial,crates/torch2rust-nn/src/modules/conv.rs,the lazy modules
-torch/nn/modules/distance.py,todo,,
+torch/nn/modules/distance.py,ported,crates/torch2rust-nn/src/modules/distance.rs,
 torch/nn/modules/dropout.py,ported,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/nn/modules/flatten.py,partial,crates/torch2rust-nn/src/modules/flatten.rs,Unflatten
 torch/nn/modules/fold.py,todo,,
 torch/nn/modules/instancenorm.py,todo,,
 torch/nn/modules/lazy.py,todo,,
 torch/nn/modules/linear.py,partial,crates/torch2rust-nn/src/modules/linear.rs,Bilinear LazyLinear
-torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d PoissonNLLLoss GaussianNLLLoss KLDivLoss BCELoss HingeEmbeddingLoss MultiLabelMarginLoss SmoothL1Loss HuberLoss SoftMarginLoss MultiLabelSoftMarginLoss CosineEmbeddingLoss MarginRankingLoss MultiMarginLoss TripletMarginLoss TripletMarginWithDistanceLoss CTCLoss
+torch/nn/modules/loss.py,partial,crates/torch2rust-nn/src/modules/loss.rs,size_average reduce NLLLoss2d MultiLabelMarginLoss MultiMarginLoss TripletMarginWithDistanceLoss CTCLoss
 torch/nn/modules/module.py,partial,crates/torch2rust-nn/src/modules/module.rs,to_empty share_memory compile type and in Rust what only the Python package has: hooks with multiple inputs or outputs extra state get_submodule set_submodule get_parameter get_buffer assign of load_state_dict the shortcuts of to
 torch/nn/modules/normalization.py,partial,crates/torch2rust-nn/src/modules/normalization.rs,LocalResponseNorm CrossMapLRN2d RMSNorm
 torch/nn/modules/padding.py,ported,crates/torch2rust-nn/src/modules/padding.rs,
@@ -7061,7 +7061,7 @@ torch/nn/modules/pixelshuffle.py,todo,,
 torch/nn/modules/pooling.py,partial,crates/torch2rust-nn/src/modules/pooling.rs,poolings over one and three dimensions MaxUnpool FractionalMaxPool LPPool AdaptiveMaxPool return_indices
 torch/nn/modules/rnn.py,partial,crates/torch2rust-nn/src/modules/rnn.rs,serialization helpers
 torch/nn/modules/sparse.py,partial,crates/torch2rust-nn/src/modules/sparse.rs,sparse gradients EmbeddingBag
-torch/nn/modules/transformer.py,partial,crates/torch2rust-nn/src/modules/transformer.rs,Transformer TransformerDecoder TransformerDecoderLayer nested tensors as inputs
+torch/nn/modules/transformer.py,partial,crates/torch2rust-nn/src/modules/transformer.rs,nested tensors as inputs
 torch/nn/modules/upsampling.py,ported,crates/torch2rust-nn/src/modules/upsampling.rs,
 torch/nn/modules/utils.py,partial,crates/torch2rust-nn/src/modules/utils.rs,consume_prefix_in_state_dict_if_present
 torch/nn/parallel/__init__.py,todo,,
@@ -7240,16 +7240,16 @@ torch/optim/_muon.py,todo,,
 torch/optim/adadelta.py,partial,crates/torch2rust-optim/src/adadelta.rs,standalone functional API graph capture sparse gradients
 torch/optim/adagrad.py,partial,crates/torch2rust-optim/src/adagrad.rs,standalone functional API share_memory sparse gradients
 torch/optim/adam.py,partial,crates/torch2rust-optim/src/adam.rs,capturable differentiable tensors as lr and betas complex numbers grad_scale
-torch/optim/adamax.py,todo,,
+torch/optim/adamax.py,partial,crates/torch2rust-optim/src/adamax.rs,graph capture
 torch/optim/adamw.py,ported,crates/torch2rust-optim/src/adamw.rs,
-torch/optim/asgd.py,todo,,
+torch/optim/asgd.py,partial,crates/torch2rust-optim/src/asgd.rs,graph capture
 torch/optim/lbfgs.py,todo,,
 torch/optim/lr_scheduler.py,ported,crates/torch2rust-optim/src/lr_scheduler.rs,
 torch/optim/nadam.py,todo,,
 torch/optim/optimizer.py,partial,crates/torch2rust-optim/src/optimizer.rs,capturable differentiable tensors as options and in Rust what only the Python package has: hooks __repr__ state that belongs to no parameter
 torch/optim/radam.py,todo,,
 torch/optim/rmsprop.py,partial,crates/torch2rust-optim/src/rmsprop.rs,standalone functional API graph capture sparse gradients
-torch/optim/rprop.py,todo,,
+torch/optim/rprop.py,partial,crates/torch2rust-optim/src/rprop.rs,graph capture
 torch/optim/sgd.py,partial,crates/torch2rust-optim/src/sgd.rs,differentiable a tensor as lr or weight_decay sparse gradients grad_scale
 torch/optim/sparse_adam.py,todo,,
 torch/optim/swa_utils.py,partial,crates/torch2rust-optim/src/swa_utils.rs,AveragedModel update_bn
@@ -7315,7 +7315,7 @@ torch/script.h,todo,,
 torch/serialization.py,partial,crates/torch2rust-serialize/src/torch/serialization.rs,files before the zip format weights_only=False pickle_module mmap skip_data functions as map_location register_package safe_globals the settings of torch.utils.serialization.config other devices than cpu and mps and cuda
 torch/signal/__init__.py,ported,python/src/windows.rs,
 torch/signal/windows/__init__.py,ported,python/src/windows.rs,
-torch/signal/windows/windows.py,partial,python/src/windows.rs,documentation helpers
+torch/signal/windows/windows.py,partial,python/src/windows.rs,private docstring decorators
 torch/sparse/__init__.py,todo,,
 torch/sparse/_semi_structured_conversions.py,todo,,
 torch/sparse/_semi_structured_ops.py,todo,,
