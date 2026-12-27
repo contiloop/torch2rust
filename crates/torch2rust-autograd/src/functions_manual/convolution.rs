@@ -121,3 +121,33 @@ macro_rules! grid_double_backward {
 }
 grid_double_backward!(grid_sampler_2d_double_backward, 2);
 grid_double_backward!(grid_sampler_3d_double_backward, 3);
+
+/// Both CUDA convolution names use the general convolution derivative without a bias.
+#[allow(clippy::too_many_arguments)]
+pub fn _cudnn_convolution_backward(
+    input: &Tensor,
+    grad: &Tensor,
+    weight: &Tensor,
+    padding: &[i64],
+    output_padding: &[i64],
+    stride: &[i64],
+    dilation: &[i64],
+    transposed: bool,
+    groups: i64,
+    mask: [bool; 2],
+) -> Result<(Option<Tensor>, Option<Tensor>)> {
+    let (dx, dw, _) = ops::convolution_backward::call(
+        grad,
+        input,
+        weight,
+        None,
+        stride,
+        padding,
+        dilation,
+        transposed,
+        output_padding,
+        groups,
+        [mask[0], mask[1], false],
+    )?;
+    Ok((dx, dw))
+}

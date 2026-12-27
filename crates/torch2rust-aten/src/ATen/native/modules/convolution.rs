@@ -12,6 +12,8 @@ pub mod average_pool2d;
 pub mod average_pool3d;
 #[path = "../Convolution.rs"]
 pub mod convolution;
+#[path = "../cudnn/ConvShared.rs"]
+pub mod cudnn;
 #[path = "../DilatedMaxPool2d.rs"]
 pub mod dilated_max_pool2d;
 #[path = "../DilatedMaxPool3d.rs"]

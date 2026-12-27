@@ -5,14 +5,6 @@ _nnpack_spatial_convolution
 _slow_conv2d_backward
 _slow_conv2d_forward
 conv_depthwise3d
-cudnn_affine_grid_generator
-cudnn_affine_grid_generator_backward
-cudnn_convolution
-cudnn_convolution_add_relu
-cudnn_convolution_relu
-cudnn_convolution_transpose
-cudnn_grid_sampler
-cudnn_grid_sampler_backward
 mkldnn_convolution
 mps_convolution_backward
 mps_convolution_transpose_backward
@@ -23,12 +15,6 @@ slow_conv_dilated3d
 slow_conv_transpose2d
 slow_conv_transpose3d
 thnn_conv2d
-torch.cudnn_affine_grid_generator
-torch.cudnn_convolution
-torch.cudnn_convolution_add_relu
-torch.cudnn_convolution_relu
-torch.cudnn_convolution_transpose
-torch.cudnn_grid_sampler
 torch.mkldnn_convolution
 torch.nn.modules.conv.Module
 torch.nn.modules.conv.Parameter

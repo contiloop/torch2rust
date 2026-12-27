@@ -357,3 +357,23 @@ def time_convolutions():
     for x, w, b in (([2, 3], [2, 3, 4], [4]), ([5, 2, 3], [3, 2, 4], [4]),
                     ([5, 2, 3], [3, 3, 4], [2]), ([5, 2, 3], [3, 3, 4], [1, 4])):
         yield call("conv_tbc", "cpu", self=T(x), weight=T(w), bias=T(b), pad=0)
+
+
+@with_own_choices
+def vendor_convolutions():
+    """Identical descriptors for unsupported-device errors and real CUDA calls."""
+    x = T([1, 2, 4, 4])
+    weight = T([2, 2, 2, 2])
+    opts = dict(self=x, weight=weight, padding=[0, 0], stride=[1, 1], dilation=[1, 1], groups=1)
+    flags = dict(benchmark=False, deterministic=True, allow_tf32=False)
+    yield call("cudnn_convolution", "cpu", **opts, **flags)
+    yield call("cudnn_convolution.out", "cpu", **opts, **flags, out=T([1, 2, 3, 3]))
+    yield call("cudnn_convolution_transpose", "cpu", **opts, **flags, output_padding=[0, 0])
+    yield call("cudnn_convolution_relu", "cpu", **opts, bias=T([2]))
+    yield call("cudnn_convolution_add_relu", "cpu", **opts, z=T([1, 2, 3, 3]), alpha=0.5, bias=T([2]))
+    grid = T([1, 3, 3, 2], value=[-0.375, 0.125, 0.625, -0.875, 0.25, 0.5] * 3)
+    yield call("cudnn_grid_sampler", "cpu", self=x, grid=grid)
+    yield call("cudnn_grid_sampler_backward", "cpu", self=x, grid=grid, grad_output=T([1, 2, 3, 3]))
+    dims = dict(N=1, C=2, H=3, W=3)
+    yield call("cudnn_affine_grid_generator", "cpu", theta=T([1, 2, 3]), **dims)
+    yield call("cudnn_affine_grid_generator_backward", "cpu", grad=grid, **dims)

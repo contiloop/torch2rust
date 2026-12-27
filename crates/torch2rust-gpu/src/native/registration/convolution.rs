@@ -11,6 +11,24 @@ use aten::up_sample::{UpsampleMode, Upsampling};
 
 kernel_family! { convolution
     GpuKernels {
+        cudnn_affine_grid_generator: aten::cudnn::affine::<false>,
+        cudnn_affine_grid_generator_backward: aten::cudnn::affine::<true>,
+        cudnn_grid_sampler: aten::cudnn::sample,
+        cudnn_grid_sampler_backward: aten::cudnn::sample_backward,
+        cudnn_convolution: |x,w,p,s,d,groups,_,_,_| {
+            aten::cudnn::convolution(x,w,p,s,d,groups,None,None,"cudnn_convolution")
+        },
+        cudnn_convolution_out: |x,w,p,s,d,groups,_,_,_,out| {
+            aten::cudnn::convolution_out(x,w,p,s,d,groups,out)
+        },
+        cudnn_convolution_transpose: |x,w,p,op,s,d,groups,_,_,_| {
+            aten::cudnn::convolution(x,w,p,s,d,groups,Some(op),None,"cudnn_convolution_transpose")
+        },
+        cudnn_convolution_relu: |x,w,b,s,p,d,groups| {
+            let y=aten::cudnn::convolution(x,w,p,s,d,groups,None,b,"cudnn_convolution_relu")?;
+            torch2rust_aten::ops::relu::call(&y)
+        },
+        cudnn_convolution_add_relu: aten::cudnn::add_relu,
         grid_sampler_2d: torch2rust_aten::native::grid_sampler::forward::<2>,
         grid_sampler_2d_backward: torch2rust_aten::native::grid_sampler::backward::<2>,
         grid_sampler_3d: torch2rust_aten::native::grid_sampler::forward::<3>,
