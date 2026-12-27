@@ -4,7 +4,6 @@
 //   merged  torch/csrc/api/include/torch/nn/modules/upsampling.h
 //   merged  torch/csrc/api/include/torch/nn/options/upsampling.h
 //   merged  torch/csrc/api/src/nn/modules/upsampling.cpp
-//   merged  torch/csrc/api/src/nn/options/upsampling.cpp
 
 //! Upsampling layers: `Upsample`, `UpsamplingNearest2d`, `UpsamplingBilinear2d`.
 

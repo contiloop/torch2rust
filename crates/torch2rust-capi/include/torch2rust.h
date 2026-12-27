@@ -112,6 +112,7 @@ typedef int32_t t2r_status;
 #define T2R_ERROR_UNPICKLING 11 /* pickle.UnpicklingError */
 #define T2R_ERROR_INTERNAL 12 /* a bug in torch2rust */
 #define T2R_ERROR_ACCELERATOR 13 /* AcceleratorError */
+#define T2R_ERROR_LIN_ALG 14 /* a matrix without the wanted result, such as a singular one */
 
 /**
  * The message of the last error on this thread, in English and UTF-8, or an empty text if there was
@@ -1478,6 +1479,15 @@ t2r_status t2r_acosh_(t2r_tensor* self);
 t2r_status t2r_acosh_out(const t2r_tensor* self, t2r_tensor* out);
 
 /**
+ * adaptive_avg_pool1d(Tensor self, int[1] output_size) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_adaptive_avg_pool1d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_tensor** result);
+
+/**
  * adaptive_avg_pool2d.out(Tensor self, SymInt[2] output_size, *, Tensor(a!) out) -> Tensor(a!)
  *
  * Changes `out`.
@@ -1493,6 +1503,32 @@ t2r_status t2r_adaptive_avg_pool2d_out(
 t2r_status t2r_adaptive_avg_pool2d(
     const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
     t2r_tensor** result);
+
+/**
+ * adaptive_avg_pool3d.out(Tensor self, SymInt[3] output_size, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_adaptive_avg_pool3d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len, t2r_tensor* out);
+
+/**
+ * adaptive_avg_pool3d(Tensor self, SymInt[3] output_size) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_adaptive_avg_pool3d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_tensor** result);
+
+/**
+ * adaptive_avg_pool3d_backward.grad_input(Tensor grad_output, Tensor self, *,
+ *     Tensor(a!) grad_input) -> Tensor(a!)
+ *
+ * Changes `grad_input`.
+ */
+t2r_status t2r_adaptive_avg_pool3d_backward_grad_input(
+    const t2r_tensor* grad_output, const t2r_tensor* self, t2r_tensor* grad_input);
 
 /**
  * add.Tensor(Tensor self, Tensor other, *, Scalar alpha=1) -> Tensor
@@ -1531,6 +1567,35 @@ t2r_status t2r_add_scalar(
  * Changes `self`.
  */
 t2r_status t2r_add__scalar(t2r_tensor* self, t2r_scalar other, t2r_scalar alpha);
+
+/**
+ * addbmm_(Tensor(a!) self, Tensor batch1, Tensor batch2, *, Scalar beta=1,
+ *     Scalar alpha=1) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_addbmm_(
+    t2r_tensor* self, const t2r_tensor* batch1, const t2r_tensor* batch2, t2r_scalar beta,
+    t2r_scalar alpha);
+
+/**
+ * addbmm.out(Tensor self, Tensor batch1, Tensor batch2, *, Scalar beta=1, Scalar alpha=1,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_addbmm_out(
+    const t2r_tensor* self, const t2r_tensor* batch1, const t2r_tensor* batch2, t2r_scalar beta,
+    t2r_scalar alpha, t2r_tensor* out);
+
+/**
+ * addbmm(Tensor self, Tensor batch1, Tensor batch2, *, Scalar beta=1, Scalar alpha=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_addbmm(
+    const t2r_tensor* self, const t2r_tensor* batch1, const t2r_tensor* batch2, t2r_scalar beta,
+    t2r_scalar alpha, t2r_tensor** result);
 
 /**
  * addcdiv.out(Tensor self, Tensor tensor1, Tensor tensor2, *, Scalar value=1,
@@ -1661,6 +1726,34 @@ t2r_status t2r_addmv_(
  */
 t2r_status t2r_addmv_out(
     const t2r_tensor* self, const t2r_tensor* mat, const t2r_tensor* vec, t2r_scalar beta,
+    t2r_scalar alpha, t2r_tensor* out);
+
+/**
+ * addr(Tensor self, Tensor vec1, Tensor vec2, *, Scalar beta=1, Scalar alpha=1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_addr(
+    const t2r_tensor* self, const t2r_tensor* vec1, const t2r_tensor* vec2, t2r_scalar beta,
+    t2r_scalar alpha, t2r_tensor** result);
+
+/**
+ * addr_(Tensor(a!) self, Tensor vec1, Tensor vec2, *, Scalar beta=1, Scalar alpha=1) -> Tensor(a!)
+ *
+ * Changes `self`.
+ */
+t2r_status t2r_addr_(
+    t2r_tensor* self, const t2r_tensor* vec1, const t2r_tensor* vec2, t2r_scalar beta,
+    t2r_scalar alpha);
+
+/**
+ * addr.out(Tensor self, Tensor vec1, Tensor vec2, *, Scalar beta=1, Scalar alpha=1,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_addr_out(
+    const t2r_tensor* self, const t2r_tensor* vec1, const t2r_tensor* vec2, t2r_scalar beta,
     t2r_scalar alpha, t2r_tensor* out);
 
 /**
@@ -2927,6 +3020,15 @@ t2r_status t2r_cat_out(
 t2r_status t2r_cauchy_(t2r_tensor* self, double median, double sigma, t2r_generator* generator);
 
 /**
+ * cdist(Tensor x1, Tensor x2, float p=2, int? compute_mode=None) -> Tensor
+ *
+ * `compute_mode` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cdist(
+    const t2r_tensor* x1, const t2r_tensor* x2, double p, const int64_t* compute_mode,
+    t2r_tensor** result);
+
+/**
  * ceil(Tensor self) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -2946,6 +3048,65 @@ t2r_status t2r_ceil_(t2r_tensor* self);
  * Changes `out`.
  */
 t2r_status t2r_ceil_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * chain_matmul(Tensor[] matrices) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_chain_matmul(t2r_tensor* const* matrices, size_t matrices_len, t2r_tensor** result);
+
+/**
+ * chain_matmul.out(Tensor[] matrices, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_chain_matmul_out(t2r_tensor* const* matrices, size_t matrices_len, t2r_tensor* out);
+
+/**
+ * cholesky.out(Tensor self, bool upper=False, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_cholesky_out(const t2r_tensor* self, t2r_bool upper, t2r_tensor* out);
+
+/**
+ * cholesky(Tensor self, bool upper=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cholesky(const t2r_tensor* self, t2r_bool upper, t2r_tensor** result);
+
+/**
+ * cholesky_inverse(Tensor self, bool upper=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cholesky_inverse(const t2r_tensor* self, t2r_bool upper, t2r_tensor** result);
+
+/**
+ * cholesky_inverse.out(Tensor self, bool upper=False, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_cholesky_inverse_out(const t2r_tensor* self, t2r_bool upper, t2r_tensor* out);
+
+/**
+ * cholesky_solve.out(Tensor self, Tensor input2, bool upper=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_cholesky_solve_out(
+    const t2r_tensor* self, const t2r_tensor* input2, t2r_bool upper, t2r_tensor* out);
+
+/**
+ * cholesky_solve(Tensor self, Tensor input2, bool upper=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cholesky_solve(
+    const t2r_tensor* self, const t2r_tensor* input2, t2r_bool upper, t2r_tensor** result);
 
 /**
  * chunk(Tensor(a -> *) self, int chunks, int dim=0) -> Tensor(a)[]
@@ -3520,6 +3681,22 @@ t2r_status t2r_cov(
     const t2r_tensor* aweights, t2r_tensor** result);
 
 /**
+ * cross.out(Tensor self, Tensor other, int? dim=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dim` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_cross_out(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dim, t2r_tensor* out);
+
+/**
+ * cross(Tensor self, Tensor other, int? dim=None) -> Tensor
+ *
+ * `dim` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_cross(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dim, t2r_tensor** result);
+
+/**
  * cross_entropy_loss(Tensor self, Tensor target, Tensor? weight=None, int reduction=Mean,
  *     SymInt ignore_index=-100, float label_smoothing=0.0) -> Tensor
  *
@@ -3671,6 +3848,13 @@ t2r_status t2r_deg2rad_(t2r_tensor* self);
  * Changes `out`.
  */
 t2r_status t2r_deg2rad_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * det(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_det(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * detach(Tensor(a) self) -> Tensor(a)
@@ -4363,6 +4547,445 @@ t2r_status t2r_feature_dropout(
  * Changes `self`.
  */
 t2r_status t2r_feature_dropout_(t2r_tensor* self, double p, t2r_bool train);
+
+/**
+ * _fft_c2c(Tensor self, SymInt[] dim, int normalization, bool forward) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__fft_c2c(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    t2r_bool forward, t2r_tensor** result);
+
+/**
+ * _fft_c2c.out(Tensor self, SymInt[] dim, int normalization, bool forward, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r__fft_c2c_out(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    t2r_bool forward, t2r_tensor* out);
+
+/**
+ * _fft_c2r(Tensor self, int[] dim, int normalization, SymInt last_dim_size) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__fft_c2r(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    int64_t last_dim_size, t2r_tensor** result);
+
+/**
+ * _fft_c2r.out(Tensor self, int[] dim, int normalization, SymInt last_dim_size, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r__fft_c2r_out(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    int64_t last_dim_size, t2r_tensor* out);
+
+/**
+ * fft_fft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_fft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_fft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_fft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_fft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_fft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_fft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_fft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_fftfreq(int n, float d=1.0, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_fft_fftfreq(
+    int64_t n, double d, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device,
+    const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * fft_fftfreq.out(int n, float d=1.0, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_fft_fftfreq_out(int64_t n, double d, t2r_tensor* out);
+
+/**
+ * fft_fftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_fftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_fftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_fftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_fftshift(Tensor self, int[1]? dim=None) -> Tensor
+ *
+ * `dim` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_fftshift(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_tensor** result);
+
+/**
+ * fft_hfft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_hfft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_hfft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_hfft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_hfft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_hfft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_hfft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_hfft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_hfftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_hfftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_hfftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_hfftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ifft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ifft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ifft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ifft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ifft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ifft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ifft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ifft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ifftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ifftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ifftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ifftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ifftshift(Tensor self, int[1]? dim=None) -> Tensor
+ *
+ * `dim` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ifftshift(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_tensor** result);
+
+/**
+ * fft_ihfft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ihfft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ihfft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ihfft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ihfft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ihfft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ihfft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ihfft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_ihfftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_ihfftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_ihfftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_ihfftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_irfft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_irfft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_irfft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_irfft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_irfft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_irfft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_irfft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_irfft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_irfftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_irfftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_irfftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_irfftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * _fft_r2c(Tensor self, int[] dim, int normalization, bool onesided) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__fft_r2c(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    t2r_bool onesided, t2r_tensor** result);
+
+/**
+ * _fft_r2c.out(Tensor self, int[] dim, int normalization, bool onesided, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r__fft_r2c_out(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, int64_t normalization,
+    t2r_bool onesided, t2r_tensor* out);
+
+/**
+ * fft_rfft(Tensor self, SymInt? n=None, int dim=-1, str? norm=None) -> Tensor
+ *
+ * `n` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_rfft(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor** result);
+
+/**
+ * fft_rfft.out(Tensor self, SymInt? n=None, int dim=-1, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `n` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_rfft_out(
+    const t2r_tensor* self, const int64_t* n, int64_t dim, const char* norm, t2r_tensor* out);
+
+/**
+ * fft_rfft2(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None) -> Tensor
+ *
+ * `s` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_rfft2(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_rfft2.out(Tensor self, SymInt[1]? s=None, int[1] dim=[-2,-1], str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_rfft2_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
+
+/**
+ * fft_rfftfreq(int n, float d=1.0, *, ScalarType? dtype=None, Layout? layout=None,
+ *     Device? device=None, bool? pin_memory=None) -> Tensor
+ *
+ * `dtype`, `layout`, `device` and `pin_memory` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_fft_rfftfreq(
+    int64_t n, double d, const t2r_dtype* dtype, const t2r_layout* layout, const t2r_device* device,
+    const t2r_bool* pin_memory, t2r_tensor** result);
+
+/**
+ * fft_rfftfreq.out(int n, float d=1.0, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_fft_rfftfreq_out(int64_t n, double d, t2r_tensor* out);
+
+/**
+ * fft_rfftn(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None) -> Tensor
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_fft_rfftn(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor** result);
+
+/**
+ * fft_rfftn.out(Tensor self, SymInt[1]? s=None, int[1]? dim=None, str? norm=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `s`, `dim` and `norm` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_fft_rfftn_out(
+    const t2r_tensor* self, const int64_t* s, size_t s_len, const int64_t* dim, size_t dim_len,
+    const char* norm, t2r_tensor* out);
 
 /**
  * fill.Scalar(Tensor self, Scalar value) -> Tensor
@@ -6085,6 +6708,20 @@ t2r_status t2r_gelu(const t2r_tensor* self, const char* approximate, t2r_tensor*
 t2r_status t2r_geometric_(t2r_tensor* self, double p, t2r_generator* generator);
 
 /**
+ * geqrf.a(Tensor self, *, Tensor(a!) a, Tensor(b!) tau) -> (Tensor(a!) a, Tensor(b!) tau)
+ *
+ * Changes `a` and `tau`.
+ */
+t2r_status t2r_geqrf_a(const t2r_tensor* self, t2r_tensor* a, t2r_tensor* tau);
+
+/**
+ * geqrf(Tensor self) -> (Tensor a, Tensor tau)
+ *
+ * Free `a` and `tau` with t2r_tensor_free().
+ */
+t2r_status t2r_geqrf(const t2r_tensor* self, t2r_tensor** a, t2r_tensor** tau);
+
+/**
  * ger(Tensor self, Tensor vec2) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -6793,6 +7430,34 @@ t2r_status t2r_index_select(
     const t2r_tensor* self, int64_t dim, const t2r_tensor* index, t2r_tensor** result);
 
 /**
+ * inner(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_inner(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * inner.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_inner_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * inverse(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_inverse(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * inverse.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_inverse_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
  * __ior__.Scalar(Tensor(a!) self, Scalar other) -> Tensor(a!)
  *
  * Changes `self`.
@@ -7022,6 +7687,20 @@ t2r_status t2r_kaiser_window_beta(
     int64_t window_length, t2r_bool periodic, double beta, const t2r_dtype* dtype,
     const t2r_layout* layout, const t2r_device* device, const t2r_bool* pin_memory,
     t2r_tensor** result);
+
+/**
+ * kron(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_kron(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * kron.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_kron_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
 
 /**
  * kthvalue(Tensor self, SymInt k, int dim=-1, bool keepdim=False) -> (Tensor values,
@@ -7319,6 +7998,823 @@ t2r_status t2r_lgamma_(t2r_tensor* self);
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_lgamma(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * linalg_cholesky(Tensor self, *, bool upper=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_cholesky(const t2r_tensor* self, t2r_bool upper, t2r_tensor** result);
+
+/**
+ * linalg_cholesky.out(Tensor self, *, bool upper=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_cholesky_out(const t2r_tensor* self, t2r_bool upper, t2r_tensor* out);
+
+/**
+ * linalg_cholesky_ex(Tensor self, *, bool upper=False, bool check_errors=False) -> (Tensor L,
+ *     Tensor info)
+ *
+ * Free `L` and `info` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_cholesky_ex(
+    const t2r_tensor* self, t2r_bool upper, t2r_bool check_errors, t2r_tensor** L,
+    t2r_tensor** info);
+
+/**
+ * linalg_cholesky_ex.L(Tensor self, *, bool upper=False, bool check_errors=False, Tensor(a!) L,
+ *     Tensor(b!) info) -> (Tensor(a!) L, Tensor(b!) info)
+ *
+ * Changes `L` and `info`.
+ */
+t2r_status t2r_linalg_cholesky_ex_l(
+    const t2r_tensor* self, t2r_bool upper, t2r_bool check_errors, t2r_tensor* l, t2r_tensor* info);
+
+/**
+ * linalg_cond(Tensor self, Scalar? p=None) -> Tensor
+ *
+ * `p` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_cond(const t2r_tensor* self, const t2r_scalar* p, t2r_tensor** result);
+
+/**
+ * linalg_cond.out(Tensor self, Scalar? p=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `p` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_cond_out(const t2r_tensor* self, const t2r_scalar* p, t2r_tensor* out);
+
+/**
+ * linalg_cond.p_str(Tensor self, str p) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_cond_p_str(const t2r_tensor* self, const char* p, t2r_tensor** result);
+
+/**
+ * linalg_cond.p_str_out(Tensor self, str p, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_cond_p_str_out(const t2r_tensor* self, const char* p, t2r_tensor* out);
+
+/**
+ * linalg_cross(Tensor self, Tensor other, *, int dim=-1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_cross(
+    const t2r_tensor* self, const t2r_tensor* other, int64_t dim, t2r_tensor** result);
+
+/**
+ * linalg_cross.out(Tensor self, Tensor other, *, int dim=-1, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_cross_out(
+    const t2r_tensor* self, const t2r_tensor* other, int64_t dim, t2r_tensor* out);
+
+/**
+ * linalg_det(Tensor A) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_det(const t2r_tensor* a, t2r_tensor** result);
+
+/**
+ * linalg_det.out(Tensor A, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_det_out(const t2r_tensor* a, t2r_tensor* out);
+
+/**
+ * linalg_diagonal(Tensor(a) A, *, int offset=0, int dim1=-2, int dim2=-1) -> Tensor(a)
+ *
+ * `result` can share its memory with `A`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_diagonal(
+    const t2r_tensor* a, int64_t offset, int64_t dim1, int64_t dim2, t2r_tensor** result);
+
+/**
+ * linalg_eig(Tensor self) -> (Tensor eigenvalues, Tensor eigenvectors)
+ *
+ * Free `eigenvalues` and `eigenvectors` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_eig(
+    const t2r_tensor* self, t2r_tensor** eigenvalues, t2r_tensor** eigenvectors);
+
+/**
+ * linalg_eig.out(Tensor self, *, Tensor(a!) eigenvalues,
+ *     Tensor(b!) eigenvectors) -> (Tensor(a!) eigenvalues, Tensor(b!) eigenvectors)
+ *
+ * Changes `eigenvalues` and `eigenvectors`.
+ */
+t2r_status t2r_linalg_eig_out(
+    const t2r_tensor* self, t2r_tensor* eigenvalues, t2r_tensor* eigenvectors);
+
+/**
+ * linalg_eigh(Tensor self, str UPLO="L") -> (Tensor eigenvalues, Tensor eigenvectors)
+ *
+ * Free `eigenvalues` and `eigenvectors` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_eigh(
+    const t2r_tensor* self, const char* uplo, t2r_tensor** eigenvalues, t2r_tensor** eigenvectors);
+
+/**
+ * linalg_eigh.eigvals(Tensor self, str UPLO="L", *, Tensor(a!) eigvals,
+ *     Tensor(b!) eigvecs) -> (Tensor(a!) eigenvalues, Tensor(b!) eigenvectors)
+ *
+ * Changes `eigvals` and `eigvecs`.
+ */
+t2r_status t2r_linalg_eigh_eigvals(
+    const t2r_tensor* self, const char* uplo, t2r_tensor* eigvals, t2r_tensor* eigvecs);
+
+/**
+ * linalg_eigvals(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_eigvals(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * linalg_eigvals.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_eigvals_out(const t2r_tensor* self, t2r_tensor* out);
+
+/**
+ * linalg_eigvalsh(Tensor self, str UPLO="L") -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_eigvalsh(const t2r_tensor* self, const char* uplo, t2r_tensor** result);
+
+/**
+ * linalg_eigvalsh.out(Tensor self, str UPLO="L", *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_eigvalsh_out(const t2r_tensor* self, const char* uplo, t2r_tensor* out);
+
+/**
+ * linalg_householder_product(Tensor input, Tensor tau) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_householder_product(
+    const t2r_tensor* input, const t2r_tensor* tau, t2r_tensor** result);
+
+/**
+ * linalg_householder_product.out(Tensor input, Tensor tau, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_householder_product_out(
+    const t2r_tensor* input, const t2r_tensor* tau, t2r_tensor* out);
+
+/**
+ * linalg_inv(Tensor A) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_inv(const t2r_tensor* a, t2r_tensor** result);
+
+/**
+ * linalg_inv.out(Tensor A, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_inv_out(const t2r_tensor* a, t2r_tensor* out);
+
+/**
+ * linalg_inv_ex(Tensor A, *, bool check_errors=False) -> (Tensor inverse, Tensor info)
+ *
+ * Free `inverse` and `info` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_inv_ex(
+    const t2r_tensor* a, t2r_bool check_errors, t2r_tensor** inverse, t2r_tensor** info);
+
+/**
+ * linalg_inv_ex.inverse(Tensor A, *, bool check_errors=False, Tensor(a!) inverse,
+ *     Tensor(b!) info) -> (Tensor(a!) inverse, Tensor(b!) info)
+ *
+ * Changes `inverse` and `info`.
+ */
+t2r_status t2r_linalg_inv_ex_inverse(
+    const t2r_tensor* a, t2r_bool check_errors, t2r_tensor* inverse, t2r_tensor* info);
+
+/**
+ * linalg_ldl_factor(Tensor self, *, bool hermitian=False) -> (Tensor LD, Tensor pivots)
+ *
+ * Free `LD` and `pivots` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_ldl_factor(
+    const t2r_tensor* self, t2r_bool hermitian, t2r_tensor** LD, t2r_tensor** pivots);
+
+/**
+ * linalg_ldl_factor.out(Tensor self, *, bool hermitian=False, Tensor(a!) LD,
+ *     Tensor(b!) pivots) -> (Tensor(a!) LD, Tensor(b!) pivots)
+ *
+ * Changes `LD` and `pivots`.
+ */
+t2r_status t2r_linalg_ldl_factor_out(
+    const t2r_tensor* self, t2r_bool hermitian, t2r_tensor* ld, t2r_tensor* pivots);
+
+/**
+ * linalg_ldl_factor_ex(Tensor self, *, bool hermitian=False,
+ *     bool check_errors=False) -> (Tensor LD, Tensor pivots, Tensor info)
+ *
+ * Free `LD`, `pivots` and `info` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_ldl_factor_ex(
+    const t2r_tensor* self, t2r_bool hermitian, t2r_bool check_errors, t2r_tensor** LD,
+    t2r_tensor** pivots, t2r_tensor** info);
+
+/**
+ * linalg_ldl_factor_ex.out(Tensor self, *, bool hermitian=False, bool check_errors=False,
+ *     Tensor(a!) LD, Tensor(b!) pivots, Tensor(c!) info) -> (Tensor(a!) LD, Tensor(b!) pivots,
+ *     Tensor(c!) info)
+ *
+ * Changes `LD`, `pivots` and `info`.
+ */
+t2r_status t2r_linalg_ldl_factor_ex_out(
+    const t2r_tensor* self, t2r_bool hermitian, t2r_bool check_errors, t2r_tensor* ld,
+    t2r_tensor* pivots, t2r_tensor* info);
+
+/**
+ * linalg_ldl_solve(Tensor LD, Tensor pivots, Tensor B, *, bool hermitian=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_ldl_solve(
+    const t2r_tensor* ld, const t2r_tensor* pivots, const t2r_tensor* b, t2r_bool hermitian,
+    t2r_tensor** result);
+
+/**
+ * linalg_ldl_solve.out(Tensor LD, Tensor pivots, Tensor B, *, bool hermitian=False,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_ldl_solve_out(
+    const t2r_tensor* ld, const t2r_tensor* pivots, const t2r_tensor* b, t2r_bool hermitian,
+    t2r_tensor* out);
+
+/**
+ * linalg_lstsq(Tensor self, Tensor b, float? rcond=None, *, str? driver=None) -> (Tensor solution,
+ *     Tensor residuals, Tensor rank, Tensor singular_values)
+ *
+ * `rcond` and `driver` can be NULL, which is None. Free `solution`, `residuals`, `rank` and
+ * `singular_values` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_lstsq(
+    const t2r_tensor* self, const t2r_tensor* b, const double* rcond, const char* driver,
+    t2r_tensor** solution, t2r_tensor** residuals, t2r_tensor** rank, t2r_tensor** singular_values);
+
+/**
+ * linalg_lstsq.out(Tensor self, Tensor b, float? rcond=None, *, str? driver=None,
+ *     Tensor(a!) solution, Tensor(b!) residuals, Tensor(c!) rank,
+ *     Tensor(d!) singular_values) -> (Tensor(a!) solution, Tensor(b!) residuals, Tensor(c!) rank,
+ *     Tensor(d!) singular_values)
+ *
+ * `rcond` and `driver` can be NULL, which is None. Changes `solution`, `residuals`, `rank` and
+ * `singular_values`.
+ */
+t2r_status t2r_linalg_lstsq_out(
+    const t2r_tensor* self, const t2r_tensor* b, const double* rcond, const char* driver,
+    t2r_tensor* solution, t2r_tensor* residuals, t2r_tensor* rank, t2r_tensor* singular_values);
+
+/**
+ * linalg_lu(Tensor A, *, bool pivot=True) -> (Tensor P, Tensor L, Tensor U)
+ *
+ * Free `P`, `L` and `U` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_lu(
+    const t2r_tensor* a, t2r_bool pivot, t2r_tensor** P, t2r_tensor** L, t2r_tensor** U);
+
+/**
+ * linalg_lu.out(Tensor A, *, bool pivot=True, Tensor(a!) P, Tensor(b!) L,
+ *     Tensor(c!) U) -> (Tensor(a!) P, Tensor(b!) L, Tensor(c!) U)
+ *
+ * Changes `P`, `L` and `U`.
+ */
+t2r_status t2r_linalg_lu_out(
+    const t2r_tensor* a, t2r_bool pivot, t2r_tensor* p, t2r_tensor* l, t2r_tensor* u);
+
+/**
+ * linalg_lu_factor(Tensor A, *, bool pivot=True) -> (Tensor LU, Tensor pivots)
+ *
+ * Free `LU` and `pivots` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_lu_factor(
+    const t2r_tensor* a, t2r_bool pivot, t2r_tensor** LU, t2r_tensor** pivots);
+
+/**
+ * linalg_lu_factor.out(Tensor A, *, bool pivot=True, Tensor(a!) LU,
+ *     Tensor(b!) pivots) -> (Tensor(a!) LU, Tensor(b!) pivots)
+ *
+ * Changes `LU` and `pivots`.
+ */
+t2r_status t2r_linalg_lu_factor_out(
+    const t2r_tensor* a, t2r_bool pivot, t2r_tensor* lu, t2r_tensor* pivots);
+
+/**
+ * linalg_lu_factor_ex(Tensor A, *, bool pivot=True, bool check_errors=False) -> (Tensor LU,
+ *     Tensor pivots, Tensor info)
+ *
+ * Free `LU`, `pivots` and `info` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_lu_factor_ex(
+    const t2r_tensor* a, t2r_bool pivot, t2r_bool check_errors, t2r_tensor** LU,
+    t2r_tensor** pivots, t2r_tensor** info);
+
+/**
+ * linalg_lu_factor_ex.out(Tensor A, *, bool pivot=True, bool check_errors=False, Tensor(a!) LU,
+ *     Tensor(b!) pivots, Tensor(c!) info) -> (Tensor(a!) LU, Tensor(b!) pivots, Tensor(c!) info)
+ *
+ * Changes `LU`, `pivots` and `info`.
+ */
+t2r_status t2r_linalg_lu_factor_ex_out(
+    const t2r_tensor* a, t2r_bool pivot, t2r_bool check_errors, t2r_tensor* lu, t2r_tensor* pivots,
+    t2r_tensor* info);
+
+/**
+ * linalg_lu_solve(Tensor LU, Tensor pivots, Tensor B, *, bool left=True,
+ *     bool adjoint=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_lu_solve(
+    const t2r_tensor* lu, const t2r_tensor* pivots, const t2r_tensor* b, t2r_bool left,
+    t2r_bool adjoint, t2r_tensor** result);
+
+/**
+ * linalg_lu_solve.out(Tensor LU, Tensor pivots, Tensor B, *, bool left=True, bool adjoint=False,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_lu_solve_out(
+    const t2r_tensor* lu, const t2r_tensor* pivots, const t2r_tensor* b, t2r_bool left,
+    t2r_bool adjoint, t2r_tensor* out);
+
+/**
+ * linalg_matmul(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matmul(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * linalg_matmul.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_matmul_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * linalg_matrix_exp(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_exp(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * linalg_matrix_norm(Tensor self, Scalar ord, int[] dim=[-2,-1], bool keepdim=False, *,
+ *     ScalarType? dtype=None) -> Tensor
+ *
+ * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_norm(
+    const t2r_tensor* self, t2r_scalar ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor** result);
+
+/**
+ * linalg_matrix_norm.out(Tensor self, Scalar ord, int[] dim=[-2,-1], bool keepdim=False, *,
+ *     ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dtype` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_norm_out(
+    const t2r_tensor* self, t2r_scalar ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * linalg_matrix_norm.str_ord(Tensor self, str ord='fro', int[] dim=[-2,-1], bool keepdim=False, *,
+ *     ScalarType? dtype=None) -> Tensor
+ *
+ * `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_norm_str_ord(
+    const t2r_tensor* self, const char* ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor** result);
+
+/**
+ * linalg_matrix_norm.str_ord_out(Tensor self, str ord='fro', int[] dim=[-2,-1],
+ *     bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dtype` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_norm_str_ord_out(
+    const t2r_tensor* self, const char* ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * linalg_matrix_power(Tensor self, int n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_power(const t2r_tensor* self, int64_t n, t2r_tensor** result);
+
+/**
+ * linalg_matrix_power.out(Tensor self, int n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_power_out(const t2r_tensor* self, int64_t n, t2r_tensor* out);
+
+/**
+ * linalg_matrix_rank.atol_rtol_tensor(Tensor input, *, Tensor? atol=None, Tensor? rtol=None,
+ *     bool hermitian=False) -> Tensor
+ *
+ * `atol` and `rtol` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_rank_atol_rtol_tensor(
+    const t2r_tensor* input, const t2r_tensor* atol, const t2r_tensor* rtol, t2r_bool hermitian,
+    t2r_tensor** result);
+
+/**
+ * linalg_matrix_rank.atol_rtol_tensor_out(Tensor input, *, Tensor? atol=None, Tensor? rtol=None,
+ *     bool hermitian=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `atol` and `rtol` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_rank_atol_rtol_tensor_out(
+    const t2r_tensor* input, const t2r_tensor* atol, const t2r_tensor* rtol, t2r_bool hermitian,
+    t2r_tensor* out);
+
+/**
+ * linalg_matrix_rank.atol_rtol_float(Tensor self, *, float? atol=None, float? rtol=None,
+ *     bool hermitian=False) -> Tensor
+ *
+ * `atol` and `rtol` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_rank_atol_rtol_float(
+    const t2r_tensor* self, const double* atol, const double* rtol, t2r_bool hermitian,
+    t2r_tensor** result);
+
+/**
+ * linalg_matrix_rank.atol_rtol_float_out(Tensor self, *, float? atol=None, float? rtol=None,
+ *     bool hermitian=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `atol` and `rtol` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_rank_atol_rtol_float_out(
+    const t2r_tensor* self, const double* atol, const double* rtol, t2r_bool hermitian,
+    t2r_tensor* out);
+
+/**
+ * linalg_matrix_rank(Tensor self, float tol, bool hermitian=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_rank(
+    const t2r_tensor* self, double tol, t2r_bool hermitian, t2r_tensor** result);
+
+/**
+ * linalg_matrix_rank.out(Tensor self, float tol, bool hermitian=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_rank_out(
+    const t2r_tensor* self, double tol, t2r_bool hermitian, t2r_tensor* out);
+
+/**
+ * linalg_matrix_rank.tol_tensor(Tensor input, Tensor tol, bool hermitian=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_matrix_rank_tol_tensor(
+    const t2r_tensor* input, const t2r_tensor* tol, t2r_bool hermitian, t2r_tensor** result);
+
+/**
+ * linalg_matrix_rank.out_tol_tensor(Tensor input, Tensor tol, bool hermitian=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_matrix_rank_out_tol_tensor(
+    const t2r_tensor* input, const t2r_tensor* tol, t2r_bool hermitian, t2r_tensor* out);
+
+/**
+ * linalg_multi_dot(Tensor[] tensors) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_multi_dot(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor** result);
+
+/**
+ * linalg_multi_dot.out(Tensor[] tensors, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_multi_dot_out(
+    t2r_tensor* const* tensors, size_t tensors_len, t2r_tensor* out);
+
+/**
+ * linalg_norm(Tensor self, Scalar? ord=None, int[1]? dim=None, bool keepdim=False, *,
+ *     ScalarType? dtype=None) -> Tensor
+ *
+ * `ord`, `dim` and `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_norm(
+    const t2r_tensor* self, const t2r_scalar* ord, const int64_t* dim, size_t dim_len,
+    t2r_bool keepdim, const t2r_dtype* dtype, t2r_tensor** result);
+
+/**
+ * linalg_norm.ord_str(Tensor self, str ord, int[1]? dim=None, bool keepdim=False, *,
+ *     ScalarType? dtype=None) -> Tensor
+ *
+ * `dim` and `dtype` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_norm_ord_str(
+    const t2r_tensor* self, const char* ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor** result);
+
+/**
+ * linalg_norm.out(Tensor self, Scalar? ord=None, int[1]? dim=None, bool keepdim=False, *,
+ *     ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `ord`, `dim` and `dtype` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_norm_out(
+    const t2r_tensor* self, const t2r_scalar* ord, const int64_t* dim, size_t dim_len,
+    t2r_bool keepdim, const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * linalg_norm.ord_str_out(Tensor self, str ord, int[1]? dim=None, bool keepdim=False, *,
+ *     ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dim` and `dtype` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_norm_ord_str_out(
+    const t2r_tensor* self, const char* ord, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    const t2r_dtype* dtype, t2r_tensor* out);
+
+/**
+ * linalg_pinv.atol_rtol_tensor(Tensor self, *, Tensor? atol=None, Tensor? rtol=None,
+ *     bool hermitian=False) -> Tensor
+ *
+ * `atol` and `rtol` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_pinv_atol_rtol_tensor(
+    const t2r_tensor* self, const t2r_tensor* atol, const t2r_tensor* rtol, t2r_bool hermitian,
+    t2r_tensor** result);
+
+/**
+ * linalg_pinv.atol_rtol_tensor_out(Tensor self, *, Tensor? atol=None, Tensor? rtol=None,
+ *     bool hermitian=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `atol` and `rtol` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_pinv_atol_rtol_tensor_out(
+    const t2r_tensor* self, const t2r_tensor* atol, const t2r_tensor* rtol, t2r_bool hermitian,
+    t2r_tensor* out);
+
+/**
+ * linalg_pinv.atol_rtol_float(Tensor self, *, float? atol=None, float? rtol=None,
+ *     bool hermitian=False) -> Tensor
+ *
+ * `atol` and `rtol` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_pinv_atol_rtol_float(
+    const t2r_tensor* self, const double* atol, const double* rtol, t2r_bool hermitian,
+    t2r_tensor** result);
+
+/**
+ * linalg_pinv.atol_rtol_float_out(Tensor self, *, float? atol=None, float? rtol=None,
+ *     bool hermitian=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `atol` and `rtol` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_pinv_atol_rtol_float_out(
+    const t2r_tensor* self, const double* atol, const double* rtol, t2r_bool hermitian,
+    t2r_tensor* out);
+
+/**
+ * linalg_pinv(Tensor self, float rcond, bool hermitian=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_pinv(
+    const t2r_tensor* self, double rcond, t2r_bool hermitian, t2r_tensor** result);
+
+/**
+ * linalg_pinv.rcond_tensor(Tensor self, Tensor rcond, bool hermitian=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_pinv_rcond_tensor(
+    const t2r_tensor* self, const t2r_tensor* rcond, t2r_bool hermitian, t2r_tensor** result);
+
+/**
+ * linalg_pinv.out(Tensor self, float rcond, bool hermitian=False, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_pinv_out(
+    const t2r_tensor* self, double rcond, t2r_bool hermitian, t2r_tensor* out);
+
+/**
+ * linalg_pinv.out_rcond_tensor(Tensor self, Tensor rcond, bool hermitian=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_pinv_out_rcond_tensor(
+    const t2r_tensor* self, const t2r_tensor* rcond, t2r_bool hermitian, t2r_tensor* out);
+
+/**
+ * linalg_qr(Tensor A, str mode='reduced') -> (Tensor Q, Tensor R)
+ *
+ * Free `Q` and `R` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_qr(const t2r_tensor* a, const char* mode, t2r_tensor** Q, t2r_tensor** R);
+
+/**
+ * linalg_qr.out(Tensor A, str mode='reduced', *, Tensor(a!) Q, Tensor(b!) R) -> (Tensor(a!) Q,
+ *     Tensor(b!) R)
+ *
+ * Changes `Q` and `R`.
+ */
+t2r_status t2r_linalg_qr_out(const t2r_tensor* a, const char* mode, t2r_tensor* q, t2r_tensor* r);
+
+/**
+ * linalg_slogdet(Tensor A) -> (Tensor sign, Tensor logabsdet)
+ *
+ * Free `sign` and `logabsdet` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_slogdet(const t2r_tensor* a, t2r_tensor** sign, t2r_tensor** logabsdet);
+
+/**
+ * linalg_slogdet.out(Tensor A, *, Tensor(a!) sign, Tensor(b!) logabsdet) -> (Tensor(a!) sign,
+ *     Tensor(b!) logabsdet)
+ *
+ * Changes `sign` and `logabsdet`.
+ */
+t2r_status t2r_linalg_slogdet_out(const t2r_tensor* a, t2r_tensor* sign, t2r_tensor* logabsdet);
+
+/**
+ * linalg_solve(Tensor A, Tensor B, *, bool left=True) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_solve(
+    const t2r_tensor* a, const t2r_tensor* b, t2r_bool left, t2r_tensor** result);
+
+/**
+ * linalg_solve.out(Tensor A, Tensor B, *, bool left=True, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_solve_out(
+    const t2r_tensor* a, const t2r_tensor* b, t2r_bool left, t2r_tensor* out);
+
+/**
+ * linalg_solve_ex(Tensor A, Tensor B, *, bool left=True,
+ *     bool check_errors=False) -> (Tensor result, Tensor info)
+ *
+ * Free `result` and `info` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_solve_ex(
+    const t2r_tensor* a, const t2r_tensor* b, t2r_bool left, t2r_bool check_errors,
+    t2r_tensor** result, t2r_tensor** info);
+
+/**
+ * linalg_solve_ex.out(Tensor A, Tensor B, *, bool left=True, bool check_errors=False,
+ *     Tensor(a!) result, Tensor(b!) info) -> (Tensor(a!) result, Tensor(b!) info)
+ *
+ * Changes `result` and `info`.
+ */
+t2r_status t2r_linalg_solve_ex_out(
+    const t2r_tensor* a, const t2r_tensor* b, t2r_bool left, t2r_bool check_errors,
+    t2r_tensor* result, t2r_tensor* info);
+
+/**
+ * linalg_solve_triangular.out(Tensor self, Tensor B, *, bool upper, bool left=True,
+ *     bool unitriangular=False, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_solve_triangular_out(
+    const t2r_tensor* self, const t2r_tensor* b, t2r_bool upper, t2r_bool left,
+    t2r_bool unitriangular, t2r_tensor* out);
+
+/**
+ * linalg_solve_triangular(Tensor self, Tensor B, *, bool upper, bool left=True,
+ *     bool unitriangular=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_solve_triangular(
+    const t2r_tensor* self, const t2r_tensor* b, t2r_bool upper, t2r_bool left,
+    t2r_bool unitriangular, t2r_tensor** result);
+
+/**
+ * linalg_svd(Tensor A, bool full_matrices=True, *, str? driver=None) -> (Tensor U, Tensor S,
+ *     Tensor Vh)
+ *
+ * `driver` can be NULL, which is None. Free `U`, `S` and `Vh` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_svd(
+    const t2r_tensor* a, t2r_bool full_matrices, const char* driver, t2r_tensor** U, t2r_tensor** S,
+    t2r_tensor** Vh);
+
+/**
+ * linalg_svd.U(Tensor A, bool full_matrices=True, *, str? driver=None, Tensor(a!) U, Tensor(b!) S,
+ *     Tensor(c!) Vh) -> (Tensor(a!) U, Tensor(b!) S, Tensor(c!) Vh)
+ *
+ * `driver` can be NULL, which is None. Changes `U`, `S` and `Vh`.
+ */
+t2r_status t2r_linalg_svd_u(
+    const t2r_tensor* a, t2r_bool full_matrices, const char* driver, t2r_tensor* u, t2r_tensor* s,
+    t2r_tensor* vh);
+
+/**
+ * linalg_svdvals(Tensor A, *, str? driver=None) -> Tensor
+ *
+ * `driver` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_svdvals(const t2r_tensor* a, const char* driver, t2r_tensor** result);
+
+/**
+ * linalg_svdvals.out(Tensor A, *, str? driver=None, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `driver` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_svdvals_out(const t2r_tensor* a, const char* driver, t2r_tensor* out);
+
+/**
+ * linalg_tensorinv(Tensor self, int ind=2) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_tensorinv(const t2r_tensor* self, int64_t ind, t2r_tensor** result);
+
+/**
+ * linalg_tensorinv.out(Tensor self, int ind=2, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_tensorinv_out(const t2r_tensor* self, int64_t ind, t2r_tensor* out);
+
+/**
+ * linalg_tensorsolve(Tensor self, Tensor other, int[]? dims=None) -> Tensor
+ *
+ * `dims` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_tensorsolve(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dims, size_t dims_len,
+    t2r_tensor** result);
+
+/**
+ * linalg_tensorsolve.out(Tensor self, Tensor other, int[]? dims=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `dims` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_linalg_tensorsolve_out(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dims, size_t dims_len,
+    t2r_tensor* out);
+
+/**
+ * linalg_vander(Tensor x, *, SymInt? N=None) -> Tensor
+ *
+ * `N` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_vander(const t2r_tensor* x, const int64_t* n, t2r_tensor** result);
+
+/**
+ * linalg_vecdot(Tensor x, Tensor y, *, int dim=-1) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_linalg_vecdot(
+    const t2r_tensor* x, const t2r_tensor* y, int64_t dim, t2r_tensor** result);
+
+/**
+ * linalg_vecdot.out(Tensor x, Tensor y, *, int dim=-1, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_linalg_vecdot_out(
+    const t2r_tensor* x, const t2r_tensor* y, int64_t dim, t2r_tensor* out);
 
 /**
  * linalg_vector_norm(Tensor self, Scalar ord=2, int[1]? dim=None, bool keepdim=False, *,
@@ -7620,6 +9116,13 @@ t2r_status t2r_logcumsumexp(const t2r_tensor* self, int64_t dim, t2r_tensor** re
 t2r_status t2r_logcumsumexp_out(const t2r_tensor* self, int64_t dim, t2r_tensor* out);
 
 /**
+ * logdet(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_logdet(const t2r_tensor* self, t2r_tensor** result);
+
+/**
  * logical_and(Tensor self, Tensor other) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -7885,6 +9388,44 @@ t2r_status t2r_lt__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_lt_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * lu_solve.out(Tensor self, Tensor LU_data, Tensor LU_pivots, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_lu_solve_out(
+    const t2r_tensor* self, const t2r_tensor* lu_data, const t2r_tensor* lu_pivots,
+    t2r_tensor* out);
+
+/**
+ * lu_solve(Tensor self, Tensor LU_data, Tensor LU_pivots) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_lu_solve(
+    const t2r_tensor* self, const t2r_tensor* lu_data, const t2r_tensor* lu_pivots,
+    t2r_tensor** result);
+
+/**
+ * lu_unpack(Tensor LU_data, Tensor LU_pivots, bool unpack_data=True,
+ *     bool unpack_pivots=True) -> (Tensor P, Tensor L, Tensor U)
+ *
+ * Free `P`, `L` and `U` with t2r_tensor_free().
+ */
+t2r_status t2r_lu_unpack(
+    const t2r_tensor* lu_data, const t2r_tensor* lu_pivots, t2r_bool unpack_data,
+    t2r_bool unpack_pivots, t2r_tensor** P, t2r_tensor** L, t2r_tensor** U);
+
+/**
+ * lu_unpack.out(Tensor LU_data, Tensor LU_pivots, bool unpack_data=True, bool unpack_pivots=True,
+ *     *, Tensor(a!) P, Tensor(b!) L, Tensor(c!) U) -> (Tensor(a!) P, Tensor(b!) L, Tensor(c!) U)
+ *
+ * Changes `P`, `L` and `U`.
+ */
+t2r_status t2r_lu_unpack_out(
+    const t2r_tensor* lu_data, const t2r_tensor* lu_pivots, t2r_bool unpack_data,
+    t2r_bool unpack_pivots, t2r_tensor* p, t2r_tensor* l, t2r_tensor* u);
+
+/**
  * mH(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -7978,6 +9519,34 @@ t2r_status t2r_matmul(const t2r_tensor* self, const t2r_tensor* other, t2r_tenso
  * Changes `out`.
  */
 t2r_status t2r_matmul_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
+
+/**
+ * matrix_H(Tensor(a) self) -> Tensor(a)
+ *
+ * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_matrix_H(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * matrix_exp(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_matrix_exp(const t2r_tensor* self, t2r_tensor** result);
+
+/**
+ * matrix_power(Tensor self, int n) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_matrix_power(const t2r_tensor* self, int64_t n, t2r_tensor** result);
+
+/**
+ * matrix_power.out(Tensor self, int n, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_matrix_power_out(const t2r_tensor* self, int64_t n, t2r_tensor* out);
 
 /**
  * max.dim(Tensor self, int dim, bool keepdim=False) -> (Tensor values, Tensor indices)
@@ -9088,6 +10657,38 @@ t2r_status t2r_not_equal__scalar(t2r_tensor* self, t2r_scalar other);
 t2r_status t2r_not_equal_(t2r_tensor* self, const t2r_tensor* other);
 
 /**
+ * nuclear_norm(Tensor self, bool keepdim=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_nuclear_norm(const t2r_tensor* self, t2r_bool keepdim, t2r_tensor** result);
+
+/**
+ * nuclear_norm.out(Tensor self, bool keepdim=False, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_nuclear_norm_out(const t2r_tensor* self, t2r_bool keepdim, t2r_tensor* out);
+
+/**
+ * nuclear_norm.dim(Tensor self, int[2] dim, bool keepdim=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_nuclear_norm_dim(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim,
+    t2r_tensor** result);
+
+/**
+ * nuclear_norm.dim_out(Tensor self, int[2] dim, bool keepdim=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_nuclear_norm_dim_out(
+    const t2r_tensor* self, const int64_t* dim, size_t dim_len, t2r_bool keepdim, t2r_tensor* out);
+
+/**
  * numpy_T(Tensor(a) self) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -9146,6 +10747,39 @@ t2r_status t2r___or___scalar(const t2r_tensor* self, t2r_scalar other, t2r_tenso
 t2r_status t2r___or__(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
 
 /**
+ * orgqr(Tensor self, Tensor input2) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_orgqr(const t2r_tensor* self, const t2r_tensor* input2, t2r_tensor** result);
+
+/**
+ * orgqr.out(Tensor self, Tensor input2, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_orgqr_out(const t2r_tensor* self, const t2r_tensor* input2, t2r_tensor* out);
+
+/**
+ * ormqr.out(Tensor self, Tensor input2, Tensor input3, bool left=True, bool transpose=False, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_ormqr_out(
+    const t2r_tensor* self, const t2r_tensor* input2, const t2r_tensor* input3, t2r_bool left,
+    t2r_bool transpose, t2r_tensor* out);
+
+/**
+ * ormqr(Tensor self, Tensor input2, Tensor input3, bool left=True, bool transpose=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_ormqr(
+    const t2r_tensor* self, const t2r_tensor* input2, const t2r_tensor* input3, t2r_bool left,
+    t2r_bool transpose, t2r_tensor** result);
+
+/**
  * outer(Tensor self, Tensor vec2) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -9184,6 +10818,23 @@ t2r_status t2r__pad_circular(
 t2r_status t2r__pad_enum(
     const t2r_tensor* self, const int64_t* pad, size_t pad_len, int64_t mode, const double* value,
     t2r_tensor** result);
+
+/**
+ * pairwise_distance(Tensor x1, Tensor x2, float p=2, float eps=1e-06,
+ *     bool keepdim=False) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_pairwise_distance(
+    const t2r_tensor* x1, const t2r_tensor* x2, double p, double eps, t2r_bool keepdim,
+    t2r_tensor** result);
+
+/**
+ * pdist(Tensor self, float p=2) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_pdist(const t2r_tensor* self, double p, t2r_tensor** result);
 
 /**
  * permute(Tensor(a) self, int[] dims) -> Tensor(a)
@@ -9228,6 +10879,13 @@ t2r_status t2r__philox_normal_(t2r_tensor* self, const t2r_tensor* key, double m
  * Changes `self`.
  */
 t2r_status t2r__philox_uniform_(t2r_tensor* self, const t2r_tensor* key, double low, double high);
+
+/**
+ * pinverse(Tensor self, float rcond=1e-15) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_pinverse(const t2r_tensor* self, double rcond, t2r_tensor** result);
 
 /**
  * poisson(Tensor self, Generator? generator=None) -> Tensor
@@ -9377,6 +11035,20 @@ t2r_status t2r_put_(
 t2r_status t2r_put(
     const t2r_tensor* self, const t2r_tensor* index, const t2r_tensor* source, t2r_bool accumulate,
     t2r_tensor** result);
+
+/**
+ * qr.Q(Tensor self, bool some=True, *, Tensor(a!) Q, Tensor(b!) R) -> (Tensor(a!) Q, Tensor(b!) R)
+ *
+ * Changes `Q` and `R`.
+ */
+t2r_status t2r_qr_q(const t2r_tensor* self, t2r_bool some, t2r_tensor* q, t2r_tensor* r);
+
+/**
+ * qr(Tensor self, bool some=True) -> (Tensor Q, Tensor R)
+ *
+ * Free `Q` and `R` with t2r_tensor_free().
+ */
+t2r_status t2r_qr(const t2r_tensor* self, t2r_bool some, t2r_tensor** Q, t2r_tensor** R);
 
 /**
  * quantile(Tensor self, Tensor q, int? dim=None, bool keepdim=False, *,
@@ -10962,6 +12634,21 @@ t2r_status t2r_slice_inverse(
 t2r_status t2r_slice_scatter(
     const t2r_tensor* self, const t2r_tensor* src, int64_t dim, const int64_t* start,
     const int64_t* end, int64_t step, t2r_tensor** result);
+
+/**
+ * slogdet(Tensor self) -> (Tensor sign, Tensor logabsdet)
+ *
+ * Free `sign` and `logabsdet` with t2r_tensor_free().
+ */
+t2r_status t2r_slogdet(const t2r_tensor* self, t2r_tensor** sign, t2r_tensor** logabsdet);
+
+/**
+ * slogdet.out(Tensor self, *, Tensor(a!) sign, Tensor(b!) logabsdet) -> (Tensor(a!) sign,
+ *     Tensor(b!) logabsdet)
+ *
+ * Changes `sign` and `logabsdet`.
+ */
+t2r_status t2r_slogdet_out(const t2r_tensor* self, t2r_tensor* sign, t2r_tensor* logabsdet);
 
 /**
  * _sobol_engine_draw(Tensor quasi, int n, Tensor sobolstate, int dimension, int num_generated,
@@ -12752,6 +14439,25 @@ t2r_status t2r_sum_to_size(
     const t2r_tensor* self, const int64_t* size, size_t size_len, t2r_tensor** result);
 
 /**
+ * svd.U(Tensor self, bool some=True, bool compute_uv=True, *, Tensor(a!) U, Tensor(b!) S,
+ *     Tensor(c!) V) -> (Tensor(a!) U, Tensor(b!) S, Tensor(c!) V)
+ *
+ * Changes `U`, `S` and `V`.
+ */
+t2r_status t2r_svd_u(
+    const t2r_tensor* self, t2r_bool some, t2r_bool compute_uv, t2r_tensor* u, t2r_tensor* s,
+    t2r_tensor* v);
+
+/**
+ * svd(Tensor self, bool some=True, bool compute_uv=True) -> (Tensor U, Tensor S, Tensor V)
+ *
+ * Free `U`, `S` and `V` with t2r_tensor_free().
+ */
+t2r_status t2r_svd(
+    const t2r_tensor* self, t2r_bool some, t2r_bool compute_uv, t2r_tensor** U, t2r_tensor** S,
+    t2r_tensor** V);
+
+/**
  * swapaxes(Tensor(a) self, int axis0, int axis1) -> Tensor(a)
  *
  * `result` can share its memory with `self`. Free `result` with t2r_tensor_free().
@@ -12901,6 +14607,25 @@ t2r_status t2r_tensor_split_tensor_indices_or_sections(
     t2r_tensor*** result, size_t* result_len);
 
 /**
+ * tensordot(Tensor self, Tensor other, int[] dims_self, int[] dims_other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_tensordot(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dims_self, size_t dims_self_len,
+    const int64_t* dims_other, size_t dims_other_len, t2r_tensor** result);
+
+/**
+ * tensordot.out(Tensor self, Tensor other, int[] dims_self, int[] dims_other, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_tensordot_out(
+    const t2r_tensor* self, const t2r_tensor* other, const int64_t* dims_self, size_t dims_self_len,
+    const int64_t* dims_other, size_t dims_other_len, t2r_tensor* out);
+
+/**
  * tile(Tensor self, SymInt[] dims) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
@@ -12939,6 +14664,13 @@ t2r_status t2r_topk_values(
 t2r_status t2r_topk(
     const t2r_tensor* self, int64_t k, int64_t dim, t2r_bool largest, t2r_bool sorted,
     t2r_tensor** values, t2r_tensor** indices);
+
+/**
+ * trace(Tensor self) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_trace(const t2r_tensor* self, t2r_tensor** result);
 
 /**
  * transpose.int(Tensor(a) self, int dim0, int dim1) -> Tensor(a)
@@ -12990,6 +14722,27 @@ t2r_status t2r_trapz(const t2r_tensor* y, const t2r_tensor* x, int64_t dim, t2r_
  * Free `result` with t2r_tensor_free().
  */
 t2r_status t2r_trapz_dx(const t2r_tensor* y, double dx, int64_t dim, t2r_tensor** result);
+
+/**
+ * triangular_solve.X(Tensor self, Tensor A, bool upper=True, bool transpose=False,
+ *     bool unitriangular=False, *, Tensor(a!) X, Tensor(b!) M) -> (Tensor(a!) solution,
+ *     Tensor(b!) cloned_coefficient)
+ *
+ * Changes `X` and `M`.
+ */
+t2r_status t2r_triangular_solve_x(
+    const t2r_tensor* self, const t2r_tensor* a, t2r_bool upper, t2r_bool transpose,
+    t2r_bool unitriangular, t2r_tensor* x, t2r_tensor* m);
+
+/**
+ * triangular_solve(Tensor self, Tensor A, bool upper=True, bool transpose=False,
+ *     bool unitriangular=False) -> (Tensor solution, Tensor cloned_coefficient)
+ *
+ * Free `solution` and `cloned_coefficient` with t2r_tensor_free().
+ */
+t2r_status t2r_triangular_solve(
+    const t2r_tensor* self, const t2r_tensor* a, t2r_bool upper, t2r_bool transpose,
+    t2r_bool unitriangular, t2r_tensor** solution, t2r_tensor** cloned_coefficient);
 
 /**
  * tril_(Tensor(a!) self, SymInt diagonal=0) -> Tensor(a!)
@@ -13310,6 +15063,417 @@ t2r_status t2r_unsqueeze_(t2r_tensor* self, int64_t dim);
 t2r_status t2r_unsqueeze_copy(const t2r_tensor* self, int64_t dim, t2r_tensor** result);
 
 /**
+ * upsample_bicubic2d.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_bicubic2d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * upsample_bicubic2d.out(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_bicubic2d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * upsample_bicubic2d(Tensor self, SymInt[2] output_size, bool align_corners, float? scales_h=None,
+ *     float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_upsample_bicubic2d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * _upsample_bicubic2d_aa.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_bicubic2d_aa_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * _upsample_bicubic2d_aa.out(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_bicubic2d_aa_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * _upsample_bicubic2d_aa(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__upsample_bicubic2d_aa(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * upsample_bilinear2d.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_bilinear2d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * upsample_bilinear2d.out(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_bilinear2d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * upsample_bilinear2d(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_upsample_bilinear2d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * _upsample_bilinear2d_aa.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_bilinear2d_aa_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * _upsample_bilinear2d_aa.out(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_bilinear2d_aa_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * _upsample_bilinear2d_aa(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__upsample_bilinear2d_aa(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * _upsample_lanczos2d_aa.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_lanczos2d_aa_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * _upsample_lanczos2d_aa.out(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_lanczos2d_aa_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * _upsample_lanczos2d_aa(Tensor self, SymInt[2] output_size, bool align_corners,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__upsample_lanczos2d_aa(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * upsample_linear1d.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_linear1d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * upsample_linear1d.out(Tensor self, SymInt[1] output_size, bool align_corners,
+ *     float? scales=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_linear1d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales, t2r_tensor* out);
+
+/**
+ * upsample_linear1d(Tensor self, SymInt[1] output_size, bool align_corners,
+ *     float? scales=None) -> Tensor
+ *
+ * `scales` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_upsample_linear1d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales, t2r_tensor** result);
+
+/**
+ * upsample_nearest1d.vec(Tensor input, SymInt[]? output_size, float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest1d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * upsample_nearest1d.out(Tensor self, SymInt[1] output_size, float? scales=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_nearest1d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales, t2r_tensor* out);
+
+/**
+ * upsample_nearest1d(Tensor self, SymInt[1] output_size, float? scales=None) -> Tensor
+ *
+ * `scales` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest1d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales, t2r_tensor** result);
+
+/**
+ * upsample_nearest2d.vec(Tensor input, SymInt[]? output_size, float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest2d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * upsample_nearest2d.out(Tensor self, SymInt[2] output_size, float? scales_h=None,
+ *     float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_nearest2d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * upsample_nearest2d(Tensor self, SymInt[2] output_size, float? scales_h=None,
+ *     float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest2d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * upsample_nearest3d.vec(Tensor input, SymInt[]? output_size, float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest3d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * upsample_nearest3d.out(Tensor self, SymInt[3] output_size, float? scales_d=None,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_nearest3d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_d, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * upsample_nearest3d(Tensor self, SymInt[3] output_size, float? scales_d=None,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_nearest3d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_d, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact1d.vec(Tensor input, SymInt[]? output_size,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact1d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact1d.out(Tensor self, SymInt[1] output_size, float? scales=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_nearest_exact1d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales, t2r_tensor* out);
+
+/**
+ * _upsample_nearest_exact1d(Tensor self, SymInt[1] output_size, float? scales=None) -> Tensor
+ *
+ * `scales` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact1d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact2d.vec(Tensor input, SymInt[]? output_size,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact2d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact2d.out(Tensor self, SymInt[2] output_size, float? scales_h=None,
+ *     float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_nearest_exact2d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * _upsample_nearest_exact2d(Tensor self, SymInt[2] output_size, float? scales_h=None,
+ *     float? scales_w=None) -> Tensor
+ *
+ * `scales_h` and `scales_w` can be NULL, which is None. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact2d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact3d.vec(Tensor input, SymInt[]? output_size,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact3d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    const double* scale_factors, size_t scale_factors_len, t2r_tensor** result);
+
+/**
+ * _upsample_nearest_exact3d.out(Tensor self, SymInt[3] output_size, float? scales_d=None,
+ *     float? scales_h=None, float? scales_w=None, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r__upsample_nearest_exact3d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_d, const double* scales_h, const double* scales_w, t2r_tensor* out);
+
+/**
+ * _upsample_nearest_exact3d(Tensor self, SymInt[3] output_size, float? scales_d=None,
+ *     float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r__upsample_nearest_exact3d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    const double* scales_d, const double* scales_h, const double* scales_w, t2r_tensor** result);
+
+/**
+ * upsample_trilinear3d.vec(Tensor input, SymInt[]? output_size, bool align_corners,
+ *     float[]? scale_factors) -> Tensor
+ *
+ * `output_size` and `scale_factors` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_trilinear3d_vec(
+    const t2r_tensor* input, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scale_factors, size_t scale_factors_len,
+    t2r_tensor** result);
+
+/**
+ * upsample_trilinear3d.out(Tensor self, SymInt[3] output_size, bool align_corners,
+ *     float? scales_d=None, float? scales_h=None, float? scales_w=None, *,
+ *     Tensor(a!) out) -> Tensor(a!)
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Changes `out`.
+ */
+t2r_status t2r_upsample_trilinear3d_out(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_d, const double* scales_h, const double* scales_w,
+    t2r_tensor* out);
+
+/**
+ * upsample_trilinear3d(Tensor self, SymInt[3] output_size, bool align_corners,
+ *     float? scales_d=None, float? scales_h=None, float? scales_w=None) -> Tensor
+ *
+ * `scales_d`, `scales_h` and `scales_w` can be NULL, which is None. Free `result` with
+ * t2r_tensor_free().
+ */
+t2r_status t2r_upsample_trilinear3d(
+    const t2r_tensor* self, const int64_t* output_size, size_t output_size_len,
+    t2r_bool align_corners, const double* scales_d, const double* scales_h, const double* scales_w,
+    t2r_tensor** result);
+
+/**
  * vander(Tensor x, int? N=None, bool increasing=False) -> Tensor
  *
  * `N` can be NULL, which is None. Free `result` with t2r_tensor_free().
@@ -13391,6 +15555,20 @@ t2r_status t2r_var_mean_dim(
 t2r_status t2r_var_mean_correction(
     const t2r_tensor* self, const int64_t* dim, size_t dim_len, const t2r_scalar* correction,
     t2r_bool keepdim, t2r_tensor** result0, t2r_tensor** result1);
+
+/**
+ * vdot(Tensor self, Tensor other) -> Tensor
+ *
+ * Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r_vdot(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor** result);
+
+/**
+ * vdot.out(Tensor self, Tensor other, *, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`.
+ */
+t2r_status t2r_vdot_out(const t2r_tensor* self, const t2r_tensor* other, t2r_tensor* out);
 
 /**
  * view(Tensor(a) self, SymInt[] size) -> Tensor(a)
