@@ -108,6 +108,8 @@ def errors():
     everything["Adagrad"] = [{"lr_decay": -0.1}, {"initial_accumulator_value": -0.1}, {"fused": True, "foreach": True}]
     everything["RMSprop"] = [{"momentum": -0.1}, {"alpha": -0.1}]
     everything["Adadelta"] = [{"rho": -0.1}, {"rho": 1.1}]
+    everything["NAdam"] = [{"momentum_decay": -0.1}]
+    everything["RAdam"] = [{"betas": (0.9, 1.0)}]
     everything["Adamax"] = [{"betas": (1.0, 0.99)}, {"eps": -0.1}]
     everything["ASGD"] = [{"lr": -0.1}, {"weight_decay": -0.1}]
     everything["Rprop"] = [{"etas": (0.5, 1.0)}, {"etas": (0.0, 1.2)}]
@@ -140,6 +142,8 @@ def cases():
             first = settings | {"params": [0, 1, 5], "weight_decay": 0.1, "maximize": True}
             yield steps(name, [first, {"params": [2, 4]}], dtype, decay=0.95, late=late)
     for name, settings in [
+        ("NAdam", {"momentum_decay": 0.02, "weight_decay": 0.1}),
+        ("RAdam", {"weight_decay": 0.1}),
         ("Adamax", {"betas": (0.81, 0.93), "weight_decay": 0.1}),
         ("ASGD", {"lambd": 0.04, "t0": 2.0, "weight_decay": 0.1}),
         ("Rprop", {"etas": (0.4, 1.3), "step_sizes": (0.008, 0.04)}),

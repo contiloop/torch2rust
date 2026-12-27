@@ -10,6 +10,8 @@ import torch
 
 
 OPTIONS = {
+    "NAdam": dict(betas=(0.81, 0.93), eps=0.002, weight_decay=0.02, momentum_decay=0.03, decoupled_weight_decay=True),
+    "RAdam": dict(betas=(0.81, 0.93), eps=0.002, weight_decay=0.02, decoupled_weight_decay=True),
     "Adamax": dict(betas=(0.81, 0.93), eps=0.002, weight_decay=0.02),
     "ASGD": dict(lambd=0.04, alpha=0.6, t0=2.0, weight_decay=0.02),
     "Rprop": dict(etas=(0.4, 1.3), step_sizes=(0.008, 0.04)),
@@ -26,7 +28,7 @@ def start(m, name, dtype, foreach, checkpoint=None, legacy=False):
         params, state = m.load(io.BytesIO(checkpoint), weights_only=True)
         if legacy:
             for values in state["state"].values():
-                for key in ("step", "eta", "mu"):
+                for key in ("step", "eta", "mu", "mu_product"):
                     if key in values:
                         values[key] = values[key].item()
         opt = cls([dict(params=[p]) for p in params])
@@ -81,8 +83,10 @@ def diagnostics(m, name):
         invalid.append(dict(etas=(1.0, 1.1)))
     else:
         invalid.append(dict(weight_decay=-0.1))
-    if name == "Adamax":
+    if name in ("Adamax", "NAdam", "RAdam"):
         invalid.extend([dict(eps=-0.2), dict(betas=(0.9, 1.0)), dict(betas=(-0.1, 0.9))])
+    if name == "NAdam":
+        invalid.append(dict(momentum_decay=-0.1))
     errors = []
     for kwargs in invalid:
         with pytest.raises(ValueError) as exc:
@@ -150,8 +154,10 @@ def functional(m, name, foreach):
     opt.step()
     state = opt.state[p]
     options = OPTIONS[name].copy()
-    if name == "Adamax":
-        keys = ["exp_avg", "exp_inf"]
+    if name in ("Adamax", "NAdam", "RAdam"):
+        keys = ["exp_avg", "exp_inf" if name == "Adamax" else "exp_avg_sq"]
+        if name == "NAdam":
+            keys.append("mu_product")
         options["beta1"], options["beta2"] = options.pop("betas")
         options["lr"] = opt.defaults["lr"]
     elif name == "ASGD":
