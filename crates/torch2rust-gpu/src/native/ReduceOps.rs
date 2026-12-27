@@ -795,20 +795,23 @@ pub(crate) fn mean_out(
     out: &Tensor,
 ) -> Result<()> {
     if out.device().is_cuda() && !out.is_floating_point() && !out.is_complex() {
-        // ReduceMomentKernel.cu computes output_count / input_count in
-        // the output type. For integers this is zero unless each row has
-        // exactly one element. Empty reductions use the usual NaN fill.
-        if self_.numel() != 0 {
+        return reduce_ops::mean_out_with(self_, dim, keepdim, out, |iter| {
+            // Reduction iterators permit overlapping operands. Check the original
+            // tensors before writing, even if conversion made a temporary input.
+            torch2rust_aten::memory_overlap::assert_no_internal_overlap(&out.meta())?;
+            torch2rust_aten::memory_overlap::assert_no_partial_overlap(&out.meta(), &self_.meta())?;
             torch_check_not_implemented!(
                 out.dtype() != torch2rust_c10::ScalarType::Bool,
                 "mean_cuda not implemented for Bool"
             );
-            if self_.numel() != out.numel() {
-                ops::zero_::call(out)?;
-                return Ok(());
+            // ReduceMomentKernel.cu computes output_count / input_count in
+            // the output type. Only a one-element row has a nonzero factor.
+            if self_.numel() == out.numel() {
+                sum_kernel(iter)
+            } else {
+                ops::zero_::call(out).map(drop)
             }
-        }
-        return reduce_ops::mean_out_with(self_, dim, keepdim, out, |iter| sum_kernel(iter));
+        });
     }
     torch_check!(
         out.is_floating_point() || out.is_complex(),

@@ -656,3 +656,37 @@ fn complex_launches_reach_the_recorder() {
     start();
     record_complex().unwrap();
 }
+
+#[test]
+fn integer_mean_validates_the_output_before_filling_it() {
+    start();
+    let x = numbers(&[2, 3]);
+    let out = numbers(&[1]).to(ScalarType::Int);
+    let expanded = ops::expand::call(&out, &[2], false).unwrap();
+    let mean = |input: &Tensor, result: &Tensor| {
+        ops::mean_out::call(input, Some(&[1]), false, None, result)
+    };
+    assert!(mean(&x, &expanded).is_err());
+    let cpu = Tensor::from_slice(&[1f32; 6], [2, 3]);
+    let result = numbers(&[2]).to(ScalarType::Int);
+    assert!(mean(&cpu, &result).is_err());
+    mean(&x, &result).unwrap();
+}
+
+#[test]
+fn masked_reduced_attention_uses_the_efficient_layout() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let mask = numbers(&[4, 4]).to(dtype);
+        let attention = |mask: Option<&Tensor>, p| {
+            ops::scaled_dot_product_attention::call(&x, &x, &x, mask, p, false, None, false)
+        };
+        let output = attention(Some(&mask), 0.0).unwrap();
+        assert!(output.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+        for p in [1.0, 1.25] {
+            let error = attention(None, p).unwrap_err();
+            assert!(error.message().contains("p_dropout"), "{error}");
+        }
+    }
+}

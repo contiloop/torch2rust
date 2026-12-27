@@ -249,6 +249,12 @@ pub fn scaled_dot_product_attention(
     }
     let cuda_layout = query.device().is_cuda()
         && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?;
+    // flash_api.cpp checks the single-precision probability before launching.
+    // Efficient attention instead thresholds each sample, even at p = 1.
+    let flash = cuda_layout && uses_cuda_flash_layout(query, key, attn_mask, is_causal);
+    if flash {
+        torch_check!((dropout_p as f32) < 1.0, "p_dropout < 1.f");
+    }
     let is_fused = !(cuda_layout && dropout_p < 0.0)
         && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
@@ -256,7 +262,13 @@ pub fn scaled_dot_product_attention(
     if !is_fused {
         // The CUDA kernel thresholds uniform numbers, then divides by the
         // keep probability. At p=1 the discarded weights are 0/0.
-        let p = if cuda_layout { dropout_p.clamp(0.0, 1.0) } else { dropout_p };
+        let p = if cuda_layout && !flash {
+            dropout_p.clamp(0.0, 1.0)
+        } else if flash && dropout_p < 0.0 {
+            0.0
+        } else {
+            dropout_p
+        };
         let result = ops::_scaled_dot_product_attention_math::call(
             query, key, value, mask, p, is_causal, None, scale, enable_gqa,
         )?
@@ -528,6 +540,20 @@ pub fn flash_attention_for_cpu_backward(
 
 const EFFICIENT: &str = "_scaled_dot_product_efficient_attention";
 
+// Flash attention preserves the input layout. An explicit mask or a
+// non-square causal attention selects the efficient kernel instead.
+fn uses_cuda_flash_layout(
+    query: &Tensor,
+    key: &Tensor,
+    mask: Option<&Tensor>,
+    causal: bool,
+) -> bool {
+    query.dtype().is_reduced_floating_type()
+        && mask.is_none()
+        && query.size(-1) <= 256
+        && (!causal || query.size(2) == key.size(2))
+}
+
 /// `_scaled_dot_product_efficient_attention` with the kernel of a GPU, which also gets the output and,
 /// if there will be a gradient, a place for the logarithm of the sums.
 ///
@@ -548,7 +574,9 @@ pub fn efficient_attention(
     let mask = expand_mask(attn_bias, query, key, EFFICIENT)?;
     let scale = calculate_scale(query, scale)?;
     let inputs = AttentionInputs { query, key, value, mask: mask.as_ref(), is_causal, scale };
-    let output = if query.device().is_cuda() && !query.dtype().is_reduced_floating_type() {
+    let output = if query.device().is_cuda()
+        && !uses_cuda_flash_layout(query, key, mask.as_ref(), is_causal)
+    {
         empty_transposed(&query.sizes(), query)?
     } else {
         ops::empty_like::call(query, None, None, None, None, None)?

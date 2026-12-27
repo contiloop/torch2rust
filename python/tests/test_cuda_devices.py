@@ -151,3 +151,39 @@ def test_training_on_the_second_device(name, steps):
         assert module.cuda.memory_allocated(0) == used
         results.append([loss.item() for loss in losses])
     np.testing.assert_allclose(results[1], results[0], rtol=1e-3)
+
+
+@one_gpu
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("masked,p", [(True, 0.0), (False, 0.0), (False, 1.0), (False, 1.25)])
+def test_attention_layout_and_dropout(dtype, masked, p):
+    def run(m):
+        x = m.ones((2, 3, 4, 16), dtype=getattr(m, dtype), device="cuda")
+        mask = m.ones((4, 4), dtype=m.bool, device="cuda") if masked else None
+        return m.nn.functional.scaled_dot_product_attention(x, x, x, attn_mask=mask, dropout_p=p)
+
+    try:
+        expected = run(torch)
+    except RuntimeError as error:
+        with pytest.raises(type(error)):
+            run(torch2rust)
+    else:
+        actual = run(torch2rust)
+        assert actual.stride() == expected.stride()
+        assert actual.dtype == getattr(torch2rust, dtype)
+        np.testing.assert_array_equal(actual.float().cpu().numpy(), expected.float().cpu().numpy())
+
+
+@one_gpu
+@pytest.mark.parametrize("source,destination", [("cpu", "cuda"), ("cuda", "cpu"), ("cuda", "cuda")])
+def test_integer_mean_validates_device_before_zero_fill(source, destination):
+    def run(m):
+        x = m.ones((2, 3), device=source)
+        out = m.ones(2, dtype=m.int32, device=destination)
+        try:
+            m.mean(x, dim=1, out=out)
+        except RuntimeError as error:
+            return type(error), out.tolist()
+        return None, out.tolist()
+
+    assert run(torch2rust) == run(torch)
