@@ -19,7 +19,8 @@ fields! {
     LSTMCell {input_size,hidden_size,bias,weight_ih,weight_hh,bias_ih,bias_hh}
     GRUCell {input_size,hidden_size,bias,weight_ih,weight_hh,bias_ih,bias_hh}
 }
-reset! {RNN GRU LSTM RNNCell LSTMCell GRUCell}
+#[path = "rnn/methods.rs"]
+mod methods;
 
 use crate::utils::wrap_outputs::IntoObject;
 
@@ -71,7 +72,8 @@ impl Attribute for nn::RecurrentWeights {
         }
         module
             .setattr("_flat_weights_names", names.iter().flatten().cloned().collect::<Vec<_>>())?;
-        module.setattr("_all_weights", names)
+        module.setattr("_all_weights", names)?;
+        module.call_method0("flatten_parameters").map(drop)
     }
     fn load(module: &Bound<'_, PyAny>, _: &Bound<'_, PyString>) -> PyResult<Self> {
         let names: Vec<Vec<String>> = module.getattr("_all_weights")?.extract()?;
@@ -129,21 +131,25 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
     ] {
         file.place.add(f.name(), f.function(file.place.py(), "torch2rust.nn.utils.rnn")?)?;
     }
-    let base = file.add("RNNCellBase", module, "Base class for recurrent cells.", Vec::new())?;
+    methods::register(file)?;
+    let base = file.add(
+        "RNNCellBase",
+        module,
+        "Base class for recurrent cells.",
+        methods::cell_methods(),
+    )?;
     macro_rules! register_layer {
-        ($parent:expr, $layer:ident,$opts:ident,$signature:literal,$forward:path) => {{
+        ($parent:expr, $layer:ident,$opts:ident,$signature:literal,$forward:path $(,$extra:expr)?) => {{
             fn make<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
                 let (i, h, opts) = (r.get(0)?, r.get(1)?, Options::read(r, 2)?);
                 finish_and_reset(r, move || nn::$layer::try_uninit_opts(i, h, opts))
             }
-            let methods = with_reset!(
-                nn::$layer,
-                vec![
-                    init!("int64_t input_size, int64_t hidden_size", nn::$opts, make),
-                    binding!(Class, c"forward", [$signature], $forward),
-                    binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::$layer>),
-                ]
-            );
+            let methods = vec![
+                init!("int64_t input_size, int64_t hidden_size", nn::$opts, make),
+                binding!(Class, c"forward", [$signature], $forward),
+                binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::$layer>),
+            ];
+            $(let methods = methods.into_iter().chain($extra).collect();)?
             file.add(stringify!($layer), $parent, "Applies a recurrent layer.", methods)?;
         }};
     }
@@ -172,13 +178,11 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
         "RNNBase",
         module,
         "Base class for recurrent sequence layers.",
-        vec![
-            binding!(Class, c"flatten_parameters", ["flatten_parameters()"], flatten_parameters),
-            binding!(Class, c"_get_all_weights", ["_get_all_weights()"], all_weights),
-        ],
+        methods::base_methods(),
     )?;
     let property = file.place.py().import("builtins")?.getattr("property")?;
     base.setattr("all_weights", property.call1((base.getattr("_get_all_weights")?,))?)?;
+    base.setattr("_flat_weights", property.call1((base.getattr("_get_flat_weights")?,))?)?;
     register_layer!(
         &base,
         GRU,
@@ -198,7 +202,8 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
         LSTM,
         LSTMOpts,
         "forward(PyObject* input, TensorList? hx=None)",
-        lstm_sequence
+        lstm_sequence,
+        methods::lstm_methods()
     );
     Ok(())
 }

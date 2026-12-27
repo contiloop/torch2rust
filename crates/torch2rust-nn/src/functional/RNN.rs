@@ -214,35 +214,15 @@ impl RecurrentBase {
         } else {
             (data.try_size(0)?, data.try_size(1)?)
         };
-        let width = data.try_size(-1)?;
-        let dtype = x.dtype().name();
-        let weight = self.weights_for(0)?.ih.dtype().name();
-        torch_check_value!(
-            dtype == weight,
-            "RNN input dtype (torch.{dtype}) does not match weight dtype (torch.{weight}). Convert input: input.to(torch.{weight}), or convert model: model.to(torch.{dtype})"
-        );
-        torch_check!(
-            width == self.input_size,
-            "input.size(-1) must be equal to input_size. Expected {}, got {width}",
-            self.input_size
-        );
+        self.try_check_input(&data, packed.map(|p| &p.batch_sizes))?;
         torch_check!(steps > 0, "Expected sequence length to be larger than 0 in RNN");
         let directions = self.directions();
         let count = self.num_layers * directions;
         let initial = |state: Option<&Tensor>, size: i64, label: &str| -> Result<Tensor> {
             if let Some(t) = state {
                 let t = if single { ops::unsqueeze::call(t, 1)? } else { t.shallow_clone() };
-                let shape = t.shape();
-                torch_check!(
-                    shape[..] == [count, batch, size],
-                    "Expected hidden{label} size ({count}, {batch}, {size}), got {:?}",
-                    &shape[..]
-                );
-                if let Some(idx) = packed.and_then(|p| p.sorted_indices.as_ref()) {
-                    ops::index_select::call(&t, 1, idx)
-                } else {
-                    Ok(t)
-                }
+                Self::check_state(&t, [count, batch, size], label)?;
+                self.try_permute_hidden(&t, packed.and_then(|p| p.sorted_indices.as_ref()))
             } else {
                 ops::zeros::call(
                     &[count, batch, size],

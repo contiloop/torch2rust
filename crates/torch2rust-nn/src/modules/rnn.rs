@@ -8,8 +8,11 @@ use crate::{Forward, Module, Parameter, init};
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Device, Result, ScalarType};
 
+mod methods;
+pub use methods::*;
+
 fn reset(layer: &dyn Module, hidden_size: i64) -> Result<()> {
-    let b = if hidden_size > 0 { 1.0 / (hidden_size as f64).sqrt() } else { 0.0 };
+    let b = recurrent_bound(hidden_size);
     for p in layer.parameters() {
         init::try_uniform__opts(&p, init::UniformOpts { a: -b, b, generator: None })?;
     }
@@ -310,13 +313,12 @@ macro_rules! sequence {
             constructors!($opts);
             pub fn try_uninit_opts(input_size: i64, hidden_size: i64, opts: $opts) -> Result<Self> {
                 let (mode, proj_size) = ($mode)(&opts)?;
-                let mut base = RecurrentBase {
-                    input_size, hidden_size, proj_size, num_layers: opts.num_layers,
-                    bias: opts.bias, batch_first: opts.batch_first, dropout: opts.dropout,
-                    bidirectional: opts.bidirectional, training: Training::default(),
-                    weights: RecurrentWeights(Vec::new()),
+                let settings = LSTMOpts {
+                    num_layers: opts.num_layers, bias: opts.bias, batch_first: opts.batch_first,
+                    dropout: opts.dropout, bidirectional: opts.bidirectional, proj_size,
+                    device: opts.device, dtype: opts.dtype,
                 };
-                base.allocate(mode_of(&mode), opts.device, opts.dtype)?;
+                let base = RecurrentBase::try_uninit_opts(&mode, input_size, hidden_size, settings)?;
                 Ok(Self { base, mode })
             }
             fn extra_repr(&self) -> String { self.base.extra_repr() }

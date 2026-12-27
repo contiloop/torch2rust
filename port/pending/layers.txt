@@ -204,17 +204,6 @@ torch.nn.modules.normalization.Module
 torch.nn.modules.normalization.Parameter
 torch.nn.modules.normalization.Size
 torch.nn.modules.normalization.Tensor
-torch.nn.modules.rnn.LSTM.check_forward_args
-torch.nn.modules.rnn.LSTM.get_expected_cell_size
-torch.nn.modules.rnn.LSTM.permute_hidden
-torch.nn.modules.rnn.RNNBase.check_forward_args
-torch.nn.modules.rnn.RNNBase.check_hidden_size
-torch.nn.modules.rnn.RNNBase.check_input
-torch.nn.modules.rnn.RNNBase.get_expected_hidden_size
-torch.nn.modules.rnn.RNNBase.permute_hidden
-torch.nn.modules.rnn.RNNBase.reset_parameters
-torch.nn.modules.rnn.RNNCellBase.reset_parameters
-torch.nn.modules.rnn.apply_permutation
 torch.nn.modules.sparse.Module
 torch.nn.modules.sparse.Parameter
 torch.nn.modules.sparse.Tensor
