@@ -182,7 +182,7 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         t.sizes() == v.sizes(),
         "Trying to set a forward gradient that has a different size than that of the original Tensor"
     );
-    let v = if inplace && v.dtype() != t.dtype() { v.try_to(t.dtype())? } else { v };
+    // A new tangent keeps its promoted type when it already fits the primal layout.
     let v = if has_same_meta(t, &v)? { v } else { zeros_with_same_meta(t)?.try_copy_(&v)? };
     let slot = materialize_autograd_meta(t).forward.get_or_init(Slot::default);
     let mut current = LEVEL.lock();

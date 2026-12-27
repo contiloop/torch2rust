@@ -920,7 +920,8 @@ fn without_nan(x: &Tensor, dtype: Option<ScalarType>) -> Result<Tensor> {
         !x.device().is_cpu() || !x.is_complex(),
         "nansum on CPU does not support complex inputs"
     );
-    if x.dtype().is_integral_type(true) {
+    // PyTorch zeroes empty reductions before dispatching the floating-point NaN kernel.
+    if x.numel() == 0 || x.dtype().is_integral_type(true) {
         return Ok(x.shallow_clone());
     }
     let x = ops::to_dtype::call(x, dtype.unwrap_or(x.dtype()), false, false, None)?;

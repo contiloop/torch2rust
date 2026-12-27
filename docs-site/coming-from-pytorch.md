@@ -24,6 +24,15 @@ pass needs a zero gradient for the quotient.
 `torch.special` includes error functions, gamma functions, Bessel functions and orthogonal polynomials.
 On MPS, `airy_ai` runs on the GPU even when PyTorch lacks a Metal kernel. The comparison uses PyTorch on the CPU.
 
+## Sorting and distinct values
+
+Use `torch.sort(x, stable=True)` or `torch.argsort(x, stable=True)` to keep equal elements in input order.
+For `torch.topk`, tied elements can have different indices on different devices.
+
+`torch.unique(x, dim=0)` compares whole rows. Use `torch.unique_consecutive(x, dim=0)` to combine only
+adjacent equal rows. Both functions also live in `torch.functional` and return the inverse indices and
+counts only when requested. PyTorch 2.12.1 has no backward formula for either function.
+
 ## Complex tensors
 
 A conjugated matrix shares its storage with the original. For example, assigning to `x.conj().imag` changes
