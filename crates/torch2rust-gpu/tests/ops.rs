@@ -181,13 +181,19 @@ fn nearest1d_out_preserves_every_gap_of_the_destination() {
                 ),
             };
             let packed = Tensor::from_slice(&[0f32; 30], [2, 3, 5]).to(device);
-            let values = compute(&packed).unwrap().to(DeviceType::CPU.into()).to_vec::<f32>();
+            let values = compute(&packed)
+                .unwrap()
+                .to(torch2rust_c10::Device::from(DeviceType::CPU))
+                .to_vec::<f32>();
             let mut expected = before;
             for (i, value) in values.into_iter().enumerate() {
                 expected[1 + i / 15 * 33 + i / 5 % 3 * 11 + i % 5 * 2] = value;
             }
             compute(&view).unwrap();
-            assert_eq!(storage.to(DeviceType::CPU.into()).to_vec::<f32>(), expected);
+            assert_eq!(
+                storage.to(torch2rust_c10::Device::from(DeviceType::CPU)).to_vec::<f32>(),
+                expected
+            );
         }
     }
 }
