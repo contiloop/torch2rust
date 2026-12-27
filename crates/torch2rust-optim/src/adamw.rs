@@ -139,3 +139,23 @@ impl Algorithm for AdamWOpts {
         self.betas.0 = momentum;
     }
 }
+
+/// Standalone AdamW shares Adam's update with decoupled weight decay.
+pub fn try_adamw(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: crate::adam::AdamBuffers<'_>,
+    opts: AdamWOpts,
+    scale: crate::sgd::GradScale<'_>,
+) -> Result<()> {
+    crate::adam::try_adam(params, grads, buffers, opts.into(), scale)
+}
+pub fn adamw(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: crate::adam::AdamBuffers<'_>,
+    opts: AdamWOpts,
+    scale: crate::sgd::GradScale<'_>,
+) {
+    try_adamw(params, grads, buffers, opts, scale).unwrap_or_else(|e| panic!("{e}"))
+}

@@ -548,6 +548,9 @@ pub mod nn {
 
 /// Optimizers (`torch.optim`).
 pub mod optim {
+    pub use torch2rust_optim::adam::{AdamBuffers, adam, try_adam};
+    pub use torch2rust_optim::adamw::{adamw, try_adamw};
+    pub use torch2rust_optim::sgd::{GradScale, sgd, try_sgd};
     #[doc(inline)]
     pub use torch2rust_optim::{
         ASGD, ASGDOpts, Adadelta, AdadeltaOpts, Adafactor, AdafactorOpts, Adagrad, AdagradOpts,

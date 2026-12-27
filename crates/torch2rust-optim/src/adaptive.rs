@@ -124,7 +124,8 @@ pub(crate) fn check_mode(
     }
     if capturable && !param.is_cuda() {
         let devices = if matches!(name, "RMSprop" | "Rprop")
-            || (matches!(name, "Adamax" | "ASGD" | "NAdam" | "RAdam") && foreach != Some(true))
+            || (matches!(name, "Adam" | "Adamax" | "ASGD" | "NAdam" | "RAdam")
+                && foreach != Some(true))
         {
             "['cuda', 'xpu', 'hpu', 'privateuseone', 'xla']"
         } else {

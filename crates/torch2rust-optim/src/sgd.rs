@@ -244,3 +244,115 @@ impl SGDOpts {
         )
     }
 }
+
+/// Inputs supplied by a gradient scaler to the fused optimizer functions.
+#[derive(Default, Clone, Copy)]
+pub struct GradScale<'a> {
+    pub grad_scale: Option<&'a Tensor>,
+    pub found_inf: Option<&'a Tensor>,
+}
+
+impl GradScale<'_> {
+    pub(crate) fn check_unfused(&self) -> Result<()> {
+        if self.grad_scale.is_some() || self.found_inf.is_some() {
+            return Err(torch2rust_c10::torch_error!(
+                Assertion,
+                "Expected grad_scale and found_inf to be None"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Standalone SGD borrows the gradients and installs new momentum buffers in the caller's list.
+pub fn try_sgd(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: &mut [Option<Tensor>],
+    opts: SGDOpts,
+    has_sparse_grad: bool,
+    scale: GradScale<'_>,
+) -> Result<()> {
+    use torch2rust_c10::torch_error;
+    if params.is_empty() {
+        return Ok(());
+    }
+    if grads.len() != params.len() || (opts.momentum != 0.0 && params.len() != buffers.len()) {
+        return Err(torch_error!(Index, "list index out of range"));
+    }
+    let foreach = opts.foreach.unwrap_or(opts.fused.is_none() && params[0].is_cuda());
+    if !foreach && opts.fused == Some(true) {
+        if has_sparse_grad {
+            return Err(torch_error!(Runtime, "`_fused_sgd` does not support sparse gradients"));
+        }
+        let first = opts.momentum != 0.0 && buffers.iter().all(Option::is_none);
+        let mut active = Vec::new();
+        if opts.momentum != 0.0 {
+            for (slot, g) in buffers.iter_mut().zip(grads) {
+                if first {
+                    *slot = Some(ops::empty_like::call(g, None, None, None, None, None)?);
+                }
+                active.push(
+                    slot.as_ref()
+                        .ok_or_else(|| torch_error!(Type, "expected a momentum buffer tensor"))?
+                        .shallow_clone(),
+                );
+            }
+        }
+        return ops::_fused_sgd_::call(
+            params,
+            grads,
+            &active,
+            opts.weight_decay,
+            opts.momentum,
+            opts.lr,
+            opts.dampening,
+            opts.nesterov,
+            opts.maximize,
+            first,
+            scale.grad_scale,
+            scale.found_inf,
+        );
+    }
+    scale.check_unfused()?;
+    let scale_all = foreach && buffers.iter().all(Option::is_some);
+    for (i, (p, g)) in params.iter().zip(grads).enumerate() {
+        let mut grad = if opts.maximize { ops::neg::call(g)? } else { g.shallow_clone() };
+        if opts.weight_decay != 0.0 {
+            grad = ops::add::call(&grad, p, opts.weight_decay.into())?;
+        }
+        if opts.momentum != 0.0 {
+            let buf = match &mut buffers[i] {
+                Some(buf) => {
+                    crate::adaptive::scale_buffer(buf, opts.momentum, Some(scale_all))?;
+                    ops::add_::call(buf, &grad, (1.0 - opts.dampening).into())?
+                }
+                slot @ None => {
+                    let buf = ops::clone::call(&ops::detach::call(&grad)?, None)?;
+                    *slot = Some(buf.shallow_clone());
+                    buf
+                }
+            };
+            grad = if !opts.nesterov {
+                buf
+            } else if foreach {
+                ops::add_::call(&grad, &buf, opts.momentum.into())?
+            } else {
+                ops::add::call(&grad, &buf, opts.momentum.into())?
+            };
+        }
+        ops::add_::call(p, &grad, (-opts.lr).into())?;
+    }
+    Ok(())
+}
+
+pub fn sgd(
+    params: &[Tensor],
+    grads: &[Tensor],
+    buffers: &mut [Option<Tensor>],
+    opts: SGDOpts,
+    has_sparse_grad: bool,
+    scale: GradScale<'_>,
+) {
+    try_sgd(params, grads, buffers, opts, has_sparse_grad, scale).unwrap_or_else(|e| panic!("{e}"))
+}
