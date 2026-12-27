@@ -77,7 +77,7 @@ def losses_of(name, device, steps, images, text, double):
 def test_first_steps(name, steps, double, device, images, text):
     """With Adam, the losses of a network with convolutions drift apart in ``float32`` after a few steps, also
     between the devices of PyTorch (``tests/parity/suites/mnist_cnn.py`` has the numbers)."""
-    if double and device != "cpu":
+    if double and device == "mps":
         pytest.skip(f"{device} has no float64 in torch2rust")
     expected, actual = losses_of(name, device, steps, images, text, double)
     assert len(expected) == steps

@@ -96,6 +96,7 @@ if (( dry )); then
     done
     diff -qr calls /tmp/check-calls
     "$python" -m pytest -q python/tests/test_module.py -k cuda
+    "$python" -m pytest -q python/tests/test_cuda_devices.py::test_second_device_training_inputs_on_cpu
 fi
 export TORCH2RUST_EXPERIMENTAL_CUDA=1
 "$python" -c 'import torch, torch2rust

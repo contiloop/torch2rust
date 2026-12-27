@@ -130,21 +130,35 @@ def test_each_device_has_its_own_random_numbers_and_memory(m):
     assert after[0] == before[0] and after[1] - before[1] == x.numel() * 4
 
 
+def training_inputs(module, name, steps, device):
+    program = example(name, module)
+    module.manual_seed(0)
+    if name == "char_gpt":
+        model = program.GPT(65).to(device)
+        data = module.randint(65, (steps, program.BATCH_SIZE, program.CONTEXT + 1))
+        batches = [(x[:, :-1], x[:, 1:]) for x in data]
+    else:
+        model = network(name, module).to(device)
+        # mnist_mlp.read gives the first linear layer one row per image.
+        batches = [(module.randn(64, 28 * 28), module.randint(10, (64,))) for _ in range(steps)]
+    return program, model, batches
+
+
+@pytest.mark.parametrize("name", ["mnist_mlp", "char_gpt"])
+def test_second_device_training_inputs_on_cpu(name):
+    # Exercise the exact batches with PyTorch before a two-device run.
+    program, model, [(x, y)] = training_inputs(torch, name, 1, "cpu")
+    loss = program.train_step(model, optimizer_of(name, model, torch), x, y)
+    assert torch.isfinite(loss) and all(p.grad is not None for p in model.parameters())
+
+
 @two_gpus
 @pytest.mark.parametrize("name, steps", [("mnist_mlp", 20), ("char_gpt", 6)])
 def test_training_on_the_second_device(name, steps):
     results = []
     for module in MODULES:
-        program = example(name, module)
-        module.manual_seed(0)
         used = module.cuda.memory_allocated(0)
-        if name == "char_gpt":
-            model = program.GPT(65).to("cuda:1")
-            data = module.randint(65, (steps, program.BATCH_SIZE, program.CONTEXT + 1))
-            batches = [(x[:, :-1], x[:, 1:]) for x in data]
-        else:
-            model = network(name, module).to("cuda:1")
-            batches = [(module.randn(64, 1, 28, 28), module.randint(10, (64,))) for _ in range(steps)]
+        program, model, batches = training_inputs(module, name, steps, "cuda:1")
         optimizer = optimizer_of(name, model, module)
         losses = [program.train_step(model, optimizer, x.to("cuda:1"), y.to("cuda:1")) for x, y in batches]
         assert all(str(p.device) == "cuda:1" == str(p.grad.device) for p in model.parameters())
