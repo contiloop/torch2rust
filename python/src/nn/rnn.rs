@@ -261,7 +261,8 @@ fn pack<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 fn pad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-    let input = unpack(&r.object(0).ok_or_else(|| PyTypeError::new_err("missing packed input"))?)?;
+    let packed = r.object(0).ok_or_else(|| PyTypeError::new_err("missing packed input"))?;
+    let input = unpack(&packed)?;
     let (first, value, total) = (r.get(1)?, r.get(2)?, r.get(3)?);
     r.call(|| try_pad_packed_sequence(&input, first, value, total))
 }
