@@ -45,7 +45,7 @@ from .modules import (
     LayerNorm,
     LeakyReLU,
     Linear,
-    GRUCell, LSTMCell, RNNCell, RNNCellBase,
+    GRU, GRUCell, LSTM, LSTMCell, RNN, RNNBase, RNNCell, RNNCellBase,
     LogSoftmax,
     MaxPool2d,
     Module,

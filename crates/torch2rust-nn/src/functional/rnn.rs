@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/RNN.cpp (missing: sequence layers, fused and quantized kernels)
+//   partial aten/src/ATen/native/RNN.cpp (missing: packed sequences, fused and quantized kernels)
 
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Result, torch_check, torch_check_value};
@@ -135,5 +135,136 @@ impl Weights<'_> {
         } else {
             Ok((y, c))
         }
+    }
+}
+
+use crate::RecurrentBase;
+
+impl RecurrentBase {
+    fn weights_for(&self, index: i64) -> Result<Weights<'_>> {
+        let group = self.weights.0.get(index as usize);
+        let count = if self.bias { 4 } else { 2 };
+        torch_check!(
+            group.is_some_and(|p| p.len() == count + usize::from(self.proj_size > 0)),
+            "incorrect number of RNN parameters"
+        );
+        let p = group.expect("checked parameter group");
+        Ok(Weights {
+            ih: &p[0].1,
+            hh: &p[1].1,
+            bi: self.bias.then(|| &*p[2].1),
+            bh: self.bias.then(|| &*p[3].1),
+            hr: (self.proj_size > 0).then(|| &*p[count].1),
+        })
+    }
+
+    pub(crate) fn sequence(
+        &self,
+        mode: Mode<'_>,
+        x: &Tensor,
+        h: Option<&Tensor>,
+        c: Option<&Tensor>,
+    ) -> Result<(Tensor, State)> {
+        let name = match mode {
+            Mode::Lstm => "LSTM",
+            Mode::Gru => "GRU",
+            Mode::Simple(_) => "RNN",
+        };
+        let lstm = matches!(mode, Mode::Lstm);
+        let suffix = if lstm { "" } else { " tensor" };
+        torch_check_value!(
+            matches!(x.dim(), 2 | 3),
+            "{name}: Expected input to be 2D or 3D, got {}D{suffix} instead",
+            x.dim()
+        );
+        let single = x.dim() == 2;
+        let mut data = if single {
+            ops::unsqueeze::call(x, 1)?
+        } else if self.batch_first {
+            ops::transpose::call(x, 0, 1)?
+        } else {
+            x.shallow_clone()
+        };
+        let steps = data.try_size(0)?;
+        let batch = data.try_size(1)?;
+        let width = data.try_size(2)?;
+        let dtype = x.dtype().name();
+        let weight = self.weights_for(0)?.ih.dtype().name();
+        torch_check_value!(
+            dtype == weight,
+            "RNN input dtype (torch.{dtype}) does not match weight dtype (torch.{weight}). Convert input: input.to(torch.{weight}), or convert model: model.to(torch.{dtype})"
+        );
+        torch_check!(
+            width == self.input_size,
+            "input.size(-1) must be equal to input_size. Expected {}, got {width}",
+            self.input_size
+        );
+        torch_check!(steps > 0, "Expected sequence length to be larger than 0 in RNN");
+        let directions = self.directions();
+        let count = self.num_layers * directions;
+        let initial = |state: Option<&Tensor>, size: i64, label: &str| -> Result<Tensor> {
+            if let Some(t) = state {
+                let t = if single { ops::unsqueeze::call(t, 1)? } else { t.shallow_clone() };
+                let shape = t.shape();
+                torch_check!(
+                    shape[..] == [count, batch, size],
+                    "Expected hidden{label} size ({count}, {batch}, {size}), got {:?}",
+                    &shape[..]
+                );
+                Ok(t)
+            } else {
+                ops::zeros::call(
+                    &[count, batch, size],
+                    Some(x.dtype()),
+                    None,
+                    Some(x.device()),
+                    None,
+                )
+            }
+        };
+        let h = initial(h, self.output_size(), if lstm { "[0]" } else { "" })?;
+        let c = lstm.then(|| initial(c, self.hidden_size, "[1]")).transpose()?;
+        let mut hidden = Vec::new();
+        let mut cells = Vec::new();
+        for layer in 0..self.num_layers {
+            let mut outputs = Vec::new();
+            for direction in 0..directions {
+                let index = layer * directions + direction;
+                let weights = self.weights_for(index)?;
+                let mut hy = ops::select::call(&h, 0, index)?;
+                let mut cy = c.as_ref().map(|t| ops::select::call(t, 0, index)).transpose()?;
+                let mut ys = Vec::new();
+                for step in 0..steps {
+                    let time = if direction == 0 { step } else { steps - 1 - step };
+                    let input = ops::select::call(&data, 0, time)?;
+                    (hy, cy) = weights.step(mode, &input, &hy, cy.as_ref())?;
+                    ys.push(hy.shallow_clone());
+                }
+                if direction != 0 {
+                    ys.reverse();
+                }
+                outputs.push(ops::stack::call(&ys, 0)?);
+                hidden.push(hy);
+                if let Some(t) = cy {
+                    cells.push(t);
+                }
+            }
+            data = if directions == 1 { outputs.remove(0) } else { ops::cat::call(&outputs, 2)? };
+            if layer + 1 < self.num_layers && self.training.get() && self.dropout > 0.0 {
+                data = ops::dropout::call(&data, self.dropout, true)?;
+            }
+        }
+        let finish = |values: &[Tensor]| -> Result<Tensor> {
+            let t = ops::stack::call(values, 0)?;
+            if single { ops::squeeze_dim::call(&t, 1) } else { Ok(t) }
+        };
+        let output = if single {
+            ops::squeeze_dim::call(&data, 1)?
+        } else if self.batch_first {
+            ops::transpose::call(&data, 0, 1)?
+        } else {
+            data
+        };
+        Ok((output, (finish(&hidden)?, lstm.then(|| finish(&cells)).transpose()?)))
     }
 }
