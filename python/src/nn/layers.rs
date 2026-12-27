@@ -840,6 +840,9 @@ impl<'py> File<'_, 'py> {
     }
 }
 
+#[path = "loss.rs"]
+pub(super) mod loss;
+
 #[path = "rnn.rs"]
 mod rnn;
 
@@ -1210,6 +1213,7 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
 fn losses(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
     let base = file.add("_Loss", module, "What all losses are.\n", Vec::new())?;
     let weighted = file.add("_WeightedLoss", &base, "Losses with weights.\n", Vec::new())?;
+    loss::register(file, &base, &weighted)?;
     let methods = loss!(
         binding!(Class, c"__init__", simple_loss_signature, init_l1_loss, ""),
         forward_loss::<nn::L1Loss>

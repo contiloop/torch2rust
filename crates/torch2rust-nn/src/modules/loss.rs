@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, PoissonNLLLoss, GaussianNLLLoss, KLDivLoss, BCELoss, HingeEmbeddingLoss, MultiLabelMarginLoss, SmoothL1Loss, HuberLoss, SoftMarginLoss, MultiLabelSoftMarginLoss, CosineEmbeddingLoss, MarginRankingLoss, MultiMarginLoss, TripletMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
+//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, GaussianNLLLoss, MultiLabelMarginLoss, CosineEmbeddingLoss, MarginRankingLoss, MultiMarginLoss, TripletMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
 //   merged  torch/csrc/api/include/torch/nn/modules/loss.h
 //   merged  torch/csrc/api/include/torch/nn/options/loss.h
 //   merged  torch/csrc/api/src/nn/modules/loss.cpp
@@ -184,5 +184,129 @@ losses! {
             reduction: self.reduction,
         };
         functional::try_binary_cross_entropy_with_logits_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::binary_cross_entropy`].
+    BCELoss, BCELossOpts {
+        buffers {weight}
+        settings {  reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let weight = self.weight.as_ref().map(Buffer::get);
+        let opts = functional::LossOpts {
+            weight: weight.as_ref(),
+            reduction: self.reduction,
+        };
+        functional::try_binary_cross_entropy_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::multilabel_soft_margin_loss`].
+    MultiLabelSoftMarginLoss, MultiLabelSoftMarginLossOpts {
+        buffers {weight}
+        settings {  reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let weight = self.weight.as_ref().map(Buffer::get);
+        let opts = functional::LossOpts {
+            weight: weight.as_ref(),
+            reduction: self.reduction,
+        };
+        functional::try_multilabel_soft_margin_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::huber_loss`].
+    HuberLoss, HuberLossOpts {
+        buffers {}
+        settings { delta: f64 = 1.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = functional::HuberLossOpts {
+            weight: None,
+            delta: self.delta,
+            reduction: self.reduction,
+        };
+        functional::try_huber_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::smooth_l1_loss`].
+    SmoothL1Loss, SmoothL1LossOpts {
+        buffers {}
+        settings { beta: f64 = 1.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = functional::SmoothL1LossOpts {
+            beta: self.beta,
+            reduction: self.reduction,
+        };
+        functional::try_smooth_l1_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::soft_margin_loss`].
+    SoftMarginLoss, SoftMarginLossOpts {
+        buffers {}
+        settings {  reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = functional::SoftMarginLossOpts {
+            reduction: self.reduction,
+        };
+        functional::try_soft_margin_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::hinge_embedding_loss`].
+    HingeEmbeddingLoss, HingeEmbeddingLossOpts {
+        buffers {}
+        settings { margin: f64 = 1.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = functional::HingeEmbeddingLossOpts {
+            margin: self.margin,
+            reduction: self.reduction,
+        };
+        functional::try_hinge_embedding_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::poisson_nll_loss`].
+    PoissonNLLLoss, PoissonNLLLossOpts {
+        buffers {}
+        settings { log_input: bool = true, full: bool = false, eps: f64 = 1e-8, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target| {
+        let opts = functional::PoissonNLLLossOpts {
+            log_input: self.log_input,
+            full: self.full,
+            eps: self.eps,
+            reduction: self.reduction,
+        };
+        functional::try_poisson_nll_loss_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::kl_div`].
+    KLDivLoss, KLDivLossOpts {
+        buffers {}
+        settings { log_target: bool = false, reduction: String = "mean".to_owned() }
+    }
+    |self, input, target| {
+        let opts = functional::KLDivLossOpts {
+            log_target: self.log_target,
+            reduction: self.reduction.clone(),
+        };
+        functional::try_kl_div_opts(input, target, opts)
     };
 }

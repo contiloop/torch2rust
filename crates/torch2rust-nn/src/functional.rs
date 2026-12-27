@@ -68,6 +68,7 @@ include!("functional/linalg.rs");
 include!("functional/fft.rs");
 include!("functional/convolution.rs");
 include!("functional/layers.rs");
+include!("functional/loss.rs");
 include!("functional/optim.rs");
 include!("functional/sparse.rs");
 include!("functional/amp.rs");

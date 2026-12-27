@@ -52,10 +52,7 @@ pub use modules::dropout::{
 };
 pub use modules::flatten::{Flatten, FlattenOpts};
 pub use modules::linear::{Identity, Linear, LinearOpts};
-pub use modules::loss::{
-    BCEWithLogitsLoss, BCEWithLogitsLossOpts, CrossEntropyLoss, CrossEntropyLossOpts, L1Loss,
-    L1LossOpts, MSELoss, MSELossOpts, NLLLoss, NLLLossOpts,
-};
+pub use modules::loss::*;
 pub use modules::module::{
     Forward, HookHandle, Hooked, IncompatibleKeys, LoadStateDictOpts, Member, Module, ModuleField,
     NamedOpts, StateDictOpts, Training,
