@@ -72,13 +72,20 @@ pub fn run(part: Option<&str>) -> Result<(), String> {
     if failed.is_empty() { Ok(()) } else { Err(format!("tests failed in {}", failed.join(", "))) }
 }
 
+fn parallelism(cores: usize, limit: Option<&str>) -> usize {
+    let slots = (cores / CORES_PER_PROGRAM).max(1);
+    let requested = limit.and_then(|value| value.parse::<usize>().ok()).unwrap_or(slots);
+    requested.clamp(1, slots)
+}
+
 /// Runs the programs and returns the names of those that fail.
 fn run_all(programs: Vec<Program>) -> Vec<String> {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let limit = std::env::var("TORCH2RUST_TEST_JOBS").ok();
     let waiting = Mutex::new(VecDeque::from(programs));
     let failed = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..(cores / CORES_PER_PROGRAM).max(1) {
+        for _ in 0..parallelism(cores, limit.as_deref()) {
             scope.spawn(|| {
                 loop {
                     let next = waiting.lock().unwrap().pop_front();
@@ -148,6 +155,15 @@ fn build() -> Result<Vec<Program>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_processes_respect_the_assigned_share_of_a_host() {
+        assert_eq!(parallelism(56, Some("4")), 4);
+        assert_eq!(parallelism(12, Some("999")), 3);
+        assert_eq!(parallelism(12, None), 3);
+        assert_eq!(parallelism(12, Some("0")), 1);
+        assert_eq!(parallelism(1, None), 1);
+    }
 
     #[test]
     fn every_program_that_fails_is_named() {

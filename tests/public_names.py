@@ -23,7 +23,7 @@ import torch
 import torch.utils.data
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "target/doc/torch2rust"
+DOCS = ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "doc/torch2rust"
 
 PROMISED = {
     "": "Tensor Generator manual_seed seed initial_seed get_rng_state set_rng_state default_generator device "
