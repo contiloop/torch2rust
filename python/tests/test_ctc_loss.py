@@ -12,7 +12,10 @@ def run_ctc(m, case, reduction, zero, dtype, device, module):
     labels = [[1, 1, 2], [2, 1, 0]]
     lengths, sizes = [5, 3], [3, 2]
     blank = 0
-    if case == "packed":
+    if case == "sentinel":
+        assert m is not torch
+        labels[1][-1] = 999
+    elif case == "packed":
         labels = [1, 1, 2, 2, 1]
         blank = 3
     elif case == "impossible":
@@ -99,3 +102,12 @@ def test_invalid_ctc(case):
     with pytest.raises(RuntimeError):
         m.nn.CTCLoss(blank=3 if case == "blank" else 0)(
             x, m.tensor(labels), m.tensor(time), m.tensor(size))
+
+
+def test_ctc_ignores_unused_padding():
+    """Only torch2rust receives the out-of-range padding sentinel."""
+    import torch2rust as m
+    from opinfo import check_values
+    expected = run_ctc(torch, "padded", "none", False, "float32", "cpu", True)
+    actual = run_ctc(m, "sentinel", "none", False, "float32", "cpu", True)
+    check_values(expected, actual)
