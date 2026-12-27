@@ -2,7 +2,7 @@
 """Tools around the parameters of a model."""
 
 from ... import _C
-from . import clip_grad
+from . import clip_grad, rnn
 from .clip_grad import clip_grad_norm_
 
 

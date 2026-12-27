@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/rnn.py (missing: packed sequences, serialization helpers)
+//   partial torch/nn/modules/rnn.py (missing: serialization helpers)
 
 use crate::functional::rnn::{Mode, State, Weights};
+use crate::utils::rnn::PackedSequence;
 use crate::{Forward, Module, Parameter, init};
 use torch2rust_aten::{Tensor, ops};
 use torch2rust_c10::{Device, Result, ScalarType};
@@ -331,10 +332,21 @@ sequence!(RNN,RNNOpts,(Tensor,Tensor),|o:&RNNOpts|{
 
 macro_rules! simple_sequence {
     ($name:ident) => {
+        impl Forward<(&PackedSequence, Option<&Tensor>)> for $name {
+            type Output = (PackedSequence, Tensor);
+            fn try_forward(
+                &self,
+                (x, h): (&PackedSequence, Option<&Tensor>),
+            ) -> Result<Self::Output> {
+                let (y, (h, _)) =
+                    self.base.sequence(mode_of(&self.mode), &x.data, h, None, Some(x))?;
+                Ok((x.with_data(y), h))
+            }
+        }
         impl Forward<(&Tensor, Option<&Tensor>)> for $name {
             type Output = (Tensor, Tensor);
             fn try_forward(&self, (x, h): (&Tensor, Option<&Tensor>)) -> Result<Self::Output> {
-                let (y, (h, _)) = self.base.sequence(mode_of(&self.mode), x, h, None)?;
+                let (y, (h, _)) = self.base.sequence(mode_of(&self.mode), x, h, None, None)?;
                 Ok((y, h))
             }
         }
@@ -346,7 +358,20 @@ simple_sequence!(GRU);
 impl Forward<(&Tensor, Option<(&Tensor, &Tensor)>)> for LSTM {
     type Output = (Tensor, (Tensor, Tensor));
     fn try_forward(&self, (x, hx): (&Tensor, Option<(&Tensor, &Tensor)>)) -> Result<Self::Output> {
-        let (y, (h, c)) = self.base.sequence(Mode::Lstm, x, hx.map(|v| v.0), hx.map(|v| v.1))?;
+        let (y, (h, c)) =
+            self.base.sequence(Mode::Lstm, x, hx.map(|v| v.0), hx.map(|v| v.1), None)?;
         Ok((y, (h, c.expect("LSTM cell state"))))
+    }
+}
+
+impl Forward<(&PackedSequence, Option<(&Tensor, &Tensor)>)> for LSTM {
+    type Output = (PackedSequence, (Tensor, Tensor));
+    fn try_forward(
+        &self,
+        (x, hx): (&PackedSequence, Option<(&Tensor, &Tensor)>),
+    ) -> Result<Self::Output> {
+        let (y, (h, c)) =
+            self.base.sequence(Mode::Lstm, &x.data, hx.map(|v| v.0), hx.map(|v| v.1), Some(x))?;
+        Ok((x.with_data(y), (h, c.expect("LSTM cell state"))))
     }
 }

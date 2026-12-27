@@ -84,6 +84,26 @@ where
 }
 
 pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    for f in [
+        binding!(
+            Torch,
+            c"pack_padded_sequence",
+            [
+                "pack_padded_sequence(Tensor input, PyObject* lengths, bool batch_first=False, bool enforce_sorted=True)"
+            ],
+            pack
+        ),
+        binding!(
+            Torch,
+            c"pad_packed_sequence",
+            [
+                "pad_packed_sequence(PyObject* sequence, bool batch_first=False, double padding_value=0.0, int64_t? total_length=None)"
+            ],
+            pad
+        ),
+    ] {
+        file.place.add(f.name(), f.function(file.place.py(), "torch2rust.nn.utils.rnn")?)?;
+    }
     let base = file.add("RNNCellBase", module, "Base class for recurrent cells.", Vec::new())?;
     macro_rules! register_layer {
         ($parent:expr, $layer:ident,$opts:ident,$signature:literal,$forward:path) => {{
@@ -133,22 +153,22 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
         &base,
         GRU,
         GRUOpts,
-        "forward(Tensor input, Tensor? hx=None)",
-        simple::<nn::GRU, _>
+        "forward(PyObject* input, Tensor? hx=None)",
+        sequence::<nn::GRU>
     );
     register_layer!(
         &base,
         RNN,
         RNNOpts,
-        "forward(Tensor input, Tensor? hx=None)",
-        simple::<nn::RNN, _>
+        "forward(PyObject* input, Tensor? hx=None)",
+        sequence::<nn::RNN>
     );
     register_layer!(
         &base,
         LSTM,
         LSTMOpts,
-        "forward(Tensor input, TensorList? hx=None)",
-        lstm::<nn::LSTM, _>
+        "forward(PyObject* input, TensorList? hx=None)",
+        lstm_sequence
     );
     Ok(())
 }
@@ -156,4 +176,92 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
 fn flatten_parameters<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     // This optimization applies only to cuDNN.
     none(r.py())
+}
+
+use nn::utils::rnn::{PackedSequence, try_pack_padded_sequence, try_pad_packed_sequence};
+use pyo3::exceptions::PyTypeError;
+
+impl IntoObject for PackedSequence {
+    fn into_object(self, py: Python<'_>) -> PyResult<Object<'_>> {
+        let cls = py.import("torch2rust.nn.utils.rnn")?.getattr("PackedSequence")?;
+        cls.call1((
+            self.data.into_object(py)?,
+            self.batch_sizes.into_object(py)?,
+            self.sorted_indices.into_object(py)?,
+            self.unsorted_indices.into_object(py)?,
+        ))
+    }
+}
+
+fn unpack(obj: &Bound<'_, PyAny>) -> PyResult<PackedSequence> {
+    let get = |key: &str| -> PyResult<Option<Tensor>> {
+        let value = obj.getattr(key)?;
+        if value.is_none() {
+            return Ok(None);
+        }
+        as_tensor(&value)
+            .map(|t| Some(t.shallow_clone()))
+            .ok_or_else(|| PyTypeError::new_err(format!("{key} must be a Tensor")))
+    };
+    Ok(PackedSequence {
+        data: get("data")?.ok_or_else(|| PyTypeError::new_err("missing packed data"))?,
+        batch_sizes: get("batch_sizes")?
+            .ok_or_else(|| PyTypeError::new_err("missing batch sizes"))?,
+        sorted_indices: get("sorted_indices")?,
+        unsorted_indices: get("unsorted_indices")?,
+    })
+}
+
+fn pack<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let x = r.tensor(0)?;
+    let obj = r.object(1).ok_or_else(|| PyTypeError::new_err("missing lengths"))?;
+    let lengths = if let Some(t) = as_tensor(&obj) {
+        without_gil(r.py(), || {
+            torch2rust_c10::torch_check!(
+                t.is_cpu() && t.dim() == 1,
+                "lengths must be a 1D CPU tensor"
+            );
+            t.try_to(torch2rust::ScalarType::Long)?.try_to_vec::<i64>()
+        })?
+    } else {
+        obj.extract::<Vec<i64>>()?
+    };
+    let (first, sorted) = (r.get(2)?, r.get(3)?);
+    r.call(|| try_pack_padded_sequence(&x, &lengths, first, sorted))
+}
+
+fn pad<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let input = unpack(&r.object(0).ok_or_else(|| PyTypeError::new_err("missing packed input"))?)?;
+    let (first, value, total) = (r.get(1)?, r.get(2)?, r.get(3)?);
+    r.call(|| try_pad_packed_sequence(&input, first, value, total))
+}
+
+fn sequence<'py, L>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: Fields
+        + for<'a, 'b> Forward<(&'a Tensor, Option<&'b Tensor>), Output = (Tensor, Tensor)>
+        + for<'a, 'b> Forward<
+            (&'a PackedSequence, Option<&'b Tensor>),
+            Output = (PackedSequence, Tensor),
+        >,
+{
+    let obj = r.object(0).ok_or_else(|| PyTypeError::new_err("missing input"))?;
+    if as_tensor(&obj).is_some() {
+        return simple::<L, _>(r);
+    }
+    let input = unpack(&obj)?;
+    let layer = L::load(r.self_object())?;
+    let h = r.optional_tensor(1)?;
+    r.call(|| layer.try_forward((&input, h.as_deref())))
+}
+
+fn lstm_sequence<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let obj = r.object(0).ok_or_else(|| PyTypeError::new_err("missing input"))?;
+    if as_tensor(&obj).is_some() {
+        return lstm::<nn::LSTM, _>(r);
+    }
+    let input = unpack(&obj)?;
+    let layer = nn::LSTM::load(r.self_object())?;
+    let hx = if r.is_none(1) { None } else { Some(r.tensorlist_n::<2>(1)?) };
+    r.call(|| layer.try_forward((&input, hx.as_ref().map(|[h, c]| (h, c)))))
 }
