@@ -32,8 +32,8 @@ struct KernelSet {
 enum Target {
     /// The key for which the definition names the kernel.
     Definition,
-    /// The one that the caller gives. CUDA stands for every GPU, because one implementation serves
-    /// them all.
+    /// The one that the caller gives. CUDA kernels serve every GPU. MPS-only kernels
+    /// are registered just for MPS.
     Gpu,
     /// `Meta`, whose tensors have no memory. It has every operator of the CPU, although the
     /// original implements some of these in Python. Structured operators run only their shape
@@ -65,7 +65,7 @@ const KERNEL_SETS: &[KernelSet] = &[
     },
     KernelSet {
         name: "GpuKernels",
-        doc: "The kernels of a GPU. The original has these for CUDA.",
+        doc: "The shared GPU kernels and those specific to MPS.",
         keys: &[DispatchKey::CUDA],
         target: Target::Gpu,
     },
@@ -84,6 +84,9 @@ impl KernelSet {
         let base = operator.f.func.name.name.to_string();
         let is_exempt = operator.is_unsupported()
             || (self.target == Target::Gpu && WITHOUT_GPU_KERNEL.contains(&base.as_str()));
+        if self.target == Target::Gpu && !is_exempt && operator.kernels == [DispatchKey::MPS] {
+            return Some(DispatchKey::MPS);
+        }
         // Some schemas are defined solely to resize the outputs of a meta kernel.
         if self.target == Target::Meta
             && !is_exempt
@@ -288,25 +291,32 @@ fn write_set(
             Target::Meta => "DispatchKey::Meta".to_owned(),
         };
         let rust_name = operator.rust_name;
+        let mps_only = set.target == Target::Gpu && *dispatch_key == DispatchKey::MPS;
+        if mps_only {
+            w.line("if key == DispatchKey::MPS {");
+        }
         if !is_structured(operator, *dispatch_key) {
             w.line(format!(
                 "ops::{rust_name}::OP.register({key}, KernelFunction::Unkeyed(self.{rust_name}));"
             ));
-            continue;
-        }
-        let kernel = match set.target {
-            Target::Meta => {
-                let ignored = vec!["_"; kernel_arity(operator, *dispatch_key)?].join(", ");
-                format!("|{ignored}| Ok(())")
+        } else {
+            let kernel = match set.target {
+                Target::Meta => {
+                    let ignored = vec!["_"; kernel_arity(operator, *dispatch_key)?].join(", ");
+                    format!("|{ignored}| Ok(())")
+                }
+                _ => format!("self.{rust_name}"),
+            };
+            w.line(format!("ops::{rust_name}::STRUCTURED.register({key}, {kernel});"));
+            for variant in variants(operator, by_name) {
+                w.line(format!(
+                    "ops::{0}::OP.register({key}, KernelFunction::Keyed(structured::{0}));",
+                    variant.rust_name
+                ));
             }
-            _ => format!("self.{rust_name}"),
-        };
-        w.line(format!("ops::{rust_name}::STRUCTURED.register({key}, {kernel});"));
-        for variant in variants(operator, by_name) {
-            w.line(format!(
-                "ops::{0}::OP.register({key}, KernelFunction::Keyed(structured::{0}));",
-                variant.rust_name
-            ));
+        }
+        if mps_only {
+            w.line("}");
         }
     }
     w.line("}");

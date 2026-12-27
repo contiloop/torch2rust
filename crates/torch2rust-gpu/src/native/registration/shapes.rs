@@ -88,6 +88,7 @@ kernel_family! { shapes
             })
         },
         resize_: resize::resize_,
+        _copy_from_and_resize: copy::_copy_from_and_resize_mps,
         roll: tensor_transformations::roll,
         view: tensor_shape::view,
         view_as_real: aten::complex_helper::view_as_real,
@@ -156,6 +157,7 @@ kernel_family! { shapes
         triu_out: |self_, k, out| shape::triangle_kernel(self_, k, out, true),
         nonzero: indexing::nonzero,
         nonzero_out: nonzero::nonzero_out,
+        unfold: tensor_shape::unfold,
         unfold_backward: aten::unfold_backward::unfold_backward,
     }
 }

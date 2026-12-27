@@ -616,6 +616,8 @@ def split_updates():
         yield call("_stack.out", "cpu", tensors=[x, T(shape)], dim=1, out=T([2, 2, shape[1]]))
         yield call("slice_inverse", "cpu", self=x, src=T(shape), dim=0, start=0, end=2, step=1)
         yield call("resize_as_", "cpu", True, self=x, the_template=T([2, 3]), memory_format=None)
+        # Only MPS has this kernel. The CPU result is a dispatch error.
+        yield call("_copy_from_and_resize", "cpu", self=x, dst=T([1])) | {"device_reference": True}
     x = T([3, 2])
     mask = V([[True, False], [False, True]], "bool")
     values = T([2, 2])

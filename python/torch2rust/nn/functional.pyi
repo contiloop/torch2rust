@@ -3,6 +3,7 @@
 from torch2rust._C._VariableFunctions import conv1d as conv1d
 from torch2rust._C._VariableFunctions import conv2d as conv2d
 from torch2rust._C._VariableFunctions import relu_ as relu_
+from torch2rust._C._VariableFunctions import rrelu_ as rrelu_
 from torch2rust._C._nn import avg_pool2d as avg_pool2d
 from torch2rust._C._nn import gelu as gelu
 from torch2rust._C._nn import leaky_relu_ as leaky_relu_
@@ -11,11 +12,16 @@ from torch2rust._C._nn import one_hot as one_hot
 from torch2rust._C._nn import pad as pad
 from torch2rust._C._nn import scaled_dot_product_attention as scaled_dot_product_attention
 from torch2rust._C._nn_functional import adaptive_avg_pool2d as adaptive_avg_pool2d
+from torch2rust._C._nn_functional import alpha_dropout as alpha_dropout
 from torch2rust._C._nn_functional import batch_norm as batch_norm
 from torch2rust._C._nn_functional import binary_cross_entropy_with_logits as binary_cross_entropy_with_logits
 from torch2rust._C._nn_functional import cross_entropy as cross_entropy
 from torch2rust._C._nn_functional import dropout as dropout
+from torch2rust._C._nn_functional import dropout1d as dropout1d
+from torch2rust._C._nn_functional import dropout2d as dropout2d
+from torch2rust._C._nn_functional import dropout3d as dropout3d
 from torch2rust._C._nn_functional import embedding as embedding
+from torch2rust._C._nn_functional import feature_alpha_dropout as feature_alpha_dropout
 from torch2rust._C._nn_functional import group_norm as group_norm
 from torch2rust._C._nn_functional import l1_loss as l1_loss
 from torch2rust._C._nn_functional import layer_norm as layer_norm
@@ -26,6 +32,7 @@ from torch2rust._C._nn_functional import mse_loss as mse_loss
 from torch2rust._C._nn_functional import multi_head_attention_forward as multi_head_attention_forward
 from torch2rust._C._nn_functional import nll_loss as nll_loss
 from torch2rust._C._nn_functional import relu as relu
+from torch2rust._C._nn_functional import rrelu as rrelu
 from torch2rust._C._nn_functional import sigmoid as sigmoid
 from torch2rust._C._nn_functional import silu as silu
 from torch2rust._C._nn_functional import softmax as softmax

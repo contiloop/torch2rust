@@ -153,7 +153,7 @@ impl CubeDevice {
             client,
             device,
             limit: parking_lot::Mutex::new(usize::MAX),
-            gpu: Gpu::new(Queue::new(Box::new(stream))),
+            gpu: Gpu::new(Queue::new(device, Box::new(stream))),
             memory,
         }
     }

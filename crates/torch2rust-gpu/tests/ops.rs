@@ -42,3 +42,70 @@ fn rowwise_prune_uses_device_memory() {
         );
     }
 }
+
+#[test]
+fn cuda_overlap_only_excuses_values_of_the_overlapping_result() {
+    use serde_json::json;
+    use torch2rust_parity::calls::Setting;
+    let gpu = calls::Gpu(torch2rust_gpu::cuda::CUDA);
+    let call = json!({"op":"add.out","args":{
+        "self":{"size":[2],"stride":[1],"offset":0,"dtype":"int32"},
+        "other":{"dtype":"int16"},"out":{"shares":"self"}
+    }});
+    let expected = json!({"results":[
+        {"alias":"out","size":[2],"stride":[1],"offset":1,"is_same":true,"dtype":"int32","values":[1,2]},
+        {"alias":null,"size":[2],"stride":[1],"offset":0,"dtype":"int32","values":[1,2]}
+    ]});
+    let mut actual = expected.clone();
+    actual["results"][0]["values"] = json!([2, 1]);
+    assert!(gpu.accepts(&call, &actual, &expected));
+    for key in ["size", "stride", "offset", "alias", "is_same", "dtype"] {
+        let mut wrong = actual.clone();
+        wrong["results"][0][key] = json!(null);
+        assert!(!gpu.accepts(&call, &wrong, &expected), "{key}");
+    }
+    let mut missing = actual.clone();
+    missing["results"].as_array_mut().unwrap().pop();
+    assert!(!gpu.accepts(&call, &missing, &expected));
+    assert!(gpu.compares_strides(&call, &expected));
+    let mut missing_values = actual.clone();
+    missing_values["results"][1].as_object_mut().unwrap().remove("values");
+    assert!(!gpu.accepts(&call, &missing_values, &expected));
+    actual["results"][1]["values"] = json!([2, 1]);
+    assert!(!gpu.accepts(&call, &actual, &expected));
+    assert!(gpu.accepts(
+        &call,
+        &json!({"error":"RuntimeError","message":"single memory location"}),
+        &expected
+    ));
+}
+
+#[test]
+fn copy_from_and_resize_requires_mps() {
+    use torch2rust_aten::{Tensor, functions};
+    use torch2rust_c10::ErrorKind;
+
+    let gpu = common::gpu();
+    let _guard = calls::turn();
+    let src = Tensor::from_slice(&[1.5f32, -2.25, 3.0, 4.0], [2, 2]).t();
+    let dst = Tensor::from_slice(&[0f32], [1]);
+    let unsupported = |input: &Tensor| {
+        let error = functions::try__copy_from_and_resize(input, &dst).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotImplemented);
+        assert!(error.message().contains("_copy_from_and_resize"));
+        assert!(error.message().contains(&input.device().device_type().to_string()));
+        assert!(error.message().contains("MPS"));
+    };
+    unsupported(&src);
+    let Some(device) = gpu else { return };
+    if device.is_cuda() {
+        unsupported(&src.to(device));
+        return;
+    }
+    let version = dst.version();
+    let result = functions::_copy_from_and_resize(&src.to(device), &dst);
+    assert!(result.is_same(&dst));
+    assert_eq!(dst.version(), version);
+    assert_eq!(dst.sizes(), src.sizes());
+    assert_eq!(dst.to_vec::<f32>(), src.to_vec::<f32>());
+}

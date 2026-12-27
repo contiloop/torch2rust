@@ -5,14 +5,18 @@ Each entry: when it happens and what you see, what suffers, why it is not solved
 ## CUDA comparisons are incomplete
 
 - **When:** a program switches on experimental CUDA. The [hardware runs](nvidia-runs.md) cover only parts
-  of the code on RTX 3090 and RTX 3060 Ti cards.
+  of the code on RTX 3090 and RTX 3060 Ti cards. CUDA is off by default.
 - **Suffers:** on `a09eea1` the NVIDIA comparisons found differences in padding gradients, derivatives of
   `igamma` and `igammac`, indexing and the second derivative of `asinh`, among others.
 - **Why not solved:** the repair builds and the new operators have yet to run together on NVIDIA hardware.
   Check the changed references against the original calls and repeat the comparisons and training before
-  deciding whether to enable CUDA by default.
+  deciding whether to enable CUDA by default. Run `python/tests/test_cuda_devices.py` on two GPUs for
+  device visibility, transfers and training on the second device. The Mac recorder can only check commands.
+- **Known difference:** for integer `minimum` and `maximum` with narrower outputs, PyTorch CUDA converts
+  the inputs before comparing them. torch2rust compares first. Inspect these cases and overlapping writes
+  separately in the CUDA results.
 - **Known by reading:** `div` with `rounding_mode="floor"` differs from PyTorch by up to 2.4e-7 of the value for quotients
-  above 4 million. Outputs that share a part of an input's memory were not looked at.
+  above 4 million.
 
 ## Large matrix products on M1 to M3
 

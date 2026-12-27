@@ -203,8 +203,8 @@ pub fn native_group_norm(
 ) -> Result<(Tensor, Tensor, Tensor)> {
     check_group_norm_inputs(input, weight, bias, c, group)?;
     let format = memory_format(input);
-    // On a GPU, a copy is made below if it is needed, as the original does on `mps`.
-    torch_check!(!input.is_cpu() || input.is_contiguous(format));
+    // Only MPS accepts an implicit copy inside the native operator.
+    torch_check!(input.device().is_mps() || input.is_contiguous(format));
     let is_mixed = check_mixed_data_type(input, [weight, bias])?;
     let groups = Groups { n, c, hxw, group };
     torch_check!(
@@ -290,6 +290,17 @@ pub fn native_group_norm_backward(
     );
     let format = memory_format(input);
     let [needs_input, needs_weight, needs_bias] = grad_input_mask;
+    if input.device().is_cuda() && needs_input && hxw > 1 {
+        // The CUDA input gradient kernel views the group and batch as one axis.
+        let shape = if weight.is_some() {
+            vec![n * group, c / group, hxw]
+        } else {
+            vec![n * group, c / group * hxw]
+        };
+        for tensor in [input, grad_out] {
+            ops::view::call(tensor, &shape)?;
+        }
+    }
     let like_weight = |is_needed: bool| {
         // The original takes the weight as the model for both, and fails without one.
         let weight = weight.filter(|_| is_needed);
@@ -304,7 +315,7 @@ pub fn native_group_norm_backward(
         },
     };
     if !grads.is_empty() {
-        compute_grads([grad_out, input, mean, rstd], weight, groups, &grads, kernel)?;
+        compute_grads([grad_out, input, mean, rstd], weight, groups, input.dtype(), &grads, kernel)?;
     }
     let NormGrads { input, weight, bias } = grads;
     let input = input.map(|input| with_format(input, format)).transpose()?;
@@ -316,6 +327,7 @@ pub(crate) fn compute_grads(
     [grad_out, input, mean, rstd]: [&Tensor; 4],
     weight: Option<&Tensor>,
     groups: Groups,
+    stats: ScalarType,
     grads: &NormGrads,
     kernel: impl FnOnce(&NormBackwardInputs, &NormGrads) -> Result<()>,
 ) -> Result<()> {
@@ -333,7 +345,9 @@ pub(crate) fn compute_grads(
         return Ok(());
     }
     let dtype = input.dtype();
-    for tensor in [Some(grad_out), Some(mean), Some(rstd), weight] {
+    check_type(Some(mean), stats)?;
+    check_type(Some(rstd), stats)?;
+    for tensor in [Some(grad_out), weight] {
         check_type(tensor, dtype)?;
     }
     let weight = optional_contiguous(weight)?;

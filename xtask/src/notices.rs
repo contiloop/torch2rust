@@ -8,9 +8,6 @@ use crate::{portmap, upstream};
 
 /// Lines in originals whose code did not come along.
 const NOT_PORTED: &[(&str, &str)] = &[
-    // The distributions of Poisson and gamma, which nobody has ported.
-    ("aten/src/ATen/native/Distributions.cpp", "Copyright 2005 Robert Kern"),
-    ("aten/src/ATen/native/mps/kernels/Distributions.metal", "Copyright 2005 Robert Kern"),
     // `__repr__` of CPython's named tuples. Ours is written anew, with PyO3.
     ("torch/csrc/utils/structseq.cpp", "Copyright Python Software Foundation"),
 ];

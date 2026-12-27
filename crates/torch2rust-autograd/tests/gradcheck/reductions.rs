@@ -3,6 +3,22 @@
 use super::*;
 
 const REDUCTIONS: &[Case] = cases! {
+    "renorm" [M], |x| ops::renorm::call(&x[0],scalar(2.0),0,scalar(0.2));
+    "logcumsumexp" [M], |x| ops::logcumsumexp::call(&x[0],1);
+    "median" [M], |x| ops::median::call(&x[0]);
+    "nanmedian" [M], |x| ops::nanmedian::call(&x[0]);
+    "median.dim" [M], |x| ops::median_dim::call(&x[0],1,false).map(|pair| pair.0);
+    "nanmedian.dim" [M], |x| ops::nanmedian_dim::call(&x[0],1,false).map(|pair| pair.0);
+    "kthvalue" [M], |x| ops::kthvalue::call(&x[0],1,1,false).map(|pair| pair.0);
+    "mode" [M], |x| ops::mode::call(&x[0],1,false).map(|pair| pair.0);
+    "aminmax" [M], |x| ops::aminmax::call(&x[0],Some(1),false).map(|pair| pair.0);
+    "std_mean" [M], |x| ops::std_mean::call(&x[0],true).map(|pair| pair.0);
+    "var_mean" [M], |x| ops::var_mean::call(&x[0],true).map(|pair| pair.0);
+    "cummax" [M], |x| ops::cummax::call(&x[0],1).map(|pair| pair.0);
+    "cummin" [M], |x| ops::cummin::call(&x[0],0).map(|pair| pair.0);
+    "logsumexp" [M], |x| ops::logsumexp::call(&x[0], &[1], false);
+    "nansum" [M], |x| ops::nansum::call(&x[0], Some(&[1]), false, None);
+    "dist" [M, M], |x| ops::dist::call(&x[0], &x[1], scalar(2.0));
     "sum" [M], |x| x[0].try_sum();
     "sum over a dimension" [M], |x| ops::sum_dim_intlist::call(&x[0], Some(&[-1]), false, None);
     "mean" [M], |x| x[0].try_mean();
@@ -53,4 +69,32 @@ const REDUCTIONS: &[Case] = cases! {
 
 tests! { reductions REDUCTIONS }
 
-pub(super) const NOT_CHECKED: &[&str] = &[];
+/// PyTorch has the gradient of this operator, but not the gradient of that.
+#[test]
+fn segments_have_a_first_derivative_only() {
+    register();
+    for reduce in ["sum", "mean", "max", "min", "prod"] {
+        let f = |x: &[Tensor]| {
+            let lengths = Tensor::from_slice(&[1i64, 2], [2]);
+            ops::segment_reduce::call(&x[0], reduce, Some(&lengths), None, None, 0, false, None)
+        };
+        gradcheck(reduce, &f, &[(numbers(9, 1), vec![3, 3])]);
+        let x = leaf(&numbers(9, 1), &[3, 3]);
+        let opts = GradOpts { create_graph: true, ..GradOpts::default() };
+        let grad = try_grad_opts(&[f(&[x.shallow_clone()]).unwrap().sum()], &[x.shallow_clone()], opts);
+        let grad = grad.unwrap()[0].as_ref().unwrap().sum();
+        let error = try_grad_opts(&[grad], &[x], GradOpts::default()).unwrap_err();
+        assert!(error.message().contains("_segment_reduce_backward is not implemented"), "{error}");
+    }
+}
+
+pub(super) const NOT_CHECKED: &[&str] = &[
+    // `segments_have_a_first_derivative_only` checks it.
+    "SegmentReduceBackward0",
+    // PyTorch raises NotImplementedError for these derivatives (distinct_values).
+    "UniqueBackward0",
+    "Unique2Backward0",
+    "UniqueDimBackward0",
+    "UniqueConsecutiveBackward0",
+    "UniqueDimConsecutiveBackward0",
+];

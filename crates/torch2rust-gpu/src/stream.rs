@@ -31,8 +31,9 @@ use parking_lot::{Mutex, MutexGuard};
 use smallvec::SmallVec;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use torch2rust_aten::tensor_utils::check_same_device;
 use torch2rust_c10::{
-    Access, DataPtr, Device, DeviceType, ErrorKind, Result, torch_check, torch_error,
+    Access, DataPtr, Device, DeviceType, Error, ErrorKind, Result, torch_check, torch_error,
 };
 
 /// Memory for a buffer of a kernel.
@@ -139,6 +140,7 @@ const MAX_TOGETHER: u32 = 256;
 
 /// The commands of one device. It is behind a lock, so that threads take turns.
 pub(crate) struct Queue {
+    device: Device,
     stream: Box<dyn CommandStream>,
     /// The newest commands. All that came before them are encoded.
     waiting: Vec<Waiting>,
@@ -163,8 +165,9 @@ pub(crate) struct Queue {
 }
 
 impl Queue {
-    pub fn new(stream: Box<dyn CommandStream>) -> Queue {
+    pub fn new(device: Device, stream: Box<dyn CommandStream>) -> Queue {
         Queue {
+            device,
             stream,
             waiting: Vec::with_capacity(MAX_WAITING),
             expected: 0,
@@ -181,6 +184,7 @@ impl Queue {
     }
 
     pub fn push(&mut self, command: Command) -> Result<()> {
+        command.check_device(self.device)?;
         // No elements, no work.
         if command.groups.contains(&0) {
             return Ok(());
@@ -299,6 +303,7 @@ impl Queue {
     }
 
     pub fn read(&mut self, memory: &DataPtr, offset: usize, to: &mut [u8]) -> Result<()> {
+        check_same_device(self.device, memory.device())?;
         self.encode_waiting();
         self.unsent = 0;
         if self.may_have_index_error || self.error.is_some() {
@@ -316,6 +321,7 @@ impl Queue {
         from: &[u8],
         copy: impl FnOnce(&mut Queue, &DataPtr) -> Result<()>,
     ) -> Result<()> {
+        check_same_device(self.device, memory.device())?;
         block_of(memory)?.owners().count_write();
         // The stream knows only of encoded commands that they use memory.
         self.encode_waiting();
@@ -354,18 +360,10 @@ impl Queue {
         }
         let Some(check) = IndexCheck::from_code(u32::from_le_bytes(code)) else { return Ok(()) };
         self.stream.write(&memory, 0, &[0; 4])?;
-        if memory.device().is_cuda() {
-            return Err(torch_error!(
-                Accelerator,
-                "CUDA error: aten::{} got an out-of-range index on the device",
-                check.name()
-            ));
-        }
-        Err(torch_error!(
-            Index,
-            "aten::{} on the GPU got an index that is out of range. It left out the elements at such \
-             places. The error is reported when the program next waits for the GPU.",
-            check.name()
+        Err(check.error(
+            memory.device(),
+            " It left out the elements at such places. The error is reported when the program next \
+             waits for the GPU.",
         ))
     }
 
@@ -428,6 +426,16 @@ impl IndexCheck {
 
     fn from_code(code: u32) -> Option<IndexCheck> {
         IndexCheck::ALL.get((code as usize).checked_sub(1)?).copied()
+    }
+
+    /// The error for a wrong index. In PyTorch, a kernel for CUDA stops at an assertion then.
+    pub fn error(self, device: Device, more: &str) -> Error {
+        let kind = if device.is_cuda() { ErrorKind::Accelerator } else { ErrorKind::Index };
+        let name = self.name();
+        Error::new(
+            kind,
+            format!("aten::{name} on the GPU got an index that is out of range.{more}"),
+        )
     }
 }
 

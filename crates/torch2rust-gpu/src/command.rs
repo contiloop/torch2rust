@@ -67,7 +67,8 @@ use std::fmt::Debug;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Deref;
 use std::sync::Arc;
-use torch2rust_c10::{Access, DataPtr, Result};
+use torch2rust_aten::tensor_utils::check_same_device;
+use torch2rust_c10::{Access, DataPtr, Device, Result};
 
 /// A kernel with everything that is fixed when it is compiled. See the [module](self).
 pub(crate) trait Kernel: Debug + Send + Sync + 'static {
@@ -367,6 +368,15 @@ impl<'a> Command<'a> {
         }
     }
 
+    /// A foreign binding would panic in CubeCL. Check the whole command before counting writes
+    /// or letting it join another kernel, including commands with no work.
+    pub fn check_device(&self, device: Device) -> Result<()> {
+        for binding in &self.buffers {
+            check_same_device(device, binding.memory.device())?;
+        }
+        Ok(())
+    }
+
     fn bind(mut self, memory: &'a DataPtr, offset: usize, count: u32, access: Access) -> Self {
         self.buffers.push(Binding { memory, offset, count, access });
         self
@@ -460,6 +470,26 @@ mod tests {
     impl Kernel for B {
         fn build(&self, _: &Target) -> Box<dyn CubeKernel> {
             unreachable!()
+        }
+    }
+
+    #[test]
+    fn every_binding_must_belong_to_the_queue_device() {
+        use torch2rust_c10::ErrorKind;
+
+        let device = Device::new(DeviceType::CUDA, 1);
+        let local = DataPtr::null(device);
+        let other = DataPtr::null(crate::cuda::CUDA);
+        let command = || Command::new(&A(0), [0, 1, 1]);
+        command().read(&local, 0, 0).write(&local, 0, 0).check_device(device).unwrap();
+        for invalid in [
+            command().write(&local, 0, 0).read(&other, 0, 0),
+            command().read(&local, 0, 0).write(&other, 0, 0),
+            command().read(&other, 0, 0),
+        ] {
+            let error = invalid.check_device(device).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Runtime);
+            assert!(error.message().contains("cuda:0") && error.message().contains("cuda:1"));
         }
     }
 

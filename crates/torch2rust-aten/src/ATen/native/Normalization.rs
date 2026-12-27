@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Normalization.cpp (missing: renorm, instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
+//   partial aten/src/ATen/native/Normalization.cpp (missing: instance_norm, batch_norm_update_stats, the operators for other libraries and for the new names of batch_norm, half precision)
 //   replaced aten/src/ATen/native/batch_norm.h
 
 //! Batch normalization.
 
 use crate::native::convolution::in_memory_format;
-use crate::{Tensor, ops};
+use crate::scalar_ops::wrapped_scalar_tensor;
+use crate::{StructuredOutputs, Tensor, ops};
 use torch2rust_c10::{
-    MemoryFormat, Result, ScalarType, TensorOptions, torch_check, torch_check_value, torch_error,
+    DimVector, MemoryFormat, Result, Scalar, ScalarType, TensorOptions, maybe_wrap_dim,
+    torch_check, torch_check_value, torch_error,
 };
 
 /// The tensors of a batch norm with one element for each channel.
@@ -66,9 +68,17 @@ impl PerChannel<'_> {
     }
 }
 
+pub(crate) fn statistics_type(input: &Tensor) -> ScalarType {
+    if input.device().is_cuda() && input.dtype().is_reduced_floating_type() {
+        ScalarType::Float
+    } else {
+        input.dtype()
+    }
+}
+
 fn check_per_channel(input: &Tensor, tensor: &Tensor) -> Result<()> {
     torch_check!(
-        tensor.dtype() == input.dtype() && tensor.device() == input.device(),
+        (tensor.dtype() == input.dtype() || tensor.dtype() == statistics_type(input)) && tensor.device() == input.device(),
         "expected scalar type {} on {} but found {} on {}",
         input.dtype(),
         input.device(),
@@ -88,7 +98,8 @@ fn new_per_channel(input: &Tensor, dtype: ScalarType, len: i64) -> Result<Tensor
     ops::empty::call(&[len], Some(dtype), None, Some(input.device()), None, None)
 }
 
-/// Which backend a batch norm would use is the fifth result. Here it is always the own one.
+/// Match the backend index and layout of PyTorch's CUDA fast path. Both
+/// paths use our native kernels. The index never selects an external library.
 #[allow(clippy::too_many_arguments)]
 pub fn _batch_norm_impl_index(
     input: &Tensor,
@@ -120,6 +131,32 @@ pub fn _batch_norm_impl_index(
         return Ok((out, save_mean, save_invstd, reserve, 0));
     }
     PerChannel { weight, bias, running_mean, running_var }.check_numbers(num_features, training)?;
+    // _select_batch_norm_backend consults the global setting, not the
+    // deprecated cudnn_enabled argument of this operator.
+    let fast = input.device().is_cuda()
+        && input.dim() >= 3
+        && input.dtype() != ScalarType::BFloat16
+        && weight.is_some_and(|w| w.dtype() != ScalarType::BFloat16
+            && (input.dtype() != ScalarType::Half || w.dtype() == ScalarType::Float))
+        && bias.is_some()
+        && running_mean.is_some() == running_var.is_some()
+        && input.try_size(0)? <= if training { 880801 } else { 65535 }
+        && eps >= 1e-5
+        && input.numel() < i64::from(i32::MAX);
+    let contiguous = |t: Option<&Tensor>| {
+        t.map(|x| ops::contiguous::call(x, MemoryFormat::Contiguous)).transpose()
+    };
+    let (x, w, b, m, v);
+    let (input, weight, bias, running_mean, running_var) = if fast {
+        x = ops::contiguous::call(input, input.suggest_memory_format())?;
+        w = contiguous(weight)?;
+        b = contiguous(bias)?;
+        m = contiguous(running_mean)?;
+        v = contiguous(running_var)?;
+        (&x, w.as_ref(), b.as_ref(), m.as_ref(), v.as_ref())
+    } else {
+        (input, weight, bias, running_mean, running_var)
+    };
     let (out, save_mean, save_invstd) = ops::native_batch_norm::call(
         input,
         weight,
@@ -130,7 +167,12 @@ pub fn _batch_norm_impl_index(
         momentum,
         eps,
     )?;
-    Ok((out, save_mean, save_invstd, reserve, 0))
+    let out = if fast { in_memory_format(out, input.suggest_memory_format())? } else { out };
+    if fast && !training {
+        let empty = || new_per_channel(input, save_mean.dtype(), 0);
+        return Ok((out, empty()?, empty()?, reserve, 1));
+    }
+    Ok((out, save_mean, save_invstd, reserve, i64::from(fast)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -242,8 +284,9 @@ pub fn native_batch_norm(
     } else {
         new_like(input, format_like(input))?
     };
-    let save_mean = new_per_channel(input, input.dtype(), 0)?;
-    let save_invstd = new_per_channel(input, input.dtype(), 0)?;
+    let dtype = statistics_type(input);
+    let save_mean = new_per_channel(input, dtype, 0)?;
+    let save_invstd = new_per_channel(input, dtype, 0)?;
     native_batch_norm_out(
         input,
         weight,
@@ -283,7 +326,7 @@ pub fn native_batch_norm_out(
     let resized = out.sizes() != input.sizes();
     ops::resize_::call(out, &input.sizes(), None)?;
     check_dtype(input, out)?;
-    if cuda && input.numel() != 0 {
+    if cuda {
         // Normalization.cu chooses the channels-last path even for a contiguous
         // tensor with channel stride one. Its row kernel views the spatial axes as one.
         let rows = input.is_contiguous(MemoryFormat::Contiguous);
@@ -291,18 +334,35 @@ pub fn native_batch_norm_out(
             ops::view::call(out, &[input.try_size(0)?, channels, -1])?;
         } else if resized && (rows || input.is_contiguous(MemoryFormat::ChannelsLast)) {
             crate::native::resize::as_strided_(out, &input.sizes(), &input.strides(), None)?;
+        } else if resized {
+            let strides = crate::expand_utils::infer_dense_strides(&input.sizes(), &input.strides());
+            crate::native::resize::as_strided_(out, &input.sizes(), &strides, None)?;
         }
     }
     if training || cuda {
         torch_check!(
-            !training || input.numel() != 0,
+            !training || input.numel() != 0 || (cuda && input.try_size(0)? > 0 && channels > 0),
             "input tensor must have at least one element, but got input_sizes = {:?}",
             input.sizes()
         );
         for save in [save_mean, save_invstd] {
             ops::resize_::call(save, &[channels], None)?;
             check_per_channel(input, save)?;
+            if cuda && training && input.is_contiguous(MemoryFormat::Contiguous) && input.strides()[1] != 1 {
+                torch_check!(save.is_contiguous(MemoryFormat::Contiguous), "expected contiguous batch statistics");
+            }
         }
+    }
+    if cuda && training {
+        // An input in rows, or with its channels last, has a kernel of its own if these are dense. The
+        // reduction for all others writes both in one loop.
+        let is_dense = |x: &Tensor| x.is_contiguous(MemoryFormat::Contiguous);
+        let has_own_kernel = (is_dense(input) && input.strides()[1] != 1)
+            || (has_channels_last(input) && is_dense(save_mean) && is_dense(save_invstd));
+        torch_check!(
+            has_own_kernel || save_mean.strides() == save_invstd.strides(),
+            "reduce_op(): expected both outputs to have same strides"
+        );
     }
     if cuda && !training {
         // Evaluation returns the statistics used by the forward pass as well.
@@ -314,6 +374,15 @@ pub fn native_batch_norm_out(
     }
     let results = || (out.shallow_clone(), save_mean.shallow_clone(), save_invstd.shallow_clone());
     if input.numel() == 0 {
+        if cuda && training {
+            ops::zero_::call(save_mean)?;
+            ops::fill__scalar::call(save_invstd, f64::NAN.into())?;
+            // The mean of nothing is 0 here, and the variance NaN.
+            if let (Some(mean), Some(var)) = (running_mean, running_var) {
+                ops::mul_::call(mean, &wrapped_scalar_tensor((1.0 - momentum).into())?)?;
+                ops::fill__scalar::call(var, f64::NAN.into())?;
+            }
+        }
         return Ok(results());
     }
     let images = as_images(input)?;
@@ -329,6 +398,13 @@ pub fn native_batch_norm_out(
         ops::copy_::call(out, &target, false)?;
     }
     Ok(results())
+}
+
+/// `batch_norm_use_channels_last_kernels`
+fn has_channels_last(tensor: &Tensor) -> bool {
+    tensor.is_contiguous(MemoryFormat::ChannelsLast)
+        || tensor.is_contiguous(MemoryFormat::ChannelsLast3d)
+        || (tensor.is_contiguous(MemoryFormat::Contiguous) && tensor.strides()[1] == 1)
 }
 
 fn check_dtype(input: &Tensor, other: &Tensor) -> Result<()> {
@@ -376,18 +452,27 @@ pub fn native_batch_norm_backward(
     for tensor in [Some(mean), Some(spread), weight].into_iter().flatten() {
         check_per_channel(input, tensor)?;
     }
+    let kept = statistics_type(input);
+    for (name, tensor) in [("save_mean", mean), ("save_invstd", spread)] {
+        // Those of the evaluation come from the module, and are converted.
+        torch_check!(
+            !train || !input.device().is_cuda() || tensor.dtype() == kept,
+            "Expected {name} to have type {kept} but got {}",
+            tensor.dtype()
+        );
+    }
     let [needs_input, needs_weight, needs_bias] = output_mask;
     // CUDA has a separate channels-last reduction that always returns both
     // parameter gradients. Without affine parameters those tensors are empty.
-    let channels_last = |t: &Tensor| {
-        t.is_contiguous(MemoryFormat::ChannelsLast)
-            || t.is_contiguous(MemoryFormat::ChannelsLast3d)
-            || (t.is_contiguous(MemoryFormat::Contiguous) && t.strides()[1] == 1)
-    };
     let cuda = input.device().is_cuda();
-    let paired = cuda && (train || needs_weight || needs_bias)
-        && channels_last(input) && channels_last(grad_out)
-        && [Some(mean), Some(spread), weight].into_iter().flatten().all(|x| x.is_contiguous(MemoryFormat::Contiguous));
+    let paired = cuda
+        && (train || needs_weight || needs_bias)
+        && has_channels_last(input)
+        && has_channels_last(grad_out)
+        && [Some(mean), Some(spread), weight]
+            .into_iter()
+            .flatten()
+            .all(|x| x.is_contiguous(MemoryFormat::Contiguous));
     if cuda && !paired && (needs_weight || needs_bias) {
         torch_check!(weight.is_some(), "tensor does not have a device");
     }
@@ -438,4 +523,42 @@ pub fn native_batch_norm_backward(
         return Ok((grad_input, empty()?, empty()?));
     }
     Ok((grad_input, grad_weight, grad_bias))
+}
+
+pub fn renorm_shape(
+    outputs: &mut StructuredOutputs,
+    x: &Tensor,
+    p: Scalar,
+    _dim: i64,
+    maxnorm: Scalar,
+) -> Result<()> {
+    torch_check!(!p.is_complex(), "renorm: p must be real-valued");
+    torch_check!(p.to::<f64>()? > 0., "renorm: non-positive-norm not supported");
+    torch_check!(!maxnorm.is_complex(), "renorm: maxnorm must be real-valued");
+    torch_check!(maxnorm.to::<f64>()? >= 0., "renorm: expected maxnorm to be >= 0");
+    torch_check!(x.dim() > 1, "renorm: input needs at least 2 dimensions");
+    outputs.set_output_raw_strided(0, &x.sizes(), None, x.options())
+}
+
+pub fn renorm_norm(x: &Tensor, p: Scalar, dim: i64, backward: bool) -> Result<(Tensor, DimVector)> {
+    let axis = maybe_wrap_dim(dim, x.dim(), true)?;
+    let dims: DimVector = (0..x.dim()).filter(|&d| d != axis).collect();
+    let dtype = match x.dtype() {
+        ScalarType::Half | ScalarType::BFloat16 => Some(ScalarType::Float),
+        ScalarType::ComplexHalf => Some(ScalarType::ComplexFloat),
+        ScalarType::Float if backward && x.device().is_cpu() => Some(ScalarType::Double),
+        ScalarType::ComplexFloat if backward && x.device().is_cpu() => {
+            Some(ScalarType::ComplexDouble)
+        }
+        _ => None,
+    };
+    Ok((ops::linalg_vector_norm::call(x, p, Some(&dims), true, dtype)?, dims))
+}
+
+pub fn renorm_out(x: &Tensor, p: Scalar, dim: i64, maxnorm: Scalar, out: &Tensor) -> Result<()> {
+    let (norm, _) = renorm_norm(x, p, dim, false)?;
+    let scale = norm.try_add_scalar(1e-7)?.try_reciprocal()?.try_mul_scalar(maxnorm)?;
+    let factor = ops::where_scalarother::call(&norm.try_gt_scalar(maxnorm)?, &scale, 1.into())?;
+    ops::mul_out::call(x, &factor.try_to(x.dtype())?, out)?;
+    Ok(())
 }

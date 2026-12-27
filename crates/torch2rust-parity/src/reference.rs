@@ -29,7 +29,7 @@ use torch2rust_aten::distributions_helper::{
 use torch2rust_aten::kernels::CpuKernels;
 use torch2rust_aten::native::activation::GeluType;
 use torch2rust_aten::native::binary_ops::RoundingMode;
-use torch2rust_aten::native::distributions::RandomRange;
+use torch2rust_aten::native::distributions::{RandomRange, Sampled};
 use torch2rust_aten::native::embedding::EmbeddingGrads;
 use torch2rust_aten::native::group_norm::{Groups, NormBackwardInputs, NormGrads, NormInputs};
 use torch2rust_aten::native::indexing_utils::ReductionType;
@@ -45,7 +45,7 @@ use torch2rust_aten::{
 };
 use torch2rust_c10::type_cast::Cast;
 use torch2rust_c10::{
-    Access, Device, DeviceType, MemoryFormat, Result, Scalar, ScalarType, torch_check,
+    Access, Device, DeviceType, Element, MemoryFormat, Result, Scalar, ScalarType, torch_check,
     torch_check_index, torch_check_not_implemented,
 };
 
@@ -461,7 +461,15 @@ fn select_along(
 fn sorted_places(line: &[Scalar], descending: bool) -> Vec<usize> {
     let mut places: Vec<usize> = (0..line.len()).collect();
     places.sort_by(|a, b| {
-        let order = f64::from_scalar(line[*a]).total_cmp(&f64::from_scalar(line[*b]));
+        let order = match (line[*a], line[*b]) {
+            (Scalar::Long(a), Scalar::Long(b)) => a.cmp(&b),
+            (Scalar::UInt64(a), Scalar::UInt64(b)) => a.cmp(&b),
+            (a, b) => {
+                let (a, b) = (f64::from_scalar(a), f64::from_scalar(b));
+                // Signed zeros compare equal. All NaNs form one final group.
+                a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+            }
+        };
         if descending { order.reverse() } else { order }
     });
     places

@@ -101,6 +101,12 @@ fn every_formula_is_compared_with_pytorch() {
     let (compared, second, forward) = compared();
     println!("{} formulas", formulas.len());
     let expected = [
+        // These two formulas raise NotImplementedError. The distributions and dropout_variants
+        // cases compare the errors, and test_gamma_second_derivative checks the whole graph.
+        "_standard_gamma_grad: self",
+        "native_dropout_backward: mask",
+        // GPU-only. test_fused_dropout_gradients compares both derivatives for the realized mask.
+        "_fused_dropout: self",
         // _conj_copy only accepts complex inputs and refuses autograd on
         // its complex output. test_conjugate_copy checks the actual error.
         "_conj_copy: self",
@@ -124,6 +130,13 @@ fn every_formula_is_compared_with_pytorch() {
         "atanh_: self",
         // PyTorch refuses reverse mode here. complex_gradients checks the error and tangent.
         "view_as_complex_copy: self",
+        // PyTorch declares only not_implemented for these inputs. distinct_values
+        // compares the backward errors and test_reduction_order.py checks the Python calls.
+        "_unique: self",
+        "_unique2: self",
+        "unique_dim: self",
+        "unique_consecutive: self",
+        "unique_dim_consecutive: self",
         // These formulas only say that there is no gradient, or return none.
         "native_layer_norm_backward: bias",
         "native_layer_norm_backward: mean",

@@ -615,6 +615,13 @@ pub fn convolution_backward(
             needs_bias.then(bias).transpose()?,
         ));
     }
+    if input.device().is_cuda() && !needs_input && weight.numel() == 0 {
+        // CUDA accepts a weight without elements if nobody asks for the gradient of the input.
+        let dims: Vec<_> = (0..grad_output.dim()).filter(|&d| d != 1).collect();
+        let bias = || ops::sum_dim_intlist::call(grad_output, Some(&dims), false, None);
+        let weight_grad = || new_result(&weight.sizes(), weight);
+        return Ok((None, needs_weight.then(weight_grad).transpose()?, needs_bias.then(bias).transpose()?));
+    }
     let is_1d = weight.dim() == 3;
     let views;
     let (grad_output, input, weight) = if is_1d {
@@ -804,6 +811,11 @@ impl Conv2dParams {
 ///
 /// On the CPU, the original gives a large batch to NNPACK, whose result is always contiguous.
 fn result_memory_format(input: &Tensor, weight: &Tensor) -> MemoryFormat {
+    // The CUDA backend uses contiguous results for double precision even
+    // when the input or the filter uses channels-last storage.
+    if input.device().is_cuda() && input.dtype() == torch2rust_c10::ScalarType::Double {
+        return MemoryFormat::Contiguous;
+    }
     let formats = [input, weight].map(Tensor::suggest_memory_format);
     if formats.contains(&MemoryFormat::ChannelsLast) {
         MemoryFormat::ChannelsLast
@@ -919,5 +931,14 @@ pub fn convolution_backward_overrideable(
     let in_format =
         |grad: Option<Tensor>| grad.map(|grad| in_memory_format(grad, format)).transpose();
     let [input_grad, weight_grad, bias_grad] = grads;
-    Ok((in_format(input_grad)?, in_format(weight_grad)?, bias_grad))
+    // cuDNN takes the layout of this gradient from the input as the kernel got it. That is not
+    // copied if it has one channel and so both layouts at once.
+    let is_ambiguous = format == MemoryFormat::ChannelsLast && input.is_contiguous(format);
+    let weight_format = if input.device().is_cuda() && is_ambiguous {
+        input.suggest_memory_format()
+    } else {
+        format
+    };
+    let weight_grad = weight_grad.map(|grad| in_memory_format(grad, weight_format)).transpose()?;
+    Ok((in_format(input_grad)?, weight_grad, bias_grad))
 }

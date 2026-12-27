@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/activation.py (missing: Threshold, RReLU, Hardtanh, ReLU6, Hardsigmoid, Hardswish, ELU, CELU, SELU, GLU, Hardshrink, LogSigmoid, Softplus, Softshrink, PReLU, Softsign, Tanhshrink, Softmin, Softmax2d, Mish)
+//   partial torch/nn/modules/activation.py (missing: Threshold, Hardtanh, ReLU6, Hardsigmoid, Hardswish, ELU, CELU, SELU, GLU, Hardshrink, LogSigmoid, Softplus, Softshrink, PReLU, Softsign, Tanhshrink, Softmin, Softmax2d, Mish)
 //   merged  torch/csrc/api/include/torch/nn/modules/activation.h
 //   merged  torch/csrc/api/include/torch/nn/options/activation.h
 //   merged  torch/csrc/api/src/nn/modules/activation.cpp
@@ -189,6 +189,67 @@ impl Default for LeakyReLU {
         LeakyReLU::new_opts(LeakyReLUOpts::default())
     }
 }
+
+/// Randomized leaky ReLU.
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct RReLU {
+    pub lower: f64,
+    pub upper: f64,
+    pub inplace: bool,
+    pub training: Training,
+}
+
+/// Optional arguments of [`RReLU::new`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RReLUOpts {
+    pub lower: f64,
+    pub upper: f64,
+    /// Changes the input instead of making a new tensor.
+    pub inplace: bool,
+}
+
+impl Default for RReLUOpts {
+    fn default() -> RReLUOpts {
+        RReLUOpts { lower: 1.0 / 8.0, upper: 1.0 / 3.0, inplace: false }
+    }
+}
+
+impl RReLU {
+    pub fn new() -> RReLU {
+        RReLU::default()
+    }
+
+    pub fn new_opts(opts: RReLUOpts) -> RReLU {
+        RReLU {
+            lower: opts.lower,
+            upper: opts.upper,
+            inplace: opts.inplace,
+            training: Training::default(),
+        }
+    }
+
+    fn extra_repr(&self) -> String {
+        let inplace = if self.inplace { ", inplace=True" } else { "" };
+        format!("lower={:?}, upper={:?}{inplace}", self.lower, self.upper)
+    }
+}
+
+impl Default for RReLU {
+    fn default() -> RReLU {
+        RReLU::new_opts(RReLUOpts::default())
+    }
+}
+
+forward!(RReLU, |self, input| {
+    let opts = functional::RReLUOpts {
+        lower: self.lower,
+        upper: self.upper,
+        training: self.training.get(),
+        inplace: self.inplace,
+    };
+    functional::try_rrelu_opts(input, opts)
+});
 
 forward!(LeakyReLU, |self, input| {
     let LeakyReLU { negative_slope, inplace } = *self;

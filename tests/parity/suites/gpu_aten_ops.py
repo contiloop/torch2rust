@@ -63,6 +63,12 @@ def same_values(a, b):
 
 
 def device_dispatch(call):
+    # A tensor bound must stay on the CPU. Native dropout on an empty input
+    # returns a separate result and a boolean mask on the GPU.
+    if call["op"].startswith("randint_like.Tensor"):
+        return True
+    if call["op"] == "native_dropout" and 0 in call["args"]["input"]["size"]:
+        return True
     # These schemas have CPU and CUDA implementations, but no MPS kernel.
     # Dispatch fails before argument checks, even for an invalid index or dtype.
     return call["op"].partition(".")[0] in ("take", "put", "put_") or call["op"] == "narrow_copy.out"
@@ -90,6 +96,17 @@ def run_call(call):
         return gpu
     if "error" in gpu or len(gpu["results"]) != len(cpu["results"]):
         return cpu | {"mps": "error"}
+    if call["op"] in ("unique_dim", "unique_dim_consecutive", "unique_consecutive") and "dim" in arguments:
+        # CPU Unique.cpp may populate both unrequested results. CUDA Unique.cu
+        # leaves them empty, as does MPS unique_dim. MPS consecutive instead
+        # allocates unwritten scalars. Use the sorted device kernel for those
+        # placeholders only, retaining every requested result of the actual call.
+        for i, flag in enumerate(("return_inverse", "return_counts"), 1):
+            if arguments.get(flag) is False:
+                empty = gpu if call["op"] == "unique_dim" else aten_ops.run_on(
+                    dict(call, op="unique_dim", device="cpu"), "mps"
+                )
+                cpu["results"][i] = gpu["results"][i] = empty["results"][i]
     for ours, theirs in zip(cpu["results"], gpu["results"]):
         key = "values" if "values" in ours else "value"
         a, b = (theirs[key], ours[key]) if key == "values" else ([theirs[key]], [ours[key]])

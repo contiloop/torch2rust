@@ -7,21 +7,14 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use torch2rust_c10::Device;
 use torch2rust_parity::Case;
+use torch2rust_parity::boxed::Arguments;
 use torch2rust_parity::calls::{
     Setting, compare, cpu_tolerance, gives_nan_for_a_causal_mask, has_defined_strides,
     has_mixed_types, is_wrong_batch_norm, refuses_mixed_convolution,
 };
 
-/// Operators that the requirements leave to the CPU, and those that consist of them. The last two are
-/// for the CPU by name; `scaled_dot_product_attention` uses others on a GPU.
+/// CPU-specific implementations. GPU attention uses other operators.
 const NOT_ON_GPU: &[&str] = &[
-    "cumprod",
-    "cumprod_backward",
-    "cumsum",
-    "multinomial",
-    "sort",
-    "topk",
-    "unfold",
     "_scaled_dot_product_flash_attention_for_cpu",
     "_scaled_dot_product_flash_attention_for_cpu_backward",
 ];
@@ -35,11 +28,15 @@ fn is_float_to_uint8(call: &Value) -> bool {
 /// Whether an output shares some memory with an input that has another layout, or with itself. What a
 /// thread reads then depends on which others were faster.
 fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
+    expected["results"].as_array().unwrap().iter().any(overlaps_input(call))
+}
+
+fn overlaps_input(call: &Value) -> impl Fn(&Value) -> bool + use<> {
     let numbers = |list: &Value| -> Vec<i64> {
         list.as_array().map_or(vec![], |list| list.iter().map(|x| x.as_i64().unwrap()).collect())
     };
     // The first and the last element, and the layout.
-    let place = |tensor: &Value| {
+    let place = move |tensor: &Value| {
         let (sizes, strides) = (numbers(&tensor["size"]), numbers(&tensor["stride"]));
         let first = tensor["offset"].as_i64().unwrap_or(0);
         let length = |(size, stride): (&i64, &i64)| (size - 1) * stride;
@@ -52,16 +49,150 @@ fn has_partial_overlap(call: &Value, expected: &Value) -> bool {
         .iter()
         .filter(|(name, value)| *name == "self" || (*name != "out" && !value["shares"].is_null()));
     let inputs: Vec<_> = inputs.map(|(_, value)| place(value)).collect();
-    let mut outputs =
-        expected["results"].as_array().unwrap().iter().filter(|x| !x["alias"].is_null());
-    outputs.any(|output| {
+    move |output| {
+        if output["alias"].is_null() {
+            return false;
+        }
         let output = place(output);
         let overlaps_itself = output.1 - output.0 + 1 < output.2.iter().product();
         overlaps_itself
             || inputs
                 .iter()
                 .any(|input| input.0 <= output.1 && output.0 <= input.1 && *input != output)
-    })
+    }
+}
+
+/// Why a call is not compared with PyTorch on `cuda`, whatever torch2rust returns.
+fn difference_on_cuda(call: &Value, expected: &Value) -> Option<&'static str> {
+    let name = call["op"].as_str().unwrap().split('.').next().unwrap().trim_end_matches('_');
+    let is_error = expected.get("error").is_some();
+    if NOT_ON_GPU.contains(&name) {
+        return Some("torch2rust has no kernel for GPUs yet");
+    }
+    match name {
+        "group_norm" | "native_group_norm" | "native_group_norm_backward" | "native_batch_norm"
+            if expected["message"] == "CUDA error: invalid configuration argument"
+                && call["args"]["input"]["size"]
+                    .as_array()
+                    .is_some_and(|s| s.contains(&json!(0))) =>
+        {
+            Some("PyTorch starts no threads for an input without elements, which is an error")
+        }
+        "rand_like" | "randn_like" | "dropout" if !is_error => Some("random numbers"),
+        "scaled_dot_product_attention" if !is_error => {
+            let p = call["args"]["dropout_p"].as_f64().unwrap_or(0.0);
+            (p > 0.0 && p < 1.0).then_some("random numbers")
+        }
+        "empty_like" | "new_empty" if !is_error => Some("the elements are not set"),
+        // `max_elementwise_cuda` compares the numbers after it has converted them to the type of the
+        // output. So the smaller one of -8 and 1 is 1 in `uint8`. The CPU of PyTorch compares first.
+        "maximum" | "minimum" | "max" | "min"
+            if !is_error && is_integer(&call["args"]["out"]) && is_narrower(call) =>
+        {
+            Some("PyTorch compares the numbers in the type of the output, in which they are others")
+        }
+        _ => None,
+    }
+}
+
+fn is_integer(tensor: &Value) -> bool {
+    tensor["dtype"].as_str().is_some_and(|dtype| dtype.contains("int"))
+}
+
+/// Whether two integers are compared for an output of a smaller type.
+fn is_narrower(call: &Value) -> bool {
+    let bits = |name: &str| -> Option<u32> {
+        let dtype = call["args"][name]["dtype"].as_str()?;
+        if dtype == "bool" { Some(1) } else { dtype.rsplit("int").next()?.parse().ok() }
+    };
+    match (bits("self"), bits("other"), bits("out")) {
+        (Some(a), Some(b), Some(out)) => a.max(b) > out,
+        _ => false,
+    }
+}
+
+/// Why a result of `cuda` that differs is right as well.
+fn is_undefined_on_cuda(call: &Value, actual: &Value, expected: &Value) -> Option<&'static str> {
+    let overlaps = overlaps_input(call);
+    let shared_overlap = |output: &Value| {
+        let owner = output["alias"].as_str().unwrap_or("");
+        (owner == "self" || !call["args"][owner]["shares"].is_null()) && overlaps(output)
+    };
+    let results = expected["results"].as_array()?;
+    if !results.iter().any(shared_overlap) {
+        return None;
+    }
+    if actual.get("error").is_some() {
+        return (actual["error"] == "RuntimeError"
+            && actual["message"].as_str()?.contains("single memory location"))
+        .then_some("an output overlaps an input, which is an error in torch2rust");
+    }
+    // Repeat the normal comparison, masking only values with an ambiguous writer.
+    let mut checked = actual.clone();
+    let outputs = checked["results"].as_array_mut()?;
+    for (output, reference) in outputs.iter_mut().zip(results) {
+        if output["stride"] != reference["stride"]
+            || (reference["values"].is_array() && !output["values"].is_array())
+        {
+            return None;
+        }
+        if shared_overlap(reference) {
+            let values = reference["values"].as_array()?;
+            if output["values"].as_array()?.len() != values.len() {
+                return None;
+            }
+            output["values"] = reference["values"].clone();
+        }
+    }
+    torch2rust_parity::calls::difference(call, &checked, expected, &Gpu(torch2rust_gpu::cuda::CUDA))
+        .is_none()
+        .then_some("an output overlaps an input, and the order of the threads decides")
+}
+
+// PyTorch 2.12.1 provides these two operators only on CUDA. For the MPS extension,
+// keep executing the same calls and require a repeatable draw with the specified
+// shape, type and mask semantics. commands.rs checks their distributions separately.
+fn checks_dropout_draw(device: Device, call: &Value, actual: &Value) -> bool {
+    let input = &call["args"]["self"];
+    let Some(results) = actual["results"].as_array() else { return false };
+    let x = Arguments::new(&call["args"], device).get::<torch2rust_aten::Tensor>("self").unwrap();
+    if results.iter().any(|r| {
+        r["size"] != input["size"]
+            || r["values"].as_array().is_none_or(|v| v.len() != x.numel() as usize)
+    }) || torch2rust_parity::calls::run(call, device).as_ref() != Some(actual)
+    {
+        return false;
+    }
+    match (call["op"].as_str(), results.as_slice()) {
+        (Some("_fill_mem_eff_dropout_mask_"), [out]) => {
+            out["is_same"] == true
+                && out["alias"] == "self"
+                && out["dtype"] == input["dtype"]
+                && out["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|v| v.as_f64().is_some_and(|x| x > 0.0 && x <= 1.0))
+        }
+        (Some("_fused_dropout"), [out, mask]) => {
+            let scale = (1.0 / call["args"]["p"].as_f64().unwrap()) as f32;
+            input["dtype"] == "float32"
+                && out["dtype"] == input["dtype"]
+                && mask["dtype"] == "uint8"
+                && out["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .zip(mask["values"].as_array().unwrap())
+                    .zip(x.to_vec::<f32>())
+                    .all(|((y, m), x)| match m.as_u64() {
+                        Some(0) => y.as_f64() == Some(0.0),
+                        Some(1) => y.as_f64() == Some(f64::from(x * scale)),
+                        _ => false,
+                    })
+        }
+        _ => false,
+    }
 }
 
 /// The calls with all tensors on this GPU.
@@ -73,25 +204,36 @@ impl Setting for Gpu {
     }
 
     fn is_known_difference(&self, _family: &str, call: &Value, expected: &Value) -> bool {
+        if self.0.is_cuda() {
+            return difference_on_cuda(call, expected).is_some();
+        }
         let op = call["op"].as_str().unwrap();
         let name = op.split('.').next().unwrap();
         if NOT_ON_GPU.contains(&name.trim_end_matches('_')) || gives_nan_for_a_causal_mask(call) {
             return true;
         }
-        if self.0.is_cuda()
-            && matches!(
-                name,
-                "group_norm"
-                    | "native_group_norm"
-                    | "native_group_norm_backward"
-                    | "native_batch_norm"
-            )
-            && expected["message"] == "CUDA error: invalid configuration argument"
-            && call["args"]["input"]["size"].as_array().is_some_and(|s| s.contains(&json!(0)))
-        {
-            return true;
-        }
         match name.trim_end_matches('_') {
+            "native_dropout"
+                if !self.0.is_cuda()
+                    && call["args"]["input"]["size"]
+                        .as_array()
+                        .is_some_and(|s| s.contains(&json!(0))) =>
+            {
+                // `native_dropout_cpu` returns `(input, empty_like(input))` for empty tensors,
+                // whereas `native_dropout_cuda` (which our GPU follows) checks `train == false`
+                // first and returns `(clone, ones_like(bool))`.
+                expected.get("error").is_none()
+            }
+            "native_dropout" | "alpha_dropout" | "feature_dropout" | "feature_alpha_dropout"
+                if call["args"]["train"] != false
+                    && call["args"]["p"].as_f64().is_some_and(|p| p > 0. && p < 1.) =>
+            {
+                expected.get("error").is_none()
+            }
+            "rrelu" | "rrelu_with_noise" if call["args"]["training"] == true => {
+                expected.get("error").is_none()
+            }
+            "_fused_dropout" | "_fill_mem_eff_dropout_mask" => expected.get("error").is_none(),
             // The elements are random, or whatever the memory held before.
             "rand_like" | "randn_like" | "dropout" | "empty_like" | "new_empty" => {
                 expected.get("error").is_none()
@@ -124,7 +266,12 @@ impl Setting for Gpu {
         }
         // CPU and MPS exceptions below cannot excuse a disagreement with CUDA itself.
         if self.0.is_cuda() {
-            return false;
+            return is_undefined_on_cuda(call, actual, expected).is_some();
+        }
+        if matches!(op, "_fused_dropout" | "_fill_mem_eff_dropout_mask_")
+            && expected["error"] == "NotImplementedError"
+        {
+            return checks_dropout_draw(self.0, call, actual);
         }
         // The reference found the index before it wrote anything.
         let message = expected["message"].as_str().unwrap_or("");
@@ -210,13 +357,21 @@ impl Setting for Gpu {
         }
     }
 
+    fn reason(&self, call: &Value, actual: Option<&Value>, expected: &Value) -> &'static str {
+        let undefined = |actual| is_undefined_on_cuda(call, actual, expected);
+        difference_on_cuda(call, expected).or(actual.and_then(undefined)).unwrap_or("float64")
+    }
+
     fn synchronize(&self) -> torch2rust_c10::Result<()> {
         torch2rust_aten::synchronize(self.0)
     }
 
     /// The reference for strides ran on the CPU, where operands of another type are converted first
     /// and can get other strides. The kernels of the GPU convert while they compute.
-    fn compares_strides(&self, call: &Value, _expected: &Value) -> bool {
+    fn compares_strides(&self, call: &Value, expected: &Value) -> bool {
+        if self.0.is_cuda() && has_partial_overlap(call, expected) {
+            return true;
+        }
         // Only on the CPU, group norm keeps the order of images with their channels last.
         !has_mixed_types(call)
             && has_defined_strides(call)

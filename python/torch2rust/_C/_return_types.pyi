@@ -18,6 +18,57 @@ from torch2rust._C import Generator, Size, Tensor, device as _device, dtype as _
 from torch2rust.types import Device, DeviceLikeType, FileLike, Number, _TensorOrOptionalTensors, _TensorOrTensors, _size
 
 @final
+class aminmax(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('min', 'max')
+
+    @property
+    def min(self) -> Tensor:
+        ...
+
+    @property
+    def max(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class cummax(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class cummin(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class frexp(tuple[Tensor, Tensor]):
     __match_args__: Final = ('mantissa', 'exponent')
 
@@ -27,6 +78,40 @@ class frexp(tuple[Tensor, Tensor]):
 
     @property
     def exponent(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class histogram(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('hist', 'bin_edges')
+
+    @property
+    def hist(self) -> Tensor:
+        ...
+
+    @property
+    def bin_edges(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class kthvalue(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
         ...
 
     def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
@@ -52,7 +137,58 @@ class max(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class median(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class min(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class mode(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class nanmedian(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
     @property
@@ -145,6 +281,57 @@ class _scaled_dot_product_flash_attention_for_cpu(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class aminmax_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('min', 'max')
+
+    @property
+    def min(self) -> Tensor:
+        ...
+
+    @property
+    def max(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class cummax_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class cummin_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class frexp_out(tuple[Tensor, Tensor]):
     __match_args__: Final = ('mantissa', 'exponent')
 
@@ -154,6 +341,57 @@ class frexp_out(tuple[Tensor, Tensor]):
 
     @property
     def exponent(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class histogram_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('hist', 'bin_edges')
+
+    @property
+    def hist(self) -> Tensor:
+        ...
+
+    @property
+    def bin_edges(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class histogramdd(tuple[Tensor, tuple[Tensor, ...]]):
+    __match_args__: Final = ('hist', 'bin_edges')
+
+    @property
+    def hist(self) -> Tensor:
+        ...
+
+    @property
+    def bin_edges(self) -> tuple[Tensor, ...]:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, tuple[Tensor, ...]]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class kthvalue_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
         ...
 
     def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
@@ -179,7 +417,58 @@ class max_out(tuple[Tensor, Tensor]):
     n_sequence_fields: Final[_int] = 2
     n_unnamed_fields: Final[_int] = 0
 @final
+class median_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
 class min_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class mode_out(tuple[Tensor, Tensor]):
+    __match_args__: Final = ('values', 'indices')
+
+    @property
+    def values(self) -> Tensor:
+        ...
+
+    @property
+    def indices(self) -> Tensor:
+        ...
+
+    def __new__(cls, sequence: tuple[Tensor, Tensor]) -> Self:
+        ...
+    n_fields: Final[_int] = 2
+    n_sequence_fields: Final[_int] = 2
+    n_unnamed_fields: Final[_int] = 0
+@final
+class nanmedian_out(tuple[Tensor, Tensor]):
     __match_args__: Final = ('values', 'indices')
 
     @property

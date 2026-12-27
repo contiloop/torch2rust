@@ -193,8 +193,9 @@ fn use_fused_kernel(
         return Ok(false);
     }
     let [q, k, v] = [query.sizes(), key.sizes(), value.sizes()];
-    // CUDA efficient attention requires 128-bit aligned head widths.
-    if device.is_cuda() && q[3] % (16 / query.dtype().element_size() as i64) != 0 {
+    // CUDA efficient attention has no double kernel. The math path returns
+    // contiguous results and supports second derivatives.
+    if device.is_cuda() && query.dtype() == ScalarType::Double {
         return Ok(false);
     }
     let heads_fit = if enable_gqa && device.is_cpu() {
@@ -242,20 +243,54 @@ pub fn scaled_dot_product_attention(
             tensors[1..].iter().try_fold(query.try_sum()?, |sum, x| sum.try_add(&x.try_sum()?))?;
         return out.try_add(&sum.try_mul_scalar(0)?);
     }
-    let is_fused =
-        use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
+    let cuda_candidate = query.device().is_cuda()
+        && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?;
+    // flash_api.cpp checks the single-precision probability before launching.
+    // Efficient attention instead thresholds each sample, even at p = 1.
+    let flash = cuda_candidate && uses_cuda_flash_layout(query, key, attn_mask, is_causal);
+    // Only efficient attention requires 128-bit aligned heads. Flash pads
+    // to eight elements before launching and slices the output afterwards.
+    let efficient = cuda_candidate
+        && !flash
+        && query.size(-1) % (16 / query.dtype().element_size() as i64) == 0
+        && attn_mask.is_none_or(|m| m.dim() > 0 && m.stride(-1) == 1);
+    if flash {
+        torch_check!((dropout_p as f32) < 1.0, "p_dropout < 1.f");
+    }
+    let is_fused = (!query.device().is_cuda() || ((flash || efficient) && dropout_p == 0.0))
+        && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
     let mask = mask.as_ref();
     if !is_fused {
-        let result = ops::_scaled_dot_product_attention_math::call(
-            query, key, value, mask, dropout_p, is_causal, None, scale, enable_gqa,
-        )?
-        .0;
+        // The CUDA kernel thresholds uniform numbers, then divides by the
+        // keep probability. At p=1 the discarded weights are 0/0.
+        let p = if efficient {
+            dropout_p.clamp(0.0, 1.0)
+        } else if flash && dropout_p < 0.0 {
+            0.0
+        } else {
+            dropout_p
+        };
+        let (result, scores) = ops::_scaled_dot_product_attention_math::call(
+            query, key, value, mask, p, is_causal, None, scale, enable_gqa,
+        )?;
         // The CUDA efficient kernel also accepts broadcast masks and dropout.
         // Preserve its layout when the arithmetic is decomposed.
-        if query.device().is_cuda()
-            && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?
-        {
+        if flash || efficient {
+            let result = if dropout_p.is_nan() {
+                // The efficient kernel draws once per score. No sample exceeds
+                // NaN, and multiplying by the reciprocal keep rate gives NaN.
+                let draws = ops::empty_like::call(&scores, None, None, None, None, None)?;
+                ops::bernoulli__float::call(&draws, 0.0, None)?;
+                result.try_mul_scalar(f64::NAN)?
+            } else if dropout_p < 0.0 || dropout_p == 1.0 {
+                result.try_mul_scalar(1.0 / (1.0 - dropout_p))?
+            } else {
+                result
+            };
+            if flash {
+                return flash_output(query, result);
+            }
             let transposed = ops::transpose::call(&result, 1, 2)?;
             let dense =
                 ops::contiguous::call(&transposed, torch2rust_c10::MemoryFormat::Contiguous)?;
@@ -275,7 +310,7 @@ pub fn scaled_dot_product_attention(
         None => no_elements(query)?,
     };
     let needs_logsumexp = GradMode::is_enabled() && tensors.iter().any(|x| x.requires_grad());
-    Ok(ops::_scaled_dot_product_efficient_attention::call(
+    let output = ops::_scaled_dot_product_efficient_attention::call(
         query,
         key,
         value,
@@ -285,7 +320,24 @@ pub fn scaled_dot_product_attention(
         is_causal,
         scale,
     )?
-    .0)
+    .0;
+    if flash { flash_output(query, output) } else { Ok(output) }
+}
+
+/// Match the allocation in flash_api.cpp without changing the scale or
+/// adding padded elements to the attention calculation.
+fn flash_output(query: &Tensor, result: Tensor) -> Result<Tensor> {
+    let width = query.size(-1);
+    let padding = (8 - width % 8) % 8;
+    if padding != 0 {
+        let dense = ops::contiguous::call(&result, query.suggest_memory_format())?;
+        let padded = ops::constant_pad_nd::call(&dense, &[0, padding], Scalar::Long(0))?;
+        return ops::narrow::call(&padded, -1, 0, width);
+    }
+    let q = ops::transpose::call(query, 1, 2)?;
+    let out = ops::empty_like::call(&q, None, None, None, None, None)?;
+    ops::copy_::call(&out, &ops::transpose::call(&result, 1, 2)?, false)?;
+    ops::transpose::call(&out, 1, 2)
 }
 
 fn no_elements(like: &Tensor) -> Result<Tensor> {
@@ -514,6 +566,20 @@ pub fn flash_attention_for_cpu_backward(
 }
 
 const EFFICIENT: &str = "_scaled_dot_product_efficient_attention";
+
+// Flash attention preserves the input layout. An explicit mask or a
+// non-square causal attention selects the efficient kernel instead.
+fn uses_cuda_flash_layout(
+    query: &Tensor,
+    key: &Tensor,
+    mask: Option<&Tensor>,
+    causal: bool,
+) -> bool {
+    query.dtype().is_reduced_floating_type()
+        && mask.is_none()
+        && query.size(-1) <= 256
+        && (!causal || query.size(2) == key.size(2))
+}
 
 /// `_scaled_dot_product_efficient_attention` with the kernel of a GPU, which also gets the output and,
 /// if there will be a gradient, a place for the logarithm of the sums.

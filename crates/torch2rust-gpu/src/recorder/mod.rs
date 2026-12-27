@@ -69,7 +69,9 @@ fn start() {
     crate::register();
     torch2rust_parity::reference::register();
     set_allocator(DeviceType::CUDA, &Memory, 1);
-    GPU.get_or_init(|| Gpu::new(Queue::new(Box::new(Recorder { kernels: Programs::default() }))));
+    GPU.get_or_init(|| {
+        Gpu::new(Queue::new(CUDA, Box::new(Recorder { kernels: Programs::default() })))
+    });
 }
 
 /// What CubeCL finds out about a GeForce RTX 4090, as `cubecl-cuda` describes it.
@@ -348,6 +350,10 @@ fn call_optimizers(dtype: ScalarType) -> Result<()> {
 fn call_others() -> Result<()> {
     record_complex()?;
 
+    let key = Tensor::from_slice(&[42_u64, 0], [2]).to(CUDA);
+    let split = ops::_philox_key_split::call(&key, 3)?;
+    let folded = ops::_philox_key_fold_in::call(&split, 7)?;
+    let row_keys = ops::unsqueeze::call(&folded, 1)?;
     for dtype in [
         ScalarType::Char,
         ScalarType::Short,
@@ -364,6 +370,14 @@ fn call_others() -> Result<()> {
         if dtype.is_floating_type() {
             ops::uniform_::call(&x, -1.0, 1.0, None)?;
             ops::normal_::call(&x, 0.0, 1.0, None)?;
+
+            // Philox specializes on dtype, layout rank and distribution. Use odd
+            // lengths for both a single key and one key per strided row.
+            let rows = ops::empty::call(&[11, 3], Some(dtype), None, Some(CUDA), None, None)?.t();
+            for (out, keys) in [(&x, &key), (&rows, &row_keys)] {
+                ops::_philox_uniform_::call(out, keys, -1.0, 3.0)?;
+                ops::_philox_normal_::call(out, keys, 2.0, 0.5)?;
+            }
         }
     }
     let x = numbers(&[2, 3, 8, 8]);
@@ -403,6 +417,7 @@ fn record_double() {
     let z = numbers(&[33, 3]).to(ScalarType::Double);
     for result in [
         ops::exp::call(&x),
+        ops::gelu::call(&x, "tanh"),
         ops::add_scalar::call(&x, 1.00000000001.into(), 1.into()),
         ops::mm::call(&x, &y),
         ops::mm::call(&x, &z),
@@ -506,6 +521,11 @@ fn defined_kernels() -> BTreeSet<(String, Option<String>)> {
 /// prepares tensors for them, and joined commands.
 const NOT_ON_CUDA: &[&str] = &[
     "Attention",
+    // Metal saves a buffer for log sigmoid. CUDA recomputes the derivative.
+    "LogSigmoid",
+    "Activation::LogSigmoidBackward",
+    // Only Metal uses this truncation for signed 64-bit integers.
+    "IntBinary::DivTrunc",
     // Metal defines Boolean shifts and remainders. CUDA rejects them.
     "Bits::BoolLeft",
     "IntBinary::BoolRemainder",
@@ -626,7 +646,11 @@ fn record_complex() -> Result<()> {
         ops::pow_tensor_tensor::call(&x, &y)?;
         ops::sigmoid_backward::call(&x, &y)?;
         ops::tanh_backward::call(&x, &y)?;
-        ops::scatter_with_reduce::call(&x, 0, &index, &y, "multiply")?;
+        ops::scatter::call(&x, 0, &index, &y)?;
+        // ScatterGatherKernel.cu includes complex types for assignment, but
+        // dispatches multiplication with AT_DISPATCH_ALL_TYPES_AND2(Half, BFloat16).
+        let product = ops::scatter_with_reduce::call(&x, 0, &index, &y, "multiply");
+        assert_eq!(product.unwrap_err().kind(), torch2rust_c10::ErrorKind::NotImplemented);
         ops::index_add::call(&x, 0, &index, &y, 1.into())?;
         ops::prod::call(&x, None)?;
         if dtype != ScalarType::ComplexHalf {
@@ -645,4 +669,100 @@ fn record_complex() -> Result<()> {
 fn complex_launches_reach_the_recorder() {
     start();
     record_complex().unwrap();
+}
+
+#[test]
+fn integer_mean_validates_the_output_before_filling_it() {
+    start();
+    let x = numbers(&[2, 3]);
+    let out = numbers(&[1]).to(ScalarType::Int);
+    let expanded = ops::expand::call(&out, &[2], false).unwrap();
+    let mean = |input: &Tensor, result: &Tensor| {
+        ops::mean_out::call(input, Some(&[1]), false, None, result)
+    };
+    assert!(mean(&x, &expanded).is_err());
+    let cpu = Tensor::from_slice(&[1f32; 6], [2, 3]);
+    let result = numbers(&[2]).to(ScalarType::Int);
+    assert!(mean(&cpu, &result).is_err());
+    mean(&x, &result).unwrap();
+}
+
+#[test]
+fn masked_reduced_attention_uses_the_efficient_layout() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let mask = numbers(&[4, 4]).to(dtype);
+        let attention = |mask: Option<&Tensor>, p| {
+            ops::scaled_dot_product_attention::call(&x, &x, &x, mask, p, false, None, false)
+        };
+        let output = attention(Some(&mask), 0.0).unwrap();
+        assert!(output.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+        for p in [1.0, 1.25] {
+            let error = attention(None, p).unwrap_err();
+            assert!(error.message().contains("p_dropout"), "{error}");
+        }
+    }
+}
+
+// Both dropout cases draw from the device's default generator.
+static ATTENTION_RNG: Mutex<()> = Mutex::new(());
+
+#[test]
+fn flash_attention_preserves_query_layout_with_dropout() {
+    let _turn = ATTENTION_RNG.lock();
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let q = numbers(&[2, 3, 4, 16]).to(dtype);
+        for x in [q.shallow_clone(), q.transpose(1, 2)] {
+            let y =
+                ops::scaled_dot_product_attention::call(&x, &x, &x, None, 0.25, false, None, false)
+                    .unwrap();
+            assert_eq!(y.strides(), x.strides());
+        }
+    }
+}
+
+#[test]
+fn flash_attention_checks_dropout_for_padded_heads() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 13]).to(dtype);
+        let attention =
+            |p| ops::scaled_dot_product_attention::call(&x, &x, &x, None, p, false, None, false);
+        assert!(attention(1.0).unwrap_err().message().contains("p_dropout"));
+        let padded = numbers(&[2, 3, 4, 16]);
+        let y = attention(0.0).unwrap();
+        assert_eq!(y.sizes(), x.sizes());
+        assert_eq!(y.strides(), padded.strides());
+    }
+}
+
+#[test]
+fn efficient_attention_treats_nan_dropout_as_nonzero() {
+    let _turn = ATTENTION_RNG.lock();
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16, ScalarType::Float] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let mask = numbers(&[4, 4]).to(dtype);
+        let bias = dtype.is_reduced_floating_type().then_some(&mask);
+        let y =
+            ops::scaled_dot_product_attention::call(&x, &x, &x, bias, f64::NAN, false, None, false)
+                .unwrap();
+        assert!(y.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+    }
+}
+
+#[test]
+fn direct_efficient_attention_transposes_unmasked_reduced_outputs() {
+    start();
+    for dtype in [ScalarType::Half, ScalarType::BFloat16] {
+        let x = numbers(&[2, 3, 4, 16]).to(dtype);
+        let y = ops::_scaled_dot_product_efficient_attention::call(
+            &x, &x, &x, None, false, 0.0, false, None,
+        )
+        .unwrap()
+        .0;
+        assert!(y.transpose(1, 2).is_contiguous(torch2rust_c10::MemoryFormat::Contiguous));
+    }
 }

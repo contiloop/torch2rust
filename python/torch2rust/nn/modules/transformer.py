@@ -2,6 +2,7 @@
 """The encoder of a transformer."""
 
 from ... import _C
+from .dropout import Dropout
 from ..._C._modules import TransformerEncoder, TransformerEncoderLayer
 
 

@@ -32,6 +32,11 @@ pub trait Setting {
         false
     }
 
+    /// Why a call is not compared, for those who read the output of a test on an NVIDIA GPU.
+    fn reason(&self, _call: &Value, _actual: Option<&Value>, _expected: &Value) -> &'static str {
+        "a known difference"
+    }
+
     /// Waits until the device has done everything. It may report an error of the call only then.
     fn synchronize(&self) -> Result<()> {
         Ok(())
@@ -341,7 +346,7 @@ pub fn has_mixed_types(call: &Value) -> bool {
 }
 
 /// What differs, or `None`.
-fn difference(
+pub fn difference(
     call: &Value,
     actual: &Value,
     expected: &Value,
@@ -381,8 +386,15 @@ fn difference(
             let dtype = e["dtype"].as_str().unwrap();
             let dtype = if dtype == "float64" && has_float32 { "float32" } else { dtype };
             let tolerance = |e| setting.tolerance(call, dtype, e);
-            let mut pairs = a_values.iter().zip(e_values);
-            if a_values.len() != e_values.len() || !pairs.all(|(a, e)| is_close(a, e, tolerance)) {
+            let mut pairs = a_values.iter().zip(e_values).enumerate();
+            // Any of several values for one place may win.
+            let could_win = |place: usize, a: &Value| {
+                let others = e["candidates"][place.to_string()].as_array();
+                others.is_some_and(|others| others.iter().any(|e| is_close(a, e, tolerance)))
+            };
+            if a_values.len() != e_values.len()
+                || !pairs.all(|(i, (a, e))| is_close(a, e, tolerance) || could_win(i, a))
+            {
                 return Some("values".to_owned());
             }
         }
@@ -398,13 +410,17 @@ pub fn compare(case: &Case, setting: &impl Setting) {
     assert_eq!(calls.len(), expected.len());
     let mut wrong: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     let (mut skipped, mut failed) = (0, 0);
+    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut leave_out = |call: &Value, reason: &str| {
+        if setting.device(call).is_cuda() {
+            println!("left out, {reason}: {call}");
+            *reasons.entry(reason.to_owned()).or_default() += 1;
+        }
+    };
     for (call, expected) in calls.iter().zip(&expected) {
-        if expected.get("skipped").is_some()
-            || setting.is_known_difference(&case.name, call, expected)
-        {
-            if setting.device(call).is_cuda() {
-                println!("not supported yet: {call}");
-            }
+        let reason = expected["skipped"].as_str();
+        if reason.is_some() || setting.is_known_difference(&case.name, call, expected) {
+            leave_out(call, reason.unwrap_or_else(|| setting.reason(call, None, expected)));
             skipped += 1;
             continue;
         }
@@ -413,9 +429,7 @@ pub fn compare(case: &Case, setting: &impl Setting) {
             // The suites find the variants by themselves, and so also those that nobody selected.
             let is_found = ["variants", "values"].contains(&case.name.as_str());
             assert!(is_found, "there is no operator {}", call["op"]);
-            if setting.device(call).is_cuda() {
-                println!("not supported yet: {call}");
-            }
+            leave_out(call, "torch2rust does not have the operator yet");
             skipped += 1;
             continue;
         };
@@ -424,9 +438,7 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         }
         if let Some(what) = difference(call, &actual, expected, setting) {
             if setting.accepts(call, &actual, expected) {
-                if setting.device(call).is_cuda() {
-                    println!("not supported yet: {call}");
-                }
+                leave_out(call, setting.reason(call, Some(&actual), expected));
                 skipped += 1;
                 continue;
             }
@@ -442,6 +454,9 @@ pub fn compare(case: &Case, setting: &impl Setting) {
         }
     }
     println!("{}: {} calls, {skipped} skipped, {failed} wrong", case.name, calls.len());
+    for (reason, count) in reasons {
+        println!("  {count} left out: {reason}");
+    }
     if !wrong.is_empty() {
         let mut text = String::new();
         for ((op, what), examples) in &wrong {

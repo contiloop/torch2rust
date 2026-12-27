@@ -151,6 +151,15 @@ def convert(value, device):
     return value
 
 
+def flat_results(results):
+    """Match boxed.rs, including tensor lists inside tuples such as histogramdd."""
+    if isinstance(results, (list, tuple)):
+        for result in results:
+            yield from flat_results(result)
+    else:
+        yield results
+
+
 def describe(result, arguments, with_values):
     if isinstance(result, torch.Tensor):
         record = {
@@ -194,16 +203,17 @@ def run_call(call):
 
 def run_on(call, device):
     result = run_as_it_is(call, device)
-    if (device == "cpu" and call["op"] == "atan.out" and call["args"]["self"]["dtype"] == "int64"
+    if (device == "cpu" and call["op"] == "atan.out" and call["args"]["self"]["dtype"] in ("int64", "bool")
             and call["args"]["out"]["dtype"] == "float64" and "results" in result and "values" in result["results"][0]):
-        # Integral inputs promote to float32 before copying into a double out.
+        # Integral and boolean inputs promote to float32 before copying into a double out.
+        # tests/parity/test_atan_precision.py proves which adjacent value is closer.
         # atan(1) = pi/4. The CPU vector result 0.7853981256484985 is
         # 3.77e-8 below it, whereas the nearest float32 is 2.19e-8 above.
         # Use PyTorch's double calculation rounded once to float32 at ±1.
         x = make(call["args"]["self"], "cpu").reshape(-1)
         exact = x.double().atan().float()
         values = result["results"][0]["values"]
-        for i in (x.abs() == 1).nonzero().flatten().tolist():
+        for i in (x.double().abs() == 1).nonzero().flatten().tolist():
             values[i] = exact[i].item()
     if call.get("in_float64") and "results" in result and (device == "cpu" or (device == "cuda" and call["op"] == "convolution_backward")):
         # The elements are those of a computation in `float64`, as far as `float32` holds them.
@@ -256,7 +266,7 @@ def run_as_it_is(call, device):
         results = function(**arguments)
     except Exception as error:  # noqa: BLE001
         return {"error": type(error).__name__, "message": str(error).split("\n")[0][:200]}
-    results = list(results) if isinstance(results, (list, tuple)) else [results]
+    results = list(flat_results(results))
     if not function._schema.returns:
         results = []
     for name in call.get("changes", []):
@@ -414,6 +424,14 @@ def variants(calls):
             if len(result) != len(outs) or "size" not in result[0]:
                 continue
             given = {out: out_for(r["size"], [r["dtype"], r["dtype"], R.choice(COMPUTED)]) for out, r in zip(outs, result)}
+            # PyTorch 2.12.1 casts the output pointer to the input type in cpu_cum_base_kernel.
+            # A narrower output corrupts the heap. Test rejection in Rust alone (aten/tests/ops.rs).
+            if name == "_logcumsumexp" and given["out"]["dtype"] != arguments["self"]["dtype"]:
+                continue
+            # PyTorch 2.12.1 CPU training writes self.numel() elements without resizing.
+            # Draw out_for as usual so later variants keep their seeded layouts and types.
+            if name == "rrelu_with_noise" and arguments.get("training") and given["out"]["size"] != arguments["self"]["size"]:
+                given["out"] = T(arguments["self"]["size"], given["out"]["dtype"])
             yield dict(original, op=f"{name}.{other}", args=arguments | given)
         inplace = getattr(torch.ops.aten, name + "_", None)
         for other in inplace.overloads() if inplace and "self" in arguments else []:

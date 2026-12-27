@@ -118,3 +118,15 @@ def test_absent_family_counts_fail_even_if_the_program_exits_zero(tmp_path, monk
         plan.append(("gradients", family, command, 5, env))
     report = jobs.summarize(plan)
     assert report["failed"] == ["binary"] and report["completed"] == ["moves"]
+
+
+def test_family_device_slots_respect_the_existing_visibility_order():
+    # Test the scheduling arithmetic without claiming that a CUDA kernel ran.
+    assert jobs.family_devices(2, None) == ["0", "1"] * 5
+    assert jobs.family_devices(2, "3,1") == ["3", "1"] * 5
+    assert jobs.family_devices(2, "GPU-a,GPU-b") == ["GPU-a", "GPU-b"] * 5
+    assert jobs.family_devices(2, "2,0,-1,7") == ["2", "0"] * 5
+    for count, visible in [(0, ""), (1, "4"), (1, None)]:
+        assert jobs.family_devices(count, visible) == [None] * 10
+    with pytest.raises(ValueError, match="CUDA_VISIBLE_DEVICES"):
+        jobs.family_devices(2, "3")

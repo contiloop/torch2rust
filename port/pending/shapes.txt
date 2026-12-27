@@ -1,4 +1,3 @@
-_copy_from_and_resize
 nested_to_padded_tensor
 to_padded_tensor
 torch.Tensor.index
