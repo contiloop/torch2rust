@@ -3,7 +3,7 @@
 
 from .. import _C
 from .._C import factory_kwargs
-from . import common_types
+from . import common_types, grad
 from .modules.padding import (
     ConstantPad1d,
     ReflectionPad1d,

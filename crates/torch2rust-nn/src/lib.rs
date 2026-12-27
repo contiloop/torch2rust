@@ -26,6 +26,7 @@
 extern crate self as torch2rust_nn;
 
 pub mod functional;
+pub mod grad;
 #[allow(non_snake_case, reason = "`_opts` follows the name, and that ends with an underscore")]
 pub mod init;
 pub mod modules;

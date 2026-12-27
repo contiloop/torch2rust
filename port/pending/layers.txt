@@ -79,7 +79,6 @@ torch.nn.attention.experimental
 torch.nn.attention.varlen
 torch.nn.backends
 torch.nn.cpp
-torch.nn.grad
 torch.nn.modules.batchnorm.sync_batch_norm
 torch.nn.modules.container.Container
 torch.nn.modules.container.ParameterDict
