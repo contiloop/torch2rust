@@ -384,6 +384,10 @@ def variants(calls):
             if len(result) != len(outs) or "size" not in result[0]:
                 continue
             given = {out: out_for(r["size"], [r["dtype"], r["dtype"], R.choice(COMPUTED)]) for out, r in zip(outs, result)}
+            # PyTorch 2.12.1 CPU training writes self.numel() elements without resizing.
+            # Draw out_for as usual so later variants keep their seeded layouts and types.
+            if name == "rrelu_with_noise" and arguments.get("training") and given["out"]["size"] != arguments["self"]["size"]:
+                given["out"] = T(arguments["self"]["size"], given["out"]["dtype"])
             yield dict(original, op=f"{name}.{other}", args=arguments | given)
         inplace = getattr(torch.ops.aten, name + "_", None)
         for other in inplace.overloads() if inplace and "self" in arguments else []:

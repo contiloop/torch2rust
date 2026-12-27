@@ -138,6 +138,7 @@ def dropout_variants():
             yield call("rrelu_with_noise", "cpu", self=T(size), noise=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
             yield call("rrelu_with_noise_", "cpu", self=T(size), noise=T(size), lower=0.1, upper=0.3, training=training) | ({"draws": True} if training else {})
     yield call("rrelu", "cpu", self=T([2, 3]), lower=0.5, upper=0.1, training=True)
+    # Only evaluation delegates to leaky_relu_out, which resizes an empty output.
     yield call("rrelu_with_noise.out", "cpu", self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=False, out=T([0]))
     yield call("rrelu_with_noise_backward", "cpu", grad_output=T([2, 3]), self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=True, self_is_result=False)
     yield call("rrelu_with_noise_backward", "cpu", grad_output=T([2, 3]), self=T([2, 3]), noise=T([2, 3]), lower=0.1, upper=0.3, training=False, self_is_result=False)

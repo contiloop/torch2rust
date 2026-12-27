@@ -369,3 +369,31 @@ def test_mps_dropout_mask(name, rank):
     count = y.numel() if name == "alpha_dropout" else shape[0] * shape[1]
     delta = (y == y.max()).float().mean() - (expected == expected.max()).float().mean()
     assert abs(delta.item()) <= math.sqrt(math.log(2e7) / count)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_rrelu_training_outputs(monkeypatch, seed):
+    import random
+
+    from suites import aten_ops
+    from suites.aten.random import dropout_variants
+
+    calls = [c for c in dropout_variants() if c["op"] == "rrelu_with_noise"]
+    assert len(calls) == 6
+    for c in calls:
+        args = c["args"]
+        assert args["noise"] == aten_ops.T(args["self"]["size"])
+
+    # variants probes the functional calls. Check every out before dispatching any.
+    monkeypatch.setattr(aten_ops, "R", random.Random(seed))
+    outputs = [c for c in aten_ops.variants(calls) if c["op"] == "rrelu_with_noise.out"]
+    assert len(outputs) == len(calls)
+    training = [c for c in outputs if c["args"]["training"]]
+    assert [c["args"]["self"]["size"] for c in training] == [[2, 3], [0], []]
+    for c in training:
+        args = c["args"]
+        assert args["out"]["size"] == args["self"]["size"]
+    for c in training:
+        args = c["args"]
+        if args["out"]["dtype"] == args["self"]["dtype"]:
+            assert "results" in aten_ops.run_call(c)
