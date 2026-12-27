@@ -65,6 +65,11 @@ Linux host with its build prerequisites. This step only compiles the GPU and aut
 .venv/bin/python xtask/parallel.py --parts rust python checks cuda-build linking training
 ```
 
+On a host with NVIDIA hardware, use `cuda-test` in place of `cuda-build` to run the command and special-value
+tests immediately after compiling them. Only this part opts in to experimental CUDA. It fails if the Rust backend
+cannot open a device. It reuses the CUDA build cache. Keep the rest of the GPU comparisons and the PTX check
+in the verification record separately.
+
 The runner uses process affinity and cgroup v1 or v2 quotas. It reserves 4 GiB each of RAM and disk, estimates 2 GiB per
 compiler and 15 GiB of disk per simultaneous build, and checks free space before launching more work. Use
 `--jobs N` to lower the total compiler budget when the host also generates GPU references. Watch actual memory

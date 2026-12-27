@@ -129,3 +129,21 @@ print(execute(jobs, [2], folder))
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_hardware_is_opt_in_and_cannot_share_a_target_with_a_running_build(tmp_path):
+    from parallel import environment
+
+    hardware, = plan(["cuda-test"], tmp_path)
+    build, = plan(["cuda-build"], tmp_path)
+    assert build.target == hardware.target
+    with pytest.raises(ValueError):
+        plan(["cuda-test", "cuda-build"], tmp_path)
+    assert "--no-run" not in hardware.argv
+    assert {"commands", "special_values"} <= set(hardware.argv)
+    env = environment(hardware, 8)
+    assert env["TORCH2RUST_EXPERIMENTAL_CUDA"] == env["TORCH2RUST_TEST_CUDA_REQUIRED"] == "1"
+    for job in plan((*DEFAULT, "cuda-build"), tmp_path):
+        env = environment(job, 8)
+        assert "TORCH2RUST_TEST_CUDA_REQUIRED" not in env
+        assert "TORCH2RUST_EXPERIMENTAL_CUDA" not in env
