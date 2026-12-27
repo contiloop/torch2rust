@@ -1204,8 +1204,11 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
             let mut base_i = u0i;
             if five {
                 let quarter = V::Element::from_f64(0.25);
-                base_r = u0r.sub(quarter.mul(ar[0].add(ar[1])));
-                base_i = u0i.sub(quarter.mul(ai[0].add(ai[1])));
+                // Scale each pair before accumulating it. The factor is a
+                // power of two and the unscaled sum can overflow even when
+                // the two nonzero frequency pairs are representable.
+                base_r = u0r.sub(quarter.mul(ar[0])).sub(quarter.mul(ar[1]));
+                base_i = u0i.sub(quarter.mul(ai[0])).sub(quarter.mul(ai[1]));
             }
             for q in 0..H {
                 let (mr, mi, dr, di) = if five {
