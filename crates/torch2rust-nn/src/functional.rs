@@ -72,3 +72,4 @@ include!("functional/optim.rs");
 include!("functional/sparse.rs");
 include!("functional/amp.rs");
 include!("functional/core.rs");
+pub(crate) mod rnn;

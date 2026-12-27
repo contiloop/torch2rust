@@ -754,10 +754,14 @@ impl<'py> File<'_, 'py> {
     }
 }
 
+#[path = "rnn.rs"]
+mod rnn;
+
 pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = place.py();
     let module = MODULE.get(py);
     let file = |name| File { place, name };
+    rnn::register(&file("rnn"), module)?;
 
     let linear = file("linear");
     let methods = vec![

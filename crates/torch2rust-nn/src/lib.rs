@@ -79,3 +79,4 @@ pub mod __private {
     pub use torch2rust_aten::Dict;
     pub use torch2rust_c10::Result;
 }
+pub use modules::rnn::*;
