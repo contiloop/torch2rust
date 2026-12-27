@@ -361,6 +361,26 @@ fn logit_value(x: f64, eps: Option<f64>) -> f64 {
     (z / (1. - z)).ln()
 }
 pub fn logit_kernel(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
+    // Both the CPU scalar loop and the contiguous MKL path store the odds
+    // in Half before taking the logarithm. BCE uses this value for dL/dtarget.
+    if it.common_dtype() == ScalarType::Half {
+        use torch2rust_c10::f16;
+        let lo = f16::from_f64(eps.unwrap_or(-1.));
+        let hi = f16::ONE - lo;
+        return unary_kernel(it, grain::FUNCTION, move |x: f16| {
+            let z = if lo < f16::ZERO {
+                x
+            } else if x < lo {
+                lo
+            } else if x > hi {
+                hi
+            } else {
+                x
+            };
+            let odds = z / (f16::ONE - z);
+            f16::from_f32(odds.to_f32().ln())
+        });
+    }
     at_dispatch_opmath!(it.dtype(0),"logit_cpu",T=>{
         cpu_kernel_vec::<T,1>(it,grain::FUNCTION,Logit{eps: T::from_f64(eps.unwrap_or(-1.))})
     })

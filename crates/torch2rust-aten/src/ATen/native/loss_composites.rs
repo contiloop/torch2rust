@@ -87,6 +87,12 @@ pub fn kl_div(input: &Tensor, target: &Tensor, reduction: i64, log_target: bool)
     );
     let loss = if log_target {
         target.try_exp()?.try_mul(&target.try_sub(input)?)?
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) && target.is_cpu() {
+        // Loss.cpp evaluates xlogy(t,t) - t*x. In the Linux x86 wheel the
+        // product is constructed first. Reverse traversal then accumulates
+        // both xlogy contributions before -grad*x, observable in float16.
+        let product = target.try_mul(input)?;
+        ops::xlogy::call(target, target)?.try_sub(&product)?
     } else {
         ops::xlogy::call(target, target)?.try_sub(&target.try_mul(input)?)?
     };

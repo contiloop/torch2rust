@@ -564,7 +564,10 @@ fn reference_polynomial(kind: &str, x: f64, n: f64) -> f64 {
 }
 
 fn reference_logit(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
-    let e = eps.unwrap_or(-1.);
+    let half = it.common_dtype() == ScalarType::Half;
+    let round = |x: f64| if half { in_type(x.into(), ScalarType::Half).to_double() } else { x };
+    let e = round(eps.unwrap_or(-1.));
+    let upper = round(1. - e);
     elementwise(
         it,
         real(|x| {
@@ -572,12 +575,12 @@ fn reference_logit(it: &mut TensorIterator, eps: Option<f64>) -> Result<()> {
                 x
             } else if x < e {
                 e
-            } else if x > 1. - e {
-                1. - e
+            } else if x > upper {
+                upper
             } else {
                 x
             };
-            (y / (1. - y)).ln()
+            round(y / round(1. - y)).ln()
         }),
     )
 }

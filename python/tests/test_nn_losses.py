@@ -197,3 +197,75 @@ def test_constructor_errors(name, opts):
     for m in (torch, torch2rust):
         with pytest.raises(ValueError):
             getattr(m.nn, name)(**opts)
+
+
+def bce_tangent(m):
+    fw = m.autograd.forward_ad
+    with fw.dual_level():
+        x = fw.make_dual(m.tensor([0.25, 0.8]), m.tensor([0.5, -0.25]))
+        y = fw.make_dual(m.tensor([1., 0.]), m.tensor([0.1, 0.5]))
+        result = fw.unpack_dual(m.nn.functional.binary_cross_entropy(x, y, reduction="none"))
+        return result.primal, result.tangent
+
+
+def test_bce_tangent():
+    import torch2rust
+    from opinfo import check_values
+    check_values(bce_tangent(torch), bce_tangent(torch2rust))
+
+
+def invalid_inputs(m, case):
+    f = m.nn.functional
+    x = m.ones(2, 3)
+    if case == "bce_shape":
+        return f.binary_cross_entropy(x, m.ones(2))
+    if case == "bce_dtype":
+        return f.binary_cross_entropy(x, x.double())
+    if case == "weight":
+        return f.huber_loss(x, x, weight=m.ones(3))
+    if case == "variance":
+        return f.gaussian_nll_loss(x, x, m.ones(3))
+    if case == "cosine":
+        return f.cosine_similarity(x, x, eps=-0.5)
+    if case == "rank":
+        return f.margin_ranking_loss(x, x, m.ones(2))
+    if case == "integer":
+        return f.kl_div(x, x.long(), reduction="sum")
+    return f.multilabel_margin_loss(x, m.tensor([[0, 1, -1], [3, -1, -1]]))
+
+
+@pytest.mark.parametrize("case", ["bce_shape", "bce_dtype", "weight", "variance", "cosine", "rank", "integer", "label"])
+def test_invalid_inputs(case):
+    import torch2rust
+    with pytest.raises((ValueError, RuntimeError)) as expected:
+        invalid_inputs(torch, case)
+    with pytest.raises(type(expected.value)):
+        invalid_inputs(torch2rust, case)
+
+
+def half_target_gradient(m, loss):
+    from suites.aten_ops import pattern
+
+    def half(values):
+        return m.tensor(values, dtype=m.float16).reshape(2, 3).requires_grad_()
+
+    if loss == "kl_div":
+        x = half(pattern(6, torch.float16).tolist())
+        y = half([0.1, 0.7, 0.2, 0.3, 0.15, 0.55])
+        output = m.kl_div(x, y, 0)
+    else:
+        x = half([0.15, 0.35, 0.82, 0.57, 0.87, 0.11])
+        y = half([0.21, 0.86, 0.37, 0.47, 0.37, 0.75])
+        output = m._C._nn.binary_cross_entropy(x, y, None, 0)
+    output.backward(m.tensor(pattern(6, torch.float16, 19).tolist(), dtype=m.float16).reshape(2, 3))
+    return y.grad
+
+
+@pytest.mark.parametrize("loss", ["kl_div", "binary_cross_entropy"])
+def test_half_target_gradient_rounding(loss):
+    import torch2rust
+    # KL contributions accumulate in a different order in the Linux and Mac
+    # wheels. Compare on this host, including the cancellation-sensitive entry.
+    expected = half_target_gradient(torch, loss)
+    actual = half_target_gradient(torch2rust, loss)
+    torch.testing.assert_close(torch.tensor(actual.tolist(), dtype=torch.float16), expected, rtol=0, atol=0)
