@@ -8,6 +8,7 @@ pub mod activation;
 pub mod batchnorm;
 pub mod container;
 pub mod conv;
+pub mod distance;
 pub mod dropout;
 pub mod flatten;
 pub mod linear;

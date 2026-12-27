@@ -6,6 +6,7 @@
 //   merged  torch/csrc/api/include/torch/nn/functional/activation.h
 //   merged  torch/csrc/api/include/torch/nn/functional/batchnorm.h
 //   merged  torch/csrc/api/include/torch/nn/functional/conv.h
+//   merged  torch/csrc/api/include/torch/nn/functional/distance.h
 //   merged  torch/csrc/api/include/torch/nn/functional/dropout.h
 //   partial torch/csrc/api/include/torch/nn/functional/embedding.h (missing: one_hot, embedding_bag)
 //   merged  torch/csrc/api/include/torch/nn/functional/linear.h

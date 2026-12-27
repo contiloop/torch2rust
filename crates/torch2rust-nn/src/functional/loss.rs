@@ -235,3 +235,172 @@ functions! {
         reduce_loss(loss, opts.reduction)
     }
 }
+
+pub use crate::{
+    CosineEmbeddingLossOpts, CosineSimilarityOpts, GaussianNLLLossOpts, MarginRankingLossOpts,
+    PairwiseDistanceOpts, TripletMarginLossOpts,
+};
+
+// Both cosine similarity and Gaussian NLL clamp a copy outside autograd.
+// The gradient must still pass through values below epsilon.
+fn clamp_copy(t: &Tensor, eps: f64) -> Result<Tensor> {
+    let copy = ops::clone::call(t, None)?;
+    let _guard = no_grad();
+    ops::clamp_min_::call(&copy, eps.into())
+}
+
+fn cosine_unit(t: &Tensor, size: &[i64], dtype: ScalarType, dim: i64, eps: f64) -> Result<Tensor> {
+    let x = if t.dtype().is_floating_type() { t.shallow_clone() } else { t.try_to(dtype)? };
+    let x = ops::expand::call(&x, size, false)?;
+    let norm = ops::linalg_vector_norm::call(&x, 2.into(), Some(&[dim]), true, None)?;
+    x.try_div(&clamp_copy(&norm, eps)?)
+}
+
+fn sum_axis(t: &Tensor, dim: i64) -> Result<Tensor> {
+    ops::sum_dim_intlist::call(t, Some(&[dim]), false, None)
+}
+
+functions! {
+    /// Distance along the last dimension.
+    fn pairwise_distance, try_pairwise_distance,
+        pairwise_distance_opts, try_pairwise_distance_opts(
+        x1: &Tensor, x2: &Tensor; opts: PairwiseDistanceOpts
+    ) {
+        ops::pairwise_distance::call(x1, x2, opts.p, opts.eps, opts.keepdim)
+    }
+
+    /// Dot product after normalizing the vectors independently.
+    fn cosine_similarity, try_cosine_similarity,
+        cosine_similarity_opts, try_cosine_similarity_opts(
+        x1: &Tensor, x2: &Tensor; opts: CosineSimilarityOpts
+    ) {
+        let dtype = torch2rust_aten::native::type_properties::result_type([x1, x2])?;
+        torch_check!(
+            dtype.is_floating_type(),
+            "expected common dtype to be floating point, yet common dtype is {dtype}"
+        );
+        torch_check!(opts.eps >= 0., "eps must be non-negative, got: {}", opts.eps);
+        let size = torch2rust_aten::expand_utils::infer_size(&x1.sizes(), &x2.sizes())?;
+        let a = cosine_unit(x1, &size, dtype, opts.dim, opts.eps)?;
+        let b = cosine_unit(x2, &size, dtype, opts.dim, opts.eps)?;
+        sum_axis(&a.try_mul(&b)?, opts.dim)
+    }
+
+    /// The hinge on the signed difference between two rankings.
+    fn margin_ranking_loss, try_margin_ranking_loss,
+        margin_ranking_loss_opts, try_margin_ranking_loss_opts(
+        input1: &Tensor, input2: &Tensor, target: &Tensor; opts: MarginRankingLossOpts
+    ) {
+        torch_check!(
+            input1.dim() == input2.dim() && input1.dim() == target.dim(),
+            "margin_ranking_loss : All input tensors should have same dimension but got sizes: input1: torch.Size({:?}), input2: torch.Size({:?}), target: torch.Size({:?}) ",
+            input1.sizes(),
+            input2.sizes(),
+            target.sizes()
+        );
+        let gap = target.try_neg()?.try_mul(&input1.try_sub(input2)?)?.try_add_scalar(opts.margin)?;
+        reduce_loss(ops::clamp_min::call(&gap, 0.into())?, opts.reduction)
+    }
+
+    /// Pull similar pairs together and push dissimilar pairs below the margin.
+    fn cosine_embedding_loss, try_cosine_embedding_loss,
+        cosine_embedding_loss_opts, try_cosine_embedding_loss_opts(
+        input1: &Tensor, input2: &Tensor, target: &Tensor; opts: CosineEmbeddingLossOpts
+    ) {
+        let dim = target.dim();
+        torch_check!(dim <= 1, "0D or 1D target tensor expected, multi-target not supported");
+        torch_check!(
+            input1.dim() == dim + 1 && input2.dim() == dim + 1,
+            "{dim}D target tensor expects {}D input tensors, but found inputs with sizes {:?} and {:?}.",
+            dim + 1,
+            input1.sizes(),
+            input2.sizes()
+        );
+        let mag = |x: &Tensor| sum_axis(&x.try_mul(x)?, dim)?.try_add_scalar(1e-12_f32 as f64);
+        let denom = ops::sqrt::call(&mag(input1)?.try_mul(&mag(input2)?)?)?;
+        let cos = sum_axis(&input1.try_mul(input2)?, dim)?.try_div(&denom)?;
+        let pos = cos.try_neg()?.try_add_scalar(1)?;
+        let neg = ops::clamp_min::call(&cos.try_sub_scalar(opts.margin)?, 0.into())?;
+        let pos = ops::where_scalarother::call(&target.try_eq_scalar(1)?, &pos, 0.into())?;
+        let neg = ops::where_scalarother::call(&target.try_eq_scalar(-1)?, &neg, 0.into())?;
+        reduce_loss(pos.try_add(&neg)?, opts.reduction)
+    }
+
+    /// Margin between the positive and negative distances.
+    fn triplet_margin_loss, try_triplet_margin_loss,
+        triplet_margin_loss_opts, try_triplet_margin_loss_opts(
+        anchor: &Tensor, positive: &Tensor, negative: &Tensor; opts: TripletMarginLossOpts
+    ) {
+        check_triplet(anchor, positive, negative, opts.margin)?;
+        let distance = |x, y| ops::pairwise_distance::call(x, y, opts.p, opts.eps, false);
+        let pos = distance(anchor, positive)?;
+        let neg = distance(anchor, negative)?;
+        let swap = opts.swap.then(|| distance(positive, negative)).transpose()?;
+        try_triplet_reduction(&pos, &neg, swap.as_ref(), opts.margin, opts.reduction)
+    }
+
+    /// Negative log likelihood for a Gaussian prediction.
+    fn gaussian_nll_loss, try_gaussian_nll_loss,
+        gaussian_nll_loss_opts, try_gaussian_nll_loss_opts(
+        input: &Tensor, target: &Tensor, var: &Tensor; opts: GaussianNLLLossOpts
+    ) {
+        torch_check_value!(
+            !ops::any::call(&ops::lt_scalar::call(var, 0.into())?)?.try_item()?.to::<bool>()?,
+            "var has negative entry/entries"
+        );
+        let shape = input.sizes();
+        let dims = var.sizes();
+        let var = if shape == dims {
+            var.shallow_clone()
+        } else if shape.split_last().is_some_and(|(_, s)| s == dims.as_slice()) {
+            ops::unsqueeze::call(var, -1)?
+        } else {
+            let mismatches =
+                shape.iter().zip(&dims).filter(|(a, b)| a != b).map(|(_, b)| *b).sum::<i64>();
+            torch_check_value!(input.dim() == var.dim() && mismatches == 1, "var is of incorrect size");
+            var.shallow_clone()
+        };
+        let var = clamp_copy(&var, opts.eps)?;
+        let scaled = input.try_sub(target)?.try_pow(2)?.try_div(&var)?;
+        let mut loss = var.try_log()?.try_add(&scaled)?.try_mul_scalar(0.5)?;
+        if opts.full {
+            loss = loss.try_add_scalar(0.5 * std::f64::consts::TAU.ln())?;
+        }
+        reduce_loss(loss, opts.reduction)
+    }
+}
+
+pub fn check_triplet(a: &Tensor, p: &Tensor, n: &Tensor, margin: f64) -> Result<()> {
+    check_margin(margin)?;
+    torch_check!(
+        a.dim() == p.dim() && a.dim() == n.dim(),
+        "The anchor, positive, and negative tensors are expected to have the same number of dimensions, but got: anchor {}D, positive {}D, and negative {}D inputs",
+        a.dim(),
+        p.dim(),
+        n.dim()
+    );
+    Ok(())
+}
+
+pub fn try_triplet_reduction(
+    pos: &Tensor,
+    neg: &Tensor,
+    swap: Option<&Tensor>,
+    margin: f64,
+    reduction: Reduction,
+) -> Result<Tensor> {
+    let neg =
+        if let Some(other) = swap { ops::minimum::call(neg, other)? } else { neg.shallow_clone() };
+    let gap = pos.try_add_scalar(margin)?.try_sub(&neg)?;
+    reduce_loss(ops::clamp_min::call(&gap, 0.into())?, reduction)
+}
+
+pub fn check_margin(margin: f64) -> Result<()> {
+    torch_check_value!(margin > 0., "margin must be greater than 0, got {margin}");
+    Ok(())
+}
+
+pub fn try_variance_like(input: &Tensor, value: f64) -> Result<Tensor> {
+    torch_check_value!(value >= 0., "var has negative entry/entries");
+    ops::ones_like::call(input, None, None, None, None, None)?.try_mul_scalar(value)
+}

@@ -47,6 +47,7 @@ pub use modules::conv::{
     ConvTranspose1dOpts, ConvTranspose2d, ConvTranspose2dOpts, ConvTranspose3d,
     ConvTranspose3dOpts, Padding, PaddingMode,
 };
+pub use modules::distance::*;
 pub use modules::dropout::{
     AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,
 };

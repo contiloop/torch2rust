@@ -5,6 +5,10 @@ import pytest
 import torch
 
 CASES = [
+    ("CosineEmbeddingLoss", "cosine_embedding_loss", dict(margin=0.2)),
+    ("MarginRankingLoss", "margin_ranking_loss", dict(margin=0.5)),
+    ("TripletMarginLoss", "triplet_margin_loss", dict(swap=True, p=1.5)),
+    ("GaussianNLLLoss", "gaussian_nll_loss", dict(full=True, eps=0.2)),
     ("BCELoss", "binary_cross_entropy", dict(weight=[0.25, 1.5, 0.5])),
     ("SmoothL1Loss", "smooth_l1_loss", dict(beta=0.25)),
     ("SmoothL1Loss", "smooth_l1_loss", dict(beta=0.0)),
@@ -33,6 +37,14 @@ def evaluate(m, case, reduction, dtype, device, functional):
         opts["weight"] = tensor(opts["weight"])
     opts["reduction"] = reduction
     args = (x, y)
+    if name == "CosineEmbeddingLoss":
+        args = x, y, tensor([1., -1.])
+    if name == "MarginRankingLoss":
+        args = x, y, y * 2 - 1
+    if name == "TripletMarginLoss":
+        args = x, y, y + 0.25
+    if name == "GaussianNLLLoss":
+        args = x, y, tensor([0.1, 0.75]).requires_grad_()
     if functional:
         result = getattr(m.nn.functional, fn)(*args, **opts)
         state = ()
@@ -41,7 +53,7 @@ def evaluate(m, case, reduction, dtype, device, functional):
         result = module(*args)
         state = repr(module), tuple(module.state_dict().items())
     result.backward(m.ones_like(result))
-    return result, x.grad, state
+    return result, x.grad, state, args[-1].grad if name == "GaussianNLLLoss" else None
 
 
 @pytest.mark.parametrize("device,dtype", [("cpu", "float32"), ("cpu", "float64"), ("mps", "float32")])
@@ -74,3 +86,24 @@ def test_loss_errors(fn, opts):
         call(torch)
     with pytest.raises(type(expected.value)):
         call(torch2rust)
+
+
+def distances(m, name, fn, kwargs):
+    x = m.tensor([[0., 0., 0.], [0.01, 0.02, 0.03], [3., -4., 1.]], requires_grad=True)
+    y = m.tensor([[0.5, 0.25, 1.]], requires_grad=True)
+    layer = getattr(m.nn, name)(**kwargs)
+    result = layer(x, y)
+    other = getattr(m.nn.functional, fn)(x, y, **kwargs)
+    result.backward(m.ones_like(result))
+    return result, other, x.grad, y.grad, repr(layer), tuple(layer.state_dict())
+
+
+@pytest.mark.parametrize("name,fn,kwargs", [
+    ("CosineSimilarity", "cosine_similarity", dict(dim=-1, eps=0.125)),
+    ("PairwiseDistance", "pairwise_distance", dict(p=1.5, eps=0.01, keepdim=True)),
+])
+def test_distance(name, fn, kwargs):
+    import torch2rust
+    from opinfo import check_values
+    args = name, fn, kwargs
+    check_values(distances(torch, *args), distances(torch2rust, *args))

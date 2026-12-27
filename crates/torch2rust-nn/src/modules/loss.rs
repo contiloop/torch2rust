@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, GaussianNLLLoss, MultiLabelMarginLoss, CosineEmbeddingLoss, MarginRankingLoss, MultiMarginLoss, TripletMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
+//   partial torch/nn/modules/loss.py (missing: size_average, reduce, NLLLoss2d, MultiLabelMarginLoss, MultiMarginLoss, TripletMarginWithDistanceLoss, CTCLoss)
 //   merged  torch/csrc/api/include/torch/nn/modules/loss.h
 //   merged  torch/csrc/api/include/torch/nn/options/loss.h
 //   merged  torch/csrc/api/src/nn/modules/loss.cpp
 
-//! Losses as modules. Their input is a pair: the output of the model and the target.
+//! Losses as modules. Their inputs are the predictions, targets and optional third tensor.
 
 use super::module::Forward;
 use crate::{Buffer, Module, functional};
@@ -14,13 +14,14 @@ use torch2rust_c10::Result;
 
 /// Defines a loss whose fields other than the buffers are its settings.
 macro_rules! losses {
+    (@tensor $arg:ident) => { &Tensor };
     ($(
         $(#[$doc:meta])*
         $name:ident, $opts:ident {
             buffers { $($(#[$buffer_doc:meta])* $buffer:ident),* }
             settings { $($(#[$setting_doc:meta])* $setting:ident: $ty:ty = $default:expr),* }
         }
-        |$self:ident, $input:ident, $target:ident| $body:expr;
+        |$self:ident, $input:ident, $target:ident $(, $third:ident)?| $body:expr;
     )*) => { $(
         $(#[$doc])*
         #[derive(Debug, Module)]
@@ -58,10 +59,10 @@ macro_rules! losses {
             }
         }
 
-        impl Forward<(&Tensor, &Tensor)> for $name {
+        impl Forward<(&Tensor, &Tensor $(, losses!(@tensor $third))?)> for $name {
             type Output = Tensor;
 
-            fn try_forward(&$self, ($input, $target): (&Tensor, &Tensor)) -> Result<Tensor> {
+            fn try_forward(&$self, ($input, $target $(, $third)?): (&Tensor, &Tensor $(, losses!(@tensor $third))?)) -> Result<Tensor> {
                 $body
             }
         }
@@ -308,5 +309,69 @@ losses! {
             reduction: self.reduction.clone(),
         };
         functional::try_kl_div_opts(input, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::cosine_embedding_loss`].
+    CosineEmbeddingLoss, CosineEmbeddingLossOpts {
+        buffers {}
+        settings { margin: f64 = 0.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input1, input2, target| {
+        let opts = CosineEmbeddingLossOpts {
+            margin: self.margin,
+            reduction: self.reduction,
+        };
+        functional::try_cosine_embedding_loss_opts(input1, input2, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::margin_ranking_loss`].
+    MarginRankingLoss, MarginRankingLossOpts {
+        buffers {}
+        settings { margin: f64 = 0.0, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input1, input2, target| {
+        let opts = MarginRankingLossOpts {
+            margin: self.margin,
+            reduction: self.reduction,
+        };
+        functional::try_margin_ranking_loss_opts(input1, input2, target, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::triplet_margin_loss`].
+    TripletMarginLoss, TripletMarginLossOpts {
+        buffers {}
+        settings { margin: f64 = 1.0, p: f64 = 2.0, eps: f64 = 1e-6, swap: bool = false, reduction: Reduction = Reduction::Mean }
+    }
+    |self, anchor, positive, negative| {
+        let opts = TripletMarginLossOpts {
+            margin: self.margin,
+            p: self.p,
+            eps: self.eps,
+            swap: self.swap,
+            reduction: self.reduction,
+        };
+        functional::try_triplet_margin_loss_opts(anchor, positive, negative, opts)
+    };
+}
+
+losses! {
+    /// See [`functional::gaussian_nll_loss`].
+    GaussianNLLLoss, GaussianNLLLossOpts {
+        buffers {}
+        settings { full: bool = false, eps: f64 = 1e-6, reduction: Reduction = Reduction::Mean }
+    }
+    |self, input, target, var| {
+        let opts = GaussianNLLLossOpts {
+            full: self.full,
+            eps: self.eps,
+            reduction: self.reduction,
+        };
+        functional::try_gaussian_nll_loss_opts(input, target, var, opts)
     };
 }

@@ -178,6 +178,7 @@ pub(super) fn register(
             )?;
         }};
     }
+    register_three(file, base)?;
     add!(BCELoss, weighted);
     add!(MultiLabelSoftMarginLoss, weighted);
     add!(SmoothL1Loss, base);
@@ -205,7 +206,35 @@ pub(in crate::nn) fn bindings() -> Vec<&'static Binding> {
             )
         };
     }
+    macro_rules! triple {
+        ($name:literal, $ty:ident, $args:expr) => {
+            binding!(
+                Torch,
+                $name,
+                || format!("{}({}, {})", $name.to_str().unwrap(), $args, nn::$ty::signature()),
+                three::<nn::$ty, false>,
+                stringify!($ty)
+            )
+        };
+    }
     vec![
+        binding!(
+            Torch,
+            c"cosine_similarity",
+            || signature_with::<nn::CosineSimilarityOpts>("cosine_similarity(Tensor x1, Tensor x2"),
+            cosine,
+            "Cosine similarity along dim."
+        ),
+        binding!(
+            Torch,
+            c"gaussian_nll_loss",
+            || signature_with::<nn::GaussianNLLLossOpts>(&format!("gaussian_nll_loss({GAUSSIAN}")),
+            gaussian::<false>,
+            "Gaussian negative log likelihood."
+        ),
+        triple!(c"cosine_embedding_loss", CosineEmbeddingLoss, RANK),
+        triple!(c"margin_ranking_loss", MarginRankingLoss, RANK),
+        triple!(c"triplet_margin_loss", TripletMarginLoss, TRIPLET),
         loss_fn!(c"binary_cross_entropy", BCELoss),
         loss_fn!(c"multilabel_soft_margin_loss", MultiLabelSoftMarginLoss),
         loss_fn!(c"smooth_l1_loss", SmoothL1Loss),
@@ -224,4 +253,162 @@ pub(in crate::nn) fn bindings() -> Vec<&'static Binding> {
             "Huber loss with optional weights."
         ),
     ]
+}
+
+fields! {
+    PairwiseDistance { norm, eps, keepdim }
+    CosineSimilarity { dim, eps }
+    CosineEmbeddingLoss { margin, reduction }
+    MarginRankingLoss { margin, reduction }
+    TripletMarginLoss { margin, p, eps, swap, reduction }
+    GaussianNLLLoss { full, eps, reduction }
+}
+
+options! {
+    nn::PairwiseDistanceOpts { p, eps, keepdim }
+    nn::CosineSimilarityOpts { dim, eps }
+    nn::GaussianNLLLossOpts { full, eps, reduction }
+}
+
+pub(super) fn distances(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> {
+    macro_rules! add_distance {
+        ($ty:ident, $opts:ident, $doc:literal) => {{
+            let methods = vec![
+                binding!(
+                    Class,
+                    c"__init__",
+                    || signature_with::<nn::$opts>("__init__("),
+                    |r| {
+                        let opts = nn::$opts::read(r, 0)?;
+                        finish(r, move || Ok(nn::$ty::new_opts(opts)))
+                    },
+                    ""
+                ),
+                binding!(
+                    Class,
+                    c"forward",
+                    ["forward(Tensor x1, Tensor x2)"],
+                    forward_loss::<nn::$ty>
+                ),
+            ];
+            file.add(stringify!($ty), module, $doc, methods)?;
+        }};
+    }
+    add_distance!(PairwiseDistance, PairwiseDistanceOpts, "Distance along the last dimension.");
+    add_distance!(CosineSimilarity, CosineSimilarityOpts, "Cosine of the angle between vectors.");
+    Ok(())
+}
+
+fn cosine<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (a, b) = (r.tensor(0)?, r.tensor(1)?);
+    let opts = nn::CosineSimilarityOpts::read(r, 2)?;
+    r.call(|| functional::try_cosine_similarity_opts(&a, &b, opts))
+}
+
+macro_rules! margin_args {
+    ($ty:ident, $opts:ident) => {
+        impl LossArgs for nn::$ty {
+            fn signature() -> String {
+                format!(
+                    "double margin={}, {}",
+                    default_of(nn::$opts::default().margin),
+                    legacy_signature()
+                )
+            }
+            fn read(r: &PythonArgs, i: usize) -> PyResult<Self> {
+                Ok(Self { margin: r.get(i)?, reduction: legacy(r, i + 1)? })
+            }
+        }
+    };
+}
+margin_args!(CosineEmbeddingLoss, CosineEmbeddingLossOpts);
+margin_args!(MarginRankingLoss, MarginRankingLossOpts);
+
+impl LossArgs for nn::TripletMarginLoss {
+    fn signature() -> String {
+        let opts = nn::TripletMarginLossOpts::default();
+        format!(
+            "double margin={}, double p={}, double eps={}, bool swap={}, {}",
+            default_of(opts.margin),
+            default_of(opts.p),
+            default_of(opts.eps),
+            default_of(opts.swap),
+            legacy_signature()
+        )
+    }
+
+    fn read(r: &PythonArgs, i: usize) -> PyResult<Self> {
+        let margin = r.get(i)?;
+        without_gil(r.py(), || functional::check_margin(margin))?;
+        Ok(Self {
+            margin,
+            p: r.get(i + 1)?,
+            eps: r.get(i + 2)?,
+            swap: r.get(i + 3)?,
+            reduction: legacy(r, i + 4)?,
+        })
+    }
+}
+
+impl LossArgs for nn::GaussianNLLLoss {
+    fn signature() -> String {
+        let opts = signature_with::<nn::GaussianNLLLossOpts>("(");
+        format!("*, {}", &opts[1..opts.len() - 1])
+    }
+
+    fn read(r: &PythonArgs, i: usize) -> PyResult<Self> {
+        Ok(Self::new_opts(nn::GaussianNLLLossOpts::read(r, i)?))
+    }
+}
+
+fn three<'py, L, const MODULE_CALL: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>>
+where
+    L: LossArgs + Sync + for<'a> Forward<(&'a Tensor, &'a Tensor, &'a Tensor), Output = Tensor>,
+{
+    let layer = if MODULE_CALL { L::load(r.self_object())? } else { L::read(r, 3)? };
+    let (a, b, c) = (r.tensor(0)?, r.tensor(1)?, r.tensor(2)?);
+    r.call(|| layer.try_forward((&a, &b, &c)))
+}
+
+fn gaussian<'py, const MODULE_CALL: bool>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = if MODULE_CALL {
+        nn::GaussianNLLLoss::load(r.self_object())?
+    } else {
+        nn::GaussianNLLLoss::read(r, 3)?
+    };
+    let (x, y) = (r.tensor(0)?, r.tensor(1)?);
+    let var = r.object(2).unwrap();
+    if let Some(v) = as_tensor(&var) {
+        r.call(|| layer.try_forward((&x, &y, v)))
+    } else {
+        let value = var.extract::<f64>()?;
+        r.call(|| layer.try_forward((&x, &y, &functional::try_variance_like(&x, value)?)))
+    }
+}
+
+const RANK: &str = "Tensor input1, Tensor input2, Tensor target";
+const TRIPLET: &str = "Tensor anchor, Tensor positive, Tensor negative";
+const GAUSSIAN: &str = "Tensor input, Tensor target, PyObject* var";
+
+fn register_three(file: &File<'_, '_>, base: &Bound<'_, PyType>) -> PyResult<()> {
+    macro_rules! add {
+        ($ty:ident, $args:expr, $forward:expr) => {{
+            let methods = vec![
+                binding!(
+                    Class,
+                    c"__init__",
+                    || format!("__init__({})", nn::$ty::signature()),
+                    construct::<nn::$ty>,
+                    ""
+                ),
+                binding!(Class, c"forward", || format!("forward({})", $args), $forward, ""),
+            ];
+            file.add(stringify!($ty), base, stringify!($ty), methods)?;
+        }};
+    }
+    add!(CosineEmbeddingLoss, RANK, three::<nn::CosineEmbeddingLoss, true>);
+    add!(MarginRankingLoss, RANK, three::<nn::MarginRankingLoss, true>);
+    add!(TripletMarginLoss, TRIPLET, three::<nn::TripletMarginLoss, true>);
+    add!(GaussianNLLLoss, GAUSSIAN, gaussian::<true>);
+    Ok(())
 }

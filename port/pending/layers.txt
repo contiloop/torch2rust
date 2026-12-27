@@ -158,7 +158,6 @@ torch.celu
 torch.celu_
 torch.channel_shuffle
 torch.cosine_embedding_loss
-torch.cosine_similarity
 torch.ctc_loss
 torch.cudnn_batch_norm
 torch.embedding_bag
@@ -196,12 +195,10 @@ torch.nn.functional.SwizzleType
 torch.nn.functional.Tensor
 torch.nn.functional.assert_int_or_pair
 torch.nn.functional.celu
-torch.nn.functional.cosine_embedding_loss
 torch.nn.functional.ctc_loss
 torch.nn.functional.elu
 torch.nn.functional.elu_
 torch.nn.functional.embedding_bag
-torch.nn.functional.gaussian_nll_loss
 torch.nn.functional.glu
 torch.nn.functional.gumbel_softmax
 torch.nn.functional.hardsigmoid
@@ -211,7 +208,6 @@ torch.nn.functional.hardtanh_
 torch.nn.functional.instance_norm
 torch.nn.functional.local_response_norm
 torch.nn.functional.logsigmoid
-torch.nn.functional.margin_ranking_loss
 torch.nn.functional.mish
 torch.nn.functional.multi_margin_loss
 torch.nn.functional.multilabel_margin_loss
@@ -227,7 +223,6 @@ torch.nn.functional.sparse_support_notes
 torch.nn.functional.tanhshrink
 torch.nn.functional.tf32_notes
 torch.nn.functional.threshold
-torch.nn.functional.triplet_margin_loss
 torch.nn.functional.triplet_margin_with_distance_loss
 torch.nn.grad
 torch.nn.modules.activation.CELU
@@ -269,7 +264,6 @@ torch.nn.modules.container.Container
 torch.nn.modules.container.Module
 torch.nn.modules.container.Parameter
 torch.nn.modules.container.ParameterDict
-torch.nn.modules.distance
 torch.nn.modules.flatten.Module
 torch.nn.modules.flatten.Tensor
 torch.nn.modules.flatten.Unflatten
@@ -281,13 +275,9 @@ torch.nn.modules.linear.Module
 torch.nn.modules.linear.Parameter
 torch.nn.modules.linear.Tensor
 torch.nn.modules.loss.CTCLoss
-torch.nn.modules.loss.CosineEmbeddingLoss
-torch.nn.modules.loss.GaussianNLLLoss
-torch.nn.modules.loss.MarginRankingLoss
 torch.nn.modules.loss.MultiLabelMarginLoss
 torch.nn.modules.loss.MultiMarginLoss
 torch.nn.modules.loss.NLLLoss2d
-torch.nn.modules.loss.TripletMarginLoss
 torch.nn.modules.loss.TripletMarginWithDistanceLoss
 torch.nn.modules.module.Buffer
 torch.nn.modules.module.Module.T_destination

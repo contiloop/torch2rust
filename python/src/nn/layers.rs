@@ -1120,6 +1120,7 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     file("flatten").add("Flatten", module, doc, methods)?;
 
     activations(&file("activation"), module)?;
+    loss::distances(&file("distance"), module)?;
     losses(&file("loss"), module)
 }
 
