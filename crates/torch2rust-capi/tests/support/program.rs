@@ -91,9 +91,18 @@ pub fn check_with(name: &str, arguments: &[&str], look: impl Fn(&Folder)) -> Str
         check_leaks(&search_leaks(&|| command(&["leaks", "--atExit", "--"]), &report));
     }
     let output = printed.remove(0);
-    // Only the default handler writes to stderr.
+    // The default handler writes to stderr. Starting CUDA also announces its experimental status.
     let text = String::from_utf8_lossy(&output.stderr);
     let mut lines = text.lines().filter(|line| !line.contains("Sanitizer failed to allocate"));
+    if name == "mnist_steps" && arguments.first() == Some(&"cuda") {
+        let warning = concat!(
+            "warning: The device 'cuda' of torch2rust is an experiment. Its hardware tests are incomplete on NVIDIA ",
+            "GPUs, so results can be wrong. Please report what you find: ",
+            env!("CARGO_PKG_REPOSITORY"),
+            "/issues"
+        );
+        assert_eq!(lines.next(), Some(warning), "{name}");
+    }
     if name == "warnings" {
         assert!(lines.next().unwrap().starts_with("UserWarning: std(): degrees of freedom"));
     }

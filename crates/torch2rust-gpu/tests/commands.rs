@@ -161,7 +161,8 @@ fn index_put_accepts_cpu_indices_and_a_cpu_scalar() {
 #[test]
 fn empty_mps_operations_follow_their_device_rules() {
     let Some(_turn) = turn() else { return };
-    if !common::has_gpu() {
+    if !torch2rust_gpu::mps::is_available() {
+        println!("skipped, requires MPS");
         return;
     }
     let x = numbers(&[0, 2], common::MPS);
