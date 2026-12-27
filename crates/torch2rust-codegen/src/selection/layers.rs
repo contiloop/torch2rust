@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+instance_norm rms_norm batch_norm_backward_elemt
+batch_norm_backward_reduce batch_norm_elemt batch_norm_gather_stats
+batch_norm_gather_stats_with_counts batch_norm_stats batch_norm_update_stats
+cudnn_batch_norm
 nll_loss cross_entropy_loss mse_loss binary_cross_entropy_with_logits l1_loss batch_norm
 native_batch_norm layer_norm native_layer_norm group_norm embedding embedding_renorm_ scaled_dot_product_attention
 one_hot embedding_bag ctc_loss cosine_similarity cosine_embedding_loss hinge_embedding_loss
@@ -17,6 +21,9 @@ binary_cross_entropy binary_cross_entropy_backward smooth_l1_loss smooth_l1_loss
 soft_margin_loss soft_margin_loss_backward
 multi_margin_loss multi_margin_loss_backward multilabel_margin_loss multilabel_margin_loss_forward multilabel_margin_loss_backward
 _embedding_bag _embedding_bag_forward_only _embedding_bag_backward _embedding_bag_dense_backward _embedding_bag_per_sample_weights_backward
+_batch_norm_impl_index_backward _batch_norm_no_update _batch_norm_with_update
+_fused_rms_norm _fused_rms_norm_backward _native_batch_norm_legit
+_native_batch_norm_legit_no_training batch_norm_backward cudnn_batch_norm_backward
 _batch_norm_impl_index native_group_norm embedding_dense_backward nll_loss_forward nll_loss_nd
 nll_loss2d nll_loss2d_forward _scaled_dot_product_attention_math
 _scaled_dot_product_flash_attention_for_cpu _scaled_dot_product_efficient_attention
@@ -27,4 +34,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (37, 46, 0);
+pub const COUNTS: (usize, usize, usize) = (47, 58, 0);

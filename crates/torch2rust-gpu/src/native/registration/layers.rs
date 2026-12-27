@@ -45,6 +45,26 @@ kernel_family! { layers
         _transform_bias_rescale_qkv: attention::transform_bias_rescale_qkv,
         _fused_sdp_choice: attention::fused_sdp_choice,
         channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle,
+        _native_batch_norm_legit: torch2rust_aten::native::norm_ops::legit,
+        _native_batch_norm_legit_out: torch2rust_aten::native::norm_ops::legit_out,
+        _native_batch_norm_legit_no_stats: torch2rust_aten::native::norm_ops::no_stats,
+        _native_batch_norm_legit_no_stats_out: torch2rust_aten::native::norm_ops::no_stats_out,
+        batch_norm_update_stats: torch2rust_aten::native::norm_ops::update_stats,
+        _batch_norm_with_update: torch2rust_aten::native::norm_ops::with_update,
+        _batch_norm_with_update_out: torch2rust_aten::native::norm_ops::with_update_out,
+        batch_norm_backward: torch2rust_aten::native::norm_ops::backward,
+        _fused_rms_norm: torch2rust_aten::native::norm_ops::_fused_rms_norm,
+        _fused_rms_norm_backward: torch2rust_aten::native::norm_ops::rms_backward,
+        batch_norm_stats: torch2rust_aten::native::norm_ops::stats,
+        batch_norm_elemt: torch2rust_aten::native::norm_ops::elemt,
+        batch_norm_elemt_out: torch2rust_aten::native::norm_ops::elemt_out,
+        batch_norm_gather_stats: torch2rust_aten::native::norm_ops::gather,
+        batch_norm_gather_stats_with_counts: torch2rust_aten::native::norm_ops::gather_counts,
+        batch_norm_backward_reduce: torch2rust_aten::native::norm_ops::backward_reduce,
+        batch_norm_backward_elemt: torch2rust_aten::native::norm_ops::backward_elemt,
+        cudnn_batch_norm: torch2rust_aten::native::norm_ops::cudnn,
+        cudnn_batch_norm_out: torch2rust_aten::native::norm_ops::cudnn_out,
+        cudnn_batch_norm_backward: torch2rust_aten::native::norm_ops::cudnn_backward,
         mse_loss_backward: aten::loss::mse_loss_backward,
         mse_loss_backward_grad_input: |grad_output, self_, target, reduction, grad_input| {
             aten::loss::mse_loss_backward_out(
@@ -186,7 +206,7 @@ kernel_family! { layers
             )
         },
         native_group_norm: |input, weight, bias, n, c, hxw, group, eps| {
-            let kernel = normalization::norm_kernel;
+            let kernel = normalization::norm_kernel::<true>;
             aten::group_norm::native_group_norm(input, weight, bias, n, c, hxw, group, eps, kernel)
         },
         native_group_norm_backward: |grad, input, mean, rstd, weight, n, c, hxw, group, mask| {
@@ -205,7 +225,7 @@ kernel_family! { layers
             )
         },
         native_layer_norm: |input, shape, weight, bias, eps| {
-            let kernel = normalization::norm_kernel;
+            let kernel = normalization::norm_kernel::<false>;
             aten::layer_norm::native_layer_norm(input, shape, weight, bias, eps, kernel)
         },
         native_layer_norm_backward: |grad, input, shape, mean, rstd, weight, bias, mask| {

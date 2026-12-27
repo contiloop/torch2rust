@@ -24,6 +24,8 @@ pub mod cuda_ctc;
 pub mod loss_nll;
 #[path = "../LossNLL2d.rs"]
 pub mod loss_nll2d;
+#[path = "../norm_ops.rs"]
+pub mod norm_ops;
 #[path = "../Normalization.rs"]
 pub mod normalization;
 #[path = "../Onehot.rs"]

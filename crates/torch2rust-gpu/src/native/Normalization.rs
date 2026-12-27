@@ -2,7 +2,7 @@
 // Ported from PyTorch v2.12.1:
 //   replaced aten/src/ATen/native/mps/operations/Normalization.mm
 //   replaced aten/src/ATen/native/mps/kernels/LayerNorm.metal
-//   partial aten/src/ATen/native/cuda/Normalization.cu (missing: batch_norm_stats, batch_norm_elemt and the others for several GPUs)
+//   replaced aten/src/ATen/native/cuda/Normalization.cu
 //   replaced aten/src/ATen/native/cuda/layer_norm_kernel.cu
 //   replaced aten/src/ATen/native/cuda/group_norm_kernel.cu
 //   replaced aten/src/ATen/native/mps/operations/SoftMax.mm
@@ -1256,6 +1256,15 @@ struct RowKind {
 }
 
 #[cube]
+fn normalized_value<F: Float>(x: F, near: F, rest: F, scale: F, #[comptime] elem: Elem) -> F {
+    if comptime!(elem == Elem::F32) {
+        (x - near - rest) * scale
+    } else {
+        (x - saved::<F>(near + rest, elem)) * saved::<F>(scale, elem)
+    }
+}
+
+#[cube]
 fn saved<F: Float>(value: F, #[comptime] elem: Elem) -> F {
     if comptime!(elem == Elem::F16) {
         F::cast_from(torch2rust_c10::f16::cast_from(value))
@@ -1368,7 +1377,8 @@ fn normalize_short_row<F: Float>(
         for i in 0..kind.kept {
             if exist[i as usize] {
                 let element = lane + i * kind.units;
-                let mut value = (values[i as usize] - near - rest) * scale;
+                let mut value =
+                    normalized_value::<F>(values[i as usize], near, rest, scale, kind.intermediate);
                 let channel = channel_of(row, element, group, channels, hxw);
                 if comptime![kind.has_weight] {
                     value *= weight[channel as usize];
@@ -1492,7 +1502,8 @@ fn normalize_row<F: Float>(
 
     let mut i = UNIT_POS;
     while i < length {
-        let mut value = (x[(start + i) as usize] - near - rest) * scale;
+        let mut value =
+            normalized_value::<F>(x[(start + i) as usize], near, rest, scale, kind.intermediate);
         let channel = channel_of(row, i, group, channels, hxw);
         if comptime![kind.has_weight] {
             value *= weight[channel as usize];
@@ -1833,7 +1844,7 @@ fn check_input(input: &Tensor) -> Result<Elem> {
 }
 
 /// `native_layer_norm` and `native_group_norm`.
-pub(crate) fn norm_kernel(
+pub(crate) fn norm_kernel<const GROUP: bool>(
     inputs: &NormInputs,
     out: &Tensor,
     mean: &Tensor,
@@ -1842,17 +1853,41 @@ pub(crate) fn norm_kernel(
     if inputs.input.dtype().is_reduced_floating_type() {
         use super::opmath::{self, Outputs};
         let mut outputs = Outputs::default();
-        norm_kernel(&NormInputs {
-            input: &opmath::input(inputs.input)?,
-            weight: opmath::optional(inputs.weight)?.as_ref(),
-            bias: opmath::optional(inputs.bias)?.as_ref(),
-            ..*inputs
-        }, &outputs.output(out)?, &outputs.output(mean)?, &outputs.output(rstd)?)?;
+        // CUDA group norm reads statistics back from the saved tensors.
+        // Layer norm instead keeps its full-precision reduction in registers.
+        let intermediate = if GROUP && inputs.input.device().is_cuda() {
+            Elem::real(mean.dtype(), "native_group_norm")?
+        } else {
+            Elem::F32
+        };
+        norm_forward_float(
+            &NormInputs {
+                input: &opmath::input(inputs.input)?,
+                weight: opmath::optional(inputs.weight)?.as_ref(),
+                bias: opmath::optional(inputs.bias)?.as_ref(),
+                ..*inputs
+            },
+            &outputs.output(out)?,
+            &outputs.output(mean)?,
+            &outputs.output(rstd)?,
+            intermediate,
+        )?;
         return outputs.finish();
     }
+    norm_forward_float(inputs, out, mean, rstd, Elem::F32)
+}
+
+fn norm_forward_float(
+    inputs: &NormInputs,
+    out: &Tensor,
+    mean: &Tensor,
+    rstd: &Tensor,
+    intermediate: Elem,
+) -> Result<()> {
     let NormInputs { input, weight, bias, groups, eps } = inputs;
     let elem = check_input(input)?;
-    let kind = RowKind::new(elem, groups, weight.is_some(), bias.is_some());
+    let mut kind = RowKind::new(elem, groups, weight.is_some(), bias.is_some());
+    kind.intermediate = intermediate;
     let kernel = Normalize::Forward(kind);
     // A missing operand is the input again, which the kernel does not read then.
     let read = [input, weight.unwrap_or(input), bias.unwrap_or(input)];

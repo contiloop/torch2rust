@@ -35,6 +35,14 @@ kernel_family! { layers
         _fused_sdp_choice: attention::fused_sdp_choice,
         channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle,
         native_channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle_cpu,
+        _native_batch_norm_legit: torch2rust_aten::native::norm_ops::legit,
+        _native_batch_norm_legit_out: torch2rust_aten::native::norm_ops::legit_out,
+        _native_batch_norm_legit_no_stats: torch2rust_aten::native::norm_ops::no_stats,
+        _native_batch_norm_legit_no_stats_out: torch2rust_aten::native::norm_ops::no_stats_out,
+        batch_norm_update_stats: torch2rust_aten::native::norm_ops::update_stats,
+        _batch_norm_with_update: torch2rust_aten::native::norm_ops::with_update,
+        _batch_norm_with_update_out: torch2rust_aten::native::norm_ops::with_update_out,
+        batch_norm_backward: torch2rust_aten::native::norm_ops::backward,
         native_batch_norm: |x, weight, bias, mean, var, training, momentum, eps| {
             let kernel = batch_norm_kernel;
             normalization::native_batch_norm(

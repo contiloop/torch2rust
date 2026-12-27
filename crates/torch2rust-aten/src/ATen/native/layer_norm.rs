@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/layer_norm.cpp (missing: rms_norm)
-//   partial aten/src/ATen/native/layer_norm.h (missing: _check_rms_norm_inputs_symint, rms_norm)
+//   ported aten/src/ATen/native/layer_norm.cpp
+//   ported aten/src/ATen/native/layer_norm.h
 
 //! Normalization over the last dimensions. Its kernels are those of [`super::group_norm`], for one group
 //! of `N` channels.

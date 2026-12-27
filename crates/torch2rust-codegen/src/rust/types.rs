@@ -194,7 +194,8 @@ pub fn return_type(func: &FunctionSchema) -> Ty {
     if func.name.name.to_string() == "_native_multi_head_attention" {
         return Ty::Tuple(vec![Ty::Tensor, Ty::Tensor.optional()]);
     }
-    let is_masked = has_output_mask(func);
+    // This CUDA primitive uses three separate booleans to select four results.
+    let is_masked = has_output_mask(func) || func.name.name.base == "batch_norm_backward_reduce";
     let ty = |r: &Return| {
         let ty = Ty::from_schema(&r.type_);
         if is_masked && ty == Ty::Tensor { ty.optional() } else { ty }

@@ -96,6 +96,8 @@ def batch_norms():
         grad = T(size, kind, R.choice([layout, "contiguous"]))
         yield call("native_batch_norm_backward", "cpu", grad_out=grad, **inputs, **saved, train=training, eps=settings["eps"], output_mask=mask)
 
+    yield from norm_variants()
+
 
 @with_own_numbers(15)
 def normalizations():
@@ -354,3 +356,34 @@ def native_encoder():
                        mask=T([2, 3], "bool", value=[0, 0, 1, 0, 1, 1]), mask_type=1)
         for variant in [dict(src=data(2, 0, 4)), dict(num_heads=3), dict(qkv_weight=data(10, 4))]:
             yield call("_transformer_encoder_layer_fwd", "cpu", **(args | variant), norm_first=False, use_gelu=True)
+
+
+def norm_variants():
+    for dtype in ("float32", "float64"):
+        x = T([2, 3, 4], dtype)
+        w = T([3], dtype)
+        v = T([3], dtype, value=[1., 2., 3.])
+        rms = dict(input=x, normalized_shape=[4], weight=T([4], dtype), eps=1e-5)
+        yield call("rms_norm", "cpu", **rms)
+        yield call("_fused_rms_norm", "cpu", **rms)
+        opts = dict(input=x, weight=w, bias=T([3], dtype), momentum=0.125, eps=1e-5)
+        stats = dict(running_mean=T([3], dtype), running_var=v)
+        changes = {"changes": ["running_mean", "running_var"]}
+        yield call("batch_norm_update_stats", "cpu", input=x, **stats, momentum=0.125) | changes
+        outs = dict(out=T([2, 3, 4], dtype), save_mean=T([3], dtype), save_invstd=T([3], dtype))
+        yield call("_native_batch_norm_legit.out", "cpu", **opts, **stats, training=True, **outs) | changes
+        yield call("_native_batch_norm_legit.no_stats_out", "cpu", **opts, training=True, **outs)
+        yield call("_batch_norm_with_update.out", "cpu", **opts, **stats, **outs,
+                   reserve=T([0], "uint8")) | changes
+        yield call("_native_batch_norm_legit.no_stats", "cpu", **opts, training=True)
+        yield call("_native_batch_norm_legit_no_training", "cpu", **opts, **stats)
+        yield call("_batch_norm_no_update", "cpu", **opts, **stats)
+        yield call("_batch_norm_with_update", "cpu", **opts, **stats) | changes
+        for training in (False, True):
+            yield call("_native_batch_norm_legit", "cpu", **opts, **stats, training=training) | changes
+            yield call("instance_norm", "cpu", **opts, **stats, use_input_stats=training, cudnn_enabled=False) | changes
+            args = dict(input=x, weight=w, **stats, save_mean=w, eps=1e-5, output_mask=[True] * 3)
+            yield call("batch_norm_backward", "cpu", **args, grad_out=x, update=training,
+                       save_var=v, reserve=T([0], "uint8"))
+            yield call("_batch_norm_impl_index_backward", "cpu", **args, impl_index=0, grad_output=x,
+                       train=training, save_var_transform=v, reservedSpace=T([0], "uint8"))
