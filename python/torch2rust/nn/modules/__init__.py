@@ -108,7 +108,7 @@ from .pooling import (
     MaxUnpool3d,
 
 )
-from .sparse import Embedding
+from .sparse import Embedding, EmbeddingBag
 from .transformer import (
     Transformer,
     TransformerDecoder,

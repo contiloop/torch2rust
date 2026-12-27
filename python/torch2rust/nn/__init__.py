@@ -84,6 +84,7 @@ from .modules import (
     FeatureAlphaDropout,
 
     Embedding,
+    EmbeddingBag,
     Flatten,
     CELU,
     ELU,

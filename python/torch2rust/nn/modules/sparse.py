@@ -2,7 +2,7 @@
 """Tables of vectors."""
 
 from ... import _C
-from ..._C._modules import Embedding
+from ..._C._modules import Embedding, EmbeddingBag
 
 
 def __getattr__(name):

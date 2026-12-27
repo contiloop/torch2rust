@@ -47,6 +47,7 @@ fn bindings() -> Vec<&'static Binding> {
         random_bindings(),
         convolution_bindings(),
         layers_bindings(),
+        super::layers::embedding_bag::bindings(),
         super::layers::loss::bindings(),
         shapes_bindings(),
         linalg_bindings(),

@@ -187,7 +187,6 @@ torch.nn.functional.ScalingType
 torch.nn.functional.SwizzleType
 torch.nn.functional.Tensor
 torch.nn.functional.assert_int_or_pair
-torch.nn.functional.embedding_bag
 torch.nn.functional.reproducibility_notes
 torch.nn.functional.sparse_support_notes
 torch.nn.functional.tf32_notes
@@ -236,7 +235,6 @@ torch.nn.modules.rnn.RNNBase.permute_hidden
 torch.nn.modules.rnn.RNNBase.reset_parameters
 torch.nn.modules.rnn.RNNCellBase.reset_parameters
 torch.nn.modules.rnn.apply_permutation
-torch.nn.modules.sparse.EmbeddingBag
 torch.nn.modules.sparse.Module
 torch.nn.modules.sparse.Parameter
 torch.nn.modules.sparse.Tensor

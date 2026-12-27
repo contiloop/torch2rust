@@ -11,6 +11,7 @@ pub mod container;
 pub mod conv;
 pub mod distance;
 pub mod dropout;
+pub mod embedding_bag;
 pub mod flatten;
 pub mod instancenorm;
 pub mod linear;

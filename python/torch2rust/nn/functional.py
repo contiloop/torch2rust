@@ -69,6 +69,7 @@ from .._C._nn_functional import (
     alpha_dropout,
     feature_alpha_dropout,
     embedding,
+    embedding_bag,
     group_norm,
     grouped_mm,
     interpolate,

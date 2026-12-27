@@ -58,6 +58,7 @@ pub use modules::distance::*;
 pub use modules::dropout::{
     AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,
 };
+pub use modules::embedding_bag::*;
 pub use modules::flatten::{Flatten, FlattenOpts};
 pub use modules::instancenorm::{InstanceNorm1d, InstanceNorm2d, InstanceNorm3d, InstanceNormOpts};
 pub use modules::linear::{Identity, Linear, LinearOpts};

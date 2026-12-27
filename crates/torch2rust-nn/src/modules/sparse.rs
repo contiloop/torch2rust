@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/sparse.py (missing: sparse gradients, EmbeddingBag)
-//   partial torch/csrc/api/include/torch/nn/modules/embedding.h (missing: EmbeddingBag)
-//   partial torch/csrc/api/include/torch/nn/options/embedding.h (missing: EmbeddingBag)
-//   partial torch/csrc/api/src/nn/modules/embedding.cpp (missing: EmbeddingBag)
+//   partial torch/nn/modules/sparse.py (missing: sparse gradients)
+//   merged  torch/csrc/api/include/torch/nn/modules/embedding.h
+//   merged  torch/csrc/api/include/torch/nn/options/embedding.h
+//   merged  torch/csrc/api/src/nn/modules/embedding.cpp
 //   merged  torch/csrc/api/src/nn/options/embedding.cpp
 
 //! Tables of vectors.

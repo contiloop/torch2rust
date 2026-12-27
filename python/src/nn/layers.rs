@@ -1082,6 +1082,9 @@ impl<'py> File<'_, 'py> {
     }
 }
 
+#[path = "embedding_bag.rs"]
+pub(super) mod embedding_bag;
+
 #[path = "loss.rs"]
 pub(super) mod loss;
 #[path = "activation.rs"]
@@ -1469,6 +1472,7 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let function = function.function(py, "torch2rust.nn.modules.sparse")?;
     let method = crate::utils::disable_torch_function::class_method(py, function)?;
     embedding.setattr("from_pretrained", method)?;
+    embedding_bag::register(&file("sparse"), module)?;
 
     let dropout = file("dropout");
     let base = dropout.add("_DropoutNd", module, "What all dropouts are.\n", Vec::new())?;

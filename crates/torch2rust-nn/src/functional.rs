@@ -8,7 +8,7 @@
 //   merged  torch/csrc/api/include/torch/nn/functional/conv.h
 //   merged  torch/csrc/api/include/torch/nn/functional/distance.h
 //   merged  torch/csrc/api/include/torch/nn/functional/dropout.h
-//   partial torch/csrc/api/include/torch/nn/functional/embedding.h (missing: one_hot, embedding_bag)
+//   merged  torch/csrc/api/include/torch/nn/functional/embedding.h
 //   merged  torch/csrc/api/include/torch/nn/functional/linear.h
 //   merged  torch/csrc/api/include/torch/nn/functional/loss.h
 //   merged  torch/csrc/api/include/torch/nn/functional/normalization.h
@@ -73,6 +73,7 @@ include!("functional/linalg.rs");
 include!("functional/fft.rs");
 include!("functional/convolution.rs");
 include!("functional/layers.rs");
+include!("functional/embedding_bag.rs");
 include!("functional/loss.rs");
 mod ctc;
 pub use ctc::*;
