@@ -149,6 +149,10 @@ fn the_gradient_of_attention_can_be_differentiated() {
 tests! { losses LOSSES, normalizations NORMALIZATIONS, transformers TRANSFORMERS }
 
 pub(super) const NOT_CHECKED: &[&str] = &[
+    // The CUDA-only wrappers save the gradient computed by the checked CTC
+    // recurrence. gpu.rs tests both nodes against PyTorch on NVIDIA.
+    "CudnnCtcLossBackward0",
+    "CudnnCtcLossBackward1",
     // See `the_kernel_of_attention`.
     "ScaledDotProductFlashAttentionForCpuBackward0",
     // Only GPUs use it. `gpu.rs` compares its gradients with PyTorch.

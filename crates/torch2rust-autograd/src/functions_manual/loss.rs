@@ -133,3 +133,19 @@ pub fn soft_margin_loss_double_backward_grad_output(
 ) -> Result<Tensor> {
     loss_grad_output(g, go, r, |v| ops::soft_margin_loss_backward::call(v, x, y, r))
 }
+
+/// The CUDA CTC operator has already computed the gradient for each batch item.
+pub fn _cudnn_ctc_loss_backward(
+    grad: &Tensor,
+    loss: &Tensor,
+    raw: &Tensor,
+    zero_infinity: bool,
+) -> Result<Tensor> {
+    let column = |t: &Tensor| ops::unsqueeze::call(&ops::unsqueeze::call(t, 0)?, 2);
+    let scaled = raw.try_mul(&column(grad)?)?;
+    if zero_infinity {
+        ops::where_scalarself::call(&column(loss)?.try_eq_scalar(0)?, 0.into(), &scaled)
+    } else {
+        Ok(scaled)
+    }
+}

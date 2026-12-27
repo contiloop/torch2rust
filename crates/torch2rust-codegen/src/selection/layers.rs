@@ -12,7 +12,7 @@ _native_multi_head_attention _transform_bias_rescale_qkv
 _transformer_encoder_layer_fwd
 ";
 pub const INTERNAL_OPERATORS: &str = "
-_ctc_loss _ctc_loss_backward
+_ctc_loss _ctc_loss_backward _cudnn_ctc_loss _use_cudnn_ctc_loss
 binary_cross_entropy binary_cross_entropy_backward smooth_l1_loss smooth_l1_loss_backward huber_loss huber_loss_backward
 soft_margin_loss soft_margin_loss_backward
 multi_margin_loss multi_margin_loss_backward multilabel_margin_loss multilabel_margin_loss_forward multilabel_margin_loss_backward

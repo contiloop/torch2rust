@@ -358,3 +358,40 @@ fn native_dropout_returns_the_mask_used_in_backward() {
     assert_eq!(y.detach().to_vec::<f32>(), expected);
     assert_eq!(x.grad().unwrap().to_vec::<f32>(), expected);
 }
+
+#[test]
+fn cuda_ctc_costs_and_saved_gradients() {
+    use torch2rust_parity::tensors::tensor;
+    let Some(_turn) = turn() else { return };
+    let device = Gpu.device();
+    if !device.is_cuda() {
+        println!("skipped: CUDA CTC requires an NVIDIA device");
+        return;
+    }
+    let tol = Tolerance::gpu("float32");
+    let times = Tensor::from_slice(&[4i32, 4], [2]);
+    let sizes = Tensor::from_slice(&[2i32, 2], [2]);
+    for case in Suite::load("cuda_ctc").cases {
+        let x = tensor(&case.inputs["x"]).to(device).requires_grad_();
+        let y = tensor(&case.inputs["labels"]);
+        let g = tensor(&case.inputs["grad"]).to(device);
+        let (loss, raw) = if case.name == "tensor" {
+            assert!(ops::_use_cudnn_ctc_loss_tensor::call(&x, &y, &times, &sizes, 0).unwrap());
+            ops::_cudnn_ctc_loss_tensor::call(&x, &y, &times, &sizes, 0, true, false).unwrap()
+        } else {
+            assert!(ops::_use_cudnn_ctc_loss::call(&x, &y, &[4, 4], &[2, 2], 0).unwrap());
+            ops::_cudnn_ctc_loss::call(&x, &y, &[4, 4], &[2, 2], 0, true, false).unwrap()
+        };
+        assert_close("costs", &loss, &case.outputs[0], tol);
+        assert_close("raw gradient", &raw, &case.outputs[1], tol);
+        loss.try_mul(&g).unwrap().sum().backward();
+        assert_close("scaled gradient", &x.grad().unwrap(), &case.outputs[2], tol);
+        // Only Rust gets unequal length arrays. The original can read past
+        // input_lengths when checking eligibility.
+        let short = Tensor::from_slice(&[4i32], [1]);
+        assert!(!ops::_use_cudnn_ctc_loss_tensor::call(&x, &y, &short, &sizes, 0).unwrap());
+        assert!(!ops::_use_cudnn_ctc_loss::call(&x, &y, &[4], &[2, 2], 0).unwrap());
+        assert!(ops::_cudnn_ctc_loss_tensor::call(&x, &y, &short, &sizes, 0, true, false).is_err());
+        assert!(ops::_cudnn_ctc_loss::call(&x, &y, &[4], &[2, 2], 0, true, false).is_err());
+    }
+}

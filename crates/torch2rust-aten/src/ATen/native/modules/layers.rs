@@ -18,6 +18,8 @@ pub mod loss_pointwise;
 pub mod loss_composites;
 #[path = "../LossCTC.rs"]
 pub mod loss_ctc;
+#[path = "../cudnn/LossCTC.rs"]
+pub mod cuda_ctc;
 #[path = "../LossNLL.rs"]
 pub mod loss_nll;
 #[path = "../LossNLL2d.rs"]

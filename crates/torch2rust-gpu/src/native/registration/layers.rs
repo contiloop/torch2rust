@@ -9,6 +9,10 @@ mod normalization;
 
 kernel_family! { layers
     GpuKernels {
+        _cudnn_ctc_loss: torch2rust_aten::native::cuda_ctc::list,
+        _cudnn_ctc_loss_tensor: torch2rust_aten::native::cuda_ctc::tensor,
+        _use_cudnn_ctc_loss: torch2rust_aten::native::cuda_ctc::use_list,
+        _use_cudnn_ctc_loss_tensor: torch2rust_aten::native::cuda_ctc::use_tensor,
         embedding_renorm_: torch2rust_aten::native::embedding::embedding_renorm_,
         multi_margin_loss: torch2rust_aten::native::loss_multi::multi_margin_loss,
         multi_margin_loss_out: torch2rust_aten::native::loss_multi::multi_margin_loss_out,

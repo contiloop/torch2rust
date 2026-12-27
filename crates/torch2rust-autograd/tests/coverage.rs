@@ -66,6 +66,9 @@ fn compared(
     let mut second: BTreeSet<_> =
         result.iter().map(|x| x.split_once(':').unwrap().0.to_owned()).collect();
     let mut forward = second.clone();
+    let ctc = cuda_ctc_gradients();
+    second.extend(ctc.iter().map(|x| x.split_once(':').unwrap().0.to_owned()));
+    result.extend(ctc);
     let mut counts = [0usize; 3];
     for case in Suite::load("autograd_ops").cases {
         common::gradients::compare(&case, &Cpu);
@@ -348,6 +351,36 @@ fn complex_gradients() -> BTreeSet<String> {
         for arg in args {
             checked.insert(format!("{}: {arg}", case.op));
         }
+    }
+    checked
+}
+
+/// Exercise the manual derivative of both CUDA-only schemas against the
+/// normalized PyTorch CTC reference even when CUDA is unavailable.
+fn cuda_ctc_gradients() -> BTreeSet<String> {
+    use torch2rust_parity::tensors::{assert_close, tensor};
+    torch2rust_cpu::register();
+    torch2rust_autograd::register();
+    let mut checked = BTreeSet::new();
+    for case in Suite::load("cuda_ctc").cases {
+        let grad = tensor(&case.inputs["grad"]).requires_grad_();
+        let loss = tensor(&case.outputs[0]);
+        let raw = tensor(&case.outputs[1]);
+        let result = torch2rust_autograd::functions_manual::_cudnn_ctc_loss_backward(
+            &grad, &loss, &raw, false,
+        )
+        .unwrap();
+        assert_close(&case.name, &result, &case.outputs[2], Tolerance::cpu("float32"));
+        let direction = tensor(&case.inputs["x"]);
+        result.try_mul(&direction).unwrap().sum().backward();
+        assert_close(
+            &case.name,
+            &grad.grad().unwrap(),
+            &case.outputs[3],
+            Tolerance::cpu("float32"),
+        );
+        let name = if case.name == "tensor" { "_cudnn_ctc_loss.Tensor" } else { "_cudnn_ctc_loss" };
+        checked.insert(format!("{name}: log_probs"));
     }
     checked
 }
