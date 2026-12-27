@@ -313,10 +313,12 @@ fn aa_span<A: Float>(
 
 #[cube]
 fn aa_normalized<E: Numeric, A: Float>(weight: A, total: A, #[comptime] cuda_reduced: bool) -> A {
-    // UpSample.cuh stores each unnormalized weight, then divides that
-    // rounded value by the full precision sum and stores it again.
+    // In UpSample.cuh, wt_ptr[j] /= total_w uses the Half/BFloat16
+    // compound assignment. Its divisor is converted to the storage type too.
     if comptime!(cuda_reduced) {
-        A::cast_from(E::cast_from(A::cast_from(E::cast_from(weight)) / total))
+        let numerator = A::cast_from(E::cast_from(weight));
+        let divisor = A::cast_from(E::cast_from(total));
+        A::cast_from(E::cast_from(numerator / divisor))
     } else {
         weight / total
     }
@@ -908,6 +910,28 @@ fn aa2d_fwd<E: Numeric, A: Float>(
     }
 }
 
+// All outputs with the same clamped window start reach a given input
+// at the same filter tap. Window starts are monotone in the output index.
+#[cube]
+fn aa_last_group<A: Float>(
+    begin: u32,
+    end: u32,
+    size: u32,
+    scale: A,
+    #[comptime] cubic: bool,
+) -> u32 {
+    let mut first = end - 1u32;
+    let (start, _, _) = aa_span::<A>(first, size, scale, cubic);
+    while first > begin {
+        let (previous, _, _) = aa_span::<A>(first - 1u32, size, scale, cubic);
+        if previous != start {
+            break;
+        }
+        first -= 1u32;
+    }
+    first
+}
+
 #[cube(launch_unchecked)]
 fn aa2d_bwd<E: Numeric, A: Float>(
     grad_out: &[E],
@@ -935,16 +959,39 @@ fn aa2d_bwd<E: Numeric, A: Float>(
         let (oy0, oy1) = aa_out_range::<A>(iy, ih, oh, scale_h, is_cubic);
         let (ox0, ox1) = aa_out_range::<A>(ix, iw, ow, scale_w, is_cubic);
         let mut acc = A::new(0.0f32);
-        for oy in oy0..oy1 {
-            let wy = aa_weight_for_input::<E, A>(oy, iy, ih, scale_h, is_cubic, cuda_reduced);
-            let base = (nc * oh + oy) * ow;
-            for ox in ox0..ox1 {
-                let wx = aa_weight_for_input::<E, A>(ox, ix, iw, scale_w, is_cubic, cuda_reduced);
-                let grad = A::cast_from(grad_out[(base + ox) as usize]);
-                if comptime!(cuda_reduced) {
-                    let weight = A::cast_from(E::cast_from(wx * wy));
-                    acc = reduced_add::<E, A>(acc, weight * grad);
-                } else {
+        if comptime!(cuda_reduced) {
+            // UpSampleBilinear2d.cu visits filter rows then columns, with
+            // output lanes in parallel. For a fixed input, increasing taps
+            // correspond to decreasing window starts. Keep the lane order
+            // inside each group without racing stores to the same gradient.
+            let mut ye = oy1;
+            while ye > oy0 {
+                let ys = aa_last_group::<A>(oy0, ye, ih, scale_h, is_cubic);
+                let mut xe = ox1;
+                while xe > ox0 {
+                    let xs = aa_last_group::<A>(ox0, xe, iw, scale_w, is_cubic);
+                    for oy in ys..ye {
+                        let wy = aa_weight_for_input::<E, A>(oy, iy, ih, scale_h, is_cubic, true);
+                        let base = (nc * oh + oy) * ow;
+                        for ox in xs..xe {
+                            let wx =
+                                aa_weight_for_input::<E, A>(ox, ix, iw, scale_w, is_cubic, true);
+                            let grad = A::cast_from(grad_out[(base + ox) as usize]);
+                            let weight = A::cast_from(E::cast_from(wx * wy));
+                            acc = reduced_add::<E, A>(acc, weight * grad);
+                        }
+                    }
+                    xe = xs;
+                }
+                ye = ys;
+            }
+        } else {
+            for oy in oy0..oy1 {
+                let wy = aa_weight_for_input::<E, A>(oy, iy, ih, scale_h, is_cubic, false);
+                let base = (nc * oh + oy) * ow;
+                for ox in ox0..ox1 {
+                    let wx = aa_weight_for_input::<E, A>(ox, ix, iw, scale_w, is_cubic, false);
+                    let grad = A::cast_from(grad_out[(base + ox) as usize]);
                     acc += grad * (wy * wx);
                 }
             }
@@ -1414,10 +1461,9 @@ fn run(own: &Upsampling, name: &str, from: &Tensor, to: &Tensor, is_backward: bo
             ));
         }
         // The CUDA antialias forward launch uses batch * channels as grid.z.
-        torch_check!(
-            is_backward || !mode.is_antialiased() || from.numel() != 0,
-            "CUDA error: invalid configuration argument"
-        );
+        if !is_backward && mode.is_antialiased() && from.numel() == 0 {
+            return Err(torch_error!(Accelerator, "CUDA error: invalid configuration argument"));
+        }
     }
     with_upsample_layout(from, to, false, |from, to, _| match mode {
         _ if !is_backward
