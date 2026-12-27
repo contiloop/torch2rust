@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! `TransformerEncoderLayer` and `TransformerEncoder`.
+//! Transformer layers, stacks and the complete model.
 //!
 //! Their parts are modules, which a program can replace or override. So `forward` calls them through
 //! Python. Everything around that, such as the masks, is the code of `torch2rust_nn`.
@@ -19,11 +19,12 @@ use pyo3::{IntoPyObjectExt, intern};
 use torch2rust::Tensor;
 use torch2rust::nn::functional::canonical_mask;
 use torch2rust::nn::modules::transformer::{
-    EncoderLayerState, EncoderPass, NestedTensorConditions,
+    EncoderLayerState, EncoderPass, NestedTensorConditions, decoder_is_causal,
 };
 use torch2rust::nn::{
-    TransformerActivation, TransformerEncoderForwardOpts, TransformerEncoderLayerOpts,
-    TransformerEncoderOpts,
+    GenerateSquareSubsequentMaskOpts, Transformer, TransformerActivation,
+    TransformerEncoderForwardOpts, TransformerEncoderLayerOpts, TransformerEncoderOpts,
+    TransformerOpts,
 };
 
 static LAYER: KnownClass = KnownClass::new();
@@ -66,7 +67,7 @@ fn layer_signature() -> String {
 }
 
 /// The layers are made one by one, in the order in which the original draws their weights.
-fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+fn init_layer<'py>(r: &PythonArgs<'_, 'py>, decoder: bool) -> PyResult<Object<'py>> {
     let (py, slf) = (r.py(), r.self_object());
     let defaults = TransformerEncoderLayerOpts::default();
     let (d_model, nhead, dim_feedforward) = (r.get::<i64>(0)?, r.get::<i64>(1)?, r.get::<i64>(2)?);
@@ -84,9 +85,13 @@ fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     init_state(slf)?;
     let attention =
         [&[("dropout", &dropout), ("batch_first", &batch_first)], &factory[..]].concat();
-    let attention = class_of(py, "MultiheadAttention")?
-        .call((d_model, nhead), Some(&options(py, &attention)?))?;
-    slf.setattr("self_attn", attention)?;
+    let attention = || {
+        class_of(py, "MultiheadAttention")?.call((d_model, nhead), Some(&options(py, &attention)?))
+    };
+    slf.setattr("self_attn", attention()?)?;
+    if decoder {
+        slf.setattr("multihead_attn", attention()?)?;
+    }
     let linear = |inputs: i64, outputs: i64| {
         class_of(py, "Linear")?.call((inputs, outputs), Some(&options(py, &factory)?))
     };
@@ -101,9 +106,15 @@ fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     slf.setattr("norm_first", norm_first)?;
     slf.setattr("norm1", norm()?)?;
     slf.setattr("norm2", norm()?)?;
+    if decoder {
+        slf.setattr("norm3", norm()?)?;
+    }
     slf.setattr("dropout1", new_dropout()?)?;
     slf.setattr("dropout2", new_dropout()?)?;
 
+    if decoder {
+        slf.setattr("dropout3", new_dropout()?)?;
+    }
     let activation = match r.object(4) {
         Some(activation) => match activation.cast::<PyString>() {
             Ok(name) => {
@@ -116,6 +127,10 @@ fn init_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         },
         None => function(py, "relu")?,
     };
+    if decoder {
+        slf.setattr("activation", activation)?;
+        return none(py);
+    }
     let is = |name: &str, class: &str| -> PyResult<bool> {
         Ok(activation.is(&function(py, name)?) || activation.is_instance(&class_of(py, class)?)?)
     };
@@ -183,10 +198,10 @@ fn attention_block<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
 }
 
 /// `_ff_block`
-fn feed_forward_block<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+fn feed_forward_block<'py>(r: &PythonArgs<'_, 'py>, dropout: &str) -> PyResult<Object<'py>> {
     let slf = r.self_object();
     let mut x = r.required(0)?;
-    for part in ["linear1", "activation", "dropout", "linear2", "dropout2"] {
+    for part in ["linear1", "activation", "dropout", "linear2", dropout] {
         x = slf.getattr(part)?.call1((x,))?;
     }
     Ok(x)
@@ -225,16 +240,10 @@ fn why_no_nested_tensor(layer: &Bound<'_, PyAny>) -> PyResult<Option<&'static st
 fn init_encoder<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, slf, layer) = (r.py(), r.self_object(), r.required(0)?);
     let defaults = TransformerEncoderOpts::default();
-    let num_layers: i64 = r.get(1)?;
+
     let enable_nested_tensor = Optional::read(r, 3, defaults.enable_nested_tensor)?;
     let mask_check = Optional::read(r, 4, defaults.mask_check)?;
-    init_state(slf)?;
-    let deepcopy = py.import("copy")?.getattr("deepcopy")?;
-    let layers = (0..num_layers).map(|_| deepcopy.call1((&layer,)));
-    let layers = layers.collect::<PyResult<Vec<_>>>()?;
-    slf.setattr("layers", class_of(py, "ModuleList")?.call1((layers,))?)?;
-    slf.setattr("num_layers", num_layers)?;
-    slf.setattr("norm", r.object(2).map(|norm| norm.to_owned()))?;
+    init_stack(r)?;
     slf.setattr("enable_nested_tensor", enable_nested_tensor)?;
     slf.setattr("mask_check", mask_check)?;
     let why_not = why_no_nested_tensor(&layer)?;
@@ -295,6 +304,27 @@ fn forward_encoder<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     if norm.is_none() { Ok(output) } else { norm.call1((output,)) }
 }
 
+fn encoder_feed_forward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    feed_forward_block(r, "dropout2")
+}
+
+fn decoder_feed_forward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    feed_forward_block(r, "dropout3")
+}
+
+fn init_stack<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (py, slf, layer) = (r.py(), r.self_object(), r.required(0)?);
+    let num_layers: i64 = r.get(1)?;
+    init_state(slf)?;
+    let deepcopy = py.import("copy")?.getattr("deepcopy")?;
+    let layers = (0..num_layers).map(|_| deepcopy.call1((&layer,)));
+    let layers = layers.collect::<PyResult<Vec<_>>>()?;
+    slf.setattr("layers", class_of(py, "ModuleList")?.call1((layers,))?)?;
+    slf.setattr("num_layers", num_layers)?;
+    slf.setattr("norm", r.object(2).map(|norm| norm.to_owned()))?;
+    none(py)
+}
+
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let file = "torch2rust.nn.modules.transformer";
@@ -304,7 +334,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
                norms come before the other parts and not after them. `batch_first` is about the shape of \
                the input: `(batch, places, d_model)` instead of `(places, batch, d_model)`.\n";
     let methods: Vec<&'static Binding> = vec![
-        binding!(Class, c"__init__", layer_signature, init_layer, ""),
+        binding!(Class, c"__init__", layer_signature, |r| init_layer(r, false), ""),
         binding!(
             Class,
             c"forward",
@@ -321,7 +351,7 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
               is_causal=False)"],
             attention_block
         ),
-        binding!(Class, c"_ff_block", ["_ff_block(PyObject* x)"], feed_forward_block),
+        binding!(Class, c"_ff_block", ["_ff_block(PyObject* x)"], encoder_feed_forward),
     ];
     let class = NewClass { name: "TransformerEncoderLayer", module: file, doc, base, methods };
     let class = class.make(py)?;
@@ -343,5 +373,269 @@ pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         ),
     ];
     let class = NewClass { name: "TransformerEncoder", module: file, doc, base, methods };
-    module.add("TransformerEncoder", class.make(py)?)
+    module.add("TransformerEncoder", class.make(py)?)?;
+    init_decoder(module, file)
+}
+
+fn given<'py>(r: &PythonArgs<'_, 'py>, i: usize) -> Object<'py> {
+    r.object(i).map_or_else(|| r.py().None().into_bound(r.py()), |x| x.to_owned())
+}
+
+fn cross_attention_block<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (py, slf) = (r.py(), r.self_object());
+    let mem = r.required(1)?;
+    let opts = PyDict::new(py);
+    opts.set_item("attn_mask", given(r, 2))?;
+    opts.set_item("key_padding_mask", given(r, 3))?;
+    opts.set_item("need_weights", false)?;
+    opts.set_item("is_causal", r.truth(4)?)?;
+    let output = slf.getattr("multihead_attn")?.call((r.required(0)?, &mem, &mem), Some(&opts))?;
+    slf.getattr("dropout2")?.call1((output.get_item(0)?,))
+}
+
+fn forward_decoder_layer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    let pre = slf.getattr("norm_first")?.is_truthy()?;
+    let mut x = r.required(0)?;
+    for name in ["norm1", "norm2", "norm3"] {
+        let input = if pre { slf.getattr(name)?.call1((&x,))? } else { x.clone() };
+        let update = match name {
+            "norm1" => {
+                slf.call_method1("_sa_block", (input, given(r, 2), given(r, 4), r.truth(6)?))?
+            }
+            "norm2" => slf.call_method1(
+                "_mha_block",
+                (input, r.required(1)?, given(r, 3), given(r, 5), r.truth(7)?),
+            )?,
+            _ => slf.call_method1("_ff_block", (input,))?,
+        };
+        x = x.add(update)?;
+        if !pre {
+            x = slf.getattr(name)?.call1((x,))?;
+        }
+    }
+    Ok(x)
+}
+
+fn decoder_args<'py>(r: &PythonArgs<'_, 'py>, indices: [usize; 6]) -> PyResult<Bound<'py, PyDict>> {
+    let kwargs = PyDict::new(r.py());
+    let names = [
+        "tgt_mask",
+        "memory_mask",
+        "tgt_key_padding_mask",
+        "memory_key_padding_mask",
+        "tgt_is_causal",
+        "memory_is_causal",
+    ];
+    for (name, i) in names.into_iter().zip(indices) {
+        if name == "memory_is_causal" {
+            kwargs.set_item(name, r.truth(i)?)?;
+        } else {
+            kwargs.set_item(name, given(r, i))?;
+        }
+    }
+    Ok(kwargs)
+}
+
+fn forward_decoder<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (py, slf) = (r.py(), r.self_object());
+    let layers = slf.getattr("layers")?;
+    let batch = layers.get_item(0)?.getattr("self_attn")?.getattr("batch_first")?.is_truthy()?;
+    let (tgt, mask) = (r.tensor(0)?, r.optional_tensor(2)?);
+    let hint: Option<bool> = Optional::read(r, 6, None)?;
+    let causal = without_gil(py, || decoder_is_causal(&tgt, batch, mask.as_deref(), hint))?;
+    let kwargs = decoder_args(r, [2, 3, 4, 5, 6, 7])?;
+    kwargs.set_item("tgt_is_causal", causal)?;
+    let mut output = r.required(0)?;
+    let memory = r.required(1)?;
+    for layer in layers.try_iter()? {
+        output = layer?.call((output, &memory), Some(&kwargs))?;
+    }
+    let norm = slf.getattr("norm")?;
+    if norm.is_none() { Ok(output) } else { norm.call1((output,)) }
+}
+
+fn transformer_signature() -> String {
+    let opts = TransformerOpts::default();
+    format!(
+        "__init__(int64_t d_model={}, int64_t nhead={}, int64_t num_encoder_layers={}, int64_t num_decoder_layers={}, int64_t dim_feedforward={}, PyObject* dropout={}, PyObject* activation='relu', PyObject* custom_encoder=None, PyObject* custom_decoder=None, PyObject* layer_norm_eps={}, PyObject* batch_first={}, PyObject* norm_first={}, PyObject* bias={}, Device? device=None, ScalarType? dtype=None)",
+        opts.d_model,
+        opts.nhead,
+        opts.num_encoder_layers,
+        opts.num_decoder_layers,
+        opts.dim_feedforward,
+        default_of(opts.dropout),
+        default_of(opts.layer_norm_eps),
+        default_of(opts.batch_first),
+        default_of(opts.norm_first),
+        default_of(opts.bias)
+    )
+}
+
+fn init_transformer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (py, slf) = (r.py(), r.self_object());
+    init_state(slf)?;
+    let (d_model, nhead) = (r.get::<i64>(0)?, r.get::<i64>(1)?);
+    let batch_first = r.truth(10)?;
+    read_factory(r, 13)?;
+    for (name, stack, layer, count, custom) in [
+        ("encoder", "TransformerEncoder", "TransformerEncoderLayer", 2, 7),
+        ("decoder", "TransformerDecoder", "TransformerDecoderLayer", 3, 8),
+    ] {
+        if let Some(module) = r.object(custom) {
+            slf.setattr(name, module.to_owned())?;
+            continue;
+        }
+        let norm_opts = PyDict::new(py);
+        let opts = PyDict::new(py);
+        for (key, i) in [
+            ("dropout", 5),
+            ("activation", 6),
+            ("layer_norm_eps", 9),
+            ("batch_first", 10),
+            ("norm_first", 11),
+            ("bias", 12),
+            ("device", 13),
+            ("dtype", 14),
+        ] {
+            if let Some(value) = r.object(i) {
+                opts.set_item(key, &*value)?;
+                match key {
+                    "layer_norm_eps" => norm_opts.set_item("eps", &*value)?,
+                    "bias" | "device" | "dtype" => norm_opts.set_item(key, &*value)?,
+                    _ => {}
+                }
+            }
+        }
+        let layer = class_of(py, layer)?.call((d_model, nhead, r.get::<i64>(4)?), Some(&opts))?;
+        let norm = class_of(py, "LayerNorm")?.call((d_model,), Some(&norm_opts))?;
+        slf.setattr(name, class_of(py, stack)?.call1((layer, r.get::<i64>(count)?, norm))?)?;
+    }
+    slf.call_method0("_reset_parameters")?;
+    slf.setattr("d_model", d_model)?;
+    slf.setattr("nhead", nhead)?;
+    slf.setattr("batch_first", batch_first)?;
+    none(py)
+}
+
+fn reset_parameters<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    for parameter in r.self_object().call_method0("parameters")?.try_iter()? {
+        let parameter = tensor_of(&parameter?).shallow_clone();
+        without_gil(r.py(), || Transformer::reset_parameter(&parameter))?;
+    }
+    none(r.py())
+}
+
+fn forward_transformer<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    let (src, tgt) = (r.tensor(0)?, r.tensor(1)?);
+    let d_model = slf.getattr("d_model")?.extract::<i64>()?;
+    let batch = slf.getattr("batch_first")?.is_truthy()?;
+    without_gil(r.py(), || Transformer::check_inputs(&src, &tgt, d_model, batch))?;
+    let opts = PyDict::new(r.py());
+    opts.set_item("mask", given(r, 2))?;
+    opts.set_item("src_key_padding_mask", given(r, 5))?;
+    opts.set_item("is_causal", given(r, 8))?;
+    let memory = slf.getattr("encoder")?.call((r.required(0)?,), Some(&opts))?;
+    let opts = decoder_args(r, [3, 4, 6, 7, 9, 10])?;
+    slf.getattr("decoder")?.call((r.required(1)?, memory), Some(&opts))
+}
+
+fn generate_mask<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let sz = r.get::<i64>(0)?;
+    let (device, dtype) = read_factory(r, 1)?;
+    let opts = GenerateSquareSubsequentMaskOpts { device, dtype };
+    wrap(
+        r.py(),
+        without_gil(r.py(), || Transformer::try_generate_square_subsequent_mask_opts(sz, opts))?,
+    )
+}
+
+fn init_decoder(module: &Bound<'_, PyModule>, file: &str) -> PyResult<()> {
+    let py = module.py();
+    let base = Some(MODULE.get(py));
+    let methods = vec![
+        binding!(Class, c"__init__", layer_signature, |r| init_layer(r, true), ""),
+        binding!(
+            Class,
+            c"forward",
+            [
+                "forward(Tensor tgt, Tensor memory, Tensor? tgt_mask=None, Tensor? memory_mask=None, \
+            Tensor? tgt_key_padding_mask=None, Tensor? memory_key_padding_mask=None, PyObject* tgt_is_causal=False, \
+            PyObject* memory_is_causal=False)"
+            ],
+            forward_decoder_layer
+        ),
+        binding!(
+            Class,
+            c"_sa_block",
+            [
+                "_sa_block(PyObject* x, PyObject* attn_mask, PyObject* key_padding_mask, PyObject* is_causal=False)"
+            ],
+            attention_block
+        ),
+        binding!(
+            Class,
+            c"_mha_block",
+            [
+                "_mha_block(PyObject* x, PyObject* mem, PyObject* attn_mask, PyObject* key_padding_mask, PyObject* is_causal=False)"
+            ],
+            cross_attention_block
+        ),
+        binding!(Class, c"_ff_block", ["_ff_block(PyObject* x)"], decoder_feed_forward),
+    ];
+    let name = "TransformerDecoderLayer";
+    let doc =
+        "Self-attention over the target, attention over encoder memory and a feed-forward block.";
+    module.add(name, NewClass { name, module: file, doc, base, methods }.make(py)?)?;
+    let methods = vec![
+        binding!(
+            Class,
+            c"__init__",
+            ["__init__(PyObject* decoder_layer, int64_t num_layers, PyObject* norm=None)"],
+            init_stack
+        ),
+        binding!(
+            Class,
+            c"forward",
+            [
+                "forward(Tensor tgt, Tensor memory, Tensor? tgt_mask=None, Tensor? memory_mask=None, \
+            Tensor? tgt_key_padding_mask=None, Tensor? memory_key_padding_mask=None, PyObject* tgt_is_causal=None, \
+            PyObject* memory_is_causal=False)"
+            ],
+            forward_decoder
+        ),
+    ];
+    let name = "TransformerDecoder";
+    let doc = "Independent copies of a decoder layer followed by an optional normalization.";
+    module.add(name, NewClass { name, module: file, doc, base, methods }.make(py)?)?;
+    let methods = vec![
+        binding!(Class, c"__init__", transformer_signature, init_transformer, ""),
+        binding!(Class, c"_reset_parameters", ["_reset_parameters()"], reset_parameters),
+        binding!(
+            Class,
+            c"forward",
+            ["forward(Tensor src, Tensor tgt, Tensor? src_mask=None, Tensor? tgt_mask=None, \
+            Tensor? memory_mask=None, Tensor? src_key_padding_mask=None, Tensor? tgt_key_padding_mask=None, \
+            Tensor? memory_key_padding_mask=None, PyObject* src_is_causal=None, PyObject* tgt_is_causal=None, \
+            PyObject* memory_is_causal=False)"],
+            forward_transformer
+        ),
+    ];
+    let name = "Transformer";
+    let doc = "Encode a source sequence and decode a target sequence using the encoder output.";
+    let class = NewClass { name, module: file, doc, base, methods }.make(py)?;
+    let mask = binding!(
+        Nn,
+        c"generate_square_subsequent_mask",
+        [
+            "generate_square_subsequent_mask(int64_t sz, Device? device=None, ScalarType? dtype=None)"
+        ],
+        generate_mask
+    );
+    class.setattr(
+        mask.name(),
+        py.import("builtins")?.getattr("staticmethod")?.call1((mask.function(py, file)?,))?,
+    )?;
+    module.add(name, class)
 }

@@ -346,9 +346,6 @@ torch.nn.modules.transformer.Module
 torch.nn.modules.transformer.ModuleList
 torch.nn.modules.transformer.MultiheadAttention
 torch.nn.modules.transformer.Tensor
-torch.nn.modules.transformer.Transformer
-torch.nn.modules.transformer.TransformerDecoder
-torch.nn.modules.transformer.TransformerDecoderLayer
 torch.nn.modules.transformer.xavier_uniform_
 torch.nn.parameter.UninitializedBuffer
 torch.nn.parameter.UninitializedParameter

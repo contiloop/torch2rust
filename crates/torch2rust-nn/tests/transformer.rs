@@ -207,7 +207,7 @@ fn decoder_copies_weights_and_backpropagates_through_memory() {
     let decoder = TransformerDecoder::new(&layer, 2);
     let tgt = randn([2, 3, 4]).requires_grad_();
     let memory = randn([2, 5, 4]).requires_grad_();
-    let mask = randn([3, 3]).triu(1).ne_scalar(0);
+    let mask = torch2rust_nn::Transformer::generate_square_subsequent_mask(3).ne_scalar(0);
     let opts = TransformerDecoderForwardOpts { tgt_mask: Some(&mask), ..Default::default() };
     let output = decoder.forward_opts(&tgt, &memory, opts);
     let first = layer.forward_opts(&tgt, &memory, opts);
