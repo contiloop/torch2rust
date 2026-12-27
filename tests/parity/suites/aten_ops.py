@@ -22,6 +22,8 @@ import functools
 import json
 import random
 import warnings
+from fractions import Fraction
+from math import factorial
 
 import torch
 import torch._meta_registrations as python_shape_functions
@@ -201,6 +203,50 @@ def run_call(call):
     return result
 
 
+def closer_atan2(y, x, candidate, raw):
+    # For 0 < y/x <= 1/2 consecutive partial sums enclose atan(y/x).
+    if not 0 < 2 * y <= x:
+        return False
+    t = Fraction(y, x)
+    lo = sum((-1) ** k * t ** (2 * k + 1) / (2 * k + 1) for k in range(16))
+    hi = lo + t**33 / 33
+    midpoint = (Fraction(candidate) + Fraction(raw)) / 2
+    return hi < midpoint if candidate < raw else lo > midpoint
+
+
+def closer_asinh(x, candidate, raw):
+    # Compare x with sinh of the exact midpoint. For 0 < m < 7 the
+    # ratios after m^21/21! are below 49/(22*23) < 1/10. Bound the
+    # remaining positive terms by a geometric series. sinh is increasing.
+    m = (Fraction(candidate) + Fraction(raw)) / 2
+    if not 0 < m < 7:
+        return False
+    lo = sum(m**k / factorial(k) for k in range(1, 21, 2))
+    hi = lo + m**21 / factorial(21) * Fraction(10, 9)
+    return x < lo if candidate < raw else x > hi
+
+
+def check_uint8_rounding(call, values):
+    # TensorIterator computes in float32 before copying to double. Linux
+    # libm can miss by one float32 step (test_atan_precision.py). Keep the
+    # original unless exact arithmetic proves PyTorch's double path closer.
+    args = call["args"]
+    binary = call["op"].endswith("2.out")
+    inputs = [args["self"], args["other"]] if binary else [args["self"]]
+    if any(t["dtype"] != "uint8" or "shares" in t for t in inputs) or torch.get_default_dtype() != torch.float32:
+        return
+    operands = torch.broadcast_tensors(*(make(t, "cpu").double() for t in inputs))
+    result = torch.atan2(*operands) if binary else torch.asinh(*operands)
+    candidate = result.float().flatten()
+    raw = torch.tensor(values, dtype=torch.float64)
+    adjacent = torch.nextafter(candidate, raw.float()).double() == raw
+    closer = closer_atan2 if binary else closer_asinh
+    for i in (adjacent & (candidate.double() != raw)).nonzero().flatten().tolist():
+        numbers = [int(t.flatten()[i]) for t in operands]
+        if closer(*numbers, candidate[i].item(), values[i]):
+            values[i] = candidate[i].item()
+
+
 def run_on(call, device):
     result = run_as_it_is(call, device)
     if (device == "cpu" and call["op"] == "atan.out" and call["args"]["self"]["dtype"] in ("int64", "bool")
@@ -215,6 +261,9 @@ def run_on(call, device):
         values = result["results"][0]["values"]
         for i in (x.double().abs() == 1).nonzero().flatten().tolist():
             values[i] = exact[i].item()
+    if (device == "cpu" and call["op"] in ("atan2.out", "arctan2.out", "asinh.out", "arcsinh.out")
+            and call["args"]["out"]["dtype"] == "float64" and "results" in result and "values" in result["results"][0]):
+        check_uint8_rounding(call, result["results"][0]["values"])
     if call.get("in_float64") and "results" in result and (device == "cpu" or (device == "cuda" and call["op"] == "convolution_backward")):
         # The elements are those of a computation in `float64`, as far as `float32` holds them.
         arguments = {n: in_float64(value) for n, value in call["args"].items()}
