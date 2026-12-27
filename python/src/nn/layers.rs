@@ -926,6 +926,53 @@ fn init_unfold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     finish(r, move || Ok(nn::Unfold::new_opts(kernel, opts)))
 }
 
+fn init_unflatten<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    use pyo3::exceptions::PyTypeError;
+    use pyo3::types::{PyInt, PyList, PyTuple};
+    let (dim, size) = (r.required(0)?, r.required(1)?);
+    let named = dim.is_instance_of::<PyString>();
+    if !named && !dim.is_instance_of::<PyInt>() {
+        return Err(PyTypeError::new_err("invalid argument type for dim parameter"));
+    }
+    let kind = if named { "tuples" } else { "ints" };
+    if !(size.is_instance_of::<PyTuple>() || (!named && size.is_instance_of::<PyList>())) {
+        return Err(PyTypeError::new_err(format!(
+            "unflattened_size must be a tuple of {kind}, but found type {}",
+            size.get_type().name()?
+        )));
+    }
+    for (index, value) in size.try_iter()?.enumerate() {
+        let value = value?;
+        if !(if named {
+            value.is_instance_of::<PyTuple>()
+        } else {
+            value.is_instance_of::<PyInt>()
+        }) {
+            return Err(PyTypeError::new_err(format!(
+                "unflattened_size must be tuple of {kind}, but found element of type {} at pos {index}",
+                value.get_type().name()?
+            )));
+        }
+    }
+    let slf = r.self_object();
+    init_state(slf)?;
+    slf.setattr("dim", dim)?;
+    slf.setattr("unflattened_size", size)?;
+    none(r.py())
+}
+
+fn unflatten_forward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    r.required(0)?
+        .call_method1("unflatten", (slf.getattr("dim")?, slf.getattr("unflattened_size")?))
+}
+
+fn unflatten_repr<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let slf = r.self_object();
+    format!("dim={}, unflattened_size={}", slf.getattr("dim")?, slf.getattr("unflattened_size")?)
+        .into_bound_py_any(r.py())
+}
+
 fn init_flatten<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let opts = Options::read(r, 0)?;
     finish(r, move || Ok(nn::Flatten::new_opts(opts)))
@@ -1595,6 +1642,22 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
     let doc = "Joins the dimensions from `start_dim` to `end_dim`. The first one is that of the batch, which \
                stays by default.\n";
     file("flatten").add("Flatten", module, doc, methods)?;
+    let methods = vec![
+        binding!(
+            Class,
+            c"__init__",
+            ["__init__(PyObject* dim, PyObject* unflattened_size)"],
+            init_unflatten
+        ),
+        binding!(Class, c"forward", ["forward(Tensor input)"], unflatten_forward),
+        binding!(Class, c"extra_repr", ["extra_repr()"], unflatten_repr),
+    ];
+    let unflatten =
+        file("flatten").add("Unflatten", module, "Splits one dimension into several.", methods)?;
+    let builtins = py.import("builtins")?;
+    let tuple = builtins.getattr("tuple")?;
+    let pair = tuple.get_item((builtins.getattr("str")?, builtins.getattr("int")?))?;
+    unflatten.setattr("NamedShape", tuple.get_item(pair)?)?;
 
     let mut methods = layer!(nn::Fold);
     methods.push(init!("PyObject* output_size, PyObject* kernel_size", nn::FoldOpts, init_fold));

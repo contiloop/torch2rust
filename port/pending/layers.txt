@@ -82,7 +82,6 @@ torch.nn.cpp
 torch.nn.modules.batchnorm.sync_batch_norm
 torch.nn.modules.container.Container
 torch.nn.modules.container.ParameterDict
-torch.nn.modules.flatten.Unflatten
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.is_traceable_wrapper_subclass
 torch.rms_norm

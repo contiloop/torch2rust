@@ -109,6 +109,7 @@ from .modules import (
     Softsign,
     Tanhshrink,
     Threshold,
+    Unflatten,
     Fold,
     Unfold,
     ChannelShuffle,

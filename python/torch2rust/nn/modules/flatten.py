@@ -2,7 +2,7 @@
 """Joining dimensions."""
 
 from ... import _C, Tensor
-from ..._C._modules import Flatten
+from ..._C._modules import Flatten, Unflatten
 from .module import Module
 
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/flatten.py (missing: Unflatten)
+//   partial torch/nn/modules/flatten.py (missing: named tensor execution)
 
 //! Joining dimensions.
 
@@ -56,5 +56,35 @@ impl Forward<&Tensor> for Flatten {
 
     fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
         ops::flatten::call(input, self.start_dim, self.end_dim)
+    }
+}
+
+/// Splits one dimension into a sequence of dimensions.
+#[derive(Debug, Module)]
+#[module(extra_repr)]
+pub struct Unflatten {
+    pub dim: i64,
+    pub unflattened_size: Vec<i64>,
+}
+
+impl Unflatten {
+    pub fn new(dim: i64, unflattened_size: impl Into<Vec<i64>>) -> Self {
+        Self { dim, unflattened_size: unflattened_size.into() }
+    }
+
+    fn extra_repr(&self) -> String {
+        format!(
+            "dim={}, unflattened_size={}",
+            self.dim,
+            super::utils::python_tuple(&self.unflattened_size)
+        )
+    }
+}
+
+impl Forward<&Tensor> for Unflatten {
+    type Output = Tensor;
+
+    fn try_forward(&self, input: &Tensor) -> Result<Tensor> {
+        ops::unflatten::call(input, self.dim, &self.unflattened_size)
     }
 }
