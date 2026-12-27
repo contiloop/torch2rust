@@ -74,16 +74,21 @@ def device_dispatch(call):
     return call["op"].partition(".")[0] in ("take", "put", "put_") or call["op"] == "narrow_copy.out"
 
 
+def mps_input_error(call):
+    """Measure conversion before dispatch even when the CPU operator would accept the input."""
+    for arg in call["args"].values():
+        if aten_ops.is_tensor(arg) and arg["dtype"] == "complex128" and not arg.get("host"):
+            try:
+                aten_ops.make(arg, "mps")
+            except TypeError as error:
+                return {"error": "TypeError", "message": str(error)}
+    return None
+
+
 def run_call(call):
     if HAS_MPS:
-        # Converting a complex double to Metal fails before the operator sees
-        # its arguments. Compare the actual conversion error even for invalid out=.
-        for arg in call["args"].values():
-            if aten_ops.is_tensor(arg) and arg["dtype"] == "complex128" and not arg.get("host"):
-                try:
-                    aten_ops.make(arg, "mps")
-                except TypeError as error:
-                    return {"error": "TypeError", "message": str(error)}
+        if error := mps_input_error(call):
+            return error
         # PocketFFT rejects half inputs that PyTorch can transform on Metal.
         if call["op"].partition(".")[0] == "_fft_r2c" and call["args"]["self"]["dtype"] == "float16":
             return aten_ops.run_on(dict(call, device="cpu"), "mps")

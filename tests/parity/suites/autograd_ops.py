@@ -374,7 +374,9 @@ def family(name, calls, *, reduced=False, on_mps=False, forward_ad=False):
                 if on_mps and call["op"].split(".")[0] in ("float_power", "float_power_"):
                     return gradients(call, store, device="mps")
                 if on_mps:
-                    from suites.gpu_aten_ops import device_dispatch
+                    from suites.gpu_aten_ops import device_dispatch, mps_input_error
+                    if error := mps_input_error(call):
+                        return error
                     if device_dispatch(call):
                         return gradients(call, store, device="mps")
                 if on_mps and any(t["dtype"] in ("float16", "bfloat16") for _, t in tensors(call["args"])):

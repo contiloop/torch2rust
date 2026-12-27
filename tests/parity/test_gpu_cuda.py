@@ -497,3 +497,17 @@ def test_fft_checks_input_precision_on_the_device_before_dispatch():
     with pytest.raises(TypeError) as error:
         aten_ops.run_on(wide, "mps")
     assert gpu_aten_ops.run_call(wide) == {"error": "TypeError", "message": str(error.value)}
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS")
+def test_stft_gradient_preserves_the_device_conversion_error():
+    example = call("stft.center", self=T([2, 36], "complex128"), n_fft=5, hop_length=2,
+                   center=True, normalized=True, return_complex=True, window=T([5], "float32"))
+    case = autograd_ops.family("short_time", [example], on_mps=True)
+    request, = case.args["calls"]
+    direct, _ = gradients(request, device="mps")
+    assert direct["error"] == "TypeError"
+    cpu, _ = gradients(request)
+    assert "first" in cpu
+    records, *_ = case.run()
+    assert json.loads(bytes(records.tolist())) == [direct]
