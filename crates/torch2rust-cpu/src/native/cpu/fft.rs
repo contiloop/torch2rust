@@ -1041,19 +1041,22 @@ fn stage_radix3<V: Vectorized>(
             let ai = u1i.add(u2i);
             let br = u1r.sub(u2r);
             let bi = u1i.sub(u2i);
-            let mr = u0r.add(c1_s.mul(ar));
-            let mi = u0i.add(c1_s.mul(ai));
-
             let o = j * 3;
             dst_re[o] = u0r.add(ar);
             dst_im[o] = u0i.add(ai);
             if X86_FFT {
+                // Apply the cosine weights before accumulation. The sum of
+                // the unweighted pair may overflow even when its mean fits.
+                let mr = u0r.add(c1_s.mul(u2r)).add(c1_s.mul(u1r));
+                let mi = u0i.add(c1_s.mul(u2i)).add(c1_s.mul(u1i));
                 dst_re[o + 1] = s1_s.neg().fused(bi, mr);
                 dst_im[o + 1] = s1_s.fused(br, mi);
                 dst_re[o + 2] = s1_s.fused(bi, mr);
                 dst_im[o + 2] = s1_s.neg().fused(br, mi);
                 continue;
             }
+            let mr = u0r.add(c1_s.mul(ar));
+            let mi = u0i.add(c1_s.mul(ai));
             let dr = s1_s.mul(bi).neg();
             let di = s1_s.mul(br);
             dst_re[o + 1] = mr.add(dr);
@@ -1207,8 +1210,8 @@ fn stage_radix_odd<V: Vectorized, const R: usize, const H: usize>(
                 // Scale each pair before accumulating it. The factor is a
                 // power of two and the unscaled sum can overflow even when
                 // the two nonzero frequency pairs are representable.
-                base_r = u0r.sub(quarter.mul(ar[0])).sub(quarter.mul(ar[1]));
-                base_i = u0i.sub(quarter.mul(ai[0])).sub(quarter.mul(ai[1]));
+                base_r = u0r.sub(quarter.mul(ar[0]).add(quarter.mul(ar[1])));
+                base_i = u0i.sub(quarter.mul(ai[0]).add(quarter.mul(ai[1])));
             }
             for q in 0..H {
                 let (mr, mi, dr, di) = if five {
