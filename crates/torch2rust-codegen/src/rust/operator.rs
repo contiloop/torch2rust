@@ -91,6 +91,12 @@ impl<'a> Operator<'a> {
         takes_dimname(&self.f.func)
     }
 
+    /// BinaryOps.cpp returns the computation tensor even if it had to cast
+    /// into a separate output. Dispatch wrappers must keep that return value.
+    pub fn may_return_temporary(&self) -> bool {
+        self.rust_name == "_add_relu_out"
+    }
+
     /// The name with the overload, such as `add.Tensor`.
     pub fn name(&self) -> String {
         self.f.func.name.to_string()

@@ -620,6 +620,12 @@ pub fn write_kernel(
          ExcludeDispatchKeyGuard::new(AUTOGRAD_DISPATCH_KEYSET_WITH_AD_INPLACE_OR_VIEW);"
     };
     let results: Vec<String> = cpp::return_names(f).iter().map(|name| variable(name)).collect();
+    if operator.may_return_temporary() {
+        w.line(guard);
+        w.call(&redispatch, &arguments, "");
+        w.line("}");
+        return Ok(());
+    }
     if modifies_arguments(f) || results.is_empty() {
         w.line("{");
         w.line(guard);

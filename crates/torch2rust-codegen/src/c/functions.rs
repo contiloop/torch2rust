@@ -63,7 +63,12 @@ torch2rust has no named dimensions, so all of these return T2R_ERROR_NOT_IMPLEME
 pub fn write(w: &mut Writer, all: &[Operator], with_names: bool) -> Result<()> {
     for operator in operators(all) {
         if takes_dimname(&operator.f.func) == with_names {
-            write_function(w, operator)?;
+            write_function(w, operator, false)?;
+            // Preserve the existing status-only ABI and offer the separate
+            // returned handle as well when the operator can cast into out.
+            if operator.may_return_temporary() {
+                write_function(w, operator, true)?;
+            }
         }
     }
     Ok(())
@@ -89,7 +94,9 @@ pub fn new_results<'o>(operator: &'o Operator) -> Vec<(String, &'o Return, Ty)> 
         Ty::Tuple(items) => items.clone(),
         only => vec![only.clone()],
     };
-    let is_new = |r: &Return| !r.annotation.as_ref().is_some_and(|a| a.is_write);
+    let is_new = |r: &Return| {
+        operator.may_return_temporary() || !r.annotation.as_ref().is_some_and(|a| a.is_write)
+    };
     let name = |i: usize, r: &Return| match (&r.name, returns.len()) {
         (Some(name), _) => name.clone(),
         (None, 1) => "result".to_owned(),
@@ -188,7 +195,7 @@ fn output(name: &str, ty: &Ty) -> Result<Vec<(String, String)>> {
     })
 }
 
-fn write_function(w: &mut Writer, operator: &Operator) -> Result<()> {
+fn write_function(w: &mut Writer, operator: &Operator, with_result: bool) -> Result<()> {
     let func = &operator.f.func;
     let mut declarations = Vec::new();
     let mut values = Vec::new();
@@ -197,7 +204,11 @@ fn write_function(w: &mut Writer, operator: &Operator) -> Result<()> {
         declarations.extend(argument.declarations);
         values.push(argument.value);
     }
-    let results = new_results(operator);
+    let results = if operator.may_return_temporary() && !with_result {
+        Vec::new()
+    } else {
+        new_results(operator)
+    };
     ensure!(
         results.is_empty() || results.len() == func.returns.len(),
         "{func} returns both arguments and new values"
@@ -230,7 +241,8 @@ fn write_function(w: &mut Writer, operator: &Operator) -> Result<()> {
     w.line("#[unsafe(no_mangle)]");
     let parameters: Vec<String> =
         declarations.iter().map(|(name, ty)| format!("{name}: {ty}")).collect();
-    let head = format!("pub unsafe extern \"C\" fn {PREFIX}{}", operator.rust_name);
+    let suffix = if with_result { "_result" } else { "" };
+    let head = format!("pub unsafe extern \"C\" fn {PREFIX}{}{suffix}", operator.rust_name);
     w.call(&head, &parameters, " -> t2r_status {");
     w.line("// SAFETY: the caller keeps the rules at the beginning of the header.");
     w.line("unsafe {");

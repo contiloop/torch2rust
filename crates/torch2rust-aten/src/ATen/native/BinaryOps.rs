@@ -376,7 +376,21 @@ pub fn add_relu(x: &Tensor, other: &Tensor, alpha: Scalar) -> Result<Tensor> {
     ops::clamp::call(&ops::add::call(x, other, alpha)?, Some(0.into()), Some(max))
 }
 pub fn add_relu_out(x: &Tensor, other: &Tensor, alpha: Scalar, out: &Tensor) -> Result<Tensor> {
-    crate::native::activation::activation_out(&add_relu(x, other, alpha)?, out)
+    let result = add_relu(x, other, alpha)?;
+    if result.dtype() == out.dtype() {
+        return crate::native::activation::activation_out(&result, out);
+    }
+    // add_relu_impl returns TensorIterator's temporary when casting to out.
+    torch_check!(result.device() == out.device(), "expected output on the input device");
+    torch_check!(
+        torch2rust_c10::can_cast(result.dtype(), out.dtype()),
+        "result type {} can't be cast to the desired output type {}",
+        result.dtype(),
+        out.dtype()
+    );
+    crate::native::resize::resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, &result, false)?;
+    Ok(result)
 }
 pub fn add_relu_scalar(x: &Tensor, other: Scalar, alpha: Scalar, inplace: bool) -> Result<Tensor> {
     let other = wrapped_scalar_tensor_for(other, x)?;

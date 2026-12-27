@@ -120,6 +120,16 @@ pub fn write_kernel(
     w.doc(format!("`{}`", f.func));
     let tail = format!(" -> Result<{}> {{", operator.result.owned()?);
     w.call(&format!("pub fn {}", operator.rust_name), &declarations, &tail);
+    if operator.may_return_temporary() {
+        w.line("let result = {");
+        w.line(guard);
+        w.call(&redispatch, &arguments, "?");
+        w.line("};");
+        w.line("increment_version(out)?;");
+        w.line("Ok(result)");
+        w.line("}");
+        return Ok(());
+    }
     if modifies_arguments(f) {
         w.line("{");
         w.line(guard);

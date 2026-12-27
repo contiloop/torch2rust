@@ -254,7 +254,9 @@ vec_op! {
         shifted.maximum(V::zero()).minimum(V::constant(6.))/V::constant(6.)
     };
     HardSigmoidBackward: |[grad,x]| {
-        V::select(x.abs().lt(V::constant(3.)),grad/V::constant(6.),V::zero())
+        // Activation.cpp computes one_sixth in float, even for double inputs.
+        let slope = V::constant(f64::from(1.0f32 / 6.0));
+        V::select(x.abs().lt(V::constant(3.)), grad * slope, V::zero())
     };
     Softplus { beta, threshold }: long |self,[x]| {
         let beta=V::splat(self.beta);

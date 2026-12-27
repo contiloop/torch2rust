@@ -21,3 +21,4 @@ aten 1070 pointwise_misc
 aten 1080 bessel
 aten 1090 activation_aliases
 aten 1100 remaining_activations
+late 1098 activation_precision

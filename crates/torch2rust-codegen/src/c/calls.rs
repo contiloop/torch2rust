@@ -30,6 +30,7 @@ pub fn write_c(all: &[Operator]) -> Result<String> {
     let mut callers = Vec::new();
     for operator in operators(all) {
         let name = operator.rust_name;
+        let suffix = if operator.may_return_temporary() { "_result" } else { "" };
         let mut members: Vec<&str> = Vec::new();
         for p in &operator.parameters {
             members.extend(members_of(&p.ty)?);
@@ -46,7 +47,7 @@ pub fn write_c(all: &[Operator]) -> Result<String> {
         // The type comes from the header, and the address from the test.
         text.push_str(&format!(
             "static t2r_status call_{name}(function f, const argument* a) {{\n    \
-             return ((__typeof__(&{PREFIX}{name}))f)({});\n}}\n\n",
+             return ((__typeof__(&{PREFIX}{name}{suffix}))f)({});\n}}\n\n",
             values.join(", ")
         ));
         // Count the slots actually read by this C wrapper, including list lengths.
@@ -114,7 +115,8 @@ fn write_caller(w: &mut Writer, place: usize, operator: &Operator) -> Result<()>
     let arguments = if is_supported { "arguments" } else { "_" };
     w.line("");
     w.line(format!("pub fn {name}({arguments}: &Arguments) -> Result<Vec<IValue>> {{"));
-    w.line(format!("let mut call = Call::new({place}, {PREFIX}{name} as *const ());"));
+    let suffix = if operator.may_return_temporary() { "_result" } else { "" };
+    w.line(format!("let mut call = Call::new({place}, {PREFIX}{name}{suffix} as *const ());"));
     for p in &operator.parameters {
         let (variable, ty, original) = (&p.name, p.ty.owned()?, &p.argument.name);
         if !is_supported {

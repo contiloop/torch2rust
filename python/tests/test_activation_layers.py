@@ -209,3 +209,23 @@ def test_native_activation(name, args):
         return y, x.grad
 
     same(run_native, works=True)
+
+
+def test_hardsigmoid_double_slope():
+    def slope(m):
+        x = m.tensor([-3., -2., 0., 2., 3.], dtype=m.float64, requires_grad=True)
+        m.nn.functional.hardsigmoid(x).sum().backward()
+        return x.grad.tolist()
+
+    assert slope(torch2rust) == slope(torch)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_add_relu_out_cast(dtype):
+    def run_out(m):
+        x = m.arange(8, dtype=m.float64).view(2, 4) / 7
+        out = m.empty(0, dtype=getattr(m, dtype))
+        y = m._add_relu(x, x, alpha=0.5, out=out)
+        return y, out, y is out
+
+    same(run_out, works=True)

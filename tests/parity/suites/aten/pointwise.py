@@ -407,3 +407,15 @@ def remaining_activations():
         yield call("glu", "cpu", self=T([], dtype), dim=0)
         yield call("softshrink", "cpu", self=T([2, 3], dtype), lambd=-0.5)
         yield call("hardswish", "cpu", self=T([2, 3], dtype, "stepped"))
+
+
+def activation_precision():
+    # Activation.cpp computes the reciprocal in float before converting it to double.
+    x = T([2, 4], "float64", value=[-3., -2., -1., 0., 1., 2., 3., 4.])
+    grad = T([2, 4], "float64", value=[0.75, 1.5, -2., -1.25, -0.5, 0.25, 1., 1.75])
+    yield call("hardsigmoid_backward", "cpu", grad_output=grad, self=x)
+    out = T([2, 4], "float64") | {"offset": 4, "stride": [8, 1]}
+    yield call("hardsigmoid_backward.grad_input", "cpu", grad_output=grad, self=x, grad_input=out)
+    for dt in ["float32", "float64", "int64"]:
+        out = T([0], dt) | {"offset": 1, "stride": [2]}
+        yield call("_add_relu.out", "cpu", self=x, other=grad, alpha=0.5, out=out)

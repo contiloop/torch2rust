@@ -61,7 +61,7 @@ kernel_family! { pointwise
         glu_out: |it,_,_,_| elementwise(it,reals(|[a,b]| a*sigmoid(b))),
         mish_out: |it,_,_| elementwise(it,real(|x| x*x.exp().ln_1p().tanh())),
         hardsigmoid_out: |it,_,_| elementwise(it,real(|x| (x+3.).clamp(0.,6.)/6.)),
-        hardsigmoid_backward_grad_input: |it,_,_,_| elementwise(it,reals(|[g,x]| if x.abs()<3. {g/6.} else {0.})),
+        hardsigmoid_backward_grad_input: |it,_,_,_| elementwise(it,reals(|[g,x]| if x.abs()<3. {g*f64::from(1.0f32/6.0)} else {0.})),
         softplus_out: |it,_,b,t,_| {
             let [b,t]=[b,t].map(f64::from_scalar);
             elementwise(it,real(|x| if b*x>t {x} else {(b*x).exp().ln_1p()/b}))
