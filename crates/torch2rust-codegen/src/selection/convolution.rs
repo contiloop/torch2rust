@@ -11,6 +11,9 @@ adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d
 avg_pool3d max_pool3d max_pool2d_backward
 avg_pool1d max_pool1d max_pool1d_with_indices
 pixel_shuffle pixel_unshuffle conv_tbc
+_slow_conv2d_forward _slow_conv2d_backward slow_conv3d slow_conv3d_forward thnn_conv2d
+slow_conv_dilated2d slow_conv_dilated3d slow_conv_transpose2d slow_conv_transpose3d
+_conv_depthwise2d conv_depthwise3d
 conv3d conv_transpose1d conv_transpose2d conv_transpose3d
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
 adaptive_avg_pool1d adaptive_avg_pool3d adaptive_avg_pool3d_backward
@@ -41,4 +44,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (56, 99, 0);
+pub const COUNTS: (usize, usize, usize) = (67, 118, 0);

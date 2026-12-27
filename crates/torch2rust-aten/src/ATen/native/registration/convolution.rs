@@ -12,6 +12,7 @@ kernel_family! { convolution
         adaptive_max_pool3d_out: adaptive_max_pooling::shape::<3>,
         adaptive_max_pool3d_backward_grad_input: adaptive_max_pooling::backward_shape::<3>,
 
+        slow_conv_transpose2d_out: convolution::slow::transpose2d_shape,
         avg_pool2d_backward_grad_input: average_pool2d::avg_pool2d_backward_shape,
         avg_pool2d_out: average_pool2d::avg_pool2d_shape,
         max_pool2d_with_indices_backward_grad_input:
@@ -101,6 +102,10 @@ kernel_family! { convolution
     CompositeImplicitAutogradKernels {
         grid_sampler: grid_sampler::sample,
         affine_grid_generator_backward: affine_grid_generator::backward,
+        thnn_conv2d: crate::ops::_slow_conv2d_forward::call,
+        thnn_conv2d_out: crate::ops::_slow_conv2d_forward_output::call,
+        slow_conv3d: crate::ops::slow_conv3d_forward::call,
+        slow_conv3d_out: crate::ops::slow_conv3d_forward_output::call,
         conv_tbc_backward: convolution_tbc::conv_tbc_backward,
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
@@ -171,6 +176,16 @@ kernel_family! { convolution
         max_pool3d_with_indices_backward: dilated_max_pool3d::backward,
         max_pool3d_with_indices_backward_grad_input: dilated_max_pool3d::backward_out,
 
+        _slow_conv2d_forward: convolution::slow::forward::<2>,
+        _slow_conv2d_forward_output: convolution::slow::forward_out::<2>,
+        _slow_conv2d_backward: convolution::slow::backward,
+        _slow_conv2d_backward_grad_input: convolution::slow::backward_out,
+        slow_conv_dilated2d: convolution::slow::dilated::<2>,
+        slow_conv_dilated3d: convolution::slow::dilated::<3>,
+        slow_conv_transpose3d: convolution::slow::transpose3d,
+        slow_conv_transpose3d_out: convolution::slow::transpose3d_out,
+        slow_conv3d_forward: convolution::slow::forward::<3>,
+        slow_conv3d_forward_output: convolution::slow::forward_out::<3>,
         pixel_shuffle: pixel_shuffle::pixel_shuffle,
         pixel_unshuffle: pixel_shuffle::pixel_unshuffle,
         _adaptive_avg_pool2d: |self_, output_size| {

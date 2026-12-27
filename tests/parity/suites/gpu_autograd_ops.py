@@ -40,6 +40,10 @@ def cases():
             yield prepared
             return
         for family in autograd_ops.cases(on_gpu):
+            if family.name == "native_convolutions" and gpu_cuda.HAS_DOUBLE:
+                from suites.gpu_autograd.convolution import depthwise_gradients
+
+                family.args["calls"].extend(depthwise_gradients())
             yield gpu_cuda.case(family.name, family.args["calls"], True) if gpu_cuda.ENABLED else family
         extra = autograd_ops.family("only_here", only_here())
         yield gpu_cuda.case(extra.name, extra.args["calls"], True) if gpu_cuda.ENABLED else extra

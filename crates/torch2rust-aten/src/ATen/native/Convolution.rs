@@ -1352,3 +1352,7 @@ pub fn convolution_backward_overrideable(
     let weight_grad = weight_grad.map(|grad| in_memory_format(grad, weight_format)).transpose()?;
     Ok((in_format(input_grad)?, weight_grad, bias_grad))
 }
+
+// Native entry points share the convolution geometry and backend primitives above.
+#[path = "ConvolutionMM3d.rs"]
+pub mod slow;

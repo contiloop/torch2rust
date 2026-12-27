@@ -63,6 +63,11 @@ def same_values(a, b):
 
 
 def device_dispatch(call):
+    # MPS lacks the native slow and CUDA depthwise entry points. The ordinary
+    # convolution operator uses a different implementation on that device.
+    if call["op"].startswith(("_slow_conv2d_", "slow_conv3d", "slow_conv_dilated",
+                              "slow_conv_transpose", "thnn_conv2d", "_conv_depthwise2d", "conv_depthwise3d")):
+        return True
     # Only the native channel variant runs on MPS. Pixel layouts and empty
     # outputs also differ between the CPU and the device.
     if call["op"] in ("channel_shuffle", "native_channel_shuffle", "pixel_shuffle", "pixel_unshuffle"):

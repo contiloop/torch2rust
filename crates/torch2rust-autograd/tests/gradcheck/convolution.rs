@@ -80,7 +80,11 @@ const IMAGES: &[Case] = cases! {
     "upsample_trilinear3d" [&[1, 2, 3, 3, 4]], |x| ops::upsample_trilinear3d::call(&x[0], &[4, 2, 5], false, None, None, None);
 };
 
-pub(super) const NOT_CHECKED: &[&str] = &[];
+pub(super) const NOT_CHECKED: &[&str] = &[
+    // CUDA-only. The native_convolutions GPU suite runs the ATen calls on NVIDIA.
+    "ConvDepthwise2DBackward0",
+    "ConvDepthwise3DBackward0",
+];
 
 const REARRANGEMENTS: &[Case] = cases! {
     "pixel_shuffle" [&[1, 4, 2, 2]], |x| ops::pixel_shuffle::call(&x[0], 2);
@@ -88,7 +92,28 @@ const REARRANGEMENTS: &[Case] = cases! {
     "channel_shuffle" [&[1, 6, 2]], |x| ops::channel_shuffle::call(&x[0], 2);
     "conv_tbc" [&[4, 2, 2], &[3, 2, 3], &[3]], |x| ops::conv_tbc::call(&x[0], &x[1], &x[2], 1);
 };
-tests! { images IMAGES, rearrangements REARRANGEMENTS }
+const NATIVE: &[Case] = cases! {
+    "_slow_conv2d_forward" [&[1, 1, 3, 3], &[2, 1, 2, 2], &[2]], |x| {
+        ops::_slow_conv2d_forward::call(&x[0], &x[1], &[2,2], Some(&x[2]), &[1,1], &[0,0])
+    };
+    "slow_conv3d_forward" [&[1, 1, 2, 3, 2], &[1, 1, 2, 2, 2], &[1]], |x| {
+        ops::slow_conv3d_forward::call(&x[0], &x[1], &[2;3], Some(&x[2]), &[1;3], &[0;3])
+    };
+    "slow_conv_dilated2d" [&[1, 1, 3, 3], &[1, 1, 2, 2], &[1]], |x| {
+        ops::slow_conv_dilated2d::call(&x[0], &x[1], &[2;2], Some(&x[2]), &[1;2], &[0;2], &[2;2])
+    };
+    "slow_conv_dilated3d" [&[1, 1, 3, 2, 2], &[1, 1, 2, 2, 2], &[1]], |x| {
+        ops::slow_conv_dilated3d::call(&x[0], &x[1], &[2;3], Some(&x[2]), &[1;3], &[0;3], &[2,1,1])
+    };
+    "slow_conv_transpose2d" [&[1, 1, 2, 2], &[1, 2, 2, 2], &[2]], |x| {
+        ops::slow_conv_transpose2d::call(&x[0], &x[1], &[2;2], Some(&x[2]), &[2;2], &[0;2], &[1;2], &[1;2])
+    };
+    "slow_conv_transpose3d" [&[1, 1, 2, 2, 2], &[1, 1, 2, 2, 2], &[1]], |x| {
+        ops::slow_conv_transpose3d::call(&x[0], &x[1], &[2;3], Some(&x[2]), &[1;3], &[0;3], &[0;3], &[1;3])
+    };
+};
+tests! { images IMAGES, rearrangements REARRANGEMENTS, native_convolutions NATIVE }
+
 // These names have no CPU dispatch. Check that fact with actual calls, then
 // run finite differences on CUDA when available. The separate vendor_convolutions
 // family compares all five nodes to PyTorch CUDA, including the second pass.

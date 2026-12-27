@@ -377,3 +377,41 @@ def vendor_convolutions():
     dims = dict(N=1, C=2, H=3, W=3)
     yield call("cudnn_affine_grid_generator", "cpu", theta=T([1, 2, 3]), **dims)
     yield call("cudnn_affine_grid_generator_backward", "cpu", grad=grid, **dims)
+
+
+@with_own_choices
+def native_convolutions():
+    for d in (2, 3):
+        kernel, stride, pad = [2] * d, [1] * d, [0] * d
+        regular = ("_slow_conv2d_forward", "thnn_conv2d") if d == 2 else ("slow_conv3d_forward", "slow_conv3d")
+        depth = "_conv_depthwise2d" if d == 2 else "conv_depthwise3d"
+        for kind in ("float64", "float32", "float16", "bfloat16", "int64", "int32", "complex64"):
+            args = dict(self=T([1, 2] + [4] * d, kind), weight=T([2, 2] + kernel, kind),
+                        kernel_size=kernel, bias=T([2], kind), stride=stride, padding=pad)
+            for name in regular:
+                yield call(name, "cpu", **args)
+            yield call(f"slow_conv_dilated{d}d", "cpu", **args, dilation=[2] * d)
+            yield call(f"slow_conv_transpose{d}d", "cpu", **args, output_padding=pad, dilation=stride)
+            if kind.startswith("float"):
+                yield call(depth, "cpu", **(args | {"weight": T([2, 1] + kernel, kind)}), dilation=stride)
+        args = dict(self=T([2, 2] + [4] * d), weight=T([3, 2] + kernel),
+                    kernel_size=kernel, bias=None, stride=stride, padding=pad)
+        yield call(regular[0] + ".output", "cpu", **args, output=T([0]))
+        yield call(regular[1] + ".out", "cpu", **args, out=T([0]))
+        yield call(regular[0], "cpu", **(args | {"stride": [0] * d}))
+        yield call(f"slow_conv_transpose{d}d.out", "cpu", **(args | {"weight": T([2, 3] + kernel)}),
+                   output_padding=pad, dilation=stride, out=T([0]))
+        for layout in ("contiguous", "permuted"):
+            unbatched = args | {"self": T([2] + [4] * d, "float32", layout),
+                                "weight": T([2, 3] + kernel)}
+            yield call(f"slow_conv_transpose{d}d", "cpu", **unbatched, output_padding=pad, dilation=stride)
+        yield call(f"slow_conv_dilated{d}d", "cpu", **(args | {"self": T([2] + [4] * d)}), dilation=stride)
+        yield call(regular[0], "cpu", **(args | {"self": T([0, 2] + [4] * d)}))
+        if d == 2:
+            yield call(depth + ".out", "cpu", **(args | {"weight": T([2, 1] + kernel)}), dilation=stride, out=T([0]))
+            args.pop("bias")
+            args["grad_output"] = T([2, 3, 3, 3])
+            for mask in ([True, True, True], [False, True, False], [True, False, True]):
+                yield call("_slow_conv2d_backward.output_mask", "cpu", **args, output_mask=mask)
+            yield call("_slow_conv2d_backward.grad_input", "cpu", **args,
+                       grad_input=T([0]), grad_weight=T([0]), grad_bias=T([0]))

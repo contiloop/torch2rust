@@ -155,6 +155,14 @@ fn every_formula_is_compared_with_pytorch() {
         // cases compare the errors, and test_gamma_second_derivative checks the whole graph.
         "_standard_gamma_grad: self",
         "native_dropout_backward: mask",
+        // Native depthwise convolutions have no CPU kernels in PyTorch.
+        // gpu_autograd_ops.native_convolutions carries these calls to CUDA.
+        "_conv_depthwise2d: self",
+        "_conv_depthwise2d: weight",
+        "_conv_depthwise2d: bias",
+        "conv_depthwise3d: self",
+        "conv_depthwise3d: weight",
+        "conv_depthwise3d: bias",
         // GPU-only. test_fused_dropout_gradients compares both derivatives for the realized mask.
         "_fused_dropout: self",
         // _conj_copy only accepts complex inputs and refuses autograd on
