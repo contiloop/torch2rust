@@ -213,7 +213,14 @@ fn write_apply(
             let node = if *is_output { "Some(&node)" } else { "None" };
             // torchgen saves the inputs named real and imag because their names also
             // occur as functions. Unpacking still has to check their version counters.
-            let binding = if info.name == "complex" { "_" } else { &name };
+            // The batch norm reserve names occur in not_implemented messages,
+            // not in the double-backward arithmetic. Still check their versions.
+            let binding = match (info.name.as_str(), name.as_str()) {
+                ("complex", _)
+                | ("batch_norm_backward", "reserve")
+                | ("cudnn_batch_norm_backward", "reservespace") => "_",
+                _ => &name,
+            };
             w.line(format!("let {binding} = saved.{name}.unpack({node})?;"));
             if attribute.ty == Ty::Tensor.list() {
                 w.line(format!("let {binding} = {binding}.into_iter().map(|v| v.ok_or_else(|| torch_error!(Runtime, \"expected a saved tensor list element\"))).collect::<Result<Vec<_>>>()?;"));

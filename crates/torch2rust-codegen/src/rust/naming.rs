@@ -78,7 +78,7 @@ pub fn variable(name: &str) -> String {
 
 /// The name of something that belongs to an argument, such as `self_ix`.
 pub fn derived_variable(name: &str, suffix: &str) -> String {
-    format!("{}_{suffix}", name.to_lowercase())
+    format!("{}_{suffix}", name.trim_end_matches('_').to_lowercase())
 }
 
 /// The name of a type that belongs to an operator: `SumDimIntlist` for `sum_dim_intlist` and

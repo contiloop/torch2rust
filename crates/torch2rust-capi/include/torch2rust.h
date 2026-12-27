@@ -1639,6 +1639,15 @@ t2r_status t2r__add_relu_out(
     const t2r_tensor* self, const t2r_tensor* other, t2r_scalar alpha, t2r_tensor* out);
 
 /**
+ * _add_relu.out(Tensor self, Tensor other, *, Scalar alpha=1, Tensor(a!) out) -> Tensor(a!)
+ *
+ * Changes `out`. `result` can share its memory with `out`. Free `result` with t2r_tensor_free().
+ */
+t2r_status t2r__add_relu_out_result(
+    const t2r_tensor* self, const t2r_tensor* other, t2r_scalar alpha, t2r_tensor* out,
+    t2r_tensor** result);
+
+/**
  * _add_relu.Scalar(Tensor self, Scalar other, Scalar alpha=1) -> Tensor
  *
  * Free `result` with t2r_tensor_free().
