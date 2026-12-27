@@ -22,7 +22,10 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
-use torch2rust::optim::{AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, RMSpropOpts, SGDOpts};
+use torch2rust::optim::{
+    ASGDOpts, AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, AdamaxOpts, RMSpropOpts, RpropOpts,
+    SGDOpts,
+};
 use torch2rust::{Dict, IValue};
 use torch2rust_autograd::{enable_grad, no_grad};
 use torch2rust_optim::Algorithm;
@@ -31,6 +34,9 @@ use torch2rust_optim::optimizer::{ParamState, update_params_with_defaults};
 // Python's constructor order can differ from insertion order in defaults and checkpoints.
 fn argument_index<A: Algorithm>(key: &str, index: usize) -> usize {
     let order: &[&str] = match A::NAME {
+        "Rprop" => {
+            &["lr", "etas", "step_sizes", "capturable", "foreach", "maximize", "differentiable"]
+        }
         "Adagrad" => &[
             "lr",
             "lr_decay",
@@ -95,7 +101,7 @@ macro_rules! algorithms {
     )* };
 }
 
-algorithms! { AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
+algorithms! { RpropOpts ASGDOpts AdamaxOpts AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
 
 /// The default of an option. PyTorch writes whole numbers without a point, and programs see that when they
 /// print an optimizer.
@@ -111,7 +117,7 @@ fn constructor_default<'py, A: Algorithm>(
     key: &str,
     value: &IValue,
 ) -> PyResult<Object<'py>> {
-    if A::NAME == "Adadelta" && key == "lr" {
+    if matches!((A::NAME, key), ("Adadelta", "lr") | ("ASGD", "t0")) {
         to_object(py, value)
     } else {
         default_object(py, value)
@@ -131,6 +137,8 @@ fn signature<A: Algorithm>() -> String {
                 continue;
             }
             if i == match A::NAME {
+                "Rprop" => 3,
+                "ASGD" => 9,
                 "Adagrad" => 6,
                 "RMSprop" => 10,
                 _ => 5,
@@ -388,10 +396,13 @@ fn write_state(values: &Bound<'_, PyDict>, state: &impl ParamState) -> PyResult<
 }
 
 /// Older optimizer checkpoints store a number rather than a tensor.
-fn restore_numeric_steps(slf: &Bound<'_, PyAny>, group: &Bound<'_, PyDict>) -> PyResult<()> {
+fn restore_numeric_steps<A: Algorithm>(
+    slf: &Bound<'_, PyAny>,
+    group: &Bound<'_, PyDict>,
+) -> PyResult<()> {
     let py = slf.py();
     let state = slf.getattr("state")?;
-    let device_step = super::optimizer::device_step(group)?;
+    let device_step = A::NAME == "ASGD" || super::optimizer::device_step(group)?;
     let fused = group.get_item("fused")?.map_or(Ok(false), |v| v.is_truthy())?;
     for param in params_of(group)? {
         let Some(entry) = state.cast::<PyDict>()?.get_item(&param)? else { continue };
@@ -399,24 +410,28 @@ fn restore_numeric_steps(slf: &Bound<'_, PyAny>, group: &Bound<'_, PyDict>) -> P
         if values.is_empty() {
             continue;
         }
-        let old = entry.get_item("step")?;
-        if is_tensor(&old) {
-            continue;
-        }
-        let value = old.extract::<f64>()?;
-        let device = as_tensor(&param)
-            .ok_or_else(|| PyTypeError::new_err("expected an optimizer parameter tensor"))?
-            .device();
-        let step = without_gil(py, || {
-            let count =
-                if !fused && torch2rust::get_default_dtype() == torch2rust::ScalarType::Double {
+        let scalars: &[&str] = if A::NAME == "ASGD" { &["step", "eta", "mu"] } else { &["step"] };
+        for &key in scalars {
+            let old = entry.get_item(key)?;
+            if is_tensor(&old) {
+                continue;
+            }
+            let value = old.extract::<f64>()?;
+            let device = as_tensor(&param)
+                .ok_or_else(|| PyTypeError::new_err("expected an optimizer parameter tensor"))?
+                .device();
+            let step = without_gil(py, || {
+                let count = if !fused
+                    && torch2rust::get_default_dtype() == torch2rust::ScalarType::Double
+                {
                     torch2rust::Tensor::try_from_slice(&[value], [])?
                 } else {
                     torch2rust::Tensor::try_from_slice(&[value as f32], [])?
                 };
-            if device_step { count.try_to(device) } else { Ok(count) }
-        })?;
-        values.set_item("step", wrap(py, step)?)?;
+                if device_step { count.try_to(device) } else { Ok(count) }
+            })?;
+            values.set_item(key, wrap(py, step)?)?;
+        }
     }
     Ok(())
 }
@@ -437,8 +452,11 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
         if A::NAME == "AdamW" {
             group.set_item(DECOUPLED, true)?;
         }
-        if matches!(A::NAME, "Adam" | "AdamW" | "Adagrad" | "RMSprop" | "Adadelta") {
-            restore_numeric_steps(slf, &group)?;
+        if matches!(
+            A::NAME,
+            "Adam" | "AdamW" | "Adagrad" | "RMSprop" | "Adadelta" | "Adamax" | "ASGD" | "Rprop"
+        ) {
+            restore_numeric_steps::<A>(slf, &group)?;
         }
     }
     Ok(py.None().into_bound(py))
@@ -501,6 +519,23 @@ pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "RMSprop optimizer.",
         OPTIMIZER.get(py),
         methods!(RMSpropOpts),
+    )?;
+    add_class(
+        module,
+        "Adamax",
+        "adamax",
+        "Adamax optimizer.",
+        OPTIMIZER.get(py),
+        methods!(AdamaxOpts),
+    )?;
+    add_class(module, "ASGD", "asgd", "ASGD optimizer.", OPTIMIZER.get(py), methods!(ASGDOpts))?;
+    add_class(
+        module,
+        "Rprop",
+        "rprop",
+        "Rprop optimizer.",
+        OPTIMIZER.get(py),
+        methods!(RpropOpts),
     )?;
     let doc = "Stochastic gradient descent, if wanted with momentum.\n\nEvery step subtracts `lr` times the \
                gradient. `weight_decay` adds that part of the parameter to its gradient before. `foreach` and \

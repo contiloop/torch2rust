@@ -96,19 +96,25 @@
 pub mod adadelta;
 pub mod adagrad;
 pub mod adam;
+pub mod adamax;
 pub mod adamw;
 mod adaptive;
+pub mod asgd;
 pub mod lr_scheduler;
 pub mod optimizer;
 pub mod rmsprop;
+pub mod rprop;
 pub mod sgd;
 pub mod swa_utils;
 
 pub use adadelta::{Adadelta, AdadeltaOpts};
 pub use adagrad::{Adagrad, AdagradOpts};
 pub use adam::{Adam, AdamOpts};
+pub use adamax::{Adamax, AdamaxOpts};
 pub use adamw::{AdamW, AdamWOpts};
+pub use asgd::{ASGD, ASGDOpts};
 pub use optimizer::{Algorithm, IntoParamGroups, OptimAccess, Optimizer, ParamGroup};
 pub use rmsprop::{RMSprop, RMSpropOpts};
+pub use rprop::{Rprop, RpropOpts};
 pub use sgd::{SGD, SGDOpts};
 pub use torch2rust_autograd::ZeroGradOpts;

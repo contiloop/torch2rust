@@ -78,7 +78,7 @@ SOURCES = {
     },
     "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d", TORCH / "nn/functional.pyi": "max_pool2d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
-    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "rmsprop", "lr_scheduler", "swa_utils")},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
         for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
@@ -765,6 +765,9 @@ def __reduce__(self) -> tuple[Any, ...]: ...
     "SGD": STEP,
     "Adadelta": STEP,
     "Adagrad": STEP,
+    "Adamax": STEP,
+    "ASGD": STEP,
+    "Rprop": STEP,
     "RMSprop": STEP,
     "Adam": STEP,
     "AdamW": STEP,

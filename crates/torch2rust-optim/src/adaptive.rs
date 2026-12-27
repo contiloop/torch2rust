@@ -105,14 +105,21 @@ pub(crate) fn check_mode(
         return Err(torch_error!(Assertion, "_foreach ops don't support autograd"));
     }
     if capturable && !param.is_cuda() {
-        let devices = if name == "RMSprop" {
+        let devices = if matches!(name, "RMSprop" | "Rprop")
+            || (matches!(name, "Adamax" | "ASGD") && foreach != Some(true))
+        {
             "['cuda', 'xpu', 'hpu', 'privateuseone', 'xla']"
         } else {
             "['cuda', 'xpu', 'hpu', 'privateuseone']"
         };
+        let inputs = if name == "ASGD" {
+            "params, mus, etas, and state_steps"
+        } else {
+            "params and state_steps"
+        };
         return Err(torch_error!(
             Assertion,
-            "If capturable=True, params and state_steps must be on supported devices: {devices}."
+            "If capturable=True, {inputs} must be on supported devices: {devices}."
         ));
     }
     Ok(())
