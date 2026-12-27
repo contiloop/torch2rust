@@ -252,6 +252,21 @@ fn write_call<'a>(
         "{} takes something that Python does not have",
         operator.name()
     );
+    // In-place foreach schemas return void in ATen. Python returns the exact
+    // list or tuple supplied by the caller, including the original Tensor objects.
+    if f.func.name.name.inplace
+        && f.func.name.name.base.starts_with("_foreach_")
+        && f.func.returns.is_empty()
+    {
+        ensure!(
+            index(signature, "self") == Some(0),
+            "{} needs a leading tensor list",
+            operator.name()
+        );
+        w.call(&format!("r.call(|| ops::{}::call", operator.rust_name), &arguments, ")?;");
+        w.line("r.required(0)");
+        return Ok(());
+    }
     let head = match return_types.number(f)? {
         Some(number) => format!("r.call_named(&RETURN_TYPES[{number}], || "),
         // The original calls these in the namespace `torch`, where autograd does not see them.

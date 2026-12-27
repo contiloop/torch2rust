@@ -223,3 +223,15 @@ def test_calls(case):
         step = max(1, len(failures) // 12)
         shown = [f"{name} {json.dumps(call)[:600]}\n    {why}" for name, call, why in failures[::step]]
         pytest.fail(f"{len(failures)} calls differ: {dict(by_name)}\n" + "\n".join(shown[:12]))
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+def test_foreach_inplace_returns_original_sequence(container):
+    for module in (torch, torch2rust):
+        tensors = container([module.tensor([-1.0, 2.0]), module.ones(1)])
+        first = tensors[0]
+        assert module._foreach_abs_(tensors) is tensors
+        assert tensors[0] is first
+        assert module._foreach_add_(tensors, 2.0) is tensors
+        assert tensors[0] is first
+        assert module._foreach_copy_(tensors, tensors) is tensors

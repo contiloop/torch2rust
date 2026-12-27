@@ -630,6 +630,10 @@ def function_lines(name, nodes, function, is_method=False):
             node.args.kwonlyargs[index].annotation = parse(PARSED["TensorList"])
             node.returns = parse(f"return_types.{name}_out")
         nodes.append(node)
+    if name.startswith("_foreach_") and name.endswith("_"):
+        # The native schema says void. The Python wrapper returns its first argument.
+        for node in nodes:
+            node.returns = copy.deepcopy(node.args.args[0].annotation)
     if is_method and is_positional_only(function):
         for node in nodes:
             node.args.posonlyargs, node.args.args = [*node.args.posonlyargs, *node.args.args], []
