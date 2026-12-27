@@ -78,6 +78,9 @@ pub(crate) fn copy_kernel(iter: &TensorIterator) -> Result<()> {
             [dtypes[1]; 2],
             Transform::default(),
         )?;
+        // Seal the gather before scheduling any store to the original
+        // buffer, even when a later overwrite makes its old contents dead.
+        queue.encode_waiting();
         return copy_through(&mut queue, &locked, [target, &packed], 1, dtypes, transform);
     }
     if transform.needed() || dtypes.iter().any(|t| t.is_complex_type()) {
