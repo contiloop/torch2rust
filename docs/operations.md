@@ -82,7 +82,9 @@ entries remain, the same check requires every inventory path to be implemented o
 
 ## Checks on GitHub
 
-`verify.yml` runs for each push to `main`, for pull requests, and for a branch by hand:
+`verify.yml` runs on Linux and macOS for each push to `main` and for pull requests.
+A manual run uses Linux by default. Run the Mac checks locally, including the tests that need MPS.
+To request a hosted Mac as well, append `-f include_macos=true` to this command.
 
 ```sh
 gh workflow run verify.yml --ref <branch>
@@ -100,10 +102,10 @@ gh workflow run verify.yml --ref <branch>
 Run one part with `cargo xtask verify checks`, `cargo xtask verify rust` or `cargo xtask verify python`.
 With no argument, the command runs all three and shares a build between them.
 
-- The macOS jobs take up to 40 minutes, and sometimes GitHub has no machine ("not acquired by Runner"). Then
-  `gh run rerun <id> --failed`.
+- Hosted macOS jobs can wait for a runner. Record the local results separately when a job is cancelled.
+  Investigate actual test failures before counting the corresponding check as passed.
 - A new push to `main` cancels the run of the push before. That is no failure, but its macOS result is lost.
-- GitHub's Macs offer no `mps` and no SME2. The tests skip these there, so run `verify` on a Mac as well.
+- A hosted Mac can expose different MPS capabilities to the two libraries. Check both before comparing on MPS.
 - Regenerate and commit `port/map.csv` before pushing a branch, or `verify` fails for that alone.
 
 ## Prepare a run on an NVIDIA GPU
