@@ -255,6 +255,18 @@ pub fn upsample_1d_backward_shape(
     outputs.set_output_raw_strided(0, input_size, None, grad_output.options())
 }
 
+// Both structured Lanczos operators have only CPU kernels upstream. CUDA dispatch
+// fails before the structured wrapper checks the dtype or resizes an out tensor.
+pub(crate) fn check_lanczos_dispatch(input: &Tensor) -> Result<()> {
+    if input.device().is_cuda() {
+        return Err(torch_error!(
+            NotImplemented,
+            "Lanczos interpolation is not implemented for CUDA"
+        ));
+    }
+    Ok(())
+}
+
 pub fn upsample_2d_shape(
     outputs: &mut StructuredOutputs,
     input: &Tensor,

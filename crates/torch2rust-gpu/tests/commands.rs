@@ -1118,3 +1118,32 @@ fn fused_optimizers_reject_foreign_device_scalars() {
         None,
     ));
 }
+
+#[test]
+fn cuda_lanczos_dispatch_precedes_output_validation() {
+    let Some(_turn) = turn() else { return };
+    if !GPU.is_cuda() {
+        eprintln!("skipped: Lanczos dispatch requires CUDA");
+        return;
+    }
+    let input = numbers(&[2, 3, 4, 5], GPU);
+    let grad = numbers(&[2, 3, 2, 3], GPU);
+    for dtype in [ScalarType::Float, ScalarType::Int] {
+        let out = numbers(&[0], GPU).to(dtype);
+        let forward =
+            ops::_upsample_lanczos2d_aa_out::call(&input, &[2, 3], false, None, None, &out);
+        assert_eq!(forward.unwrap_err().kind(), ErrorKind::NotImplemented);
+        assert_eq!(out.numel(), 0);
+        let backward = ops::_upsample_lanczos2d_aa_backward_grad_input::call(
+            &grad,
+            &[2, 3],
+            &input.sizes(),
+            false,
+            None,
+            None,
+            &out,
+        );
+        assert_eq!(backward.unwrap_err().kind(), ErrorKind::NotImplemented);
+        assert_eq!(out.numel(), 0);
+    }
+}

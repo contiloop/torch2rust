@@ -62,9 +62,11 @@ kernel_family! { convolution
             up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, false)
         },
         _upsample_lanczos2d_aa_out: |outputs, self_, output_size, _align_corners, _sh, _sw| {
+            up_sample::check_lanczos_dispatch(self_)?;
             up_sample::upsample_2d_shape(outputs, self_, output_size)
         },
         _upsample_lanczos2d_aa_backward_grad_input: |outputs, grad_output, output_size, input_size, _align_corners, _sh, _sw| {
+            up_sample::check_lanczos_dispatch(grad_output)?;
             up_sample::upsample_2d_backward_shape(outputs, grad_output, output_size, input_size, false)
         },
         upsample_nearest3d_out: |outputs, self_, output_size, _sd, _sh, _sw| {
