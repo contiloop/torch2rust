@@ -65,6 +65,11 @@ Linux host with its build prerequisites. This step only compiles the GPU and aut
 .venv/bin/python xtask/parallel.py --parts rust python checks cuda-build linking training
 ```
 
+The runner expands `training` into `training-rust`, `training-c` and `training-python`. They can link and train
+independently. Each can also be assigned to a different host. The individual commands are `cargo xtask training rust`,
+`cargo xtask training c` and `cargo xtask training python`. Without an argument `cargo xtask training` still runs
+all three in order. Keep the example datasets in place for every part.
+
 On a host with NVIDIA hardware, use `cuda-test` in place of `cuda-build` to run the command and special-value
 tests immediately after compiling them. Only this part opts in to experimental CUDA. It fails if the Rust backend
 cannot open a device. It reuses the CUDA build cache. Keep the rest of the GPU comparisons and the PTX check

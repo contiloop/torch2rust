@@ -14,7 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ("rust", "python", "checks")
-EXTRA = ("training", "linking", "cuda-build", "cuda-test")
+TRAINING = ("training-rust", "training-c", "training-python")
+EXTRA = ("training", *TRAINING, "linking", "cuda-build", "cuda-test")
 DISK_PER_BUILD = 15
 RESERVE = 4
 
@@ -92,7 +93,9 @@ def commands(name):
                 "--", "--nocapture", "--test-threads=1"]
     if name in DEFAULT:
         return ["cargo", "xtask", "verify", name]
-    if name in ("training", "linking"):
+    if name in TRAINING:
+        return ["cargo", "xtask", "training", name.removeprefix("training-")]
+    if name == "linking":
         return ["cargo", "xtask", name]
     raise ValueError(f"unknown part {name}")
 
@@ -105,6 +108,9 @@ class Job:
 
 
 def plan(parts, root):
+    # The three release builds have different features and can spend minutes
+    # linking only one binary. Queue them independently so idle cores can help.
+    parts = [item for name in parts for item in (TRAINING if name == "training" else (name,))]
     if not parts or len(set(parts)) != len(parts):
         raise ValueError("choose at least one part and list each only once")
     if "cuda-build" in parts and "cuda-test" in parts:
@@ -116,7 +122,7 @@ def plan(parts, root):
 
 def environment(job, workers):
     # Training runs a single example at a time. Other parts run multiple test programs.
-    threads = str(workers if job.name == "training" else min(workers, 2))
+    threads = str(workers if job.name in TRAINING else min(workers, 2))
     env = dict(os.environ, CARGO_TARGET_DIR=str(job.target), CARGO_BUILD_JOBS=str(workers),
                CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0",
                TORCH2RUST_TEST_JOBS=str(max(1, workers // 4)), RUST_TEST_THREADS=str(min(2, max(1, workers // 2))),
