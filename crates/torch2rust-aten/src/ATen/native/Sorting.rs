@@ -102,17 +102,17 @@ pub fn sort_stable_out(
         && self_.is_alias_of(values)
         && (self_.storage_offset() != values.storage_offset()
             || self_.strides() != values.strides());
-    if shared_view && self_.dim() > 0 && self_.numel() > 0 {
+    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    let constant_keys = self_.dim() > 0
+        && self_.numel() > 0
+        && self_.try_stride(dim)? == 0
+        && values.try_stride(dim)? == 0;
+    if shared_view && !constant_keys && self_.dim() > 0 && self_.numel() > 0 {
+        // Keep the normal copy checks. For a non-dense output the GPU
+        // copies back from private buffers and serializes repeated writes.
         let out = values.meta();
         crate::memory_overlap::assert_no_internal_overlap(&out)?;
         crate::memory_overlap::assert_no_partial_overlap(&out, &self_.meta())?;
-        // A positive-stride output can still map several sorted keys to
-        // one location. A span shorter than the number of keys proves it.
-        let span = crate::empty_tensor::compute_storage_nbytes(out.sizes(), out.strides(), 1, 0)?;
-        torch_check!(
-            span >= out.numel() as usize,
-            "unsupported operation: more than one element of the written-to tensor refers to a single memory location. Please clone() the tensor before performing the operation."
-        );
     } else {
         ops::copy_::call(values, self_, false)?;
     }
@@ -123,10 +123,9 @@ pub fn sort_stable_out(
     if self_.numel() == 0 {
         return Ok(());
     }
-    let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
     // Like sort_kernel in SortingKernel.cpp, leave the copied keys alone
     // when every key along the sorted dimension is the same storage element.
-    if self_.try_stride(dim)? == 0 && values.try_stride(dim)? == 0 {
+    if constant_keys {
         let n = self_.try_size(dim)?;
         let mut shape = DimVector::from_elem(1, self_.dim() as usize);
         shape[dim as usize] = n;

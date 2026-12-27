@@ -1030,31 +1030,67 @@ fn shared_storage_sort_and_copy() {
                 ops::as_strided::call(t, &[3, 4], &[stride, 1], Some(offset)).unwrap()
             };
             let read = |t: &Tensor| t.to(ScalarType::Float).to_vec::<f32>();
+            // The reported [1,1] strides and the [3,3] case have repeated
+            // destinations. Compare with scattering a sort of a private input.
+            for strides in [[1, 1], [3, 3], [6, 1]] {
+                let backing = initial.clone();
+                let input = view(&backing, 4, 1);
+                let indices = Tensor::from_slice(&[0i64; 12], [3, 4]).to(GPU);
+                let dest =
+                    |t: &Tensor| ops::as_strided::call(t, &[3, 4], &strides, Some(0)).unwrap();
+                let expected = initial.clone();
+                let (values, order) =
+                    ops::sort_stable::call(&input.clone(), Some(true), -1, false).unwrap();
+                ops::copy_::call(&dest(&expected), &values, false).unwrap();
+                ops::sort_values_stable::call(
+                    &input,
+                    Some(true),
+                    -1,
+                    false,
+                    &dest(&backing),
+                    &indices,
+                )
+                .unwrap();
+                assert_eq!(read(&backing), read(&expected));
+                assert_eq!(indices.to_vec::<i64>(), order.to_vec::<i64>());
+            }
+            // A zero stride on a singleton axis is a valid layout. The
+            // constant-key shortcut must still write its values.
             let backing = initial.clone();
-            let input = view(&backing, 4, 1);
-            let indices = Tensor::from_slice(&[0i64; 12], [3, 4]).to(GPU);
-            let before_indices = indices.to_vec::<i64>();
-            // The reported layout maps twelve values onto just six slots.
-            // Reject it before copying even one value over a still-live key.
-            let impossible = view(&backing, 1, 0);
-            let err =
-                ops::sort_values_stable::call(&input, Some(true), -1, false, &impossible, &indices)
-                    .unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Runtime);
-            assert!(err.message().contains("single memory location"));
-            assert_eq!(read(&backing), read(&initial));
-            assert_eq!(indices.to_vec::<i64>(), before_indices);
+            let singleton =
+                |offset| ops::as_strided::call(&backing, &[2, 1], &[2, 0], Some(offset)).unwrap();
+            let expected = read(&singleton(0));
+            let indices = Tensor::from_slice(&[1i64; 2], [2, 1]).to(GPU);
+            ops::sort_values_stable::call(
+                &singleton(0),
+                Some(true),
+                -1,
+                false,
+                &singleton(1),
+                &indices,
+            )
+            .unwrap();
+            assert_eq!(read(&singleton(1)), expected);
+            assert_eq!(indices.to_vec::<i64>(), [0, 0]);
 
-            // A non-dense view may share storage without any duplicate writes.
-            // Compare with sorting an independent snapshot, including the gaps.
-            let dst = view(&backing, 6, 0);
-            let expected = initial.clone();
-            let (values, order) =
-                ops::sort_stable::call(&input.clone(), Some(true), -1, false).unwrap();
-            ops::copy_::call(&view(&expected, 6, 0), &values, false).unwrap();
-            ops::sort_values_stable::call(&input, Some(true), -1, false, &dst, &indices).unwrap();
-            assert_eq!(read(&backing), read(&expected));
-            assert_eq!(indices.to_vec::<i64>(), order.to_vec::<i64>());
+            // The source is read and overwritten before the copy, then
+            // overwritten again. Joining may not elide the snapshot.
+            let mask = Tensor::from_slice(&[true, false, false, true], [1, 4]).to(GPU);
+            let chain = |t: &Tensor, separate: bool| {
+                let a = view(t, 6, 0);
+                let b = view(t, 6, 1);
+                ops::masked_fill__scalar::call(&a, &mask, 7.into()).unwrap();
+                if separate {
+                    let snapshot = a.clone();
+                    backend::try_synchronize().unwrap();
+                    ops::copy_::call(&b, &snapshot, false).unwrap();
+                } else {
+                    ops::copy_::call(&b, &a, false).unwrap();
+                }
+                ops::fill__scalar::call(&a, 0.into()).unwrap();
+                read(t)
+            };
+            assert_eq!(chain(&initial.clone(), false), chain(&initial.clone(), true));
 
             for (source, target) in [(1, 0), (0, 1)] {
                 let actual = initial.clone();
