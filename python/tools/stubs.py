@@ -31,7 +31,10 @@ TORCH = Path(importlib.util.find_spec("torch").origin).parent
 SAFETENSORS = Path(importlib.util.find_spec("safetensors").origin).parent
 
 # PyTorch leaves these operators out of its stubs, because `torch.functional` has other functions with their names.
-HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
+HIDDEN = {
+    "_VariableFunctions": {"einsum", "norm", "split"},
+    "_attention": {"_FLASH_ATTENTION_ACTIVE", "_FLASH_ATTENTION_IMPLS"},
+}
 
 # --- Where PyTorch has the type of what
 
@@ -42,6 +45,7 @@ NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
 SOURCES = {
+    "_attention": {C_STUB: "_SDPAParams _SDPBackend", TORCH / "backends/cuda/__init__.py": "*"},
     "": {
         C_STUB: "dtype finfo iinfo layout memory_format device Size Generator TensorBase DisableTorchFunctionSubclass OutOfMemoryError AcceleratorError",
         FUNCTIONS_STUB: "is_floating_point is_complex is_inference get_default_dtype is_grad_enabled is_inference_mode_enabled "
@@ -88,6 +92,7 @@ SOURCES = {
 
 # What the types in these files refer to.
 ALIASES = {
+    "_attention": "from enum import Enum\n",
     "_cpu": "from collections.abc import Mapping\n",
     "_accelerator": """
 from collections import OrderedDict
@@ -169,6 +174,14 @@ factory_common_args: dict[_str, _str]
 window_common_args: dict[_str, _str]
 def parse_kwargs(desc: _str) -> dict[_str, _str]: ...
 def merge_dicts(*dicts: dict[Any, Any]) -> dict[Any, Any]: ...
+""",
+    "_attention": """
+def sdpa_kernel(backends: list[SDPBackend] | SDPBackend, set_priority: _bool = False) -> AbstractContextManager[dict[Any, Any]]: ...
+def register_flash_attention_impl(impl: _str, *, register_fn: Callable[..., Any]) -> None: ...
+def activate_flash_attention_impl(impl: _str) -> None: ...
+def list_flash_attention_impls() -> list[_str]: ...
+def current_flash_attention_impl() -> _str | None: ...
+def restore_flash_attention_impl(_raise_warn: _bool = True) -> None: ...
 """,
     "_VariableFunctions": """
 def cdist(x1: Tensor, x2: Tensor, p: _float = 2, compute_mode: _int | None = None) -> Tensor: ...
@@ -998,6 +1011,10 @@ def native_stub(place):
             continue
         elif name in written:
             lines += [ast.unparse(node) for node in written[name]]
+        elif place == "_attention" and name in ("SDPAParams", "SDPBackend"):
+            node = copy.deepcopy(sources["_" + name][0])
+            node.name = name
+            lines.append(ast.unparse(node))
         elif isinstance(value, type):
             # A function that writes its results into `out` has a type of its own, with the same fields.
             if place == "_return_types" and name.startswith("linalg_"):
@@ -1132,6 +1149,8 @@ def python_stub(module, places):
                 lines.append(f"{name} = dict[{key} | None, _Tensor]")
             else:
                 lines.append(f"from .optimizer import {name} as {name}")
+        elif module is torch2rust.nn.attention and name == "WARN_FOR_UNFUSED_KERNELS":
+            lines.append("WARN_FOR_UNFUSED_KERNELS: bool")
         elif name == "newaxis":
             lines.append("newaxis: None")
         elif name in ("e", "inf", "nan", "pi"):

@@ -215,6 +215,10 @@ def an_attention():
 
 @with_own_numbers(17)
 def attentions():
+    for shape in ([1, 2, 3, 4], [2, 3, 4], [1, 2, 0, 4]):
+        x = T(shape, "float32", value=[0.] * torch.Size(shape).numel())
+        yield call("_fused_sdp_choice", "cpu", query=x, key=x, value=x)
+        yield call("_fused_sdp_choice", "cpu", query=x, key=x, value=x, dropout_p=0.2)
     for _ in range(260):
         arguments, options = an_attention()
         yield call("scaled_dot_product_attention", "cpu", **arguments, **options, dropout_p=R.choice([0.0] * 5 + [0.3]))

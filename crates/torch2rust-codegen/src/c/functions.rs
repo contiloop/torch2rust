@@ -181,6 +181,7 @@ fn output(name: &str, ty: &Ty) -> Result<Vec<(String, String)>> {
             (name.to_owned(), "*mut *mut *mut t2r_tensor".to_owned()),
             (format!("{name}_len"), "*mut usize".to_owned()),
         ],
+        Ty::Int => one("*mut i64"),
         Ty::Bool => one("*mut t2r_bool"),
         Ty::Scalar => one("*mut t2r_scalar"),
         _ => bail!("C has no type for the result {ty}"),

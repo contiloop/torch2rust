@@ -75,6 +75,7 @@ kernel_family! { layers
         _embedding_bag_backward: crate::native::embedding_bag::backward,
         _embedding_bag_dense_backward: crate::native::embedding_bag::dense_backward,
         _embedding_bag_per_sample_weights_backward: crate::native::embedding_bag::sample_backward,
+        _fused_sdp_choice: attention::fused_sdp_choice,
         _scaled_dot_product_flash_attention_for_cpu: |query, key, value, p, causal, mask, scale| {
             attention::flash_attention_for_cpu(
                 query,

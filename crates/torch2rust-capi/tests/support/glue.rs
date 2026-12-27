@@ -98,6 +98,7 @@ fn mismatched_argument_counts_stop_before_calling_c() {
 pub enum Output {
     Tensor,
     List,
+    Int,
     Bool,
     Scalar,
 }
@@ -278,6 +279,9 @@ impl Call {
                         let list = output.cast::<*mut *mut t2r_tensor>().read();
                         let len = outputs.next().unwrap().cast::<usize>().read();
                         append_list(&mut values, list, len);
+                    }
+                    Output::Int => {
+                        values.push(IValue::Scalar(Scalar::Long(output.cast::<i64>().read())))
                     }
                     Output::Bool => values
                         .push(IValue::Scalar(Scalar::Bool(output.cast::<t2r_bool>().read() != 0))),

@@ -7,6 +7,7 @@
 //! package has.
 
 pub mod adaptive;
+pub mod attention;
 pub mod container;
 pub mod functional;
 pub mod global_hooks;
@@ -21,6 +22,7 @@ pub mod transformer;
 use pyo3::prelude::*;
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    attention::init(module)?;
     functional::init(module)?;
     init::init(module)?;
     let modules = crate::add_module(module, "_modules")?;

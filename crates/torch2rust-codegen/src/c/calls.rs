@@ -142,6 +142,7 @@ fn write_caller(w: &mut Writer, place: usize, operator: &Operator) -> Result<()>
             Ty::Tensor => "Tensor",
             Ty::Optional(elem) if **elem == Ty::Tensor => "Tensor",
             Ty::List(elem) if **elem == Ty::Tensor => "List",
+            Ty::Int if results.len() == 1 => "Int",
             Ty::Bool if results.len() == 1 => "Bool",
             Ty::Scalar if results.len() == 1 => "Scalar",
             _ => bail!("unsupported C test result {ty} in {name}"),

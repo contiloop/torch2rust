@@ -19,7 +19,7 @@ from .modules.padding import (
     CircularPad3d,
     ZeroPad3d,
 )
-from . import functional, init, modules, parameter, utils
+from . import attention, functional, init, modules, parameter, utils
 from .modules import (
     AdaptiveAvgPool1d,
     AdaptiveAvgPool2d,

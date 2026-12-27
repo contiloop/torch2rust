@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/transformers/attention.cpp (missing: _native_multi_head_attention, _transform_bias_rescale_qkv, _masked_softmax, _triton_multi_head_attention, _fused_sdp_choice, nested tensors, the padding for the kernels of CUDA)
-//   partial aten/src/ATen/native/transformers/attention.h (missing: _masked_softmax, _transform_bias_rescale_qkv, _fused_sdp_choice)
-//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.h (missing: nested tensors, the switches for each kernel, the warnings with the reason for a choice)
-//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.cpp (missing: the switches for each kernel, the warnings with the reason for a choice)
+//   partial aten/src/ATen/native/transformers/attention.cpp (missing: _native_multi_head_attention, _transform_bias_rescale_qkv, _masked_softmax, _triton_multi_head_attention, nested tensors, the padding for the kernels of CUDA)
+//   partial aten/src/ATen/native/transformers/attention.h (missing: _masked_softmax, _transform_bias_rescale_qkv)
+//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.h (missing: nested tensors, the warnings with the reason for a choice)
+//   partial aten/src/ATen/native/transformers/sdp_utils_cpp.cpp (missing: the warnings with the reason for a choice)
 //   replaced aten/src/ATen/native/transformers/sdp_utils.h
 //   replaced aten/src/ATen/native/transformers/cuda/sdp_utils.cpp
 
@@ -23,6 +23,73 @@ use torch2rust_c10::{
     DimVector, GradMode, MemoryFormat, Result, Scalar, ScalarType, torch_check,
     torch_check_not_implemented,
 };
+
+/// Backend numbers from ATen's SDPBackend enum.
+pub const MATH: u8 = 0;
+pub const FLASH_ATTENTION: u8 = 1;
+pub const MEMORY_EFFICIENT: u8 = 2;
+pub const CUDNN: u8 = 3;
+pub const OVERRIDEABLE: u8 = 4;
+
+/// A single atomic snapshot of the process-wide flags and CUDA priority.
+/// The bottom five bits are enables, followed by five three-bit backend IDs.
+#[derive(Clone, Copy)]
+pub struct SdpSettings(u32);
+
+const fn packed(order: [u8; 5], enabled: u8) -> u32 {
+    let mut bits = enabled as u32;
+    let mut i = 0;
+    while i < 5 {
+        bits |= (order[i] as u32) << (5 + 3 * i);
+        i += 1;
+    }
+    bits
+}
+
+use std::sync::atomic::{AtomicU32, Ordering};
+static SDP: AtomicU32 =
+    AtomicU32::new(packed([FLASH_ATTENTION, MEMORY_EFFICIENT, MATH, CUDNN, OVERRIDEABLE], 31));
+
+impl SdpSettings {
+    pub fn current() -> Self {
+        Self(SDP.load(Ordering::Acquire))
+    }
+    pub fn enabled(self, backend: u8) -> bool {
+        backend < 5 && self.0 & (1 << backend) != 0
+    }
+    pub fn priority(self) -> [u8; 5] {
+        std::array::from_fn(|i| ((self.0 >> (5 + 3 * i)) & 7) as u8)
+    }
+    pub fn enable(backend: u8, enabled: bool) {
+        if backend >= 5 {
+            return;
+        }
+        if enabled {
+            SDP.fetch_or(1 << backend, Ordering::AcqRel);
+        } else {
+            SDP.fetch_and(!(1 << backend), Ordering::AcqRel);
+        }
+    }
+    pub fn enter(enabled: u8, priority: &[u8]) -> Self {
+        let previous = SDP
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |old| {
+                let mut order = [0; 5];
+                let mut n = 0;
+                for id in priority.iter().copied().chain(Self(old).priority()) {
+                    if id < 5 && !order[..n].contains(&id) {
+                        order[n] = id;
+                        n += 1;
+                    }
+                }
+                Some(packed(order, enabled & 31))
+            })
+            .expect("the update always supplies a setting");
+        Self(previous)
+    }
+    pub fn restore(self) {
+        SDP.store(self.0, Ordering::Release);
+    }
+}
 
 /// What the kernels get. All tensors have the same floating point type and at least one element.
 #[derive(Debug, Clone, Copy)]
@@ -199,7 +266,7 @@ fn use_fused_kernel(
         return Ok(false);
     }
     let heads_fit = if enable_gqa && device.is_cpu() {
-        k[1] == v[1] && q[1] % k[1] == 0
+        k[1] != 0 && k[1] == v[1] && q[1] % k[1] == 0
     } else {
         q[1] == k[1] && q[1] == v[1]
     };
@@ -218,6 +285,87 @@ fn use_fused_kernel(
     // For both, the original computes the parts on `mps`, which reject them.
     let is_contradictory = device.is_mps() && is_causal && attn_mask.is_some();
     Ok(lengths_fit && has_lines && query.dtype().is_floating_type() && !is_contradictory)
+}
+
+/// CPU tests flash before math regardless of the configurable CUDA priority.
+#[allow(clippy::too_many_arguments)]
+pub fn fused_sdp_choice(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    attn_mask: Option<&Tensor>,
+    dropout_p: f64,
+    is_causal: bool,
+    _scale: Option<f64>,
+    enable_gqa: bool,
+) -> Result<i64> {
+    let config = SdpSettings::current();
+    let device = query.device();
+    if device.is_meta() || device.is_mps() {
+        return Ok(MATH.into());
+    }
+    if device.is_cuda() {
+        let (flash, efficient) =
+            cuda_candidates(query, key, value, attn_mask, is_causal, enable_gqa)?;
+        for id in config.priority() {
+            if config.enabled(id)
+                && (id == MATH
+                    || (id == FLASH_ATTENTION && flash)
+                    || (id == MEMORY_EFFICIENT && efficient))
+            {
+                return Ok(id.into());
+            }
+        }
+    } else {
+        if config.enabled(FLASH_ATTENTION)
+            && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?
+            && query.try_size(2)? != 0
+            && key.try_size(2)? != 0
+        {
+            return Ok(FLASH_ATTENTION.into());
+        }
+        if config.enabled(MATH) {
+            return Ok(MATH.into());
+        }
+        if config.enabled(FLASH_ATTENTION) {
+            torch2rust_c10::torch_warn!("Flash attention kernel not used because:");
+            if dropout_p > 0.0 {
+                torch2rust_c10::torch_warn!("Both fused kernels do not support non-zero dropout.");
+            } else if [query, key, value].iter().any(|x| x.dim() != 4) {
+                torch2rust_c10::torch_warn!(
+                    "All fused kernels requires query, key and value to be 4 dimensional, but got Query dim: {}, Key dim: {}, Value dim: {} instead.",
+                    query.dim(),
+                    key.dim(),
+                    value.dim()
+                );
+            }
+            return Err(torch2rust_c10::torch_error!(
+                Runtime,
+                "No available kernel.  Aborting execution."
+            ));
+        }
+    }
+    Err(torch2rust_c10::torch_error!(
+        Runtime,
+        "No viable backend for scaled_dot_product_attention was found. This is likely due to turning off both the math kernel and the fused kernels."
+    ))
+}
+
+pub fn cuda_candidates(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    mask: Option<&Tensor>,
+    causal: bool,
+    gqa: bool,
+) -> Result<(bool, bool)> {
+    if !query.device().is_cuda() || !use_fused_kernel(query, key, value, None, 0.0, causal, gqa)? {
+        return Ok((false, false));
+    }
+    let flash = uses_cuda_flash_layout(query, key, mask, causal);
+    let efficient = query.try_size(-1)? % (16 / query.dtype().element_size() as i64) == 0
+        && mask.is_none_or(|m| m.dim() > 0 && m.stride(-1) == 1);
+    Ok((flash, efficient))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -243,22 +391,23 @@ pub fn scaled_dot_product_attention(
             tensors[1..].iter().try_fold(query.try_sum()?, |sum, x| sum.try_add(&x.try_sum()?))?;
         return out.try_add(&sum.try_mul_scalar(0)?);
     }
-    let cuda_candidate = query.device().is_cuda()
-        && use_fused_kernel(query, key, value, None, 0.0, is_causal, enable_gqa)?;
-    // flash_api.cpp checks the single-precision probability before launching.
-    // Efficient attention instead thresholds each sample, even at p = 1.
-    let flash = cuda_candidate && uses_cuda_flash_layout(query, key, attn_mask, is_causal);
-    // Only efficient attention requires 128-bit aligned heads. Flash pads
-    // to eight elements before launching and slices the output afterwards.
-    let efficient = cuda_candidate
-        && !flash
-        && query.size(-1) % (16 / query.dtype().element_size() as i64) == 0
-        && attn_mask.is_none_or(|m| m.dim() > 0 && m.stride(-1) == 1);
+    let choice =
+        fused_sdp_choice(query, key, value, attn_mask, dropout_p, is_causal, scale, enable_gqa)?;
+    let flash = query.device().is_cuda() && choice == i64::from(FLASH_ATTENTION);
+    let efficient = choice == i64::from(MEMORY_EFFICIENT);
     if flash {
         torch_check!((dropout_p as f32) < 1.0, "p_dropout < 1.f");
     }
-    let is_fused = (!query.device().is_cuda() || ((flash || efficient) && dropout_p == 0.0))
-        && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
+    let is_fused = if query.is_cpu() {
+        choice == i64::from(FLASH_ATTENTION)
+    } else {
+        let enabled = if query.device().is_mps() {
+            SdpSettings::current().enabled(MEMORY_EFFICIENT)
+        } else {
+            (flash || efficient) && dropout_p == 0.0
+        };
+        enabled && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?
+    };
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
     let mask = mask.as_ref();
     if efficient && let Some(mask) = mask {
@@ -319,6 +468,17 @@ pub fn scaled_dot_product_attention(
     // The backward operator takes a tensor for the mask in any case. One without elements stands for none.
     let mask = match mask {
         Some(mask) => mask.shallow_clone(),
+        // An explicit zero bias distinguishes a forced efficient call from flash
+        // in both forward and backward, even after the context has exited.
+        None if efficient && uses_cuda_flash_layout(query, key, None, is_causal) => {
+            ops::zeros::call(
+                &[1, key.try_size(2)?],
+                Some(query.dtype()),
+                None,
+                Some(query.device()),
+                None,
+            )?
+        }
         None => no_elements(query)?,
     };
     let needs_logsumexp = GradMode::is_enabled() && tensors.iter().any(|x| x.requires_grad());
