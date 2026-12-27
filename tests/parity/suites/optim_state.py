@@ -30,11 +30,13 @@ TRAININGS = [
 ]
 
 
-def training(number, seed):
+def training(number, seed, device="cpu"):
     """A new model with its optimizer."""
     name, groups, is_named = TRAININGS[number]
     torch.manual_seed(seed)
     model = nn.Sequential(nn.Linear(4, 3), nn.Tanh(), nn.Linear(3, 2))
+    if device != "cpu":
+        model.to(device)
     parts = [model] if len(groups) == 1 else [model[0], model[2]]
     members = [list(part.named_parameters() if is_named else part.parameters()) for part in parts]
     groups = [{"params": params} | group for params, group in zip(members, groups)]
@@ -59,6 +61,17 @@ def cases():
         file = torch.frombuffer(bytearray(file.getvalue()), dtype=torch.uint8)
         saved = optimizer.state_dict()["param_groups"]
         args = {"name": name, "groups": groups, "is_named": is_named, "param_groups": saved}
+        # Loading, rather than the checkpoint itself, decides where a step
+        # tensor lives. Fused Adam restores it on the parameter's device.
+        states = {}
+        for device in ["cpu"] + ["mps"] * torch.backends.mps.is_available():
+            _, restored = training(number, 2, device)
+            restored.load_state_dict(optimizer.state_dict())
+            states[device] = {
+                str(index): {key: value.device.type for key, value in entries.items()}
+                for index, entries in restored.state_dict()["state"].items()
+            }
+        args["state_devices"] = states
         results = go_on(model, optimizer)
         yield Case(f"{number} {name}", "training", lambda file=file, results=results: [file, *results], args=args)
 

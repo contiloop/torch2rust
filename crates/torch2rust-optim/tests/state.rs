@@ -154,7 +154,14 @@ fn continue_from_pytorch<A: Algorithm>(case: &Case, device: Device) {
         for (key, value) in values.to_dict() {
             let (own, value) = (own[key].to_tensor(), value.to_tensor());
             assert_eq!((own.dtype(), own.sizes()), (value.dtype(), value.sizes()));
-            assert_eq!(own.device().is_cpu(), device.is_cpu() || key.to_str() == "step");
+            let target = if device.is_cpu() { "cpu" } else { "mps" };
+            let id = IValue::from(index.clone()).to_int().to_string();
+            let placement = &case.args["state_devices"][target][id][key.to_str()];
+            assert_eq!(
+                own.device().device_type().to_string(),
+                placement.as_str().unwrap(),
+                "{name}"
+            );
             let expected = torch2rust_parity::tensors::data(value);
             assert_close(&name, own, &expected, Tolerance::EXACT);
         }

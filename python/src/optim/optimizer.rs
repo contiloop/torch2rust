@@ -395,21 +395,30 @@ fn state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     Ok(state_dict)
 }
 
-/// Brings a value of a loaded state to the device and the type of its parameter (`_cast`). The number of
-/// steps stays on the CPU.
+pub(super) fn device_step(group: &Bound<'_, PyDict>) -> PyResult<bool> {
+    let enabled = |key| group.get_item(key)?.map_or(Ok(false), |v| v.is_truthy());
+    Ok(enabled("fused")? || enabled("capturable")?)
+}
+
+/// Follow the saved group's step policy before load hooks see the state.
 fn cast<'py>(
     param: &Bound<'py, PyAny>,
     value: &Bound<'py, PyAny>,
     key: Option<&Bound<'py, PyAny>>,
+    move_step: bool,
 ) -> PyResult<Object<'py>> {
     let py = value.py();
     if is_tensor(value) {
-        if key.is_some_and(|key| key.eq("step").unwrap_or(false)) {
+        let is_step = key.is_some_and(|key| key.eq("step").unwrap_or(false));
+        if is_step && !move_step {
             return Ok(value.clone());
         }
         let options = PyDict::new(py);
         options.set_item("device", param.getattr("device")?)?;
-        if tensor_of(param).is_floating_point() {
+        if is_step {
+            options
+                .set_item("dtype", crate::dtype::wrap_dtype(py, torch2rust::ScalarType::Float)?)?;
+        } else if tensor_of(param).is_floating_point() {
             options.set_item("dtype", param.getattr("dtype")?)?;
         }
         return value.call_method("to", (), Some(&options));
@@ -417,7 +426,7 @@ fn cast<'py>(
     if let Ok(dict) = value.cast::<PyDict>() {
         let result = PyDict::new(py);
         for (key, value) in dict.iter() {
-            result.set_item(&key, cast(param, &value, Some(&key))?)?;
+            result.set_item(&key, cast(param, &value, Some(&key), move_step)?)?;
         }
         return Ok(result.into_any());
     }
@@ -426,7 +435,8 @@ fn cast<'py>(
         return Ok(value.clone());
     }
     let Ok(items) = value.try_iter() else { return Ok(value.clone()) };
-    let items = items.map(|item| cast(param, &item?, None)).collect::<PyResult<Vec<_>>>()?;
+    let items =
+        items.map(|item| cast(param, &item?, None, move_step)).collect::<PyResult<Vec<_>>>()?;
     value.get_type().call1((PyList::new(py, items)?,))
 }
 
@@ -460,15 +470,19 @@ fn load_state_dict<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
                  group",
             ));
         }
+        let move_step = device_step(saved)?;
         for (key, param) in keys.into_iter().zip(own) {
-            params.set_item(key, param)?;
+            params.set_item(key, (param, move_step))?;
         }
     }
     let state = new_state(py)?;
     for item in state_dict.get_item("state")?.call_method0("items")?.try_iter()? {
         let (key, value): (Object<'py>, Object<'py>) = item?.extract()?;
         match params.get_item(&key)? {
-            Some(param) => state.set_item(&param, cast(&param, &value, None)?)?,
+            Some(entry) => {
+                let (param, move_step): (Object<'py>, bool) = entry.extract()?;
+                state.set_item(&param, cast(&param, &value, None, move_step)?)?;
+            }
             None => state.set_item(key, value)?,
         }
     }

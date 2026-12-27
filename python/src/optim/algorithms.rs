@@ -299,6 +299,40 @@ fn write_state(values: &Bound<'_, PyDict>, state: &impl ParamState) -> PyResult<
     Ok(())
 }
 
+/// Older Adam checkpoints store a number rather than a tensor.
+fn restore_numeric_steps(slf: &Bound<'_, PyAny>, group: &Bound<'_, PyDict>) -> PyResult<()> {
+    let py = slf.py();
+    let state = slf.getattr("state")?;
+    let device_step = super::optimizer::device_step(group)?;
+    let fused = group.get_item("fused")?.map_or(Ok(false), |v| v.is_truthy())?;
+    for param in params_of(group)? {
+        let Some(entry) = state.cast::<PyDict>()?.get_item(&param)? else { continue };
+        let values = entry.cast::<PyDict>()?;
+        if values.is_empty() {
+            continue;
+        }
+        let old = entry.get_item("step")?;
+        if is_tensor(&old) {
+            continue;
+        }
+        let value = old.extract::<f64>()?;
+        let device = as_tensor(&param)
+            .ok_or_else(|| PyTypeError::new_err("expected an optimizer parameter tensor"))?
+            .device();
+        let step = without_gil(py, || {
+            let count =
+                if !fused && torch2rust::get_default_dtype() == torch2rust::ScalarType::Double {
+                    torch2rust::Tensor::try_from_slice(&[value], [])?
+                } else {
+                    torch2rust::Tensor::try_from_slice(&[value as f32], [])?
+                };
+            if device_step { count.try_to(device) } else { Ok(count) }
+        })?;
+        values.set_item("step", wrap(py, step)?)?;
+    }
+    Ok(())
+}
+
 /// `__setstate__`: a group from an old file gets the options that it lacks.
 fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let (py, slf) = (r.py(), r.self_object());
@@ -314,6 +348,9 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
         }
         if A::NAME == "AdamW" {
             group.set_item(DECOUPLED, true)?;
+        }
+        if matches!(A::NAME, "Adam" | "AdamW") {
+            restore_numeric_steps(slf, &group)?;
         }
     }
     Ok(py.None().into_bound(py))
