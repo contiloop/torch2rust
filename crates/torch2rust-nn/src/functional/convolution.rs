@@ -66,6 +66,51 @@ convolutions! {
     conv1d, try_conv1d, conv1d_opts, try_conv1d_opts, Conv1dOpts, 1, conv1d_padding;
     /// Moves the weight over an image. See [`crate::Conv2d`].
     conv2d, try_conv2d, conv2d_opts, try_conv2d_opts, Conv2dOpts, 2, conv2d_padding;
+    /// Applies a filter to a volume.
+    conv3d, try_conv3d, conv3d_opts, try_conv3d_opts, Conv3dOpts, 3, conv3d_padding;
+}
+
+macro_rules! transposed_convolutions {
+    ($($name:ident, $try_name:ident, $name_opts:ident, $try_name_opts:ident, $opts:ident, $dims:literal;)*) => { $(
+        #[doc = concat!("Optional arguments of [`", stringify!($name), "`].")]
+        #[derive(Debug, Clone, Copy)]
+        pub struct $opts<'a> {
+            pub bias: Option<&'a Tensor>,
+            pub stride: Size<$dims>,
+            pub padding: Padding<$dims>,
+            pub output_padding: Size<$dims>,
+            pub groups: i64,
+            pub dilation: Size<$dims>,
+        }
+
+        impl Default for $opts<'_> {
+            fn default() -> Self {
+                Self {
+                    bias: None, stride: 1.into(), padding: 0.into(), output_padding: 0.into(),
+                    groups: 1, dilation: 1.into(),
+                }
+            }
+        }
+
+        functions! {
+            /// Applies the transpose of a convolution.
+            fn $name, $try_name, $name_opts, $try_name_opts(
+                input: &Tensor, weight: &Tensor; opts: $opts
+            ) {
+                let Padding::Each(padding) = opts.padding else {
+                    return Err(torch_error!(Type, "transposed convolution requires numeric padding"));
+                };
+                ops::$name::call(input, weight, opts.bias, &opts.stride.each(), &padding,
+                    &opts.output_padding.each(), opts.groups, &opts.dilation.each())
+            }
+        }
+    )* };
+}
+
+transposed_convolutions! {
+    conv_transpose1d, try_conv_transpose1d, conv_transpose1d_opts, try_conv_transpose1d_opts, ConvTranspose1dOpts, 1;
+    conv_transpose2d, try_conv_transpose2d, conv_transpose2d_opts, try_conv_transpose2d_opts, ConvTranspose2dOpts, 2;
+    conv_transpose3d, try_conv_transpose3d, conv_transpose3d_opts, try_conv_transpose3d_opts, ConvTranspose3dOpts, 3;
 }
 
 // Pooling.
