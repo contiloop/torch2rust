@@ -78,7 +78,7 @@ SOURCES = {
     },
     "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
-    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
+    "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "_adafactor", "_muon", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
         TORCH / "utils/data" / f"{name}.py": "*"
         for name in ("dataset", "sampler", "dataloader", "_utils/collate", "_utils/worker")
@@ -519,6 +519,9 @@ def cleaned(node, keeps_defaults=True):
         node.returns = parse(type_text(node.returns))
 
     def default(value):
+        # Muon's coefficient defaults refer to constants private to its source module.
+        if isinstance(value, ast.Tuple) and any(isinstance(v, ast.Name) for v in value.elts):
+            return ast.Constant(...)
         is_plain = value is None or isinstance(value, ast.Constant) or isinstance(value, (ast.UnaryOp, ast.Tuple))
         return value if is_plain else ast.Constant(...)
 
@@ -792,6 +795,8 @@ def __reduce__(self) -> tuple[Any, ...]: ...
     "Adadelta": STEP,
     "Adagrad": STEP,
     "Adamax": STEP,
+    "Adafactor": STEP,
+    "Muon": STEP,
     "NAdam": STEP,
     "RAdam": STEP,
     "ASGD": STEP,

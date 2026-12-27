@@ -1,5 +1,3 @@
-torch.optim.Adafactor
-torch.optim.Muon
 torch.optim.adadelta.Optimizer
 torch.optim.adadelta.Tensor
 torch.optim.adadelta.adadelta

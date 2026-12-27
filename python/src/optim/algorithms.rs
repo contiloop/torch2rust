@@ -23,8 +23,8 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple, PyType};
 use torch2rust::optim::{
-    ASGDOpts, AdadeltaOpts, AdagradOpts, AdamOpts, AdamWOpts, AdamaxOpts, NAdamOpts, RAdamOpts,
-    RMSpropOpts, RpropOpts, SGDOpts,
+    ASGDOpts, AdadeltaOpts, AdafactorOpts, AdagradOpts, AdamOpts, AdamWOpts, AdamaxOpts, MuonOpts,
+    NAdamOpts, RAdamOpts, RMSpropOpts, RpropOpts, SGDOpts,
 };
 use torch2rust::{Dict, IValue};
 use torch2rust_autograd::{enable_grad, no_grad};
@@ -124,7 +124,7 @@ macro_rules! algorithms {
     )* };
 }
 
-algorithms! { NAdamOpts RAdamOpts RpropOpts ASGDOpts AdamaxOpts AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
+algorithms! { AdafactorOpts MuonOpts NAdamOpts RAdamOpts RpropOpts ASGDOpts AdamaxOpts AdagradOpts RMSpropOpts AdadeltaOpts SGDOpts AdamOpts AdamWOpts }
 
 /// The default of an option. PyTorch writes whole numbers without a point, and programs see that when they
 /// print an optimizer.
@@ -145,7 +145,10 @@ fn constructor_default<'py, A: Algorithm>(
         let max = default_object(py, value.try_at(1).or_raise()?)?;
         return Ok(PyTuple::new(py, [min, max])?.into_any());
     }
-    if matches!((A::NAME, key), ("Adadelta", "lr") | ("ASGD", "t0")) {
+    if matches!(
+        (A::NAME, key),
+        ("Adadelta", "lr") | ("ASGD", "t0") | ("Adafactor", "d" | "weight_decay")
+    ) {
         to_object(py, value)
     } else {
         default_object(py, value)
@@ -167,6 +170,7 @@ fn signature<A: Algorithm>() -> String {
             if i == match A::NAME {
                 "NAdam" => 6,
                 "Rprop" => 3,
+                "Muon" => 8,
                 "ASGD" => 9,
                 "Adagrad" => 6,
                 "RMSprop" => 10,
@@ -185,12 +189,15 @@ fn signature<A: Algorithm>() -> String {
 }
 
 /// An option of a group as a value of Rust.
-fn option_value(name: &str, object: &Bound<'_, PyAny>) -> PyResult<IValue> {
+pub(super) fn option_value(name: &str, object: &Bound<'_, PyAny>) -> PyResult<IValue> {
     if object.is_none() {
         return Ok(IValue::None);
     }
     if is_tensor(object) {
         return Err(NotInTorch2rust::error(&format!("an optimizer with a tensor as `{name}`")));
+    }
+    if name == "adjust_lr_fn" {
+        return Ok(IValue::from(object.extract::<String>()?));
     }
     if is_bool(object) {
         return Ok(IValue::Bool(object.extract()?));
@@ -215,6 +222,10 @@ fn read_options<A: PythonAlgorithm>(options: &Bound<'_, PyDict>) -> PyResult<A> 
     let names = A::names(py);
     let mut dict = Dict::with_capacity(names.len());
     for (name, key) in names {
+        // Muon unpacks its coefficients when the first gradient arrives.
+        if *name == "ns_coefficients" && !options.contains("params")? {
+            continue;
+        }
         if let Some(value) = options.get_item(key)? {
             // The group keeps the original tensor. Re-read it on each step so that
             // in-place changes from a scheduler or the caller take effect.
@@ -277,10 +288,10 @@ fn init<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py
     opts.check().or_raise()?;
     let slf = r.self_object();
     initialize(slf, &r.required(0)?, defaults.as_any())?;
-    if A::NAME == "Adagrad" {
+    if matches!(A::NAME, "Adagrad" | "Muon") {
         let state = slf.getattr("state")?;
         for group in param_groups(slf)? {
-            let group_opts = read_options::<A>(&group)?;
+            let group_opts = if A::NAME == "Muon" { opts } else { read_options::<A>(&group)? };
             for object in params_of(&group)? {
                 let param = as_tensor(&object)
                     .ok_or_else(|| PyTypeError::new_err("expected a tensor"))?
@@ -489,6 +500,7 @@ fn set_algorithm_state<'py, A: PythonAlgorithm>(r: &PythonArgs<'_, 'py>) -> PyRe
             A::NAME,
             "Adam"
                 | "AdamW"
+                | "Adafactor"
                 | "Adagrad"
                 | "RMSprop"
                 | "Adadelta"
@@ -529,7 +541,11 @@ fn add_class<'py>(
     base: &Bound<'py, PyType>,
     methods: Vec<&'static Binding>,
 ) -> PyResult<Bound<'py, PyType>> {
-    let file = format!("torch2rust.optim.{file}");
+    let file = if file.is_empty() {
+        "torch2rust.optim".to_owned()
+    } else {
+        format!("torch2rust.optim.{file}")
+    };
     let class = NewClass { name, module: &file, doc, base: Some(base), methods };
     let class = class.make(module.py())?;
     module.add(name, &class)?;
@@ -538,6 +554,15 @@ fn add_class<'py>(
 
 pub fn init_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
+    add_class(
+        module,
+        "Adafactor",
+        "",
+        "Adafactor optimizer.",
+        OPTIMIZER.get(py),
+        methods!(AdafactorOpts),
+    )?;
+    add_class(module, "Muon", "", "Muon optimizer.", OPTIMIZER.get(py), methods!(MuonOpts))?;
     add_class(
         module,
         "Adadelta",
