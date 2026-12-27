@@ -15,8 +15,10 @@ coverage and cost of each run.
 | A training test on `cuda:1` fails before its first loss. | The MNIST MLP expects a row of 784 pixels. Its test passed `[64, 1, 28, 28]`. Share the input builder with a CPU training step (`1e18f94`). | The NVIDIA trial runs [both training fixtures](../../python/tests/test_cuda_devices.py) on CPU. Check the full 20 MLP and 6 GPT steps on two GPUs. |
 | The Rust test sees CUDA but the C executable says CUDA was not compiled. | A CPU build can replace a shared library under the same Cargo target. Keep the CUDA library next to the matching test binaries as in [the bundle](../../tests/nvidia/build.sh). | The trial runs `bin/cuda.exe with` against the bundled library (`0792a22`). Check `ldd bin/mnist_steps.exe` if that fails. A CUDA startup warning must appear exactly once for the CUDA steps. Extra stderr still fails (`1d05b23`). |
 | A CUDA command job exits successfully but reports no GPU. | One test needs MPS. It printed the generic missing-GPU message even with both NVIDIA devices available. The command now names the missing backend (`1d05b23`). | Inspect `skipped_tests`, `no_comparisons`, `not_run` and the program logs. The [runner tests](../../tests/nvidia/test_jobs.py) also exercise a genuinely missing GPU and missing counts. |
+| A timeout after the first difference prevents a comparison of the rest of the run. | The job printed a call before it could print its totals. Keep these partial records separate from the completed counts (`b6b7d3c`). | Run [the report tests](../../tests/nvidia/test_compare_runs.py) and the [process tests](../../tests/nvidia/test_jobs.py). Check that a partial record cannot hide a missing record in another job. |
 | Values match but sizes or strides differ on CUDA, including `unique_dim` and `nonzero_static.out`. | CUDA selects slices on their original axis. A resized nonzero output exposes the dimension-major buffer. Empty inputs and preallocated outputs take different paths (`a64f097`). | Exercise the interior axis, empty inverse, resized and preallocated outputs. Run `gpu_aten_ops.distinct_values`, `gpu_aten_ops.fixed_nonzero` and `gpu_aten_ops.variants`. |
 | Attention returns a tensor where PyTorch raises an error, or the reduced-precision result or its first gradient differs. | A singleton key axis can acquire stride zero when expanded. Flash attention rounds the shifted exponentials and uses the saved output for the gradient. Preserve double precision on the other paths (`ea69749`). | Run `gpu_ops.attentions` with both matrix implementations, `gpu_aten_ops.attentions` and `gpu_autograd_ops.attentions`. Keep the original mask and gradient weights. |
+| Calling `attention_by_parts` directly gives a type error on half inputs. | The GPU caller widened all three inputs. The helper widened only the query and key on the ordinary path. Widen the value before either product (`d7c5570`). | Run `cargo test -p torch2rust-cpu --test aten_ops attention_by_parts_accepts_unpromoted_values`. The reference backend accepted the mixed types. The CPU kernel reproduced the error. |
 
 ## What repeated on NVIDIA
 
@@ -66,7 +68,9 @@ separate folder. Run [compare_runs.py](../../tests/nvidia/compare_runs.py) with 
 ```
 
 The report matches the full job name and JSON call, including argument layouts and gradient selection.
-It counts duplicate calls only as many times as they appeared on both sides. It rejects a mismatch between
-the number of recorded calls and the summary. A missing job, a crash and a job without comparisons each
-have their own label. A job can change its inputs, so check the original reproducer before closing an issue.
+It counts duplicate calls only as many times as they appeared on both sides. The runner records the
+printed totals in `different_by_job`. The report checks them against each job's records. An interrupted
+job can leave individual calls without a total. These keep their interruption label and do not increase
+the number of completed comparisons. A zero in a job with other differences means this operator had no
+recorded difference. Check the original reproducer before closing an issue because inputs can change.
 Record unresolved cases in [known problems](findings.md). Keep raw logs and access details out of this file.
