@@ -103,6 +103,7 @@ macro_rules! tuples {
 tuples! {
     (A: V, B: W);
     (A: V, B: W, C: X);
+    (A: V, B: W, C: X, D: Y);
 }
 
 macro_rules! numbers {

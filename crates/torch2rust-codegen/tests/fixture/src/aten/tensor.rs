@@ -119,6 +119,10 @@ impl Tensor {
         }
     }
 
+    pub fn is_contiguous(&self, _memory_format: MemoryFormat) -> bool {
+        true
+    }
+
     pub fn suggest_memory_format(&self) -> MemoryFormat {
         MemoryFormat::Contiguous
     }

@@ -26,11 +26,21 @@ pub fn saved_attributes(
     inputs.chain(info.all_saved_outputs.iter().map(|a| (a, true)))
 }
 
+/// The code for a length of an output, which the node does not save because it has the output itself.
+pub fn length_of_output(attribute: &SavedAttribute) -> Option<String> {
+    let (output, dim) = attribute.expr.strip_suffix(')')?.split_once(".sym_size(")?;
+    Some(format!("{}.try_size({dim})?", variable(output)))
+}
+
 /// The names that a formula can use inside of `apply`.
 fn scope(info: &DifferentiabilityInfo, derivative: &Derivative) -> Scope {
     let mut scope = Scope::default();
-    for (attribute, _) in saved_attributes(info) {
+    for (attribute, is_output) in saved_attributes(info) {
         let name = variable(&attribute.name);
+        if is_output && let Some(length) = length_of_output(attribute) {
+            scope.insert(&attribute.name, Value::new(length, Ty::Int, Form::Owned));
+            continue;
+        }
         let value = match &attribute.ty {
             Ty::Tensor => Value::new(name, Ty::Tensor, Form::Borrowed),
             ty if ty.is_tensor_like() => Value::new(name, ty.clone(), Form::Place),
@@ -76,7 +86,9 @@ pub fn write_node(
     info: &DifferentiabilityInfo,
 ) -> Result<()> {
     let op = info.op.as_deref().expect("a node has a name");
-    let saved: Vec<_> = saved_attributes(info).collect();
+    let saved: Vec<_> = saved_attributes(info)
+        .filter(|(attribute, is_output)| !(*is_output && length_of_output(attribute).is_some()))
+        .collect();
     let (variables, values): (Vec<_>, Vec<_>) =
         saved.iter().partition(|(attribute, _)| is_saved_variable(&attribute.ty));
     let lists = info.args_with_derivatives.iter().filter(|(_, ty)| *ty == Ty::Tensor.list());

@@ -1237,3 +1237,28 @@ pub fn logcumsumexp_out(x: &Tensor, dim: i64, out: &Tensor) -> Result<Tensor> {
     }
     ops::copy_::call(out, &y, false)
 }
+
+/// The sum of the diagonal of a matrix. The kernel for the CPU of the original has fewer types.
+pub fn trace(self_: &Tensor) -> Result<Tensor> {
+    let dtype = self_.dtype();
+    if self_.is_cpu()
+        && matches!(
+            dtype,
+            ScalarType::Bool
+                | ScalarType::Half
+                | ScalarType::BFloat16
+                | ScalarType::ComplexHalf
+                | ScalarType::UInt16
+                | ScalarType::UInt32
+                | ScalarType::UInt64
+        )
+    {
+        return Err(crate::dispatch_macros::dtype_not_implemented("trace", dtype));
+    }
+    torch_check!(
+        self_.dim() == 2,
+        "trace: expected a matrix, but got tensor with dim {}",
+        self_.dim()
+    );
+    ops::sum::call(&ops::diagonal::call(self_, 0, 0, 1)?, None)
+}
