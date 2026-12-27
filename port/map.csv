@@ -421,7 +421,7 @@ aten/src/ATen/cuda/PinnedMemoryAllocator.h,todo,,
 aten/src/ATen/cuda/ScanUtils.cuh,todo,,
 aten/src/ATen/cuda/Sleep.cu,todo,,
 aten/src/ATen/cuda/Sleep.h,todo,,
-aten/src/ATen/cuda/StatelessPhilox4x32.cuh,todo,,
+aten/src/ATen/cuda/StatelessPhilox4x32.cuh,replaced,crates/torch2rust-gpu/src/native/PhiloxDistribution.rs,
 aten/src/ATen/cuda/ThrustAllocator.h,todo,,
 aten/src/ATen/cuda/cub-RadixSortKeys.cu,todo,,
 aten/src/ATen/cuda/cub-RadixSortPairs-f16-8.cu,todo,,
@@ -654,8 +654,8 @@ aten/src/ATen/native/Distance.cpp,todo,,
 aten/src/ATen/native/Distance.h,todo,,
 aten/src/ATen/native/DistributionTemplates.h,merged,crates/torch2rust-aten/src/ATen/native/Distributions.rs,
 aten/src/ATen/native/Distributions.cpp,partial,crates/torch2rust-aten/src/ATen/native/Distributions.rs,operators outside selection.rs
-aten/src/ATen/native/Distributions.h,todo,,
-aten/src/ATen/native/Dropout.cpp,partial,crates/torch2rust-aten/src/ATen/native/Dropout.rs,feature_dropout alpha_dropout feature_alpha_dropout native_dropout
+aten/src/ATen/native/Distributions.h,ported,crates/torch2rust-aten/src/ATen/native/Distributions.rs,
+aten/src/ATen/native/Dropout.cpp,ported,crates/torch2rust-aten/src/ATen/native/Dropout.rs,
 aten/src/ATen/native/Embedding.cpp,partial,crates/torch2rust-aten/src/ATen/native/Embedding.rs,embedding_sparse_backward embedding_renorm_
 aten/src/ATen/native/EmbeddingBag.cpp,todo,,
 aten/src/ATen/native/EmbeddingBag.h,todo,,
@@ -760,9 +760,9 @@ aten/src/ATen/native/ScatterGatherChecks.h,merged,crates/torch2rust-aten/src/ATe
 aten/src/ATen/native/SegmentReduce.cpp,todo,,
 aten/src/ATen/native/SegmentReduce.h,todo,,
 aten/src/ATen/native/SharedReduceOps.h,partial,crates/torch2rust-cpu/src/native/cpu/ReduceOpsKernel.rs,NanSumOps powsum reductions of complex numbers
-aten/src/ATen/native/SobolEngineOps.cpp,todo,,
-aten/src/ATen/native/SobolEngineOpsUtils.cpp,todo,,
-aten/src/ATen/native/SobolEngineOpsUtils.h,todo,,
+aten/src/ATen/native/SobolEngineOps.cpp,ported,crates/torch2rust-aten/src/ATen/native/SobolEngineOps.rs,
+aten/src/ATen/native/SobolEngineOpsUtils.cpp,ported,crates/torch2rust-aten/src/ATen/native/SobolEngineOpsUtils.rs,
+aten/src/ATen/native/SobolEngineOpsUtils.h,merged,crates/torch2rust-aten/src/ATen/native/SobolEngineOpsUtils.rs,
 aten/src/ATen/native/SoftMax.cpp,partial,crates/torch2rust-aten/src/ATen/native/SoftMax.rs,softmax_kernel and the other stubs half to float on CUDA special_softmax _sparse_softmax
 aten/src/ATen/native/Sorting.cpp,partial,crates/torch2rust-aten/src/ATen/native/Sorting.rs,operators outside selection.rs
 aten/src/ATen/native/Sorting.h,todo,,
@@ -851,7 +851,7 @@ aten/src/ATen/native/cpu/CrossKernel.cpp,todo,,
 aten/src/ATen/native/cpu/DepthwiseConvKernel.cpp,replaced,crates/torch2rust-cpu/src/native/cpu/DepthwiseConvKernel.rs,
 aten/src/ATen/native/cpu/DepthwiseConvKernel.h,replaced,crates/torch2rust-cpu/src/native/cpu/DepthwiseConvKernel.rs,
 aten/src/ATen/native/cpu/DistanceOpsKernel.cpp,todo,,
-aten/src/ATen/native/cpu/DistributionKernels.cpp,partial,crates/torch2rust-cpu/src/native/cpu/DistributionKernels.rs,cauchy_kernel exponential_kernel geometric_kernel log_normal_kernel the paths through MKL
+aten/src/ATen/native/cpu/DistributionKernels.cpp,partial,crates/torch2rust-cpu/src/native/cpu/DistributionKernels.rs,the paths through MKL
 aten/src/ATen/native/cpu/DistributionTemplates.h,merged,crates/torch2rust-cpu/src/native/cpu/DistributionKernels.rs,
 aten/src/ATen/native/cpu/Elu.h,todo,,
 aten/src/ATen/native/cpu/FillKernel.cpp,ported,crates/torch2rust-cpu/src/native/cpu/FillKernel.rs,
@@ -1004,8 +1004,8 @@ aten/src/ATen/native/cuda/DistributionNormal.cu,replaced,crates/torch2rust-gpu/s
 aten/src/ATen/native/cuda/DistributionRandomKernel.cu,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/cuda/DistributionTemplates.h,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/cuda/DistributionUniform.cu,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
-aten/src/ATen/native/cuda/Distributions.cpp,todo,,
-aten/src/ATen/native/cuda/Distributions.cu,todo,,
+aten/src/ATen/native/cuda/Distributions.cpp,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
+aten/src/ATen/native/cuda/Distributions.cu,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/cuda/Distributions.h,todo,,
 aten/src/ATen/native/cuda/Dropout.cu,todo,,
 aten/src/ATen/native/cuda/Embedding.cu,todo,,
@@ -1069,7 +1069,7 @@ aten/src/ATen/native/cuda/MixedDtypesLinear.cu,todo,,
 aten/src/ATen/native/cuda/MultiLabelMarginCriterion.cu,todo,,
 aten/src/ATen/native/cuda/MultiMarginLoss.cu,todo,,
 aten/src/ATen/native/cuda/MultiTensorApply.cuh,todo,,
-aten/src/ATen/native/cuda/MultinomialKernel.cu,todo,,
+aten/src/ATen/native/cuda/MultinomialKernel.cu,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/cuda/NLLLoss2d.cu,replaced,crates/torch2rust-gpu/src/native/Loss.rs,
 aten/src/ATen/native/cuda/NaiveConvolutionTranspose2d.cu,todo,,
 aten/src/ATen/native/cuda/NaiveConvolutionTranspose3d.cu,todo,,
@@ -1078,8 +1078,8 @@ aten/src/ATen/native/cuda/Nonzero.cu,partial,crates/torch2rust-gpu/src/native/No
 aten/src/ATen/native/cuda/Normalization.cu,partial,crates/torch2rust-gpu/src/native/Normalization.rs,batch_norm_stats batch_norm_elemt and the others for several GPUs
 aten/src/ATen/native/cuda/Normalization.cuh,todo,,
 aten/src/ATen/native/cuda/PersistentSoftmax.cuh,replaced,crates/torch2rust-gpu/src/native/Normalization.rs,
-aten/src/ATen/native/cuda/PhiloxDistribution.cu,replaced,crates/torch2rust-gpu/src/native/Distributions.rs,
-aten/src/ATen/native/cuda/PhiloxKeySplit.cu,todo,,
+aten/src/ATen/native/cuda/PhiloxDistribution.cu,replaced,crates/torch2rust-gpu/src/native/PhiloxDistribution.rs,
+aten/src/ATen/native/cuda/PhiloxKeySplit.cu,replaced,crates/torch2rust-gpu/src/native/PhiloxDistribution.rs,
 aten/src/ATen/native/cuda/PointwiseOpsKernel.cu,partial,crates/torch2rust-gpu/src/native/PointwiseOpsKernel.rs,huber_loss_backward smooth_l1_loss_backward
 aten/src/ATen/native/cuda/Pow.cuh,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
 aten/src/ATen/native/cuda/PowKernel.cu,replaced,crates/torch2rust-gpu/src/native/BinaryKernel.rs,
@@ -1443,7 +1443,7 @@ aten/src/ATen/native/mps/kernels/Bucketization.metal,todo,,
 aten/src/ATen/native/mps/kernels/Col2Im.metal,todo,,
 aten/src/ATen/native/mps/kernels/ConstantKernel.metal,replaced,crates/torch2rust-gpu/src/native/PointwiseOpsKernel.rs,
 aten/src/ATen/native/mps/kernels/CrossKernel.metal,todo,,
-aten/src/ATen/native/mps/kernels/Distributions.metal,partial,crates/torch2rust-gpu/src/native/Distributions.rs,cauchy exponential gamma geometric log_normal
+aten/src/ATen/native/mps/kernels/Distributions.metal,ported,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/mps/kernels/EmbeddingBag.h,todo,,
 aten/src/ATen/native/mps/kernels/EmbeddingBag.metal,todo,,
 aten/src/ATen/native/mps/kernels/Eye.metal,todo,,
@@ -1493,7 +1493,7 @@ aten/src/ATen/native/mps/operations/ConstantOps.mm,replaced,crates/torch2rust-gp
 aten/src/ATen/native/mps/operations/Convolution.mm,partial,crates/torch2rust-gpu/src/native/Convolution.rs,3d and transposed convolutions
 aten/src/ATen/native/mps/operations/Copy.mm,replaced,crates/torch2rust-gpu/src/native/Copy.rs,
 aten/src/ATen/native/mps/operations/CrossKernel.mm,todo,,
-aten/src/ATen/native/mps/operations/Distributions.mm,partial,crates/torch2rust-gpu/src/native/Distributions.rs,cauchy exponential gamma geometric log_normal multinomial
+aten/src/ATen/native/mps/operations/Distributions.mm,ported,crates/torch2rust-gpu/src/native/Distributions.rs,
 aten/src/ATen/native/mps/operations/Dropout.mm,todo,,
 aten/src/ATen/native/mps/operations/EmbeddingBag.mm,todo,,
 aten/src/ATen/native/mps/operations/Equal.cpp,replaced,crates/torch2rust-gpu/src/native/ReduceOps.rs,
@@ -7021,7 +7021,7 @@ torch/nn/cpp.py,todo,,
 torch/nn/functional.py,partial,crates/torch2rust-nn/src/functional.rs,the functions of modules that do not exist yet and in Rust size_average and reduce
 torch/nn/functional.pyi.in,merged,crates/torch2rust-nn/src/functional.rs,
 torch/nn/grad.py,todo,,
-torch/nn/init.py,partial,crates/torch2rust-nn/src/init.rs,trunc_normal_ eye_ dirac_ orthogonal_ sparse_ the deprecated names
+torch/nn/init.py,partial,crates/torch2rust-nn/src/init.rs,orthogonal_ orthogonal
 torch/nn/intrinsic/__init__.py,todo,,
 torch/nn/intrinsic/modules/__init__.py,todo,,
 torch/nn/intrinsic/modules/fused.py,todo,,
@@ -7040,14 +7040,14 @@ torch/nn/intrinsic/quantized/modules/conv_relu.py,todo,,
 torch/nn/intrinsic/quantized/modules/linear_relu.py,todo,,
 torch/nn/modules/__init__.py,partial,crates/torch2rust-nn/src/modules/mod.rs,what the headers of the other files miss
 torch/nn/modules/_functions.py,partial,python/src/nn/hooks.rs,SyncBatchNorm CrossMapLRN2d
-torch/nn/modules/activation.py,partial,crates/torch2rust-nn/src/modules/activation.rs,Threshold RReLU Hardtanh ReLU6 Hardsigmoid Hardswish ELU CELU SELU GLU Hardshrink LogSigmoid Softplus Softshrink PReLU Softsign Tanhshrink Softmin Softmax2d Mish
+torch/nn/modules/activation.py,partial,crates/torch2rust-nn/src/modules/activation.rs,Threshold Hardtanh ReLU6 Hardsigmoid Hardswish ELU CELU SELU GLU Hardshrink LogSigmoid Softplus Softshrink PReLU Softsign Tanhshrink Softmin Softmax2d Mish
 torch/nn/modules/adaptive.py,todo,,
 torch/nn/modules/batchnorm.py,partial,crates/torch2rust-nn/src/modules/batchnorm.rs,BatchNorm3d SyncBatchNorm the lazy modules
 torch/nn/modules/channelshuffle.py,todo,,
 torch/nn/modules/container.py,partial,crates/torch2rust-nn/src/modules/container.rs,Container ParameterDict and in Rust what only the Python package has: addition and multiplication of Sequential
 torch/nn/modules/conv.py,partial,crates/torch2rust-nn/src/modules/conv.rs,Conv3d the transposed convolutions the lazy modules
 torch/nn/modules/distance.py,todo,,
-torch/nn/modules/dropout.py,partial,crates/torch2rust-nn/src/modules/dropout.rs,Dropout1d Dropout2d Dropout3d AlphaDropout FeatureAlphaDropout
+torch/nn/modules/dropout.py,ported,crates/torch2rust-nn/src/modules/dropout.rs,
 torch/nn/modules/flatten.py,partial,crates/torch2rust-nn/src/modules/flatten.rs,Unflatten
 torch/nn/modules/fold.py,todo,,
 torch/nn/modules/instancenorm.py,todo,,
@@ -7308,7 +7308,7 @@ torch/quantization/quantize_fx.py,todo,,
 torch/quantization/quantize_jit.py,todo,,
 torch/quantization/stubs.py,todo,,
 torch/quantization/utils.py,todo,,
-torch/quasirandom.py,todo,,
+torch/quasirandom.py,ported,python/torch2rust/quasirandom.py,
 torch/random.py,partial,crates/torch2rust-aten/src/random.rs,fork_rng thread_safe_generator
 torch/return_types.py,todo,,
 torch/script.h,todo,,
