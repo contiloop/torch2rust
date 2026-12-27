@@ -261,6 +261,18 @@ pub fn scaled_dot_product_attention(
         && use_fused_kernel(query, key, value, attn_mask, dropout_p, is_causal, enable_gqa)?;
     let mask = attn_mask.map(|mask| convert_boolean_attn_mask(mask, query.dtype())).transpose()?;
     let mask = mask.as_ref();
+    if efficient && let Some(mask) = mask {
+        // preprocess_mask expands after padding. Broadcasting the key axis
+        // gives it stride zero, rejected by the CUDA bias check even when
+        // the original mask had unit stride.
+        let sizes = [query.size(0), query.size(1), query.size(2), key.size(2)];
+        let bias = ops::expand::call(mask, &sizes, false)?;
+        torch_check!(bias.stride(-1) == 1, "(*bias): last dimension must be contiguous");
+        torch_check!(
+            bias.dtype() == query.dtype(),
+            "invalid dtype for bias - should match query's dtype"
+        );
+    }
     if !is_fused {
         // The CUDA kernel thresholds uniform numbers, then divides by the
         // keep probability. At p=1 the discarded weights are 0/0.
@@ -344,6 +356,13 @@ fn no_elements(like: &Tensor) -> Result<Tensor> {
     ops::empty::call(&[0], Some(like.dtype()), None, Some(like.device()), None, None)
 }
 
+fn in_high_precision(x: &Tensor) -> Result<Tensor> {
+    match x.dtype() {
+        ScalarType::Half | ScalarType::BFloat16 => x.try_to(ScalarType::Float),
+        _ => Ok(x.shallow_clone()),
+    }
+}
+
 /// Returns the output and the probabilities.
 #[allow(clippy::too_many_arguments)]
 pub fn _scaled_dot_product_attention_math(
@@ -358,10 +377,6 @@ pub fn _scaled_dot_product_attention_math(
     enable_gqa: bool,
 ) -> Result<(Tensor, Tensor)> {
     let origin_dtype = query.dtype();
-    let in_high_precision = |x: &Tensor| match x.dtype() {
-        ScalarType::Half | ScalarType::BFloat16 => x.try_to(ScalarType::Float),
-        _ => Ok(x.shallow_clone()),
-    };
     let (query, key) = (in_high_precision(query)?, in_high_precision(key)?);
     let value = in_high_precision(value)?;
     // Both sides get a part of the scale before the product, which keeps the scores small.
@@ -649,10 +664,19 @@ pub fn efficient_attention_backward(
     Ok((needs_query.then_some(query), needs_key.then_some(key), needs_value.then_some(value), None))
 }
 
-/// The probabilities with which each place of the query looks at those of the key.
-fn probabilities_by_parts(inputs: &AttentionInputs) -> Result<Tensor> {
+impl AttentionInputs<'_> {
+    /// Preserve the storage type until the rounding points of CUDA FlashAttention.
+    pub fn uses_cuda_flash(&self) -> bool {
+        self.query.device().is_cuda()
+            && uses_cuda_flash_layout(self.query, self.key, self.mask, self.is_causal)
+    }
+}
+
+fn scores_by_parts(inputs: &AttentionInputs) -> Result<Tensor> {
     let AttentionInputs { query, key, mask, is_causal, scale, .. } = *inputs;
-    let scores = ops::matmul::call(query, &ops::transpose::call(key, -2, -1)?)?;
+    let query = in_high_precision(query)?;
+    let key = in_high_precision(key)?;
+    let scores = ops::matmul::call(&query, &ops::transpose::call(&key, -2, -1)?)?;
     let mut scores = scores.try_mul_scalar(scale)?;
     if let Some(mask) = mask {
         scores = scores.try_add(mask)?;
@@ -664,7 +688,7 @@ fn probabilities_by_parts(inputs: &AttentionInputs) -> Result<Tensor> {
         let infinity = Scalar::Double(f64::NEG_INFINITY);
         scores = ops::masked_fill_scalar::call(&scores, &hidden, infinity)?;
     }
-    ops::_safe_softmax::call(&scores, -1, None)
+    Ok(scores)
 }
 
 /// The kernel of [`efficient_attention`] for a GPU that has none for these sizes, with other operators.
@@ -673,8 +697,24 @@ pub fn attention_by_parts(
     out: &Tensor,
     logsumexp: Option<&Tensor>,
 ) -> Result<()> {
-    let probabilities = probabilities_by_parts(inputs)?;
-    ops::copy_::call(out, &ops::matmul::call(&probabilities, inputs.value)?, false)?;
+    let scores = scores_by_parts(inputs)?;
+    let result = if inputs.uses_cuda_flash() {
+        // flash_fwd_kernel.h converts the shifted exponentials before the
+        // product with V. The denominator still uses the float32 terms.
+        let max = ops::amax::call(&scores, &[-1], true)?;
+        let hidden = ops::eq_scalar::call(&max, Scalar::Double(f64::NEG_INFINITY))?;
+        let shift = ops::masked_fill_scalar::call(&max, &hidden, Scalar::Long(0))?;
+        let terms = scores.try_sub(&shift)?.try_exp()?;
+        let sum = ops::sum_dim_intlist::call(&terms, Some(&[-1]), true, None)?;
+        let sum = ops::masked_fill_scalar::call(&sum, &hidden, Scalar::Long(1))?;
+        let weights = terms.try_to(inputs.query.dtype())?.try_to(ScalarType::Float)?;
+        ops::matmul::call(&weights, &in_high_precision(inputs.value)?)?
+            .try_mul(&sum.try_reciprocal()?)?
+    } else {
+        let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
+        ops::matmul::call(&probabilities, inputs.value)?
+    };
+    ops::copy_::call(out, &result, false)?;
     // The backward operator below does without the sums.
     logsumexp.map_or(Ok(()), |sums| ops::zero_::call(sums).map(|_| ()))
 }
@@ -685,19 +725,32 @@ pub fn attention_backward_by_parts(
     grads: &AttentionGrads,
 ) -> Result<()> {
     let AttentionInputs { query, key, value, scale, .. } = inputs.inputs;
-    let grad = inputs.grad_out;
+    let grad = &in_high_precision(inputs.grad_out)?;
     let transposed = |x: &Tensor| ops::transpose::call(x, -2, -1);
-    let probabilities = probabilities_by_parts(&inputs.inputs)?;
-    let slope = ops::matmul::call(grad, &transposed(value)?)?;
-    let along = slope.try_mul(&probabilities)?;
+    let scores = scores_by_parts(&inputs.inputs)?;
+    let probabilities = ops::_safe_softmax::call(&scores, -1, None)?;
+    let slope = ops::matmul::call(grad, &transposed(&in_high_precision(value)?)?)?;
+    let flash = inputs.inputs.uses_cuda_flash();
+    // flash_bwd_kernel.h uses the stored output for the row dot product,
+    // then rounds dS and P separately before the gradient matrix products.
+    let along = if flash {
+        grad.try_mul(&inputs.out.try_to(ScalarType::Float)?)?
+    } else {
+        slope.try_mul(&probabilities)?
+    };
     let mean = ops::sum_dim_intlist::call(&along, Some(&[-1]), true, None)?;
-    let slope = slope.try_sub(&mean)?.try_mul(&probabilities)?.try_mul_scalar(scale)?;
-    for (to, a, b) in [
-        (&grads.query, &slope, key),
-        (&grads.key, &transposed(&slope)?, query),
-        (&grads.value, &transposed(&probabilities)?, grad),
-    ] {
-        ops::copy_::call(to, &ops::matmul::call(a, b)?, false)?;
+    let slope = slope.try_sub(&mean)?.try_mul(&probabilities)?;
+    let (slope, probabilities) = if flash {
+        let round = |x: Tensor| x.try_to(query.dtype())?.try_to(ScalarType::Float);
+        (round(slope)?, round(probabilities)?)
+    } else {
+        (slope.try_mul_scalar(scale)?, probabilities)
+    };
+    for (to, a, b) in [(&grads.query, &slope, key), (&grads.key, &transposed(&slope)?, query)] {
+        let product = ops::matmul::call(a, &in_high_precision(b)?)?;
+        let product = if flash { product.try_mul_scalar(scale)? } else { product };
+        ops::copy_::call(to, &product, false)?;
     }
+    ops::copy_::call(&grads.value, &ops::matmul::call(&transposed(&probabilities)?, grad)?, false)?;
     Ok(())
 }

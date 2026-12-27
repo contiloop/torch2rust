@@ -95,3 +95,11 @@ def attentions():
             value = dict(key, offset=7)
             for options in [{}, {"is_causal": True}, {"attn_mask": T([length, places], "bool")}, {"attn_mask": added, "scale": 0.3}, {"attn_mask": T([length, 1], "bool")}]:
                 yield call("scaled_dot_product_attention", query=query, key=key, value=value, **options)
+
+    # Efficient attention checks the last stride after expanding the bias.
+    # A singleton key needs no expansion. A singleton query axis may broadcast.
+    q = T([1, 2, 3, 8])
+    for places in (1, 5):
+        k = T([1, 2, places, 8])
+        for mask in (T([1, 1, 3, 1]), T([3, 1], "bool"), T([1, places])):
+            yield call("scaled_dot_product_attention", query=q, key=k, value=k, attn_mask=mask)
