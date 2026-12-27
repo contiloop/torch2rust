@@ -16,6 +16,7 @@ pub mod module;
 pub mod normalization;
 pub mod padding;
 pub mod pooling;
+pub mod rnn;
 pub mod sparse;
 pub mod transformer;
 pub mod upsampling;
