@@ -300,6 +300,9 @@ def case(name, calls, gradients=False):
     # host code. The reference process segfaults. Exercise the actual
     # device implementation against the CPU-checked path in gpu/tests/ops.rs.
     calls = [call for call in calls if call["op"] != "_rowwise_prune"]
+    # Validate prepared inputs outside the worker's operator exception handler.
+    for example in calls:
+        aten_ops.check_reference_buffers(example)
 
     def run():
         context = multiprocessing.get_context("spawn")

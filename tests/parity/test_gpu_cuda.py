@@ -296,3 +296,10 @@ def test_four_dimensional_adaptive_pool_resize_retains_strides():
     assert out.flatten()[1] != out.as_strided([out.numel()], [1])[1]
     out.resize_([1, 2, 1, 2])
     assert not gpu_cuda.needs_packed_output(spec, aten_ops.describe(out, [], True), torch.contiguous_format)
+
+
+def test_prepared_calls_reject_unsafe_buffers_before_starting_cuda():
+    # A bundle loads calls directly from JSON, without aten_ops.family.
+    sample = call("rrelu_with_noise.out", "cpu", self=T([2, 3]), noise=T([2, 3]), training=True, out=T([0]))
+    with pytest.raises(ValueError, match="out is too small"):
+        gpu_cuda.case("variants", [sample])
