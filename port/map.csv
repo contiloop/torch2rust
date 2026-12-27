@@ -4055,7 +4055,7 @@ torch/_logging/_internal.py,todo,,
 torch/_logging/_registrations.py,todo,,
 torch/_logging/scribe.py,todo,,
 torch/_logging/structured.py,todo,,
-torch/_lowrank.py,todo,,
+torch/_lowrank.py,partial,crates/torch2rust-aten/src/_lowrank.rs,sparse inputs
 torch/_meta_registrations.py,todo,,
 torch/_namedtensor_internals.py,todo,,
 torch/_native/__init__.py,todo,,
@@ -6676,7 +6676,7 @@ torch/extension.h,todo,,
 torch/fft/__init__.py,partial,python/src/_torch_docs.rs,operator docstrings
 torch/func/__init__.py,todo,,
 torch/func/_random.py,todo,,
-torch/functional.py,partial,python/src/functional.rs,align_tensors istft pca_lowrank stft svd_lowrank
+torch/functional.py,partial,python/src/functional.rs,align_tensors istft stft
 torch/futures/__init__.py,todo,,
 torch/fx/__init__.py,todo,,
 torch/fx/_compatibility.py,todo,,

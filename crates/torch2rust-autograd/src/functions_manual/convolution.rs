@@ -3,6 +3,14 @@
 // ---------------------------------------------------------------------------------------------------
 // Pooling
 
+// The MPS-only form has no saved indices for its double backward.
+pub fn error_for_max_pool2d_double_backward() -> Result<Tensor> {
+    Err(torch_error!(
+        Runtime,
+        "max_pool2d with `return_indices=False` is not infinitely differentiable. If you want to calculate higher order derivatives, e.g. second order, set `return_indices=True`."
+    ))
+}
+
 pub fn max_pool_double_backward(grad: &Tensor, indices: &Tensor, dim: i64) -> Result<Tensor> {
     torch_check!(indices.dim() >= dim);
     if indices.numel() == 0 {
