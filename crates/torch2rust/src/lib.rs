@@ -548,8 +548,9 @@ pub mod optim {
     #[doc(inline)]
     pub use torch2rust_optim::{
         ASGD, ASGDOpts, Adadelta, AdadeltaOpts, Adagrad, AdagradOpts, Adam, AdamOpts, AdamW,
-        AdamWOpts, Adamax, AdamaxOpts, Algorithm, IntoParamGroups, Optimizer, ParamGroup, RMSprop,
-        RMSpropOpts, Rprop, RpropOpts, SGD, SGDOpts, ZeroGradOpts,
+        AdamWOpts, Adamax, AdamaxOpts, Algorithm, IntoParamGroups, NAdam, NAdamOpts, Optimizer,
+        ParamGroup, RAdam, RAdamOpts, RMSprop, RMSpropOpts, Rprop, RpropOpts, SGD, SGDOpts,
+        ZeroGradOpts,
     };
 }
 

@@ -124,13 +124,17 @@ pub(crate) fn check_mode(
     }
     if capturable && !param.is_cuda() {
         let devices = if matches!(name, "RMSprop" | "Rprop")
-            || (matches!(name, "Adamax" | "ASGD") && foreach != Some(true))
+            || (matches!(name, "Adamax" | "ASGD" | "NAdam" | "RAdam") && foreach != Some(true))
         {
             "['cuda', 'xpu', 'hpu', 'privateuseone', 'xla']"
         } else {
             "['cuda', 'xpu', 'hpu', 'privateuseone']"
         };
-        let inputs = if name == "ASGD" {
+        let inputs = if name == "NAdam" && foreach == Some(true) {
+            "params, mu_products, and state_steps"
+        } else if name == "NAdam" {
+            "params, mu_products and state_steps"
+        } else if name == "ASGD" {
             "params, mus, etas, and state_steps"
         } else {
             "params and state_steps"
@@ -181,4 +185,8 @@ pub(crate) fn average(
     scale_buffer(square, factor, foreach)?;
     ops::addcmul_::call(square, grad, grad, (1.0 - factor).into())?;
     Ok(())
+}
+
+pub(crate) fn one_minus(value: &Tensor) -> Result<Tensor> {
+    ops::add_scalar::call(&ops::neg::call(value)?, 1.into(), 1.into())
 }
