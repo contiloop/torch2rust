@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Written by python/tools/stubs.py from the type hints of PyTorch v2.12.1. Do not change it by hand.
 from torch2rust._C import Tensor as Tensor
+from torch2rust._C._VariableFunctions import logsumexp as logsumexp
 from torch2rust._C._special import special_airy_ai as airy_ai
 from torch2rust._C._special import special_bessel_j0 as bessel_j0
 from torch2rust._C._special import special_bessel_j1 as bessel_j1

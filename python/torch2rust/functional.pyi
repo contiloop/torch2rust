@@ -11,4 +11,6 @@ from torch2rust._C._functional import einsum as einsum
 from torch2rust._C._functional import meshgrid as meshgrid
 from torch2rust._C._functional import norm as norm
 from torch2rust._C._functional import split as split
+from torch2rust._C._functional import unique as unique
+from torch2rust._C._functional import unique_consecutive as unique_consecutive
 from torch2rust._C._functional import unravel_index as unravel_index

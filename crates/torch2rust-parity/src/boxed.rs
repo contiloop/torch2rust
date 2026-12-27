@@ -82,6 +82,12 @@ fn items<T: FromJson>(value: &Value, name: &str, arguments: &Arguments) -> Resul
     list(value).iter().enumerate().map(item).collect()
 }
 
+impl FromJson for Vec<f64> {
+    fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
+        items(value, name, arguments)
+    }
+}
+
 impl FromJson for Vec<Tensor> {
     fn from_json(value: &Value, name: &str, arguments: &Arguments) -> Result<Self> {
         items(value, name, arguments)

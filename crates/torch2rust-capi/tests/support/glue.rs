@@ -378,17 +378,29 @@ impl Pass for &DimVector {
 
 impl Pass for Option<&[i64]> {
     fn pass(self, call: &mut Call) {
-        match self {
+        call.optional_list(self);
+    }
+}
+
+impl Pass for Option<&[f64]> {
+    fn pass(self, call: &mut Call) {
+        call.optional_list(self);
+    }
+}
+
+impl Call {
+    fn optional_list<T: Clone + 'static>(&mut self, items: Option<&[T]>) {
+        match items {
             // The pointer to an empty list differs from none.
             Some([]) => {
-                let pointer = std::ptr::dangling_mut::<i64>().cast();
-                call.push(Kind::Optional, Argument { pointer, ..NOTHING });
-                call.push(Kind::Length, NOTHING);
+                let pointer = std::ptr::dangling_mut::<T>().cast();
+                self.push(Kind::Optional, Argument { pointer, ..NOTHING });
+                self.push(Kind::Length, NOTHING);
             }
-            Some(items) => call.list(items),
+            Some(items) => self.list(items),
             None => {
-                call.push(Kind::Optional, NOTHING);
-                call.push(Kind::Length, NOTHING);
+                self.push(Kind::Optional, NOTHING);
+                self.push(Kind::Length, NOTHING);
             }
         }
     }

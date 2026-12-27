@@ -120,6 +120,42 @@ pub(crate) fn is_zero(t: &Tensor) -> bool {
         && matches!(t.as_impl().current_version(), Ok(0))
 }
 
+fn storage_numel(t: &Tensor) -> Result<usize> {
+    Ok(t.try_storage()?.nbytes() / t.itemsize())
+}
+
+/// Whether the same indices refer to the same elements of the storages. Operators such as
+/// `_reshape_alias` apply the strides of the primal to the tangent.
+fn has_same_meta(base: &Tensor, other: &Tensor) -> Result<bool> {
+    if storage_numel(base)? != storage_numel(other)?
+        || base.is_conj() != other.is_conj()
+        || base.is_neg() != other.is_neg()
+        || base.sizes() != other.sizes()
+    {
+        return Ok(false);
+    }
+    let (strides, sizes) = (base.strides(), base.sizes());
+    let mut dims = strides.into_iter().zip(other.strides()).zip(sizes);
+    Ok(base.numel() == 0
+        || (base.storage_offset() == other.storage_offset()
+            && dims.all(|((a, b), size)| a == b || size == 1)))
+}
+
+/// Zeros with the storage size, layout and lazy flags of a tensor.
+fn zeros_with_same_meta(t: &Tensor) -> Result<Tensor> {
+    let n = storage_numel(t)? as i64;
+    let flat = ops::zeros::call(&[n], Some(t.dtype()), None, Some(t.device()), None)?;
+    let mut zeros =
+        ops::as_strided::call(&flat, &t.sizes(), &t.strides(), Some(t.storage_offset()))?;
+    if t.is_conj() {
+        zeros = ops::_conj::call(&zeros)?;
+    }
+    if t.is_neg() {
+        zeros = ops::_neg_view::call(&zeros)?;
+    }
+    Ok(zeros)
+}
+
 pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
     torch_check!(
         is_differentiable_type(t.dtype()) && is_differentiable_type(v.dtype()),
@@ -134,16 +170,7 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         && let Some(view) = forward_view(t)
         && tangent(&view.base).is_none()
     {
-        let base = &view.base;
-        let n = (base.try_storage()?.nbytes() / base.itemsize()) as i64;
-        let flat = ops::zeros::call(&[n], Some(base.dtype()), None, Some(base.device()), None)?;
-        let zeros = ops::as_strided::call(
-            &flat,
-            &base.sizes(),
-            &base.strides(),
-            Some(base.storage_offset()),
-        )?;
-        set(base, zeros, false)?;
+        set(&view.base, zeros_with_same_meta(&view.base)?, false)?;
     }
     if inplace && let Some(old) = get(t)? {
         if !old.is_same(&v) {
@@ -155,7 +182,8 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         t.sizes() == v.sizes(),
         "Trying to set a forward gradient that has a different size than that of the original Tensor"
     );
-    let v = with_layout_of(t, v)?;
+    // A new tangent keeps its promoted type when it already fits the primal layout.
+    let v = if has_same_meta(t, &v)? { v } else { zeros_with_same_meta(t)?.try_copy_(&v)? };
     let slot = materialize_autograd_meta(t).forward.get_or_init(Slot::default);
     let mut current = LEVEL.lock();
     if let Some(slots) = current.as_mut() {
@@ -165,23 +193,6 @@ pub(crate) fn set(t: &Tensor, v: Tensor, inplace: bool) -> Result<()> {
         *value = Some(v);
     }
     Ok(())
-}
-
-/// The tangent with the strides, the offset and the size of the storage of the primal, so that a view of the
-/// one fits the other. A tangent that has them keeps its own type, and a copy gets that of the primal
-/// (`_new_zeros_with_same_feature_meta`).
-fn with_layout_of(t: &Tensor, v: Tensor) -> Result<Tensor> {
-    let elements = |x: &Tensor| -> Result<usize> { Ok(x.try_storage()?.nbytes() / x.itemsize()) };
-    let n = elements(t)?;
-    let sizes = t.sizes();
-    let same_strides = (0..sizes.len()).all(|i| sizes[i] == 1 || t.strides()[i] == v.strides()[i]);
-    if n == elements(&v)?
-        && (t.numel() == 0 || same_strides && t.storage_offset() == v.storage_offset())
-    {
-        return Ok(v);
-    }
-    let flat = ops::zeros::call(&[n as i64], Some(t.dtype()), None, Some(t.device()), None)?;
-    ops::as_strided::call(&flat, &sizes, &t.strides(), Some(t.storage_offset()))?.try_copy_(&v)
 }
 
 /// Returns a view of the primal that carries the supplied tangent.

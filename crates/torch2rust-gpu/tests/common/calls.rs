@@ -15,13 +15,7 @@ use torch2rust_parity::calls::{
 /// Operators that the requirements leave to the CPU, and those that consist of them. The last two are
 /// for the CPU by name; `scaled_dot_product_attention` uses others on a GPU.
 const NOT_ON_GPU: &[&str] = &[
-    "cumprod",
-    "cumprod_backward",
-    "cumsum",
     "multinomial",
-    "sort",
-    "topk",
-    "unfold",
     "_scaled_dot_product_flash_attention_for_cpu",
     "_scaled_dot_product_flash_attention_for_cpu_backward",
 ];
