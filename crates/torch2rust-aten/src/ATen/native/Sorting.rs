@@ -76,6 +76,11 @@ pub fn topk_out(
         return Ok(());
     }
     let dim = maybe_wrap_dim(dim, self_.dim(), true)?;
+    // TensorIterator in topk_kernel checks the resized outputs against the input.
+    for output in [values, indices] {
+        crate::memory_overlap::assert_no_internal_overlap(&output.meta())?;
+        crate::memory_overlap::assert_no_partial_overlap(&output.meta(), &self_.meta())?;
+    }
     kernel(self_, k, dim, largest, sorted, values, indices)
 }
 

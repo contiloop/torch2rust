@@ -443,6 +443,9 @@ pub fn cum_op_out(
         return Ok(());
     }
     let input = ops::to_dtype::call(self_, out.dtype(), false, false, None)?;
+    // Check the original buffers before a scan can hide their overlap in a temporary.
+    crate::memory_overlap::assert_no_internal_overlap(&out.meta())?;
+    crate::memory_overlap::assert_no_partial_overlap(&out.meta(), &input.meta())?;
     kernel(&input, maybe_wrap_dim(dim, self_.dim(), true)?, out)
 }
 
