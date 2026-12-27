@@ -441,6 +441,36 @@ fn poisson_binomial_gamma_dirichlet_and_following_draws() {
 }
 
 #[test]
+fn rrelu_training_resizes_undersized_outputs() {
+    // PyTorch CPU training writes past an undersized out. Its functional call in
+    // aten_random supplies the output and noise for the same input and seed.
+    let suite = suite();
+    for case in cases(&suite, "rrelu") {
+        let dt = dtype(case);
+        let x = Tensor::from_slice(&[-2.0_f64, 0.0, 1.5, -0.5, 3.0, -4.0], [6]).try_to(dt).unwrap();
+        for count in [0, 1] {
+            let out = empty(count, dt);
+            let noise = empty(6, dt);
+            let g = generator(SEED);
+            let result = ops::rrelu_with_noise_out::call(
+                &x,
+                &noise,
+                0.1.into(),
+                0.3.into(),
+                true,
+                Some(&g),
+                &out,
+            )
+            .unwrap();
+            assert_eq!(out.sizes(), x.sizes());
+            check(case, &out);
+            check(case, &result);
+            check_bytes(case, &bytes(&noise), &case.outputs[1]);
+        }
+    }
+}
+
+#[test]
 fn sobol_engine_matches_pytorch() {
     let suite = suite();
     let case = cases(&suite, "sobol")[0];

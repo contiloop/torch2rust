@@ -371,7 +371,7 @@ def test_mps_dropout_mask(name, rank):
     assert abs(delta.item()) <= math.sqrt(math.log(2e7) / count)
 
 
-@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 7])
 def test_rrelu_training_outputs(monkeypatch, seed):
     import random
 
@@ -387,7 +387,18 @@ def test_rrelu_training_outputs(monkeypatch, seed):
     # variants probes the functional calls. Check every out before dispatching any.
     monkeypatch.setattr(aten_ops, "R", random.Random(seed))
     outputs = [c for c in aten_ops.variants(calls) if c["op"] == "rrelu_with_noise.out"]
-    assert len(outputs) == len(calls)
+    # Evaluation makes the same draws without correcting any shapes.
+    state = aten_ops.R.getstate()
+    aten_ops.R.seed(seed)
+    evaluation = [dict(c, args=dict(c["args"], training=False)) for c in calls]
+    baseline = [c for c in aten_ops.variants(evaluation) if c["op"] == "rrelu_with_noise.out"]
+    assert aten_ops.R.getstate() == state
+    assert len(outputs) == len(baseline) == len(calls)
+    for actual, original in zip(outputs, baseline):
+        out = original["args"]["out"]
+        assert actual["args"]["out"]["dtype"] == out["dtype"]
+        if not actual["args"]["training"] or out["size"] == actual["args"]["self"]["size"]:
+            assert actual["args"]["out"] == out
     training = [c for c in outputs if c["args"]["training"]]
     assert [c["args"]["self"]["size"] for c in training] == [[2, 3], [0], []]
     for c in training:
@@ -395,5 +406,8 @@ def test_rrelu_training_outputs(monkeypatch, seed):
         assert args["out"]["size"] == args["self"]["size"]
     for c in training:
         args = c["args"]
+        result = aten_ops.run_call(c)
         if args["out"]["dtype"] == args["self"]["dtype"]:
-            assert "results" in aten_ops.run_call(c)
+            assert "results" in result
+        else:
+            assert result["error"] == "RuntimeError"

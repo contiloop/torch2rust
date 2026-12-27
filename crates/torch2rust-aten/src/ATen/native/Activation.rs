@@ -280,6 +280,14 @@ impl RreluKernel {
                 || (self.allow_half && dtype == ScalarType::Half),
             "\"rrelu_with_noise\" not implemented for '{dtype}'"
         );
+        // PyTorch checks both typed pointers even when the training loop is empty.
+        for tensor in [output, noise] {
+            torch_check!(
+                tensor.dtype() == dtype,
+                "expected scalar type {dtype} but found {}",
+                tensor.dtype()
+            );
+        }
         resize_output(output, &self_.sizes())?;
         if self_.numel() != 0 {
             (self.train)(self_, noise, (lower, upper), generator, output)?;
