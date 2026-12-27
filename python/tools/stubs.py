@@ -37,7 +37,7 @@ HIDDEN = {"_VariableFunctions": {"einsum", "norm", "split"}}
 
 C_STUB, FUNCTIONS_STUB = TORCH / "_C/__init__.pyi", TORCH / "_C/_VariableFunctions.pyi"
 
-NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn distance"
+NN_FILES = "module linear conv padding pooling batchnorm normalization sparse dropout flatten activation loss container transformer upsampling rnn distance adaptive instancenorm lazy"
 NN_FILES = NN_FILES.split()
 
 # For the names of `_C` and its modules: the file of PyTorch, and the names.
@@ -47,6 +47,7 @@ SOURCES = {
         FUNCTIONS_STUB: "is_floating_point is_complex is_inference get_default_dtype is_grad_enabled is_inference_mode_enabled "
         "promote_types can_cast get_num_threads",
         TORCH / "__init__.py": "is_tensor is_storage typename get_device_module get_default_device set_default_device set_default_dtype get_float32_matmul_precision set_float32_matmul_precision set_warn_always is_warn_always_enabled",
+        TORCH / "nn/parameter.py": "UninitializedParameter UninitializedBuffer UninitializedTensorMixin is_lazy",
         TORCH / "random.py": "manual_seed seed initial_seed get_rng_state set_rng_state",
         TORCH / "_tensor_str.py": "get_printoptions set_printoptions",
         TORCH / "serialization.py": "load",
@@ -76,7 +77,7 @@ SOURCES = {
             *(TORCH / "nn/modules" / f"{name}.py" for name in NN_FILES),
         )
     },
-    "_nn_functional": {FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
+    "_nn_functional": {TORCH / "_C/_nn.pyi": "softshrink softplus hardtanh_", FUNCTIONS_STUB: "adaptive_avg_pool1d cosine_similarity", TORCH / "nn/functional.pyi": "threshold fractional_max_pool2d fractional_max_pool3d max_pool1d max_pool2d max_pool3d adaptive_max_pool1d adaptive_max_pool2d adaptive_max_pool3d sigmoid tanh", TORCH / "nn/functional.py": "*"},
     "_nn_init": {TORCH / "nn/init.py": "*", TORCH / "nn/utils/clip_grad.py": "clip_grad_norm_"},
     "_optim": {TORCH / "optim" / f"{name}.py": "*" for name in ("optimizer", "sgd", "adam", "adamw", "adadelta", "adagrad", "adamax", "_adafactor", "_muon", "lbfgs", "nadam", "radam", "asgd", "rprop", "rmsprop", "lr_scheduler", "swa_utils")},
     "_data": {
@@ -110,6 +111,7 @@ class _CudaDeviceProperties(Protocol):
 from collections.abc import Mapping, ItemsView, KeysView, ValuesView
 from collections import OrderedDict
 from torch2rust._C import Parameter, RemovableHandle
+from torch2rust.nn.modules.adaptive import _ASMoutput
 from torch2rust.nn.utils.rnn import PackedSequence
 _grad_t: TypeAlias = tuple[Tensor, ...] | Tensor
 _size_1_t: TypeAlias = _int | tuple[_int]
@@ -156,6 +158,11 @@ _collate_fn_t: TypeAlias = Callable[[list[Any]], Any]
 
 # What PyTorch has no type for, or what has another type here.
 WRITTEN = {
+    "_nn_functional": """
+GRID_SAMPLE_INTERPOLATION_MODES: dict[_str, _int]
+GRID_SAMPLE_PADDING_MODES: dict[_str, _int]
+def logsigmoid(input: Tensor) -> Tensor: ...
+""",
     "_windows": """
 common_args: dict[_str, _str]
 factory_common_args: dict[_str, _str]
@@ -716,6 +723,8 @@ def step(self, closure: Callable[[], _float]) -> _float: ...
 
 # Members without a type in PyTorch, or with another one here.
 MEMBERS = {
+    "UninitializedParameter": "cls_to_become: type[Parameter]",
+    "UninitializedBuffer": "cls_to_become: type[Tensor]",
     "AvgPool1d": """
 def __init__(self, kernel_size: _size_1_t, stride: _size_1_t | None = None, padding: _size_1_t = 0,
     ceil_mode: _bool = False, count_include_pad: _bool = True) -> None: ...
@@ -1083,6 +1092,11 @@ def python_stub(module, places):
         if isinstance(value, types.ModuleType):
             is_child = value.__name__ == f"{module.__name__}.{name}"
             lines += [f"from . import {name} as {name}"] if is_child else []
+        elif module is torch2rust.nn.modules.adaptive and name == "namedtuple":
+            lines.append("from collections import namedtuple as namedtuple")
+        elif module is torch2rust.nn.modules.adaptive and name == "_ASMoutput":
+            lines.append("from typing import NamedTuple as _NamedTuple")
+            lines.append("class _ASMoutput(_NamedTuple):\n    output: Tensor\n    loss: Tensor")
         elif name == "MappingProxyType" and value is types.MappingProxyType:
             lines.append("from types import MappingProxyType as MappingProxyType")
         elif name == "multi_dim_common" and isinstance(value, dict):

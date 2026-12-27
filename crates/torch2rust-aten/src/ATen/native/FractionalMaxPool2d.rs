@@ -24,13 +24,13 @@ fn check<const N: usize>(x: &Tensor, k: &[i64], size: &[i64]) -> Result<()> {
         k.len() == N && size.len() == N,
         "fractional_max_pool{N}d: expected {N} kernel and output dimensions"
     );
-    for d in 0..N {
+    for (d, &length) in size.iter().enumerate() {
         let extent = shape[rank - N + d];
         torch_check!(
             k[d] > 0
                 && k[d] <= extent
-                && size[d] >= 0
-                && size[d] <= extent - k[d] + i64::from(N == 2),
+                && length >= 0
+                && length <= extent - k[d] + i64::from(N == 2),
             "fractional_max_pool{N}d: pool size {} too large relative to input size {extent}",
             k[d]
         );
@@ -148,16 +148,16 @@ pub fn out<const N: usize>(
     let samples = ops::narrow::call(samples, 0, 0, batch)?;
     let mut shape = values.sizes();
     let rank = shape.len();
-    for d in 0..N {
+    for (d, &length) in size.iter().enumerate() {
         let axis = rank - N + d;
         // 2D stores width before height. 3D stores depth, height, width.
         let column = if N == 2 { 1 - d } else { d };
         let sample = ops::select::call(&samples, 2, column as i64)?;
-        let starts = intervals(&sample, shape[axis] - 1, size[d])?;
-        shape[axis] = size[d];
+        let starts = intervals(&sample, shape[axis] - 1, length)?;
+        shape[axis] = length;
         let mut view = shape.clone();
         view[rank - N..].fill(1);
-        view[axis] = size[d];
+        view[axis] = length;
         let idx = ops::expand::call(&ops::reshape::call(&starts, &view)?, &shape, false)?;
         values = ops::gather::call(&values, axis as i64, &idx, false)?;
         places = ops::gather::call(&places, axis as i64, &idx, false)?;

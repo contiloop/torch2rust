@@ -16,6 +16,8 @@ from torch2rust._C._nn_init import kaiming_uniform_ as kaiming_uniform_
 from torch2rust._C._nn_init import normal_ as normal
 from torch2rust._C._nn_init import normal_ as normal_
 from torch2rust._C._nn_init import ones_ as ones_
+from torch2rust._C._nn_init import orthogonal_ as orthogonal
+from torch2rust._C._nn_init import orthogonal_ as orthogonal_
 from torch2rust._C._nn_init import sparse_ as sparse
 from torch2rust._C._nn_init import sparse_ as sparse_
 from torch2rust._C._nn_init import trunc_normal_ as trunc_normal_

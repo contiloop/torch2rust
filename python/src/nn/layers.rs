@@ -1085,10 +1085,10 @@ impl<'py> File<'_, 'py> {
 #[path = "embedding_bag.rs"]
 pub(super) mod embedding_bag;
 
-#[path = "loss.rs"]
-pub(super) mod loss;
 #[path = "activation.rs"]
 mod activation;
+#[path = "loss.rs"]
+pub(super) mod loss;
 
 #[path = "rnn.rs"]
 mod rnn;

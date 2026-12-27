@@ -71,6 +71,12 @@ RENAMED = {
     # Rust distinguishes overloads by the type or name of the argument.
     "linalg.matrix_norm_scalar": "linalg.matrix_norm",
     "linalg.norm_str": "linalg.norm",
+    "nn.ASMOutput": "nn.modules.adaptive._ASMoutput",
+    "nn.modules.adaptive.ASMOutput": "nn.modules.adaptive._ASMoutput",
+    "nn.modules.embedding_bag.EmbeddingBag": "nn.modules.sparse.EmbeddingBag",
+    "optim.adam": "optim._functional.adam",
+    "optim.adamw": "optim._functional.adamw",
+    "optim.sgd": "optim._functional.sgd",
     "nn.functional.normalize_str": "nn.functional.normalize",
     "linalg.cond_str": "linalg.cond",
     "linalg.pinv_rcond": "linalg.pinv",
@@ -90,6 +96,10 @@ RENAMED = {
 # What Python does without, by the reason why Rust needs it.
 ONLY_IN_RUST = {
     "LOBPCG trackers receive an iteration snapshot": "LobpcgStep",
+    "optimizer arguments group related tensors in Rust": "optim.AdamBuffers optim.GradScale",
+    "one const-generic helper serves the dimension-specific pooling functions": (
+        "nn.functional.max_unpool nn.functional.fractional_max_pool"
+    ),
     "interpolation uses typed size, mode and scale options": (
         "nn.functional.InterpolateMode nn.functional.InterpolateSize nn.functional.ScaleFactor"
     ),

@@ -3,6 +3,7 @@
 from torch2rust._C import Tensor as Tensor
 from torch2rust._C._modules import BCELoss as BCELoss
 from torch2rust._C._modules import BCEWithLogitsLoss as BCEWithLogitsLoss
+from torch2rust._C._modules import CTCLoss as CTCLoss
 from torch2rust._C._modules import CosineEmbeddingLoss as CosineEmbeddingLoss
 from torch2rust._C._modules import CrossEntropyLoss as CrossEntropyLoss
 from torch2rust._C._modules import GaussianNLLLoss as GaussianNLLLoss
