@@ -38,6 +38,7 @@ from .._C._nn_functional import (
     upsample_bilinear,
     upsample_nearest,
 )
+from .._C._VariableFunctions import conv_transpose1d, conv_transpose2d
 from .._C._VariableFunctions import conv1d, conv2d, pairwise_distance, pdist, relu_, rrelu_
 
 

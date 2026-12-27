@@ -21,8 +21,6 @@ conv3d
 conv_depthwise3d
 conv_tbc
 conv_tbc_backward
-conv_transpose1d
-conv_transpose2d
 conv_transpose3d
 cudnn_affine_grid_generator
 cudnn_affine_grid_generator_backward
@@ -67,8 +65,6 @@ torch.affine_grid_generator
 torch.avg_pool1d
 torch.conv3d
 torch.conv_tbc
-torch.conv_transpose1d
-torch.conv_transpose2d
 torch.conv_transpose3d
 torch.cudnn_affine_grid_generator
 torch.cudnn_convolution

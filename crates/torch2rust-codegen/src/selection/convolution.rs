@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 pub const OPERATORS: &str = "
+conv_transpose1d conv_transpose2d
 conv1d conv2d _convolution convolution_backward max_pool2d avg_pool2d adaptive_avg_pool2d
 adaptive_avg_pool1d adaptive_avg_pool3d adaptive_avg_pool3d_backward
 upsample_nearest1d _upsample_nearest_exact1d
@@ -28,4 +29,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (23, 55, 0);
+pub const COUNTS: (usize, usize, usize) = (25, 57, 0);

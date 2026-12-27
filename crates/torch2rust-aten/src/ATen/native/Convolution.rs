@@ -123,9 +123,19 @@ impl ConvParams {
         );
         // The channels that the input and the bias must have.
         let (channels, bias_size) = if *transposed {
-            (weight[0], weight[1] * groups)
+            (
+                weight[0],
+                weight[1]
+                    .checked_mul(*groups)
+                    .ok_or_else(|| torch_error!(Runtime, "channel count overflow"))?,
+            )
         } else {
-            (weight[1] * groups, weight[0])
+            (
+                weight[1]
+                    .checked_mul(*groups)
+                    .ok_or_else(|| torch_error!(Runtime, "channel count overflow"))?,
+                weight[0],
+            )
         };
         torch_check!(
             input[1] == channels,
@@ -142,7 +152,14 @@ impl ConvParams {
             );
         }
         let lengths = self.lengths(input, weight)?;
-        if !transposed {
+        if *transposed {
+            for i in 0..stride.len() {
+                torch_check!(
+                    output_padding[i] < stride[i].max(dilation[i]),
+                    "output padding must be smaller than either stride or dilation"
+                );
+            }
+        } else {
             let join = |which: usize| {
                 let lengths: Vec<String> = lengths.iter().map(|l| l[which].to_string()).collect();
                 lengths.join(" x ")
@@ -161,6 +178,21 @@ impl ConvParams {
     /// `conv_output_size`. The sizes have been checked.
     fn output_size(&self, input: &[i64], weight: &[i64]) -> Result<DimVector> {
         // Without channels in the input, there are none in the output either.
+        if self.transposed {
+            let mut size = DimVector::from_slice(&[input[0], weight[1] * self.groups]);
+            for (i, [_, kernel]) in self.lengths(input, weight)?.into_iter().enumerate() {
+                let n = i128::from(input[i + 2] - 1) * i128::from(self.stride[i])
+                    - 2 * i128::from(self.padding[i])
+                    + i128::from(kernel)
+                    + i128::from(self.output_padding[i]);
+                torch_check!(
+                    n > 0 && n <= i128::from(i64::MAX),
+                    "invalid transposed convolution output size {n}"
+                );
+                size.push(n as i64);
+            }
+            return Ok(size);
+        }
         let channels = if input[1] == 0 { 0 } else { weight[0] };
         let mut size = DimVector::from_slice(&[input[0], channels]);
         for ([padded, kernel], stride) in self.lengths(input, weight)?.iter().zip(&self.stride) {
@@ -169,11 +201,18 @@ impl ConvParams {
         Ok(size)
     }
 
-    /// Fails for what this stage of the port leaves out.
-    fn check_supported(&self) -> Result<()> {
+    // When output_padding >= stride (allowed for dilated filters), the regular
+    // convolution has extra rows. Their upstream derivative is zero.
+    fn pad_adjoint(&self, input: &Tensor) -> Result<Tensor> {
+        let counts: Vec<_> =
+            self.output_padding.iter().zip(&self.stride).map(|(o, s)| o / s).collect();
+        pad_right(input, &counts)
+    }
+
+    fn check_kernel(&self) -> Result<()> {
         torch_check_not_implemented!(
             !self.transposed,
-            "torch2rust does not support transposed convolutions yet"
+            "expected a regular convolution in the 2D kernel"
         );
         torch_check_not_implemented!(
             self.stride.len() <= 2,
@@ -315,6 +354,28 @@ pub fn conv2d(
     groups: i64,
 ) -> Result<Tensor> {
     conv_nd("conv2d", 2, input, weight, bias, stride, padding, dilation, groups)
+}
+
+fn bias_gradient(grad: &Tensor, needed: bool) -> Result<Option<Tensor>> {
+    let dims: Vec<_> = (0..grad.dim()).filter(|&d| d != 1).collect();
+    needed.then(|| ops::sum_dim_intlist::call(grad, Some(&dims), false, None)).transpose()
+}
+
+macro_rules! transposed {
+    ($($name:ident, $rank:literal;)*) => { $(
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name(input:&Tensor,weight:&Tensor,bias:Option<&Tensor>,stride:&[i64],padding:&[i64],output_padding:&[i64],groups:i64,dilation:&[i64])->Result<Tensor>{
+            let (x,batched)=batchify(input,$rank,stringify!($name))?;
+            let conv=|x:&Tensor,w:&Tensor,b:Option<&Tensor>|ops::convolution::call(x,w,b,stride,padding,dilation,true,output_padding,groups);
+            let y=if x.is_complex(){complex_convolution(&x,weight,bias,conv)?}else{conv(&x,weight,bias)?};
+            unbatchify(y,batched)
+        }
+    )* };
+}
+
+transposed! {
+    conv_transpose1d, 1;
+    conv_transpose2d, 2;
 }
 
 /// The input with `counts[i]` zeros behind the elements of dimension `i + 2`.
@@ -536,7 +597,34 @@ pub fn _convolution(
         ConvParams::new(weight, [stride, padding, dilation], transposed, output_padding, groups)?;
     let (input_sizes, weight_sizes) = (input.sizes(), weight.sizes());
     params.check_shape(&input_sizes, &weight_sizes, bias)?;
-    params.check_supported()?;
+    if transposed {
+        check_input_same_type_as_parameters(input, weight, bias)?;
+        let size = params.output_size(&input_sizes, &weight_sizes)?;
+        // The transpose is the input derivative of the corresponding regular convolution.
+        let domain =
+            ops::zeros::call(&size, Some(input.dtype()), None, Some(input.device()), None)?;
+        let padded = params.pad_adjoint(input)?;
+        let (out, _, _) = ops::convolution_backward::call(
+            &padded,
+            &domain,
+            weight,
+            None,
+            stride,
+            padding,
+            dilation,
+            false,
+            &[0],
+            groups,
+            [true, false, false],
+        )?;
+        let output = out.ok_or_else(|| torch_error!(Runtime, "missing input gradient"))?;
+        if let Some(b) = bias {
+            let mut shape = DimVector::from_elem(1, size.len());
+            shape[1] = size[1];
+            return output.try_add(&ops::reshape::call(b, &shape)?);
+        }
+        return Ok(output);
+    }
     if is_empty(input)? {
         let size = params.output_size(&input_sizes, &weight_sizes)?;
         let dtype = promote_types(input.dtype(), weight.dtype())?;
@@ -598,7 +686,53 @@ pub fn convolution_backward(
         transposed || params.output_padding.iter().all(|padding| *padding == 0),
         "output_padding is not supported for non-transposed convolutions; got: {output_padding:?}"
     );
-    params.check_supported()?;
+    if transposed {
+        check_input_same_type_as_parameters(input, weight, None)?;
+        let size = params.output_size(&input.sizes(), &weight.sizes())?;
+        torch_check!(*grad_output.sizes() == *size, "expected grad_output of size {size:?}");
+        let dx = || {
+            let mut g = ops::convolution::call(
+                grad_output,
+                weight,
+                None,
+                stride,
+                padding,
+                dilation,
+                false,
+                &[0],
+                groups,
+            )?;
+            for d in 2..input.dim() {
+                if g.try_size(d)? != input.try_size(d)? {
+                    g = ops::narrow::call(&g, d, 0, input.try_size(d)?)?;
+                }
+            }
+            contiguous(&g)
+        };
+        let dw = if output_mask[1] {
+            ops::convolution_backward::call(
+                &params.pad_adjoint(input)?,
+                grad_output,
+                weight,
+                None,
+                stride,
+                padding,
+                dilation,
+                false,
+                &[0],
+                groups,
+                [false, true, false],
+            )?
+            .1
+        } else {
+            None
+        };
+        return Ok((
+            output_mask[0].then(dx).transpose()?,
+            dw,
+            bias_gradient(grad_output, output_mask[2])?,
+        ));
+    }
     let [needs_input, needs_weight, needs_bias] = output_mask;
     if is_empty(input)? {
         let zeros = |like: &Tensor| ops::zeros_like::call(like, None, None, None, None, None);
@@ -620,7 +754,11 @@ pub fn convolution_backward(
         let dims: Vec<_> = (0..grad_output.dim()).filter(|&d| d != 1).collect();
         let bias = || ops::sum_dim_intlist::call(grad_output, Some(&dims), false, None);
         let weight_grad = || new_result(&weight.sizes(), weight);
-        return Ok((None, needs_weight.then(weight_grad).transpose()?, needs_bias.then(bias).transpose()?));
+        return Ok((
+            None,
+            needs_weight.then(weight_grad).transpose()?,
+            needs_bias.then(bias).transpose()?,
+        ));
     }
     let is_1d = weight.dim() == 3;
     let views;
@@ -778,7 +916,7 @@ impl Conv2dParams {
         bias: Option<&Tensor>,
         params: &ConvParams,
     ) -> Result<(Conv2dParams, DimVector)> {
-        params.check_supported()?;
+        params.check_kernel()?;
         let (input_sizes, weight_sizes) = (input.sizes(), weight.sizes());
         params.check_shape(&input_sizes, &weight_sizes, bias)?;
         check_input_same_type_as_parameters(input, weight, bias)?;
