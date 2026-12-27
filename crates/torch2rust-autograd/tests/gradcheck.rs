@@ -193,6 +193,7 @@ mod gradcheck {
 
     pub(super) mod ctc;
     pub(super) mod embedding_bag;
+    pub(super) mod margin;
 
     pub(super) fn checked_linalg() -> BTreeSet<&'static str> {
         linalg::checked_special_cases()
@@ -222,6 +223,7 @@ fn every_node_is_checked() {
     checked.extend(gradcheck::checked_linalg());
     checked.extend(gradcheck::embedding_bag::checked());
     checked.extend(gradcheck::ctc::checked());
+    checked.extend(gradcheck::margin::checked());
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let code = codegen.autograd().unwrap();

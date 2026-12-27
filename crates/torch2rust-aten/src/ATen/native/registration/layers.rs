@@ -8,6 +8,8 @@ kernel_family! { layers
         nll_loss_forward_output: loss_nll::nll_loss_forward_shape,
     }
     CompositeImplicitAutogradKernels {
+        multilabel_margin_loss: loss_multi::multilabel_margin_loss,
+        multilabel_margin_loss_out: loss_multi::multilabel_margin_loss_out,
         cosine_similarity: loss_composites::cosine_similarity,
         cosine_embedding_loss: loss_composites::cosine_embedding_loss,
         hinge_embedding_loss: loss_composites::hinge_embedding_loss,
@@ -48,6 +50,14 @@ kernel_family! { layers
         native_layer_norm: layer_norm::math_native_layer_norm,
     }
     MetaKernels {
+        multi_margin_loss: crate::native::loss_multi::multi_margin_loss,
+        multi_margin_loss_out: crate::native::loss_multi::multi_margin_loss_out,
+        multi_margin_loss_backward: crate::native::loss_multi::multi_margin_loss_backward,
+        multi_margin_loss_backward_grad_input: crate::native::loss_multi::multi_margin_loss_backward_grad_input,
+        multilabel_margin_loss_forward: crate::native::loss_multi::multilabel_margin_loss_forward,
+        multilabel_margin_loss_forward_output: crate::native::loss_multi::multilabel_margin_loss_forward_output,
+        multilabel_margin_loss_backward: crate::native::loss_multi::multilabel_margin_loss_backward,
+        multilabel_margin_loss_backward_grad_input: crate::native::loss_multi::multilabel_margin_loss_backward_grad_input,
         binary_cross_entropy: crate::native::loss_pointwise::binary_cross_entropy,
         binary_cross_entropy_out: crate::native::loss_pointwise::binary_cross_entropy_out,
         binary_cross_entropy_backward: crate::native::loss_pointwise::binary_cross_entropy_backward,

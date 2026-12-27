@@ -85,11 +85,6 @@ mish_
 mish_backward
 mkldnn_rnn_layer
 mkldnn_rnn_layer_backward
-multi_margin_loss
-multi_margin_loss_backward
-multilabel_margin_loss
-multilabel_margin_loss_backward
-multilabel_margin_loss_forward
 native_channel_shuffle
 pad_sequence
 relu6

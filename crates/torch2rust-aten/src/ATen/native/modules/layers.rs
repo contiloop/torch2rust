@@ -10,6 +10,8 @@ pub mod group_norm;
 pub mod layer_norm;
 #[path = "../Loss.rs"]
 pub mod loss;
+#[path = "../LossMulti.rs"]
+pub mod loss_multi;
 #[path = "../loss_pointwise.rs"]
 pub mod loss_pointwise;
 #[path = "../loss_composites.rs"]

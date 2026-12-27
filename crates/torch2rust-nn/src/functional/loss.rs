@@ -141,10 +141,6 @@ fn clamp_copy(t: &Tensor, eps: f64) -> Result<Tensor> {
     ops::clamp_min_::call(&copy, eps.into())
 }
 
-fn sum_axis(t: &Tensor, dim: i64) -> Result<Tensor> {
-    ops::sum_dim_intlist::call(t, Some(&[dim]), false, None)
-}
-
 functions! {
     /// Distance along the last dimension.
     fn pairwise_distance, try_pairwise_distance,
@@ -273,30 +269,6 @@ pub fn check_multi_margin(p: i64, weight: Option<&Tensor>) -> Result<()> {
     Ok(())
 }
 
-fn margin_shape(input: &Tensor, target: &Tensor, min: i64) -> Result<(i64, i64)> {
-    let classes = input.sizes().last().copied().unwrap_or(1);
-    torch_check!(
-        input.dim() <= 2 && classes > 0,
-        "Expected non-empty vector or matrix with optional 0-dim batch size, but got: {:?}",
-        input.sizes()
-    );
-    torch_check!(
-        target.dtype() == ScalarType::Long,
-        "expected scalar type Long but found {}",
-        target.dtype()
-    );
-    torch_check!(
-        matches!(input.dtype(), ScalarType::Float | ScalarType::Double),
-        "expected Float or Double scores"
-    );
-    if target.numel() > 0 {
-        let lo = ops::min::call(target)?.try_item()?.to::<i64>()?;
-        let hi = ops::max::call(target)?.try_item()?.to::<i64>()?;
-        torch_check!(lo >= min && hi < classes, "target out of range");
-    }
-    Ok((input.numel() / classes, classes))
-}
-
 functions! {
     /// Multiclass hinge loss with a linear or squared penalty.
     fn multi_margin_loss, try_multi_margin_loss,
@@ -304,50 +276,8 @@ functions! {
         input: &Tensor, target: &Tensor; opts: MultiMarginLossOpts
     ) {
         check_multi_margin(opts.p, opts.weight.as_ref())?;
-        let (batch, classes) = margin_shape(input, target, 0)?;
-        torch_check!(
-            target.dim() <= 1 && target.numel() == batch,
-            "multi_margin_loss: target tensor should be 1-D with size equal to the number of input samples (batch size). Expected target size [{batch}], but got {:?}. Input has shape {:?}.",
-            target.sizes(),
-            input.sizes()
-        );
-        let x = ops::reshape::call(input, &[batch, classes])?;
-        let labels = ops::reshape::call(target, &[batch, 1])?;
-        let correct = ops::gather::call(&x, 1, &labels, false)?;
-        let gap = correct.try_neg()?.try_add_scalar(opts.margin)?.try_add(&x)?;
-        let indices = ops::arange::call(
-            classes.into(),
-            Some(ScalarType::Long),
-            None,
-            Some(input.device()),
-            None,
-        )?;
-        let mask = ops::logical_and::call(&ops::ne::call(&indices, &labels)?, &gap.try_gt_scalar(0)?)?;
-        let mut loss = ops::where_scalarother::call(&mask, &gap, 0.into())?;
-        if opts.p == 2 {
-            loss = loss.try_mul(&loss)?;
-        }
-        if let Some(w) = opts.weight {
-            torch_check!(
-                w.numel() == classes,
-                "inconsistent weight size, expected {classes} but got {:?}",
-                w.sizes()
-            );
-            torch_check!(
-                w.dtype() == input.dtype(),
-                "expected scalar type {} but found {}",
-                input.dtype(),
-                w.dtype()
-            );
-            torch_check!(
-                !w.requires_grad(),
-                "The function 'multi_margin_loss' is not differentiable with respect to argument 'weight'."
-            );
-            let weight = ops::index_select::call(&w, 0, &ops::reshape::call(target, &[batch])?)?;
-            loss = loss.try_mul(&ops::unsqueeze::call(&weight, 1)?)?;
-        }
-        let loss = sum_axis(&loss, 1)?.try_div_scalar(classes)?;
-        reduce_loss(ops::reshape::call(&loss, &target.sizes())?, opts.reduction)
+        ops::multi_margin_loss::call(input, target, opts.p.into(), opts.margin.into(),
+            opts.weight.as_ref(), opts.reduction.into())
     }
 
     /// Compare each label before the first -1 against all non-target classes.
@@ -355,45 +285,7 @@ functions! {
         multilabel_margin_loss_opts, try_multilabel_margin_loss_opts(
         input: &Tensor, target: &Tensor; opts: MultiLabelMarginLossOpts
     ) {
-        let (batch, classes) = margin_shape(input, target, -1)?;
-        let valid_shape = if input.dim() < 2 {
-            target.dim() < 2 && target.numel() == classes
-        } else {
-            target.is_same_size(input)
-        };
-        torch_check!(
-            valid_shape,
-            "inconsistent target size: {:?} for input of size: {:?}",
-            target.sizes(),
-            input.sizes()
-        );
-        let x = ops::reshape::call(input, &[batch, classes])?;
-        let labels = ops::reshape::call(target, &[batch, classes])?;
-        let stops = ops::cumsum::call(&labels.try_eq_scalar(-1)?, 1, Some(ScalarType::Long))?;
-        let active = stops.try_eq_scalar(0)?;
-        let safe = ops::where_scalarother::call(&active, &labels, 0.into())?;
-        let zeros = ops::zeros_like::call(&labels, None, None, None, None, None)?;
-        let counts = ops::scatter_add::call(&zeros, 1, &safe, &active.try_to(ScalarType::Long)?)?;
-        let excluded = counts.try_eq_scalar(0)?;
-        let scores = ops::gather::call(&x, 1, &safe, false)?;
-        // Iterate only over the longest target list, without allocating a batch of C by C matrices.
-        let width = if batch == 0 {
-            0
-        } else {
-            ops::max::call(&sum_axis(&active, 1)?)?.try_item()?.to::<i64>()?
-        };
-        let mut loss = sum_axis(&ops::narrow::call(&x, 1, 0, 0)?, 1)?;
-        for i in 0..width {
-            let score = ops::narrow::call(&scores, 1, i, 1)?;
-            let gap = score.try_neg()?.try_add_scalar(1)?.try_add(&x)?;
-            let mask = ops::logical_and::call(&excluded, &ops::narrow::call(&active, 1, i, 1)?)?;
-            let mask = ops::logical_and::call(&mask, &gap.try_gt_scalar(0)?)?;
-            let values = ops::where_scalarother::call(&mask, &gap, 0.into())?;
-            loss = loss.try_add(&sum_axis(&values, 1)?)?;
-        }
-        let loss = loss.try_div_scalar(classes)?;
-        let loss = if target.dim() < 2 { ops::reshape::call(&loss, &[])? } else { loss };
-        reduce_loss(loss, opts.reduction)
+        ops::multilabel_margin_loss::call(input, target, opts.reduction.into())
     }
 
     /// Triplet loss with a caller-provided distance between two tensors.

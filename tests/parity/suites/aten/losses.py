@@ -32,3 +32,20 @@ def point_losses():
             yield call(op, "cpu", **kw)
             grad = T([] if reduction else [2, 3], "float64")
             yield call(op + "_backward", "cpu", grad_output=grad, **kw)
+
+
+def margins():
+    # Only shape-correct gradients here. Malformed buffers are tested in Rust.
+    x = V([[0.2, 0.7, -0.4], [1.3, -0.1, 0.2]], "float64")
+    multi = V([[0, -1, 2], [1, 1, -1]])
+    mask = V([[1, 0, 0], [0, 1, 0]], "float64")
+    for reduction in (0, 1, 2):
+        g = V([0.75, -0.5] if not reduction else 0.75, "float64")
+        for power in (1, 2):
+            args = dict(self=x, target=V([0, 1]), p=power, margin=0.6, weight=None, reduction=reduction)
+            yield call("multi_margin_loss", "cpu", **args)
+            yield call("multi_margin_loss_backward", "cpu", grad_output=g, **args)
+        args = dict(self=x, target=multi, reduction=reduction)
+        yield call("multilabel_margin_loss", "cpu", **args)
+        yield call("multilabel_margin_loss_forward", "cpu", **args)
+        yield call("multilabel_margin_loss_backward", "cpu", grad_output=g, is_target=mask, **args)

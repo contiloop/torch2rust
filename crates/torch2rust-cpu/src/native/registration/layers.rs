@@ -2,6 +2,14 @@
 
 kernel_family! { layers
     CpuKernels {
+        multi_margin_loss: torch2rust_aten::native::loss_multi::multi_margin_loss,
+        multi_margin_loss_out: torch2rust_aten::native::loss_multi::multi_margin_loss_out,
+        multi_margin_loss_backward: torch2rust_aten::native::loss_multi::multi_margin_loss_backward,
+        multi_margin_loss_backward_grad_input: torch2rust_aten::native::loss_multi::multi_margin_loss_backward_grad_input,
+        multilabel_margin_loss_forward: torch2rust_aten::native::loss_multi::multilabel_margin_loss_forward,
+        multilabel_margin_loss_forward_output: torch2rust_aten::native::loss_multi::multilabel_margin_loss_forward_output,
+        multilabel_margin_loss_backward: torch2rust_aten::native::loss_multi::multilabel_margin_loss_backward,
+        multilabel_margin_loss_backward_grad_input: torch2rust_aten::native::loss_multi::multilabel_margin_loss_backward_grad_input,
         binary_cross_entropy: torch2rust_aten::native::loss_pointwise::binary_cross_entropy,
         binary_cross_entropy_out: torch2rust_aten::native::loss_pointwise::binary_cross_entropy_out,
         binary_cross_entropy_backward: torch2rust_aten::native::loss_pointwise::binary_cross_entropy_backward,
