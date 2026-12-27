@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/mps/operations/Activation.mm (missing: glu, hardtanh_backward, mish, softplus)
-//   partial aten/src/ATen/native/mps/operations/ActivationKernel.mm (missing: hardsigmoid, hardswish, softshrink)
+//   replaced aten/src/ATen/native/mps/operations/Activation.mm
+//   replaced aten/src/ATen/native/mps/operations/ActivationKernel.mm
 //   partial aten/src/ATen/native/mps/operations/LossOps.mm (missing: binary_cross_entropy, huber_loss, smooth_l1_loss)
 //   replaced aten/src/ATen/native/mps/kernels/Activation.h
-//   partial aten/src/ATen/native/mps/kernels/ActivationKernel.metal (missing: hardsigmoid, hardswish, softshrink)
-//   partial aten/src/ATen/native/cuda/Activation.cpp (missing: glu)
+//   replaced aten/src/ATen/native/mps/kernels/ActivationKernel.metal
+//   replaced aten/src/ATen/native/cuda/Activation.cpp
 //   replaced aten/src/ATen/native/cuda/Activation.h
+//   replaced aten/src/ATen/native/cuda/ActivationEluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationGluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationHardshrinkKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationHardsigmoidKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationHardswishKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationHardtanhKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationMishKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationPreluKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationSoftplusKernel.cu
+//   replaced aten/src/ATen/native/cuda/ActivationSoftshrinkKernel.cu
 //   replaced aten/src/ATen/native/cuda/ActivationGeluKernel.cu
 //   replaced aten/src/ATen/native/cuda/ActivationLeakyReluKernel.cu
 //   replaced aten/src/ATen/native/cuda/ActivationLogSigmoidKernel.cu
@@ -28,6 +38,13 @@ use torch2rust_c10::{Result, Scalar};
 
 operations! {
     Activation {
+        Glu => glu(x, gate),
+        HardSigmoid => hard_sigmoid(x),
+        HardSigmoidBackward => hard_sigmoid_backward(grad, x),
+        Softplus => softplus(x, beta, threshold),
+        SoftplusBackward => softplus_backward(grad, x, beta, threshold),
+        Softshrink => softshrink(x, limit),
+        Mish => mish(x),
         Elu => elu(x, alpha, scale, input_scale),
         EluBackward => elu_backward(grad, x, alpha, scale, input_scale),
         EluBackwardResult => elu_backward_result(grad, y, alpha, scale, input_scale),
@@ -330,4 +347,48 @@ fn elu_backward_result<F: Float>(grad: F, y: F, alpha: F, scale: F, input_scale:
 pub(crate) fn threshold_kernel(iter: &TensorIterator, level: Scalar, value: Scalar) -> Result<()> {
     let compute = Elem::computed(iter.common_dtype(), "threshold")?;
     elementwise(iter, compute, Threshold::Forward, &[level, value])
+}
+
+#[cube]
+fn glu<F: Float>(a: F, b: F) -> F {
+    a * sigmoid::<F>(b)
+}
+
+#[cube]
+fn hard_sigmoid<F: Float>(x: F) -> F {
+    let six = F::from_int(6);
+    let shifted = x + F::from_int(3);
+    select(
+        shifted <= F::from_int(0),
+        F::from_int(0),
+        select(shifted >= six, F::from_int(1), shifted / six),
+    )
+}
+
+#[cube]
+fn hard_sigmoid_backward<F: Float>(grad: F, x: F) -> F {
+    select(x.abs() < F::from_int(3), grad / F::from_int(6), F::from_int(0))
+}
+
+#[cube]
+fn softplus<F: Float>(x: F, beta: F, threshold: F) -> F {
+    let z = x * beta;
+    select(z > threshold, x, z.exp().log1p() / beta)
+}
+
+#[cube]
+fn softplus_backward<F: Float>(grad: F, x: F, beta: F, threshold: F) -> F {
+    let z = x * beta;
+    let e = z.exp();
+    select(z > threshold, grad, grad * e / (e + F::from_int(1)))
+}
+
+#[cube]
+fn softshrink<F: Float>(x: F, limit: F) -> F {
+    select(x.abs() <= limit, F::from_int(0), select(x > limit, x - limit, x + limit))
+}
+
+#[cube]
+fn mish<F: Float>(x: F) -> F {
+    x * x.exp().log1p().tanh()
 }

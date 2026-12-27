@@ -194,3 +194,18 @@ def test_torch_activation_aliases():
         return [getattr(m, n) is getattr(f, n) for n in names], ys, x.grad, weight.grad, out, result is out
 
     same(run_aliases, works=True)
+
+
+@pytest.mark.parametrize("name,args", [
+    ("glu", (-1,)), ("hardsigmoid", ()), ("hardswish", ()), ("hardtanh", (-1., 1.)),
+    ("mish", ()), ("softplus", (1.25, 3.)), ("softshrink", (0.25,)), ("log_sigmoid", ()),
+])
+def test_native_activation(name, args):
+    def run_native(m):
+        x = sample(m, "float64")
+        op = getattr(m._C._nn, name)
+        y = op(x, *args)
+        y.sum().backward()
+        return y, x.grad
+
+    same(run_native, works=True)

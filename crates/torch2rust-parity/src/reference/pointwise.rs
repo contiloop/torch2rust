@@ -39,6 +39,45 @@ fn reference_remainder(iter: &mut TensorIterator, floor: bool) -> Result<()> {
 
 kernel_family! { pointwise
     CpuKernels {
+        _add_relu: torch2rust_aten::native::binary_ops::add_relu,
+        _add_relu_: torch2rust_aten::native::binary_ops::add_relu_inplace,
+        _add_relu_out: torch2rust_aten::native::binary_ops::add_relu_out,
+        _add_relu_scalar: |x,y,a| torch2rust_aten::native::binary_ops::add_relu_scalar(x,y,a,false),
+        _add_relu__scalar: |x,y,a| torch2rust_aten::native::binary_ops::add_relu_scalar(x,y,a,true),
+        mish_backward: torch2rust_aten::native::activation::mish_backward,
+        glu_backward_grad_input: torch2rust_aten::native::gated_linear_unit::glu_backward_out,
+        glu_backward: torch2rust_aten::native::gated_linear_unit::glu_backward,
+        glu_jvp: torch2rust_aten::native::gated_linear_unit::glu_jvp,
+        glu_backward_jvp: torch2rust_aten::native::gated_linear_unit::glu_backward_jvp,
+        hardtanh: torch2rust_aten::native::activation::hardtanh,
+        hardtanh_out: torch2rust_aten::native::activation::hardtanh_out,
+        hardtanh_: |x,lo,hi| torch2rust_aten::native::activation::hardtanh_out(x,lo,hi,x),
+        hardtanh_backward: torch2rust_aten::native::activation::hardtanh_backward,
+        hardtanh_backward_grad_input: torch2rust_aten::native::activation::hardtanh_backward_out,
+        hardswish: torch2rust_aten::native::activation::hardswish,
+        hardswish_: |x| torch2rust_aten::native::activation::hardswish_out(x,x),
+        hardswish_out: torch2rust_aten::native::activation::hardswish_out,
+        hardswish_backward: torch2rust_aten::native::activation::hardswish_backward,
+        glu_out: |it,_,_,_| elementwise(it,reals(|[a,b]| a*sigmoid(b))),
+        mish_out: |it,_,_| elementwise(it,real(|x| x*x.exp().ln_1p().tanh())),
+        hardsigmoid_out: |it,_,_| elementwise(it,real(|x| (x+3.).clamp(0.,6.)/6.)),
+        hardsigmoid_backward_grad_input: |it,_,_,_| elementwise(it,reals(|[g,x]| if x.abs()<3. {g/6.} else {0.})),
+        softplus_out: |it,_,b,t,_| {
+            let [b,t]=[b,t].map(f64::from_scalar);
+            elementwise(it,real(|x| if b*x>t {x} else {(b*x).exp().ln_1p()/b}))
+        },
+        softplus_backward_grad_input: |it,_,_,b,t,_| {
+            let [b,t]=[b,t].map(f64::from_scalar);
+            elementwise(it,reals(|[g,x]| if b*x>t {g} else {g*sigmoid(b*x)}))
+        },
+        softshrink_out: |it,_,l,_| {
+            let l=f64::from_scalar(l);
+            elementwise(it,real(|x| if x.abs()<=l {0.} else if x>l {x-l} else {x+l}))
+        },
+        softshrink_backward_grad_input: |it,_,_,l,_| {
+            let l=f64::from_scalar(l);
+            elementwise(it,reals(|[g,x]| if x.abs()<=l {0.} else {g}))
+        },
         special_airy_ai_out: |it,_,_|elementwise(it,real(|x|reference_bessel("airy_ai",x))),
         special_bessel_j0_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_j0",x))),
         special_bessel_j1_out: |it,_,_|elementwise(it,real(|x|reference_bessel("bessel_j1",x))),

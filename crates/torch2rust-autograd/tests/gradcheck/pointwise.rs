@@ -42,6 +42,24 @@ const ELEMENTWISE: &[Case] = cases! {
     "cos" [M], |x| x[0].try_cos();
     "tanh" [M], |x| x[0].try_tanh();
     "sigmoid" [M], |x| x[0].try_sigmoid();
+    "glu" [&[2,4]], |x| ops::glu::call(&x[0], -1);
+    "glu backward" [&[2,2], &[2,4]], |x| ops::glu_backward::call(&x[0], &x[1], 1);
+    "hardsigmoid" [M], |x| ops::hardsigmoid::call(&x[0].try_sub_scalar(1.013)?);
+    "hardsigmoid_" [M], |x| ops::hardsigmoid_::call(&x[0].try_sub_scalar(1.013)?);
+    "hardswish" [M], |x| ops::hardswish::call(&x[0].try_sub_scalar(1.013)?);
+    "hardswish_" [M], |x| ops::hardswish_::call(&x[0].try_sub_scalar(1.013)?);
+    "hardswish backward" [M,M], |x| ops::hardswish_backward::call(&x[0], &x[1].try_sub_scalar(1.013)?);
+    "hardtanh" [M], |x| ops::hardtanh::call(&x[0].try_sub_scalar(1.013)?, scalar(-0.7), scalar(0.8));
+    "hardtanh_" [M], |x| ops::hardtanh_::call(&x[0].try_sub_scalar(1.013)?, scalar(-0.7), scalar(0.8));
+    "hardtanh backward" [M,M], |x| ops::hardtanh_backward::call(&x[0], &x[1].try_sub_scalar(1.013)?, scalar(-0.7), scalar(0.8));
+    "mish" [M], |x| ops::mish::call(&x[0].try_sub_scalar(1.013)?);
+    "mish_" [M], |x| ops::mish_::call(&x[0].try_sub_scalar(1.013)?);
+    "softplus" [M], |x| ops::softplus::call(&x[0].try_sub_scalar(1.013)?, scalar(1.5), scalar(2.0));
+    "softplus backward" [M,M], |x| ops::softplus_backward::call(&x[0], &x[1].try_sub_scalar(1.013)?, scalar(1.5), scalar(2.0));
+    "softshrink" [M], |x| ops::softshrink::call(&x[0].try_sub_scalar(1.013)?, scalar(0.3));
+    "softshrink backward" [M,M], |x| ops::softshrink_backward::call(&x[0], &x[1].try_sub_scalar(1.013)?, scalar(0.3));
+    "relu6" [M], |x| ops::relu6::call(&x[0].try_sub_scalar(1.013)?);
+    "relu6_" [M], |x| ops::relu6_::call(&x[0].try_sub_scalar(1.013)?);
     "prelu" [&[2,3], &[3]], |x| ops::prelu::call(&x[0].try_sub_scalar(1.013)?, &x[1]);
     "prelu backward" [M,M,M], |x| {
         let (a,b) = ops::_prelu_kernel_backward::call(&x[0],&x[1].try_sub_scalar(1.013)?,&x[2])?;

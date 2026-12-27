@@ -394,3 +394,51 @@ pub fn elu_double_backward(
     };
     derivative.try_mul(&ops::lt_scalar::call(x, 0.into())?.try_to(grad.dtype())?)
 }
+
+pub fn softplus_double_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    beta: Scalar,
+    threshold: Scalar,
+) -> Result<Tensor> {
+    let x = input.try_mul_scalar(beta)?;
+    let slope = ops::sigmoid_backward::call(grad, &ops::sigmoid::call(&x)?)?;
+    slope.try_mul(&ops::lt_scalar::call(&x, threshold)?.try_to(grad.dtype())?)?.try_mul_scalar(beta)
+}
+
+pub fn infinitely_differentiable_mish_backward(grad: &Tensor, input: &Tensor) -> Result<Tensor> {
+    let t = ops::tanh::call(&ops::log1p::call(&input.try_exp()?)?)?;
+    let rest = ops::rsub_scalar::call(&t.try_mul(&t)?, 1.into(), 1.into())?;
+    grad.try_mul(&t.try_add(&input.try_mul(&ops::sigmoid::call(input)?)?.try_mul(&rest)?)?)
+}
+
+pub fn glu_double_backward(
+    grad: &Tensor,
+    grad_output: &Tensor,
+    input: &Tensor,
+    dim: i64,
+) -> Result<Tensor> {
+    let n = input.try_size(dim)? / 2;
+    let a = ops::narrow::call(input, dim, 0, n)?;
+    let s = ops::sigmoid::call(&ops::narrow::call(input, dim, n, n)?)?;
+    let ga = ops::narrow::call(grad, dim, 0, n)?;
+    let gb = ops::narrow::call(grad, dim, n, n)?;
+    let rest = ops::rsub_scalar::call(&s, 1.into(), 1.into())?;
+    let ds = s.try_mul(&rest)?;
+    let first = gb.try_mul(grad_output)?.try_mul(&ds)?;
+    let dds = ds.try_mul(&rest)?.try_sub(&s.try_mul(&ds)?)?;
+    let second = gb
+        .try_mul(&a)?
+        .try_mul(grad_output)?
+        .try_mul(&dds)?
+        .try_add(&ga.try_mul(grad_output)?.try_mul(&ds)?)?;
+    ops::cat::call(&[first, second], dim)
+}
+
+pub fn glu_double_backward_grad_output(grad: &Tensor, input: &Tensor, dim: i64) -> Result<Tensor> {
+    let n = input.try_size(dim)? / 2;
+    let a = ops::narrow::call(input, dim, 0, n)?;
+    let ones = ops::ones_like::call(&a, None, None, None, None, None)?;
+    let product = grad.try_mul(&ops::glu_backward::call(&ones, input, dim)?)?;
+    ops::narrow::call(&product, dim, 0, n)?.try_add(&ops::narrow::call(&product, dim, n, n)?)
+}

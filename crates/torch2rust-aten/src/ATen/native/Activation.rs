@@ -447,3 +447,103 @@ pub fn selu(x: &Tensor, inplace: bool) -> Result<Tensor> {
     let call = if inplace { ops::elu_::call } else { ops::elu::call };
     call(x, 1.6732632423543772.into(), 1.0507009873554805.into(), 1.into())
 }
+
+pub fn softshrink_shape(
+    outputs: &mut StructuredOutputs,
+    x: &Tensor,
+    lambd: Scalar,
+) -> Result<TensorIterator> {
+    let limit = lambd.to::<f64>()?;
+    let max = match x.dtype() {
+        ScalarType::Half => 65504.,
+        ScalarType::BFloat16 => f32::from_bits(0x7f7f0000) as f64,
+        ScalarType::Float => f32::MAX as f64,
+        ScalarType::Double => f64::MAX,
+        dtype => {
+            return Err(torch_error!(
+                NotImplemented,
+                "softshrink_check not implemented for '{dtype:?}'"
+            ));
+        }
+    };
+    torch_check!(
+        (0.0..=max).contains(&limit),
+        "lambda must be in range [0, {max}] for input dtype {:?}, but found {limit}",
+        x.dtype()
+    );
+    unary_op_shape(outputs, x)
+}
+
+pub(crate) fn activation_out(result: &Tensor, out: &Tensor) -> Result<Tensor> {
+    torch_check!(
+        out.device() == result.device() && out.dtype() == result.dtype(),
+        "expected output tensor to match input dtype and device"
+    );
+    resize_output(out, &result.sizes())?;
+    ops::copy_::call(out, result, false)
+}
+
+pub fn hardtanh(x: &Tensor, min: Scalar, max: Scalar) -> Result<Tensor> {
+    let output = ops::empty_like::call(x, None, None, None, None, None)?;
+    hardtanh_out(x, min, max, &output)
+}
+
+pub fn hardtanh_out(x: &Tensor, min: Scalar, max: Scalar, out: &Tensor) -> Result<Tensor> {
+    torch_check!(x.dtype() != ScalarType::Bool, "Bool inputs not supported for hardtanh");
+    let (lo, hi) = if x.dtype().is_integral_type(false) {
+        let (l, h) = (min.to::<i64>()?, max.to::<i64>()?);
+        torch_check!(
+            x.dtype() != ScalarType::Byte || (l >= 0 && h >= 0),
+            "cannot do hardtanh on an unsigned type with negative limits"
+        );
+        (l.into(), h.into())
+    } else {
+        (min, max)
+    };
+    ops::clamp_out::call(x, Some(lo), Some(hi), out)
+}
+
+pub fn hardtanh_backward(grad: &Tensor, x: &Tensor, min: Scalar, max: Scalar) -> Result<Tensor> {
+    let outside =
+        ops::logical_or::call(&ops::le_scalar::call(x, min)?, &ops::ge_scalar::call(x, max)?)?;
+    ops::where_scalarself::call(&outside, 0.into(), grad)
+}
+pub fn hardtanh_backward_out(
+    grad: &Tensor,
+    x: &Tensor,
+    min: Scalar,
+    max: Scalar,
+    out: &Tensor,
+) -> Result<Tensor> {
+    activation_out(&hardtanh_backward(grad, x, min, max)?, out)
+}
+
+pub fn hardswish(x: &Tensor) -> Result<Tensor> {
+    x.try_mul(&ops::hardsigmoid::call(x)?)
+}
+pub fn hardswish_out(x: &Tensor, out: &Tensor) -> Result<Tensor> {
+    activation_out(&hardswish(x)?, out)
+}
+pub fn hardswish_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    let middle = x.try_div_scalar(3.)?.try_add_scalar(0.5)?;
+    let slope =
+        ops::where_scalarself::call(&ops::le_scalar::call(x, (-3).into())?, 0.into(), &middle)?;
+    let slope = ops::where_scalarself::call(&ops::ge_scalar::call(x, 3.into())?, 1.into(), &slope)?;
+    grad.try_mul(&slope)
+}
+
+pub fn mish_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    let t = ops::tanh::call(&ops::softplus::call(x, 1.into(), 20.into())?)?;
+    let rest = number_minus(1.into(), &t.try_mul(&t)?)?;
+    grad.try_mul(&t.try_add(&x.try_mul(&ops::sigmoid::call(x)?)?.try_mul(&rest)?)?)
+}
+
+pub fn infinitely_differentiable_gelu_backward(grad: &Tensor, x: &Tensor) -> Result<Tensor> {
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_2_SQRT_PI};
+    let cdf = ops::erf::call(&x.try_mul_scalar(FRAC_1_SQRT_2)?)?
+        .try_add_scalar(1.)?
+        .try_mul_scalar(0.5)?;
+    let pdf = x.try_mul_scalar(-0.5)?.try_mul(x)?.try_exp()?;
+    let slope = x.try_mul(&pdf)?.try_mul_scalar(FRAC_1_SQRT_2 * FRAC_2_SQRT_PI * 0.5)?;
+    grad.try_mul(&cdf.try_add(&slope)?)
+}

@@ -246,3 +246,59 @@ pub fn elu_kernel(
         }
     })
 }
+
+vec_op! {
+    Glu: long |[a,b]| a / (V::one() + (-b).exp());
+    HardSigmoid: |[x]| {
+        let shifted=x+V::constant(3.);
+        shifted.maximum(V::zero()).minimum(V::constant(6.))/V::constant(6.)
+    };
+    HardSigmoidBackward: |[grad,x]| {
+        V::select(x.abs().lt(V::constant(3.)),grad/V::constant(6.),V::zero())
+    };
+    Softplus { beta, threshold }: long |self,[x]| {
+        let beta=V::splat(self.beta);
+        let z=x*beta;
+        V::select(V::splat(self.threshold).lt(z),x,z.exp().log1p()/beta)
+    };
+    SoftplusBackward { beta, threshold }: long |self,[grad,x]| {
+        let z=x*V::splat(self.beta);
+        let exp=z.exp();
+        V::select(V::splat(self.threshold).lt(z),grad,grad*exp/(exp+V::one()))
+    };
+    Softshrink { limit }: |self,[x]| {
+        let l=V::splat(self.limit);
+        V::select(x.abs().le(l),V::zero(),V::select(l.lt(x),x-l,x+l))
+    };
+    Mish: long |[x]| x*x.exp().log1p().tanh();
+}
+
+pub fn glu_kernel(it: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"glu_cpu",T=>cpu_kernel_vec::<T,2>(it,grain::FUNCTION,Glu))
+}
+pub fn mish_kernel(it: &mut TensorIterator) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"mish_cpu",T=>cpu_kernel_vec::<T,1>(it,grain::FUNCTION,Mish))
+}
+pub fn hardsigmoid_kernel(it: &mut TensorIterator, backward: bool) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"hardsigmoid_cpu",T=>{
+        if backward {cpu_kernel_vec::<T,2>(it,grain::SIMPLE,HardSigmoidBackward)}
+        else {cpu_kernel_vec::<T,1>(it,grain::SIMPLE,HardSigmoid)}
+    })
+}
+pub fn softplus_kernel(
+    it: &mut TensorIterator,
+    beta: Scalar,
+    threshold: Scalar,
+    backward: bool,
+) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"softplus_cpu",T=>{
+        let (beta,threshold)=(beta.to::<T>()?,threshold.to::<T>()?);
+        if backward {cpu_kernel_vec::<T,2>(it,grain::FUNCTION,SoftplusBackward{beta,threshold})}
+        else {cpu_kernel_vec::<T,1>(it,grain::FUNCTION,Softplus{beta,threshold})}
+    })
+}
+pub fn softshrink_kernel(it: &mut TensorIterator, l: Scalar) -> Result<()> {
+    at_dispatch_opmath!(it.dtype(0),"softshrink_cpu",T=>{
+        cpu_kernel_vec::<T,1>(it,grain::SIMPLE,Softshrink{limit:l.to::<T>()?})
+    })
+}

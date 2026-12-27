@@ -18,8 +18,6 @@ with_options! {
     hardtanh: try_hardtanh_opts;
     relu6: try_relu6_opts;
     mish: try_mish_opts;
-    softshrink: try_softshrink_opts;
-    softplus: try_softplus_opts;
     glu: try_glu_opts;
     gumbel_softmax: try_gumbel_softmax_opts;
 }
@@ -30,12 +28,6 @@ fn threshold<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     r.call(|| functional::try_threshold_opts(&x, level, value, InplaceOpts { inplace }))
 }
 
-fn hardtanh_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-    let input = r.tensor(0)?;
-    let opts = HardtanhOpts { min_val: r.get(1)?, max_val: r.get(2)?, inplace: true };
-    r.call(|| functional::try_hardtanh__opts(&input, opts))
-}
-
 macro_rules! unary_activation {
     ($name:ident,$call:ident) => {
         fn $name<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
@@ -44,7 +36,6 @@ macro_rules! unary_activation {
         }
     };
 }
-unary_activation!(logsigmoid, try_logsigmoid);
 unary_activation!(softsign, try_softsign);
 unary_activation!(tanhshrink, try_tanhshrink);
 
@@ -64,8 +55,6 @@ fn activation_bindings() -> Vec<&'static Binding> {
         activation!(c"hardtanh", "hardtanh(Tensor input", HardtanhOpts, hardtanh),
         activation!(c"mish", "mish(Tensor input", InplaceOpts, mish),
         activation!(c"glu", "glu(Tensor input", GluOpts, glu),
-        activation!(c"softshrink", "softshrink(Tensor input", ShrinkOpts, softshrink),
-        activation!(c"softplus", "softplus(Tensor input", SoftplusOpts, softplus),
         activation!(
             c"gumbel_softmax",
             "gumbel_softmax(Tensor logits",
@@ -78,13 +67,6 @@ fn activation_bindings() -> Vec<&'static Binding> {
             ["threshold(Tensor input, double threshold, double value, PyObject* inplace=False)"],
             threshold
         ),
-        binding!(
-            Torch,
-            c"hardtanh_",
-            ["hardtanh_(Tensor input, double min_val=-1.0, double max_val=1.0)"],
-            hardtanh_
-        ),
-        binding!(Torch, c"logsigmoid", ["logsigmoid(Tensor input)"], logsigmoid),
         binding!(Torch, c"softsign", ["softsign(Tensor input)"], softsign),
         binding!(Torch, c"tanhshrink", ["tanhshrink(Tensor input)"], tanhshrink),
         binding!(

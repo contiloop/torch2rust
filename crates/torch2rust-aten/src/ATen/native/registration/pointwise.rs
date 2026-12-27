@@ -2,6 +2,14 @@
 
 kernel_family! { pointwise
     ShapeFunctions {
+        glu_out: crate::native::gated_linear_unit::glu_shape,
+        mish_out: unary_op_shape,
+        hardsigmoid_out: unary_op_shape,
+        hardsigmoid_backward_grad_input: binary_ops::binary_op_shape,
+        softplus_out: |o,x,_,_| unary_op_shape(o,x),
+        softplus_backward_grad_input: |o,g,x,_,_| binary_ops::binary_op_shape(o,g,x),
+        softshrink_out: activation::softshrink_shape,
+        softshrink_backward_grad_input: |o,g,x,_| binary_ops::binary_op_shape(o,g,x),
         threshold_out: activation::threshold_shape,
         hardshrink_out: |o,x,_| unary_op_shape(o,x),
         hardshrink_backward_grad_input: |o,g,x,_| binary_ops::binary_op_shape(o,g,x),
@@ -160,6 +168,10 @@ kernel_family! { pointwise
         threshold_backward_grad_input: activation::threshold_backward_shape,
     }
     CompositeImplicitAutogradKernels {
+        relu6: |x| crate::ops::hardtanh::call(x,0.into(),6.into()),
+        relu6_: |x| crate::ops::hardtanh_::call(x,0.into(),6.into()),
+        infinitely_differentiable_gelu_backward: activation::infinitely_differentiable_gelu_backward,
+        mish_backward: activation::mish_backward,
         prelu: activation::prelu,
         selu: |x| activation::selu(x,false),
         selu_: |x| activation::selu(x,true),
@@ -502,6 +514,25 @@ kernel_family! { pointwise
         sub_scalar: binary_ops::sub_scalar,
     }
     MetaKernels {
+        _add_relu: crate::native::binary_ops::add_relu,
+        _add_relu_: crate::native::binary_ops::add_relu_inplace,
+        _add_relu_out: crate::native::binary_ops::add_relu_out,
+        _add_relu_scalar: |x,y,a| crate::native::binary_ops::add_relu_scalar(x,y,a,false),
+        _add_relu__scalar: |x,y,a| crate::native::binary_ops::add_relu_scalar(x,y,a,true),
+        mish_backward: crate::native::activation::mish_backward,
+        glu_backward_grad_input: crate::native::gated_linear_unit::glu_backward_out,
+        glu_backward: crate::native::gated_linear_unit::glu_backward,
+        glu_jvp: crate::native::gated_linear_unit::glu_jvp,
+        glu_backward_jvp: crate::native::gated_linear_unit::glu_backward_jvp,
+        hardtanh: crate::native::activation::hardtanh,
+        hardtanh_out: crate::native::activation::hardtanh_out,
+        hardtanh_: |x,lo,hi| crate::native::activation::hardtanh_out(x,lo,hi,x),
+        hardtanh_backward: crate::native::activation::hardtanh_backward,
+        hardtanh_backward_grad_input: crate::native::activation::hardtanh_backward_out,
+        hardswish: crate::native::activation::hardswish,
+        hardswish_: |x| crate::native::activation::hardswish_out(x,x),
+        hardswish_out: crate::native::activation::hardswish_out,
+        hardswish_backward: crate::native::activation::hardswish_backward,
         _prelu_kernel: activation::prelu_kernel,
         _prelu_kernel_backward: activation::prelu_kernel_backward,
         frexp_tensor_out: unary_ops::frexp_out,

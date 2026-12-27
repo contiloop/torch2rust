@@ -363,3 +363,47 @@ def activation_aliases():
                is_result=True, self_or_result=T([3]))
     yield call("elu_backward", "cpu", grad_output=T([3]), alpha=1.25, scale=0.75, input_scale=1.5,
                is_result=True, self_or_result=T([3]))
+
+
+@with_own_numbers(413)
+def remaining_activations():
+    for dtype in FLOATS:
+        for shape in ([2, 4], [0, 4], []):
+            x = T(shape, dtype)
+            g = T(shape, dtype)
+            for name, options in [
+                ("hardsigmoid", {}), ("hardswish", {}), ("mish", {}),
+                ("hardtanh", dict(min_val=-0.75, max_val=1.25)),
+                ("softplus", dict(beta=1.25, threshold=2.0)), ("softshrink", dict(lambd=0.25)),
+                ("relu6", {}),
+            ]:
+                yield call(name, "cpu", self=x, **options)
+                if name not in ("softplus", "softshrink"):
+                    yield call(name + "_", "cpu", self=x, **options)
+                if name == "relu6":
+                    continue
+                yield call(name + ".out", "cpu", self=x, out=T(shape, dtype), **options)
+                grad = {"grad_output": g}
+                yield call(name + "_backward", "cpu", self=x, **grad, **options)
+                if name not in ("hardswish", "mish"):
+                    yield call(name + "_backward.grad_input", "cpu", self=x, grad_input=T(shape, dtype),
+                               **grad, **options)
+            yield call("infinitely_differentiable_gelu_backward", "cpu", grad=g, self=x)
+            for op in ("_add_relu", "_add_relu_"):
+                yield call(op + ".Tensor", "cpu", self=x, other=g, alpha=0.5)
+                yield call(op + ".Scalar", "cpu", self=x, other=0.25, alpha=0.5)
+            yield call("_add_relu.out", "cpu", self=x, other=g, alpha=0.5, out=T(shape, dtype))
+            if not shape:
+                continue
+            half = T([shape[0], 2], dtype)
+            yield call("glu", "cpu", self=x, dim=-1)
+            yield call("glu.out", "cpu", self=x, dim=1, out=half)
+            yield call("glu_backward", "cpu", grad_output=half, self=x, dim=1)
+            yield call("glu_backward.grad_input", "cpu", grad_output=half, self=x, dim=1, grad_input=g)
+            yield call("glu_jvp", "cpu", glu=half, x=x, dx=g, dim=1)
+            yield call("glu_backward_jvp", "cpu", grad_x=g, grad_glu=half, x=x,
+                       dgrad_glu=T([shape[0], 2], dtype), dx=T(shape, dtype), dim=1)
+        yield call("glu", "cpu", self=T([2, 3], dtype), dim=-1)
+        yield call("glu", "cpu", self=T([], dtype), dim=0)
+        yield call("softshrink", "cpu", self=T([2, 3], dtype), lambd=-0.5)
+        yield call("hardswish", "cpu", self=T([2, 3], dtype, "stepped"))

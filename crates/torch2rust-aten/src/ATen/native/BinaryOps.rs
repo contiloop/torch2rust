@@ -357,3 +357,39 @@ pub fn ldexp(a: &Tensor, b: &Tensor, out: Option<&Tensor>) -> Result<Tensor> {
         Some(out) => ops::mul_out::call(a, &x, out),
     }
 }
+
+pub fn add_relu(x: &Tensor, other: &Tensor, alpha: Scalar) -> Result<Tensor> {
+    let max: Scalar = match x.dtype() {
+        ScalarType::Char => i64::from(i8::MAX).into(),
+        ScalarType::Short => i64::from(i16::MAX).into(),
+        ScalarType::Int => i64::from(i32::MAX).into(),
+        ScalarType::Long => i64::MAX.into(),
+        ScalarType::Float => f64::from(f32::MAX).into(),
+        ScalarType::Double => f64::MAX.into(),
+        dtype => {
+            return Err(torch2rust_c10::torch_error!(
+                Runtime,
+                "Unsupported datatype for add_relu:{dtype:?}"
+            ));
+        }
+    };
+    ops::clamp::call(&ops::add::call(x, other, alpha)?, Some(0.into()), Some(max))
+}
+pub fn add_relu_out(x: &Tensor, other: &Tensor, alpha: Scalar, out: &Tensor) -> Result<Tensor> {
+    crate::native::activation::activation_out(&add_relu(x, other, alpha)?, out)
+}
+pub fn add_relu_scalar(x: &Tensor, other: Scalar, alpha: Scalar, inplace: bool) -> Result<Tensor> {
+    let other = wrapped_scalar_tensor_for(other, x)?;
+    if inplace { add_relu_inplace(x, &other, alpha) } else { add_relu(x, &other, alpha) }
+}
+
+pub fn add_relu_inplace(x: &Tensor, other: &Tensor, alpha: Scalar) -> Result<Tensor> {
+    let result = add_relu(x, other, alpha)?;
+    torch_check!(
+        result.sizes() == x.sizes() && result.dtype() == x.dtype(),
+        "output with shape {:?} doesn't match the broadcast shape {:?}",
+        x.sizes(),
+        result.sizes()
+    );
+    ops::copy_::call(x, &result, false)
+}

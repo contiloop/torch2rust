@@ -5,6 +5,7 @@ from .. import _C, avg_pool1d, bilinear
 from .._C._VariableFunctions import celu_, hardshrink, prelu, selu_, threshold_
 from .._C._nn import avg_pool2d, avg_pool3d, elu_, gelu, leaky_relu_, linear, one_hot, pad, scaled_dot_product_attention
 from .._C._VariableFunctions import channel_shuffle, native_channel_shuffle, conv_tbc, pixel_shuffle, pixel_unshuffle
+from .._C._nn import hardtanh_, log_sigmoid as logsigmoid, softplus, softshrink
 from .._C._nn_functional import (
     GRID_SAMPLE_INTERPOLATION_MODES,
     GRID_SAMPLE_PADDING_MODES,
@@ -23,14 +24,10 @@ from .._C._nn_functional import (
     hardsigmoid,
     hardswish,
     hardtanh,
-    hardtanh_,
-    logsigmoid,
     mish,
     relu6,
     selu,
     softmin,
-    softplus,
-    softshrink,
     softsign,
     tanhshrink,
     threshold,

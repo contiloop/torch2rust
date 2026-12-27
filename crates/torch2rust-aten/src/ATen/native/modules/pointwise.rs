@@ -17,5 +17,7 @@ pub mod tensor_compare;
 #[path = "../UnaryOps.rs"]
 pub mod unary_ops;
 
+#[path = "../GatedLinearUnit.rs"]
+pub mod gated_linear_unit;
 #[path = "../Math.rs"]
 pub mod math;
