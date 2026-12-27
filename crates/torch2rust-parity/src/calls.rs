@@ -50,6 +50,17 @@ pub trait Setting {
         !(expected.get("ran_on").is_some() && has_mixed_types(call)) && has_defined_strides(call)
     }
 
+    /// Optional independent arithmetic proof after a values-only mismatch.
+    fn verified_values(
+        &self,
+        _call: &Value,
+        _dtype: &str,
+        _actual: &[Value],
+        _expected: &[Value],
+    ) -> bool {
+        false
+    }
+
     /// How far an element of the type may be from that of PyTorch, which is `expected`.
     fn tolerance(&self, _call: &Value, dtype: &str, expected: f64) -> f64 {
         cpu_tolerance(dtype, expected)
@@ -393,7 +404,8 @@ pub fn difference(
                 others.is_some_and(|others| others.iter().any(|e| is_close(a, e, tolerance)))
             };
             if a_values.len() != e_values.len()
-                || !pairs.all(|(i, (a, e))| is_close(a, e, tolerance) || could_win(i, a))
+                || (!pairs.all(|(i, (a, e))| is_close(a, e, tolerance) || could_win(i, a))
+                    && !setting.verified_values(call, dtype, a_values, e_values))
             {
                 return Some("values".to_owned());
             }
