@@ -196,7 +196,11 @@ pub fn forward(
         let padded = ops::constant_pad_nd::call(&ids, &[0, 1], 0.into())?;
         let winners = ops::index_select::call(&padded, 0, &ops::reshape::call(&first, &[-1])?)?;
         let winners = ops::reshape::call(&winners, &shape)?;
-        (values, Some(ops::where_scalarother::call(&valid, &winners, 0.into())?.try_to(kind)?))
+        let missing = if weight.device().is_cuda() { -1 } else { 0 };
+        (
+            values,
+            Some(ops::where_scalarother::call(&valid, &winners, missing.into())?.try_to(kind)?),
+        )
     } else {
         let rows = if let Some(w) = weights { rows.try_mul(&column(w)?)? } else { rows };
         let rows = ops::where_scalarother::call(&column(&active)?, &rows, 0.into())?;
@@ -218,6 +222,13 @@ pub fn forward(
     let map = if fast { empty()? } else { map.try_to(kind)? };
     let sizes =
         if cpu && mode == 0 { zeros(indices, &[bags], kind)? } else { sizes.try_to(kind)? };
+    // CUDA sizes this result like offsets, even when the final offset is
+    // only an end marker. Initialize the unused slot explicitly.
+    let sizes = if weight.device().is_cuda() && last {
+        ops::constant_pad_nd::call(&sizes, &[0, 1], 0.into())?
+    } else {
+        sizes
+    };
     let max = match max {
         Some(t) => t,
         None if cpu => ops::clone::call(&sizes, None)?,
@@ -285,13 +296,16 @@ pub fn dense_backward(
         integer(grad, t)?;
     }
     torch_check!(map.is_same_size(ids), "offset2bag size mismatch");
-    torch_check!(
-        sizes.sizes()[..] == [bags] || (grad.is_meta() && sizes.numel() == bags + 1),
-        "invalid bag_size shape"
-    );
+    // Only actual bags have a gradient. Never count the terminal offset
+    // as another bag or use its size in the mean.
+    let extra =
+        (grad.device().is_cuda() || grad.is_meta()) && sizes.numel().checked_sub(1) == Some(bags);
+    torch_check!(sizes.dim() == 1 && (sizes.numel() == bags || extra), "invalid bag_size shape");
+    let prefix = extra.then(|| ops::narrow::call(sizes, 0, 0, bags)).transpose()?;
+    let sizes = prefix.as_ref().unwrap_or(sizes);
     if mode == 2 {
         torch_check!(max.is_same_size(grad), "invalid maximum_indices shape");
-        if rows > 0 {
+        if !grad.device().is_cuda() && rows > 0 {
             bounds(max, rows)?;
         }
     } else {
@@ -329,7 +343,16 @@ pub fn dense_backward(
     if mode == 2 {
         let valid = column(&sizes.try_gt_scalar(0)?)?;
         let values = ops::where_scalarother::call(&valid, grad, 0.into())?;
-        return ops::scatter_add::call(&out, 0, &max.try_to(ScalarType::Long)?, &values);
+        // CUDA uses -1 for empty and all-padding bags. Mask it before
+        // indexing, then validate every winner that contributes a gradient.
+        let winners = if grad.device().is_cuda() {
+            let checked = ops::where_scalarother::call(&valid, max, 0.into())?;
+            bounds(&checked, rows)?;
+            checked
+        } else {
+            max.shallow_clone()
+        };
+        return ops::scatter_add::call(&out, 0, &winners.try_to(ScalarType::Long)?, &values);
     }
     let mut values = ops::index_select::call(grad, 0, &map)?;
     if let Some(w) = weights {

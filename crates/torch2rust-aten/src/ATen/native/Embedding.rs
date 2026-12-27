@@ -90,6 +90,14 @@ pub fn embedding_dense_backward(
     let out = ops::zeros::call(&[num_weights, columns], dtype, None, device, None)?;
     let contiguous = |tensor: &Tensor| ops::contiguous::call(tensor, MemoryFormat::Contiguous);
     let grad = ops::view::call(&contiguous(grad)?, &[indices.numel(), columns])?;
+    // The CUDA frequency-counting path rejects an empty launch. The
+    // unscaled kernel and the other devices return the empty sum instead.
+    if grad.device().is_cuda() && scale_grad_by_freq && indices.numel() == 0 {
+        return Err(torch2rust_c10::torch_error!(
+            Accelerator,
+            "CUDA error: invalid configuration argument"
+        ));
+    }
     if grad.numel() > 0 && out.numel() > 0 {
         let indices = &contiguous(indices)?;
         kernel(&EmbeddingGrads { grad: &grad, indices, padding_idx, scale_grad_by_freq }, &out)?;
