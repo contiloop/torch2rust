@@ -3,6 +3,7 @@
 import json
 import math
 from fractions import Fraction
+from itertools import product
 
 import pytest
 import torch
@@ -303,3 +304,99 @@ def test_prepared_calls_reject_unsafe_buffers_before_starting_cuda():
     sample = call("rrelu_with_noise.out", "cpu", self=T([2, 3]), noise=T([2, 3]), training=True, out=T([0]))
     with pytest.raises(ValueError, match="out is too small"):
         gpu_cuda.case("variants", [sample])
+
+
+@pytest.mark.parametrize("dims", [2, 3])
+@pytest.mark.parametrize("mode", ["reflection", "replication"])
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_padding_gradient_rounds_the_full_sum(dims, mode, dtype):
+    spec = T([2] + [4] * dims, dtype)
+    example = dict(call(f"{mode}_pad{dims}d", "cpu", self=spec, padding=[1, 2] * dims), requires_grad=["self"])
+    result, arrays = gradients(example, offset=10)
+    original = arrays.copy()
+    metadata = json.dumps(result)
+    _, (output,) = autograd_ops.forward(example, True)
+    upstream = autograd_ops.weight(output, 19)
+    # In each axis the padded coordinates -1..5 map to input coordinates 0..3.
+    axis = [1, 0, 1, 2, 3, 2, 1] if mode == "reflection" else [0, 0, 1, 2, 3, 3, 3]
+    sums = [Fraction() for _ in range(math.prod(spec["size"]))]
+    for point in product(*(range(n) for n in output.shape)):
+        index = point[0]
+        for coordinate in point[1:]:
+            index = 4 * index + axis[coordinate]
+        sums[index] += Fraction(upstream[point].item())
+    # Each addend is a multiple of 2^-13 with magnitude <= 2. Even the
+    # largest partial sum (27 terms) is exactly representable in float32.
+    assert all((v * 8192).is_integer() and abs(v) <= 2 for v in upstream.flatten().tolist())
+    exact = torch.tensor([float(v) for v in sums], dtype=torch.float64)
+    assert all(Fraction(v) == q for v, q in zip(exact.tolist(), sums, strict=True))
+    rounded = exact.to(output.dtype)
+    for direction in (-math.inf, math.inf):
+        neighbor = torch.nextafter(rounded, torch.full_like(rounded, direction))
+        for q, v, adj in zip(sums, rounded.tolist(), neighbor.tolist(), strict=True):
+            assert abs(q - Fraction(v)) <= abs(q - Fraction(adj))
+    gpu_cuda.exact_gradients(example, result, arrays, 10, device="cpu")
+    assert json.dumps(result) == metadata
+    assert arrays[result["second"]["self"][0] - 11] is original[result["second"]["self"][0] - 11]
+    for stage in ("first", "graph_first"):
+        index = result[stage]["self"][0] - 11
+        data, bf16 = arrays[index]
+        assert bf16 == (dtype == "bfloat16")
+        actual = torch.from_numpy(data).view(output.dtype)
+        assert list(actual.shape) == spec["size"]
+        assert torch.equal(actual.flatten(), rounded)
+    raw = torch.from_numpy(original[0][0]).view(output.dtype).flatten()
+    i = {("reflection", 2): 9, ("reflection", 3): 6, ("replication", 2): 28, ("replication", 3): 0}[mode, dims]
+    print(example["op"], dtype, "elements", len(sums), "index", i, "exact", sums[i],
+          "rounded", rounded[i].item(), "CPU sequential", raw[i].item())
+
+
+def test_padded_pool_gradient_uses_the_forward_windows():
+    spec = T([3, 2, 7, 3], "float64", "channels_last")
+    example = dict(call("avg_pool2d", "cpu", self=spec, kernel_size=[3, 2], stride=[2, 2], padding=[0, 1],
+                        ceil_mode=False, count_include_pad=False, divisor_override=3), requires_grad=["self"])
+    result, arrays = gradients(example, offset=10)
+    metadata = json.dumps(result)
+    original = arrays.copy()
+    _, (output,) = autograd_ops.forward(example, True)
+    upstream = autograd_ops.weight(output, 19)
+    gpu_cuda.exact_gradients(example, result, arrays, 10, device="cpu")
+    assert json.dumps(result) == metadata
+    assert result["first"]["self"][1] == spec["stride"]
+    assert arrays[1] is original[1]
+    data, bf16 = arrays[0]
+    actual = torch.from_numpy(data)
+    assert not bf16 and actual.dtype == output.dtype and list(actual.shape) == spec["size"]
+    differences = 0
+    for n, c, h, w in product(*(range(s) for s in actual.shape)):
+        value = actual[n, c, h, w].item()
+        # Forward window (y,x) covers rows 2y..2y+2 and columns 2x-1..2x.
+        # AveragePool2d.cu NHWC backward incorrectly uses 2x..2x+1.
+        rows = [y for y in range(output.size(2)) if 2 * y <= h <= 2 * y + 2]
+        terms = [Fraction(upstream[n, c, y, (w + 1) // 2].item()) / 3 for y in rows]
+        shifted = [Fraction(upstream[n, c, y, w // 2].item()) / 3 for y in rows]
+        exact = sum(terms)
+        wrong = sum(map(float, shifted))
+        assert value == sum(map(float, terms))
+        if wrong != value:
+            assert abs(Fraction(value) - exact) < abs(Fraction(wrong) - exact)
+            differences += 1
+    print("pool elements", actual.numel(), "shifted differences", differences,
+          "index 1 exact", Fraction(upstream[0, 0, 0, 1].item()) / 3, "rounded", actual.flatten()[1].item())
+    assert differences == actual.numel() // 3
+    assert arrays[0] is not original[0]
+
+
+def test_spatial_gradients_outside_the_proof_keep_original_arrays():
+    for example in (
+        call("reflection_pad2d", "cpu", self=T([2, 4, 4], "float16"), padding=[1, 1, 1, 1]),
+        call("replication_pad3d", "cpu", self=T([2, 4, 4, 4]), padding=[1, 2] * 3),
+        call("avg_pool2d", "cpu", self=T([3, 2, 7, 3], "float64"), kernel_size=[3, 2], stride=[2, 2],
+             padding=[0, 1], ceil_mode=False, count_include_pad=False, divisor_override=3),
+    ):
+        example["requires_grad"] = ["self"]
+        result, arrays = gradients(example)
+        assert result["first"]["self"]
+        original = arrays.copy()
+        gpu_cuda.exact_gradients(example, result, arrays, 0, device="cpu")
+        assert all(a is b for a, b in zip(arrays, original, strict=True))

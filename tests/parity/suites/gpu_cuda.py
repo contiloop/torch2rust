@@ -135,8 +135,15 @@ def layout_values(op, args, result, device):
 
 
 def exact_gradients(call, result, arrays, first, *, device="cuda"):
-    """Only the first derivative of the reduced unary example has an exact fraction proof."""
-    if call["op"] not in ("tanh", "tanh_") or "error" in result:
+    """Keep original metadata and higher derivatives. See test_gpu_cuda.py for exact sums."""
+    if "error" in result or not result.get("first", {}).get("self"):
+        return
+    if call["op"] in ("reflection_pad2d", "reflection_pad3d", "replication_pad2d", "replication_pad3d", "avg_pool2d"):
+        grad = spatial_gradient(call, device)
+        if grad is not None:
+            store_first(call, result, arrays, first, grad)
+        return
+    if call["op"] not in ("tanh", "tanh_"):
         return
     spec = call["args"]["self"]
     if spec["dtype"] not in ("float16", "bfloat16"):
@@ -146,17 +153,45 @@ def exact_gradients(call, result, arrays, first, *, device="cuda"):
     # has different intermediates and keeps the original PyTorch result.
     if spec != dict(aten_ops.T([2, 3, 1, 1], spec["dtype"]), stride=[1, 2, 1, 1]):
         return
-    if not result.get("first", {}).get("self"):
-        return
     _, (output,) = autograd_ops.forward(call, True, device)
     grad = autograd_ops.weight(output, 19) * (1 - output.detach().double().square())
+    store_first(call, result, arrays, first, grad.to(output.dtype))
+
+
+def spatial_gradient(call, device):
+    args = call["args"]
+    spec = args["self"]
+    if call["op"] == "avg_pool2d":
+        # AveragePool2d.cu NHWC omits the pad when selecting windows. As in
+        # layout_values, run the same backward on a row-major CUDA tensor.
+        if args != dict(self=aten_ops.T([3, 2, 7, 3], "float64", "channels_last"), kernel_size=[3, 2],
+                        stride=[2, 2], padding=[0, 1], ceil_mode=False, count_include_pad=False, divisor_override=3):
+            return None
+        x = row_copy(aten_ops.make(spec, device))
+    else:
+        # At most 27 multiples of 2^-13 in [-2,2]. CUDA float atomic adds
+        # are exact in any order. Promote the original weights after rounding.
+        dims = int(call["op"][-2])
+        if spec["dtype"] not in ("float16", "bfloat16") or args != dict(
+            self=aten_ops.T([2] + [4] * dims, spec["dtype"]), padding=[1, 2] * dims
+        ):
+            return None
+        x = aten_ops.make(spec, device).float()
+    op = getattr(torch.ops.aten, call["op"])
+    original = op(**dict(args, self=aten_ops.make(spec, device)))
+    output = op(**dict(args, self=x.requires_grad_()))
+    (grad,) = torch.autograd.grad(output, x, autograd_ops.weight(original, 19).to(x.dtype))
+    return grad.to(original.dtype)
+
+
+def store_first(call, result, arrays, first, grad):
     for stage in ("first", "graph_first"):
         place = result.get(stage, {}).get("self")
         if place:
             index = place[0] - first - 1
             if not 0 <= index < len(arrays):
                 raise IndexError(f"Missing {stage} gradient for {call['op']}")
-            arrays[index] = as_array(grad.to(output.dtype))
+            arrays[index] = as_array(grad)
 
 
 def as_array(tensor):
