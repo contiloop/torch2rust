@@ -12,7 +12,10 @@ use torch2rust_aten::options::ZerosOpts;
 use torch2rust_aten::{Tensor, functions, manual_seed};
 use torch2rust_c10::{Device, ErrorKind, Result, ScalarType};
 use torch2rust_nn::init::*;
-use torch2rust_nn::utils::{ClipGradNormOpts, try_clip_grad_norm__opts};
+use torch2rust_nn::utils::{
+    ClipGradNormOpts, try_clip_grad_norm__opts, try_clip_grad_value_, try_clip_grads_with_norm_,
+    try_get_total_norm_opts,
+};
 use torch2rust_nn::{Linear, Parameter};
 use torch2rust_parity::tensors::{assert_close, assert_fails, tensor};
 use torch2rust_parity::{Case, Suite, Tolerance};
@@ -131,6 +134,18 @@ fn clip(case: &Case, device: Device) -> Result<Vec<Tensor>> {
         ..Default::default()
     };
     let max_norm = args["max_norm"].as_f64().unwrap();
+    if let Some(value) = args["clip_value"].as_f64() {
+        let grads = || parameters.iter().filter_map(|parameter| parameter.grad());
+        let norm = try_get_total_norm_opts(grads(), opts)?;
+        try_clip_grads_with_norm_(&parameters, max_norm, &norm)?;
+        let mut results = vec![norm];
+        for grad in grads() {
+            results.push(grad.try_clone()?);
+        }
+        try_clip_grad_value_(&parameters, value)?;
+        results.extend(grads());
+        return Ok(results);
+    }
     let norm = try_clip_grad_norm__opts(&parameters, max_norm, opts)?;
     let grads = parameters.iter().filter_map(|parameter| parameter.grad());
     Ok([norm].into_iter().chain(grads).collect())

@@ -3,22 +3,16 @@
 //! `torch.nn.init`, which fills parameters with their first values, and `torch.nn.utils`.
 
 use crate::binding::{Binding, Object, binding};
-use crate::exceptions::{OrRaise, warn};
-use crate::nn::settings::{Optional, Options, default_of, options, signature_with};
-use crate::python_variable::{as_tensor, is_tensor};
+use crate::exceptions::OrRaise;
+use crate::nn::settings::{Optional, default_of};
 use crate::utils::python_arg_parser::PythonArgs;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
+use torch2rust::Generator;
 use torch2rust::nn::init::{
     self, DiracOpts, FanMode, KaimingOpts, Nonlinearity, NormalOpts, OrthogonalOpts, SparseOpts,
     TruncNormalOpts, UniformOpts, XavierOpts,
 };
-use torch2rust::nn::utils::{self, ClipGradNormOpts};
-use torch2rust::{Generator, Tensor};
-
-options! {
-    ClipGradNormOpts { norm_type, error_if_nonfinite, foreach }
-}
 
 /// Every function returns the tensor that it has changed.
 macro_rules! initializers {
@@ -205,26 +199,6 @@ fn calculate_fan_in_and_fan_out<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object
     r.call(|| init::calculate_fan_in_and_fan_out(&tensor))
 }
 
-/// `torch.nn.utils.clip_grad_norm_`.
-fn clip_grad_norm_<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-    let (parameters, max_norm) = (r.required(0)?, r.get(1)?);
-    let opts: ClipGradNormOpts = Options::read(r, 2)?;
-    let objects = if is_tensor(&parameters) {
-        vec![parameters]
-    } else {
-        let is_iterator = parameters.hasattr("__next__")?;
-        let objects = parameters.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-        if is_iterator && objects.is_empty() {
-            let message = "`parameters` is an empty generator, no gradient clipping will occur.";
-            warn(r.py(), message)?;
-        }
-        objects
-    };
-    let tensors: Vec<Tensor> =
-        objects.iter().filter_map(|object| as_tensor(object).map(Tensor::shallow_clone)).collect();
-    r.call(|| utils::try_clip_grad_norm__opts(&tensors, max_norm, opts))
-}
-
 fn bindings() -> Vec<&'static Binding> {
     vec![
         binding!(
@@ -336,24 +310,14 @@ fn bindings() -> Vec<&'static Binding> {
             ["_calculate_fan_in_and_fan_out(Tensor tensor)"],
             calculate_fan_in_and_fan_out
         ),
-        binding!(
-            Torch,
-            c"clip_grad_norm_",
-            || signature_with::<ClipGradNormOpts>(
-                "clip_grad_norm_(PyObject* parameters, double max_norm"
-            ),
-            clip_grad_norm_,
-            "Shortens the gradients of all parameters together to the length `max_norm`, if they are \
-             longer. Returns the length that they had."
-        ),
     ]
 }
 
 pub fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let functions = crate::add_module(module, "_nn_init")?;
+    super::clip_grad::init(&functions)?;
     for binding in bindings() {
-        let file = if binding.name() == "clip_grad_norm_" { "utils.clip_grad" } else { "init" };
-        let function = binding.function(module.py(), &format!("torch2rust.nn.{file}"))?;
+        let function = binding.function(module.py(), "torch2rust.nn.init")?;
         functions.add(binding.name(), function)?;
     }
     Ok(())

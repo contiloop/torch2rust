@@ -97,7 +97,28 @@ def clip(name, grads, max_norm, norm_type=2.0, strict=False, without=0):
     return Case(f"clip {name} {args}", "clip", run, inputs, args=args, fails=fails)
 
 
+def clip_steps():
+    """Compare the split API and value clipping independently of clip_grad_norm_."""
+    def run(*grads):
+        params = [nn.Parameter(torch.zeros_like(g)) for g in grads]
+        for p, g in zip(params, grads):
+            p.grad = g.clone()
+        params.append(nn.Parameter(torch.zeros(2)))
+        norm = nn.utils.get_total_norm([p.grad for p in params if p.grad is not None], 3.0)
+        nn.utils.clip_grads_with_norm_(params, 2.5, norm)
+        scaled = [p.grad.clone() for p in params if p.grad is not None]
+        nn.utils.clip_grad_value_(params, 0.75)
+        return [norm, *scaled, *(p.grad for p in params if p.grad is not None)]
+
+    generator = torch.Generator().manual_seed(23)
+    for dtype in (torch.float32, torch.float64):
+        inputs = {"0": torch.randn((2, 3), generator=generator), "1": torch.randn(4, dtype=dtype, generator=generator)}
+        args = dict(without=1, norm_type="3.0", max_norm=2.5, clip_value=0.75)
+        yield Case(f"split clip {dtype}", "clip", run, inputs, args=args)
+
+
 def clips():
+    yield from clip_steps()
     generator = torch.Generator().manual_seed(3)
     grads = [torch.randn(size, generator=generator) for size in [(4, 3), (3,), (), (2, 0), (50, 40)]]
     for norm_type, max_norm in itertools.product([2.0, 1.0, 3.0, 0.5, 0.0, -1.0, INF, -INF], [0.5, 1e4, 0.0]):

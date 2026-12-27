@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/utils/clip_grad.py (missing: clip_grad_norm, clip_grad_value_, get_total_norm and clip_grads_with_norm_ as public functions)
+//   ported torch/nn/utils/clip_grad.py
 //   merged  torch/csrc/api/include/torch/nn/utils/clip_grad.h
 
 //! Limiting the length of the gradient.
@@ -18,7 +18,7 @@ pub struct ClipGradNormOpts {
     /// Returns an error if the norm is infinite or NaN. Otherwise the gradients are scaled by it all the
     /// same.
     pub error_if_nonfinite: bool,
-    /// Has no effect, because there is only one implementation.
+    /// Use grouped operations. By default these run on CPU and CUDA.
     pub foreach: Option<bool>,
 }
 
@@ -76,21 +76,101 @@ pub fn try_clip_grad_norm__opts(
     let _guard = no_grad();
     let grads: Vec<Tensor> =
         parameters.into_iter().filter_map(|parameter| parameter.borrow().grad()).collect();
-    let total_norm = get_total_norm(&grads, opts.norm_type, opts.error_if_nonfinite)?;
-    clip_grads_with_norm_(&grads, max_norm, &total_norm)?;
+    let total_norm = total(&grads, opts)?;
+    scale(&grads, max_norm, &total_norm, opts.foreach)?;
     Ok(total_norm)
 }
 
-fn get_total_norm(grads: &[Tensor], norm_type: f64, error_if_nonfinite: bool) -> Result<Tensor> {
-    let Some(first) = grads.first() else {
-        return Ok(Tensor::from_slice(&[0f32], []));
+/// The previous spelling of [`clip_grad_norm_`].
+pub use clip_grad_norm_ as clip_grad_norm;
+pub use clip_grad_norm__opts as clip_grad_norm_opts;
+pub use try_clip_grad_norm_ as try_clip_grad_norm;
+pub use try_clip_grad_norm__opts as try_clip_grad_norm_opts;
+
+/// Optional arguments of [`get_total_norm`].
+pub type GetTotalNormOpts = ClipGradNormOpts;
+
+/// Selects grouped operations for clipping by value or by a precomputed norm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClipGradValueOpts {
+    pub foreach: Option<bool>,
+}
+
+pub type ClipGradsWithNormOpts = ClipGradValueOpts;
+
+/// Keep tensor handles and their order within each device and dtype group.
+fn groups(tensors: &[Tensor]) -> Vec<Vec<Tensor>> {
+    let mut groups: Vec<Vec<Tensor>> = Vec::new();
+    for tensor in tensors {
+        let same = |g: &&mut Vec<Tensor>| {
+            g[0].device() == tensor.device() && g[0].dtype() == tensor.dtype()
+        };
+        if let Some(group) = groups.iter_mut().find(same) {
+            group.push(tensor.shallow_clone());
+        } else {
+            groups.push(vec![tensor.shallow_clone()]);
+        }
+    }
+    groups
+}
+
+fn use_foreach(device: Device, foreach: Option<bool>) -> Result<bool> {
+    let supported = device.is_cpu() || device.is_cuda();
+    torch_check!(
+        supported || foreach != Some(true),
+        "foreach=True was passed, but can't use the foreach API on {} tensors",
+        device.device_type()
+    );
+    Ok(foreach.unwrap_or(supported))
+}
+
+/// Computes the norm of tensors themselves, without reading their gradients.
+#[track_caller]
+pub fn get_total_norm(tensors: impl IntoIterator<Item = impl Borrow<Tensor>>) -> Tensor {
+    get_total_norm_opts(tensors, GetTotalNormOpts::default())
+}
+
+pub fn try_get_total_norm(
+    tensors: impl IntoIterator<Item = impl Borrow<Tensor>>,
+) -> Result<Tensor> {
+    try_get_total_norm_opts(tensors, GetTotalNormOpts::default())
+}
+
+#[track_caller]
+pub fn get_total_norm_opts(
+    tensors: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    opts: GetTotalNormOpts,
+) -> Tensor {
+    try_get_total_norm_opts(tensors, opts).unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_get_total_norm_opts(
+    tensors: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    opts: GetTotalNormOpts,
+) -> Result<Tensor> {
+    let _guard = no_grad();
+    let tensors: Vec<_> = tensors.into_iter().map(|t| t.borrow().shallow_clone()).collect();
+    total(&tensors, opts)
+}
+
+fn total(tensors: &[Tensor], opts: GetTotalNormOpts) -> Result<Tensor> {
+    let Some(first) = tensors.first() else {
+        return ops::zeros::call(&[], None, None, None, None);
     };
+    let ClipGradNormOpts { norm_type, error_if_nonfinite, foreach } = opts;
     let vector_norm =
         |x: &Tensor| ops::linalg_vector_norm::call(x, norm_type.into(), None, false, None);
-    let norms: Vec<Tensor> = grads
-        .iter()
-        .map(|grad| to_device(&vector_norm(grad)?, first.device()))
-        .collect::<Result<_>>()?;
+    let mut norms = Vec::with_capacity(tensors.len());
+    for group in groups(tensors) {
+        let local = if use_foreach(group[0].device(), foreach)? {
+            ops::_foreach_norm::call(&group, norm_type.into(), None)?
+        } else {
+            group.iter().map(vector_norm).collect::<Result<Vec<_>>>()?
+        };
+        for norm in local {
+            norms.push(to_device(&norm, first.device())?);
+        }
+    }
     let total_norm = vector_norm(&ops::stack::call(&norms, 0)?)?;
     if error_if_nonfinite {
         let norm: f64 = ops::item::call(&total_norm)?.to()?;
@@ -105,7 +185,12 @@ fn get_total_norm(grads: &[Tensor], norm_type: f64, error_if_nonfinite: bool) ->
 }
 
 /// Multiplies in any case, because a look at the norm would have to wait for a GPU.
-fn clip_grads_with_norm_(grads: &[Tensor], max_norm: f64, total_norm: &Tensor) -> Result<()> {
+fn scale(
+    grads: &[Tensor],
+    max_norm: f64,
+    total_norm: &Tensor,
+    foreach: Option<bool>,
+) -> Result<()> {
     if grads.is_empty() {
         return Ok(());
     }
@@ -113,12 +198,116 @@ fn clip_grads_with_norm_(grads: &[Tensor], max_norm: f64, total_norm: &Tensor) -
     let sum = ops::add_scalar::call(total_norm, 1e-6.into(), one)?;
     let factor = ops::mul_scalar::call(&ops::reciprocal::call(&sum)?, max_norm.into())?;
     let factor = ops::clamp::call(&factor, None, Some(1.0.into()))?;
-    for grad in grads {
-        ops::mul_::call(grad, &to_device(&factor, grad.device())?)?;
+    for group in groups(grads) {
+        let device = group[0].device();
+        let grouped = use_foreach(device, foreach)?;
+        let factor = to_device(&factor, device)?;
+        if grouped {
+            ops::_foreach_mul_::call(&group, &factor)?;
+        } else {
+            for grad in &group {
+                ops::mul_::call(grad, &factor)?;
+            }
+        }
     }
     Ok(())
 }
 
 fn to_device(tensor: &Tensor, device: Device) -> Result<Tensor> {
     if tensor.device() == device { Ok(tensor.shallow_clone()) } else { tensor.try_to(device) }
+}
+
+/// Scales gradients in place using a previously computed total norm.
+#[track_caller]
+pub fn clip_grads_with_norm_(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    max_norm: f64,
+    total_norm: &Tensor,
+) {
+    clip_grads_with_norm__opts(parameters, max_norm, total_norm, ClipGradsWithNormOpts::default())
+}
+
+pub fn try_clip_grads_with_norm_(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    max_norm: f64,
+    total_norm: &Tensor,
+) -> Result<()> {
+    try_clip_grads_with_norm__opts(
+        parameters,
+        max_norm,
+        total_norm,
+        ClipGradsWithNormOpts::default(),
+    )
+}
+
+#[track_caller]
+pub fn clip_grads_with_norm__opts(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    max_norm: f64,
+    total_norm: &Tensor,
+    opts: ClipGradsWithNormOpts,
+) {
+    try_clip_grads_with_norm__opts(parameters, max_norm, total_norm, opts)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_clip_grads_with_norm__opts(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    max_norm: f64,
+    total_norm: &Tensor,
+    opts: ClipGradsWithNormOpts,
+) -> Result<()> {
+    let _guard = no_grad();
+    let grads: Vec<_> = parameters.into_iter().filter_map(|p| p.borrow().grad()).collect();
+    scale(&grads, max_norm, total_norm, opts.foreach)
+}
+
+/// Limits each gradient component to the interval from `-clip_value` to `clip_value`.
+#[track_caller]
+pub fn clip_grad_value_(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    clip_value: f64,
+) {
+    clip_grad_value__opts(parameters, clip_value, ClipGradValueOpts::default())
+}
+
+pub fn try_clip_grad_value_(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    clip_value: f64,
+) -> Result<()> {
+    try_clip_grad_value__opts(parameters, clip_value, ClipGradValueOpts::default())
+}
+
+#[track_caller]
+pub fn clip_grad_value__opts(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    clip_value: f64,
+    opts: ClipGradValueOpts,
+) {
+    try_clip_grad_value__opts(parameters, clip_value, opts)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+pub fn try_clip_grad_value__opts(
+    parameters: impl IntoIterator<Item = impl Borrow<Tensor>>,
+    clip_value: f64,
+    opts: ClipGradValueOpts,
+) -> Result<()> {
+    let _guard = no_grad();
+    let grads: Vec<_> = parameters.into_iter().filter_map(|p| p.borrow().grad()).collect();
+    torch_check!(
+        !grads.is_empty(),
+        "Expected !nested_tensorlist[0].empty() to be true, but got false.  (Could this error message be improved?  If so, please report an enhancement request to PyTorch.)"
+    );
+    for group in groups(&grads) {
+        if use_foreach(group[0].device(), opts.foreach)? {
+            ops::_foreach_clamp_min_::call(&group, (-clip_value).into())?;
+            ops::_foreach_clamp_max_::call(&group, clip_value.into())?;
+        } else {
+            for grad in &group {
+                ops::clamp_::call(grad, Some((-clip_value).into()), Some(clip_value.into()))?;
+            }
+        }
+    }
+    Ok(())
 }
