@@ -137,3 +137,42 @@ def test_decoder_module_activation_after_copy():
         return layer.activation(x), copied.activation(x), copied._modules["activation"](x)
 
     same(run_copy, works=True)
+
+
+def merge(m, case):
+    layer = m.nn.MultiheadAttention(4, 2, batch_first=True)
+    query = m.zeros(2, 3, 4)
+    mask = m.ones(3, 3, dtype=m.bool).triu(1)
+    padding = m.tensor([[False, False, True], [True, False, False]])
+    if case in ("none", "padding"):
+        result, kind = layer.merge_masks(None, padding if case == "padding" else None, query)
+        return result, kind, result is padding
+    if case == "2d":
+        padding = None
+    elif case == "3d":
+        mask = m.arange(36, dtype=m.float32).view(4, 3, 3)
+        padding = padding.float()
+    elif case == "mixed":
+        mask = mask.float()
+    elif case == "query":
+        query = query[0]
+    elif case == "mask":
+        mask = m.zeros(3, 4)
+    elif case == "heads":
+        mask = m.zeros(3, 3, 3)
+    elif case == "padding_shape":
+        padding = m.zeros(2, 4)
+    return layer.merge_masks(mask, padding, query)
+
+
+@pytest.mark.parametrize("case", ["none", "padding", "2d", "3d", "bool", "mixed"])
+def test_merge_masks(case):
+    same(lambda m: merge(m, case), works=True)
+
+
+@pytest.mark.parametrize("case", ["query", "mask", "heads", "padding_shape"])
+def test_merge_masks_error(case):
+    with pytest.raises((ValueError, RuntimeError)) as expected:
+        merge(torch, case)
+    with pytest.raises(type(expected.value)):
+        merge(torch2rust, case)

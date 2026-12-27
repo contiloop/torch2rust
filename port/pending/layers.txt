@@ -235,7 +235,6 @@ torch.nn.modules.activation.Hardtanh
 torch.nn.modules.activation.LogSigmoid
 torch.nn.modules.activation.Mish
 torch.nn.modules.activation.Module
-torch.nn.modules.activation.MultiheadAttention.merge_masks
 torch.nn.modules.activation.NonDynamicallyQuantizableLinear
 torch.nn.modules.activation.PReLU
 torch.nn.modules.activation.Parameter

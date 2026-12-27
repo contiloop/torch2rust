@@ -707,6 +707,15 @@ fn attention_signature() -> String {
     )
 }
 
+fn merge_masks<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    use crate::utils::wrap_outputs::IntoObject;
+    let layer = nn::MultiheadAttention::load(r.self_object())?;
+    let (mask, padding, query) = (r.optional_tensor(0)?, r.optional_tensor(1)?, r.tensor(2)?);
+    let (merged, kind) =
+        without_gil(r.py(), || layer.try_merge_masks(mask.as_deref(), padding.as_deref(), &query))?;
+    (merged.into_object(r.py())?, kind).into_bound_py_any(r.py())
+}
+
 fn forward_attention<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     let layer = nn::MultiheadAttention::load(r.self_object())?;
     let (query, key, value) = (r.tensor(0)?, r.tensor(1)?, r.tensor(2)?);
@@ -1196,6 +1205,12 @@ fn activations(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyResult<()> 
     let methods = vec![
         init!("int64_t embed_dim, int64_t num_heads", nn::MultiheadAttentionOpts, init_attention),
         binding!(Class, c"forward", attention_signature, forward_attention, ""),
+        binding!(
+            Class,
+            c"merge_masks",
+            ["merge_masks(Tensor? attn_mask, Tensor? key_padding_mask, Tensor query)"],
+            merge_masks
+        ),
         binding!(
             Class,
             c"_reset_parameters",

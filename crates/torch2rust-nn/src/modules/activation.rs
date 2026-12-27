@@ -597,6 +597,47 @@ impl MultiheadAttention {
         })
     }
 
+    /// Return a padding mask unchanged, or expand attention masks to batch and head dimensions.
+    #[track_caller]
+    pub fn merge_masks(
+        &self,
+        attn_mask: Option<&Tensor>,
+        key_padding_mask: Option<&Tensor>,
+        query: &Tensor,
+    ) -> (Option<Tensor>, Option<i64>) {
+        self.try_merge_masks(attn_mask, key_padding_mask, query)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// Like [`MultiheadAttention::merge_masks`], but returns the error.
+    pub fn try_merge_masks(
+        &self,
+        attn_mask: Option<&Tensor>,
+        key_padding_mask: Option<&Tensor>,
+        query: &Tensor,
+    ) -> Result<(Option<Tensor>, Option<i64>)> {
+        let Some(mask) = attn_mask else {
+            return Ok((key_padding_mask.map(Tensor::shallow_clone), key_padding_mask.map(|_| 1)));
+        };
+        let rank = query.dim();
+        torch_check_value!(rank >= 3, "not enough values to unpack (expected 3, got {rank})");
+        torch_check_value!(rank == 3, "too many values to unpack (expected 3)");
+        let batch = query.try_size(0)?;
+        let len = query.try_size(1)?;
+        let mut merged = if mask.dim() == 3 {
+            ops::view::call(mask, &[batch, -1, len, len])?
+        } else {
+            let view = ops::view::call(mask, &[1, 1, len, len])?;
+            ops::expand::call(&view, &[batch, self.num_heads, -1, -1], false)?
+        };
+        if let Some(padding) = key_padding_mask {
+            let view = ops::view::call(padding, &[batch, 1, 1, len])?;
+            let expanded = ops::expand::call(&view, &[-1, self.num_heads, -1, -1], false)?;
+            merged = merged.try_add(&expanded)?;
+        }
+        Ok((Some(merged), Some(2)))
+    }
+
     /// [`Forward::forward`] with optional arguments.
     #[track_caller]
     pub fn forward_opts(
