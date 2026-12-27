@@ -173,7 +173,7 @@ impl RecurrentBase {
             Mode::Simple(_) => "RNN",
         };
         let lstm = matches!(mode, Mode::Lstm);
-        let suffix = if lstm { "" } else { " tensor" };
+        let suffix = if matches!(mode, Mode::Simple(_)) { " tensor" } else { "" };
         torch_check_value!(
             matches!(x.dim(), 2 | 3),
             "{name}: Expected input to be 2D or 3D, got {}D{suffix} instead",
@@ -181,6 +181,26 @@ impl RecurrentBase {
         );
         let ranges = packed.map(PackedSequence::steps).transpose()?;
         let single = x.dim() == 2 && packed.is_none();
+        if packed.is_none()
+            && let Some(h) = h
+        {
+            let dim = x.dim();
+            let kind = if single { "unbatched" } else { "batched" };
+            if let Some(c) = c {
+                torch_check!(
+                    h.dim() == dim && c.dim() == dim,
+                    "For {kind} {dim}-D input, hx and cx should also be {dim}-D but got ({}-D, {}-D) tensors",
+                    h.dim(),
+                    c.dim()
+                );
+            } else {
+                torch_check!(
+                    h.dim() == dim,
+                    "For {kind} {dim}-D input, hx should also be {dim}-D but got {}-D tensor",
+                    h.dim()
+                );
+            }
+        }
         let mut data = if single {
             ops::unsqueeze::call(x, 1)?
         } else if self.batch_first && packed.is_none() {

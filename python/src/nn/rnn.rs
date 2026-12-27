@@ -15,7 +15,6 @@ fields! {
     RecurrentBase {input_size,hidden_size,num_layers,bias,batch_first,dropout,bidirectional,proj_size,training,weights}
     GRU {base,mode}
     LSTM {base,mode}
-    RNN {base,mode}
     RNNCell {input_size,hidden_size,bias,weight_ih,weight_hh,bias_ih,bias_hh,nonlinearity}
     LSTMCell {input_size,hidden_size,bias,weight_ih,weight_hh,bias_ih,bias_hh}
     GRUCell {input_size,hidden_size,bias,weight_ih,weight_hh,bias_ih,bias_hh}
@@ -23,6 +22,32 @@ fields! {
 reset! {RNN GRU LSTM RNNCell LSTMCell GRUCell}
 
 use crate::utils::wrap_outputs::IntoObject;
+
+impl Fields for nn::RNN {
+    fn store(self, module: &Bound<'_, PyAny>) -> PyResult<()> {
+        let activation = if self.mode == "RNN_RELU" { "relu" } else { "tanh" };
+        module.setattr("nonlinearity", activation)?;
+        module.setattr("mode", self.mode)?;
+        Fields::store(self.base, module)
+    }
+    fn load(module: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self { base: Fields::load(module)?, mode: module.getattr("mode")?.extract()? })
+    }
+}
+
+fn all_weights<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let module = r.self_object();
+    let names: Vec<Vec<String>> = module.getattr("_all_weights")?.extract()?;
+    let mut weights = Vec::new();
+    for group in names {
+        let tensors = group
+            .into_iter()
+            .map(|name| module.getattr(name.as_str()))
+            .collect::<PyResult<Vec<_>>>()?;
+        weights.push(tensors);
+    }
+    weights.into_bound_py_any(r.py())
+}
 
 impl Attribute for nn::RecurrentBase {
     fn store(self, module: &Bound<'_, PyAny>, _: &Bound<'_, PyString>) -> PyResult<()> {
@@ -147,8 +172,13 @@ pub(super) fn register(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRes
         "RNNBase",
         module,
         "Base class for recurrent sequence layers.",
-        vec![binding!(Class, c"flatten_parameters", ["flatten_parameters()"], flatten_parameters)],
+        vec![
+            binding!(Class, c"flatten_parameters", ["flatten_parameters()"], flatten_parameters),
+            binding!(Class, c"_get_all_weights", ["_get_all_weights()"], all_weights),
+        ],
     )?;
+    let property = file.place.py().import("builtins")?.getattr("property")?;
+    base.setattr("all_weights", property.call1((base.getattr("_get_all_weights")?,))?)?;
     register_layer!(
         &base,
         GRU,
