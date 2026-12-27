@@ -3,6 +3,8 @@
 //! Nothing is left out of the comparison with PyTorch without a reason that is written here.
 
 mod common;
+#[path = "common/mps_pooling.rs"]
+mod mps_pooling;
 use common::gradients::Setting;
 use serde_json::Value;
 use torch2rust_autograd::{GradOpts, forward_ad, try_grad_opts};
@@ -35,6 +37,16 @@ fn formulas() -> (BTreeSet<String>, BTreeSet<String>) {
             continue;
         }
         let plan = Plan::new(&codegen.differentiability[&func.name], DEFAULT_KEY).unwrap();
+        if func.name.to_string() == "max_pool2d_backward" {
+            // Hosts without MPS replay this exact auto_linear call. A change
+            // to its arguments requires updating the recorded comparison.
+            let derivatives = &plan.info.unwrap().forward_derivatives;
+            assert_eq!(derivatives.len(), 1);
+            assert_eq!(
+                derivatives[0].formula,
+                "at::max_pool2d_backward(grad_output_t, self_t, kernel_size, stride, padding, dilation, ceil_mode)"
+            );
+        }
         if plan.requires_derivative && plan.node().is_some() {
             if plan.info.is_some_and(|i| !i.forward_derivatives.is_empty()) {
                 forward.insert(func.name.to_string());
@@ -110,6 +122,11 @@ fn compared(
         }
     }
     println!("CPU tensors compared (first, second, forward): {counts:?}");
+    mps_pooling::compare();
+    result.insert("max_pool2d_backward: self".to_owned());
+    rejected.insert("max_pool2d_backward: grad_output".to_owned());
+    second.insert("max_pool2d_backward".to_owned());
+    forward.insert("max_pool2d_backward".to_owned());
     (result, second, forward)
 }
 

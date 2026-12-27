@@ -78,10 +78,7 @@ kernel_family! { convolution
         max_pool3d_with_indices_out: torch2rust_aten::native::dilated_max_pool3d::out,
         max_pool3d_with_indices_backward: torch2rust_aten::native::dilated_max_pool3d::backward,
         max_pool3d_with_indices_backward_grad_input: torch2rust_aten::native::dilated_max_pool3d::backward_out,
-        max_pool2d_backward: |g,x,k,s,p,d,ceil| {
-            let (_,indices)=torch2rust_aten::ops::max_pool2d_with_indices::call(x,k,s,p,d,ceil)?;
-            torch2rust_aten::ops::max_pool2d_with_indices_backward::call(g,x,k,s,p,d,ceil,&indices)
-        },
+        max_pool2d_backward: aten::pooling::max_pool2d_backward,
         avg_pool3d_out: |src,k,s,p,ceil,include,divisor,out| {
             torch2rust_aten::native::average_pool3d::run(src,k,s,p,include,divisor,out,|avg,x,y|pooling_kernels::average_volume(avg,x,y,ceil,false))
         },

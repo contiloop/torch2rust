@@ -111,3 +111,21 @@ pub fn adaptive_max_pool1d(input: &Tensor, size: &[i64]) -> Result<(Tensor, Tens
     let (y, i) = ops::adaptive_max_pool2d::call(&x, &[1, size[0]])?;
     Ok((ops::squeeze_dim::call(&y, -2)?, ops::squeeze_dim::call(&i, -2)?))
 }
+
+/// The MPS operator does not save indices. Recompute them on the input
+/// device and let the indexed backward distribute the incoming gradient.
+pub fn max_pool2d_backward(
+    grad: &Tensor,
+    input: &Tensor,
+    kernel: &[i64],
+    stride: &[i64],
+    padding: &[i64],
+    dilation: &[i64],
+    ceil: bool,
+) -> Result<Tensor> {
+    let (_, indices) =
+        ops::max_pool2d_with_indices::call(input, kernel, stride, padding, dilation, ceil)?;
+    ops::max_pool2d_with_indices_backward::call(
+        grad, input, kernel, stride, padding, dilation, ceil, &indices,
+    )
+}
