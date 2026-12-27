@@ -28,6 +28,8 @@ kernel_family! { layers
         _embedding_bag_backward: torch2rust_aten::native::embedding_bag::backward,
         _embedding_bag_dense_backward: torch2rust_aten::native::embedding_bag::dense_backward,
         _embedding_bag_per_sample_weights_backward: torch2rust_aten::native::embedding_bag::sample_backward,
+        _native_multi_head_attention: attention::native_multi_head_attention,
+        _transform_bias_rescale_qkv: attention::transform_bias_rescale_qkv,
         _fused_sdp_choice: attention::fused_sdp_choice,
         channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle,
         native_channel_shuffle: torch2rust_aten::native::channel_shuffle::channel_shuffle_cpu,

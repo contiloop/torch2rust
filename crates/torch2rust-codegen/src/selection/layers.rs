@@ -8,6 +8,7 @@ kl_div margin_ranking_loss triplet_margin_loss poisson_nll_loss
 _fused_sdp_choice
 channel_shuffle native_channel_shuffle
 gru lstm rnn_relu rnn_tanh gru_cell lstm_cell rnn_relu_cell rnn_tanh_cell
+_native_multi_head_attention _transform_bias_rescale_qkv
 ";
 pub const INTERNAL_OPERATORS: &str = "
 _ctc_loss _ctc_loss_backward
@@ -25,4 +26,4 @@ pub const HAND_WRITTEN_METHODS: &[&str] = &[];
 
 // Public names, overloads and overloads with named dimensions.
 #[cfg(test)]
-pub const COUNTS: (usize, usize, usize) = (33, 42, 0);
+pub const COUNTS: (usize, usize, usize) = (35, 44, 0);

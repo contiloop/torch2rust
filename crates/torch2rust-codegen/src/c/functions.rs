@@ -295,6 +295,12 @@ fn notes(operator: &Operator, results: &[(String, &Return, Ty)]) -> Vec<String> 
     if !changed.is_empty() && !takes_dimname(&operator.f.func) {
         notes.push(format!("Changes {}.", list(&changed)));
     }
+    if operator.rust_name == "_native_multi_head_attention" {
+        notes.push(
+            "The attention weights are NULL if need_weights is false or the input is empty."
+                .to_owned(),
+        );
+    }
     if has_output_mask(&operator.f.func) {
         notes.push("A result that `output_mask` does not ask for is NULL.".to_owned());
     }

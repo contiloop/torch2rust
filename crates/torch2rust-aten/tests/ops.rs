@@ -34,3 +34,15 @@ fn dense_matmul_backward_reports_the_missing_nested_kernel() {
     assert!(error.message().contains("aten::matmul_backward"));
     assert!(error.message().contains("'CPU'"));
 }
+
+#[test]
+fn qkv_rejects_short_bias_and_zero_heads_before_projection() {
+    use torch2rust_aten::{Tensor, ops};
+    reference::register();
+    let x = Tensor::from_slice(&[1.0f32; 24], [1, 2, 12]);
+    let bias = Tensor::from_slice(&[0.0f32; 12], [12]);
+    // The upstream CPU stub receives the bias as a raw pointer, and division
+    // by the head count precedes the divisibility check. Test only our guard.
+    assert!(ops::_transform_bias_rescale_qkv::call(&x, &bias.narrow(0, 0, 11), 2).is_err());
+    assert!(ops::_transform_bias_rescale_qkv::call(&x, &bias, 0).is_err());
+}

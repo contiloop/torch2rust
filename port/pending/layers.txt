@@ -15,7 +15,6 @@ _fused_rms_norm_backward
 _lstm_mps
 _native_batch_norm_legit
 _native_batch_norm_legit_no_training
-_native_multi_head_attention
 _pack_padded_sequence
 _pack_padded_sequence_backward
 _pad_packed_sequence
@@ -32,7 +31,6 @@ _thnn_fused_gru_cell_backward
 _thnn_fused_lstm_cell
 _thnn_fused_lstm_cell_backward
 _thnn_fused_lstm_cell_backward_impl
-_transform_bias_rescale_qkv
 _transformer_encoder_layer_fwd
 _triton_multi_head_attention
 _triton_scaled_dot_attention

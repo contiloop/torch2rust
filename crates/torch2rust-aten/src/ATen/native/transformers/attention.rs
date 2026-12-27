@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/transformers/attention.cpp (missing: _native_multi_head_attention, _transform_bias_rescale_qkv, _masked_softmax, _triton_multi_head_attention, nested tensors, the padding for the kernels of CUDA)
-//   partial aten/src/ATen/native/transformers/attention.h (missing: _masked_softmax, _transform_bias_rescale_qkv)
+//   partial aten/src/ATen/native/transformers/attention.cpp (missing: _triton_multi_head_attention, nested tensors, the padding for the kernels of CUDA)
+//   ported aten/src/ATen/native/transformers/attention.h
 //   partial aten/src/ATen/native/transformers/sdp_utils_cpp.h (missing: nested tensors, the warnings with the reason for a choice)
 //   partial aten/src/ATen/native/transformers/sdp_utils_cpp.cpp (missing: the warnings with the reason for a choice)
 //   replaced aten/src/ATen/native/transformers/sdp_utils.h
@@ -913,4 +913,128 @@ pub fn attention_backward_by_parts(
     }
     ops::copy_::call(&grads.value, &ops::matmul::call(&transposed(&probabilities)?, grad)?, false)?;
     Ok(())
+}
+
+/// Pack three views into a single contiguous [3, B, H, T, D/H] allocation.
+pub fn transform_bias_rescale_qkv(
+    qkv: &Tensor,
+    bias: &Tensor,
+    heads: i64,
+) -> Result<(Tensor, Tensor, Tensor)> {
+    let size = qkv.sizes();
+    let &[batch, time, width] = size.as_slice() else {
+        return Err(torch2rust_c10::torch_error!(Runtime, "expected 3-D qkv"));
+    };
+    torch_check!(
+        heads > 0 && width % 3 == 0 && (width / 3) % heads == 0,
+        "qkv width must be divisible by three times the positive head count"
+    );
+    torch_check!(bias.sizes()[..] == [width], "expected qkv_bias to match qkv width");
+    torch_check!(
+        bias.dtype() == qkv.dtype() && bias.device() == qkv.device(),
+        "expected qkv and bias to have the same dtype and device"
+    );
+    torch_check_not_implemented!(
+        qkv.dtype().is_floating_type(),
+        "transform_bias_rescale_qkv requires a floating point tensor"
+    );
+    let head_size = width / 3 / heads;
+    let added = qkv.try_add(bias)?;
+    let parts = ops::reshape::call(&added, &[batch, time, 3, heads, head_size])?;
+    let part = |i| ops::transpose::call(&ops::select::call(&parts, 2, i)?, 1, 2);
+    let q = part(0)?.try_mul_scalar(1.0 / (head_size as f64).sqrt())?;
+    let packed = ops::stack::call(&[q, part(1)?, part(2)?], 0)?;
+    let view = |i| ops::select::call(&packed, 0, i);
+    Ok((view(0)?, view(1)?, view(2)?))
+}
+
+fn qkv_projection(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    width: i64,
+    weight: &Tensor,
+) -> Result<Tensor> {
+    if query.is_same(key) && key.is_same(value) {
+        return ops::linear::call(query, weight, None);
+    }
+    let project = |x: &Tensor, start, len| {
+        ops::linear::call(x, &ops::narrow::call(weight, 0, start, len)?, None)
+    };
+    let q = project(query, 0, width)?;
+    if key.is_same(value) {
+        ops::cat::call(&[q, project(key, width, 2 * width)?], 2)
+    } else {
+        ops::cat::call(&[q, project(key, width, width)?, project(value, 2 * width, width)?], 2)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn native_multi_head_attention(
+    query: &Tensor,
+    key: &Tensor,
+    value: &Tensor,
+    embed_dim: i64,
+    num_head: i64,
+    qkv_weight: &Tensor,
+    qkv_bias: &Tensor,
+    proj_weight: &Tensor,
+    proj_bias: &Tensor,
+    mask: Option<&Tensor>,
+    need_weights: bool,
+    average_attn_weights: bool,
+    mask_type: Option<i64>,
+) -> Result<(Tensor, Option<Tensor>)> {
+    for (name, tensor) in [("query", query), ("key", key), ("value", value)] {
+        torch_check!(tensor.dim() == 3, "expected 3-D `{name}`, got {}-D tensor", tensor.dim());
+    }
+    let (batch, time, width) = (query.try_size(0)?, query.try_size(1)?, query.try_size(2)?);
+    torch_check!(
+        width == embed_dim,
+        "passed-in embed_dim {embed_dim} didn't match last dim of query {width}"
+    );
+    torch_check!(
+        query.sizes() == key.sizes() && key.sizes() == value.sizes(),
+        "expected `query`/`key`/`value` shapes to match"
+    );
+    torch_check!(
+        num_head > 0 && width % num_head == 0,
+        "`embed_dim` must divide evenly by `num_heads`"
+    );
+    let packed = width
+        .checked_mul(3)
+        .ok_or_else(|| torch2rust_c10::torch_error!(Runtime, "qkv width overflow"))?;
+    torch_check!(
+        qkv_weight.sizes()[..] == [packed, width],
+        "expected `qkv_weight` of shape (3 * embed_dim, embed_dim)"
+    );
+    torch_check!(
+        qkv_bias.sizes()[..] == [packed],
+        "expected `qkv_bias` first dim and first dim of query to be equal"
+    );
+    if query.numel() == 0 {
+        let output = ops::empty_like::call(query, None, None, None, None, None)?;
+        let weights = if query.device().is_meta() { Some(no_elements(query)?) } else { None };
+        return Ok((output, weights));
+    }
+    let packed = qkv_projection(query, key, value, width, qkv_weight)?;
+    let (q, k, v) = ops::_transform_bias_rescale_qkv::call(&packed, qkv_bias, num_head)?;
+    let scores = ops::matmul::call(&q, &ops::transpose::call(&k, -2, -1)?)?;
+    let weights = if let Some(mask) = mask {
+        let mask = mask.try_to(ScalarType::Bool)?;
+        ops::_masked_softmax::call(&scores, &mask, Some(3), mask_type)?
+    } else {
+        ops::_softmax::call(&scores, -1, false)?
+    };
+    let context = ops::matmul::call(&weights, &v)?;
+    let joined = ops::reshape::call(&ops::transpose::call(&context, 1, 2)?, &[batch, time, width])?;
+    let output = ops::linear::call(&joined, proj_weight, Some(proj_bias))?;
+    let weights = if !need_weights {
+        if query.device().is_meta() { Some(no_elements(query)?) } else { None }
+    } else if average_attn_weights {
+        Some(ops::mean_dim::call(&weights, Some(&[1]), false, None)?)
+    } else {
+        Some(weights)
+    };
+    Ok((output, weights))
 }

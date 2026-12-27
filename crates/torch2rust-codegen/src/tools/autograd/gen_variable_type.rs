@@ -635,13 +635,19 @@ pub fn write_kernel(
         // Arguments are references already, and results are not.
         let reference = if is_inplace { "" } else { "&" };
         let is_optional = operator.result.contains(&Ty::Tensor.optional());
+        let optional_output = |name: &str| match &operator.result {
+            Ty::Tuple(types) => {
+                results.iter().zip(types).any(|(n, t)| n == name && *t == Ty::Tensor.optional())
+            }
+            _ => is_optional,
+        };
         let flattened: Vec<String> = plan
             .differentiable_outputs
             .iter()
             .map(|output| {
                 let name = variable(&output.name);
                 match &output.ty {
-                    Ty::Tensor if is_optional => format!("[{name}.as_ref()]"),
+                    Ty::Tensor if optional_output(&name) => format!("[{name}.as_ref()]"),
                     Ty::Tensor => format!("[Some({reference}{name})]"),
                     _ => format!("{name}.iter().map(Some)"),
                 }
@@ -678,7 +684,7 @@ pub fn write_kernel(
         let boxed_fallback = plan.info.is_none() && base_name == "_copy_from_and_resize";
         for output in plan.check_complex.iter().filter(|_| !boxed_fallback) {
             let name = variable(&output.name);
-            if is_optional {
+            if optional_output(&name) {
                 w.line(format!("if let Some({name}) = &{name} {{"));
                 w.line(format!("throw_error_for_complex_autograd({name}, \"{base_name}\")?;"));
                 w.line("}");

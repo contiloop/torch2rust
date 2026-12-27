@@ -317,3 +317,21 @@ def recurrent():
                        num_layers=1, dropout=0.0, train=True, bidirectional=False)
             yield call(name + ".input", "cpu", input=tensor(2, 3, 4), batch_first=True, **seq)
             yield call(name + ".data", "cpu", data=tensor(4, 4), batch_sizes=dict(V([2, 1, 1]), host=True), **seq)
+
+
+@with_own_numbers(471)
+def native_attention():
+    for dtype in FLOATS:
+        for heads in (1, 2):
+            yield call("_transform_bias_rescale_qkv", "cpu", qkv=T([2, 3, 12], dtype),
+                       qkv_bias=T([12], dtype), num_heads=heads)
+        args = dict(query=T([2, 3, 4], dtype), key=T([2, 3, 4], dtype), value=T([2, 3, 4], dtype),
+                    embed_dim=4, num_head=2, qkv_weight=T([12, 4], dtype), qkv_bias=T([12], dtype),
+                    proj_weight=T([4, 4], dtype), proj_bias=T([4], dtype))
+        for opts in ({}, {"need_weights": False}, {"average_attn_weights": False},
+                     {"mask": T([3, 3], "bool", value=[0, 1, 1, 0, 0, 1, 0, 0, 0]), "mask_type": 0},
+                     {"mask": T([2, 3], "bool", value=[0, 0, 1, 0, 1, 1]), "mask_type": 1}):
+            yield call("_native_multi_head_attention", "cpu", **args, **opts)
+        for wrong in (dict(num_head=3), dict(embed_dim=3), dict(key=T([2, 4, 4], dtype)),
+                      dict(qkv_weight=T([11, 4], dtype))):
+            yield call("_native_multi_head_attention", "cpu", **(args | wrong))

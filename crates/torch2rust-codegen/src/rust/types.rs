@@ -189,6 +189,11 @@ pub fn has_output_mask(func: &FunctionSchema) -> bool {
 }
 
 pub fn return_type(func: &FunctionSchema) -> Ty {
+    // Native MHA returns an undefined second tensor for need_weights=False
+    // and for empty inputs. Only the weights can be absent.
+    if func.name.name.to_string() == "_native_multi_head_attention" {
+        return Ty::Tuple(vec![Ty::Tensor, Ty::Tensor.optional()]);
+    }
     let is_masked = has_output_mask(func);
     let ty = |r: &Return| {
         let ty = Ty::from_schema(&r.type_);
