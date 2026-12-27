@@ -76,6 +76,116 @@ fn mixed_device_commands_fail_before_launch() {
     backend::try_synchronize().unwrap();
 }
 
+#[track_caller]
+fn assert_device_error<T>(result: Result<T>) {
+    let error = result.map(drop).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Runtime, "{error}");
+    assert!(error.message().contains("same device"), "{error}");
+}
+
+fn check_mixed_inputs(local: Device, other: Device) {
+    for rows in [0, 1] {
+        let x = numbers(&[rows, 2], local);
+        let foreign = x.to(other);
+        let values = numbers(&[rows, 2], local);
+        let index = Tensor::from_vec(vec![0i64; rows as usize], [rows]).to(other);
+        let here = index.to(local);
+        let column = ops::view::call(&index, &[rows, 1]).unwrap();
+        assert_device_error(ops::gather::call(&x, 1, &column, false));
+        assert_device_error(ops::scatter::call(&x, 1, &column, &values));
+        let local_column = column.to(local);
+        assert_device_error(ops::scatter::call(&x, 1, &local_column, &foreign));
+        assert_device_error(ops::index_add::call(&x, 0, &index, &values, 1.into()));
+        assert_device_error(ops::index_add::call(&x, 0, &here, &foreign, 1.into()));
+        assert_device_error(ops::index_reduce::call(&x, 0, &index, &values, "prod", true));
+        assert_device_error(ops::index_reduce::call(&x, 0, &here, &foreign, "prod", true));
+        assert_device_error(ops::embedding_dense_backward::call(&x, &index, 2, -1, false));
+        assert_device_error(ops::nll_loss_forward::call(&x, &index, None, 0, -100));
+        let total = numbers(&[], local);
+        let grad = numbers(&[rows], local);
+        let out = grad.to(other);
+        assert_device_error(ops::nll_loss_forward_output::call(
+            &x, &here, None, 0, -100, &out, &total,
+        ));
+        assert_device_error(ops::nll_loss_backward_grad_input::call(
+            &grad, &x, &here, None, 0, -100, &total, &foreign,
+        ));
+        if local.is_cuda() && other.is_cuda() {
+            assert_device_error(ops::_index_put_impl_::call(
+                &x,
+                &[Some(here.shallow_clone())],
+                &numbers(&[], other),
+                false,
+                false,
+            ));
+        }
+        for accumulate in [false, true] {
+            assert_device_error(ops::_index_put_impl_::call(
+                &x,
+                &[Some(index.shallow_clone())],
+                &values,
+                accumulate,
+                false,
+            ));
+            assert_device_error(ops::_index_put_impl_::call(
+                &x,
+                &[Some(here.shallow_clone())],
+                &foreign,
+                accumulate,
+                false,
+            ));
+        }
+    }
+}
+
+#[test]
+fn cuda_arguments_are_checked_even_with_cpu_input() {
+    let Some(_turn) = turn() else { return };
+    if !torch2rust_gpu::cuda::is_available() {
+        println!("skipped, requires a visible CUDA device");
+        return;
+    }
+    check_mixed_inputs(CPU, torch2rust_gpu::cuda::CUDA);
+}
+
+#[test]
+fn index_put_accepts_cpu_indices_and_a_cpu_scalar() {
+    let Some(_turn) = turn() else { return };
+    let x = numbers(&[1, 2], GPU);
+    let scalar = numbers(&[], CPU);
+    let index = Tensor::from_slice(&[0i64], [1]);
+    ops::_index_put_impl_::call(&x, &[Some(index)], &scalar, false, false).unwrap();
+    assert_eq!(x.to_vec::<f32>(), scalar.to_vec::<f32>().repeat(2));
+}
+
+#[test]
+fn empty_mps_operations_follow_their_device_rules() {
+    let Some(_turn) = turn() else { return };
+    if !common::has_gpu() {
+        return;
+    }
+    let x = numbers(&[0, 2], common::MPS);
+    let source = numbers(&[0, 2], common::MPS);
+    let index = Tensor::from_slice::<i64>(&[], [0]);
+    let column = ops::view::call(&index, &[0, 1]).unwrap();
+    ops::gather::call(&x, 1, &column, false).unwrap();
+    ops::scatter::call(&x, 1, &column, &source).unwrap();
+    ops::index_add::call(&x, 0, &index, &source, 1.into()).unwrap();
+    for reduction in [0, 1, 2] {
+        let (loss, total) = ops::nll_loss_forward::call(&x, &index, None, reduction, -100).unwrap();
+        // PyTorch 2.12.1 on MPS returns an empty loss, NaN or zero, respectively.
+        assert_eq!(loss.device(), common::MPS);
+        match reduction {
+            0 => assert_eq!(loss.numel(), 0),
+            1 => assert!(loss.to_vec::<f32>()[0].is_nan()),
+            _ => assert_eq!(loss.to_vec::<f32>(), [0.0]),
+        }
+        assert_eq!(total.to_vec::<f32>(), [0.0]);
+    }
+    assert_device_error(ops::index_reduce::call(&x, 0, &index, &source, "prod", true));
+    assert_device_error(ops::embedding_dense_backward::call(&x, &index, 2, -1, false));
+}
+
 #[test]
 fn two_cuda_devices_require_an_explicit_copy() {
     let Some(_turn) = turn() else { return };
@@ -85,15 +195,12 @@ fn two_cuda_devices_require_an_explicit_copy() {
     }
     let first = torch2rust_gpu::cuda::CUDA;
     let second = Device::new(DeviceType::CUDA, 1);
+    check_mixed_inputs(first, second);
     for rows in [0, 1] {
         let input = numbers(&[rows, 2], first);
         let target = Tensor::from_vec(vec![0i64; rows as usize], [rows]).to(second);
         assert_eq!(target.device(), second);
-        let error = ops::nll_loss_forward::call(&input, &target, None, 0, -100).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Runtime);
         let index = ops::view::call(&target, &[rows, 1]).unwrap();
-        let error = ops::gather::call(&input, 1, &index, false).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Runtime);
         let copied = input.to(second);
         assert_eq!(copied.device(), second);
         assert_eq!(copied.to_vec::<f32>(), input.to_vec::<f32>());

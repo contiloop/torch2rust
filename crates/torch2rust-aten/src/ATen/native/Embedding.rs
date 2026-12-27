@@ -4,6 +4,7 @@
 
 //! Rows of a table by their numbers.
 
+use crate::tensor_utils::check_same_device;
 use crate::{Tensor, ops};
 use torch2rust_c10::{
     DeviceType, MemoryFormat, Result, Scalar, ScalarType, torch_check, torch_check_not_implemented,
@@ -82,6 +83,7 @@ pub fn embedding_dense_backward(
     scale_grad_by_freq: bool,
     kernel: impl FnOnce(&EmbeddingGrads, &Tensor) -> Result<()>,
 ) -> Result<Tensor> {
+    check_same_device(grad.device(), indices.device())?;
     check_indices("embedding_backward", indices, 2)?;
     let columns = grad.try_size(-1)?;
     let (dtype, device) = (Some(grad.dtype()), Some(grad.device()));

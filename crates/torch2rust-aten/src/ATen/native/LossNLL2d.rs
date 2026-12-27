@@ -74,7 +74,9 @@ pub fn nll_loss2d_forward_out(
     let is_per_place = inputs.reduction == Reduction::None;
     let shape = target.sizes();
     resize_output(output, if is_per_place { &shape } else { &[] })?;
-    kernel(&inputs, output, total_weight)?;
+    if !inputs.empty_mps_forward(output, total_weight)? {
+        kernel(&inputs, output, total_weight)?;
+    }
     Ok((output.shallow_clone(), total_weight.shallow_clone()))
 }
 

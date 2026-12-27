@@ -22,9 +22,10 @@ pub fn check_same_device(device: Device, other: Device) -> Result<()> {
 /// CUDA checks these arguments before even an empty operation can resize an output or return.
 pub(crate) fn check_cuda_device(input: &Tensor, others: &[Option<&Tensor>]) -> Result<()> {
     let device = input.device();
-    if device.is_cuda() {
-        for tensor in others.iter().flatten() {
-            check_same_device(device, tensor.device())?;
+    for tensor in others.iter().flatten() {
+        let other = tensor.device();
+        if device.is_cuda() || other.is_cuda() {
+            check_same_device(device, other)?;
         }
     }
     Ok(())
