@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/cpu/vec/vec128/vec128.h (missing: masks, casts between types, interleave2, deinterleave2)
+//   partial aten/src/ATen/cpu/vec/vec128/vec128.h (missing: masks, casts between types)
 //   merged  aten/src/ATen/cpu/vec/vec128/vec128_float_neon.h
 //   merged  aten/src/ATen/cpu/vec/vec128/vec128_double_neon.h
 
@@ -205,6 +205,19 @@ unsafe impl Vectorized for F32x4 {
         unsafe { [F32x4(vuzp1q_f32(a.0, b.0)), F32x4(vuzp2q_f32(a.0, b.0))] }
     }
     #[inline(always)]
+    fn interleave2(a: Self, b: Self) -> [Self; 2] {
+        // SAFETY: as above.
+        unsafe { [F32x4(vzip1q_f32(a.0, b.0)), F32x4(vzip2q_f32(a.0, b.0))] }
+    }
+    #[inline(always)]
+    fn flip(self) -> Self {
+        // SAFETY: as above.
+        unsafe {
+            let pairs = vrev64q_f32(self.0);
+            F32x4(vextq_f32::<2>(pairs, pairs))
+        }
+    }
+    #[inline(always)]
     fn widen(self) -> [F64x2; 2] {
         // SAFETY: as above.
         unsafe { [F64x2(vcvt_f64_f32(vget_low_f32(self.0))), F64x2(vcvt_high_f64_f32(self.0))] }
@@ -294,6 +307,15 @@ unsafe impl Vectorized for F64x2 {
     fn deinterleave2(a: Self, b: Self) -> [Self; 2] {
         // SAFETY: as above.
         unsafe { [F64x2(vuzp1q_f64(a.0, b.0)), F64x2(vuzp2q_f64(a.0, b.0))] }
+    }
+    #[inline(always)]
+    fn interleave2(a: Self, b: Self) -> [Self; 2] {
+        Self::deinterleave2(a, b)
+    }
+    #[inline(always)]
+    fn flip(self) -> Self {
+        // SAFETY: as above.
+        F64x2(unsafe { vextq_f64::<1>(self.0, self.0) })
     }
     #[inline(always)]
     fn widen(self) -> [F64x2; 2] {
