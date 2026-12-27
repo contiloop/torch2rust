@@ -7,6 +7,13 @@ kernel_family! { layers
         nll_loss_forward_output: loss_nll::nll_loss_forward_shape,
     }
     CompositeImplicitAutogradKernels {
+        cosine_similarity: loss_composites::cosine_similarity,
+        cosine_embedding_loss: loss_composites::cosine_embedding_loss,
+        hinge_embedding_loss: loss_composites::hinge_embedding_loss,
+        kl_div: loss_composites::kl_div,
+        poisson_nll_loss: loss_composites::poisson_nll_loss,
+        triplet_margin_loss: loss_composites::triplet_margin_loss,
+        margin_ranking_loss: loss_composites::margin_ranking_loss,
         _batch_norm_impl_index: normalization::_batch_norm_impl_index,
         batch_norm: normalization::batch_norm,
         _scaled_dot_product_attention_math: attention::_scaled_dot_product_attention_math,

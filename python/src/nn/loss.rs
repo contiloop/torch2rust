@@ -259,13 +259,6 @@ pub(in crate::nn) fn bindings() -> Vec<&'static Binding> {
         ),
         binding!(
             Torch,
-            c"cosine_similarity",
-            || signature_with::<nn::CosineSimilarityOpts>("cosine_similarity(Tensor x1, Tensor x2"),
-            cosine,
-            "Cosine similarity along dim."
-        ),
-        binding!(
-            Torch,
             c"gaussian_nll_loss",
             || signature_with::<nn::GaussianNLLLossOpts>(&format!("gaussian_nll_loss({GAUSSIAN}")),
             gaussian::<false>,
@@ -345,12 +338,6 @@ pub(super) fn distances(file: &File<'_, '_>, module: &Bound<'_, PyType>) -> PyRe
     add_distance!(PairwiseDistance, PairwiseDistanceOpts, "Distance along the last dimension.");
     add_distance!(CosineSimilarity, CosineSimilarityOpts, "Cosine of the angle between vectors.");
     Ok(())
-}
-
-fn cosine<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
-    let (a, b) = (r.tensor(0)?, r.tensor(1)?);
-    let opts = nn::CosineSimilarityOpts::read(r, 2)?;
-    r.call(|| functional::try_cosine_similarity_opts(&a, &b, opts))
 }
 
 macro_rules! margin_args {

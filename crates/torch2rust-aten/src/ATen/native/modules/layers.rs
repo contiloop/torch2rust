@@ -10,6 +10,8 @@ pub mod group_norm;
 pub mod layer_norm;
 #[path = "../Loss.rs"]
 pub mod loss;
+#[path = "../loss_composites.rs"]
+pub mod loss_composites;
 #[path = "../LossCTC.rs"]
 pub mod loss_ctc;
 #[path = "../LossNLL.rs"]

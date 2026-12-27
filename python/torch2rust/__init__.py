@@ -107,7 +107,6 @@ from . import (  # noqa: E402
     types,
     utils,
 )
-from .nn.functional import cosine_similarity  # noqa: E402
 from .random import thread_safe_generator  # noqa: E402
 
 

@@ -3,6 +3,13 @@
 use super::*;
 
 const LOSSES: &[Case] = cases! {
+    "cosine_similarity" [M,M], |x| ops::cosine_similarity::call(&x[0],&x[1],1,1e-8);
+    "cosine_embedding_loss" [M,M], |x| ops::cosine_embedding_loss::call(&x[0],&x[1],&index(&[1,-1],&[2]),0.1,1);
+    "margin_ranking_loss" [M,M], |x| ops::margin_ranking_loss::call(&x[0],&x[1],&index(&[1,-1],&[2,1]),0.213,1);
+    "hinge_embedding_loss" [M], |x| ops::hinge_embedding_loss::call(&x[0],&index(&[1,-1],&[2,1]),0.817,1);
+    "kl_div" [M,M], |x| ops::kl_div::call(&x[0],&x[1],2,false);
+    "poisson_nll_loss" [M,M], |x| ops::poisson_nll_loss::call(&x[0],&x[1],true,false,1e-8,1);
+    "triplet_margin_loss" [M,M,M], |x| ops::triplet_margin_loss::call(&x[0],&x[1],&x[2],2.0,2.0,1e-6,false,1);
     "mse_loss" [M, M], |x| ops::mse_loss::call(&x[0], &x[1], 1);
     "l1_loss" [M, M], |x| ops::l1_loss::call(&x[0], &x[1], 2);
     "cross_entropy_loss" [M], |x| {

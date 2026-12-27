@@ -52,7 +52,6 @@ from .._C._nn_functional import (
     margin_ranking_loss,
     triplet_margin_loss,
     gaussian_nll_loss,
-    cosine_similarity,
     multi_margin_loss,
     multilabel_margin_loss,
     triplet_margin_with_distance_loss,
@@ -107,7 +106,7 @@ from .._C._nn_functional import (
     upsample_nearest,
 )
 from .._C._VariableFunctions import conv3d, conv_transpose1d, conv_transpose2d, conv_transpose3d
-from .._C._VariableFunctions import conv1d, conv2d, pairwise_distance, pdist, relu_, rrelu_
+from .._C._VariableFunctions import conv1d, conv2d, cosine_similarity, pairwise_distance, pdist, relu_, rrelu_
 
 
 def __getattr__(name):

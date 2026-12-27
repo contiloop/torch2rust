@@ -58,8 +58,6 @@ batch_norm_update_stats
 binary_cross_entropy
 binary_cross_entropy_backward
 channel_shuffle
-cosine_embedding_loss
-cosine_similarity
 cudnn_batch_norm
 cudnn_batch_norm_backward
 embedding_renorm_
@@ -78,17 +76,14 @@ hardswish_backward
 hardtanh
 hardtanh_
 hardtanh_backward
-hinge_embedding_loss
 huber_loss
 huber_loss_backward
 infinitely_differentiable_gelu_backward
 instance_norm
-kl_div
 linear_backward
 lstm
 lstm_cell
 lstm_mps_backward
-margin_ranking_loss
 mish
 mish_
 mish_backward
@@ -101,7 +96,6 @@ multilabel_margin_loss_backward
 multilabel_margin_loss_forward
 native_channel_shuffle
 pad_sequence
-poisson_nll_loss
 relu6
 relu6_
 rms_norm
@@ -127,17 +121,13 @@ torch.batch_norm_gather_stats_with_counts
 torch.batch_norm_stats
 torch.batch_norm_update_stats
 torch.channel_shuffle
-torch.cosine_embedding_loss
 torch.cudnn_batch_norm
 torch.embedding_renorm_
 torch.gru
 torch.gru_cell
-torch.hinge_embedding_loss
 torch.instance_norm
-torch.kl_div
 torch.lstm
 torch.lstm_cell
-torch.margin_ranking_loss
 torch.mkldnn_rnn_layer
 torch.native_channel_shuffle
 torch.nn.attention.SDPAParams
@@ -172,7 +162,6 @@ torch.nn.modules.container.ParameterDict
 torch.nn.modules.flatten.Unflatten
 torch.nn.modules.module.Module.T_destination
 torch.nn.modules.module.is_traceable_wrapper_subclass
-torch.poisson_nll_loss
 torch.rms_norm
 torch.rnn_relu
 torch.rnn_relu_cell
@@ -180,5 +169,3 @@ torch.rnn_tanh
 torch.rnn_tanh_cell
 torch.special.log_softmax
 torch.special.softmax
-torch.triplet_margin_loss
-triplet_margin_loss

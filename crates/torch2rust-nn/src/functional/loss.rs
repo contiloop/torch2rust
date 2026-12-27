@@ -147,21 +147,8 @@ functions! {
         kl_div_opts, try_kl_div_opts(
         input: &Tensor, target: &Tensor; opts: KLDivLossOpts
     ) {
-        torch_check!(
-            !input.dtype().is_complex_type() && !target.dtype().is_complex_type(),
-            "kl_div: Complex inputs not supported."
-        );
-        torch_check!(
-            input.dtype().is_floating_type() && target.dtype().is_floating_type(),
-            "kl_div: Integral inputs not supported."
-        );
-        let loss = if opts.log_target {
-            target.try_exp()?.try_mul(&target.try_sub(input)?)?
-        } else {
-            ops::xlogy::call(target, target)?.try_sub(&target.try_mul(input)?)?
-        };
         if opts.reduction == "batchmean" {
-            let total = ops::sum::call(&loss, None)?;
+            let total = ops::kl_div::call(input, target, Reduction::Sum.into(), opts.log_target)?;
             return if input.dim() == 0 { Ok(total) } else { total.try_div_scalar(input.try_size(0)?) };
         }
         if opts.reduction == "mean" {
@@ -169,7 +156,7 @@ functions! {
                 "reduction: 'mean' divides the total loss by both the batch size and the support size.'batchmean' divides only by the batch size, and aligns with the KL div math definition.'mean' will be changed to behave the same as 'batchmean' in the next major release."
             );
         }
-        reduce_loss(loss, opts.reduction.parse()?)
+        ops::kl_div::call(input, target, opts.reduction.parse::<Reduction>()?.into(), opts.log_target)
     }
 
     /// Logistic loss for labels of either sign.
@@ -187,11 +174,7 @@ functions! {
         hinge_embedding_loss_opts, try_hinge_embedding_loss_opts(
         input: &Tensor, target: &Tensor; opts: HingeEmbeddingLossOpts
     ) {
-        let gap = ops::clamp_min::call(&input.try_neg()?.try_add_scalar(opts.margin)?, 0.into())?;
-        let a = ops::where_scalarother::call(&ops::ne_scalar::call(target, 1.into())?, &gap, 0.into())?;
-        let b =
-            ops::where_scalarother::call(&ops::ne_scalar::call(target, (-1).into())?, input, 0.into())?;
-        reduce_loss(a.try_add(&b)?, opts.reduction)
+        ops::hinge_embedding_loss::call(input, target, opts.margin, opts.reduction.into())
     }
 
     /// Average logistic loss over classes before reducing the batch.
@@ -218,21 +201,7 @@ functions! {
         poisson_nll_loss_opts, try_poisson_nll_loss_opts(
         input: &Tensor, target: &Tensor; opts: PoissonNLLLossOpts
     ) {
-        let mut loss = if opts.log_input {
-            input.try_exp()?.try_sub(&target.try_mul(input)?)?
-        } else {
-            input.try_sub(&target.try_mul(&input.try_add_scalar(opts.eps)?.try_log()?)?)?
-        };
-        if opts.full {
-            let log = target.try_mul_scalar(std::f64::consts::TAU)?.try_log()?.try_mul_scalar(0.5)?;
-            let stirling = target.try_mul(&target.try_log()?)?.try_sub(target)?.try_add(&log)?;
-            loss = loss.try_add(&ops::where_scalarself::call(
-                &ops::le_scalar::call(target, 1.into())?,
-                0.into(),
-                &stirling,
-            )?)?;
-        }
-        reduce_loss(loss, opts.reduction)
+        ops::poisson_nll_loss::call(input, target, opts.log_input, opts.full, opts.eps, opts.reduction.into())
     }
 }
 
@@ -241,19 +210,12 @@ pub use crate::{
     PairwiseDistanceOpts, TripletMarginLossOpts,
 };
 
-// Both cosine similarity and Gaussian NLL clamp a copy outside autograd.
+// Gaussian NLL clamps a copy outside autograd.
 // The gradient must still pass through values below epsilon.
 fn clamp_copy(t: &Tensor, eps: f64) -> Result<Tensor> {
     let copy = ops::clone::call(t, None)?;
     let _guard = no_grad();
     ops::clamp_min_::call(&copy, eps.into())
-}
-
-fn cosine_unit(t: &Tensor, size: &[i64], dtype: ScalarType, dim: i64, eps: f64) -> Result<Tensor> {
-    let x = if t.dtype().is_floating_type() { t.shallow_clone() } else { t.try_to(dtype)? };
-    let x = ops::expand::call(&x, size, false)?;
-    let norm = ops::linalg_vector_norm::call(&x, 2.into(), Some(&[dim]), true, None)?;
-    x.try_div(&clamp_copy(&norm, eps)?)
 }
 
 fn sum_axis(t: &Tensor, dim: i64) -> Result<Tensor> {
@@ -274,16 +236,7 @@ functions! {
         cosine_similarity_opts, try_cosine_similarity_opts(
         x1: &Tensor, x2: &Tensor; opts: CosineSimilarityOpts
     ) {
-        let dtype = torch2rust_aten::native::type_properties::result_type([x1, x2])?;
-        torch_check!(
-            dtype.is_floating_type(),
-            "expected common dtype to be floating point, yet common dtype is {dtype}"
-        );
-        torch_check!(opts.eps >= 0., "eps must be non-negative, got: {}", opts.eps);
-        let size = torch2rust_aten::expand_utils::infer_size(&x1.sizes(), &x2.sizes())?;
-        let a = cosine_unit(x1, &size, dtype, opts.dim, opts.eps)?;
-        let b = cosine_unit(x2, &size, dtype, opts.dim, opts.eps)?;
-        sum_axis(&a.try_mul(&b)?, opts.dim)
+        ops::cosine_similarity::call(x1, x2, opts.dim, opts.eps)
     }
 
     /// The hinge on the signed difference between two rankings.
@@ -298,8 +251,7 @@ functions! {
             input2.sizes(),
             target.sizes()
         );
-        let gap = target.try_neg()?.try_mul(&input1.try_sub(input2)?)?.try_add_scalar(opts.margin)?;
-        reduce_loss(ops::clamp_min::call(&gap, 0.into())?, opts.reduction)
+        ops::margin_ranking_loss::call(input1, input2, target, opts.margin, opts.reduction.into())
     }
 
     /// Pull similar pairs together and push dissimilar pairs below the margin.
@@ -307,23 +259,7 @@ functions! {
         cosine_embedding_loss_opts, try_cosine_embedding_loss_opts(
         input1: &Tensor, input2: &Tensor, target: &Tensor; opts: CosineEmbeddingLossOpts
     ) {
-        let dim = target.dim();
-        torch_check!(dim <= 1, "0D or 1D target tensor expected, multi-target not supported");
-        torch_check!(
-            input1.dim() == dim + 1 && input2.dim() == dim + 1,
-            "{dim}D target tensor expects {}D input tensors, but found inputs with sizes {:?} and {:?}.",
-            dim + 1,
-            input1.sizes(),
-            input2.sizes()
-        );
-        let mag = |x: &Tensor| sum_axis(&x.try_mul(x)?, dim)?.try_add_scalar(1e-12_f32 as f64);
-        let denom = ops::sqrt::call(&mag(input1)?.try_mul(&mag(input2)?)?)?;
-        let cos = sum_axis(&input1.try_mul(input2)?, dim)?.try_div(&denom)?;
-        let pos = cos.try_neg()?.try_add_scalar(1)?;
-        let neg = ops::clamp_min::call(&cos.try_sub_scalar(opts.margin)?, 0.into())?;
-        let pos = ops::where_scalarother::call(&target.try_eq_scalar(1)?, &pos, 0.into())?;
-        let neg = ops::where_scalarother::call(&target.try_eq_scalar(-1)?, &neg, 0.into())?;
-        reduce_loss(pos.try_add(&neg)?, opts.reduction)
+        ops::cosine_embedding_loss::call(input1, input2, target, opts.margin, opts.reduction.into())
     }
 
     /// Margin between the positive and negative distances.
@@ -331,12 +267,8 @@ functions! {
         triplet_margin_loss_opts, try_triplet_margin_loss_opts(
         anchor: &Tensor, positive: &Tensor, negative: &Tensor; opts: TripletMarginLossOpts
     ) {
-        check_triplet(anchor, positive, negative, opts.margin)?;
-        let distance = |x, y| ops::pairwise_distance::call(x, y, opts.p, opts.eps, false);
-        let pos = distance(anchor, positive)?;
-        let neg = distance(anchor, negative)?;
-        let swap = opts.swap.then(|| distance(positive, negative)).transpose()?;
-        try_triplet_reduction(&pos, &neg, swap.as_ref(), opts.margin, opts.reduction)
+        check_margin(opts.margin)?;
+        ops::triplet_margin_loss::call(anchor, positive, negative, opts.margin, opts.p, opts.eps, opts.swap, opts.reduction.into())
     }
 
     /// Negative log likelihood for a Gaussian prediction.
