@@ -23,6 +23,12 @@ pub(crate) fn checked() -> BTreeSet<&'static str> {
         let y = f(&leaves).unwrap();
         collect_nodes(&y, &mut names);
     }
+    // derivatives.yaml declares this in-place update non-differentiable.
+    let table = leaf(&numbers(12, 0), &[4, 3]).try_mul_scalar(1.).unwrap();
+    let updated = ops::embedding_renorm_::call(&table, &ids, 1.5, 2.).unwrap();
+    collect_nodes(&updated, &mut names);
+    let error = updated.try_sum().unwrap().try_backward().unwrap_err();
+    assert!(error.to_string().contains("embedding_renorm"));
     let grad = leaf(&numbers(9, 1), &[3, 3]);
     let map = index(&[0, 0, 2, 2], &[4]);
     let sizes = index(&[2, 0, 2], &[3]);

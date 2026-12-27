@@ -63,6 +63,7 @@ kernel_family! { layers
         native_layer_norm: layer_norm::math_native_layer_norm,
     }
     MetaKernels {
+        embedding_renorm_: crate::native::embedding::embedding_renorm_,
         multi_margin_loss: crate::native::loss_multi::multi_margin_loss,
         multi_margin_loss_out: crate::native::loss_multi::multi_margin_loss_out,
         multi_margin_loss_backward: crate::native::loss_multi::multi_margin_loss_backward,

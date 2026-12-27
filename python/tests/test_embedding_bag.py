@@ -88,3 +88,18 @@ def test_embedding_bag_second_derivative_error_priority():
         with pytest.raises(RuntimeError, match="_embedding_bag_per_sample_weights_backward") as error:
             m.autograd.grad(first, (w, samples), [m.ones_like(g) for g in first])
         assert type(error.value) is RuntimeError
+
+
+@pytest.mark.parametrize("indices", [[1, 1, 0], [], [[-1, 0]]])
+@pytest.mark.parametrize("p", [1., 2., 3.])
+def test_embedding_renorm_cpu(indices, p):
+    import torch2rust
+    from opinfo import check_values
+
+    def run(m):
+        w = m.tensor([[3., 4.], [2., 3.], [5., 12.]], dtype=m.float64)
+        version = w._version
+        out = m.embedding_renorm_(w, m.tensor(indices, dtype=m.int32), 1.5, p)
+        return w, out is w, w._version - version
+
+    check_values(run(torch), run(torch2rust))

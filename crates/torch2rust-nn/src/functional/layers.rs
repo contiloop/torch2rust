@@ -56,19 +56,10 @@ pub(crate) fn check_not_sparse(sparse: bool) -> Result<()> {
     Ok(())
 }
 
-/// `embedding_renorm_`: shortens the rows of the table that the indices select. An index that comes
-/// several times writes the same row again.
+/// Renormalization mutates the shared table without recording a gradient.
 fn renorm_rows(weight: &Tensor, indices: &Tensor, max_norm: f64, norm_type: f64) -> Result<()> {
     let _guard = no_grad();
-    let weight = ops::detach::call(weight)?;
-    let indices = ops::reshape::call(indices, &[-1])?;
-    let rows = ops::index_select::call(&weight, 0, &indices)?;
-    let norm = ops::norm_scalaropt_dim::call(&rows, Some(norm_type.into()), &[1], true)?;
-    let factor = norm.try_add_scalar(1e-7)?.try_reciprocal()?.try_mul_scalar(max_norm)?;
-    let is_long = ops::gt_scalar::call(&norm, max_norm.into())?;
-    let rows = ops::where_self::call(&is_long, &rows.try_mul(&factor)?, &rows)?;
-    let indices = indices.try_to(ScalarType::Long)?;
-    ops::index_put_::call(&weight, &[Some(indices)], &rows, false).map(|_| ())
+    ops::embedding_renorm_::call(&weight.try_detach()?, indices, max_norm, norm_type).map(|_| ())
 }
 
 functions! {

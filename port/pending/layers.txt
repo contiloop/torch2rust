@@ -48,7 +48,6 @@ batch_norm_stats
 batch_norm_update_stats
 cudnn_batch_norm
 cudnn_batch_norm_backward
-embedding_renorm_
 instance_norm
 linear_backward
 lstm_mps_backward
@@ -64,7 +63,6 @@ torch.batch_norm_gather_stats_with_counts
 torch.batch_norm_stats
 torch.batch_norm_update_stats
 torch.cudnn_batch_norm
-torch.embedding_renorm_
 torch.instance_norm
 torch.mkldnn_rnn_layer
 torch.nn.attention.bias

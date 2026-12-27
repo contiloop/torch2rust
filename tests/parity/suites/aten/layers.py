@@ -157,6 +157,8 @@ def normalizations():
 def embeddings():
     from suites.aten.embedding_bag import bags
     yield from bags()
+    for p in (1.0, 2.0):
+        yield call("embedding_renorm_", "cpu", self=T([4, 3], "float64"), indices=V([1, 3, 1]), max_norm=0.75, norm_type=p)
     for _ in range(120):
         rows, width, kind = R.choice([1, 4, 7]), R.choice([1, 3, 5, 0]), R.choice(FLOATS * 3 + ["int64", "bool"])
         size = R.choice([[], [1], [3], [6], [2, 3], [2, 2, 2], [0], [2, 0]])

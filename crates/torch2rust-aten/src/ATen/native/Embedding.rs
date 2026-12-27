@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial aten/src/ATen/native/Embedding.cpp (missing: embedding_sparse_backward, embedding_renorm_)
+//   partial aten/src/ATen/native/Embedding.cpp (missing: embedding_sparse_backward)
 
 //! Rows of a table by their numbers.
 
@@ -124,4 +124,41 @@ pub fn add_rows(inputs: &EmbeddingGrads, out: &Tensor) -> Result<()> {
         ops::zero_::call(&ops::select::call(out, 0, padding_idx)?)?;
     }
     Ok(())
+}
+
+/// Scale each referenced row at most once. A presence mask avoids sorting
+/// and prevents duplicate writes. Always use the logical width, not stride(0).
+pub fn embedding_renorm_(
+    weight: &Tensor,
+    indices: &Tensor,
+    max_norm: f64,
+    norm_type: f64,
+) -> Result<Tensor> {
+    torch_check!(weight.dim() == 2, "'weight' must be 2-D");
+    check_indices("embedding_renorm_", indices, 2)?;
+    check_same_device(weight.device(), indices.device())?;
+    if indices.numel() == 0 || weight.is_meta() {
+        return Ok(weight.shallow_clone());
+    }
+    let count = weight.try_size(0)?;
+    let ids = ops::reshape::call(&indices.try_to(ScalarType::Long)?, &[-1])?;
+    let lo = ops::min::call(&ids)?.try_item()?.to::<i64>()?;
+    let hi = ops::max::call(&ids)?.try_item()?.to::<i64>()?;
+    let lower = if weight.device().is_cpu() { -count } else { 0 };
+    torch2rust_c10::torch_check_index!(
+        lo >= lower && hi < count,
+        "index out of range in embedding_renorm_"
+    );
+    let ids = if lo < 0 { ops::remainder_scalar::call(&ids, count.into())? } else { ids };
+    let mask =
+        ops::zeros::call(&[count], Some(ScalarType::Long), None, Some(weight.device()), None)?;
+    let ones = ops::ones_like::call(&ids, None, None, None, None, None)?;
+    let mask = ops::scatter_add::call(&mask, 0, &ids, &ones)?;
+    let unique = ops::reshape::call(&ops::nonzero::call(&mask)?, &[-1])?;
+    let rows = ops::index_select::call(weight, 0, &unique)?;
+    let norm = ops::norm_scalaropt_dim::call(&rows, Some(norm_type.into()), &[1], true)?;
+    let factor = norm.try_add_scalar(1e-7)?.try_reciprocal()?.try_mul_scalar(max_norm)?;
+    let scaled = rows.try_mul(&factor)?;
+    let result = ops::where_self::call(&norm.try_gt_scalar(max_norm)?, &scaled, &rows)?;
+    ops::index_copy_::call(weight, 0, &unique, &result)
 }

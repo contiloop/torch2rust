@@ -9,6 +9,7 @@ mod normalization;
 
 kernel_family! { layers
     GpuKernels {
+        embedding_renorm_: torch2rust_aten::native::embedding::embedding_renorm_,
         multi_margin_loss: torch2rust_aten::native::loss_multi::multi_margin_loss,
         multi_margin_loss_out: torch2rust_aten::native::loss_multi::multi_margin_loss_out,
         multi_margin_loss_backward: torch2rust_aten::native::loss_multi::multi_margin_loss_backward,

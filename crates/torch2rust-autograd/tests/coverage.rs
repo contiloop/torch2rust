@@ -124,11 +124,15 @@ fn compared(
                 "_cdist_backward"
                     | "_pdist_backward"
                     | "geqrf"
+                    | "embedding_renorm_"
                     | "_embedding_bag_backward"
                     | "_embedding_bag_dense_backward"
             ) && record["first"]["error"] == "NotImplementedError"
                 && record["first"]["message"]
-                    == format!("the derivative for '{op}' is not implemented.")
+                    == format!(
+                        "the derivative for '{}' is not implemented.",
+                        op.strip_suffix('_').unwrap_or(op)
+                    )
                 && let Some([arg]) = call["requires_grad"].as_array().map(Vec::as_slice)
             {
                 rejected.insert(format!("{op}: {}", arg.as_str().unwrap()));

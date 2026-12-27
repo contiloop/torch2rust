@@ -96,3 +96,15 @@ fn inference_sum_keeps_the_terminal_offset() {
         }
     }
 }
+
+#[test]
+fn renorm_checks_all_rows_before_mutation() {
+    reference::register();
+    let w = Tensor::from_slice(&[3f32, 4., 5., 12.], [2, 2]);
+    let before = w.to_vec::<f32>();
+    for bad in [-3i64, 2, i64::MAX] {
+        let ids = Tensor::from_slice(&[0i64, bad], [2]);
+        assert!(ops::embedding_renorm_::call(&w, &ids, 1.0, 2.0).is_err());
+        assert_eq!(w.to_vec::<f32>(), before);
+    }
+}
