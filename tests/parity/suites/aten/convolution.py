@@ -267,3 +267,50 @@ def upsamplings():
     yield call("upsample_bicubic2d_backward.grad_input", "cpu", grad_output=T([2, 3, 7, 6]),
                output_size=[7, 6], input_size=[2, 3, 4, 5], align_corners=True,
                scales_h=None, scales_w=None, grad_input=T([2, 3, 4, 5]) | {"stride": [12, 4, 1, 24]})
+
+
+@with_own_choices
+def spatial_sampling():
+    """Use actual PyTorch indices for each backward and its matching unpool.
+
+    Non-overlapping windows give distinct unpool destinations. Each channel
+    has unique maxima even after the reduced-precision conversions.
+    """
+    for rank in (2, 3):
+        shape = [1, 2] + [4] * rank
+        target = [2] * rank
+        x = T(shape, value=list(range(torch.Size(shape).numel())))
+        fixed = dict(kernel_size=[2] * rank, stride=[2] * rank, padding=[0] * rank, ceil_mode=False)
+        maximum = dict(fixed, dilation=[1] * rank)
+        samples = T([1, 2, rank], value=[0.25, 0.75] * rank)
+        for op, opts in [
+            (f"adaptive_max_pool{rank}d", dict(output_size=target)),
+            (f"fractional_max_pool{rank}d", dict(kernel_size=[2] * rank, output_size=target, random_samples=samples)),
+            (f"max_pool{rank}d_with_indices", maximum),
+        ]:
+            forward = call(op, "cpu", self=x, **opts)
+            results = run_call(forward)["results"]
+            yield forward
+            index = T(results[1]["size"], "int64", value=results[1]["values"])
+            grad = T(results[0]["size"])
+            args = {} if op.startswith("adaptive") else {key: value for key, value in opts.items() if key != "random_samples"}
+            yield call(op + "_backward", "cpu", grad_output=grad, self=x, indices=index, **args)
+            if op.endswith("_with_indices"):
+                extra = dict(stride=fixed["stride"], padding=fixed["padding"]) if rank == 3 else {}
+                yield call(f"max_unpool{rank}d", "cpu", self=grad, indices=index, output_size=shape[2:], **extra)
+
+        if rank == 3:
+            average = dict(fixed, count_include_pad=False, divisor_override=None)
+            yield call("avg_pool3d", "cpu", self=x, **average)
+            yield call("avg_pool3d_backward", "cpu", grad_output=T([1, 2, *target]), self=x, **average)
+
+        size = [1, 2, *target]
+        yield call("affine_grid_generator", "cpu", theta=T([1, rank, rank + 1]), size=size, align_corners=False)
+        yield call("affine_grid_generator_backward", "cpu", grad=T([1, *target, rank]), size=size, align_corners=False)
+        grid = T([1, *target, rank], value=[-0.375, 0.125, 0.625, -0.875] * (rank * 2 ** rank // 4))
+        for op in [f"grid_sampler_{rank}d", "grid_sampler"] + (["_grid_sampler_2d_cpu_fallback"] if rank == 2 else []):
+            args = dict(input=x, grid=grid, interpolation_mode=0, padding_mode=0, align_corners=False)
+            yield call(op, "cpu", **args)
+            if op != "grid_sampler":
+                mask = {} if op.startswith("_") else {"output_mask": [True, True]}
+                yield call(op + "_backward", "cpu", grad_output=T(size), **args, **mask)

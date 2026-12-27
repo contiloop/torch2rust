@@ -9,3 +9,4 @@ gpu 120 convolutions
 gpu 130 poolings
 gpu 140 upsamplings
 cpu 220 integer_pooling
+late 250 spatial_sampling
