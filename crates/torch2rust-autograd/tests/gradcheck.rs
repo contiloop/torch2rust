@@ -190,6 +190,11 @@ macro_rules! families {
 
 mod gradcheck {
     use super::*;
+
+    pub(super) fn checked_linalg() -> BTreeSet<&'static str> {
+        linalg::checked_special_cases()
+    }
+
     families!(
         pointwise,
         reductions,
@@ -210,7 +215,8 @@ mod gradcheck {
 /// only compute gradients of gradients are met on the way.
 #[test]
 fn every_node_is_checked() {
-    let checked = gradcheck::checked();
+    let mut checked = gradcheck::checked();
+    checked.extend(gradcheck::checked_linalg());
     let model = Model::load().unwrap();
     let codegen = Codegen::new(&model, &Selection::stage1()).unwrap();
     let code = codegen.autograd().unwrap();
