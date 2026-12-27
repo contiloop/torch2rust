@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/init.py (missing: trunc_normal_, eye_, dirac_, orthogonal_, sparse_, the deprecated names)
+//   partial torch/nn/init.py (missing: orthogonal_, orthogonal)
 //   merged  torch/csrc/api/include/torch/nn/init.h
 //   merged  torch/csrc/api/src/nn/init.cpp
 
@@ -321,6 +321,255 @@ pub fn ones_(tensor: &Tensor) -> Tensor {
 /// Like [`ones_`], but returns the error.
 pub fn try_ones_(tensor: &Tensor) -> Result<Tensor> {
     try_constant_(tensor, 1.0)
+}
+
+/// Optional arguments of [`dirac_`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiracOpts {
+    pub groups: i64,
+}
+
+impl Default for DiracOpts {
+    fn default() -> Self {
+        DiracOpts { groups: 1 }
+    }
+}
+
+/// Optional arguments of [`sparse_`].
+#[derive(Clone)]
+pub struct SparseOpts<'a> {
+    pub std: f64,
+    pub generator: Option<&'a Generator>,
+}
+
+impl Default for SparseOpts<'_> {
+    fn default() -> Self {
+        SparseOpts { std: 0.01, generator: None }
+    }
+}
+
+/// Optional arguments of [`trunc_normal_`].
+#[derive(Clone)]
+pub struct TruncNormalOpts<'a> {
+    pub mean: f64,
+    pub std: f64,
+    pub a: f64,
+    pub b: f64,
+    pub generator: Option<&'a Generator>,
+}
+
+impl Default for TruncNormalOpts<'_> {
+    fn default() -> Self {
+        TruncNormalOpts { mean: 0.0, std: 1.0, a: -2.0, b: 2.0, generator: None }
+    }
+}
+
+/// The error function of a number.
+fn erf(x: f64) -> Result<f64> {
+    ops::item::call(&ops::erf::call(&Tensor::try_from_slice(&[x], [])?)?)?.to()
+}
+
+/// Fills the 2-dimensional tensor with the identity matrix.
+#[track_caller]
+pub fn eye_(tensor: &Tensor) -> Tensor {
+    try_eye_(tensor).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`eye_`], but returns the error.
+pub fn try_eye_(tensor: &Tensor) -> Result<Tensor> {
+    torch_check_value!(tensor.dim() == 2, "Only tensors with 2 dimensions are supported");
+    let _guard = no_grad();
+    ops::eye_m_out::call(tensor.size(0), tensor.size(1), tensor)
+}
+
+/// Fills the 3-, 4- or 5-dimensional tensor with the Dirac delta function.
+#[track_caller]
+pub fn dirac_(tensor: &Tensor) -> Tensor {
+    dirac__opts(tensor, DiracOpts::default())
+}
+
+/// Like [`dirac_`], but returns the error.
+pub fn try_dirac_(tensor: &Tensor) -> Result<Tensor> {
+    try_dirac__opts(tensor, DiracOpts::default())
+}
+
+/// [`dirac_`] with optional arguments.
+#[track_caller]
+pub fn dirac__opts(tensor: &Tensor, opts: DiracOpts) -> Tensor {
+    try_dirac__opts(tensor, opts).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`dirac__opts`], but returns the error.
+pub fn try_dirac__opts(tensor: &Tensor, opts: DiracOpts) -> Result<Tensor> {
+    let dimensions = tensor.dim();
+    torch_check_value!(
+        matches!(dimensions, 3 | 4 | 5),
+        "Only tensors with 3, 4, or 5 dimensions are supported"
+    );
+    let sizes = tensor.sizes();
+    torch_check_value!(
+        opts.groups != 0 && sizes[0] % opts.groups == 0,
+        "dim 0 must be divisible by groups"
+    );
+    if tensor.is_meta() {
+        return Ok(tensor.shallow_clone());
+    }
+    let out_chans_per_grp = sizes[0] / opts.groups;
+    let min_dim = out_chans_per_grp.min(sizes[1]);
+    let _guard = no_grad();
+    ops::zero_::call(tensor)?;
+    for g in 0..opts.groups {
+        for d in 0..min_dim {
+            let mut cell = ops::select::call(tensor, 0, g * out_chans_per_grp + d)?;
+            cell = ops::select::call(&cell, 0, d)?;
+            for &s in &sizes[2..] {
+                cell = ops::select::call(&cell, 0, s / 2)?;
+            }
+            ops::fill__scalar::call(&cell, 1.0.into())?;
+        }
+    }
+    Ok(tensor.shallow_clone())
+}
+
+/// Fills the 2-dimensional tensor as a sparse matrix.
+#[track_caller]
+pub fn sparse_(tensor: &Tensor, sparsity: f64) -> Tensor {
+    sparse__opts(tensor, sparsity, SparseOpts::default())
+}
+
+/// Like [`sparse_`], but returns the error.
+pub fn try_sparse_(tensor: &Tensor, sparsity: f64) -> Result<Tensor> {
+    try_sparse__opts(tensor, sparsity, SparseOpts::default())
+}
+
+/// [`sparse_`] with optional arguments.
+#[track_caller]
+pub fn sparse__opts(tensor: &Tensor, sparsity: f64, opts: SparseOpts) -> Tensor {
+    try_sparse__opts(tensor, sparsity, opts).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`sparse__opts`], but returns the error.
+pub fn try_sparse__opts(tensor: &Tensor, sparsity: f64, opts: SparseOpts) -> Result<Tensor> {
+    torch_check_value!(tensor.dim() == 2, "Only tensors with 2 dimensions are supported");
+    if tensor.is_meta() {
+        return Ok(tensor.shallow_clone());
+    }
+    let rows = tensor.size(0);
+    let cols = tensor.size(1);
+    let num_zeros = (sparsity * rows as f64).ceil() as i64;
+    let _guard = no_grad();
+    ops::normal_::call(tensor, 0.0, opts.std, opts.generator)?;
+    for col_idx in 0..cols {
+        // Also without zeros, each column takes a permutation from the default generator.
+        let rows = ops::randperm::call(rows, None, None, None, None)?;
+        let zeros = ops::slice::call(&rows, 0, None, Some(num_zeros), 1)?;
+        let zeros = zeros.try_to(tensor.device())?;
+        let column = ops::select::call(tensor, 1, col_idx)?;
+        ops::scatter__value::call(&column, 0, &zeros, 0.0.into())?;
+    }
+    Ok(tensor.shallow_clone())
+}
+
+/// Fills the tensor from a truncated normal distribution.
+#[track_caller]
+pub fn trunc_normal_(tensor: &Tensor) -> Tensor {
+    trunc_normal__opts(tensor, TruncNormalOpts::default())
+}
+
+/// Like [`trunc_normal_`], but returns the error.
+pub fn try_trunc_normal_(tensor: &Tensor) -> Result<Tensor> {
+    try_trunc_normal__opts(tensor, TruncNormalOpts::default())
+}
+
+/// [`trunc_normal_`] with optional arguments.
+#[track_caller]
+pub fn trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Tensor {
+    try_trunc_normal__opts(tensor, opts).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Like [`trunc_normal__opts`], but returns the error.
+pub fn try_trunc_normal__opts(tensor: &Tensor, opts: TruncNormalOpts) -> Result<Tensor> {
+    if tensor.is_meta() {
+        return Ok(tensor.shallow_clone());
+    }
+    let TruncNormalOpts { mean, std, a, b, generator } = opts;
+    let norm_cdf = |x: f64| -> Result<f64> { Ok((1.0 + erf(x / std::f64::consts::SQRT_2)?) / 2.0) };
+    if (mean < a - 2.0 * std) || (mean > b + 2.0 * std) {
+        torch2rust_c10::torch_warn!(
+            "mean is more than 2 std from [a, b] in nn.init.trunc_normal_. \
+             The distribution of values may be incorrect."
+        );
+    }
+    let _guard = no_grad();
+    let p = norm_cdf((b - mean) / std)? - norm_cdf((a - mean) / std)?;
+    if p > 0.3 {
+        let cast_bound = |v: f64| -> Result<f64> {
+            let t = ops::full::call(
+                &[],
+                v.into(),
+                Some(tensor.dtype()),
+                None,
+                Some(torch2rust_c10::DeviceType::CPU.into()),
+                None,
+            )?;
+            ops::item::call(&t)?.to::<f64>()
+        };
+        let lo = cast_bound(a)?;
+        let hi = cast_bound(b)?;
+        let mut result = ops::normal_::call(tensor, mean, std, generator)?;
+        loop {
+            let mask = ops::bitwise_or::call(
+                &ops::lt_scalar::call(&result, lo.into())?,
+                &ops::gt_scalar::call(&result, hi.into())?,
+            )?;
+            let any = ops::item::call(&ops::any::call(&mask)?)?.to::<bool>()?;
+            if !any {
+                break;
+            }
+            let redraw = ops::empty_like::call(&result, None, None, None, None, None)?;
+            ops::normal_::call(&redraw, mean, std, generator)?;
+            result = ops::where_self::call(&mask, &redraw, &result)?;
+        }
+        if !tensor.is_same(&result) {
+            ops::copy_::call(tensor, &result, false)?;
+        }
+    } else {
+        let mode = a.max(mean.min(b));
+        let log_peak = -0.5 * ((mode - mean) / std).powi(2);
+        let candidates = ops::empty_like::call(tensor, None, None, None, None, None)?;
+        let accept_buf = ops::empty_like::call(tensor, None, None, None, None, None)?;
+        ops::uniform_::call(tensor, a, b, generator)?;
+        ops::copy_::call(&candidates, tensor, false)?;
+        ops::sub__scalar::call(&candidates, mean.into(), 1.into())?;
+        ops::div__scalar::call(&candidates, std.into())?;
+        ops::pow__scalar::call(&candidates, 2.into())?;
+        ops::mul__scalar::call(&candidates, (-0.5).into())?;
+        ops::sub__scalar::call(&candidates, log_peak.into(), 1.into())?;
+        ops::uniform_::call(&accept_buf, 0.0, 1.0, generator)?;
+        ops::log_::call(&accept_buf)?;
+        let mut pending = ops::gt::call(&accept_buf, &candidates)?;
+        if ops::item::call(&ops::any::call(&pending)?)?.to::<bool>()? {
+            let mut result = tensor.shallow_clone();
+            loop {
+                ops::uniform_::call(&candidates, a, b, generator)?;
+                result = ops::where_self::call(&pending, &candidates, &result)?;
+                ops::sub__scalar::call(&candidates, mean.into(), 1.into())?;
+                ops::div__scalar::call(&candidates, std.into())?;
+                ops::pow__scalar::call(&candidates, 2.into())?;
+                ops::mul__scalar::call(&candidates, (-0.5).into())?;
+                ops::sub__scalar::call(&candidates, log_peak.into(), 1.into())?;
+                ops::uniform_::call(&accept_buf, 0.0, 1.0, generator)?;
+                ops::log_::call(&accept_buf)?;
+                let rejected = ops::gt::call(&accept_buf, &candidates)?;
+                pending = ops::where_self::call(&pending, &rejected, &pending)?;
+                if !ops::item::call(&ops::any::call(&pending)?)?.to::<bool>()? {
+                    break;
+                }
+            }
+            ops::copy_::call(tensor, &result, false)?;
+        }
+    }
+    Ok(tensor.shallow_clone())
 }
 
 /// Fills the tensor with zeros.

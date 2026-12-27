@@ -35,15 +35,17 @@ pub mod utils;
 
 pub use modules::activation::{
     GELU, GELUOpts, LeakyReLU, LeakyReLUOpts, LogSoftmax, MultiheadAttention,
-    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, ReLU, ReLUOpts, SiLU, SiLUOpts, Sigmoid,
-    Softmax, Tanh,
+    MultiheadAttentionForwardOpts, MultiheadAttentionOpts, RReLU, RReLUOpts, ReLU, ReLUOpts, SiLU,
+    SiLUOpts, Sigmoid, Softmax, Tanh,
 };
 pub use modules::batchnorm::{BatchNorm1d, BatchNorm2d, BatchNormOpts};
 pub use modules::container::{
     IntoLayer, IntoLayers, Layer, ModuleDict, ModuleList, Sequential, layer,
 };
 pub use modules::conv::{Conv1d, Conv1dOpts, Conv2d, Conv2dOpts, Padding, PaddingMode};
-pub use modules::dropout::{Dropout, DropoutOpts};
+pub use modules::dropout::{
+    AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropoutOpts, FeatureAlphaDropout,
+};
 pub use modules::flatten::{Flatten, FlattenOpts};
 pub use modules::linear::{Identity, Linear, LinearOpts};
 pub use modules::loss::{

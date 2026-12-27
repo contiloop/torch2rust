@@ -330,3 +330,177 @@ fn a_shared_generator_is_locked_for_each_draw() {
     expected.sort();
     assert_eq!(blocks, expected);
 }
+
+#[test]
+fn fills_and_following_draws() {
+    let suite = suite();
+    for case in cases(&suite, "fill") {
+        let g = generator(SEED);
+        let [n, step] = ["count", "step"].map(|k| case.args[k].as_i64().unwrap());
+        let x = ops::slice::call(&empty(n * step, dtype(case)), 0, None, None, step).unwrap();
+        let params = &case.args["params"];
+        let a = params[0].as_f64().unwrap();
+        let b = || params[1].as_f64().unwrap();
+        match case.args["name"].as_str().unwrap() {
+            "exponential_" => ops::exponential_::call(&x, a, Some(&g)),
+            "geometric_" => ops::geometric_::call(&x, a, Some(&g)),
+            "cauchy_" => ops::cauchy_::call(&x, a, b(), Some(&g)),
+            "log_normal_" => ops::log_normal_::call(&x, a, b(), Some(&g)),
+            name => panic!("{name}"),
+        }
+        .unwrap();
+        check(case, &x.contiguous());
+        assert!(
+            meaningful(&state(&g)) == meaningful(&case.outputs[1].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(&g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[2]);
+    }
+}
+
+#[test]
+fn poisson_binomial_gamma_dirichlet_and_following_draws() {
+    let suite = suite();
+    let check_state_and_next = |case: &Case, g: &Generator| {
+        assert!(
+            meaningful(&state(g)) == meaningful(&case.outputs[1].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[2]);
+    };
+    for case in cases(&suite, "poisson") {
+        let g = generator(SEED);
+        let rates = Tensor::from_slice(&[0.0_f64, 0.5, 3.0, 9.5, 10.0, 15.0, 50.0, 120.0], [8])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::poisson::call(&rates, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+    let bad = Tensor::from_slice(&[-1.0_f32, 2.0], [2]);
+    assert_eq!(
+        ops::poisson::call(&bad, Some(&generator(SEED))).unwrap_err().kind(),
+        ErrorKind::Runtime
+    );
+
+    for case in cases(&suite, "binomial") {
+        let g = generator(SEED);
+        let dt = dtype(case);
+        let count = Tensor::from_slice(&[0.0_f64, 5.0, 15.0, 30.0, 50.0, 100.0, 20.0, 40.0], [8])
+            .try_to(dt)
+            .unwrap();
+        let prob = Tensor::from_slice(&[0.5_f64, 0.3, 0.2, 0.5, 0.8, 0.75, 0.0, 1.0], [8])
+            .try_to(dt)
+            .unwrap();
+        let out = ops::binomial::call(&count, &prob, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+
+    for case in cases(&suite, "standard_gamma") {
+        let g = generator(SEED);
+        let alpha = Tensor::from_slice(&[0.0_f64, 0.25, 0.75, 1.0, 2.5, 10.0, 50.0], [7])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::_standard_gamma::call(&alpha, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+
+    for case in cases(&suite, "sample_dirichlet") {
+        let g = generator(SEED);
+        let alpha = Tensor::from_slice(&[0.5_f64, 1.5, 3.0, 10.0, 0.25, 4.0], [2, 3])
+            .try_to(dtype(case))
+            .unwrap();
+        let out = ops::_sample_dirichlet::call(&alpha, Some(&g)).unwrap();
+        check(case, &out);
+        check_state_and_next(case, &g);
+    }
+
+    for case in cases(&suite, "rrelu") {
+        let g = generator(SEED);
+        let dt = dtype(case);
+        let x = Tensor::from_slice(&[-2.0_f64, 0.0, 1.5, -0.5, 3.0, -4.0], [6]).try_to(dt).unwrap();
+        let noise = empty(6, dt);
+        let out = ops::rrelu_with_noise::call(&x, &noise, 0.1.into(), 0.3.into(), true, Some(&g))
+            .unwrap();
+        check(case, &out);
+        check_bytes(case, &bytes(&noise), &case.outputs[1]);
+        assert!(
+            meaningful(&state(&g)) == meaningful(&case.outputs[2].bytes),
+            "state after {}",
+            case.name
+        );
+        let next = ops::normal_::call(&empty(3, ScalarType::Float), 0., 1., Some(&g)).unwrap();
+        check_bytes(case, &bytes(&next), &case.outputs[3]);
+    }
+}
+
+#[test]
+fn sobol_engine_matches_pytorch() {
+    let suite = suite();
+    let case = cases(&suite, "sobol")[0];
+    // Unscrambled dim=5: draw 4 (first point is 0 + 3 drawn), fast_forward 3, draw 2 (f64).
+    let ss = ops::zeros::call(&[5, 30], Some(ScalarType::Long), None, None, None).unwrap();
+    ops::_sobol_engine_initialize_state_::call(&ss, 5).unwrap();
+    let quasi = ops::zeros::call(&[5], Some(ScalarType::Long), None, None, None).unwrap();
+    let first = ops::zeros::call(&[1, 5], Some(ScalarType::Float), None, None, None).unwrap();
+    let (rest, quasi) =
+        ops::_sobol_engine_draw::call(&quasi, 3, &ss, 5, 0, Some(ScalarType::Float)).unwrap();
+    let d1 = ops::cat::call(&[first, rest], -2).unwrap();
+    check_bytes(case, &bytes(&d1), &case.outputs[0]);
+    ops::_sobol_engine_ff_::call(&quasi, 3, &ss, 5, 3).unwrap();
+    let (d2, _) =
+        ops::_sobol_engine_draw::call(&quasi, 2, &ss, 5, 6, Some(ScalarType::Double)).unwrap();
+    check_bytes(case, &bytes(&d2), &case.outputs[1]);
+
+    // Scrambled dim=4, seed=19: exact match with PyTorch SobolEngine.
+    let g = generator(19);
+    let ss2 = ops::zeros::call(&[4, 30], Some(ScalarType::Long), None, None, None).unwrap();
+    ops::_sobol_engine_initialize_state_::call(&ss2, 4).unwrap();
+    let shift_ints = ops::randint_generator::call(
+        2,
+        &[4, 30],
+        Some(&g),
+        Some(ScalarType::Long),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let pow2 = ops::pow_scalar::call(
+        2.into(),
+        &ops::arange_start::call(0.into(), 30.into(), Some(ScalarType::Long), None, None, None)
+            .unwrap(),
+    )
+    .unwrap();
+    let shift = ops::mv::call(&shift_ints, &pow2).unwrap();
+    let ltm = ops::tril::call(
+        &ops::randint_generator::call(
+            2,
+            &[4, 30, 30],
+            Some(&g),
+            Some(ScalarType::Long),
+            None,
+            None,
+            None,
+        )
+        .unwrap(),
+        0,
+    )
+    .unwrap();
+    ops::_sobol_engine_scramble_::call(&ss2, &ltm, 4).unwrap();
+    let first2 = ops::div_scalar::call(&shift, ((1i64 << 30) as f64).into())
+        .unwrap()
+        .try_to(ScalarType::Float)
+        .unwrap();
+    let first2 = ops::reshape::call(&first2, &[1, 4]).unwrap();
+    let (rest2, _) =
+        ops::_sobol_engine_draw::call(&shift, 4, &ss2, 4, 0, Some(ScalarType::Float)).unwrap();
+    let d3 = ops::cat::call(&[first2, rest2], -2).unwrap();
+    check_bytes(case, &bytes(&d3), &case.outputs[2]);
+}

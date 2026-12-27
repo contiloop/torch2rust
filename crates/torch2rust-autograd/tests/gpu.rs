@@ -20,7 +20,6 @@ use torch2rust_parity::{Suite, Tolerance};
 const NOT_ON_GPU: &[&str] = &[
     "cumprod",
     "cumsum",
-    "multinomial",
     "prod",
     "sort",
     "topk",
@@ -37,9 +36,9 @@ fn is_left_to_cpu(call: &Value) -> bool {
 
 /// Whether the call draws random numbers, which depend on the device.
 fn is_random(call: &Value) -> bool {
-    let is_dropout = call["op"].as_str().unwrap().starts_with("dropout");
+    let is_dropout = call["op"].as_str().unwrap().trim_end_matches('_').ends_with("dropout");
     is_dropout
-        && call["args"]["train"] == true
+        && call["args"]["train"] != false
         && ![0.0, 1.0].contains(&call["args"]["p"].as_f64().unwrap())
 }
 
@@ -294,4 +293,16 @@ fn long_attention_agrees_with_the_cpu() {
             }
         }
     }
+}
+
+#[test]
+fn native_dropout_returns_the_mask_used_in_backward() {
+    let Some(_turn) = turn() else { return };
+    let x = Tensor::from_slice(&[1f32; 512], [16, 32]).to(Gpu.device()).requires_grad_();
+    let (y, mask) = ops::native_dropout::call(&x, 0.5, Some(true)).unwrap();
+    y.sum().backward();
+    let expected = mask.to(ScalarType::Float).mul_scalar(2.).to_vec::<f32>();
+    assert!(expected.contains(&0.) && expected.contains(&2.));
+    assert_eq!(y.detach().to_vec::<f32>(), expected);
+    assert_eq!(x.grad().unwrap().to_vec::<f32>(), expected);
 }
