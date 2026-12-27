@@ -71,7 +71,7 @@ previously skipped call ran. Eight additional jobs had no differences. This was 
 | Jobs with differences | Calls still different | Next check |
 | --- | ---: | --- |
 | `gpu_aten_ops.dropout_variants` | 15 | Compare generator state, mask, scale and result separately. |
-| `gpu_aten_ops.embeddings` | 10 | All ten have empty indices of shape `[0]` or `[2, 0]` and `scale_grad_by_freq=True`. The first log shows PyTorch raising `AcceleratorError` and Rust returning zeros. Check both backward operators. |
+| `gpu_aten_ops.embeddings` | 10 | All ten have empty indices of shape `[0]` or `[2, 0]` and `scale_grad_by_freq=True`. PyTorch raises `AcceleratorError` on the CUDA frequency path. Check both backward operators with scaling on and off. On recurrence at `fe21f8b`, 16 additional bag calls needed an initialized terminal size for `include_last_offset=True` and -1 for empty CUDA max winners. Run the two `cuda_em` tests in `commands` and both embedding parity suites. |
 | `gpu_aten_ops.overlaps` and `gpu_aten_ops.sorting` | 8 + 4 | Separate stable sort into shared output storage from tie order. In one descending bool sort both sides returned the same values, with indices `[0, 1, 2]` and `[0, 2, 1]`. |
 | `gpu_aten_ops.variants` and its path without matrix blocks | 13 + 13 | Group the same inputs by overload, error kind and output layout. |
 | `gpu_ops.normalizations` and `gpu_ops.prefix_scans` | 1 + 2 | Inspect bfloat16 group normalization on `[2, 4, 5]` with two groups and million-element half and bfloat16 cumulative sums. |

@@ -50,6 +50,79 @@ fn assert_same(program: impl Fn(Device) -> Result<Vec<Tensor>>) {
     }
 }
 
+// PyTorch 2.12.1+cu126 on RTX 3080: the frequency path alone rejects
+// these empty index tensors. Both public and dense backward use that path.
+#[test]
+fn cuda_empty_embedding_frequency_error() {
+    let Some(_turn) = turn() else { return };
+    if !GPU.is_cuda() {
+        eprintln!("skipped: empty embedding launch requires CUDA");
+        return;
+    }
+    for shape in [&[0i64][..], &[2, 0][..]] {
+        let mut grad_shape = shape.to_vec();
+        grad_shape.push(3);
+        let grad = numbers(&grad_shape, GPU);
+        for kind in [ScalarType::Int, ScalarType::Long] {
+            let ids = Tensor::from_slice(&[] as &[i64], shape).to(kind).to(GPU);
+            for scale in [false, true] {
+                for result in [
+                    ops::embedding_dense_backward::call(&grad, &ids, 4, -1, scale),
+                    ops::embedding_backward::call(&grad, &ids, 4, -1, scale, false),
+                ] {
+                    if scale {
+                        let error = result.unwrap_err();
+                        assert_eq!(error.kind(), ErrorKind::Accelerator);
+                        assert_eq!(error.message(), "CUDA error: invalid configuration argument");
+                    } else {
+                        assert_eq!(result.unwrap().sizes()[..], [4, 3]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// PyTorch 2.12.1+cu126 on RTX 3080 returned an extra zero in bag_size
+// and -1 in each max_indices column of an empty or entirely padded bag.
+#[test]
+fn cuda_embedding_bag_terminal_offset_and_empty_winners() {
+    let Some(_turn) = turn() else { return };
+    if !GPU.is_cuda() {
+        eprintln!("skipped: embedding bag metadata requires CUDA");
+        return;
+    }
+    let weight = Tensor::from_slice(&(0..12).map(f64::from).collect::<Vec<_>>(), [4, 3]).to(GPU);
+    let ids = Tensor::from_slice(&[1i64, 1, 0, 2, 3, 2], [6]).to(GPU);
+    let offsets = Tensor::from_slice(&[0i64, 2, 2, 3, 6], [5]).to(GPU);
+    let starts = ops::narrow::call(&offsets, 0, 0, 4).unwrap();
+    let grad = numbers(&[4, 3], GPU).to(ScalarType::Double);
+    for mode in 0..3 {
+        for pad in [-1, 0] {
+            let run = |o: &Tensor, last: bool| {
+                let (y, map, sizes, max) = ops::_embedding_bag::call(
+                    &weight, &ids, o, false, mode, false, None, last, pad,
+                )
+                .unwrap();
+                let dx = ops::_embedding_bag_backward::call(
+                    &grad, &ids, o, &map, &sizes, &max, 4, false, mode, false, None, pad,
+                )
+                .unwrap();
+                (y.to_vec::<f64>(), dx.to_vec::<f64>(), sizes.to_vec::<i64>(), max.to_vec::<i64>())
+            };
+            let (y, dx, mut sizes, max) = run(&offsets, true);
+            assert_eq!(sizes.pop(), Some(0));
+            if mode == 2 {
+                assert_eq!(max[3..6], [-1; 3]);
+                if pad == 0 {
+                    assert_eq!(max[6..9], [-1; 3]);
+                }
+            }
+            assert_eq!((y, dx, sizes, max), run(&starts, false));
+        }
+    }
+}
+
 #[test]
 fn mixed_device_commands_fail_before_launch() {
     struct RestoreJoining;
