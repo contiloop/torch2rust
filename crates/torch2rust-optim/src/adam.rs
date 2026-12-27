@@ -8,11 +8,13 @@
 
 use crate::optimizer::{
     Algorithm, Entry, Optimizer, ParamState, cast, check_implementation, check_supported, option,
-    optional_flag, step_from,
+    optional_flag,
 };
 use torch2rust_aten::scalar_ops::wrapped_scalar_tensor;
 use torch2rust_aten::{Dict, IValue, Tensor, ops};
-use torch2rust_c10::{MemoryFormat, Result, torch_check_value, torch_error};
+use torch2rust_c10::{
+    DeviceType, MemoryFormat, Result, ScalarType, get_default_dtype, torch_check_value, torch_error,
+};
 
 /// Adam (Kingma and Ba, 2014), which scales the step of every element by the size of its gradients so
 /// far.
@@ -49,7 +51,7 @@ pub struct AdamOpts {
     pub capturable: bool,
     /// Not supported.
     pub differentiable: bool,
-    /// Accepted, but the fastest implementation is used in any case.
+    /// Keeps the step on the parameter device when enabled.
     pub fused: Option<bool>,
     /// Shrinks the parameter itself instead of changing the gradient, as [`crate::AdamW`] does.
     pub decoupled_weight_decay: bool,
@@ -75,7 +77,7 @@ impl Default for AdamOpts {
 
 /// What [`Adam`] and [`crate::AdamW`] remember for a parameter.
 pub struct AdamState {
-    /// The number of steps, on the CPU, so that nobody waits for a GPU.
+    /// The step stays on the CPU unless the group needs it on the parameter device.
     step: Tensor,
     /// The average of the gradient.
     exp_avg: Tensor,
@@ -85,17 +87,52 @@ pub struct AdamState {
     max_exp_avg_sq: Option<Tensor>,
 }
 
-impl AdamState {
-    fn new(param: &Tensor, amsgrad: bool) -> Result<AdamState> {
+fn scalar_dtype() -> ScalarType {
+    if get_default_dtype() == ScalarType::Double { ScalarType::Double } else { ScalarType::Float }
+}
+
+// Older checkpoints contain a number. Keep tensor handles from the Python state intact.
+fn step_from(value: &IValue) -> Result<Tensor> {
+    match value {
+        IValue::Tensor(step) => Ok(step.shallow_clone()),
+        number if scalar_dtype() == ScalarType::Double => {
+            Tensor::try_from_slice(&[number.try_to_double()?], [])
+        }
+        number => Tensor::try_from_slice(&[number.try_to_double()? as f32], []),
+    }
+}
+
+impl AdamOpts {
+    fn device_step(&self) -> bool {
+        self.fused == Some(true) || self.capturable
+    }
+
+    fn place_step(&self, state: &mut AdamState, param: &Tensor) -> Result<()> {
+        if self.device_step() {
+            if state.step.device() != param.device() || state.step.dtype() != ScalarType::Float {
+                state.step = state.step.try_to((param.device(), ScalarType::Float))?;
+            }
+        } else if !state.step.is_cpu() {
+            state.step = state.step.try_cpu()?;
+        }
+        Ok(())
+    }
+
+    fn new_state(&self, param: &Tensor) -> Result<AdamState> {
         let zeros = || {
             let format = Some(MemoryFormat::Preserve);
             ops::zeros_like::call(param, None, None, None, None, format)
         };
+        let (device, dtype) = if self.device_step() {
+            (param.device(), ScalarType::Float)
+        } else {
+            (DeviceType::CPU.into(), scalar_dtype())
+        };
         Ok(AdamState {
-            step: Tensor::try_from_slice(&[0f32], [])?,
+            step: ops::zeros::call(&[], Some(dtype), None, Some(device), None)?,
             exp_avg: zeros()?,
             exp_avg_sq: zeros()?,
-            max_exp_avg_sq: if amsgrad { Some(zeros()?) } else { None },
+            max_exp_avg_sq: if self.amsgrad { Some(zeros()?) } else { None },
         })
     }
 }
@@ -189,8 +226,15 @@ impl Algorithm for AdamOpts {
                 IValue::try_to_bool,
             )?,
         };
-        check_supported(Self::NAME, opts.capturable, opts.differentiable)?;
+        // A capturable checkpoint can be inspected even where capture cannot run.
+        check_supported(Self::NAME, false, opts.differentiable)?;
         Ok(opts)
+    }
+
+    fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<AdamState> {
+        let mut state = AdamState::from_dict(values, param)?;
+        self.place_step(&mut state, param)?;
+        Ok(state)
     }
 
     fn update(&self, entries: &mut [Entry<AdamState>]) -> Result<()> {
@@ -201,8 +245,11 @@ impl Algorithm for AdamOpts {
             (list(), list(), list(), list());
         let (mut max_exp_avg_sqs, mut state_steps) = (Vec::new(), list());
         for entry in entries.iter_mut() {
-            if entry.state.is_none() {
-                *entry.state = Some(AdamState::new(entry.param, self.amsgrad)?);
+            if let Some(state) = entry.state.as_mut() {
+                // Python lends the optimizer its state anew on every update.
+                self.place_step(state, entry.param)?;
+            } else {
+                *entry.state = Some(self.new_state(entry.param)?);
             }
             let state = entry.state.as_ref().expect("it was just made");
             params.push(entry.param.shallow_clone());
@@ -227,7 +274,7 @@ impl Algorithm for AdamOpts {
             }
         }
         for step in &state_steps {
-            step.try_with_data_mut(|step: &mut [f32]| step[0] += 1.0)?;
+            ops::add__scalar::call(step, 1.into(), 1.into())?;
         }
         // Each in-place operator rounds its output before the next one
         // reads it in the unfused algorithm.
@@ -258,7 +305,7 @@ impl Algorithm for AdamOpts {
                 } else {
                     sq.shallow_clone()
                 };
-                let t = state_steps[i].try_with_data(|x: &[f32]| f64::from(x[0]))?;
+                let t = state_steps[i].try_item()?.to::<f64>()?;
                 let step = self.lr / (1.0 - self.betas.0.powf(t));
                 let correction = (1.0 - self.betas.1.powf(t)).sqrt();
                 let denom = ops::div_scalar::call(&ops::sqrt::call(&variance)?, correction.into())?;
@@ -309,5 +356,39 @@ impl Algorithm for AdamOpts {
 
     fn set_momentum(&mut self, momentum: f64) {
         self.betas.0 = momentum;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AdamW, AdamWOpts};
+
+    #[test]
+    fn checkpoint_group_controls_step_dtype() -> Result<()> {
+        torch2rust_autograd::register();
+        torch2rust_cpu::register();
+        let param = Tensor::from_slice(&[1f32], [1]).requires_grad_();
+        let count = Tensor::from_slice(&[3f64], []);
+        let mut state = AdamOpts::default().new_state(&param)?.to_dict();
+        state.insert("step", &count);
+        for fused in [true, false] {
+            let mut saved =
+                Adam::new([&param], AdamOpts { fused: Some(fused), ..Default::default() })
+                    .state_dict();
+            saved.insert("state", Dict::from([(0, state.clone())]));
+            let mut opt =
+                AdamW::new([&param], AdamWOpts { fused: Some(!fused), ..Default::default() });
+            opt.load_state_dict(&saved);
+            let loaded = opt.state_dict();
+            let step = loaded["state"][0]["step"].to_tensor();
+            assert_eq!(step.dtype(), if fused { ScalarType::Float } else { count.dtype() });
+            assert_eq!(step.is_same(&count), !fused);
+            param.set_grad(Some(&Tensor::from_slice(&[1f32], [1])));
+            let before = step.try_item()?.to::<f64>()?;
+            opt.try_step()?;
+            assert_eq!(step.try_item()?.to::<f64>()?, before + 1.0);
+        }
+        Ok(())
     }
 }

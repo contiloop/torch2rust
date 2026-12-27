@@ -14,7 +14,7 @@ use std::fmt;
 use std::sync::Arc;
 use torch2rust_aten::{Dict, IValue, Tensor};
 use torch2rust_autograd::{ZeroGradOpts, enable_grad, no_grad};
-use torch2rust_c10::{Result, ScalarType, torch_check_value, torch_error};
+use torch2rust_c10::{Result, torch_check_value, torch_error};
 
 /// The options of an optimizer, which decide how it updates parameters. [`Optimizer`] does the rest.
 ///
@@ -35,6 +35,11 @@ pub trait Algorithm: Copy + Default + fmt::Debug + Send + Sync + 'static {
     /// The options from a `state_dict`. Options that old versions of PyTorch did not have get their
     /// default.
     fn from_dict(options: &Dict) -> Result<Self>;
+
+    /// Restores a parameter with the options of its saved group.
+    fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<Self::State> {
+        Self::State::from_dict(values, param)
+    }
 
     /// Updates parameters that are on one device and have one type. Gradients are not recorded
     /// meanwhile.
@@ -497,9 +502,10 @@ impl<A: Algorithm> Optimizer<A> {
                 "loaded state dict contains a parameter group that doesn't match the size of \
                  optimizer's group"
             );
+            let opts = A::from_dict(saved)?;
             let states = indices.iter().zip(&group.params).map(|(index, param)| {
                 let values = state.get(index.try_to_int()?);
-                values.map(|values| A::State::from_dict(values.try_to_dict()?, param)).transpose()
+                values.map(|values| opts.restore_state(values.try_to_dict()?, param)).transpose()
             });
             let states = states.collect::<Result<Vec<_>>>()?;
             let names = saved.get("param_names").map(|names| {
@@ -507,7 +513,6 @@ impl<A: Algorithm> Optimizer<A> {
                 names.map(|name| name.try_to_str().map(str::to_owned)).collect::<Result<Vec<_>>>()
             });
             let names = names.transpose()?.or_else(|| group.param_names.clone());
-            let opts = A::from_dict(saved)?;
             let known = opts.to_dict();
             let mut extra = Dict::new();
             for (key, value) in saved.iter() {
@@ -636,15 +641,6 @@ fn by_device_and_type<S>(entries: Vec<Entry<S>>) -> Vec<Vec<Entry<S>>> {
         }
     }
     parts
-}
-
-/// The number of steps from a `state_dict`, as a tensor on the CPU. Old versions of PyTorch saved a
-/// number.
-pub(crate) fn step_from(value: &IValue) -> Result<Tensor> {
-    match value {
-        IValue::Tensor(step) => step.try_to((torch2rust_c10::DeviceType::CPU, ScalarType::Float)),
-        number => Tensor::try_from_slice(&[number.try_to_double()? as f32], []),
-    }
 }
 
 #[doc(hidden)]

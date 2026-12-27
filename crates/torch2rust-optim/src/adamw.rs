@@ -8,7 +8,7 @@
 
 use crate::adam::{AdamOpts, AdamState};
 use crate::optimizer::{Algorithm, Entry, Optimizer};
-use torch2rust_aten::Dict;
+use torch2rust_aten::{Dict, Tensor};
 use torch2rust_c10::Result;
 
 /// Adam whose weight decay shrinks the parameters themselves (Loshchilov and Hutter, 2017).
@@ -109,6 +109,10 @@ impl Algorithm for AdamWOpts {
     /// Whatever the file says, the weight decay stays decoupled.
     fn from_dict(options: &Dict) -> Result<AdamWOpts> {
         AdamOpts::from_dict(options).map(AdamWOpts::from)
+    }
+
+    fn restore_state(&self, values: &Dict, param: &Tensor) -> Result<AdamState> {
+        AdamOpts::from(*self).restore_state(values, param)
     }
 
     fn update(&self, entries: &mut [Entry<AdamState>]) -> Result<()> {
