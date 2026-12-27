@@ -137,6 +137,11 @@ kernel_family! { convolution
         convolution_backward: convolution::convolution_backward,
     }
     MetaKernels {
+        max_unpool2d: |x,i,size| max_unpooling::unpool::<2>(x,i,size,&[],&[]),
+        max_unpool2d_out: |x,i,size,out| max_unpooling::write(max_unpooling::unpool::<2>(x,i,size,&[],&[])?,out),
+        max_unpool3d: max_unpooling::unpool::<3>,
+        max_unpool3d_out: |x,i,size,s,p,out| max_unpooling::write(max_unpooling::unpool::<3>(x,i,size,s,p)?,out),
+
         max_pool3d_with_indices: dilated_max_pool3d::with_indices,
         max_pool3d_with_indices_out: dilated_max_pool3d::out,
         max_pool3d_with_indices_backward: dilated_max_pool3d::backward,

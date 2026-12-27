@@ -69,6 +69,10 @@ from .pooling import (
     MaxPool1d,
     MaxPool2d,
     MaxPool3d,
+    MaxUnpool1d,
+    MaxUnpool2d,
+    MaxUnpool3d,
+
 )
 from .sparse import Embedding
 from .transformer import (

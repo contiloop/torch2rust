@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/pooling.py (missing: MaxUnpool, FractionalMaxPool, LPPool)
+//   partial torch/nn/modules/pooling.py (missing: FractionalMaxPool, LPPool)
 //   merged  torch/csrc/api/include/torch/nn/modules/pooling.h
 //   merged  torch/csrc/api/include/torch/nn/options/pooling.h
 //   merged  torch/csrc/api/src/nn/modules/pooling.cpp
@@ -406,3 +406,57 @@ adaptive_layer!(AdaptiveAvgPool3d, 3, adaptive_average_volume);
 adaptive_layer!(AdaptiveMaxPool1d, 1, try_adaptive_max_pool1d);
 adaptive_layer!(AdaptiveMaxPool2d, 2, try_adaptive_max_pool2d);
 adaptive_layer!(AdaptiveMaxPool3d, 3, try_adaptive_max_pool3d);
+
+macro_rules! unpool_layer {
+    ($name:ident,$n:literal) => {
+        #[derive(Debug, Module)]
+        #[module(extra_repr)]
+        pub struct $name {
+            pub kernel_size: Size<$n>,
+            pub stride: Size<$n>,
+            pub padding: Size<$n>,
+        }
+        impl $name {
+            pub fn new(kernel_size: impl Into<Size<$n>>) -> Self {
+                Self::new_opts(kernel_size.into(), None, 0.into())
+            }
+            pub fn new_opts(kernel: Size<$n>, stride: Option<Size<$n>>, padding: Size<$n>) -> Self {
+                Self {
+                    kernel_size: kernel.each().into(),
+                    stride: stride.unwrap_or(kernel).each().into(),
+                    padding: padding.each().into(),
+                }
+            }
+            pub fn try_forward_size(
+                &self,
+                x: &Tensor,
+                i: &Tensor,
+                size: Option<&[i64]>,
+            ) -> Result<Tensor> {
+                functional::try_max_unpool(
+                    x,
+                    i,
+                    self.kernel_size.each(),
+                    self.stride.each(),
+                    self.padding.each(),
+                    size,
+                )
+            }
+            fn extra_repr(&self) -> String {
+                format!(
+                    "kernel_size={}, stride={}, padding={}",
+                    self.kernel_size, self.stride, self.padding
+                )
+            }
+        }
+        impl Forward<(&Tensor, &Tensor)> for $name {
+            type Output = Tensor;
+            fn try_forward(&self, (x, i): (&Tensor, &Tensor)) -> Result<Tensor> {
+                self.try_forward_size(x, i, None)
+            }
+        }
+    };
+}
+unpool_layer!(MaxUnpool1d, 1);
+unpool_layer!(MaxUnpool2d, 2);
+unpool_layer!(MaxUnpool3d, 3);

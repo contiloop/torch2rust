@@ -14,6 +14,8 @@ pub mod convolution;
 pub mod dilated_max_pool2d;
 #[path = "../DilatedMaxPool3d.rs"]
 pub mod dilated_max_pool3d;
+#[path = "../MaxUnpooling.rs"]
+pub mod max_unpooling;
 #[path = "../Pool.rs"]
 pub mod pool;
 #[path = "../Pooling.rs"]

@@ -220,8 +220,44 @@ fn adaptive_max_pool3d_with_indices<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Ob
     r.call(|| functional::try_adaptive_max_pool3d_with_indices(&x, size))
 }
 
+fn max_unpool<'py, const N: usize>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let (x, i) = (r.tensor(0)?, r.tensor(1)?);
+    let k = Size::<N>::from_object(&r.required(2)?).map_err(|e| r.explain(2, e))?;
+    let s = Optional::read(r, 3, k)?;
+    let p = Optional::read(r, 4, Size::<N>::All(0))?;
+    let size: Option<Vec<i64>> = Optional::read(r, 5, None)?;
+    r.call(|| functional::try_max_unpool(&x, &i, k.each(), s.each(), p.each(), size.as_deref()))
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(
+            Torch,
+            c"max_unpool3d",
+            [
+                "max_unpool3d(Tensor input, Tensor indices, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, PyObject* output_size=None)"
+            ],
+            max_unpool::<3>,
+            "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"max_unpool2d",
+            [
+                "max_unpool2d(Tensor input, Tensor indices, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, PyObject* output_size=None)"
+            ],
+            max_unpool::<2>,
+            "Indexed pooling."
+        ),
+        binding!(
+            Torch,
+            c"max_unpool1d",
+            [
+                "max_unpool1d(Tensor input, Tensor indices, PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0, PyObject* output_size=None)"
+            ],
+            max_unpool::<1>,
+            "Indexed pooling."
+        ),
         binding!(
             Torch,
             c"adaptive_max_pool3d_with_indices",

@@ -33,6 +33,8 @@ const IMAGES: &[Case] = cases! {
     "conv_transpose3d" [&[1, 1, 2, 2, 2], &[1, 1, 2, 2, 2]], |x| {
         ops::conv_transpose3d::call(&x[0], &x[1], None, &[2, 1, 1], &[0], &[1, 0, 0], 1, &[1])
     };
+    "max_unpool2d" [&[1, 1, 2]], |x| ops::max_unpool2d::call(&x[0], &index(&[0, 3], &[1, 1, 2]), &[2, 2]);
+    "max_unpool3d" [&[1, 1, 1, 2]], |x| ops::max_unpool3d::call(&x[0], &index(&[0, 7], &[1, 1, 1, 2]), &[2, 2, 2], &[2; 3], &[0; 3]);
     "max_pool1d" [&[2, 2, 5]], |x| ops::max_pool1d::call(&x[0], &[2], &[1], &[0], &[1], false);
     "avg_pool1d" [&[2, 2, 5]], |x| ops::avg_pool1d::call(&x[0], &[2], &[1], &[0], false, true);
     "adaptive_max_pool1d" [&[2, 2, 5]], |x| ops::adaptive_max_pool1d::call(&x[0], &[3]).map(|p| p.0);

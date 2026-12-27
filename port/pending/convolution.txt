@@ -30,8 +30,6 @@ grid_sampler_2d_backward
 grid_sampler_3d
 grid_sampler_3d_backward
 im2col
-max_unpool2d
-max_unpool3d
 mkldnn_convolution
 mps_convolution_backward
 mps_convolution_transpose_backward
@@ -68,9 +66,6 @@ torch.nn.functional.grid_sample
 torch.nn.functional.lp_pool1d
 torch.nn.functional.lp_pool2d
 torch.nn.functional.lp_pool3d
-torch.nn.functional.max_unpool1d
-torch.nn.functional.max_unpool2d
-torch.nn.functional.max_unpool3d
 torch.nn.functional.unfold
 torch.nn.modules.conv.LazyConv1d
 torch.nn.modules.conv.LazyConv2d
@@ -89,9 +84,6 @@ torch.nn.modules.pooling.FractionalMaxPool3d
 torch.nn.modules.pooling.LPPool1d
 torch.nn.modules.pooling.LPPool2d
 torch.nn.modules.pooling.LPPool3d
-torch.nn.modules.pooling.MaxUnpool1d
-torch.nn.modules.pooling.MaxUnpool2d
-torch.nn.modules.pooling.MaxUnpool3d
 torch.nn.modules.pooling.Module
 torch.nn.modules.pooling.Tensor
 torch.pixel_shuffle

@@ -5,6 +5,11 @@ use torch2rust_aten::native::up_sample::{UpsampleMode, Upsampling};
 
 kernel_family! { convolution
     CpuKernels {
+        max_unpool2d: |x,i,size| torch2rust_aten::native::max_unpooling::unpool::<2>(x,i,size,&[],&[]),
+        max_unpool2d_out: |x,i,size,out| torch2rust_aten::native::max_unpooling::write(torch2rust_aten::native::max_unpooling::unpool::<2>(x,i,size,&[],&[])?,out),
+        max_unpool3d: torch2rust_aten::native::max_unpooling::unpool::<3>,
+        max_unpool3d_out: |x,i,size,s,p,out| torch2rust_aten::native::max_unpooling::write(torch2rust_aten::native::max_unpooling::unpool::<3>(x,i,size,s,p)?,out),
+
         // Images.
         convolution_overrideable: |x,
                                    weight,

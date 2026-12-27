@@ -65,6 +65,9 @@ fields! {
         in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
         bias
     }
+    MaxUnpool1d { kernel_size, stride, padding }
+    MaxUnpool2d { kernel_size, stride, padding }
+    MaxUnpool3d { kernel_size, stride, padding }
     MaxPool1d { kernel_size, stride, padding, dilation, ceil_mode }
     AvgPool1d { kernel_size, stride, padding, ceil_mode, count_include_pad }
     MaxPool3d { kernel_size, stride, padding, dilation, ceil_mode }
@@ -374,6 +377,45 @@ fn required<T: Setting>(r: &PythonArgs, i: usize) -> PyResult<T> {
 }
 
 // Poolings.
+
+fn init_max_unpool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let k = required(r, 0)?;
+    let s = Optional::read(r, 1, None)?;
+    let p = Optional::read(r, 2, Size::All(0))?;
+    finish(r, move || Ok(nn::MaxUnpool1d::new_opts(k, s, p)))
+}
+fn forward_max_unpool1d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::MaxUnpool1d::load(r.self_object())?;
+    let (x, i) = (r.tensor(0)?, r.tensor(1)?);
+    let size: Option<Vec<i64>> = Optional::read(r, 2, None)?;
+    r.call(|| layer.try_forward_size(&x, &i, size.as_deref()))
+}
+
+fn init_max_unpool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let k = required(r, 0)?;
+    let s = Optional::read(r, 1, None)?;
+    let p = Optional::read(r, 2, Size::All(0))?;
+    finish(r, move || Ok(nn::MaxUnpool2d::new_opts(k, s, p)))
+}
+fn forward_max_unpool2d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::MaxUnpool2d::load(r.self_object())?;
+    let (x, i) = (r.tensor(0)?, r.tensor(1)?);
+    let size: Option<Vec<i64>> = Optional::read(r, 2, None)?;
+    r.call(|| layer.try_forward_size(&x, &i, size.as_deref()))
+}
+
+fn init_max_unpool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let k = required(r, 0)?;
+    let s = Optional::read(r, 1, None)?;
+    let p = Optional::read(r, 2, Size::All(0))?;
+    finish(r, move || Ok(nn::MaxUnpool3d::new_opts(k, s, p)))
+}
+fn forward_max_unpool3d<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let layer = nn::MaxUnpool3d::load(r.self_object())?;
+    let (x, i) = (r.tensor(0)?, r.tensor(1)?);
+    let size: Option<Vec<i64>> = Optional::read(r, 2, None)?;
+    r.call(|| layer.try_forward_size(&x, &i, size.as_deref()))
+}
 
 fn max_pool_signature() -> String {
     let opts = nn::MaxPool2dOpts::default();
@@ -1234,6 +1276,68 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
         init_adaptive_max_pool3d
     ));
     pooling.add("AdaptiveMaxPool3d", &base, "Adaptive pooling.", methods)?;
+    let base =
+        pooling.add("_MaxUnpoolNd", module, "Partial inverse of maximum pooling.", Vec::new())?;
+    pooling.add(
+        "MaxUnpool1d",
+        &base,
+        "Partial inverse of maximum pooling.",
+        vec![
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0)"],
+                init_max_unpool1d
+            ),
+            binding!(
+                Class,
+                c"forward",
+                ["forward(Tensor input, Tensor indices, PyObject* output_size=None)"],
+                forward_max_unpool1d
+            ),
+            binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::MaxUnpool1d>),
+        ],
+    )?;
+    pooling.add(
+        "MaxUnpool2d",
+        &base,
+        "Partial inverse of maximum pooling.",
+        vec![
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0)"],
+                init_max_unpool2d
+            ),
+            binding!(
+                Class,
+                c"forward",
+                ["forward(Tensor input, Tensor indices, PyObject* output_size=None)"],
+                forward_max_unpool2d
+            ),
+            binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::MaxUnpool2d>),
+        ],
+    )?;
+    pooling.add(
+        "MaxUnpool3d",
+        &base,
+        "Partial inverse of maximum pooling.",
+        vec![
+            binding!(
+                Class,
+                c"__init__",
+                ["__init__(PyObject* kernel_size, PyObject* stride=None, PyObject* padding=0)"],
+                init_max_unpool3d
+            ),
+            binding!(
+                Class,
+                c"forward",
+                ["forward(Tensor input, Tensor indices, PyObject* output_size=None)"],
+                forward_max_unpool3d
+            ),
+            binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::MaxUnpool3d>),
+        ],
+    )?;
     let upsampling = file("upsampling");
     let mut methods = layer!(nn::Upsample);
     methods.push(binding!(

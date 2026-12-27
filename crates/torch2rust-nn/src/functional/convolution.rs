@@ -693,3 +693,52 @@ adaptive_max_functions!(
     adaptive_max_pool3d_with_indices,
     try_adaptive_max_pool3d_with_indices
 );
+
+/// Restore spatial positions from pooling indices. A full requested shape
+/// supplies only its spatial suffix, just as in torch.nn.functional.
+pub fn try_max_unpool<const N: usize>(
+    input: &Tensor,
+    indices: &Tensor,
+    kernel: [i64; N],
+    stride: [i64; N],
+    padding: [i64; N],
+    output_size: Option<&[i64]>,
+) -> Result<Tensor> {
+    let sizes = input.sizes();
+    torch_check!(matches!(N, 1..=3) && sizes.len() > N, "max_unpool: invalid input rank");
+    let mut size = [0; N];
+    for d in 0..N {
+        let default = (i128::from(sizes[sizes.len() - N + d]) - 1) * i128::from(stride[d])
+            + i128::from(kernel[d])
+            - 2 * i128::from(padding[d]);
+        size[d] =
+            i64::try_from(default).map_err(|_| torch_error!(Runtime, "output size overflow"))?;
+    }
+    if let Some(given) = output_size {
+        let given = if given.len() == N + 2 { &given[2..] } else { given };
+        torch_check_value!(
+            given.len() == N,
+            "output_size should be a sequence containing {N} or {} elements, but it has a length of '{}'",
+            N + 2,
+            given.len()
+        );
+        for d in 0..N {
+            let min = i128::from(size[d]) - i128::from(stride[d]);
+            let max = i128::from(size[d]) + i128::from(stride[d]);
+            torch_check_value!(
+                min < i128::from(given[d]) && i128::from(given[d]) < max,
+                "invalid output_size \"{given:?}\" (dim {d} must be between {min} and {max})"
+            );
+        }
+        size.copy_from_slice(given);
+    }
+    match N {
+        1 => {
+            let x = ops::unsqueeze::call(input, -1)?;
+            let i = ops::unsqueeze::call(indices, -1)?;
+            ops::squeeze_dim::call(&ops::max_unpool2d::call(&x, &i, &[size[0], 1])?, -1)
+        }
+        2 => ops::max_unpool2d::call(input, indices, &size),
+        _ => ops::max_unpool3d::call(input, indices, &size, &stride, &padding),
+    }
+}
