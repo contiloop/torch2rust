@@ -30,3 +30,31 @@ def run(m, dims, transposed, groups, batched, bias, extra):
 def test_convolution(dims, transposed, groups, batched, bias, extra):
     from compare import same
     same(lambda m: run(m, dims, transposed, groups, batched, bias, extra), works=True)
+
+
+def layer_run(m, name, dims, bias):
+    m.manual_seed(481)
+    layer = getattr(m.nn, name)(4, 6, 2, stride=2, padding=1, groups=2, bias=bias)
+    x = m.ones((2, 4) + (4,) * dims, requires_grad=True)
+    y = layer(x)
+    result = [repr(layer), layer.transposed, layer.output_padding, list(layer.named_parameters()), y]
+    if layer.transposed:
+        result.extend([layer(x, [7] * dims), layer(x, output_size=[2, 6] + [7] * dims)])
+    return result
+
+
+@pytest.mark.parametrize("name,dims", [("Conv3d", 3), ("ConvTranspose1d", 1),
+                                      ("ConvTranspose2d", 2), ("ConvTranspose3d", 3)])
+@pytest.mark.parametrize("bias", [False, True])
+def test_layer(name, dims, bias):
+    from compare import same
+    same(lambda m: layer_run(m, name, dims, bias), works=True)
+
+
+@pytest.mark.parametrize("dims", [1, 2, 3])
+def test_invalid_output_size(dims):
+    from compare import same
+    def run_invalid(m):
+        layer = getattr(m.nn, f"ConvTranspose{dims}d")(2, 3, 2, stride=2)
+        return layer(m.ones((2,) + (4,) * dims), output_size=[10] * dims)
+    same(run_invalid)

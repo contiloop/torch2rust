@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Ported from PyTorch v2.12.1:
-//   partial torch/nn/modules/conv.py (missing: Conv3d, the transposed convolutions, the lazy modules)
+//   partial torch/nn/modules/conv.py (missing: the lazy modules)
 //   merged  torch/csrc/api/include/torch/nn/modules/conv.h
 //   merged  torch/csrc/api/include/torch/nn/options/conv.h
 //   merged  torch/csrc/api/src/nn/modules/conv.cpp
@@ -173,7 +173,7 @@ fn check_settings<const N: usize>(
 macro_rules! convolutions {
     ($(
         $(#[$doc:meta])*
-        $name:ident, $opts:ident, $dims:literal, $try_function:ident;
+        $name:ident, $opts:ident, $dims:literal, $try_function:ident $(, $output_padding:ident)?;
     )*) => { $(
         $(#[$doc])*
         #[derive(Debug, Module)]
@@ -184,10 +184,11 @@ macro_rules! convolutions {
             pub kernel_size: [i64; $dims],
             pub stride: [i64; $dims],
             pub padding: Padding<$dims>,
+            $(pub $output_padding: [i64; $dims],)?
             pub dilation: [i64; $dims],
             pub groups: i64,
             pub padding_mode: PaddingMode,
-            /// Has the shape `(out_channels, in_channels / groups, *kernel_size)`.
+            /// Transposed filters store the input channel first.
             pub weight: Parameter,
             pub bias: Option<Parameter>,
         }
@@ -198,6 +199,7 @@ macro_rules! convolutions {
             /// How far the kernel moves for the next element of the output.
             pub stride: Size<$dims>,
             pub padding: Padding<$dims>,
+            $(pub $output_padding: Size<$dims>,)?
             /// The distance between the elements of the input under neighbours in the kernel.
             pub dilation: Size<$dims>,
             /// Into how many parts the channels are divided. Each part of the output depends on one of the
@@ -214,6 +216,7 @@ macro_rules! convolutions {
                 $opts {
                     stride: Size::All(1),
                     padding: Padding::Each([0; $dims]),
+                    $($output_padding: Size::All(0),)?
                     dilation: Size::All(1),
                     groups: 1,
                     bias: true,
@@ -283,6 +286,13 @@ macro_rules! convolutions {
                     Parameter::try_new(ops::empty::call(size, dtype, None, device, None, None)?)
                 };
                 let mut size = vec![out_channels, in_channels / groups];
+                $(
+                    let $output_padding = opts.$output_padding.each();
+                    torch_check_value!(padding_mode == PaddingMode::Zeros,
+                        "Only 'zeros' padding mode is supported for transposed convolutions");
+                    size[0] = in_channels;
+                    size[1] = out_channels / groups;
+                )?
                 size.extend(kernel_size);
                 let weight = parameter(&size)?;
                 let bias = if opts.bias { Some(parameter(&[out_channels])?) } else { None };
@@ -292,6 +302,7 @@ macro_rules! convolutions {
                     kernel_size,
                     stride,
                     padding,
+                    $($output_padding,)?
                     dilation: opts.dilation.each(),
                     groups,
                     padding_mode,
@@ -312,6 +323,34 @@ macro_rules! convolutions {
             pub fn try_reset_parameters(&self) -> Result<()> {
                 init::reset_weight_and_bias(&self.weight, self.bias.as_ref())
             }
+
+            $(
+                /// Resolve an explicit spatial or full output shape as in PyTorch's _output_padding.
+                pub fn try_forward_size(&self, input: &Tensor, size: &[i64]) -> Result<Tensor> {
+                    let rank = input.dim() as usize;
+                    torch_check!(rank == $dims + 1 || rank == $dims + 2, "invalid input rank");
+                    let size = if size.len() == rank { &size[rank-$dims..] } else { size };
+                    torch_check_value!(size.len() == $dims, "invalid output_size length");
+                    let Padding::Each(padding) = self.padding else {
+                        return Err(torch_error!(Type, "transposed convolution requires numeric padding"));
+                    };
+                    let mut extra = [0; $dims];
+                    for i in 0..$dims {
+                        let n = input.try_size((rank-$dims+i) as i64)?;
+                        let min = i128::from(n-1) * i128::from(self.stride[i])
+                            - 2 * i128::from(padding[i]) + 1
+                            + i128::from(self.dilation[i]) * i128::from(self.kernel_size[i]-1);
+                        let delta = i128::from(size[i]) - min;
+                        torch_check_value!((0..i128::from(self.stride[i])).contains(&delta),
+                            "requested an output size of {size:?} outside the valid range");
+                        extra[i] = delta as i64;
+                    }
+                    functional::$try_function(input, &self.weight, functional::$opts {
+                        bias: self.bias.as_deref(), stride: self.stride.into(), padding: self.padding,
+                        $output_padding: extra.into(), dilation: self.dilation.into(), groups: self.groups,
+                    })
+                }
+            )?
 
             /// How many elements come before and after those of each dimension.
             fn padding_on_both_sides(&self) -> [[i64; 2]; $dims] {
@@ -343,6 +382,11 @@ macro_rules! convolutions {
                 if self.dilation != [1; $dims] {
                     text += &format!(", dilation={}", tuple(&self.dilation));
                 }
+                $(
+                    if self.$output_padding != [0; $dims] {
+                        text += &format!(", output_padding={}", tuple(&self.$output_padding));
+                    }
+                )?
                 if self.groups != 1 {
                     text += &format!(", groups={}", self.groups);
                 }
@@ -364,6 +408,7 @@ macro_rules! convolutions {
                     bias: self.bias.as_deref(),
                     stride: self.stride.into(),
                     padding: self.padding,
+                    $($output_padding: self.$output_padding.into(),)?
                     dilation: self.dilation.into(),
                     groups: self.groups,
                 };
@@ -425,4 +470,12 @@ convolutions! {
     /// assert_eq!(Conv2d::new_opts(16, 16, 3, opts).forward(&x).shape()[..], [20, 16, 50, 100]);
     /// ```
     Conv2d, Conv2dOpts, 2, try_conv2d_opts;
+    /// Convolution over the depth, height and width of a volume.
+    Conv3d, Conv3dOpts, 3, try_conv3d_opts;
+    /// Transposed convolution over a signal.
+    ConvTranspose1d, ConvTranspose1dOpts, 1, try_conv_transpose1d_opts, output_padding;
+    /// Transposed convolution over an image.
+    ConvTranspose2d, ConvTranspose2dOpts, 2, try_conv_transpose2d_opts, output_padding;
+    /// Transposed convolution over a volume.
+    ConvTranspose3d, ConvTranspose3dOpts, 3, try_conv_transpose3d_opts, output_padding;
 }

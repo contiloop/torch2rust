@@ -33,6 +33,7 @@ options! {
     nn::LinearOpts { bias } + device, dtype
     nn::Conv1dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
     nn::Conv2dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
+    nn::Conv3dOpts { stride, padding, dilation, groups, bias, padding_mode } + device, dtype
     nn::BatchNormOpts { eps, momentum, affine, track_running_stats } + device, dtype
     nn::LayerNormOpts { eps, elementwise_affine, bias } + device, dtype
     nn::GroupNormOpts { eps, affine } + device, dtype
@@ -54,6 +55,10 @@ fields! {
         bias
     }
     Conv2d {
+        in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
+        bias
+    }
+    Conv3d {
         in_channels, out_channels, kernel_size, stride, padding, dilation, groups, padding_mode, weight,
         bias
     }
@@ -167,7 +172,7 @@ macro_rules! reset {
     )* };
 }
 
-reset! { Linear Conv1d Conv2d BatchNorm1d BatchNorm2d LayerNorm GroupNorm Embedding MultiheadAttention }
+reset! { Linear Conv1d Conv2d Conv3d BatchNorm1d BatchNorm2d LayerNorm GroupNorm Embedding MultiheadAttention }
 
 fn none(py: Python<'_>) -> PyResult<Object<'_>> {
     Ok(py.None().into_bound(py))
@@ -290,6 +295,47 @@ macro_rules! convolutions {
 convolutions! {
     init_conv1d: Conv1d, Conv1dOpts, 1;
     init_conv2d: Conv2d, Conv2dOpts, 2;
+    init_conv3d: Conv3d, Conv3dOpts, 3;
+}
+
+macro_rules! transposed_layers {
+    ($($layer:ident, $opts:ident, $dims:literal, $init:ident, $forward:ident;)*) => { $(
+        options! {
+            nn::$opts { stride, padding, output_padding, groups, bias, dilation, padding_mode } + device, dtype
+        }
+        fields! {
+            $layer {
+                in_channels, out_channels, kernel_size, stride, padding, dilation, output_padding,
+                groups, padding_mode, weight, bias
+            }
+        }
+        reset! { $layer }
+
+        fn $init<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            let (inputs, outputs) = (r.get(0)?, r.get(1)?);
+            let size: Size<$dims> = required(r, 2)?;
+            let opts: nn::$opts = Options::read(r, 3)?;
+            finish(r, move || nn::$layer::try_uninit_opts(inputs, outputs, size, opts))?;
+            r.self_object().setattr("transposed", true)?;
+            r.self_object().call_method0("reset_parameters")
+        }
+
+        fn $forward<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+            if r.is_none(1) {
+                return forward::<nn::$layer>(r);
+            }
+            let size: torch2rust_c10::DimVector = r.get(1)?;
+            let layer = nn::$layer::load(r.self_object())?;
+            let input = r.tensor(0)?;
+            r.call(|| layer.try_forward_size(&input, &size))
+        }
+    )* };
+}
+
+transposed_layers! {
+    ConvTranspose1d, ConvTranspose1dOpts, 1, init_transpose1d, forward_transpose1d;
+    ConvTranspose2d, ConvTranspose2dOpts, 2, init_transpose2d, forward_transpose2d;
+    ConvTranspose3d, ConvTranspose3dOpts, 3, init_transpose3d, forward_transpose3d;
 }
 
 /// A setting without a default.
@@ -804,6 +850,40 @@ pub fn init(place: &Bound<'_, PyModule>) -> PyResult<()> {
                for the height and one for the width. `padding` can also be `'same'` or `'valid'`, and \
                `padding_mode` is `'zeros'`, `'reflect'`, `'replicate'` or `'circular'`.\n";
     conv.add("Conv2d", &base, doc, methods)?;
+    let mut methods = with_reset!(nn::Conv3d, layer!(nn::Conv3d));
+    methods.push(init!(
+        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size",
+        nn::Conv3dOpts,
+        init_conv3d
+    ));
+    conv.add("Conv3d", &base, "Convolution over a volume.\n", methods)?;
+    let transpose =
+        conv.add("_ConvTransposeNd", &base, "Transposed convolutions.\n", Vec::new())?;
+    macro_rules! add_transpose {
+        ($layer:ident, $opts:ident, $init:ident, $forward:ident) => {{
+            let methods = with_reset!(
+                nn::$layer,
+                vec![
+                    binding!(
+                        Class,
+                        c"forward",
+                        ["forward(Tensor input, IntArrayRef? output_size=None)"],
+                        $forward
+                    ),
+                    binding!(Class, c"extra_repr", ["extra_repr()"], extra_repr::<nn::$layer>),
+                    init!(
+                        "int64_t in_channels, int64_t out_channels, PyObject* kernel_size",
+                        nn::$opts,
+                        $init
+                    ),
+                ]
+            );
+            conv.add(stringify!($layer), &transpose, "Transposed convolution.\n", methods)?;
+        }};
+    }
+    add_transpose!(ConvTranspose1d, ConvTranspose1dOpts, init_transpose1d, forward_transpose1d);
+    add_transpose!(ConvTranspose2d, ConvTranspose2dOpts, init_transpose2d, forward_transpose2d);
+    add_transpose!(ConvTranspose3d, ConvTranspose3dOpts, init_transpose3d, forward_transpose3d);
 
     let padding = file("padding");
     let circular_base =

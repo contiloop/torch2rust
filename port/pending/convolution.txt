@@ -103,10 +103,6 @@ torch.nn.functional.max_unpool1d
 torch.nn.functional.max_unpool2d
 torch.nn.functional.max_unpool3d
 torch.nn.functional.unfold
-torch.nn.modules.conv.Conv3d
-torch.nn.modules.conv.ConvTranspose1d
-torch.nn.modules.conv.ConvTranspose2d
-torch.nn.modules.conv.ConvTranspose3d
 torch.nn.modules.conv.LazyConv1d
 torch.nn.modules.conv.LazyConv2d
 torch.nn.modules.conv.LazyConv3d
