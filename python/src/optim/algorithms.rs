@@ -397,6 +397,16 @@ fn update_group<A: PythonAlgorithm>(
         };
         write_state(&own, &new)?;
     }
+    finish_step::<A>(outcome)
+}
+
+pub(super) fn finish_step<A: Algorithm>(outcome: torch2rust::Result<()>) -> PyResult<()> {
+    // The reference divides Python numbers for RMS and the matrix aspect ratio.
+    if matches!(A::NAME, "Adafactor" | "Muon")
+        && outcome.as_ref().is_err_and(|e| e.message() == "division by zero")
+    {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+    }
     outcome.or_raise()
 }
 

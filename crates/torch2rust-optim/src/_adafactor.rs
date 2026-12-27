@@ -170,7 +170,7 @@ impl Algorithm for AdafactorOpts {
             let step = state.advance()?.try_item()?.to::<f64>()?;
             let size = (p.numel() as f64).sqrt();
             if size == 0.0 {
-                return Err(torch_error!(Runtime, "float division by zero"));
+                return Err(torch_error!(Runtime, "division by zero"));
             }
             let alpha = self.eps.1.max(norm(p)? / size) * self.lr.min(step.sqrt().recip());
             if self.weight_decay != 0.0 {

@@ -139,3 +139,42 @@ def test_functional(name, opts):
     from compare import check
 
     check(functional(torch, name, opts), functional(torch2rust, name, opts))
+
+
+def rejected_step(m, name, empty):
+    p = m.ones(2, 0) if empty else m.ones(2, 3, dtype=m.complex64)
+    opt = getattr(m.optim, name)([p])
+    p.grad = m.ones_like(p)
+    with pytest.raises(ZeroDivisionError if empty else RuntimeError) as exc:
+        opt.step()
+    return str(exc.value), opt.state_dict()
+
+
+@pytest.mark.parametrize("name", ["Adafactor", "Muon"])
+@pytest.mark.parametrize("empty", [True, False])
+def test_rejected_step(name, empty):
+    import torch2rust
+    from compare import check
+
+    check(rejected_step(torch, name, empty), rejected_step(torch2rust, name, empty))
+
+
+def rejected_function(m, name):
+    p = m.ones(2, 3)
+    opts = getattr(m.optim, name)([p]).defaults.copy()
+    fn = getattr(import_module(f"{m.__name__}.optim._{name.lower()}"), name.lower())
+    if name == "Muon":
+        with pytest.raises(RuntimeError) as exc:
+            fn([p], [p], [m.zeros_like(p)], foreach=True, has_complex=False, **opts)
+    else:
+        opts["eps1"], opts["eps2"] = opts.pop("eps")
+        with pytest.raises(AssertionError) as exc:
+            fn([p], [p], [None], [None], [None], [m.tensor(0.0)], grad_scale=m.ones(1), **opts)
+    return str(exc.value)
+
+
+@pytest.mark.parametrize("name", ["Adafactor", "Muon"])
+def test_rejected_function(name):
+    import torch2rust
+
+    assert rejected_function(torch, name) == rejected_function(torch2rust, name)

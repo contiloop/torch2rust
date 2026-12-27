@@ -126,13 +126,14 @@ fn adafactor<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
         eps: (r.get(14)?, r.get(15)?),
         maximize: r.get(16)?,
     };
-    without_gil(r.py(), || {
+    let outcome = without_gil(r.py(), || {
         let mut buffers = Vec::with_capacity(states.len());
         for state in &states {
             buffers.push(Some(<AdafactorOpts as Algorithm>::State::from_own_dict(state)?));
         }
-        run(opts, &params, grads, &mut buffers)
+        Ok(run(opts, &params, grads, &mut buffers))
     })?;
+    super::algorithms::finish_step::<AdafactorOpts>(outcome)?;
     Ok(r.py().None().into_bound(r.py()))
 }
 
@@ -162,14 +163,15 @@ fn muon<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
     dict.insert("eps", r.get::<f64>(10)?);
     dict.insert("adjust_lr_fn", r.get::<Option<String>>(11)?);
     let opts = MuonOpts::from_dict(&dict).or_raise()?;
-    without_gil(r.py(), || {
+    let outcome = without_gil(r.py(), || {
         let mut states = Vec::with_capacity(buffers.len());
         for buf in buffers {
             let values = Dict::from([("momentum_buffer", IValue::from(buf))]);
             states.push(Some(<MuonOpts as Algorithm>::State::from_own_dict(&values)?));
         }
-        run(opts, &params, grads, &mut states)
+        Ok(run(opts, &params, grads, &mut states))
     })?;
+    super::algorithms::finish_step::<MuonOpts>(outcome)?;
     Ok(r.py().None().into_bound(r.py()))
 }
 

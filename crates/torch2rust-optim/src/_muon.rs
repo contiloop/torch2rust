@@ -47,6 +47,12 @@ impl MuonOpts {
             self.ns_steps < 100,
             "Number of steps must be less than 100 for computational efficiency"
         );
+        if grad.numel() == 0 {
+            if grad.size(1) == 0 && matches!(self.adjust_lr_fn, None | Some("original")) {
+                return Err(torch_error!(Runtime, "division by zero"));
+            }
+            return grad.try_to(ScalarType::BFloat16);
+        }
         let (a, b, c) = self.ns_coefficients;
         let transpose = grad.size(0) > grad.size(1);
         let mut x = grad.try_to(ScalarType::BFloat16)?;

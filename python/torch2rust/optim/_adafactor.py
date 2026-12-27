@@ -3,4 +3,4 @@
 
 from .._C._optim import Adafactor, adafactor
 
-__all__ = ["Adafactor"]
+__all__ = ["Adafactor", "adafactor"]
