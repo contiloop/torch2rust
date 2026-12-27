@@ -99,6 +99,7 @@ kernel_family! { convolution
         },
     }
     CompositeImplicitAutogradKernels {
+        affine_grid_generator_backward: affine_grid_generator::backward,
         _convolution_deprecated: convolution::_convolution_deprecated,
         _convolution_double_backward: convolution::_convolution_double_backward,
         _convolution_mode: convolution::_convolution_mode,
@@ -135,6 +136,7 @@ kernel_family! { convolution
         upsample_trilinear3d_vec: up_sample::upsample_trilinear3d_vec,
     }
     CompositeExplicitAutogradKernels {
+        affine_grid_generator: affine_grid_generator::forward,
         _convolution: convolution::_convolution,
         convolution: convolution::convolution,
         convolution_backward: convolution::convolution_backward,

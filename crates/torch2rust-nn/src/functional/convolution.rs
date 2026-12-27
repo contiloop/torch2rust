@@ -793,3 +793,32 @@ pub fn try_fractional_max_pool<const N: usize>(
         ops::fractional_max_pool3d::call(x, &k.each(), &output, samples)
     }
 }
+
+/// Transform a normalized 2D or 3D coordinate grid by a batch of affine matrices.
+pub fn try_affine_grid(theta: &Tensor, size: &[i64], align_corners: bool) -> Result<Tensor> {
+    torch_check_value!(
+        theta.is_floating_point(),
+        "Expected theta to have floating point type, but got {}",
+        theta.dtype()
+    );
+    torch_check_not_implemented!(
+        matches!(size.len(), 4 | 5),
+        "affine_grid only supports 4D and 5D sizes, for 2D and 3D affine transforms, respectively. Got size {size:?}."
+    );
+    let n = size.len() as i64 - 2;
+    let shape = theta.sizes();
+    torch_check_value!(
+        shape.len() == 3 && shape[1] == n && shape[2] == n + 1,
+        "Expected a batch of {n}D affine matrices of shape Nx{n}x{} for size {size:?}. Got {shape:?}.",
+        n + 1
+    );
+    torch_check_value!(
+        size.iter().all(|&s| s > 0),
+        "Expected non-zero, positive output size. Got {size:?}"
+    );
+    ops::affine_grid_generator::call(theta, size, align_corners)
+}
+
+pub fn affine_grid(theta: &Tensor, size: &[i64], align_corners: bool) -> Tensor {
+    try_affine_grid(theta, size, align_corners).unwrap_or_else(|e| panic!("{e}"))
+}

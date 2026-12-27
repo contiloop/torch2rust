@@ -41,6 +41,8 @@ const IMAGES: &[Case] = cases! {
         let samples=Tensor::from_slice(&[0.25f64,0.75,0.5],[1,1,3]);
         ops::fractional_max_pool3d::call(&x[0], &[2,2,2], &[2,2,2], &samples).map(|p|p.0)
     };
+    "affine_grid_generator" [&[2, 2, 3]], |x| ops::affine_grid_generator::call(&x[0], &[2, 1, 2, 3], false);
+    "affine_grid_generator volume" [&[1, 3, 4]], |x| ops::affine_grid_generator::call(&x[0], &[1, 1, 2, 2, 3], true);
     "max_unpool2d" [&[1, 1, 2]], |x| ops::max_unpool2d::call(&x[0], &index(&[0, 3], &[1, 1, 2]), &[2, 2]);
     "max_unpool3d" [&[1, 1, 1, 2]], |x| ops::max_unpool3d::call(&x[0], &index(&[0, 7], &[1, 1, 1, 2]), &[2, 2, 2], &[2; 3], &[0; 3]);
     "max_pool1d" [&[2, 2, 5]], |x| ops::max_pool1d::call(&x[0], &[2], &[1], &[0], &[1], false);

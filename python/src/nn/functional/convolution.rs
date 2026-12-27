@@ -246,8 +246,39 @@ fn fractional_pool<'py, const N: usize, const PAIR: bool>(
     if PAIR || pair { r.call(run) } else { r.call(|| run().map(|p| p.0)) }
 }
 
+fn grid_align(r: &PythonArgs, index: usize) -> PyResult<bool> {
+    if let Some(align) = Optional::read(r, index, None)? {
+        return Ok(align);
+    }
+    warn(
+        r.py(),
+        "Default grid_sample and affine_grid behavior has changed to align_corners=False since 1.3.0. Please specify align_corners=True if the old behavior is desired. See the documentation of grid_sample for details.",
+    )?;
+    Ok(false)
+}
+
+fn affine_grid<'py>(r: &PythonArgs<'_, 'py>) -> PyResult<Object<'py>> {
+    let theta = r.tensor(0)?;
+    let size = Vec::<i64>::from_object(&r.required(1)?).map_err(|e| r.explain(1, e))?;
+    let align = grid_align(r, 2)?;
+    if align && matches!(size.len(), 4 | 5) && size[2..].iter().min() == Some(&1) {
+        warn(
+            r.py(),
+            "Since version 1.3.0, affine_grid behavior has changed for unit-size grids when align_corners=True. This is not an intended use case of affine_grid. See the documentation of affine_grid for details.",
+        )?;
+    }
+    r.call(|| functional::try_affine_grid(&theta, &size, align))
+}
+
 fn convolution_bindings() -> Vec<&'static Binding> {
     vec![
+        binding!(
+            Torch,
+            c"affine_grid",
+            ["affine_grid(Tensor theta, PyObject* size, PyObject* align_corners=None)"],
+            affine_grid,
+            "Generate a grid of transformed coordinates."
+        ),
         binding!(
             Torch,
             c"fractional_max_pool3d_with_indices",

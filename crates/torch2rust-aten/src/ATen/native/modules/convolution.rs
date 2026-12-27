@@ -4,6 +4,8 @@
 pub mod adaptive_average_pooling;
 #[path = "../AdaptiveMaxPooling2d.rs"]
 pub mod adaptive_max_pooling;
+#[path = "../AffineGridGenerator.rs"]
+pub mod affine_grid_generator;
 #[path = "../AveragePool2d.rs"]
 pub mod average_pool2d;
 #[path = "../AveragePool3d.rs"]
